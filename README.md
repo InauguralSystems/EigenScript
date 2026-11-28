@@ -2,6 +2,13 @@
   <img src="logo.png" alt="EigenScript" width="300">
 </p>
 
+These examples describe the development version on `main`, which can be newer
+than the version installed from the latest release. The
+[built docs and playground](https://inauguralsystems.github.io/EigenScript/#eigenscript-build-version)
+identify their exact source commit. For an installed release, use the
+[latest release's documentation](https://inauguralsystems.github.io/EigenScript/release-docs.html);
+that link's destination is generated at build time from the release tag.
+
 
 Width arithmetic uses explicit wrapping, checked and saturating builtins.
 N5 converts integral floats, then checks the named type range without masking.
@@ -67,6 +74,8 @@ line or `when` ordinal must be an exact whole number: a fraction, a non-finite
 value or a line outside the C `int` range raises `value` instead of being
 truncated. Audio generators round `duration * rate` half away from zero to get
 their sample count.
+`seed_random` consumes all 64 bits of an int64 seed; its compatibility range
+and 48-bit-state collision limit are specified in [the builtin reference](docs/BUILTINS.md).
 
 See [Argument guards and arithmetic traps](docs/SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states; wrong-typed builtin arguments raise `type_mismatch` in all three.
 
@@ -480,9 +489,7 @@ Builtins: `matmul`, `add`, `subtract`, `multiply`, `divide`, `softmax`,
 `log_softmax`, `relu`, `leaky_relu`, `zeros`, `random_normal`, `shape`,
 `numerical_grad`, `sgd_update`, `tensor_save`, `tensor_load`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
-`tensor_load` likewise raises `io` when its path cannot be opened. The
-`sgd_update` family requires both tensor operands to use the same container
-kind; mixing a list and buffer raises `type_mismatch` without updating either.
+For error behaviour, see [`tensor_load`](docs/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/BUILTINS.md#errors-audio_music_play).
 
 File reads follow Python's exception model: `read_text`, `read_bytes`, and
 `read_bytes_buf` raise a catchable `io` error naming the path and the operating
@@ -549,8 +556,8 @@ inspecting later elements; byte codecs consume the complete list.
 Fixed- or optional-shape builtin argument lists reject surplus outer elements with a catchable `type_mismatch` error naming the builtin and maximum width, in every `EIGS_STRICT` state. Every argument guard raises before the call's mutation, I/O and tape effects. Scalar overloads, lists used as data and genuinely variadic arguments keep their documented meaning.
 
 Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty
-`sum` remains int zero (C2). `sign_extend` reads exact int64 arguments and
-raises `value` if its existing subtraction underflows (R1.6b-D1).
+`sum` remains int zero (C2). `sign_extend` sign-extends the low bits of its
+value, as its row in BUILTINS.md says.
 
 Counts and indices are ints. `floor`, `ceil` and half-away-from-zero `round`
 return an int when the result fits int64. `min`/`max` return the winning

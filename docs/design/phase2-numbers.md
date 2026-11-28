@@ -1444,18 +1444,20 @@ Two consequences of the definition, made explicit in design round 2:
 parameter a builtin converts: an ordered subset of `geometry`, `bounded`,
 `magnitude`, or `-`. The inventory refuses any other token, and checks the
 column against the note both ways: a row's note says "continuous" exactly
-when its `q7` column is not `-`. Counts: geometry 9, bounded 13, magnitude 13.
+when its `q7` column is not `-`.
 
-**Counts** (from the table below, checked by `tools/phase2_inventory.py`,
-which prints them): 307 numeric builtins (including N9, R1.6g; S10-D2 and
-sync11 explicitly retire the obsolete process/model/corpus rows, and R2.4
-adds the four N12 representation builtins). By class:
-38 int-preserving, 57 float-producing, 161 int-requiring, 51 other. The decided Q1 moved 16 rows
-from other to int-requiring (counts, byte values, handles, flags and
-selectors); `ppu_render_frame` is a new int-requiring row; design round 3
+**Counts.** See the `## Builtins` header in the generated
+[phase2-inventory.txt](phase2-inventory.txt) for the numeric builtin total,
+class totals, historical LOSS names and total, and Q7 totals.
+`tools/phase2_inventory.py --check` checks that file against the source and
+the table below; this prose does not duplicate its figures.
+
+The decided Q1 moved count, byte-value, handle, flag and selector rows
+from other to int-requiring; `ppu_render_frame` is an int-requiring row;
+design round 3
 moved `buf_from_pcm16le` from float-producing to int-requiring (its inputs are
 byte values, #1758 comment 6174964306) and corrected `gather` (its indices
-truncate today). The current table has 37 LOSS rows:
+truncate today). The historical LOSS families are:
 - arithmetic: `abs`, `add`, `subtract`, `multiply`, `negative`, `sum`,
   `num_copy`;
 - min/max and rounding: `min`, `max`, `floor`, `ceil`, `round`;
@@ -1665,7 +1667,7 @@ current state behind several rows:
 | `shared_delete` | int-preserving | - | - | removed count |
 | `shared_incr` | int-preserving | LOSS | - | shared counter: delta and stored value in doubles |
 | `shared_size` | int-preserving | - | - | entry count |
-| `sign_extend` | int-requiring | LOSS | - | N5 exact int64 arguments and result; existing subtraction is checked under (A), raising `value` naming sign_extend on underflow (R1.6b-D1, #1894); high-bit masking is separate (#1896) |
+| `sign_extend` | int-requiring | LOSS | - | N5 exact int64 arguments and result; the #1896 contract masks to the low 1..64 bits before sign-extension; widths outside that range pass through |
 | `sin` | float-producing | - | - | Lua math.sin |
 | `softmax` | float-producing | - | - | ML (float) |
 | `sort` | other | LOSS | - | exact int comparator written in R1.2, live from R1.3 (N2.sort-exact); from R2.2 floats sort by IEEE totalOrder, NaN after +inf (Q8) |
@@ -2029,7 +2031,7 @@ numbers are at `0740af03`.
   - the ext_store.c record codec;
   - ext_http.c request/response JSON.
 - **(A) (overflow raises, no wraparound):** the N3 and N4b sites; `sum`,
-  `shared_incr`, `sign_extend`'s subtraction (R1.6b-D1), the `add`/`subtract`/`multiply` scalar arms; the N9
+  `shared_incr`, the `add`/`subtract`/`multiply` scalar arms; the N9
   builtins provide explicit wrapping.
 - **(B):** as N7; `type of` and the 54 consumer `type of ... == "num"` lines
   keep working.
