@@ -12,24 +12,51 @@ against ``eigs_eval_string``, strict unset/0/1, in default and OSR tiers.
 Value, kind and printed form, or error kind and the message after its first
 ``: ``, are equal.
 
-The closed semantic list is: + joins strings in order; int % takes the
-divisor's sign; + with a list gives the list hint; int // floors; float //
-floors; float % floors; an error names its line; ints compare exactly; export
-!= of int and NaN is true; VM string == is byte equality; VM bool ==; VM ~ of
-a small int; export |; unary - of INT64_MIN raises; // and % by int zero raise;
-int +, - and * overflow raise; and a NaN result raises under strict 1 only.
-The shared equality implementation is covered by all ten rows.
+The section verdict requires every C row to print exactly ``examined=42650``;
+any other count fails, as does a C test which does not build.
+
+Closed claims table (inputs; rows made red by the corresponding reviewed
+plant):
+
+1. string ``+`` order (string pairs; program 4)
+2. signed int ``%`` (int pairs; program 4)
+3. list ``+`` hint (list/non-string pairs; program 4)
+4. flooring int ``//`` (int pairs; program 4)
+5. flooring float ``//`` (float/mixed pairs; program 4)
+6. flooring float ``%`` (float/mixed pairs; program 4)
+7. error line (erroring cases; program 4)
+8. exact int comparisons (the listed edge pairs; program 4)
+9. int/NaN ``!=`` (int/NaN pairs; program 4)
+10. bytewise string ``==`` (string pairs; program 4)
+11. bool ``==`` (bool pairs; program 4)
+12. small-int ``~`` (small ints; C 6 only)
+13. ``|`` (C int pairs/program integral-float pairs; all 10)
+14. INT64_MIN unary ``-`` raises (that operand; program 4)
+15. int-zero ``//`` and ``%`` raise (int/zero; program 4)
+16a. VM-path integer arithmetic overflow raises (INT64 edges; program 4)
+16b. export-path integer arithmetic overflow raises (INT64 edges; C 6 only)
+17. NaN results raise under strict 1 only (NaN-producing pairs; program 4)
+18a. shared equality exact-number branch (SMI/exact pairs; all 10)
+18b. shared equality float fallback (float pairs; C 6 only)
+18c. ``values_equal_op`` bool tail (bool pairs; program 4)
+19. the examined count is checked (section FAIL)
+20. a C build failure is red (section FAIL)
 
 Not claimed:
 - Any value, size or nesting not in P: strings other than "", a, abc, b, 1;
   the listed lists and dicts; one zero-filled 2-cell buffer; no shaped buffers;
   one function.
-- The small-int ~ arm in the program rows, and any other small-int arm reached
-  only by literals.
-- For operators the VM delegates, the C rows compare the export with itself;
-  only the program rows hold those.
-- The export's error line, math_flags, an invalid op number, and the value
-  returned after an error.
+- Negative pairs of distinct ints with one double value (P has none).
+- The VM's small-int ~ arm: the program rows do not reach it; C rows hold it.
+- A lane whose suite binary is not a make variant.
+- Code both paths reach is compared with itself by C rows: generic_equality,
+  vm_number_compare, values_equal_op, vm_int_arith, eigs_math_result,
+  slot_truthy, vm_bit_operand, and eigs_bit_shift. Program rows hold those.
+- The sign and payload of NaN results (every NaN prints ``nan``).
+- Whether the C rows' OSR tier compiles (its expression has no loop).
+- The direct export's error line, math_flags, an invalid op number, and the
+  value returned after an error.
+- Leaf-tier answers.
 - Speed (the bench gate holds it).
 
 The compressed answers are executable output from main c35118f9, not a table
@@ -60,7 +87,7 @@ OPERANDS = [
     # dict, digit text, and explicit signed integer and floating divisors.
     '[1, "a"]', "[[1], [2]]", '{"a": 1, "b": 2}', '"1"',
     # Distinct ints that round to the same double (2^53 and 2^53 + 1;
-    # 2^63 - 2 and 2^63 - 1; their negatives): an int pair compared as
+    # 2^63 - 2 and 2^63 - 1): an int pair compared as
     # doubles answers wrong only on such a pair (plant D, round 6).
     "9007199254740992", "-9007199254740993", "9223372036854775806",
 ]
