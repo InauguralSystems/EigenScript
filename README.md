@@ -2,6 +2,13 @@
   <img src="logo.png" alt="EigenScript" width="300">
 </p>
 
+These examples describe the development version on `main`, which can be newer
+than the version installed from the latest release. The
+[built docs and playground](https://inauguralsystems.github.io/EigenScript/#eigenscript-build-version)
+identify their exact source commit. For an installed release, use the
+[latest release's documentation](https://inauguralsystems.github.io/EigenScript/release-docs.html);
+that link's destination is generated at build time from the release tag.
+
 
 Width arithmetic uses explicit wrapping, checked and saturating builtins.
 N5 converts integral floats, then checks the named type range without masking.
@@ -482,9 +489,7 @@ Builtins: `matmul`, `add`, `subtract`, `multiply`, `divide`, `softmax`,
 `log_softmax`, `relu`, `leaky_relu`, `zeros`, `random_normal`, `shape`,
 `numerical_grad`, `sgd_update`, `tensor_save`, `tensor_load`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
-`tensor_load` likewise raises `io` when its path cannot be opened. The
-`sgd_update` family requires both tensor operands to use the same container
-kind; mixing a list and buffer raises `type_mismatch` without updating either.
+For error behaviour, see [`tensor_load`](docs/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/BUILTINS.md#errors-audio_music_play).
 
 File reads follow Python's exception model: `read_text`, `read_bytes`, and
 `read_bytes_buf` raise a catchable `io` error naming the path and the operating
