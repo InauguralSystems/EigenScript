@@ -1,0 +1,1 @@
+- Make the non-finite buffer census measure runtime cell reads with a debug-only tracer and pair diffs by schema identity (#2444).

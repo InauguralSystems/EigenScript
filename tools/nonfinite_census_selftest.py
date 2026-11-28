@@ -34,6 +34,8 @@ with tempfile.TemporaryDirectory() as d:
 import json,os,sys,time
 if "--api" in sys.argv: print(json.dumps({"builtins":["fakebuf","listfake"],"extensions":{"gfx":["gatedfake"]}})); raise SystemExit
 s=open(sys.argv[1]).read(); open(os.environ["CENSUS_LOG"],"a").write(s+"\\n---\\n")
+if "__buffer_trace_begin" in s:
+ open(os.environ["EIGS_BUFFER_READ_TRACE"],"w").write("0\\n")
 if os.environ.get("EMPTY"): print("Error fake:1: no"); raise SystemExit(1)
 if os.environ.get("SLOW") and "nf is" in s: time.sleep(1)
 if "print of (len of b)" in s or "print of (len of __census_buffer)" in s: print("1"); raise SystemExit
@@ -99,16 +101,15 @@ print("fault" if os.environ.get("FAULT") else "ok")
     original=tool.read_text()
     def mutant(name, old, new, oracle):
         check(old in original, name+" mutation site exists")
-        tool.write_text(original.replace(old,new,1))
+        tool.write_text(original.replace(old,new))
         out=d/(name+".tsv")
         result=subprocess.run([sys.executable,str(tool),"buffer-forms",str(fake),"--out",str(out)],env=env,capture_output=True,text=True)
         check(not oracle(result,out.read_text() if out.exists() else ""),name+" mutant is red")
         tool.write_text(original)
-    mutant("all_untouched",
-           'touched={cell for cell,_,_,answers in probes\n                     if any(a not in ("NO_PRODUCER", control[j]) for j,a in enumerate(answers))}',
-           'touched=set()',lambda r,t:r.returncode == 0)
-    mutant("untouched_shortcut",'answers.append(run.run(prog,m)); used_producers.add(pn)',
-           'answers.append(control[len(answers)]); used_producers.add(pn)',lambda r,t:r.returncode == 0)
+    mutant("all_untouched", 'touched.update(run.last_reads)',
+           'pass # planted ignored control trace', lambda r,t:r.returncode == 0)
+    mutant("untouched_shortcut", 'self.last_reads = ({int(x)',
+           'self.last_reads = (set() if True else {int(x)', lambda r,t:r.returncode == 0)
     mutant("empty_population",
            r'listish=is_existing or var.startswith("[") or bool(re.search(rf"\b{re.escape(var)} is \[",setup))',
            'listish=False',lambda r,t:r.returncode == 0)

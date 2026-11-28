@@ -6961,6 +6961,9 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "fill", make_builtin(builtin_fill));
     env_set_local_owned(env, "buffer", make_builtin(builtin_buffer));
     env_set_local_owned(env, "reshape", make_builtin(builtin_reshape));
+#ifdef EIGS_BUFFER_READ_TRACE
+    env_set_local_owned(env, "__buffer_trace_begin", make_builtin(builtin_buffer_trace_begin));
+#endif
     env_set_local_owned(env, "buf_get", make_builtin(builtin_buf_get));
     env_set_local_owned(env, "buf_get_bits", make_builtin(builtin_buf_get_bits));
     env_set_local_owned(env, "buf_set", make_builtin(builtin_buf_set));

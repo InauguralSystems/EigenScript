@@ -2836,7 +2836,32 @@ int eigs_opt_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, con
 
 /* buffer_read_f64 is the renamed data boundary; callers that need exact
  * bytes or indices instead call the corresponding checked conversion. */
+#ifdef EIGS_BUFFER_READ_TRACE
+/* Census-only instrumentation.  A normal build preprocesses this whole
+ * block and all trace call sites away. */
+static const Value *g_buffer_trace_target;
+static FILE *g_buffer_trace_file;
+void eigs_buffer_trace_begin(const Value *buffer) {
+    if (g_buffer_trace_file) fclose(g_buffer_trace_file);
+    g_buffer_trace_file = NULL;
+    g_buffer_trace_target = buffer;
+    if (!buffer) return;
+    const char *path = getenv("EIGS_BUFFER_READ_TRACE");
+    if (path && *path) g_buffer_trace_file = fopen(path, "w");
+}
+void eigs_buffer_trace_read(const Value *buffer, int64_t index) {
+    if (buffer == g_buffer_trace_target && g_buffer_trace_file) {
+        fprintf(g_buffer_trace_file, "%lld\n", (long long)index);
+        fflush(g_buffer_trace_file);
+    }
+}
+void eigs_buffer_trace_range(const Value *buffer, int64_t first, int64_t count) {
+    for (int64_t i = 0; i < count; i++) eigs_buffer_trace_read(buffer, first + i);
+}
+#endif
+
 double buffer_read_f64(const Value *buffer, int64_t index) {
+    EIGS_TRACE_BUFFER_READ(buffer, index);
     double x = buffer->data.buffer.data[index];
     /* #1417: a strict NaN scalar read retains the first NaN diagnostic and
      * INVALID flag. Do this before the generic nonfinite refusal; callers

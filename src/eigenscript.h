@@ -1997,6 +1997,16 @@ static inline int64_t eigs_bit_shift(int64_t a, int64_t count, int right) {
 double buffer_read_f64(const Value *buffer, int64_t index);
 int buffer_byte_at(const Value *buffer, int64_t index, uint8_t *out, const char *who);
 int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char *who);
+#ifdef EIGS_BUFFER_READ_TRACE
+void eigs_buffer_trace_begin(const Value *buffer);
+void eigs_buffer_trace_read(const Value *buffer, int64_t index);
+void eigs_buffer_trace_range(const Value *buffer, int64_t first, int64_t count);
+#define EIGS_TRACE_BUFFER_READ(buffer, index) eigs_buffer_trace_read((buffer), (index))
+#define EIGS_TRACE_BUFFER_RANGE(buffer, first, count) eigs_buffer_trace_range((buffer), (first), (count))
+#else
+#define EIGS_TRACE_BUFFER_READ(buffer, index) ((void)0)
+#define EIGS_TRACE_BUFFER_RANGE(buffer, first, count) ((void)0)
+#endif
 
 #define EIGS_NO_INT_REP_FMT "'%s': number %.17g has no integer representation"
 

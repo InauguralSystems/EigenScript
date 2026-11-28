@@ -144,6 +144,9 @@ Value* builtin_reshape(Value *arg);
 Value* builtin_buf_len(Value *arg);
 Value* builtin_buf_get(Value *arg);
 Value* builtin_buf_get_bits(Value *arg);
+#ifdef EIGS_BUFFER_READ_TRACE
+Value* builtin_buffer_trace_begin(Value *arg);
+#endif
 Value* builtin_buf_set(Value *arg);
 Value* builtin_buf_set_bits(Value *arg);
 Value* builtin_buf_from_list(Value *arg);

@@ -846,6 +846,8 @@ Value* builtin_tensor_matmul(Value *arg) {
         Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, bc)
                                                 : make_shaped_buffer(ar, bc);
         if (!res) return make_null();
+        EIGS_TRACE_BUFFER_RANGE(a, 0, a->data.buffer.count);
+        EIGS_TRACE_BUFFER_RANGE(b, 0, b->data.buffer.count);
         ne_matmul_buf(a->data.buffer.data, ar, ac, b->data.buffer.data, bc, res->data.buffer.data);
         /* Retain every work-area IEEE payload. Arithmetic status and the
          * opt-in trap are reported without rewriting the kernel's output. */
@@ -928,6 +930,8 @@ Value* builtin_tensor_matmul_at(Value *arg) {
          * count of `a` (its length when 1-D) — the shape of a weight matrix. */
         Value *res = make_shaped_buffer(ac, bc);
         if (!res) return make_null();
+        EIGS_TRACE_BUFFER_RANGE(a, 0, a->data.buffer.count);
+        EIGS_TRACE_BUFFER_RANGE(b, 0, b->data.buffer.count);
         ne_matmul_at_buf(a->data.buffer.data, ar, ac, b->data.buffer.data, bc, res->data.buffer.data);
         for (int i = 0; i < res->data.buffer.count; i++) {
             (void)eigs_math_result(res->data.buffer.data[i]);
@@ -995,6 +999,8 @@ Value* builtin_tensor_matmul_bt(Value *arg) {
         Value *res = (a->data.buffer.rows == 0) ? make_shaped_buffer(0, br)
                                                 : make_shaped_buffer(ar, br);
         if (!res) return make_null();
+        EIGS_TRACE_BUFFER_RANGE(a, 0, a->data.buffer.count);
+        EIGS_TRACE_BUFFER_RANGE(b, 0, b->data.buffer.count);
         ne_matmul_bt_buf(a->data.buffer.data, ar, ac, b->data.buffer.data, br, res->data.buffer.data);
         for (int i = 0; i < res->data.buffer.count; i++) {
             (void)eigs_math_result(res->data.buffer.data[i]);
@@ -2030,6 +2036,7 @@ Value* builtin_numerical_grad(Value *arg) {
         if (!grad) return make_null();
         Value *bnul = make_null();
         for (int i = 0; i < param->data.buffer.count; i++) {
+            EIGS_TRACE_BUFFER_READ(param, i);
             double old_val = param->data.buffer.data[i];
             param->data.buffer.data[i] = old_val + eps;
             double loss_plus = numerical_loss(loss_fn, bnul, "numerical_grad", &loss_valid);
@@ -2249,6 +2256,7 @@ Value* builtin_numerical_grad_rows(Value *arg) {
             int r = row_snapshot[ri];
             for (int c = 0; c < bcols; c++) {
                 int64_t k = (int64_t)r * bcols + c;
+                EIGS_TRACE_BUFFER_READ(matrix, k);
                 double old_val = matrix->data.buffer.data[k];
                 matrix->data.buffer.data[k] = old_val + eps;
                 double loss_plus = numerical_loss(loss_fn, bnul, "numerical_grad_rows", &loss_valid);
@@ -2440,6 +2448,7 @@ Value* builtin_numerical_grad_cols(Value *arg) {
             int col = col_snapshot[ci];
             for (int r = 0; r < brows; r++) {
                 int64_t k = (int64_t)r * bcols + col;
+                EIGS_TRACE_BUFFER_READ(matrix, k);
                 double old_val = matrix->data.buffer.data[k];
                 matrix->data.buffer.data[k] = old_val + eps;
                 double loss_plus = numerical_loss(loss_fn, bnul, "numerical_grad_cols", &loss_valid);

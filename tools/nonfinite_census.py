@@ -31,16 +31,21 @@ def classify(stdout, stderr, rc):
 class Runner:
     def __init__(self, binary, timeout, allow_timeout):
         self.binary, self.timeout, self.allow = str(Path(binary).resolve()), timeout, allow_timeout
-        self.tmp = tempfile.TemporaryDirectory(); self.timed_out = 0
+        self.tmp = tempfile.TemporaryDirectory(); self.timed_out = 0; self.last_reads = set()
     def run(self, program, mode=None):
         p = Path(self.tmp.name) / "probe.eigs"; p.write_text(program)
         env = dict(os.environ); env.pop("EIGS_STRICT", None)
+        trace = Path(self.tmp.name) / "buffer-reads"
+        try: trace.unlink()
+        except FileNotFoundError: pass
+        env["EIGS_BUFFER_READ_TRACE"] = str(trace)
         if mode is not None: env["EIGS_STRICT"] = mode
         try:
             r = subprocess.run([self.binary, str(p)], text=True, capture_output=True,
                                stdin=subprocess.DEVNULL, env=env, timeout=self.timeout)
         except subprocess.TimeoutExpired:
-            self.timed_out += 1; return "TIMEOUT"
+            self.timed_out += 1; self.last_reads = set(); return "TIMEOUT"
+        self.last_reads = ({int(x) for x in trace.read_text().splitlines()} if trace.exists() else set())
         return classify(r.stdout, r.stderr, r.returncode)
 
 def positions(args):
@@ -57,7 +62,7 @@ def positions(args):
 def cases(root): return json.loads((root / "tests/strict_shape_cases.json").read_text())
 def call(name, args): return name + " of " + (args[0] if len(args) == 1 else "[" + ", ".join(args) + "]")
 
-def snapshot_call(setup, expression, bufvars):
+def snapshot_call(setup, expression, bufvars, traced=None):
     before=""
     changes=""
     for v in sorted(bufvars):
@@ -79,7 +84,9 @@ define __census_snapshot(__name, __buf) as:
             __nonfinite is __nonfinite + 1
     print of ("CENSUS:" + __name + ":" + (sha256 of (str of __bits)) + ":" + (str of __nonfinite))
 {before}
+{('__buffer_trace_begin of ' + traced) if traced else ''}
 __answer is {expression}
+{('__buffer_trace_begin of null') if traced else ''}
 print of __answer
 if (type of __answer) == "buffer":
     __census_snapshot of ["return", __answer]
@@ -190,20 +197,26 @@ def buffer_forms(ns, root, run):
                 rows.append((n,i,"-","SKIPPED("+reason+")","control","control",*("SKIPPED("+reason+")",)*3))
                 continue
             if not is_existing:
-                var="__census_buffer"
+                # Convert a named list binding in place.  A callback may have
+                # captured that binding (numerical_grad); using a detached
+                # temporary would perturb a value the callback never reads.
+                named=bool(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*",var))
+                if not named: var="__census_buffer"
                 setup += "\n"+buffer_conversion(a,var)
                 case_args=list(c["args"]); case_args[i]=var
             else: case_args=c["args"]
             length=buffer_length(run,setup,var)
-            control_prog=snapshot_call(setup, call(n,c["args"]), bufvars)
+            control_prog=snapshot_call(setup, call(n,c["args"]), bufvars, var)
             if not is_existing:
-                control_prog=snapshot_call(setup,call(n,case_args),bufvars|{var})
-            control=tuple(run.run(control_prog,m) for _,m in MODES)
+                control_prog=snapshot_call(setup,call(n,case_args),bufvars|{var},var)
+            control=[]; touched=set()
+            for _,m in MODES:
+                control.append(run.run(control_prog,m)); touched.update(run.last_reads)
+            control=tuple(control)
             control_error=any(not x.startswith("val(") for x in control)
             controls[(n,i)]=not control_error
             if not control_error: clean_controls.add((n,i))
             recorded=tuple("CONTROL_ERR("+x+")" if control_error else x for x in control)
-            touched=set()
             rows.append((n,i,"-","read="+",".join(map(str,sorted(touched))),"control","control",*recorded))
             if control_error: continue
             probes=[]
@@ -212,27 +225,22 @@ def buffer_forms(ns, root, run):
                     cells=[]
                     for cell in range(length):
                         step=body.format(buffer=var,index=cell)
-                        prog=snapshot_call(f"{setup}\nnf is {ve}\n{step}",call(n,case_args),bufvars|{var})
+                        prog=snapshot_call(f"{setup}\nnf is {ve}\n{step}",call(n,case_args),bufvars|{var},var)
                         answers=[]
                         for _,m in MODES:
                             probe=f"{setup}\nnf is {ve}\n{step}\nprint of ((buf_get_bits of [{var}, {cell}]) == {BITS[vn]})\n"
                             if not run.run(probe,m).startswith("val(true"):
                                 answers.append("NO_PRODUCER")
                             else:
-                                answers.append(run.run(prog,m)); used_producers.add(pn)
+                                answers.append(run.run(prog,m)); touched.update(run.last_reads); used_producers.add(pn)
                         probes.append((cell,vn,pn,answers))
-            # Touch is observed, never inferred: a cell is read iff at least one
-            # successfully planted value changes the call's return/error/stdout or
-            # a post-call buffer/change snapshot from the matching control run.
-            touched={cell for cell,_,_,answers in probes
-                     if any(a not in ("NO_PRODUCER", control[j]) for j,a in enumerate(answers))}
             touched_cells.update((n,i,cell) for cell in touched)
             rows[-1]=(n,i,"-","read="+",".join(map(str,sorted(touched))),"control","control",*recorded)
             for cell,vn,pn,answers in probes:
-                observed=tuple("UNTOUCHED" if a == control[j] else a for j,a in enumerate(answers))
-                rows.append((n,i,cell,"read" if cell in touched else "none",vn,pn,*observed))
+                observed=tuple("UNTOUCHED" if cell not in touched and a != "NO_PRODUCER" else a for a in answers)
+                rows.append((n,i,cell,"READ" if cell in touched else "UNTOUCHED",vn,pn,*observed))
     producers=sorted(used_producers)
-    write_tsv(ns.out,["population: every API builtin case in tests/strict_shape_cases.json whose list-literal or list-variable argument answers when replaced at runtime by a buffer of the same numbers; requirement-gated and failed conversions are SKIPPED", "touch: read iff at least one planted value changes the observable call result versus its mode-matched control (return bits/snapshots, changed-buffer snapshots, stdout, or error class); UNTOUCHED is written only after the probe runs", "producers: "+",".join(producers)],rows)
+    write_tsv(ns.out,["population: every API builtin case in tests/strict_shape_cases.json whose list-literal or list-variable argument answers when replaced at runtime by a buffer of the same numbers; requirement-gated and failed conversions are SKIPPED", "touch: READ iff the EIGS_BUFFER_READ_TRACE runtime instrument logged that cell index; answers are never used to infer reads", "producers: "+",".join(producers)],rows)
     probed_builtins={n for n,_ in controls}; clean_builtins={n for n,_ in clean_controls}
     bad=sorted(probed_builtins-clean_builtins)
     extra=(f"producers={','.join(producers)} clean_controls={len(clean_controls)}/{len(controls)} "
@@ -247,7 +255,7 @@ def diff(a,b):
         with open(p) as f:
             lines=[x.rstrip("\n").split("\t") for x in f if not x.startswith("#")]
         header=lines[0]
-        identity=("builtin","arg","kind","value","producer") if "kind" in header else ("builtin","arg","cell","touch","value","producer")
+        identity=("builtin","arg","kind","value","producer") if "kind" in header else ("builtin","arg","cell","value","producer")
         indexes=tuple(header.index(x) for x in identity)
         return identity,{tuple(r[i] for i in indexes):tuple(r[-3:]) for r in lines[1:]}
     ix,x=load(a); iy,y=load(b)

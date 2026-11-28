@@ -28,6 +28,21 @@
 
 /* ---- Typed numeric buffers (flat double arrays) ---- */
 
+#ifdef EIGS_BUFFER_READ_TRACE
+Value* builtin_buffer_trace_begin(Value *arg) {
+    if (!arg || arg->type == VAL_NULL) {
+        eigs_buffer_trace_begin(NULL);
+        return make_null();
+    }
+    if (arg->type != VAL_BUFFER) {
+        rt_error(EK_TYPE, 0, "__buffer_trace_begin requires a buffer");
+        return make_null();
+    }
+    eigs_buffer_trace_begin(arg);
+    return make_null();
+}
+#endif
+
 /* buffer of count — create a zero-filled numeric buffer */
 Value* builtin_buffer(Value *arg) {
     /* buffer of [rows, cols] -> shaped 2-D buffer (flat double[rows*cols]) */
@@ -91,6 +106,7 @@ Value* builtin_reshape(Value *arg) {
     /* Same buffer chokepoint as buf_from_list — reshape copies the payload. */
     if (!sandbox_charge((b->data.buffer.count > 0 ? (size_t)b->data.buffer.count : 1) * sizeof(double)))
         return make_null();
+    EIGS_TRACE_BUFFER_RANGE(b, 0, b->data.buffer.count);
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.count = b->data.buffer.count;
@@ -209,6 +225,7 @@ Value* builtin_buf_get_bits(Value *arg) {
     }
     /* Do not load as a double: even a signaling/tag-spelling payload is data.
      * memcpy also avoids unsigned-to-signed implementation-defined casts. */
+    EIGS_TRACE_BUFFER_READ(buf, idx);
     int64_t payload;
     memcpy(&payload, &buf->data.buffer.data[idx], sizeof(payload));
     return make_int(payload);
@@ -694,6 +711,7 @@ Value* builtin_buf_copy(Value *arg) {
         !buf_window_arg("buf_copy", src, list_slot(arg, 1), count, &src_off) ||
         !buf_window_arg("buf_copy", dst, list_slot(arg, 3), count, &dst_off))
         return make_null();
+    EIGS_TRACE_BUFFER_RANGE(src, src_off, count);
     if (count == 0) return make_null();
     memmove(&dst->data.buffer.data[dst_off], &src->data.buffer.data[src_off],
             (size_t)count * sizeof(double));
@@ -727,8 +745,11 @@ Value* builtin_buf_mix(Value *arg) {
         return make_null();
     double *dd = &dst->data.buffer.data[dst_off];
     double *sd = &src->data.buffer.data[src_off];
-    for (long long i = 0; i < count; i++)
+    for (long long i = 0; i < count; i++) {
+        EIGS_TRACE_BUFFER_READ(dst, dst_off + i);
+        EIGS_TRACE_BUFFER_READ(src, src_off + i);
         dd[i] = eigs_math_result(dd[i] + eigs_math_result(sd[i] * gain));
+    }
     return make_null();
 }
 
@@ -750,8 +771,10 @@ Value* builtin_buf_scale_range(Value *arg) {
         !buf_float_arg("buf_scale_range", "gain", list_slot(arg, 3), &gain))
         return make_null();
     double *d = &buf->data.buffer.data[off];
-    for (long long i = 0; i < count; i++)
+    for (long long i = 0; i < count; i++) {
+        EIGS_TRACE_BUFFER_READ(buf, off + i);
         d[i] = eigs_math_result(d[i] * gain);
+    }
     return make_null();
 }
 
@@ -997,8 +1020,10 @@ Value* builtin_buf_deinterleave(Value *arg) {
     if (!out) return make_null();
     const double *sd = src->data.buffer.data;
     double *od = out->data.buffer.data;
-    for (long long i = 0; i < count; i++)
+    for (long long i = 0; i < count; i++) {
+        EIGS_TRACE_BUFFER_READ(src, channel + i * nch);
         od[i] = sd[channel + i * nch];
+    }
     return out;
 }
 
@@ -1053,6 +1078,8 @@ Value* builtin_buf_resample_linear(Value *arg) {
         long long lo = (long long)lo_f;
         long long hi = lo + 1;
         if (hi > n - 1) hi = n - 1;
+        EIGS_TRACE_BUFFER_READ(src, lo);
+        EIGS_TRACE_BUFFER_READ(src, hi);
         /* pos is in [0, n-1] by construction (the i = dst_len-1 quotient
          * is exactly n-1, and an exact-integer product / exact divisor
          * cannot round past it); the clamps below are pure memory-safety
