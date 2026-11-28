@@ -1,3 +1,15 @@
+# [70g1] claims this and nothing more: the 50 operands P form 42,650 cases.
+# Four program rows compare value/type/print or complete error to main in the
+# JIT-off/default/hot/forced-OSR tiers; six C rows compare the exported API to
+# eigs_eval_string in default/OSR, each under strict unset/0/1.  The semantic
+# list is string + order; signed int %; list + hint; flooring int/float // and
+# float %; error line; exact int compare; export int/NaN !=; VM string/bool ==;
+# VM small-int ~; export |; INT64_MIN unary -; int zero // and %; int +, - and
+# * overflow; strict-1 NaN results; and the shared equality implementation.
+#
+# Not claimed: values/sizes/nesting outside P; the program small-int ~ arm or
+# other literal-only small-int arms; C independence for delegated operators;
+# export error line, math_flags, invalid op, or post-error value; and speed.
 echo "[70g1] Generic operator exports (#2512)"
 . "$TESTS_DIR/suite_variant.sh"
 variant=$(suite_binary_variant)

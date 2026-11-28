@@ -1048,21 +1048,33 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b);
  * test in front of it cost bool == 61 and dict == 148 instructions per
  * operation (#2512 round 6). */
 /* Consumes a and b (the stack's references). */
-static __attribute__((noinline)) EigsSlot vm_cmp_rest(EigsOperator op, EigsSlot a, EigsSlot b) {
-    int eq;
-    if (slot_is_ptr(a) && slot_is_ptr(b) && slot_as_ptr(a)->type == VAL_STR &&
-        slot_as_ptr(b)->type == VAL_STR) {
-        eq = strcmp(slot_as_ptr(a)->data.str ? slot_as_ptr(a)->data.str : "",
-                    slot_as_ptr(b)->data.str ? slot_as_ptr(b)->data.str : "") == 0;
-        slot_decref(a); slot_decref(b);
-    } else {
-        /* Adopt the stack's references, as main's vm_pop did: a converted
-         * copy plus a release of each slot cost bool == +23 a trip. */
-        Value *av = slot_bridge_unwrap(a), *bv = slot_bridge_unwrap(b);
-        eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
-        val_decref(av); val_decref(bv);
+static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
+                                                            EigsSlot a, EigsSlot b) {
+    int64_t ai, bi;
+    double ad = 0.0, bd = 0.0;
+    int cmp, ia = slot_int_value(a, &ai), ib = slot_int_value(b, &bi);
+    int na = ia || slot_f64_value(a, &ad), nb = ib || slot_f64_value(b, &bd);
+    int exact = vm_number_compare(a, b, &cmp);
+    if (exact || (na && nb)) {
+        if (!exact) {
+            if (ia) ad = (double)ai;
+            if (ib) bd = (double)bi;
+            cmp = (ad > bd) - (ad < bd);
+            if (isnan(ad) || isnan(bd)) cmp = 2;
+        }
+        return slot_from_bool(op == EIGS_OP_EQ ? cmp == 0 : cmp != 0);
     }
+    Value *av = slot_to_value(a), *bv = slot_to_value(b);
+    int eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
+    val_decref(av); val_decref(bv);
     return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
+}
+
+/* Adopts the stack's references. */
+static EigsSlot vm_cmp_rest(EigsOperator op, EigsSlot a, EigsSlot b) {
+    EigsSlot r = eigs_op_binary(op, a, b);
+    slot_decref(a); slot_decref(b);
+    return r;
 }
 
 static const char *slot_type_name(EigsSlot s);
@@ -1101,22 +1113,8 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
         }
         return slot_null();
     }
-    /* Keep the overwhelmingly common non-number comparison and string-add
-     * paths ahead of numeric decoding.  Besides avoiding needless boxed
-     * conversions, this preserves the pre-export opcode cost for strings
-     * and null/bool equality (#2512). */
-    if (op == EIGS_OP_EQ || op == EIGS_OP_NE) {
-        int a_nonnum = slot_is_null(a) || slot_is_bool(a) ||
-            (slot_is_ptr(a) && slot_as_ptr(a)->type != VAL_INT && slot_as_ptr(a)->type != VAL_FLOAT);
-        int b_nonnum = slot_is_null(b) || slot_is_bool(b) ||
-            (slot_is_ptr(b) && slot_as_ptr(b)->type != VAL_INT && slot_as_ptr(b)->type != VAL_FLOAT);
-        if (a_nonnum || b_nonnum) {
-            Value *av = slot_to_value(a), *bv = slot_to_value(b);
-            int eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
-            val_decref(av); val_decref(bv);
-            return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
-        }
-    }
+    /* Keep the overwhelmingly common string-add path ahead of numeric
+     * decoding. */
     if (op >= EIGS_OP_LT && op <= EIGS_OP_GE && slot_is_ptr(a) && slot_is_ptr(b) &&
         slot_as_ptr(a)->type == VAL_STR && slot_as_ptr(b)->type == VAL_STR) {
         int raw = strcmp(slot_as_ptr(a)->data.str ? slot_as_ptr(a)->data.str : "",
@@ -1144,20 +1142,7 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
     if (ib) bd = (double)bi;
     /* == and != serve every kind using phase2 equality (including mixed numbers). */
     if (op == EIGS_OP_EQ || op == EIGS_OP_NE) {
-        int cmp;
-        int exact = vm_number_compare(a, b, &cmp);
-        if (exact || (na && nb)) {
-            if (!exact) {
-                cmp = (ad > bd) - (ad < bd);
-                if (isnan(ad) || isnan(bd)) cmp = 2;
-            }
-            int eq = cmp == 0;
-            return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
-        }
-        Value *av = slot_to_value(a), *bv = slot_to_value(b);
-        int eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
-        val_decref(av); val_decref(bv);
-        return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
+        return generic_equality(op, a, b);
     }
     /* Ordered comparisons serve numbers/strings; phase2 N2 defines mixed promotion and NaN. */
     if (op >= EIGS_OP_LT && op <= EIGS_OP_GE) {
@@ -4070,8 +4055,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 /* Fast paths as on main c35118f9: two SMIs (immediates, nothing to release)
  * and two doubles (C's comparison is IEEE: NaN is unequal and unordered).
  * The double test is false for an int, so a mixed or boxed-int pair, a string
- * pair and every error go to the export. Equality was 10-12% slower with the
- * generic int test (which also reads a heap box) plus two releases here. */
+ * pair and every error go to the exported operation through vm_cmp_rest.
+ * Equality was 10-12% slower with the generic int test (which also reads a
+ * heap box) plus two releases here. */
 #define GENERIC_CMP(NAME, PUBLIC_OP, TEST, RAW_BITS, ORDERED) \
     CASE(NAME): { EigsSlot _b = g_vm.stack[g_vm.sp - 1], _a = g_vm.stack[g_vm.sp - 2]; \
         if (slot_is_smi(_a) && slot_is_smi(_b)) { \

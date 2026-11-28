@@ -1,5 +1,36 @@
 #!/usr/bin/env python3
-"""Generate and check the generic-operator cross-product oracle (#2512).
+"""[70g1] claims this and nothing more.
+
+Operands P are the 50 below: every ordered pair times 17 binary operators,
+plus three unary operators (42,650 cases).  The four program rows exercise P
+in module, function and loop shape, with strict unset/0/1, in the JIT-off,
+default, hot and hot-forced-OSR tiers.  Printed value, type and ``str of``, or
+error kind, line and message, equal main c35118f9's recorded output.
+
+The six C rows exercise P through ``eigs_op_binary`` and ``eigs_op_unary``
+against ``eigs_eval_string``, strict unset/0/1, in default and OSR tiers.
+Value, kind and printed form, or error kind and the message after its first
+``: ``, are equal.
+
+The closed semantic list is: + joins strings in order; int % takes the
+divisor's sign; + with a list gives the list hint; int // floors; float //
+floors; float % floors; an error names its line; ints compare exactly; export
+!= of int and NaN is true; VM string == is byte equality; VM bool ==; VM ~ of
+a small int; export |; unary - of INT64_MIN raises; // and % by int zero raise;
+int +, - and * overflow raise; and a NaN result raises under strict 1 only.
+The shared equality implementation is covered by all ten rows.
+
+Not claimed:
+- Any value, size or nesting not in P: strings other than "", a, abc, b, 1;
+  the listed lists and dicts; one zero-filled 2-cell buffer; no shaped buffers;
+  one function.
+- The small-int ~ arm in the program rows, and any other small-int arm reached
+  only by literals.
+- For operators the VM delegates, the C rows compare the export with itself;
+  only the program rows hold those.
+- The export's error line, math_flags, an invalid op number, and the value
+  returned after an error.
+- Speed (the bench gate holds it).
 
 The compressed answers are executable output from main c35118f9, not a table
 of answers maintained by hand.  ``--write`` is deliberately an explicit
