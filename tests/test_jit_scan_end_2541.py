@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Where the JIT scan ends for the #2528 HOT and LOOP programs (#2541).
 
-For the indexes 0.0 and -2.0: the prefix that the scan returns (EIGS_JIT_DUMP_PREFIX)
-is pinned and lies past the last OP_INDEX_SET of the function (EIGS_DUMP_BC), and
-the compiled count and the stops (EIGS_JIT_STOPS) are pinned. What the emitter makes
-of that prefix is not read here. With the int index 0 neither store is in it.
+For the indexes 0.0 and -2.0: every prefix the scan returns for the function
+(EIGS_JIT_DUMP_PREFIX) is pinned, the largest lies past the offset of every
+OP_INDEX_SET in the function's bytecode (EIGS_DUMP_BC), and the compiled count and
+the bailout stops (EIGS_JIT_STOPS) are pinned. What the emitter makes of the
+prefix is not read here.
 """
 import ast
 import os
@@ -20,8 +21,8 @@ if "jit-backend=x86-64" not in info.split():
     print("SKIP: JIT scan-end pins require a binary with the x86-64 JIT")
     raise SystemExit(0)
 
-# The programs come from the other test's syntax tree: its body is not run, and
-# the two cannot drift.
+# The programs come from the other test's syntax tree; its body is not run. A
+# renamed or removed fixture fails this test.
 source_path = pathlib.Path(__file__).with_name("test_buffer_store_nonfinite_2528.py")
 fixtures = {n.targets[0].id: ast.literal_eval(n.value)
             for n in ast.parse(source_path.read_text()).body
@@ -29,7 +30,7 @@ fixtures = {n.targets[0].id: ast.literal_eval(n.value)
 
 TAIL = {"HOT": "try:\n    put of [b, 1e999]\ncatch e:\n    print of e.kind\n",
         "LOOP": "append of [xs, 1e999]\ntry:\n    fill of [b, xs, 401.0]\ncatch e:\n    print of e.kind\n"}
-# (program, index, environment, function, its compiled prefixes, compiled count, stops)
+# (program, index, environment, function, the prefixes the scan returns for it, compiled count, stops)
 OSR = {"EIGS_JIT_OSR_THRESHOLD": "1"}
 CASES = [
     ("HOT", "0.0", {}, "put", [19], 1, [(1, "INT_ZERO")]),
