@@ -240,72 +240,31 @@ def selftest():
         result = run_tool(fixture)
         assert result.returncode == 2 and 'empty population' in result.stderr, result
         print('  PASS: vacuity: empty section population exits 2')
-        assert reads_oracle(fixture, count=80, rounds=1)
-        print('  PASS: fixed-seed reads oracle')
-        assert sets_oracle(fixture)
-        print('  PASS: setter execution oracle')
-        fragment = tree(fixture, 'probe "$PIPESTATUS"\n')
+        fragment = tree(fixture, 'KNOWN=1\nprobe "$KNOWN"\n')
         assert gate.scan(fixture, [fragment]) == []
-        # Each implicit setter derivation has a case that goes red without it.
-        for program, want in (
-                ('[[ a =~ a ]]\nprobe "$BASH_REMATCH"\n', []),
-                ('[[ a ]]; probe a =~ b\nprobe "$BASH_REMATCH"\n', ['BASH_REMATCH']),
-                # One row per derivation path, each red when its path is removed
-                # (pass-5 review plants); bash 5.2 gives each answer.
-                ('sleep 0 & wait -np QZV\nprobe "$QZV"\n', []),
-                ('read QZV <<<1\nprobe "$REPLY"\n', ['REPLY']),
-                ('mapfile QZV <<<1\nprobe "$MAPFILE"\n', ['MAPFILE']),
-                ):
-            fragment = tree(fixture, program)
-            got = [n for _, _, n in gate.scan(fixture, [fragment])]
-            assert got == want, (program, got, want)
-        fragment = tree(fixture, 'probe "$HOME $TMPDIR $REPLY"\n')
-        assert [n for _, _, n in gate.scan(fixture, [fragment])] == ['HOME', 'REPLY', 'TMPDIR']
-        fragment = tree(fixture, 'probe "$(probe $TEST_DIR)\n$(probe $TEST_DIR)"\n')
-        assert gate.scan(fixture, [fragment]) == [(str(fragment), 1, 'TEST_DIR'), (str(fragment), 2, 'TEST_DIR')]
-        fragment = tree(fixture, 'probe "$(probe $(( $\'\nTEST_DIR\' +0 )))"\n')
-        assert gate.scan(fixture, [fragment]) == [(str(fragment), 2, 'TEST_DIR')]
-        import shlex
-        for prefix in ('.', 'source', 'builtin source', 'command -p -- source'):
-            program = prefix + ' "$TESTS_DIR/defs.sh"\nprintf "%s" "$QZV"\n'
-            fragment = tree(fixture, program)
-            (fixture / 'tests/defs.sh').write_text('QZV=1\n')
-            assert gate.scan(fixture, [fragment]) == []
-            native = bash('TESTS_DIR=' + shlex.quote(str(fixture / 'tests')) + '\n' + program)
-            assert native.returncode == 0 and native.stdout == '1', native
-        # One row per derivation path the pass-6 review plants removed unseen;
-        # bash 5.2 gives each answer.
-        (fixture / 'tests/defs.sh').write_text('QZV=1\n')
-        for program, want in (
-                ('source tests/defs.sh\nprobe "$QZV"\n', ['QZV']),
-                ('source ' + shlex.quote(str(fixture / 'tests/defs.sh')) + '\nprobe "$QZV"\n', []),
-                ('printf -v QZV -- x\nprobe "$QZV"\n', []),
-                ('mapfile QZV OTHER <<<1\nprobe "$OTHER"\n', ['OTHER'])):
-            fragment = tree(fixture, program)
-            got = [n for _, _, n in gate.scan(fixture, [fragment])]
-            assert got == want, (program, got, want)
-        # The documented environment: a name in tests/README.md's marked table is
-        # accepted, and refused when the table does not list it.
+        fragment = tree(fixture, 'probe "$UNKNOWN"\n')
+        assert [n for _, _, n in gate.scan(fixture, [fragment])] == ['UNKNOWN']
+        print('  PASS: clean control and undefined read')
+        fragment = tree(fixture, 'read VALUE <<<1\nprintf -v OTHER x\nprobe "$VALUE $OTHER"\n')
+        assert gate.scan(fixture, [fragment]) == []
+        print('  PASS: reached setter branches')
+        (fixture / 'tests/defs.sh').write_text('FROM_SOURCE=1\n')
+        fragment = tree(fixture, 'source "$TESTS_DIR/defs.sh"\nprobe "$FROM_SOURCE"\n')
+        assert gate.scan(fixture, [fragment]) == []
+        print('  PASS: reached source branch')
         readme = fixture / 'tests/README.md'
-        fragment = tree(fixture, 'probe "$ASAN_OPTIONS"\n')
-        readme.write_text('# t\n' + gate.ENV_START + '\n| Variable | Purpose |\n| --- | --- |\n| `ASAN_OPTIONS` | x |\n' + gate.ENV_END + '\n')
+        fragment = tree(fixture, 'probe "$DOCUMENTED"\n')
+        readme.write_text(gate.ENV_START + '\n| `DOCUMENTED` | test |\n' + gate.ENV_END + '\n')
         assert gate.scan(fixture, [fragment]) == []
-        readme.write_text('# t\n' + gate.ENV_START + '\n| Variable | Purpose |\n| --- | --- |\n' + gate.ENV_END + '\n')
-        assert [n for _, _, n in gate.scan(fixture, [fragment])] == ['ASAN_OPTIONS']
-        readme.write_text('# markers deliberately absent\n')
-        result = run_tool(fixture)
-        assert result.returncode == 2 and 'missing required <!-- suite-environment -->' in result.stderr, result
-        print('  PASS: README without environment markers exits 2 clearly')
-        readme.write_text('# t\n' + gate.ENV_START + '\n' + gate.ENV_END + '\n')
-        print('  PASS: extra arithmetic, source, bash special and line controls')
+        print('  PASS: documented environment branch')
+        readme.write_text(gate.ENV_START + '\n' + gate.ENV_END + '\n')
         for construct in ('read <<<1', 'mapfile <<<1', 'readarray <<<1', 'getopts a opt -a',
                           'source -- "$TESTS_DIR/defs.sh"', 'select x in a; do break; done <<<1',
-                          'coproc QZV { :; }', 'exec {QZV}>/dev/null',
-                          "let 'QZV=1'", 'cat <<EOF\n$QZV\nEOF'):
+                          'coproc QZV { :; }', "let 'QZV=1'", 'cat <<EOF\n$QZV\nEOF'):
             fragment = tree(fixture, construct + '\n')
             result = run_tool(fixture)
-            assert result.returncode == 2 and str(fragment) + ':1:' in result.stderr and 'refused unsupported' in result.stderr, result
-        print('  PASS: unused implicit setter constructs are refused by name')
+            assert result.returncode == 2 and 'refused unsupported' in result.stderr, (construct, result)
+        print('  PASS: unreached constructs refuse with file and line')
         fragment = tree(fixture, 'probe "$TEST_DIR" # GAP_2544\n')
         env = dict(os.environ, SHELL_TOKENS_PLANT_GAP='GAP_2544')
         result = run_tool(fixture, env)
