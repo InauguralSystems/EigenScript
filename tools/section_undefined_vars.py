@@ -48,13 +48,7 @@ def implicit_setters(command, named):
     found = set()
     for reading in builtin_readings(command):
         name, args = reading[0], reading[1:]
-        if name == 'read' and not named:
-            found.add('REPLY')
-        elif name in ('mapfile', 'readarray') and not named:
-            found.add('MAPFILE')
-        elif name == 'getopts':
-            found.add('OPTARG')
-        elif name == 'wait':
+        if name == 'wait':
             found.update(args[i + 1] for i, a in enumerate(args[:-1]) if a == '-p' or (a.startswith('-') and a.endswith('p')))
     return found
 
@@ -62,10 +56,10 @@ def implicit_setters(command, named):
 def documented_environment(root):
     doc = root / 'tests/README.md'
     if not doc.exists():
-        return set()
+        raise ValueError(f'{doc}: missing required {ENV_START} and {ENV_END} markers')
     text = doc.read_text()
     if ENV_START not in text or ENV_END not in text:
-        return set()
+        raise ValueError(f'{doc}: missing required {ENV_START} and {ENV_END} markers')
     table = text.split(ENV_START, 1)[1].split(ENV_END, 1)[0]
     return {m.group(1) for m in re.finditer(r'^\| `([A-Z_][A-Z_0-9]*)` \|', table, re.M)}
 
@@ -106,8 +100,8 @@ class Reader:
             path = pathlib.Path(literal)
             if path.is_absolute():
                 return path
-            return next((p for p in (self.root / 'src' / path, self.root / path,
-                                    self.root / 'tests' / path) if p.is_file()), None)
+            candidate = self.root / 'src' / path
+            return candidate if candidate.is_file() else None
         if len(expansions) == 1 and str(expansions[0]) in ('$TESTS_DIR', '${TESTS_DIR}'):
             return pathlib.Path(unquote(word).replace(str(expansions[0]), str(self.root / 'tests'), 1))
         return None
@@ -141,9 +135,11 @@ class Reader:
                     if i is not None:
                         i += 1
                         if i < len(raw) and unquote(raw[i].text) == '--':
-                            i += 1
+                            raise TokenizerGap(f'{path}:{raw[i].line}: refused unsupported source -- option')
                         source = self.source_path(raw[i].text) if i < len(raw) else None
-                        if source is not None and source.is_file():
+                        if source is None:
+                            continue
+                        if source.is_file():
                             self.edges[path].append((guards, self.resolve(source)))
         walk(path.read_text())
         self.cache[path] = True
@@ -182,13 +178,11 @@ class Reader:
                     if tok.role == 'name' and previous and previous.role == 'reserved' and previous.text in ('for', 'select'):
                         definitions.add(unquote(tok.text))
                     if tok.role == 'reserved' and tok.text == 'select':
-                        definitions.add('REPLY')
+                        raise TokenizerGap(f'{path}:{tok.line}: refused unsupported select/REPLY setter')
                     if tok.kind == 'word' and tok.text == '=~' and tok.role == 'test':
                         definitions.add('BASH_REMATCH')
                     if previous and previous.role == 'reserved' and previous.text == 'coproc':
-                        # bash binds NAME and NAME_PID, or COPROC and COPROC_PID unnamed.
-                        name = unquote(tok.text) if tok.role == 'name' else 'COPROC'
-                        definitions.update((name, name + '_PID'))
+                        raise TokenizerGap(f'{path}:{tok.line}: refused unsupported coproc setter')
                     if tok.kind == 'word' and tok.role != 'delimiter' or tok.kind in ('pattern', 'arith'):
                         expr = str(tok.text[2:-2]) if tok.kind == 'arith' else tok.text
                         refs, sets = variable_effects(expr, arithmetic=tok.kind == 'arith', assignment=tok.start in assignments)
@@ -198,21 +192,31 @@ class Reader:
                         target = next((t for t in tokens if t.start == tok.end or t.role == 'delimiter' and t.start > tok.start), None)
                         expanded = target is not None and unquote(target.text) == target.text
                         if expanded:
-                            refs, sets = variable_effects(tok.heredoc, expanded=True)
-                            definitions.update(sets)
-                            line = base + body[:body.find(tok.heredoc, tok.end)].count('\n') + 1
-                            reads.extend((line + tok.heredoc[:pos].count('\n'), name) for name, pos in refs if UPPER.fullmatch(name))
+                            raise TokenizerGap(f'{path}:{tok.line}: refused unsupported expanded heredoc')
                     previous = tok
-                definitions.update(redirection_fd_names(body, tokens))
+                descriptors = redirection_fd_names(body, tokens)
+                if descriptors:
+                    line = next(t.line for t in tokens if t.kind == 'redir')
+                    raise TokenizerGap(f'{path}:{line}: refused unsupported named file-descriptor setter')
                 for command in simple_commands(tokens):
                     if not any(t.role == 'command' for t in command):
                         definitions.update(pair[0] for t in command if t.role == 'assignment' and (pair := assignment_split(t.text)))
                     named = setter_names(command)
+                    readings = builtin_readings(command)
+                    for reading in readings:
+                        if reading[0] == 'read' and not named:
+                            raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported implicit read/REPLY setter')
+                        if reading[0] in ('mapfile', 'readarray') and not named:
+                            raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported implicit {reading[0]}/MAPFILE setter')
+                        if reading[0] == 'getopts':
+                            raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported getopts/OPTARG setter')
+                        if reading[0] == 'let':
+                            raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported let arithmetic')
                     definitions.update(named)
                     definitions.update(implicit_setters(command, named))
-                for token, refs, sets in implicit_arithmetic_effects(tokens):
-                    definitions.update(sets)
-                    reads.extend((base + token.line + token.text[:pos].count('\n'), name) for name, pos in refs if UPPER.fullmatch(name))
+                arithmetic = next(iter(implicit_arithmetic_effects(tokens)), None)
+                if arithmetic:
+                    raise TokenizerGap(f'{path}:{arithmetic[0].line}: refused unsupported implicit arithmetic builtin')
         self.data_cache[key] = definitions, reads
         return definitions, reads
 

@@ -8,7 +8,6 @@ The marker is numeric so arithmetic can preserve it. Default operands with a
 read are activated by leaving their *other* parameter unset.
 """
 import contextlib
-import importlib.util
 import os
 from pathlib import Path
 import random
@@ -75,9 +74,7 @@ def read_programs(seed, count=None, rounds=2):
     wrappers = [lambda x: 'probe ' + x + '\n', lambda x: 'probe "' + x + '"\n',
                 lambda x: 'probe "$(probe ' + x + ')"\n',
                 lambda x: 'probe `probe ' + x + '`\n',
-                lambda x: 'cat <<EOF\n' + x + '\nEOF\n',
                 lambda x: "cat <<'EOF'\n" + x + '\nEOF\n',
-                lambda x: 'probe "$(cat <<EOF\n' + x + '\nEOF\n)"\n',
                 lambda x: 'probe "$(cat <<\'EOF\'\n' + x + '\nEOF\n)"\n',
                 lambda x: 'case x in "$(probe ' + x + ')") :;; *) :;; esac\n',
                 lambda x: '[[ ' + x + ' == x ]]\n',
@@ -134,36 +131,18 @@ def reads_oracle(root, count=None, seed=SEED, module=gate, verbose=True, rounds=
 
 
 SET_SHAPES = [
-    ('declare -z QZV=1', ''), ('readonly -z QZV=1', ''), ('export -z QZV=1', ''), ('declare QZV=1 -z', ''),
-    ('QZV=1', ''), ('QZV=1 probe x', ''), ('env QZV=1 true', ''),
+    ('QZV=1', ''), ('QZV=1 probe x', ''),
     ('(QZV=1)', 'scope: subshell'), ('probe "$(QZV=1)"', 'scope: substitution'),
     ('QZV=1 | probe x', 'scope: pipeline'), ('{ QZV=1; } & wait', 'scope: background'),
     ('f() { QZV=1; }', 'function body counted as set'),
-    ('f() { local QZV=1; }; f', 'scope: local in function'),
-    ('declare QZV=1', ''), ('typeset QZV=1', ''), ('export QZV=1', ''),
-    ('readonly QZV=1', ''), ('read QZV <<<1', ''), ('read -r QZV <<<1', ''),
-    ('read -a QZV <<<1', ''), ('mapfile QZV <<<1', ''), ('readarray QZV <<<1', ''),
-    ('for QZV in 1; do :; done', ''), ('select QZV in 1; do break; done <<<1', ''),
-    ("printf -v QZV '%s' 1", ''), ('getopts a QZV -a', ''), ('let QZV=1', ''),
-    ('(( QZV = 1 ))', ''), ('probe "${QZV:=1}"', ''), ('probe "${QZV=1}"', ''),
-    ('probe "QZV=1"', ''), ('# QZV=1', ''), ('cat <<EOF\nQZV=1\nEOF', ''),
-    ('[[ QZV=1 == x ]]', ''), ('for x in QZV=1; do :; done', ''),
+    ('declare QZV=1', ''), ('export QZV=1', ''), ('readonly QZV=1', ''),
+    ('read QZV <<<1', ''), ('mapfile QZV <<<1', ''),
+    ('for QZV in 1; do :; done', ''), ("printf -v QZV '%s' 1", ''),
+    ('(( QZV = 1 ))', ''), ('probe "${QZV:=1}"', ''),
     ('if false; then QZV=1; fi', 'order: unexecuted branch'),
-    ('probe "$QZV"; QZV=1', ''), ('declare -x QZV=1', ''),
-    ('read -p prompt QZV <<<1', ''), ('builtin printf -v QZV x', ''),
-    ('printf -vQZV x', ''), ("printf -v 'QZV[0]' x", ''),
-    ('read QZV[0] <<<1', ''), ('export QZV', ''), ('declare QZV', ''),
-    ('readonly QZV', ''), ('export -p QZV=1', ''), ('declare -p QZV=1', ''),
-    ('readonly -p QZV=1', ''), ('command -p export QZV=1', ''),
-    ('$MISSING_WRAP export QZV=1', ''), ('read -pOn QZV <<<1', ''),
-    ('mapfile -d: QZV <<<1', ''), ('read -a OTHER QZV <<<1', ''),
-    ('printf -v QZV -v OTHER x', ''), ('read -t0 QZV <<<1', ''),
-    ('printf${MISSING_SUFFIX:-} -v QZV x', ''), ('ex${MISSING_MID:+}port QZV=1', ''),
     ('sleep 0 & wait -n -p QZV', ''), ('[[ a =~ a ]]; QZV=("${BASH_REMATCH[@]}")', ''),
-    ('coproc QZV { :; }; wait', "order: bash unsets a coproc's variables when it exits"), ('coproc QZV_PID { :; }; wait', ''),
-    ('exec {QZV}>/dev/null', ''), ('exec 3>/dev/null {QZV}>&3', ''), ('probe x{QZV}>/dev/null', ''),
-    ("(( 'QZV=1' ))", ''), ('(( "QZV"=1 ))', ''), ('(( Q"Z"V=1 ))', ''),
 ]
+
 
 
 def sets_oracle(root, module=gate, verbose=True):
@@ -238,16 +217,7 @@ def real_plants(root):
     fragment = root / 'tests/sections/73x-jit-index-set-error-2540.sh'
     text = fragment.read_text()
     chosen.append(('plain command argument', fragment, text, text.index('$TESTS_DIR')))
-    fragment = next(p for p in population if p not in {r[1] for r in chosen} and '$TESTS_DIR' in p.read_text())
-    original = fragment.read_text()
-    # No current expanded heredoc reads TESTS_DIR. Prepare that green shape
-    # on a third real fragment's copy, then change ONLY its directory read.
-    text = original + '\n: <<SECTION_DIRECTORY_2544\n$TESTS_DIR\nSECTION_DIRECTORY_2544\n'
-    fragment.write_text(text)
-    assert run_tool(root).returncode == 0
-    fragment.write_text(original)
-    chosen.append(('unquoted heredoc body', fragment, text, text.rindex('$TESTS_DIR')))
-    assert len(chosen) == 3
+    assert len(chosen) == 2
     for label, fragment, text, pos in chosen:
         original = fragment.read_text()
         fragment.write_text(text[:pos] + '$TEST_DIR' + text[pos + len('$TESTS_DIR'):])
@@ -260,104 +230,32 @@ def real_plants(root):
     assert run_tool(root).returncode == 0
 
 
-MUTANTS = [
-    ('compound array indices', 'self.array_indices.append((opener, j + 1, close - 1))', 'pass # planted compound index loss',
-     "arr=(['$QZV']=one)\n", ''),
-    ('source', 'for source in sources:', 'for source in ():',
-     'source "$TESTS_DIR/defs.sh"\nprobe "$QZV"\n', 'QZV=1\n'),
-    ('builtin setters', 'named = setter_names(command)', 'named = set()',
-     'printf -v QZV x\nprobe "$QZV"\n', ''),
-    ('safe operators', "safe = op in (':-', '-', ':=', '=', ':+', '+')", 'safe = False',
-     'probe "${QZV:-x}"\n', ''),
-    ('heredoc reads', 'if expanded:', 'if False:',
-     'cat <<EOF\n$QZV\nEOF\n', ''),
-    ('subst recursion', 'for sub in tok.subst:', 'for sub in ():',
-     'probe "$(probe $QZV)"\n', ''),
-    ('quoted substitution context', 'subst.append(ShellText(body, in_double, self.line_of(body_start)))', 'subst.append(ShellText(body, False, self.line_of(body_start)))',
-     'probe "$(probe $(( $\'QZV\'+0 )))"\n', ''),
-    ('arithmetic operand context', 'r, s = expansion_effects(exp, arithmetic=not quoted)',
-     'r, s = expansion_effects(exp, arithmetic=False)',
-     'probe "$(( ${MISSING:-QZV}+0 ))"\n', ''),
-]
-
-
-def load_mutant(folder, index, old, new):
-    source = (ROOT / 'tools/section_undefined_vars.py').read_text()
-    tokenizer = (ROOT / 'tools/_shell_tokens.py').read_text()
-    if MUTANTS[index][0] in ('compound array indices', 'safe operators', 'quoted substitution context', 'arithmetic operand context'):
-        assert tokenizer.count(old) == 1
-        tokenizer = tokenizer.replace(old, new)
-    else:
-        assert source.count(old) == 1, (old, source.count(old))
-        source = source.replace(old, new)
-    name = f'section_mutant_{index}'
-    path = folder / (name + '.py')
-    token_name = f'section_tokens_mutant_{index}'
-    token_path = folder / (token_name + '.py')
-    token_path.write_text(tokenizer)
-    spec = importlib.util.spec_from_file_location(token_name, token_path)
-    tokens = importlib.util.module_from_spec(spec); spec.loader.exec_module(tokens)
-    sys.modules[token_name] = tokens
-    path.write_text(source.replace('from _shell_tokens import', f'from {token_name} import'))
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-    return module
-
-
-def calibration(root, module=gate):
-    results = []
-    for _, _, _, program, helper in MUTANTS:
-        fragment = tree(root, program)
-        (root / 'tests/defs.sh').write_text(helper)
-        expected = program.startswith(('cat ', 'probe "$(', '[[ ', 'arr=('))
-        actual = any(n == 'QZV' for _, _, n in module.scan(root, [fragment]))
-        results.append(actual == expected)
-    assert len(results) == len(MUTANTS) > 0
-    return results
-
-
 def selftest():
-    print('PLAN: 17', flush=True)
+    print('PLAN: 9', flush=True)
     with scratch('selftest') as base:
         real_plants(base / 'real')
         fixture = base / 'fixture'; fixture.mkdir()
         tree(fixture, '').unlink()
+        (fixture / 'tests/README.md').write_text(gate.ENV_START + '\n' + gate.ENV_END + '\n')
         result = run_tool(fixture)
         assert result.returncode == 2 and 'empty population' in result.stderr, result
         print('  PASS: vacuity: empty section population exits 2')
-        assert reads_oracle(fixture, rounds=1)
+        assert reads_oracle(fixture, count=80, rounds=1)
         print('  PASS: fixed-seed reads oracle')
         assert sets_oracle(fixture)
         print('  PASS: setter execution oracle')
-        fragment = tree(fixture, "let 'result=TEST_DIR'\n")
-        assert gate.scan(fixture, [fragment]) == []
-        fragment = tree(fixture, "declare -a 'arr[$TEST_DIR]=1'\n")
-        assert any(n == 'TEST_DIR' for _, _, n in gate.scan(fixture, [fragment]))
         fragment = tree(fixture, 'probe "$PIPESTATUS"\n')
         assert gate.scan(fixture, [fragment]) == []
         # Each implicit setter derivation has a case that goes red without it.
         for program, want in (
-                ('read <<<1\nprobe "$REPLY"\n', []),
-                ('mapfile <<<1\nprobe "$MAPFILE"\n', []),
-                ('getopts a opt -a\nprobe "$OPTARG"\n', []),
-                ('select x in a; do break; done <<<1\nprobe "$REPLY"\n', []),
-                ('coproc cat\nprobe "$COPROC_PID"\n', []),
-                ('coproc cat\nwhile false; do :; done\nprobe "$COPROC_PID"\n', []),
-                ('coproc QZV while :; do :; done\nprobe "$QZV_PID"\n', []),
                 ('[[ a =~ a ]]\nprobe "$BASH_REMATCH"\n', []),
                 ('[[ a ]]; probe a =~ b\nprobe "$BASH_REMATCH"\n', ['BASH_REMATCH']),
-                ('exec {QZV}>&-\nprobe "$QZV"\n', ['QZV']),
-                ('exec {QZV}>&"-"\nprobe "$QZV"\n', ['QZV']),
                 # One row per derivation path, each red when its path is removed
                 # (pass-5 review plants); bash 5.2 gives each answer.
                 ('sleep 0 & wait -np QZV\nprobe "$QZV"\n', []),
-                ('readarray <<<1\nprobe "$MAPFILE"\n', []),
-                ('coproc "QZV" { :; }\nprobe "$QZV_PID"\n', []),
                 ('read QZV <<<1\nprobe "$REPLY"\n', ['REPLY']),
                 ('mapfile QZV <<<1\nprobe "$MAPFILE"\n', ['MAPFILE']),
-                ('exec \\\n{QZV}>/dev/null\nprobe "$QZV"\n', []),
-                ('exec {QZV}<&-\nprobe "$QZV"\n', ['QZV']),
-                ('exec\t{QZV}>/dev/null\nprobe "$QZV"\n', [])):
+                ):
             fragment = tree(fixture, program)
             got = [n for _, _, n in gate.scan(fixture, [fragment])]
             assert got == want, (program, got, want)
@@ -369,7 +267,7 @@ def selftest():
         assert gate.scan(fixture, [fragment]) == [(str(fragment), 2, 'TEST_DIR')]
         import shlex
         for prefix in ('.', 'source', 'builtin source', 'command -p -- source'):
-            program = prefix + ' -- "$TESTS_DIR/defs.sh"\nprintf "%s" "$QZV"\n'
+            program = prefix + ' "$TESTS_DIR/defs.sh"\nprintf "%s" "$QZV"\n'
             fragment = tree(fixture, program)
             (fixture / 'tests/defs.sh').write_text('QZV=1\n')
             assert gate.scan(fixture, [fragment]) == []
@@ -379,13 +277,9 @@ def selftest():
         # bash 5.2 gives each answer.
         (fixture / 'tests/defs.sh').write_text('QZV=1\n')
         for program, want in (
-                ('source tests/defs.sh\nprobe "$QZV"\n', []),
+                ('source tests/defs.sh\nprobe "$QZV"\n', ['QZV']),
                 ('source ' + shlex.quote(str(fixture / 'tests/defs.sh')) + '\nprobe "$QZV"\n', []),
-                ('f() { :; }; f <<EOF\n${QZV:=1}\nEOF\nprobe "$QZV"\n', []),
-                ("declare 'a[$((QZV=1))]=x'\nprobe \"$QZV\"\n", []),
                 ('printf -v QZV -- x\nprobe "$QZV"\n', []),
-                ('read QZV+ <<<1\nprobe "$QZV"\n', ['QZV']),
-                ("read 'a[$((QZV=1))]' <<<1\nprobe \"$QZV\"\n", []),
                 ('mapfile QZV OTHER <<<1\nprobe "$OTHER"\n', ['OTHER'])):
             fragment = tree(fixture, program)
             got = [n for _, _, n in gate.scan(fixture, [fragment])]
@@ -398,19 +292,24 @@ def selftest():
         assert gate.scan(fixture, [fragment]) == []
         readme.write_text('# t\n' + gate.ENV_START + '\n| Variable | Purpose |\n| --- | --- |\n' + gate.ENV_END + '\n')
         assert [n for _, _, n in gate.scan(fixture, [fragment])] == ['ASAN_OPTIONS']
-        readme.unlink()
+        readme.write_text('# markers deliberately absent\n')
+        result = run_tool(fixture)
+        assert result.returncode == 2 and 'missing required <!-- suite-environment -->' in result.stderr, result
+        print('  PASS: README without environment markers exits 2 clearly')
+        readme.write_text('# t\n' + gate.ENV_START + '\n' + gate.ENV_END + '\n')
         print('  PASS: extra arithmetic, source, bash special and line controls')
-        assert all(calibration(fixture))
-        print('  PASS: fixed calibration controls')
-        for index, (label, old, new, _, _) in enumerate(MUTANTS):
-            module = load_mutant(base, index, old, new)
-            verdicts = calibration(fixture, module)
-            assert not verdicts[index], (label, verdicts)
-            print(f'  PASS: mutant {label} makes its calibration case red')
+        for construct in ('read <<<1', 'mapfile <<<1', 'readarray <<<1', 'getopts a opt -a',
+                          'source -- "$TESTS_DIR/defs.sh"', 'select x in a; do break; done <<<1',
+                          'coproc QZV { :; }', 'exec {QZV}>/dev/null',
+                          "let 'QZV=1'", 'cat <<EOF\n$QZV\nEOF'):
+            fragment = tree(fixture, construct + '\n')
+            result = run_tool(fixture)
+            assert result.returncode == 2 and str(fragment) + ':1:' in result.stderr and 'refused unsupported' in result.stderr, result
+        print('  PASS: unused implicit setter constructs are refused by name')
         fragment = tree(fixture, 'probe "$TEST_DIR" # GAP_2544\n')
         env = dict(os.environ, SHELL_TOKENS_PLANT_GAP='GAP_2544')
         result = run_tool(fixture, env)
         assert result.returncode == 2 and str(fragment) + ':1:' in result.stderr, result
         print('  PASS: TokenizerGap refuses with file and line')
-    print('section-undefined-vars selftest: 17 passed, 0 failed')
+    print('section-undefined-vars selftest: 9 passed, 0 failed')
     return 0

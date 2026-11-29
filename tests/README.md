@@ -32,11 +32,16 @@ Bash's own variables are derived by the check: from a clean shell (`compgen -v` 
 <!-- /suite-environment -->
 
 `tools/section_undefined_vars.py` checks all sections before execution.
+It models only the shell forms used by the checked fragments. In particular,
+an unnamed `read`, `mapfile`/`readarray`, or `getopts` implicit setter is
+refused with its file, line, and construct instead of being guessed at.
 Order and scope are not modelled: a setter anywhere in the fragment, its source
 closure, or the runner's source closure counts as set everywhere in that fragment.
 Bare names evaluated as arithmetic outside $(( ))/(( )) (including subscripts, parameter offsets, numeric tests, -v/unset operands, integer attributes and let) are not checked.
 Text that a builtin evaluates again when it runs (a quoted subscript given to unset, -v or declare; eval; trap) is not checked.
 Reads are $NAME and ${NAME...} where Bash expands the fragment's words (including operator words),
 plus bare arithmetic names inside $(( )) and (( )).
-It follows literal and `TESTS_DIR`-relative source paths recursively;
-dynamically computed paths are not evaluated.
+It follows `TESTS_DIR`-relative paths and literal paths that resolve from
+`src/`, matching the runner's working directory; other dynamically computed
+paths are not evaluated. Unsupported constructs are refused rather than
+silently counted as a definition or as no read.

@@ -1,1 +1,1 @@
-- Add a tokenizer-backed precheck for undefined uppercase variables in suite fragments, calibrated against bash and planted faults (#2544).
+- Add a tokenizer-backed precheck for undefined uppercase variables in suite fragments; it models the constructs those fragments use and loudly refuses unsupported shell forms (#2544).
