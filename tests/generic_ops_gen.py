@@ -141,6 +141,15 @@ def program(shape):
         s += emit("        ", f'["u {op}", i]', expr)
     return s
 
+CLASSIFIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lsan_classify.sh")
+
+def hard_diagnostic(output):
+    """The suite's shared classifier, at any exit code: UBSan prints
+    `runtime error:` and exits 0 under the suite's ASAN_FLAGS."""
+    c = subprocess.run(["sh", "-c", '. "$1"; lsan_classify "$(cat)"; [ "$?" -eq 1 ]',
+                        "classify", CLASSIFIER], input=output, text=True)
+    return c.returncode == 0
+
 def run(binary, shape, state):
     with tempfile.NamedTemporaryFile("w", suffix=".eigs", delete=False) as f:
         f.write(program(shape)); name = f.name
@@ -150,6 +159,8 @@ def run(binary, shape, state):
         p = subprocess.run([binary, name], env=env, text=True, capture_output=True)
     finally:
         os.unlink(name)
+    if hard_diagnostic(p.stdout + p.stderr):
+        raise SystemExit(f"{shape}/{state}: sanitizer report (exit {p.returncode}): {p.stderr[:2000]}")
     if p.returncode:
         raise SystemExit(f"{shape}/{state}: binary exited {p.returncode}: {p.stderr[-2000:]}")
     return p.stdout
