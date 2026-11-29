@@ -45,6 +45,14 @@
  * route/static/CORS config. */
 __thread Server *eigs_http_active = NULL;
 
+void *ext_http_thread_context(void) {
+    return eigs_http_active;
+}
+
+void ext_http_thread_context_set(void *context) {
+    eigs_http_active = context;
+}
+
 /* Per-request state. Lives in TLS so concurrent connection threads do not
  * trample each other; each handler thread sets these once at the top of
  * handle_request and reads them via the http_request_* builtins. */
@@ -1821,6 +1829,13 @@ static int shared_find(Server *s, const char *key) {
     return -1;
 }
 
+static Server *shared_server_or_raise(const char *name) {
+    Server *s = eigs_http_active;
+    if (!s)
+        rt_error(EK_VALUE, 0, "%s: no active HTTP server shared store", name);
+    return s;
+}
+
 Value* builtin_shared_set(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "shared_set");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
@@ -1828,7 +1843,7 @@ Value* builtin_shared_set(Value *arg) {
     Value *key_v = list_get_view(arg, 0, &(EigsView){{0}});
     Value *val = list_get_view(arg, 1, &(EigsView){{0}});
     ARG_GUARD(key_v->type != VAL_STR, "shared_set", "a string key", make_null());
-    Server *s = eigs_http_active;
+    Server *s = shared_server_or_raise("shared_set");
     if (!s) return make_null();
 
     /* NULL on every encoder refusal, including N13 non-finite numbers.
@@ -1884,7 +1899,7 @@ Value* builtin_shared_incr(Value *arg) {
     Value *delta_v = list_get_view(arg, 1, &(EigsView){{0}});
     ARG_GUARD(key_v->type != VAL_STR, "shared_incr", "a string key", make_null());
     ARG_GUARD(!val_is_number(delta_v), "shared_incr", "a number delta", make_null());
-    Server *s = eigs_http_active;
+    Server *s = shared_server_or_raise("shared_incr");
     if (!s) return make_null();
 
     EigsNum delta = eigs_number_arg(delta_v, __func__);
@@ -1968,7 +1983,7 @@ Value* builtin_shared_incr(Value *arg) {
 
 Value* builtin_shared_get(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_get", "a string key", make_null());
-    Server *s = eigs_http_active;
+    Server *s = shared_server_or_raise("shared_get");
     if (!s) return make_null();
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, arg->data.str);
@@ -1983,8 +1998,8 @@ Value* builtin_shared_get(Value *arg) {
 
 Value* builtin_shared_has(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_has", "a string key", make_bool(0));
-    Server *s = eigs_http_active;
-    if (!s) return make_bool(0);  /* fs:ANSWER 0 means "key not present" -- the same value line 739 returns when shared_find misses; with no active server there is no shared store, so nothing is present */
+    Server *s = shared_server_or_raise("shared_has");
+    if (!s) return make_bool(0);
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, arg->data.str);
     pthread_mutex_unlock(&s->shared_mu);
@@ -1993,8 +2008,8 @@ Value* builtin_shared_has(Value *arg) {
 
 Value* builtin_shared_delete(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_delete", "a string key", make_int(0));
-    Server *s = eigs_http_active;
-    if (!s) return make_int(0);  /* fs:ANSWER 0 means "nothing removed" -- the same value line 761 returns via `removed` when the key is absent */
+    Server *s = shared_server_or_raise("shared_delete");
+    if (!s) return make_int(0);
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, arg->data.str);
     int removed = 0;
@@ -2015,7 +2030,7 @@ Value* builtin_shared_delete(Value *arg) {
 
 Value* builtin_shared_keys(Value *arg) {
     (void)arg;
-    Server *s = eigs_http_active;
+    Server *s = shared_server_or_raise("shared_keys");
     Value *list = make_list(8);
     if (!s) return list;
     pthread_mutex_lock(&s->shared_mu);
@@ -2028,8 +2043,8 @@ Value* builtin_shared_keys(Value *arg) {
 
 Value* builtin_shared_size(Value *arg) {
     (void)arg;
-    Server *s = eigs_http_active;
-    if (!s) return make_int(0);  /* fs:ANSWER 0 is the store's key count, the same quantity line 784 returns; with no active server the store is empty */
+    Server *s = shared_server_or_raise("shared_size");
+    if (!s) return make_int(0);
     pthread_mutex_lock(&s->shared_mu);
     int n = s->shared_count;
     pthread_mutex_unlock(&s->shared_mu);
@@ -2038,7 +2053,7 @@ Value* builtin_shared_size(Value *arg) {
 
 Value* builtin_shared_clear(Value *arg) {
     (void)arg;
-    Server *s = eigs_http_active;
+    Server *s = shared_server_or_raise("shared_clear");
     if (!s) return make_null();
     pthread_mutex_lock(&s->shared_mu);
     for (int i = 0; i < s->shared_count; i++) {

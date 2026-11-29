@@ -4581,6 +4581,7 @@ typedef struct EigsThreadHandle {
     int fn_arg_count;
     Env *parent_env;
     EigsState *parent_state;  /* state the spawning thread is attached to */
+    void *http_context;       /* opaque ext_http TLS inherited by spawn */
     EigsExitScope *exit_scope; /* owned snapshot BEFORE pthread_create */
     struct TraceSpawnBinding *trace_binding; /* owned, reserved before launch */
     struct EigsThreadHandle *deferred_next;
@@ -4604,6 +4605,9 @@ static void *thread_entry(void *arg) {
      * performs the required thread initialization, so the legacy call site
      * has moved into the lifecycle. */
     eigs_thread_attach(h->parent_state);
+#if EIGENSCRIPT_EXT_HTTP
+    ext_http_thread_context_set(h->http_context);
+#endif
     trace_spawn_attach(h->trace_binding);
     eigs_thread_set_exit_scope(h->exit_scope);
     eigs_current->is_spawn_worker = 1;
@@ -4723,6 +4727,9 @@ static void *thread_entry(void *arg) {
     /* An uncaught throw on this thread leaves its structured payload in
      * thread-local storage; release it before the thread exits. */
     eigs_clear_error_value();
+#if EIGENSCRIPT_EXT_HTTP
+    ext_http_thread_context_set(NULL);
+#endif
     /* Detach from the state and clear TLS. The
      * cycle collector resumes when the last worker is JOINED and the joiner
      * is the only attached thread (spawn_mt_maybe_clear, #1147), or at the
@@ -4832,6 +4839,11 @@ Value* builtin_spawn(Value *arg) {
     h->fn_arg_count = fn_arg_count;
     h->parent_env = g_global_env;
     h->parent_state = eigs_current_state();
+#if EIGENSCRIPT_EXT_HTTP
+    h->http_context = ext_http_thread_context();
+#else
+    h->http_context = NULL;
+#endif
     h->exit_scope = eigs_current->exit_scope;
     eigs_exit_scope_retain(h->exit_scope);
     h->deferred_next = NULL;

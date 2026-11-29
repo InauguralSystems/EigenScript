@@ -1,0 +1,1 @@
+- Threads made by `spawn` now inherit their parent's HTTP shared store; callers without an active server must handle the resulting `value` error instead of an empty-store answer (#2380).

@@ -1160,6 +1160,11 @@ server down with it. Total bytes are bounded by
 `EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB); over-cap writes return
 `null` without mutating.
 
+The server's main thread, request threads, cooperative `task_spawn` tasks,
+and OS threads made by `spawn` all reach the same store. A spawned OS thread
+inherits the store reached by the thread that spawned it, including when a
+route starts the thread and returns without joining it.
+
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `shared_set` | `shared_set of [key, value]` | Store `value` (JSON-encoded). Returns `null` if over byte cap. |

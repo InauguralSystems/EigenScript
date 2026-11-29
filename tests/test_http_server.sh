@@ -53,6 +53,35 @@ else
     fail "HS00 shared-store argument guards" "rc=$SHARED_GUARD_RC output: $SHARED_GUARD_OUT"
 fi
 
+# #2380: spawn inherits the active server even outside a request thread.  This
+# single program exercises every shared-store builtin; before the fix the
+# worker row was [null,false,0,[],null,null,0,null] and the parent still held k.
+SPAWN_SHARED_CASE=$(mktemp /tmp/eigs_http_spawn_shared_XXXXXX.eigs)
+cat > "$SPAWN_SHARED_CASE" <<'EIGS'
+shared_set of ["k", "v"]
+define child() as:
+    out is []
+    append of [out, shared_get of "k"]
+    append of [out, shared_has of "k"]
+    append of [out, shared_size of null]
+    append of [out, shared_keys of null]
+    append of [out, shared_set of ["t", 1]]
+    append of [out, shared_incr of ["n", 1]]
+    append of [out, shared_delete of "k"]
+    append of [out, shared_clear of null]
+    return (json_encode of out)
+print of (thread_join of (spawn of child))
+print of (json_encode of [shared_get of "k", shared_has of "k", shared_size of null, shared_keys of null])
+EIGS
+SPAWN_SHARED_OUT=$("$EIGS" "$SPAWN_SHARED_CASE" 2>&1); SPAWN_SHARED_RC=$?
+rm -f "$SPAWN_SHARED_CASE"
+if [ "$SPAWN_SHARED_RC" = 0 ] &&
+   [ "$SPAWN_SHARED_OUT" = $'["v",true,1,["k"],null,1,1,null]\n[null,false,0,[]]' ]; then
+    ok "HS00a all eight shared-store builtins operate from a spawned thread"
+else
+    fail "HS00a spawned-thread shared store" "rc=$SPAWN_SHARED_RC output: $SPAWN_SHARED_OUT"
+fi
+
 if ! command -v curl >/dev/null 2>&1; then
     if [ "${1:-}" = --strict-shape ]; then
         echo 'FAIL: ordinary HTTP shape context requires curl'
@@ -233,6 +262,13 @@ r_sclr  is http_route of ["GET", "/sclr",  "code", "shared_clear of null\nshared
 r_sbig  is http_route of ["GET", "/sbig",  "code", "shared_clear of null\ns is \"x\"\ni is 0\nloop while i < 13:\n  s is s + s\n  i is i + 1\nshared_set of [\"big\", s]\nshared_has of \"big\""]
 # Atomic increment: single-lock RMW. Returns the new value.
 r_sinc  is http_route of ["GET", "/sinc",  "code", "shared_incr of [\"counter\", 1]"]
+# A joined spawn reads its route's value and publishes another one.
+r_spjoin is http_route of ["GET", "/spjoin", "code", "shared_set of [\"route-key\", \"route-value\"]\ndefine w() as:\n    seen is shared_get of \"route-key\"\n    shared_set of [\"joined-write\", \"from-worker\"]\n    return seen\nh is spawn of w\njson_encode of [thread_join of h, shared_get of \"joined-write\"]"]
+# The response does not join this worker; a later request observes its write.
+r_spdetach is http_route of ["GET", "/spdetach", "code", "shared_delete of \"detached-write\"\ndefine w() as:\n    shared_set of [\"detached-write\", \"later\"]\n    return null\nh is spawn of w\n\"started\""]
+r_spread is http_route of ["GET", "/spread", "code", "shared_get of \"detached-write\""]
+# Sixteen workers contend on one atomic counter 1,000 times apiece.
+r_spstress is http_route of ["GET", "/spstress", "code", "shared_set of [\"spawn-n\", 0]\ndefine add(worker_id) as:\n    local j is 0\n    loop while j < 1000:\n        shared_incr of [\"spawn-n\", 1]\n        j is j + 1\n    return worker_id\nhs is []\ni is 0\nloop while i < 16:\n    append of [hs, spawn of [add, i]]\n    i is i + 1\ni is 0\nloop while i < 16:\n    thread_join of hs[i]\n    i is i + 1\nshared_get of \"spawn-n\""]
 # Source-based auth: the test drives this via /asetup, /aallow, /adeny.
 # /asetup writes require_auth as a script that just reads auth_msg —
 # empty allows, anything else becomes the 401 body.
@@ -547,6 +583,34 @@ if [ "$RESP" = "hello" ]; then
     ok "HS17 shared_set/get round-trips a string across worker states"
 else
     fail "HS17 shared store string round-trip" "got '$RESP'"
+fi
+
+# ---- Shared-store inheritance by joined and detached spawn workers ----
+RESP=$(curl -s --max-time 5 "http://127.0.0.1:$PORT/spjoin")
+if [ "$RESP" = '["route-value","from-worker"]' ]; then
+    ok "HS17a a route's joined spawn reads and writes the same shared store"
+else
+    fail "HS17a joined route spawn shared store" "got '$RESP'"
+fi
+
+curl -s --max-time 5 "http://127.0.0.1:$PORT/spdetach" > /dev/null
+RESP=
+for i in $(seq 1 50); do
+    RESP=$(curl -s --max-time 2 "http://127.0.0.1:$PORT/spread")
+    [ "$RESP" = later ] && break
+    sleep 0.02
+done
+if [ "$RESP" = later ]; then
+    ok "HS17b a later request reads a detached spawn's shared-store write"
+else
+    fail "HS17b detached route spawn shared store" "got '$RESP'"
+fi
+
+RESP=$(curl -s --max-time 15 "http://127.0.0.1:$PORT/spstress")
+if [ "$RESP" = 16000 ]; then
+    ok "HS17c sixteen spawned threads atomically increment to 16000"
+else
+    fail "HS17c spawned shared_incr stress" "got '$RESP'"
 fi
 
 # ---- Shared-store: dict round-trip (set in one worker, get in next) ----
