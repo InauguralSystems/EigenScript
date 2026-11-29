@@ -1042,12 +1042,13 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b);
 
 /* The == / != opcodes' slow path (GENERIC_CMP's equality arms only), out of
  * line: inline in GENERIC_CMP it made vm_run_ex spill on every opcode (+21
- * instructions per trip of an empty loop, #2512 round 5). main's route: a
- * string pair compares bytes, and every other pair goes straight to
+ * instructions per trip of an empty loop, #2512 round 5). Exact and float
+ * numbers compare here; every other pair, strings included, goes to
  * values_equal_op, the function main's EQ/NE called. A number test or a null
  * test in front of it cost bool == 61 and dict == 148 instructions per
  * operation (#2512 round 6). */
-/* Consumes a and b (the stack's references). */
+/* Borrows a and b: the caller keeps and releases its references
+ * (vm_cmp_rest does, after the call). */
 static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
                                                             EigsSlot a, EigsSlot b) {
     int64_t ai, bi;
@@ -4078,7 +4079,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 /* Fast paths as on main c35118f9: two SMIs (immediates, nothing to release)
  * and two doubles (C's comparison is IEEE: NaN is unequal and unordered).
  * The double test is false for an int, so a mixed or boxed-int pair, a string
- * pair and every error go to the shared out-of-line functions below.
+ * pair and every error go to the shared out-of-line functions above.
  * Equality was 10-12% slower with the generic int test (which also reads a
  * heap box) plus two releases here. */
 #define GENERIC_CMP(NAME, PUBLIC_OP, TEST, RAW_BITS, ORDERED) \
