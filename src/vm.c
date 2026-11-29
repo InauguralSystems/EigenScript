@@ -3180,6 +3180,17 @@ static Value *vm_take_error_value(void) {
     return d;
 }
 
+/* The catch path's error take (#2538). A caught error is consumed, so the
+ * sandbox error latch, which keeps ONE C call's first diagnostic after a
+ * refused allocation, is cleared here; a caught refusal stays on its own
+ * run-level record (g_sandbox_refusal). Out of line and cold on purpose:
+ * CHECK_ERROR is expanded throughout vm_run_ex, and the same two lines
+ * inlined there cost bench_idxset +1.4% Ir on the JIT tier. */
+static __attribute__((noinline, cold)) Value *vm_catch_take_error(void) {
+    if (g_sandbox_active) g_sandbox_error_latched = 0;
+    return vm_take_error_value();
+}
+
 /* Live source line for error stamping — rt_error uses this when a raise
  * site (a builtin) has no line of its own. 0 when no VM is running. */
 int vm_current_line(void) {
@@ -3527,10 +3538,6 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
             vm_error_flush_pending(chunk, ip);   /* #407: uncaught print + caret */ \
             if (frame->try_count > 0 && !g_exit_requested) { \
                 g_has_error = 0; \
-                /* #2538: a caught error is consumed; the sandbox latch keeps \
-                 * one C call's first diagnostic, not the run's. A caught \
-                 * refusal stays on its own record (g_sandbox_refusal). */ \
-                if (g_sandbox_active) g_sandbox_error_latched = 0; \
                 g_try_depth--; \
                 frame->try_count--; \
                 uint8_t *_catch_ip = frame->try_handlers[frame->try_count].catch_ip; \
@@ -3550,7 +3557,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
                     frame->env = _parent; \
                     env_decref(_inner); \
                 } \
-                vm_push(vm_take_error_value()); \
+                vm_push(vm_catch_take_error()); \
                 ip = _catch_ip; \
             } else if (g_exit_requested || !vm_handler_in_range(base_frame)) { \
                 /* Uncaught: no try anywhere in this vm_run's frames. Stop \
