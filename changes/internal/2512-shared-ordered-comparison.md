@@ -1,0 +1,1 @@
+- Share ordered comparison semantics between VM slow paths and embedding exports (#2512).

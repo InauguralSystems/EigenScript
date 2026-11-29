@@ -1040,7 +1040,7 @@ static int vm_number_compare(EigsSlot a, EigsSlot b, int *out) {
 
 EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b);
 
-/* The == / != opcodes' slow path (GENERIC_CMP's unordered arms only), out of
+/* The == / != opcodes' slow path (GENERIC_CMP's equality arms only), out of
  * line: inline in GENERIC_CMP it made vm_run_ex spill on every opcode (+21
  * instructions per trip of an empty loop, #2512 round 5). main's route: a
  * string pair compares bytes, and every other pair goes straight to
@@ -1068,6 +1068,48 @@ static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
     int eq = values_equal_op(av, bv, op == EIGS_OP_EQ ? "==" : "!=");
     val_decref(av); val_decref(bv);
     return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
+}
+
+/* The one slow path for ordered operators.  The export and every ordered
+ * GENERIC_CMP pair other than its two-SMI and two-double fast paths come
+ * here.  It borrows both operands. */
+static const char *slot_type_name(EigsSlot s);
+static int op_line(void);
+
+static __attribute__((noinline)) EigsSlot ordered_comparison(EigsOperator op,
+                                                              EigsSlot a, EigsSlot b) {
+    static const char *names[] = {"<", "<=", ">", ">="};
+    int64_t ai = 0, bi = 0;
+    double ad = 0.0, bd = 0.0;
+    int ia = slot_int_value(a, &ai), ib = slot_int_value(b, &bi);
+    int na = ia || slot_f64_value(a, &ad), nb = ib || slot_f64_value(b, &bd);
+    int cmp = 0, ok;
+    if (slot_is_ptr(a) && slot_is_ptr(b) &&
+        slot_as_ptr(a)->type == VAL_STR && slot_as_ptr(b)->type == VAL_STR) {
+        int raw = strcmp(slot_as_ptr(a)->data.str ? slot_as_ptr(a)->data.str : "",
+                         slot_as_ptr(b)->data.str ? slot_as_ptr(b)->data.str : "");
+        cmp = (raw > 0) - (raw < 0);
+        ok = 1;
+    } else {
+        ok = vm_number_compare(a, b, &cmp);
+        if (!ok && na && nb) {
+            if (ia) ad = (double)ai;
+            if (ib) bd = (double)bi;
+            cmp = (ad > bd) - (ad < bd);
+            if (isnan(ad) || isnan(bd)) cmp = 2;
+            ok = 1;
+        }
+    }
+    if (!ok) {
+        rt_error(EK_TYPE, op_line(), "cannot compare %s and %s with '%s'",
+                 slot_type_name(a), slot_type_name(b), names[op - EIGS_OP_LT]);
+        return slot_false();
+    }
+    if (cmp == 2) return slot_false();
+    if (op == EIGS_OP_LT) return slot_from_bool(cmp < 0);
+    if (op == EIGS_OP_LE) return slot_from_bool(cmp <= 0);
+    if (op == EIGS_OP_GT) return slot_from_bool(cmp > 0);
+    return slot_from_bool(cmp >= 0);
 }
 
 /* Adopts the stack's references. */
@@ -1115,16 +1157,6 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
     }
     /* Keep the overwhelmingly common string-add path ahead of numeric
      * decoding. */
-    if (op >= EIGS_OP_LT && op <= EIGS_OP_GE && slot_is_ptr(a) && slot_is_ptr(b) &&
-        slot_as_ptr(a)->type == VAL_STR && slot_as_ptr(b)->type == VAL_STR) {
-        int raw = strcmp(slot_as_ptr(a)->data.str ? slot_as_ptr(a)->data.str : "",
-                         slot_as_ptr(b)->data.str ? slot_as_ptr(b)->data.str : "");
-        int cmp = (raw > 0) - (raw < 0);
-        if (op == EIGS_OP_LT) return slot_from_bool(cmp < 0);
-        if (op == EIGS_OP_LE) return slot_from_bool(cmp <= 0);
-        if (op == EIGS_OP_GT) return slot_from_bool(cmp > 0);
-        return slot_from_bool(cmp >= 0);
-    }
     if (op == EIGS_OP_ADD && slot_is_ptr(a) && slot_is_ptr(b) &&
         slot_as_ptr(a)->type == VAL_STR && slot_as_ptr(b)->type == VAL_STR) {
         Value *av = slot_as_ptr(a), *bv = slot_as_ptr(b);
@@ -1136,6 +1168,10 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
         memcpy(s, av->data.str, la); memcpy(s + la, bv->data.str, lb); s[la + lb] = 0;
         return slot_from_value(make_str_owned_len(s, la + lb));
     }
+    /* Ordered operators have no export-side test or decode in front of their
+     * one shared slow comparison. */
+    if (op >= EIGS_OP_LT && op <= EIGS_OP_GE)
+        return ordered_comparison(op, a, b);
     ia = slot_int_value(a, &ai); ib = slot_int_value(b, &bi);
     na = ia || slot_f64_value(a, &ad); nb = ib || slot_f64_value(b, &bd);
     if (ia) ad = (double)ai;
@@ -1143,29 +1179,6 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
     /* == and != serve every kind using phase2 equality (including mixed numbers). */
     if (op == EIGS_OP_EQ || op == EIGS_OP_NE) {
         return generic_equality(op, a, b);
-    }
-    /* Ordered comparisons serve numbers/strings; phase2 N2 defines mixed promotion and NaN. */
-    if (op >= EIGS_OP_LT && op <= EIGS_OP_GE) {
-        static const char *names[] = {"<", "<=", ">", ">="};
-        int cmp = 0, ok = vm_number_compare(a, b, &cmp);
-        if (!ok && na && nb) { cmp = (ad > bd) - (ad < bd); if (isnan(ad) || isnan(bd)) cmp = 2; ok = 1; }
-        if (!ok && slot_is_ptr(a) && slot_is_ptr(b) &&
-            slot_as_ptr(a)->type == VAL_STR && slot_as_ptr(b)->type == VAL_STR) {
-            int raw = strcmp(slot_as_ptr(a)->data.str ? slot_as_ptr(a)->data.str : "",
-                             slot_as_ptr(b)->data.str ? slot_as_ptr(b)->data.str : "");
-            cmp = (raw > 0) - (raw < 0);
-            ok = 1;
-        }
-        if (!ok) {
-            rt_error(EK_TYPE, op_line(), "cannot compare %s and %s with '%s'",
-                     slot_type_name(a), slot_type_name(b), names[op - EIGS_OP_LT]);
-            return slot_false();
-        }
-        if (cmp == 2) return slot_false();
-        if (op == EIGS_OP_LT) return slot_from_bool(cmp < 0);
-        if (op == EIGS_OP_LE) return slot_from_bool(cmp <= 0);
-        if (op == EIGS_OP_GT) return slot_from_bool(cmp > 0);
-        return slot_from_bool(cmp >= 0);
     }
     /* + concatenates two strings; the phase2 non-number rule rejects other kinds. */
     /* Arithmetic on non-numbers reports the operator-specific phase2 type error. */
@@ -4065,7 +4078,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 /* Fast paths as on main c35118f9: two SMIs (immediates, nothing to release)
  * and two doubles (C's comparison is IEEE: NaN is unequal and unordered).
  * The double test is false for an int, so a mixed or boxed-int pair, a string
- * pair and every error go to the exported operation through vm_cmp_rest.
+ * pair and every error go to the shared out-of-line functions below.
  * Equality was 10-12% slower with the generic int test (which also reads a
  * heap box) plus two releases here. */
 #define GENERIC_CMP(NAME, PUBLIC_OP, TEST, RAW_BITS, ORDERED) \
@@ -4078,21 +4091,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         if (__builtin_expect(slot_f64_value(_a, &_ad) & slot_f64_value(_b, &_bd), 1)) { \
             slot_decref(_a); slot_decref(_b); g_vm.stack[g_vm.sp - 2] = slot_from_bool(_ad TEST _bd); \
             g_vm.sp--; DISPATCH(); } \
-        if (ORDERED) { /* main's NUM_CMP order: strings, then exact mixed numbers, inline */ \
-            if (slot_is_ptr(_a) && slot_is_ptr(_b) && slot_as_ptr(_a)->type == VAL_STR && \
-                slot_as_ptr(_b)->type == VAL_STR) { \
-                int _c = strcmp(slot_as_ptr(_a)->data.str ? slot_as_ptr(_a)->data.str : "", \
-                                slot_as_ptr(_b)->data.str ? slot_as_ptr(_b)->data.str : ""); \
-                slot_decref(_a); slot_decref(_b); g_vm.stack[g_vm.sp - 2] = slot_from_bool(_c TEST 0); \
-                g_vm.sp--; DISPATCH(); } \
-            int _cmp; \
-            if (vm_number_compare(_a, _b, &_cmp)) { \
-                int _yes = _cmp != 2 && (_cmp TEST 0); \
-                slot_decref(_a); slot_decref(_b); g_vm.stack[g_vm.sp - 2] = slot_from_bool(_yes); \
-                g_vm.sp--; DISPATCH(); } \
-        } \
         EigsSlot _r; \
-        if (ORDERED) { _r = eigs_op_binary((PUBLIC_OP), _a, _b); slot_decref(_a); slot_decref(_b); } \
+        if (ORDERED) { _r = ordered_comparison((PUBLIC_OP), _a, _b); slot_decref(_a); slot_decref(_b); } \
         else _r = vm_cmp_rest((PUBLIC_OP), _a, _b); /* consumes both */ \
         g_vm.stack[g_vm.sp - 2] = _r; g_vm.sp--; DISPATCH(); }
 /* An SMI's encoding is canonical, so == and != compare the raw bits (as on

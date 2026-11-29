@@ -16,14 +16,18 @@
 # VM-path integer overflow, and strict-1 NaN (program 4 each); export-path
 # integer overflow (C 6); shared equality exact branch (all 10), float fallback
 # (C 6), and values_equal_op bool tail (program 4); count and C-build plants
-# (section FAIL). Inputs are respectively the applicable members or pairs of P.
+# (section FAIL); ordered string byte order (program 4), unordered ordered
+# comparisons (all 10), leaf float + (program 4), and shared exact-number
+# ordering (all 10). Inputs are respectively the applicable members or pairs
+# of P. These are closed rows 1--24 (including 16a/b and 18a/b/c).
 #
 # Not claimed: values/sizes/nesting outside P (including negative distinct-int
 # pairs with one double value); the VM small-int ~ arm (program rows do not
 # reach it); non-make suite lanes; independence where C rows compare shared
 # code with itself; NaN sign/payload; whether C "OSR" compiles; direct-export
-# error line, math_flags, invalid op, or post-error value; leaf-tier answers;
-# and speed (the bench gate holds it).
+# error line, math_flags, invalid op, or post-error value; leaf evaluation
+# outside function-shape float +, - and * (row 23 plants + alone); and speed
+# (the bench gate holds it).
 echo "[70g1] Generic operator exports (#2512)"
 . "$TESTS_DIR/suite_variant.sh"
 variant=$(suite_binary_variant)

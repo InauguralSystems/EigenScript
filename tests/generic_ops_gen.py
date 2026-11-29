@@ -41,6 +41,10 @@ plant):
 18c. ``values_equal_op`` bool tail (bool pairs; program 4)
 19. the examined count is checked (section FAIL)
 20. a C build failure is red (section FAIL)
+21. shared ordered string byte order (string pairs; program 4)
+22. unordered ordered comparisons are false (int/NaN and float/NaN; all 10)
+23. leaf evaluator float ``+`` (float pairs in function shape; program 4)
+24. shared exact-number ordering (mixed/exact pairs and C SMIs; all 10)
 
 Not claimed:
 - Any value, size or nesting not in P: strings other than "", a, abc, b, 1;
@@ -56,7 +60,8 @@ Not claimed:
 - Whether the C rows' OSR tier compiles (its expression has no loop).
 - The direct export's error line, math_flags, an invalid op number, and the
   value returned after an error.
-- Leaf-tier answers.
+- The leaf evaluator outside function-shape float ``+``, ``-`` and ``*``;
+  row 23 plants ``+`` alone.
 - Speed (the bench gate holds it).
 
 The compressed answers are executable output from main c35118f9, not a table
