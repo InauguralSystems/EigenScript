@@ -42,6 +42,19 @@ assert_eq of [answers of ["stats.correlation", (u) => stats.correlation of [big,
 # A mean that needs the exact sum keeps it: 2^53+1 and 1 sum exactly to 2^53+2.
 assert_eq of [stats.stats_mean of [9007199254740993, 1], 4503599627370497.0, "an exact int sum below 2^62 is kept"]
 
+# The sum stays exact until an addition would actually overflow: INT64_MIN
+# does not raise (abs of INT64_MIN would), and a sum that cancels back into
+# range keeps its exact value (Codex review of #2599).
+int_min is (0 - 9223372036854775807) - 1
+assert_eq of [answers of ["stats_mean with INT64_MIN", (u) => stats.stats_mean of [int_min, 0]], -4611686018427387904.0,
+              "stats_mean of [INT64_MIN, 0] is -2^62"]
+assert_eq of [answers of ["median with INT64_MIN", (u) => stats.median of [int_min, 0]], -4611686018427387904.0,
+              "median of [INT64_MIN, 0] is -2^62"]
+assert_eq of [stats.stats_mean of [4611686018427387905, -4611686018427387904], 0.5,
+              "a sum of ints past 2^62 that cancels stays exact"]
+assert_eq of [stats.median of [4611686018427387905, -4611686018427387904], 0.5,
+              "the even-length median of the same pair stays exact"]
+
 # stats_sum is exact int arithmetic and still raises on overflow.
 sum_raised is false
 try:

@@ -26,21 +26,24 @@ define count(vals) as:
 
 # _real_sum: the sum behind the real-valued statistics (mean, variance,
 # covariance, describe), which must not raise where the builtin `mean` answers
-# (#2497). It adds exactly, as stats_sum does, while neither the running total
-# nor the next value reaches 2^62 in magnitude -- so no int add can overflow --
-# and continues in floats from the first step that could. stats_sum itself stays
-# exact int arithmetic and raises on overflow.
+# (#2497). It adds exactly, as stats_sum does, until the next addition would
+# overflow int64, and continues in floats from that step. The test compares
+# against the int64 bounds directly (no `abs`, which refuses INT64_MIN), so a
+# sum that cancels back into range stays exact. stats_sum itself stays exact
+# int arithmetic and raises on overflow.
 define _real_sum(vals) as:
-    total is 0
-    exact is true
+    local int_max is 9223372036854775807
+    local int_min is (0 - int_max) - 1
+    local total is 0
+    local exact is true
     for i in range of (len of vals):
-        v is vals[i]
+        local v is vals[i]
         if exact:
-            if (abs of total) < 4611686018427387904 and (abs of v) < 4611686018427387904:
-                total is total + v
-            else:
+            if (v > 0 and total > int_max - v) or (v < 0 and total < int_min - v):
                 exact is false
                 total is total * 1.0 + v * 1.0
+            else:
+                total is total + v
         else:
             total is total + v * 1.0
     return total
