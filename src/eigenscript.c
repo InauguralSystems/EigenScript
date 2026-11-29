@@ -215,9 +215,9 @@ void rt_error(ErrKind kind, int line, const char *fmt, ...) {
                  "%s", tmp);
     }
     /* A sandboxed producer may keep working in the same C call after a
-     * refused allocation. Keep that run's first diagnostic stable across
-     * every later rt_error, while leaving ordinary non-sandbox errors with
-     * their existing last-write behavior. */
+     * refused allocation. Keep that call's first diagnostic stable across
+     * every later rt_error until a catch consumes it (#2538), while leaving
+     * ordinary non-sandbox errors with their existing last-write behavior. */
     if (eigs_current && g_sandbox_active && g_sandbox_error_latched) {
         g_has_error = 1;
         return;
