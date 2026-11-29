@@ -3,7 +3,7 @@
 
 Order and scope are not modelled: a setter anywhere in the fragment, its source
 closure, or the runner's source closure counts as set everywhere in that fragment.
-Bare arithmetic constructs and shell features absent from the real suite population are not interpreted: constructs that can implicitly set variables, expanded here-documents, and source options are refused with TokenizerGap.
+Bare names inside `$(( ))` and `(( ))` are reads. Shell features absent from the real suite population are not interpreted: constructs that can implicitly set variables, expanded here-documents, and source options are refused with TokenizerGap.
 Reads are literal $NAME and ${NAME...} expansions in the reached suite syntax; safe default/alternate operands do not make the guarded name a required input.
 Shell syntax belongs to _shell_tokens; this consumer uses token roles and APIs.
 The documented environment contract is ONLY tests/README.md's marked table.
@@ -35,13 +35,37 @@ _SETTERS = frozenset({'read', 'readarray', 'mapfile', 'printf', 'getopts', 'wait
 _REFUSED = frozenset({'select', 'coproc', 'let'})
 
 
+def arithmetic_spans(text):
+    """(start, end) of the body of each $(( ... )) in a word, by paren depth.
+    An unbalanced one is refused: a read inside it would otherwise be lost."""
+    spans, i = [], text.find('$((')
+    while i >= 0:
+        depth, j = 2, i + 3
+        while j < len(text) and depth:
+            depth += {'(': 1, ')': -1}.get(text[j], 0)
+            j += 1
+        if depth:
+            raise TokenizerGap(f'unbalanced $(( in {text!r}')
+        spans.append((i + 3, j - 2))
+        i = text.find('$((', j)
+    return spans
+
+
+def _arith_reads(text, offset=0):
+    return [(m.group(1), offset + m.start()) for m in _ARITH.finditer(text)
+            if not text[:m.start()].rstrip().endswith(('$', '${'))]
+
+
 def word_effects(text, arithmetic=False):
     """The expansion subset used by the real suite tree; refuse elsewhere."""
     reads = [(m.group(1) or m.group(2), m.start()) for m in _REF.finditer(text)
              if not (m.group(1) and text[m.end():].startswith((':-', ':=', ':+', '-', '=', '+')))]
     if arithmetic:
-        reads.extend((m.group(1), m.start()) for m in _ARITH.finditer(text)
-                     if not text[:m.start()].rstrip().endswith(('$', '${')))
+        reads.extend(_arith_reads(text))
+    else:
+        # Bare names inside $(( ... )) are reads (#2544: `TOTAL=$((TOTL + 1))`).
+        for start, end in arithmetic_spans(text):
+            reads.extend(_arith_reads(text[start:end], start))
     return reads
 
 

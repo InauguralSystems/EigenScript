@@ -231,7 +231,7 @@ def real_plants(root):
 
 
 def selftest():
-    print('PLAN: 9', flush=True)
+    print('PLAN: 10', flush=True)
     with scratch('selftest') as base:
         real_plants(base / 'real')
         fixture = base / 'fixture'; fixture.mkdir()
@@ -245,6 +245,9 @@ def selftest():
         fragment = tree(fixture, 'probe "$UNKNOWN"\n')
         assert [n for _, _, n in gate.scan(fixture, [fragment])] == ['UNKNOWN']
         print('  PASS: clean control and undefined read')
+        fragment = tree(fixture, 'KNOWN=0\nKNOWN=$((KNOWN + TYPO))\n(( KNOWN += OTHERTYPO ))\n')
+        assert sorted(n for _, _, n in gate.scan(fixture, [fragment])) == ['OTHERTYPO', 'TYPO']
+        print('  PASS: bare names inside $(( )) and (( )) are reads')
         fragment = tree(fixture, 'read VALUE <<<1\nprintf -v OTHER x\nprobe "$VALUE $OTHER"\n')
         assert gate.scan(fixture, [fragment]) == []
         print('  PASS: reached setter branches')
@@ -270,5 +273,5 @@ def selftest():
         result = run_tool(fixture, env)
         assert result.returncode == 2 and str(fragment) + ':1:' in result.stderr, result
         print('  PASS: TokenizerGap refuses with file and line')
-    print('section-undefined-vars selftest: 9 passed, 0 failed')
+    print('section-undefined-vars selftest: 10 passed, 0 failed')
     return 0
