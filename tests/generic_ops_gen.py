@@ -165,12 +165,19 @@ def run(binary, shape, state):
         raise SystemExit(f"{shape}/{state}: binary exited {p.returncode}: {p.stderr[-2000:]}")
     return p.stdout
 
+def sanitizer_build(binary):
+    """True when the binary carries a sanitizer runtime (its init symbol)."""
+    with open(binary, "rb") as f:
+        data = f.read()
+    return any(sym in data for sym in (b"__asan_init", b"__tsan_init", b"__msan_init"))
+
 def collect(binary):
     keys = [(shape, state) for shape in SHAPES for state in STATES]
     # States are independent processes.  Running three at once keeps the
-    # release section comfortably below its wall-time budget without making
-    # an individual VM compete with more than two peers.
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    # release section comfortably below its wall-time budget.  A sanitizer
+    # build runs them one at a time: one ASan module program passes 2.2 GiB
+    # RSS, and three at once exhausted a 4 GB machine (#2512, PR #2608).
+    with ThreadPoolExecutor(max_workers=1 if sanitizer_build(binary) else 3) as pool:
         raw = dict(zip(keys, pool.map(lambda key: run(binary, *key), keys)))
     # Alias identical strict-state streams rather than storing them repeatedly.
     streams, refs = [], {}
