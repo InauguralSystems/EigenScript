@@ -1274,9 +1274,9 @@ Descriptive statistics over flat lists of numbers. Population and sample variant
 statistics (`stats_mean`, the even-length `median`, the variances and standard
 deviations, `z_scores`, `covariance`, `correlation`, `describe`) add exactly
 while no step can overflow and in floats from there, so their sums no longer
-overflow on a list of large ints such as `[5e18, 5e18]` (#2497). Where the sum
-switches to floats the last digits can differ from before; they then match the
-builtin `mean`. Functions that subtract values (`quantile`, `percentile`, `iqr`,
+overflow on a list of large ints such as `[5e18, 5e18]` (#2497). A sum that fits
+in int64 stays exact, so every result that did not raise before is unchanged.
+Functions that subtract values (`quantile`, `percentile`, `iqr`,
 `range_of`, `histogram`, `normalize`, and `describe`'s `q25`/`q75`) can still
 raise integer overflow, e.g. on `[-5e18, 5e18]`.
 
