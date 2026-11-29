@@ -171,13 +171,35 @@ def sanitizer_build(binary):
         data = f.read()
     return any(sym in data for sym in (b"__asan_init", b"__tsan_init", b"__msan_init"))
 
+SANITIZER_PROGRAM_BYTES = 5 * 2**29  # 2.5 GiB per sanitizer program
+
+def mem_available():
+    """MemAvailable in bytes, or None where /proc/meminfo has no such line."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    return None
+
+def workers(binary):
+    if not sanitizer_build(binary):
+        return 3
+    avail = mem_available()
+    if avail is None:
+        return 1
+    return max(1, min(3, avail // SANITIZER_PROGRAM_BYTES))
+
 def collect(binary):
     keys = [(shape, state) for shape in SHAPES for state in STATES]
     # States are independent processes.  Running three at once keeps the
-    # release section comfortably below its wall-time budget.  A sanitizer
-    # build runs them one at a time: one ASan module program passes 2.2 GiB
-    # RSS, and three at once exhausted a 4 GB machine (#2512, PR #2608).
-    with ThreadPoolExecutor(max_workers=1 if sanitizer_build(binary) else 3) as pool:
+    # section below its wall-time budget (the hosted ASan shard included).
+    # A sanitizer program needs far more memory (Codex measured over 2.2 GiB
+    # RSS for one ASan program), so on a sanitizer build the worker count is
+    # what MemAvailable can hold, at least one, at most three (#2512).
+    with ThreadPoolExecutor(max_workers=workers(binary)) as pool:
         raw = dict(zip(keys, pool.map(lambda key: run(binary, *key), keys)))
     # Alias identical strict-state streams rather than storing them repeatedly.
     streams, refs = [], {}
