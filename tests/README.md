@@ -29,6 +29,9 @@ Bash's own variables are derived by the check: from a clean shell (`compgen -v` 
 | `DISPLAY` | Display server used by graphics tests. |
 | `SDL_VIDEODRIVER` | SDL video backend for headless tests. |
 | `SDL_AUDIODRIVER` | SDL audio backend for headless tests. |
+| `TMPDIR` | Optional parent directory for temporary test files. |
+| `DATABASE_URL` | Optional database endpoint for DB extension tests. |
+| `EIGS_VERDICT_PROPAGATION_PLANT` | Self-test switch for verdict propagation. |
 <!-- /suite-environment -->
 
 `tools/section_undefined_vars.py` checks all sections before execution.

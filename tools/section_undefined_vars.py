@@ -4,7 +4,7 @@
 Order and scope are not modelled: a setter anywhere in the fragment, its source
 closure, or the runner's source closure counts as set everywhere in that fragment.
 Bare names inside `$(( ))` and `(( ))` are reads. Shell features absent from the real suite population are not interpreted: constructs that can implicitly set variables, expanded here-documents, and source options are refused with TokenizerGap.
-Reads are literal $NAME and ${NAME...} expansions in the reached suite syntax; safe default/alternate operands do not make the guarded name a required input.
+Reads are literal $NAME and ${NAME...} expansions in the reached suite syntax, including guarded expansions.
 Shell syntax belongs to _shell_tokens; this consumer uses token roles and APIs.
 The documented environment contract is ONLY tests/README.md's marked table.
 """
@@ -28,7 +28,7 @@ ENV_START = '<!-- suite-environment -->'
 ENV_END = '<!-- /suite-environment -->'
 
 
-_REF = re.compile(r"(?<!\\)\$(?:\{([A-Za-z_][A-Za-z_0-9]*)|([A-Za-z_][A-Za-z_0-9]*))")
+_REF = re.compile(r"(?<!\\)\$(?:\{#?([A-Za-z_][A-Za-z_0-9]*)|([A-Za-z_][A-Za-z_0-9]*))")
 _ARITH = re.compile(r'(?<![$#])\b([A-Za-z_][A-Za-z_0-9]*)\b')
 _SETTERS = frozenset({'read', 'readarray', 'mapfile', 'printf', 'getopts', 'wait',
                       'declare', 'typeset', 'local', 'export', 'readonly', 'unset'})
@@ -58,8 +58,7 @@ def _arith_reads(text, offset=0):
 
 def word_effects(text, arithmetic=False):
     """The expansion subset used by the real suite tree; refuse elsewhere."""
-    reads = [(m.group(1) or m.group(2), m.start()) for m in _REF.finditer(text)
-             if not (m.group(1) and text[m.end():].startswith((':-', ':=', ':+', '-', '=', '+')))]
+    reads = [(m.group(1) or m.group(2), m.start()) for m in _REF.finditer(text)]
     if arithmetic:
         reads.extend(_arith_reads(text))
     else:
@@ -76,29 +75,29 @@ def command_reading(command):
     return words
 
 
-def command_setters(command, path):
+def command_setters(command, path, line_offset=0):
     words = command_reading(command)
     if not words:
         return set()
     name, args = words[0], words[1:]
     if name in _REFUSED:
-        raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported {name} construct')
+        raise TokenizerGap(f'{path}:{line_offset + command[0].line}: refused unsupported {name} construct')
     if name not in _SETTERS:
         return set()
     if name == 'read' and not any(not a.startswith('-') for a in args):
-        raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported implicit read/REPLY setter')
+        raise TokenizerGap(f'{path}:{line_offset + command[0].line}: refused unsupported implicit read/REPLY setter')
     if name in ('mapfile', 'readarray') and not any(not a.startswith('-') for a in args):
-        raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported implicit {name}/MAPFILE setter')
+        raise TokenizerGap(f'{path}:{line_offset + command[0].line}: refused unsupported implicit {name}/MAPFILE setter')
     if name == 'getopts':
-        raise TokenizerGap(f'{path}:{command[0].line}: refused unsupported getopts/OPTARG setter')
+        raise TokenizerGap(f'{path}:{line_offset + command[0].line}: refused unsupported getopts/OPTARG setter')
     out = set()
     for i, arg in enumerate(args):
         candidate = ''
         if name == 'printf' and arg == '-v' and i + 1 < len(args): candidate = args[i + 1]
         elif name == 'wait' and arg == '-p' and i + 1 < len(args): candidate = args[i + 1]
-        elif name == 'read' and not arg.startswith('-'): candidate = arg
+        elif name == 'read' and not arg.startswith('-') and (i == 0 or args[i - 1] not in ('-p', '-u', '-t', '-n', '-N', '-d', '-i')): candidate = arg
         elif name in ('declare', 'typeset', 'local', 'export', 'readonly') and not arg.startswith('-'):
-            candidate = arg.split('=', 1)[0]
+            candidate = arg.split('=', 1)[0] if '=' in arg else ''
         if IDENT.fullmatch(candidate): out.add(candidate)
     return out
 
@@ -156,16 +155,15 @@ class Reader:
             return
         self.nodes[path], self.edges[path] = [], []
 
-        def walk(body, base=0, guards=frozenset()):
+        def walk(body, base=0):
             tokens = tokenize_file(body, str(path))
-            self.nodes[path].append((tokens, body, base, guards))
+            self.nodes[path].append((tokens, body, base))
             for tok in tokens:
                 for sub in tok.subst:
                     start = body.find(sub, tok.start)
                     line = getattr(sub, 'source_line', None)
                     delta = line - 1 if line is not None else body[:start].count('\n') if start >= 0 else tok.line - 1
-                    guard = getattr(sub, 'array_guard', None)
-                    walk(sub, base + delta, guards | ({guard} if guard else set()))
+                    walk(sub, base + delta)
             for command in simple_commands(tokens):
                 raw = [t for t in command if t.role in ('command', 'argument')]
                 words = command_reading(command)
@@ -181,7 +179,7 @@ class Reader:
                         if source is None:
                             continue
                         if source.is_file():
-                            self.edges[path].append((guards, self.resolve(source)))
+                            self.edges[path].append(self.resolve(source))
         walk(path.read_text())
         self.cache[path] = True
 
@@ -196,10 +194,8 @@ class Reader:
             return seen
         seen.add(path); self.read(path)
         # Unconditional source helpers supply array types before guarded code.
-        for guarded in (False, True):
-            sources = {p for guard, p in self.edges[path] if bool(guard) == guarded}
-            for source in sources:
-                self.files(source, seen, associations)
+        for source in self.edges[path]:
+            self.files(source, seen, associations)
         return seen
 
     def data(self, path, associations):
@@ -207,9 +203,7 @@ class Reader:
         if path in self.data_cache:
             return self.data_cache[path]
         definitions, reads = set(), []
-        for tokens, body, base, guards in self.nodes[path]:
-            if guards:
-                continue
+        for tokens, body, base in self.nodes[path]:
             previous = None
             for tok in tokens:
                 if tok.role == 'name' and previous and previous.text in ('for', 'select'):
@@ -217,7 +211,7 @@ class Reader:
                 if tok.kind == 'word' and tok.text == '=~' and tok.role == 'test':
                     definitions.add('BASH_REMATCH')
                 if tok.role == 'reserved' and tok.text in ('select', 'coproc'):
-                    raise TokenizerGap(f'{path}:{tok.line}: refused unsupported {tok.text} construct')
+                    raise TokenizerGap(f'{path}:{base + tok.line}: refused unsupported {tok.text} construct')
                 if tok.kind in ('word', 'pattern', 'arith') and tok.role != 'delimiter':
                     expr = str(tok.text[2:-2]) if tok.kind == 'arith' else tok.text
                     for name, pos in word_effects(expr, tok.kind == 'arith'):
@@ -230,7 +224,10 @@ class Reader:
                 previous = tok
             for command in simple_commands(tokens):
                 definitions.update(pair[0] for t in command if t.role == 'assignment' and (pair := assignment_split(t.text)))
-                definitions.update(command_setters(command, path))
+                definitions.update(command_setters(command, path, base))
+            # Bash's {var}>file allocation is swallowed by bashlex's redirect
+            # node rather than represented as a word token.
+            definitions.update(re.findall(r'(?<![A-Za-z_0-9])\{([A-Za-z_][A-Za-z_0-9]*)\}\s*(?:(?:<>|>>|>|<)&?|<<<?)', body))
         self.data_cache[path] = definitions, reads
         return definitions, reads
 
@@ -238,15 +235,11 @@ class Reader:
 def scan(root: pathlib.Path, fragments: list[pathlib.Path]) -> list[tuple[str, int, str]]:
     reader = Reader(root)
     shared = bash_variables() | documented_environment(root)
-    builtin_a = set()
     runner = root / 'tests/run_all_tests.sh'
-    common = reader.files(runner, associations=builtin_a)
-    common_a = set()
     findings = []
     examined = read_count = 0
     for fragment in fragments:
         path = reader.resolve(fragment if fragment.is_absolute() else root / fragment)
-        files = common | reader.files(path, associations=common_a)
         associations = set()
         files = reader.files(runner, associations=associations) | reader.files(path, associations=associations)
         defined, reads = set(shared), []

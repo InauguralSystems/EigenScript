@@ -1,0 +1,1 @@
+- Strengthen the precheck for undefined uppercase variables in test-suite sections. (#2544).

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import section_undefined_vars_mutation as mutation
 
 import section_undefined_vars as gate
 
@@ -170,12 +171,6 @@ def sets_oracle(root, module=gate, verbose=True):
     return agreed + deliberate == examined
 
 
-def oracles():
-    with scratch('oracles') as root:
-        reads = reads_oracle(root)
-        sets = sets_oracle(root)
-        return int(not (reads and sets))
-
 
 def copy_real_tree(destination):
     destination.mkdir()
@@ -210,20 +205,26 @@ def real_plants(root):
         text = fragment.read_text()
         for tok in tokenize_file(text, str(fragment)):
             if tok.subst and '$TESTS_DIR' in tok.text and any('$TESTS_DIR' in b for b in tok.subst):
-                chosen.append(('double quote in substitution', fragment, text, text.index('$TESTS_DIR', tok.start)))
+                chosen.append(('double quote in substitution', fragment, text, text.index('$TESTS_DIR', tok.start), '$TESTS_DIR', '$TEST_DIR'))
                 break
         if chosen:
             break
     fragment = root / 'tests/sections/73x-jit-index-set-error-2540.sh'
     text = fragment.read_text()
-    chosen.append(('plain command argument', fragment, text, text.index('$TESTS_DIR')))
-    assert len(chosen) == 2
-    for label, fragment, text, pos in chosen:
+    chosen.append(('plain command argument', fragment, text, text.index('$TESTS_DIR'), '$TESTS_DIR', '$TEST_DIR'))
+    fragment = root / 'tests/sections/0ff-container-slots-1665.sh'
+    text = fragment.read_text()
+    old = '${EIGS_ACTIVE_VARIANT_RC:-unset}'
+    chosen.append(('pass-8 guarded expansion', fragment, text, text.index(old), old,
+                   '${EIGS_ACTIVE_VARIANT_R:-unset}'))
+    assert len(chosen) == 3
+    for label, fragment, text, pos, old, new in chosen:
         original = fragment.read_text()
-        fragment.write_text(text[:pos] + '$TEST_DIR' + text[pos + len('$TESTS_DIR'):])
+        fragment.write_text(text[:pos] + new + text[pos + len(old):])
         result = run_tool(root)
         line = text[:pos].count('\n') + 1
-        witness = f'FAIL: {fragment}:{line}: undefined variable TEST_DIR'
+        name = 'EIGS_ACTIVE_VARIANT_R' if label.startswith('pass-8') else 'TEST_DIR'
+        witness = f'FAIL: {fragment}:{line}: undefined variable {name}'
         assert result.returncode == 1 and witness in result.stdout, (label, result.stdout, result.stderr)
         print(f'  PASS: plant {label}: precheck tools/section_undefined_vars.py red: {witness}')
         fragment.write_text(original)
@@ -231,7 +232,7 @@ def real_plants(root):
 
 
 def selftest():
-    print('PLAN: 10', flush=True)
+    print('PLAN: 13', flush=True)
     with scratch('selftest') as base:
         real_plants(base / 'real')
         fixture = base / 'fixture'; fixture.mkdir()
@@ -273,5 +274,17 @@ def selftest():
         result = run_tool(fixture, env)
         assert result.returncode == 2 and str(fragment) + ':1:' in result.stderr, result
         print('  PASS: TokenizerGap refuses with file and line')
-    print('section-undefined-vars selftest: 10 passed, 0 failed')
+        mutation.run(ROOT / 'tools/section_undefined_vars.py', base / 'mutants')
+        print('  PASS: generated AST mutation oracle')
+        planted = base / 'planted.py'
+        planted.write_text((ROOT / 'tools/section_undefined_vars.py').read_text() +
+                           '\ndef uncovered_branch(value):\n    if value:\n        return 1\n    return 2\n')
+        try:
+            mutation.run(planted, base / 'planted-mutants')
+        except AssertionError as exc:
+            assert 'mutation survivors:' in str(exc)
+        else:
+            raise AssertionError('an uncovered new if branch did not make mutation stage red')
+        print('  PASS: uncovered new if branch makes mutation stage red')
+    print('section-undefined-vars selftest: 13 passed, 0 failed')
     return 0
