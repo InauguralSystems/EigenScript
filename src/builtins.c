@@ -705,10 +705,10 @@ Value* builtin_throw(Value *arg) {
      * itself so `catch e` binds a dict/list/string/... unchanged —
      * user throws do NOT get the #406 {kind, message, line} wrapping.
      * Kind/line are still stamped for host/embed introspection. */
-    /* The sandbox error latch belongs to the whole run, not to one producer.
-     * Do not let this direct error writer replace a prior allocation refusal. */
-    if (g_sandbox_active && g_sandbox_error_latched) {
-        g_has_error = 1;
+    /* The sandbox error latch holds a C call's first diagnostic until a catch
+     * consumes it (#2538). Do not let this direct error writer replace a prior
+     * allocation refusal. */
+    if (g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return make_null();
     }
     char *msg = value_to_string(arg);
