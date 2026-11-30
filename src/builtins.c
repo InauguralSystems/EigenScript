@@ -708,8 +708,7 @@ Value* builtin_throw(Value *arg) {
     /* The sandbox error latch holds a C call's first diagnostic until a catch
      * consumes it (#2538). Do not let this direct error writer replace a prior
      * allocation refusal. */
-    if (g_sandbox_active && g_sandbox_error_latched) {
-        g_has_error = 1;
+    if (g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return make_null();
     }
     char *msg = value_to_string(arg);

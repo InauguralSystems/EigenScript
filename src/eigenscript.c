@@ -217,9 +217,12 @@ void rt_error(ErrKind kind, int line, const char *fmt, ...) {
     /* A sandboxed producer may keep working in the same C call after a
      * refused allocation. Keep that call's first diagnostic stable across
      * every later rt_error until a catch consumes it (#2538), while leaving
-     * ordinary non-sandbox errors with their existing last-write behavior. */
-    if (eigs_current && g_sandbox_active && g_sandbox_error_latched) {
-        g_has_error = 1;
+     * ordinary non-sandbox errors with their existing last-write behavior.
+     * The latch holds only while that first error is still pending: a catch
+     * clears g_has_error (CHECK_ERROR), and the next error is then recorded
+     * as itself. Keeping the test here, off the VM's catch path, leaves
+     * CHECK_ERROR untouched: a reset there cost bench_idxset (JIT) Ir. */
+    if (eigs_current && g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return;
     }
     const char *file = vm_current_file();
