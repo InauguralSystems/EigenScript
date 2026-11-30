@@ -1,0 +1,1 @@
+- Observer namespace queries now report current entropy, and bare worker predicates safely handle an absent observation environment (#2449).

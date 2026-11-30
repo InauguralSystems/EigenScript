@@ -2438,6 +2438,7 @@ Value *observer_slot_readout(const ObserverSlot *s, int kind);
  * *out when the slot holds a measurable value; never writes the slot. */
 int observer_entropy_now(struct Env *e, int idx, double *out);
 double compute_entropy(Value *v);             /* the #685 O(own-size) fold */
+double compute_entropy_locked(Value *v);      /* namespace mirror already synchronized */
 
 /* ---- Cross-file functions for tensor builtins ---- */
 /* The double-precision kernels are always compiled in builtins_tensor.c so

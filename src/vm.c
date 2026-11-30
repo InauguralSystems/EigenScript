@@ -469,13 +469,8 @@ static ObserverSlot vm_slot_query_view_locked(Env *e, int idx,
             q.ent_entropy = compute_entropy(make_bool(slot_as_bool(value)));
         } else if (slot_is_ptr(value)) {
             Value *v = slot_as_ptr(value);
-            /* A module namespace's entropy walk synchronizes its backing Env
-             * with this same non-recursive lock.  Its binding snapshot is
-             * already current here; avoid self-deadlock rather than re-syncing
-             * the namespace while holding the synchronization it needs. */
-            if (v && v->type != VAL_NULL && !val_is_number(v) &&
-                !(v->type == VAL_DICT && v->module_ns))
-                q.ent_entropy = compute_entropy(v);
+            if (v && v->type != VAL_NULL && !val_is_number(v))
+                q.ent_entropy = compute_entropy_locked(v);
         }
     }
     return q;
@@ -490,6 +485,7 @@ static int vm_slot_value_opaque_locked(Env *e, int idx) {
 }
 
 static int vm_slot_used(Env *e, int idx) {
+    if (!e || idx < 0) return 0;
     env_dump_lock(e);
     const ObserverSlot *s = env_obs_slot(e, idx);
     int used = s && s->used;

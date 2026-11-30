@@ -3,10 +3,12 @@
 load_file of "lib/test.eigs"
 
 g is "0"
+g_num is 0
 define writer(n) as:
     local j is 0
     loop while j < n:
         g is str of j
+        g_num is j
         j is j + 1
     return j
 
@@ -17,6 +19,10 @@ define reader(n) as:
         r is [report of g, report_value of g,
                 converged of g, stable of g, observe of g,
                 where is g, why is g, how is g, trajectory of g]
+        r is [report of g_num, report_value of g_num,
+                converged of g_num, stable of g_num, observe of g_num,
+                where is g_num, why is g_num, how is g_num,
+                trajectory of g_num]
         i is i + 1
     return r
 
@@ -36,7 +42,15 @@ th is spawn of [reader, 500]
 j is 0
 loop while j < 500:
     g is str of j
+    g_num is j
     j is j + 1
 thread_join of th
 assert_eq of [j, 500, "NAME queries raced a complete writer"]
+
+# A fresh worker has no last-observed environment.  The bare predicate must
+# return false rather than passing NULL to the shared-env lock.
+define bare_before_binding() as:
+    return converged
+assert_eq of [thread_join of (spawn of [bare_before_binding]), false,
+    "bare predicate before a worker binding is false"]
 test_summary of null
