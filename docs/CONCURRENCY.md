@@ -281,13 +281,22 @@ The same holds for a dict the worker builds and publishes through a shared
 list, for nested dicts, and for a read that happens long after the worker was
 joined and its handle released. (Mechanically: key strings are interned, and
 while the process is multithreaded new keys are interned into a
-process-global, mutex-guarded table instead of the writing thread's own — the
-thread's table is freed when the thread detaches, which is exactly the
-lifetime a shared dict does not have.) The guarantee is keyed on the
+process-global, mutex-guarded table that is never freed, instead of the
+writing thread's own table, whose last reference may be dropped when that
+thread detaches.) The guarantee is keyed on the
 multithreaded flag that `spawn` sets. The embed API's other thread shape —
-host threads attaching to one state without any `spawn` — is NOT covered:
-there a detaching host thread still frees the names it interned, dict keys
-and global bindings alike (#1162).
+host threads attaching to one state without any `spawn` — keeps it by a
+different mechanism for three kinds of name: dict keys, global bindings and
+the builtins registered when the state is initialised. A dict holds a
+reference on the intern table of each thread that added one of its keys, and
+the global env one on the table of each thread that bound a name in it, so a
+detaching host thread's table lives as long as those structures use its
+names (#1162, #1463). `make embed-concurrent` checks each kind on its own: one
+host thread writes names of only that kind (a key added to an existing dict,
+a new global, or the init alone) and detaches, and an attachment on another
+OS thread still reads them; a combined case also re-attaches on the same OS
+thread. Names in module envs and function parameters are not covered by that
+check.
 
 This is a statement about the KEY, not about the VALUE. Two threads writing
 the same dict, or one writing while another reads, is still **your** race to

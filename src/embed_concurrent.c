@@ -66,7 +66,7 @@ static void check(int ok, const char *what) {
  * the number: bumping a population pin to clear its own red is how a gate
  * launders the loss it exists to report (mechanical-gates §4, §106). The
  * number only ever moves for a check you just wrote. */
-#define EC_EXPECTED_CHECKS 77
+#define EC_EXPECTED_CHECKS 89
 
 /* Rounds are deliberately modest: enough interleaving to expose cross-state
  * races, not enough to dominate the suite (mechanical-gates §34). */
@@ -1838,6 +1838,176 @@ static void test_register_while_workers_read(void) {
     eigs_close(st);
 }
 
+/* ------------------------------------------------------------------ */
+/* #1162: one state, host threads that attach, evaluate and DETACH. No
+ * `spawn` runs, so the state never goes multithreaded and every name is
+ * interned into the attaching thread's own table, which eigs_thread_detach
+ * releases. The names that land in STATE-owned structures -- the global
+ * env's bindings (every builtin the init registered) and dict keys -- must
+ * outlive that attachment. Before #1463 they did not: T2 read
+ * `undefined variable 'str'` and null for every key of `d`; under ASan,
+ * heap-use-after-free in env_hash_find against a free in
+ * env_intern_table_unref <- eigs_thread_detach.
+ *
+ * The state is INITIALISED on T1 (attach + eigs_state_init_runtime), not on
+ * the main thread, so the builtins' names live in a table that a detach
+ * actually releases. `d.from_t1` is inserted after creation so the dict-key
+ * insert path is crossed as well as the literal. Two shapes: T1 and T2 are
+ * different OS threads; and one OS thread detaches and re-attaches. */
+
+typedef struct {
+    EigsState *st;
+    int same_thread;     /* 1: phase B runs on the thread that ran phase A */
+    int a_ok;            /* phase A: attach, init, both evals clean */
+    char str_out[16];    /* phase B: `str of (1 + 2)` */
+    char keys_out[64];   /* phase B: `keys of d`, joined with ',' */
+} MultiAttach;
+
+static void ma_phase_a(MultiAttach *m) {
+    if (!eigs_thread_attach(m->st)) return;
+    int ok = eigs_state_init_runtime(m->st) == 0;
+    EigsValue *v = eigs_eval_string("d is {\"pre\": 1}\nd.from_t1 is 42\nstr of d.from_t1");
+    const char *s = (v && !eigs_has_error()) ? eigs_value_as_string(v) : NULL;
+    ok = ok && s && strcmp(s, "42") == 0;
+    if (v) eigs_value_release(v);
+    m->a_ok = ok;
+    eigs_thread_detach();
+}
+
+static void ma_phase_b(MultiAttach *m) {
+    if (!eigs_thread_attach(m->st)) return;
+    EigsValue *v = eigs_eval_string("str of (1 + 2)");
+    const char *s = (v && !eigs_has_error()) ? eigs_value_as_string(v) : NULL;
+    snprintf(m->str_out, sizeof m->str_out, "%s", s ? s : "<error>");
+    if (v) eigs_value_release(v);
+    v = eigs_eval_string("keys of d");
+    if (v && !eigs_has_error()) {
+        int n = eigs_value_list_len(v);
+        size_t at = 0;
+        for (int i = 0; i < n && at < sizeof m->keys_out; i++) {
+            EigsValue *k = eigs_value_list_get(v, i);
+            const char *ks = k ? eigs_value_as_string(k) : NULL;
+            at += (size_t)snprintf(m->keys_out + at, sizeof m->keys_out - at,
+                                   "%s%s", i ? "," : "", ks ? ks : "<null>");
+            if (k) eigs_value_release(k);
+        }
+    } else {
+        snprintf(m->keys_out, sizeof m->keys_out, "<error>");
+    }
+    if (v) eigs_value_release(v);
+    eigs_thread_detach();
+}
+
+static void *ma_phase_a_worker(void *p) { ma_phase_a(p); return NULL; }
+static void *ma_phase_b_worker(void *p) { ma_phase_b(p); return NULL; }
+static void *ma_same_thread_worker(void *p) {
+    MultiAttach *m = p;
+    ma_phase_a(m);
+    ma_phase_b(m);
+    return NULL;
+}
+
+static void ma_run(int same_thread) {
+    MultiAttach m;
+    memset(&m, 0, sizeof m);
+    m.same_thread = same_thread;
+    m.st = eigs_state_new();
+    if (m.st) {
+        pthread_t t;
+        if (same_thread) {
+            pthread_create(&t, NULL, ma_same_thread_worker, &m);
+            pthread_join(t, NULL);
+        } else {
+            pthread_create(&t, NULL, ma_phase_a_worker, &m);
+            pthread_join(t, NULL);
+            pthread_create(&t, NULL, ma_phase_b_worker, &m);
+            pthread_join(t, NULL);
+        }
+        /* Close from a thread attached to the state (eigs_close's rule). */
+        if (eigs_thread_attach(m.st)) eigs_close(m.st);
+    }
+    const char *shape = same_thread ? "same OS thread re-attaches"
+                                    : "T1 detaches, T2 attaches";
+    char what[160];
+    snprintf(what, sizeof what, "multi-attach (%s): T1 init + d writes clean", shape);
+    check(m.a_ok, what);
+    snprintf(what, sizeof what, "multi-attach (%s): str of (1 + 2) == \"3\"", shape);
+    check(strcmp(m.str_out, "3") == 0, what);
+    snprintf(what, sizeof what, "multi-attach (%s): keys of d == [pre, from_t1]", shape);
+    check(strcmp(m.keys_out, "pre,from_t1") == 0, what);
+    if (strcmp(m.str_out, "3") != 0 || strcmp(m.keys_out, "pre,from_t1") != 0)
+        printf("        got str=%s keys=%s\n", m.str_out, m.keys_out);
+}
+
+/* Isolating shapes (PR #2615 review). In the two shapes above T1 writes a
+ * global binding AND dict keys AND registers the builtins, all into ONE
+ * table, so any one of the three retention sites keeps the whole table
+ * alive and a regression at a single site stays green. Each shape below
+ * puts a thread's names into exactly one kind of state-owned structure,
+ * then reads them from a third attachment:
+ *   dict key   T2 adds a key to an existing dict and binds nothing;
+ *   binding    T2 binds a new global and writes no dict key;
+ *   builtins   T1 only initialises (no script runs on it).
+ * Every phase runs on its own OS thread, attached and detached in turn. */
+typedef struct {
+    EigsState *st;
+    const char *src[3];   /* phase 0 also initialises; NULL = attach only */
+    int clean;            /* phases 0 and 1 ran without an error */
+    char out[96];         /* phase 2's string result */
+} MaIso;
+
+static void *ma_iso_worker(void *p) {
+    MaIso *m = ((MaIso **)p)[0];
+    int phase = (int)(intptr_t)((MaIso **)p)[1];
+    if (!eigs_thread_attach(m->st)) { m->clean = 0; return NULL; }
+    if (phase == 0 && eigs_state_init_runtime(m->st) != 0) m->clean = 0;
+    if (m->src[phase]) {
+        EigsValue *v = eigs_eval_string(m->src[phase]);
+        int err = !v || eigs_has_error();
+        if (phase < 2 && err) m->clean = 0;
+        if (phase == 2) {
+            const char *s = err ? NULL : eigs_value_as_string(v);
+            snprintf(m->out, sizeof m->out, "%s", s ? s : "<error>");
+        }
+        if (v) eigs_value_release(v);
+    }
+    eigs_thread_detach();
+    return NULL;
+}
+
+static void ma_iso(const char *tag, const char *a, const char *b,
+                   const char *c, const char *want) {
+    MaIso m;
+    memset(&m, 0, sizeof m);
+    m.src[0] = a; m.src[1] = b; m.src[2] = c;
+    m.clean = 1;
+    m.st = eigs_state_new();
+    if (!m.st) m.clean = 0;
+    for (int phase = 0; m.st && phase < 3; phase++) {
+        void *arg[2] = { &m, (void *)(intptr_t)phase };
+        pthread_t t;
+        if (pthread_create(&t, NULL, ma_iso_worker, arg) != 0) { m.clean = 0; break; }
+        pthread_join(t, NULL);
+    }
+    if (m.st && eigs_thread_attach(m.st)) eigs_close(m.st);
+    char what[160];
+    snprintf(what, sizeof what, "multi-attach isolated (%s): writer phases clean", tag);
+    check(m.clean, what);
+    snprintf(what, sizeof what, "multi-attach isolated (%s): third attachment reads %s", tag, want);
+    check(strcmp(m.out, want) == 0, what);
+    if (strcmp(m.out, want) != 0) printf("        got %s\n", m.out);
+}
+
+static void test_multiattach_intern_lifetime(void) {
+    ma_run(0);
+    ma_run(1);
+    ma_iso("dict key only", "d is {\"pre\": 1}", "d.only_t2_key is 5",
+           "str of (keys of d)", "[\"pre\", \"only_t2_key\"]");
+    ma_iso("global binding only", NULL, "g_only_t2 is \"bound by t2\"",
+           "g_only_t2", "bound by t2");
+    ma_iso("builtins only", NULL, NULL, "str of (1 + 2)", "3");
+}
+
 int main(void) {
     printf("embed concurrent multi-state (#885/#1142/#1143)\n");
     /* EMBED_CONCURRENT_ONLY: the TSan mutant oracle runs just the take
@@ -1870,6 +2040,12 @@ int main(void) {
         test_sink_only_buffer_bounded();
     } else if (only && strcmp(only, "register-read") == 0) {
         test_register_while_workers_read();
+    } else if (only && strcmp(only, "multiattach") == 0) {
+        test_multiattach_intern_lifetime();
+        if (checks_run != 12) {
+            printf("  FAIL: multiattach population: %d checks ran, expected 12\n", checks_run);
+            failures++;
+        }
     } else {
         /* ORDER IS LOAD-BEARING at the top. test_exit_tail_not_lost forks,
          * so it runs before any thread exists; test_sink_only_buffer_bounded
@@ -1893,6 +2069,7 @@ int main(void) {
         test_shutdown_while_sibling();
         test_concurrent_close();
         test_register_while_workers_read();
+        test_multiattach_intern_lifetime();
         if (checks_run != EC_EXPECTED_CHECKS) {
             printf("  FAIL: check population: %d checks ran, expected %d "
                    "(a case was added, removed, or returned early — update "
