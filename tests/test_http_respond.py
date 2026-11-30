@@ -556,9 +556,21 @@ http_respond of {"status": n, "cookies": [f"request={n}"]}
     throw of "task died"
 task_spawn of later
 "route ended"'''
-        with server(binary, folder, route('/taskerror', source)) as port:
+        task_exit = '''define later() as:
+    throw of "task died"
+t is task_spawn of later
+task_yield of null
+task_yield of null
+exit of 0'''
+        extra = route('/taskerror', source)
+        extra += route('/exit-clean', 'exit of 0')
+        extra += route('/task-exit', task_exit)
+        with server(binary, folder, extra) as port:
             expected = response_bytes([{'status': 500}], '{"error": "internal error"}')
             equal(raw_request(port, '/taskerror'), expected, 'unjoined task error clears response state')
+            clean_exit = raw_request(port, '/exit-clean')
+            equal(raw_request(port, '/task-exit'), clean_exit,
+                  'explicit exit takes precedence over an unjoined task error')
     elif name == 'sandbox':
         source = '''r is sandbox_run of ["return http_respond of {}", 10000, 2000000, 10000]
 assert of [r.ok == false, "sandbox allowed HTTP capability"]

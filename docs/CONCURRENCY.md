@@ -650,6 +650,8 @@ and a detached task's uncaught error each answer the generic 500. A caught
 `task_join` error is observed and may recover normally. The 500 discards every
 status, header, or cookie set through `http_respond`, including settings made
 by the failed task (#2366).
+An explicit `exit` from the route has the same precedence it has at program
+exit: a retained task error does not replace the exit response with a 500.
 
 **Why the line is `detached`.** A task id is a plain number: a program can
 rebuild one by arithmetic and still join through it, so the runtime can never

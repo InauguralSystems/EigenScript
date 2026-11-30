@@ -3119,7 +3119,9 @@ text up to its first NUL or its end. See [the HTTP builtins](BUILTINS.md#optiona
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
 to set its own status, headers and cookies; its final value is still the body.
 Settings merge within this request, failed calls change nothing, and an
-uncaught raise drops them before the generic 500. See [the response rules](BUILTINS.md#per-worker-code-routes).
+uncaught raise, including an unobserved uncaught error in a cooperative task,
+drops them before the generic 500. An explicit `exit` retains precedence and
+does not produce a 500. See [the response rules](BUILTINS.md#per-worker-code-routes).
 
 With the HTTP extension, `http_early_bind of port` (or `of null`) listens
 while initialization continues, answering 503 with `Retry-After: 1`.

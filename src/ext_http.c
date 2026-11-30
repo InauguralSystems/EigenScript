@@ -3064,7 +3064,8 @@ static void handle_request(int fd) {
                  * the per-request state is destroyed after the response. */
                 int unobserved_task_error = task_any_unobserved_error();
                 chunk_free(req_chunk);
-                if ((g_has_error && !g_exit_requested) || unobserved_task_error || g_parse_errors) {
+                if (!g_exit_requested &&
+                    (g_has_error || unobserved_task_error || g_parse_errors)) {
                     /* #1140: an uncaught error in the route source is a 500,
                      * not `200 null`. The body is generic: the error text can
                      * carry paths, connection details or interpolated values,

@@ -1103,6 +1103,8 @@ fail the request. Catching the error raised by `task_join` observes it, so a
 route that recovers may still succeed. A failing request discards status,
 headers, and cookies previously set by `http_respond`, including settings made
 by the task (#2366).
+An explicit `exit` in the route retains precedence over any such retained task
+error and answers exactly as the same route would without that task.
 
 `http_respond of response` sets only the response currently being answered
 on this thread. `response` is a dict with only these optional keys:
