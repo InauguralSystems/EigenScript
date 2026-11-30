@@ -13,4 +13,44 @@ assert_eq of [r["ok"], false, "sandbox error reports ok=0"]
 assert_eq of [r["error"]["kind"], "value", "sandbox error retains kind"]
 assert_eq of [r["error"]["message"], "division by zero", "sandbox error retains message"]
 assert_eq of [r["error"]["line"], 77, "sandbox error retains bytecode line"]
+
+# #2613: user throws take a separate error-writing path from rt_error. Both a
+# first error and an error after a catch belong only in sandbox_run's return.
+plain_throw is sandbox_run of "throw of \"mine\"\n"
+assert_eq of [plain_throw.ok, false, "plain sandbox throw fails the run"]
+assert_eq of [plain_throw.error.kind, "user", "plain sandbox throw retains kind"]
+assert_eq of [plain_throw.error.message, "mine", "plain sandbox throw retains message"]
+assert_eq of [plain_throw.error.line, 1, "plain sandbox throw retains line"]
+
+after_catch is sandbox_run of "try:\n    ignore is 1 + []\ncatch e:\n    ignore is 0\nthrow of \"mine\"\n"
+assert_eq of [after_catch.ok, false, "throw after caught error fails the run"]
+assert_eq of [after_catch.error.kind, "user", "throw after caught error retains kind"]
+assert_eq of [after_catch.error.message, "mine", "throw after caught error retains message"]
+assert_eq of [after_catch.error.line, 5, "throw after caught error retains line"]
+
+# #2614: json_decode keeps running in C after its first allocation refusal.
+# Its later refusal must not replace the first one, even though the call is in
+# a try and the handler returns the caught value. These three budgets are a
+# small sample from the 315 affected cases in the 100..12000-by-8 probe.
+ABI is 1
+GET_NAME is 25
+CONST is 0
+CALL is 39
+RETURN is 40
+TRY_BEGIN is 54
+TRY_END is 55
+catch_value_code is [TRY_BEGIN,11,0,
+                       GET_NAME,0,0, CONST,1,0, CALL,1,0,
+                       TRY_END, RETURN,
+                       RETURN]
+over_budget_text is ""
+for i in range of 512:
+    over_budget_text is over_budget_text + "a"
+two_strings is "[\"" + over_budget_text + "\",\"" + over_budget_text + "\"]"
+decode_desc is [ABI, catch_value_code, ["json_decode", two_strings]]
+for budget in [1028, 1036, 1044]:
+    decoded is sandbox_run of [decode_desc, 100000, budget]
+    expected is "sandbox memory budget exceeded (used 600 + 512 > " + str of budget + " bytes)"
+    assert_eq of [decoded.error.message, expected,
+                  "first refusal within one json_decode C call wins"]
 test_summary of null
