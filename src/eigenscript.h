@@ -2088,6 +2088,7 @@ void env_global_shared_unlock(void);
 /* #1161: mark an env as reachable from more than one thread (see Env::mt_shared).
  * Called from eigs_module_ns_attach — the one place a module namespace is born. */
 void env_mark_shared(Env *e);
+void env_mt_promote_captured(EigsState *st);
 void env_set(Env *env, const char *name, Value *val);
 Value* env_get(Env *env, const char *name);
 /* #1869: a COUNTED read for paths reachable while multithreaded. The value is

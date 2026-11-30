@@ -4888,8 +4888,11 @@ Value* builtin_spawn(Value *arg) {
      * write's happens-before through their pthread_create).
      *
      * #1686: IC reads as well as writes are gated by this flag, so caches
-     * populated before the first spawn need no mutation at this transition. */
+     * populated before the first spawn need no mutation at this transition.
+     * The captured-env promotion from #1866 remains required: those envs
+     * must take the shared lock when a worker resolves or rebinds them. */
     if (!g_vm_multithreaded) {
+        env_mt_promote_captured(eigs_current->state);
         g_vm_multithreaded = 1;
     }
     /* #827: #739's per-thread history is filtered by a PROCESS-global armed-name

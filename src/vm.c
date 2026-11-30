@@ -1501,8 +1501,7 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == start &&
+    if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
@@ -1652,8 +1651,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == start &&
+    if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         /* GET_NAME and SET_NAME share this per-name IC.  A preceding load can
@@ -1701,8 +1699,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == start &&
+    if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
@@ -1751,8 +1748,7 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *target = fn_name_write_target(chunk, frame, idx);
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == target &&
+    if (__builtin_expect(ic->starting_env == target &&
                          ic->starting_ver == target->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
@@ -3234,11 +3230,13 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     }
     if (result != arg) val_decref(arg);
     vm_push(result);
-    /* A builtin such as spawn can turn a formerly single-threaded state into
-     * a multithreaded one while this thunk is already executing. Bail before
-     * any later emitted IC read (which cannot express the C-side #1686 gate),
-     * and import a worker's exit before allowing native execution to continue. */
-    if (__builtin_expect(g_vm_multithreaded, 0)) {
+    /* spawn can turn a formerly single-threaded state into a multithreaded one
+     * while this thunk is already executing. Bail before any later emitted IC
+     * read (native execution itself is otherwise excluded under MT). Test the
+     * cold builtin identity first so ordinary single-threaded builtin calls do
+     * not pay an extra state load; this was visible in the instruction gate. */
+    if (__builtin_expect(fn_val->data.builtin == builtin_spawn, 0) &&
+        g_vm_multithreaded) {
         g_vm.frames[g_vm.frame_count - 1].ip = caller_chunk->code + resume_off;
         return 2;
     }

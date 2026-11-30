@@ -4535,10 +4535,16 @@ void env_mark_shared(Env *e) {
     if (e) __atomic_store_n(&e->mt_shared, 1, __ATOMIC_RELAXED);
 }
 
-/* #1686: Inline-cache reads and writes are both disabled while the state is
- * multithreaded.  The transition therefore does not mutate binding versions:
- * workers resolve through the locked slow path, including entries populated by
- * main before spawn. */
+/* #1866/#1686: promote every closure-captured environment while the caller is
+ * still the state's only attached thread.  The IC read gate means the 0->1
+ * transition no longer needs to invalidate caches or bump binding versions,
+ * but captured environments still need the shared-env lock once workers can
+ * resolve or rebind their slots. */
+void env_mt_promote_captured(EigsState *st) {
+    if (!st) return;
+    for (Env *e = st->gc_envs; e; e = e->gc_next)
+        __atomic_store_n(&e->mt_shared, 1, __ATOMIC_RELAXED);
+}
 
 /* #660: exported for the SIGUSR1 observer dump (vm.c) — the dump's
  * module-scope walk holds the existing #607 module-env lock under MT

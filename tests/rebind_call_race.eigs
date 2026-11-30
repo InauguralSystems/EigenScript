@@ -61,6 +61,7 @@ define rebinder(k) as:
 # Every module-level name exists before the loop: a binding created after the
 # warm-up would move the global env's version and quietly retire main's cache
 # entries before the spawn, so the hit path would never be exercised.
+warm is null
 c0 is null
 c1 is null
 c2 is null
@@ -68,6 +69,10 @@ r1 is null
 r2 is null
 total is 0
 mi is 0
+# Execute caller's exact GET_NAME sites on main before any worker exists.  The
+# later caller workers reuse that chunk and therefore cross entries populated
+# by main, rather than merely exercising equivalent sites in main's chunk.
+warm is caller of 0
 loop while mi < 20000:
     if mi == 100:
         c0 is spawn of [caller, 0]
@@ -88,7 +93,9 @@ assert of [n1 == 6 * calls, f"caller 1 summed {n1}"]
 assert of [n2 == 6 * calls, f"caller 2 summed {n2}"]
 assert of [b1 == rebinds, f"rebinder 1 ran {b1}"]
 assert of [b2 == rebinds, f"rebinder 2 ran {b2}"]
+assert of [warm == 6 * calls, f"main IC warm-up summed {warm}"]
 assert of [total == 6 * 20000, f"main summed {total}"]
 assert of [(g_leaf of 1) + (g_gen of 1) + (lm_gen_fn of 1) == 6, "the surviving functions still answer"]
 print of "rebind call race: PASS"
-print of "inline cache main-to-worker: PASS"
+if warm == 6 * calls and n0 == warm and n1 == warm and n2 == warm:
+    print of "inline cache main-to-worker: PASS"
