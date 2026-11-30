@@ -56,6 +56,14 @@ tsan_warnings() {
     WARNINGS=$(printf '%s\n' "$out" | grep -c "WARNING: ThreadSanitizer" || true)
 }
 
+tsan_observer_query_warnings() {
+    local out
+    out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R "$EIGS" "$TESTS_DIR/tsan_observer_query_race.eigs" 2>&1)
+    LAST_RC=$?
+    RUN_OUTPUT=$out
+    WARNINGS=$(printf '%s\n' "$out" | grep -c "WARNING: ThreadSanitizer" || true)
+}
+
 # A failing row prints the report of the run that FAILED, whole: from its first
 # WARNING through that report's SUMMARY line. Re-running a racy fixture to show
 # its report usually comes back clean, so an intermittent race printed nothing:
@@ -74,8 +82,12 @@ observer_shared_fold_rows() {
         marker="observer fold repro: PASS"
         [ "$t" = tsan_observer_sandbox_probe ] && marker="observer sandbox probe: PASS"
         [ "$t" = observer_ns_deadlock ] && marker="observer namespace deadlock: PASS"
-        [ "$t" = tsan_observer_query_race ] && marker="observer query race: PASS"
-        tsan_warnings "$TESTS_DIR/$t.eigs"
+        [ "$t" = tsan_observer_query_race ] && marker="All tests passed."
+        if [ "$t" = tsan_observer_query_race ]; then
+            tsan_observer_query_warnings
+        else
+            tsan_warnings "$TESTS_DIR/$t.eigs"
+        fi
         if [ "$LAST_RC" -eq 0 ] && [ "$WARNINGS" -eq 0 ] && grep -Fxq "$marker" <<< "$RUN_OUTPUT"; then
             echo "  PASS: $t TSan-clean"; PASS=$((PASS + 1))
         else

@@ -1,18 +1,42 @@
-g is 1
-define reader(n) as:
-    local i is 0
-    local r is 0
-    loop while i < n:
-        r is [report of g, converged of g, stable of g, trajectory of g]
-        i is i + 1
-    return r
-th is spawn of [reader, 3000]
+# Shared observer-query coverage: the top-level reads compile to SLOT ops;
+# reader's reads of the same binding compile to NAME ops.
+load_file of "lib/test.eigs"
+
+g is "0"
 define writer(n) as:
     local j is 0
     loop while j < n:
-        g is j * 1.5
+        g is str of j
         j is j + 1
     return j
-assert of [(writer of 3000) == 3000, "writer completed"]
+
+define reader(n) as:
+    local i is 0
+    local r is null
+    loop while i < n:
+        r is [report of g, report_value of g,
+                converged of g, stable of g, observe of g,
+                where is g, why is g, how is g, trajectory of g]
+        i is i + 1
+    return r
+
+# SLOT query path racing a NAME writer.
+th is spawn of [writer, 500]
+i is 0
+r is null
+loop while i < 500:
+    r is [report of g, report_value of g,
+            converged of g, stable of g, observe of g,
+            where is g, why is g, how is g, trajectory of g]
+    i is i + 1
+assert_eq of [thread_join of th, 500, "SLOT queries raced a complete writer"]
+
+# NAME query path racing the top-level SLOT writer.
+th is spawn of [reader, 500]
+j is 0
+loop while j < 500:
+    g is str of j
+    j is j + 1
 thread_join of th
-print of "observer query race: PASS"
+assert_eq of [j, 500, "NAME queries raced a complete writer"]
+test_summary of null

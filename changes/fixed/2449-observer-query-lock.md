@@ -1,1 +1,1 @@
-- Synchronize shared-binding observer queries with concurrent trajectory recording (#2449).
+- Observer queries of shared bindings now hold the recorder lock for the complete slot read, including value observation and temporal interrogatives (#2449).
