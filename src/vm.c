@@ -1501,7 +1501,8 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
-    if (__builtin_expect(ic->starting_env == start &&
+    if (__builtin_expect(!g_vm_multithreaded &&
+                             ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
@@ -1651,7 +1652,8 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == start &&
+    if (__builtin_expect(!g_vm_multithreaded &&
+                             ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         /* GET_NAME and SET_NAME share this per-name IC.  A preceding load can
@@ -1699,7 +1701,8 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == start &&
+    if (__builtin_expect(!g_vm_multithreaded &&
+                             ic->starting_env == start &&
                          ic->starting_ver == start->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
@@ -1748,7 +1751,8 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *target = fn_name_write_target(chunk, frame, idx);
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == target &&
+    if (__builtin_expect(!g_vm_multithreaded &&
+                             ic->starting_env == target &&
                          ic->starting_ver == target->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
@@ -3231,8 +3235,13 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     if (result != arg) val_decref(arg);
     vm_push(result);
     /* A builtin such as spawn can turn a formerly single-threaded state into
-     * a multithreaded one while this thunk is already executing. Import a
-     * worker's exit before allowing native execution to continue. */
+     * a multithreaded one while this thunk is already executing. Bail before
+     * any later emitted IC read (which cannot express the C-side #1686 gate),
+     * and import a worker's exit before allowing native execution to continue. */
+    if (__builtin_expect(g_vm_multithreaded, 0)) {
+        g_vm.frames[g_vm.frame_count - 1].ip = caller_chunk->code + resume_off;
+        return 2;
+    }
     if (__builtin_expect(eigs_state_exit_requested(eigs_current->state,
                                                    &g_exit_code), 0)) {
         g_exit_requested = 1;
@@ -4173,7 +4182,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Env *start = frame->env;
         /* IC fast path: same starting env, both starting and target env
          * binding_version unmoved since cache population. walk_depth ∈ {0,1}. */
-        if (__builtin_expect(ic->starting_env == start &&
+        if (__builtin_expect(!g_vm_multithreaded &&
+                         ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
@@ -4200,14 +4210,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
-        /* #297: the inline cache is shared per-chunk state; don't populate it
-         * while multithreaded (parallel workers would race, and a torn write
-         * risks a wrong cache hit when two threads share an env). The fast-path
-         * read stays: it just misses under MT, because the hit path reads with
-         * no lock and so must never see a shared env another thread can
-         * rebind. Entries filled BEFORE the first spawn are made to miss by
-         * env_mt_invalidate_shared_caches (#1171). Applies to every IC-write
-         * site below too. */
+        /* #297/#1686: the inline cache is shared per-chunk state. Neither
+         * read nor population is allowed while multithreaded: workers take the
+         * locked resolver/store path, including for entries main populated
+         * before spawn. Applies to every IC site below and to the JIT helpers. */
         if (!g_vm_multithreaded && depth <= 1) {
             ic->starting_env = start;
             ic->starting_ver = start->binding_version;
@@ -4227,7 +4233,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(ic->starting_env == start &&
+        if (__builtin_expect(!g_vm_multithreaded &&
+                         ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             /* A GET_NAME cache may target the sealed builtin layer. */
@@ -4275,7 +4282,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(ic->starting_env == start &&
+        if (__builtin_expect(!g_vm_multithreaded &&
+                         ic->starting_env == start &&
                              ic->starting_ver == start->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == start->binding_version, 1)) {
@@ -4314,7 +4322,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *target = fn_name_write_target(chunk, frame, idx);
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(ic->starting_env == target &&
+        if (__builtin_expect(!g_vm_multithreaded &&
+                         ic->starting_env == target &&
                              ic->starting_ver == target->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == target->binding_version, 1)) {

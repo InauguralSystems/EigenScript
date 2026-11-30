@@ -2142,9 +2142,6 @@ Env *env_resolve_chain(Env *start, const char *name, uint32_t h,
  * it between the load and the reference. */
 Env *env_resolve_chain_ref(Env *start, const char *name, uint32_t h,
                            int *out_slot, int *out_depth, EigsSlot *out_val);
-/* #1171: on the 0->1 multithreaded transition, invalidate every inline-cache
- * entry aimed at one of the state's shared envs (see eigenscript.c). */
-void env_mt_invalidate_shared_caches(EigsState *st);
 void dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val);
 /* #1057 module namespaces. `import M` binds a dict that is a LIVE VIEW of the
  * module's top-level Env: `M.x` reads the module's CURRENT binding and

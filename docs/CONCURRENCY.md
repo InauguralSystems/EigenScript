@@ -549,8 +549,9 @@ taking the reference afterwards, so a concurrent overwrite could free what
 the other thread was about to call: two workers that `load_file` a module
 whose `define` rebinds one global dumped core. Now the read takes its counted
 reference inside the lock under which the rebind releases the old value, the
-assignment count is bumped inside the same lock, an inline cache filled
-before the first `spawn` cannot read such a binding without it, and a call
+assignment count is bumped inside the same lock, inline-cache reads are
+disabled while multithreaded (including entries filled before the first
+`spawn`), and a call
 keeps its callee until the new frame holds the callee's code. Which
 definition a racing caller gets is still the program's race, which is why
 the two patterns above remain the way to make it deterministic. Gated by

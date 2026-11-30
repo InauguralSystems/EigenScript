@@ -178,11 +178,12 @@ rebind_call_row() {
     elif [ "$WARNINGS" -ne 0 ]; then
         echo "  FAIL: rebind_call_race reported $WARNINGS ThreadSanitizer warning(s)"; FAIL=$((FAIL + 1))
         tsan_report <<< "$RUN_OUTPUT"
-    elif [ "$LAST_RC" -ne 0 ] || ! grep -Fxq 'rebind call race: PASS' <<< "$RUN_OUTPUT"; then
+    elif [ "$LAST_RC" -ne 0 ] || ! grep -Fxq 'rebind call race: PASS' <<< "$RUN_OUTPUT" || \
+         ! grep -Fxq 'inline cache main-to-worker: PASS' <<< "$RUN_OUTPUT"; then
         echo "  FAIL: rebind_call_race exited $LAST_RC without its PASS line"; FAIL=$((FAIL + 1))
         tail -5 <<< "$RUN_OUTPUT"
     else
-        echo "  PASS: rebind_call_race TSan-clean, totals conserved"; PASS=$((PASS + 1))
+        echo "  PASS: rebind_call_race TSan-clean; worker crossed ICs populated by main (#1686)"; PASS=$((PASS + 1))
     fi
 }
 

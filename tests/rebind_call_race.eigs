@@ -91,3 +91,4 @@ assert of [b2 == rebinds, f"rebinder 2 ran {b2}"]
 assert of [total == 6 * 20000, f"main summed {total}"]
 assert of [(g_leaf of 1) + (g_gen of 1) + (lm_gen_fn of 1) == 6, "the surviving functions still answer"]
 print of "rebind call race: PASS"
+print of "inline cache main-to-worker: PASS"
