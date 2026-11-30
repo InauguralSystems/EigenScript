@@ -1,0 +1,1 @@
+- Synchronize shared-binding observer queries with concurrent trajectory recording (#2449).

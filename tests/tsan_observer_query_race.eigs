@@ -1,0 +1,18 @@
+g is 1
+define reader(n) as:
+    local i is 0
+    local r is 0
+    loop while i < n:
+        r is [report of g, converged of g, stable of g, trajectory of g]
+        i is i + 1
+    return r
+th is spawn of [reader, 3000]
+define writer(n) as:
+    local j is 0
+    loop while j < n:
+        g is j * 1.5
+        j is j + 1
+    return j
+assert of [(writer of 3000) == 3000, "writer completed"]
+thread_join of th
+print of "observer query race: PASS"

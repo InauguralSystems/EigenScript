@@ -455,11 +455,21 @@ static int vm_slot_predicate(const ObserverSlot *s, uint16_t kind) {
  * query must not perturb the recorded trajectory, so dH and its windows
  * keep their assignment-sequence meaning. Falls back to the stored
  * snapshot when the slot holds nothing measurable. */
+/* Shallow query-time view. Callers that synchronize a shared binding keep its
+ * hold across every use of q because the ring pointers remain borrowed. */
 static ObserverSlot vm_slot_query_view(Env *e, int idx, const ObserverSlot *s) {
     ObserverSlot q = *s;
     double h;
     if (observer_entropy_now(e, idx, &h)) q.ent_entropy = h;
     return q;
+}
+
+static int vm_slot_used(Env *e, int idx) {
+    env_dump_lock(e);
+    const ObserverSlot *s = env_obs_slot(e, idx);
+    int used = s && s->used;
+    env_dump_unlock(e);
+    return used;
 }
 
 /* #708: 1 when the binding's CURRENT value is a function or builtin. A
@@ -2124,14 +2134,21 @@ void jit_helper_report_slot(int slot) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *e = frame->fn_env;
     Value *result;
-    const ObserverSlot *os_r = env_obs_slot(e, (int)slot);
     if (vm_slot_value_opaque(e, (int)slot)) {
         result = make_str("opaque");       /* #708 — mirrors CASE(REPORT_SLOT) */
-    } else if (os_r && os_r->used) {
-        ObserverSlot q = vm_slot_query_view(e, (int)slot, os_r);      /* #711 */
-        result = make_str(observer_slot_report(&q));
     } else {
-        result = make_str("equilibrium");  /* unobserved binding — no trajectory */
+        double entropy;
+        int have_entropy = observer_entropy_now(e, (int)slot, &entropy);
+        env_dump_lock(e);
+        const ObserverSlot *os_r = env_obs_slot(e, (int)slot);
+        if (os_r && os_r->used) {
+            ObserverSlot q = *os_r;
+            if (have_entropy) q.ent_entropy = entropy;
+            result = make_str(observer_slot_report(&q));
+        } else {
+            result = make_str("equilibrium"); /* no recorded trajectory */
+        }
+        env_dump_unlock(e);
     }
     vm_push(result);
 }
@@ -5624,15 +5641,23 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
         Value *result;
-        const ObserverSlot *os_l = env_obs_slot(e, (int)slot);
         if (vm_slot_value_opaque(e, (int)slot)) {
             result = make_str("opaque");       /* #708: fn/builtin binding */
-        } else if (os_l && os_l->used) {
-            ObserverSlot q = vm_slot_query_view(e, (int)slot, os_l);  /* #711 */
-            result = make_str(observer_slot_report(&q));
         } else {
-            if (vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
-            result = make_str("equilibrium");  /* unobserved binding */
+            double entropy;
+            int have_entropy = observer_entropy_now(e, (int)slot, &entropy);
+            env_dump_lock(e);
+            const ObserverSlot *os_l = env_obs_slot(e, (int)slot);
+            if (os_l && os_l->used) {
+                ObserverSlot q = *os_l;
+                if (have_entropy) q.ent_entropy = entropy;
+                result = make_str(observer_slot_report(&q));
+            } else result = NULL;
+            env_dump_unlock(e);
+            if (!result) {
+                if (vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
+                result = make_str("equilibrium");
+            }
         }
         vm_push(result);
         DISPATCH();
@@ -5655,15 +5680,23 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             DISPATCH();
         }
         Value *result;
-        const ObserverSlot *os_n = env_obs_slot(oe, oidx);
         if (vm_slot_value_opaque(oe, oidx)) {
             result = make_str("opaque");       /* #708: fn/builtin binding */
-        } else if (os_n && os_n->used) {
-            ObserverSlot q = vm_slot_query_view(oe, oidx, os_n);      /* #711 */
-            result = make_str(observer_slot_report(&q));
         } else {
-            if (vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
-            result = make_str("equilibrium");  /* unobserved binding */
+            double entropy;
+            int have_entropy = observer_entropy_now(oe, oidx, &entropy);
+            env_dump_lock(oe);
+            const ObserverSlot *os_n = env_obs_slot(oe, oidx);
+            if (os_n && os_n->used) {
+                ObserverSlot q = *os_n;
+                if (have_entropy) q.ent_entropy = entropy;
+                result = make_str(observer_slot_report(&q));
+            } else result = NULL;
+            env_dump_unlock(oe);
+            if (!result) {
+                if (vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
+                result = make_str("equilibrium");
+            }
         }
         vm_push(result);
         DISPATCH();
@@ -5728,15 +5761,23 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * (classifies "equilibrium", mirroring report_value's fallback). */
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
+        double entropy;
+        int have_entropy = observer_entropy_now(e, (int)slot, &entropy);
+        env_dump_lock(e);
         const ObserverSlot *s = env_obs_slot(e, (int)slot);
-        if (!(s && s->used) && vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
+        int used = s && s->used;
         if (s) {
             /* #711: snapshot the query-time view — the snapshot IS a
              * query, so its entropy field reflects the current value. */
-            ObserverSlot q = vm_slot_query_view(e, (int)slot, s);
+            ObserverSlot q = *s;
+            if (have_entropy) q.ent_entropy = entropy;
             vm_push(observer_slot_trajectory(&q));
         } else {
             vm_push(observer_slot_trajectory(s));
+        }
+        env_dump_unlock(e);
+        if (!used && vm_desc_unrecorded(chunk, current_line, "slot")) {
+            val_decref(vm_pop()); vm_push_slot(slot_null()); DISPATCH();
         }
         DISPATCH();
     }
@@ -5756,13 +5797,21 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
+        double entropy;
+        int have_entropy = observer_entropy_now(oe, oidx, &entropy);
+        env_dump_lock(oe);
         const ObserverSlot *s = env_obs_slot(oe, oidx);
-        if (!(s && s->used) && vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
+        int used = s && s->used;
         if (s) {
-            ObserverSlot q = vm_slot_query_view(oe, oidx, s);         /* #711 */
+            ObserverSlot q = *s;
+            if (have_entropy) q.ent_entropy = entropy;
             vm_push(observer_slot_trajectory(&q));
         } else {
             vm_push(observer_slot_trajectory(s));
+        }
+        env_dump_unlock(oe);
+        if (!used && vm_desc_unrecorded(chunk, current_line, name)) {
+            val_decref(vm_pop()); vm_push_slot(slot_null()); DISPATCH();
         }
         DISPATCH();
     }
@@ -6352,11 +6401,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             DISPATCH();
         }
         Env *e = frame->fn_env;
-        {
-            const ObserverSlot *ps = env_obs_slot(e, (int)slot);
-            if (!(ps && ps->used) && !vm_slot_value_opaque(e, (int)slot) &&
-                vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
-        }
+        if (!vm_slot_used(e, (int)slot) && !vm_slot_value_opaque(e, (int)slot) &&
+            vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
         int result = observer_predicate_at(e, (int)slot, kind, 1);
         vm_push_slot(slot_from_bool(result));   /* #1637 */
         DISPATCH();
@@ -6382,11 +6428,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
-        {
-            const ObserverSlot *pn = env_obs_slot(oe, oidx);
-            if (!(pn && pn->used) && !vm_slot_value_opaque(oe, oidx) &&
-                vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
-        }
+        if (!vm_slot_used(oe, oidx) && !vm_slot_value_opaque(oe, oidx) &&
+            vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
         int result = observer_predicate_at(oe, oidx, kind, 1);
         vm_push_slot(slot_from_bool(result));   /* #1637 */
         DISPATCH();
