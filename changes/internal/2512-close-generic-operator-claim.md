@@ -1,0 +1,1 @@
+- Tighten the generic-operator differential suite's reviewed claim and case-count verdict (#2512).
