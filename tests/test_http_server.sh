@@ -464,6 +464,8 @@ r_spdetach is http_route of ["GET", "/spdetach", "code", "shared_delete of \"det
 r_spread is http_route of ["GET", "/spread", "code", "shared_get of \"detached-write\""]
 # Sixteen workers contend on one atomic counter 1,000 times apiece.
 r_spstress is http_route of ["GET", "/spstress", "code", "shared_set of [\"spawn-n\", 0]\ndefine add(worker_id) as:\n    local j is 0\n    loop while j < 1000:\n        shared_incr of [\"spawn-n\", 1]\n        j is j + 1\n    return worker_id\nhs is []\ni is 0\nloop while i < 16:\n    append of [hs, spawn of [add, i]]\n    i is i + 1\ni is 0\nloop while i < 16:\n    thread_join of hs[i]\n    i is i + 1\nshared_get of \"spawn-n\""]
+# #2380: request TLS stays on the answering thread, including across spawn/join.
+r_reqctx is http_route of ["POST", "/reqctx", "code", "define own_request() as:\n    return [http_request_body of null, (substr of [http_session_id of null, 0, 5]) == \"sess_\", contains of [http_request_headers of null, \"X-Probe: route-value\\r\\n\"], http_request_header of \"X-Probe\"]\ndefine child() as:\n    local out is []\n    for call in [[http_request_body, null], [http_session_id, null], [http_request_headers, null], [http_request_header, \"X-Probe\"]]:\n        try:\n            call[0] of call[1]\n            append of [out, [\"accepted\", \"\"]]\n        catch e:\n            append of [out, [e.kind, e.message]]\n    return out\nbefore is own_request of null\nworker is thread_join of (spawn of child)\nafter is own_request of null\ntask is task_join of (task_spawn of own_request)\njson_encode of [before, worker, after, task]"]
 # Source-based auth: the test drives this via /asetup, /aallow, /adeny.
 # /asetup writes require_auth as a script that just reads auth_msg —
 # empty allows, anything else becomes the 401 body.
@@ -527,6 +529,15 @@ if [ "$STATUS" = "200" ] && [ "$RESP" = "pong" ]; then
     ok "HS01b GET /ping?x=1 matches the /ping route (query ignored for routing)"
 else
     fail "HS01b query-string routing" "status=$STATUS resp='$RESP'"
+fi
+
+# ---- A route retains its request; its spawned thread must refuse every reader ----
+RESP=$(curl -s --max-time 5 -X POST -H 'X-Probe: route-value' -d 'payload=42' "http://127.0.0.1:$PORT/reqctx")
+REQUEST_CONTEXT_RC=$?
+if [ "$REQUEST_CONTEXT_RC" = 0 ] && [ "$RESP" = '[["payload=42",true,true,["route-value"]],[["value","http_request_body: no request is being answered"],["value","http_session_id: no request is being answered"],["value","http_request_headers: no request is being answered"],["value","http_request_header: no request is being answered"]],["payload=42",true,true,["route-value"]],["payload=42",true,true,["route-value"]]]' ]; then
+    ok "HS17d all request readers raise in spawn; route and cooperative task retain request"
+else
+    fail "HS17d spawned request readers" "curl=$REQUEST_CONTEXT_RC got '$RESP'"
 fi
 
 # ---- Content-Type heuristic: JSON payload -> application/json ----

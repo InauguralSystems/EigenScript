@@ -338,9 +338,14 @@ def context(binary, folder):
     http_request_header of "x-a"
 catch e:
     print of (json_encode of [e.kind, e.message])
-print of (len of (http_request_headers of null))
+try:
+    http_request_headers of null
+    print of "accepted"
+catch e:
+    print of (json_encode of [e.kind, e.message])
 ''')
-    require(out == json.dumps(['value', NO_REQUEST], separators=(',', ':')) + '\n0\n', f'main context {out!r}')
+    require(out == ''.join(json.dumps(['value', name + ': no request is being answered'], separators=(',', ':')) + '\n'
+                          for name in ('http_request_header', 'http_request_headers')), f'main context {out!r}')
     thread = '''define child() as:
     return http_request_header of "x-a"
 caught is false

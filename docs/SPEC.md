@@ -3065,8 +3065,14 @@ A listening server is not required: HTTP builds initialize the store for
 top-level scripts. Spawn inherits only the store. In a spawned OS thread,
 `http_route`, `http_route_authed`, `http_static`, `http_cors`,
 `http_response_header`, `http_early_bind` and `http_serve` raise catchable
-`value` errors for valid arguments before accessing server configuration. Request-local response
-state is not inherited; outbound HTTP remains available.
+`value` errors for valid arguments before accessing server configuration.
+Request-local request and response state is not inherited; outbound HTTP remains available.
+
+`http_request_body`, `http_session_id`, `http_request_headers` and
+`http_request_header` raise catchable `value` errors when the calling thread
+is not answering a request, including the main program outside a route and
+threads spawned by a route. Called functions, cooperative tasks and route
+auth source on the answering thread see the same request.
 
 `shared_set` and `shared_incr` raise `value` when a write would exceed
 `EIGS_HTTP_SHARED_MAX_BYTES`. `shared_incr` on an existing non-numeric value

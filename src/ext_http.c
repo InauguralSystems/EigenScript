@@ -1039,16 +1039,20 @@ Value* builtin_http_serve(Value *arg) {
 
 Value* builtin_http_request_body(Value *arg) {
     (void)arg;
-    if (tls_request_body)
-        TRACE_NONDET_RET("http_request_body", make_str(tls_request_body));
-    TRACE_NONDET_RET("http_request_body", make_str("{}"));
+    if (!tls_request_body) {
+        rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
+        return make_null();
+    }
+    TRACE_NONDET_RET("http_request_body", make_str(tls_request_body));
 }
 
 Value* builtin_http_session_id(Value *arg) {
     (void)arg;
-    if (tls_session_id)
-        TRACE_NONDET_RET("http_session_id", make_str(tls_session_id));
-    TRACE_NONDET_RET("http_session_id", make_str("anonymous"));
+    if (!tls_session_id) {
+        rt_error(EK_VALUE, 0, "http_session_id: no request is being answered");
+        return make_null();
+    }
+    TRACE_NONDET_RET("http_session_id", make_str(tls_session_id));
 }
 
 
@@ -1738,12 +1742,14 @@ Value *builtin_http_post(Value *arg) {
 
 Value* builtin_http_request_headers(Value *arg) {
     (void)arg;
-    if (tls_request_headers && tls_request_head_end >= 0)
+    if (!tls_request_headers) {
+        rt_error(EK_VALUE, 0, "http_request_headers: no request is being answered");
+        return make_null();
+    }
+    if (tls_request_head_end >= 0)
         TRACE_NONDET_RET("http_request_headers",
                          make_str_len(tls_request_headers, (size_t)tls_request_head_end));
-    if (tls_request_headers)
-        TRACE_NONDET_RET("http_request_headers", make_str(tls_request_headers));
-    TRACE_NONDET_RET("http_request_headers", make_str(""));
+    TRACE_NONDET_RET("http_request_headers", make_str(tls_request_headers));
 }
 
 /* RFC 7230 token, with no reserved spellings. Explicit ASCII folding below
@@ -1819,8 +1825,8 @@ Value *builtin_http_request_header(Value *arg) {
  * json_encode semantics; don't try to share callable values.
  *
  * Size cap: total key + json bytes are bounded by EIGS_HTTP_SHARED_MAX_BYTES
- * (default 64 MiB). shared_set rejects writes that would exceed the cap
- * and returns null without mutating storage.
+ * (default 64 MiB). shared_set and shared_incr raise value for writes
+ * that would exceed the cap, without mutating storage.
  * ================================================================ */
 
 #define EIGS_HTTP_SHARED_DEFAULT_MAX_BYTES (64L * 1024L * 1024L)

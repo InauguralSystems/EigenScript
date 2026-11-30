@@ -53,6 +53,11 @@ See [the response rules](docs/BUILTINS.md#per-worker-code-routes).
 
 `http_request_header of "origin"` returns every matching request-header value
 in order. `http_request_headers` returns the request head without its body.
+The request readers `http_request_body`, `http_session_id`,
+`http_request_headers` and `http_request_header` raise catchable `value`
+errors outside the answering thread, including the main program outside a
+route and threads spawned by a route. Called functions, cooperative tasks
+and route auth source on the answering thread share its request.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
 Spawned threads inherit their parent's HTTP shared store, before serving

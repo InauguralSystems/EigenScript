@@ -1077,6 +1077,11 @@ field values in order, like Go's `Header.Values` and Node's `headersDistinct`.
 It ignores ASCII name case and trims only surrounding spaces and tabs. It
 ignores malformed lines without folding them into earlier values. Only CR LF
 ends a line. `http_request_headers` returns the request head without its body.
+`http_request_body`, `http_session_id`, `http_request_headers` and
+`http_request_header` raise catchable `value` errors outside the answering
+thread, including the main program outside a route and threads spawned by a
+route. Called functions, cooperative tasks and route auth source on the
+answering thread share its request.
 See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
