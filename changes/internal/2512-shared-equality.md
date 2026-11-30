@@ -1,0 +1,1 @@
+- Make the VM and generic-operator export use one equality implementation, and state the exact generic-operator test claim (#2512).
