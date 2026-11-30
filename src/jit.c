@@ -2984,8 +2984,15 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t idx = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
             EnvIC *ic = &chunk->env_ic[idx];
-            uint8_t *slow_p[4];
+            uint8_t *slow_p[5];
             int slow_n = 0;
+            /* A builtin which runs user code (eval, callbacks, etc.) can
+             * indirectly spawn after this thunk was entered.  Do not touch
+             * the shared IC in that window.  The ordinary single-threaded
+             * path is one cold global load/branch and remains fully inline. */
+            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&g_vm_multithreaded);
+            w = emit_cmpb_imm8_disp32_rax(w, 0, 0);
+            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             w = emit_mov_disp32_r15_to_rdx(w, (int32_t)offsetof(CallFrame, env));
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)ic);
             w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env));

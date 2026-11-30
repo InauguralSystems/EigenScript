@@ -6,9 +6,9 @@
 # Three windows are covered:
 #   - a worker's GET_NAME resolves through the shared root env (the slow
 #     path that took its reference after leaving the #607 hold);
-#   - main's loop warms its inline caches, THEN spawns inside the same loop,
-#     so its cache entries were filled before the first spawn (the hit path
-#     reads with no lock; the flip must invalidate them);
+#   - main's loop warms its inline caches, THEN spawns inside the same loop.
+#     Workers execute the shared chunk, but deliberately cannot read the
+#     main-populated entries: every IC read is gated while MT is active;
 #   - lm_gen_fn comes from a load_file'd module the rebinders RELOAD, so the
 #     function is the only holder of its chunk, and a call whose stack holds
 #     the last reference must not drop it before the frame holds the chunk.
@@ -97,5 +97,3 @@ assert of [warm == 6 * calls, f"main IC warm-up summed {warm}"]
 assert of [total == 6 * 20000, f"main summed {total}"]
 assert of [(g_leaf of 1) + (g_gen of 1) + (lm_gen_fn of 1) == 6, "the surviving functions still answer"]
 print of "rebind call race: PASS"
-if warm == 6 * calls and n0 == warm and n1 == warm and n2 == warm:
-    print of "inline cache main-to-worker: PASS"

@@ -178,12 +178,25 @@ rebind_call_row() {
     elif [ "$WARNINGS" -ne 0 ]; then
         echo "  FAIL: rebind_call_race reported $WARNINGS ThreadSanitizer warning(s)"; FAIL=$((FAIL + 1))
         tsan_report <<< "$RUN_OUTPUT"
-    elif [ "$LAST_RC" -ne 0 ] || ! grep -Fxq 'rebind call race: PASS' <<< "$RUN_OUTPUT" || \
-         ! grep -Fxq 'inline cache main-to-worker: PASS' <<< "$RUN_OUTPUT"; then
+    elif [ "$LAST_RC" -ne 0 ] || ! grep -Fxq 'rebind call race: PASS' <<< "$RUN_OUTPUT"; then
         echo "  FAIL: rebind_call_race exited $LAST_RC without its PASS line"; FAIL=$((FAIL + 1))
         tail -5 <<< "$RUN_OUTPUT"
     else
-        echo "  PASS: rebind_call_race TSan-clean; worker crossed ICs populated by main (#1686)"; PASS=$((PASS + 1))
+        echo "  PASS: rebind_call_race TSan-clean; workers ran the prewarmed shared chunk (#1686)"; PASS=$((PASS + 1))
+    fi
+}
+
+indirect_spawn_jit_row() {
+    echo "=== #1686 JIT IC after eval indirectly spawns must be race-free ==="
+    local fixture="$TESTS_DIR/tsan_jit_indirect_spawn.eigs"
+    tsan_warnings "$fixture"
+    if [ "$LAST_RC" -eq 0 ] && [ "$WARNINGS" -eq 0 ] && \
+       grep -Fxq 'jit indirect spawn: PASS' <<< "$RUN_OUTPUT"; then
+        echo "  PASS: eval indirect-spawn JIT GET_NAME is TSan-clean"; PASS=$((PASS + 1))
+    else
+        echo "  FAIL: eval indirect-spawn JIT GET_NAME warnings=$WARNINGS rc=$LAST_RC"; FAIL=$((FAIL + 1))
+        tsan_report <<< "$RUN_OUTPUT"
+        tail -5 <<< "$RUN_OUTPUT"
     fi
 }
 
@@ -326,6 +339,7 @@ if [ "${1:-}" = "--row" ]; then
     case "${2:-}" in
         seeded)         seeded_race_row ;;
         rebind-call)    rebind_call_row ;;
+        indirect-spawn) indirect_spawn_jit_row ;;
         captured-rebind) captured_rebind_row ;;
         scope-boundary) scope_boundary_row ;;
         loop-iterations) loop_iterations_row ;;
@@ -733,6 +747,7 @@ else
 fi
 
 rebind_call_row
+indirect_spawn_jit_row
 
 observer_shared_fold_rows
 

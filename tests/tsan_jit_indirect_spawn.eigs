@@ -1,0 +1,32 @@
+# #1686: eval runs user code, so a JIT thunk can become multithreaded even
+# though the builtin at its call site is not spawn.  The thunk's GET_NAME IC
+# is populated by the warm-up before eval indirectly starts the rebinder.
+shared_binding is 1.0
+
+define rebinder(_k) as:
+    local i is 0
+    unobserved:
+        loop while i < 200000:
+            shared_binding is (i % 2) + 1.0
+            i is i + 1
+    return i
+
+define hot(src) as:
+    local handle is null
+    local i is 0.0
+    local total is 0.0
+    loop while i < 200000.0:
+        if i == 10.0 and src != "":
+            handle is eval of src
+        total is total + shared_binding
+        i is i + 1.0
+    if src != "":
+        assert of [thread_join of handle == 200000, "indirect worker did not finish"]
+    return total
+
+# Populate the exact chunk's IC and make it JIT-hot without starting a worker.
+warm is hot of ""
+result is hot of "spawn of [rebinder, 0]"
+assert of [warm == 200000.0, f"warm total {warm}"]
+assert of [result >= 200000.0 and result <= 400000.0, f"racy total {result}"]
+print of "jit indirect spawn: PASS"
