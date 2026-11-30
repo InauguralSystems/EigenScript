@@ -82,6 +82,67 @@ else
     fail "HS00a spawned-thread shared store" "rc=$SPAWN_SHARED_RC output: $SPAWN_SHARED_OUT"
 fi
 
+# #2380: first use must be safe before http_early_bind/http_serve and before
+# any parent store write. Release all workers together; alternate which of
+# shared_set/shared_incr reaches the still-cold config cache first.
+SPAWN_COLD_CASE=$(mktemp /tmp/eigs_http_spawn_cold_XXXXXX.eigs)
+cat > "$SPAWN_COLD_CASE" <<'EIGS'
+ready is channel of 16
+start is channel of 16
+# Each release phase needs its own channel so a fast worker cannot take
+# another worker's first-phase token when waiting for the second phase.
+resume is channel of 16
+define worker(worker_id) as:
+    send of [ready, worker_id]
+    recv of start
+    local key is "cold-" + (str of worker_id)
+    local j is 0
+    loop while j < 1000:
+        if j == 0 and worker_id % 2 == 0:
+            shared_set of [key, worker_id]
+        shared_incr of ["cold-counter", 1]
+        if j == 0 and worker_id % 2 == 1:
+            shared_set of [key, worker_id]
+        if j == 0:
+            send of [ready, worker_id]
+            recv of resume
+        j is j + 1
+    return worker_id
+handles is []
+for i in range of 16:
+    append of [handles, spawn of [worker, i]]
+for i in range of 16:
+    recv of ready
+for i in range of 16:
+    send of [start, i]
+for i in range of 16:
+    recv of ready
+for i in range of 16:
+    send of [resume, i]
+for h in handles:
+    thread_join of h
+print of (shared_get of "cold-counter")
+intact is true
+for i in range of 16:
+    if (shared_get of ("cold-" + (str of i))) != i:
+        intact is false
+print of intact
+EIGS
+# Bound the barriers too if a worker fails before its second ready message.
+SPAWN_COLD_RUN=("$EIGS")
+if command -v timeout >/dev/null 2>&1; then
+    SPAWN_COLD_RUN=(timeout 60 "$EIGS")
+elif command -v gtimeout >/dev/null 2>&1; then
+    SPAWN_COLD_RUN=(gtimeout 60 "$EIGS")
+fi
+SPAWN_COLD_OUT=$("${SPAWN_COLD_RUN[@]}" "$SPAWN_COLD_CASE" 2>&1); SPAWN_COLD_RC=$?
+rm -f "$SPAWN_COLD_CASE"
+if [ "$SPAWN_COLD_RC" = 0 ] && [ "$SPAWN_COLD_OUT" = $'16000\ntrue' ]; then
+    ok "HS00b cold shared_set/shared_incr from sixteen spawned threads: 16000 and intact writes"
+else
+    fail "HS00b cold spawned shared store" "rc=$SPAWN_COLD_RC output: $SPAWN_COLD_OUT"
+fi
+
 if ! command -v curl >/dev/null 2>&1; then
     if [ "${1:-}" = --strict-shape ]; then
         echo 'FAIL: ordinary HTTP shape context requires curl'

@@ -1,1 +1,2 @@
 - Threads made by `spawn` now inherit their parent's HTTP shared store; callers without an active server must handle the resulting `value` error instead of an empty-store answer (#2380).
+- The shared-store size limit initializes once safely even when spawned workers first call `shared_set` or `shared_incr` before server startup (#2380).

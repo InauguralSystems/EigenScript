@@ -55,6 +55,13 @@ See [the response rules](docs/BUILTINS.md#per-worker-code-routes).
 in order. `http_request_headers` returns the request head without its body.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
+Spawned threads inherit their parent's HTTP shared store, before serving
+starts as well as from code routes. Joined and detached workers use the same
+store, with atomic individual `shared_*` operations. Argument checks run
+first; a valid call without an active HTTP context raises a catchable `value`
+error instead of returning an empty-store answer. See
+[the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+
 The HTTP server can register multiple static folders; the longest matching
 path-segment prefix serves each request. PostgreSQL connections accept libpq
 URIs and keyword/value strings, preserving an explicit connection timeout.

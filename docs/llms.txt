@@ -790,6 +790,13 @@ Each left-hand form below is a parse error or a runtime error. Use the right sid
 
 ## Build profiles: which builtins exist
 
+With the HTTP extension, `spawn` inherits its parent's active HTTP shared
+store, including before `http_early_bind` or `http_serve` and from code routes.
+Joined and detached workers use the same store. Each `shared_*` operation is
+atomic; a sequence of calls is not a transaction. Argument checks run first;
+a valid `shared_*` call without an active HTTP context raises a catchable
+`value` error instead of returning an empty-store answer.
+
 Hosted release includes lazy graphics. The server profile adds HTTP and raw
 TCP; server-db additionally includes PostgreSQL. Omitted HTTP, network and
 database names follow the first-reference rule below.

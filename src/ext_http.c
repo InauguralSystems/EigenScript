@@ -429,13 +429,14 @@ static long http_max_body_total(void) {
     return g_http_max_body_total;
 }
 
-/* Every lazily-initialised env-override cache above and below is a plain
- * global first written on whichever thread happens to ask first. Worker
+/* The connection-limit env-override caches are plain globals first written
+ * on whichever thread happens to ask first. Worker
  * connection threads and the init responder all ask, so under TSan each one
  * is a data race (#1137 — http_max_body was the reported instance; the class
  * is every such cache). Prime them ONCE on the main thread before any thread
  * is created: pthread_create is the happens-before edge, and afterwards every
- * reader sees an initialised value and never writes. */
+ * reader sees an initialised value and never writes. The shared-store limit
+ * uses pthread_once because spawn workers can ask before server startup. */
 static long shared_max_bytes(void);
 static long http_max_head(void);
 static void http_prime_config_caches(void) {
@@ -1809,16 +1810,22 @@ Value *builtin_http_request_header(Value *arg) {
 
 #define EIGS_HTTP_SHARED_DEFAULT_MAX_BYTES (64L * 1024L * 1024L)
 static long g_shared_max_bytes = 0;
+static pthread_once_t shared_config_once = PTHREAD_ONCE_INIT;
 
-static long shared_max_bytes(void) {
-    if (g_shared_max_bytes != 0) return g_shared_max_bytes;
+static void shared_read_config(void) {
     const char *env = getenv("EIGS_HTTP_SHARED_MAX_BYTES");
     if (env && *env) {
         char *end = NULL;
         long v = strtol(env, &end, 10);
-        if (end != env && v > 0) { g_shared_max_bytes = v; return v; }
+        if (end != env && v > 0) { g_shared_max_bytes = v; return; }
     }
     g_shared_max_bytes = EIGS_HTTP_SHARED_DEFAULT_MAX_BYTES;
+}
+
+static long shared_max_bytes(void) {
+    /* Spawned threads can be the first store users. Publish the immutable
+     * cap once, independently of HTTP startup and the store's own mutex. */
+    pthread_once(&shared_config_once, shared_read_config);
     return g_shared_max_bytes;
 }
 

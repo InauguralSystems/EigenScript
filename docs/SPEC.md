@@ -3057,6 +3057,15 @@ conservatively instead of answering a rest value. See the
 
 ### HTTP startup and response attribution
 
+With the HTTP extension, `spawn` inherits its parent's active HTTP shared
+store, including before `http_early_bind` or `http_serve` and from a code
+route. Joined and detached workers use the same store; each `shared_*`
+operation is atomic, but a sequence of calls is not a transaction.
+Argument checks run first. Without an active HTTP context, valid calls to
+`shared_set`, `shared_get`, `shared_incr`,
+`shared_has`, `shared_delete`, `shared_keys`, `shared_size` and `shared_clear`
+raise a catchable `value` error instead of returning an empty-store answer.
+
 `http_fetch of request` sends one HTTP/1.1 request from a dict with `url`
 and optional `method`, `headers`, `body` and `timeout`. It returns exactly
 `status` (int), `headers` (lower-case names, duplicate values joined) and
