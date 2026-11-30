@@ -232,7 +232,7 @@ def real_plants(root):
 
 
 def selftest():
-    print('PLAN: 13', flush=True)
+    print('PLAN: 14', flush=True)
     with scratch('selftest') as base:
         real_plants(base / 'real')
         fixture = base / 'fixture'; fixture.mkdir()
@@ -246,6 +246,14 @@ def selftest():
         fragment = tree(fixture, 'probe "$UNKNOWN"\n')
         assert [n for _, _, n in gate.scan(fixture, [fragment])] == ['UNKNOWN']
         print('  PASS: clean control and undefined read')
+        program = 'printf "%s\\n" "${!TEST_DIR:-fallback}"\n'
+        fragment = tree(fixture, program)
+        executed = bash(program)
+        assert executed.returncode != 0 and 'invalid indirect expansion' in executed.stderr, executed
+        result = run_tool(fixture)
+        assert result.returncode == 1 and f'{fragment}:1: undefined variable TEST_DIR' in result.stdout, result
+        assert '1 reads, 1 undefined' in result.stdout, result
+        print('  PASS: guarded indirect expansion reads its base variable')
         fragment = tree(fixture, 'KNOWN=0\nKNOWN=$((KNOWN + TYPO))\n(( KNOWN += OTHERTYPO ))\n')
         assert sorted(n for _, _, n in gate.scan(fixture, [fragment])) == ['OTHERTYPO', 'TYPO']
         print('  PASS: bare names inside $(( )) and (( )) are reads')
@@ -265,7 +273,7 @@ def selftest():
         for construct in ('read <<<1', 'mapfile <<<1', 'readarray <<<1', 'getopts a opt -a',
                           'source -- "$TESTS_DIR/defs.sh"', 'select x in a; do break; done <<<1',
                           'coproc QZV { :; }', "let 'QZV=1'", 'cat <<EOF\n$QZV\nEOF'):
-            fragment = tree(fixture, construct + '\n')
+            tree(fixture, construct + '\n')
             result = run_tool(fixture)
             assert result.returncode == 2 and 'refused unsupported' in result.stderr, (construct, result)
         print('  PASS: unreached constructs refuse with file and line')
@@ -286,5 +294,5 @@ def selftest():
         else:
             raise AssertionError('an uncovered new if branch did not make mutation stage red')
         print('  PASS: uncovered new if branch makes mutation stage red')
-    print('section-undefined-vars selftest: 13 passed, 0 failed')
+    print('section-undefined-vars selftest: 14 passed, 0 failed')
     return 0

@@ -5,6 +5,8 @@ Order and scope are not modelled: a setter anywhere in the fragment, its source
 closure, or the runner's source closure counts as set everywhere in that fragment.
 Bare names inside `$(( ))` and `(( ))` are reads. Shell features absent from the real suite population are not interpreted: constructs that can implicitly set variables, expanded here-documents, and source options are refused with TokenizerGap.
 Reads are literal $NAME and ${NAME...} expansions in the reached suite syntax, including guarded expansions.
+Indirect ${!NAME...} expansions count the literal base NAME as a read, even
+with a default operator; the dynamically selected target is not resolved.
 Shell syntax belongs to _shell_tokens; this consumer uses token roles and APIs.
 The documented environment contract is ONLY tests/README.md's marked table.
 """
@@ -28,7 +30,7 @@ ENV_START = '<!-- suite-environment -->'
 ENV_END = '<!-- /suite-environment -->'
 
 
-_REF = re.compile(r"(?<!\\)\$(?:\{#?([A-Za-z_][A-Za-z_0-9]*)|([A-Za-z_][A-Za-z_0-9]*))")
+_REF = re.compile(r"(?<!\\)\$(?:\{[#!]?([A-Za-z_][A-Za-z_0-9]*)|([A-Za-z_][A-Za-z_0-9]*))")
 _ARITH = re.compile(r'(?<![$#])\b([A-Za-z_][A-Za-z_0-9]*)\b')
 _SETTERS = frozenset({'read', 'readarray', 'mapfile', 'printf', 'getopts', 'wait',
                       'declare', 'typeset', 'local', 'export', 'readonly', 'unset'})

@@ -44,6 +44,8 @@ Bare names evaluated as arithmetic outside $(( ))/(( )) (including subscripts, p
 Text that a builtin evaluates again when it runs (a quoted subscript given to unset, -v or declare; eval; trap) is not checked.
 Reads are $NAME and ${NAME...} where Bash expands the fragment's words (including operator words),
 plus bare arithmetic names inside $(( )) and (( )).
+Indirect `${!NAME...}` expansions count the literal base `NAME` as a read,
+even with a default operator; the dynamically selected target is not resolved.
 It follows `TESTS_DIR`-relative paths and literal paths that resolve from
 `src/`, matching the runner's working directory; other dynamically computed
 paths are not evaluated. Unsupported constructs are refused rather than
