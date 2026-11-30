@@ -3057,8 +3057,15 @@ static void handle_request(int fd) {
                 Env *req_env = env_new(g_global_env);
                 EigsChunk *req_chunk = compile_ast(ast, req_env, r->payload, "<embed>");
                 Value *result = vm_execute(req_chunk, req_env);
+                /* #2366: this evaluation is the request worker's whole run.
+                 * Match main.c's exit decision while the scheduler still
+                 * owns its task records: an uncaught task error that no join
+                 * observed fails the route, rather than disappearing when
+                 * the per-request state is destroyed after the response. */
+                int unobserved_task_error = task_any_unobserved_error();
                 chunk_free(req_chunk);
-                if ((g_has_error && !g_exit_requested) || g_parse_errors) {
+                if (!g_exit_requested &&
+                    (g_has_error || unobserved_task_error || g_parse_errors)) {
                     /* #1140: an uncaught error in the route source is a 500,
                      * not `200 null`. The body is generic: the error text can
                      * carry paths, connection details or interpolated values,

@@ -1096,6 +1096,16 @@ means concurrent requests don't race on script state and mutations
 don't leak across requests; cross-worker state goes through the
 shared store.
 
+The same 500 rule covers cooperative tasks started by the route: a task whose
+uncaught error is re-raised by `task_join`, a detached task that fails, and a
+joinable task that finishes with an uncaught error but is never joined all
+fail the request. Catching the error raised by `task_join` observes it, so a
+route that recovers may still succeed. A failing request discards status,
+headers, and cookies previously set by `http_respond`, including settings made
+by the task (#2366).
+An explicit `exit` in the route retains precedence over any such retained task
+error and answers exactly as the same route would without that task.
+
 `http_respond of response` sets only the response currently being answered
 on this thread. `response` is a dict with only these optional keys:
 
