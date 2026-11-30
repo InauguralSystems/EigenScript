@@ -12,10 +12,11 @@ elif grep -Eq 'undefined variable|capability unavailable' <<< "$HR_OUT"; then
 else
     TOTAL=$((TOTAL + 1))
     HR_TEST=$(python3 "$TESTS_DIR/test_http_respond.py" 2>&1); HR_TEST_RC=$?
+    HR_EXPECTED_ROWS=35
     HR_ROWS=$(printf '%s\n' "$HR_TEST" | sed -n 's/^HTTP_RESPOND seed=.* rows=\([0-9][0-9]*\)$/\1/p')
     if rc_ok "$HR_RC" "$HR_OUT" && rc_ok "$HR_TEST_RC" "$HR_TEST" &&
-       [ -n "$HR_ROWS" ] && [ "$HR_ROWS" -gt 0 ] &&
-       grep -qxF "HTTP_RESPOND: $HR_ROWS passed, 0 failed" <<< "$HR_TEST"; then
+       [ "$HR_ROWS" = "$HR_EXPECTED_ROWS" ] &&
+       grep -qxF "HTTP_RESPOND: $HR_EXPECTED_ROWS passed, 0 failed" <<< "$HR_TEST"; then
         PASS=$((PASS + 1))
         echo "  PASS: http_respond contract"
     else
@@ -25,5 +26,5 @@ else
     fi
     printf '%s\n' "$HR_TEST"
 fi
-unset HR_PROBE HR_OUT HR_RC HR_TEST HR_TEST_RC HR_ROWS
+unset HR_PROBE HR_OUT HR_RC HR_TEST HR_TEST_RC HR_EXPECTED_ROWS HR_ROWS
 echo ""
