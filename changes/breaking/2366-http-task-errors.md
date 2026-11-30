@@ -1,0 +1,1 @@
+- HTTP code routes now answer 500 when a cooperative task dies with an unobserved uncaught error; catch a `task_join` error to recover the request (#2366).

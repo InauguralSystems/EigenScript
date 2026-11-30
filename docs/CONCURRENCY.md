@@ -643,6 +643,14 @@ whether anything can still observe that error:
 | An **OS thread** (`spawn`) dies and is **never joined** | Unchanged (#1112): main completes, and the run still fails at exit | 1 |
 | An **OS thread** dies and is **joined** | **Raised at the join** (#1745): `thread_join` re-raises the worker's error in the joiner, with its kind and message, or as the value the worker threw. Catching it observes the failure, as catching a failed `task_join` does | 1, or 0 if caught |
 
+In an HTTP `code` route, the request evaluation is the whole run. Therefore
+all three cooperative-task endings above follow the same rule as program exit:
+an unjoined task's uncaught error, an uncaught error re-raised by `task_join`,
+and a detached task's uncaught error each answer the generic 500. A caught
+`task_join` error is observed and may recover normally. The 500 discards every
+status, header, or cookie set through `http_respond`, including settings made
+by the failed task (#2366).
+
 **Why the line is `detached`.** A task id is a plain number: a program can
 rebuild one by arithmetic and still join through it, so the runtime can never
 know that a joinable task won't be joined. It holds the error and lets main

@@ -550,6 +550,15 @@ http_respond of {"status": n, "cookies": [f"request={n}"]}
         require(out == expected_body + '\n', f'error_response main {out!r}')
         with server(binary, folder / 'serve', route('/liberror', source)) as port:
             equal(raw_request(port, '/liberror'), response_bytes([], expected_body), 'error_response leaves status 200')
+    elif name == 'taskerror':
+        source = '''define later() as:
+    http_respond of {"status": 404, "cookies": ["t=1"]}
+    throw of "task died"
+task_spawn of later
+"route ended"'''
+        with server(binary, folder, route('/taskerror', source)) as port:
+            expected = response_bytes([{'status': 500}], '{"error": "internal error"}')
+            equal(raw_request(port, '/taskerror'), expected, 'unjoined task error clears response state')
     elif name == 'sandbox':
         source = '''r is sandbox_run of ["return http_respond of {}", 10000, 2000000, 10000]
 assert of [r.ok == false, "sandbox allowed HTTP capability"]
@@ -667,6 +676,7 @@ def main():
             ('HR17-concurrency', lambda b,p: exceptional(b,p,'concurrency')),
             ('HR18-liberror', lambda b,p: exceptional(b,p,'liberror')),
             ('HR19-sandbox', lambda b,p: exceptional(b,p,'sandbox')),
+            ('HR19a-taskerror', lambda b,p: exceptional(b,p,'taskerror')),
             ('HR20-tape', tape), ('HR21-docs-api', docs_api), ('HR22-alphabet', alphabet),
             ('HR23-many-names', many_names)]
     rows += [(f'HR{24 + i}-removed-{name}', lambda b, p, n=name: removed(b, p, n))

@@ -439,6 +439,11 @@ s is http_static of ["/files", "$STATIC_DIR"]
 # var and returns it — used to check per-worker isolation (a mutation
 # in one request must not be visible from a later one).
 r_code is http_route of ["GET", "/codeval", "code", "x is 1\nx is x + 1\nx"]
+# #2366: every unobserved cooperative-task death makes the route fail,
+# regardless of whether the task remains joinable, is joined, or is detached.
+r_task_unjoined is http_route of ["GET", "/task-unjoined", "code", "define later() as:\n    throw of \"task died\"\ntask_spawn of later\n\"route ended\""]
+r_task_joined is http_route of ["GET", "/task-joined", "code", "define later() as:\n    throw of \"task died\"\nt is task_spawn of later\ntask_join of t\n\"route ended\""]
+r_task_detached is http_route of ["GET", "/task-detached", "code", "define later() as:\n    throw of \"task died\"\nt is task_spawn of later\ntask_detach of t\n\"route ended\""]
 
 # Code route that mutates a name with the same identifier across calls.
 # Reads stdlib; never sees startup-scope globals.
@@ -519,6 +524,17 @@ if [ "$RESP" = "pong" ]; then
 else
     fail "HS01 GET /ping" "got '$RESP'"
 fi
+
+# ---- #2366: task deaths follow the same failure rule in code routes ----
+for ENDING in unjoined joined detached; do
+    STATUS=$(curl -s --max-time 2 -o /tmp/eigs_http_task_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/task-$ENDING")
+    RESP=$(cat /tmp/eigs_http_task_$$); rm -f /tmp/eigs_http_task_$$
+    if [ "$STATUS" = "500" ] && [ "$RESP" = '{"error": "internal error"}' ]; then
+        ok "HS01a task $ENDING uncaught error answers the generic 500"
+    else
+        fail "HS01a task $ENDING uncaught error" "status=$STATUS resp='$RESP'"
+    fi
+done
 
 # ---- Query string is request data, not part of the route identity ----
 # A route on /ping must still match /ping?x=1 (regression: the request target
