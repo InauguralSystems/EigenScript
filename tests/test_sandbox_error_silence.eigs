@@ -51,6 +51,6 @@ decode_desc is [ABI, catch_value_code, ["json_decode", two_strings]]
 for budget in [1028, 1036, 1044]:
     decoded is sandbox_run of [decode_desc, 100000, budget]
     expected is "sandbox memory budget exceeded (used 600 + 512 > " + str of budget + " bytes)"
-    assert_eq of [decoded.error.message, expected,
+    assert_eq of [decoded.result.message, expected,
                   "first refusal within one json_decode C call wins"]
 test_summary of null
