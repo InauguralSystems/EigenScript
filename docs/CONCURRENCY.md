@@ -285,9 +285,15 @@ process-global, mutex-guarded table instead of the writing thread's own — the
 thread's table is freed when the thread detaches, which is exactly the
 lifetime a shared dict does not have.) The guarantee is keyed on the
 multithreaded flag that `spawn` sets. The embed API's other thread shape —
-host threads attaching to one state without any `spawn` — is NOT covered:
-there a detaching host thread still frees the names it interned, dict keys
-and global bindings alike (#1162).
+host threads attaching to one state without any `spawn` — keeps the same
+guarantee for global bindings (builtins included) and dict keys by a
+different mechanism: the global env and a dict hold a reference on the
+intern table of each thread that wrote a name into them, so a detaching
+host thread's table lives as long as the structures that use its names
+(#1162, #1463). `make embed-concurrent` checks
+it: a host thread initialises a state, writes a dict and detaches, and the
+next attachment — another OS thread, or the same one re-attaching — still
+reads `str of (1 + 2)` as `3` and `keys of d` as `["pre", "from_t1"]`.
 
 This is a statement about the KEY, not about the VALUE. Two threads writing
 the same dict, or one writing while another reads, is still **your** race to
