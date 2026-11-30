@@ -1,1 +1,1 @@
-- `make embed-concurrent` gains the #1162 host-thread attach, eval, detach and re-attach case (two OS threads, and one OS thread re-attaching); test only, no runtime change.
+- `make embed-concurrent` gains the #1162 host-thread attach, eval, detach and re-attach case (two OS threads, one OS thread re-attaching, and one shape each for a dict key, a global binding and the init builtins written by a thread that then detaches); test only, no runtime change.

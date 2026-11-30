@@ -66,7 +66,7 @@ static void check(int ok, const char *what) {
  * the number: bumping a population pin to clear its own red is how a gate
  * launders the loss it exists to report (mechanical-gates §4, §106). The
  * number only ever moves for a check you just wrote. */
-#define EC_EXPECTED_CHECKS 83
+#define EC_EXPECTED_CHECKS 89
 
 /* Rounds are deliberately modest: enough interleaving to expose cross-state
  * races, not enough to dominate the suite (mechanical-gates §34). */
@@ -1939,9 +1939,73 @@ static void ma_run(int same_thread) {
         printf("        got str=%s keys=%s\n", m.str_out, m.keys_out);
 }
 
+/* Isolating shapes (PR #2615 review). In the two shapes above T1 writes a
+ * global binding AND dict keys AND registers the builtins, all into ONE
+ * table, so any one of the three retention sites keeps the whole table
+ * alive and a regression at a single site stays green. Each shape below
+ * puts a thread's names into exactly one kind of state-owned structure,
+ * then reads them from a third attachment:
+ *   dict key   T2 adds a key to an existing dict and binds nothing;
+ *   binding    T2 binds a new global and writes no dict key;
+ *   builtins   T1 only initialises (no script runs on it).
+ * Every phase runs on its own OS thread, attached and detached in turn. */
+typedef struct {
+    EigsState *st;
+    const char *src[3];   /* phase 0 also initialises; NULL = attach only */
+    int clean;            /* phases 0 and 1 ran without an error */
+    char out[96];         /* phase 2's string result */
+} MaIso;
+
+static void *ma_iso_worker(void *p) {
+    MaIso *m = ((MaIso **)p)[0];
+    int phase = (int)(intptr_t)((MaIso **)p)[1];
+    if (!eigs_thread_attach(m->st)) { m->clean = 0; return NULL; }
+    if (phase == 0 && eigs_state_init_runtime(m->st) != 0) m->clean = 0;
+    if (m->src[phase]) {
+        EigsValue *v = eigs_eval_string(m->src[phase]);
+        int err = !v || eigs_has_error();
+        if (phase < 2 && err) m->clean = 0;
+        if (phase == 2) {
+            const char *s = err ? NULL : eigs_value_as_string(v);
+            snprintf(m->out, sizeof m->out, "%s", s ? s : "<error>");
+        }
+        if (v) eigs_value_release(v);
+    }
+    eigs_thread_detach();
+    return NULL;
+}
+
+static void ma_iso(const char *tag, const char *a, const char *b,
+                   const char *c, const char *want) {
+    MaIso m;
+    memset(&m, 0, sizeof m);
+    m.src[0] = a; m.src[1] = b; m.src[2] = c;
+    m.clean = 1;
+    m.st = eigs_state_new();
+    if (!m.st) m.clean = 0;
+    for (int phase = 0; m.st && phase < 3; phase++) {
+        void *arg[2] = { &m, (void *)(intptr_t)phase };
+        pthread_t t;
+        if (pthread_create(&t, NULL, ma_iso_worker, arg) != 0) { m.clean = 0; break; }
+        pthread_join(t, NULL);
+    }
+    if (m.st && eigs_thread_attach(m.st)) eigs_close(m.st);
+    char what[160];
+    snprintf(what, sizeof what, "multi-attach isolated (%s): writer phases clean", tag);
+    check(m.clean, what);
+    snprintf(what, sizeof what, "multi-attach isolated (%s): third attachment reads %s", tag, want);
+    check(strcmp(m.out, want) == 0, what);
+    if (strcmp(m.out, want) != 0) printf("        got %s\n", m.out);
+}
+
 static void test_multiattach_intern_lifetime(void) {
     ma_run(0);
     ma_run(1);
+    ma_iso("dict key only", "d is {\"pre\": 1}", "d.only_t2_key is 5",
+           "str of (keys of d)", "[\"pre\", \"only_t2_key\"]");
+    ma_iso("global binding only", NULL, "g_only_t2 is \"bound by t2\"",
+           "g_only_t2", "bound by t2");
+    ma_iso("builtins only", NULL, NULL, "str of (1 + 2)", "3");
 }
 
 int main(void) {
@@ -1978,8 +2042,8 @@ int main(void) {
         test_register_while_workers_read();
     } else if (only && strcmp(only, "multiattach") == 0) {
         test_multiattach_intern_lifetime();
-        if (checks_run != 6) {
-            printf("  FAIL: multiattach population: %d checks ran, expected 6\n", checks_run);
+        if (checks_run != 12) {
+            printf("  FAIL: multiattach population: %d checks ran, expected 12\n", checks_run);
             failures++;
         }
     } else {
