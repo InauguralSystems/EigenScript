@@ -44,6 +44,16 @@ typedef struct {
     char *json;
 } SharedEntry;
 
+/* The only HTTP capability inherited by script-created OS threads. No
+ * route table, listener, response config or Env is reachable through it. */
+typedef struct {
+    SharedEntry *shared;
+    int shared_count;
+    int shared_cap;
+    long shared_bytes;          /* running sum of key + json string lengths */
+    pthread_mutex_t shared_mu;
+} SharedStore;
+
 struct EigsHttpServer {
     Route routes[MAX_ROUTES];
     int route_count;
@@ -62,15 +72,8 @@ struct EigsHttpServer {
     int response_header_rejected; /* sticky: catching an error cannot start server */
     int serving;                 /* response_mu guards config freeze */
 
-    /* Cross-worker shared store: pthread_mutex-guarded JSON map. Read
-     * and written by code routes via shared_set/get/has/delete/keys/
-     * size/clear. Lives on the *main* Server; workers reach it through
-     * eigs_http_active. */
-    SharedEntry *shared;
-    int shared_count;
-    int shared_cap;
-    long shared_bytes;          /* running sum of key + json string lengths */
-    pthread_mutex_t shared_mu;
+    /* Owned here; all request/spawn users finish before state teardown. */
+    SharedStore store;
 };
 typedef struct EigsHttpServer Server;
 

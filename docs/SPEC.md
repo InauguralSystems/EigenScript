@@ -3057,6 +3057,47 @@ conservatively instead of answering a rest value. See the
 
 ### HTTP startup and response attribution
 
+With the HTTP extension, `spawn` inherits its parent's active HTTP shared
+store, including before `http_early_bind` or `http_serve` and from a code
+route. Joined and detached workers use the same store; each `shared_*`
+operation is atomic, but a sequence of calls is not a transaction.
+A listening server is not required: HTTP builds initialize the store for
+top-level scripts. Spawn inherits only the store. In a spawned OS thread,
+`http_route`, `http_route_authed`, `http_static`, `http_cors`,
+`http_response_header`, `http_early_bind` and `http_serve` raise catchable
+`value` errors for valid arguments before accessing server configuration.
+Request-local request and response state is not inherited; outbound HTTP remains available.
+
+`http_request_body`, `http_session_id`, `http_request_headers` and
+`http_request_header` raise catchable `value` errors when the calling thread
+is not answering a request, including the main program outside a route and
+threads spawned by a route. Called functions, cooperative tasks and route
+auth source on the answering thread see the same request.
+
+`shared_set` and `shared_incr` raise `value` when a write would exceed
+`EIGS_HTTP_SHARED_MAX_BYTES`. `shared_incr` on an existing non-numeric value
+raises `type_mismatch`. These refusals leave entries and byte accounting
+unchanged; subsequent operations can proceed. Argument checks run first.
+The internal no-store guard protects HTTP-enabled C hosts registering only
+request builtins without a store context; ordinary scripts cannot reach it.
+See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+
+The valid server configuration call below raises `value` in a spawned thread. Profiles that omit
+HTTP also raise `value` when the unavailable builtin is referenced.
+
+```eigenscript
+define configure() as:
+    try:
+        http_route of ["GET", "/worker", "body"]
+    catch e:
+        return e.kind
+    return "accepted"
+print of (thread_join of (spawn of configure))
+```
+```output
+value
+```
+
 `http_fetch of request` sends one HTTP/1.1 request from a dict with `url`
 and optional `method`, `headers`, `body` and `timeout`. It returns exactly
 `status` (int), `headers` (lower-case names, duplicate values joined) and

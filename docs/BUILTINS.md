@@ -856,12 +856,12 @@ axis. Three controls bound it:
 | `http_response_header` | `http_response_header of [name, value]` | Register before `http_serve`, including before or after `http_early_bind`; returns `"response header registered"`. Both arguments must be strings. Name: RFC 7230 token, **1–64 bytes**. Value: **0–1024 bytes**, visible ASCII, space or tab only; **no CR/LF/NUL**. Runtime-owned and runtime-emitted names (`Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `Cache-Control`, `Retry-After`, `Allow`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`) are refused case-insensitively. An existing name is **replaced case-insensitively**, including at capacity; at most **16** distinct headers. Every violation raises a loud error naming the builtin and rule; a rejected registration prevents `http_serve` from starting even if caught. Registered headers accompany **every** response: routes (string/file/code/authed), static files, HEAD, OPTIONS, errors, load shedding, init 503s and optional liveness 200s. Registration leaves Content-Type, Content-Length, status and body bytes unchanged. A code route may replace a registered header's value for its own response with `http_respond`; the registered spelling and position stay fixed. Registration is deterministic configuration and adds no tape records |
 | `http_respond` | `http_respond of response` | Set this request's optional status, headers and cookies; returns `null`. The body stays the code route's final value. See [Per-worker code routes](#per-worker-code-routes) for validation, merging and response order (#2351) |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
-| `http_request_body` | `http_request_body of null` | Get current request body: the bytes the parser framed as the body (a chunked body decoded to its data; empty for `CONNECT`) |
-| `http_session_id` | `http_session_id of null` | Get current session ID |
+| `http_request_body` | `http_request_body of null` | Get current request body: the bytes the parser framed as the body (a chunked body decoded to its data; empty for `CONNECT`). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
+| `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
 | `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. `headers` is JSON text: an object or flat alternating array; malformed JSON and `""` mean no headers. CR/LF is stripped from header names and values before validation. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
 | `http_request_header` | `http_request_header of name` | Return a list of this request's values for the whole ASCII case-insensitive header name, in field order, or `[]` when absent. `name` must be a string of 1–64 bytes of RFC 7230 token characters; a non-string raises `type_mismatch`, an invalid name raises `value`. No spelling is reserved. Values lose only spaces and tabs at their ends; their other bytes are kept. Only CR LF ends a line. Malformed lines and continuations are ignored, and the request line and body are never fields. A request with no server-framed empty line has no fields. Outside the answering thread, including a thread spawned by a route, raises `value`: `http_request_header: no request is being answered`. Works in called functions, cooperative tasks and route auth source. Each returned list is recorded on the tape (#2373) |
-| `http_request_headers` | `http_request_headers of null` | Return the head the parser framed: the request line and header lines through the empty line, without the body, from the first byte of the request line (CR and LF bytes before it are skipped and are not part of it). A request is served only with a complete head (#2370). Outside a request, return `""` |
+| `http_request_headers` | `http_request_headers of null` | Return the head the parser framed: the request line and header lines through the empty line, without the body, from the first byte of the request line (CR and LF bytes before it are skipped and are not part of it). A request is served only with a complete head (#2370). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_headers: no request is being answered`. |
 
 ### Outbound HTTP
 
@@ -1157,19 +1157,40 @@ can't be stored (encoded as `null` per `json_encode`). A cyclic or
 over-deep value can't be stored either — `shared_set` rejects it and
 `json_encode` raises, rather than the crash that used to take the whole
 server down with it. Total bytes are bounded by
-`EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB); over-cap writes return
-`null` without mutating.
+`EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB); `shared_set` and `shared_incr`
+raise catchable `value` errors if a write would exceed it. A refused write
+leaves both the entries and byte accounting unchanged.
+
+The server's main thread, request threads, cooperative `task_spawn` tasks,
+and OS threads made by `spawn` all reach the same store. A spawned OS thread
+inherits the store reached by the thread that spawned it, including when a
+route starts the thread and returns without joining it. HTTP builds initialize
+the store for top-level scripts even before a listener exists. Spawn inherits
+only this store: `http_route`, `http_route_authed`, `http_static`, `http_cors`,
+`http_response_header`, `http_early_bind` and `http_serve` raise catchable
+`value` errors for valid arguments in spawned OS threads before accessing
+server configuration.
+Request-local request and response state is not inherited. `http_request_body`,
+`http_session_id`, `http_request_headers` and `http_request_header` raise
+catchable `value` errors when no request is being answered on the calling
+thread. Called functions, cooperative tasks and route auth source on the
+answering thread see its request; outbound HTTP remains available in spawned threads.
+
+Argument checks precede store access. An internal no-store guard raises `value`
+for HTTP-enabled C hosts that register only request builtins on an attached
+thread without wiring its store context. This is a defensive host boundary;
+ordinary scripts always have a store and do not reach that guard.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `shared_set` | `shared_set of [key, value]` | Store `value` (JSON-encoded). Returns `null` if over byte cap. |
+| `shared_set` | `shared_set of [key, value]` | Store `value` (JSON-encoded); return `null` on success. Over byte cap raises `value` without mutation. |
 | `shared_get` | `shared_get of key` | Return stored value (re-parsed) or `null` if absent. |
 | `shared_has` | `shared_has of key` | Return `true` if key present, else `false`. |
 | `shared_delete` | `shared_delete of key` | Remove key; return integer `1` if removed, `0` if absent. |
 | `shared_keys` | `shared_keys of null` | Return list of keys. |
 | `shared_size` | `shared_size of null` | Return current integer key count. |
 | `shared_clear` | `shared_clear of null` | Drop all entries. |
-| `shared_incr` | `shared_incr of [key, delta]` | Atomic single-lock read-modify-write. Missing key treated as int `0`. Two ints produce an exact int; a float operand produces a float. Int64 overflow raises `value` without changing the counter. Returns new value, or `null` if existing value is non-numeric. |
+| `shared_incr` | `shared_incr of [key, delta]` | Atomic single-lock read-modify-write. Missing key treated as int `0`. Two ints produce an exact int; a float operand produces a float. Int64 overflow raises `value` without changing the counter. Returns the new value. An existing non-numeric value raises `type_mismatch`; exceeding the byte cap raises `value`. Both leave the store unchanged. |
 
 Individual op atomicity is guaranteed by the mutex. For
 read-modify-write atomicity use `shared_incr`; `shared_get`+`shared_set`

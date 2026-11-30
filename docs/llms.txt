@@ -790,6 +790,15 @@ Each left-hand form below is a parse error or a runtime error. Use the right sid
 
 ## Build profiles: which builtins exist
 
+With the HTTP extension, `spawn` inherits its parent's active HTTP shared
+store, including before `http_early_bind` or `http_serve` and from code routes.
+Joined and detached workers use the same store. Each `shared_*` operation is
+atomic; a sequence of calls is not a transaction. A listening server is not
+required. Spawn inherits only the store; valid server configuration calls raise
+catchable `value` errors in spawned OS threads. Over-cap writes raise `value`;
+incrementing a non-numeric stored value raises `type_mismatch`. Both refusals
+preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+
 Hosted release includes lazy graphics. The server profile adds HTTP and raw
 TCP; server-db additionally includes PostgreSQL. Omitted HTTP, network and
 database names follow the first-reference rule below.
@@ -821,6 +830,10 @@ empty line there are no fields. Outside the answering thread the call raises
 request; a spawned thread does not. `http_request_headers` returns the request
 line and header lines through the empty line without the body; if no empty
 line was found, it keeps the old request text up to NUL or end.
+All request readers (`http_request_body`, `http_session_id`,
+`http_request_headers` and `http_request_header`) raise catchable `value`
+errors when the calling thread is not answering a request, including the
+main program outside a route and threads spawned by a route.
 
 `http_static` adds a folder at an absolute path-segment prefix, drops trailing
 slashes, and refuses empty, root-only, relative or duplicate prefixes, and a

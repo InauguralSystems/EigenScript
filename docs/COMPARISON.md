@@ -1053,6 +1053,15 @@ conservatively instead of answering a rest value. See the
 
 ### HTTP startup and response attribution
 
+EigenScript's HTTP `shared_*` store is shared by the parent and its spawned
+threads, including before serving starts and for joined or detached workers
+spawned from code routes. Individual operations are atomic, like operations
+on a mutex-protected map; a sequence of calls is not a transaction. A listening
+server is not required. Spawn inherits only the store: valid server configuration
+calls raise catchable `value` errors in spawned OS threads. Over-cap writes
+raise `value`; incrementing a non-numeric stored value raises `type_mismatch`.
+Both refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+
 `http_fetch of request` takes a request dict and returns the final status,
 headers and complete body, like fetch, Python requests and Go net/http.
 Statuses 4xx and 5xx are answers. Its defaults differ explicitly: redirects
@@ -1068,6 +1077,11 @@ field values in order, like Go's `Header.Values` and Node's `headersDistinct`.
 It ignores ASCII name case and trims only surrounding spaces and tabs. It
 ignores malformed lines without folding them into earlier values. Only CR LF
 ends a line. `http_request_headers` returns the request head without its body.
+`http_request_body`, `http_session_id`, `http_request_headers` and
+`http_request_header` raise catchable `value` errors outside the answering
+thread, including the main program outside a route and threads spawned by a
+route. Called functions, cooperative tasks and route auth source on the
+answering thread share its request.
 See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`

@@ -53,7 +53,20 @@ See [the response rules](docs/BUILTINS.md#per-worker-code-routes).
 
 `http_request_header of "origin"` returns every matching request-header value
 in order. `http_request_headers` returns the request head without its body.
+The request readers `http_request_body`, `http_session_id`,
+`http_request_headers` and `http_request_header` raise catchable `value`
+errors outside the answering thread, including the main program outside a
+route and threads spawned by a route. Called functions, cooperative tasks
+and route auth source on the answering thread share its request.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
+
+Spawned threads inherit their parent's HTTP shared store, before serving
+starts as well as from code routes. Joined and detached workers use the same
+store, with atomic individual `shared_*` operations. A listening server is
+not required. Spawn inherits only the store; valid server configuration calls raise
+catchable `value` errors there. Over-cap writes raise `value`, and incrementing
+a non-numeric stored value raises `type_mismatch`, leaving the store unchanged. See
+[the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching
 path-segment prefix serves each request. PostgreSQL connections accept libpq
