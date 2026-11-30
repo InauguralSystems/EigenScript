@@ -53,7 +53,7 @@ else
     fail "HS00 shared-store argument guards" "rc=$SHARED_GUARD_RC output: $SHARED_GUARD_OUT"
 fi
 
-# #2380: spawn inherits the active server even outside a request thread.  This
+# #2380: spawn inherits the shared store even outside a request thread. This
 # single program exercises every shared-store builtin; before the fix the
 # worker row was [null,false,0,[],null,null,0,null] and the parent still held k.
 SPAWN_SHARED_CASE=$(mktemp /tmp/eigs_http_spawn_shared_XXXXXX.eigs)
@@ -141,6 +141,140 @@ if [ "$SPAWN_COLD_RC" = 0 ] && [ "$SPAWN_COLD_OUT" = $'16000\ntrue' ]; then
     ok "HS00b cold shared_set/shared_incr from sixteen spawned threads: 16000 and intact writes"
 else
     fail "HS00b cold spawned shared store" "rc=$SPAWN_COLD_RC output: $SPAWN_COLD_OUT"
+fi
+
+# #2380: the inherited store grants no access to server configuration. Keep
+# the review's concurrent route-registration shape, and count caught errors.
+SPAWN_ROUTE_CASE=$(mktemp /tmp/eigs_http_spawn_route_XXXXXX.eigs)
+cat > "$SPAWN_ROUTE_CASE" <<'EIGS'
+ready is channel of 1
+start is channel of 1
+define worker() as:
+    send of [ready, 1]
+    recv of start
+    local caught is 0
+    local j is 0
+    loop while j < 20:
+        try:
+            http_route of ["GET", "/w" + (str of j), "text", "x"]
+        catch e:
+            if e.kind == "value":
+                caught is caught + 1
+        j is j + 1
+    return caught
+h is spawn of worker
+recv of ready
+send of [start, 1]
+local j is 0
+loop while j < 20:
+    http_route of ["GET", "/m" + (str of j), "text", "y"]
+    j is j + 1
+print of (thread_join of h)
+EIGS
+SPAWN_ROUTE_OUT=$("$EIGS" "$SPAWN_ROUTE_CASE" 2>&1); SPAWN_ROUTE_RC=$?
+rm -f "$SPAWN_ROUTE_CASE"
+if [ "$SPAWN_ROUTE_RC" = 0 ] && [ "$SPAWN_ROUTE_OUT" = 20 ]; then
+    ok "HS00c concurrent spawned http_route raises twenty catchable value errors"
+else
+    fail "HS00c spawned route configuration" "rc=$SPAWN_ROUTE_RC output: $SPAWN_ROUTE_OUT"
+fi
+
+SPAWN_CONFIG_CASE=$(mktemp /tmp/eigs_http_spawn_config_XXXXXX.eigs)
+cat > "$SPAWN_CONFIG_CASE" <<'EIGS'
+define worker() as:
+    local out is []
+    for call in [[http_route_authed, ["GET", "/a", "body"]], [http_static, ["/s", "/tmp"]], [http_cors, "*"], [http_response_header, ["X-Worker", "x"]], [http_early_bind, 0], [http_serve, 0]]:
+        try:
+            call[0] of call[1]
+            append of [out, "accepted"]
+        catch e:
+            append of [out, e.kind]
+    # A grandchild inherits the store too, without acquiring server access.
+    shared_set of ["nested", 7]
+    return json_encode of out
+define parent() as:
+    return thread_join of (spawn of worker)
+print of (thread_join of (spawn of parent))
+print of (shared_get of "nested")
+EIGS
+SPAWN_CONFIG_RUN=("$EIGS")
+if command -v timeout >/dev/null 2>&1; then
+    SPAWN_CONFIG_RUN=(timeout 15 "$EIGS")
+elif command -v gtimeout >/dev/null 2>&1; then
+    SPAWN_CONFIG_RUN=(gtimeout 15 "$EIGS")
+fi
+SPAWN_CONFIG_OUT=$("${SPAWN_CONFIG_RUN[@]}" "$SPAWN_CONFIG_CASE" 2>&1); SPAWN_CONFIG_RC=$?
+rm -f "$SPAWN_CONFIG_CASE"
+if [ "$SPAWN_CONFIG_RC" = 0 ] &&
+   [ "$SPAWN_CONFIG_OUT" = $'["value","value","value","value","value","value"]\n7' ]; then
+    ok "HS00d spawned server configuration raises; nested spawn keeps the store"
+else
+    fail "HS00d spawned server configuration" "rc=$SPAWN_CONFIG_RC output: $SPAWN_CONFIG_OUT"
+fi
+
+# Refusals must raise, preserve the previous value/accounting and unlock.
+SET_CAP_CASE=$(mktemp /tmp/eigs_http_set_cap_XXXXXX.eigs)
+cat > "$SET_CAP_CASE" <<'EIGS'
+shared_set of ["k", "ok"]
+try:
+    shared_set of ["k", "this value is longer than the cap"]
+catch e:
+    print of e.kind
+print of [shared_get of "k", shared_size of null]
+shared_set of ["n", "four"]
+print of [shared_get of "n", shared_size of null]
+shared_clear of null
+try:
+    shared_set of ["absent", "this value is longer than the cap"]
+catch e:
+    print of e.kind
+print of [shared_has of "absent", shared_size of null]
+shared_set of ["absent", "abcd"]
+print of [shared_get of "absent", shared_size of null]
+EIGS
+SET_CAP_OUT=$(env EIGS_HTTP_SHARED_MAX_BYTES=12 "$EIGS" "$SET_CAP_CASE" 2>&1); SET_CAP_RC=$?
+rm -f "$SET_CAP_CASE"
+if [ "$SET_CAP_RC" = 0 ] && [ "$SET_CAP_OUT" = $'value\n["ok", 1]\n["four", 2]\nvalue\n[false, 0]\n["abcd", 1]' ]; then
+    ok "HS00e over-cap shared_set raises value without insertion or replacement"
+else
+    fail "HS00e over-cap shared_set raises value without insertion or replacement" "rc=$SET_CAP_RC output: $SET_CAP_OUT"
+fi
+
+INCR_TYPE_CASE=$(mktemp /tmp/eigs_http_incr_type_XXXXXX.eigs)
+cat > "$INCR_TYPE_CASE" <<'EIGS'
+shared_set of ["s", "word"]
+try:
+    shared_incr of ["s", 1]
+catch e:
+    print of e.kind
+print of (shared_get of "s")
+shared_clear of null
+print of (shared_incr of ["s", 1])
+EIGS
+INCR_TYPE_OUT=$(env EIGS_HTTP_SHARED_MAX_BYTES=12 "$EIGS" "$INCR_TYPE_CASE" 2>&1); INCR_TYPE_RC=$?
+rm -f "$INCR_TYPE_CASE"
+if [ "$INCR_TYPE_RC" = 0 ] && [ "$INCR_TYPE_OUT" = $'type_mismatch\nword\n1' ]; then
+    ok "HS00f nonnumeric shared_incr raises type_mismatch without mutation"
+else
+    fail "HS00f nonnumeric shared_incr raises type_mismatch without mutation" "rc=$INCR_TYPE_RC output: $INCR_TYPE_OUT"
+fi
+
+INCR_CAP_CASE=$(mktemp /tmp/eigs_http_incr_cap_XXXXXX.eigs)
+cat > "$INCR_CAP_CASE" <<'EIGS'
+shared_set of ["n", 99999999999]
+try:
+    shared_incr of ["n", 1]
+catch e:
+    print of e.kind
+print of (shared_get of "n")
+print of (shared_incr of ["n", -1])
+EIGS
+INCR_CAP_OUT=$(env EIGS_HTTP_SHARED_MAX_BYTES=12 "$EIGS" "$INCR_CAP_CASE" 2>&1); INCR_CAP_RC=$?
+rm -f "$INCR_CAP_CASE"
+if [ "$INCR_CAP_RC" = 0 ] && [ "$INCR_CAP_OUT" = $'value\n99999999999\n99999999998' ]; then
+    ok "HS00g over-cap shared_incr raises value without mutation"
+else
+    fail "HS00g over-cap shared_incr raises value without mutation" "rc=$INCR_CAP_RC output: $INCR_CAP_OUT"
 fi
 
 if ! command -v curl >/dev/null 2>&1; then
@@ -320,7 +454,7 @@ r_sdel  is http_route of ["GET", "/sdel",  "code", "shared_set of [\"x\", 42]\ns
 r_sclr  is http_route of ["GET", "/sclr",  "code", "shared_clear of null\nshared_set of [\"a\", 1]\nshared_set of [\"b\", 2]\nshared_size of null"]
 # Bounds: clear, build an 8 KiB string, attempt the set — should be
 # rejected (cap=4096 via env var); shared_has confirms nothing landed.
-r_sbig  is http_route of ["GET", "/sbig",  "code", "shared_clear of null\ns is \"x\"\ni is 0\nloop while i < 13:\n  s is s + s\n  i is i + 1\nshared_set of [\"big\", s]\nshared_has of \"big\""]
+r_sbig  is http_route of ["GET", "/sbig",  "code", "shared_clear of null\ns is \"x\"\ni is 0\nloop while i < 13:\n  s is s + s\n  i is i + 1\ntry:\n  shared_set of [\"big\", s]\ncatch e:\n  assert of [e.kind == \"value\", \"cap error kind\"]\nshared_has of \"big\""]
 # Atomic increment: single-lock RMW. Returns the new value.
 r_sinc  is http_route of ["GET", "/sinc",  "code", "shared_incr of [\"counter\", 1]"]
 # A joined spawn reads its route's value and publishes another one.

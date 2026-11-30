@@ -1056,9 +1056,11 @@ conservatively instead of answering a rest value. See the
 EigenScript's HTTP `shared_*` store is shared by the parent and its spawned
 threads, including before serving starts and for joined or detached workers
 spawned from code routes. Individual operations are atomic, like operations
-on a mutex-protected map; a sequence of calls is not a transaction. Argument
-checks run first; a valid `shared_*` call without an active HTTP context
-raises a catchable `value` error instead of returning an empty-store answer.
+on a mutex-protected map; a sequence of calls is not a transaction. A listening
+server is not required. Spawn inherits only the store: valid server configuration
+calls raise catchable `value` errors in spawned OS threads. Over-cap writes
+raise `value`; incrementing a non-numeric stored value raises `type_mismatch`.
+Both refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 `http_fetch of request` takes a request dict and returns the final status,
 headers and complete body, like fetch, Python requests and Go net/http.

@@ -57,9 +57,10 @@ See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
 Spawned threads inherit their parent's HTTP shared store, before serving
 starts as well as from code routes. Joined and detached workers use the same
-store, with atomic individual `shared_*` operations. Argument checks run
-first; a valid call without an active HTTP context raises a catchable `value`
-error instead of returning an empty-store answer. See
+store, with atomic individual `shared_*` operations. A listening server is
+not required. Spawn inherits only the store; valid server configuration calls raise
+catchable `value` errors there. Over-cap writes raise `value`, and incrementing
+a non-numeric stored value raises `type_mismatch`, leaving the store unchanged. See
 [the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching

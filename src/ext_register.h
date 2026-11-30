@@ -35,7 +35,8 @@ unsigned ext_gfx_live_handles(void);     /* gfx/audio resources (#1913) */
 unsigned ext_http_live_handles(EigsState *st); /* listener/thread (#1913) */
 /* The shared HTTP store is process-external state reached through TLS.  A
  * spawn worker inherits the spawning thread's opaque context through these
- * hooks; core code never needs the private Server type. */
+ * hooks. The context contains only the store, never server configuration;
+ * core code never needs either private type. */
 void *ext_http_thread_context(void);
 void ext_http_thread_context_set(void *context);
 

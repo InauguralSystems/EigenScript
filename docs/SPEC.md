@@ -3061,10 +3061,36 @@ With the HTTP extension, `spawn` inherits its parent's active HTTP shared
 store, including before `http_early_bind` or `http_serve` and from a code
 route. Joined and detached workers use the same store; each `shared_*`
 operation is atomic, but a sequence of calls is not a transaction.
-Argument checks run first. Without an active HTTP context, valid calls to
-`shared_set`, `shared_get`, `shared_incr`,
-`shared_has`, `shared_delete`, `shared_keys`, `shared_size` and `shared_clear`
-raise a catchable `value` error instead of returning an empty-store answer.
+A listening server is not required: HTTP builds initialize the store for
+top-level scripts. Spawn inherits only the store. In a spawned OS thread,
+`http_route`, `http_route_authed`, `http_static`, `http_cors`,
+`http_response_header`, `http_early_bind` and `http_serve` raise catchable
+`value` errors for valid arguments before accessing server configuration. Request-local response
+state is not inherited; outbound HTTP remains available.
+
+`shared_set` and `shared_incr` raise `value` when a write would exceed
+`EIGS_HTTP_SHARED_MAX_BYTES`. `shared_incr` on an existing non-numeric value
+raises `type_mismatch`. These refusals leave entries and byte accounting
+unchanged; subsequent operations can proceed. Argument checks run first.
+The internal no-store guard protects HTTP-enabled C hosts registering only
+request builtins without a store context; ordinary scripts cannot reach it.
+See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+
+The valid server configuration call below raises `value` in a spawned thread. Profiles that omit
+HTTP also raise `value` when the unavailable builtin is referenced.
+
+```eigenscript
+define configure() as:
+    try:
+        http_route of ["GET", "/worker", "body"]
+    catch e:
+        return e.kind
+    return "accepted"
+print of (thread_join of (spawn of configure))
+```
+```output
+value
+```
 
 `http_fetch of request` sends one HTTP/1.1 request from a dict with `url`
 and optional `method`, `headers`, `body` and `timeout`. It returns exactly

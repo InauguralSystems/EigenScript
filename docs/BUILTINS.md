@@ -1157,24 +1157,36 @@ can't be stored (encoded as `null` per `json_encode`). A cyclic or
 over-deep value can't be stored either — `shared_set` rejects it and
 `json_encode` raises, rather than the crash that used to take the whole
 server down with it. Total bytes are bounded by
-`EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB); over-cap writes return
-`null` without mutating.
+`EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB); `shared_set` and `shared_incr`
+raise catchable `value` errors if a write would exceed it. A refused write
+leaves both the entries and byte accounting unchanged.
 
 The server's main thread, request threads, cooperative `task_spawn` tasks,
 and OS threads made by `spawn` all reach the same store. A spawned OS thread
 inherits the store reached by the thread that spawned it, including when a
-route starts the thread and returns without joining it.
+route starts the thread and returns without joining it. HTTP builds initialize
+the store for top-level scripts even before a listener exists. Spawn inherits
+only this store: `http_route`, `http_route_authed`, `http_static`, `http_cors`,
+`http_response_header`, `http_early_bind` and `http_serve` raise catchable
+`value` errors for valid arguments in spawned OS threads before accessing
+server configuration.
+Request-local response state is not inherited; outbound HTTP remains available.
+
+Argument checks precede store access. An internal no-store guard raises `value`
+for HTTP-enabled C hosts that register only request builtins on an attached
+thread without wiring its store context. This is a defensive host boundary;
+ordinary scripts always have a store and do not reach that guard.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `shared_set` | `shared_set of [key, value]` | Store `value` (JSON-encoded). Returns `null` if over byte cap. |
+| `shared_set` | `shared_set of [key, value]` | Store `value` (JSON-encoded); return `null` on success. Over byte cap raises `value` without mutation. |
 | `shared_get` | `shared_get of key` | Return stored value (re-parsed) or `null` if absent. |
 | `shared_has` | `shared_has of key` | Return `true` if key present, else `false`. |
 | `shared_delete` | `shared_delete of key` | Remove key; return integer `1` if removed, `0` if absent. |
 | `shared_keys` | `shared_keys of null` | Return list of keys. |
 | `shared_size` | `shared_size of null` | Return current integer key count. |
 | `shared_clear` | `shared_clear of null` | Drop all entries. |
-| `shared_incr` | `shared_incr of [key, delta]` | Atomic single-lock read-modify-write. Missing key treated as int `0`. Two ints produce an exact int; a float operand produces a float. Int64 overflow raises `value` without changing the counter. Returns new value, or `null` if existing value is non-numeric. |
+| `shared_incr` | `shared_incr of [key, delta]` | Atomic single-lock read-modify-write. Missing key treated as int `0`. Two ints produce an exact int; a float operand produces a float. Int64 overflow raises `value` without changing the counter. Returns the new value. An existing non-numeric value raises `type_mismatch`; exceeding the byte cap raises `value`. Both leave the store unchanged. |
 
 Individual op atomicity is guaranteed by the mutex. For
 read-modify-write atomicity use `shared_incr`; `shared_get`+`shared_set`

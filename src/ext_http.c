@@ -44,13 +44,24 @@
  * so worker threads (which don't attach an EigsThread) can still read
  * route/static/CORS config. */
 __thread Server *eigs_http_active = NULL;
+static __thread SharedStore *tls_shared_store = NULL;
 
 void *ext_http_thread_context(void) {
-    return eigs_http_active;
+    return tls_shared_store;
 }
 
 void ext_http_thread_context_set(void *context) {
-    eigs_http_active = context;
+    /* spawn inherits only the mutex-guarded map, never the Server. Nested
+     * spawn copies this same pointer. Script/request handle drains join
+     * inherited store users before their owning Server is destroyed. */
+    eigs_http_active = NULL;
+    tls_shared_store = context;
+}
+
+static int http_server_or_raise(const char *who) {
+    if (eigs_http_active) return 1;
+    rt_error(EK_VALUE, 0, "%s: server configuration is unavailable on this thread", who);
+    return 0;
 }
 
 /* Per-request state. Lives in TLS so concurrent connection threads do not
@@ -630,6 +641,7 @@ static int route_slot_is_callable(const Value *v) {
  * lock-free read then sees immutable data. `serving` is only written under
  * response_mu, so it is read there too. */
 static int http_config_frozen(const char *who) {
+    if (!http_server_or_raise(who)) return 1;
     pthread_mutex_lock(&g_server.response_mu);
     int serving = g_server.serving;
     pthread_mutex_unlock(&g_server.response_mu);
@@ -833,6 +845,7 @@ static Value *response_header_error(ErrKind kind, const char *rule) {
 }
 
 Value* builtin_http_response_header(Value *arg) {
+    if (!http_server_or_raise("http_response_header")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count != 2)
         return response_header_error(EK_TYPE, "requires [name, value] (exactly two strings)");
     Value *name = list_get_view(arg, 0, &(EigsView){{0}}), *value = list_get_view(arg, 1, &(EigsView){{0}});
@@ -878,6 +891,7 @@ Value* builtin_http_response_header(Value *arg) {
 }
 
 Value* builtin_http_early_bind(Value *arg) {
+    if (!http_server_or_raise("http_early_bind")) return make_null();
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "http_early_bind: not replayable under EIGS_REPLAY "
                  "(network boundary; see docs/TRACE.md)");
@@ -980,6 +994,7 @@ Value* builtin_http_early_bind(Value *arg) {
 }
 
 Value* builtin_http_serve(Value *arg) {
+    if (!http_server_or_raise("http_serve")) return make_null();
     int64_t port_value = 5000;
     if (arg && arg->type != VAL_NULL
         && !eigs_int_arg_range(arg, 0, 65535, &port_value, "http_serve")) return make_null();
@@ -1829,15 +1844,19 @@ static long shared_max_bytes(void) {
     return g_shared_max_bytes;
 }
 
-static int shared_find(Server *s, const char *key) {
+static int shared_find(SharedStore *s, const char *key) {
     for (int i = 0; i < s->shared_count; i++) {
         if (strcmp(s->shared[i].key, key) == 0) return i;
     }
     return -1;
 }
 
-static Server *shared_server_or_raise(const char *name) {
-    Server *s = eigs_http_active;
+static SharedStore *shared_store_or_raise(const char *name) {
+    /* Defensive boundary for HTTP-enabled C hosts that register only
+     * register_http_request_builtins on an attached thread without wiring
+     * its store. Ordinary scripts always get a store at full registration,
+     * or inherit it as request/spawn workers, even before a listener exists. */
+    SharedStore *s = tls_shared_store;
     if (!s)
         rt_error(EK_VALUE, 0, "%s: no active HTTP server shared store", name);
     return s;
@@ -1850,7 +1869,7 @@ Value* builtin_shared_set(Value *arg) {
     Value *key_v = list_get_view(arg, 0, &(EigsView){{0}});
     Value *val = list_get_view(arg, 1, &(EigsView){{0}});
     ARG_GUARD(key_v->type != VAL_STR, "shared_set", "a string key", make_null());
-    Server *s = shared_server_or_raise("shared_set");
+    SharedStore *s = shared_store_or_raise("shared_set");
     if (!s) return make_null();
 
     /* NULL on every encoder refusal, including N13 non-finite numbers.
@@ -1872,7 +1891,8 @@ Value* builtin_shared_set(Value *arg) {
     if (s->shared_bytes + delta > cap) {
         pthread_mutex_unlock(&s->shared_mu);
         free(json);
-        return make_null();  /* over cap — reject without mutating */
+        rt_error(EK_VALUE, 0, "shared_set: shared store byte cap exceeded");
+        return make_null();
     }
     if (idx >= 0) {
         free(s->shared[idx].json);
@@ -1894,9 +1914,9 @@ Value* builtin_shared_set(Value *arg) {
 
 /* Single-lock RMW for numeric counters/gauges. Missing key is treated
  * as 0 (so the first incr inserts the key with `delta` as its value);
- * an existing non-numeric value is a usage error, returns null without
- * mutating. Subject to the same byte cap as shared_set. Returns the new
- * value on success, null on bad args / over-cap / type mismatch. Ints add
+ * an existing non-numeric value raises type_mismatch without mutating.
+ * Subject to the same byte cap as shared_set; exceeding it raises value.
+ * Returns the new value on success. Ints add
  * exactly and int64 overflow raises without mutating the counter (A). */
 Value* builtin_shared_incr(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "shared_incr");
@@ -1906,7 +1926,7 @@ Value* builtin_shared_incr(Value *arg) {
     Value *delta_v = list_get_view(arg, 1, &(EigsView){{0}});
     ARG_GUARD(key_v->type != VAL_STR, "shared_incr", "a string key", make_null());
     ARG_GUARD(!val_is_number(delta_v), "shared_incr", "a number delta", make_null());
-    Server *s = shared_server_or_raise("shared_incr");
+    SharedStore *s = shared_store_or_raise("shared_incr");
     if (!s) return make_null();
 
     EigsNum delta = eigs_number_arg(delta_v, __func__);
@@ -1927,6 +1947,8 @@ Value* builtin_shared_incr(Value *arg) {
         val_decref(parsed);
         if (bad || g_has_error) {
             pthread_mutex_unlock(&s->shared_mu);
+            if (bad && !g_has_error)
+                rt_error(EK_TYPE, 0, "shared_incr: stored value must be numeric");
             return make_null();
         }
     }
@@ -1968,6 +1990,7 @@ Value* builtin_shared_incr(Value *arg) {
         pthread_mutex_unlock(&s->shared_mu);
         free(new_json);
         val_decref(new_v);
+        rt_error(EK_VALUE, 0, "shared_incr: shared store byte cap exceeded");
         return make_null();
     }
     if (idx >= 0) {
@@ -1990,7 +2013,7 @@ Value* builtin_shared_incr(Value *arg) {
 
 Value* builtin_shared_get(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_get", "a string key", make_null());
-    Server *s = shared_server_or_raise("shared_get");
+    SharedStore *s = shared_store_or_raise("shared_get");
     if (!s) return make_null();
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, arg->data.str);
@@ -2005,7 +2028,7 @@ Value* builtin_shared_get(Value *arg) {
 
 Value* builtin_shared_has(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_has", "a string key", make_bool(0));
-    Server *s = shared_server_or_raise("shared_has");
+    SharedStore *s = shared_store_or_raise("shared_has");
     if (!s) return make_bool(0);
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, arg->data.str);
@@ -2015,7 +2038,7 @@ Value* builtin_shared_has(Value *arg) {
 
 Value* builtin_shared_delete(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_delete", "a string key", make_int(0));
-    Server *s = shared_server_or_raise("shared_delete");
+    SharedStore *s = shared_store_or_raise("shared_delete");
     if (!s) return make_int(0);
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, arg->data.str);
@@ -2037,7 +2060,7 @@ Value* builtin_shared_delete(Value *arg) {
 
 Value* builtin_shared_keys(Value *arg) {
     (void)arg;
-    Server *s = shared_server_or_raise("shared_keys");
+    SharedStore *s = shared_store_or_raise("shared_keys");
     Value *list = make_list(8);
     if (!s) return list;
     pthread_mutex_lock(&s->shared_mu);
@@ -2050,7 +2073,7 @@ Value* builtin_shared_keys(Value *arg) {
 
 Value* builtin_shared_size(Value *arg) {
     (void)arg;
-    Server *s = shared_server_or_raise("shared_size");
+    SharedStore *s = shared_store_or_raise("shared_size");
     if (!s) return make_int(0);
     pthread_mutex_lock(&s->shared_mu);
     int n = s->shared_count;
@@ -2060,7 +2083,7 @@ Value* builtin_shared_size(Value *arg) {
 
 Value* builtin_shared_clear(Value *arg) {
     (void)arg;
-    Server *s = shared_server_or_raise("shared_clear");
+    SharedStore *s = shared_store_or_raise("shared_clear");
     if (!s) return make_null();
     pthread_mutex_lock(&s->shared_mu);
     for (int i = 0; i < s->shared_count; i++) {
@@ -2976,7 +2999,7 @@ static void handle_request(int fd) {
                 if (r->requires_auth) {
                     route_response_clear(&response);
                     char *auth_src = NULL;
-                    Server *srv = eigs_http_active;
+                    SharedStore *srv = tls_shared_store;
                     if (srv) {
                         pthread_mutex_lock(&srv->shared_mu);
                         int idx = shared_find(srv, "require_auth");
@@ -3128,6 +3151,7 @@ static void *http_conn_thread(void *arg) {
      * crash) and pointed eigs_http_active at it. Re-point at the spawning
      * Server so handle_request reads the main route table. */
     eigs_http_active = main_server;
+    tls_shared_store = &main_server->store;
 
     handle_request(fd);
     fd = -1;  /* handle_request closed it */
@@ -3282,6 +3306,7 @@ void http_serve_blocking(int port) {
 
 /* http_cors of origin — configure CORS. Pass "*" for wildcard, null to disable. */
 static Value* builtin_http_cors(Value *arg) {
+    if (!http_server_or_raise("http_cors")) return make_null();
     if (!arg || arg->type == VAL_NULL) {
         pthread_mutex_lock(&g_server.response_mu);
         free(g_server.cors_origin);
@@ -3321,11 +3346,12 @@ void register_http_builtins(Env *env) {
     EigsState *st = eigs_current->state;
     if (!st->ext_http_server) {
         st->ext_http_server = xcalloc(1, sizeof(Server));
-        pthread_mutex_init(&st->ext_http_server->shared_mu, NULL);
+        pthread_mutex_init(&st->ext_http_server->store.shared_mu, NULL);
         pthread_mutex_init(&st->ext_http_server->response_mu, NULL);
         st->ext_http_server->early_bind_fd = -1;
     }
     eigs_http_active = st->ext_http_server;
+    tls_shared_store = &st->ext_http_server->store;
     g_server.global_env = env;
 
 #define X(name, fn) env_set_local_owned(env, #name, make_builtin(fn));
@@ -3353,15 +3379,16 @@ void ext_http_state_destroy(EigsState *st) {
         free(s->static_roots[i].directory);
     }
     free(s->cors_origin);
-    for (int i = 0; i < s->shared_count; i++) {
-        free(s->shared[i].key);
-        free(s->shared[i].json);
+    for (int i = 0; i < s->store.shared_count; i++) {
+        free(s->store.shared[i].key);
+        free(s->store.shared[i].json);
     }
-    free(s->shared);
-    pthread_mutex_destroy(&s->shared_mu);
+    free(s->store.shared);
+    pthread_mutex_destroy(&s->store.shared_mu);
     /* global_env is aliased, not owned — env teardown happens in eigs_close
      * before this runs. The init responder is joined before any config is
      * freed, even when the script exits without ever calling http_serve. */
+    if (tls_shared_store == &s->store) tls_shared_store = NULL;
     free(s);
     st->ext_http_server = NULL;
     /* Clear the main thread's active pointer if it pointed here. Worker

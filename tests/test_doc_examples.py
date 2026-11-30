@@ -333,7 +333,7 @@ POPULATION = {
     # file                       fences paired fragment nocheck value-comments
     "README.md":                 (19, 17, 2, 0, 0), # R2.4: +1 paired IEEE bits and N13 reconstruction example
     "docs/llms.txt":             (24, 21, 2, 1, 0), # R2.4: +1 paired IEEE bits and N13 reconstruction example
-    "docs/SPEC.md":              (102, 98, 1, 3, 0), # R2.4: +1 paired IEEE bits and N13 reconstruction example
+    "docs/SPEC.md":              (103, 99, 1, 3, 0), # #2380: spawned server configuration raises
     "docs/COMPARISON.md":        (31, 30, 1, 0, 0), # R2.4: +1 paired IEEE bits and N13 reconstruction example
     "docs/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
     "docs/STDLIB.md":            ( 16,   11,     5,      0,      0),

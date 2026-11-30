@@ -136,7 +136,12 @@ assert_true of [counter_new == 7 and (num_type of counter_new) == "int", "HTTP22
 counter_new_float is shared_incr of ["phase2-new-float", 0.5]
 assert_true of [counter_new_float == 0.5 and (num_type of counter_new_float) == "float", "HTTP22 N3 absent float counter stays float"]
 shared_set of ["phase2-string", "heap counter mismatch"]
-assert_true of [(shared_incr of ["phase2-string", 1]) == null, "HTTP23 nonnumeric shared counter still returns null"]
+counter_kind is "none"
+try:
+    shared_incr of ["phase2-string", 1]
+catch e:
+    counter_kind is e.kind
+assert_true of [counter_kind == "type_mismatch", "HTTP23 nonnumeric shared counter raises type_mismatch"]
 assert_true of [(shared_get of "phase2-string") == "heap counter mismatch", "HTTP23 nonnumeric counter remains unchanged and unlocks"]
 
 test_summary of null
