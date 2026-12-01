@@ -3,14 +3,6 @@
 Continuous integration here has three lanes. This page says which gate lives
 where, why, and what a contributor should expect to wait for.
 
-The Linux clang lane runs `tools/num_cast_check.py`. Clang supplies the full
-hosted-profile population of floating-to-C-integer conversions; the check
-rejects conversions outside named range-owning conversion functions and
-compiler-evaluated constants proven representable in their destination. The
-reviewed helper-body fingerprints make deleting, weakening, or reordering a
-helper's range proof a violation even when its name remains unchanged. Its planted controls run with
-`python3 tools/num_cast_check.py --selftest`.
-
 The [instrument register](INSTRUMENTS.md) records each deciding device’s baseline, validation, resolution, population, blind spots, and next improvement.
 
 ## The measurement that forced the split
