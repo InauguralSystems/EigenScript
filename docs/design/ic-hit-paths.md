@@ -31,8 +31,8 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-11 | src/jit.c: emitted SET_NAME_LOCAL — `emit_mov_r8_to_r10_r9_8` | SET | emitted | flip bump of `target_ver` | **none** (finding) | all_paths/native local |
 | IC-12 | src/jit.c: emitted SET_FN_NAME_LOCAL — `emit_mov_r8_to_r10_r9_8` | SET | emitted | flip bump of `target_ver` | **none** (finding) | all_paths/native fn local |
 | IC-13 | src/vm.c: loop_iter_store — `env->values[c->slot] = slot_from_int(n);` | loop | interpreter/helper | shared-env early locked return; bump is defense in depth | same shared-env early locked return | all_paths both tiers |
-| IC-30 | src/vm.c: dict_cache_probe — `ce[0].dict == dict && ce[0].hash == h` | dot | helper primitive | per-thread cache | same | dict-probe row (both ways) |
-| IC-31 | src/vm.c: dict_cache_insert — `ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx;` | dot | helper primitive | per-thread cache | same | dict-insert row |
+| IC-30 | src/vm.c: dict_cache_probe — `ce[0].dict == dict && ce[0].hash == h` | dot | helper primitive | per-thread cache | same | `EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs` (both ways) |
+| IC-31 | src/vm.c: dict_cache_insert — `ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx;` | dot | helper primitive | per-thread cache | same | `EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs` |
 | IC-14 | src/vm.c: vm_dict_slot_cached — `return dict_value_slot(dict, ce->index);` | dot | helper | TLS cache; container publication policy | same | test_jit_paths dict reads |
 | IC-15 | src/vm.c: dict_set_cached — `dict_value_set_slot_owned(dict, ce->index, ...)` | dot | helper | TLS cache; container publication policy | same | test_jit_paths heap field write |
 | IC-16 | src/vm.c: dict_set_cached_immediate — `dict_value_rewrite_f64(dict, ce->index, num);` | dot | helper | TLS cache; container publication policy | same | all_paths numeric dot write |
@@ -50,7 +50,7 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-27 | src/jit.c: emitted LOCAL_DOT_GET — `emit_dict_cache_probe(w, slot, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | all_paths/native |
 | IC-28 | src/jit.c: emitted LOCAL_DOT_SET — `emit_dict_cache_probe(w, slot, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | all_paths/native |
 
-`tests/ic_paths/all_paths.eigs` is the compact row used for both interpreter and native tiers. Existing `tests/test_jit_paths.eigs` supplies polymorphic/helper dot rows. `tests/ic_paths/indirect_spawn.eigs` is the native continuation that crosses a spawn reached through `eval`; the equivalent callback boundary is what also makes `must_not_yield`, `sort_by`, and `map` material. Every row was individually planted at its cache-hit arm; emitted rows used an INT3 after their guards.
+`tests/ic_paths/all_paths.eigs` is the compact row used for both interpreter and native tiers. Existing `tests/test_jit_paths.eigs` supplies polymorphic/helper dot rows. `tests/ic_paths/indirect_spawn.eigs` is the native continuation that crosses a spawn reached through `eval`; the equivalent callback boundary is what also makes `must_not_yield`, `sort_by`, and `map` material. Every row was individually planted at its cache-hit arm; emitted rows used an INT3 after their guards. The exact edit, clean control, attributable signal, return code, and restoration for every row are recorded in [`ic-hit-paths-plants.txt`](ic-hit-paths-plants.txt).
 
 ## Design comparison and measurements
 

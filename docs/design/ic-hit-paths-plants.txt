@@ -1,0 +1,477 @@
+EigenScript #1686 inline-cache census: per-row plant transcript
+
+Recorded against base `d49b65607f96fba1ea1d05540aa9ea5503466165` on 2026-12-01 UTC. Each plant was made in one private working-tree build, never committed. `abort()` was placed only after the C hit guard; `0xCC` was emitted only after every native hit guard. Thus the recorded signal is path-local rather than ordinary fixture failure.
+
+## CLEAN CONTROL (before every plant)
+
+The source was restored and rebuilt before each record. The exact clean control was:
+
+```text
+$ make -j2 && bash tests/test_ic_paths.sh
+EigenScript 0.48.0 built. Binary: 1.4M
+PASS: IC census fixture, interpreter
+PASS: IC census fixture, native/JIT
+PASS: native loop crosses indirect spawn
+rc=0
+```
+
+For rows using `tests/test_jit_paths.eigs`, the additional clean control was:
+
+```text
+$ src/eigenscript tests/test_jit_paths.eigs
+jit paths: 27.0 passed, 0.0 failed
+All tests passed
+rc=0
+```
+
+## PER-ROW RED PLANTS
+
+### IC-01
+
+- Exact plant location: src/vm.c:jit_helper_get_name, immediately before `EigsSlot s = target->values[ic->slot_idx]`.
+- Temporary edit: `abort(); /* IC-01 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-02
+
+- Exact plant location: src/vm.c:jit_helper_set_name, immediately before the cache-hit `env_store_slot(target, ic->slot_idx, s)`.
+- Temporary edit: `abort(); /* IC-02 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-03
+
+- Exact plant location: src/vm.c:jit_helper_set_name_local, immediately before the cache-hit `env_store_slot(start, ic->slot_idx, s)`.
+- Temporary edit: `abort(); /* IC-03 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-04
+
+- Exact plant location: src/vm.c:jit_helper_set_fn_name_local, immediately before the cache-hit `env_store_slot(target, ic->slot_idx, s)`.
+- Temporary edit: `abort(); /* IC-04 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-05
+
+- Exact plant location: src/vm.c:CASE(GET_NAME), immediately before `EigsSlot s = target->values[ic->slot_idx]`.
+- Temporary edit: `abort(); /* IC-05 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-06
+
+- Exact plant location: src/vm.c:CASE(SET_NAME), immediately before the cache-hit `env_store_slot(target, ic->slot_idx, s)`.
+- Temporary edit: `abort(); /* IC-06 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-07
+
+- Exact plant location: src/vm.c:CASE(SET_NAME_LOCAL), immediately before the cache-hit `env_store_slot(start, ic->slot_idx, s)`.
+- Temporary edit: `abort(); /* IC-07 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-08
+
+- Exact plant location: src/vm.c:CASE(SET_FN_NAME_LOCAL), immediately before the cache-hit `env_store_slot(target, ic->slot_idx, s)`.
+- Temporary edit: `abort(); /* IC-08 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-09
+
+- Exact plant location: src/jit.c:emitted GET_NAME, after all guards and immediately before `emit_mov_rdx_rsi8_to_rax`.
+- Temporary edit: `*w++ = 0xCC; /* IC-09 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Trace/breakpoint trap (core dumped)
+rc=133
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-10
+
+- Exact plant location: src/jit.c:emitted SET_NAME, in the `op == OP_SET_NAME` hit arm immediately before `emit_mov_r8_to_r10_r9_8`.
+- Temporary edit: `if (op == OP_SET_NAME) *w++ = 0xCC; /* IC-10 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Trace/breakpoint trap (core dumped)
+rc=133
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-11
+
+- Exact plant location: src/jit.c:emitted SET_NAME_LOCAL, at the same guarded store, selected by `op == OP_SET_NAME_LOCAL`.
+- Temporary edit: `if (op == OP_SET_NAME_LOCAL) *w++ = 0xCC; /* IC-11 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Trace/breakpoint trap (core dumped)
+rc=133
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-12
+
+- Exact plant location: src/jit.c:emitted SET_FN_NAME_LOCAL, at the same guarded store, selected by `op == OP_SET_FN_NAME_LOCAL`.
+- Temporary edit: `if (op == OP_SET_FN_NAME_LOCAL) *w++ = 0xCC; /* IC-12 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Trace/breakpoint trap (core dumped)
+rc=133
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-13
+
+- Exact plant location: src/vm.c:loop_iter_store, inside its cache-hit condition immediately before `env->values[c->slot] = slot_from_int(n)`.
+- Temporary edit: `abort(); /* IC-13 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-14
+
+- Exact plant location: src/vm.c:vm_dict_slot_cached, immediately before cache-hit `return dict_value_slot(...)`.
+- Temporary edit: `abort(); /* IC-14 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ src/eigenscript tests/test_jit_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-15
+
+- Exact plant location: src/vm.c:dict_set_cached, immediately before cache-hit `dict_value_set_slot_owned(...)`.
+- Temporary edit: `abort(); /* IC-15 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ src/eigenscript tests/test_jit_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-16
+
+- Exact plant location: src/vm.c:dict_set_cached_immediate, immediately before cache-hit `dict_value_rewrite_f64(...)`.
+- Temporary edit: `abort(); /* IC-16 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-17
+
+- Exact plant location: src/vm.c:jit_helper_local_dot_get, immediately before its `vm_dict_slot_cached` call.
+- Temporary edit: `abort(); /* IC-17 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-18
+
+- Exact plant location: src/vm.c:jit_helper_local_idx_dot_get, immediately before its `vm_dict_slot_cached` call.
+- Temporary edit: `abort(); /* IC-18 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-19
+
+- Exact plant location: src/vm.c:jit_helper_dot_get, immediately before its `vm_dict_slot_cached` call.
+- Temporary edit: `abort(); /* IC-19 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/test_jit_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-20
+
+- Exact plant location: src/vm.c:jit_helper_dot_set, immediately before its cache-hit `dict_set_cached_immediate` call.
+- Temporary edit: `abort(); /* IC-20 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/test_jit_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-21
+
+- Exact plant location: src/vm.c:jit_helper_local_dot_set, immediately before its `dict_set_cached_immediate` call.
+- Temporary edit: `abort(); /* IC-21 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-22
+
+- Exact plant location: src/vm.c:CASE(DOT_GET), immediately before `vm_dict_slot_cached`.
+- Temporary edit: `abort(); /* IC-22 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-23
+
+- Exact plant location: src/vm.c:CASE(DOT_SET), immediately before `dict_set_cached_immediate`.
+- Temporary edit: `abort(); /* IC-23 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-24
+
+- Exact plant location: src/vm.c:CASE(LOCAL_DOT_GET), immediately before `vm_dict_slot_cached`.
+- Temporary edit: `abort(); /* IC-24 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-25
+
+- Exact plant location: src/vm.c:CASE(LOCAL_DOT_SET), immediately before `dict_set_cached_immediate`.
+- Temporary edit: `abort(); /* IC-25 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-26
+
+- Exact plant location: src/vm.c:CASE(LOCAL_IDX_DOT_GET), immediately before `vm_dict_slot_cached`.
+- Temporary edit: `abort(); /* IC-26 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-27
+
+- Exact plant location: src/jit.c:emitted LOCAL_DOT_GET, after `emit_dict_cache_probe` and its immediate-number guard.
+- Temporary edit: `*w++ = 0xCC; /* IC-27 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Trace/breakpoint trap (core dumped)
+rc=133
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-28
+
+- Exact plant location: src/jit.c:emitted LOCAL_DOT_SET, after both immediate-number guards and before `emit_mov_rdx_to_r8_mem`.
+- Temporary edit: `*w++ = 0xCC; /* IC-28 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_ENTRY_THRESHOLD=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Trace/breakpoint trap (core dumped)
+rc=133
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-29
+
+- Exact plant location: src/vm.c:CASE(LOCAL_IDX_DOT_SET), immediately before `dict_set_cached_immediate`.
+- Temporary edit: `abort(); /* IC-29 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-30
+
+- Exact plant location: src/vm.c:dict_cache_probe, separately immediately before each of the `return &ce[0]` and `return &ce[1]` statements.
+- Temporary edit: `abort(); /* IC-30 way 0 */` then `abort(); /* IC-30 way 1 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped) (each of the two separate builds)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+### IC-31
+
+- Exact plant location: src/vm.c:dict_cache_insert, immediately before `ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx`.
+- Temporary edit: `abort(); /* IC-31 */`.
+- Clean control: the applicable command and output above completed with `rc=0` immediately before this plant.
+```text
+$ make -j2
+EigenScript 0.48.0 built. Binary: 1.4M
+$ env EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+```
+- Restoration: `git restore --source=d49b65607f96fba1ea1d05540aa9ea5503466165 -- src/vm.c src/jit.c`; `git diff --exit-code -- src/vm.c src/jit.c` returned `rc=0`, then the next clean build/control passed.
+
+## FINAL GREEN CONTROL
+
+```text
+$ git diff --exit-code -- src/vm.c src/jit.c
+rc=0
+$ make -j2 && bash tests/test_ic_paths.sh
+EigenScript 0.48.0 built. Binary: 1.4M
+PASS: IC census fixture, interpreter
+PASS: IC census fixture, native/JIT
+PASS: native loop crosses indirect spawn
+rc=0
+$ bash tools/ic_paths_check.sh
+examined=130 hits=130 paths=31
+rc=0
+```
