@@ -1,0 +1,1 @@
+- Add debug-only inline-cache hit counters and a CI proof runner for every censused cache path (#1686).

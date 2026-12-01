@@ -371,6 +371,9 @@ int main(int argc, char **argv) {
         g_obs_count_observe_calls = 1;
         atexit(eigs_obs_gate_stats_report);
     }
+#ifdef EIGS_IC_HITCOUNT
+    atexit(eigs_ic_hitcount_dump);
+#endif
 
     /* Everything below uses g_script_dir / g_exe_dir / g_global_env,
      * which are EigsState bridge macros — attach before computing. */
