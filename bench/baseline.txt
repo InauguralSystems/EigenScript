@@ -1,6 +1,6 @@
 dict_ops 109825928
-observed_loop 45383691
-scalar_loop 48995558
+observed_loop 59530737
+scalar_loop 44561062
 string_build 74906689
-unobserved_loop 45393942
-unobserved_armed_loop 1036352398
+unobserved_loop 59536974
+unobserved_armed_loop 514322736
