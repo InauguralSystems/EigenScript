@@ -1,0 +1,1 @@
+- Avoid redundant observer-query lock transitions and refresh stale benchmark declarations (#2449).

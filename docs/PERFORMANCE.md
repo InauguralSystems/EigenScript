@@ -179,9 +179,9 @@ negative difference is fixed instruction-layout noise, not observer cost).
 <!-- observer-ir:start -->
 | workload | Callgrind median `Ir` (n=5) | Cachegrind baseline `Ir` |
 |---|---:|---:|
-| `observed_loop` | 60,459,942 | 59,530,737 |
-| `unobserved_loop` | 60,465,939 | 59,536,974 |
-| observed overhead | -0.01% | -0.01% |
+| `observed_loop` | 60,459,942 | 45,383,691 |
+| `unobserved_loop` | 60,465,939 | 45,393,942 |
+| observed overhead | -0.01% | -0.02% |
 
 There remains one narrow use for `unobserved:`. The gate deliberately stays
 open when static analysis cannot resolve a computed `load_file` path. In a

@@ -485,9 +485,13 @@ static ObserverSlot vm_slot_query_view_locked(Env *e, int idx,
  * rebind retries instead of combining a freshly sampled observer slot with a
  * stale namespace mirror.  Returns with e's dump lock held. */
 static void vm_slot_query_lock(Env *e, int idx) {
+    /* Match env_mt_shared: the ordinary hold is a predicted-false no-op when
+     * there is no shared recorder.  Non-namespace values need only that hold;
+     * reserve the unlock/sync/relock protocol for module projections. */
+    env_dump_lock(e);
+
     for (;;) {
         Value *ns = NULL;
-        env_dump_lock(e);
         if (idx >= 0 && idx < e->count && slot_is_ptr(e->values[idx])) {
             Value *v = slot_as_ptr(e->values[idx]);
             if (v && v->type == VAL_DICT && v->module_ns) {
@@ -495,19 +499,9 @@ static void vm_slot_query_lock(Env *e, int idx) {
                 val_incref(ns);
             }
         }
+        if (!ns) return;
+
         env_dump_unlock(e);
-
-        if (!ns) {
-            env_dump_lock(e);
-            if (idx < 0 || idx >= e->count ||
-                !slot_is_ptr(e->values[idx]))
-                return;
-            Value *v = slot_as_ptr(e->values[idx]);
-            if (!v || v->type != VAL_DICT || !v->module_ns) return;
-            env_dump_unlock(e);
-            continue;
-        }
-
         eigs_module_ns_sync(ns);
         env_dump_lock(e);
         int same = idx >= 0 && idx < e->count &&
