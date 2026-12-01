@@ -1,0 +1,6 @@
+n is 0
+loop while n < 20000:
+    local z is n
+    z is z + 1
+    n is n + 1
+print of n

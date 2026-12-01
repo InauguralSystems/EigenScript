@@ -2268,6 +2268,29 @@ int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out);
 /* ---- Registration ---- */
 
 void register_builtins(Env *env);
+
+/* #1686: proof counters for the inline-cache census.  This surface is
+ * deliberately absent from ordinary binaries (including release and the
+ * default CI builds). */
+#ifdef EIGS_IC_HITCOUNT
+enum EigsIcHitPath {
+    EIGS_IC_01, EIGS_IC_02, EIGS_IC_03, EIGS_IC_04, EIGS_IC_05,
+    EIGS_IC_06, EIGS_IC_07, EIGS_IC_08, EIGS_IC_09, EIGS_IC_10,
+    EIGS_IC_11, EIGS_IC_12, EIGS_IC_13, EIGS_IC_14, EIGS_IC_15,
+    EIGS_IC_16, EIGS_IC_17, EIGS_IC_18, EIGS_IC_19, EIGS_IC_20,
+    EIGS_IC_21, EIGS_IC_22, EIGS_IC_23, EIGS_IC_24, EIGS_IC_25,
+    EIGS_IC_26, EIGS_IC_27, EIGS_IC_28, EIGS_IC_29, EIGS_IC_30,
+    EIGS_IC_31, EIGS_IC_PATH_COUNT
+};
+extern unsigned long long eigs_ic_hitcount[EIGS_IC_PATH_COUNT];
+extern __thread int eigs_ic_last_dict_hit;
+void eigs_ic_hitcount_dump(void);
+#define EIGS_IC_HIT(path) (eigs_ic_hitcount[EIGS_IC_##path]++)
+#define EIGS_IC_HIT_IF_LAST(path) do { if (eigs_ic_last_dict_hit) EIGS_IC_HIT(path); } while (0)
+#else
+#define EIGS_IC_HIT(path) ((void)0)
+#define EIGS_IC_HIT_IF_LAST(path) ((void)0)
+#endif
 /* #1388: the ONE constructor of a runtime's global scope: a root env with
  * the builtins registered, plus the state's sealed builtin layer (see
  * EigsState.builtin_env). Sets g_global_env and returns it. */

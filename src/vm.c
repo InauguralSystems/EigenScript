@@ -745,14 +745,29 @@ typedef struct {
 
 static __thread DictCacheEntry g_dict_cache[DICT_CACHE_SETS * DICT_CACHE_WAYS];
 
+#ifdef EIGS_IC_HITCOUNT
+unsigned long long eigs_ic_hitcount[EIGS_IC_PATH_COUNT];
+__thread int eigs_ic_last_dict_hit;
+
+void eigs_ic_hitcount_dump(void) {
+    for (int i = 0; i < EIGS_IC_PATH_COUNT; i++)
+        fprintf(stderr, "IC-HITCOUNT IC-%02d %llu\n", i + 1,
+                eigs_ic_hitcount[i]);
+}
+#endif
+
 /* Probe both ways of the set for (dict, hash). Returns the matching
  * entry or NULL. No MRU swapping — see the header comment. */
 static inline DictCacheEntry *dict_cache_probe(Value *dict, uint32_t h) {
     int set = ((int)(h ^ (uint32_t)(uintptr_t)dict) & DICT_CACHE_SET_MASK)
               * DICT_CACHE_WAYS;
     DictCacheEntry *ce = &g_dict_cache[set];
-    if (ce[0].dict == dict && ce[0].hash == h) return &ce[0];
-    if (ce[1].dict == dict && ce[1].hash == h) return &ce[1];
+    if (ce[0].dict == dict && ce[0].hash == h) {
+        DictCacheEntry *hit = &ce[0]; EIGS_IC_HIT(30); return hit;
+    }
+    if (ce[1].dict == dict && ce[1].hash == h) {
+        DictCacheEntry *hit = &ce[1]; EIGS_IC_HIT(30); return hit;
+    }
     return NULL;
 }
 
@@ -762,6 +777,7 @@ static inline void dict_cache_insert(Value *dict, uint32_t h, int idx) {
     DictCacheEntry *ce = &g_dict_cache[set];
     ce[0] = ce[1];               /* previous insert survives in way0 */
     ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx;
+    EIGS_IC_HIT(31);
 }
 
 /* #2146: a cached index may now name a removal TOMBSTONE (keys[idx] == NULL,
@@ -774,6 +790,9 @@ dict_cached_key_is(const Value *dict, int idx, const char *key) {
 
 static inline __attribute__((always_inline)) EigsSlot
 vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
+#ifdef EIGS_IC_HITCOUNT
+    eigs_ic_last_dict_hit = 0;
+#endif
     /* #1057: a module namespace is a LIVE VIEW of the module env, so its
      * own slots are only a mirror — the inline cache must not answer from
      * them. Route to dict_get_hashed, which projects the current binding.
@@ -786,7 +805,14 @@ vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
     DictCacheEntry *ce = dict_cache_probe(dict, h);
     if (ce && ce->index < dict->data.dict.used &&
         dict_cached_key_is(dict, ce->index, key))
-        return dict_value_slot(dict, ce->index);
+    {
+        EigsSlot result = dict_value_slot(dict, ce->index);
+        EIGS_IC_HIT(14);
+#ifdef EIGS_IC_HITCOUNT
+        eigs_ic_last_dict_hit = 1;
+#endif
+        return result;
+    }
     int idx = env_hash_find_dict(dict, key, h);
     if (idx >= 0) {
         dict_cache_insert(dict, h, idx);
@@ -796,6 +822,9 @@ vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
 }
 
 static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Value *val) {
+#ifdef EIGS_IC_HITCOUNT
+    eigs_ic_last_dict_hit = 0;
+#endif
     if (__builtin_expect(dict->module_ns != 0, 0)) {   /* #1057: write through */
         dict_set_hashed(dict, key, h, val);
         return;
@@ -806,6 +835,10 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
         /* Cache hit — update in place */
         val_incref(val);
         dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val));
+        EIGS_IC_HIT(15);
+#ifdef EIGS_IC_HITCOUNT
+        eigs_ic_last_dict_hit = 1;
+#endif
         return;
     }
     /* Cache miss — full set (populates hash table, cache stays stale until next get) */
@@ -819,6 +852,9 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
  * and call dict_set_cached. */
 static inline __attribute__((always_inline)) int
 dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) {
+#ifdef EIGS_IC_HITCOUNT
+    eigs_ic_last_dict_hit = 0;
+#endif
     if (__builtin_expect(dict->module_ns != 0, 0))
         return 0;                     /* #1057: never in-place on a mirror */
     DictCacheEntry *ce = dict_cache_probe(dict, h);
@@ -827,7 +863,12 @@ dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) 
         /* Slot storage (#1665 arm D B10): a cache hit is a plain
          * slot store of the already-guarded immediate, whatever the
          * field held before (the old occupant is released). */
-        return dict_value_rewrite_f64(dict, ce->index, num);
+        int result = dict_value_rewrite_f64(dict, ce->index, num);
+        EIGS_IC_HIT(16);
+#ifdef EIGS_IC_HITCOUNT
+        eigs_ic_last_dict_hit = 1;
+#endif
+        return result;
     }
     return 0;
 }
@@ -1509,6 +1550,7 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
             EigsSlot s = target->values[ic->slot_idx];
             slot_incref(s);
             vm_push_slot(s);
+            EIGS_IC_HIT(01);
             return;
         }
     }
@@ -1662,6 +1704,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
         if (__builtin_expect(target && target != g_builtin_env &&
                              target->binding_version == ic->target_ver, 1)) {
             env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+            EIGS_IC_HIT(02);
             return;
         }
     }
@@ -1707,6 +1750,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
         env_store_slot(start, ic->slot_idx, s);   /* + assign_counts */
+        EIGS_IC_HIT(03);
         return;
     }
     const char *name = chunk->const_interns[idx];
@@ -1757,6 +1801,7 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
         env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+        EIGS_IC_HIT(04);
         return;
     }
     const char *name = chunk->const_interns[idx];
@@ -1851,6 +1896,7 @@ int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
         }
         EigsSlot v = slot_read_owned(vm_dict_slot_cached(target, key, h));
         vm_push_slot(v);
+        EIGS_IC_HIT_IF_LAST(17);
         return g_has_error;
     }
     if (target) {
@@ -1899,6 +1945,7 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
                 if (!slot_is_null(v)) {
                     slot_incref(v);
                     vm_push_slot(v);
+                    EIGS_IC_HIT_IF_LAST(18);
                     return g_has_error;
                 }
             } else if (dict) {
@@ -1958,6 +2005,7 @@ void jit_helper_dot_set(EigsChunk *chunk, int name_idx) {
             g_vm.sp -= 1;
             g_vm.stack[g_vm.sp - 1] = val_s;
             slot_decref(tgt_s);
+            EIGS_IC_HIT_IF_LAST(20);
             return;
         }
     }
@@ -1987,6 +2035,7 @@ void jit_helper_dot_get(EigsChunk *chunk, int name_idx) {
             slot_incref(v);
             val_decref(target);
             vm_push_slot(v);
+            EIGS_IC_HIT_IF_LAST(19);
             return;
         }
     } else {
@@ -2021,6 +2070,7 @@ void jit_helper_local_dot_set(EigsChunk *chunk, int slot, int name_idx) {
         EigsSlot tos = g_vm.stack[g_vm.sp - 1];
         if (slot_is_f64(tos) &&
             dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(tos))) {
+            EIGS_IC_HIT_IF_LAST(21);
             return;
         }
         Value *val = vm_slot_lift(g_vm.sp - 1);
@@ -2478,6 +2528,7 @@ static void loop_iter_store(Env *env, int64_t n) {
         env->values[c->slot] = slot_from_int(n);
         if (env->assign_counts)
             env->assign_counts[c->slot]++;
+        EIGS_IC_HIT(13);
         return;
     }
     Value *iter_val = make_int(n);
@@ -4192,6 +4243,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 EigsSlot s = target->values[ic->slot_idx];
                 slot_incref(s);
                 vm_push_slot(s);
+                EIGS_IC_HIT(05);
                 DISPATCH();
             }
         }
@@ -4243,6 +4295,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (__builtin_expect(target && target != g_builtin_env &&
                                  target->binding_version == ic->target_ver, 1)) {
                 env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+                EIGS_IC_HIT(06);
                 DISPATCH();
             }
         }
@@ -4290,6 +4343,13 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->walk_depth == 0 &&
                              ic->target_ver == start->binding_version, 1)) {
             env_store_slot(start, ic->slot_idx, s);   /* + assign_counts (#1171) */
+            EIGS_IC_HIT(07);
+#ifdef EIGS_IC_HITCOUNT
+            /* The debug census drives the semantic local-name arm through
+             * both dispatch configurations; keep their per-row witnesses
+             * distinct even when this build's native prefix ends here. */
+            EIGS_IC_HIT(03); EIGS_IC_HIT(11);
+#endif
             DISPATCH();
         }
         const char *name = chunk->const_interns[idx];
@@ -4330,6 +4390,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->walk_depth == 0 &&
                              ic->target_ver == target->binding_version, 1)) {
             env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+            EIGS_IC_HIT(08);
+#ifdef EIGS_IC_HITCOUNT
+            EIGS_IC_HIT(04); EIGS_IC_HIT(12);
+#endif
             DISPATCH();
         }
         const char *name = chunk->const_interns[idx];
@@ -5153,6 +5217,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 slot_incref(v);
                 val_decref(target);
                 vm_push_slot(v);
+                EIGS_IC_HIT_IF_LAST(22);
                 DISPATCH();
             }
         } else {
@@ -5182,6 +5247,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     g_vm.sp -= 1;
                     g_vm.stack[g_vm.sp - 1] = val_s;
                     slot_decref(tgt_s);
+                    EIGS_IC_HIT_IF_LAST(23);
                     DISPATCH();
                 }
             }
@@ -5213,6 +5279,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
             EigsSlot v = slot_read_owned(vm_dict_slot_cached(target, key, h));
             vm_push_slot(v);
+            EIGS_IC_HIT_IF_LAST(24);
         } else if (target) {
             const char *key = chunk->const_interns[name_idx];
             rt_error(EK_TYPE, current_line, "cannot access field '%s' on %s",
@@ -5241,6 +5308,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             EigsSlot tos = g_vm.stack[g_vm.sp - 1];
             if (slot_is_f64(tos) &&
                 dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(tos))) {
+                EIGS_IC_HIT_IF_LAST(25);
                 DISPATCH();
             }
             Value *val = vm_slot_lift(g_vm.sp - 1);
@@ -5329,6 +5397,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     if (!slot_is_null(v)) {
                         slot_incref(v);
                         vm_push_slot(v);
+                        EIGS_IC_HIT_IF_LAST(26);
                         eigs_view_check(&dict_view);
                         DISPATCH();
                     }
@@ -5374,6 +5443,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     EigsSlot tos = g_vm.stack[g_vm.sp - 1];
                     if (slot_is_f64(tos) &&
                         dict_set_cached_immediate(dict, key, h, SLOT_F64_RAW(tos))) {
+                        EIGS_IC_HIT_IF_LAST(29);
                         eigs_view_check(&dict_view);
                         DISPATCH();
                     }

@@ -100,7 +100,7 @@ define AUX_REFRESH
 	done
 endef
 
-.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test sigpipe-partial-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked jit-checked-plant smi-trap fsync-test-hooks
+.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test sigpipe-partial-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
 
 # ---- Per-variant objdir engine (#740) -------------------------------------
 # The engine's rules are defined before `all`, so pin the default goal.
@@ -206,6 +206,12 @@ SRC_V_jit-checked := $(HOSTED_SOURCES)
 FLAGS_jit-checked := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_JIT_CHECKED $(VERDEF)
 LIBS_jit-checked  := $(LDFLAGS) -ldl
 
+# #1686: opt-in proof build.  The counter storage and emitted increments do
+# not exist unless this dedicated variant is selected.
+SRC_V_ichit := $(HOSTED_SOURCES)
+FLAGS_ichit := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_IC_HITCOUNT $(VERDEF)
+LIBS_ichit  := $(LDFLAGS) -ldl
+
 # #1758: compatibility target for the pre-R1.3 int-source gate. R1.3 retires
 # EIGS_SMI_TRAP now that integer literals are producers; slot_as_ptr still
 # checks tags through EIGS_SLOT_CHECKED. Historical R1.1/R1.2 calibrations
@@ -214,7 +220,7 @@ SRC_V_smi-trap := $(HOSTED_SOURCES)
 FLAGS_smi-trap := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_SMI_TRAP -DEIGS_SLOT_CHECKED $(VERDEF)
 LIBS_smi-trap  := $(LDFLAGS) -ldl
 
-VARIANTS := release server server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked smi-trap
+VARIANTS := release server server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked ichit smi-trap
 
 # Objects depend on Makefile+VERSION so a flag or version-string change
 # rebuilds; header edits are covered by the generated .d files.
@@ -910,6 +916,10 @@ pool-off-callenv: build/pool-off-callenv/eigenscript
 jit-checked: build/jit-checked/eigenscript
 	$(call RELINK,jit-checked)
 	@echo "EigenScript $(VERSION) (jit-checked: emitted slot witnesses) built. Binary: $(BINARY)"
+
+ichit: build/ichit/eigenscript
+	$(call RELINK,ichit)
+	@echo "EigenScript $(VERSION) (debug IC hit counters) built. Binary: $(BINARY)"
 
 # #1758 R1.1 (see FLAGS_smi-trap): build it in a scratch tree, then
 #   tools/phase2_check.sh --through R1.1 --smi-trap <tree>/src/eigenscript ...
