@@ -1,0 +1,352 @@
+int|before|report|equilibrium
+int|before|converged|false
+int|before|stable|false
+int|before|diverging|false
+int|before|oscillating|false
+int|before|improving|false
+int|before|equilibrium|false
+int|before|observe|["equilibrium", 1, null, null]|bits=4607182418800017408,null,null
+int|before|where|1|bits=4607182418800017408
+int|before|why|null|bits=null
+int|before|how|null|bits=null
+int|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [1], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": 1, "best": 1.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:4607182418800017408,best:4607182418800017408,since:null
+int|after|report|moving
+int|after|converged|false
+int|after|stable|false
+int|after|diverging|false
+int|after|oscillating|false
+int|after|improving|false
+int|after|equilibrium|false
+int|after|observe|["moving", 2, 1, null]|bits=4611686018427387904,4607182418800017408,null
+int|after|where|2|bits=4611686018427387904
+int|after|why|1|bits=4607182418800017408
+int|after|how|0.001996007984031936|bits=4566748903582627206
+int|after|trajectory|{"kind": "trajectory", "rel": [0.5], "raw": [1], "exact": [true], "values": [1, 2], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": 2, "best": 1.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:4611686018427387904,best:4607182418800017408,since:null
+float|before|report|equilibrium
+float|before|converged|false
+float|before|stable|false
+float|before|diverging|false
+float|before|oscillating|false
+float|before|improving|false
+float|before|equilibrium|false
+float|before|observe|["equilibrium", 1.25, null, null]|bits=4608308318706860032,null,null
+float|before|where|1.25|bits=4608308318706860032
+float|before|why|null|bits=null
+float|before|how|null|bits=null
+float|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [1.25], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": 1.25, "best": 1.25, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:4608308318706860032,best:4608308318706860032,since:null
+float|after|report|stable
+float|after|converged|false
+float|after|stable|false
+float|after|diverging|false
+float|after|oscillating|false
+float|after|improving|false
+float|after|equilibrium|false
+float|after|observe|["stable", 1.2500000000000002, 2.220446049250313e-16, null]|bits=4608308318706860033,4372995238176751616,null
+float|after|where|1.2500000000000002|bits=4608308318706860033
+float|after|why|2.220446049250313e-16|bits=4372995238176751616
+float|after|how|0.9999999999998224|bits=4607182418800015808
+float|after|trajectory|{"kind": "trajectory", "rel": [1.77635683940025e-16], "raw": [2.220446049250313e-16], "exact": [false], "values": [1.25, 1.2500000000000002], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": 1.2500000000000002, "best": 1.25, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:4608308318706860033,best:4608308318706860032,since:null
+nan|before|report|undefined
+nan|before|converged|false
+nan|before|stable|false
+nan|before|diverging|false
+nan|before|oscillating|false
+nan|before|improving|false
+nan|before|equilibrium|false
+nan|before|observe|["undefined", nan, null, null]|bits=9221120237041090560,null,null
+nan|before|where|nan|bits=9221120237041090560
+nan|before|why|null|bits=null
+nan|before|how|null|bits=null
+nan|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [nan], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": nan, "best": null, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:9221120237041090560,best:null,since:null
+nan|after|report|undefined
+nan|after|converged|false
+nan|after|stable|false
+nan|after|diverging|false
+nan|after|oscillating|false
+nan|after|improving|false
+nan|after|equilibrium|false
+nan|after|observe|["undefined", nan, nan, null]|bits=9221120237041090560,9221120237041090560,null
+nan|after|where|nan|bits=9221120237041090560
+nan|after|why|nan|bits=9221120237041090560
+nan|after|how|nan|bits=9221120237041090560
+nan|after|trajectory|{"kind": "trajectory", "rel": [nan], "raw": [nan], "exact": [false], "values": [nan, nan], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": nan, "best": null, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:9221120237041090560,best:null,since:null
+pos_inf|before|report|diverging
+pos_inf|before|converged|false
+pos_inf|before|stable|false
+pos_inf|before|diverging|true
+pos_inf|before|oscillating|false
+pos_inf|before|improving|false
+pos_inf|before|equilibrium|false
+pos_inf|before|observe|["diverging", inf, null, null]|bits=9218868437227405312,null,null
+pos_inf|before|where|inf|bits=9218868437227405312
+pos_inf|before|why|null|bits=null
+pos_inf|before|how|null|bits=null
+pos_inf|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": inf, "best": null, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:9218868437227405312,best:null,since:null
+pos_inf|after|report|diverging
+pos_inf|after|converged|false
+pos_inf|after|stable|false
+pos_inf|after|diverging|true
+pos_inf|after|oscillating|false
+pos_inf|after|improving|false
+pos_inf|after|equilibrium|false
+pos_inf|after|observe|["diverging", inf, inf, -inf]|bits=9218868437227405312,9218868437227405312,-4503599627370496
+pos_inf|after|where|inf|bits=9218868437227405312
+pos_inf|after|why|inf|bits=9218868437227405312
+pos_inf|after|how|0.0|bits=0
+pos_inf|after|trajectory|{"kind": "trajectory", "rel": [nan, nan], "raw": [-inf, inf], "exact": [false, false], "values": [inf, 0.0, inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": inf, "best": 0.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:9218868437227405312,best:0,since:null
+neg_inf|before|report|diverging
+neg_inf|before|converged|false
+neg_inf|before|stable|false
+neg_inf|before|diverging|true
+neg_inf|before|oscillating|false
+neg_inf|before|improving|false
+neg_inf|before|equilibrium|false
+neg_inf|before|observe|["diverging", -inf, null, null]|bits=-4503599627370496,null,null
+neg_inf|before|where|-inf|bits=-4503599627370496
+neg_inf|before|why|null|bits=null
+neg_inf|before|how|null|bits=null
+neg_inf|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [-inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": -inf, "best": null, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:-4503599627370496,best:null,since:null
+neg_inf|after|report|diverging
+neg_inf|after|converged|false
+neg_inf|after|stable|false
+neg_inf|after|diverging|true
+neg_inf|after|oscillating|false
+neg_inf|after|improving|false
+neg_inf|after|equilibrium|false
+neg_inf|after|observe|["diverging", -inf, -inf, inf]|bits=-4503599627370496,-4503599627370496,9218868437227405312
+neg_inf|after|where|-inf|bits=-4503599627370496
+neg_inf|after|why|-inf|bits=-4503599627370496
+neg_inf|after|how|0.0|bits=0
+neg_inf|after|trajectory|{"kind": "trajectory", "rel": [nan, nan], "raw": [inf, -inf], "exact": [false, false], "values": [-inf, 0.0, -inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": -inf, "best": 0.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:-4503599627370496,best:0,since:null
+string|before|report|equilibrium
+string|before|converged|false
+string|before|stable|false
+string|before|diverging|false
+string|before|oscillating|false
+string|before|improving|false
+string|before|equilibrium|false
+string|before|observe|["equilibrium", 0.0, 0.0, 0.0]|bits=0,0,0
+string|before|where|0.0|bits=0
+string|before|why|0.0|bits=0
+string|before|how|1.0|bits=4607182418800017408
+string|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 0.0, "dH": 0.0, "last_entropy": 0.0, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:0,dH:0,last_entropy:0,last_value:null,best:null,since:0
+string|after|report|stable
+string|after|converged|false
+string|after|stable|false
+string|after|diverging|false
+string|after|oscillating|false
+string|after|improving|false
+string|after|equilibrium|false
+string|after|observe|["stable", 2.75, 2.75, 0.0]|bits=4613374868287651840,4613374868287651840,0
+string|after|where|2.75|bits=4613374868287651840
+string|after|why|2.75|bits=4613374868287651840
+string|after|how|0.0|bits=0
+string|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [2.75], "entropy": 2.75, "dH": 2.75, "last_entropy": 2.75, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613374868287651840,dH:4613374868287651840,last_entropy:4613374868287651840,last_value:null,best:null,since:0
+list|before|report|equilibrium
+list|before|converged|false
+list|before|stable|false
+list|before|diverging|false
+list|before|oscillating|false
+list|before|improving|false
+list|before|equilibrium|false
+list|before|observe|["equilibrium", 2.544110417748401, 0.0, 0.0]|bits=4612911246164697956,0,0
+list|before|where|2.544110417748401|bits=4612911246164697956
+list|before|why|0.0|bits=0
+list|before|how|1.0|bits=4607182418800017408
+list|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.544110417748401, "dH": 0.0, "last_entropy": 2.544110417748401, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4612911246164697956,dH:0,last_entropy:4612911246164697956,last_value:null,best:null,since:0
+list|after|report|stable
+list|after|converged|false
+list|after|stable|false
+list|after|diverging|false
+list|after|oscillating|false
+list|after|improving|false
+list|after|equilibrium|false
+list|after|observe|["stable", 2.9098579861712075, 0.3657475684228064, 0.0]|bits=4613734836471128264,4600260342369348384,0
+list|after|where|2.9098579861712075|bits=4613734836471128264
+list|after|why|0.3657475684228064|bits=4600260342369348384
+list|after|how|0.0|bits=0
+list|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [0.3657475684228064], "entropy": 2.9098579861712075, "dH": 0.3657475684228064, "last_entropy": 2.9098579861712075, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613734836471128264,dH:4600260342369348384,last_entropy:4613734836471128264,last_value:null,best:null,since:0
+dict|before|report|equilibrium
+dict|before|converged|false
+dict|before|stable|false
+dict|before|diverging|false
+dict|before|oscillating|false
+dict|before|improving|false
+dict|before|equilibrium|false
+dict|before|observe|["equilibrium", 2.0, 0.0, 0.0]|bits=4611686018427387904,0,0
+dict|before|where|2.0|bits=4611686018427387904
+dict|before|why|0.0|bits=0
+dict|before|how|1.0|bits=4607182418800017408
+dict|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.0, "dH": 0.0, "last_entropy": 2.0, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4611686018427387904,dH:0,last_entropy:4611686018427387904,last_value:null,best:null,since:0
+dict|after|report|stable
+dict|after|converged|false
+dict|after|stable|false
+dict|after|diverging|false
+dict|after|oscillating|false
+dict|after|improving|false
+dict|after|equilibrium|false
+dict|after|observe|["stable", 2.544110417748401, 0.5441104177484011, 0.0]|bits=4612911246164697956,4603076130494516624,0
+dict|after|where|2.544110417748401|bits=4612911246164697956
+dict|after|why|0.5441104177484011|bits=4603076130494516624
+dict|after|how|0.0|bits=0
+dict|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [0.5441104177484011], "entropy": 2.544110417748401, "dH": 0.5441104177484011, "last_entropy": 2.544110417748401, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4612911246164697956,dH:4603076130494516624,last_entropy:4612911246164697956,last_value:null,best:null,since:0
+null|before|report|equilibrium
+null|before|converged|false
+null|before|stable|false
+null|before|diverging|false
+null|before|oscillating|false
+null|before|improving|false
+null|before|equilibrium|false
+null|before|observe|["equilibrium", 0.0, 0.0, 0.0]|bits=0,0,0
+null|before|where|0.0|bits=0
+null|before|why|0.0|bits=0
+null|before|how|1.0|bits=4607182418800017408
+null|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 0.0, "dH": 0.0, "last_entropy": 0.0, "last_value": null, "best": null, "since": 0, "observed": false, "numeric": false, "window": 10}|bits=entropy:0,dH:0,last_entropy:0,last_value:null,best:null,since:0
+null|after|report|equilibrium
+null|after|converged|false
+null|after|stable|false
+null|after|diverging|false
+null|after|oscillating|false
+null|after|improving|false
+null|after|equilibrium|false
+null|after|observe|["equilibrium", 1, null, null]|bits=4607182418800017408,null,null
+null|after|where|1|bits=4607182418800017408
+null|after|why|null|bits=null
+null|after|how|null|bits=null
+null|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [1], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": 1, "best": 1.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:4607182418800017408,best:4607182418800017408,since:null
+bool|before|report|equilibrium
+bool|before|converged|false
+bool|before|stable|false
+bool|before|diverging|false
+bool|before|oscillating|false
+bool|before|improving|false
+bool|before|equilibrium|false
+bool|before|observe|["equilibrium", 0.0, 0.0, 0.0]|bits=0,0,0
+bool|before|where|0.0|bits=0
+bool|before|why|0.0|bits=0
+bool|before|how|1.0|bits=4607182418800017408
+bool|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 0.0, "dH": 0.0, "last_entropy": 0.0, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:0,dH:0,last_entropy:0,last_value:null,best:null,since:0
+bool|after|report|stable
+bool|after|converged|false
+bool|after|stable|false
+bool|after|diverging|false
+bool|after|oscillating|false
+bool|after|improving|false
+bool|after|equilibrium|false
+bool|after|observe|["stable", 1.0, 1.0, 0.0]|bits=4607182418800017408,4607182418800017408,0
+bool|after|where|1.0|bits=4607182418800017408
+bool|after|why|1.0|bits=4607182418800017408
+bool|after|how|0.0|bits=0
+bool|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [1.0], "entropy": 1.0, "dH": 1.0, "last_entropy": 1.0, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4607182418800017408,dH:4607182418800017408,last_entropy:4607182418800017408,last_value:null,best:null,since:0
+function|before|report|opaque
+function|before|converged|false
+function|before|stable|false
+function|before|diverging|false
+function|before|oscillating|false
+function|before|improving|false
+function|before|equilibrium|false
+function|before|observe|["opaque", 1.0, 0.0, 0.0]|bits=4607182418800017408,0,0
+function|before|where|1.0|bits=4607182418800017408
+function|before|why|0.0|bits=0
+function|before|how|1.0|bits=4607182418800017408
+function|before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 1.0, "dH": 0.0, "last_entropy": 1.0, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4607182418800017408,dH:0,last_entropy:4607182418800017408,last_value:null,best:null,since:0
+function|after|report|opaque
+function|after|converged|false
+function|after|stable|false
+function|after|diverging|false
+function|after|oscillating|false
+function|after|improving|false
+function|after|equilibrium|false
+function|after|observe|["opaque", 1.0, 0.0, 0.0]|bits=4607182418800017408,0,0
+function|after|where|1.0|bits=4607182418800017408
+function|after|why|0.0|bits=0
+function|after|how|1.0|bits=4607182418800017408
+function|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [0.0], "entropy": 1.0, "dH": 0.0, "last_entropy": 1.0, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4607182418800017408,dH:0,last_entropy:4607182418800017408,last_value:null,best:null,since:0
+namespace|import|report|equilibrium
+namespace|import|converged|false
+namespace|import|stable|false
+namespace|import|diverging|false
+namespace|import|oscillating|false
+namespace|import|improving|false
+namespace|import|equilibrium|false
+namespace|import|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|import|where|2.6666666666666665|bits=4613187218303178069
+namespace|import|why|0.0|bits=0
+namespace|import|how|1.0|bits=4607182418800017408
+namespace|import|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|module_grow_before|report|equilibrium
+namespace|module_grow_before|converged|false
+namespace|module_grow_before|stable|false
+namespace|module_grow_before|diverging|false
+namespace|module_grow_before|oscillating|false
+namespace|module_grow_before|improving|false
+namespace|module_grow_before|equilibrium|false
+namespace|module_grow_before|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|module_grow_before|where|2.6666666666666665|bits=4613187218303178069
+namespace|module_grow_before|why|0.0|bits=0
+namespace|module_grow_before|how|1.0|bits=4607182418800017408
+namespace|module_grow_before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|module_grow_after|report|equilibrium
+namespace|module_grow_after|converged|false
+namespace|module_grow_after|stable|false
+namespace|module_grow_after|diverging|false
+namespace|module_grow_after|oscillating|false
+namespace|module_grow_after|improving|false
+namespace|module_grow_after|equilibrium|false
+namespace|module_grow_after|observe|["equilibrium", 3.5587715009064347, 0.0, 0.0]|bits=4615196059802706888,0,0
+namespace|module_grow_after|where|3.5587715009064347|bits=4615196059802706888
+namespace|module_grow_after|why|0.0|bits=0
+namespace|module_grow_after|how|1.0|bits=4607182418800017408
+namespace|module_grow_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.5587715009064347, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615196059802706888,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|outside_rebind_before|report|equilibrium
+namespace|outside_rebind_before|converged|false
+namespace|outside_rebind_before|stable|false
+namespace|outside_rebind_before|diverging|false
+namespace|outside_rebind_before|oscillating|false
+namespace|outside_rebind_before|improving|false
+namespace|outside_rebind_before|equilibrium|false
+namespace|outside_rebind_before|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|outside_rebind_before|where|2.6666666666666665|bits=4613187218303178069
+namespace|outside_rebind_before|why|0.0|bits=0
+namespace|outside_rebind_before|how|1.0|bits=4607182418800017408
+namespace|outside_rebind_before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|outside_rebind_after|report|equilibrium
+namespace|outside_rebind_after|converged|false
+namespace|outside_rebind_after|stable|false
+namespace|outside_rebind_after|diverging|false
+namespace|outside_rebind_after|oscillating|false
+namespace|outside_rebind_after|improving|false
+namespace|outside_rebind_after|equilibrium|false
+namespace|outside_rebind_after|observe|["equilibrium", 3.2789229355477474, 0.0, 0.0]|bits=4614565896855372112,0,0
+namespace|outside_rebind_after|where|3.2789229355477474|bits=4614565896855372112
+namespace|outside_rebind_after|why|0.0|bits=0
+namespace|outside_rebind_after|how|1.0|bits=4607182418800017408
+namespace|outside_rebind_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.2789229355477474, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4614565896855372112,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|both_before|report|equilibrium
+namespace|both_before|converged|false
+namespace|both_before|stable|false
+namespace|both_before|diverging|false
+namespace|both_before|oscillating|false
+namespace|both_before|improving|false
+namespace|both_before|equilibrium|false
+namespace|both_before|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|both_before|where|2.6666666666666665|bits=4613187218303178069
+namespace|both_before|why|0.0|bits=0
+namespace|both_before|how|1.0|bits=4607182418800017408
+namespace|both_before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|both_after|report|equilibrium
+namespace|both_after|converged|false
+namespace|both_after|stable|false
+namespace|both_after|diverging|false
+namespace|both_after|oscillating|false
+namespace|both_after|improving|false
+namespace|both_after|equilibrium|false
+namespace|both_after|observe|["equilibrium", 3.4804347419473585, 0.0, 0.0]|bits=4615019661103478134,0,0
+namespace|both_after|where|3.4804347419473585|bits=4615019661103478134
+namespace|both_after|why|0.0|bits=0
+namespace|both_after|how|1.0|bits=4607182418800017408
+namespace|both_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.4804347419473585, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615019661103478134,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|parameter_slot|observe|["equilibrium", 3.5587715009064347, 0.0, 0.0]|bits=4615196059802706888,0,0
+
+Tests: 0 | Pass: 0 | Fail: 0
+All tests passed.

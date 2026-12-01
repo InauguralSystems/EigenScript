@@ -1,0 +1,1 @@
+- Kept namespace observer queries synchronized across binding retries and refreshed parameter-held namespaces (#2449).

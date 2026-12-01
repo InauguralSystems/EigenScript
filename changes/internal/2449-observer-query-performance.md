@@ -1,0 +1,1 @@
+- Avoid redundant observer-query lock transitions, and re-declare the 31 hosted cost rows the change leaves below their bounds (vm_run_ex code generation; #2449).

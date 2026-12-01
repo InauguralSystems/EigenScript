@@ -1,0 +1,5 @@
+v is 1
+s is "a"
+define grow() as:
+    v is 22
+    s is "module-grown"

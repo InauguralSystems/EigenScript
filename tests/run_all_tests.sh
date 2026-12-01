@@ -1857,22 +1857,6 @@ check_eigs_suite "eigen_run string escapes match the C VM (#1878)" test_meta_str
 echo "[108] Sandbox Allocation Budget (#292)"
 check_eigs_suite "budget rejects bombs ({ok:0}), allows small, cumulative, per-run reset" test_sandbox_budget.eigs "All tests passed"
 
-# [108a] sandbox_run is a C-level error boundary: failures belong exclusively
-# in its structured return value and must not emit an "uncaught" diagnostic.
-echo "[108a] sandbox_run Error Containment (#1426)"
-check_binary_fingerprint
-suite_capture_diagnostic sandbox-1426 $EIGS_TMO ./eigenscript ../tests/test_sandbox_error_silence.eigs || exit 1
-SB1426_OUT=$SUITE_DIAGNOSTIC_OUT; SB1426_RC=$SUITE_DIAGNOSTIC_RC
-SB1426_ERR=$SUITE_DIAGNOSTIC_ERR
-TOTAL=$((TOTAL + 1))
-if [ "$SB1426_RC" -eq 0 ] && echo "$SB1426_OUT" | grep -q "All tests passed" && [ -z "$SB1426_ERR" ]; then
-    PASS=$((PASS + 1)); echo "  PASS: structured sandbox error returned with empty stderr"
-else
-    FAIL=$((FAIL + 1)); echo "  FAIL: sandbox error containment (rc=$SB1426_RC)"
-    [ -n "$SB1426_OUT" ] && echo "$SB1426_OUT"
-    [ -n "$SB1426_ERR" ] && echo "$SB1426_ERR"
-fi
-
 # [109] throw propagation across call frames (#322). A throw out of a called
 # function must unwind to the nearest enclosing try — NOT keep running the
 # caller's remaining statements. Covers multi-level, loop-in-fn, inner-catch

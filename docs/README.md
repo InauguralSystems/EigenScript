@@ -4,7 +4,8 @@ Start here. Each document has a stable filename and stable headings —
 link to sections freely.
 
 **Try it in your browser:** [playground/](playground/) — interpreter-only
-WASM build, no install required.
+WASM build, no install required. Programs that use `exit of N` report `N` as
+their playground exit status.
 
 ## Learn the language
 

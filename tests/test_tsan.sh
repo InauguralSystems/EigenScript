@@ -56,6 +56,14 @@ tsan_warnings() {
     WARNINGS=$(printf '%s\n' "$out" | grep -c "WARNING: ThreadSanitizer" || true)
 }
 
+tsan_observer_query_warnings() {
+    local out
+    out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R "$EIGS" "$TESTS_DIR/tsan_observer_query_race.eigs" 2>&1)
+    LAST_RC=$?
+    RUN_OUTPUT=$out
+    WARNINGS=$(printf '%s\n' "$out" | grep -c "WARNING: ThreadSanitizer" || true)
+}
+
 # A failing row prints the report of the run that FAILED, whole: from its first
 # WARNING through that report's SUMMARY line. Re-running a racy fixture to show
 # its report usually comes back clean, so an intermittent race printed nothing:
@@ -67,14 +75,19 @@ tsan_report() {
 
 observer_shared_fold_rows() {
     echo "=== #1867 shared ObserverSlot folds must hold #607 ==="
-    local fixtures="tsan_observer_shared_fold tsan_observer_sandbox_probe observer_ns_deadlock"
-    local declared=3 examined=0 t marker
+    local fixtures="tsan_observer_shared_fold tsan_observer_sandbox_probe observer_ns_deadlock tsan_observer_query_race"
+    local declared=4 examined=0 t marker
     for t in $fixtures; do
         examined=$((examined + 1))
         marker="observer fold repro: PASS"
         [ "$t" = tsan_observer_sandbox_probe ] && marker="observer sandbox probe: PASS"
         [ "$t" = observer_ns_deadlock ] && marker="observer namespace deadlock: PASS"
-        tsan_warnings "$TESTS_DIR/$t.eigs"
+        [ "$t" = tsan_observer_query_race ] && marker="All tests passed."
+        if [ "$t" = tsan_observer_query_race ]; then
+            tsan_observer_query_warnings
+        else
+            tsan_warnings "$TESTS_DIR/$t.eigs"
+        fi
         if [ "$LAST_RC" -eq 0 ] && [ "$WARNINGS" -eq 0 ] && grep -Fxq "$marker" <<< "$RUN_OUTPUT"; then
             echo "  PASS: $t TSan-clean"; PASS=$((PASS + 1))
         else
@@ -346,7 +359,7 @@ if [ "${1:-}" = "--row" ]; then
         dict-readers)   dict_readers_row ;;
         misordered-publish) misordered_publish_row ;;
         compiler-env-count) compiler_env_count_hold_row ;;
-        observer-fold) ROW_EXPECTED=4; observer_shared_fold_rows ;;
+        observer-fold) ROW_EXPECTED=5; observer_shared_fold_rows ;;
         *) echo "usage: test_tsan.sh --row seeded|rebind-call|captured-rebind|scope-boundary|loop-iterations|dict-readers|misordered-publish|compiler-env-count|observer-fold"; exit 2 ;;
     esac
     echo ""

@@ -12,3 +12,4 @@ tests/http_request_header_reference.py | imported #2373 byte oracle used by test
 tests/http_fetch_peer.py | imported raw socket peer used by tests/test_http_fetch.py in suite section 45i; its listener is exercised by the contract rows
 tools/embed_strict_variants.py | manual embedding API mutation gate, run by hand when the three strict calls or their test program change; it builds the runtime once for each wrong variant, which takes minutes where no compiler cache is configured
 tests/type_errors_2502_plants.py | One-time #2502 source fault plants, run explicitly by the builder gate plan; deliberately rebuilds mutated units, not a routine suite program.
+tests/tsan_observer_query_race.eigs | alternate oracle: tests/test_tsan.sh observer_shared_fold_rows requires zero TSan warnings, rc 0, and the fixture's standard passing summary

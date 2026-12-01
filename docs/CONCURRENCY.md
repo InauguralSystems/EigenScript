@@ -26,6 +26,15 @@ reader sees is still the program's own race (see "Loading from workers"
 below). Transfer values through channels, or join the writer before
 reading them.
 
+The `report`/`report_value`, predicate, `observe`, `where`/`why`/`how`, and
+`trajectory` queries of a shared binding are synchronized with its recorder.
+A query sees the complete observer slot from either before or after one record,
+never a mixture of the two. The hold also lasts while the query samples the
+current binding for entropy and reads the slot's trajectory windows, so a
+concurrent record cannot replace either input or free storage still held by the
+reader. Private, unshared bindings take the same source path, but its lock
+operation is a no-op.
+
 ## The one rule: VALUES copy, HANDLES share
 
 **A value sent through a channel, or returned through `thread_join`, is COPIED**
@@ -643,6 +652,22 @@ whether anything can still observe that error:
 | A **joinable** task dies and is not yet joined | Unchanged (#493): its OS thread continues, and a later `try`/`catch` around `task_join` recovers the error; if it is never joined, the run still fails at exit. This is identical on the main scheduler and a spawned worker's scheduler (#1810). | 1, or 0 if caught |
 | An **OS thread** (`spawn`) dies and is **never joined** | Unchanged (#1112): main completes, and the run still fails at exit | 1 |
 | An **OS thread** dies and is **joined** | **Raised at the join** (#1745): `thread_join` re-raises the worker's error in the joiner, with its kind and message, or as the value the worker threw. Catching it observes the failure, as catching a failed `task_join` does | 1, or 0 if caught |
+
+In an HTTP `code` route, the request evaluation is the whole run. Therefore
+all three cooperative-task endings above follow the same rule as program exit:
+an unjoined task's uncaught error, an uncaught error re-raised by `task_join`,
+and a detached task's uncaught error each answer the generic 500. A caught
+`task_join` error is observed and may recover normally. The 500 discards every
+status, header, or cookie set through `http_respond`, including settings made
+by the failed task (#2366).
+An explicit `exit` from the route has the same precedence it has at program
+exit: a retained task error does not replace the exit response with a 500.
+The route also drains every OS-thread worker created by `spawn` before sending
+the response. A still-running worker therefore delays the response until it
+ends. An unjoined worker's uncaught error answers the same generic 500 and
+discards `http_respond` state; an error re-raised by `thread_join` and caught by
+the route is observed, so the route may answer normally. Explicit `exit` keeps
+its precedence over a retained worker error (#2622).
 
 **Why the line is `detached`.** A task id is a plain number: a program can
 rebuild one by arithmetic and still join through it, so the runtime can never
