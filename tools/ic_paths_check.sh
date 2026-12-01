@@ -6,21 +6,34 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 DOC="$ROOT/docs/design/ic-hit-paths.md"
 A=$(mktemp "${TMPDIR:-/tmp}/ic-paths.actual.XXXXXX")
 E=$(mktemp "${TMPDIR:-/tmp}/ic-paths.expected.XXXXXX")
-trap 'rm -f "$A" "$E"' EXIT HUP INT TERM
+IDS=$(mktemp "${TMPDIR:-/tmp}/ic-paths.ids.XXXXXX")
+trap 'rm -f "$A" "$E" "$IDS"' EXIT HUP INT TERM
 cd "$ROOT"
+# Include pointer members, array members of DictCacheEntry, emitted offsetof
+# reads, and every published dict-cache layout value consumed by the emitter.
 {
-  git grep -n -E '(ic|ce|c)->(starting_env|starting_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)' -- src/vm.c
-  git grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)' -- src/jit.c
+  git grep -n -E '(ic|ce|c)->(starting_env|starting_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c
+  git grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)|g_layout\.(off_dcache_(dict|hash|index)|dcache_mask|dcache_ways|g_dict_cache_tpoff|sizeof_dcache_entry)' -- src/jit.c
 } | sed 's/:[0-9][0-9]*:/:/' >"$A"
 sed -n '/^<!-- IC-POPULATION-BEGIN -->$/,/^<!-- IC-POPULATION-END -->$/p' "$DOC" |
-  sed '1d;$d;s/^    //' >"$E"
+  sed '1d;$d;s/^    //;s/ | IC-[0-9][0-9]*\(,IC-[0-9][0-9]*\)*$//' >"$E"
 if ! cmp -s "$A" "$E"; then
-  echo "inline-cache population changed; update the table from the documented command" >&2
+  echo "inline-cache population changed; update the table and its path-id mapping" >&2
   diff -u "$E" "$A" || true
   exit 1
 fi
+# Compare the stable IDs attached to concrete population lines with the table,
+# rather than separately asserting a constant row count.
+sed -n '/^<!-- IC-POPULATION-BEGIN -->$/,/^<!-- IC-POPULATION-END -->$/p' "$DOC" |
+  sed -n 's/.* | \(IC-[0-9][0-9]*\(,IC-[0-9][0-9]*\)*\)$/\1/p' |
+  tr ',' '\n' | sort -u >"$IDS"
+sed -n 's/^| \(IC-[0-9][0-9]*\) |.*/\1/p' "$DOC" | sort -u >"$E"
+if ! cmp -s "$E" "$IDS"; then
+  echo "population path IDs do not equal table path IDs" >&2
+  diff -u "$E" "$IDS" || true
+  exit 1
+fi
 hits=$(wc -l <"$A" | tr -d ' ')
-rows=$(sed -n 's/^| IC-[0-9][0-9]* |.*/x/p' "$DOC" | wc -l | tr -d ' ')
+rows=$(wc -l <"$E" | tr -d ' ')
 [ "$hits" -gt 0 ] || { echo 'examined == 0' >&2; exit 1; }
-[ "$rows" -eq 29 ] || { echo "table row count $rows != 29" >&2; exit 1; }
 printf 'examined=%s hits=%s paths=%s\n' "$hits" "$hits" "$rows"
