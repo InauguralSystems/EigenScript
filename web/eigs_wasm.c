@@ -87,6 +87,10 @@ int eigs_run_source(const char *source) {
     Value *result = vm_execute(script_chunk, global);
     if (result) val_decref(result);
     int exit_code = g_has_error ? 1 : 0;
+    /* `exit` uses g_has_error only to unwind the VM. Preserve its requested
+     * status (including zero) rather than reporting every exit as an error. */
+    if (eigs_state_exit_requested(eigs_current->state, &g_exit_code))
+        exit_code = g_exit_code;
     eigs_clear_error_value();
     chunk_free(script_chunk);
 

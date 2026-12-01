@@ -75,7 +75,7 @@ cat > "$WORK/run.cjs" <<'EOF'
 const path = require('path');
 const [, , work, dist] = process.argv;
 const EigsModule = require(path.join(work, 'eigs.cjs'));
-// [source, want rc (null: any), want stdout, want first stderr line prefix (null: no stderr)]
+// [source, want rc, want stdout, want first stderr line prefix (null: no stderr)]
 // Each state-setting run is followed by a plain run in the SAME module: a run
 // is a fresh session, so an error or an `exit of N` must not carry over.
 const cases = [
@@ -83,8 +83,10 @@ const cases = [
   ['print of (6 * 7)', 0, '42', null],
   ['import no_such_module_2301\nprint of 1', 1, '', "Error <playground>:1: import: cannot read 'no_such_module_2301.eigs"],
   ['print of "after an error"', 0, 'after an error', null],
-  ['exit of 3', null, '', null],
+  ['exit of 3', 3, '', null],
   ['print of "after exit"', 0, 'after exit', null],
+  ['exit of 0', 0, '', null],
+  ['print of "after zero exit"', 0, 'after zero exit', null],
 ];
 let out = [], err = [];
 EigsModule({
@@ -102,7 +104,7 @@ EigsModule({
     const aborted = err.some((l) => l.includes('Aborted('));
     const errOk = wantErr === null ? err.length === 0 : (first !== null && first.startsWith(wantErr));
     const tag = JSON.stringify(src);
-    if ((wantRc === null ? typeof rc === 'number' : rc === wantRc) && got === wantOut && errOk && !aborted) {
+    if (rc === wantRc && got === wantOut && errOk && !aborted) {
       console.log(`PASS: ${tag} -> rc=${rc} out=${JSON.stringify(got)}${first ? ' err=' + JSON.stringify(first.slice(0, 90)) : ''}`);
     } else {
       console.log(`FAIL: ${tag}: rc=${rc} out=${JSON.stringify(got)} err=${JSON.stringify(err.slice(0, 3))} ` +
@@ -122,9 +124,9 @@ while IFS= read -r line; do
     esac
 done <<< "$dyn"
 
-# 1 positive control + 1 static + 6 dynamic. A driver that died early prints
+# 1 positive control + 1 static + 8 dynamic. A driver that died early prints
 # fewer rows: red.
-PLAN=8
+PLAN=10
 echo "PLAN: $PLAN"
 echo "test_playground_wasm_2301: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] && [ "$PASS" -eq "$PLAN" ] || exit 1
