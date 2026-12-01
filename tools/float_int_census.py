@@ -12,6 +12,9 @@ ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 INT_WORDS = re.compile(r"\b(?:char|short|int|long|_Bool|size_t|ssize_t|u?int(?:8|16|32|64)_t)\b")
 RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test", "?"}
 WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
+# Derived from the headers reachable through include paths added only by the
+# optional extension build flags (currently FLAGS_server-db's PostgreSQL path).
+OPTIONAL_EXTENSION_HEADERS = frozenset({"libpq-fe.h"})
 
 def compiler_guard_flags() -> list[str]:
     return WERROR_FLAGS.read_text().split()
@@ -36,7 +39,55 @@ def optional_sources() -> set[Path]:
     """Translation units added only by an optional server profile."""
     hosted = set(make_value("HOSTED_SOURCES").split())
     server_db = set(make_value("SERVER_DB_SOURCES").split())
-    return {ROOT / name for name in server_db - hosted}
+    return {ROOT / name for name in server_db - hosted
+            if re.fullmatch(r"src/[^/]+\.c", name)}
+
+def include_dirs(flags: str) -> set[Path]:
+    """Return the include search directories named by a Makefile flag value."""
+    words = shlex.split(flags)
+    dirs = set()
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if word in ("-I", "-isystem") and i + 1 < len(words):
+            i += 1
+            dirs.add(Path(words[i]))
+        elif word.startswith("-I") and len(word) > 2:
+            dirs.add(Path(word[2:]))
+        i += 1
+    return {p if p.is_absolute() else ROOT / p for p in dirs}
+
+def optional_extension_headers() -> dict[Path, set[str]]:
+    """Derive headers supplied only by optional-extension build flags."""
+    base_dirs = include_dirs(make_value("FLAGS_release"))
+    extension_dirs = include_dirs(make_value("FLAGS_server-db")) - base_dirs
+    if not extension_dirs:
+        return {}
+    result = {}
+    include = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
+    def includes_from(source):
+        pending, seen, names = [source], set(), set()
+        while pending:
+            path = pending.pop()
+            if path in seen or not path.is_file():
+                continue
+            seen.add(path)
+            for name in include.findall(path.read_text()):
+                names.add(name)
+                # Follow repository headers so an optional dependency included
+                # through an extension's private header is still attributed to
+                # that translation unit.
+                for candidate in (path.parent / name, ROOT / "src" / name):
+                    if candidate.is_file() and candidate.resolve().is_relative_to(ROOT):
+                        pending.append(candidate.resolve())
+                        break
+        return names
+
+    for source in optional_sources():
+        supplied = includes_from(source) & OPTIONAL_EXTENSION_HEADERS
+        if supplied:
+            result[source] = supplied
+    return result
 
 def flags_for(path: Path) -> list[str]:
     flags = make_value("FLAGS_server-db" if path.name in {"ext_http.c","ext_net.c","ext_db.c"} else "FLAGS_release")
@@ -105,13 +156,14 @@ def representable_constant(cast):
     lo, hi = (0, 2**bits-1) if unsigned else (-2**(bits-1), 2**(bits-1)-1)
     return lo <= value <= hi
 
-def census(srcs=None, restrict_to_src=True):
+def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run,
+           optional_headers=None):
     found = {}
     units = 0
     skipped = []
     generated = None
     overlay_flags = []
-    optional = optional_sources() if srcs is None else set()
+    optional = optional_extension_headers() if optional_headers is None else optional_headers
     missing_lsp = ROOT / "src/lsp_stdlib_index.h"
     if not missing_lsp.exists() and any(Path(x).name == "eigenlsp.c" for x in (srcs or sources())):
         generated = tempfile.TemporaryDirectory()
@@ -125,10 +177,10 @@ def census(srcs=None, restrict_to_src=True):
     for tu in srcs or sources():
         cmd = [os.environ.get("CLANG", "clang"), *flags_for(tu), *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
         # communicate() drains both pipes, including the pathological diagnostic plant.
-        p = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+        p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
         if p.returncode:
             missing = re.search(r"""fatal error: ['<]?([^'<>:\n]+)[>'"]? file not found""", p.stderr)
-            if tu in optional and missing:
+            if missing and missing.group(1) in optional.get(tu, set()):
                 skipped.append(f"{tu.relative_to(ROOT)}: optional extension header unavailable: {missing.group(1)}")
                 continue
             raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
@@ -251,8 +303,35 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
+
+            # The skip allowlist is derived from include paths present only in
+            # the optional build flags.  Exercise the census admission path,
+            # including its visible skip, without changing system headers.
+            candidates = sorted(optional_sources())
+            db = ROOT / "src/ext_db.c"
+            allowed = optional_extension_headers()
+            if allowed != {db: {"libpq-fe.h"}}:
+                raise AssertionError(f"optional header derivation changed: {allowed}")
+            def missing_header(name):
+                return lambda *args, **kwargs: subprocess.CompletedProcess(
+                    args[0], 1, "", f"fatal error: '{name}' file not found\n")
+            units, got, skipped = census([db], run_clang=missing_header("libpq-fe.h"),
+                                         optional_headers=allowed)
+            if units or got or skipped != ["src/ext_db.c: optional extension header unavailable: libpq-fe.h"]:
+                raise AssertionError(f"named optional header skip was not visible: {(units, got, skipped)}")
+            print("PASS: named database header absent skips visibly")
+            for candidate in candidates:
+                try:
+                    census([candidate], run_clang=missing_header("unrelated-missing.h"),
+                           optional_headers=allowed)
+                except RuntimeError as error:
+                    if "unrelated-missing.h" not in str(error):
+                        raise AssertionError(f"fatal error omitted header for {candidate.name}: {error}")
+                else:
+                    raise AssertionError(f"unrelated missing header skipped for {candidate.name}")
+            print(f"PASS: unrelated missing header fatal in all {len(candidates)} optional units")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 12 passed")
+    print("float-int-census-selftest: 14 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
