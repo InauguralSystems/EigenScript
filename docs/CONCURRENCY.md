@@ -26,6 +26,15 @@ reader sees is still the program's own race (see "Loading from workers"
 below). Transfer values through channels, or join the writer before
 reading them.
 
+The `report`/`report_value`, predicate, `observe`, `where`/`why`/`how`, and
+`trajectory` queries of a shared binding are synchronized with its recorder.
+A query sees the complete observer slot from either before or after one record,
+never a mixture of the two. The hold also lasts while the query samples the
+current binding for entropy and reads the slot's trajectory windows, so a
+concurrent record cannot replace either input or free storage still held by the
+reader. Private, unshared bindings take the same source path, but its lock
+operation is a no-op.
+
 ## The one rule: VALUES copy, HANDLES share
 
 **A value sent through a channel, or returned through `thread_join`, is COPIED**
