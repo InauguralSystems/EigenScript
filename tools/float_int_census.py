@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs/design/float-int-census.md"
-ROUND_CALLS = {"lrint", "llrint", "lround", "llround"}
+ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 INT_WORDS = re.compile(r"\b(?:char|short|int|long|_Bool|size_t|ssize_t|u?int(?:8|16|32|64)_t)\b")
 
 def make_value(name: str) -> str:
@@ -46,10 +46,31 @@ def location(node, tu, fallback_file=None):
     return Path(file), line, loc.get("col", 0)
 
 def callee(node):
-    if node.get("kind") == "DeclRefExpr": return node.get("referencedDecl", {}).get("name")
+    if node.get("kind") == "DeclRefExpr":
+        return node.get("referencedDecl", {}).get("name")
     for child in node.get("inner", []):
         found = callee(child)
-        if found: return found
+        if found:
+            return found
+    return None
+
+def declaration_file(node, tu):
+    """Recover an included declaration's header when Clang elides its filename."""
+    loc = node.get("loc", {})
+    file = loc.get("file")
+    if file:
+        return Path(file)
+    offset, length = loc.get("offset"), loc.get("tokLen")
+    name = node.get("name", "")
+    if "includedFrom" not in loc or offset is None or length is None:
+        return None
+    candidates = set((ROOT / "src").glob("*.h")) | set(Path(tu).parent.glob("*.h"))
+    matches = []
+    for header in candidates:
+        data = header.read_bytes()
+        if data[offset:offset + length] == name.encode():
+            matches.append(header)
+    return matches[0] if len(matches) == 1 else None
 
 def representable_constant(cast):
     """True only for a literal Clang has exposed and which fits the target."""
@@ -96,21 +117,22 @@ def census(srcs=None, restrict_to_src=True):
             explicit_loc = n.get("loc", {})
             if n.get("kind") == "FunctionDecl":
                 function = n.get("name", "<anonymous>")
-                # Clang's JSON elides the header filename but leaves includedFrom.
-                # A declaration without includedFrom belongs to the main TU.
-                context_file = None if "includedFrom" in explicit_loc else Path(explicit_loc.get("file", tu))
+                # Clang's JSON may elide the included header filename.  Its byte
+                # offset still identifies the declaration in the original file.
+                context_file = declaration_file(n, tu) or Path(explicit_loc.get("file", tu))
             kind = n.get("kind", "")
             is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
             compute_ty = n.get("computeResultType", n.get("computeLHSType", {})).get("qualType", "").lower()
             result_ty = n.get("type",{}).get("qualType", "").lower()
             is_compound = kind == "CompoundAssignOperator" and INT_WORDS.search(result_ty) and not any(x in result_ty for x in ("float", "double")) and \
                 any(word in compute_ty for word in ("float", "double"))
-            is_round = kind == "CallExpr" and callee(n) in ROUND_CALLS
+            called = callee(n)
+            is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
             if is_cast or is_compound or is_round:
-                path, line, col = location(n, tu, context_file or Path("/__clang_header__"))
+                path, line, col = location(n, tu, context_file)
                 try: rel = path.resolve().relative_to(ROOT).as_posix()
-                except ValueError: rel = ""
-                if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.c", rel)):
+                except ValueError: rel = path.resolve().as_posix()
+                if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
                     src_ty = "floating computation"
                     dst_ty = n.get("type",{}).get("qualType", "integer")
                     children = n.get("inner", [])
@@ -154,7 +176,8 @@ def selftest():
                ("float compound", "float f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
-               ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1)]
+               ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
+               ("round family variants", "#include <math.h>\nlong g(float x,long double y){return lrintf(x)+lrintl(y);}\n", 2)]
         # Use the same compiler invocation code and therefore the guard-required flags.
         old_sources, old_flags=sources, flags_for
         try:
@@ -164,12 +187,21 @@ def selftest():
                 p.write_text(text); _, got=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
                 print(f"PASS: {name} plant counted")
+            header=Path(d)/"plant.h"
+            other=Path(d)/"other.c"
+            header.write_text("static inline int planted(double x){return (int)x;}\n")
+            p.write_text('#include "plant.h"\nint one(double x){return planted(x);}\n')
+            other.write_text('#include "plant.h"\nint two(double x){return planted(x);}\n')
+            _, got=census([p, other], restrict_to_src=False)
+            if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
+                raise AssertionError(f"header deduplication: wanted one header site, got {got}")
+            print("PASS: header static-inline plant counted once across two TUs")
             # Regression for pipe deadlock: warnings are deliberately numerous.
             p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
             globals()["flags_for"]=lambda _: ["-Wno-error=cpp","-Werror=switch","-Werror=comment","-Werror=misleading-indentation"]
             census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 7 passed")
+    print("float-int-census-selftest: 9 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
