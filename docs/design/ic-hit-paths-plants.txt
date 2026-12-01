@@ -475,3 +475,48 @@ $ bash tools/ic_paths_check.sh
 examined=130 hits=130 paths=31
 rc=0
 ```
+
+## SECOND-ROUND ATTRIBUTION ORACLE (#1686)
+
+The source-derived sibling control passed first:
+
+```text
+$ bash tools/ic_hitcount_check.sh
+examined=30 hit=30 failed=0 sibling_assertions=152
+```
+
+With IC-14 temporarily withheld from IC-17's `also-raises` declaration (so the
+existing nested `vm_dict_slot_cached` path became an undeclared sibling hit),
+the runner rejected that row specifically; the table was then restored:
+
+```text
+$ bash tools/ic_hitcount_check.sh
+FAIL: IC-17 raised sibling IC-14
+examined=30 hit=30 failed=1 sibling_assertions=153
+sibling-rc=1
+```
+
+The three placement/positive plants were repeated and restored. Moving IC-01
+to helper entry was caught by the miss-only witness (and additionally made the
+source-derived JIT call siblings visible); forcing its hit condition false and
+deleting its increment each removed the selected hit:
+
+```text
+$ bash tools/ic_hitcount_check.sh  # IC-01 at jit_helper_get_name entry
+FAIL: IC-10 raised sibling IC-01
+FAIL: IC-12 raised sibling IC-01
+FAIL: IC-01 rose on the miss-only witness
+examined=30 hit=30 failed=4 sibling_assertions=152
+entry-rc=1
+
+$ bash tools/ic_hitcount_check.sh  # IC-01 hit condition forced false
+FAIL: IC-01 own counter did not rise
+examined=30 hit=29 failed=1 sibling_assertions=152
+always-miss-rc=1
+
+$ bash tools/ic_hitcount_check.sh  # IC-01 increment deleted
+no source owner for IC-01
+FAIL: IC-01 own counter did not rise
+examined=30 hit=29 failed=1 sibling_assertions=146
+delete-rc=1
+```

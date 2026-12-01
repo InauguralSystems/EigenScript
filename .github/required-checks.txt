@@ -23,6 +23,8 @@ linux / gcc
 # The clang leg: -Werror at compile time + clang codegen (#1264: tier 1 is
 # "Linux gcc/clang"). Core smoke on a PR, the full suite on main.
 linux / clang
+# Debug-only executable attribution proof for all inline-cache hit counters.
+debug inline-cache hit counters
 macos / macos-latest
 extensions (http+net+gfx suite; embed/lsp/jit-smoke)
 asan + ubsan (full suite)
