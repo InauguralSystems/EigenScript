@@ -1704,7 +1704,14 @@ Value *builtin_http_post(Value *arg) {
     int pos = 0;
     Value *parsed = eigs_json_parse_complete(h->data.str, &pos);
     /* parse_complete releases its partial value on every raised error. */
-    if (g_has_error) return make_null();
+    if (g_has_error) {
+        char json_error[sizeof g_error_raw];
+        snprintf(json_error, sizeof json_error, "%s", g_error_raw);
+        snprintf(g_error_raw, sizeof g_error_raw, "http_post: %s", json_error);
+        snprintf(g_error_msg, sizeof g_error_msg, "Error %s:%d: %s",
+                 g_error_file, g_error_line, g_error_raw);
+        return make_null();
+    }
     if (parsed && parsed->type != VAL_DICT && parsed->type != VAL_LIST) {
         val_decref(parsed);
         fetch_error("http_post", EK_TYPE, "headers must be a JSON object or flat array");

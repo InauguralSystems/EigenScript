@@ -13,7 +13,7 @@ elif grep -Eq 'undefined variable|capability unavailable' <<< "$HF_PROBE_OUT"; t
     section_skip "binary built without HTTP"
 else
     TOTAL=$((TOTAL + 1))
-    # 79 named rows include the whole-run TMPDIR check. The five /proc/loader
+    # 80 named rows include the whole-run TMPDIR check. The five /proc/loader
     # rows, three openssl rows and curl-8 header-NUL row have explicit skips.
     HF_SKIPS=0
     HF_NO_CHILD_RC=0
@@ -43,7 +43,7 @@ else
         if [ -z "$HF_LIB_MAJOR" ]; then HF_LIB_RC=4; fi
     fi
     if [ "$HF_LIB_RC" -eq 0 ] && [ "$HF_LIB_MAJOR" -lt 8 ]; then HF_SKIPS=$((HF_SKIPS + 1)); fi
-    HF_PASSES=$((79 - HF_SKIPS))
+    HF_PASSES=$((80 - HF_SKIPS))
     HF_WANT="HTTP_FETCH: $HF_PASSES passed, 0 failed, $HF_SKIPS skipped"
     HF_TEST=$(python3 "$TESTS_DIR/test_http_fetch.py" 2>&1); HF_TEST_RC=$?
     if [ "$HF_LIB_RC" -eq 0 ] && [ "$HF_NO_CHILD_RC" -eq 0 ] && rc_ok "$HF_TEST_RC" "$HF_TEST" && grep -qxF "$HF_WANT" <<< "$HF_TEST"; then

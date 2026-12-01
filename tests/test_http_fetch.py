@@ -1915,6 +1915,11 @@ def post_arguments_tape(binary,folder,version):
         equal(peer.accepted,0,'surplus sends nothing in every state')
 
 
+def post_json_reader_error(binary,folder,version):
+    value=run_calls(binary,folder,[['http://127.0.0.1:1/','{"X-A": 1e400}','b']],legacy=True)[0]
+    expect_error(value,'value','JSON number is outside the finite float range','http_post')
+
+
 def post_integer_header(binary,folder,version):
     with Peer() as peer:
         run_calls(binary,folder,[[peer.url+'/','{"X-Int":9007199254740993}','x']],legacy=True)
@@ -2165,7 +2170,8 @@ ROWS=[
     ('tape-refusals',tape_refusals),('tape-large-limit',tape_large),('tape-kinds-docs',tape_kinds_docs),
 ]+[row for row in BASE_ROWS if row[0]!='POST-cost200x100']+[
     ('POST-content-type',post_content_type),('POST-literal-glob',post_glob),('POST-arguments-tape',post_arguments_tape),
-    ('POST-integer-header',post_integer_header),('sandbox',sandbox),('documentation-api',documentation_api),
+    ('POST-json-reader-error',post_json_reader_error),('POST-integer-header',post_integer_header),
+    ('sandbox',sandbox),('documentation-api',documentation_api),
     ('cost-body',lambda b,f,v:cost_pair(b,f,'body')),
     ('cost-request-headers',lambda b,f,v:cost_pair(b,f,'request-headers')),
     ('cost-answer-headers',lambda b,f,v:cost_pair(b,f,'answer-headers')),

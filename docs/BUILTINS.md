@@ -1074,7 +1074,7 @@ returns and records `""`. So does a URL that is not a string beginning
 Additional list items raise `type_mismatch` in every `EIGS_STRICT` state.
 are ignored. Other URL/header/type refusals write no record.
 Attempt errors use the same kinds and messages with `http_post: ` in place
-of `http_fetch: `.
+of `http_fetch: `, including errors raised while decoding its JSON headers text.
 
 An attempted call records one answer or error under its own name. Replay
 returns the answer or raises the same kind/message before loading the
