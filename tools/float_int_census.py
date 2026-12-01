@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs/design/float-int-census.md"
 ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 INT_WORDS = re.compile(r"\b(?:char|short|int|long|_Bool|size_t|ssize_t|u?int(?:8|16|32|64)_t)\b")
+RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test", "?"}
 
 def make_value(name: str) -> str:
     p = subprocess.run(["make", "--no-print-directory", f"print-{name}"], cwd=ROOT,
@@ -146,17 +147,17 @@ def census(srcs=None, restrict_to_src=True):
     if generated: generated.cleanup()
     return units, [found[k] for k in sorted(found)]
 
-def doc_rows():
+def doc_rows(doc=DOC):
     rows=[]
-    if not DOC.exists(): return rows
-    for line in DOC.read_text().splitlines():
+    if not doc.exists(): return rows
+    for line in doc.read_text().splitlines():
         if re.match(r"^\| `src/", line):
             cells=[x.strip() for x in line.strip().strip("|").split("|")]
             rows.append(cells)
     return rows
 
-def check_doc(sites):
-    rows=doc_rows()
+def check_doc(sites, doc=DOC):
+    rows=doc_rows(doc)
     actual=Counter((s["file"],str(s["line"])) for s in sites)
     documented=Counter()
     for r in rows:
@@ -164,6 +165,14 @@ def check_doc(sites):
         if m: documented[(m.group(1),m.group(2))] += 1
     if len(rows)!=len(sites) or documented!=actual:
         print(f"float-int-census: FAIL: table rows={len(rows)} sites={len(sites)} missing={list((actual-documented).elements())} stale={list((documented-actual).elements())}", file=sys.stderr)
+        return False
+    bad_rules = []
+    for r in rows:
+        rule = re.sub(r"^(?:\*\*|`)|(?:\*\*|`)$", "", r[4]) if len(r) > 4 else ""
+        if rule not in RULES:
+            bad_rules.append(rule or "<missing>")
+    if bad_rules:
+        print(f"float-int-census: FAIL: invalid RULE values={bad_rules}; allowed={sorted(RULES)}", file=sys.stderr)
         return False
     return True
 
@@ -200,8 +209,25 @@ def selftest():
             p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
             globals()["flags_for"]=lambda _: ["-Wno-error=cpp","-Werror=switch","-Werror=comment","-Werror=misleading-indentation"]
             census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
+            # The policy column is a closed vocabulary, independently of a
+            # row's more precise description of its current behaviour.
+            doc=Path(d)/"census.md"
+            doc.write_text("| Site | Function | Source | Destination | RULE | current behaviour |\n"
+                           "|---|---|---|---|---|---|\n"
+                           "| `src/plant.c:1` | `g` | `double` | `int` | **exact-or-raise** | exact conversion |\n")
+            planted=[dict(file="src/plant.c", line=1)]
+            if not check_doc(planted, doc): raise AssertionError("rule vocabulary control failed")
+            doc.write_text(doc.read_text().replace("exact-or-raise", "invented-rule"))
+            with open(os.devnull, "w") as sink:
+                old_stderr=sys.stderr
+                try:
+                    sys.stderr=sink
+                    accepted=check_doc(planted, doc)
+                finally: sys.stderr=old_stderr
+            if accepted: raise AssertionError("invented RULE value was accepted")
+            print("PASS: invented rule name rejected")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 9 passed")
+    print("float-int-census-selftest: 10 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
