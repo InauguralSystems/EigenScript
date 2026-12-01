@@ -509,7 +509,8 @@ static void vm_slot_query_lock(Env *e, int idx) {
                    slot_as_ptr(e->values[idx]) == ns;
         val_decref(ns); /* the binding keeps ns alive while this hold remains */
         if (same) return;
-        env_dump_unlock(e);
+        /* The next iteration samples the replacement binding, so retain the
+         * hold reacquired after the namespace sync. */
     }
 }
 
@@ -5864,7 +5865,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * Non-numeric: the existing entropy/dH tuple. */
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
-        env_dump_lock(e);
+        vm_slot_query_lock(e, (int)slot);
         const ObserverSlot *s = env_obs_slot(e, (int)slot);
         if (s && s->used) {
             /* #708: opaque for a fn/builtin. #711: non-numeric

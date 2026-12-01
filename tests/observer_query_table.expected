@@ -346,4 +346,7 @@ namespace|both_after|where|3.4804347419473585|bits=4615019661103478134
 namespace|both_after|why|0.0|bits=0
 namespace|both_after|how|1.0|bits=4607182418800017408
 namespace|both_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.4804347419473585, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615019661103478134,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|parameter_slot|observe|["equilibrium", 3.5587715009064347, 0.0, 0.0]|bits=4615196059802706888,0,0
+
+Tests: 0 | Pass: 0 | Fail: 0
 All tests passed.

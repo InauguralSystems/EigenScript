@@ -47,6 +47,27 @@ loop while j < 500:
 thread_join of th
 assert_eq of [j, 500, "NAME queries raced a complete writer"]
 
+# Force vm_slot_query_lock's namespace-sync retry: while the reader drops the
+# binding hold to synchronize a module projection, the writer repeatedly
+# replaces that same binding with a namespace and a non-namespace value.
+import modr
+ns_race is modr
+define namespace_rebinder(n) as:
+    local k is 0
+    loop while k < n:
+        ns_race is "replacement"
+        ns_race is modr
+        k is k + 1
+    return k
+
+th is spawn of [namespace_rebinder, 500]
+k is 0
+loop while k < 500:
+    r is [report of ns_race, observe of ns_race, trajectory of ns_race]
+    k is k + 1
+assert_eq of [thread_join of th, 500,
+    "namespace queries retried while the binding was rebound"]
+
 # A fresh worker has no last-observed environment.  The bare predicate must
 # return false rather than passing NULL to the shared-env lock.
 define bare_before_binding() as:

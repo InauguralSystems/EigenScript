@@ -9,6 +9,8 @@
 # where/why/how + trajectory. This count matches the registered population.
 # Float-bearing answers include IEEE-754 bits on the same row.
 
+load_file of "lib/test.eigs"
+
 define bits(x) as:
     if type of x == "null":
         return "null"
@@ -550,4 +552,13 @@ local answer is how is nsv_both
 print of f"namespace|both_after|how|{answer}|bits={bits of answer}"
 local answer is trajectory of nsv_both
 print of f"namespace|both_after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
-print of "All tests passed."
+define parameter_slot_namespace(x) as:
+    # Rebind the parameter to itself so it owns an observer slot, then mutate
+    # the authoritative module after its namespace mirror was captured.
+    x is x
+    modr_own.grow of []
+    local answer is observe of x
+    print of f"namespace|parameter_slot|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+
+parameter_slot_namespace of modr_own
+test_summary of null
