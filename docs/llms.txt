@@ -818,8 +818,9 @@ for header/URL rules, limits, environment and replay.
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
 to set its own status, headers and cookies; its final value is still the body.
 Settings merge within this request, failed calls change nothing, and an
-uncaught raise, including an unobserved uncaught error in a cooperative task,
-drops them before the generic 500. An explicit `exit` retains precedence and
+uncaught raise, including an unobserved uncaught error in a cooperative task
+or `spawn` worker, drops them before the generic 500. The route waits for every
+unjoined worker before responding. An explicit `exit` retains precedence and
 does not produce a 500. See [the response rules](BUILTINS.md#per-worker-code-routes).
 
 `http_request_header of "origin"` returns a list of all matching header values

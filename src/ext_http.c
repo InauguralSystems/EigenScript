@@ -3064,15 +3064,21 @@ static void handle_request(int fd) {
                 Env *req_env = env_new(g_global_env);
                 EigsChunk *req_chunk = compile_ast(ast, req_env, r->payload, "<embed>");
                 Value *result = vm_execute(req_chunk, req_env);
-                /* #2366: this evaluation is the request worker's whole run.
-                 * Match main.c's exit decision while the scheduler still
-                 * owns its task records: an uncaught task error that no join
-                 * observed fails the route, rather than disappearing when
-                 * the per-request state is destroyed after the response. */
+                /* #2622: a code-route evaluation is the request worker's
+                 * whole run. Drain spawn workers before choosing or sending
+                 * its response, just as main.c does before choosing the
+                 * process exit status. Besides preserving their failures,
+                 * this waits for a worker that outlives the route body. */
+                handle_table_drain(eigs_current_state());
+                if (eigs_state_exit_requested(eigs_current_state(), &g_exit_code))
+                    g_exit_requested = 1;
                 int unobserved_task_error = task_any_unobserved_error();
+                int unobserved_spawn_error = __atomic_load_n(
+                    &eigs_current_state()->spawn_err_count, __ATOMIC_RELAXED) > 0;
                 chunk_free(req_chunk);
                 if (!g_exit_requested &&
-                    (g_has_error || unobserved_task_error || g_parse_errors)) {
+                    (g_has_error || unobserved_task_error ||
+                     unobserved_spawn_error || g_parse_errors)) {
                     /* #1140: an uncaught error in the route source is a 500,
                      * not `200 null`. The body is generic: the error text can
                      * carry paths, connection details or interpolated values,
