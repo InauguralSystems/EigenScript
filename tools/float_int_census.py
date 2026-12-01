@@ -32,6 +32,12 @@ def sources() -> list[Path]:
         names.add(p.relative_to(ROOT).as_posix())
     return [ROOT / n for n in sorted(names)]
 
+def optional_sources() -> set[Path]:
+    """Translation units added only by an optional server profile."""
+    hosted = set(make_value("HOSTED_SOURCES").split())
+    server_db = set(make_value("SERVER_DB_SOURCES").split())
+    return {ROOT / name for name in server_db - hosted}
+
 def flags_for(path: Path) -> list[str]:
     flags = make_value("FLAGS_server-db" if path.name in {"ext_http.c","ext_net.c","ext_db.c"} else "FLAGS_release")
     # Diagnostic policy is immaterial to an AST and can reject optional TUs.
@@ -102,8 +108,10 @@ def representable_constant(cast):
 def census(srcs=None, restrict_to_src=True):
     found = {}
     units = 0
+    skipped = []
     generated = None
     overlay_flags = []
+    optional = optional_sources() if srcs is None else set()
     missing_lsp = ROOT / "src/lsp_stdlib_index.h"
     if not missing_lsp.exists() and any(Path(x).name == "eigenlsp.c" for x in (srcs or sources())):
         generated = tempfile.TemporaryDirectory()
@@ -119,6 +127,10 @@ def census(srcs=None, restrict_to_src=True):
         # communicate() drains both pipes, including the pathological diagnostic plant.
         p = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
         if p.returncode:
+            missing = re.search(r"""fatal error: ['<]?([^'<>:\n]+)[>'"]? file not found""", p.stderr)
+            if tu in optional and missing:
+                skipped.append(f"{tu.relative_to(ROOT)}: optional extension header unavailable: {missing.group(1)}")
+                continue
             raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
         units += 1
         tree = json.loads(p.stdout)
@@ -132,8 +144,10 @@ def census(srcs=None, restrict_to_src=True):
                 context_file = declaration_file(n, tu) or Path(explicit_loc.get("file", tu))
             kind = n.get("kind", "")
             is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
-            compute_ty = n.get("computeResultType", n.get("computeLHSType", {})).get("qualType", "").lower()
-            result_ty = n.get("type",{}).get("qualType", "").lower()
+            compute_type = n.get("computeResultType", n.get("computeLHSType", {}))
+            compute_ty = compute_type.get("desugaredQualType", compute_type.get("qualType", "")).lower()
+            result_type = n.get("type", {})
+            result_ty = result_type.get("desugaredQualType", result_type.get("qualType", "")).lower()
             is_compound = kind == "CompoundAssignOperator" and INT_WORDS.search(result_ty) and not any(x in result_ty for x in ("float", "double")) and \
                 any(word in compute_ty for word in ("float", "double"))
             called = callee(n)
@@ -154,7 +168,7 @@ def census(srcs=None, restrict_to_src=True):
             for c in n.get("inner", []): walk(c, function, n, context_file)
         walk(tree)
     if generated: generated.cleanup()
-    return units, [found[k] for k in sorted(found)]
+    return units, [found[k] for k in sorted(found)], skipped
 
 def doc_rows(doc=DOC):
     rows=[]
@@ -192,6 +206,7 @@ def selftest():
         cases=[("explicit", "double f(void); int g(void){return (int)f();}\n", 1),
                ("implicit", "double f(void); int g(void){int n=f();return n;}\n", 1),
                ("float compound", "float f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
+               ("typedef float compound", "typedef float real; int g(void){int n=0; real x=1.5f; n+=x; return n;}\n", 1),
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
                ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
@@ -203,7 +218,7 @@ def selftest():
             globals()["sources"]=lambda:[p]
             globals()["flags_for"]=lambda _: compiler_guard_flags()
             for name,text,want in cases:
-                p.write_text(text); _, got=census([p], restrict_to_src=False)
+                p.write_text(text); _, got, _=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
                 print(f"PASS: {name} plant counted")
             header=Path(d)/"plant.h"
@@ -211,7 +226,7 @@ def selftest():
             header.write_text("static inline int planted(double x){return (int)x;}\n")
             p.write_text('#include "plant.h"\nint one(double x){return planted(x);}\n')
             other.write_text('#include "plant.h"\nint two(double x){return planted(x);}\n')
-            _, got=census([p, other], restrict_to_src=False)
+            _, got, _=census([p, other], restrict_to_src=False)
             if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
                 raise AssertionError(f"header deduplication: wanted one header site, got {got}")
             print("PASS: header static-inline plant counted once across two TUs")
@@ -237,12 +252,14 @@ def selftest():
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 11 passed")
+    print("float-int-census-selftest: 12 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
     a=ap.parse_args()
     if a.selftest: selftest(); return
-    units,sites=census(); print(f"units={units} sites={len(sites)}")
+    units,sites,skipped=census()
+    suffix = "" if not skipped else "; SKIP: " + "; SKIP: ".join(skipped)
+    print(f"units={units} sites={len(sites)}{suffix}")
     if a.check and not check_doc(sites): raise SystemExit(1)
 if __name__ == "__main__": main()
