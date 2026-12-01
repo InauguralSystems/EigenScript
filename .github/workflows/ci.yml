@@ -1437,6 +1437,10 @@ jobs:
         run: make server-db
 
       - if: needs.scope.outputs.code == 'true'
+        name: Check float-to-integer conversion census
+        run: python3 tools/float_int_census.py --check
+
+      - if: needs.scope.outputs.code == 'true'
         name: Run full suite against full build with live DATABASE_URL
         env:
           DATABASE_URL: postgres://eigs:eigs_test@db:5432/eigs_test
