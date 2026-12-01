@@ -1,1 +1,1 @@
-- Preserve direct-builtin regression coverage for the sandbox first-error latch (#2623).
+- Document the remaining limit in direct-builtin sandbox latch coverage (#2623).

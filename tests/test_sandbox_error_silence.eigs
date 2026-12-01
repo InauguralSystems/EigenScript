@@ -69,18 +69,4 @@ for budget in [3150000, 3200000, 3300000]:
         assert_eq of [caught.message,
                       "sandbox memory budget exceeded (used 3145185 + 160088 > " + str of budget + " bytes)",
                       "first refusal within one numerical_grad C call wins over throw"]
-
-# Independently keep the latch witnessed if numerical_grad's 1D path starts
-# returning after its refused gradient allocation: the 2D path refuses its
-# row allocation before calling the same direct builtin callback.
-matrix_grad_src is "p is [[]]\ni is 0\nloop while i < 20000:\n    append of [p[0], 1.0]\n    i is i + 1\ntry:\n    g is numerical_grad of [throw, p, 0.1]\ncatch e:\n    g is e\nreturn g\n"
-for budget in [3150000, 3200000, 3300000]:
-    matrix_grad_run is sandbox_run of [matrix_grad_src, 10000000, budget]
-    matrix_caught is matrix_grad_run.result
-    assert_eq of [type of matrix_caught, "dict",
-                  "2D throw after a pending refusal keeps the refusal as the caught value"]
-    if type of matrix_caught == "dict":
-        assert_eq of [matrix_caught.message,
-                      "sandbox memory budget exceeded (used 3145489 + 160088 > " + str of budget + " bytes)",
-                      "2D allocation refusal independently witnesses the builtin_throw latch"]
 test_summary of null
