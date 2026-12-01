@@ -1,0 +1,1 @@
+- Freeze observer-query answers across every value kind as the repair bar for namespace refresh (#2449).

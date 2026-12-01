@@ -1,0 +1,492 @@
+# Frozen observer-query differential table for #2449.
+# Oracle commands (origin/main was eeaa3d12804e7bf4d2c499e03af067a4d25eca63):
+#   git worktree add /tmp/es-main origin/main && make -C /tmp/es-main
+#   /tmp/es-main/src/eigenscript tests/observer_query_table.eigs > tests/observer_query_table.expected
+#   /tmp/es-main/src/eigenscript tests/observer_query_table.eigs > /tmp/observer-table-main-2 && cmp tests/observer_query_table.expected /tmp/observer-table-main-2
+#   EIGS_JIT=0 /tmp/es-main/src/eigenscript tests/observer_query_table.eigs > /tmp/observer-table-main-nojit && cmp tests/observer_query_table.expected /tmp/observer-table-main-nojit
+# Query population derived from OBSERVER_PRED_NAMES and the observer forms in
+# src/eigenscript.c / src/compiler.c: 12 = report + 6 predicates + observe +
+# where/why/how + trajectory. This count matches the registered population.
+# Float-bearing answers include IEEE-754 bits on the same row.
+
+define bits(x) as:
+    if type of x == "null":
+        return "null"
+    return f64_bits of x
+
+define fn_a(x) as:
+    return x + 1
+define fn_b(x) as:
+    return x + 2
+
+iv is 1
+print of f"int|before|report|{report of iv}"
+print of f"int|before|converged|{converged of iv}"
+print of f"int|before|stable|{stable of iv}"
+print of f"int|before|diverging|{diverging of iv}"
+print of f"int|before|oscillating|{oscillating of iv}"
+print of f"int|before|improving|{improving of iv}"
+print of f"int|before|equilibrium|{equilibrium of iv}"
+local answer is observe of iv
+print of f"int|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is iv
+print of f"int|before|where|{answer}|bits={bits of answer}"
+local answer is why is iv
+print of f"int|before|why|{answer}|bits={bits of answer}"
+local answer is how is iv
+print of f"int|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of iv
+print of f"int|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+iv is 2
+print of f"int|after|report|{report of iv}"
+print of f"int|after|converged|{converged of iv}"
+print of f"int|after|stable|{stable of iv}"
+print of f"int|after|diverging|{diverging of iv}"
+print of f"int|after|oscillating|{oscillating of iv}"
+print of f"int|after|improving|{improving of iv}"
+print of f"int|after|equilibrium|{equilibrium of iv}"
+local answer is observe of iv
+print of f"int|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is iv
+print of f"int|after|where|{answer}|bits={bits of answer}"
+local answer is why is iv
+print of f"int|after|why|{answer}|bits={bits of answer}"
+local answer is how is iv
+print of f"int|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of iv
+print of f"int|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+fv is 1.25
+print of f"float|before|report|{report of fv}"
+print of f"float|before|converged|{converged of fv}"
+print of f"float|before|stable|{stable of fv}"
+print of f"float|before|diverging|{diverging of fv}"
+print of f"float|before|oscillating|{oscillating of fv}"
+print of f"float|before|improving|{improving of fv}"
+print of f"float|before|equilibrium|{equilibrium of fv}"
+local answer is observe of fv
+print of f"float|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is fv
+print of f"float|before|where|{answer}|bits={bits of answer}"
+local answer is why is fv
+print of f"float|before|why|{answer}|bits={bits of answer}"
+local answer is how is fv
+print of f"float|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of fv
+print of f"float|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+fv is 1.2500000000000002
+print of f"float|after|report|{report of fv}"
+print of f"float|after|converged|{converged of fv}"
+print of f"float|after|stable|{stable of fv}"
+print of f"float|after|diverging|{diverging of fv}"
+print of f"float|after|oscillating|{oscillating of fv}"
+print of f"float|after|improving|{improving of fv}"
+print of f"float|after|equilibrium|{equilibrium of fv}"
+local answer is observe of fv
+print of f"float|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is fv
+print of f"float|after|where|{answer}|bits={bits of answer}"
+local answer is why is fv
+print of f"float|after|why|{answer}|bits={bits of answer}"
+local answer is how is fv
+print of f"float|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of fv
+print of f"float|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+nanv is sqrt of -1
+print of f"nan|before|report|{report of nanv}"
+print of f"nan|before|converged|{converged of nanv}"
+print of f"nan|before|stable|{stable of nanv}"
+print of f"nan|before|diverging|{diverging of nanv}"
+print of f"nan|before|oscillating|{oscillating of nanv}"
+print of f"nan|before|improving|{improving of nanv}"
+print of f"nan|before|equilibrium|{equilibrium of nanv}"
+local answer is observe of nanv
+print of f"nan|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nanv
+print of f"nan|before|where|{answer}|bits={bits of answer}"
+local answer is why is nanv
+print of f"nan|before|why|{answer}|bits={bits of answer}"
+local answer is how is nanv
+print of f"nan|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nanv
+print of f"nan|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+nanv is sqrt of -2
+print of f"nan|after|report|{report of nanv}"
+print of f"nan|after|converged|{converged of nanv}"
+print of f"nan|after|stable|{stable of nanv}"
+print of f"nan|after|diverging|{diverging of nanv}"
+print of f"nan|after|oscillating|{oscillating of nanv}"
+print of f"nan|after|improving|{improving of nanv}"
+print of f"nan|after|equilibrium|{equilibrium of nanv}"
+local answer is observe of nanv
+print of f"nan|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nanv
+print of f"nan|after|where|{answer}|bits={bits of answer}"
+local answer is why is nanv
+print of f"nan|after|why|{answer}|bits={bits of answer}"
+local answer is how is nanv
+print of f"nan|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nanv
+print of f"nan|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+pinf is 1e308 * 10
+print of f"pos_inf|before|report|{report of pinf}"
+print of f"pos_inf|before|converged|{converged of pinf}"
+print of f"pos_inf|before|stable|{stable of pinf}"
+print of f"pos_inf|before|diverging|{diverging of pinf}"
+print of f"pos_inf|before|oscillating|{oscillating of pinf}"
+print of f"pos_inf|before|improving|{improving of pinf}"
+print of f"pos_inf|before|equilibrium|{equilibrium of pinf}"
+local answer is observe of pinf
+print of f"pos_inf|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is pinf
+print of f"pos_inf|before|where|{answer}|bits={bits of answer}"
+local answer is why is pinf
+print of f"pos_inf|before|why|{answer}|bits={bits of answer}"
+local answer is how is pinf
+print of f"pos_inf|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of pinf
+print of f"pos_inf|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+pinf is 1e308 * 20
+print of f"pos_inf|after|report|{report of pinf}"
+print of f"pos_inf|after|converged|{converged of pinf}"
+print of f"pos_inf|after|stable|{stable of pinf}"
+print of f"pos_inf|after|diverging|{diverging of pinf}"
+print of f"pos_inf|after|oscillating|{oscillating of pinf}"
+print of f"pos_inf|after|improving|{improving of pinf}"
+print of f"pos_inf|after|equilibrium|{equilibrium of pinf}"
+local answer is observe of pinf
+print of f"pos_inf|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is pinf
+print of f"pos_inf|after|where|{answer}|bits={bits of answer}"
+local answer is why is pinf
+print of f"pos_inf|after|why|{answer}|bits={bits of answer}"
+local answer is how is pinf
+print of f"pos_inf|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of pinf
+print of f"pos_inf|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+ninf is 0 - (1e308 * 10)
+print of f"neg_inf|before|report|{report of ninf}"
+print of f"neg_inf|before|converged|{converged of ninf}"
+print of f"neg_inf|before|stable|{stable of ninf}"
+print of f"neg_inf|before|diverging|{diverging of ninf}"
+print of f"neg_inf|before|oscillating|{oscillating of ninf}"
+print of f"neg_inf|before|improving|{improving of ninf}"
+print of f"neg_inf|before|equilibrium|{equilibrium of ninf}"
+local answer is observe of ninf
+print of f"neg_inf|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is ninf
+print of f"neg_inf|before|where|{answer}|bits={bits of answer}"
+local answer is why is ninf
+print of f"neg_inf|before|why|{answer}|bits={bits of answer}"
+local answer is how is ninf
+print of f"neg_inf|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of ninf
+print of f"neg_inf|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+ninf is 0 - (1e308 * 20)
+print of f"neg_inf|after|report|{report of ninf}"
+print of f"neg_inf|after|converged|{converged of ninf}"
+print of f"neg_inf|after|stable|{stable of ninf}"
+print of f"neg_inf|after|diverging|{diverging of ninf}"
+print of f"neg_inf|after|oscillating|{oscillating of ninf}"
+print of f"neg_inf|after|improving|{improving of ninf}"
+print of f"neg_inf|after|equilibrium|{equilibrium of ninf}"
+local answer is observe of ninf
+print of f"neg_inf|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is ninf
+print of f"neg_inf|after|where|{answer}|bits={bits of answer}"
+local answer is why is ninf
+print of f"neg_inf|after|why|{answer}|bits={bits of answer}"
+local answer is how is ninf
+print of f"neg_inf|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of ninf
+print of f"neg_inf|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+sv is "a"
+print of f"string|before|report|{report of sv}"
+print of f"string|before|converged|{converged of sv}"
+print of f"string|before|stable|{stable of sv}"
+print of f"string|before|diverging|{diverging of sv}"
+print of f"string|before|oscillating|{oscillating of sv}"
+print of f"string|before|improving|{improving of sv}"
+print of f"string|before|equilibrium|{equilibrium of sv}"
+local answer is observe of sv
+print of f"string|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is sv
+print of f"string|before|where|{answer}|bits={bits of answer}"
+local answer is why is sv
+print of f"string|before|why|{answer}|bits={bits of answer}"
+local answer is how is sv
+print of f"string|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of sv
+print of f"string|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+sv is "alphabet"
+print of f"string|after|report|{report of sv}"
+print of f"string|after|converged|{converged of sv}"
+print of f"string|after|stable|{stable of sv}"
+print of f"string|after|diverging|{diverging of sv}"
+print of f"string|after|oscillating|{oscillating of sv}"
+print of f"string|after|improving|{improving of sv}"
+print of f"string|after|equilibrium|{equilibrium of sv}"
+local answer is observe of sv
+print of f"string|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is sv
+print of f"string|after|where|{answer}|bits={bits of answer}"
+local answer is why is sv
+print of f"string|after|why|{answer}|bits={bits of answer}"
+local answer is how is sv
+print of f"string|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of sv
+print of f"string|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+lv is [1, 2]
+print of f"list|before|report|{report of lv}"
+print of f"list|before|converged|{converged of lv}"
+print of f"list|before|stable|{stable of lv}"
+print of f"list|before|diverging|{diverging of lv}"
+print of f"list|before|oscillating|{oscillating of lv}"
+print of f"list|before|improving|{improving of lv}"
+print of f"list|before|equilibrium|{equilibrium of lv}"
+local answer is observe of lv
+print of f"list|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is lv
+print of f"list|before|where|{answer}|bits={bits of answer}"
+local answer is why is lv
+print of f"list|before|why|{answer}|bits={bits of answer}"
+local answer is how is lv
+print of f"list|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of lv
+print of f"list|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+lv is [1, 2, 3]
+print of f"list|after|report|{report of lv}"
+print of f"list|after|converged|{converged of lv}"
+print of f"list|after|stable|{stable of lv}"
+print of f"list|after|diverging|{diverging of lv}"
+print of f"list|after|oscillating|{oscillating of lv}"
+print of f"list|after|improving|{improving of lv}"
+print of f"list|after|equilibrium|{equilibrium of lv}"
+local answer is observe of lv
+print of f"list|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is lv
+print of f"list|after|where|{answer}|bits={bits of answer}"
+local answer is why is lv
+print of f"list|after|why|{answer}|bits={bits of answer}"
+local answer is how is lv
+print of f"list|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of lv
+print of f"list|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+dv is {"a": 1}
+print of f"dict|before|report|{report of dv}"
+print of f"dict|before|converged|{converged of dv}"
+print of f"dict|before|stable|{stable of dv}"
+print of f"dict|before|diverging|{diverging of dv}"
+print of f"dict|before|oscillating|{oscillating of dv}"
+print of f"dict|before|improving|{improving of dv}"
+print of f"dict|before|equilibrium|{equilibrium of dv}"
+local answer is observe of dv
+print of f"dict|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is dv
+print of f"dict|before|where|{answer}|bits={bits of answer}"
+local answer is why is dv
+print of f"dict|before|why|{answer}|bits={bits of answer}"
+local answer is how is dv
+print of f"dict|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of dv
+print of f"dict|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+dv is {"a": 1, "b": 2}
+print of f"dict|after|report|{report of dv}"
+print of f"dict|after|converged|{converged of dv}"
+print of f"dict|after|stable|{stable of dv}"
+print of f"dict|after|diverging|{diverging of dv}"
+print of f"dict|after|oscillating|{oscillating of dv}"
+print of f"dict|after|improving|{improving of dv}"
+print of f"dict|after|equilibrium|{equilibrium of dv}"
+local answer is observe of dv
+print of f"dict|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is dv
+print of f"dict|after|where|{answer}|bits={bits of answer}"
+local answer is why is dv
+print of f"dict|after|why|{answer}|bits={bits of answer}"
+local answer is how is dv
+print of f"dict|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of dv
+print of f"dict|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+nv is null
+print of f"null|before|report|{report of nv}"
+print of f"null|before|converged|{converged of nv}"
+print of f"null|before|stable|{stable of nv}"
+print of f"null|before|diverging|{diverging of nv}"
+print of f"null|before|oscillating|{oscillating of nv}"
+print of f"null|before|improving|{improving of nv}"
+print of f"null|before|equilibrium|{equilibrium of nv}"
+local answer is observe of nv
+print of f"null|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nv
+print of f"null|before|where|{answer}|bits={bits of answer}"
+local answer is why is nv
+print of f"null|before|why|{answer}|bits={bits of answer}"
+local answer is how is nv
+print of f"null|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nv
+print of f"null|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+nv is null
+print of f"null|after|report|{report of nv}"
+print of f"null|after|converged|{converged of nv}"
+print of f"null|after|stable|{stable of nv}"
+print of f"null|after|diverging|{diverging of nv}"
+print of f"null|after|oscillating|{oscillating of nv}"
+print of f"null|after|improving|{improving of nv}"
+print of f"null|after|equilibrium|{equilibrium of nv}"
+local answer is observe of nv
+print of f"null|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nv
+print of f"null|after|where|{answer}|bits={bits of answer}"
+local answer is why is nv
+print of f"null|after|why|{answer}|bits={bits of answer}"
+local answer is how is nv
+print of f"null|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nv
+print of f"null|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+bv is false
+print of f"bool|before|report|{report of bv}"
+print of f"bool|before|converged|{converged of bv}"
+print of f"bool|before|stable|{stable of bv}"
+print of f"bool|before|diverging|{diverging of bv}"
+print of f"bool|before|oscillating|{oscillating of bv}"
+print of f"bool|before|improving|{improving of bv}"
+print of f"bool|before|equilibrium|{equilibrium of bv}"
+local answer is observe of bv
+print of f"bool|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is bv
+print of f"bool|before|where|{answer}|bits={bits of answer}"
+local answer is why is bv
+print of f"bool|before|why|{answer}|bits={bits of answer}"
+local answer is how is bv
+print of f"bool|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of bv
+print of f"bool|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+bv is true
+print of f"bool|after|report|{report of bv}"
+print of f"bool|after|converged|{converged of bv}"
+print of f"bool|after|stable|{stable of bv}"
+print of f"bool|after|diverging|{diverging of bv}"
+print of f"bool|after|oscillating|{oscillating of bv}"
+print of f"bool|after|improving|{improving of bv}"
+print of f"bool|after|equilibrium|{equilibrium of bv}"
+local answer is observe of bv
+print of f"bool|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is bv
+print of f"bool|after|where|{answer}|bits={bits of answer}"
+local answer is why is bv
+print of f"bool|after|why|{answer}|bits={bits of answer}"
+local answer is how is bv
+print of f"bool|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of bv
+print of f"bool|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+funcv is fn_a
+print of f"function|before|report|{report of funcv}"
+print of f"function|before|converged|{converged of funcv}"
+print of f"function|before|stable|{stable of funcv}"
+print of f"function|before|diverging|{diverging of funcv}"
+print of f"function|before|oscillating|{oscillating of funcv}"
+print of f"function|before|improving|{improving of funcv}"
+print of f"function|before|equilibrium|{equilibrium of funcv}"
+local answer is observe of funcv
+print of f"function|before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is funcv
+print of f"function|before|where|{answer}|bits={bits of answer}"
+local answer is why is funcv
+print of f"function|before|why|{answer}|bits={bits of answer}"
+local answer is how is funcv
+print of f"function|before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of funcv
+print of f"function|before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+funcv is fn_b
+print of f"function|after|report|{report of funcv}"
+print of f"function|after|converged|{converged of funcv}"
+print of f"function|after|stable|{stable of funcv}"
+print of f"function|after|diverging|{diverging of funcv}"
+print of f"function|after|oscillating|{oscillating of funcv}"
+print of f"function|after|improving|{improving of funcv}"
+print of f"function|after|equilibrium|{equilibrium of funcv}"
+local answer is observe of funcv
+print of f"function|after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is funcv
+print of f"function|after|where|{answer}|bits={bits of answer}"
+local answer is why is funcv
+print of f"function|after|why|{answer}|bits={bits of answer}"
+local answer is how is funcv
+print of f"function|after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of funcv
+print of f"function|after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+import modr
+nsv is modr
+print of f"namespace|import|report|{report of nsv}"
+print of f"namespace|import|converged|{converged of nsv}"
+print of f"namespace|import|stable|{stable of nsv}"
+print of f"namespace|import|diverging|{diverging of nsv}"
+print of f"namespace|import|oscillating|{oscillating of nsv}"
+print of f"namespace|import|improving|{improving of nsv}"
+print of f"namespace|import|equilibrium|{equilibrium of nsv}"
+local answer is observe of nsv
+print of f"namespace|import|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv
+print of f"namespace|import|where|{answer}|bits={bits of answer}"
+local answer is why is nsv
+print of f"namespace|import|why|{answer}|bits={bits of answer}"
+local answer is how is nsv
+print of f"namespace|import|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv
+print of f"namespace|import|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+modr.grow of []
+print of f"namespace|module_grow|report|{report of nsv}"
+print of f"namespace|module_grow|converged|{converged of nsv}"
+print of f"namespace|module_grow|stable|{stable of nsv}"
+print of f"namespace|module_grow|diverging|{diverging of nsv}"
+print of f"namespace|module_grow|oscillating|{oscillating of nsv}"
+print of f"namespace|module_grow|improving|{improving of nsv}"
+print of f"namespace|module_grow|equilibrium|{equilibrium of nsv}"
+local answer is observe of nsv
+print of f"namespace|module_grow|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv
+print of f"namespace|module_grow|where|{answer}|bits={bits of answer}"
+local answer is why is nsv
+print of f"namespace|module_grow|why|{answer}|bits={bits of answer}"
+local answer is how is nsv
+print of f"namespace|module_grow|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv
+print of f"namespace|module_grow|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+modr.v is 333
+modr.s is "outside"
+print of f"namespace|outside_rebind|report|{report of nsv}"
+print of f"namespace|outside_rebind|converged|{converged of nsv}"
+print of f"namespace|outside_rebind|stable|{stable of nsv}"
+print of f"namespace|outside_rebind|diverging|{diverging of nsv}"
+print of f"namespace|outside_rebind|oscillating|{oscillating of nsv}"
+print of f"namespace|outside_rebind|improving|{improving of nsv}"
+print of f"namespace|outside_rebind|equilibrium|{equilibrium of nsv}"
+local answer is observe of nsv
+print of f"namespace|outside_rebind|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv
+print of f"namespace|outside_rebind|where|{answer}|bits={bits of answer}"
+local answer is why is nsv
+print of f"namespace|outside_rebind|why|{answer}|bits={bits of answer}"
+local answer is how is nsv
+print of f"namespace|outside_rebind|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv
+print of f"namespace|outside_rebind|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+modr.grow of []
+modr.v is 444
+print of f"namespace|both|report|{report of nsv}"
+print of f"namespace|both|converged|{converged of nsv}"
+print of f"namespace|both|stable|{stable of nsv}"
+print of f"namespace|both|diverging|{diverging of nsv}"
+print of f"namespace|both|oscillating|{oscillating of nsv}"
+print of f"namespace|both|improving|{improving of nsv}"
+print of f"namespace|both|equilibrium|{equilibrium of nsv}"
+local answer is observe of nsv
+print of f"namespace|both|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv
+print of f"namespace|both|where|{answer}|bits={bits of answer}"
+local answer is why is nsv
+print of f"namespace|both|why|{answer}|bits={bits of answer}"
+local answer is how is nsv
+print of f"namespace|both|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv
+print of f"namespace|both|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
