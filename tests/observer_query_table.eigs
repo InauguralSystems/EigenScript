@@ -439,63 +439,114 @@ local answer is trajectory of nsv
 print of f"namespace|import|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
 import modr_own
 nsv_own is modr_own
-modr_own.grow of []
-print of f"namespace|module_grow|report|{report of nsv_own}"
-print of f"namespace|module_grow|converged|{converged of nsv_own}"
-print of f"namespace|module_grow|stable|{stable of nsv_own}"
-print of f"namespace|module_grow|diverging|{diverging of nsv_own}"
-print of f"namespace|module_grow|oscillating|{oscillating of nsv_own}"
-print of f"namespace|module_grow|improving|{improving of nsv_own}"
-print of f"namespace|module_grow|equilibrium|{equilibrium of nsv_own}"
+print of f"namespace|module_grow_before|report|{report of nsv_own}"
+print of f"namespace|module_grow_before|converged|{converged of nsv_own}"
+print of f"namespace|module_grow_before|stable|{stable of nsv_own}"
+print of f"namespace|module_grow_before|diverging|{diverging of nsv_own}"
+print of f"namespace|module_grow_before|oscillating|{oscillating of nsv_own}"
+print of f"namespace|module_grow_before|improving|{improving of nsv_own}"
+print of f"namespace|module_grow_before|equilibrium|{equilibrium of nsv_own}"
 local answer is observe of nsv_own
-print of f"namespace|module_grow|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+print of f"namespace|module_grow_before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
 local answer is where is nsv_own
-print of f"namespace|module_grow|where|{answer}|bits={bits of answer}"
+print of f"namespace|module_grow_before|where|{answer}|bits={bits of answer}"
 local answer is why is nsv_own
-print of f"namespace|module_grow|why|{answer}|bits={bits of answer}"
+print of f"namespace|module_grow_before|why|{answer}|bits={bits of answer}"
 local answer is how is nsv_own
-print of f"namespace|module_grow|how|{answer}|bits={bits of answer}"
+print of f"namespace|module_grow_before|how|{answer}|bits={bits of answer}"
 local answer is trajectory of nsv_own
-print of f"namespace|module_grow|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+print of f"namespace|module_grow_before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+modr_own.grow of []
+print of f"namespace|module_grow_after|report|{report of nsv_own}"
+print of f"namespace|module_grow_after|converged|{converged of nsv_own}"
+print of f"namespace|module_grow_after|stable|{stable of nsv_own}"
+print of f"namespace|module_grow_after|diverging|{diverging of nsv_own}"
+print of f"namespace|module_grow_after|oscillating|{oscillating of nsv_own}"
+print of f"namespace|module_grow_after|improving|{improving of nsv_own}"
+print of f"namespace|module_grow_after|equilibrium|{equilibrium of nsv_own}"
+local answer is observe of nsv_own
+print of f"namespace|module_grow_after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv_own
+print of f"namespace|module_grow_after|where|{answer}|bits={bits of answer}"
+local answer is why is nsv_own
+print of f"namespace|module_grow_after|why|{answer}|bits={bits of answer}"
+local answer is how is nsv_own
+print of f"namespace|module_grow_after|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv_own
+print of f"namespace|module_grow_after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
 import modr_outside
 nsv_outside is modr_outside
+print of f"namespace|outside_rebind_before|report|{report of nsv_outside}"
+print of f"namespace|outside_rebind_before|converged|{converged of nsv_outside}"
+print of f"namespace|outside_rebind_before|stable|{stable of nsv_outside}"
+print of f"namespace|outside_rebind_before|diverging|{diverging of nsv_outside}"
+print of f"namespace|outside_rebind_before|oscillating|{oscillating of nsv_outside}"
+print of f"namespace|outside_rebind_before|improving|{improving of nsv_outside}"
+print of f"namespace|outside_rebind_before|equilibrium|{equilibrium of nsv_outside}"
+local answer is observe of nsv_outside
+print of f"namespace|outside_rebind_before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv_outside
+print of f"namespace|outside_rebind_before|where|{answer}|bits={bits of answer}"
+local answer is why is nsv_outside
+print of f"namespace|outside_rebind_before|why|{answer}|bits={bits of answer}"
+local answer is how is nsv_outside
+print of f"namespace|outside_rebind_before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv_outside
+print of f"namespace|outside_rebind_before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
 modr_outside.v is 333
 modr_outside.s is "outside"
-print of f"namespace|outside_rebind|report|{report of nsv_outside}"
-print of f"namespace|outside_rebind|converged|{converged of nsv_outside}"
-print of f"namespace|outside_rebind|stable|{stable of nsv_outside}"
-print of f"namespace|outside_rebind|diverging|{diverging of nsv_outside}"
-print of f"namespace|outside_rebind|oscillating|{oscillating of nsv_outside}"
-print of f"namespace|outside_rebind|improving|{improving of nsv_outside}"
-print of f"namespace|outside_rebind|equilibrium|{equilibrium of nsv_outside}"
+print of f"namespace|outside_rebind_after|report|{report of nsv_outside}"
+print of f"namespace|outside_rebind_after|converged|{converged of nsv_outside}"
+print of f"namespace|outside_rebind_after|stable|{stable of nsv_outside}"
+print of f"namespace|outside_rebind_after|diverging|{diverging of nsv_outside}"
+print of f"namespace|outside_rebind_after|oscillating|{oscillating of nsv_outside}"
+print of f"namespace|outside_rebind_after|improving|{improving of nsv_outside}"
+print of f"namespace|outside_rebind_after|equilibrium|{equilibrium of nsv_outside}"
 local answer is observe of nsv_outside
-print of f"namespace|outside_rebind|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+print of f"namespace|outside_rebind_after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
 local answer is where is nsv_outside
-print of f"namespace|outside_rebind|where|{answer}|bits={bits of answer}"
+print of f"namespace|outside_rebind_after|where|{answer}|bits={bits of answer}"
 local answer is why is nsv_outside
-print of f"namespace|outside_rebind|why|{answer}|bits={bits of answer}"
+print of f"namespace|outside_rebind_after|why|{answer}|bits={bits of answer}"
 local answer is how is nsv_outside
-print of f"namespace|outside_rebind|how|{answer}|bits={bits of answer}"
+print of f"namespace|outside_rebind_after|how|{answer}|bits={bits of answer}"
 local answer is trajectory of nsv_outside
-print of f"namespace|outside_rebind|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+print of f"namespace|outside_rebind_after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
 import modr_both
 nsv_both is modr_both
+print of f"namespace|both_before|report|{report of nsv_both}"
+print of f"namespace|both_before|converged|{converged of nsv_both}"
+print of f"namespace|both_before|stable|{stable of nsv_both}"
+print of f"namespace|both_before|diverging|{diverging of nsv_both}"
+print of f"namespace|both_before|oscillating|{oscillating of nsv_both}"
+print of f"namespace|both_before|improving|{improving of nsv_both}"
+print of f"namespace|both_before|equilibrium|{equilibrium of nsv_both}"
+local answer is observe of nsv_both
+print of f"namespace|both_before|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+local answer is where is nsv_both
+print of f"namespace|both_before|where|{answer}|bits={bits of answer}"
+local answer is why is nsv_both
+print of f"namespace|both_before|why|{answer}|bits={bits of answer}"
+local answer is how is nsv_both
+print of f"namespace|both_before|how|{answer}|bits={bits of answer}"
+local answer is trajectory of nsv_both
+print of f"namespace|both_before|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
 modr_both.grow of []
 modr_both.v is 444
-print of f"namespace|both|report|{report of nsv_both}"
-print of f"namespace|both|converged|{converged of nsv_both}"
-print of f"namespace|both|stable|{stable of nsv_both}"
-print of f"namespace|both|diverging|{diverging of nsv_both}"
-print of f"namespace|both|oscillating|{oscillating of nsv_both}"
-print of f"namespace|both|improving|{improving of nsv_both}"
-print of f"namespace|both|equilibrium|{equilibrium of nsv_both}"
+print of f"namespace|both_after|report|{report of nsv_both}"
+print of f"namespace|both_after|converged|{converged of nsv_both}"
+print of f"namespace|both_after|stable|{stable of nsv_both}"
+print of f"namespace|both_after|diverging|{diverging of nsv_both}"
+print of f"namespace|both_after|oscillating|{oscillating of nsv_both}"
+print of f"namespace|both_after|improving|{improving of nsv_both}"
+print of f"namespace|both_after|equilibrium|{equilibrium of nsv_both}"
 local answer is observe of nsv_both
-print of f"namespace|both|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
+print of f"namespace|both_after|observe|{answer}|bits={bits of answer[1]},{bits of answer[2]},{bits of answer[3]}"
 local answer is where is nsv_both
-print of f"namespace|both|where|{answer}|bits={bits of answer}"
+print of f"namespace|both_after|where|{answer}|bits={bits of answer}"
 local answer is why is nsv_both
-print of f"namespace|both|why|{answer}|bits={bits of answer}"
+print of f"namespace|both_after|why|{answer}|bits={bits of answer}"
 local answer is how is nsv_both
-print of f"namespace|both|how|{answer}|bits={bits of answer}"
+print of f"namespace|both_after|how|{answer}|bits={bits of answer}"
 local answer is trajectory of nsv_both
-print of f"namespace|both|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+print of f"namespace|both_after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"

@@ -1,0 +1,33 @@
+$ ./build/release/eigenscript tests/observer_query_table.eigs >/tmp/observer-table-head.out
+$ diff -u tests/observer_query_table.expected /tmp/observer-table-head.out
+--- tests/observer_query_table.expected	2026-12-01 03:14:04.202504966 +0000
++++ /tmp/observer-table-head.out	2026-12-01 03:14:13.447259583 +0000
+@@ -293,11 +293,11 @@
+ namespace|module_grow_after|oscillating|false
+ namespace|module_grow_after|improving|false
+ namespace|module_grow_after|equilibrium|false
+-namespace|module_grow_after|observe|["equilibrium", 3.5587715009064347, 0.0, 0.0]|bits=4615196059802706888,0,0
+-namespace|module_grow_after|where|3.5587715009064347|bits=4615196059802706888
++namespace|module_grow_after|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
++namespace|module_grow_after|where|2.6666666666666665|bits=4613187218303178069
+ namespace|module_grow_after|why|0.0|bits=0
+ namespace|module_grow_after|how|1.0|bits=4607182418800017408
+-namespace|module_grow_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.5587715009064347, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615196059802706888,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
++namespace|module_grow_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+ namespace|outside_rebind_before|report|equilibrium
+ namespace|outside_rebind_before|converged|false
+ namespace|outside_rebind_before|stable|false
+@@ -341,8 +341,8 @@
+ namespace|both_after|oscillating|false
+ namespace|both_after|improving|false
+ namespace|both_after|equilibrium|false
+-namespace|both_after|observe|["equilibrium", 3.4804347419473585, 0.0, 0.0]|bits=4615019661103478134,0,0
+-namespace|both_after|where|3.4804347419473585|bits=4615019661103478134
++namespace|both_after|observe|["equilibrium", 2.341002797262529, 0.0, 0.0]|bits=4612453888462729815,0,0
++namespace|both_after|where|2.341002797262529|bits=4612453888462729815
+ namespace|both_after|why|0.0|bits=0
+ namespace|both_after|how|1.0|bits=4607182418800017408
+-namespace|both_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.4804347419473585, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615019661103478134,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
++namespace|both_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.341002797262529, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4612453888462729815,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+$ cmp tests/observer_query_table.expected /tmp/observer-table-head.out; echo $?
+1

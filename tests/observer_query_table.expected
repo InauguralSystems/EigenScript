@@ -274,39 +274,75 @@ namespace|import|where|2.6666666666666665|bits=4613187218303178069
 namespace|import|why|0.0|bits=0
 namespace|import|how|1.0|bits=4607182418800017408
 namespace|import|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
-namespace|module_grow|report|equilibrium
-namespace|module_grow|converged|false
-namespace|module_grow|stable|false
-namespace|module_grow|diverging|false
-namespace|module_grow|oscillating|false
-namespace|module_grow|improving|false
-namespace|module_grow|equilibrium|false
-namespace|module_grow|observe|["equilibrium", 3.5587715009064347, 0.0, 0.0]|bits=4615196059802706888,0,0
-namespace|module_grow|where|3.5587715009064347|bits=4615196059802706888
-namespace|module_grow|why|0.0|bits=0
-namespace|module_grow|how|1.0|bits=4607182418800017408
-namespace|module_grow|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.5587715009064347, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615196059802706888,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
-namespace|outside_rebind|report|equilibrium
-namespace|outside_rebind|converged|false
-namespace|outside_rebind|stable|false
-namespace|outside_rebind|diverging|false
-namespace|outside_rebind|oscillating|false
-namespace|outside_rebind|improving|false
-namespace|outside_rebind|equilibrium|false
-namespace|outside_rebind|observe|["equilibrium", 3.2789229355477474, 0.0, 0.0]|bits=4614565896855372112,0,0
-namespace|outside_rebind|where|3.2789229355477474|bits=4614565896855372112
-namespace|outside_rebind|why|0.0|bits=0
-namespace|outside_rebind|how|1.0|bits=4607182418800017408
-namespace|outside_rebind|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.2789229355477474, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4614565896855372112,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
-namespace|both|report|equilibrium
-namespace|both|converged|false
-namespace|both|stable|false
-namespace|both|diverging|false
-namespace|both|oscillating|false
-namespace|both|improving|false
-namespace|both|equilibrium|false
-namespace|both|observe|["equilibrium", 3.4804347419473585, 0.0, 0.0]|bits=4615019661103478134,0,0
-namespace|both|where|3.4804347419473585|bits=4615019661103478134
-namespace|both|why|0.0|bits=0
-namespace|both|how|1.0|bits=4607182418800017408
-namespace|both|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.4804347419473585, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615019661103478134,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|module_grow_before|report|equilibrium
+namespace|module_grow_before|converged|false
+namespace|module_grow_before|stable|false
+namespace|module_grow_before|diverging|false
+namespace|module_grow_before|oscillating|false
+namespace|module_grow_before|improving|false
+namespace|module_grow_before|equilibrium|false
+namespace|module_grow_before|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|module_grow_before|where|2.6666666666666665|bits=4613187218303178069
+namespace|module_grow_before|why|0.0|bits=0
+namespace|module_grow_before|how|1.0|bits=4607182418800017408
+namespace|module_grow_before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|module_grow_after|report|equilibrium
+namespace|module_grow_after|converged|false
+namespace|module_grow_after|stable|false
+namespace|module_grow_after|diverging|false
+namespace|module_grow_after|oscillating|false
+namespace|module_grow_after|improving|false
+namespace|module_grow_after|equilibrium|false
+namespace|module_grow_after|observe|["equilibrium", 3.5587715009064347, 0.0, 0.0]|bits=4615196059802706888,0,0
+namespace|module_grow_after|where|3.5587715009064347|bits=4615196059802706888
+namespace|module_grow_after|why|0.0|bits=0
+namespace|module_grow_after|how|1.0|bits=4607182418800017408
+namespace|module_grow_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.5587715009064347, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615196059802706888,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|outside_rebind_before|report|equilibrium
+namespace|outside_rebind_before|converged|false
+namespace|outside_rebind_before|stable|false
+namespace|outside_rebind_before|diverging|false
+namespace|outside_rebind_before|oscillating|false
+namespace|outside_rebind_before|improving|false
+namespace|outside_rebind_before|equilibrium|false
+namespace|outside_rebind_before|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|outside_rebind_before|where|2.6666666666666665|bits=4613187218303178069
+namespace|outside_rebind_before|why|0.0|bits=0
+namespace|outside_rebind_before|how|1.0|bits=4607182418800017408
+namespace|outside_rebind_before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|outside_rebind_after|report|equilibrium
+namespace|outside_rebind_after|converged|false
+namespace|outside_rebind_after|stable|false
+namespace|outside_rebind_after|diverging|false
+namespace|outside_rebind_after|oscillating|false
+namespace|outside_rebind_after|improving|false
+namespace|outside_rebind_after|equilibrium|false
+namespace|outside_rebind_after|observe|["equilibrium", 3.2789229355477474, 0.0, 0.0]|bits=4614565896855372112,0,0
+namespace|outside_rebind_after|where|3.2789229355477474|bits=4614565896855372112
+namespace|outside_rebind_after|why|0.0|bits=0
+namespace|outside_rebind_after|how|1.0|bits=4607182418800017408
+namespace|outside_rebind_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.2789229355477474, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4614565896855372112,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|both_before|report|equilibrium
+namespace|both_before|converged|false
+namespace|both_before|stable|false
+namespace|both_before|diverging|false
+namespace|both_before|oscillating|false
+namespace|both_before|improving|false
+namespace|both_before|equilibrium|false
+namespace|both_before|observe|["equilibrium", 2.6666666666666665, 0.0, 0.0]|bits=4613187218303178069,0,0
+namespace|both_before|where|2.6666666666666665|bits=4613187218303178069
+namespace|both_before|why|0.0|bits=0
+namespace|both_before|how|1.0|bits=4607182418800017408
+namespace|both_before|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 2.6666666666666665, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4613187218303178069,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
+namespace|both_after|report|equilibrium
+namespace|both_after|converged|false
+namespace|both_after|stable|false
+namespace|both_after|diverging|false
+namespace|both_after|oscillating|false
+namespace|both_after|improving|false
+namespace|both_after|equilibrium|false
+namespace|both_after|observe|["equilibrium", 3.4804347419473585, 0.0, 0.0]|bits=4615019661103478134,0,0
+namespace|both_after|where|3.4804347419473585|bits=4615019661103478134
+namespace|both_after|why|0.0|bits=0
+namespace|both_after|how|1.0|bits=4607182418800017408
+namespace|both_after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 3.4804347419473585, "dH": 0.0, "last_entropy": 2.6666666666666665, "last_value": null, "best": null, "since": 0, "observed": true, "numeric": false, "window": 10}|bits=entropy:4615019661103478134,dH:0,last_entropy:4613187218303178069,last_value:null,best:null,since:0
