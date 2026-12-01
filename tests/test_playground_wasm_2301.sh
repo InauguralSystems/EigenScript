@@ -87,6 +87,8 @@ const cases = [
   ['print of "after exit"', 0, 'after exit', null],
   ['exit of 0', 0, '', null],
   ['print of "after zero exit"', 0, 'after zero exit', null],
+  ['set_exit_code of 17\nprint of "continued"', 17, 'continued', null],
+  ['print of "after set exit code"', 0, 'after set exit code', null],
 ];
 let out = [], err = [];
 EigsModule({
@@ -124,9 +126,9 @@ while IFS= read -r line; do
     esac
 done <<< "$dyn"
 
-# 1 positive control + 1 static + 8 dynamic. A driver that died early prints
+# 1 positive control + 1 static + 10 dynamic. A driver that died early prints
 # fewer rows: red.
-PLAN=10
+PLAN=12
 echo "PLAN: $PLAN"
 echo "test_playground_wasm_2301: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] && [ "$PASS" -eq "$PLAN" ] || exit 1

@@ -53,6 +53,7 @@ int eigs_run_source(const char *source) {
     g_returning = 0;
     g_return_val = NULL;
     g_exit_requested = 0;
+    eigs_state_set_graceful_exit_code(eigs_current->state, 0);
     eigs_state_begin_eval(eigs_current->state);
 
     /* Fresh global env per run — the playground treats each execution as
@@ -86,7 +87,8 @@ int eigs_run_source(const char *source) {
 
     Value *result = vm_execute(script_chunk, global);
     if (result) val_decref(result);
-    int exit_code = g_has_error ? 1 : 0;
+    int exit_code = g_has_error ? 1
+                                : eigs_state_graceful_exit_code(eigs_current->state);
     /* `exit` uses g_has_error only to unwind the VM. Preserve its requested
      * status (including zero) rather than reporting every exit as an error. */
     if (eigs_state_exit_requested(eigs_current->state, &g_exit_code))
