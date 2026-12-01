@@ -122,6 +122,26 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
         units += 1
         tree = json.loads(p.stdout)
+        # Typedef ids -> their type, so an alias Clang does not desugar (a
+        # typedef of an anonymous enum) still resolves to its underlying type.
+        aliases = {}
+        stack = [tree]
+        while stack:
+            m = stack.pop()
+            if m.get("kind") == "TypedefDecl" and "id" in m:
+                aliases[m["id"]] = m.get("type", {})
+            stack.extend(m.get("inner", []))
+        def resolved_type(t, depth=0):
+            # Follow the alias chain to the TypedefDecl's written type.  A
+            # typedef of an anonymous enum is written "enum X" there, while its
+            # desugaredQualType repeats the alias name.
+            alias = aliases.get(t.get("typeAliasDeclId"))
+            if alias is not None and depth < 32:
+                return resolved_type(alias, depth + 1)
+            written = t.get("qualType", "")
+            if written.startswith("enum "):
+                return written.lower()
+            return t.get("desugaredQualType", written).lower()
         def walk(n, function="<file>", parent=None, context_file=None):
             nonlocal found
             explicit_loc = n.get("loc", {})
@@ -134,9 +154,8 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
             compute_type = n.get("computeResultType", n.get("computeLHSType", {}))
             compute_ty = compute_type.get("desugaredQualType", compute_type.get("qualType", "")).lower()
-            result_type = n.get("type", {})
-            result_ty = result_type.get("desugaredQualType", result_type.get("qualType", "")).lower()
-            is_compound = kind == "CompoundAssignOperator" and INT_WORDS.search(result_ty) and not any(x in result_ty for x in ("float", "double")) and \
+            result_ty = resolved_type(n.get("type", {}))
+            is_compound = kind == "CompoundAssignOperator" and (INT_WORDS.search(result_ty) or result_ty.startswith("enum ")) and not any(x in result_ty for x in ("float", "double")) and \
                 any(word in compute_ty for word in ("float", "double"))
             called = callee(n)
             is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
@@ -195,6 +214,10 @@ def selftest():
                ("implicit", "double f(void); int g(void){int n=f();return n;}\n", 1),
                ("float compound", "float f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("typedef float compound", "typedef float real; int g(void){int n=0; real x=1.5f; n+=x; return n;}\n", 1),
+               ("enum compound", "enum Count {ZERO}; double f(void); enum Count g(void){enum Count n=ZERO;n+=f();return n;}\n", 1),
+               ("typedef enum compound", "typedef enum {ZERO} Count; double f(void); Count g(void){Count n=ZERO;n+=f();return n;}\n", 1),
+               ("int typedef named float compound", "typedef int float_bits; typedef float_bits fb2; double f(void); fb2 g(void){fb2 n=0;n+=f();return n;}\n", 1),
+               ("typedef float destination control", "typedef float real; typedef real r2; double f(void); r2 g(void){r2 n=0;n+=f();return n;}\n", 0),
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
                ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
@@ -255,7 +278,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 13 passed")
+    print("float-int-census-selftest: 17 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
