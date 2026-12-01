@@ -89,11 +89,11 @@ pos_inf|after|diverging|true
 pos_inf|after|oscillating|false
 pos_inf|after|improving|false
 pos_inf|after|equilibrium|false
-pos_inf|after|observe|["diverging", inf, nan, null]|bits=9218868437227405312,9221120237041090560,null
+pos_inf|after|observe|["diverging", inf, inf, -inf]|bits=9218868437227405312,9218868437227405312,-4503599627370496
 pos_inf|after|where|inf|bits=9218868437227405312
-pos_inf|after|why|nan|bits=9221120237041090560
-pos_inf|after|how|nan|bits=9221120237041090560
-pos_inf|after|trajectory|{"kind": "trajectory", "rel": [nan], "raw": [nan], "exact": [false], "values": [inf, inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": inf, "best": null, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:9218868437227405312,best:null,since:null
+pos_inf|after|why|inf|bits=9218868437227405312
+pos_inf|after|how|0.0|bits=0
+pos_inf|after|trajectory|{"kind": "trajectory", "rel": [nan, nan], "raw": [-inf, inf], "exact": [false, false], "values": [inf, 0.0, inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": inf, "best": 0.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:9218868437227405312,best:0,since:null
 neg_inf|before|report|diverging
 neg_inf|before|converged|false
 neg_inf|before|stable|false
@@ -113,11 +113,11 @@ neg_inf|after|diverging|true
 neg_inf|after|oscillating|false
 neg_inf|after|improving|false
 neg_inf|after|equilibrium|false
-neg_inf|after|observe|["diverging", -inf, nan, null]|bits=-4503599627370496,9221120237041090560,null
+neg_inf|after|observe|["diverging", -inf, -inf, inf]|bits=-4503599627370496,-4503599627370496,9218868437227405312
 neg_inf|after|where|-inf|bits=-4503599627370496
-neg_inf|after|why|nan|bits=9221120237041090560
-neg_inf|after|how|nan|bits=9221120237041090560
-neg_inf|after|trajectory|{"kind": "trajectory", "rel": [nan], "raw": [nan], "exact": [false], "values": [-inf, -inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": -inf, "best": null, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:-4503599627370496,best:null,since:null
+neg_inf|after|why|-inf|bits=-4503599627370496
+neg_inf|after|how|0.0|bits=0
+neg_inf|after|trajectory|{"kind": "trajectory", "rel": [nan, nan], "raw": [inf, -inf], "exact": [false, false], "values": [-inf, 0.0, -inf], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": -inf, "best": 0.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:-4503599627370496,best:0,since:null
 string|before|report|equilibrium
 string|before|converged|false
 string|before|stable|false
@@ -209,11 +209,11 @@ null|after|diverging|false
 null|after|oscillating|false
 null|after|improving|false
 null|after|equilibrium|false
-null|after|observe|["equilibrium", 0.0, 0.0, 0.0]|bits=0,0,0
-null|after|where|0.0|bits=0
-null|after|why|0.0|bits=0
-null|after|how|1.0|bits=4607182418800017408
-null|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [], "dh": [], "entropy": 0.0, "dH": 0.0, "last_entropy": 0.0, "last_value": null, "best": null, "since": 0, "observed": false, "numeric": false, "window": 10}|bits=entropy:0,dH:0,last_entropy:0,last_value:null,best:null,since:0
+null|after|observe|["equilibrium", 1, null, null]|bits=4607182418800017408,null,null
+null|after|where|1|bits=4607182418800017408
+null|after|why|null|bits=null
+null|after|how|null|bits=null
+null|after|trajectory|{"kind": "trajectory", "rel": [], "raw": [], "exact": [], "values": [1], "dh": [], "entropy": null, "dH": null, "last_entropy": null, "last_value": 1, "best": 1.0, "since": null, "observed": true, "numeric": true, "window": 10}|bits=entropy:null,dH:null,last_entropy:null,last_value:4607182418800017408,best:4607182418800017408,since:null
 bool|before|report|equilibrium
 bool|before|converged|false
 bool|before|stable|false
