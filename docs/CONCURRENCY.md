@@ -652,6 +652,12 @@ status, header, or cookie set through `http_respond`, including settings made
 by the failed task (#2366).
 An explicit `exit` from the route has the same precedence it has at program
 exit: a retained task error does not replace the exit response with a 500.
+The route also drains every OS-thread worker created by `spawn` before sending
+the response. A still-running worker therefore delays the response until it
+ends. An unjoined worker's uncaught error answers the same generic 500 and
+discards `http_respond` state; an error re-raised by `thread_join` and caught by
+the route is observed, so the route may answer normally. Explicit `exit` keeps
+its precedence over a retained worker error (#2622).
 
 **Why the line is `detached`.** A task id is a plain number: a program can
 rebuild one by arithmetic and still join through it, so the runtime can never
