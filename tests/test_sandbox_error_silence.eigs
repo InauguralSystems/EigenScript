@@ -55,20 +55,32 @@ for budget in [1028, 1036, 1044]:
                   "first refusal within one json_decode C call wins"]
 
 # #2614: the same latch in builtin_throw. numerical_grad's gradient list is
-# refused (160088 bytes) and the call continues into its loss callback, which
-# calls `throw` in the same C call. The pending refusal must stay the caught
+# refused (160088 bytes) and the call continues into its loss callback, here
+# `throw` itself, in the same C call. The pending refusal must stay the caught
 # value; without the latch the throw replaces it with its own argument (null).
 # r.error comes from the separate sticky refusal record and does not move.
-grad_src is "p is []\ni is 0\nloop while i < 20000:\n    append of [p, 1.0]\n    i is i + 1\nreached is 0\ndefine loss(q) as:\n    reached is 1\n    throw of null\ntry:\n    g is numerical_grad of [loss, p, 0.1]\ncatch e:\n    g is e\nreturn [g, reached]\n"
+grad_src is "p is []\ni is 0\nloop while i < 20000:\n    append of [p, 1.0]\n    i is i + 1\ntry:\n    g is numerical_grad of [throw, p, 0.1]\ncatch e:\n    g is e\nreturn g\n"
 for budget in [3150000, 3200000, 3300000]:
     grad_run is sandbox_run of [grad_src, 10000000, budget]
-    caught is grad_run.result[0]
-    reached is grad_run.result[1]
-    assert_eq of [reached, 1, "the loss callback was reached"]
+    caught is grad_run.result
     assert_eq of [type of caught, "dict",
                   "throw after a pending refusal keeps the refusal as the caught value"]
     if type of caught == "dict":
         assert_eq of [caught.message,
-                      "sandbox memory budget exceeded (used 3145219 + 160088 > " + str of budget + " bytes)",
+                      "sandbox memory budget exceeded (used 3145185 + 160088 > " + str of budget + " bytes)",
                       "first refusal within one numerical_grad C call wins over throw"]
+
+# Independently keep the latch witnessed if numerical_grad's 1D path starts
+# returning after its refused gradient allocation: the 2D path refuses its
+# row allocation before calling the same direct builtin callback.
+matrix_grad_src is "p is [[]]\ni is 0\nloop while i < 20000:\n    append of [p[0], 1.0]\n    i is i + 1\ntry:\n    g is numerical_grad of [throw, p, 0.1]\ncatch e:\n    g is e\nreturn g\n"
+for budget in [3150000, 3200000, 3300000]:
+    matrix_grad_run is sandbox_run of [matrix_grad_src, 10000000, budget]
+    matrix_caught is matrix_grad_run.result
+    assert_eq of [type of matrix_caught, "dict",
+                  "2D throw after a pending refusal keeps the refusal as the caught value"]
+    if type of matrix_caught == "dict":
+        assert_eq of [matrix_caught.message,
+                      "sandbox memory budget exceeded (used 3145489 + 160088 > " + str of budget + " bytes)",
+                      "2D allocation refusal independently witnesses the builtin_throw latch"]
 test_summary of null
