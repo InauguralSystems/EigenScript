@@ -47,7 +47,7 @@ This compiler-derived inventory is step 1 of issue #1763. It records policy; it 
 | `src/ext_http.c:1328` | `fetch_request_dict` | `double` | `long` | **?** | **ceil-after-range-test** — `src/ext_http.c:1326-1328`: `seconds` is range-checked and deliberately rounded upward to milliseconds before conversion; conversion is `r->timeout_ms = (long)ceil(seconds * 1000.0);`. |
 | `src/ext_http.c:2801` | `door_linger` | `double` | `int` | **?** | **?** — `src/ext_http.c:2799-2801`: positivity is checked, but these lines do not establish a C-int upper bound for `left * 1000`; conversion is `int r = poll(&pfd, 1, (int)(left * 1000) + 1);`. |
 | `src/ext_http.c:2881` | `door_read` | `double` | `int` | **?** | **?** — `src/ext_http.c:2876-2881`: expiration is checked, but these lines do not establish a C-int upper bound for `wait * 1000`; conversion is `int r = poll(&pfd, 1, (int)(wait * 1000) + 1);`. |
-| `src/vm.c:1346` | `vm_iter_index` | `double` | `int` | **truncate-after-own-test** | **truncate-after-range-test** — `src/vm.c:1345-1346`: the preceding test establishes C-int range; fractional values are deliberately truncated; conversion is `*out = (int)f;`. |
+| `src/vm.c:1389` | `vm_iter_index` | `double` | `int` | **truncate-after-own-test** | **truncate-after-range-test** — `src/vm.c:1388-1389`: the preceding test establishes C-int range; fractional values are deliberately truncated; conversion is `*out = (int)f;`. |
 
 ## Rule summary
 
