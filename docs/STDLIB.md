@@ -1279,8 +1279,12 @@ Descriptive statistics over flat lists of numbers. Population and sample variant
 `stats_sum` is exact int arithmetic and raises on int overflow. The real-valued
 statistics (`stats_mean`, the even-length `median`, the variances and standard
 deviations, `z_scores`, `covariance`, `correlation`, `describe`) add exactly
-while no step can overflow and in floats from there, so a list of large ints
-whose mean is representable answers, as the builtin `mean` does (#2497).
+while no step can overflow and in floats from there, so their sums no longer
+overflow on a list of large ints such as `[5e18, 5e18]` (#2497). A sum that fits
+in int64 stays exact, so every result that did not raise before is unchanged.
+Functions that subtract values (`quantile`, `percentile`, `iqr`,
+`range_of`, `histogram`, `normalize`, and `describe`'s `q25`/`q75`) can still
+raise integer overflow, e.g. on `[-5e18, 5e18]`.
 
 `stats.stats_mean` and `stats.median` already exist — reach for them instead of
 re-deriving a `_pr_mean`/`_pr_median`. This example is executed and checked
