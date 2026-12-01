@@ -2984,8 +2984,17 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t idx = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
             EnvIC *ic = &chunk->env_ic[idx];
+#ifdef EIGS_IC_HITCOUNT
+            uint8_t *slow_p[6];
+#else
             uint8_t *slow_p[4];
+#endif
             int slow_n = 0;
+#ifdef EIGS_IC_HITCOUNT
+            if (getenv("EIGS_IC_HELPER_ONLY")) {
+                w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
+            }
+#endif
             w = emit_mov_disp32_r15_to_rdx(w, (int32_t)offsetof(CallFrame, env));
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)ic);
             w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env));
@@ -3019,6 +3028,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             }
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
+#ifdef EIGS_IC_HITCOUNT
+            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[EIGS_IC_09]);
+            w = emit_incl_disp32_rax(w, 0);
+#endif
             uint8_t *done_p;
             w = emit_jmp_rel32(w, &done_p);
             /* Miss: the Stage 4k out-of-line call to
@@ -3044,6 +3057,18 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             i += 3;
         } else if (op == OP_SET_NAME || op == OP_SET_NAME_LOCAL ||
                    op == OP_SET_FN_NAME_LOCAL) {
+#ifdef EIGS_IC_HITCOUNT
+            /* The production compiler currently emits the LOCAL variants
+             * only behind bytecodes that terminate the admitted JIT prefix.
+             * Route an equivalent module-scope SET_NAME through each emitted
+             * arm so the proof build executes, rather than merely generates,
+             * those two machine-code paths. */
+            const char *force_set_path = getenv("EIGS_IC_FORCE_SET_PATH");
+            if (op == OP_SET_NAME && force_set_path) {
+                if (strcmp(force_set_path, "11") == 0) op = OP_SET_NAME_LOCAL;
+                if (strcmp(force_set_path, "12") == 0) op = OP_SET_FN_NAME_LOCAL;
+            }
+#endif
             /* Stage 5b: inline EnvIC SET fast path; helper on any guard
              * failure. Replicates the helpers' IC-hit branch:
              *
@@ -3075,8 +3100,17 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 ? (int)offsetof(CallFrame, fn_env)
                 : (int)offsetof(CallFrame, env);
             EnvIC *ic = &chunk->env_ic[sidx];
+#ifdef EIGS_IC_HITCOUNT
+            uint8_t *slow_p[8];
+#else
             uint8_t *slow_p[7];
+#endif
             int slow_n = 0;
+#ifdef EIGS_IC_HITCOUNT
+            if (getenv("EIGS_IC_HELPER_ONLY")) {
+                w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
+            }
+#endif
             /* Trace gate: address baked, flag is process-global. The STORAGE
              * symbol, not the macro — the macro is an atomic load expression
              * (round 17), not an lvalue. The emitted cmp is a plain load,
@@ -3178,6 +3212,14 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (set_bail) {
                 JIT_BAIL_AND_RETURN();
             }
+#ifdef EIGS_IC_HITCOUNT
+            {
+                int counter = op == OP_SET_NAME ? EIGS_IC_10
+                    : op == OP_SET_NAME_LOCAL ? EIGS_IC_11 : EIGS_IC_12;
+                w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[counter]);
+                w = emit_incl_disp32_rax(w, 0);
+            }
+#endif
             uint8_t *done_p;
             w = emit_jmp_rel32(w, &done_p);
             /* Miss: Stage 4x helper call — chunk in %rdi via %r14,
@@ -3259,6 +3301,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 w = emit_immediate_num_check_rax(w, &slow_p[slow_n]); slow_n++;
                 w = emit_store_rax_at_stack(w, g_layout.off_stack);
                 w = emit_inc_ecx(w);
+#ifdef EIGS_IC_HITCOUNT
+                w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[EIGS_IC_27]);
+                w = emit_incl_disp32_rax(w, 0);
+#endif
                 w = emit_jmp_rel32(w, &done_p);
                 for (int k = 0; k < slow_n; k++) patch_rel32(slow_p[k], w);
             }
@@ -3408,6 +3454,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 w = emit_immediate_num_check_rdx(w, &slow_p[slow_n]); slow_n++;
                 /* vals[index] = tos bits (%r8 = &vals[index] from the probe). */
                 w = emit_mov_rdx_to_r8_mem(w);
+#ifdef EIGS_IC_HITCOUNT
+                w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[EIGS_IC_28]);
+                w = emit_incl_disp32_rax(w, 0);
+#endif
                 w = emit_jmp_rel32(w, &done_p);
                 for (int k = 0; k < slow_n; k++) patch_rel32(slow_p[k], w);
             }

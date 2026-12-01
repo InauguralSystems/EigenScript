@@ -1,0 +1,10 @@
+define hot(dummy) as:
+    total is 0
+    define read(dummy2) as:
+        return total
+    n is 0
+    loop while n < 7000:
+        total is total + 1
+        n is n + 1
+    return read of null
+print of (hot of null)

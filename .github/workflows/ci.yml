@@ -2129,3 +2129,18 @@ jobs:
       - name: Require compiler guard activity
         if: github.event_name != 'pull_request' && (always() && needs.scope.outputs.code == 'true')
         run: bash tools/cc_guard.sh --report
+
+  ic-hitcount:
+    name: debug inline-cache hit counters
+    env:
+      CI_DISPATCH_LANES: linux
+    if: github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Prove every inline-cache hit path
+        run: bash tools/ic_hitcount_check.sh
