@@ -804,6 +804,7 @@ result).**
 | `vm.c:vm_run_ex/CASE(NEG)` | smi-arm | a float or an int other than INT64_MIN is negated inline; INT64_MIN and non-numbers go to `eigs_op_unary`, where INT64_MIN raises value (R1.3) (D1) |
 | `vm.c:vm_run_ex/CASE(SLICE_GET)` | guarded | as DESTRUCTURE_UNPACK (D2) |
 | `vm.c:vm_slot_lift` | smi-arm | an SMI is boxed through `slot_to_value`; a reserved tag refuses (R1.3) (D1) |
+| `vm.c:vm_slot_query_lock` | guarded | only a pointer slot can name the module-namespace dict whose authoritative environment is synchronized before the observer hold; immediates need no namespace refresh (D2) |
 | `vm.c:vm_slot_query_view_locked` | guarded | as `observer_entropy_now`: a bool or a non-number pointer is sampled; a number (SMI, double or boxed int) keeps the entropy recorded at assignment (D2) |
 | `vm.c:vm_slot_value_opaque_locked` | guarded | only a pointer can be a fn or builtin; an SMI answers "not opaque", which is right (D2) |
 | `vm.c:vm_store_local_slot` | guarded | an int skips the in-place float store; the generic swap stores the SMI (D1) |

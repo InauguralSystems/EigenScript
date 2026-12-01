@@ -552,10 +552,10 @@ double compute_entropy(Value *v) {
     return compute_entropy_impl(v);
 }
 
-/* Query paths which already hold g_module_env_lock cannot call the ordinary
- * VAL_DICT fold for a module namespace: eigs_module_ns_sync() takes that
- * non-recursive lock again.  Namespace writes update the dict mirror in the
- * same hold (#1161), so the mirror is already current and safe to walk here.
+/* Query paths refresh a module namespace before taking g_module_env_lock, then
+ * call this while holding that non-recursive lock.  Namespace writes update
+ * the dict mirror in the same hold (#1161), so the refreshed mirror remains
+ * current and safe to walk here.
  * This fold allocates nothing; in particular it cannot enter the cycle
  * collector while the module-env lock is held. */
 double compute_entropy_locked(Value *v) {

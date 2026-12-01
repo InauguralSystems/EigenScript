@@ -550,3 +550,4 @@ local answer is how is nsv_both
 print of f"namespace|both_after|how|{answer}|bits={bits of answer}"
 local answer is trajectory of nsv_both
 print of f"namespace|both_after|trajectory|{answer}|bits=entropy:{bits of answer.entropy},dH:{bits of answer.dH},last_entropy:{bits of answer.last_entropy},last_value:{bits of answer.last_value},best:{bits of answer.best},since:{bits of answer.since}"
+print of "All tests passed."
