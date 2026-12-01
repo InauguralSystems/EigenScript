@@ -16,6 +16,23 @@ else
     [ -n "$SB2613_ERR" ] && echo "$SB2613_ERR"
 fi
 
+# The visible callback side effect is an independent witness that
+# numerical_grad did not return early after the refused gradient allocation.
+WITNESS2623_DIR=$(mktemp -d "${TMPDIR:-/tmp}/eigs-witness-2623.XXXXXX") || exit 1
+$EIGS_TMO ./eigenscript ../tests/test_builtin_throw_print_witness_2623.eigs \
+    >"$WITNESS2623_DIR/stdout" 2>"$WITNESS2623_DIR/stderr"
+WITNESS2623_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$WITNESS2623_RC" -eq 0 ] && [ ! -s "$WITNESS2623_DIR/stderr" ] && \
+        cmp -s "$WITNESS2623_DIR/stdout" ../tests/test_builtin_throw_print_witness_2623.expected; then
+    PASS=$((PASS + 1)); echo "  PASS: builtin_throw latch retains its print callback witness"
+else
+    FAIL=$((FAIL + 1)); echo "  FAIL: the builtin_throw latch row has lost its witness"
+    diff -u ../tests/test_builtin_throw_print_witness_2623.expected "$WITNESS2623_DIR/stdout" || true
+    [ ! -s "$WITNESS2623_DIR/stderr" ] || cat "$WITNESS2623_DIR/stderr"
+fi
+rm -rf "$WITNESS2623_DIR"
+
 # The sandbox exception must not alter the established host diagnostic.
 suite_capture_diagnostic throw-host-2613 $EIGS_TMO ./eigenscript ../tests/test_uncaught_throw_2613.eigs
 THROW2613_RC=$SUITE_DIAGNOSTIC_RC; THROW2613_ERR=$SUITE_DIAGNOSTIC_ERR

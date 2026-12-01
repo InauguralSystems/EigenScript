@@ -26,6 +26,15 @@ reader sees is still the program's own race (see "Loading from workers"
 below). Transfer values through channels, or join the writer before
 reading them.
 
+The `report`/`report_value`, predicate, `observe`, `where`/`why`/`how`, and
+`trajectory` queries of a shared binding are synchronized with its recorder.
+A query sees the complete observer slot from either before or after one record,
+never a mixture of the two. The hold also lasts while the query samples the
+current binding for entropy and reads the slot's trajectory windows, so a
+concurrent record cannot replace either input or free storage still held by the
+reader. Private, unshared bindings take the same source path, but its lock
+operation is a no-op.
+
 ## The one rule: VALUES copy, HANDLES share
 
 **A value sent through a channel, or returned through `thread_join`, is COPIED**
@@ -652,6 +661,12 @@ status, header, or cookie set through `http_respond`, including settings made
 by the failed task (#2366).
 An explicit `exit` from the route has the same precedence it has at program
 exit: a retained task error does not replace the exit response with a 500.
+The route also drains every OS-thread worker created by `spawn` before sending
+the response. A still-running worker therefore delays the response until it
+ends. An unjoined worker's uncaught error answers the same generic 500 and
+discards `http_respond` state; an error re-raised by `thread_join` and caught by
+the route is observed, so the route may answer normally. Explicit `exit` keeps
+its precedence over a retained worker error (#2622).
 
 **Why the line is `detached`.** A task id is a plain number: a program can
 rebuild one by arithmetic and still join through it, so the runtime can never

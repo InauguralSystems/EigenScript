@@ -1,0 +1,8 @@
+# #2623: numerical_grad must still reach its loss callback after its
+# gradient list is refused. `print` is the only allowlisted builtin with a
+# visible side effect; it receives numerical_grad's null argument and prints
+# "null" exactly once (it returns null, which stops further loss calls).
+src is "p is []\ni is 0\nloop while i < 20000:\n    append of [p, 1.0]\n    i is i + 1\ntry:\n    g is numerical_grad of [print, p, 0.1]\ncatch e:\n    g is e\nreturn g\n"
+for budget in [3150000, 3200000, 3300000]:
+    r is sandbox_run of [src, 10000000, budget]
+    print of f"budget {budget}: {type of r.result} {r.result.message}"

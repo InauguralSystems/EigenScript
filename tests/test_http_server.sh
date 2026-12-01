@@ -444,6 +444,13 @@ r_code is http_route of ["GET", "/codeval", "code", "x is 1\nx is x + 1\nx"]
 r_task_unjoined is http_route of ["GET", "/task-unjoined", "code", "define later() as:\n    throw of \"task died\"\ntask_spawn of later\n\"route ended\""]
 r_task_joined is http_route of ["GET", "/task-joined", "code", "define later() as:\n    throw of \"task died\"\nt is task_spawn of later\ntask_join of t\n\"route ended\""]
 r_task_detached is http_route of ["GET", "/task-detached", "code", "define later() as:\n    throw of \"task died\"\nt is task_spawn of later\ntask_detach of t\n\"route ended\""]
+# #2622: code routes drain OS-thread workers before sending the response.
+r_spawn_boom is http_route of ["GET", "/spawn-boom", "code", "http_respond of {\"status\": 201}\ndefine boom(x) as:\n    usleep of 200000\n    throw of \"worker died\"\nth is spawn of [boom, 0]\nreturn \"route ended\""]
+r_spawn_normal is http_route of ["GET", "/spawn-normal", "code", "define finish(x) as:\n    usleep of 200000\n    return x\nth is spawn of [finish, 0]\nreturn \"route ended\""]
+r_spawn_caught is http_route of ["GET", "/spawn-caught", "code", "define boom(x) as:\n    throw of \"worker died\"\nth is spawn of [boom, 0]\ntry:\n    thread_join of th\ncatch e:\n    return \"caught\"\nreturn \"missed\""]
+r_spawn_exit_drain is http_route of ["GET", "/spawn-exit-drain", "code", "http_respond of {\"status\": 202}\ndefine boom(x) as:\n    throw of \"worker died\"\ndefine leave(x) as:\n    usleep of 200000\n    exit of 0\nfailed is spawn of [boom, 0]\nleaving is spawn of [leave, 0]\nreturn \"route ended\""]
+r_spawn_exit_before_return is http_route of ["GET", "/spawn-exit-before-return", "code", "http_respond of {\"status\": 202}\ndefine leave(x) as:\n    exit of 0\nleaving is spawn of [leave, 0]\nusleep of 200000\nreturn \"route ended\""]
+r_spawn_exit_only is http_route of ["GET", "/spawn-exit-only", "code", "http_respond of {\"status\": 202}\ndefine leave(x) as:\n    usleep of 200000\n    exit of 0\nleaving is spawn of [leave, 0]\nreturn \"route ended\""]
 
 # Code route that mutates a name with the same identifier across calls.
 # Reads stdlib; never sees startup-scope globals.
@@ -535,6 +542,67 @@ for ENDING in unjoined joined detached; do
         fail "HS01a task $ENDING uncaught error" "status=$STATUS resp='$RESP'"
     fi
 done
+
+# ---- #2622: spawn workers are part of a code route's lifetime ----
+PROBE=$(curl -s --max-time 2 -o /tmp/eigs_http_spawn_$$ -w "%{http_code} %{time_starttransfer}" "http://127.0.0.1:$PORT/spawn-boom")
+STATUS=${PROBE%% *}
+STARTTRANSFER=${PROBE#* }
+RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
+if [ "$STATUS" = "500" ] && [ "$RESP" = '{"error": "internal error"}' ]; then
+    ok "HS01c unjoined spawn error answers generic 500 and discards http_respond"
+else
+    fail "HS01c unjoined spawn error" "status=$STATUS resp='$RESP'"
+fi
+# curl measures time to the first response byte, so this directly probes the
+# send_response ordering without GNU-only date flags. Allow 50 ms of jitter.
+if awk -v t="$STARTTRANSFER" 'BEGIN { exit !(t >= 0.15) }'; then
+    ok "HS01d failing spawn is drained before response (${STARTTRANSFER}s)"
+else
+    fail "HS01d failing spawn response order" "starttransfer=${STARTTRANSFER}s"
+fi
+
+PROBE=$(curl -s --max-time 2 -o /tmp/eigs_http_spawn_$$ -w "%{http_code} %{time_starttransfer}" "http://127.0.0.1:$PORT/spawn-normal")
+STATUS=${PROBE%% *}
+STARTTRANSFER=${PROBE#* }
+RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
+if [ "$STATUS" = "200" ] && [ "$RESP" = "route ended" ] &&
+   awk -v t="$STARTTRANSFER" 'BEGIN { exit !(t >= 0.15) }'; then
+    ok "HS01e normal spawn delays the 200 response until it ends (${STARTTRANSFER}s)"
+else
+    fail "HS01e normal delayed spawn" "status=$STATUS starttransfer=${STARTTRANSFER}s resp='$RESP'"
+fi
+
+STATUS=$(curl -s --max-time 2 -o /tmp/eigs_http_spawn_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/spawn-caught")
+RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
+if [ "$STATUS" = "200" ] && [ "$RESP" = "caught" ]; then
+    ok "HS01f caught thread_join error is observed"
+else
+    fail "HS01f caught thread_join error" "status=$STATUS resp='$RESP'"
+fi
+
+STATUS=$(curl -s --max-time 2 -o /tmp/eigs_http_spawn_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/spawn-exit-drain")
+RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
+if [ "$STATUS" = "202" ] && [ "$RESP" = "route ended" ]; then
+    ok "HS01g worker exit during drain keeps its response over spawn error"
+else
+    fail "HS01g worker exit during drain precedence" "status=$STATUS resp='$RESP'"
+fi
+
+STATUS=$(curl -s --max-time 2 -o /tmp/eigs_http_spawn_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/spawn-exit-before-return")
+RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
+if [ "$STATUS" = "202" ]; then
+    ok "HS01h worker exit before route return keeps the exit response"
+else
+    fail "HS01h worker exit before route return" "status=$STATUS resp='$RESP'"
+fi
+
+STATUS=$(curl -s --max-time 2 -o /tmp/eigs_http_spawn_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/spawn-exit-only")
+RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
+if [ "$STATUS" = "202" ] && [ "$RESP" = "route ended" ]; then
+    ok "HS01i worker exit during drain keeps the exit response without an error"
+else
+    fail "HS01i worker exit during drain without error" "status=$STATUS resp='$RESP'"
+fi
 
 # ---- Query string is request data, not part of the route identity ----
 # A route on /ping must still match /ping?x=1 (regression: the request target
