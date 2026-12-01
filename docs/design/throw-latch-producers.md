@@ -75,27 +75,61 @@ For direct `throw`, the clean output was:
 
 ## Witness and plant
 
-The positive producer is `numerical_grad`, so the witness remains the three
-budget rows in `tests/test_sandbox_error_silence.eigs`.  Each row asserts the
-observable result, not merely that an error occurred: the caught message must
-be the **first** allocation refusal.  The suite section that runs the row is
-`tests/sections/108a-sandbox-error-containment.sh`.
+The positive producer is `numerical_grad`.  Section [108a] has two independent
+rows at the same three budgets.  The `throw` row asserts that the caught value
+is the first allocation refusal.  The byte-exact `print` row proves that
+execution still reaches the loss callback after the gradient allocation is
+refused: `print` receives the null loss argument and emits one `null` line per
+budget.  This separates the latch behavior from callback reachability.
 
-Clean control:
-
-```text
-Tests: 21 | Pass: 21 | Fail: 0
-All tests passed.
-```
-
-Plant (delete `g_sandbox_error_latched = 1` from `rt_error` in
-`src/eigenscript.c`) produces the specific violation:
+Clean control (after restoring both plants):
 
 ```text
-FAIL: throw after a pending refusal keeps the refusal as the caught value — expected dict, got null
-(three budget rows; script summary: `Tests: 18 | Pass: 12 | Fail: 6`)
+[108a] sandbox_run Error Containment (#1426, #2613, #2614)
+  PASS: structured sandbox errors returned with empty stderr; first C-call refusal retained
+  PASS: builtin_throw latch retains its print callback witness
+  PASS: host uncaught throw diagnostic remains byte-exact
+  RESULTS: 4/4 passed, 0 failed, 0 skipped
 ```
 
-This falsifies the alternative explanation that the row merely observes the
-sticky `sandbox_run.error` field: the assertion reads the independently caught
-`result` value.
+With both issue plants (`if (0 && ...)` in `builtin_throw`, plus the early
+return after `make_list(len)` in `numerical_grad`), the new row is red:
+
+```text
+[108a] sandbox_run Error Containment (#1426, #2613, #2614)
+  PASS: structured sandbox errors returned with empty stderr; first C-call refusal retained
+  FAIL: the builtin_throw latch row has lost its witness
+  PASS: host uncaught throw diagnostic remains byte-exact
+  RESULTS: 3/4 passed, 1 failed, 0 skipped
+```
+
+With only the `builtin_throw` latch disabled, the existing `throw` row is red
+and the `print` witness remains green:
+
+```text
+[108a] sandbox_run Error Containment (#1426, #2613, #2614)
+  FAIL: sandbox error containment (rc=1, stderr_bytes=296)
+  FAIL: throw after a pending refusal keeps the refusal as the caught value — expected dict, got null
+  FAIL: throw after a pending refusal keeps the refusal as the caught value — expected dict, got null
+  FAIL: throw after a pending refusal keeps the refusal as the caught value — expected dict, got null
+  PASS: builtin_throw latch retains its print callback witness
+  PASS: host uncaught throw diagnostic remains byte-exact
+  RESULTS: 3/4 passed, 1 failed, 0 skipped
+```
+
+With only the early return in `numerical_grad`, the `throw` row remains green
+and the `print` witness is red:
+
+```text
+[108a] sandbox_run Error Containment (#1426, #2613, #2614)
+  PASS: structured sandbox errors returned with empty stderr; first C-call refusal retained
+  FAIL: the builtin_throw latch row has lost its witness
+  PASS: host uncaught throw diagnostic remains byte-exact
+  RESULTS: 3/4 passed, 1 failed, 0 skipped
+```
+
+The controls exclude two material alternative explanations.  The `throw` row
+cannot prove callback reachability by itself because its latch plant is masked
+by the early return, while the `print` row cannot prove latch behavior because
+`print` does not replace the pending error.  Together they independently fail
+on the two halves of the issue plant.
