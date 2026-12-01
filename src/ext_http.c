@@ -3063,6 +3063,8 @@ static void handle_request(int fd) {
                  * process exit status. Besides preserving their failures,
                  * this waits for a worker that outlives the route body. */
                 handle_table_drain(eigs_current_state());
+                if (eigs_state_exit_requested(eigs_current_state(), &g_exit_code))
+                    g_exit_requested = 1;
                 int unobserved_task_error = task_any_unobserved_error();
                 int unobserved_spawn_error = __atomic_load_n(
                     &eigs_current_state()->spawn_err_count, __ATOMIC_RELAXED) > 0;
