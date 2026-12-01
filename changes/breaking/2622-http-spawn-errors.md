@@ -1,0 +1,1 @@
+- Join or catch failures from every `spawn` worker in an HTTP `code` route; unobserved failures now replace the previous 200 response with a generic 500, and running workers delay the response (#2622).

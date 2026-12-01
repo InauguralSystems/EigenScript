@@ -48,7 +48,10 @@ settings and replay.
 
 Code routes can set their own status, headers and cookies with `http_respond`;
 the route's final value stays the body. Failed calls change nothing, and an
-uncaught route error drops its settings before the generic 500.
+uncaught route error drops its settings before the generic 500. The same is
+true of an unobserved error in a cooperative task or `spawn` worker. A route
+waits for every unjoined worker before responding; an explicit `exit` retains
+precedence and is not a 500.
 See [the response rules](docs/BUILTINS.md#per-worker-code-routes).
 
 `http_request_header of "origin"` returns every matching request-header value

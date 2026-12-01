@@ -1704,7 +1704,14 @@ Value *builtin_http_post(Value *arg) {
     int pos = 0;
     Value *parsed = eigs_json_parse_complete(h->data.str, &pos);
     /* parse_complete releases its partial value on every raised error. */
-    if (g_has_error) return make_null();
+    if (g_has_error) {
+        char json_error[sizeof g_error_raw];
+        snprintf(json_error, sizeof json_error, "%s", g_error_raw);
+        snprintf(g_error_raw, sizeof g_error_raw, "http_post: %s", json_error);
+        snprintf(g_error_msg, sizeof g_error_msg, "Error %s:%d: %s",
+                 g_error_file, g_error_line, g_error_raw);
+        return make_null();
+    }
     if (parsed && parsed->type != VAL_DICT && parsed->type != VAL_LIST) {
         val_decref(parsed);
         fetch_error("http_post", EK_TYPE, "headers must be a JSON object or flat array");
@@ -3057,8 +3064,21 @@ static void handle_request(int fd) {
                 Env *req_env = env_new(g_global_env);
                 EigsChunk *req_chunk = compile_ast(ast, req_env, r->payload, "<embed>");
                 Value *result = vm_execute(req_chunk, req_env);
+                /* #2622: a code-route evaluation is the request worker's
+                 * whole run. Drain spawn workers before choosing or sending
+                 * its response, just as main.c does before choosing the
+                 * process exit status. Besides preserving their failures,
+                 * this waits for a worker that outlives the route body. */
+                handle_table_drain(eigs_current_state());
+                if (eigs_state_exit_requested(eigs_current_state(), &g_exit_code))
+                    g_exit_requested = 1;
+                int unobserved_task_error = task_any_unobserved_error();
+                int unobserved_spawn_error = __atomic_load_n(
+                    &eigs_current_state()->spawn_err_count, __ATOMIC_RELAXED) > 0;
                 chunk_free(req_chunk);
-                if ((g_has_error && !g_exit_requested) || g_parse_errors) {
+                if (!g_exit_requested &&
+                    (g_has_error || unobserved_task_error ||
+                     unobserved_spawn_error || g_parse_errors)) {
                     /* #1140: an uncaught error in the route source is a 500,
                      * not `200 null`. The body is generic: the error text can
                      * carry paths, connection details or interpolated values,

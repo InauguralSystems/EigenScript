@@ -1074,7 +1074,7 @@ returns and records `""`. So does a URL that is not a string beginning
 Additional list items raise `type_mismatch` in every `EIGS_STRICT` state.
 are ignored. Other URL/header/type refusals write no record.
 Attempt errors use the same kinds and messages with `http_post: ` in place
-of `http_fetch: `.
+of `http_fetch: `, including errors raised while decoding its JSON headers text.
 
 An attempted call records one answer or error under its own name. Replay
 returns the answer or raises the same kind/message before loading the
@@ -1095,6 +1095,22 @@ stderr, since it can carry paths or values a client must not see. An
 means concurrent requests don't race on script state and mutations
 don't leak across requests; cross-worker state goes through the
 shared store.
+
+The same 500 rule covers cooperative tasks started by the route: a task whose
+uncaught error is re-raised by `task_join`, a detached task that fails, and a
+joinable task that finishes with an uncaught error but is never joined all
+fail the request. Catching the error raised by `task_join` observes it, so a
+route that recovers may still succeed. A failing request discards status,
+headers, and cookies previously set by `http_respond`, including settings made
+by the task (#2366).
+An explicit `exit` in the route retains precedence over any such retained task
+error and answers exactly as the same route would without that task.
+
+Before sending a code-route response, the request drains all unjoined `spawn`
+workers as at program exit. A running worker delays the response. A worker that
+dies with an uncaught error answers the generic 500 and discards
+`http_respond` state; catching its `thread_join` error observes it. Explicit
+`exit` retains precedence (#2622).
 
 `http_respond of response` sets only the response currently being answered
 on this thread. `response` is a dict with only these optional keys:
@@ -1398,8 +1414,8 @@ for a non-admin; NULL and `''` were both `""`; and `9 > 10` was true because
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `spawn` | `spawn of fn` or `spawn of [fn, arg1, ...]` | Spawn a thread running `fn`. Bare-fn form passes no args; list form passes `arg1...` positionally. Missing trailing params bind to `null`. Extra args follow the direct-call rule (docs/SPEC.md, Functions): a callee of 2+ parameters raises `call passes 3 arguments but the callee takes 2` at the spawn site (`spawn of [two, 1, 2, 99]`), and a 1-parameter callee receives the whole list (`spawn of [one, 5, 6]` binds `[5, 6]`). Args are shared by reference (unlike channel sends, which copy) — see thread-safety note below. Returns a thread handle dict. |
-| `thread_join` | `thread_join of handle` | Block until the thread completes. Returns the thread function's copied return value, or re-raises a worker's uncaught error with the same kind and message. Catching that raise observes the worker failure, matching `task_join`. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
+| `spawn` | `spawn of fn` or `spawn of [fn, arg1, ...]` | Spawn a thread running `fn`. Bare-fn form passes no args; list form passes `arg1...` positionally. Missing trailing params bind to `null`. Extra args follow the direct-call rule (docs/SPEC.md, Functions): a callee of 2+ parameters raises `call passes 3 arguments but the callee takes 2` at the spawn site (`spawn of [two, 1, 2, 99]`), and a 1-parameter callee receives the whole list (`spawn of [one, 5, 6]` binds `[5, 6]`). Args are shared by reference (unlike channel sends, which copy) — see thread-safety note below. Returns a thread handle dict. A code route drains unjoined workers before responding: it waits for them, and an uncaught worker error answers the generic 500 unless an explicit `exit` takes precedence (#2622). |
+| `thread_join` | `thread_join of handle` | Block until the thread completes. Returns the thread function's copied return value, or re-raises a worker's uncaught error with the same kind and message. Catching that raise observes the worker failure, matching `task_join`; in a code route, an observed failure does not trigger the unjoined-worker generic 500. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
 | `channel` | `channel of capacity` | Create a bounded FIFO channel. A non-negative integer selects the exact capacity, with `0` making a synchronous rendezvous channel; `null` selects the default capacity 64. Returns a channel handle dict. Numeric capacity follows N5 and the C int range; fractional or out-of-range values raise `value`. |
 | `send` | `send of [channel, value]` | Send a value to the channel. Blocks if full. Sending to a **closed** channel raises a catchable `value` error (rather than silently dropping the value); `recv` on a closed empty channel returns `null` (EOF-like). Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
 | `recv` | `recv of channel` | Receive a value from the channel. **Blocks** until a value is available or the channel is closed. Handle ids and generations require exact integers (integral floats are accepted); fractions raise `value` before effects (N5). |
