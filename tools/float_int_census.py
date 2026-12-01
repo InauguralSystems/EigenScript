@@ -9,8 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs/design/float-int-census.md"
 ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
-# Matched against lowercased type spellings, hence IGNORECASE (`_Bool`).
-INT_WORDS = re.compile(r"\b(?:char|short|int|long|_Bool|size_t|ssize_t|u?int(?:8|16|32|64)_t)\b", re.IGNORECASE)
+# Canonical floating type spellings (lowercased).  C admits only arithmetic
+# destinations for a compound assignment of a floating value, so a destination
+# whose canonical type is not floating is integer (char, _Bool, enum, __int128,
+# _BitInt, ...).  No list of integer words is kept.
+FLOAT_TYPE = re.compile(r"float|double|__fp16|__bf16")
 RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test", "?"}
 WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
 
@@ -41,13 +44,13 @@ def flags_for(path: Path) -> list[str]:
     version = (ROOT / "VERSION").read_text().strip()
     return [f'-DEIGENSCRIPT_VERSION="{version}"' if x.startswith("-DEIGENSCRIPT_VERSION=") else x for x in out]
 
-def location(node, tu, fallback_file=None):
+def location(node, tu):
     loc = node.get("loc") or node.get("range", {}).get("begin", {})
     spelling = loc.get("spellingLoc")
     if "expansionLoc" in loc: loc = loc["expansionLoc"]
-    file = loc.get("file", str(fallback_file or tu))
+    file = loc.get("_file", loc.get("file", str(tu)))
     if not os.path.isabs(file): file = str(ROOT / file)
-    line = loc.get("line")
+    line = loc.get("_line", loc.get("line"))
     if line is None and "offset" in loc and Path(file).exists():
         data = Path(file).read_bytes()
         line = data.count(b"\n", 0, loc["offset"]) + 1
@@ -65,23 +68,26 @@ def callee(node):
             return found
     return None
 
-def declaration_file(node, tu):
-    """Recover an included declaration's header when Clang elides its filename."""
-    loc = node.get("loc", {})
-    file = loc.get("file")
-    if file:
-        return Path(file)
-    offset, length = loc.get("offset"), loc.get("tokLen")
-    name = node.get("name", "")
-    if "includedFrom" not in loc or offset is None or length is None:
-        return None
-    candidates = set((ROOT / "src").glob("*.h")) | set(Path(tu).parent.glob("*.h"))
-    matches = []
-    for header in candidates:
-        data = header.read_bytes()
-        if data[offset:offset + length] == name.encode():
-            matches.append(header)
-    return matches[0] if len(matches) == 1 else None
+def annotate_locations(tree, tu):
+    """Give every source location its file and line.
+
+    Clang's JSON dumper prints a location's "file" (and "line") only when it
+    differs from the last location it printed, in output order.  Replaying
+    that state over the dump in the same order recovers each elided value
+    exactly, with no guess from file contents."""
+    current_file, current_line = str(tu), None
+    stack = [tree]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            if "offset" in x:  # a bare source location
+                if "file" in x: current_file = x["file"]
+                if "line" in x: current_line = x["line"]
+                x["_file"], x["_line"] = current_file, current_line
+                continue  # its only nested object is includedFrom, not a location
+            stack.extend(reversed(list(x.values())))
+        elif isinstance(x, list):
+            stack.extend(reversed(x))
 
 def representable_constant(cast):
     """True only for a literal Clang has exposed and which fits the target."""
@@ -123,6 +129,7 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
         units += 1
         tree = json.loads(p.stdout)
+        annotate_locations(tree, tu)
         # Typedef ids -> their type, so an alias Clang does not desugar (a
         # typedef of an anonymous enum) still resolves to its underlying type.
         aliases = {}
@@ -143,25 +150,21 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             if written.startswith("enum "):
                 return written.lower()
             return t.get("desugaredQualType", written).lower()
-        def walk(n, function="<file>", parent=None, context_file=None):
+        def walk(n, function="<file>", parent=None):
             nonlocal found
-            explicit_loc = n.get("loc", {})
             if n.get("kind") == "FunctionDecl":
                 function = n.get("name", "<anonymous>")
-                # Clang's JSON may elide the included header filename.  Its byte
-                # offset still identifies the declaration in the original file.
-                context_file = declaration_file(n, tu) or Path(explicit_loc.get("file", tu))
             kind = n.get("kind", "")
             is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
             compute_type = n.get("computeResultType", n.get("computeLHSType", {}))
             compute_ty = compute_type.get("desugaredQualType", compute_type.get("qualType", "")).lower()
             result_ty = resolved_type(n.get("type", {}))
-            is_compound = kind == "CompoundAssignOperator" and (INT_WORDS.search(result_ty) or result_ty.startswith("enum ")) and not any(x in result_ty for x in ("float", "double")) and \
-                any(word in compute_ty for word in ("float", "double"))
+            is_compound = kind == "CompoundAssignOperator" and bool(result_ty) and \
+                not FLOAT_TYPE.search(result_ty) and bool(FLOAT_TYPE.search(compute_ty))
             called = callee(n)
             is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
             if is_cast or is_compound or is_round:
-                path, line, col, discriminator = location(n, tu, context_file)
+                path, line, col, discriminator = location(n, tu)
                 try: rel = path.resolve().relative_to(ROOT).as_posix()
                 except ValueError: rel = path.resolve().as_posix()
                 if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
@@ -173,7 +176,7 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
                     key = (rel, line, col, tag, discriminator)
                     found[key] = dict(file=rel, line=line, col=col, function=function,
                                       source=src_ty, destination=dst_ty, kind=tag)
-            for c in n.get("inner", []): walk(c, function, n, context_file)
+            for c in n.get("inner", []): walk(c, function, n)
         walk(tree)
     if generated: generated.cleanup()
     return units, [found[k] for k in sorted(found)]
@@ -221,6 +224,10 @@ def selftest():
                ("typedef float destination control", "typedef float real; typedef real r2; double f(void); r2 g(void){r2 n=0;n+=f();return n;}\n", 0),
                ("_Bool compound", "double f(void); _Bool g(void){_Bool n=0;n+=f();return n;}\n", 1),
                ("typedef _Bool compound", "typedef _Bool flag; typedef flag flag2; double f(void); flag2 g(void){flag2 n=0;n+=f();return n;}\n", 1),
+               ("__int128 compound", "double f(void); __int128 g(void){__int128 n=0;n+=f();return n;}\n", 1),
+               ("unsigned __int128 compound", "double f(void); unsigned __int128 g(void){unsigned __int128 n=0;n+=f();return n;}\n", 1),
+               ("_BitInt compound", "double f(void); _BitInt(40) g(void){_BitInt(40) n=0;n+=f();return n;}\n", 1),
+               ("double destination control", "float f(void); double g(void){double n=0;n+=f();return n;}\n", 0),
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
                ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
@@ -244,6 +251,16 @@ def selftest():
             if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
                 raise AssertionError(f"header deduplication: wanted one header site, got {got}")
             print("PASS: header static-inline plant counted once across two TUs")
+            # An identical header that nobody includes must not change where
+            # the included header's sites are attributed (Codex finding).
+            header.write_text("static inline int planted(double x){return (int)x;}\n"
+                              "static inline int planted2(double x){return (int)x;}\n")
+            (Path(d)/"twin.h").write_text(header.read_text())
+            _, got=census([p, other], restrict_to_src=False)
+            want_file = header.resolve().as_posix()
+            if len(got)!=2 or any(g["file"] != want_file for g in got) or sorted(g["line"] for g in got) != [1, 2]:
+                raise AssertionError(f"header provenance with an identical twin header: got {got}")
+            print("PASS: identical unused twin header leaves header sites in the header")
             # Regression for pipe deadlock: warnings are deliberately numerous.
             p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
             globals()["flags_for"]=lambda _: ["-Wno-error=cpp", *compiler_guard_flags()]
@@ -281,7 +298,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 19 passed")
+    print("float-int-census-selftest: 24 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
