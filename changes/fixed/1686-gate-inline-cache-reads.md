@@ -1,1 +1,0 @@
-- Gate inline-cache reads as well as population while the runtime is multithreaded. (#1686).

@@ -4506,8 +4506,8 @@ static int env_hash_remove(EnvHash *ht, const char *name, uint32_t h, char **nam
  * rebind had just freed. Now a shared env's slot is read and written only
  * inside this hold: env_resolve_chain_ref takes the reader's reference
  * inside it, env_store_slot drops the displaced value and bumps the
- * assign-count inside it, and the #1686 read gate keeps lock-free
- * inline-cache hits off shared envs while multithreaded. Which
+ * assign-count inside it, and env_mt_invalidate_shared_caches keeps the
+ * lock-free inline-cache hits off shared envs while multithreaded. Which
  * value a racing reader sees is still the program's logic race (#1837). */
 static pthread_mutex_t g_module_env_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -4552,15 +4552,43 @@ void env_mark_shared(Env *e) {
     if (e) __atomic_store_n(&e->mt_shared, 1, __ATOMIC_RELAXED);
 }
 
-/* #1866/#1686: promote every closure-captured environment while the caller is
- * still the state's only attached thread.  The IC read gate means the 0->1
- * transition no longer needs to invalidate caches or bump binding versions,
- * but captured environments still need the shared-env lock once workers can
- * resolve or rebind their slots. */
-void env_mt_promote_captured(EigsState *st) {
+/* #1171: the 0->1 multithreaded transition (builtin_spawn), called while the
+ * caller is still the state's only attached thread.
+ *
+ * Under MT another thread may rebind a shared env's binding at any moment, so
+ * the value is read only inside the hold (env_resolve_chain_ref). An inline
+ * cache hit reads it with no lock at all, which is why nothing populates the
+ * caches while multithreaded (#297; the JIT helpers too, since #1171). An
+ * entry populated BEFORE the flip is still HIT after it, though: measured on
+ * main, a module-level loop that spawned rebinding workers kept reading the
+ * global through its pre-spawn entry (TSan: the GET_NAME hit path against
+ * env_store_slot, 3 runs of 3). Every hit (EnvIC, and the JIT's inline copy
+ * of it) requires the target env's binding_version to be unchanged since the
+ * entry was filled, so moving the version of every shared env here sends each
+ * such entry to the locked path. Nothing is added to a single-threaded path.
+ *
+ * A state's shared envs are its global env, its builtin layer and its module
+ * namespace envs. eigs_module_ns_attach is always followed by
+ * eigs_module_cache_put, and the cache only shrinks at teardown, so the cache
+ * holds every namespace env. A sandbox_run root env is mt_shared too, but no
+ * other thread can reach it (spawn is not in the sandbox allowlist). */
+void env_mt_invalidate_shared_caches(EigsState *st) {
     if (!st) return;
-    for (Env *e = st->gc_envs; e; e = e->gc_next)
+    if (st->global_env)  st->global_env->binding_version++;
+    if (st->builtin_env) st->builtin_env->binding_version++;
+    /* #1866: closures can publish a function-local env to workers just as
+     * surely as a module publishes its namespace.  The captured-env registry
+     * is complete at this still-single-threaded 0->1 transition (the global
+     * env is intentionally absent and was invalidated above). */
+    for (Env *e = st->gc_envs; e; e = e->gc_next) {
         __atomic_store_n(&e->mt_shared, 1, __ATOMIC_RELAXED);
+        e->binding_version++;
+    }
+    pthread_mutex_lock(&st->module_lock);
+    for (size_t i = 0; i < st->module_cache_count; i++)
+        if (st->module_cache[i].env)
+            st->module_cache[i].env->binding_version++;
+    pthread_mutex_unlock(&st->module_lock);
 }
 
 /* #660: exported for the SIGUSR1 observer dump (vm.c) — the dump's

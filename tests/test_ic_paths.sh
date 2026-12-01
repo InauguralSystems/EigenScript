@@ -14,6 +14,8 @@ run_one() {
     fi
 }
 
-run_one "IC census fixture, interpreter" env EIGS_JIT_OFF=1 "$EIGS" "$ROOT/tests/ic_paths/all_paths.eigs"
-run_one "IC census fixture, native/JIT" "$EIGS" "$ROOT/tests/ic_paths/all_paths.eigs"
-run_one "native loop crosses indirect spawn" "$EIGS" "$ROOT/tests/ic_paths/indirect_spawn.eigs"
+failed=0
+run_one "IC census fixture, interpreter" env EIGS_JIT_OFF=1 "$EIGS" "$ROOT/tests/ic_paths/all_paths.eigs" || failed=1
+run_one "IC census fixture, native/JIT" "$EIGS" "$ROOT/tests/ic_paths/all_paths.eigs" || failed=1
+run_one "native loop crosses indirect spawn" "$EIGS" "$ROOT/tests/ic_paths/indirect_spawn.eigs" || failed=1
+exit "$failed"

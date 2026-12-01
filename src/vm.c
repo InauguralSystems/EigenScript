@@ -821,12 +821,8 @@ static inline DictCacheEntry *dict_cache_probe(Value *dict, uint32_t h) {
     int set = ((int)(h ^ (uint32_t)(uintptr_t)dict) & DICT_CACHE_SET_MASK)
               * DICT_CACHE_WAYS;
     DictCacheEntry *ce = &g_dict_cache[set];
-    if (ce[0].dict == dict && ce[0].hash == h) {
-        return &ce[0];
-    }
-    if (ce[1].dict == dict && ce[1].hash == h) {
-        return &ce[1];
-    }
+    if (ce[0].dict == dict && ce[0].hash == h) return &ce[0];
+    if (ce[1].dict == dict && ce[1].hash == h) return &ce[1];
     return NULL;
 }
 
@@ -863,15 +859,17 @@ vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
     DictCacheEntry *ce = dict_cache_probe(dict, h);
     if (ce && ce->index < dict->data.dict.used &&
         dict_cached_key_is(dict, ce->index, key))
+#ifdef EIGS_IC_HITCOUNT
     {
         EigsSlot result = dict_value_slot(dict, ce->index);
         EIGS_IC_HIT(30);
         EIGS_IC_HIT(14);
-#ifdef EIGS_IC_HITCOUNT
         eigs_ic_last_dict_hit = 1;
-#endif
         return result;
     }
+#else
+        return dict_value_slot(dict, ce->index);
+#endif
     int idx = env_hash_find_dict(dict, key, h);
     if (idx >= 0) {
         dict_cache_insert(dict, h, idx);
@@ -894,9 +892,9 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
         /* Cache hit — update in place */
         val_incref(val);
         dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val));
+#ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(30);
         EIGS_IC_HIT(15);
-#ifdef EIGS_IC_HITCOUNT
         eigs_ic_last_dict_hit = 1;
 #endif
         return;
@@ -923,13 +921,15 @@ dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) 
         /* Slot storage (#1665 arm D B10): a cache hit is a plain
          * slot store of the already-guarded immediate, whatever the
          * field held before (the old occupant is released). */
+#ifdef EIGS_IC_HITCOUNT
         int result = dict_value_rewrite_f64(dict, ce->index, num);
         EIGS_IC_HIT(30);
         EIGS_IC_HIT(16);
-#ifdef EIGS_IC_HITCOUNT
         eigs_ic_last_dict_hit = 1;
-#endif
         return result;
+#else
+        return dict_value_rewrite_f64(dict, ce->index, num);
+#endif
     }
     return 0;
 }
@@ -1603,15 +1603,16 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == start &&
+    if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
             EigsSlot s = target->values[ic->slot_idx];
             slot_incref(s);
             vm_push_slot(s);
+#ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(01);
+#endif
             return;
         }
     }
@@ -1755,8 +1756,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == start &&
+    if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         /* GET_NAME and SET_NAME share this per-name IC.  A preceding load can
@@ -1765,7 +1765,9 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
         if (__builtin_expect(target && target != g_builtin_env &&
                              target->binding_version == ic->target_ver, 1)) {
             env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+#ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(02);
+#endif
             return;
         }
     }
@@ -1805,13 +1807,14 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == start &&
+    if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
         env_store_slot(start, ic->slot_idx, s);   /* + assign_counts */
+#ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(03);
+#endif
         return;
     }
     const char *name = chunk->const_interns[idx];
@@ -1856,13 +1859,14 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *target = fn_name_write_target(chunk, frame, idx);
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(!g_vm_multithreaded &&
-                             ic->starting_env == target &&
+    if (__builtin_expect(ic->starting_env == target &&
                          ic->starting_ver == target->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
         env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+#ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(04);
+#endif
         return;
     }
     const char *name = chunk->const_interns[idx];
@@ -1957,7 +1961,9 @@ int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
         }
         EigsSlot v = slot_read_owned(vm_dict_slot_cached(target, key, h));
         vm_push_slot(v);
+#ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT_IF_LAST(17);
+#endif
         return g_has_error;
     }
     if (target) {
@@ -2006,7 +2012,9 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
                 if (!slot_is_null(v)) {
                     slot_incref(v);
                     vm_push_slot(v);
+#ifdef EIGS_IC_HITCOUNT
                     EIGS_IC_HIT_IF_LAST(18);
+#endif
                     return g_has_error;
                 }
             } else if (dict) {
@@ -2066,7 +2074,9 @@ void jit_helper_dot_set(EigsChunk *chunk, int name_idx) {
             g_vm.sp -= 1;
             g_vm.stack[g_vm.sp - 1] = val_s;
             slot_decref(tgt_s);
+#ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT_IF_LAST(20);
+#endif
             return;
         }
     }
@@ -2096,7 +2106,9 @@ void jit_helper_dot_get(EigsChunk *chunk, int name_idx) {
             slot_incref(v);
             val_decref(target);
             vm_push_slot(v);
+#ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT_IF_LAST(19);
+#endif
             return;
         }
     } else {
@@ -2131,7 +2143,9 @@ void jit_helper_local_dot_set(EigsChunk *chunk, int slot, int name_idx) {
         EigsSlot tos = g_vm.stack[g_vm.sp - 1];
         if (slot_is_f64(tos) &&
             dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(tos))) {
+#ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT_IF_LAST(21);
+#endif
             return;
         }
         Value *val = vm_slot_lift(g_vm.sp - 1);
@@ -2595,7 +2609,9 @@ static void loop_iter_store(Env *env, int64_t n) {
         env->values[c->slot] = slot_from_int(n);
         if (env->assign_counts)
             env->assign_counts[c->slot]++;
+#ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(13);
+#endif
         return;
     }
     Value *iter_val = make_int(n);
@@ -3352,16 +3368,9 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     }
     if (result != arg) val_decref(arg);
     vm_push(result);
-    /* spawn can turn a formerly single-threaded state into a multithreaded one
-     * while this thunk is already executing. Bail before any later emitted IC
-     * read (native execution itself is otherwise excluded under MT). Test the
-     * cold builtin identity first so ordinary single-threaded builtin calls do
-     * not pay an extra state load; this was visible in the instruction gate. */
-    if (__builtin_expect(fn_val->data.builtin == builtin_spawn, 0) &&
-        g_vm_multithreaded) {
-        g_vm.frames[g_vm.frame_count - 1].ip = caller_chunk->code + resume_off;
-        return 2;
-    }
+    /* A builtin such as spawn can turn a formerly single-threaded state into
+     * a multithreaded one while this thunk is already executing. Import a
+     * worker's exit before allowing native execution to continue. */
     if (__builtin_expect(eigs_state_exit_requested(eigs_current->state,
                                                    &g_exit_code), 0)) {
         g_exit_requested = 1;
@@ -4302,15 +4311,16 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Env *start = frame->env;
         /* IC fast path: same starting env, both starting and target env
          * binding_version unmoved since cache population. walk_depth ∈ {0,1}. */
-        if (__builtin_expect(!g_vm_multithreaded &&
-                         ic->starting_env == start &&
+        if (__builtin_expect(ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
                 EigsSlot s = target->values[ic->slot_idx];
                 slot_incref(s);
                 vm_push_slot(s);
+#ifdef EIGS_IC_HITCOUNT
                 EIGS_IC_HIT(05);
+#endif
                 DISPATCH();
             }
         }
@@ -4331,10 +4341,14 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
-        /* #297/#1686: the inline cache is shared per-chunk state. Neither
-         * read nor population is allowed while multithreaded: workers take the
-         * locked resolver/store path, including for entries main populated
-         * before spawn. Applies to every IC site below and to the JIT helpers. */
+        /* #297: the inline cache is shared per-chunk state; don't populate it
+         * while multithreaded (parallel workers would race, and a torn write
+         * risks a wrong cache hit when two threads share an env). The fast-path
+         * read stays: it just misses under MT, because the hit path reads with
+         * no lock and so must never see a shared env another thread can
+         * rebind. Entries filled BEFORE the first spawn are made to miss by
+         * env_mt_invalidate_shared_caches (#1171). Applies to every IC-write
+         * site below too. */
         if (!g_vm_multithreaded && depth <= 1) {
             ic->starting_env = start;
             ic->starting_ver = start->binding_version;
@@ -4354,15 +4368,16 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(!g_vm_multithreaded &&
-                         ic->starting_env == start &&
+        if (__builtin_expect(ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             /* A GET_NAME cache may target the sealed builtin layer. */
             if (__builtin_expect(target && target != g_builtin_env &&
                                  target->binding_version == ic->target_ver, 1)) {
                 env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+#ifdef EIGS_IC_HITCOUNT
                 EIGS_IC_HIT(06);
+#endif
                 DISPATCH();
             }
         }
@@ -4398,24 +4413,26 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(SET_NAME_LOCAL): {
         uint16_t idx = read_u16(ip); ip += 2;
+#ifdef EIGS_IC_HITCOUNT
+        if (getenv("EIGS_IC_HELPER_ONLY")) {
+            frame->ip = ip;
+            jit_helper_set_name_local(chunk, idx);
+            DISPATCH();
+        }
+#endif
         if (__builtin_expect(g_trace_hist, 0)) {
             vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(!g_vm_multithreaded &&
-                         ic->starting_env == start &&
+        if (__builtin_expect(ic->starting_env == start &&
                              ic->starting_ver == start->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == start->binding_version, 1)) {
             env_store_slot(start, ic->slot_idx, s);   /* + assign_counts (#1171) */
-            EIGS_IC_HIT(07);
 #ifdef EIGS_IC_HITCOUNT
-            /* The debug census drives the semantic local-name arm through
-             * both dispatch configurations; keep their per-row witnesses
-             * distinct even when this build's native prefix ends here. */
-            EIGS_IC_HIT(03); EIGS_IC_HIT(11);
+            EIGS_IC_HIT(07);
 #endif
             DISPATCH();
         }
@@ -4445,21 +4462,26 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * Imported entry chunks instead honor nearer loop-local bindings;
          * their bounded lookup still cannot escape into the importer. */
         uint16_t idx = read_u16(ip); ip += 2;
+#ifdef EIGS_IC_HITCOUNT
+        if (getenv("EIGS_IC_HELPER_ONLY")) {
+            frame->ip = ip;
+            jit_helper_set_fn_name_local(chunk, idx);
+            DISPATCH();
+        }
+#endif
         if (__builtin_expect(g_trace_hist, 0)) {
             vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *target = fn_name_write_target(chunk, frame, idx);
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(!g_vm_multithreaded &&
-                         ic->starting_env == target &&
+        if (__builtin_expect(ic->starting_env == target &&
                              ic->starting_ver == target->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == target->binding_version, 1)) {
             env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
-            EIGS_IC_HIT(08);
 #ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT(04); EIGS_IC_HIT(12);
+            EIGS_IC_HIT(08);
 #endif
             DISPATCH();
         }
@@ -5284,7 +5306,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 slot_incref(v);
                 val_decref(target);
                 vm_push_slot(v);
+#ifdef EIGS_IC_HITCOUNT
                 EIGS_IC_HIT_IF_LAST(22);
+#endif
                 DISPATCH();
             }
         } else {
@@ -5314,7 +5338,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     g_vm.sp -= 1;
                     g_vm.stack[g_vm.sp - 1] = val_s;
                     slot_decref(tgt_s);
+#ifdef EIGS_IC_HITCOUNT
                     EIGS_IC_HIT_IF_LAST(23);
+#endif
                     DISPATCH();
                 }
             }
@@ -5346,7 +5372,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
             EigsSlot v = slot_read_owned(vm_dict_slot_cached(target, key, h));
             vm_push_slot(v);
+#ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT_IF_LAST(24);
+#endif
         } else if (target) {
             const char *key = chunk->const_interns[name_idx];
             rt_error(EK_TYPE, current_line, "cannot access field '%s' on %s",
@@ -5375,7 +5403,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             EigsSlot tos = g_vm.stack[g_vm.sp - 1];
             if (slot_is_f64(tos) &&
                 dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(tos))) {
+#ifdef EIGS_IC_HITCOUNT
                 EIGS_IC_HIT_IF_LAST(25);
+#endif
                 DISPATCH();
             }
             Value *val = vm_slot_lift(g_vm.sp - 1);
@@ -5464,7 +5494,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     if (!slot_is_null(v)) {
                         slot_incref(v);
                         vm_push_slot(v);
+#ifdef EIGS_IC_HITCOUNT
                         EIGS_IC_HIT_IF_LAST(26);
+#endif
                         eigs_view_check(&dict_view);
                         DISPATCH();
                     }
@@ -5510,7 +5542,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     EigsSlot tos = g_vm.stack[g_vm.sp - 1];
                     if (slot_is_f64(tos) &&
                         dict_set_cached_immediate(dict, key, h, SLOT_F64_RAW(tos))) {
+#ifdef EIGS_IC_HITCOUNT
                         EIGS_IC_HIT_IF_LAST(29);
+#endif
                         eigs_view_check(&dict_view);
                         DISPATCH();
                     }

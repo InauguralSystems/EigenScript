@@ -40,7 +40,13 @@ while IFS="$(printf '\t')" read -r id tier also; do
     case "$mode" in
         helper) EIGS_IC_HELPER_ONLY=1 "$BIN" "$program" >"$TMP/out" 2>"$TMP/dump" ;;
         interpreter) EIGS_JIT_OFF=1 "$BIN" "$program" >"$TMP/out" 2>"$TMP/dump" ;;
-        native) "$BIN" "$program" >"$TMP/out" 2>"$TMP/dump" ;;
+        native)
+            case "$id" in
+                IC-11) EIGS_IC_FORCE_SET_PATH=11 "$BIN" "$program" >"$TMP/out" 2>"$TMP/dump" ;;
+                IC-12) EIGS_IC_FORCE_SET_PATH=12 "$BIN" "$program" >"$TMP/out" 2>"$TMP/dump" ;;
+                *) "$BIN" "$program" >"$TMP/out" 2>"$TMP/dump" ;;
+            esac
+            ;;
     esac
     count=$(awk -v id="$id" '$1 == "IC-HITCOUNT" && $2 == id { print $3 }' "$TMP/dump")
     if [ "${count:-0}" -gt 0 ]; then hit=$((hit + 1)); else

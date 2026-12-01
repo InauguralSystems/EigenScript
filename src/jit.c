@@ -2984,20 +2984,17 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t idx = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
             EnvIC *ic = &chunk->env_ic[idx];
+#ifdef EIGS_IC_HITCOUNT
             uint8_t *slow_p[5];
+#else
+            uint8_t *slow_p[4];
+#endif
             int slow_n = 0;
 #ifdef EIGS_IC_HITCOUNT
             if (getenv("EIGS_IC_HELPER_ONLY")) {
                 w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
             }
 #endif
-            /* A builtin which runs user code (eval, callbacks, etc.) can
-             * indirectly spawn after this thunk was entered.  Do not touch
-             * the shared IC in that window.  The ordinary single-threaded
-             * path is one cold global load/branch and remains fully inline. */
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&g_vm_multithreaded);
-            w = emit_cmpb_imm8_disp32_rax(w, 0, 0);
-            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             w = emit_mov_disp32_r15_to_rdx(w, (int32_t)offsetof(CallFrame, env));
             w = emit_movabs_rax(w, (uint64_t)(uintptr_t)ic);
             w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env));
@@ -3060,6 +3057,18 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             i += 3;
         } else if (op == OP_SET_NAME || op == OP_SET_NAME_LOCAL ||
                    op == OP_SET_FN_NAME_LOCAL) {
+#ifdef EIGS_IC_HITCOUNT
+            /* The production compiler currently emits the LOCAL variants
+             * only behind bytecodes that terminate the admitted JIT prefix.
+             * Route an equivalent module-scope SET_NAME through each emitted
+             * arm so the proof build executes, rather than merely generates,
+             * those two machine-code paths. */
+            const char *force_set_path = getenv("EIGS_IC_FORCE_SET_PATH");
+            if (op == OP_SET_NAME && force_set_path) {
+                if (strcmp(force_set_path, "11") == 0) op = OP_SET_NAME_LOCAL;
+                if (strcmp(force_set_path, "12") == 0) op = OP_SET_FN_NAME_LOCAL;
+            }
+#endif
             /* Stage 5b: inline EnvIC SET fast path; helper on any guard
              * failure. Replicates the helpers' IC-hit branch:
              *
@@ -3091,7 +3100,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 ? (int)offsetof(CallFrame, fn_env)
                 : (int)offsetof(CallFrame, env);
             EnvIC *ic = &chunk->env_ic[sidx];
+#ifdef EIGS_IC_HITCOUNT
+            uint8_t *slow_p[8];
+#else
             uint8_t *slow_p[7];
+#endif
             int slow_n = 0;
 #ifdef EIGS_IC_HITCOUNT
             if (getenv("EIGS_IC_HELPER_ONLY")) {

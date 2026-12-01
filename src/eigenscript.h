@@ -2088,7 +2088,6 @@ void env_global_shared_unlock(void);
 /* #1161: mark an env as reachable from more than one thread (see Env::mt_shared).
  * Called from eigs_module_ns_attach — the one place a module namespace is born. */
 void env_mark_shared(Env *e);
-void env_mt_promote_captured(EigsState *st);
 void env_set(Env *env, const char *name, Value *val);
 Value* env_get(Env *env, const char *name);
 /* #1869: a COUNTED read for paths reachable while multithreaded. The value is
@@ -2143,6 +2142,9 @@ Env *env_resolve_chain(Env *start, const char *name, uint32_t h,
  * it between the load and the reference. */
 Env *env_resolve_chain_ref(Env *start, const char *name, uint32_t h,
                            int *out_slot, int *out_depth, EigsSlot *out_val);
+/* #1171: on the 0->1 multithreaded transition, invalidate every inline-cache
+ * entry aimed at one of the state's shared envs (see eigenscript.c). */
+void env_mt_invalidate_shared_caches(EigsState *st);
 void dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val);
 /* #1057 module namespaces. `import M` binds a dict that is a LIVE VIEW of the
  * module's top-level Env: `M.x` reads the module's CURRENT binding and
@@ -2268,10 +2270,6 @@ int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out);
 /* ---- Registration ---- */
 
 void register_builtins(Env *env);
-
-/* #1686: proof counters for the inline-cache census.  This surface is
- * deliberately absent from ordinary binaries (including release and the
- * default CI builds). */
 #ifdef EIGS_IC_HITCOUNT
 enum EigsIcHitPath {
     EIGS_IC_01, EIGS_IC_02, EIGS_IC_03, EIGS_IC_04, EIGS_IC_05,
@@ -2287,9 +2285,6 @@ extern __thread int eigs_ic_last_dict_hit;
 void eigs_ic_hitcount_dump(void);
 #define EIGS_IC_HIT(path) (eigs_ic_hitcount[EIGS_IC_##path]++)
 #define EIGS_IC_HIT_IF_LAST(path) do { if (eigs_ic_last_dict_hit) EIGS_IC_HIT(path); } while (0)
-#else
-#define EIGS_IC_HIT(path) ((void)0)
-#define EIGS_IC_HIT_IF_LAST(path) ((void)0)
 #endif
 /* #1388: the ONE constructor of a runtime's global scope: a root env with
  * the builtins registered, plus the state's sealed builtin layer (see
