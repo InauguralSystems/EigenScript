@@ -2985,7 +2985,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                                       ((uint16_t)chunk->code[i + 2] << 8));
             EnvIC *ic = &chunk->env_ic[idx];
 #ifdef EIGS_IC_HITCOUNT
-            uint8_t *slow_p[5];
+            uint8_t *slow_p[6];
 #else
             uint8_t *slow_p[4];
 #endif

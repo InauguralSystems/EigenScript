@@ -2,11 +2,14 @@
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 EIGS=${EIGS:-"$ROOT/src/eigenscript"}
+. "$ROOT/tests/lsan_classify.sh"
 
 run_one() {
     label=$1; shift
     out=$("$@" 2>&1); rc=$?
-    if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^true$'; then
+    lsan_classify "$out"
+    san=$?
+    if [ "$san" -eq 2 ] && [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^true$'; then
         printf 'PASS: %s\n' "$label"
     else
         printf 'FAIL: %s (rc=%s)\n%s\n' "$label" "$rc" "$out"
