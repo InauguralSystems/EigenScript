@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Compiler-enumerated census of floating-to-integer conversions (#1763)."""
+from __future__ import annotations
+
+import argparse, json, math, os, re, shlex, subprocess, sys, tempfile
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs/design/float-int-census.md"
+ROUND_CALLS = {"lrint", "llrint", "lround", "llround"}
+INT_WORDS = re.compile(r"\b(?:char|short|int|long|_Bool|size_t|ssize_t|u?int(?:8|16|32|64)_t)\b")
+
+def make_value(name: str) -> str:
+    p = subprocess.run(["make", "--no-print-directory", f"print-{name}"], cwd=ROOT,
+                       text=True, capture_output=True)
+    if p.returncode: raise RuntimeError(p.stderr.strip() or f"make print-{name} failed")
+    return p.stdout.strip()
+
+def sources() -> list[Path]:
+    # The Makefile is authoritative.  Include its CLI/embedding diagnostic TUs too;
+    # this is deliberately not a hand-maintained filename list.
+    names = set()
+    for var in ("SOURCES", "HOSTED_SOURCES", "SERVER_DB_SOURCES", "LSP_SOURCES", "DAP_SOURCES"):
+        names.update(x for x in make_value(var).split() if re.fullmatch(r"src/[^/]+\.c", x))
+    for p in (ROOT / "src").glob("*.c"):
+        names.add(p.relative_to(ROOT).as_posix())
+    return [ROOT / n for n in sorted(names)]
+
+def flags_for(path: Path) -> list[str]:
+    flags = make_value("FLAGS_server-db" if path.name in {"ext_http.c","ext_net.c","ext_db.c"} else "FLAGS_release")
+    # Diagnostic policy is immaterial to an AST and can reject optional TUs.
+    out = [x for x in shlex.split(flags) if not x.startswith("-Werror")]
+    version = (ROOT / "VERSION").read_text().strip()
+    return [f'-DEIGENSCRIPT_VERSION="{version}"' if x.startswith("-DEIGENSCRIPT_VERSION=") else x for x in out]
+
+def location(node, tu, fallback_file=None):
+    loc = node.get("loc") or node.get("range", {}).get("begin", {})
+    if "expansionLoc" in loc: loc = loc["expansionLoc"]
+    file = loc.get("file", str(fallback_file or tu))
+    if not os.path.isabs(file): file = str(ROOT / file)
+    line = loc.get("line")
+    if line is None and "offset" in loc and Path(file).exists():
+        data = Path(file).read_bytes()
+        line = data.count(b"\n", 0, loc["offset"]) + 1
+    return Path(file), line, loc.get("col", 0)
+
+def callee(node):
+    if node.get("kind") == "DeclRefExpr": return node.get("referencedDecl", {}).get("name")
+    for child in node.get("inner", []):
+        found = callee(child)
+        if found: return found
+
+def representable_constant(cast):
+    """True only for a literal Clang has exposed and which fits the target."""
+    children = cast.get("inner", [])
+    if not children: return False
+    n = children[0]
+    while n.get("kind") in ("ParenExpr", "ImplicitCastExpr", "ConstantExpr") and n.get("inner"):
+        n = n["inner"][0]
+    if n.get("kind") != "FloatingLiteral": return False
+    try: value = float(n["value"])
+    except (KeyError, ValueError): return False
+    if not math.isfinite(value) or value != math.trunc(value): return False
+    ty = cast.get("type", {}).get("qualType", "")
+    bits = 8 if "char" in ty else 16 if "short" in ty else 64 if "long" in ty or "64" in ty else 32
+    unsigned = "unsigned" in ty or ty.startswith("u") or "size_t" in ty
+    lo, hi = (0, 2**bits-1) if unsigned else (-2**(bits-1), 2**(bits-1)-1)
+    return lo <= value <= hi
+
+def census(srcs=None, restrict_to_src=True):
+    found = {}
+    units = 0
+    generated = None
+    overlay_flags = []
+    missing_lsp = ROOT / "src/lsp_stdlib_index.h"
+    if not missing_lsp.exists() and any(Path(x).name == "eigenlsp.c" for x in (srcs or sources())):
+        generated = tempfile.TemporaryDirectory()
+        header = Path(generated.name) / "lsp_stdlib_index.h"
+        subprocess.run(["bash", "tools/gen_lsp_stdlib_index.sh", str(header)], cwd=ROOT,
+                       check=True, capture_output=True, text=True)
+        overlay = Path(generated.name) / "overlay.json"
+        overlay.write_text(json.dumps({"version": 0, "roots": [{"type": "file",
+            "name": str(missing_lsp), "external-contents": str(header)}]}))
+        overlay_flags = ["-ivfsoverlay", str(overlay)]
+    for tu in srcs or sources():
+        cmd = [os.environ.get("CLANG", "clang"), *flags_for(tu), *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
+        # communicate() drains both pipes, including the pathological diagnostic plant.
+        p = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+        if p.returncode:
+            raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
+        units += 1
+        tree = json.loads(p.stdout)
+        def walk(n, function="<file>", parent=None, context_file=None):
+            nonlocal found
+            explicit_loc = n.get("loc", {})
+            if n.get("kind") == "FunctionDecl":
+                function = n.get("name", "<anonymous>")
+                # Clang's JSON elides the header filename but leaves includedFrom.
+                # A declaration without includedFrom belongs to the main TU.
+                context_file = None if "includedFrom" in explicit_loc else Path(explicit_loc.get("file", tu))
+            kind = n.get("kind", "")
+            is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
+            compute_ty = n.get("computeResultType", n.get("computeLHSType", {})).get("qualType", "").lower()
+            result_ty = n.get("type",{}).get("qualType", "").lower()
+            is_compound = kind == "CompoundAssignOperator" and INT_WORDS.search(result_ty) and not any(x in result_ty for x in ("float", "double")) and \
+                any(word in compute_ty for word in ("float", "double"))
+            is_round = kind == "CallExpr" and callee(n) in ROUND_CALLS
+            if is_cast or is_compound or is_round:
+                path, line, col = location(n, tu, context_file or Path("/__clang_header__"))
+                try: rel = path.resolve().relative_to(ROOT).as_posix()
+                except ValueError: rel = ""
+                if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.c", rel)):
+                    src_ty = "floating computation"
+                    dst_ty = n.get("type",{}).get("qualType", "integer")
+                    children = n.get("inner", [])
+                    if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
+                    tag = "round-call" if is_round else "compound" if is_compound else "cast"
+                    key = (rel, line, col, tag)
+                    found[key] = dict(file=rel, line=line, col=col, function=function,
+                                      source=src_ty, destination=dst_ty, kind=tag)
+            for c in n.get("inner", []): walk(c, function, n, context_file)
+        walk(tree)
+    if generated: generated.cleanup()
+    return units, [found[k] for k in sorted(found)]
+
+def doc_rows():
+    rows=[]
+    if not DOC.exists(): return rows
+    for line in DOC.read_text().splitlines():
+        if re.match(r"^\| `src/", line):
+            cells=[x.strip() for x in line.strip().strip("|").split("|")]
+            rows.append(cells)
+    return rows
+
+def check_doc(sites):
+    rows=doc_rows()
+    actual=Counter((s["file"],str(s["line"])) for s in sites)
+    documented=Counter()
+    for r in rows:
+        m=re.fullmatch(r"`([^`:]+(?:/[^`:]+)*):(\d+)`", r[0])
+        if m: documented[(m.group(1),m.group(2))] += 1
+    if len(rows)!=len(sites) or documented!=actual:
+        print(f"float-int-census: FAIL: table rows={len(rows)} sites={len(sites)} missing={list((actual-documented).elements())} stale={list((documented-actual).elements())}", file=sys.stderr)
+        return False
+    return True
+
+def selftest():
+    with tempfile.TemporaryDirectory() as d:
+        p=Path(d)/"plant.c"
+        base="double f(void); int g(void){return 0;}\n"
+        cases=[("explicit", "double f(void); int g(void){return (int)f();}\n", 1),
+               ("implicit", "double f(void); int g(void){int n=f();return n;}\n", 1),
+               ("float compound", "float f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
+               ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
+               ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
+               ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1)]
+        # Use the same compiler invocation code and therefore the guard-required flags.
+        old_sources, old_flags=sources, flags_for
+        try:
+            globals()["sources"]=lambda:[p]
+            globals()["flags_for"]=lambda _: shlex.split("-Werror=switch -Werror=comment -Werror=misleading-indentation")
+            for name,text,want in cases:
+                p.write_text(text); _, got=census([p], restrict_to_src=False)
+                if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
+                print(f"PASS: {name} plant counted")
+            # Regression for pipe deadlock: warnings are deliberately numerous.
+            p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
+            globals()["flags_for"]=lambda _: ["-Wno-error=cpp","-Werror=switch","-Werror=comment","-Werror=misleading-indentation"]
+            census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
+        finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
+    print("float-int-census-selftest: 7 passed")
+
+def main():
+    ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
+    a=ap.parse_args()
+    if a.selftest: selftest(); return
+    units,sites=census(); print(f"units={units} sites={len(sites)}")
+    if a.check and not check_doc(sites): raise SystemExit(1)
+if __name__ == "__main__": main()
