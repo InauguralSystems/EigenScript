@@ -763,10 +763,10 @@ static inline DictCacheEntry *dict_cache_probe(Value *dict, uint32_t h) {
               * DICT_CACHE_WAYS;
     DictCacheEntry *ce = &g_dict_cache[set];
     if (ce[0].dict == dict && ce[0].hash == h) {
-        DictCacheEntry *hit = &ce[0]; EIGS_IC_HIT(30); return hit;
+        return &ce[0];
     }
     if (ce[1].dict == dict && ce[1].hash == h) {
-        DictCacheEntry *hit = &ce[1]; EIGS_IC_HIT(30); return hit;
+        return &ce[1];
     }
     return NULL;
 }
@@ -777,7 +777,6 @@ static inline void dict_cache_insert(Value *dict, uint32_t h, int idx) {
     DictCacheEntry *ce = &g_dict_cache[set];
     ce[0] = ce[1];               /* previous insert survives in way0 */
     ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx;
-    EIGS_IC_HIT(31);
 }
 
 /* #2146: a cached index may now name a removal TOMBSTONE (keys[idx] == NULL,
@@ -807,6 +806,7 @@ vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
         dict_cached_key_is(dict, ce->index, key))
     {
         EigsSlot result = dict_value_slot(dict, ce->index);
+        EIGS_IC_HIT(30);
         EIGS_IC_HIT(14);
 #ifdef EIGS_IC_HITCOUNT
         eigs_ic_last_dict_hit = 1;
@@ -835,6 +835,7 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
         /* Cache hit — update in place */
         val_incref(val);
         dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val));
+        EIGS_IC_HIT(30);
         EIGS_IC_HIT(15);
 #ifdef EIGS_IC_HITCOUNT
         eigs_ic_last_dict_hit = 1;
@@ -864,6 +865,7 @@ dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) 
          * slot store of the already-guarded immediate, whatever the
          * field held before (the old occupant is released). */
         int result = dict_value_rewrite_f64(dict, ce->index, num);
+        EIGS_IC_HIT(30);
         EIGS_IC_HIT(16);
 #ifdef EIGS_IC_HITCOUNT
         eigs_ic_last_dict_hit = 1;

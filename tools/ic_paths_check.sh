@@ -16,7 +16,7 @@ cd "$ROOT"
   git grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)|g_layout\.(off_dcache_(dict|hash|index)|dcache_mask|dcache_ways|g_dict_cache_tpoff|sizeof_dcache_entry)' -- src/jit.c
 } | sed 's/:[0-9][0-9]*:/:/' >"$A"
 sed -n '/^<!-- IC-POPULATION-BEGIN -->$/,/^<!-- IC-POPULATION-END -->$/p' "$DOC" |
-  sed '1d;$d;s/^    //;s/ | IC-[0-9][0-9]*\(,IC-[0-9][0-9]*\)*$//' >"$E"
+  sed '1d;$d;s/^    //;s/ | IC-[0-9][0-9]*\(,IC-[0-9][0-9]*\)*$//;s/ | EXCLUDED (miss-path insertion)$//' >"$E"
 if ! cmp -s "$A" "$E"; then
   echo "inline-cache population changed; update the table and its path-id mapping" >&2
   diff -u "$E" "$A" || true
@@ -33,7 +33,9 @@ if ! cmp -s "$E" "$IDS"; then
   diff -u "$E" "$IDS" || true
   exit 1
 fi
-hits=$(wc -l <"$A" | tr -d ' ')
+excluded=$(sed -n '/^<!-- IC-POPULATION-BEGIN -->$/,/^<!-- IC-POPULATION-END -->$/p' "$DOC" | grep -c ' | EXCLUDED (miss-path insertion)$' || true)
+examined=$(wc -l <"$A" | tr -d ' ')
+hits=$((examined - excluded))
 rows=$(wc -l <"$E" | tr -d ' ')
 [ "$hits" -gt 0 ] || { echo 'examined == 0' >&2; exit 1; }
-printf 'examined=%s hits=%s paths=%s\n' "$hits" "$hits" "$rows"
+printf 'examined=%s hits=%s paths=%s excluded=%s\n' "$examined" "$hits" "$rows" "$excluded"

@@ -1,0 +1,15 @@
+# Compile f without executing its GET_NAME, then take that edge once.  Under
+# EIGS_IC_HELPER_ONLY the first helper call is necessarily a cache miss.
+miss_witness is 7.0
+define f(take) as:
+    local k is 0.0
+    loop while k < 80.0:
+        k is k + 1.0
+    if take:
+        return miss_witness
+    return 0.0
+local n is 0.0
+loop while n < 80.0:
+    local ignored is f of false
+    n is n + 1.0
+print of ((f of true) == 7.0)

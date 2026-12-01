@@ -2280,7 +2280,7 @@ enum EigsIcHitPath {
     EIGS_IC_16, EIGS_IC_17, EIGS_IC_18, EIGS_IC_19, EIGS_IC_20,
     EIGS_IC_21, EIGS_IC_22, EIGS_IC_23, EIGS_IC_24, EIGS_IC_25,
     EIGS_IC_26, EIGS_IC_27, EIGS_IC_28, EIGS_IC_29, EIGS_IC_30,
-    EIGS_IC_31, EIGS_IC_PATH_COUNT
+    EIGS_IC_PATH_COUNT
 };
 extern unsigned long long eigs_ic_hitcount[EIGS_IC_PATH_COUNT];
 extern __thread int eigs_ic_last_dict_hit;

@@ -2640,278 +2640,278 @@ vm.c:222 obs_dump_value VAL_FLOAT CASE i
 vm.c:223 obs_dump_value VAL_I64_RAW RAW i
 vm.c:223 obs_dump_value VAL_INT CASE i
 vm.c:331 obs_dump_scope eigs_num_text FORMAT i
-vm.c:866 dict_set_cached_immediate dict_value_rewrite_f64 PRODUCE c
-vm.c:950 slot_bridge_unwrap slot_is_f64 TEST a
-vm.c:952 slot_bridge_unwrap SLOT_F64_RAW RAW b
-vm.c:952 slot_bridge_unwrap make_float PRODUCE c
-vm.c:961 slot_bridge_unwrap slot_is_smi TEST a
-vm.c:997 vm_slot_lift SLOT_F64_RAW RAW b
-vm.c:997 vm_slot_lift make_float PRODUCE c
-vm.c:997 vm_slot_lift slot_is_f64 TEST a
-vm.c:1002 vm_slot_lift slot_is_smi TEST a
-vm.c:1034 slot_truthy SLOT_F64_RAW RAW b
-vm.c:1034 slot_truthy slot_is_f64 TEST a
-vm.c:1038 slot_truthy slot_is_smi TEST a
-vm.c:1038 slot_truthy slot_smi_val RAW b
-vm.c:1054 vm_int_arith slot_from_int PRODUCE c
-vm.c:1062 vm_bit_operand slot_int_value READ b
-vm.c:1063 vm_bit_operand num_to_i64_exact READ b
-vm.c:1063 vm_bit_operand slot_f64_value READ b
-vm.c:1071 vm_number_compare slot_int_value READ b
-vm.c:1071 vm_number_compare slot_int_value READ b
-vm.c:1073 vm_number_compare slot_f64_value READ b
-vm.c:1074 vm_number_compare slot_f64_value READ b
-vm.c:1097 generic_equality slot_int_value READ b
-vm.c:1097 generic_equality slot_int_value READ b
-vm.c:1098 generic_equality slot_f64_value READ b
-vm.c:1098 generic_equality slot_f64_value READ b
-vm.c:1126 ordered_comparison slot_int_value READ b
-vm.c:1126 ordered_comparison slot_int_value READ b
-vm.c:1127 ordered_comparison slot_f64_value READ b
-vm.c:1127 ordered_comparison slot_f64_value READ b
-vm.c:1184 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1185 eigs_op_binary slot_from_int PRODUCE c
+vm.c:867 dict_set_cached_immediate dict_value_rewrite_f64 PRODUCE c
+vm.c:952 slot_bridge_unwrap slot_is_f64 TEST a
+vm.c:954 slot_bridge_unwrap SLOT_F64_RAW RAW b
+vm.c:954 slot_bridge_unwrap make_float PRODUCE c
+vm.c:963 slot_bridge_unwrap slot_is_smi TEST a
+vm.c:999 vm_slot_lift SLOT_F64_RAW RAW b
+vm.c:999 vm_slot_lift make_float PRODUCE c
+vm.c:999 vm_slot_lift slot_is_f64 TEST a
+vm.c:1004 vm_slot_lift slot_is_smi TEST a
+vm.c:1036 slot_truthy SLOT_F64_RAW RAW b
+vm.c:1036 slot_truthy slot_is_f64 TEST a
+vm.c:1040 slot_truthy slot_is_smi TEST a
+vm.c:1040 slot_truthy slot_smi_val RAW b
+vm.c:1056 vm_int_arith slot_from_int PRODUCE c
+vm.c:1064 vm_bit_operand slot_int_value READ b
+vm.c:1065 vm_bit_operand num_to_i64_exact READ b
+vm.c:1065 vm_bit_operand slot_f64_value READ b
+vm.c:1073 vm_number_compare slot_int_value READ b
+vm.c:1073 vm_number_compare slot_int_value READ b
+vm.c:1075 vm_number_compare slot_f64_value READ b
+vm.c:1076 vm_number_compare slot_f64_value READ b
+vm.c:1099 generic_equality slot_int_value READ b
+vm.c:1099 generic_equality slot_int_value READ b
+vm.c:1100 generic_equality slot_f64_value READ b
+vm.c:1100 generic_equality slot_f64_value READ b
+vm.c:1128 ordered_comparison slot_int_value READ b
+vm.c:1128 ordered_comparison slot_int_value READ b
+vm.c:1129 ordered_comparison slot_f64_value READ b
+vm.c:1129 ordered_comparison slot_f64_value READ b
 vm.c:1186 eigs_op_binary slot_from_int PRODUCE c
 vm.c:1187 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1195 eigs_op_binary slot_f64_value READ b
-vm.c:1217 eigs_op_binary slot_int_value READ b
-vm.c:1217 eigs_op_binary slot_int_value READ b
-vm.c:1218 eigs_op_binary slot_f64_value READ b
-vm.c:1218 eigs_op_binary slot_f64_value READ b
-vm.c:1238 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1239 eigs_op_binary slot_from_f64 PRODUCE c
-vm.c:1248 eigs_op_binary eigs_math_result GUARD c
-vm.c:1250 eigs_op_binary slot_from_f64 PRODUCE c
-vm.c:1254 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1255 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1258 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1268 eigs_op_binary eigs_math_result GUARD c
-vm.c:1268 eigs_op_binary slot_from_f64 PRODUCE c
-vm.c:1272 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1275 eigs_op_binary slot_from_int PRODUCE c
-vm.c:1278 eigs_op_binary eigs_math_result GUARD c
-vm.c:1278 eigs_op_binary slot_from_f64 PRODUCE c
-vm.c:1281 eigs_op_binary eigs_math_result GUARD c
-vm.c:1283 eigs_op_binary slot_from_f64 PRODUCE c
-vm.c:1297 eigs_op_unary slot_from_int PRODUCE c
-vm.c:1300 eigs_op_unary slot_f64_value READ b
-vm.c:1306 eigs_op_unary eigs_math_result GUARD c
-vm.c:1306 eigs_op_unary slot_f64_value READ b
-vm.c:1306 eigs_op_unary slot_from_f64 PRODUCE c
-vm.c:1308 eigs_op_unary slot_int_value READ b
-vm.c:1310 eigs_op_unary slot_from_int PRODUCE c
-vm.c:1313 eigs_op_unary slot_from_f64 PRODUCE c
-vm.c:1320 vm_iter_index slot_int_value READ b
-vm.c:1326 vm_iter_index slot_f64_value READ b
-vm.c:1337 vm_iter_limit slot_int_value READ b
-vm.c:1385 make_iter_state make_int PRODUCE c
-vm.c:1398 make_iter_state make_int PRODUCE c
-vm.c:1637 vm_store_local_slot slot_is_f64 TEST a
-vm.c:1641 vm_store_local_slot VAL_FLOAT TEST a
-vm.c:1643 vm_store_local_slot SLOT_F64_RAW RAW b
-vm.c:1643 vm_store_local_slot VAL_F64_RAW WRITE c
-vm.c:1836 jit_helper_local_idx_get buffer_read_f64 READ b
-vm.c:1836 jit_helper_local_idx_get slot_from_f64 PRODUCE c
-vm.c:1999 jit_helper_dot_set slot_is_f64 TEST a
-vm.c:2002 jit_helper_dot_set SLOT_F64_RAW RAW b
-vm.c:2071 jit_helper_local_dot_set slot_is_f64 TEST a
-vm.c:2072 jit_helper_local_dot_set SLOT_F64_RAW RAW b
-vm.c:2119 obs_slot_observable slot_is_f64 TEST i
-vm.c:2269 jit_helper_iter_next buffer_read_f64 READ b
-vm.c:2269 jit_helper_iter_next slot_from_f64 PRODUCE c
-vm.c:2277 jit_helper_iter_next slot_is_smi TEST a
-vm.c:2280 jit_helper_iter_next list_set_int PRODUCE c
-vm.c:2336 vm_leaf_accessor_exec/OP_CONST VAL_F64_RAW RAW b
-vm.c:2336 vm_leaf_accessor_exec/OP_CONST slot_from_f64 PRODUCE c
-vm.c:2340 vm_leaf_accessor_exec/OP_NUM_ZERO slot_from_f64 PRODUCE c
-vm.c:2343 vm_leaf_accessor_exec/OP_NUM_ONE slot_from_f64 PRODUCE c
-vm.c:2382 vm_leaf_accessor_exec/OP_INDEX_GET slot_f64_value READ b
-vm.c:2397 vm_leaf_accessor_exec/OP_INDEX_GET buffer_read_f64 READ b
-vm.c:2397 vm_leaf_accessor_exec/OP_INDEX_GET slot_from_f64 PRODUCE c
-vm.c:2408 vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_f64_value READ b
-vm.c:2409 vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_f64_value READ b
-vm.c:2436 vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_from_f64 PRODUCE c
-vm.c:2519 loop_iter_store make_int PRODUCE c
-vm.c:2526 loop_iter_store slot_is_smi TEST a
-vm.c:2528 loop_iter_store slot_from_int PRODUCE c
-vm.c:2534 loop_iter_store make_int PRODUCE c
-vm.c:2562 loop_counter_load slot_int_value READ b
-vm.c:2570 loop_counter_store slot_is_smi TEST a
-vm.c:2571 loop_counter_store slot_from_int PRODUCE c
-vm.c:2575 loop_counter_store slot_from_int PRODUCE c
-vm.c:2585 eigs_loop_enter_named slot_from_int PRODUCE c
-vm.c:2714 vm_value_index_is_int VAL_INT TEST a
-vm.c:2715 vm_value_index_is_int VAL_I64_RAW RAW b
-vm.c:2720 vm_value_index_is_int VAL_F64_RAW RAW b
-vm.c:2728 vm_subscript_index_is_int VAL_INT TEST a
-vm.c:2729 vm_subscript_index_is_int VAL_I64_RAW RAW b
-vm.c:2735 vm_subscript_index_is_int VAL_F64_RAW RAW b
-vm.c:2744 buffer_store_number VAL_I64_RAW RAW b
-vm.c:2744 buffer_store_number VAL_INT TEST a
-vm.c:2745 buffer_store_number VAL_F64_RAW RAW b
-vm.c:2758 jit_helper_index_set slot_is_f64 TEST a
-vm.c:2763 jit_helper_index_set SLOT_F64_RAW RAW b
-vm.c:2764 jit_helper_index_set slot_is_f64 TEST a
-vm.c:2766 jit_helper_index_set SLOT_F64_RAW RAW b
+vm.c:1188 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1189 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1197 eigs_op_binary slot_f64_value READ b
+vm.c:1219 eigs_op_binary slot_int_value READ b
+vm.c:1219 eigs_op_binary slot_int_value READ b
+vm.c:1220 eigs_op_binary slot_f64_value READ b
+vm.c:1220 eigs_op_binary slot_f64_value READ b
+vm.c:1240 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1241 eigs_op_binary slot_from_f64 PRODUCE c
+vm.c:1250 eigs_op_binary eigs_math_result GUARD c
+vm.c:1252 eigs_op_binary slot_from_f64 PRODUCE c
+vm.c:1256 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1257 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1260 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1270 eigs_op_binary eigs_math_result GUARD c
+vm.c:1270 eigs_op_binary slot_from_f64 PRODUCE c
+vm.c:1274 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1277 eigs_op_binary slot_from_int PRODUCE c
+vm.c:1280 eigs_op_binary eigs_math_result GUARD c
+vm.c:1280 eigs_op_binary slot_from_f64 PRODUCE c
+vm.c:1283 eigs_op_binary eigs_math_result GUARD c
+vm.c:1285 eigs_op_binary slot_from_f64 PRODUCE c
+vm.c:1299 eigs_op_unary slot_from_int PRODUCE c
+vm.c:1302 eigs_op_unary slot_f64_value READ b
+vm.c:1308 eigs_op_unary eigs_math_result GUARD c
+vm.c:1308 eigs_op_unary slot_f64_value READ b
+vm.c:1308 eigs_op_unary slot_from_f64 PRODUCE c
+vm.c:1310 eigs_op_unary slot_int_value READ b
+vm.c:1312 eigs_op_unary slot_from_int PRODUCE c
+vm.c:1315 eigs_op_unary slot_from_f64 PRODUCE c
+vm.c:1322 vm_iter_index slot_int_value READ b
+vm.c:1328 vm_iter_index slot_f64_value READ b
+vm.c:1339 vm_iter_limit slot_int_value READ b
+vm.c:1387 make_iter_state make_int PRODUCE c
+vm.c:1400 make_iter_state make_int PRODUCE c
+vm.c:1639 vm_store_local_slot slot_is_f64 TEST a
+vm.c:1643 vm_store_local_slot VAL_FLOAT TEST a
+vm.c:1645 vm_store_local_slot SLOT_F64_RAW RAW b
+vm.c:1645 vm_store_local_slot VAL_F64_RAW WRITE c
+vm.c:1838 jit_helper_local_idx_get buffer_read_f64 READ b
+vm.c:1838 jit_helper_local_idx_get slot_from_f64 PRODUCE c
+vm.c:2001 jit_helper_dot_set slot_is_f64 TEST a
+vm.c:2004 jit_helper_dot_set SLOT_F64_RAW RAW b
+vm.c:2073 jit_helper_local_dot_set slot_is_f64 TEST a
+vm.c:2074 jit_helper_local_dot_set SLOT_F64_RAW RAW b
+vm.c:2121 obs_slot_observable slot_is_f64 TEST i
+vm.c:2271 jit_helper_iter_next buffer_read_f64 READ b
+vm.c:2271 jit_helper_iter_next slot_from_f64 PRODUCE c
+vm.c:2279 jit_helper_iter_next slot_is_smi TEST a
+vm.c:2282 jit_helper_iter_next list_set_int PRODUCE c
+vm.c:2338 vm_leaf_accessor_exec/OP_CONST VAL_F64_RAW RAW b
+vm.c:2338 vm_leaf_accessor_exec/OP_CONST slot_from_f64 PRODUCE c
+vm.c:2342 vm_leaf_accessor_exec/OP_NUM_ZERO slot_from_f64 PRODUCE c
+vm.c:2345 vm_leaf_accessor_exec/OP_NUM_ONE slot_from_f64 PRODUCE c
+vm.c:2384 vm_leaf_accessor_exec/OP_INDEX_GET slot_f64_value READ b
+vm.c:2399 vm_leaf_accessor_exec/OP_INDEX_GET buffer_read_f64 READ b
+vm.c:2399 vm_leaf_accessor_exec/OP_INDEX_GET slot_from_f64 PRODUCE c
+vm.c:2410 vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_f64_value READ b
+vm.c:2411 vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_f64_value READ b
+vm.c:2438 vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_from_f64 PRODUCE c
+vm.c:2521 loop_iter_store make_int PRODUCE c
+vm.c:2528 loop_iter_store slot_is_smi TEST a
+vm.c:2530 loop_iter_store slot_from_int PRODUCE c
+vm.c:2536 loop_iter_store make_int PRODUCE c
+vm.c:2564 loop_counter_load slot_int_value READ b
+vm.c:2572 loop_counter_store slot_is_smi TEST a
+vm.c:2573 loop_counter_store slot_from_int PRODUCE c
+vm.c:2577 loop_counter_store slot_from_int PRODUCE c
+vm.c:2587 eigs_loop_enter_named slot_from_int PRODUCE c
+vm.c:2716 vm_value_index_is_int VAL_INT TEST a
+vm.c:2717 vm_value_index_is_int VAL_I64_RAW RAW b
+vm.c:2722 vm_value_index_is_int VAL_F64_RAW RAW b
+vm.c:2730 vm_subscript_index_is_int VAL_INT TEST a
+vm.c:2731 vm_subscript_index_is_int VAL_I64_RAW RAW b
+vm.c:2737 vm_subscript_index_is_int VAL_F64_RAW RAW b
+vm.c:2746 buffer_store_number VAL_I64_RAW RAW b
+vm.c:2746 buffer_store_number VAL_INT TEST a
+vm.c:2747 buffer_store_number VAL_F64_RAW RAW b
+vm.c:2760 jit_helper_index_set slot_is_f64 TEST a
+vm.c:2765 jit_helper_index_set SLOT_F64_RAW RAW b
+vm.c:2766 jit_helper_index_set slot_is_f64 TEST a
 vm.c:2768 jit_helper_index_set SLOT_F64_RAW RAW b
-vm.c:2770 jit_helper_index_set eigs_slot_number READ b
-vm.c:2778 jit_helper_index_set slot_is_f64 TEST a
-vm.c:2780 jit_helper_index_set SLOT_F64_RAW RAW b
-vm.c:2781 jit_helper_index_set list_rewrite_f64 PRODUCE c
-vm.c:2783 jit_helper_index_set SLOT_F64_RAW RAW b
-vm.c:2785 jit_helper_index_set eigs_slot_number READ b
-vm.c:2795 jit_helper_index_set val_is_number TEST a
-vm.c:2798 jit_helper_index_set eigs_float_arg READ b
-vm.c:2803 jit_helper_index_set eigs_number_arg READ b
-vm.c:2806 jit_helper_index_set val_is_number TEST a
-vm.c:2809 jit_helper_index_set eigs_float_arg READ b
-vm.c:2811 jit_helper_index_set eigs_number_arg READ b
-vm.c:2813 jit_helper_index_set val_is_number TEST a
-vm.c:2834 jit_helper_index_get slot_is_f64 TEST a
-vm.c:2836 jit_helper_index_get SLOT_F64_RAW RAW b
-vm.c:2843 jit_helper_index_get SLOT_F64_RAW RAW b
-vm.c:2845 jit_helper_index_get eigs_slot_number READ b
-vm.c:2853 jit_helper_index_get buffer_read_f64 READ b
-vm.c:2855 jit_helper_index_get slot_from_f64 PRODUCE c
-vm.c:2857 jit_helper_index_get SLOT_F64_RAW RAW b
-vm.c:2859 jit_helper_index_get eigs_slot_number READ b
-vm.c:2872 jit_helper_index_get val_is_number TEST a
-vm.c:2875 jit_helper_index_get eigs_float_arg READ b
-vm.c:2879 jit_helper_index_get eigs_number_arg READ b
-vm.c:2886 jit_helper_index_get val_is_number TEST a
-vm.c:2889 jit_helper_index_get eigs_float_arg READ b
-vm.c:2894 jit_helper_index_get eigs_number_arg READ b
-vm.c:2897 jit_helper_index_get val_is_number TEST a
-vm.c:2900 jit_helper_index_get eigs_float_arg READ b
-vm.c:2902 jit_helper_index_get buffer_read_f64 READ b
-vm.c:2902 jit_helper_index_get make_float PRODUCE c
-vm.c:2904 jit_helper_index_get eigs_number_arg READ b
-vm.c:3474 vm_take_error_value make_int PRODUCE c
-vm.c:3653 slot_type_name slot_is_f64 TEST e
-vm.c:3654 slot_type_name slot_is_smi TEST e
-vm.c:3916 vm_run_ex/CASE(CONST) VAL_FLOAT TEST a
-vm.c:3917 vm_run_ex/CASE(CONST) VAL_F64_RAW RAW b
-vm.c:3917 vm_run_ex/CASE(CONST) slot_from_f64 PRODUCE c
-vm.c:3926 vm_run_ex/CASE(INT_ZERO) slot_from_int PRODUCE c
-vm.c:3930 vm_run_ex/CASE(INT_ONE) slot_from_int PRODUCE c
-vm.c:3936 vm_run_ex/CASE(INT_CONST) VAL_I64_RAW RAW b
-vm.c:3937 vm_run_ex/CASE(INT_CONST) slot_from_int PRODUCE c
-vm.c:3948 vm_run_ex/CASE(NUM_ZERO) slot_from_f64 PRODUCE c
-vm.c:3953 vm_run_ex/CASE(NUM_ONE) slot_from_f64 PRODUCE c
-vm.c:3973 #define NUM_REUSE NUM_REUSE TEST a
-vm.c:3973 #define NUM_REUSE VAL_FLOAT TEST a
-vm.c:3984 #define ARITH_FAST slot_f64_value READ b
-vm.c:3984 #define ARITH_FAST slot_f64_value READ b
-vm.c:3985 #define ARITH_FAST eigs_math_result GUARD c
-vm.c:3990 #define ARITH_FAST NUM_REUSE TEST a
-vm.c:3991 #define ARITH_FAST VAL_F64_RAW WRITE c
-vm.c:3999 #define ARITH_FAST NUM_REUSE TEST a
-vm.c:4000 #define ARITH_FAST VAL_F64_RAW WRITE c
-vm.c:4008 #define ARITH_FAST slot_from_f64 PRODUCE c
-vm.c:4020 #define INT_ARITH slot_int_value READ b
-vm.c:4020 #define INT_ARITH slot_int_value READ b
-vm.c:4077 #define INT_BINOP_R slot_int_value READ b
-vm.c:4077 #define INT_BINOP_R slot_int_value READ b
-vm.c:4078 #define INT_BINOP_R slot_from_int PRODUCE c
-vm.c:4099 vm_run_ex/CASE(NEG) slot_f64_value READ b
-vm.c:4100 vm_run_ex/CASE(NEG) eigs_math_result GUARD c
-vm.c:4103 vm_run_ex/CASE(NEG) NUM_REUSE TEST a
-vm.c:4103 vm_run_ex/CASE(NEG) VAL_F64_RAW WRITE c
-vm.c:4106 vm_run_ex/CASE(NEG) slot_from_f64 PRODUCE c
-vm.c:4110 vm_run_ex/CASE(NEG) slot_int_value READ b
-vm.c:4112 vm_run_ex/CASE(NEG) slot_from_int PRODUCE c
-vm.c:4132 vm_run_ex/CASE(BNOT) slot_from_int PRODUCE c
-vm.c:4132 vm_run_ex/CASE(BNOT) slot_is_smi TEST a
-vm.c:4132 vm_run_ex/CASE(BNOT) slot_smi_val RAW b
-vm.c:4149 #define GENERIC_CMP slot_is_smi TEST a
-vm.c:4149 #define GENERIC_CMP slot_is_smi TEST a
-vm.c:4151 #define GENERIC_CMP slot_smi_val RAW b
-vm.c:4151 #define GENERIC_CMP slot_smi_val RAW b
-vm.c:4154 #define GENERIC_CMP slot_f64_value READ b
-vm.c:4154 #define GENERIC_CMP slot_f64_value READ b
-vm.c:5088 vm_run_ex/CASE(INDEX_GET) slot_is_f64 TEST a
-vm.c:5090 vm_run_ex/CASE(INDEX_GET) SLOT_F64_RAW RAW b
-vm.c:5097 vm_run_ex/CASE(INDEX_GET) SLOT_F64_RAW RAW b
-vm.c:5098 vm_run_ex/CASE(INDEX_GET) eigs_slot_number READ b
-vm.c:5107 vm_run_ex/CASE(INDEX_GET) buffer_read_f64 READ b
-vm.c:5109 vm_run_ex/CASE(INDEX_GET) slot_from_f64 PRODUCE c
-vm.c:5111 vm_run_ex/CASE(INDEX_GET) SLOT_F64_RAW RAW b
-vm.c:5112 vm_run_ex/CASE(INDEX_GET) eigs_slot_number READ b
-vm.c:5133 vm_run_ex/CASE(INDEX_SET) slot_is_f64 TEST a
-vm.c:5135 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
-vm.c:5136 vm_run_ex/CASE(INDEX_SET) slot_is_f64 TEST a
-vm.c:5138 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
+vm.c:2770 jit_helper_index_set SLOT_F64_RAW RAW b
+vm.c:2772 jit_helper_index_set eigs_slot_number READ b
+vm.c:2780 jit_helper_index_set slot_is_f64 TEST a
+vm.c:2782 jit_helper_index_set SLOT_F64_RAW RAW b
+vm.c:2783 jit_helper_index_set list_rewrite_f64 PRODUCE c
+vm.c:2785 jit_helper_index_set SLOT_F64_RAW RAW b
+vm.c:2787 jit_helper_index_set eigs_slot_number READ b
+vm.c:2797 jit_helper_index_set val_is_number TEST a
+vm.c:2800 jit_helper_index_set eigs_float_arg READ b
+vm.c:2805 jit_helper_index_set eigs_number_arg READ b
+vm.c:2808 jit_helper_index_set val_is_number TEST a
+vm.c:2811 jit_helper_index_set eigs_float_arg READ b
+vm.c:2813 jit_helper_index_set eigs_number_arg READ b
+vm.c:2815 jit_helper_index_set val_is_number TEST a
+vm.c:2836 jit_helper_index_get slot_is_f64 TEST a
+vm.c:2838 jit_helper_index_get SLOT_F64_RAW RAW b
+vm.c:2845 jit_helper_index_get SLOT_F64_RAW RAW b
+vm.c:2847 jit_helper_index_get eigs_slot_number READ b
+vm.c:2855 jit_helper_index_get buffer_read_f64 READ b
+vm.c:2857 jit_helper_index_get slot_from_f64 PRODUCE c
+vm.c:2859 jit_helper_index_get SLOT_F64_RAW RAW b
+vm.c:2861 jit_helper_index_get eigs_slot_number READ b
+vm.c:2874 jit_helper_index_get val_is_number TEST a
+vm.c:2877 jit_helper_index_get eigs_float_arg READ b
+vm.c:2881 jit_helper_index_get eigs_number_arg READ b
+vm.c:2888 jit_helper_index_get val_is_number TEST a
+vm.c:2891 jit_helper_index_get eigs_float_arg READ b
+vm.c:2896 jit_helper_index_get eigs_number_arg READ b
+vm.c:2899 jit_helper_index_get val_is_number TEST a
+vm.c:2902 jit_helper_index_get eigs_float_arg READ b
+vm.c:2904 jit_helper_index_get buffer_read_f64 READ b
+vm.c:2904 jit_helper_index_get make_float PRODUCE c
+vm.c:2906 jit_helper_index_get eigs_number_arg READ b
+vm.c:3476 vm_take_error_value make_int PRODUCE c
+vm.c:3655 slot_type_name slot_is_f64 TEST e
+vm.c:3656 slot_type_name slot_is_smi TEST e
+vm.c:3918 vm_run_ex/CASE(CONST) VAL_FLOAT TEST a
+vm.c:3919 vm_run_ex/CASE(CONST) VAL_F64_RAW RAW b
+vm.c:3919 vm_run_ex/CASE(CONST) slot_from_f64 PRODUCE c
+vm.c:3928 vm_run_ex/CASE(INT_ZERO) slot_from_int PRODUCE c
+vm.c:3932 vm_run_ex/CASE(INT_ONE) slot_from_int PRODUCE c
+vm.c:3938 vm_run_ex/CASE(INT_CONST) VAL_I64_RAW RAW b
+vm.c:3939 vm_run_ex/CASE(INT_CONST) slot_from_int PRODUCE c
+vm.c:3950 vm_run_ex/CASE(NUM_ZERO) slot_from_f64 PRODUCE c
+vm.c:3955 vm_run_ex/CASE(NUM_ONE) slot_from_f64 PRODUCE c
+vm.c:3975 #define NUM_REUSE NUM_REUSE TEST a
+vm.c:3975 #define NUM_REUSE VAL_FLOAT TEST a
+vm.c:3986 #define ARITH_FAST slot_f64_value READ b
+vm.c:3986 #define ARITH_FAST slot_f64_value READ b
+vm.c:3987 #define ARITH_FAST eigs_math_result GUARD c
+vm.c:3992 #define ARITH_FAST NUM_REUSE TEST a
+vm.c:3993 #define ARITH_FAST VAL_F64_RAW WRITE c
+vm.c:4001 #define ARITH_FAST NUM_REUSE TEST a
+vm.c:4002 #define ARITH_FAST VAL_F64_RAW WRITE c
+vm.c:4010 #define ARITH_FAST slot_from_f64 PRODUCE c
+vm.c:4022 #define INT_ARITH slot_int_value READ b
+vm.c:4022 #define INT_ARITH slot_int_value READ b
+vm.c:4079 #define INT_BINOP_R slot_int_value READ b
+vm.c:4079 #define INT_BINOP_R slot_int_value READ b
+vm.c:4080 #define INT_BINOP_R slot_from_int PRODUCE c
+vm.c:4101 vm_run_ex/CASE(NEG) slot_f64_value READ b
+vm.c:4102 vm_run_ex/CASE(NEG) eigs_math_result GUARD c
+vm.c:4105 vm_run_ex/CASE(NEG) NUM_REUSE TEST a
+vm.c:4105 vm_run_ex/CASE(NEG) VAL_F64_RAW WRITE c
+vm.c:4108 vm_run_ex/CASE(NEG) slot_from_f64 PRODUCE c
+vm.c:4112 vm_run_ex/CASE(NEG) slot_int_value READ b
+vm.c:4114 vm_run_ex/CASE(NEG) slot_from_int PRODUCE c
+vm.c:4134 vm_run_ex/CASE(BNOT) slot_from_int PRODUCE c
+vm.c:4134 vm_run_ex/CASE(BNOT) slot_is_smi TEST a
+vm.c:4134 vm_run_ex/CASE(BNOT) slot_smi_val RAW b
+vm.c:4151 #define GENERIC_CMP slot_is_smi TEST a
+vm.c:4151 #define GENERIC_CMP slot_is_smi TEST a
+vm.c:4153 #define GENERIC_CMP slot_smi_val RAW b
+vm.c:4153 #define GENERIC_CMP slot_smi_val RAW b
+vm.c:4156 #define GENERIC_CMP slot_f64_value READ b
+vm.c:4156 #define GENERIC_CMP slot_f64_value READ b
+vm.c:5090 vm_run_ex/CASE(INDEX_GET) slot_is_f64 TEST a
+vm.c:5092 vm_run_ex/CASE(INDEX_GET) SLOT_F64_RAW RAW b
+vm.c:5099 vm_run_ex/CASE(INDEX_GET) SLOT_F64_RAW RAW b
+vm.c:5100 vm_run_ex/CASE(INDEX_GET) eigs_slot_number READ b
+vm.c:5109 vm_run_ex/CASE(INDEX_GET) buffer_read_f64 READ b
+vm.c:5111 vm_run_ex/CASE(INDEX_GET) slot_from_f64 PRODUCE c
+vm.c:5113 vm_run_ex/CASE(INDEX_GET) SLOT_F64_RAW RAW b
+vm.c:5114 vm_run_ex/CASE(INDEX_GET) eigs_slot_number READ b
+vm.c:5135 vm_run_ex/CASE(INDEX_SET) slot_is_f64 TEST a
+vm.c:5137 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
+vm.c:5138 vm_run_ex/CASE(INDEX_SET) slot_is_f64 TEST a
 vm.c:5140 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
-vm.c:5141 vm_run_ex/CASE(INDEX_SET) eigs_slot_number READ b
-vm.c:5150 vm_run_ex/CASE(INDEX_SET) slot_is_f64 TEST a
-vm.c:5152 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
-vm.c:5152 vm_run_ex/CASE(INDEX_SET) list_set_f64 PRODUCE c
+vm.c:5142 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
+vm.c:5143 vm_run_ex/CASE(INDEX_SET) eigs_slot_number READ b
+vm.c:5152 vm_run_ex/CASE(INDEX_SET) slot_is_f64 TEST a
 vm.c:5154 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
-vm.c:5155 vm_run_ex/CASE(INDEX_SET) eigs_slot_number READ b
-vm.c:5166 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
-vm.c:5169 vm_run_ex/CASE(INDEX_SET) eigs_float_arg READ b
-vm.c:5174 vm_run_ex/CASE(INDEX_SET) eigs_number_arg READ b
-vm.c:5177 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
-vm.c:5180 vm_run_ex/CASE(INDEX_SET) eigs_float_arg READ b
-vm.c:5182 vm_run_ex/CASE(INDEX_SET) eigs_number_arg READ b
-vm.c:5184 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
-vm.c:5243 vm_run_ex/CASE(DOT_SET) slot_is_f64 TEST a
-vm.c:5246 vm_run_ex/CASE(DOT_SET) SLOT_F64_RAW RAW b
-vm.c:5309 vm_run_ex/CASE(LOCAL_DOT_SET) slot_is_f64 TEST a
-vm.c:5310 vm_run_ex/CASE(LOCAL_DOT_SET) SLOT_F64_RAW RAW b
-vm.c:5337 vm_run_ex/CASE(LOCAL_IDX_GET) buffer_read_f64 READ b
-vm.c:5337 vm_run_ex/CASE(LOCAL_IDX_GET) slot_from_f64 PRODUCE c
-vm.c:5444 vm_run_ex/CASE(LOCAL_IDX_DOT_SET) slot_is_f64 TEST a
-vm.c:5445 vm_run_ex/CASE(LOCAL_IDX_DOT_SET) SLOT_F64_RAW RAW b
-vm.c:5518 vm_run_ex/CASE(ITER_NEXT) slot_is_smi TEST a
-vm.c:5521 vm_run_ex/CASE(ITER_NEXT) list_set_int PRODUCE c
-vm.c:5525 vm_run_ex/CASE(ITER_NEXT) buffer_read_f64 READ b
-vm.c:5525 vm_run_ex/CASE(ITER_NEXT) slot_from_f64 PRODUCE c
-vm.c:5968 vm_run_ex/CASE(INTERROGATE) VAL_INT TEST i
-vm.c:5969 vm_run_ex/CASE(INTERROGATE) VAL_F64_RAW RAW i
-vm.c:5969 vm_run_ex/CASE(INTERROGATE) VAL_FLOAT TEST i
-vm.c:5969 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
-vm.c:5973 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
-vm.c:5974 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
+vm.c:5154 vm_run_ex/CASE(INDEX_SET) list_set_f64 PRODUCE c
+vm.c:5156 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
+vm.c:5157 vm_run_ex/CASE(INDEX_SET) eigs_slot_number READ b
+vm.c:5168 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
+vm.c:5171 vm_run_ex/CASE(INDEX_SET) eigs_float_arg READ b
+vm.c:5176 vm_run_ex/CASE(INDEX_SET) eigs_number_arg READ b
+vm.c:5179 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
+vm.c:5182 vm_run_ex/CASE(INDEX_SET) eigs_float_arg READ b
+vm.c:5184 vm_run_ex/CASE(INDEX_SET) eigs_number_arg READ b
+vm.c:5186 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
+vm.c:5245 vm_run_ex/CASE(DOT_SET) slot_is_f64 TEST a
+vm.c:5248 vm_run_ex/CASE(DOT_SET) SLOT_F64_RAW RAW b
+vm.c:5311 vm_run_ex/CASE(LOCAL_DOT_SET) slot_is_f64 TEST a
+vm.c:5312 vm_run_ex/CASE(LOCAL_DOT_SET) SLOT_F64_RAW RAW b
+vm.c:5339 vm_run_ex/CASE(LOCAL_IDX_GET) buffer_read_f64 READ b
+vm.c:5339 vm_run_ex/CASE(LOCAL_IDX_GET) slot_from_f64 PRODUCE c
+vm.c:5446 vm_run_ex/CASE(LOCAL_IDX_DOT_SET) slot_is_f64 TEST a
+vm.c:5447 vm_run_ex/CASE(LOCAL_IDX_DOT_SET) SLOT_F64_RAW RAW b
+vm.c:5520 vm_run_ex/CASE(ITER_NEXT) slot_is_smi TEST a
+vm.c:5523 vm_run_ex/CASE(ITER_NEXT) list_set_int PRODUCE c
+vm.c:5527 vm_run_ex/CASE(ITER_NEXT) buffer_read_f64 READ b
+vm.c:5527 vm_run_ex/CASE(ITER_NEXT) slot_from_f64 PRODUCE c
+vm.c:5970 vm_run_ex/CASE(INTERROGATE) VAL_INT TEST i
+vm.c:5971 vm_run_ex/CASE(INTERROGATE) VAL_F64_RAW RAW i
+vm.c:5971 vm_run_ex/CASE(INTERROGATE) VAL_FLOAT TEST i
+vm.c:5971 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
 vm.c:5975 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
-vm.c:5976 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
-vm.c:5980 vm_run_ex/CASE(INTERROGATE) val_is_number TEST i
-vm.c:5994 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
-vm.c:5995 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
-vm.c:5996 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
+vm.c:5976 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
+vm.c:5977 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
+vm.c:5978 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
+vm.c:5982 vm_run_ex/CASE(INTERROGATE) val_is_number TEST i
+vm.c:5996 vm_run_ex/CASE(INTERROGATE) make_int PRODUCE i
 vm.c:5997 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
-vm.c:6017 vm_run_ex/CASE(INTERROGATE_NAMED) make_int PRODUCE i
-vm.c:6040 vm_run_ex/CASE(INTERROGATE_NAMED) make_float PRODUCE i
-vm.c:6056 vm_run_ex/CASE(INTERROGATE_NAMED_AT) val_is_number TEST i
-vm.c:6064 vm_run_ex/CASE(INTERROGATE_NAMED_AT) VAL_INT TEST i
-vm.c:6067 vm_run_ex/CASE(INTERROGATE_NAMED_AT) VAL_I64_RAW RAW i
-vm.c:6077 vm_run_ex/CASE(INTERROGATE_NAMED_AT) VAL_F64_RAW RAW i
-vm.c:6079 vm_run_ex/CASE(INTERROGATE_NAMED_AT) num_to_i64_exact READ i
-vm.c:6114 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) val_is_number TEST i
-vm.c:6115 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) VAL_INT TEST i
-vm.c:6116 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) VAL_I64_RAW RAW i
-vm.c:6117 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) VAL_F64_RAW RAW i
-vm.c:6132 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) num_to_i64_exact READ i
-vm.c:6250 vm_run_ex/CASE(SLICE_GET) VAL_FLOAT CASE a
-vm.c:6250 vm_run_ex/CASE(SLICE_GET) VAL_INT CASE a
-vm.c:6267 #define READ_SLICE_BOUND slot_is_f64 TEST a
-vm.c:6268 #define READ_SLICE_BOUND SLOT_F64_RAW RAW b
+vm.c:5998 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
+vm.c:5999 vm_run_ex/CASE(INTERROGATE) make_float PRODUCE i
+vm.c:6019 vm_run_ex/CASE(INTERROGATE_NAMED) make_int PRODUCE i
+vm.c:6042 vm_run_ex/CASE(INTERROGATE_NAMED) make_float PRODUCE i
+vm.c:6058 vm_run_ex/CASE(INTERROGATE_NAMED_AT) val_is_number TEST i
+vm.c:6066 vm_run_ex/CASE(INTERROGATE_NAMED_AT) VAL_INT TEST i
+vm.c:6069 vm_run_ex/CASE(INTERROGATE_NAMED_AT) VAL_I64_RAW RAW i
+vm.c:6079 vm_run_ex/CASE(INTERROGATE_NAMED_AT) VAL_F64_RAW RAW i
+vm.c:6081 vm_run_ex/CASE(INTERROGATE_NAMED_AT) num_to_i64_exact READ i
+vm.c:6116 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) val_is_number TEST i
+vm.c:6117 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) VAL_INT TEST i
+vm.c:6118 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) VAL_I64_RAW RAW i
+vm.c:6119 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) VAL_F64_RAW RAW i
+vm.c:6134 vm_run_ex/CASE(INTERROGATE_NAMED_WHEN) num_to_i64_exact READ i
+vm.c:6252 vm_run_ex/CASE(SLICE_GET) VAL_FLOAT CASE a
+vm.c:6252 vm_run_ex/CASE(SLICE_GET) VAL_INT CASE a
+vm.c:6269 #define READ_SLICE_BOUND slot_is_f64 TEST a
 vm.c:6270 #define READ_SLICE_BOUND SLOT_F64_RAW RAW b
-vm.c:6277 #define READ_SLICE_BOUND VAL_INT TEST a
-vm.c:6281 #define READ_SLICE_BOUND VAL_I64_RAW RAW b
-vm.c:6284 #define READ_SLICE_BOUND VAL_FLOAT TEST a
-vm.c:6285 #define READ_SLICE_BOUND VAL_F64_RAW RAW b
-vm.c:6288 #define READ_SLICE_BOUND VAL_F64_RAW RAW b
-vm.c:6299 #define READ_SLICE_BOUND slot_is_smi TEST a
-vm.c:6302 #define READ_SLICE_BOUND slot_smi_val RAW b
-vm.c:6335 vm_run_ex/CASE(SLICE_GET) VAL_FLOAT TEST a
-vm.c:6335 vm_run_ex/CASE(SLICE_GET) VAL_INT TEST a
-vm.c:6335 vm_run_ex/CASE(SLICE_GET) eigs_slot_number READ b
-vm.c:6336 vm_run_ex/CASE(SLICE_GET) VAL_FLOAT TEST a
-vm.c:6336 vm_run_ex/CASE(SLICE_GET) VAL_INT TEST a
-vm.c:6336 vm_run_ex/CASE(SLICE_GET) eigs_slot_number READ b
-vm.c:7006 vm_run_ex/CASE(DISPATCH) VAL_FLOAT TEST a
-vm.c:7006 vm_run_ex/CASE(DISPATCH) VAL_INT TEST a
-vm.c:7012 vm_run_ex/CASE(DISPATCH) eigs_slot_number READ b
-vm.c:7017 vm_run_ex/CASE(DISPATCH) num_to_i64_exact READ b
+vm.c:6272 #define READ_SLICE_BOUND SLOT_F64_RAW RAW b
+vm.c:6279 #define READ_SLICE_BOUND VAL_INT TEST a
+vm.c:6283 #define READ_SLICE_BOUND VAL_I64_RAW RAW b
+vm.c:6286 #define READ_SLICE_BOUND VAL_FLOAT TEST a
+vm.c:6287 #define READ_SLICE_BOUND VAL_F64_RAW RAW b
+vm.c:6290 #define READ_SLICE_BOUND VAL_F64_RAW RAW b
+vm.c:6301 #define READ_SLICE_BOUND slot_is_smi TEST a
+vm.c:6304 #define READ_SLICE_BOUND slot_smi_val RAW b
+vm.c:6337 vm_run_ex/CASE(SLICE_GET) VAL_FLOAT TEST a
+vm.c:6337 vm_run_ex/CASE(SLICE_GET) VAL_INT TEST a
+vm.c:6337 vm_run_ex/CASE(SLICE_GET) eigs_slot_number READ b
+vm.c:6338 vm_run_ex/CASE(SLICE_GET) VAL_FLOAT TEST a
+vm.c:6338 vm_run_ex/CASE(SLICE_GET) VAL_INT TEST a
+vm.c:6338 vm_run_ex/CASE(SLICE_GET) eigs_slot_number READ b
+vm.c:7008 vm_run_ex/CASE(DISPATCH) VAL_FLOAT TEST a
+vm.c:7008 vm_run_ex/CASE(DISPATCH) VAL_INT TEST a
+vm.c:7014 vm_run_ex/CASE(DISPATCH) eigs_slot_number READ b
+vm.c:7019 vm_run_ex/CASE(DISPATCH) num_to_i64_exact READ b
 vm.h:841 vm_index_is_int num_to_i64_exact READ b

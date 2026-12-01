@@ -1,6 +1,6 @@
 # Inline-cache hit-path census (#1686)
 
-This is a census, not a repair: it deliberately changes no gate in `src/`. A **path** is a distinct consumer of a cached binding/index; the field-level population below maps 130 concrete reads/writes and emitted-layout uses onto 31 paths. `examined == hits == 130 > 0`; every population line carries its stable path ID and the table has 31/31 path rows.
+This is a census, not a repair: it deliberately changes no gate in `src/`. A **path** is a distinct consumer of a cached binding/index; the field-level population below maps 130 concrete reads/writes and emitted-layout uses onto 30 hit paths. `examined == hits == 129 > 0`; every hit-population line carries its stable path ID and the table has 30/30 path rows. The `dict_cache_insert` write is excluded: it is miss-path population, not a cache hit.
 
 ## Derivation
 
@@ -16,7 +16,7 @@ The first grep accounts for every pointer-member and array-member C read/write o
 
 ## Paths
 
-| id | file:function and code anchor | kind | tier | gate on `main` | gate on this head | counter | proof program |
+| id | counter owner (helper/emitter) and code anchor | kind | tier | gate on `main` | gate on this head | counter | proof program |
 |---|---|---|---|---|---|---|---|
 | IC-01 | src/vm.c: jit_helper_get_name — `EigsSlot s = target->values[ic->slot_idx];` | GET | helper | flip bump invalidates shared target | `!g_vm_multithreaded` | `IC-01` | `tools/ic_hitcount_check.sh` (all_paths (native miss/helper warm-up)) |
 | IC-02 | src/vm.c: jit_helper_set_name — `env_store_slot(target, ic->slot_idx, s);` | SET | helper | flip bump | `!g_vm_multithreaded` | `IC-02` | `tools/ic_hitcount_check.sh` (all_paths/native) |
@@ -32,7 +32,6 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-12 | src/jit.c: emitted SET_FN_NAME_LOCAL — `emit_mov_r8_to_r10_r9_8` | SET | emitted | flip bump of `target_ver` | **none** (finding) | `IC-12` | `tools/ic_hitcount_check.sh` (all_paths/native fn local) |
 | IC-13 | src/vm.c: loop_iter_store — `env->values[c->slot] = slot_from_int(n);` | loop | interpreter/helper | shared-env early locked return; bump is defense in depth | same shared-env early locked return | `IC-13` | `tools/ic_hitcount_check.sh` (all_paths both tiers) |
 | IC-30 | src/vm.c: dict_cache_probe — `ce[0].dict == dict && ce[0].hash == h` | dot | helper primitive | per-thread cache | same | `IC-30` | `tools/ic_hitcount_check.sh` (`EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs` (both ways)) |
-| IC-31 | src/vm.c: dict_cache_insert — `ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx;` | dot | helper primitive | per-thread cache | same | `IC-31` | `tools/ic_hitcount_check.sh` (`EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs`) |
 | IC-14 | src/vm.c: vm_dict_slot_cached — `return dict_value_slot(dict, ce->index);` | dot | helper | TLS cache; container publication policy | same | `IC-14` | `tools/ic_hitcount_check.sh` (test_jit_paths dict reads) |
 | IC-15 | src/vm.c: dict_set_cached — `dict_value_set_slot_owned(dict, ce->index, ...)` | dot | helper | TLS cache; container publication policy | same | `IC-15` | `tools/ic_hitcount_check.sh` (test_jit_paths heap field write) |
 | IC-16 | src/vm.c: dict_set_cached_immediate — `dict_value_rewrite_f64(dict, ce->index, num);` | dot | helper | TLS cache; container publication policy | same | `IC-16` | `tools/ic_hitcount_check.sh` (all_paths numeric dot write) |
@@ -50,13 +49,13 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-27 | src/jit.c: emitted LOCAL_DOT_GET — `emit_dict_cache_probe(w, slot, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | `IC-27` | `tools/ic_hitcount_check.sh` (all_paths/native) |
 | IC-28 | src/jit.c: emitted LOCAL_DOT_SET — `emit_dict_cache_probe(w, slot, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | `IC-28` | `tools/ic_hitcount_check.sh` (all_paths/native) |
 
-`tests/ic_paths/all_paths.eigs` is the compact row used for both interpreter and native tiers. Existing `tests/test_jit_paths.eigs` supplies polymorphic/helper dot rows. `tests/ic_paths/indirect_spawn.eigs` is the native continuation that crosses a spawn reached through `eval`; the equivalent callback boundary is what also makes `must_not_yield`, `sort_by`, and `map` material. Every row was individually planted at its cache-hit arm; emitted rows used an INT3 after their guards. The exact edit, clean control, attributable signal, return code, and restoration for every row are recorded in [`ic-hit-paths-plants.txt`](ic-hit-paths-plants.txt).
+`tests/ic_paths/IC-NN.eigs` is the one-process proof program for each corrected row; the runner derives same-owner sibling sets from the table and never combines dumps. Existing fixtures are reused through those program paths. `tests/ic_paths/indirect_spawn.eigs` is the native continuation that crosses a spawn reached through `eval`; the equivalent callback boundary is what also makes `must_not_yield`, `sort_by`, and `map` material. Every row was individually planted at its cache-hit arm; emitted rows used an INT3 after their guards. The exact edit, clean control, attributable signal, return code, and restoration for every row are recorded in [`ic-hit-paths-plants.txt`](ic-hit-paths-plants.txt).
 
 ## Design comparison and measurements
 
-Design (a), `main`: `env_mt_invalidate_shared_caches` increments the global, builtin, every captured, and every cached module environment's `binding_version` at the 0→1 multithreaded flip. That invalidates all EnvIC consumers which compare `target_ver`: IC-01–IC-12. It does not itself cover the TLS dict paths IC-14–IC-31 (their safety comes from TLS/container/native-execution rules), and IC-13 takes its locked early return for a shared environment.
+Design (a), `main`: `env_mt_invalidate_shared_caches` increments the global, builtin, every captured, and every cached module environment's `binding_version` at the 0→1 multithreaded flip. That invalidates all EnvIC consumers which compare `target_ver`: IC-01–IC-12. It does not itself cover the TLS dict paths IC-14–IC-30 (their safety comes from TLS/container/native-execution rules), and IC-13 takes its locked early return for a shared environment.
 
-Design (b), this head: the bump is removed. Explicit C read gates cover IC-01–IC-08; an emitted read gate covers IC-09; IC-13 retains its locked early return. IC-10–IC-12 have no emitted multithreaded gate—this is the census finding, not repaired here. IC-14–IC-31 have the same non-version gates as `main`. Thus (a) covers three emitted SET paths that (b) currently does not; neither design's version mechanism is relevant to the TLS dict cache.
+Design (b), this head: the bump is removed. Explicit C read gates cover IC-01–IC-08; an emitted read gate covers IC-09; IC-13 retains its locked early return. IC-10–IC-12 have no emitted multithreaded gate—this is the census finding, not repaired here. IC-14–IC-30 have the same non-version gates as `main`. Thus (a) covers three emitted SET paths that (b) currently does not; neither design's version mechanism is relevant to the TLS dict cache.
 
 Commands (five runs per checkout, interleaved by run number; `/usr/bin/time -f %e`; release builds from `make -j2`):
 
@@ -81,16 +80,16 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
 <!-- IC-POPULATION-BEGIN -->
     src/vm.c:    if (ce[0].dict == dict && ce[0].hash == h) { | IC-30
     src/vm.c:    if (ce[1].dict == dict && ce[1].hash == h) { | IC-30
-    src/vm.c:    ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx; | IC-31
-    src/vm.c:    if (ce && ce->index < dict->data.dict.used && | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30,IC-31
-    src/vm.c:        dict_cached_key_is(dict, ce->index, key)) | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30,IC-31
-    src/vm.c:        EigsSlot result = dict_value_slot(dict, ce->index); | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30,IC-31
-    src/vm.c:    if (ce && ce->index < dict->data.dict.used && | IC-15,IC-20,IC-31
-    src/vm.c:        dict_cached_key_is(dict, ce->index, key)) { | IC-15,IC-20,IC-31
-    src/vm.c:        dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val)); | IC-15,IC-20,IC-31
-    src/vm.c:    if (ce && ce->index < dict->data.dict.used && | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29,IC-31
-    src/vm.c:        dict_cached_key_is(dict, ce->index, key)) { | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29,IC-31
-    src/vm.c:        int result = dict_value_rewrite_f64(dict, ce->index, num); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29,IC-31
+    src/vm.c:    ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx; | EXCLUDED (miss-path insertion)
+    src/vm.c:    if (ce && ce->index < dict->data.dict.used && | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30
+    src/vm.c:        dict_cached_key_is(dict, ce->index, key)) | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30
+    src/vm.c:        EigsSlot result = dict_value_slot(dict, ce->index); | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30
+    src/vm.c:    if (ce && ce->index < dict->data.dict.used && | IC-15,IC-20
+    src/vm.c:        dict_cached_key_is(dict, ce->index, key)) { | IC-15,IC-20
+    src/vm.c:        dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val)); | IC-15,IC-20
+    src/vm.c:    if (ce && ce->index < dict->data.dict.used && | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
+    src/vm.c:        dict_cached_key_is(dict, ce->index, key)) { | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
+    src/vm.c:        int result = dict_value_rewrite_f64(dict, ce->index, num); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm.c:                             ic->starting_env == start && | IC-01
     src/vm.c:                         ic->starting_ver == start->binding_version, 1)) { | IC-01
     src/vm.c:        Env *target = ic->walk_depth ? start->parent : start; | IC-01
