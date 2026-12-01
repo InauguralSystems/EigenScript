@@ -11,6 +11,10 @@ DOC = ROOT / "docs/design/float-int-census.md"
 ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 INT_WORDS = re.compile(r"\b(?:char|short|int|long|_Bool|size_t|ssize_t|u?int(?:8|16|32|64)_t)\b")
 RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test", "?"}
+WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
+
+def compiler_guard_flags() -> list[str]:
+    return WERROR_FLAGS.read_text().split()
 
 def make_value(name: str) -> str:
     p = subprocess.run(["make", "--no-print-directory", f"print-{name}"], cwd=ROOT,
@@ -31,12 +35,14 @@ def sources() -> list[Path]:
 def flags_for(path: Path) -> list[str]:
     flags = make_value("FLAGS_server-db" if path.name in {"ext_http.c","ext_net.c","ext_db.c"} else "FLAGS_release")
     # Diagnostic policy is immaterial to an AST and can reject optional TUs.
-    out = [x for x in shlex.split(flags) if not x.startswith("-Werror")]
+    guard_flags = set(compiler_guard_flags())
+    out = [x for x in shlex.split(flags) if not x.startswith("-Werror") or x in guard_flags]
     version = (ROOT / "VERSION").read_text().strip()
     return [f'-DEIGENSCRIPT_VERSION="{version}"' if x.startswith("-DEIGENSCRIPT_VERSION=") else x for x in out]
 
 def location(node, tu, fallback_file=None):
     loc = node.get("loc") or node.get("range", {}).get("begin", {})
+    spelling = loc.get("spellingLoc")
     if "expansionLoc" in loc: loc = loc["expansionLoc"]
     file = loc.get("file", str(fallback_file or tu))
     if not os.path.isabs(file): file = str(ROOT / file)
@@ -44,7 +50,10 @@ def location(node, tu, fallback_file=None):
     if line is None and "offset" in loc and Path(file).exists():
         data = Path(file).read_bytes()
         line = data.count(b"\n", 0, loc["offset"]) + 1
-    return Path(file), line, loc.get("col", 0)
+    # Expansion coordinates deliberately remain the documented site.  The
+    # spelling offset distinguishes multiple conversions emitted by one macro.
+    discriminator = spelling.get("offset", -1) if spelling else -1
+    return Path(file), line, loc.get("col", 0), discriminator
 
 def callee(node):
     if node.get("kind") == "DeclRefExpr":
@@ -130,7 +139,7 @@ def census(srcs=None, restrict_to_src=True):
             called = callee(n)
             is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
             if is_cast or is_compound or is_round:
-                path, line, col = location(n, tu, context_file)
+                path, line, col, discriminator = location(n, tu, context_file)
                 try: rel = path.resolve().relative_to(ROOT).as_posix()
                 except ValueError: rel = path.resolve().as_posix()
                 if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
@@ -139,7 +148,7 @@ def census(srcs=None, restrict_to_src=True):
                     children = n.get("inner", [])
                     if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
                     tag = "round-call" if is_round else "compound" if is_compound else "cast"
-                    key = (rel, line, col, tag)
+                    key = (rel, line, col, tag, discriminator)
                     found[key] = dict(file=rel, line=line, col=col, function=function,
                                       source=src_ty, destination=dst_ty, kind=tag)
             for c in n.get("inner", []): walk(c, function, n, context_file)
@@ -186,12 +195,13 @@ def selftest():
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
                ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
-               ("round family variants", "#include <math.h>\nlong g(float x,long double y){return lrintf(x)+lrintl(y);}\n", 2)]
+               ("round family variants", "#include <math.h>\nlong g(float x,long double y){return lrintf(x)+lrintl(y);}\n", 2),
+               ("two casts in one macro expansion", "#define TWO(x,y) ((int)(x) + (int)(y))\nint g(double x,double y){return TWO(x,y);}\n", 2)]
         # Use the same compiler invocation code and therefore the guard-required flags.
         old_sources, old_flags=sources, flags_for
         try:
             globals()["sources"]=lambda:[p]
-            globals()["flags_for"]=lambda _: shlex.split("-Werror=switch -Werror=comment -Werror=misleading-indentation")
+            globals()["flags_for"]=lambda _: compiler_guard_flags()
             for name,text,want in cases:
                 p.write_text(text); _, got=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
@@ -207,7 +217,7 @@ def selftest():
             print("PASS: header static-inline plant counted once across two TUs")
             # Regression for pipe deadlock: warnings are deliberately numerous.
             p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
-            globals()["flags_for"]=lambda _: ["-Wno-error=cpp","-Werror=switch","-Werror=comment","-Werror=misleading-indentation"]
+            globals()["flags_for"]=lambda _: ["-Wno-error=cpp", *compiler_guard_flags()]
             census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
             # The policy column is a closed vocabulary, independently of a
             # row's more precise description of its current behaviour.
@@ -227,7 +237,7 @@ def selftest():
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 10 passed")
+    print("float-int-census-selftest: 11 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
