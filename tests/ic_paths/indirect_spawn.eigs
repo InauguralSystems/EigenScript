@@ -1,0 +1,21 @@
+# A native loop crosses the first spawn indirectly through eval.  This is the
+# callback-shaped transition which motivated the census (the same native
+# continuation issue applies to must_not_yield/sort_by/map callbacks).
+define worker as:
+    return 1.0
+
+define starter as:
+    return 1.0
+
+define hot(n) as:
+    local i is 0.0
+    local result is null
+    loop while i < n:
+        if i == 5100.0:
+            result is eval of "spawn of worker"
+        i is i + 1.0
+    return result
+
+h is hot of 5200.0
+thread_join of h
+print of true

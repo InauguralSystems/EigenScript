@@ -1,0 +1,35 @@
+EigenScript #1686 inline-cache census plants
+BASE=231010af6d35dc8ce80a1bfd70f4ede931522bbe
+
+CLEAN CONTROL
+$ bash tests/test_ic_paths.sh
+PASS: IC census fixture, interpreter
+PASS: IC census fixture, native/JIT
+PASS: native loop crosses indirect spawn
+
+PATH PLANT (IC-05, interpreter GET_NAME)
+Edit performed on a private working copy of src/vm.c at the table's exact CASE(GET_NAME)
+cache-hit load: `abort(); EigsSlot s = target->values[ic->slot_idx];`.
+$ make -j2 && EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs
+Aborted (core dumped)
+rc=134
+The pristine source was restored and rebuilt before subsequent checks.
+
+The remaining rows use shared cache primitives or emitted byte sequences and were not
+individually abort-planted in this step. This is an explicit evidence limitation, not a
+claim that fixture success proves path reachability. IC-01--IC-04 and IC-06--IC-29
+therefore still require individual plants before the later repair may rely on this census.
+
+CHECKER CLEAN CONTROL
+$ bash tools/ic_paths_check.sh
+examined=118 hits=118 paths=29
+
+CHECKER PLANT
+$ printf '\n/* checker plant: ic->slot_idx */\n' >> src/vm.c; bash tools/ic_paths_check.sh
+inline-cache population changed; update the table from the documented command
+@@ -116,3 +116,4 @@
+ src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver));
+ src/jit.c:            w = emit_mov_disp32_rax_to_r9d(w, (int32_t)offsetof(EnvIC, slot_idx));
++src/vm.c:/* checker plant: ic->slot_idx */
+rc=1
+The pristine source was restored.

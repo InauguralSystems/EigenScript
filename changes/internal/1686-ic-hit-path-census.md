@@ -1,0 +1,1 @@
+- Document and mechanically guard every inline-cache hit path without changing runtime behavior (#1686).
