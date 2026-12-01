@@ -1,0 +1,1 @@
+- Gate floating-to-C-integer conversions through compiler-enumerated, range-owning functions (#1763).
