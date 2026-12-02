@@ -218,6 +218,10 @@ def closed_world(doc):
             else: block=expect_delim[0]
             expect_delim=None; continue
         if not tabley:
+            # GFM continues a table onto ANY non-blank line under a row,
+            # pipe or not: a table block must end in a blank line.
+            if block and l.strip():
+                bad.append((n, "table not ended by a blank line: " + l[:40]))
             block=None; continue
         if main_head.match(l) and len(cells_of(l))==6:
             heads["main"]+=1; expect_delim=("main", 6); continue
@@ -409,7 +413,7 @@ def selftest():
                 raise AssertionError("a summary row outside the canonical form was accepted")
             print("PASS: a summary row in any other spelling is rejected (canonical form only)")
             plants={
-              "pipe-less row after the summary": good+"`exact-or-raise` | 99 | stale |\n",
+              "unwrapped row after the summary": good+"`exact-or-raise` | 99 | stale |\n",
               "second table, other header": good+"\n**Rule** | Sites\n---|---\n`exact-or-raise` | 1\n",
               "html table": good+"\n<table><tr><td>exact-or-raise</td><td>1</td></tr></table>\n",
               "delimiter replaced by a row": head+row.format("exact-or-raise")+"\n| Rule | Sites | helper |\n| `exact-or-raise` | 1 | h |\n",
@@ -417,6 +421,8 @@ def selftest():
               "?-row with a leading space": head+row.format("exact-or-raise")+" | `src/plant.c:1` | `g` | `double` | `int` | **?** | dup |\n"+summ.format("exact-or-raise", 1),
               "a second summary table": good+summ.format("exact-or-raise", 1),
               "a census row inside the summary": good.rstrip("\n")+"\n"+row.format("exact-or-raise"),
+              "pipe-less line under the census": head+row.format("exact-or-raise")+"`src/plant.c:1` **?**\n"+summ.format("exact-or-raise", 1),
+              "pipe-less line under the summary": good+"`?`\n",
             }
             for name, text in plants.items():
                 if not rejected(text): raise AssertionError(f"closed table forms: {name} was accepted")
