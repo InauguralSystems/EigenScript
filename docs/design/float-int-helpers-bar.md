@@ -189,7 +189,7 @@ The gate is `tools/float_int_census.py --gate`. Its rule is that the list built 
   - a cast under `#ifdef EIGS_TEST_HOOKS`.
 - **Universe plants** must also go red:
   - a new `src/` file that no configuration compiles;
-  - a new conditional group, under a new `EIGENSCRIPT_*` macro, whose lines no configuration compiles.
+  - a new conditional group whose condition no configuration can make true, e.g. `#if defined(EIGENSCRIPT_EXT_NET) && !defined(EIGENSCRIPT_EXT_NET)`, written so it is not literally `0` and names no platform macro. Its lines appear in no unit, so the branch-coverage verdict must go red. Also a new group under a new macro whose added configuration fails to compile: the gate must fail it, not skip it.
 
 **Mutation bar.** Each rule of the gate is disabled in turn, and each disabled rule must turn at least one plant red. The rules are:
 - each cast kind;
@@ -214,7 +214,7 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
 
 **Where it runs.**
 - It runs in one dedicated job in `ci.yml`, using the pinned dev/ci image, which carries every extension header.
-- That job runs on `pull_request` whenever `src/` changes, and in the merge queue. It is a required check.
+- That job runs on `pull_request` whenever `src/`, `docs/design/float-int-census.md` or `tools/float_int_census.py` changes, and in the merge queue. It is a required check. The census file is in the trigger because a declaration PR is doc-only, and `--check`'s Destination assertion must run on it.
 - It runs nowhere else. In particular, there is no `tests/sections/` row, so a contributor without clang never meets it.
 - The `database-worker` job does not run on ordinary PR events, so the census `--check` moves into this job too.
 
