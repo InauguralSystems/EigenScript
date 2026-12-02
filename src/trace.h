@@ -15,9 +15,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/* EigsSlot is fully defined in value_slot.h (which requires Value).
- * For the trace API surface we only need the union shape, so guard
- * with the same sentinel value_slot.h uses to avoid a re-typedef. */
+/* EigsSlot is defined in eigenscript.h. For the trace API surface we
+ * only need the union shape, so guard with the same sentinel that
+ * eigenscript.h uses, to avoid a re-typedef (#2640). */
 #ifndef EIGENSCRIPT_EIGSSLOT_UNION_DEFINED
 #define EIGENSCRIPT_EIGSSLOT_UNION_DEFINED
 typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RAW (#1637) */

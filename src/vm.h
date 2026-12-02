@@ -14,9 +14,9 @@ typedef struct Value Value;
 typedef struct Env Env;
 typedef struct ASTNode ASTNode;
 
-/* EigsSlot is defined in value_slot.h which is included via
- * eigenscript.h after the Value struct is fully declared (needed
- * for the inline slot_incref / slot_decref refcount helpers). */
+/* EigsSlot is defined in eigenscript.h; value_slot.h, included via
+ * eigenscript.h after the Value struct is fully declared, holds the
+ * inline slot_incref / slot_decref refcount helpers (#2640). */
 #include "value_slot.h"
 /* Re-include is harmless because of the header guard, but if a TU
  * includes vm.h before eigenscript.h, slot_incref / slot_decref will
