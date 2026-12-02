@@ -208,6 +208,17 @@ def check_doc(sites, doc=DOC):
     if bad_rules:
         print(f"float-int-census: FAIL: invalid RULE values={bad_rules}; allowed={sorted(RULES)}", file=sys.stderr)
         return False
+    rules=Counter(re.sub(r"^(?:\*\*|`)|(?:\*\*|`)$", "", r[4]) for r in rows)
+    if rules["?"]:
+        print(f"float-int-census: FAIL: {rules['?']} site(s) have no target rule (RULE '?')", file=sys.stderr)
+        return False
+    # The rule summary's counts are part of the record: each must equal the
+    # table's count for that rule, and every rule in the table must be listed.
+    summary={m.group(1): int(m.group(2)) for m in re.finditer(r"^\| `([a-z?-]+)` \| (\d+) \|", doc.read_text(), re.M)}
+    want={k: v for k, v in rules.items()}
+    if summary!=want:
+        print(f"float-int-census: FAIL: rule summary {summary} != table {want}", file=sys.stderr)
+        return False
     return True
 
 def selftest():
@@ -270,7 +281,8 @@ def selftest():
             doc=Path(d)/"census.md"
             doc.write_text("| Site | Function | Source | Destination | RULE | current behaviour |\n"
                            "|---|---|---|---|---|---|\n"
-                           "| `src/plant.c:1` | `g` | `double` | `int` | **exact-or-raise** | exact conversion |\n")
+                           "| `src/plant.c:1` | `g` | `double` | `int` | **exact-or-raise** | exact conversion |\n"
+                           "\n| Rule | Sites | helper |\n|---|---:|---|\n| `exact-or-raise` | 1 | h |\n")
             planted=[dict(file="src/plant.c", line=1)]
             if not check_doc(planted, doc): raise AssertionError("rule vocabulary control failed")
             doc.write_text(doc.read_text().replace("exact-or-raise", "invented-rule"))
@@ -282,6 +294,27 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
+            def rejected(text):
+                doc.write_text(text)
+                with open(os.devnull, "w") as sink:
+                    old_stderr=sys.stderr
+                    try:
+                        sys.stderr=sink
+                        return not check_doc(planted, doc)
+                    finally: sys.stderr=old_stderr
+            row="| `src/plant.c:1` | `g` | `double` | `int` | **{}** | exact conversion |\n"
+            head="| Site | Function | Source | Destination | RULE | current behaviour |\n|---|---|---|---|---|---|\n"
+            summ="\n| Rule | Sites | helper |\n|---|---:|---|\n| `{}` | {} | h |\n"
+            if rejected(head+row.format("exact-or-raise")+summ.format("exact-or-raise", 1)):
+                raise AssertionError("summary control was rejected")
+            if not rejected(head+row.format("?")+summ.format("?", 1)):
+                raise AssertionError("a site with RULE '?' was accepted")
+            print("PASS: unresolved rule '?' rejected")
+            if not rejected(head+row.format("exact-or-raise")+summ.format("exact-or-raise", 2)):
+                raise AssertionError("a wrong summary count was accepted")
+            if not rejected(head+row.format("exact-or-raise")):
+                raise AssertionError("a missing summary row was accepted")
+            print("PASS: wrong or missing summary count rejected")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -298,7 +331,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 24 passed")
+    print("float-int-census-selftest: 26 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
