@@ -191,7 +191,50 @@ def doc_rows(doc=DOC):
             rows.append(cells)
     return rows
 
+def cells_of(line):
+    # GFM splits a table cell on every '|' except an escaped '\|'.
+    return [x.strip() for x in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+
+def closed_world(doc):
+    """The doc's tables are a CLOSED set of line forms. This check does not
+    try to read Markdown the way GitHub does (three reviews found a way to
+    make GitHub show a table such a reader missed); instead every line that
+    holds an unescaped '|' or an HTML table tag must be one of: the census
+    header, the summary header, a delimiter row directly under its header,
+    a canonical census row (6 cells) or a canonical summary row (3 cells),
+    each inside its own table block. Anything else fails."""
+    lines=doc.read_text().splitlines()
+    main_head=re.compile(r"^\| Site \| Function \| [^|]+ \| [^|]+ \| RULE \| [^|]+ \|$")
+    sum_head=re.compile(r"^\| Rule \| Sites \| [^|]+ \|$")
+    delim=re.compile(r"^\|(?::?-{3,}:?\|)+$")
+    main_row=re.compile(r"^\| `src/[^`|]+:\d+` \| .* \|$")
+    sum_row=re.compile(r"^\| `[a-z?-]+` \| \d+ \| .* \|$")
+    bad=[]; heads={"main":0, "sum":0}; block=None; expect_delim=None
+    for n, l in enumerate(lines, 1):
+        tabley = re.search(r"(?<!\\)\|", l) or re.search(r"<\s*/?\s*(?:table|thead|tbody|tr|td|th)\b", l, re.I)
+        if expect_delim:
+            if not delim.match(l) or len(cells_of(l))!=expect_delim[1]:
+                bad.append((n, "header not followed by its delimiter row")); block=None
+            else: block=expect_delim[0]
+            expect_delim=None; continue
+        if not tabley:
+            block=None; continue
+        if main_head.match(l) and len(cells_of(l))==6:
+            heads["main"]+=1; expect_delim=("main", 6); continue
+        if sum_head.match(l) and len(cells_of(l))==3:
+            heads["sum"]+=1; expect_delim=("sum", 3); continue
+        if block=="main" and main_row.match(l) and len(cells_of(l))==6: continue
+        if block=="sum" and sum_row.match(l) and len(cells_of(l))==3: continue
+        bad.append((n, l[:60])); block=None
+    if heads!={"main":1, "sum":1}:
+        bad.append((0, f"expected one census table and one rule summary, found {heads}"))
+    return bad
+
 def check_doc(sites, doc=DOC):
+    bad=closed_world(doc)
+    if bad:
+        print(f"float-int-census: FAIL: lines outside the doc's closed table forms: {bad[:5]}", file=sys.stderr)
+        return False
     rows=doc_rows(doc)
     actual=Counter((s["file"],str(s["line"])) for s in sites)
     documented=Counter()
@@ -362,9 +405,24 @@ def selftest():
                           "| **exact-or-raise** | 2 | x |\n", "| `exact_or_raise` | 2 | x |\n"):
                 if not rejected(good+stale):
                     raise AssertionError(f"a non-canonical stale summary row was accepted: {stale!r}")
-            if rejected(head+row.format("exact-or-raise")+"\n| Rule | Sites | helper |\n|---|---:|---|\n|  **exact-or-raise**  |  1  | h |\n"):
-                raise AssertionError("a correct summary row with loose spacing was rejected")
-            print("PASS: a summary row in any spelling is read; an unreadable one rejected")
+            if not rejected(head+row.format("exact-or-raise")+"\n| Rule | Sites | helper |\n|---|---:|---|\n|  **exact-or-raise**  |  1  | h |\n"):
+                raise AssertionError("a summary row outside the canonical form was accepted")
+            print("PASS: a summary row in any other spelling is rejected (canonical form only)")
+            plants={
+              "pipe-less row after the summary": good+"`exact-or-raise` | 99 | stale |\n",
+              "second table, other header": good+"\n**Rule** | Sites\n---|---\n`exact-or-raise` | 1\n",
+              "html table": good+"\n<table><tr><td>exact-or-raise</td><td>1</td></tr></table>\n",
+              "delimiter replaced by a row": head+row.format("exact-or-raise")+"\n| Rule | Sites | helper |\n| `exact-or-raise` | 1 | h |\n",
+              "?-row without spaces": head+row.format("exact-or-raise")+"|`src/plant.c:1`|`g`|`double`|`int`|**?**|dup|\n"+summ.format("exact-or-raise", 1),
+              "?-row with a leading space": head+row.format("exact-or-raise")+" | `src/plant.c:1` | `g` | `double` | `int` | **?** | dup |\n"+summ.format("exact-or-raise", 1),
+              "a second summary table": good+summ.format("exact-or-raise", 1),
+              "a census row inside the summary": good.rstrip("\n")+"\n"+row.format("exact-or-raise"),
+            }
+            for name, text in plants.items():
+                if not rejected(text): raise AssertionError(f"closed table forms: {name} was accepted")
+            if rejected(good+"\nProse with `a \\| b` in a code span.\n"):
+                raise AssertionError("closed table forms: an escaped '\\|' in prose was rejected")
+            print(f"PASS: closed table forms reject {len(plants)} non-canonical layouts")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -381,7 +439,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 28 passed")
+    print("float-int-census-selftest: 29 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
