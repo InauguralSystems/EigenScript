@@ -222,12 +222,27 @@ def check_doc(sites, doc=DOC):
         return False
     # The rule summary's counts are part of the record: each must equal the
     # table's count for that rule, and every rule in the table must be listed.
-    srows=[l for l in doc.read_text().splitlines() if re.match(r"^\| `[a-z?-]+` \| \d+ \|", l)]
-    split=[l[:40] for l in srows if len(re.split(r"(?<!\\)\|", l.strip().strip("|")))!=3]
-    if split:
-        print(f"float-int-census: FAIL: summary rows with an unescaped '|' (not 3 cells): {split}", file=sys.stderr)
+    # The summary is the table under the one "| Rule | Sites |" header. Every
+    # row in it is read with GitHub's cell split, whatever its spacing or
+    # emphasis, and a row that is not (known rule, integer, helper) fails:
+    # a row the check cannot read is a row GitHub still shows.
+    text=doc.read_text().splitlines()
+    heads=[i for i, l in enumerate(text) if re.match(r"^\|\s*Rule\s*\|\s*Sites\s*\|", l)]
+    if len(heads)!=1:
+        print(f"float-int-census: FAIL: expected one rule summary table, found {len(heads)}", file=sys.stderr)
         return False
-    pairs=[(m.group(1), int(m.group(2))) for m in re.finditer(r"^\| `([a-z?-]+)` \| (\d+) \|", doc.read_text(), re.M)]
+    body=[]
+    for l in text[heads[0]+2:]:
+        if not l.lstrip().startswith("|"): break
+        body.append(l)
+    pairs=[]
+    for l in body:
+        cells=[re.sub(r"^(?:\*\*|`)+|(?:\*\*|`)+$", "", c.strip()).strip()
+               for c in re.split(r"(?<!\\)\|", l.strip().strip("|"))]
+        if len(cells)!=3 or cells[0] not in RULES or not re.fullmatch(r"\d+", cells[1]):
+            print(f"float-int-census: FAIL: unreadable rule summary row (need known rule | integer | helper, 3 cells): {l[:60]!r}", file=sys.stderr)
+            return False
+        pairs.append((cells[0], int(cells[1])))
     dup=[k for k, n in Counter(k for k, _ in pairs).items() if n > 1]
     if dup:
         print(f"float-int-census: FAIL: rule summary lists {dup} more than once", file=sys.stderr)
@@ -342,6 +357,14 @@ def selftest():
             if rejected(head+row.format("exact-or-raise").replace("exact conversion", "keeps `a \\|\\| b`")+summ.format("exact-or-raise", 1).replace("| h |", "| `\\|n\\|` h |")):
                 raise AssertionError("a cell with an escaped '\\|' was rejected")
             print("PASS: a cell split by an unescaped '|' rejected; an escaped '\\|' accepted")
+            good=head+row.format("exact-or-raise")+summ.format("exact-or-raise", 1)
+            for stale in ("| `exact-or-raise` |  2 | stale |\n", "|`exact-or-raise`|2|x|\n",
+                          "| **exact-or-raise** | 2 | x |\n", "| `exact_or_raise` | 2 | x |\n"):
+                if not rejected(good+stale):
+                    raise AssertionError(f"a non-canonical stale summary row was accepted: {stale!r}")
+            if rejected(head+row.format("exact-or-raise")+"\n| Rule | Sites | helper |\n|---|---:|---|\n|  **exact-or-raise**  |  1  | h |\n"):
+                raise AssertionError("a correct summary row with loose spacing was rejected")
+            print("PASS: a summary row in any spelling is read; an unreadable one rejected")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -358,7 +381,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 27 passed")
+    print("float-int-census-selftest: 28 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
