@@ -269,7 +269,7 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
 
 - [ ] The three helpers and their typed macros exist as section 3 describes. They take `double`, and their bodies contain no `#if`. The boundary test passes with zero UBSan reports on x86-64 and in the macOS arm64 job, and `make freestanding-check` passes.
 - [ ] Every floating-to-integer conversion in section 1's universe calls one of the three helpers, or is removed (as `AUDIO_MAX_DEVICE_RATE` is). The census table is empty (Total `0`), and `--gate` exits 0, which then means `outside=0`. Destination pairing per site: #2639. The declaration PRs merge before the moving PRs. Each moving PR's `undeclared=0` and floor come from the gate job's run. #2639 (integer narrowing) is filed and linked from #1763 before this bar is approved.
-- [ ] #2640 (PR #2641, the dead guard in `value_slot.h`) is merged, and so is the removal of `vm.c`'s not-GNU switch fallback (section 8; an issue to be filed). `--gate` exits 0 on `main`, which means `--check` passes and `outside` equals the census rows. It runs in its own required job on every `pull_request` that touches `src/` or the census, and its self-test kills every mutant.
+- [ ] #2640 (PR #2641, the dead guard in `value_slot.h`) is merged, and so is the removal of `vm.c`'s not-GNU switch fallback (section 8; #2642). `--gate` exits 0 on `main`, which means `--check` passes and `outside` equals the census rows. It runs in its own required job on every `pull_request` that touches `src/` or the census, and its self-test kills every mutant.
 - [ ] A conversion planted in a throwaway PR turns the gate red through an ordinary `pull_request` run, linked from the issue. This must be shown twice: once in `src/freestanding/` and once under a feature `#if`.
 
 ## 7. Revisions 2 to 6: how each review's defects were answered
@@ -390,7 +390,7 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
   - **The 3 red groups.**
     - `src/value_slot.h:35-38` is NEEDS-CONFIG: an `#ifndef` whose sentinel `eigenscript.h:335` always defines first. This is the dead guard of #2640. PR #2641 removes it; it is not merged yet.
     - `src/vm.c:3971-3979` (the `#else` of `#ifdef __GNUC__`) and `src/vm.c:7349-7355` (`#ifndef __GNUC__`) are UNREACHABLE. Every listed set defines `__GNUC__`, and the not-GNU configuration that would enter them does not compile (above).
-    - So the gate lands after #2640 and after that fallback is removed (an issue to be filed). If the fallback is repaired instead, its not-GNU configuration must compile.
+    - So the gate lands after #2640 and after that fallback is removed (#2642). If the fallback is repaired instead, its not-GNU configuration must compile.
   - **The 21 added configurations.**
     - **Revision 5's 12:** `EIGENSCRIPT_VERSION` left undefined for `ext_http.c`, `eigenlsp.c` and `eigsdap.c`; `EIGENSCRIPT_JIT_FORCE_OFF=1` for `jit.c`, `main.c` and `jit_smoke.c` (two targets); `EIGS_TEST_FORCE_PORTABLE_GEOM`; `__SANITIZE_ADDRESS__` for `eigenscript.c` and `vm.c`; `EIGS_TEST_HOOKS`; `EIGENSCRIPT_EXT_ZLIB=1` for `embed_smoke.c`.
     - **Nine new:**
