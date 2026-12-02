@@ -14,7 +14,7 @@ ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 # whose canonical type is not floating is integer (char, _Bool, enum, __int128,
 # _BitInt, ...).  No list of integer words is kept.
 FLOAT_TYPE = re.compile(r"float|double|__fp16|__bf16")
-RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test", "?"}
+RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test"}
 WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
 
 def compiler_guard_flags() -> list[str]:
@@ -282,6 +282,17 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
+            # Every site now has a target rule (#1763): '?' is no longer a
+            # RULE value, so a census row whose RULE is '?' fails.
+            doc.write_text(doc.read_text().replace("invented-rule", "?"))
+            with open(os.devnull, "w") as sink:
+                old_stderr=sys.stderr
+                try:
+                    sys.stderr=sink
+                    accepted=check_doc(planted, doc)
+                finally: sys.stderr=old_stderr
+            if accepted: raise AssertionError("a census row with RULE '?' was accepted")
+            print("PASS: unresolved rule '?' rejected")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -298,7 +309,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 24 passed")
+    print("float-int-census-selftest: 25 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
