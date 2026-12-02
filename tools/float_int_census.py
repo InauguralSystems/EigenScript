@@ -186,7 +186,8 @@ def doc_rows(doc=DOC):
     if not doc.exists(): return rows
     for line in doc.read_text().splitlines():
         if re.match(r"^\| `src/", line):
-            cells=[x.strip() for x in line.strip().strip("|").split("|")]
+            # GFM splits a table cell on every '|' except an escaped '\|'.
+            cells=[x.strip() for x in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
             rows.append(cells)
     return rows
 
@@ -222,7 +223,7 @@ def check_doc(sites, doc=DOC):
     # The rule summary's counts are part of the record: each must equal the
     # table's count for that rule, and every rule in the table must be listed.
     srows=[l for l in doc.read_text().splitlines() if re.match(r"^\| `[a-z?-]+` \| \d+ \|", l)]
-    split=[l[:40] for l in srows if len(l.strip().strip("|").split("|"))!=3]
+    split=[l[:40] for l in srows if len(re.split(r"(?<!\\)\|", l.strip().strip("|")))!=3]
     if split:
         print(f"float-int-census: FAIL: summary rows with an unescaped '|' (not 3 cells): {split}", file=sys.stderr)
         return False
@@ -338,7 +339,9 @@ def selftest():
                 raise AssertionError("a row cell split by an unescaped '|' was accepted")
             if not rejected(head+row.format("exact-or-raise")+summ.format("exact-or-raise", 1).replace("| h |", "| `|n|` h |")):
                 raise AssertionError("a summary cell split by an unescaped '|' was accepted")
-            print("PASS: a cell split by an unescaped '|' rejected")
+            if rejected(head+row.format("exact-or-raise").replace("exact conversion", "keeps `a \\|\\| b`")+summ.format("exact-or-raise", 1).replace("| h |", "| `\\|n\\|` h |")):
+                raise AssertionError("a cell with an escaped '\\|' was rejected")
+            print("PASS: a cell split by an unescaped '|' rejected; an escaped '\\|' accepted")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
