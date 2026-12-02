@@ -214,7 +214,12 @@ def check_doc(sites, doc=DOC):
         return False
     # The rule summary's counts are part of the record: each must equal the
     # table's count for that rule, and every rule in the table must be listed.
-    summary={m.group(1): int(m.group(2)) for m in re.finditer(r"^\| `([a-z?-]+)` \| (\d+) \|", doc.read_text(), re.M)}
+    pairs=[(m.group(1), int(m.group(2))) for m in re.finditer(r"^\| `([a-z?-]+)` \| (\d+) \|", doc.read_text(), re.M)]
+    dup=[k for k, n in Counter(k for k, _ in pairs).items() if n > 1]
+    if dup:
+        print(f"float-int-census: FAIL: rule summary lists {dup} more than once", file=sys.stderr)
+        return False
+    summary=dict(pairs)
     want={k: v for k, v in rules.items()}
     if summary!=want:
         print(f"float-int-census: FAIL: rule summary {summary} != table {want}", file=sys.stderr)
@@ -314,7 +319,9 @@ def selftest():
                 raise AssertionError("a wrong summary count was accepted")
             if not rejected(head+row.format("exact-or-raise")):
                 raise AssertionError("a missing summary row was accepted")
-            print("PASS: wrong or missing summary count rejected")
+            if not rejected(head+row.format("exact-or-raise")+summ.format("exact-or-raise", 2)+"| `exact-or-raise` | 1 | h |\n"):
+                raise AssertionError("a stale summary row before a correct duplicate was accepted")
+            print("PASS: wrong, missing or duplicated summary count rejected")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
