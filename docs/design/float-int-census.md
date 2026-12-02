@@ -57,6 +57,6 @@ This compiler-derived inventory is step 1 of issue #1763. It records policy; it 
 | `round-and-clamp` | 22 | Proposed `float_to_int_round_and_clamp` (no matching helper found by `git grep`). |
 | `truncate-after-own-test` | 13 | Proposed `float_to_int_truncate_checked` (no matching helper found by `git grep`). |
 
-Every site has a target rule. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on.
+Every site has a target rule: `--check` fails on a census row whose RULE is `?`. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on. The per-rule counts in this summary are written by hand; `--check` does not check them.
 
-Total: **44** sites in **40** translation units. The count is asserted by the tool rather than maintained independently.
+Total: **44** sites in **40** translation units. The tool asserts that the census table's 44 rows match the 44 sites the compiler finds; it reads only rows written in the canonical form (a line starting `` | `src/ ``).
