@@ -3813,8 +3813,9 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
 
     ip = frame->ip;
 
-#ifdef __GNUC__
-    /* Computed goto dispatch table */
+    /* Computed goto dispatch table. Every supported compiler (gcc, clang,
+     * Apple clang, zig cc) defines __GNUC__; the switch fallback for other
+     * compilers never compiled and was removed (#2642). */
     static void *dispatch_table[OP_COUNT] = {
         [OP_CONST] = &&lbl_CONST, [OP_NULL] = &&lbl_NULL,
         [OP_NUM_ZERO] = &&lbl_NUM_ZERO, [OP_NUM_ONE] = &&lbl_NUM_ONE,
@@ -3968,15 +3969,6 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
         goto *dispatch_table[*ip++]; \
     } while(0)
     #define CASE(op) lbl_##op
-#else
-    /* Switch-based fallback */
-    #define DISPATCH() break
-    #define CASE(op) case op
-    for (;;) {
-        if (__builtin_expect(g_sandbox_active, 0) &&
-            !vm_sandbox_work_charge(1)) goto vm_error_halt;
-        switch (*ip++) {
-#endif
 
 vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above */
     POLL_STATE_EXIT();
@@ -7345,14 +7337,6 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         /* Not yet implemented — placeholder */
         DISPATCH();
     }
-
-#ifndef __GNUC__
-    default:
-        rt_error(EK_INTERNAL, current_line, "unknown opcode %d", ip[-1]);
-        vm_push(make_null());
-        break;
-    }} /* end switch / for */
-#endif
 
     /* Should not reach here */
     chunk_decref(g_vm.frames[g_vm.frame_count - 1].chunk);
