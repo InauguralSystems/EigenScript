@@ -1,6 +1,6 @@
 # Float-to-integer helpers and gate: the bar (#1763, box 3)
 
-This file is the bar for #1763's box 3, as restated on the issue (comment 7005841975). It is written before any code, and a blind review must find it SOUND first. Revisions 2 and 3 answer the first two bar reviews on PR #2638, and revision 4 applies the referee's ruling of 2026-12-02 on that PR; section 7 lists how each was answered.
+This file is the bar for #1763's box 3, as restated on the issue (comment 7005841975). It is written before any code, and a blind review must find it SOUND first. Revisions 2 and 3 answer the first two bar reviews on PR #2638, revision 4 applies the referee's ruling of 2026-12-02 on that PR, and revision 5 applies that ruling's stop after a third destination-layer review; section 7 lists how each was answered.
 
 The census `docs/design/float-int-census.md` (#2631, #2636) gives each of today's 44 sites a target rule. This bar fixes four things:
 - what the helpers are;
@@ -16,21 +16,23 @@ The universe is stated here, not inherited from an earlier tool.
 - **Configurations for each file.** A file is compiled under every Makefile profile whose source list (`SRC_V_*`) contains it, with that profile's flags.
   - **Files in no `SRC_V_*` list** (today: `eigenlsp.c`, `eigsdap.c`, `embed_*.c`, `jit_smoke.c` and `freestanding/*.c`) are compiled with the flags of the Makefile rule that builds them. The gate derives those flags with a command it prints, `make -n <target>`, and a file whose rule it cannot find fails the gate.
   - **Freestanding files** are compiled with clang, using the flags of the `freestanding-check` row that matches the host triple.
-- **Branch coverage is the verdict. The knob list only builds configurations.**
-  - **The verdict.** Every line of a `src/` file or `src/` header that lies inside a conditional group (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`) must appear, by clang `-E` line markers, in the preprocessed output of at least one compiled unit. The only exceptions are groups whose condition names a platform macro on section 8's list, or is literally `0`. Those are printed and counted.
+- **Branch coverage is the verdict. The configurations only build units.**
+  - **The verdict.** A conditional group is one branch of an `#if`, `#ifdef`, `#ifndef`, `#elif` or `#else` chain, from its directive to the next directive of the same chain. Every group in a `src/` file or `src/` header that holds a line of code must be entered by at least one compiled unit. A group is entered when one of its own lines, or a line of a group nested in it, appears in that unit's `clang -E -fdirectives-only -dD -dI` output, mapped back to the file by the line markers. `-dD` makes `#define` and `#undef` lines appear, and `-dI` makes `#include` lines appear, so a group that only includes an already-included header still shows. `-fdirectives-only` leaves macro invocations unexpanded, so a group inside a macro invocation's arguments (such as `eigenscript.c:5966`) keeps its own lines. Blank and comment-only lines are not code. The only exemptions are section 8's list.
   - **The configurations.**
     - Every `SRC_V_*` profile.
-    - Every `tools/freestanding_check.sh` row, which compiles the hosted runtime with `-DEIGENSCRIPT_FREESTANDING=1`. That covers the 44 directive lines other than `#endif` that name `EIGENSCRIPT_FREESTANDING` in 16 hosted `.c` files.
-    - Both polarities of every tested macro.
-  - **Defaulted switches.** A macro defined only inside an `#ifndef` of its own name is a defaulted switch. For example, `EIGENSCRIPT_EXT_HTTP`, `EXT_DB` and `EXT_AUTH` default to 1, and `EXT_GFX` and `EXT_NET` default to 0 (`eigenscript.h:30-45`). It counts as a knob. For each file that tests it, an added configuration sets it to its non-default.
-  - **Include guards.** The only excluded `#ifndef`/`#define` pair is an include guard: the header's first directive, `#define` next, and the matching `#endif` last.
+    - Every `tools/freestanding_check.sh` row: the hosted RNG object check (every extension off, `EXT_GFX=0` included), the four host rows and the two riscv32 rows. The rows compile the hosted runtime with `-DEIGENSCRIPT_FREESTANDING=1`, which covers the 44 directive lines other than `#endif` that name `EIGENSCRIPT_FREESTANDING` in 16 hosted `.c` files.
+    - For each file in no `SRC_V_*` list, every Makefile target whose `make -n` compiles it. The gate derives that target list from the Makefile's `.PHONY` targets and prints it.
+    - An added configuration for each group that no configuration above enters and that is not exempt. It sets the macros the group's condition tests so that clang enters the group: the other polarity of a tested macro, a defaulted switch left undefined, or a macro that gcc predefines and clang does not, such as `__SANITIZE_ADDRESS__` under `-fsanitize=address`.
+  - **Defaulted switches.** A macro defined only inside an `#ifndef` of its own name is a defaulted switch. For example, `EIGENSCRIPT_EXT_HTTP`, `EXT_DB` and `EXT_AUTH` default to 1, and `EXT_GFX` and `EXT_NET` default to 0 (`eigenscript.h:30-45`). It counts as a knob: where no configuration above enters a group it controls, the added configuration sets it to its non-default, or leaves it undefined when every configuration defines it (for example `EIGENSCRIPT_VERSION` in `ext_http.c`).
+  - **Include guards.** An include guard's macro (the header's first directive is its `#ifndef`, `#define` is next, and the matching `#endif` is last) is not a knob. Its group is entered whenever the header is included, so it needs no exemption.
   - **Failure.** An added configuration that does not compile fails the gate; it is not skipped.
-- **The gate fails** if any file is never compiled, if any guarded line outside the platform exemptions is in no unit's preprocessed output, or if any unit fails to compile. A missing header is a failure, never a skip.
+- **The gate fails** if any file is never compiled, if any group outside section 8's exemptions is entered by no unit, or if any unit fails to compile. A missing header is a failure, never a skip.
 - **Output.**
-  - The gate prints `files=F configurations=C units=U guarded-lines=G covered=G platform-exempt=P`, plus the list of (file, configuration) pairs it compiled.
+  - The gate prints `files=F configurations=C units=U groups=G entered=E exempt=P`, plus the list of (file, configuration) pairs it compiled. G counts every group that holds a line of code, nested groups included. It passes only if `E + P = G`.
   - U must equal the length of that list.
   - F must equal the number of `src/**/*.c` files found by a directory walk the gate prints.
-- **Platform branches** (`__APPLE__`, `_WIN32`, `__wasm__`, `__aarch64__` and the like) are not compiled by the host gate. Section 8 states that.
+  - It prints every exempt group with its file, line and the assignment of compiler-predefined macros that enters it.
+- **Exempt groups** are not compiled by the host gate. Section 8 lists them.
 
 ## 2. What counts as a conversion
 
@@ -72,20 +74,14 @@ Rows `ext_gfx.c:1195` and `1196` use it with `T = int`, `lo = 0` and `hi = tw` (
 
 The boundary test adds `lo > hi`, `lo == hi`, and `x` at `lo` and at `hi`, each ±0.5 with its neighbours. Removing the `lo > hi` test or the integer clamp must turn the boundary test red.
 
-**The destination type comes from the census row, not from the moving PR.**
-- At a moved site, `T` must equal the row's Destination at the moving PR's base. Types are compared in canonical form (`desugaredQualType`), so `int64_t`, `long` and `long long` compare as what they are on the gate's target.
-- `T` is read from the AST as the pointee type of the core call's `out` argument.
-- Destination is the type the conversion produced before the move. `--check` asserts it against the AST (section 5), so no PR chooses it.
-- The `_RANGE` and `_BETWEEN` forms take the same `T`.
+**That a site's `T` equals its census row's Destination is not claimed here.** Destination pairing per site: #2639.
 
-Example: row `embed_smoke.c:503` says `uint32_t`, so it moves as `FLOAT_TO_INT_EXACT(x, uint32_t, &f.handle_gen)`, and 4294967303.0 returns 0.
-
-**Not claimed:** what code does with a correctly typed result afterwards. A copy into a narrower integer, an explicit cast of it, or a field, alias, call or return that narrows it is an integer-to-integer conversion, owned by #2639. Revision 2's sentence that typed macros make wider-then-narrow impossible was false. It is withdrawn, not replaced by a rule.
+**Not claimed:** what code does with a helper's result afterwards. A copy into a narrower integer, an explicit cast of it, or a field, alias, call or return that narrows it is an integer-to-integer conversion, owned by #2639. Revision 2's sentence that typed macros make wider-then-narrow impossible was false. It is withdrawn, not replaced by a rule.
 
 **`num_to_i64_exact`** stays as a one-line forwarder to `FLOAT_TO_INT_EXACT(x, int64_t, out)`.
 - Its own row (`eigenscript.h:1907`) moves in the exact-or-raise PR.
 - Its 17 call sites take an `int64_t` and are not census rows.
-- Only a row whose Destination is `int64_t` may move to it.
+- Which rows may move to it: destination pairing per site, #2639.
 - Callers that narrow the `int64_t` afterwards are listed in #2639 (for example `vm.h:841-844` and `ext_store.c:398-403`).
 
 **Helper bodies** contain no `#if`.
@@ -119,13 +115,16 @@ Any conversion section 1's universe finds beyond the census's 44 joins the PR fo
 **Rows and `--check`.**
 - A moving PR deletes exactly the rows of the sites it moves, and updates the Rule summary counts and the Total line. It edits no other census text and no harness file.
 - The gate job enforces this from `git diff <base>...<head> -- docs/design/float-int-census.md`. Every changed line must be a deleted canonical row, a summary-count cell, or the Total line.
-- The deleted rows must pair one-to-one with the helper calls the PR adds. A pair is matched by (file, function), with the row's Destination equal to the call's `T`. An added helper call that pairs with no deleted row fails.
-- A row whose declared action is `removed` (`ext_gfx.c:1497`, `1500`) pairs with no call and requires its `_Static_assert`.
+- The deleted rows' count equals the moved conversions' count per (file, function), and `--check`'s rows equal the conversions outside the helpers.
+  - A moved conversion is one that the gate finds outside the helper bodies at the base and not at the head. The gate counts them per (file, function) on both trees, from the AST, so the count is of conversions, not of helper calls: a call of `num_to_i64_exact` or of a helper adds nothing to it.
+  - The count follows from `--check` passing on both trees, because a moving PR only deletes rows. It is printed, not a separate rule.
+  - A row whose declared action is `removed` (`ext_gfx.c:1497`, `1500`) counts like any other moved conversion, and also requires its `_Static_assert`.
+  - Destination pairing per site: #2639.
 - The before/after comparison reads the deleted rows from the base, so deleting a row cannot delete a declaration.
-- `--check` asserts three things:
+- `--check` asserts two things:
   - the rows equal the conversions outside the helper bodies;
-  - each Destination cell equals the AST's canonical destination;
   - the summary counts and Total equal the rows.
+  - (Whether a Destination cell matches the type a moved site lands in: destination pairing per site, #2639.)
 - After the last moving PR, the table is empty and Total is `0`.
 - The helper bodies' own conversions are not rows. They are the pinned list behind K.
 
@@ -163,14 +162,11 @@ The gate is `tools/float_int_census.py --gate`. Its rule is that the list built 
 
 **Self-test.**
 - **The clean control** contains a helper body with conversions inside it, and nothing outside. The control must report `outside=0`, with K matching.
-- **Destination plants** (section 3, section 4). Each must go red:
-  - a moved row's call with `T = int64_t` where the base row says `uint32_t`;
-  - `T = long` where the row says `int`;
-  - a `_RANGE` or `_BETWEEN` call whose `T` differs from the row's;
-  - a correctly typed decoy call next to an unpaired `int64_t` call;
+- **Census plants** (section 4). Each must go red:
   - a moving PR that edits a Destination cell, any other row text, or a harness file;
-  - a Destination cell that disagrees with the AST.
-- **The destination control** must stay green: `T` written as a typedef that desugars to the row's type.
+  - a moving PR that deletes a row whose conversion is still there, and moves a conversion in another function without deleting its row (`--check` on the head);
+  - a moving PR that moves a conversion and deletes no row (`--check` on the head).
+- Destination plants and their control: destination pairing per site, #2639.
 - **The plants** are run after the control, and each one must go red. One plant is planted per conversion spelling:
   - explicit and implicit casts, at an assignment, an argument and a return;
   - compound assignments from `float`, `double` and `long double`;
@@ -189,7 +185,7 @@ The gate is `tools/float_int_census.py --gate`. Its rule is that the list built 
   - a cast under `#ifdef EIGS_TEST_HOOKS`.
 - **Universe plants** must also go red:
   - a new `src/` file that no configuration compiles;
-  - a new conditional group whose condition no configuration can make true, e.g. `#if defined(EIGENSCRIPT_EXT_NET) && !defined(EIGENSCRIPT_EXT_NET)`, written so it is not literally `0` and names no platform macro. Its lines appear in no unit, so the branch-coverage verdict must go red. Also a new group under a new macro whose added configuration fails to compile: the gate must fail it, not skip it.
+  - a new conditional group whose condition no configuration can make true, e.g. `#if defined(EIGENSCRIPT_EXT_NET) && !defined(EIGENSCRIPT_EXT_NET)`, written so it is not literally `0` and names no macro on section 8's list. No unit enters it, so the branch-coverage verdict must go red. Also `#if defined(__APPLE__) && defined(EIGENSCRIPT_EXT_NET) && !defined(EIGENSCRIPT_EXT_NET)`: it names a listed macro, but no value of `__APPLE__` enters it, so it is not exempt and must go red. Also a new group under a new macro whose added configuration fails to compile: the gate must fail it, not skip it.
 
 **Mutation bar.** Each rule of the gate is disabled in turn, and each disabled rule must turn at least one plant red. The rules are:
 - each cast kind;
@@ -202,9 +198,8 @@ The gate is `tools/float_int_census.py --gate`. Its rule is that the list built 
 - the duplicate-definition test;
 - each universe check (files, units);
 - the K-count assertion;
-- the destination-pairing rule;
-- the `--check` Destination assertion;
 - the branch-coverage verdict;
+- the exemption test's polarity check (section 8);
 - the computed `undeclared` and floor checks;
 - the `outside=0` verdict.
 
@@ -214,30 +209,37 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
 
 **Where it runs.**
 - It runs in one dedicated job in `ci.yml`, using the pinned dev/ci image, which carries every extension header.
-- That job runs on `pull_request` whenever `src/`, `docs/design/float-int-census.md` or `tools/float_int_census.py` changes, and in the merge queue. It is a required check. The census file is in the trigger because a declaration PR is doc-only, and `--check`'s Destination assertion must run on it.
+- That job runs on `pull_request` whenever `src/`, `docs/design/float-int-census.md` or `tools/float_int_census.py` changes, and in the merge queue. It is a required check. The census file is in the trigger because a declaration PR is doc-only, and `--check` must run on it.
 - It runs nowhere else. In particular, there is no `tests/sections/` row, so a contributor without clang never meets it.
 - The `database-worker` job does not run on ordinary PR events, so the census `--check` moves into this job too.
 
 ## 6. Done when (box 3)
 
 - [ ] The three helpers and their typed macros exist as section 3 describes. They take `double`, and their bodies contain no `#if`. The boundary test passes with zero UBSan reports on x86-64 and in the macOS arm64 job, and `make freestanding-check` passes.
-- [ ] Every conversion in section 1's universe either calls a helper whose `T` equals its base row's Destination, or is removed (as `AUDIO_MAX_DEVICE_RATE` is). The declaration PRs merge before the moving PRs. Each moving PR's `undeclared=0` and floor come from the gate job's run. #2639 (integer narrowing) is filed and linked from #1763 before this bar is approved.
+- [ ] Every floating-to-integer conversion in section 1's universe calls one of the three helpers, or is removed (as `AUDIO_MAX_DEVICE_RATE` is), and the gate prints `outside=0`. Destination pairing per site: #2639. The declaration PRs merge before the moving PRs. Each moving PR's `undeclared=0` and floor come from the gate job's run. #2639 (integer narrowing) is filed and linked from #1763 before this bar is approved.
 - [ ] `--gate` prints `outside=0` on `main`, runs in its own required job on every `pull_request` that touches `src/`, and its self-test kills every mutant.
 - [ ] A conversion planted in a throwaway PR turns the gate red through an ordinary `pull_request` run, linked from the issue. This must be shown twice: once in `src/freestanding/` and once under a feature `#if`.
 
-## 7. Revisions 2 to 4: how each review's defects were answered
+## 7. Revisions 2 to 5: how each review's defects were answered
+
+**Revision 5** applies the stop that revision 4's ruling set (its "Next stop" below). The third destination-layer review was DEFECTIVE, and its largest gap was in that layer: section 4 paired deleted rows with added calls by (file, function, `T`), not by site, so `T` could swap between sites of one function. In `builtin_gfx_fb`, row 2639 is `int` and rows 2654 and 2658 are `int64_t`. That is the third strike, so:
+- Box 3 shrinks to the helpers plus `outside=0`: every floating-to-integer conversion in section 1's universe calls one of the three helpers, or is removed (`AUDIO_MAX_DEVICE_RATE`). The shrink is recorded on PR #2638 (comment 7354700077).
+- Destination pairing moves to #2639 (comment 7354700909). Every claim that `T` equals the row's Destination is withdrawn: section 3's anchoring rule and its example, section 4's pairing by `T`, `--check`'s Destination assertion, section 5's destination plants, control and two mutants, and section 6 box 2's wording. Each is replaced by the pointer "destination pairing per site: #2639".
+- Kept, because they still decide behaviour: the helpers and their contracts, the `_RANGE` and `_BETWEEN` forms, the boundary test, declarations before moving PRs, the computed `undeclared` with its floor, and moving PRs deleting their own rows.
+- Where pairing tied rows to calls, section 4 now says: the deleted rows' count equals the moved conversions' count per (file, function), and `--check`'s rows equal the conversions outside the helpers. It follows from `--check` on both trees; its plants are section 5's census plants.
+- The branch-coverage verdict (section 1) is restated so `main` can be measured against it. Its unit is the conditional group, not the line; lines are read from `clang -E -fdirectives-only -dD -dI` output; the configurations add every Makefile target that compiles a file in no `SRC_V_*` list, and the macros gcc predefines that clang does not. Section 8's exemption list is now the only exemption, closed and exact: it adds `__cplusplus`, the compiler-identity groups and four CPU-feature macros to the platform macros, and exempts a group only if changing compiler-predefined macros, among them a listed one it names, enters it. The gate prints every exempt group and their count P.
 
 **Revision 4** applies the referee's ruling of 2026-12-02 on PR #2638, given after the stop in comment 7353880940. The ruling chose a sharpened form of option (A):
 - Integer narrowing after a correctly typed helper is out of box 3. #2639 holds it: integer-to-integer conversions, including narrowing a helper's correctly typed result. Revision 3's narrowing gate rule, its plants and its control are withdrawn.
-- At a moved site, `T` is anchored to the census row's Destination at the moving PR's base, not to anything the moving PR writes (sections 3 and 4). The destination plants and control replace the narrowing ones (section 5).
+- (Withdrawn in revision 5: destination pairing per site is #2639's.) At a moved site, `T` was anchored to the census row's Destination at the moving PR's base, and destination plants and a control replaced the narrowing ones.
 - `num_to_i64_exact` stays, as a forwarder (section 3). It has 17 call sites, plus one comment at `vm.h:837`.
 - Option (B), compiler `-W` flags, is rejected for box 3; those flags are #2639's tool.
 - Rows `ext_gfx.c:1195` and `1196` get the runtime-bound `_BETWEEN` form (section 3).
 - Section 4 now states which census lines a moving PR may change, the value sets and their floor, and that the gate job, not the author, computes `undeclared`.
 - Section 1's knob derivation is replaced by a branch-coverage verdict.
 - Two facts are corrected: `num_to_i64_exact` has 17 calls, and the census has ten `long double` rows, not two (section 3).
-- The census edits the ruling lists (the `exact-or-raise` Rule summary text, and rows `embed_concurrent.c:845`, `850`, `1268` and `embed_smoke.c:502`, `503`, whose "step 2 reads it with `num_to_i64_exact`" text will name the direct helper with `T = int` or `uint32_t`) belong to a later declaration PR, not to this bar.
-- **Next stop.** The destination layer has failed twice. One more defective review whose largest gap is "a moved site lands in a type other than its row's Destination" stops it; box 3 then shrinks to the helpers plus `outside=0`, and destination pairing moves to #2639. Each other layer has one strike so far and stops at its third. The expiry of 2026-12-09 holds.
+- The census edits the ruling lists (the `exact-or-raise` Rule summary text, and rows `embed_concurrent.c:845`, `850`, `1268` and `embed_smoke.c:502`, `503`, whose "step 2 reads it with `num_to_i64_exact`" text will name the direct helper) belong to a later declaration PR, not to this bar. (The `T = int` or `uint32_t` named there is withdrawn in revision 5: destination pairing per site, #2639.)
+- **Next stop** (reached in revision 5). The destination layer had failed twice. One more defective review whose largest gap is "a moved site lands in a type other than its row's Destination" stopped it; box 3 then shrank to the helpers plus `outside=0`, and destination pairing moved to #2639. Each other layer has one strike so far and stops at its third. The expiry of 2026-12-09 holds.
 
 **Revision 3** answers bar review 2. The typed-macro claim was false and was replaced by a narrowing gate rule (itself withdrawn in revision 4). Truncation bounds are now exclusive. The helpers take `double`, which removes the freestanding `long double` symbols and `-mlong-double-64`. Section 1 defines each file's configurations and made the knob rule per file, with `EIGS_*` included (replaced in revision 4 by the branch-coverage verdict). N and K are deduplicated by location. Declarations of change merge before the moving PR. Revision 2 answered bar review 1 as follows:
 
@@ -257,8 +259,18 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
 
 - **Whether each census row's chosen rule is right.** That was settled in #2636.
 - **Integer-to-floating conversions.**
-- **Integer-to-integer conversions, including narrowing a correctly typed helper result: #2639.** Box 3 requires each floating-to-integer conversion to land in its destination's type. Revisions 2 and 3 claimed more than that, and failed on it.
+- **Integer-to-integer conversions, including narrowing a helper's result, and destination pairing per site: #2639.** Box 3 requires each floating-to-integer conversion to call one of the three helpers or be removed. Revisions 2 to 4 claimed more than that: revisions 2 and 3 failed on narrowing, and revision 4 failed on the destination type.
 - **Code outside `src/`:** `fuzz/`, `web/` and `extensions/`. Each builds in its own job.
-- **Platform branches** (`__APPLE__`, `_WIN32`, `__wasm__`, `__aarch64__`): the host gate does not compile them. When the gate first lands, a one-time scan of those blocks for float-to-int conversions is recorded in the landing PR. Later changes there are review-only.
+- **The exemption list.** This is the only exemption from section 1's branch-coverage verdict. It is closed: a group no configuration enters is exempt only if its condition is literally `0`, or if both of these hold:
+  - its condition chain (its own condition and every earlier one in the chain) names a macro below;
+  - preprocessing that chain alone with clang enters the group when only compiler-predefined macros change: the listed macros it names, and the macros `clang -dM -E` predefines for one of the gate's targets (x86-64 and the two riscv32 rows), such as `__x86_64__`. Every project macro is left undefined in this test.
+
+  The listed macros:
+  - Platform: `__APPLE__`, `_WIN32`, `__wasm__`, `__aarch64__`.
+  - C++: `__cplusplus`.
+  - Compiler identity: `__GNUC__`, `__clang__`, `_MSC_VER`. These are the groups taken only under another compiler: the `#else` of `#ifdef __GNUC__` (or `#ifndef __GNUC__`), the gcc-only `#if defined(__GNUC__) && !defined(__clang__)`, and `#ifdef _MSC_VER`.
+  - CPU features: `__ARM_NEON`, `__riscv_flen`, `__SSE4_2__`, `__AVX2__`.
+
+  A group nested in an exempt group is exempt with it. The gate prints every exempt group with its file, line and the assignment that enters it, and their count P. When the gate first lands, a one-time scan of the exempt groups for float-to-int conversions is recorded in the landing PR. Later changes there are review-only.
 - **riscv32 binary128 `long double`:** not involved, because the helpers take `double`.
 - **Integer overflow after a helper returns.** For example, the `+ 1` at the poll waits, or the mix sum at `ext_gfx.c:1360`. The census rows size those clamps; this gate does not check them.
