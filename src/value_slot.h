@@ -32,10 +32,10 @@
 
 #include <stdint.h>
 
-#ifndef EIGENSCRIPT_EIGSSLOT_UNION_DEFINED
-#define EIGENSCRIPT_EIGSSLOT_UNION_DEFINED
-typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RAW (#1637) */
-#endif
+/* EigsSlot itself is defined in eigenscript.h (and trace.h) before this
+ * header is included; a guard here could never be entered (#2640).
+ * d_ is read via SLOT_F64_RAW (#1637). The line count is kept so the
+ * phase2 inventory's line numbers for this header do not move. */
 
 #define SLOT_QNAN_MASK     0xFFF8000000000000ULL
 #define SLOT_TAG_MASK      0xFFFF000000000000ULL
