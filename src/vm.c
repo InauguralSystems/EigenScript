@@ -1,8 +1,8 @@
 /* ================================================================
  * EigenScript Bytecode VM — execution loop
  * ================================================================
- * Stack-based VM with computed-goto dispatch (GCC/Clang).
- * Falls back to switch dispatch on other compilers.
+ * Stack-based VM with computed-goto dispatch. Every supported compiler
+ * defines __GNUC__, so there is no switch-dispatch fallback (#2642).
  */
 
 #include "eigenscript.h"
