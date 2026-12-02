@@ -200,6 +200,13 @@ def check_doc(sites, doc=DOC):
     if len(rows)!=len(sites) or documented!=actual:
         print(f"float-int-census: FAIL: table rows={len(rows)} sites={len(sites)} missing={list((actual-documented).elements())} stale={list((documented-actual).elements())}", file=sys.stderr)
         return False
+    # A '|' inside a cell (even inside a code span) splits the cell when
+    # GitHub renders the table and drops the text after it: a row must have
+    # exactly six cells.
+    split=[r[0] for r in rows if len(r)!=6]
+    if split:
+        print(f"float-int-census: FAIL: rows with an unescaped '|' (not 6 cells): {split}", file=sys.stderr)
+        return False
     bad_rules = []
     for r in rows:
         rule = re.sub(r"^(?:\*\*|`)|(?:\*\*|`)$", "", r[4]) if len(r) > 4 else ""
@@ -214,6 +221,11 @@ def check_doc(sites, doc=DOC):
         return False
     # The rule summary's counts are part of the record: each must equal the
     # table's count for that rule, and every rule in the table must be listed.
+    srows=[l for l in doc.read_text().splitlines() if re.match(r"^\| `[a-z?-]+` \| \d+ \|", l)]
+    split=[l[:40] for l in srows if len(l.strip().strip("|").split("|"))!=3]
+    if split:
+        print(f"float-int-census: FAIL: summary rows with an unescaped '|' (not 3 cells): {split}", file=sys.stderr)
+        return False
     pairs=[(m.group(1), int(m.group(2))) for m in re.finditer(r"^\| `([a-z?-]+)` \| (\d+) \|", doc.read_text(), re.M)]
     dup=[k for k, n in Counter(k for k, _ in pairs).items() if n > 1]
     if dup:
@@ -322,6 +334,11 @@ def selftest():
             if not rejected(head+row.format("exact-or-raise")+summ.format("exact-or-raise", 2)+"| `exact-or-raise` | 1 | h |\n"):
                 raise AssertionError("a stale summary row before a correct duplicate was accepted")
             print("PASS: wrong, missing or duplicated summary count rejected")
+            if not rejected(head+row.format("exact-or-raise").replace("exact conversion", "keeps `|n| < 1`")+summ.format("exact-or-raise", 1)):
+                raise AssertionError("a row cell split by an unescaped '|' was accepted")
+            if not rejected(head+row.format("exact-or-raise")+summ.format("exact-or-raise", 1).replace("| h |", "| `|n|` h |")):
+                raise AssertionError("a summary cell split by an unescaped '|' was accepted")
+            print("PASS: a cell split by an unescaped '|' rejected")
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -338,7 +355,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 26 passed")
+    print("float-int-census-selftest: 27 passed")
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
