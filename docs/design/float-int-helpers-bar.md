@@ -217,7 +217,7 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
 
 - [ ] The three helpers and their typed macros exist as section 3 describes. They take `double`, and their bodies contain no `#if`. The boundary test passes with zero UBSan reports on x86-64 and in the macOS arm64 job, and `make freestanding-check` passes.
 - [ ] Every floating-to-integer conversion in section 1's universe calls one of the three helpers, or is removed (as `AUDIO_MAX_DEVICE_RATE` is), and the gate prints `outside=0`. Destination pairing per site: #2639. The declaration PRs merge before the moving PRs. Each moving PR's `undeclared=0` and floor come from the gate job's run. #2639 (integer narrowing) is filed and linked from #1763 before this bar is approved.
-- [ ] `--gate` prints `outside=0` on `main`, runs in its own required job on every `pull_request` that touches `src/`, and its self-test kills every mutant.
+- [ ] #2640 (the dead guard in `value_slot.h`) is merged. `--gate` prints `outside=0` on `main`, runs in its own required job on every `pull_request` that touches `src/`, and its self-test kills every mutant.
 - [ ] A conversion planted in a throwaway PR turns the gate red through an ordinary `pull_request` run, linked from the issue. This must be shown twice: once in `src/freestanding/` and once under a feature `#if`.
 
 ## 7. Revisions 2 to 5: how each review's defects were answered
@@ -269,7 +269,10 @@ The self-test prints `mutants=N killed=N`, and that line is a pattern in `tools/
   - Platform: `__APPLE__`, `_WIN32`, `__wasm__`, `__aarch64__`.
   - C++: `__cplusplus`.
   - Compiler identity: `__GNUC__`, `__clang__`, `_MSC_VER`. These are the groups taken only under another compiler: the `#else` of `#ifdef __GNUC__` (or `#ifndef __GNUC__`), the gcc-only `#if defined(__GNUC__) && !defined(__clang__)`, and `#ifdef _MSC_VER`.
-  - CPU features: `__ARM_NEON`, `__riscv_flen`, `__SSE4_2__`, `__AVX2__`.
+  - CPU features: `__ARM_NEON`, `__riscv_flen`, `__SSE4_2__`, `__AVX2__`, `__wasm_simd128__`.
+  - Vendored test harnesses: `LLHTTP__TEST`. This exempts only groups in `src/vendor/llhttp/`. The vendored source compiles under it only inside llhttp's own test harness, which this repository does not build.
+
+  **Measured on `main` (`c317be84`)** with a scratch probe. Counted over the profiles, the derived targets and 12 added configurations, there are 387 groups: 334 are entered, 50 are exempt, and 3 are left. Two of the three are closed by the `__wasm_simd128__` and `LLHTTP__TEST` entries above. The third, `src/value_slot.h:35-38`, is an `#ifndef` that can never be entered, because `eigenscript.h:335` always defines its sentinel first. That is a dead guard, not an exemption. #2640 removes it, and the gate lands after #2640. The gate's self-test re-measures these counts. They are recorded here only as evidence that the verdict can be met.
 
   A group nested in an exempt group is exempt with it. The gate prints every exempt group with its file, line and the assignment that enters it, and their count P. When the gate first lands, a one-time scan of the exempt groups for float-to-int conversions is recorded in the landing PR. Later changes there are review-only.
 - **riscv32 binary128 `long double`:** not involved, because the helpers take `double`.
