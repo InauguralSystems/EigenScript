@@ -73,7 +73,8 @@ parameters are assigned local slot indices for fast access via
 
 The bytecode VM (`vm_execute()` / `vm_run()` in `vm.c`) uses a single
 dispatch loop with GCC computed-goto (`&&label` / `goto *table[op]`)
-for the hot path, with a switch fallback for other compilers.
+for the hot path. Every supported compiler defines `__GNUC__`, so there
+is no switch-dispatch fallback.
 
 Key design decisions:
 
