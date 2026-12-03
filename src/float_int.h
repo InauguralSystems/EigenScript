@@ -1,7 +1,6 @@
-/* #1763: the three double-to-integer policies. Keep their conversion bodies
- * together here so the conversion census/gate can name one header.
- * GCC/Clang statement expressions preserve the destination type and evaluate
- * each argument once. Ordinary 8/16/32/64-bit integer types are supported. */
+/* #1763: typed integer wrappers for the out-of-line double-to-integer cores.
+ * GCC/Clang statement expressions evaluate each argument once. Ordinary
+ * 8/16/32/64-bit integers (including enum types) are supported. */
 #ifndef EIGS_FLOAT_INT_H
 #define EIGS_FLOAT_INT_H
 
@@ -9,18 +8,18 @@
 #include <math.h>
 #include <stdint.h>
 
+int eigs_fti_exact_i64(double x, int64_t lo, int64_t hi, int64_t *out);
+int eigs_fti_exact_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out);
+int eigs_fti_round_clamp_i64(double x, int64_t lo, int64_t hi, int64_t *out);
+int eigs_fti_round_clamp_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out);
+int eigs_fti_trunc_checked_i64(double x, int64_t lo, int64_t hi, int64_t *out);
+int eigs_fti_trunc_checked_u64(double x, uint64_t lo, uint64_t hi, uint64_t *out);
+
 #define EIGS_FTI_SIGNED(T) ((T)-1 < (T)1)
 #define EIGS_FTI_MAX(T) \
     ((T)(UINT64_MAX >> (64 - sizeof(T) * CHAR_BIT + EIGS_FTI_SIGNED(T))))
 #define EIGS_FTI_MIN(T) \
     (EIGS_FTI_SIGNED(T) ? (T)(-EIGS_FTI_MAX(T) - 1) : (T)0)
-/* The upper endpoint is exclusive. Never compare against (double)INT64_MAX
- * or (double)UINT64_MAX: those round up to these powers of two. */
-#define EIGS_FTI_UPPER(T) \
-    (sizeof(T) == 8 ? (EIGS_FTI_SIGNED(T) ? 0x1p63 : 0x1p64) \
-                    : (double)EIGS_FTI_MAX(T) + 1.0)
-#define EIGS_FTI_LOWER(T) \
-    (EIGS_FTI_SIGNED(T) ? -EIGS_FTI_UPPER(T) : 0.0)
 #define EIGS_FTI_TYPES(T, out) \
     _Static_assert(CHAR_BIT == 8 && \
                    (sizeof(T) == 1 || sizeof(T) == 2 || \
@@ -31,58 +30,38 @@
     _Static_assert(__builtin_types_compatible_p(__typeof__(out), T *), \
                    "float-to-int out must have type T *")
 
+/* Capture T before declaring temporaries. The core checks/clamps in W, then
+ * this wrapper narrows an integer already inside the destination's bounds.
+ * Both branches contain integer conversions only; no site TU compiles a
+ * floating-to-integer conversion on behalf of a helper. */
+#define EIGS_FTI_CALL(rule, x, T, lo, hi, out) \
+    __extension__ ({ \
+        typedef T _eigs_fw_type; \
+        EIGS_FTI_TYPES(_eigs_fw_type, out); \
+        double _eigs_fw_x = (x); \
+        _eigs_fw_type _eigs_fw_lo = (lo), _eigs_fw_hi = (hi); \
+        _eigs_fw_type *_eigs_fw_out = (out); \
+        int _eigs_fw_ok; \
+        if (EIGS_FTI_SIGNED(_eigs_fw_type)) { \
+            int64_t _eigs_fw_w; \
+            _eigs_fw_ok = eigs_fti_##rule##_i64(_eigs_fw_x, \
+                (int64_t)_eigs_fw_lo, (int64_t)_eigs_fw_hi, &_eigs_fw_w); \
+            if (_eigs_fw_ok) *_eigs_fw_out = (_eigs_fw_type)_eigs_fw_w; \
+        } else { \
+            uint64_t _eigs_fw_w; \
+            _eigs_fw_ok = eigs_fti_##rule##_u64(_eigs_fw_x, \
+                (uint64_t)_eigs_fw_lo, (uint64_t)_eigs_fw_hi, &_eigs_fw_w); \
+            if (_eigs_fw_ok) *_eigs_fw_out = (_eigs_fw_type)_eigs_fw_w; \
+        } \
+        _eigs_fw_ok; \
+    })
+
 #define FLOAT_TO_INT_EXACT(x, T, out) \
-    __extension__ ({ \
-        EIGS_FTI_TYPES(T, out); \
-        double _eigs_fe_x = (x); \
-        T *_eigs_fe_out = (out); \
-        int _eigs_fe_ok = 0; \
-        if (isfinite(_eigs_fe_x) && \
-            _eigs_fe_x >= EIGS_FTI_LOWER(T) && \
-            _eigs_fe_x < EIGS_FTI_UPPER(T) && \
-            floor(_eigs_fe_x) == _eigs_fe_x) { \
-            *_eigs_fe_out = (T)_eigs_fe_x; \
-            _eigs_fe_ok = 1; \
-        } \
-        _eigs_fe_ok; \
-    })
-
+    EIGS_FTI_CALL(exact, x, T, EIGS_FTI_MIN(T), EIGS_FTI_MAX(T), out)
 #define FLOAT_TO_INT_ROUND_CLAMP(x, T, out) \
-    __extension__ ({ \
-        EIGS_FTI_TYPES(T, out); \
-        double _eigs_fr_x = (x); \
-        T *_eigs_fr_out = (out); \
-        int _eigs_fr_ok = 0; \
-        if (!isnan(_eigs_fr_x)) { \
-            double _eigs_fr_r = round(_eigs_fr_x); \
-            if (_eigs_fr_r < EIGS_FTI_LOWER(T)) \
-                *_eigs_fr_out = EIGS_FTI_MIN(T); \
-            else if (_eigs_fr_r >= EIGS_FTI_UPPER(T)) \
-                *_eigs_fr_out = EIGS_FTI_MAX(T); \
-            else \
-                *_eigs_fr_out = (T)_eigs_fr_r; \
-            _eigs_fr_ok = 1; \
-        } \
-        _eigs_fr_ok; \
-    })
-
+    EIGS_FTI_CALL(round_clamp, x, T, EIGS_FTI_MIN(T), EIGS_FTI_MAX(T), out)
 #define FLOAT_TO_INT_TRUNC_CHECKED(x, T, out) \
-    __extension__ ({ \
-        EIGS_FTI_TYPES(T, out); \
-        double _eigs_ft_x = (x); \
-        T *_eigs_ft_out = (out); \
-        int _eigs_ft_ok = 0; \
-        /* For signed 64-bit T, no double lies between MIN-1 and MIN. */ \
-        if (isfinite(_eigs_ft_x) && \
-            ((sizeof(T) == 8 && EIGS_FTI_SIGNED(T)) \
-                ? _eigs_ft_x >= EIGS_FTI_LOWER(T) \
-                : _eigs_ft_x > EIGS_FTI_LOWER(T) - 1.0) && \
-            _eigs_ft_x < EIGS_FTI_UPPER(T)) { \
-            *_eigs_ft_out = (T)_eigs_ft_x; \
-            _eigs_ft_ok = 1; \
-        } \
-        _eigs_ft_ok; \
-    })
+    EIGS_FTI_CALL(trunc_checked, x, T, EIGS_FTI_MIN(T), EIGS_FTI_MAX(T), out)
 
 /* Compare integer constant bounds without the usual signed/unsigned promotion
  * trap (e.g. -1 <= UINT64_MAX). No bound is converted to double. */
@@ -113,57 +92,25 @@
 
 #define FLOAT_TO_INT_EXACT_RANGE(x, T, lo, hi, out) \
     __extension__ ({ \
-        EIGS_FTI_TYPES(T, out); \
         EIGS_FTI_RANGE(T, lo, hi); \
-        T *_eigs_fer_out = (out), _eigs_fer_value; \
-        int _eigs_fer_ok = FLOAT_TO_INT_EXACT(x, T, &_eigs_fer_value); \
-        if (_eigs_fer_ok) { \
-            _eigs_fer_ok = EIGS_FTI_CONTAINS(_eigs_fer_value, lo, hi); \
-            if (_eigs_fer_ok) *_eigs_fer_out = _eigs_fer_value; \
-        } \
-        _eigs_fer_ok; \
+        EIGS_FTI_CALL(exact, x, T, lo, hi, out); \
     })
-
 #define FLOAT_TO_INT_TRUNC_CHECKED_RANGE(x, T, lo, hi, out) \
     __extension__ ({ \
-        EIGS_FTI_TYPES(T, out); \
         EIGS_FTI_RANGE(T, lo, hi); \
-        T *_eigs_ftr_out = (out), _eigs_ftr_value; \
-        int _eigs_ftr_ok = FLOAT_TO_INT_TRUNC_CHECKED(x, T, &_eigs_ftr_value); \
-        if (_eigs_ftr_ok) { \
-            _eigs_ftr_ok = EIGS_FTI_CONTAINS(_eigs_ftr_value, lo, hi); \
-            if (_eigs_ftr_ok) *_eigs_ftr_out = _eigs_ftr_value; \
-        } \
-        _eigs_ftr_ok; \
+        EIGS_FTI_CALL(trunc_checked, x, T, lo, hi, out); \
     })
-
 #define FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(x, T, lo, hi, out) \
     __extension__ ({ \
-        EIGS_FTI_TYPES(T, out); \
         _Static_assert(__builtin_types_compatible_p(__typeof__(lo), T) && \
                        __builtin_types_compatible_p(__typeof__(hi), T), \
                        "float-to-int runtime bounds must have type T"); \
-        /* x is evaluated before the order test, so a refused call \
-           (lo > hi) still evaluates every argument exactly once. */ \
-        double _eigs_fb_x = (x); \
-        T _eigs_fb_lo = (lo), _eigs_fb_hi = (hi); \
-        T *_eigs_fb_out = (out), _eigs_fb_value; \
-        int _eigs_fb_ok = 0; \
-        if (_eigs_fb_lo <= _eigs_fb_hi) { \
-            _eigs_fb_ok = FLOAT_TO_INT_ROUND_CLAMP(_eigs_fb_x, T, &_eigs_fb_value); \
-            if (_eigs_fb_ok) { \
-                if (_eigs_fb_value < _eigs_fb_lo) _eigs_fb_value = _eigs_fb_lo; \
-                if (_eigs_fb_value > _eigs_fb_hi) _eigs_fb_value = _eigs_fb_hi; \
-                *_eigs_fb_out = _eigs_fb_value; \
-            } \
-        } \
-        _eigs_fb_ok; \
+        EIGS_FTI_CALL(round_clamp, x, T, lo, hi, out); \
     })
-
 #define FLOAT_TO_INT_ROUND_CLAMP_RANGE(x, T, lo, hi, out) \
     __extension__ ({ \
         EIGS_FTI_RANGE(T, lo, hi); \
-        FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(x, T, (T)(lo), (T)(hi), out); \
+        EIGS_FTI_CALL(round_clamp, x, T, lo, hi, out); \
     })
 
 #endif /* EIGS_FLOAT_INT_H */

@@ -834,15 +834,9 @@ void       vm_thread_reset_caches(void);
  * critically, Phase2's exact signed-int64 check happens before either cast.
  * A fractional, non-finite or out-of-int64 float is a value refusal (N5);
  * an exact int64 outside the C index domain takes main's range-error path.
- * num_to_i64_exact is pure inline and needs no freestanding libm helper.
+ * num_to_i64_exact forwards to the shared out-of-line exact core.
  * Negatives pass here and fail the usual range check downstream, unchanged. */
-static inline int vm_index_is_int(double d, int *out) {
-    int64_t i;
-    if (!num_to_i64_exact(d, &i)) return 0;
-    if (i < INT_MIN) *out = INT_MIN;
-    else if (i > INT_MAX) *out = INT_MAX;
-    else *out = (int)i;
-    return 1;
-}
+/* The vm.c body owns the addressed int64 scratch, outside hot dispatch. */
+int vm_index_is_int(double d, int *out) __attribute__((noinline, cold));
 
 #endif /* EIGENSCRIPT_VM_H */

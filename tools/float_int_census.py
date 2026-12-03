@@ -16,6 +16,51 @@ ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 FLOAT_TYPE = re.compile(r"float|double|__fp16|__bf16")
 RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test"}
 WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
+CORE_NAMES = {f"eigs_fti_{rule}_{width}"
+              for rule in ("exact", "round_clamp", "trunc_checked")
+              for width in ("i64", "u64")}
+
+def file_offset(loc, tu):
+    """Physical buffer coordinates; never Clang's #line presumed coordinates."""
+    loc = loc.get("expansionLoc", loc)
+    file = Path(loc.get("_file", loc.get("file", str(tu))))
+    if not file.is_absolute(): file = ROOT / file
+    return file.resolve(), loc.get("offset", -1)
+
+def plain_location(loc):
+    # Plain file locations have no macro expansion/spelling pair.
+    return "expansionLoc" not in loc and "spellingLoc" not in loc
+
+def core_body_ranges(tree, tu):
+    """Read the six named FunctionDecl's CompoundStmt ranges from this AST."""
+    bodies = []
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if node.get("kind") == "FunctionDecl" and node.get("name") in CORE_NAMES:
+            for body in node.get("inner", []):
+                if body.get("kind") == "CompoundStmt":
+                    bounds = body.get("range", {})
+                    begin, end = bounds.get("begin", {}), bounds.get("end", {})
+                    if plain_location(begin) and plain_location(end):
+                        first, last = file_offset(begin, tu), file_offset(end, tu)
+                        if first[0] == last[0] and 0 <= first[1] <= last[1]:
+                            bodies.append((node["name"], first[0], first[1], last[1]))
+        stack.extend(node.get("inner", []))
+    return bodies
+
+def converted_helper(node, tu, bodies):
+    # The ruling's three conjuncts. No site TU ever owns a core conversion,
+    # including one that directly includes float_int.c.
+    if tu.absolute() != (ROOT / "src/float_int.c").absolute(): return None
+    bounds = node.get("range", {})
+    begin, end = bounds.get("begin", {}), bounds.get("end", {})
+    if not (plain_location(begin) and plain_location(end)): return None
+    first, last = file_offset(begin, tu), file_offset(end, tu)
+    for name, file, low, high in bodies:
+        if first[0] == last[0] == file and low <= first[1] <= last[1] <= high:
+            return name
+    return None
 
 def compiler_guard_flags() -> list[str]:
     return WERROR_FLAGS.read_text().split()
@@ -108,6 +153,7 @@ def representable_constant(cast):
 
 def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
     found = {}
+    helpers = {}
     units = 0
     generated = None
     overlay_flags = []
@@ -130,6 +176,7 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
         units += 1
         tree = json.loads(p.stdout)
         annotate_locations(tree, tu)
+        bodies = core_body_ranges(tree, tu)
         # Typedef ids -> their type, so an alias Clang does not desugar (a
         # typedef of an anonymous enum) still resolves to its underlying type.
         aliases = {}
@@ -174,12 +221,18 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
                     if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
                     tag = "round-call" if is_round else "compound" if is_compound else "cast"
                     key = (rel, line, col, tag, discriminator)
-                    found[key] = dict(file=rel, line=line, col=col, function=function,
-                                      source=src_ty, destination=dst_ty, kind=tag)
+                    record = dict(file=rel, line=line, col=col, function=function,
+                                  source=src_ty, destination=dst_ty, kind=tag)
+                    helper = converted_helper(n, tu, bodies)
+                    if helper:
+                        helpers[key] = dict(record, helper=helper,
+                                            unit=tu.relative_to(ROOT).as_posix())
+                    else:
+                        found[key] = record
             for c in n.get("inner", []): walk(c, function, n)
         walk(tree)
     if generated: generated.cleanup()
-    return units, [found[k] for k in sorted(found)]
+    return units, [found[k] for k in sorted(found)], [helpers[k] for k in sorted(helpers)]
 
 def doc_rows(doc=DOC):
     rows=[]
@@ -239,7 +292,7 @@ def selftest():
             globals()["sources"]=lambda:[p]
             globals()["flags_for"]=lambda _: compiler_guard_flags()
             for name,text,want in cases:
-                p.write_text(text); _, got=census([p], restrict_to_src=False)
+                p.write_text(text); _, got, _=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
                 print(f"PASS: {name} plant counted")
             header=Path(d)/"plant.h"
@@ -247,7 +300,7 @@ def selftest():
             header.write_text("static inline int planted(double x){return (int)x;}\n")
             p.write_text('#include "plant.h"\nint one(double x){return planted(x);}\n')
             other.write_text('#include "plant.h"\nint two(double x){return planted(x);}\n')
-            _, got=census([p, other], restrict_to_src=False)
+            _, got, _=census([p, other], restrict_to_src=False)
             if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
                 raise AssertionError(f"header deduplication: wanted one header site, got {got}")
             print("PASS: header static-inline plant counted once across two TUs")
@@ -256,7 +309,7 @@ def selftest():
             header.write_text("static inline int planted(double x){return (int)x;}\n"
                               "static inline int planted2(double x){return (int)x;}\n")
             (Path(d)/"twin.h").write_text(header.read_text())
-            _, got=census([p, other], restrict_to_src=False)
+            _, got, _=census([p, other], restrict_to_src=False)
             want_file = header.resolve().as_posix()
             if len(got)!=2 or any(g["file"] != want_file for g in got) or sorted(g["line"] for g in got) != [1, 2]:
                 raise AssertionError(f"header provenance with an identical twin header: got {got}")
@@ -310,12 +363,19 @@ def selftest():
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
     print("float-int-census-selftest: 25 passed")
+    from float_int_census_plants import helper_selftest
+    helper_selftest(sys.modules[__name__])
 
-def main():
+def main(argv=None):
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
-    a=ap.parse_args()
+    a=ap.parse_args(argv)
     if a.selftest: selftest(); return
-    units,sites=census()
+    units,sites,helpers=census()
     print(f"units={units} sites={len(sites)}")
-    if a.check and not check_doc(sites): raise SystemExit(1)
+    print(f"K: {len(helpers)}")
+    for helper in helpers:
+        print(f"  {helper['helper']}: unit={helper['unit']} "
+              f"location={helper['file']}:{helper['line']}:{helper['col']} "
+              f"{helper['source']} -> {helper['destination']}")
+    if a.check and not check_doc(sites, DOC): raise SystemExit(1)
 if __name__ == "__main__": main()

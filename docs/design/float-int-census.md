@@ -1,6 +1,31 @@
 # Float-to-integer conversion census
 
-This compiler-derived inventory is step 1 of issue #1763. It records policy; it does not move conversions or gate `src/`. Run `python3 tools/float_int_census.py --check` to regenerate the AST census and assert that this table has exactly one row per site.
+This compiler-derived inventory records the site policies for issue #1763.
+Run `python3 tools/float_int_census.py --check` to compile every census unit
+and assert that this table has exactly one row per site.
+
+The six conversion bodies live in `src/float_int.c`. A detected conversion is
+classified **K** only when its compiling translation unit is that file, both
+range endpoints are plain file locations (expansion equals spelling), and its
+range lies within one of the six named FunctionDecl body ranges in that
+unit's Clang AST. The tool prints every K conversion with its unit, location,
+types and core name; the K count is derived, not a fixed exemption baseline.
+Every other detected conversion keeps the base detector's site location and
+deduplication rule. In particular, a site TU that includes `float_int.c` still
+owns sites for those conversions. The integer wrappers in `float_int.h` have
+no floating-to-integer conversion of their own.
+
+`--selftest` compiles the carried r1-r3 review corpus through `--check` with an
+empty table, using the frozen 4c26cfe4 detector's counts on the same inputs as
+its expected site scores. Its location plants also witness each K condition:
+a direct include from another unit, macro conversions with either or both
+endpoints expanded inside a core body, an ordinary conversion outside the core
+bodies in the core unit, and a header conversion whose byte offsets overlap a
+core body's range.
+This census retains the base detector's coverage: it does not validate helper
+semantics or integer narrowing, and does not recognize conversion mechanisms
+the base detector cannot see (for example intrinsics). Helper and build edits
+are reviewed as such; the boundary test checks helper semantics.
 
 | Site | Function | Source type | Destination type | RULE | Current behaviour and code justification |
 |---|---|---|---|---|---|
@@ -24,7 +49,6 @@ This compiler-derived inventory is step 1 of issue #1763. It records policy; it 
 | `src/eigenscript.c:4189` | `eigs_num_text` | `double` | `int64_t` | **exact-or-raise** | **exact-or-format-fallback** — `src/eigenscript.c:4189`: `fabs(n) < 1e16` short-circuits before the cast, and the equality test requires an integral value; failure selects general float formatting. The site's range is NARROWER than `num_to_i64_exact`'s (that helper accepts any integral value in `[-2^63, 2^63)`, so `1e17` passes it), so step 2 keeps the `fabs(n) < 1e16` test in front of the helper and takes the helper's false as the fallback; conversion is `if (fabs(n) < 1e16 && n == (int64_t)n) {`. |
 | `src/eigenscript.c:4190` | `eigs_num_text` | `double` | `int64_t` | **exact-or-raise** | **exact-or-format-fallback** — `src/eigenscript.c:4189-4190`: reached only when line 4189's test held (integral, `fabs(n) < 1e16`); today it re-casts `(int64_t)n`, and step 2 prints the `int64_t` that line 4189's helper call produced; conversion is `snprintf(buf, nbuf, "%lld.0", (long long)(int64_t)n);`. |
 | `src/eigenscript.h:317` | `eigs_cmp_int_float` | `double` | `int64_t` | **truncate-after-own-test** | **truncate-after-range-test** — `src/eigenscript.h:316-317`: the preceding comparisons establish that `fl` lies strictly inside the `int64_t` range before truncation. |
-| `src/eigenscript.h:1907` | `num_to_i64_exact` | `double` | `int64_t` | **exact-or-raise** | **exact-or-false** — `src/eigenscript.h:1906-1908`: this is the helper’s own conversion; the range test precedes it and the following equality test rejects fractional inputs. |
 | `src/embed_concurrent.c:845` | `test_replay_take_serialized` | `double` | `int` | **exact-or-raise** | **exact-or-raise** — test code: `a.v[i]` is a value `eigs_replay_take("random")` read back from the replay tape (`src/embed_concurrent.c:765-768`), or the sentinel `-1.0` when none came back; checking it is what the test is for. The check after the cast (`k < 1 \|\| k > TAKE_N \|\| a.v[i] != (double)k`) counts a bad value, but the cast runs first. Step 2 reads it with `num_to_i64_exact`, counts the value as bad and skips it (`bad++; continue;`, before `seen[k]`) when the helper returns false, and keeps the `[1, TAKE_N]` test on the `int64_t` before narrowing; conversion is `int k = (int)a.v[i];`. |
 | `src/embed_concurrent.c:850` | `test_replay_take_serialized` | `double` | `int` | **exact-or-raise** | **exact-or-raise** — test code: `b.v[i]` is a value `eigs_replay_take("random")` read back from the replay tape (`src/embed_concurrent.c:765-768`), or the sentinel `-1.0` when none came back; checking it is what the test is for. The check after the cast (`k < 1 \|\| k > TAKE_N \|\| b.v[i] != (double)k`) counts a bad value, but the cast runs first. Step 2 reads it with `num_to_i64_exact`, counts the value as bad and skips it (`bad++; continue;`, before `seen[k]`) when the helper returns false, and keeps the `[1, TAKE_N]` test on the `int64_t` before narrowing; conversion is `int k = (int)b.v[i];`. |
 | `src/embed_concurrent.c:1268` | `test_sink_only_buffer_bounded` | `double` | `int` | **exact-or-raise** | **exact-or-raise** — test code: the script returns its loop count. Step 2 reads it with `num_to_i64_exact` and compares the `int64_t` with `SOB_ITERS` BEFORE any narrowing (narrowing first would let `2^32 + SOB_ITERS` pass); false or unequal fails the test; conversion is `int ran = v && (int)eigs_value_as_num(v) == SOB_ITERS;`. |
@@ -53,10 +77,10 @@ This compiler-derived inventory is step 1 of issue #1763. It records policy; it 
 
 | Rule | Sites | Step 2–4 helper |
 |---|---:|---|
-| `exact-or-raise` | 9 | Existing `num_to_i64_exact` (its own conversion is included above). It checks only the `int64_t` range, so a narrower destination adds its own range test, as `src/compiler.c:668` does. One function (`eigs_num_text`, two conversions) keeps its own `fabs(n) < 1e16` test in front of the helper and takes false as a fallback; five test sites take false as a test failure. |
-| `round-and-clamp` | 22 | Proposed `float_to_int_round_and_clamp` (no matching helper found by `git grep`). |
-| `truncate-after-own-test` | 13 | Proposed `float_to_int_truncate_checked` (no matching helper found by `git grep`). |
+| `exact-or-raise` | 8 | `FLOAT_TO_INT_EXACT` and its range form. A narrower destination uses its own bounds, as `src/compiler.c:668` does. One function (`eigs_num_text`, two conversions) keeps its own `fabs(n) < 1e16` test in front of the helper and takes false as a fallback; five test sites take false as a test failure. |
+| `round-and-clamp` | 22 | `FLOAT_TO_INT_ROUND_CLAMP` and its range/between forms. |
+| `truncate-after-own-test` | 13 | `FLOAT_TO_INT_TRUNC_CHECKED` and its range form. |
 
 Every site has a target rule: `--check` fails on a census row whose RULE is `?`. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on. The per-rule counts in this summary are written by hand; `--check` does not check them.
 
-Total: **44** sites in **40** translation units. The tool asserts that the census table's 44 rows match the 44 sites the compiler finds; it reads only rows written in the canonical form (a line starting `` | `src/ ``).
+Total: **43** sites in **41** translation units. The tool asserts that the census table's 43 rows match the 43 sites the compiler finds; it reads only rows written in the canonical form (a line starting `` | `src/ ``).

@@ -1,0 +1,1 @@
+- Declare the seven hosted slice 3 residual CI costs under RULING #1763-C2 and its cold-partition amendment, retaining the existing R5 recovery obligations. No runtime change.

@@ -1,0 +1,1 @@
+- Forward the existing exact int64 bridge to the shared float-to-integer core, preserving its accepted values and unchanged output on refusal.
