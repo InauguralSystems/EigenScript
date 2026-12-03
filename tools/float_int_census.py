@@ -2,8 +2,9 @@
 """Compiler-enumerated census of floating-to-integer conversions (#1763)."""
 from __future__ import annotations
 
-import argparse, json, math, os, re, shlex, subprocess, sys, tempfile
+import argparse, io, json, math, os, re, shlex, subprocess, sys, tempfile
 from collections import Counter
+from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,6 +17,36 @@ ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
 FLOAT_TYPE = re.compile(r"float|double|__fp16|__bf16")
 RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test"}
 WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
+CORE_HELPERS = {"FLOAT_TO_INT_EXACT", "FLOAT_TO_INT_ROUND_CLAMP",
+                "FLOAT_TO_INT_TRUNC_CHECKED"}
+
+def core_helper_bodies():
+    """Physical byte spans of the three replacement bodies, never call sites."""
+    data = (ROOT / "src/float_int.h").read_bytes()
+    lines = data.splitlines(keepends=True)
+    bodies = {}
+    offset = 0
+    for i, line in enumerate(lines):
+        match = re.match(rb"[ \t]*#[ \t]*define[ \t]+(\w+)\([^\n)]*\)", line)
+        if match and match[1].decode() in CORE_HELPERS:
+            name = match[1].decode()
+            if name in bodies: raise RuntimeError(f"duplicate core helper: {name}")
+            end = offset + len(line)
+            while lines[i].rstrip(b"\r\n").endswith(b"\\"):
+                i += 1
+                if i == len(lines): raise RuntimeError(f"unterminated core helper: {name}")
+                end += len(lines[i])
+            bodies[name] = (offset + match.end(), end)
+        offset += len(line)
+    if bodies.keys() != CORE_HELPERS:
+        raise RuntimeError(f"missing core helpers: {sorted(CORE_HELPERS - bodies.keys())}")
+    return bodies
+
+def core_helper(spelling, bodies):
+    if spelling["file"] == "src/float_int.h":
+        for name, (begin, end) in bodies.items():
+            if begin <= spelling["offset"] < end: return name
+    return None
 
 def compiler_guard_flags() -> list[str]:
     return WERROR_FLAGS.read_text().split()
@@ -45,19 +76,20 @@ def flags_for(path: Path) -> list[str]:
     return [f'-DEIGENSCRIPT_VERSION="{version}"' if x.startswith("-DEIGENSCRIPT_VERSION=") else x for x in out]
 
 def location(node, tu):
-    loc = node.get("loc") or node.get("range", {}).get("begin", {})
-    spelling = loc.get("spellingLoc")
-    if "expansionLoc" in loc: loc = loc["expansionLoc"]
-    file = loc.get("_file", loc.get("file", str(tu)))
-    if not os.path.isabs(file): file = str(ROOT / file)
-    line = loc.get("_line", loc.get("line"))
-    if line is None and "offset" in loc and Path(file).exists():
-        data = Path(file).read_bytes()
-        line = data.count(b"\n", 0, loc["offset"]) + 1
-    # Expansion coordinates deliberately remain the documented site.  The
-    # spelling offset distinguishes multiple conversions emitted by one macro.
-    discriminator = spelling.get("offset", -1) if spelling else -1
-    return Path(file), line, loc.get("col", 0), discriminator
+    raw = node.get("loc") or node.get("range", {}).get("begin", {})
+    def coordinates(loc):
+        file = Path(loc.get("_file", loc.get("file", str(tu))))
+        if not file.is_absolute(): file = ROOT / file
+        file = file.resolve()
+        try: rel = file.relative_to(ROOT).as_posix()
+        except ValueError: rel = file.as_posix()
+        line = loc.get("_line", loc.get("line"))
+        if "offset" in loc and file.exists():
+            # Macro spelling/expansion locations alternate files. Use the
+            # physical offset rather than carrying a line across those files.
+            line = file.read_bytes().count(b"\n", 0, loc["offset"]) + 1
+        return dict(file=rel, line=line, col=loc.get("col", 0), offset=loc.get("offset", -1))
+    return coordinates(raw.get("expansionLoc", raw)), coordinates(raw.get("spellingLoc", raw))
 
 def callee(node):
     if node.get("kind") == "DeclRefExpr":
@@ -107,7 +139,8 @@ def representable_constant(cast):
     return lo <= value <= hi
 
 def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
-    found = {}
+    found, helpers = {}, {}
+    bodies = core_helper_bodies()
     units = 0
     generated = None
     overlay_flags = []
@@ -164,22 +197,41 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             called = callee(n)
             is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
             if is_cast or is_compound or is_round:
-                path, line, col, discriminator = location(n, tu)
-                try: rel = path.resolve().relative_to(ROOT).as_posix()
-                except ValueError: rel = path.resolve().as_posix()
+                expansion, spelling = location(n, tu)
+                rel, line, col = expansion["file"], expansion["line"], expansion["col"]
                 if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
                     src_ty = "floating computation"
                     dst_ty = n.get("type",{}).get("qualType", "integer")
                     children = n.get("inner", [])
                     if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
                     tag = "round-call" if is_round else "compound" if is_compound else "cast"
-                    key = (rel, line, col, tag, discriminator)
-                    found[key] = dict(file=rel, line=line, col=col, function=function,
-                                      source=src_ty, destination=dst_ty, kind=tag)
+                    key = (rel, line, col, tag, spelling["file"], spelling["offset"])
+                    helper = core_helper(spelling, bodies)
+                    record = dict(file=rel, line=line, col=col, function=function,
+                                  source=src_ty, destination=dst_ty, kind=tag,
+                                  expansion=expansion, spelling=spelling)
+                    if helper:
+                        helpers[key] = dict(record, helper=helper)
+                    else:
+                        found[key] = record
             for c in n.get("inner", []): walk(c, function, n)
         walk(tree)
     if generated: generated.cleanup()
-    return units, [found[k] for k in sorted(found)]
+    return units, [found[k] for k in sorted(found)], [helpers[k] for k in sorted(helpers)]
+
+def check_census(units, sites, helpers, doc=None, check=True):
+    """The --check verdict, shared with compile-backed self-test plants."""
+    print(f"units={units} sites={len(sites)}")
+    print(f"K: {len(helpers)}")
+    bodies = core_helper_bodies()
+    for site in helpers:
+        e, s = site["expansion"], site["spelling"]
+        print(f"  {site['helper']}: expansion={e['file']}:{e['line']}:{e['col']} "
+              f"spelling={s['file']}:{s['line']}:{s['col']}")
+        if core_helper(s, bodies) != site["helper"]:
+            print("float-int-census: FAIL: K spelling outside its core body", file=sys.stderr)
+            return False
+    return not check or check_doc(sites, doc or DOC)
 
 def doc_rows(doc=DOC):
     rows=[]
@@ -210,6 +262,94 @@ def check_doc(sites, doc=DOC):
         return False
     return True
 
+def helper_selftest():
+    # A scratch src/ tree keeps the production universe filter and --check
+    # path intact. Only the TU/flags providers change; Clang really compiles
+    # each plant, and the empty table cannot accidentally declare its sites.
+    original_header = (ROOT / "src/float_int.h").read_text()
+    old_root, old_doc, old_sources, old_flags = ROOT, DOC, sources, flags_for
+    checked = 0
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / "src").mkdir()
+        header, plant, doc = root / "src/float_int.h", root / "src/plant.c", root / "census.md"
+        doc.write_text("| Site | Function | Source | Destination | RULE | Current behaviour |\n")
+        include = '#include "float_int.h"\n'
+        call = 'int f(double y){int out; return FLOAT_TO_INT_EXACT(y, int, &out);}\n'
+        legitimate = include + '''int f(double y){
+    int out;
+    FLOAT_TO_INT_EXACT(y, int, &out);
+    FLOAT_TO_INT_ROUND_CLAMP(y, int, &out);
+    FLOAT_TO_INT_TRUNC_CHECKED(y, int, &out);
+    FLOAT_TO_INT_EXACT_RANGE(y, int, 0, 10, &out);
+    FLOAT_TO_INT_TRUNC_CHECKED_RANGE(y, int, 0, 10, &out);
+    FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(y, int, 0, 10, &out);
+    return FLOAT_TO_INT_ROUND_CLAMP_RANGE(y, int, 0, 10, &out);
+}
+'''
+        try:
+            globals().update(ROOT=root, DOC=doc, sources=lambda: [plant],
+                             flags_for=lambda _: compiler_guard_flags())
+            def run(name, text, want_rc, want_sites, want_k, body=original_header):
+                nonlocal checked
+                header.write_text(body)
+                plant.write_text(text)
+                output = io.StringIO()
+                rc = 0
+                with redirect_stdout(output), redirect_stderr(output):
+                    try: main(["--check"])
+                    except SystemExit as error: rc = error.code
+                result = output.getvalue()
+                print(f"plant: {name} --check exit={rc} ({'RED' if rc else 'GREEN'})")
+                print(result, end="")
+                entries = [line for line in result.splitlines() if line.startswith("  FLOAT_TO_INT_")]
+                if (rc != want_rc or f"units=1 sites={want_sites}\n" not in result or
+                        f"K: {want_k}\n" not in result or len(entries) != want_k):
+                    raise AssertionError(f"{name}: expected rc={want_rc}, sites={want_sites}, K={want_k}")
+                if any("expansion=src/plant.c:" not in entry or
+                       "spelling=src/float_int.h:" not in entry for entry in entries):
+                    raise AssertionError(f"{name}: missing K provenance")
+                if want_rc and "float-int-census: FAIL: table rows=0" not in result:
+                    raise AssertionError(f"{name}: red for the wrong reason")
+                checked += 1
+                print(f"  PASS: {name}")
+                return entries
+            run("raw cast without row", "int f(double y){return (int)y;}\n", 1, 1, 0)
+            baseline = run("helper calls without rows (three cores and four wrappers)",
+                           legitimate, 0, 0, 7)
+            run("cast in helper argument", include + call.replace("EXACT(y,", "EXACT((double)(int)y,"),
+                1, 1, 1)
+            # This header calls floor rather than trunc. Forward it so the
+            # exact D2 trunc redefinition is exercised against the real body.
+            injection = '''#include <math.h>
+double g_scale;
+#undef floor
+#define floor(v) trunc(v)
+#undef trunc
+#define trunc(v) (__builtin_trunc(v) + (double)(int)g_scale)
+'''
+            run("D2 site macro injection", injection + include + call, 1, 1, 1)
+            # Add a second cast to EXACT and shift every line. Both direct and
+            # RANGE expansions grow K; no fixed K baseline is a policy here.
+            needle = "            *_eigs_fe_out = (T)_eigs_fe_x;"
+            if original_header.count(needle) != 1: raise AssertionError("EXACT plant anchor changed")
+            edited = "/* shifted helper definitions */\n" + original_header.replace(
+                needle, "            (void)(int)_eigs_fe_x; " + needle.lstrip())
+            changed = run("second conversion in core body (classification stays green)",
+                          legitimate, 0, 0, 9, edited)
+            if changed == baseline: raise AssertionError("second core cast left K list unchanged")
+            # Put the outsider at a body boundary, not far past every macro:
+            # an over-wide parsed span must not absorb the next declaration.
+            boundary = "#define FLOAT_TO_INT_ROUND_CLAMP(x, T, out)"
+            if original_header.count(boundary) != 1: raise AssertionError("body boundary anchor changed")
+            run("header conversion outside core bodies", include + call, 1, 1, 1,
+                original_header.replace(boundary,
+                    "static inline int outside(double x){return (int)x;}\n\n" + boundary))
+        finally:
+            globals().update(ROOT=old_root, DOC=old_doc, sources=old_sources, flags_for=old_flags)
+    if checked != 6: raise AssertionError(f"helper plants: expected 6, checked {checked}")
+    return checked
+
 def selftest():
     with tempfile.TemporaryDirectory() as d:
         p=Path(d)/"plant.c"
@@ -239,7 +379,7 @@ def selftest():
             globals()["sources"]=lambda:[p]
             globals()["flags_for"]=lambda _: compiler_guard_flags()
             for name,text,want in cases:
-                p.write_text(text); _, got=census([p], restrict_to_src=False)
+                p.write_text(text); _, got, _=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
                 print(f"PASS: {name} plant counted")
             header=Path(d)/"plant.h"
@@ -247,7 +387,7 @@ def selftest():
             header.write_text("static inline int planted(double x){return (int)x;}\n")
             p.write_text('#include "plant.h"\nint one(double x){return planted(x);}\n')
             other.write_text('#include "plant.h"\nint two(double x){return planted(x);}\n')
-            _, got=census([p, other], restrict_to_src=False)
+            _, got, _=census([p, other], restrict_to_src=False)
             if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
                 raise AssertionError(f"header deduplication: wanted one header site, got {got}")
             print("PASS: header static-inline plant counted once across two TUs")
@@ -256,7 +396,7 @@ def selftest():
             header.write_text("static inline int planted(double x){return (int)x;}\n"
                               "static inline int planted2(double x){return (int)x;}\n")
             (Path(d)/"twin.h").write_text(header.read_text())
-            _, got=census([p, other], restrict_to_src=False)
+            _, got, _=census([p, other], restrict_to_src=False)
             want_file = header.resolve().as_posix()
             if len(got)!=2 or any(g["file"] != want_file for g in got) or sorted(g["line"] for g in got) != [1, 2]:
                 raise AssertionError(f"header provenance with an identical twin header: got {got}")
@@ -309,13 +449,16 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
+    # Preserve the registry's 25 legacy checks. The additional compile plants
+    # have their own exact population assertion, summary and nested PASS lines.
+    helper_checked = helper_selftest()
+    print(f"float-int-helper-plants: {helper_checked} passed")
     print("float-int-census-selftest: 25 passed")
 
-def main():
+def main(argv=None):
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
-    a=ap.parse_args()
+    a=ap.parse_args(argv)
     if a.selftest: selftest(); return
-    units,sites=census()
-    print(f"units={units} sites={len(sites)}")
-    if a.check and not check_doc(sites): raise SystemExit(1)
+    units,sites,helpers=census()
+    if not check_census(units, sites, helpers, check=a.check): raise SystemExit(1)
 if __name__ == "__main__": main()

@@ -1,0 +1,1 @@
+- Count conversions spelled in the three float-to-int core macro bodies separately from census sites, with printed expansion/spelling provenance and compile-backed plants for caller casts and macro injection (#1763).

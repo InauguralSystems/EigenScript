@@ -1,6 +1,16 @@
 # Float-to-integer conversion census
 
-This compiler-derived inventory is step 1 of issue #1763. It records policy; it does not move conversions or gate `src/`. Run `python3 tools/float_int_census.py --check` to regenerate the AST census and assert that this table has exactly one row per site.
+This compiler-derived inventory is step 1 of issue #1763. It records policy; it does not move conversions. Run `python3 tools/float_int_census.py --check` to regenerate the AST census and assert that this table has exactly one row per conversion site outside the three core helper bodies.
+
+The census compiles the top-level `src/*.c` translation units (including the Makefile's source lists), using the existing release/server-db flags. Within them it counts conversions whose expansion location is in a top-level `src/*.c` or `src/*.h`. This is the existing census universe, not the wider unit/profile gate proposed in #2645. `tests/test_float_int.c`, the standalone helper boundary-test binary's source, is outside that universe: the census does not compile it or count its helper expansions.
+
+A conversion is **inside a helper** only when its **spelling location** lies in the replacement body of `FLOAT_TO_INT_EXACT`, `FLOAT_TO_INT_ROUND_CLAMP`, or `FLOAT_TO_INT_TRUNC_CHECKED` in `src/float_int.h`. The tool parses that header's macro definitions and continued lines to find the body spans; it hard-codes no line numbers. These conversions are excluded from table rows and printed separately as **`K: <count>`**, followed by one entry per distinct expansion/spelling location pair, with both locations and the core helper's name. Repeated sightings through different translation units are deduplicated. `--check` checks each K entry's spelling against its parsed core body.
+
+Every other conversion remains a table site at its **expansion location**. In particular, a cast supplied in a helper's macro argument, such as `FLOAT_TO_INT_EXACT((double)(int)y, int, &out)`, is spelled at the caller and needs a row. A site-local macro redefinition that injects a cast into an identifier used by a helper also needs a row: expanding through the helper does not move the cast's spelling into the header. Even a conversion spelled elsewhere in `src/float_int.h`, outside those three bodies, needs a row. The range and runtime-bound wrappers add no exemption of their own; their core expansions contribute to K.
+
+`--selftest` compiles scratch translation units and invokes the same `--check` path against an empty table. Raw casts, helper-argument casts, and the D2 site-macro injection must go red; legitimate helper calls stay green and grow K. Adding a second conversion to a core body changes K's count and printed list but **stays green**: this census checks spelling membership, not a fixed K baseline or the helper's semantic correctness. The boundary test owns helper behavior. The plants also shift the header's lines and put a conversion outside its core bodies.
+
+At this slice, no `src/` file includes `float_int.h`, so the real-tree result is **K=0**, with all 44 existing census rows unchanged. Site migrations belong to later slices.
 
 | Site | Function | Source type | Destination type | RULE | Current behaviour and code justification |
 |---|---|---|---|---|---|
