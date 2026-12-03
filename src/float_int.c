@@ -4,10 +4,10 @@
 #include "float_int.h"
 
 int eigs_fti_exact_i64(double x, int64_t lo, int64_t hi, int64_t *out) {
-    if (lo > hi || !isfinite(x) || x < -0x1p63 || x >= 0x1p63 || floor(x) != x)
+    if (!(x >= -0x1p63 && x < 0x1p63))
         return 0;
     int64_t w = (int64_t)x;
-    if (w < lo || w > hi) return 0;
+    if ((double)w != x || w < lo || w > hi) return 0;
     *out = w;
     return 1;
 }

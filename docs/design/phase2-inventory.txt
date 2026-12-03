@@ -172,7 +172,7 @@ data.number (AST)            3
 
 ## Per file (category counts)
 builtins.c                 329   a=89 b=69 c=123 e=5 f=11 h=22 i=10
-vm.c                       292   a=59 b=120 c=71 e=6 i=36
+vm.c                       293   a=59 b=121 c=71 e=6 i=36
 ext_gfx.c                  264   a=100 b=73 c=91
 builtins_tensor.c          216   a=55 b=57 c=104
 eigenscript.c              210   a=30 b=88 c=19 e=7 f=17 i=49
@@ -204,7 +204,6 @@ main.c                       4   b=3 c=1
 eigenlsp.c                   3   a=2 b=1
 lint_host.c                  3   a=3
 eigs_embed.h                 1   j=1
-vm.h                         1   b=1
 
 ## Executors (arms per opcode; roles: interp jit_scan jit_emit leaf_scan leaf_exec)
 OP_ADD                   interp jit_scan jit_emit leaf_scan leaf_exec
@@ -2918,4 +2917,4 @@ vm.c:7132 vm_run_ex/CASE(DISPATCH) VAL_FLOAT TEST a
 vm.c:7132 vm_run_ex/CASE(DISPATCH) VAL_INT TEST a
 vm.c:7138 vm_run_ex/CASE(DISPATCH) eigs_slot_number READ b
 vm.c:7143 vm_run_ex/CASE(DISPATCH) num_to_i64_exact READ b
-vm.h:841 vm_index_is_int num_to_i64_exact READ b
+vm.c:7521 vm_index_is_int num_to_i64_exact READ b

@@ -7512,3 +7512,15 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
     }
     return r;
 }
+
+/* #1763: keep the wrapper's addressed int64 scratch and range checks out of
+ * vm_run_ex. Appended here to preserve every census site's source line. */
+__attribute__((noinline, cold))
+int vm_index_is_int(double d, int *out) {
+    int64_t i;
+    if (!num_to_i64_exact(d, &i)) return 0;
+    if (i < INT_MIN) *out = INT_MIN;
+    else if (i > INT_MAX) *out = INT_MAX;
+    else *out = (int)i;
+    return 1;
+}

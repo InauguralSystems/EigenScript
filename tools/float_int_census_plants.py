@@ -175,7 +175,7 @@ def location_cases(header, core):
         dict(name='L3s symlink TU alias of float_int.c', unit='src/fi_alias.c',
              text=core, symlink=True, sites=6, k=0),
         dict(name='L4 site includes float_int.c after macro',
-             text='#include "float_int.h"\n#define floor(x) ((double)(int)(x))\n#include "float_int.c"\n', sites=8, k=0),
+             text='#include "float_int.h"\n#define floor(x) ((double)(int)(x))\n#include "float_int.c"\n', sites=7, k=0),
         dict(name='L5 core-named definition in site file',
              text=include+'int eigs_fti_exact_i64(double x,int64_t lo,int64_t hi,int64_t*out){*out=(int64_t)x;return lo<=hi;}\n', sites=1, k=0),
         dict(name='L6 second definition included twice',
