@@ -742,6 +742,17 @@ build/test/eigenscript_fsync_hooks: $(SOURCES) tests/fsync_test_hook.c $(wildcar
 
 fsync-test-hooks: build/test/eigenscript_fsync_hooks
 
+# #1763: always sanitize the standalone helper oracle, even in release and
+# build.sh suite lanes. No runtime objects or variant alias are involved.
+build/test/test_float_int: tests/test_float_int.c src/float_int.h Makefile tools/werror_flags.txt
+	@mkdir -p $(@D)
+	$(CC) -std=gnu11 -Wall -Wextra $(WERROR_FLAGS) -O1 -g \
+		-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all \
+		-I$(SRC_DIR) -o $@ $< -lm
+
+.PHONY: float-int-test
+float-int-test: build/test/test_float_int
+
 # Deliberately invalid local operand used only as the jit-checked lane's
 # positive control. The scanner accepts it, then the emitted witness aborts.
 jit-checked-plant:
