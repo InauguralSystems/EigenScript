@@ -21,25 +21,69 @@ CORE_HELPERS = {"FLOAT_TO_INT_EXACT", "FLOAT_TO_INT_ROUND_CLAMP",
                 "FLOAT_TO_INT_TRUNC_CHECKED"}
 
 def core_helper_bodies():
-    """Physical byte spans of the three replacement bodies, never call sites."""
-    data = (ROOT / "src/float_int.h").read_bytes()
-    lines = data.splitlines(keepends=True)
+    """Map Clang's definitions back to physical replacement-body byte spans.
+
+    -dD identifies actual definitions, excluding comment decoys. To retain
+    physical offsets, replay newline normalization, line splicing (including
+    Clang's backslash/space extension), then comment replacement. Refuse a
+    definition we cannot map or whose body differs from Clang's output.
+    """
+    header = ROOT / "src/float_int.h"
+    p = subprocess.run([os.environ.get("CLANG", "clang"), "-E", "-dD", "-x", "c",
+                        str(header)], cwd=ROOT, text=True, capture_output=True)
+    if p.returncode: raise RuntimeError(f"helper preprocessing failed:\n{p.stderr[-4000:]}")
+    definitions = {}
+    directive = rb"[ \t]*#[ \t]*define[ \t]+(\w+)\(([^)]*)\)([^\n]*)"
+    compact = lambda text: re.sub(rb"\s+", b"", text)
+    for match in re.finditer(rb"^" + directive + rb"$", p.stdout.encode(), re.M):
+        name = match[1].decode()
+        if name in CORE_HELPERS:
+            if name in definitions: raise RuntimeError(f"duplicate compiler core helper: {name}")
+            definitions[name] = compact(match[2] + b")" + match[3])
+    data = header.read_bytes()
+    if re.search(rb"\?\?[=/'()!<>-]", data):
+        raise RuntimeError("cannot map trigraphs in float_int.h")
+    # Each normalized byte keeps its original physical byte offset.
+    chars, offsets = [], []
+    for match in re.finditer(rb"\r\n|\r|[^\r]", data):
+        chars.append(b"\n" if match[0].startswith(b"\r") else match[0])
+        offsets.append(match.start())
+    normalized = b"".join(chars)
+    keep = [True] * len(normalized)
+    for match in re.finditer(rb"\\[ \t\v\f]*\n", normalized):
+        keep[match.start():match.end()] = [False] * len(match[0])
+    offsets = [offset for offset, retained in zip(offsets, keep) if retained]
+    spliced = bytes(c for c, retained in zip(normalized, keep) if retained)
+    # Quoted tokens protect comment-like text inside strings and characters.
+    tokens = rb'''/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*|["']'''
+    chars, mapped, last = [], [], 0
+    for match in re.finditer(tokens, spliced, re.S):
+        chars.append(spliced[last:match.start()])
+        mapped.extend(offsets[last:match.start()])
+        token = match[0]
+        if token in (b"/*", b'"', b"'"):
+            raise RuntimeError("cannot map unterminated comment or quoted token in float_int.h")
+        if token.startswith((b"/*", b"//")):
+            chars.append(b" ")
+            mapped.append(offsets[match.start()])
+        else:
+            chars.append(token)
+            mapped.extend(offsets[match.start():match.end()])
+        last = match.end()
+    chars.append(spliced[last:])
+    mapped.extend(offsets[last:])
+    text = b"".join(chars)
     bodies = {}
-    offset = 0
-    for i, line in enumerate(lines):
-        match = re.match(rb"[ \t]*#[ \t]*define[ \t]+(\w+)\([^\n)]*\)", line)
-        if match and match[1].decode() in CORE_HELPERS:
+    for match in re.finditer(rb"^" + directive + rb"$", text, re.M):
+        if match[1].decode() in CORE_HELPERS:
             name = match[1].decode()
             if name in bodies: raise RuntimeError(f"duplicate core helper: {name}")
-            end = offset + len(line)
-            while lines[i].rstrip(b"\r\n").endswith(b"\\"):
-                i += 1
-                if i == len(lines): raise RuntimeError(f"unterminated core helper: {name}")
-                end += len(lines[i])
-            bodies[name] = (offset + match.end(), end)
-        offset += len(line)
-    if bodies.keys() != CORE_HELPERS:
-        raise RuntimeError(f"missing core helpers: {sorted(CORE_HELPERS - bodies.keys())}")
+            if compact(match[2] + b")" + match[3]) != definitions.get(name):
+                raise RuntimeError(f"cannot map compiler core helper: {name}")
+            if not match[3].strip(): raise RuntimeError(f"empty core helper: {name}")
+            bodies[name] = (mapped[match.start(3)], mapped[match.end(3) - 1] + 1)
+    if bodies.keys() != CORE_HELPERS or definitions.keys() != CORE_HELPERS:
+        raise RuntimeError("cannot map all three compiler core helpers")
     return bodies
 
 def core_helper(spelling, bodies):
@@ -75,8 +119,8 @@ def flags_for(path: Path) -> list[str]:
     version = (ROOT / "VERSION").read_text().strip()
     return [f'-DEIGENSCRIPT_VERSION="{version}"' if x.startswith("-DEIGENSCRIPT_VERSION=") else x for x in out]
 
-def location(node, tu):
-    raw = node.get("loc") or node.get("range", {}).get("begin", {})
+def location(node, tu, endpoint="begin"):
+    raw = node.get("range", {}).get(endpoint, {}) or node.get("loc", {})
     def coordinates(loc):
         file = Path(loc.get("_file", loc.get("file", str(tu))))
         if not file.is_absolute(): file = ROOT / file
@@ -90,6 +134,18 @@ def location(node, tu):
             line = file.read_bytes().count(b"\n", 0, loc["offset"]) + 1
         return dict(file=rel, line=line, col=loc.get("col", 0), offset=loc.get("offset", -1))
     return coordinates(raw.get("expansionLoc", raw)), coordinates(raw.get("spellingLoc", raw))
+
+def converted_helper(expansion, spelling, spelling_end, bodies, context=None):
+    # A native header expression is a site, even if a bad span swallowed it.
+    if (expansion["file"], expansion["offset"]) == (spelling["file"], spelling["offset"]):
+        return None
+    helper = core_helper(spelling, bodies)
+    # An implicit cast has no cast token. Its enclosing declaration/statement
+    # requests the conversion: a caller macro can otherwise bracket arithmetic
+    # with two helpers and collapse both expansion locations to one outer call.
+    if context is not None and core_helper(context, bodies) != helper:
+        return None
+    return helper if helper and core_helper(spelling_end, bodies) == helper else None
 
 def callee(node):
     if node.get("kind") == "DeclRefExpr":
@@ -198,6 +254,11 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
             if is_cast or is_compound or is_round:
                 expansion, spelling = location(n, tu)
+                _, spelling_end = location(n, tu, "end")
+                context = None
+                if kind == "ImplicitCastExpr":
+                    context = location(parent or {}, tu,
+                                       "loc" if parent and parent.get("loc") else "begin")[1]
                 rel, line, col = expansion["file"], expansion["line"], expansion["col"]
                 if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
                     src_ty = "floating computation"
@@ -206,10 +267,11 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
                     if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
                     tag = "round-call" if is_round else "compound" if is_compound else "cast"
                     key = (rel, line, col, tag, spelling["file"], spelling["offset"])
-                    helper = core_helper(spelling, bodies)
+                    helper = converted_helper(expansion, spelling, spelling_end, bodies, context)
                     record = dict(file=rel, line=line, col=col, function=function,
                                   source=src_ty, destination=dst_ty, kind=tag,
-                                  expansion=expansion, spelling=spelling)
+                                  expansion=expansion,
+                                  spelling=spelling, spelling_end=spelling_end, context=context)
                     if helper:
                         helpers[key] = dict(record, helper=helper)
                     else:
@@ -223,13 +285,15 @@ def check_census(units, sites, helpers, doc=None, check=True):
     """The --check verdict, shared with compile-backed self-test plants."""
     print(f"units={units} sites={len(sites)}")
     print(f"K: {len(helpers)}")
+    print("K re-check: consistency only (same body mapping and membership rule)")
     bodies = core_helper_bodies()
     for site in helpers:
-        e, s = site["expansion"], site["spelling"]
+        e, s, end = site["expansion"], site["spelling"], site["spelling_end"]
         print(f"  {site['helper']}: expansion={e['file']}:{e['line']}:{e['col']} "
-              f"spelling={s['file']}:{s['line']}:{s['col']}")
-        if core_helper(s, bodies) != site["helper"]:
-            print("float-int-census: FAIL: K spelling outside its core body", file=sys.stderr)
+              f"spelling={s['file']}:{s['line']}:{s['col']} "
+              f"spelling-end={end['file']}:{end['line']}:{end['col']}")
+        if converted_helper(e, s, end, bodies, site["context"]) != site["helper"]:
+            print("float-int-census: FAIL: K consistency check", file=sys.stderr)
             return False
     return not check or check_doc(sites, doc or DOC)
 
@@ -290,15 +354,23 @@ def helper_selftest():
         try:
             globals().update(ROOT=root, DOC=doc, sources=lambda: [plant],
                              flags_for=lambda _: compiler_guard_flags())
-            def run(name, text, want_rc, want_sites, want_k, body=original_header):
+            def run(name, text, want_rc, want_sites, want_k, body=original_header, overwide=False):
                 nonlocal checked
                 header.write_text(body)
                 plant.write_text(text)
                 output = io.StringIO()
                 rc = 0
-                with redirect_stdout(output), redirect_stderr(output):
-                    try: main(["--check"])
-                    except SystemExit as error: rc = error.code
+                old_bodies = core_helper_bodies
+                if overwide:
+                    # A real compile with a deliberately corrupt span isolates
+                    # the expansion==spelling guard from the span parser.
+                    globals()["core_helper_bodies"] = lambda: {"FLOAT_TO_INT_EXACT": (0, header.stat().st_size)}
+                try:
+                    with redirect_stdout(output), redirect_stderr(output):
+                        try: main(["--check"])
+                        except SystemExit as error: rc = error.code
+                finally:
+                    globals()["core_helper_bodies"] = old_bodies
                 result = output.getvalue()
                 print(f"plant: {name} --check exit={rc} ({'RED' if rc else 'GREEN'})")
                 print(result, end="")
@@ -311,6 +383,8 @@ def helper_selftest():
                     raise AssertionError(f"{name}: missing K provenance")
                 if want_rc and "float-int-census: FAIL: table rows=0" not in result:
                     raise AssertionError(f"{name}: red for the wrong reason")
+                if "K re-check: consistency only (same body mapping and membership rule)" not in result:
+                    raise AssertionError(f"{name}: missing consistency-check scope")
                 checked += 1
                 print(f"  PASS: {name}")
                 return entries
@@ -345,9 +419,63 @@ double g_scale;
             run("header conversion outside core bodies", include + call, 1, 1, 1,
                 original_header.replace(boundary,
                     "static inline int outside(double x){return (int)x;}\n\n" + boundary))
+            # The caller's implicit cast starts at the helper's first token,
+            # but ends at caller text. Preserve the review's two controls.
+            expressions = [
+                ("helper * y", "int k = FLOAT_TO_INT_ROUND_CLAMP(y, int, &out) * y; return k;"),
+                ("helper ? y : 0.0", "return FLOAT_TO_INT_EXACT(y, int, &out) ? y : 0.0;"),
+                ("helper + 0.5", "out = FLOAT_TO_INT_TRUNC_CHECKED(y, int, &out) + 0.5; return out;"),
+                ("y * helper control", "int k = y * FLOAT_TO_INT_ROUND_CLAMP(y, int, &out); return k;"),
+                ("RANGE * y control", "int k = FLOAT_TO_INT_ROUND_CLAMP_RANGE(y, int, 0, 10, &out) * y; return k;"),
+            ]
+            for name, expression in expressions:
+                run(name, include + "int f(double y){int out; " + expression + "}\n", 1, 1, 1)
+            run("two helper calls bracket caller arithmetic", include +
+                "int f(double y){int out; return FLOAT_TO_INT_EXACT(y, int, &out) * y * "
+                "FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 2)
+            run("caller macro around helper arithmetic", include +
+                "#define CALLER_EXPR(v) FLOAT_TO_INT_ROUND_CLAMP(v, int, &out) * (v)\n"
+                "int f(double y){int out; return CALLER_EXPR(y);}\n", 1, 1, 1)
+            for name, expression in [
+                ("multiply", "FLOAT_TO_INT_ROUND_CLAMP(v, int, &out) * (v) * FLOAT_TO_INT_ROUND_CLAMP(v, int, &out)"),
+                ("conditional", "FLOAT_TO_INT_EXACT(v, int, &out) ? (v) : FLOAT_TO_INT_EXACT(v, int, &out)"),
+            ]:
+                run("caller macro brackets " + name, include + "#define BOTH(v) " + expression +
+                    "\nint f(double y){int out; return BOTH(y);}\n", 1, 1, 1)
+            # Genuine implicit conversions in a core's own declarations and
+            # assignments remain K, including a VarDecl whose T is a macro arg.
+            implicit = original_header.replace(needle,
+                "            T implicit_value = _eigs_fe_x; "
+                "*_eigs_fe_out = _eigs_fe_x; (void)implicit_value;")
+            run("implicit conversions requested in core body", include + call, 0, 0, 2, implicit)
+            run("implicit core conversion with caller-spelled operand end",
+                "#define SITE_SUFFIX 0.5\n" + include + call, 1, 1, 0,
+                original_header.replace(needle, "            *_eigs_fe_out = _eigs_fe_x + SITE_SUFFIX;"))
+            continuation = "        int _eigs_fe_ok = 0; \\\n"
+            if original_header.count(continuation) != 1:
+                raise AssertionError("EXACT continuation anchor changed")
+            run("multi-line block comment inside core", include + call, 0, 0, 1,
+                original_header.replace(continuation,
+                    "        int _eigs_fe_ok = 0; /* note\n        */ \\\n"))
+            run("backslash-space continuation inside core", include + call, 0, 0, 1,
+                original_header.replace(continuation, "        int _eigs_fe_ok = 0; \\ \n"))
+            definition = "#define FLOAT_TO_INT_EXACT(x, T, out) \\\n"
+            if original_header.count(definition) != 1:
+                raise AssertionError("EXACT definition anchor changed")
+            odd_define = original_header.replace(definition, definition.replace("#define", "#/**/define"))
+            run("comment between hash and define", include + call, 0, 0, 1, odd_define)
+            native = "static inline int outside(double x){return (int)x;}\n"
+            outside_call = include + "int f(double y){return outside(y);}\n"
+            run("native header cast (expansion equals spelling)", outside_call, 1, 1, 0,
+                original_header + native)
+            decoy = "/*\n#define FLOAT_TO_INT_EXACT(x, T, out) \\\n*/ " + native
+            run("comment decoy cannot absorb native header cast", outside_call, 1, 1, 0,
+                odd_define + decoy)
+            run("native header cast with deliberately over-wide span", outside_call, 1, 1, 0,
+                original_header + native, overwide=True)
         finally:
             globals().update(ROOT=old_root, DOC=old_doc, sources=old_sources, flags_for=old_flags)
-    if checked != 6: raise AssertionError(f"helper plants: expected 6, checked {checked}")
+    if checked != 23: raise AssertionError(f"helper plants: expected 23, checked {checked}")
     return checked
 
 def selftest():

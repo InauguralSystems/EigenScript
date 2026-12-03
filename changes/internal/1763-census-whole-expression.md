@@ -1,0 +1,1 @@
+- Require both spelling endpoints and implicit-conversion contexts to belong to one core helper body; map body spans against Clang's preprocessed definitions, classify native header conversions as sites, and label the K re-check as consistency only (#1763).
