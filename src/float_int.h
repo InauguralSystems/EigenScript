@@ -143,11 +143,14 @@
         _Static_assert(__builtin_types_compatible_p(__typeof__(lo), T) && \
                        __builtin_types_compatible_p(__typeof__(hi), T), \
                        "float-to-int runtime bounds must have type T"); \
+        /* x is evaluated before the order test, so a refused call \
+           (lo > hi) still evaluates every argument exactly once. */ \
+        double _eigs_fb_x = (x); \
         T _eigs_fb_lo = (lo), _eigs_fb_hi = (hi); \
         T *_eigs_fb_out = (out), _eigs_fb_value; \
         int _eigs_fb_ok = 0; \
         if (_eigs_fb_lo <= _eigs_fb_hi) { \
-            _eigs_fb_ok = FLOAT_TO_INT_ROUND_CLAMP(x, T, &_eigs_fb_value); \
+            _eigs_fb_ok = FLOAT_TO_INT_ROUND_CLAMP(_eigs_fb_x, T, &_eigs_fb_value); \
             if (_eigs_fb_ok) { \
                 if (_eigs_fb_value < _eigs_fb_lo) _eigs_fb_value = _eigs_fb_lo; \
                 if (_eigs_fb_value > _eigs_fb_hi) _eigs_fb_value = _eigs_fb_hi; \

@@ -134,7 +134,10 @@ static void test_##name(void) { \
     } \
     T ranges[][2] = {{2, 6}, {6, 2}, {4, 4}, \
         {(T)(minimum), (T)((minimum) + 3)}, \
-        {(T)((maximum) - 3), (T)(maximum)}}; \
+        {(T)((maximum) - 3), (T)(maximum)}, \
+        /* hi one below MAX (and lo one above MIN): a clamp compared in \
+           double would round these bounds to MAX/MIN for 64-bit T. */ \
+        {(T)((minimum) + 1), (T)((maximum) - 1)}}; \
     for (size_t j = 0; j < sizeof(ranges) / sizeof(*ranges); ++j) { \
         boundary(values, &n, (double)ranges[j][0]); \
         boundary(values, &n, (double)ranges[j][1]); \
@@ -181,6 +184,30 @@ static void evaluation(void) {
                                         (++ls, 2), (++hs, 6), (++os, &out)));
     ++checks;
     if (ls != 1 || hs != 1) { ++failures; fprintf(stderr, "FAIL: bounds evaluate once\n"); }
+    /* Refused calls evaluate every argument once too and leave *out alone. */
+#define REFUSED(call) do { \
+    xs = os = ls = hs = 0; out = 42; \
+    int ok = (call); \
+    ++checks; \
+    if (ok != 0 || xs != 1 || os != 1 || out != 42) { \
+        ++failures; fprintf(stderr, "FAIL: refused call: %s\n", #call); \
+    } \
+} while (0)
+    REFUSED(FLOAT_TO_INT_EXACT((++xs, NAN), int, (++os, &out)));
+    REFUSED(FLOAT_TO_INT_TRUNC_CHECKED((++xs, NAN), int, (++os, &out)));
+    REFUSED(FLOAT_TO_INT_ROUND_CLAMP((++xs, NAN), int, (++os, &out)));
+    REFUSED(FLOAT_TO_INT_EXACT_RANGE((++xs, 7.0), int, 2, 6, (++os, &out)));
+    REFUSED(FLOAT_TO_INT_TRUNC_CHECKED_RANGE((++xs, 7.0), int, 2, 6, (++os, &out)));
+    REFUSED(FLOAT_TO_INT_ROUND_CLAMP_RANGE((++xs, NAN), int, 2, 6, (++os, &out)));
+    REFUSED(FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((++xs, NAN), int,
+                                           (++ls, 2), (++hs, 6), (++os, &out)));
+    ++checks;
+    if (ls != 1 || hs != 1) { ++failures; fprintf(stderr, "FAIL: bounds evaluate once (NaN)\n"); }
+    REFUSED(FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((++xs, 4.0), int,
+                                           (++ls, 6), (++hs, 2), (++os, &out)));
+    ++checks;
+    if (ls != 1 || hs != 1) { ++failures; fprintf(stderr, "FAIL: bounds evaluate once (lo > hi)\n"); }
+#undef REFUSED
 #undef ONCE
 }
 
