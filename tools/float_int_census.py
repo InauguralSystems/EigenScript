@@ -194,8 +194,136 @@ def representable_constant(cast):
     lo, hi = (0, 2**bits-1) if unsigned else (-2**(bits-1), 2**(bits-1)-1)
     return lo <= value <= hi
 
+def conversion_signature(record):
+    """Physical spelling identity and compiler-resolved conversion types."""
+    s = record["spelling"]
+    return (s["file"], s["offset"], record["cast_kind"],
+            record["source_type"], record["destination_type"])
+
+
+def conversion_records(tree, tu, restrict_to_src=True):
+    # Typedef ids -> their type, so an alias Clang does not desugar (a
+    # typedef of an anonymous enum) still resolves to its underlying type.
+    aliases = {}
+    stack = [tree]
+    while stack:
+        m = stack.pop()
+        if m.get("kind") == "TypedefDecl" and "id" in m:
+            aliases[m["id"]] = m.get("type", {})
+        stack.extend(m.get("inner", []))
+    def resolved_type(t, depth=0):
+        # Follow the alias chain to the TypedefDecl's written type.  A
+        # typedef of an anonymous enum is written "enum X" there, while its
+        # desugaredQualType repeats the alias name.
+        alias = aliases.get(t.get("typeAliasDeclId"))
+        if alias is not None and depth < 32:
+            return resolved_type(alias, depth + 1)
+        written = t.get("qualType", "")
+        if written.startswith("enum "):
+            return written.lower()
+        return t.get("desugaredQualType", written).lower()
+    def walk(n, function="<file>", parent=None):
+        if n.get("kind") == "FunctionDecl":
+            function = n.get("name", "<anonymous>")
+        kind = n.get("kind", "")
+        is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
+        compute_type = n.get("computeResultType", n.get("computeLHSType", {}))
+        compute_ty = compute_type.get("desugaredQualType", compute_type.get("qualType", "")).lower()
+        result_ty = resolved_type(n.get("type", {}))
+        is_compound = kind == "CompoundAssignOperator" and bool(result_ty) and \
+            not FLOAT_TYPE.search(result_ty) and bool(FLOAT_TYPE.search(compute_ty))
+        called = callee(n) if kind == "CallExpr" else None
+        is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
+        if is_cast or is_compound or is_round:
+            expansion, spelling = location(n, tu)
+            _, spelling_end = location(n, tu, "end")
+            context = None
+            if kind == "ImplicitCastExpr":
+                context = location(parent or {}, tu,
+                                   "loc" if parent and parent.get("loc") else "begin")[1]
+            rel, line, col = expansion["file"], expansion["line"], expansion["col"]
+            if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
+                src_ty = "floating computation"
+                dst_ty = n.get("type",{}).get("qualType", "integer")
+                children = n.get("inner", [])
+                if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
+                if is_round and len(children) > 1: src_ty = children[1].get("type",{}).get("qualType", src_ty)
+                tag = "round-call" if is_round else "compound" if is_compound else "cast"
+                yield dict(file=rel, line=line, col=col, function=function,
+                           source=src_ty, destination=dst_ty, kind=tag,
+                           cast_kind=n.get("castKind", tag),
+                           source_type=(resolved_type(children[0].get("type", {})) if is_cast and children else
+                                        resolved_type(children[1].get("type", {})) if is_round and len(children) > 1 else compute_ty),
+                           destination_type=result_ty,
+                           expansion=expansion, spelling=spelling,
+                           spelling_end=spelling_end, context=context)
+        for c in n.get("inner", []): yield from walk(c, function, n)
+    yield from walk(tree)
+
+def compile_conversions(tu, flags, restrict_to_src=True, run_clang=subprocess.run):
+    cmd = [os.environ.get("CLANG", "clang"), *flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
+    # communicate() drains both pipes, including the pathological diagnostic plant.
+    p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
+    if p.returncode:
+        raise RuntimeError(f"clang failed for {tu}:\n{p.stderr[-4000:]}")
+    tree = json.loads(p.stdout)
+    annotate_locations(tree, tu)
+    return list(conversion_records(tree, tu, restrict_to_src))
+
+
+def reference_destination_types():
+    # Read the table, including typedef names such as uint8_t; Clang resolves
+    # their canonical types when it builds the signature. An empty scratch
+    # table still exercises int. Helper self-tests preserve the real table's
+    # type population while checking their deliberately empty site table.
+    types = {row[3].strip("`") for row in doc_rows(DOC)} or {"int"}
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9 ]*", t) for t in types):
+        raise RuntimeError(f"invalid reference destination types: {sorted(types)}")
+    return sorted(types)
+
+
+def reference_conversions(extra_types=()):
+    """Compile plain uses, without any site declarations, defines or flags.
+
+    One function per (helper/wrapper, destination) identifies which use
+    produced each conversion. Record *all* its conversions, before body-span
+    filtering: a header macro outside the core bodies is still a site even
+    when a plain core helper invokes it.
+    """
+    references = {name: set() for name in CORE_HELPERS}
+    uses, text = {}, ['#include <math.h>\n#include "float_int.h"\n']
+    # Include canonical destinations observed in body candidates too: after
+    # the last row of a type migrates, its genuine helper uses must stay K.
+    # These are compiler-resolved types, never site declarations or macros.
+    destinations = sorted(set(reference_destination_types()) | set(extra_types))
+    for core in sorted(CORE_HELPERS):
+        variants = [core, core + "_RANGE"]
+        if core == "FLOAT_TO_INT_ROUND_CLAMP": variants.append(core + "_BETWEEN")
+        for helper in variants:
+            for dest in destinations:
+                function = f"census_reference_{len(uses)}"
+                uses[function] = core
+                args = "x, " + dest + ", "
+                args += "lo, hi, " if helper.endswith("_BETWEEN") else "0, 1, " if helper.endswith("_RANGE") else ""
+                text.append(f"int {function}(double x, {dest} *out, {dest} lo, {dest} hi)"
+                            f"{{return {helper}({args}out);}}\n")
+    with tempfile.TemporaryDirectory(prefix="float-int-reference-") as d:
+        tu = Path(d) / "reference.c"
+        tu.write_text("".join(text))
+        records = compile_conversions(tu, ["-std=gnu11", *compiler_guard_flags(),
+                                          "-I", str(ROOT / "src")], restrict_to_src=False)
+    seen = set()
+    for record in records:
+        if record["function"] in uses:
+            seen.add(record["function"])
+            references[uses[record["function"]]].add(conversion_signature(record))
+    if seen != uses.keys():
+        raise RuntimeError(f"reference uses produced no conversions: {sorted(uses.keys() - seen)}")
+    return references
+
+
 def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
-    found, helpers = {}, {}
+    found, helpers, pending = {}, {}, {}
     bodies = core_helper_bodies()
     units = 0
     generated = None
@@ -211,74 +339,24 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             "name": str(missing_lsp), "external-contents": str(header)}]}))
         overlay_flags = ["-ivfsoverlay", str(overlay)]
     for tu in srcs or sources():
-        cmd = [os.environ.get("CLANG", "clang"), *flags_for(tu), *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
-        # communicate() drains both pipes, including the pathological diagnostic plant.
-        p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
-        if p.returncode:
-            raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
+        for record in compile_conversions(tu, [*flags_for(tu), *overlay_flags],
+                                          restrict_to_src, run_clang):
+            expansion, spelling = record["expansion"], record["spelling"]
+            key = (record["file"], record["line"], record["col"], record["kind"],
+                   *conversion_signature(record))
+            helper = converted_helper(expansion, spelling, record["spelling_end"], bodies, record["context"])
+            record["body_helper"] = helper
+            pending[key] = record
         units += 1
-        tree = json.loads(p.stdout)
-        annotate_locations(tree, tu)
-        # Typedef ids -> their type, so an alias Clang does not desugar (a
-        # typedef of an anonymous enum) still resolves to its underlying type.
-        aliases = {}
-        stack = [tree]
-        while stack:
-            m = stack.pop()
-            if m.get("kind") == "TypedefDecl" and "id" in m:
-                aliases[m["id"]] = m.get("type", {})
-            stack.extend(m.get("inner", []))
-        def resolved_type(t, depth=0):
-            # Follow the alias chain to the TypedefDecl's written type.  A
-            # typedef of an anonymous enum is written "enum X" there, while its
-            # desugaredQualType repeats the alias name.
-            alias = aliases.get(t.get("typeAliasDeclId"))
-            if alias is not None and depth < 32:
-                return resolved_type(alias, depth + 1)
-            written = t.get("qualType", "")
-            if written.startswith("enum "):
-                return written.lower()
-            return t.get("desugaredQualType", written).lower()
-        def walk(n, function="<file>", parent=None):
-            nonlocal found
-            if n.get("kind") == "FunctionDecl":
-                function = n.get("name", "<anonymous>")
-            kind = n.get("kind", "")
-            is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
-            compute_type = n.get("computeResultType", n.get("computeLHSType", {}))
-            compute_ty = compute_type.get("desugaredQualType", compute_type.get("qualType", "")).lower()
-            result_ty = resolved_type(n.get("type", {}))
-            is_compound = kind == "CompoundAssignOperator" and bool(result_ty) and \
-                not FLOAT_TYPE.search(result_ty) and bool(FLOAT_TYPE.search(compute_ty))
-            called = callee(n)
-            is_round = kind == "CallExpr" and bool(called and ROUND_CALL.fullmatch(called))
-            if is_cast or is_compound or is_round:
-                expansion, spelling = location(n, tu)
-                _, spelling_end = location(n, tu, "end")
-                context = None
-                if kind == "ImplicitCastExpr":
-                    context = location(parent or {}, tu,
-                                       "loc" if parent and parent.get("loc") else "begin")[1]
-                rel, line, col = expansion["file"], expansion["line"], expansion["col"]
-                if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
-                    src_ty = "floating computation"
-                    dst_ty = n.get("type",{}).get("qualType", "integer")
-                    children = n.get("inner", [])
-                    if is_cast and children: src_ty = children[0].get("type",{}).get("qualType", src_ty)
-                    tag = "round-call" if is_round else "compound" if is_compound else "cast"
-                    key = (rel, line, col, tag, spelling["file"], spelling["offset"])
-                    helper = converted_helper(expansion, spelling, spelling_end, bodies, context)
-                    record = dict(file=rel, line=line, col=col, function=function,
-                                  source=src_ty, destination=dst_ty, kind=tag,
-                                  expansion=expansion,
-                                  spelling=spelling, spelling_end=spelling_end, context=context)
-                    if helper:
-                        helpers[key] = dict(record, helper=helper)
-                    else:
-                        found[key] = record
-            for c in n.get("inner", []): walk(c, function, n)
-        walk(tree)
     if generated: generated.cleanup()
+    observed_types = {r["destination_type"] for r in pending.values() if r["body_helper"]}
+    references = reference_conversions(observed_types)
+    for key, record in pending.items():
+        helper = record["body_helper"]
+        if helper and conversion_signature(record) in references[helper]:
+            helpers[key] = dict(record, helper=helper)
+        else:
+            found[key] = record
     return units, [found[k] for k in sorted(found)], [helpers[k] for k in sorted(helpers)]
 
 def check_census(units, sites, helpers, doc=None, check=True):
@@ -287,12 +365,15 @@ def check_census(units, sites, helpers, doc=None, check=True):
     print(f"K: {len(helpers)}")
     print("K re-check: consistency only (same body mapping and membership rule)")
     bodies = core_helper_bodies()
+    references = reference_conversions({s["destination_type"] for s in helpers}) if helpers else {}
     for site in helpers:
         e, s, end = site["expansion"], site["spelling"], site["spelling_end"]
         print(f"  {site['helper']}: expansion={e['file']}:{e['line']}:{e['col']} "
               f"spelling={s['file']}:{s['line']}:{s['col']} "
-              f"spelling-end={end['file']}:{end['line']}:{end['col']}")
-        if converted_helper(e, s, end, bodies, site["context"]) != site["helper"]:
+              f"spelling-end={end['file']}:{end['line']}:{end['col']} "
+              f"{site['cast_kind']}: {site['source_type']} -> {site['destination_type']}")
+        if (converted_helper(e, s, end, bodies, site["context"]) != site["helper"] or
+                conversion_signature(site) not in references[site["helper"]]):
             print("float-int-census: FAIL: K consistency check", file=sys.stderr)
             return False
     return not check or check_doc(sites, doc or DOC)
@@ -332,6 +413,8 @@ def helper_selftest():
     # each plant, and the empty table cannot accidentally declare its sites.
     original_header = (ROOT / "src/float_int.h").read_text()
     old_root, old_doc, old_sources, old_flags = ROOT, DOC, sources, flags_for
+    old_types, table_types = reference_destination_types, reference_destination_types()
+    old_census = census
     checked = 0
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
@@ -353,14 +436,24 @@ def helper_selftest():
 '''
         try:
             globals().update(ROOT=root, DOC=doc, sources=lambda: [plant],
-                             flags_for=lambda _: compiler_guard_flags())
-            def run(name, text, want_rc, want_sites, want_k, body=original_header, overwide=False):
+                             flags_for=lambda _: compiler_guard_flags(),
+                             reference_destination_types=lambda: table_types)
+            def run(name, text, want_rc, want_sites, want_k, body=original_header,
+                    overwide=False, structural_site=False, empty_table_types=False):
                 nonlocal checked
                 header.write_text(body)
                 plant.write_text(text)
                 output = io.StringIO()
                 rc = 0
                 old_bodies = core_helper_bodies
+                saved_types = reference_destination_types
+                if empty_table_types: globals()["reference_destination_types"] = old_types
+                measured = []
+                def observe_census(*args, **kwargs):
+                    result = old_census(*args, **kwargs)
+                    measured.extend(result[1])
+                    return result
+                globals()["census"] = observe_census
                 if overwide:
                     # A real compile with a deliberately corrupt span isolates
                     # the expansion==spelling guard from the span parser.
@@ -371,6 +464,8 @@ def helper_selftest():
                         except SystemExit as error: rc = error.code
                 finally:
                     globals()["core_helper_bodies"] = old_bodies
+                    globals()["census"] = old_census
+                    globals()["reference_destination_types"] = saved_types
                 result = output.getvalue()
                 print(f"plant: {name} --check exit={rc} ({'RED' if rc else 'GREEN'})")
                 print(result, end="")
@@ -385,12 +480,30 @@ def helper_selftest():
                     raise AssertionError(f"{name}: red for the wrong reason")
                 if "K re-check: consistency only (same body mapping and membership rule)" not in result:
                     raise AssertionError(f"{name}: missing consistency-check scope")
+                if structural_site:
+                    # Reference membership can independently reject this site.
+                    # Keep the round-2 guard's own witness, from the same real
+                    # compile and production classifier, before membership.
+                    if not any(site["body_helper"] is None for site in measured):
+                        raise AssertionError(f"{name}: structural guard admitted the site before reference membership")
+                    print("structural guard: rejected before reference membership")
                 checked += 1
                 print(f"  PASS: {name}")
                 return entries
             run("raw cast without row", "int f(double y){return (int)y;}\n", 1, 1, 0)
             baseline = run("helper calls without rows (three cores and four wrappers)",
                            legitimate, 0, 0, 7)
+            all_types = include + "".join(legitimate[len(include):].replace("int f(", f"int f{i}(")
+                                        .replace("int out;", f"{dest} out;")
+                                        .replace(", int,", f", {dest},")
+                                        .replace(f"BETWEEN(y, {dest}, 0, 10,",
+                                                 f"BETWEEN(y, {dest}, ({dest})0, ({dest})10,")
+                                        for i, dest in enumerate(table_types))
+            run("all table destinations through three cores and four wrappers",
+                all_types, 0, 0, 7 * len(table_types))
+            run("long helper after its table rows are gone", include +
+                "int f(double y){long out; return FLOAT_TO_INT_TRUNC_CHECKED(y, long, &out);}\n",
+                0, 0, 1, empty_table_types=True)
             run("cast in helper argument", include + call.replace("EXACT(y,", "EXACT((double)(int)y,"),
                 1, 1, 1)
             # This header calls floor rather than trunc. Forward it so the
@@ -403,6 +516,25 @@ double g_scale;
 #define trunc(v) (__builtin_trunc(v) + (double)(int)g_scale)
 '''
             run("D2 site macro injection", injection + include + call, 1, 1, 1)
+            run("S1 shadow floor with int(*)(int)", include +
+                "static int ident(int v){return v;}\n"
+                "int f(double y){int out; int (*floor)(int) = ident; "
+                "return FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 1)
+            run("S2 shadow round with long(*)(long)", include +
+                "static long ident(long v){return v;}\n"
+                "int f(double y){int out; long (*round)(long) = ident; "
+                "return FLOAT_TO_INT_ROUND_CLAMP(y, int, &out);}\n", 1, 1, 1)
+            run("N1 undef isfinite and shadow with int(*)(int)", include +
+                "static int ident(int v){return v;}\n#undef isfinite\n"
+                "int f(double y){int out; int (*isfinite)(int) = ident; "
+                "return FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 1)
+            run("N2 shadow floor via typeof", include +
+                "static long ident(long v){return v;}\n"
+                "int f(double y){int out; __typeof__(&ident) floor = ident; "
+                "return FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 1)
+            run("site changes body source type at the reference spelling", include +
+                "int f(double y){int out;\n#define double float\n"
+                "return FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 0)
             # Add a second cast to EXACT and shift every line. Both direct and
             # RANGE expansions grow K; no fixed K baseline is a policy here.
             needle = "            *_eigs_fe_out = (T)_eigs_fe_x;"
@@ -419,6 +551,16 @@ double g_scale;
             run("header conversion outside core bodies", include + call, 1, 1, 1,
                 original_header.replace(boundary,
                     "static inline int outside(double x){return (int)x;}\n\n" + boundary))
+            outside_macro = "\n#define OUTSIDE_MACRO(v) ((int)(v))\n"
+            run("O1 header macro conversion outside core bodies",
+                include + "int f(double y){return OUTSIDE_MACRO(y);}\n", 1, 1, 0,
+                original_header + outside_macro)
+            # Reference compilation sees this conversion too. Body membership
+            # must still reject it; otherwise widening core_helper to the whole
+            # header would pass despite the reference check.
+            run("outside header macro reached through core and reference", include + call, 1, 1, 1,
+                original_header.replace(needle, "            (void)OUTSIDE_MACRO(_eigs_fe_x); " + needle.lstrip())
+                + outside_macro)
             # The caller's implicit cast starts at the helper's first token,
             # but ends at caller text. Preserve the review's two controls.
             expressions = [
@@ -432,7 +574,7 @@ double g_scale;
                 run(name, include + "int f(double y){int out; " + expression + "}\n", 1, 1, 1)
             run("two helper calls bracket caller arithmetic", include +
                 "int f(double y){int out; return FLOAT_TO_INT_EXACT(y, int, &out) * y * "
-                "FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 2)
+                "FLOAT_TO_INT_EXACT(y, int, &out);}\n", 1, 1, 2, structural_site=True)
             run("caller macro around helper arithmetic", include +
                 "#define CALLER_EXPR(v) FLOAT_TO_INT_ROUND_CLAMP(v, int, &out) * (v)\n"
                 "int f(double y){int out; return CALLER_EXPR(y);}\n", 1, 1, 1)
@@ -450,7 +592,8 @@ double g_scale;
             run("implicit conversions requested in core body", include + call, 0, 0, 2, implicit)
             run("implicit core conversion with caller-spelled operand end",
                 "#define SITE_SUFFIX 0.5\n" + include + call, 1, 1, 0,
-                original_header.replace(needle, "            *_eigs_fe_out = _eigs_fe_x + SITE_SUFFIX;"))
+                original_header.replace(needle, "            *_eigs_fe_out = _eigs_fe_x + SITE_SUFFIX;")
+                + "\n#ifndef SITE_SUFFIX\n#define SITE_SUFFIX 0.5\n#endif\n", structural_site=True)
             continuation = "        int _eigs_fe_ok = 0; \\\n"
             if original_header.count(continuation) != 1:
                 raise AssertionError("EXACT continuation anchor changed")
@@ -472,13 +615,30 @@ double g_scale;
             run("comment decoy cannot absorb native header cast", outside_call, 1, 1, 0,
                 odd_define + decoy)
             run("native header cast with deliberately over-wide span", outside_call, 1, 1, 0,
-                original_header + native, overwide=True)
+                original_header + native, overwide=True, structural_site=True)
         finally:
-            globals().update(ROOT=old_root, DOC=old_doc, sources=old_sources, flags_for=old_flags)
-    if checked != 23: raise AssertionError(f"helper plants: expected 23, checked {checked}")
+            globals().update(ROOT=old_root, DOC=old_doc, sources=old_sources, flags_for=old_flags,
+                             reference_destination_types=old_types, census=old_census)
+    if checked != 32: raise AssertionError(f"helper plants: expected 32, checked {checked}")
     return checked
 
 def selftest():
+    # Sites are deliberately absent from reference inputs. Within this test
+    # process, reuse a real compile only for identical header bytes and types;
+    # every changed header is compiled afresh. Normal --check never caches.
+    original_reference, cache = reference_conversions, {}
+    def cached_reference(extra_types=()):
+        key = (ROOT, (ROOT / "src/float_int.h").read_bytes(),
+               tuple(sorted(set(reference_destination_types()) | set(extra_types))),
+               os.environ.get("CLANG", "clang"))
+        if key not in cache: cache[key] = original_reference(extra_types)
+        return cache[key]
+    globals()["reference_conversions"] = cached_reference
+    try: run_selftest()
+    finally: globals()["reference_conversions"] = original_reference
+
+
+def run_selftest():
     with tempfile.TemporaryDirectory() as d:
         p=Path(d)/"plant.c"
         base="double f(void); int g(void){return 0;}\n"
@@ -577,8 +737,7 @@ def selftest():
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    # Preserve the registry's 25 legacy checks. The additional compile plants
-    # have their own exact population assertion, summary and nested PASS lines.
+    # The registry pins both the 25 legacy checks and the nested helper plants.
     helper_checked = helper_selftest()
     print(f"float-int-helper-plants: {helper_checked} passed")
     print("float-int-census-selftest: 25 passed")

@@ -1,0 +1,1 @@
+- Classify float-to-integer helper conversions by membership in an isolated Clang reference compile, including spelling, cast kind and canonical types; cover site-shadowed functions, retain body guards, and pin the helper plant count (#1763).
