@@ -1,6 +1,29 @@
 # Float-to-integer conversion census
 
-This compiler-derived inventory is step 1 of issue #1763. It records policy; it does not move conversions or gate `src/`. Run `python3 tools/float_int_census.py --check` to regenerate the AST census and assert that this table has exactly one row per site.
+This compiler-derived inventory records the site policies for issue #1763.
+Run `python3 tools/float_int_census.py --check` to compile every census unit
+and assert that this table has exactly one row per site.
+
+The six conversion bodies live in `src/float_int.c`. A detected conversion is
+classified **K** only when its compiling translation unit is that file, both
+range endpoints are plain file locations (expansion equals spelling), and its
+range lies within one of the six named FunctionDecl body ranges in that
+unit's Clang AST. The tool prints every K conversion with its unit, location,
+types and core name; the K count is derived, not a fixed exemption baseline.
+Every other detected conversion keeps the base detector's site location and
+deduplication rule. In particular, a site TU that includes `float_int.c` still
+owns sites for those conversions. The integer wrappers in `float_int.h` have
+no floating-to-integer conversion of their own.
+
+`--selftest` compiles the carried r1-r3 review corpus through `--check` with an
+empty table, using the frozen 4c26cfe4 detector's counts on the same inputs as
+its expected site scores. Its location plants also witness each K condition:
+a direct include from another unit, a macro conversion inside a core body,
+and an ordinary conversion outside the core bodies in the core unit.
+This census retains the base detector's coverage: it does not validate helper
+semantics or integer narrowing, and does not recognize conversion mechanisms
+the base detector cannot see (for example intrinsics). Helper and build edits
+are reviewed as such; the boundary test checks helper semantics.
 
 | Site | Function | Source type | Destination type | RULE | Current behaviour and code justification |
 |---|---|---|---|---|---|
@@ -53,10 +76,10 @@ This compiler-derived inventory is step 1 of issue #1763. It records policy; it 
 
 | Rule | Sites | Step 2–4 helper |
 |---|---:|---|
-| `exact-or-raise` | 9 | Existing `num_to_i64_exact` (its own conversion is included above). It checks only the `int64_t` range, so a narrower destination adds its own range test, as `src/compiler.c:668` does. One function (`eigs_num_text`, two conversions) keeps its own `fabs(n) < 1e16` test in front of the helper and takes false as a fallback; five test sites take false as a test failure. |
-| `round-and-clamp` | 22 | Proposed `float_to_int_round_and_clamp` (no matching helper found by `git grep`). |
-| `truncate-after-own-test` | 13 | Proposed `float_to_int_truncate_checked` (no matching helper found by `git grep`). |
+| `exact-or-raise` | 9 | `FLOAT_TO_INT_EXACT` and its range form. A narrower destination uses its own bounds, as `src/compiler.c:668` does. One function (`eigs_num_text`, two conversions) keeps its own `fabs(n) < 1e16` test in front of the helper and takes false as a fallback; five test sites take false as a test failure. |
+| `round-and-clamp` | 22 | `FLOAT_TO_INT_ROUND_CLAMP` and its range/between forms. |
+| `truncate-after-own-test` | 13 | `FLOAT_TO_INT_TRUNC_CHECKED` and its range form. |
 
 Every site has a target rule: `--check` fails on a census row whose RULE is `?`. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on. The per-rule counts in this summary are written by hand; `--check` does not check them.
 
-Total: **44** sites in **40** translation units. The tool asserts that the census table's 44 rows match the 44 sites the compiler finds; it reads only rows written in the canonical form (a line starting `` | `src/ ``).
+Total: **44** sites in **41** translation units. The tool asserts that the census table's 44 rows match the 44 sites the compiler finds; it reads only rows written in the canonical form (a line starting `` | `src/ ``).
