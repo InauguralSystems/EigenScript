@@ -111,7 +111,7 @@
 #include <time.h>
 #include <poll.h>
 #include <regex.h>
-
+#include "float_int.h"
 /* The name the f-string lowering calls to convert an interpolated value
  * (#1322). `#` starts a comment, so no identifier the lexer produces from
  * user text can contain it: user code cannot bind, shadow or look up this
@@ -1899,15 +1899,15 @@ static inline double eigs_math_result(double x) {
 
 /* #1740: a bitwise operand converts to int64 only if it is an EXACT integer
  * in [-2^63, 2^63) -- Lua 5.4's rule (manual 3.4.3). Returns 0 for a
- * fractional or out-of-range number; the caller raises `value`. Range test
- * first: the cast is UB outside int64. Inside it, a fractional x is below
- * 2^52, so (double)(int64_t)x is exact and differs from x. */
+ * fractional or out-of-range number; the caller raises `value`. This bridge
+ * retains existing callers while FLOAT_TO_INT_EXACT owns the test.
+ * Refusal leaves *out unchanged; no site conversion remains here. */
 static inline int num_to_i64_exact(double x, int64_t *out) {
-    if (!(x >= -9223372036854775808.0 && x < 9223372036854775808.0)) return 0;
-    int64_t i = (int64_t)x;
-    if ((double)i != x) return 0;
-    *out = i;
-    return 1;
+    /* Keep this bridge for existing callers. All binary64 tests and the
+     * conversion live in float_int.c; the wrapper only narrows integers.
+     * A refused conversion leaves *out unchanged, so callers retain
+     * their existing fallback or error path. */
+    return FLOAT_TO_INT_EXACT(x, int64_t, out);
 }
 /* #1758 N8: Lua 5.4 shifts operate on an unsigned 64-bit pattern.
  * Bound the signed count BEFORE negating it (INT64_MIN is valid input).
