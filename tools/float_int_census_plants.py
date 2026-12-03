@@ -164,6 +164,15 @@ def location_cases(header, core):
     first_cast = core.index('(int64_t)x')
     line = core.count('\n', 0, first_cast) + 1
     include = '#include "float_int.h"\n'
+    # Put the header's cast at the core cast's byte offset: offsets alone
+    # cannot establish that a conversion belongs to a core body.
+    anchor = '#define EIGS_FLOAT_INT_H\n'
+    early = 'static inline long early(double v){return (long)v;}\n'
+    insertion = header.index(anchor) + len(anchor)
+    padding = len(core[:first_cast].encode()) - len(
+        (header[:insertion] + early.split('(long)v')[0]).encode())
+    assert padding >= 0
+    overlapping_header = header[:insertion] + ' ' * padding + early + header[insertion:]
     cases = [
         dict(name='K own unit six core bodies', unit='src/float_int.c', text=core, sites=0, k=6),
         dict(name='K unit: site includes float_int.c', text='#include "float_int.c"\n', sites=6, k=0),
@@ -186,6 +195,10 @@ def location_cases(header, core):
              text='#define FTI_CAST(x) ((int64_t)(x))\n'+core.replace('(int64_t)x', 'FTI_CAST(x)', 1), sites=1, k=5),
         dict(name='K plain end: macro operand inside core body', unit='src/float_int.c',
              text='#define FTI_ARG(x) (x)\n'+core.replace('(int64_t)x', '(int64_t)FTI_ARG(x)', 1), sites=1, k=5),
+        dict(name='K plain begin: macro cast prefix inside core body', unit='src/float_int.c',
+             text='#define LP (\n'+core.replace('(int64_t)x', 'LP int64_t)x', 1), sites=1, k=5),
+        dict(name='K body file: header cast overlaps core body offsets', unit='src/float_int.c',
+             text=core, header=overlapping_header, sites=1, k=6),
     ]
     return cases
 

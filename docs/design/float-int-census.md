@@ -18,8 +18,10 @@ no floating-to-integer conversion of their own.
 `--selftest` compiles the carried r1-r3 review corpus through `--check` with an
 empty table, using the frozen 4c26cfe4 detector's counts on the same inputs as
 its expected site scores. Its location plants also witness each K condition:
-a direct include from another unit, a macro conversion inside a core body,
-and an ordinary conversion outside the core bodies in the core unit.
+a direct include from another unit, macro conversions with either or both
+endpoints expanded inside a core body, an ordinary conversion outside the core
+bodies in the core unit, and a header conversion whose byte offsets overlap a
+core body's range.
 This census retains the base detector's coverage: it does not validate helper
 semantics or integer narrowing, and does not recognize conversion mechanisms
 the base detector cannot see (for example intrinsics). Helper and build edits
