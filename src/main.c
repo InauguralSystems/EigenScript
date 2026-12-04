@@ -13,6 +13,7 @@
 #ifdef EIGS_TSAN_TEST_SEAM
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 
 /* #2052: planted weak-memory positive control.  This intentionally omits the
@@ -82,7 +83,17 @@ static int tsan_seeded_race_control(void) {
 
 /* #2129: deterministic positive/clean control for #2090's env-count read.
  * The relaxed rendezvous guarantees that the reader has accessed count before
- * the writer appends, but deliberately gives TSan no happens-before edge. */
+ * the writer appends, but deliberately gives TSan no happens-before edge.
+ * #2649: on a starved core (arm64, taskset -c 0, hosted runner) the reader's
+ * spin, which kept reading count, filled TSan's trace; the first read's stack
+ * could not be restored and TSan dropped the report silently (22/400 runs;
+ * 0/400 with history_size=7). Measured on the same runner, 400 runs each:
+ * - rereading count after writer_done but still reading it in the spin:
+ *   46/400 missed;
+ * - the spin reading only its flag and yielding, plus that reread (this
+ *   code): 0/400 on one core, under load and alone.
+ * The reread's own share was not measured; it is kept as a second access
+ * after the append, with no happens-before edge to it. */
 typedef struct {
     EigsState *state;
     Env *env;
@@ -97,7 +108,8 @@ static void *tsan_env_count_reader(void *opaque) {
     atomic_store_explicit(&control->reader_started, 1, memory_order_relaxed);
     while (!atomic_load_explicit(&control->writer_done,
                                  memory_order_relaxed))
-        (void)env_count_shared(control->env);
+        sched_yield();
+    (void)env_count_shared(control->env);
     eigs_thread_detach();
     return NULL;
 }
@@ -106,7 +118,8 @@ static void *tsan_env_count_writer(void *opaque) {
     TSanEnvCountControl *control = opaque;
     eigs_thread_attach(control->state);
     while (!atomic_load_explicit(&control->reader_started,
-                                 memory_order_relaxed)) { }
+                                 memory_order_relaxed))
+        sched_yield();
     Value *value = make_int(2129);
     env_set_local_hashed(control->env, "issue_2129", 0, value);
     val_decref(value);
