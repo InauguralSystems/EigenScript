@@ -84,16 +84,16 @@ static int tsan_seeded_race_control(void) {
 /* #2129: deterministic positive/clean control for #2090's env-count read.
  * The relaxed rendezvous guarantees that the reader has accessed count before
  * the writer appends, but deliberately gives TSan no happens-before edge.
- * #2649: two parts, and both are load-bearing.
- * - The spins read nothing but their flag and yield. A reader that kept
- *   reading count filled TSan's trace on a starved core (arm64, one CPU), the
- *   first read's stack could not be restored, and TSan dropped the report
- *   silently (22/400 runs; 0/400 with history_size=7).
- * - The reader reads count again after it observes writer_done. When the
- *   writer is starved, a long yield spin also loses the pre-append read, and
- *   this reread is then the only access TSan reports (a review plant: no
- *   reread, 100000 spins before the append, 10/10 silent misses). Do not
- *   remove it because normal runs name the first read instead. */
+ * #2649: on a starved core (arm64, taskset -c 0, hosted runner) the reader's
+ * spin, which kept reading count, filled TSan's trace; the first read's stack
+ * could not be restored and TSan dropped the report silently (22/400 runs;
+ * 0/400 with history_size=7). Measured on the same runner, 400 runs each:
+ * - rereading count after writer_done but still reading it in the spin:
+ *   46/400 missed;
+ * - the spin reading only its flag and yielding, plus that reread (this
+ *   code): 0/400 on one core, under load and alone.
+ * The reread's own share was not measured; it is kept as a second access
+ * after the append, with no happens-before edge to it. */
 typedef struct {
     EigsState *state;
     Env *env;
