@@ -1,0 +1,7 @@
+# #2652: float-producing C libm log1p; catch also records absence on old pins.
+for input_value in [0.0, -0.0, 1e-300, 5e-324, 0.1]:
+    try:
+        answer is log1p of input_value
+        print of [answer, num_type of answer, f64_bits of answer]
+    catch e:
+        print of e.kind

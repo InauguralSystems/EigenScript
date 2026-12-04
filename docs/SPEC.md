@@ -368,6 +368,12 @@ The IEEE 754 default floating-point environment is part of number semantics.
   `asin`/`acos` outside `[-1, 1]` return NaN; `log of 0` returns `-inf`.
   NaN is unequal to every value, including itself, even inside a list, dict
   or buffer. Comparing NaN never raises or changes math flags.
+
+`log1p of x` and `expm1 of x` use the C library’s accurate near-zero forms of
+ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
+lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
+`expm1` overflow gives `inf`; `EIGS_STRICT=1` traps these non-finite results.
+
 ### Argument guards and arithmetic traps
 
 An argument guard rejects a wrong type, a short or surplus argument list, a wrong container, or a non-numeric element; an arithmetic trap rejects a non-finite arithmetic result, including one produced from an already non-finite operand. Argument guards are unconditional; `EIGS_STRICT` controls only the arithmetic trap:
@@ -2901,7 +2907,7 @@ argument raises `type_mismatch` in every `EIGS_STRICT` state.
 These tensor builtins accept a buffer wherever they accept a flat numeric
 list as a tensor operand, and return a buffer when **every** tensor operand
 was a buffer:
-`add`/`subtract`/`multiply`/`divide`/`pow`, `sqrt`/`exp`/`log`/`negative`,
+`add`/`subtract`/`multiply`/`divide`/`pow`, `sqrt`/`exp`/`expm1`/`log`/`log1p`/`negative`,
 `matmul`, `softmax`/`log_softmax`/`relu`/`leaky_relu`, `gather` on a
 shaped-buffer matrix,
 `zeros_like`, and the `numerical_grad`/`sgd_update` family

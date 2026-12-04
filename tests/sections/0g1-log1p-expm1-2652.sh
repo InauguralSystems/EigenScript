@@ -1,0 +1,5 @@
+echo "[0g1] Accurate log1p/expm1 (#2652)"
+check_eigs_suite "log1p/expm1 libm bits: default" test_log1p_expm1.eigs "All tests passed."
+EIGS_STRICT=0 check_eigs_suite "log1p/expm1 libm bits: EIGS_STRICT=0" test_log1p_expm1.eigs "All tests passed."
+EIGS_STRICT=1 check_eigs_suite "log1p/expm1 libm bits: EIGS_STRICT=1" test_log1p_expm1.eigs "All tests passed."
+echo ""

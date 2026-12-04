@@ -76,7 +76,7 @@ the new piece, and everything else allocates through it. **Highest priority —
 nothing else runs without it.**
 
 ### Math (libm) — `BUILD` subset (load-bearing, not optional)
-`log` `log2` `pow` `sqrt` `exp` `sin` `cos` `tan` `asin` `acos` `atan` `atan2`
+`log` `log2` `pow` `sqrt` `exp` `expm1` `log1p` `sin` `cos` `tan` `asin` `acos` `atan` `atan2`
 `fmod` `round`
 `log2` is called by the **non-numeric observer entropy path**: numeric
 leaves inside a container still use `entropy_of_num`. Numeric binding

@@ -2217,3 +2217,11 @@ zeros	pos	0	list	zeros of [[], 2]
 zeros	pos	1	string	zeros of [1, "zz_census_2509"]
 zeros	pos	1	dict	zeros of [1, {"a": 1}]
 zeros	pos	1	list	zeros of [1, []]
+expm1	whole	-	string	expm1 of "zz_census_2509"
+expm1	whole	-	number	expm1 of 0
+expm1	whole	-	dict	expm1 of {"a": 1}
+expm1	whole	-	list	expm1 of []
+log1p	whole	-	string	log1p of "zz_census_2509"
+log1p	whole	-	number	log1p of 0
+log1p	whole	-	dict	log1p of {"a": 1}
+log1p	whole	-	list	log1p of []

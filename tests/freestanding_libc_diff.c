@@ -5,7 +5,7 @@
  *   bit/byte-exact: mem/str, ctype tables, strtol/strtoul, strtod,
  *                   rand48 sequence, snprintf corpus, fabs/floor/ceil/
  *                   round/sqrt/fmod
- *   ulp-bounded:    exp/log/log2 (<=2), sin/cos/atan/atan2/asin/acos
+ *   ulp-bounded:    exp/log (<=2), expm1/log1p/log2 (<=4), sin/cos/atan/atan2/asin/acos
  *                   (<=4, |x|<=1e6 for trig), tan (<=8), pow (<=8)
  */
 #include <stdio.h>
@@ -542,7 +542,9 @@ static void t_libm_ulp(void) {
         uint64_t bound;
     } F[] = {
         {"exp",  exp,  eigs_exp,  -745.0, 709.0, 2},
+        {"expm1", expm1, eigs_expm1, -745.0, 709.0, 4},
         {"log",  log,  eigs_log,  0.0,    1e308, 2},
+        {"log1p", log1p, eigs_log1p, -1.0, 1e308, 4},
         {"log2", log2, eigs_log2, 0.0,    1e308, 4},
         {"sin",  sin,  eigs_sin,  -1e6,   1e6,   4},
         {"cos",  cos,  eigs_cos,  -1e6,   1e6,   4},
@@ -567,6 +569,17 @@ static void t_libm_ulp(void) {
         }
         printf("  %-5s max ulp %" PRIu64 " (worst x=%a)\n", F[f].name, maxu, worst);
         CHECK(maxu <= F[f].bound, "%s exceeds %" PRIu64 " ulp", F[f].name, F[f].bound);
+    }
+    /* #2652: exact tiny/zero edges and IEEE classifications, outside random sweeps. */
+    const double precise[] = {0.0, -0.0, 1e-300, -1e-300, 0x1p-1074, -0x1p-1074};
+    for (size_t i = 0; i < sizeof(precise)/sizeof(*precise); i++) {
+        CHECK(bits_of(log1p(precise[i])) == bits_of(eigs_log1p(precise[i])), "log1p tiny bits");
+        CHECK(bits_of(expm1(precise[i])) == bits_of(eigs_expm1(precise[i])), "expm1 tiny bits");
+    }
+    const double edges[] = {-1.0, -1.5, INFINITY, -INFINITY, NAN, 1000.0};
+    for (size_t i = 0; i < sizeof(edges)/sizeof(*edges); i++) {
+        CHECK(ulp_dist(log1p(edges[i]), eigs_log1p(edges[i])) <= 4, "log1p edge");
+        CHECK(ulp_dist(expm1(edges[i]), eigs_expm1(edges[i])) <= 4, "expm1 edge");
     }
     /* atan2 + pow: 2-arg sweeps */
     uint64_t maxu = 0; double wx = 0, wy = 0;

@@ -762,6 +762,8 @@ Value* builtin_tensor_pow(Value *arg) {
 /* ---- Element-wise unary op ---- */
 typedef double (*UnaryOpFn)(double);
 static double op_neg(double x);
+static double op_expm1(double x);
+static double op_log1p(double x);
 static Value* tensor_unary(Value *v, UnaryOpFn fn) {
     if (val_is_number(v)) {
         EigsNum n = eigs_arithmetic_number(v, fn == op_neg ? "negative" : "sqrt/exp/log");
@@ -802,6 +804,13 @@ static Value* tensor_unary(Value *v, UnaryOpFn fn) {
      * list — `sqrt of "hello"` was 0, the exact laundering #971 names. Shared
      * by sqrt/exp/log/negative and by its own recursion, so the guard names
      * that surface rather than one call. */
+    /* Keep the released siblings' diagnostic stable; new names report themselves. */
+    if (fn == op_expm1) {
+        ARG_GUARD(1, "expm1", "a number, a list or a buffer", make_float(0.0));
+    }
+    if (fn == op_log1p) {
+        ARG_GUARD(1, "log1p", "a number, a list or a buffer", make_float(0.0));
+    }
     ARG_GUARD(1, "sqrt/exp/log/negative", "a number, a list or a buffer",
               make_float(0.0));
 }
@@ -811,9 +820,15 @@ static double op_sqrt(double x) {
     return eigs_math_result_named(sqrt(x), "sqrt");
 }
 static double op_exp(double x) { return eigs_math_result_named(exp(x), "exp"); }
+static double op_expm1(double x) { return eigs_math_result_named(expm1(x), "expm1"); }
 static double op_log_safe(double x) {
     STRICT_DOMAIN(!(x > 0.0), "log", "argument out of domain (must be > 0)");
     return eigs_math_result_named(log(x), "log");
+}
+static double op_log1p(double x) {
+    /* Match log(0): -1 returns -inf by default and is a domain error in strict mode. */
+    STRICT_DOMAIN(!(x > -1.0), "log1p", "argument out of domain (must be > -1)");
+    return eigs_math_result_named(log1p(x), "log1p");
 }
 static double op_neg(double x) { return eigs_math_result_named(-x, "negative"); }
 
@@ -822,6 +837,12 @@ Value* builtin_tensor_sqrt(Value *arg) { return tensor_unary(arg, op_sqrt); }
 
 /* ==== BUILTIN: exp ==== */
 Value* builtin_tensor_exp(Value *arg) { return tensor_unary(arg, op_exp); }
+
+/* ==== BUILTIN: expm1 ==== */
+Value* builtin_tensor_expm1(Value *arg) { return tensor_unary(arg, op_expm1); }
+
+/* ==== BUILTIN: log1p ==== */
+Value* builtin_tensor_log1p(Value *arg) { return tensor_unary(arg, op_log1p); }
 
 /* ==== BUILTIN: log ==== */
 Value* builtin_tensor_log(Value *arg) { return tensor_unary(arg, op_log_safe); }

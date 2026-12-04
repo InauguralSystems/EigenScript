@@ -1,0 +1,1 @@
+- Add element-wise `log1p` and `expm1` builtins using libm for accuracy near zero, preserving signed zero and subnormal inputs. Both accept numbers, nested lists and buffers, and follow the existing `log`/`exp` arithmetic flags and strict-mode traps.

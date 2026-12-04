@@ -4207,7 +4207,7 @@
       ]
     }
   },
-  "population_sha256_scope": "Original four-profile R1.7-D6 derivation before explicit retirements; active population excludes exactly the two S10-D2 paths and six SYNC11-model-retirement paths. The original derivation digest is unchanged. The four R2.4-N12 additions are validated separately and never enter this historic derivation. The HTTP2351 request-only addition is also validated separately at its accepted start. The HTTP2375 exchange addition is validated separately at its accepted start.",
+  "population_sha256_scope": "Original four-profile R1.7-D6 derivation before explicit retirements; active population excludes exactly the two S10-D2 paths and six SYNC11-model-retirement paths. The original derivation digest is unchanged. The four R2.4-N12 additions are validated separately and never enter this historic derivation. The HTTP2351 request-only addition is also validated separately at its accepted start. The HTTP2375 exchange addition is validated separately at its accepted start. The two MATH2652 numeric builtins are validated separately at their accepted start.",
   "retirements": {
     "tests/phase2/builtins/builtins/proc_read_buf.branch": {
       "ruling": "S10-D2",
@@ -4294,6 +4294,18 @@
       "anchor": "3450dff5c3bd5e9222ef6e0b05cef738cd0182e3",
       "branch_sha256": "9f0a19f8e7f7bfc7cc335a41998b0421ff2c52329ee22355bc0172b94d3109c4",
       "source_sha256": "119f8cee398570b41c70fa0d426e87f74a784e7a893845ce6914fc23d555b871"
+    },
+    "tests/phase2/builtins/builtins/log1p.branch": {
+      "ruling": "MATH2652",
+      "anchor": "c372215fd444bcdaaf36aa7730771c43770d9b97",
+      "branch_sha256": "8d81783d51982ccf443956070ea60bc35f59671e6f23409b1a064e6a9b138e8a",
+      "source_sha256": "85397e81b1a1fd79fd8637932e6c0b6a69037f17dcb31ee1cfcc0b3a5477ecc8"
+    },
+    "tests/phase2/builtins/builtins/expm1.branch": {
+      "ruling": "MATH2652",
+      "anchor": "c372215fd444bcdaaf36aa7730771c43770d9b97",
+      "branch_sha256": "e52a0e2da4b44f2e812e42eac55fb1de247505556c549723b0ec9e7e11dfe162",
+      "source_sha256": "c16040ebe80ccab395ec5bf20179490ec1e7a7232b2dff2b4cc64d7c893e98f9"
     }
   },
   "sign_extend_amendment": {

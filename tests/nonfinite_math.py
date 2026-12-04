@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-A1 = 'abs negative floor ceil round fround sqrt exp log sin cos tan asin acos atan'.split()
+A1 = 'abs negative floor ceil round fround sqrt exp expm1 log log1p sin cos tan asin acos atan'.split()
 A2 = 'atan2 pow add subtract multiply divide'.split()
 A4 = ['sum', 'mean', 'norm']
 NF = {'inf': '9218868437227405312', '-inf': '-4503599627370496', 'nan': '9221120237041090560'}
@@ -51,7 +51,8 @@ def rows():
             args.insert(pos, value)
             table.append((name, args))
     table.extend([('pow', ['1.0', 'nan']), ('pow', ['nan', '0.0'])])
-    assert len(table) == 15 * 3 + 6 * (2 * 3 * 2 + 9) + 3 * (3 * 3 + 2 * 3) + 2
+    assert len(table) == 17 * 3 + 6 * (2 * 3 * 2 + 9) + 3 * (3 * 3 + 2 * 3) + 2
+    table.extend([('log1p', ['-1.0']), ('log1p', ['-1.5']), ('expm1', ['1000.0'])])
     return table
 
 
@@ -124,6 +125,8 @@ def error_message(name, args, answer):
     values = [float(a) for a in args]
     if name == 'sqrt' and values[0] < 0:
         return 'sqrt: argument out of domain (negative)'
+    if name == 'log1p' and not values[0] > -1:
+        return 'log1p: argument out of domain (must be > -1)'
     if name == 'log' and not values[0] > 0:
         return 'log: argument out of domain (must be > 0)'
     if name in ('asin', 'acos') and (values[0] < -1 or values[0] > 1):
@@ -263,7 +266,7 @@ def mixed_reductions(runner, tiers):
 def boundary_sources():
     table = []
     for name, value in itertools.product(A4 + ['dot'] +
-            'negative sqrt exp log add subtract multiply divide pow'.split(), ['inf', 'nan']):
+            'negative sqrt exp expm1 log log1p add subtract multiply divide pow'.split(), ['inf', 'nan']):
         setup = 'b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, ' + NF[value] + ']\n'
         if name == 'dot':
             operation = 'print of (dot of [b, b])\n'
@@ -337,7 +340,7 @@ def base_records(runner):
             mapped.append(name)
         map_examined += 1
     assert map_examined == len(A1 + A2) > 0
-    assert set(mapped) == set('negative sqrt exp log add subtract multiply divide pow'.split())
+    assert set(mapped) == set('negative sqrt exp expm1 log log1p add subtract multiply divide pow'.split())
     DATA.write_text(json.dumps(dict(records=records, mapped=mapped), indent=2) + '\n')
     print(f'base-records: sources={examined} states=3 records={len(records)} maps={len(mapped)}')
 

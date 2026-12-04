@@ -552,6 +552,11 @@ value
 value
 ```
 
+`log1p of x` and `expm1 of x` use the C library’s accurate near-zero forms of
+ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
+lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
+`expm1` overflow gives `inf`; `EIGS_STRICT=1` traps these non-finite results.
+
 ## Numeric vectors: `buffer`, not `list`
 
 - `buffer of n` (and `zeros of n`, which returns a **buffer**) is the flat
@@ -560,7 +565,7 @@ value
 - `zeros of [rows, cols]` still builds the nested LIST tensor; `buffer of
   [r, c]` / `reshape of [buf, r, c]` build the flat-backed matrix.
 - These tensor builtins (`add`/`subtract`/`multiply`/`divide`/`pow`,
-  `sqrt`/`exp`/`log`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
+  `sqrt`/`exp`/`expm1`/`log`/`log1p`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
   `zeros_like`) take either container and, given a tensor, return a buffer iff
   every tensor operand was one (`gather`'s index vector is not one);
   `sum`/`mean`/`norm` take either and return a number, as does

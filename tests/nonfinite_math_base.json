@@ -1994,6 +1994,90 @@
       "state": "1",
       "rc": 1,
       "output": "Error @SCRATCH@/row.eigs:5: store: cannot encode a non-finite number\n     5 | print of (store_put of [st, \"c\", {\"a\": v}])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+    },
+    {
+      "title": "buffer/expm1/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9218868437227405312, 4618879456093986222]"
+    },
+    {
+      "title": "buffer/expm1/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9218868437227405312, 4618879456093986222]"
+    },
+    {
+      "title": "buffer/expm1/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: expm1: non-finite arithmetic result (infinity)\n     3 | r is expm1 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/expm1/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9221120237041090560, 4618879456093986222]"
+    },
+    {
+      "title": "buffer/expm1/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9221120237041090560, 4618879456093986222]"
+    },
+    {
+      "title": "buffer/expm1/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: expm1: result is not a number (NaN has no defined value)\n     3 | r is expm1 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log1p/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9218868437227405312, 4607626529066517258]"
+    },
+    {
+      "title": "buffer/log1p/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9218868437227405312, 4607626529066517258]"
+    },
+    {
+      "title": "buffer/log1p/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log1p: non-finite arithmetic result (infinity)\n     3 | r is log1p of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log1p/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9221120237041090560, 4607626529066517258]"
+    },
+    {
+      "title": "buffer/log1p/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9221120237041090560, 4607626529066517258]"
+    },
+    {
+      "title": "buffer/log1p/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log1p: argument out of domain (must be > -1)\n     3 | r is log1p of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     }
   ],
   "mapped": [
@@ -2005,6 +2089,8 @@
     "add",
     "subtract",
     "multiply",
-    "divide"
+    "divide",
+    "expm1",
+    "log1p"
   ]
 }

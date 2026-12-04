@@ -1226,3 +1226,14 @@ Both repaired-probe reference transcripts now print nine caught
 The unchanged preregistered `.branch` matches the candidate. The focused
 runner checks `http_fetch` and the untouched `http_post` case together;
 the table checker reports 309 rows, 310 cases, 218 guarded and zero vacuous.
+
+
+## MATH2652: accurate near-zero numeric builtins
+
+`log1p` and `expm1` add two float-producing rows in round d; the prior
+R1.7 text derivation is unchanged. Their `.branch` transcripts were derived
+from C libm with `strtod` inputs and `memcpy` bit extraction before the candidate
+was run. The new additions overlay pins both source and expected bytes at
+base `c372215fd444bcdaaf36aa7730771c43770d9b97`. No prior transcript changes.
+The `.pre` observations use this PR's base, and `.tag` uses the existing
+v0.46.0 anchor; both print five caught `undefined_name` values and `rc=0`.
