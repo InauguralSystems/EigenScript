@@ -2521,10 +2521,10 @@ lint.c:3538 w024_walk AST_NUM CASE a
 lint_host.c:542 w021_collect_imports AST_NUM CASE a
 lint_host.c:631 w021_walk AST_NUM CASE a
 lint_host.c:1097 e003_walk AST_NUM CASE a
-main.c:110 tsan_env_count_writer make_int PRODUCE c
-main.c:350 main number RAW b
-main.c:351 main number RAW b
-main.c:353 main number RAW b
+main.c:123 tsan_env_count_writer make_int PRODUCE c
+main.c:363 main number RAW b
+main.c:364 main number RAW b
+main.c:366 main number RAW b
 parser.c:549 free_ast AST_NUM CASE a
 parser.c:832 parse_primary AST_NUM DATA a
 parser.c:833 parse_primary data.number WRITE c
