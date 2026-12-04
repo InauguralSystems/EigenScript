@@ -267,18 +267,21 @@ def boundary_sources():
     table = []
     for name, value in itertools.product(A4 + ['dot'] +
             'negative sqrt exp expm1 log log1p add subtract multiply divide pow'.split(), ['inf', 'nan']):
-        # #2652: the new names' partner is 0.0, exact in every libm (macOS rounds
-        # log1p(2.0) one ulp away from glibc).
-        partner = '0.0' if name in ('expm1', 'log1p') else '2.0'
-        setup = 'b is buf_from_list of [1.0, ' + partner + ']\nbuf_set_bits of [b, 0, ' + NF[value] + ']\n'
+        setup = 'b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, ' + NF[value] + ']\n'
         if name == 'dot':
             operation = 'print of (dot of [b, b])\n'
         elif name in A4:
             operation = 'print of (' + name + ' of b)\n'
         else:
             arg = '[b, 2.0]' if name in A2 else 'b'
+            # #2652: the new names' finite element is compared with the host's
+            # own scalar result: platform libms differ in the last bit (macOS
+            # rounds log1p(2.0) one ulp from glibc), and the element must be
+            # computed, neither left zero nor copied from the input.
+            second = ('(buf_get_bits of [r, 1]) == (f64_bits of (' + name + ' of 2.0))'
+                      if name in ('expm1', 'log1p') else 'buf_get_bits of [r, 1]')
             operation = ('r is ' + name + ' of ' + arg + '\n'
-                         'print of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n')
+                         'print of [buf_get_bits of [r, 0], ' + second + ']\n')
         table.append(('buffer/' + name + '/' + value, setup + operation))
     # #2444 step two (a): softmax/log_softmax are arithmetic. Their eighteen
     # former refusal records moved to nonfinite_tensor.py's C-reference table;
