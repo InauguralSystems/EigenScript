@@ -117,6 +117,7 @@ run "SM03g arithmetic-off abs(str) raises" 0 1 "abs: expected a number" 'print o
 # --- Strict on: out-of-domain raises EK_VALUE ---
 run "SM04 strict sqrt(-1) raises"     1 1 "sqrt: argument out of domain"  'print of (sqrt of -1)'
 run "SM05 strict log(0) raises"       1 1 "log: argument out of domain"   'print of (log of 0)'
+run "SM05b strict log1p(-1) raises"   1 1 "log1p: argument out of domain" 'print of (log1p of -1)'
 run "SM06 strict asin(5) raises"      1 1 "asin: argument out of domain"  'print of (asin of 5)'
 run "SM07 strict acos(-2) raises"     1 1 "acos: argument out of domain"  'print of (acos of -2)'
 

@@ -1,0 +1,72 @@
+# #2652: expected binary64 bits from C libm log1p/expm1, not log(1+x)/exp(x)-1.
+# Generated with strtod inputs, function pointers, -fno-builtin and memcpy to int64.
+# Non-finite/domain/overflow rows run in nonfinite_math.py in all strict states.
+# Hosted builds call the platform libm. Rows whose result is exact in every
+# libm (signed zero, tiny, subnormal: the result is the input) compare exact
+# bits; 0.1/-0.1/1.0 allow 1 ulp from glibc (macOS rounds expm1(1.0) one ulp
+# away). Every shape must give the scalar's bits exactly.
+define within(got, want, tol) as:
+    if tol == 0:
+        return got == want
+    return (abs of (got - want)) <= tol
+load_file of "lib/eigen.eigs"
+load_file of "lib/test.eigs"
+for row in [
+    [0.0, 0, 0],
+    [-0.0, -9223372036854775808, 0],
+    [1e-300, 118622047889322841, 0],
+    [-1e-300, -9104749988965452967, 0],
+    [5e-324, 1, 0],
+    [-5e-324, -9223372036854775807, 0],
+    [0.1, 4591532242907186887, 1],
+    [-0.1, -4631115590926712482, 1],
+    [1.0, 4604418534313441775, 1]]:
+    answer is log1p of row[0]
+    bits is f64_bits of answer
+    assert_true of [within of [bits, row[1], row[2]], "log1p libm bits (" + (str of row[0]) + ")"]
+    assert_eq of [num_type of answer, "float", "log1p result kind"]
+    mapped is log1p of ([row[0]])
+    assert_eq of [f64_bits of mapped[0], bits, "log1p one-element list bits"]
+    nested is log1p of ([[row[0]], [row[0], row[0]]])
+    assert_eq of [f64_bits of nested[1][1], bits, "log1p nested list bits"]
+    source is reshape of [buf_from_list of [row[0], row[0]], 1, 2]
+    result is log1p of source
+    assert_eq of [type of result, "buffer", "log1p buffer result"]
+    assert_eq of [shape of result, [1, 2], "log1p buffer shape"]
+    assert_eq of [buf_get_bits of [result, 1], bits, "log1p buffer bits"]
+    assert_eq of [buf_get_bits of [source, 1], f64_bits of row[0], "log1p input unchanged"]
+for row in [
+    [0.0, 0, 0],
+    [-0.0, -9223372036854775808, 0],
+    [1e-300, 118622047889322841, 0],
+    [-1e-300, -9104749988965452967, 0],
+    [5e-324, 1, 0],
+    [-5e-324, -9223372036854775807, 0],
+    [0.1, 4592242783982456122, 1],
+    [-0.1, -4631850429492845012, 1],
+    [1.0, 4610417272575012562, 1]]:
+    answer is expm1 of row[0]
+    bits is f64_bits of answer
+    assert_true of [within of [bits, row[1], row[2]], "expm1 libm bits (" + (str of row[0]) + ")"]
+    assert_eq of [num_type of answer, "float", "expm1 result kind"]
+    mapped is expm1 of ([row[0]])
+    assert_eq of [f64_bits of mapped[0], bits, "expm1 one-element list bits"]
+    nested is expm1 of ([[row[0]], [row[0], row[0]]])
+    assert_eq of [f64_bits of nested[1][1], bits, "expm1 nested list bits"]
+    source is reshape of [buf_from_list of [row[0], row[0]], 1, 2]
+    result is expm1 of source
+    assert_eq of [type of result, "buffer", "expm1 buffer result"]
+    assert_eq of [shape of result, [1, 2], "expm1 buffer shape"]
+    assert_eq of [buf_get_bits of [result, 1], bits, "expm1 buffer bits"]
+    assert_eq of [buf_get_bits of [source, 1], f64_bits of row[0], "expm1 input unchanged"]
+sandbox is sandbox_run of ["return [log1p of -0.0, expm1 of 1e-300]", 100, 2097152]
+assert_true of [sandbox.ok, "new pure math builtins in sandbox"]
+if sandbox.ok:
+    assert_eq of [f64_bits of sandbox.result[0], -9223372036854775807 - 1, "sandbox negative zero"]
+    assert_eq of [sandbox.result[1], 1e-300, "sandbox tiny result"]
+# The self-hosted interpreter (lib/eigen.eigs) binds the same libm builtins.
+meta_log1p is eigen_run of "log1p of 0.1"
+assert_eq of [f64_bits of meta_log1p, f64_bits of (log1p of 0.1), "eigen_run log1p host bits"]
+meta_expm1 is eigen_run of "expm1 of 1.0"
+assert_eq of [f64_bits of meta_expm1, f64_bits of (expm1 of 1.0), "eigen_run expm1 host bits"]
+test_summary of null

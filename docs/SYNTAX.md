@@ -53,8 +53,8 @@ and NaN for a zero numerator. Float or mixed `% 0` produces NaN; float or
 mixed `// 0` follows `floor(x / 0)`. Integer `// 0` and `% 0` still raise
 `value` (`division by zero` or `modulo by zero`).
 
-`sqrt of -1` and `asin`/`acos` outside `[-1, 1]` produce NaN; `log of 0`
-produces `-inf`. NaN is unequal to itself, including through container
+`sqrt of -1`, `asin`/`acos` outside `[-1, 1]` and `log1p` below -1 produce
+NaN; `log of 0` and `log1p of -1` produce `-inf`. NaN is unequal to itself, including through container
 structure. See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states. `num of "nan"` and `num of "inf"` still raise `value` in
 every mode because they are not numeric-literal text.
 

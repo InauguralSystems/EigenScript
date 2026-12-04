@@ -205,6 +205,12 @@ wrong-typed builtin arguments already raise when the variable is unset. NaN comp
 unequal to everything, including itself and through container structure,
 without raising or changing math flags.
 
+`log1p of x` and `expm1 of x` use the C library’s accurate near-zero forms of
+ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
+lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
+`expm1` overflow gives `inf`; `EIGS_STRICT=1` traps these non-finite results.
+
+
 ```eigenscript
 not_a_number is sqrt of -1
 print of [1 / 0, 1e308 * 10, log of 0]

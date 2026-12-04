@@ -58,7 +58,7 @@ them.
 | `halt` / `panic` | HAL | `exit` `_exit` `abort` `atexit` |
 | `memcpy` `memset` `memcmp` | compiler/hardware intrinsic (near-root) | the rest of `mem*`/`str*` byte ops |
 | atomic libcalls wider than the ISA | HAL (interrupt mask) | `__atomic_*` operations the compiler cannot emit lock-free |
-| libm kernels: `exp` `log` `sin`/`cos` core `atan` core | BUILD (~4 fns) | `pow`=exp(y·log x), `log2`=log/log2, `tan`, `atan2`, `sqrt`, `acos`/`asin` |
+| libm kernels: `exp` `log` `sin`/`cos` core `atan` core | BUILD (~4 fns) | `pow`=exp(y·log x), `log2`=log/log2, `expm1`/`log1p` (own series near zero: \|x\|≤1 and \|x\|≤0.5; the exp/log cores beyond), `tan`, `atan2`, `sqrt`, `acos`/`asin` |
 
 Everything not in this table — `strlen`/`strcmp`/`strstr`/…, `strtod`/`strtol`
 (parsers), `qsort`, ctype tables, the printf family, the pthread sync types, the
@@ -76,7 +76,7 @@ the new piece, and everything else allocates through it. **Highest priority —
 nothing else runs without it.**
 
 ### Math (libm) — `BUILD` subset (load-bearing, not optional)
-`log` `log2` `pow` `sqrt` `exp` `sin` `cos` `tan` `asin` `acos` `atan` `atan2`
+`log` `log2` `pow` `sqrt` `exp` `expm1` `log1p` `sin` `cos` `tan` `asin` `acos` `atan` `atan2`
 `fmod` `round`
 `log2` is called by the **non-numeric observer entropy path**: numeric
 leaves inside a container still use `entropy_of_num`. Numeric binding
@@ -330,7 +330,7 @@ glibc and link freestanding. **`make freestanding-libc-diff`** is the oracle
 gate (`tests/freestanding_libc_diff.c`, CI-run): bit/byte-exact for
 mem/str/ctype/strtol/strtod/qsort/rand48/snprintf and the exact libm subset
 (fabs/floor/ceil/round/sqrt/fmod); measured ulp vs glibc for the rest —
-exp 1, sin/cos 1, log 2, log2 3, tan 3, pow 5, atan/asin/acos 5, atan2 6
+exp 1, sin/cos 1, log 2, expm1 2, log1p 2, log2 3, tan 3, pow 5, atan/asin/acos 5, atan2 6
 (bounds pinned in the harness). Known limits, documented: trig reduction is
 Cody-Waite 3-word (full accuracy to |x| ~1.6e6, degrading beyond —
 Payne-Hanek later if anything needs it); strtod takes no hex floats; rand/

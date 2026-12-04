@@ -203,3 +203,5 @@
 247|zeros|core|plain|quiet|rc=0 null [different on purpose: #2509, a wrong-typed argument raises type_mismatch in every state; v0.48.0 answered quietly or took a bare string]
 248|http_static|http|server|quiet|rc=0 null [different on purpose: #2509, a wrong-typed argument raises type_mismatch in every state; v0.48.0 answered quietly or took a bare string]
 249|sandbox_run|core|plain|quiet|rc=0 {"ok": true, "result": 1} [different on purpose: #2509, a wrong-typed limit raises type_mismatch in every state; v0.48.0 used the default silently]
+250|expm1|core|plain|raises|rc=1 Error <file>:1: undefined variable 'expm1'\n     1 | print of (expm1 of "x")\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+251|log1p|core|plain|raises|rc=1 Error <file>:1: undefined variable 'log1p'\n     1 | print of (log1p of "x")\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]

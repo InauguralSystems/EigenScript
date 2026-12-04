@@ -946,6 +946,10 @@ guard|values|print of (values of 42)|values: expected a dict
 guard|zeros|print of (zeros of "x")|zeros: expected a number or [rows, columns]
 guard|http_static|print of (http_static of 42)|http_static: expected [prefix string, directory string]
 guard|sandbox_run|print of (sandbox_run of ["return 1", "x"])|sandbox_run: expected number limits
+guard|expm1|print of (expm1 of "x")
+guard|log1p|print of (log1p of "x")
+arithmetic|expm1|print of (expm1 of 1000)|expm1: non-finite arithmetic result
+arithmetic|log1p|print of (log1p of -1.5)|log1p: argument out of domain
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"

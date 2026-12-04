@@ -5,7 +5,7 @@
  * on deeply-reduced arguments (no borrowed minimax coefficient tables),
  * with two-part constants for the range reductions. Exactness classes:
  *   exact:        fabs floor ceil round fmod sqrt (hardware sqrtsd)
- *   few-ulp:      exp log log2 sin cos atan atan2 asin acos (harness
+ *   few-ulp:      exp expm1 log log1p log2 sin cos atan atan2 asin acos (harness
  *                 asserts per-function ulp bounds vs glibc)
  *   composed:     tan (sin/cos), pow (exp2(y*log2 x) with double-word
  *                 product splitting)
@@ -118,6 +118,17 @@ double eigs_exp(double x) {
     return scale_2k(exp_kernel(r), k);
 }
 
+/* Keep the small difference separate from 1. Range outside [-1,1] has
+ * no serious cancellation; inside, Horner evaluates x + x^2/2! + ... . */
+double eigs_expm1(double x) {
+    if (is_nan(x)) return mk_nan();
+    if (eigs_fabs(x) < 0x1p-54) return x;  /* includes signed zero/subnormals */
+    if (eigs_fabs(x) > 1.0) return eigs_exp(x) - 1.0;
+    double p = 1.0;
+    for (int n = 20; n >= 2; n--) p = 1.0 + x * p / (double)n;
+    return x * p;
+}
+
 /* ---- log kernel ----
  * x = m*2^e with m in [sqrt(1/2), sqrt(2)); s = (m-1)/(m+1);
  * log m = 2*atanh(s) by odd Taylor to s^21 (|s| <= 0.1716). */
@@ -160,6 +171,21 @@ double eigs_log(double x) {
     double s = (m - 1.0) / (m + 1.0);
     double lm = log_kernel_2atanh(s);
     return (double)e * LN2_HI + ((double)e * LN2_LO + lm);
+}
+
+double eigs_log1p(double x) {
+    if (is_nan(x) || x < -1.0) return mk_nan();
+    if (x == -1.0) return -mk_inf();
+    if (is_inf(x) || eigs_fabs(x) < 0x1p-54) return x;
+    /* Around zero use log(1+x) = 2*atanh(x/(2+x)); keep enough odd
+     * terms for |s| <= 1/3. Else correct the rounding in the sum 1+x. */
+    if (eigs_fabs(x) <= 0.5) {
+        double s = x / (2.0 + x), z = s * s, p = 1.0 / 39.0;
+        for (int n = 37; n >= 3; n -= 2) p = 1.0 / (double)n + z * p;
+        return x - (x * s - s * z * (2.0 * p));
+    }
+    double u = 1.0 + x;
+    return eigs_log(u) + (x - (u - 1.0)) / u;
 }
 
 double eigs_log2(double x) {
@@ -474,7 +500,9 @@ double round(double) __attribute__((alias("eigs_round")));
 double sqrt(double) __attribute__((alias("eigs_sqrt")));
 double fmod(double, double) __attribute__((alias("eigs_fmod")));
 double exp(double) __attribute__((alias("eigs_exp")));
+double expm1(double) __attribute__((alias("eigs_expm1")));
 double log(double) __attribute__((alias("eigs_log")));
+double log1p(double) __attribute__((alias("eigs_log1p")));
 double log2(double) __attribute__((alias("eigs_log2")));
 double pow(double, double) __attribute__((alias("eigs_pow")));
 double sin(double) __attribute__((alias("eigs_sin")));

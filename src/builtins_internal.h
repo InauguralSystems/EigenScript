@@ -109,6 +109,8 @@ Value* builtin_tensor_divide(Value *arg);
 Value* builtin_tensor_pow(Value *arg);
 Value* builtin_tensor_sqrt(Value *arg);
 Value* builtin_tensor_exp(Value *arg);
+Value* builtin_tensor_expm1(Value *arg);
+Value* builtin_tensor_log1p(Value *arg);
 Value* builtin_tensor_log(Value *arg);
 Value* builtin_tensor_negative(Value *arg);
 Value* builtin_tensor_matmul(Value *arg);

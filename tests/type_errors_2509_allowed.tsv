@@ -57,6 +57,8 @@ exe_path	whole	-	number	exe_path of 0	IGNORED: exe_path of null
 exe_path	whole	-	string	exe_path of "zz_census_2509"	IGNORED: exe_path of null
 exp	whole	-	list	exp of []	KIND: `exp of t`
 exp	whole	-	number	exp of 0	KIND: `exp of t`
+expm1	whole	-	list	expm1 of []	KIND: `expm1 of t`
+expm1	whole	-	number	expm1 of 0	KIND: `expm1 of t`
 f64_bits	whole	-	number	f64_bits of 0	KIND: `f64_bits of number`
 f64_from_bits	whole	-	number	f64_from_bits of 0	ANY: `f64_from_bits of bits`
 f64_to_bytes	whole	-	number	f64_to_bytes of 0	KIND: `f64_to_bytes of x`
@@ -112,6 +114,8 @@ list_remove_at	pos	0	list	list_remove_at of [[], 0]	ANY: `list_remove_at of [lis
 list_truncate	pos	0	list	list_truncate of [[], 1]	ANY: `list_truncate of [list, new_len]`
 log	whole	-	list	log of []	KIND: `log of t`
 log	whole	-	number	log of 0	KIND: `log of t`
+log1p	whole	-	list	log1p of []	KIND: `log1p of t`
+log1p	whole	-	number	log1p of 0	KIND: `log1p of t`
 log_softmax	whole	-	list	log_softmax of []	KIND: `log_softmax of t`
 log_softmax	whole	-	number	log_softmax of 0	KIND: `log_softmax of t`
 math_flags	whole	-	dict	math_flags of {"a": 1}	IGNORED: math_flags of null

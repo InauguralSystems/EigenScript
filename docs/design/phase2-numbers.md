@@ -1561,6 +1561,7 @@ current state behind several rows:
 | `exec_capture` | other | - | magnitude | the timeout is a continuous duration in seconds: a poll interval the C int cannot hold raises (Q7 magnitude); returns exit status ints |
 | `exit` | int-requiring | - | - | exit code: N5, then the C int range (Q1) |
 | `exp` | float-producing | - | - | Lua math.exp |
+| `expm1` | float-producing | - | - | C libm expm1; accurate near zero (#2652) |
 | `f64_from_bytes` | int-requiring | - | - | 8 byte values: N5, then 0..255 (Q1; the modulo-256 wrap is gone); the float result's NaN is canonical (N12) |
 | `f64_to_bytes` | other | - | - | float to 8 byte ints; f64_bits (N12) is the int-valued sibling |
 | `fill` | int-requiring | - | - | count |
@@ -1609,6 +1610,7 @@ current state behind several rows:
 | `list_slice` | int-requiring | - | - | start and end indices |
 | `list_truncate` | int-requiring | - | - | new length |
 | `log` | float-producing | - | - | Lua math.log; log of 0 is -inf (N11) |
+| `log1p` | float-producing | - | - | C libm log1p; accurate near zero (#2652) |
 | `log_softmax` | float-producing | - | - | ML (float) |
 | `matmul` | float-producing | - | - | float tensors |
 | `matmul_at` | float-producing | - | - | float tensors |

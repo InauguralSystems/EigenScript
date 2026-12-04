@@ -156,7 +156,8 @@ examples (executed by the suite).
   Float integer exactness ends at 2^53.
 - Float results follow IEEE 754 by default: overflow gives infinity;
   `1 / 0` gives `inf`, `0.0 / 0` and float `% 0` give NaN, `sqrt of -1`
-  and out-of-domain `asin`/`acos` give NaN, and `log of 0` gives `-inf`.
+  and out-of-domain `asin`/`acos` give NaN, `log of 0` and `log1p of -1` give `-inf`,
+  and `log1p` below -1 gives NaN.
   There is no `1e308` clamp. Int `// 0` and `% 0` still raise `value`.
   See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states.
 - **Arithmetic status is sticky.** `math_flags of null` reports `overflow`

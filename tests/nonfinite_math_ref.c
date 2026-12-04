@@ -21,6 +21,8 @@ int main(void) {
         NEXT("fround", (double)(float)a);
         NEXT("sqrt", sqrt(a));
         NEXT("exp", exp(a));
+        NEXT("expm1", expm1(a));
+        NEXT("log1p", log1p(a));
         NEXT("log", log(a));
         NEXT("sin", sin(a));
         NEXT("cos", cos(a));

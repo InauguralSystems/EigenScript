@@ -2298,7 +2298,30 @@
         "55f0129b970addd257aa61f5c0f87c0604d2534ad5cbf5404b2f0504678bdaf5"
       ],
       "tensor_unary": [
-        "6cf8553a53c3f9f9d099e9f33d934850672d44b6ee1662f388debeb3ddf4b1fe"
+        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+      ]
+    }
+  },
+  {
+    "function": "builtin_tensor_expm1",
+    "file": "src/builtins_tensor.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Whole scalar/list/buffer data, like exp/log; #2652 uses the existing recursive tensor_unary helper.",
+    "public_names": [
+      "expm1"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "af8bfff6cdf9472e67fcfb9c149b415e76af41e58a42dc16c34afa89a22aeed8"
+    ],
+    "source_sha256": {
+      "builtin_tensor_expm1": [
+        "af8bfff6cdf9472e67fcfb9c149b415e76af41e58a42dc16c34afa89a22aeed8"
+      ],
+      "tensor_unary": [
+        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
       ]
     }
   },
@@ -2382,7 +2405,30 @@
         "b4a539220becdecfac11ef2593b2da1b485db0397c1790217a22bde526ff7290"
       ],
       "tensor_unary": [
-        "6cf8553a53c3f9f9d099e9f33d934850672d44b6ee1662f388debeb3ddf4b1fe"
+        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+      ]
+    }
+  },
+  {
+    "function": "builtin_tensor_log1p",
+    "file": "src/builtins_tensor.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Whole scalar/list/buffer data, like exp/log; #2652 uses the existing recursive tensor_unary helper.",
+    "public_names": [
+      "log1p"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "70cf69622665a8648bda2b3999f74f0d28512e21c5228d166a9019022af70ae6"
+    ],
+    "source_sha256": {
+      "builtin_tensor_log1p": [
+        "70cf69622665a8648bda2b3999f74f0d28512e21c5228d166a9019022af70ae6"
+      ],
+      "tensor_unary": [
+        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
       ]
     }
   },
@@ -2502,7 +2548,7 @@
         "1197e210c14cfbfda2e6cb1316245d316693dadce0aee086ebd830c96c10be4b"
       ],
       "tensor_unary": [
-        "6cf8553a53c3f9f9d099e9f33d934850672d44b6ee1662f388debeb3ddf4b1fe"
+        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
       ]
     }
   },
@@ -2668,7 +2714,7 @@
         "62a668ee5f0d2e59177d0bcc41818a1a2c07dca2862e9dbeca2366f3d6f37f06"
       ],
       "tensor_unary": [
-        "6cf8553a53c3f9f9d099e9f33d934850672d44b6ee1662f388debeb3ddf4b1fe"
+        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
       ]
     }
   },
