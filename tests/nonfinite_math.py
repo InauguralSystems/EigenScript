@@ -267,7 +267,10 @@ def boundary_sources():
     table = []
     for name, value in itertools.product(A4 + ['dot'] +
             'negative sqrt exp expm1 log log1p add subtract multiply divide pow'.split(), ['inf', 'nan']):
-        setup = 'b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, ' + NF[value] + ']\n'
+        # #2652: the new names' partner is 0.0, exact in every libm (macOS rounds
+        # log1p(2.0) one ulp away from glibc).
+        partner = '0.0' if name in ('expm1', 'log1p') else '2.0'
+        setup = 'b is buf_from_list of [1.0, ' + partner + ']\nbuf_set_bits of [b, 0, ' + NF[value] + ']\n'
         if name == 'dot':
             operation = 'print of (dot of [b, b])\n'
         elif name in A4:
