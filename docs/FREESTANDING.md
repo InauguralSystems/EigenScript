@@ -58,7 +58,7 @@ them.
 | `halt` / `panic` | HAL | `exit` `_exit` `abort` `atexit` |
 | `memcpy` `memset` `memcmp` | compiler/hardware intrinsic (near-root) | the rest of `mem*`/`str*` byte ops |
 | atomic libcalls wider than the ISA | HAL (interrupt mask) | `__atomic_*` operations the compiler cannot emit lock-free |
-| libm kernels: `exp` `log` `sin`/`cos` core `atan` core | BUILD (~4 fns) | `pow`=exp(y·log x), `log2`=log/log2, `expm1`/`log1p` (exp/log cores with near-zero corrections), `tan`, `atan2`, `sqrt`, `acos`/`asin` |
+| libm kernels: `exp` `log` `sin`/`cos` core `atan` core | BUILD (~4 fns) | `pow`=exp(y·log x), `log2`=log/log2, `expm1`/`log1p` (own series near zero: \|x\|≤1 and \|x\|≤0.5; the exp/log cores beyond), `tan`, `atan2`, `sqrt`, `acos`/`asin` |
 
 Everything not in this table — `strlen`/`strcmp`/`strstr`/…, `strtod`/`strtol`
 (parsers), `qsort`, ctype tables, the printf family, the pthread sync types, the
