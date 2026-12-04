@@ -4298,14 +4298,14 @@
     "tests/phase2/builtins/builtins/log1p.branch": {
       "ruling": "MATH2652",
       "anchor": "c372215fd444bcdaaf36aa7730771c43770d9b97",
-      "branch_sha256": "8d81783d51982ccf443956070ea60bc35f59671e6f23409b1a064e6a9b138e8a",
-      "source_sha256": "85397e81b1a1fd79fd8637932e6c0b6a69037f17dcb31ee1cfcc0b3a5477ecc8"
+      "branch_sha256": "3ef6306fecefe01b8aa6675c32d85aeecb609abcd982816d1a0d7c4fac3a6bb2",
+      "source_sha256": "a80e341b9f4329ea7ad2985d955cf4d8997ea4ec47b49a33dab2dbc180bc4bd0"
     },
     "tests/phase2/builtins/builtins/expm1.branch": {
       "ruling": "MATH2652",
       "anchor": "c372215fd444bcdaaf36aa7730771c43770d9b97",
-      "branch_sha256": "e52a0e2da4b44f2e812e42eac55fb1de247505556c549723b0ec9e7e11dfe162",
-      "source_sha256": "c16040ebe80ccab395ec5bf20179490ec1e7a7232b2dff2b4cc64d7c893e98f9"
+      "branch_sha256": "6c9333cbc0c24c0dbb80830c939ea686868b5cda6f9b2e6a2d01bd2297c040d2",
+      "source_sha256": "6daae739c7475b256e6d065283ef5ba28dec0d957ffe3a58751e77a274cfbecd"
     }
   },
   "sign_extend_amendment": {

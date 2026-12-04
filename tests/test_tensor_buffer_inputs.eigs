@@ -343,6 +343,8 @@ assert_eq of [(num_type of (pow of [2, 3])), "float", "non-b pow result remains 
 assert_eq of [(num_type of (sqrt of 4)), "float", "non-b sqrt result remains float"]
 assert_eq of [(num_type of (exp of 0)), "float", "non-b exp result remains float"]
 assert_eq of [(num_type of (log of 1)), "float", "non-b log result remains float"]
+assert_eq of [(num_type of (expm1 of 0)), "float", "non-b expm1 result remains float"]
+assert_eq of [(num_type of (log1p of 0)), "float", "non-b log1p result remains float"]
 assert_eq of [(num_type of (mean of [1, 2])), "float", "non-b mean result remains float"]
 assert_eq of [(num_type of (norm of [3, 4])), "float", "non-b norm result remains float"]
 

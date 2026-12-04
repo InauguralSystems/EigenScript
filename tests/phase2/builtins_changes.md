@@ -399,8 +399,8 @@ Historical import records above are already included in the pin.
 | `tests/phase2/builtins/builtins/http_respond.branch` | `86a7273708774d467b9d194842c1dc9695cf21a81aa5ef6a988623df39e1f664` | HTTP2351 | NEW request-only response builtin; Decision no-request value refusal and exact message, preregistered before candidate observation |
 
 | `tests/phase2/builtins/builtins/http_fetch.branch` | `9f0a19f8e7f7bfc7cc335a41998b0421ff2c52329ee22355bc0172b94d3109c4` | HTTP2375 | NEW exchange builtin; Decision timeout refusals and accepted edges with deterministic curl3 attempt, preregistered before candidate observation |
-| `tests/phase2/builtins/builtins/expm1.branch` | `e52a0e2da4b44f2e812e42eac55fb1de247505556c549723b0ec9e7e11dfe162` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
-| `tests/phase2/builtins/builtins/log1p.branch` | `8d81783d51982ccf443956070ea60bc35f59671e6f23409b1a064e6a9b138e8a` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
+| `tests/phase2/builtins/builtins/expm1.branch` | `6c9333cbc0c24c0dbb80830c939ea686868b5cda6f9b2e6a2d01bd2297c040d2` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
+| `tests/phase2/builtins/builtins/log1p.branch` | `3ef6306fecefe01b8aa6675c32d85aeecb609abcd982816d1a0d7c4fac3a6bb2` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
 
 ## R1.6b bar amendments
 
