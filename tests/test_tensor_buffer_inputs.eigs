@@ -73,10 +73,12 @@ mixed is add of [ba, lb]
 assert_eq of [(flat_str of mixed), (flat_str of (add of [la, lb])), "add mixed buffer/list: numbers identical"]
 assert_eq of [(type of mixed), "list", "add mixed buffer/list: list container wins"]
 
-# ============ elementwise unaries (4 builtins) ============
+# ============ elementwise unaries (6 builtins) ============
 pair of ["sqrt",     (sqrt of la),     (sqrt of ba),     1]
 pair of ["exp",      (exp of la),      (exp of ba),      1]
+pair of ["expm1",    (expm1 of la),    (expm1 of ba),    1]
 pair of ["log",      (log of la),      (log of ba),      1]
+pair of ["log1p",    (log1p of la),    (log1p of ba),    1]
 pair of ["negative", (negative of la), (negative of ba), 1]
 
 # ============ matmul ============
