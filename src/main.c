@@ -13,6 +13,7 @@
 #ifdef EIGS_TSAN_TEST_SEAM
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 
 /* #2052: planted weak-memory positive control.  This intentionally omits the
@@ -82,7 +83,12 @@ static int tsan_seeded_race_control(void) {
 
 /* #2129: deterministic positive/clean control for #2090's env-count read.
  * The relaxed rendezvous guarantees that the reader has accessed count before
- * the writer appends, but deliberately gives TSan no happens-before edge. */
+ * the writer appends, but deliberately gives TSan no happens-before edge.
+ * #2649: neither spin may log memory accesses. On a starved core (arm64,
+ * one CPU) a reader that kept reading count filled TSan's trace, the first
+ * read's stack could not be restored, and TSan dropped the report silently
+ * (22/400 runs; 0/400 with history_size=7). The spins now yield, and the
+ * reader reads count again only after it observes writer_done. */
 typedef struct {
     EigsState *state;
     Env *env;
@@ -97,7 +103,8 @@ static void *tsan_env_count_reader(void *opaque) {
     atomic_store_explicit(&control->reader_started, 1, memory_order_relaxed);
     while (!atomic_load_explicit(&control->writer_done,
                                  memory_order_relaxed))
-        (void)env_count_shared(control->env);
+        sched_yield();
+    (void)env_count_shared(control->env);
     eigs_thread_detach();
     return NULL;
 }
@@ -106,7 +113,8 @@ static void *tsan_env_count_writer(void *opaque) {
     TSanEnvCountControl *control = opaque;
     eigs_thread_attach(control->state);
     while (!atomic_load_explicit(&control->reader_started,
-                                 memory_order_relaxed)) { }
+                                 memory_order_relaxed))
+        sched_yield();
     Value *value = make_int(2129);
     env_set_local_hashed(control->env, "issue_2129", 0, value);
     val_decref(value);

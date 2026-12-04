@@ -1,0 +1,1 @@
+- The #2129 TSan control (`EIGS_TSAN_COMPILER_ENV_COUNT_CONTROL`) no longer misses on a starved arm64 core: its spin loops yield instead of reading `count`, so TSan's trace keeps the conflicting read's stack (#2649).
