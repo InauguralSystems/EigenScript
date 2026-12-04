@@ -358,8 +358,8 @@ false
   gives signed infinity, without a `1e308` clamp. `1 / 0` gives `inf`,
   `-1.0 / 0` gives `-inf`, and `0.0 / 0` and float `% 0` give NaN.
   Float or mixed `// 0` follows `floor(x / 0)`; int `// 0` and `% 0` raise
-  `value`. `sqrt of -1` and `asin`/`acos` outside `[-1, 1]` give NaN;
-  `log of 0` gives `-inf`. NaN is unequal to everything, including itself
+  `value`. `sqrt of -1`, `asin`/`acos` outside `[-1, 1]` and `log1p`
+  below -1 give NaN; `log of 0` and `log1p of -1` give `-inf`. NaN is unequal to everything, including itself
   and through list/dict/buffer structure; comparing NaN never raises or
   changes math flags.
   Integer bit ops and bit_* builtins accept exact int64 operands and return ints.
