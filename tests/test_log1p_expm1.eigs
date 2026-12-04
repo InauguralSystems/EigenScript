@@ -1,6 +1,7 @@
 # #2652: expected binary64 bits from C libm log1p/expm1, not log(1+x)/exp(x)-1.
 # Generated with strtod inputs, function pointers, -fno-builtin and memcpy to int64.
 # Non-finite/domain/overflow rows run in nonfinite_math.py in all strict states.
+load_file of "lib/eigen.eigs"
 load_file of "lib/test.eigs"
 for row in [
     [0.0, 0],
@@ -53,4 +54,9 @@ assert_true of [sandbox.ok, "new pure math builtins in sandbox"]
 if sandbox.ok:
     assert_eq of [f64_bits of sandbox.result[0], -9223372036854775807 - 1, "sandbox negative zero"]
     assert_eq of [sandbox.result[1], 1e-300, "sandbox tiny result"]
+# The self-hosted interpreter (lib/eigen.eigs) binds the same libm builtins.
+meta_log1p is eigen_run of "log1p of 0.1"
+assert_eq of [f64_bits of meta_log1p, 4591532242907186887, "eigen_run log1p libm bits"]
+meta_expm1 is eigen_run of "expm1 of 1.0"
+assert_eq of [f64_bits of meta_expm1, 4610417272575012562, "eigen_run expm1 libm bits"]
 test_summary of null

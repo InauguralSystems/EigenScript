@@ -2154,6 +2154,8 @@ _default_atan is atan
 _default_atan2 is atan2
 _default_log is _eigen_log
 _default_exp is exp
+_default_expm1 is expm1
+_default_log1p is log1p
 _default_sqrt is sqrt
 _default_pow is pow
 _default_pi is pi
@@ -2238,6 +2240,8 @@ define _make_default_env as:
     _default_env_set_local of [env, "atan2", _default_atan2]
     _default_env_set_local of [env, "log", _default_log]
     _default_env_set_local of [env, "exp", _default_exp]
+    _default_env_set_local of [env, "expm1", _default_expm1]
+    _default_env_set_local of [env, "log1p", _default_log1p]
     _default_env_set_local of [env, "sqrt", _default_sqrt]
     _default_env_set_local of [env, "pow", _default_pow]
     _default_env_set_local of [env, "pi", _default_pi]

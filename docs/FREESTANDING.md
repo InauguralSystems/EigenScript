@@ -330,7 +330,7 @@ glibc and link freestanding. **`make freestanding-libc-diff`** is the oracle
 gate (`tests/freestanding_libc_diff.c`, CI-run): bit/byte-exact for
 mem/str/ctype/strtol/strtod/qsort/rand48/snprintf and the exact libm subset
 (fabs/floor/ceil/round/sqrt/fmod); measured ulp vs glibc for the rest —
-exp 1, sin/cos 1, log 2, log2 3, tan 3, pow 5, atan/asin/acos 5, atan2 6
+exp 1, sin/cos 1, log 2, expm1 2, log1p 2, log2 3, tan 3, pow 5, atan/asin/acos 5, atan2 6
 (bounds pinned in the harness). Known limits, documented: trig reduction is
 Cody-Waite 3-word (full accuracy to |x| ~1.6e6, degrading beyond —
 Payne-Hanek later if anything needs it); strtod takes no hex floats; rand/
