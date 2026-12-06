@@ -663,10 +663,7 @@ static int literal_index_u16(const ASTNode *node, int *out) {
         *out = (int)n.value.i64;
         return 1;
     }
-    double d = n.value.f64;
-    if (!(d >= 0.0 && d <= 65535.0) || floor(d) != d) return 0;
-    *out = (int)d;
-    return 1;
+    return FLOAT_TO_INT_EXACT_RANGE(n.value.f64, int, 0, 65535, out);
 }
 
 /* ---- Local variable tracking ---- */
