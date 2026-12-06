@@ -4185,9 +4185,10 @@ void eigs_num_text(char *buf, size_t nbuf, double n) {
     if (isinf(n)) { snprintf(buf, nbuf, "%sinf", neg ? "-" : ""); return; }
     if (n == 0.0) { snprintf(buf, nbuf, "%s0.0", neg ? "-" : ""); return; }
     /* In Python's fixed range every integral float has its exact integer
-     * digits followed by .0. The range check makes the cast safe. */
-    if (fabs(n) < 1e16 && n == (int64_t)n) {
-        snprintf(buf, nbuf, "%lld.0", (long long)(int64_t)n);
+     * digits followed by .0. Keep this formatting range before the helper. */
+    int64_t integer;
+    if (fabs(n) < 1e16 && FLOAT_TO_INT_EXACT(n, int64_t, &integer)) {
+        snprintf(buf, nbuf, "%lld.0", (long long)integer);
         return;
     }
 

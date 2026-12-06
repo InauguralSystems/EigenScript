@@ -499,11 +499,14 @@ static void test_worker_exit_lifecycle(void) {
             CHECK(handle && handle->type == VAL_DICT, "exit fixture owns join handle");
             if (handle && handle->type == VAL_DICT) {
                 int found_id = 0, found_gen = 0;
-                f.handle_id = (int)eigs_slot_float(dict_get_slot(handle, "_handle_id", &found_id), "embed_smoke");
-                f.handle_gen = (uint32_t)eigs_slot_float(dict_get_slot(handle, "_handle_gen", &found_gen), "embed_smoke");
-                CHECK(found_id && found_gen, "join handle carries its id and generation");
+                int id_ok = FLOAT_TO_INT_EXACT_RANGE(eigs_slot_float(dict_get_slot(handle, "_handle_id", &found_id), "embed_smoke"),
+                                                     int, INT_MIN, INT_MAX, &f.handle_id);
+                int gen_ok = FLOAT_TO_INT_EXACT_RANGE(eigs_slot_float(dict_get_slot(handle, "_handle_gen", &found_gen), "embed_smoke"),
+                                                      uint32_t, 0, UINT32_MAX, &f.handle_gen);
+                CHECK(found_id && found_gen && id_ok && gen_ok, "join handle carries an in-range integer id and generation");
                 pthread_t requester;
-                int made = pthread_create(&requester, NULL, exit_after_join_claim, &f) == 0;
+                int made = found_id && found_gen && id_ok && gen_ok &&
+                           pthread_create(&requester, NULL, exit_after_join_claim, &f) == 0;
                 CHECK(made, "exit fixture starts request coordinator");
                 if (made) {
                     r = builtin_thread_join(handle);

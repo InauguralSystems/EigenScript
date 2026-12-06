@@ -24,6 +24,7 @@
  * Build:  make embed-concurrent
  */
 #include "eigs_embed.h"
+#include "float_int.h"
 /* #1142 round 5: trace_out_capacity() — the witness for the sink-only drop
  * in src/trace.c's sink_flush. It is an internal accessor, not an embedding
  * API, so it comes from the internal header rather than eigs_embed.h. */
@@ -842,13 +843,13 @@ static void test_replay_take_serialized(void) {
     memset(seen, 0, sizeof seen);
     int bad = 0;
     for (int i = 0; i < a.takes; i++) {
-        int k = (int)a.v[i];
-        if (k < 1 || k > TAKE_N || a.v[i] != (double)k) { bad++; continue; }
+        int64_t k;
+        if (!FLOAT_TO_INT_EXACT(a.v[i], int64_t, &k) || k < 1 || k > TAKE_N) { bad++; continue; }
         seen[k]++;
     }
     for (int i = 0; i < b.takes; i++) {
-        int k = (int)b.v[i];
-        if (k < 1 || k > TAKE_N || b.v[i] != (double)k) { bad++; continue; }
+        int64_t k;
+        if (!FLOAT_TO_INT_EXACT(b.v[i], int64_t, &k) || k < 1 || k > TAKE_N) { bad++; continue; }
         seen[k]++;
     }
     int missing = 0, dup = 0;
@@ -1265,7 +1266,8 @@ static void test_sink_only_buffer_bounded(void) {
              "    i is i + 1\n"
              "return i\n", SOB_ITERS);
     EigsValue *v = eigs_eval_string(src);
-    int ran = v && (int)eigs_value_as_num(v) == SOB_ITERS;
+    int64_t count;
+    int ran = v && FLOAT_TO_INT_EXACT(eigs_value_as_num(v), int64_t, &count) && count == SOB_ITERS;
     if (v) eigs_value_release(v);
     size_t cap2 = trace_out_capacity();
 
