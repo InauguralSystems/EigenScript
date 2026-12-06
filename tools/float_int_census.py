@@ -300,6 +300,7 @@ def check_doc(sites, doc=DOC):
     return True
 
 def selftest():
+    passed = 0
     with tempfile.TemporaryDirectory() as d:
         p=Path(d)/"plant.c"
         base="double f(void); int g(void){return 0;}\n"
@@ -320,14 +321,18 @@ def selftest():
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
                ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
-               ("round family variants", "#include <math.h>\nlong g(float x,long double y){return lrintf(x)+lrintl(y);}\n", 2),
                ("two casts in one macro expansion", "#define TWO(x,y) ((int)(x) + (int)(y))\nint g(double x,double y){return TWO(x,y);}\n", 2)]
-        # Generate the test population from the same C23/glibc grammar as the
-        # detector.  One plant per admitted spelling makes additions visible.
-        for prefix in ROUND_PREFIXES:
-            for family in ("lrint", "llrint", "lround", "llround",
-                           "fromfp", "ufromfp", "fromfpx", "ufromfpx"):
-                for suffix in ROUND_SUFFIXES:
+        # This oracle is deliberately independent of the detector constants:
+        # weakening that grammar must leave a required spelling red here.
+        test_prefixes = ("", "__", "__builtin_")
+        test_integer_names = ("lrint", "llrint", "lround", "llround",
+                              "fromfp", "ufromfp", "fromfpx", "ufromfpx")
+        test_floating_names = ("rint", "round", "nearbyint", "roundeven")
+        test_suffixes = ("", "f", "l", "f16", "f32", "f64", "f128",
+                         "f32x", "f64x", "f128x")
+        for prefix in test_prefixes:
+            for family in test_integer_names:
+                for suffix in test_suffixes:
                     name = prefix + family + suffix
                     result = "unsigned long" if family.startswith("u") else \
                              "long long" if family.startswith("ll") else "long"
@@ -344,11 +349,25 @@ def selftest():
                             (",int,unsigned" if "fromfp" in family else "") +
                             f"); {result} g({arg_type} x){{return {name}({args});}}\n")
                     cases.append((f"round spelling {name}", text, 1))
-        cases.extend([
-            ("rint floating-result control", "double rint(double); double g(double x){return rint(x);}\n", 0),
-            ("roundf floating-result control", "float roundf(float); float g(float x){return roundf(x);}\n", 0),
-            ("nearbyint floating-result control", "double nearbyint(double); double g(double x){return nearbyint(x);}\n", 0),
-        ])
+        cases.append(("round family variants",
+                      "#include <math.h>\nlong g(float x,long double y)"
+                      "{return lrintf(x)+lrintl(y);}\n", 2))
+        for prefix in test_prefixes:
+            for family in test_floating_names:
+                for suffix in test_suffixes:
+                    name = prefix + family + suffix
+                    result_type = {"f": "float", "l": "long double",
+                                   "f16": "_Float16", "f32": "float",
+                                   "f64": "double", "f128": "__float128",
+                                   "f32x": "double", "f64x": "long double",
+                                   "f128x": "__float128"}.get(suffix, "double")
+                    declaration = "" if (prefix == "__builtin_" and
+                                          family != "nearbyint" and suffix == "f16") \
+                                  else f"{result_type} {name}({result_type}); "
+                    cases.append((f"floating-result control {name}",
+                                  declaration +
+                                  f"{result_type} g({result_type} x)"
+                                  f"{{return {name}(x);}}\n", 0))
         # Use the same compiler invocation code and therefore the guard-required flags.
         old_sources, old_flags=sources, flags_for
         try:
@@ -358,6 +377,7 @@ def selftest():
                 p.write_text(text); _, got, _=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
                 print(f"PASS: {name} plant counted")
+                passed += 1
             header=Path(d)/"plant.h"
             other=Path(d)/"other.c"
             header.write_text("static inline int planted(double x){return (int)x;}\n")
@@ -367,6 +387,7 @@ def selftest():
             if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
                 raise AssertionError(f"header deduplication: wanted one header site, got {got}")
             print("PASS: header static-inline plant counted once across two TUs")
+            passed += 1
             # An identical header that nobody includes must not change where
             # the included header's sites are attributed (Codex finding).
             header.write_text("static inline int planted(double x){return (int)x;}\n"
@@ -377,10 +398,12 @@ def selftest():
             if len(got)!=2 or any(g["file"] != want_file for g in got) or sorted(g["line"] for g in got) != [1, 2]:
                 raise AssertionError(f"header provenance with an identical twin header: got {got}")
             print("PASS: identical unused twin header leaves header sites in the header")
+            passed += 1
             # Regression for pipe deadlock: warnings are deliberately numerous.
             p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
             globals()["flags_for"]=lambda _: ["-Wno-error=cpp", *compiler_guard_flags()]
             census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
+            passed += 1
             # The policy column is a closed vocabulary, independently of a
             # row's more precise description of its current behaviour.
             doc=Path(d)/"census.md"
@@ -398,6 +421,7 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
+            passed += 1
             # Every site now has a target rule (#1763): '?' is no longer a
             # RULE value, so a census row whose RULE is '?' fails.
             doc.write_text(doc.read_text().replace("invented-rule", "?"))
@@ -409,6 +433,7 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("a census row with RULE '?' was accepted")
             print("PASS: unresolved rule '?' rejected")
+            passed += 1
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -424,6 +449,7 @@ def selftest():
             else:
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
+            passed += 1
 
             # The recipe is parsed, not duplicated: changing an argv word in a
             # temporary Makefile must change the flags observed by the tool.
@@ -434,8 +460,9 @@ def selftest():
             if "-O2" not in freestanding_flags() or "-O3" not in freestanding_flags(make_copy):
                 raise AssertionError("changed freestanding argv was not observed")
             print("PASS: changed freestanding-libc-diff argv observed")
+            passed += 1
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 269 passed")
+    print(f"float-int-census-selftest: {passed} passed")
     from float_int_census_plants import helper_selftest
     helper_selftest(sys.modules[__name__])
 
