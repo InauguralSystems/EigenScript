@@ -1,0 +1,1 @@
+- Extend the float-to-integer census to freestanding units and all C23/glibc integer-returning rounding names (#2650).
