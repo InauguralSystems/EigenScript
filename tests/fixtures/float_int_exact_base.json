@@ -1,0 +1,191 @@
+{
+  "base_sha": "3ab821d86a5ce0330b56ab2cb88c6ab9d789c938",
+  "producer_binary": "/home/jon/src/wt/briefs/out/es1763-exact/scratch/base/r1/build/release/eigenscript",
+  "producer_sha256": "418a83c0e32b0ceddc16b8aa2a19749f83ab5965048db4c20836fecc805575f5",
+  "producer_build": "fresh git archive 3ab821d8; release make via gate_env.sh",
+  "routes": [
+    "print of x -> builtin_print -> value_to_string -> eigs_num_text",
+    "f-string -> builtin_str -> value_to_string -> eigs_num_text",
+    "str of x -> builtin_str -> value_to_string -> eigs_num_text"
+  ],
+  "num_text": [
+    {
+      "input": "0.0",
+      "output": [
+        "0.0",
+        "0.0",
+        "0.0"
+      ]
+    },
+    {
+      "input": "-0.0",
+      "output": [
+        "-0.0",
+        "-0.0",
+        "-0.0"
+      ]
+    },
+    {
+      "input": "1.0",
+      "output": [
+        "1.0",
+        "1.0",
+        "1.0"
+      ]
+    },
+    {
+      "input": "-1.0",
+      "output": [
+        "-1.0",
+        "-1.0",
+        "-1.0"
+      ]
+    },
+    {
+      "input": "2.5",
+      "output": [
+        "2.5",
+        "2.5",
+        "2.5"
+      ]
+    },
+    {
+      "input": "1e16 - 2.0",
+      "output": [
+        "9999999999999998.0",
+        "9999999999999998.0",
+        "9999999999999998.0"
+      ]
+    },
+    {
+      "input": "1e16",
+      "output": [
+        "1e+16",
+        "1e+16",
+        "1e+16"
+      ]
+    },
+    {
+      "input": "-1e16",
+      "output": [
+        "-1e+16",
+        "-1e+16",
+        "-1e+16"
+      ]
+    },
+    {
+      "input": "1e16 + 2.0",
+      "output": [
+        "1.0000000000000002e+16",
+        "1.0000000000000002e+16",
+        "1.0000000000000002e+16"
+      ]
+    },
+    {
+      "input": "9007199254740991.0",
+      "output": [
+        "9007199254740991.0",
+        "9007199254740991.0",
+        "9007199254740991.0"
+      ]
+    },
+    {
+      "input": "9007199254740992.0",
+      "output": [
+        "9007199254740992.0",
+        "9007199254740992.0",
+        "9007199254740992.0"
+      ]
+    },
+    {
+      "input": "9007199254740994.0",
+      "output": [
+        "9007199254740994.0",
+        "9007199254740994.0",
+        "9007199254740994.0"
+      ]
+    },
+    {
+      "input": "-9007199254740992.0",
+      "output": [
+        "-9007199254740992.0",
+        "-9007199254740992.0",
+        "-9007199254740992.0"
+      ]
+    },
+    {
+      "input": "1e17",
+      "output": [
+        "1e+17",
+        "1e+17",
+        "1e+17"
+      ]
+    },
+    {
+      "input": "9223372036854775808.0",
+      "output": [
+        "9.223372036854776e+18",
+        "9.223372036854776e+18",
+        "9.223372036854776e+18"
+      ]
+    },
+    {
+      "input": "-9223372036854775808.0",
+      "output": [
+        "-9.223372036854776e+18",
+        "-9.223372036854776e+18",
+        "-9.223372036854776e+18"
+      ]
+    },
+    {
+      "input": "1e300",
+      "output": [
+        "1e+300",
+        "1e+300",
+        "1e+300"
+      ]
+    },
+    {
+      "input": "5e-324",
+      "output": [
+        "5e-324",
+        "5e-324",
+        "5e-324"
+      ]
+    },
+    {
+      "input": "0.1",
+      "output": [
+        "0.1",
+        "0.1",
+        "0.1"
+      ]
+    },
+    {
+      "input": "0.0 / 0.0",
+      "output": [
+        "nan",
+        "nan",
+        "nan"
+      ]
+    },
+    {
+      "input": "1.0 / 0.0",
+      "output": [
+        "inf",
+        "inf",
+        "inf"
+      ]
+    },
+    {
+      "input": "-1.0 / 0.0",
+      "output": [
+        "-inf",
+        "-inf",
+        "-inf"
+      ]
+    }
+  ],
+  "bytecode_stdout": "",
+  "bytecode_stderr": "=== <module> (<module>, 12 bytes, 1 constants) ===\n0000 [L2] LINE                 2\n0005 [L2] CLOSURE              0\n0008 [L2] SET_NAME_LOCAL       0\n0011 [L5] RETURN              \n=== <module>.fn[0] (literal_indices, 71 bytes, 3 constants) ===\n0000 [L3] LINE                 3\n0005 [L3] GET_LOCAL            0\n0008 [L3] OBSERVE_ASSIGN_LOCAL 1\n0011 [L3] SET_LOCAL            1\n0014 [L3] POP                 \n0015 [L4] LINE                 4\n0020 [L4] LOCAL_IDX_GET        1 0\n0025 [L4] LOCAL_IDX_GET        1 1\n0030 [L4] LOCAL_IDX_GET        1 65535\n0035 [L4] GET_LOCAL            1\n0038 [L4] CONST                0 (65536.0)\n0041 [L4] INDEX_GET           \n0042 [L4] GET_LOCAL            1\n0045 [L4] CONST                1 (0.5)\n0048 [L4] INDEX_GET           \n0049 [L4] GET_LOCAL            1\n0052 [L4] CONST                2 (1e+300)\n0055 [L4] INDEX_GET           \n0056 [L4] LOCAL_IDX_GET        1 0\n0061 [L4] LOCAL_IDX_GET        1 65535\n0066 [L4] LIST                 8\n0069 [L4] RETURN              \n0070 [L2] RETURN_NULL         \n"
+}

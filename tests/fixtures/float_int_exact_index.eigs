@@ -1,0 +1,4 @@
+# Every indexed list is a local inside a function, so the fused path is live.
+define literal_indices(values) as:
+    local xs is values
+    return [xs[0.0], xs[1.0], xs[65535.0], xs[65536.0], xs[0.5], xs[1e300], xs[0], xs[65535]]
