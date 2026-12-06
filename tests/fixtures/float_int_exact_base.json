@@ -1,6 +1,6 @@
 {
   "base_sha": "3ab821d86a5ce0330b56ab2cb88c6ab9d789c938",
-  "producer_binary": "/home/jon/src/wt/briefs/out/es1763-exact/scratch/base/r1/build/release/eigenscript",
+  "producer_binary": "build/release/eigenscript of a fresh git archive of 3ab821d8",
   "producer_sha256": "418a83c0e32b0ceddc16b8aa2a19749f83ab5965048db4c20836fecc805575f5",
   "producer_build": "fresh git archive 3ab821d8; release make via gate_env.sh",
   "routes": [
