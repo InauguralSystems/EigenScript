@@ -368,6 +368,22 @@ def selftest():
                                   declaration +
                                   f"{result_type} g({result_type} x)"
                                   f"{{return {name}(x);}}\n", 0))
+        # #2650: the oracle's own population is pinned by the issue's grammar,
+        # 3 prefixes x 8 integer names x 10 suffixes and 3 x 4 floating names x 10,
+        # so deleting a member from the oracle lists is red here, not only a
+        # smaller total.
+        spellings = [c[0] for c in cases if c[0].startswith("round spelling ")]
+        controls = [c[0] for c in cases if c[0].startswith("floating-result control ")]
+        if len(spellings) != 3 * 8 * 10 or len(set(spellings)) != len(spellings):
+            raise AssertionError(f"round spelling population: wanted 240 distinct, got {len(spellings)}")
+        if len(controls) != 3 * 4 * 10 or len(set(controls)) != len(controls):
+            raise AssertionError(f"floating-result control population: wanted 120 distinct, got {len(controls)}")
+        for named in ("round spelling lrintf64", "round spelling fromfp",
+                      "round spelling __builtin_lrint"):
+            if named not in spellings:
+                raise AssertionError(f"issue #2650's named plant is missing: {named}")
+        print("PASS: rounding-name oracle population is 240 spellings and 120 controls")
+        passed += 1
         # Use the same compiler invocation code and therefore the guard-required flags.
         old_sources, old_flags=sources, flags_for
         try:
