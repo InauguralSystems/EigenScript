@@ -4,6 +4,14 @@ This compiler-derived inventory records the site policies for issue #1763.
 Run `python3 tools/float_int_census.py --check` to compile every census unit
 and assert that this table has exactly one row per site.
 
+The units include all four tracked `src/freestanding/*.c` files. They are
+compiled by Clang with the flags read directly from Makefile's
+`freestanding-libc-diff` recipe: `-O2 -fno-builtin -ffp-contract=off -Wall
+-Wextra $(WERROR_FLAGS)`. The self-test mutates a temporary copy of that
+recipe and verifies that the parser observes its changed argv, so this policy
+cannot silently drift from the build target. The gcc and musl-gcc host rows in
+`tools/freestanding_check.sh` do not provide Clang ASTs and are not census units.
+
 The six conversion bodies live in `src/float_int.c`. A detected conversion is
 classified **K** only when its compiling translation unit is that file, both
 range endpoints are plain file locations (expansion equals spelling), and its
@@ -24,7 +32,8 @@ bodies in the core unit, and a header conversion whose byte offsets overlap a
 core body's range.
 This census retains the base detector's coverage: it does not validate helper
 semantics or integer narrowing, and does not recognize conversion mechanisms
-the base detector cannot see (for example intrinsics). Helper and build edits
+the base detector cannot see (for example intrinsics), nor does it say what
+other compilers or targets would diagnose (Refs #2644). Helper and build edits
 are reviewed as such; the boundary test checks helper semantics.
 
 | Site | Function | Source type | Destination type | RULE | Current behaviour and code justification |
@@ -63,6 +72,10 @@ are reviewed as such; the boundary test checks helper semantics.
 | `src/ext_http.c:1328` | `fetch_request_dict` | `double` | `long` | **truncate-after-own-test** | **ceil-after-range-test** — `src/ext_http.c:1326-1328`: `seconds` is required finite and in `[0.001, 300]`, so `ceil(seconds * 1000)` lies in `[1, 300000]`; the rounding up to whole milliseconds is deliberate; conversion is `r->timeout_ms = (long)ceil(seconds * 1000.0);`. |
 | `src/ext_http.c:2801` | `door_linger` | `double` | `int` | **round-and-clamp** | **round-and-clamp** — `src/ext_http.c:2795-2801`: `left = until - monotonic_now()` with `until = monotonic_now() + DOOR_LINGER_SEC` (set at line 2795; the constant is 2.0 s, line 2784) and `left > 0`, so `left * 1000` is at most 2000 while the monotonic clock is monotonic. The bound rests on the clock, not on a test at the site, so the step-2 helper clamps the milliseconds to `[0, INT_MAX - 1]` (rounding where the site now truncates: at most 1 ms later); conversion is `int r = poll(&pfd, 1, (int)(left * 1000) + 1);`. |
 | `src/ext_http.c:2881` | `door_read` | `double` | `int` | **round-and-clamp** | **round-and-clamp** — `src/ext_http.c:2872-2881`: `wait` is at most `last_byte + HTTP_READ_TIMEOUT_SEC - now` (5 s) and is positive here, so `wait * 1000` is at most 5000 while the monotonic clock is monotonic. As in row `2801`, the bound rests on the clock, not on a test at the site, so the step-2 helper clamps the milliseconds to `[0, INT_MAX - 1]` (rounding where the site now truncates: at most 1 ms later); conversion is `int r = poll(&pfd, 1, (int)(wait * 1000) + 1);`. |
+| `src/freestanding/mini_libm.c:116` | `eigs_exp` | `double` | `int` | **truncate-after-own-test** | **round-after-range-test** — `src/freestanding/mini_libm.c:113-116` returns outside `[-745.2, 709.79]`; multiplication by `INV_LN2` and rounding therefore bounds `k` within about `[-1076, 1025]`, safely inside `int`; conversion is `int k = (int)eigs_round(x * INV_LN2);`. |
+| `src/freestanding/mini_libm.c:253` | `eigs_pow` | `double` | `long` | **truncate-after-own-test** | **exact-after-range-test** — `src/freestanding/mini_libm.c:236-253` establishes that `y` is integral and `abs(y) <= 4.0`, so the result is in `[-4,4]`; conversion is `long n = (long)y;`. |
+| `src/freestanding/mini_libm.c:320` | `eigs_pow` | `double` | `int` | **truncate-after-own-test** | **round-after-range-test** — `src/freestanding/mini_libm.c:310-320` returns infinity above `1025` and zero below `-1075`, then rounds `th`; `n` is consequently bounded near `[-1075,1025]`, safely inside `int`; conversion is `scale_2k(..., (int)n);`. |
+| `src/freestanding/mini_libm.c:374` | `trig_reduce` | `double` | `int` | **round-and-clamp** | **round-and-clamp** — the supported/verified argument bound is `abs(x) <= 1e8` (`src/freestanding/mini_libm.c:11-15`), making rounded `x * 2/pi` at most about 63.7 million and the remainder here one of `-3..3`. The conversion itself has no local guard, so its target helper must enforce the C-int bound if that supported range changes; conversion is `return (int)eigs_fmod(n, 4.0);`. |
 | `src/vm.c:1389` | `vm_iter_index` | `double` | `int` | **truncate-after-own-test** | **truncate-after-range-test** — `src/vm.c:1388-1389`: the preceding test establishes C-int range; fractional values are deliberately truncated; conversion is `*out = (int)f;`. |
 
 ## Rule summary
@@ -70,9 +83,13 @@ are reviewed as such; the boundary test checks helper semantics.
 | Rule | Sites | Step 2–4 helper |
 |---|---:|---|
 | `exact-or-raise` | 0 | Migrated through `FLOAT_TO_INT_EXACT` and its range form. Narrower destinations use their own bounds. `eigs_num_text` keeps `fabs(n) < 1e16` before the helper and formats its integer result, with false selecting float formatting; the five embedding test reads count false as bad or fail the test. |
-| `round-and-clamp` | 22 | `FLOAT_TO_INT_ROUND_CLAMP` and its range/between forms. |
-| `truncate-after-own-test` | 13 | `FLOAT_TO_INT_TRUNC_CHECKED` and its range form. |
+| `round-and-clamp` | 23 | `FLOAT_TO_INT_ROUND_CLAMP` and its range/between forms. |
+| `truncate-after-own-test` | 16 | `FLOAT_TO_INT_TRUNC_CHECKED` and its range form. |
 
 Every site has a target rule: `--check` fails on a census row whose RULE is `?`. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on. The per-rule counts in this summary are written by hand; `--check` does not check them.
 
-Total: **35** sites in **41** translation units. The tool asserts that the census table's 35 rows match the 35 sites the compiler finds; it reads only rows written in the canonical form (a line starting `` | `src/ ``).
+Total: **39** sites in **45** translation units (41 hosted units plus the 4
+tracked freestanding units derived by `git ls-files 'src/freestanding/*.c'`).
+The tool asserts that the census table's 39 rows match the 39 sites the
+compiler finds; it reads only rows written in the canonical form (a line
+starting `` | `src/ ``).

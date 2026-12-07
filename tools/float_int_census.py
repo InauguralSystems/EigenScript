@@ -8,7 +8,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs/design/float-int-census.md"
-ROUND_CALL = re.compile(r"^(?:l(?:l)?rint|l(?:l)?round)[fl]?$")
+ROUND_PREFIXES = ("", "__", "__builtin_")
+ROUND_FAMILIES = (r"ll?(?:rint|round)", r"u?fromfpx?")
+ROUND_SUFFIXES = ("", "f", "l", "f16", "f32", "f64", "f128",
+                  "f32x", "f64x", "f128x")
+ROUND_CALL = re.compile(r"^(?:" + "|".join(re.escape(p) for p in ROUND_PREFIXES) +
+                        r")(?:" + "|".join(ROUND_FAMILIES) + r")(?:" +
+                        "|".join(re.escape(s) for s in ROUND_SUFFIXES) + r")$")
 # Canonical floating type spellings (lowercased).  C admits only arithmetic
 # destinations for a compound assignment of a floating value, so a destination
 # whose canonical type is not floating is integer (char, _Bool, enum, __int128,
@@ -79,9 +85,38 @@ def sources() -> list[Path]:
         names.update(x for x in make_value(var).split() if re.fullmatch(r"src/[^/]+\.c", x))
     for p in (ROOT / "src").glob("*.c"):
         names.add(p.relative_to(ROOT).as_posix())
+    # Freestanding files are independent units too.  Derive their population
+    # from Git, just as release evidence does, rather than maintaining a list.
+    listed = subprocess.run(["git", "ls-files", "src/freestanding/*.c"],
+                            cwd=ROOT, text=True, capture_output=True)
+    if listed.returncode != 0:
+        raise SystemExit("float-int-census: FAIL: git ls-files src/freestanding/*.c "
+                         f"exited {listed.returncode}: {listed.stderr.strip()}")
+    names.update(listed.stdout.splitlines())
     return [ROOT / n for n in sorted(names)]
 
+def freestanding_flags(makefile: Path = ROOT / "Makefile") -> list[str]:
+    """Read the compile argv of freestanding-libc-diff from the Makefile."""
+    lines = makefile.read_text().splitlines()
+    try: start = lines.index("freestanding-libc-diff:") + 1
+    except ValueError as error: raise RuntimeError("missing freestanding-libc-diff target") from error
+    recipe = []
+    for line in lines[start:]:
+        if not line.startswith("\t"): break
+        recipe.append(line.strip().removesuffix("\\").strip())
+        if not line.rstrip().endswith("\\"): break
+    words = shlex.split(" ".join(recipe))
+    if not words or words[0] != "$(CC)" or "-o" not in words:
+        raise RuntimeError("unrecognised freestanding-libc-diff compile recipe")
+    flags = words[1:words.index("-o")]
+    out = []
+    for flag in flags:
+        out.extend(compiler_guard_flags() if flag == "$(WERROR_FLAGS)" else [flag])
+    return out
+
 def flags_for(path: Path) -> list[str]:
+    if path.parent == ROOT / "src/freestanding":
+        return freestanding_flags()
     flags = make_value("FLAGS_server-db" if path.name in {"ext_http.c","ext_net.c","ext_db.c"} else "FLAGS_release")
     # Diagnostic policy is immaterial to an AST and can reject optional TUs.
     guard_flags = set(compiler_guard_flags())
@@ -172,7 +207,9 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
         # communicate() drains both pipes, including the pathological diagnostic plant.
         p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
         if p.returncode:
-            raise RuntimeError(f"clang failed for {tu.relative_to(ROOT)}:\n{p.stderr[-4000:]}")
+            try: unit = tu.relative_to(ROOT)
+            except ValueError: unit = tu
+            raise RuntimeError(f"clang failed for {unit}:\n{p.stderr[-4000:]}")
         units += 1
         tree = json.loads(p.stdout)
         annotate_locations(tree, tu)
@@ -214,7 +251,8 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
                 path, line, col, discriminator = location(n, tu)
                 try: rel = path.resolve().relative_to(ROOT).as_posix()
                 except ValueError: rel = path.resolve().as_posix()
-                if line and (not restrict_to_src or re.fullmatch(r"src/[^/]+\.[ch]", rel)):
+                if line and (not restrict_to_src or
+                             re.fullmatch(r"src/(?:[^/]+|freestanding/[^/]+)\.[ch]", rel)):
                     src_ty = "floating computation"
                     dst_ty = n.get("type",{}).get("qualType", "integer")
                     children = n.get("inner", [])
@@ -264,6 +302,7 @@ def check_doc(sites, doc=DOC):
     return True
 
 def selftest():
+    passed = 0
     with tempfile.TemporaryDirectory() as d:
         p=Path(d)/"plant.c"
         base="double f(void); int g(void){return 0;}\n"
@@ -284,8 +323,69 @@ def selftest():
                ("long double compound", "long double f(void); int g(void){int n=0;n+=f();return n;}\n", 1),
                ("representable constant control", "int g(void){return (int)1.0;}\n", 0),
                ("unrepresentable constant", "int g(void){return (int)1e100;}\n", 1),
-               ("round family variants", "#include <math.h>\nlong g(float x,long double y){return lrintf(x)+lrintl(y);}\n", 2),
                ("two casts in one macro expansion", "#define TWO(x,y) ((int)(x) + (int)(y))\nint g(double x,double y){return TWO(x,y);}\n", 2)]
+        # This oracle is deliberately independent of the detector constants:
+        # weakening that grammar must leave a required spelling red here.
+        test_prefixes = ("", "__", "__builtin_")
+        test_integer_names = ("lrint", "llrint", "lround", "llround",
+                              "fromfp", "ufromfp", "fromfpx", "ufromfpx")
+        test_floating_names = ("rint", "round", "nearbyint", "roundeven")
+        test_suffixes = ("", "f", "l", "f16", "f32", "f64", "f128",
+                         "f32x", "f64x", "f128x")
+        for prefix in test_prefixes:
+            for family in test_integer_names:
+                for suffix in test_suffixes:
+                    name = prefix + family + suffix
+                    result = "unsigned long" if family.startswith("u") else \
+                             "long long" if family.startswith("ll") else "long"
+                    # Clang reserves the traditional builtin spellings; the
+                    # newer IEC 60559 suffixes are ordinary declarations on
+                    # toolchains which do not yet provide those C types.
+                    arg_type = {"f": "float", "l": "long double",
+                                "f16": "_Float16", "f32": "float",
+                                "f64": "double", "f128": "__float128",
+                                "f32x": "double", "f64x": "long double",
+                                "f128x": "__float128"}.get(suffix, "double")
+                    args = "x,0,0" if "fromfp" in family else "x"
+                    text = ("#define _GNU_SOURCE\n" + result + f" {name}({arg_type}" +
+                            (",int,unsigned" if "fromfp" in family else "") +
+                            f"); {result} g({arg_type} x){{return {name}({args});}}\n")
+                    cases.append((f"round spelling {name}", text, 1))
+        cases.append(("round family variants",
+                      "#include <math.h>\nlong g(float x,long double y)"
+                      "{return lrintf(x)+lrintl(y);}\n", 2))
+        for prefix in test_prefixes:
+            for family in test_floating_names:
+                for suffix in test_suffixes:
+                    name = prefix + family + suffix
+                    result_type = {"f": "float", "l": "long double",
+                                   "f16": "_Float16", "f32": "float",
+                                   "f64": "double", "f128": "__float128",
+                                   "f32x": "double", "f64x": "long double",
+                                   "f128x": "__float128"}.get(suffix, "double")
+                    declaration = "" if (prefix == "__builtin_" and
+                                          family != "nearbyint" and suffix == "f16") \
+                                  else f"{result_type} {name}({result_type}); "
+                    cases.append((f"floating-result control {name}",
+                                  declaration +
+                                  f"{result_type} g({result_type} x)"
+                                  f"{{return {name}(x);}}\n", 0))
+        # #2650: the oracle lists are pinned by count and distinctness only
+        # (240 spellings, 120 controls) plus the issue's three named plants, so
+        # deleting a member is red here. Replacing a member with another
+        # distinct name is not caught (#2650, filed).
+        spellings = [c[0] for c in cases if c[0].startswith("round spelling ")]
+        controls = [c[0] for c in cases if c[0].startswith("floating-result control ")]
+        if len(spellings) != 3 * 8 * 10 or len(set(spellings)) != len(spellings):
+            raise AssertionError(f"round spelling population: wanted 240 distinct, got {len(spellings)}")
+        if len(controls) != 3 * 4 * 10 or len(set(controls)) != len(controls):
+            raise AssertionError(f"floating-result control population: wanted 120 distinct, got {len(controls)}")
+        for named in ("round spelling lrintf64", "round spelling fromfp",
+                      "round spelling __builtin_lrint"):
+            if named not in spellings:
+                raise AssertionError(f"issue #2650's named plant is missing: {named}")
+        print("PASS: rounding-name oracle population is 240 spellings and 120 controls")
+        passed += 1
         # Use the same compiler invocation code and therefore the guard-required flags.
         old_sources, old_flags=sources, flags_for
         try:
@@ -295,6 +395,7 @@ def selftest():
                 p.write_text(text); _, got, _=census([p], restrict_to_src=False)
                 if len(got)!=want: raise AssertionError(f"{name}: wanted {want}, got {len(got)}")
                 print(f"PASS: {name} plant counted")
+                passed += 1
             header=Path(d)/"plant.h"
             other=Path(d)/"other.c"
             header.write_text("static inline int planted(double x){return (int)x;}\n")
@@ -304,6 +405,7 @@ def selftest():
             if len(got)!=1 or got[0]["file"] != header.resolve().as_posix():
                 raise AssertionError(f"header deduplication: wanted one header site, got {got}")
             print("PASS: header static-inline plant counted once across two TUs")
+            passed += 1
             # An identical header that nobody includes must not change where
             # the included header's sites are attributed (Codex finding).
             header.write_text("static inline int planted(double x){return (int)x;}\n"
@@ -314,10 +416,12 @@ def selftest():
             if len(got)!=2 or any(g["file"] != want_file for g in got) or sorted(g["line"] for g in got) != [1, 2]:
                 raise AssertionError(f"header provenance with an identical twin header: got {got}")
             print("PASS: identical unused twin header leaves header sites in the header")
+            passed += 1
             # Regression for pipe deadlock: warnings are deliberately numerous.
             p.write_text("\n".join(f"#warning diagnostic_{i}" for i in range(2000))+"\n"+base)
             globals()["flags_for"]=lambda _: ["-Wno-error=cpp", *compiler_guard_flags()]
             census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
+            passed += 1
             # The policy column is a closed vocabulary, independently of a
             # row's more precise description of its current behaviour.
             doc=Path(d)/"census.md"
@@ -335,6 +439,7 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("invented RULE value was accepted")
             print("PASS: invented rule name rejected")
+            passed += 1
             # Every site now has a target rule (#1763): '?' is no longer a
             # RULE value, so a census row whose RULE is '?' fails.
             doc.write_text(doc.read_text().replace("invented-rule", "?"))
@@ -346,6 +451,7 @@ def selftest():
                 finally: sys.stderr=old_stderr
             if accepted: raise AssertionError("a census row with RULE '?' was accepted")
             print("PASS: unresolved rule '?' rejected")
+            passed += 1
 
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
@@ -361,8 +467,20 @@ def selftest():
             else:
                 raise AssertionError("missing database header did not fail the census")
             print("PASS: missing database header fails with unit and header named")
+            passed += 1
+
+            # The recipe is parsed, not duplicated: changing an argv word in a
+            # temporary Makefile must change the flags observed by the tool.
+            make_copy = Path(d) / "Makefile"
+            make_copy.write_text((ROOT / "Makefile").read_text().replace(
+                "$(CC) -O2 -fno-builtin -ffp-contract=off",
+                "$(CC) -O3 -fno-builtin -ffp-contract=off", 1))
+            if "-O2" not in freestanding_flags() or "-O3" not in freestanding_flags(make_copy):
+                raise AssertionError("changed freestanding argv was not observed")
+            print("PASS: changed freestanding-libc-diff argv observed")
+            passed += 1
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
-    print("float-int-census-selftest: 25 passed")
+    print(f"float-int-census-selftest: {passed} passed")
     from float_int_census_plants import helper_selftest
     helper_selftest(sys.modules[__name__])
 
