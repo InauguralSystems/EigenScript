@@ -153,7 +153,8 @@ What it does NOT cover, stated exactly, because the list was once wrong. It
 measures the SHAPE of the growth for **one operation — indexing** — and not
 absolute cost; a change making every string operation uniformly 10x slower
 passes. **`len of` is not covered by this gate**: putting the call in the
-timed loop does catch a `len of`-only regression (3.68 against 2.06 healthy),
+timed loop does catch a `len of`-only regression (measured once, in the cloud
+session of 2026-12-07: 3.68 against 2.06 healthy),
 but `EIGS_STR_LEN_CHECK` makes `len of` O(n) by design in the asan, valgrind
 and poison builds, which then read 2.56–2.98 under load against a 2.90
 threshold — 2 false reds in 5, with the lowest unhealthy reading at 3.36. No

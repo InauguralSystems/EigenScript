@@ -5,8 +5,8 @@
 #   EIGENSCRIPT=src/eigenscript bash bench/str_len_scaling.sh   # the gate
 #   bash bench/str_len_scaling.sh --selftest                     # prove it can fail
 #
-#   exit 0  measured: the per-call cost does not grow with the length
-#   exit 1  measured: it grows, so `len of` is not O(1)
+#   exit 0  measured: the per-call cost grows by at most MAX_GROWTH (1.10)
+#   exit 1  measured: it grows past MAX_GROWTH, so `len of` is not O(1)
 #   exit 2  could not measure (no profiler, a probe that failed or printed the
 #           wrong thing, an unreadable count). Nothing is claimed about `len of`.
 #
@@ -59,9 +59,9 @@ VALGRIND="${VALGRIND:-valgrind}"
 # operation reads 1.00 here -- measured 1.0000 exactly, both tiers -- and one
 # that touches every character reads up to N2/N1 = 8. The #1192 mutant has read
 # 3.8-4.9 (machine-dependent). 1.10 leaves 10% for a future change to the loop's own constant
-# cost and still catches a scan 30x cheaper per character than strlen(3)
-# (1.16); the selftest pins it below 1.25 and plants a 1.15 reading that must
-# go red.
+# cost; any per-call cost that grows by more than that between the two lengths
+# goes red, however cheap the scan per character. The selftest pins the bound
+# below 1.25 and plants a 1.15 reading that must go red.
 MAX_GROWTH=1.10
 N1=20000
 N2=160000
@@ -178,9 +178,10 @@ if [ "${1:-}" = --selftest ]; then
     # stand-in profiler runs nothing: it prints the program's line, the
     # runtime's JIT report and an Ir count, each planted per case, so the
     # verdict and refusal paths are pinned without a build. The last two
-    # cases run the real profiler and runtime on subjects whose shape is the
-    # same in every build profile, so they hold on a release build and on an
-    # EIGS_STR_LEN_CHECK one alike.
+    # cases run the real profiler and runtime on subjects whose cost shape
+    # (O(1) list `len of`, O(n) `path_ext`) does not depend on
+    # EIGS_STR_LEN_CHECK. They are run on the release binary only: an ASan
+    # build does not run under Valgrind at all.
     echo "PLAN: 15"
     setup || exit 2
     pass=0 bad=0
@@ -230,7 +231,7 @@ STUB
     run_stub "" 1.00;   expect "control: a flat per-call cost reads 1.0000 and passes" 0 "worst growth: 1.0000" "$OUT" "$RC"
     run_stub "" 1.05;   expect "a 1.05 growth is inside the bound and passes" 0 "worst growth: 1.0500" "$OUT" "$RC"
     run_stub "" 1.15;   expect "a mild scan (1.15 growth) is caught" 1 "worst growth: 1.1500" "$OUT" "$RC"
-    run_stub "" 3.82;   expect "the #1192 mutant's shape (3.82 growth) is caught" 1 "worst growth: 3.8200" "$OUT" "$RC"
+    run_stub "" 3.82;   expect "a full-scan growth like the #1192 mutant's (planted 3.82) is caught" 1 "worst growth: 3.8200" "$OUT" "$RC"
     run_stub nonzero-exit 1; expect "a failed run with a positive count is refused, not measured" 2 "exited 1" "$OUT" "$RC"
     run_stub no-count 1;     expect "a run with no Ir count is refused" 2 "no single cachegrind 'I refs' count" "$OUT" "$RC"
     run_stub wrong-size 1;   expect "a probe that measured another length is refused" 2 "want exactly '160000 10000 10000'" "$OUT" "$RC"

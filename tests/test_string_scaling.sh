@@ -34,8 +34,8 @@
 # `strlen(arg->data.strv.ptr)` has read 3.8-4.9 (machine-dependent). It runs in the `bench` merge-queue
 # job on the release binary only, because EIGS_STR_LEN_CHECK (asan, valgrind,
 # poison) makes `len of` O(n) BY DESIGN. Here `len of` stays out of the timed
-# loop on purpose: in the loop condition it caught that reversion (3.68 /
-# 3.36), but the asan lanes then read 2.56-2.98 against this 2.90 threshold
+# loop on purpose: in the loop condition it caught that reversion (one
+# cloud-session measurement, 2026-12-07: 3.68 / 3.36), but the asan lanes then read 2.56-2.98 against this 2.90 threshold
 # under load, and no threshold separated them. Its timings are kept out of
 # the `s[i]` ratio so neither operation's cost dilutes the other's.
 #
