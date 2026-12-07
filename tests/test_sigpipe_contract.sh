@@ -50,12 +50,23 @@ row() {
     fi
     if [ -n "$output" ]; then printf '%s\n' "$output" | sed 's/^/    /'; fi
 }
+# Extract every match of the ERE in $PAT from stdin, one per line. grep -o is
+# not POSIX (GNU and BSD differ), so awk match() extracts; the pattern comes
+# through the environment, never awk -v, and carries no backslash.
+extract_matches() {
+    PAT="$1" awk 'BEGIN { p = ENVIRON["PAT"] }
+        { line = $0
+          while (match(line, p)) {
+              print substr(line, RSTART, RLENGTH)
+              line = substr(line, RSTART + RLENGTH)
+          } }'
+}
 # #1607: the tree, not a binary. Every SIGPIPE helper fsutil.h declares has a
 # caller in another src/ file: a helper with none was removed, not kept for a
 # future consumer, which brings its own measured requirement and contract.
 helpers_have_callers() {
     local helper file callers found=0 status=0
-    for helper in $(grep -oE 'eigs_[a-z_]+_no_sigpipe' "$ROOT/src/fsutil.h" | sort -u); do
+    for helper in $(extract_matches 'eigs_[a-z_]+_no_sigpipe' < "$ROOT/src/fsutil.h" | sort -u); do
         found=$((found + 1))
         callers=
         for file in "$ROOT"/src/*.c "$ROOT"/src/*/*.c "$ROOT"/src/*/*/*.c; do
@@ -85,9 +96,14 @@ boundary_documented() {
         else echo "docs/EMBEDDING.md SIGPIPE subsection does not name $site"; status=1; fi
     done
     if [ "$sites" -eq 0 ]; then echo "no src/ file mentions SIGPIPE: the scan found nothing"; status=1; fi
-    for path in $(grep -oE 'src/[A-Za-z0-9_/]+[.][ch]' <<< "$section" | sort -u); do
+    local named=0
+    for path in $(extract_matches 'src/[A-Za-z0-9_/]+[.][ch]' <<< "$section" | sort -u); do
+        named=$((named + 1))
         [ -f "$ROOT/$path" ] || { echo "docs/EMBEDDING.md SIGPIPE subsection names missing $path"; status=1; }
     done
+    # Found nothing is a failure, not a pass: the subsection names files by
+    # path, so an extraction that returns none measured nothing.
+    if [ "$named" -eq 0 ]; then echo "no src/ path extracted from the SIGPIPE subsection: the scan found nothing"; status=1; fi
     return $status
 }
 row 'every SIGPIPE helper in src/fsutil.h has a caller' helpers_have_callers
