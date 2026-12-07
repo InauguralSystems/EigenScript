@@ -1,6 +1,5 @@
 #include <pthread.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
@@ -30,54 +29,91 @@ static int run_eval(const char *source, const char *expected) {
     return disposition_is_host() && ok;
 }
 
-static int io_contract(int use_send) {
-    int fd[2];
-    if ((use_send ? socketpair(AF_UNIX, SOCK_STREAM, 0, fd) : eigs_pipe_no_sigpipe(fd)) != 0)
-        return 0;
-    /* Positive ordinary I/O: preserve errno and deliver the byte. */
-    int writer = use_send ? fd[0] : fd[1];
-    int reader = use_send ? fd[1] : fd[0];
-    errno = EDOM;
-    ssize_t n = use_send ? eigs_send_no_sigpipe(writer, "x", 1, 0)
-                         : eigs_write_no_sigpipe(writer, "x", 1);
-    int ok = n == 1 && errno == EDOM;
-#if defined(__APPLE__)
-    if (!use_send) ok = fcntl(writer, F_GETNOSIGPIPE) == 1 && ok;
-#endif
-    char byte;
-    ok = read(reader, &byte, 1) == 1 && byte == 'x' && ok;
-    close(reader);
-
-    sigset_t oldmask, current, pending, block;
-    if (pthread_sigmask(SIG_SETMASK, NULL, &oldmask) != 0) return 0;
-    n = use_send ? eigs_send_no_sigpipe(writer, "x", 1, 0)
-                 : eigs_write_no_sigpipe(writer, "x", 1);
-    ok = n == -1 && errno == EPIPE && ok;
-    ok = sigpending(&pending) == 0 && !sigismember(&pending, SIGPIPE) && ok;
+/* The calling thread's SIGPIPE mask bit and pending state, and the host
+ * handler, are what the host installed; no SIGPIPE reached that handler. */
+static int host_state_intact(const sigset_t *oldmask, int expect_pending) {
+    sigset_t current, pending;
+    int ok = sigpending(&pending) == 0 &&
+             sigismember(&pending, SIGPIPE) == expect_pending;
     ok = pthread_sigmask(SIG_SETMASK, NULL, &current) == 0 &&
-         sigismember(&current, SIGPIPE) == sigismember(&oldmask, SIGPIPE) && ok;
-    ok = disposition_is_host() && deliveries == 0 && ok;
+         sigismember(&current, SIGPIPE) == sigismember(oldmask, SIGPIPE) && ok;
+    return disposition_is_host() && deliveries == 0 && ok;
+}
 
-    /* A signal pending before our write belongs to the host. */
+/* Hold a host SIGPIPE pending (blocked) across `probe`, then check it is
+ * still pending and consume it in test teardown only. */
+static int with_host_pending(int (*probe)(void)) {
+    sigset_t oldmask, block;
+    int signum;
     sigemptyset(&block);
     sigaddset(&block, SIGPIPE);
-    if (pthread_sigmask(SIG_BLOCK, &block, NULL) != 0) return 0;
+    if (pthread_sigmask(SIG_BLOCK, &block, &oldmask) != 0) return 0;
     if (raise(SIGPIPE) != 0) return 0;
-    n = use_send ? eigs_send_no_sigpipe(writer, "x", 1, 0)
-                 : eigs_write_no_sigpipe(writer, "x", 1);
-    ok = n == -1 && errno == EPIPE && ok;
-    ok = sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) && ok;
-    ok = pthread_sigmask(SIG_SETMASK, NULL, &current) == 0 &&
-         sigismember(&current, SIGPIPE) && ok;
-    ok = disposition_is_host() && deliveries == 0 && ok;
-    /* Consume only in test teardown, with no wait if the assertion failed. */
-    if (sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE)) {
-        int signum;
+    sigset_t held = oldmask;
+    sigaddset(&held, SIGPIPE);
+    int ok = probe();
+    ok = host_state_intact(&held, 1) && ok;
+    /* No wait if the assertion failed and nothing is pending. */
+    sigset_t pending;
+    if (sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE))
         ok = sigwait(&block, &signum) == 0 && signum == SIGPIPE && ok;
-    }
-    ok = pthread_sigmask(SIG_SETMASK, &oldmask, NULL) == 0 && ok;
-    close(writer);
+    return pthread_sigmask(SIG_SETMASK, &oldmask, NULL) == 0 && ok;
+}
+
+/* eigs_send_no_sigpipe, the HTTP server's only write path: one byte, then a
+ * send to a closed peer. Exact count and errno; no SIGPIPE generated. */
+static int send_contract(void) {
+    int fd[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fd) != 0) return 0;
+    errno = EDOM;
+    ssize_t n = eigs_send_no_sigpipe(fd[0], "x", 1, 0);
+    int ok = n == 1 && errno == EDOM;
+    char byte;
+    ok = read(fd[1], &byte, 1) == 1 && byte == 'x' && ok;
+    close(fd[1]);
+    n = eigs_send_no_sigpipe(fd[0], "x", 1, 0);
+    ok = n == -1 && errno == EPIPE && ok;
+    close(fd[0]);
     return ok;
+}
+
+/* net_send's own send() (src/ext_net.c), reached through a real program. The
+ * accepted end closes with an unread byte, so the peer resets: later sends
+ * fail with ECONNRESET, then EPIPE -- the error that generates SIGPIPE when
+ * a send does not suppress it. Bounded: at most 500 attempts. */
+static const char net_reset_source[] =
+    "lid is net_listen of 0\n"
+    "cid is net_dial of [\"127.0.0.1\", net_port of lid]\n"
+    "sid is net_accept of [lid, 2000]\n"
+    "assert of [(not (cid == null)) and (not (sid == null)), \"loopback\"]\n"
+    "assert of [(net_send of [cid, \"x\"]) == 1, \"send before the reset\"]\n"
+    "net_close of sid\n"
+    "net_close of lid\n"
+    "failures is 0\n"
+    "attempts is 0\n"
+    "loop while failures < 3 and attempts < 500:\n"
+    "    attempts is attempts + 1\n"
+    "    if (net_send of [cid, \"x\"]) == -1:\n"
+    "        failures is failures + 1\n"
+    "    else:\n"
+    "        usleep of 1000\n"
+    "net_close of cid\n"
+    "f\"failed sends={failures}\"\n";
+
+static int net_send_once(void) { return run_eval(net_reset_source, "failed sends=3"); }
+
+static int net_send_contract(void) {
+    sigset_t oldmask;
+    if (pthread_sigmask(SIG_SETMASK, NULL, &oldmask) != 0) return 0;
+    int ok = net_send_once() && host_state_intact(&oldmask, 0);
+    return with_host_pending(net_send_once) && ok;
+}
+
+static int socket_send_contract(void) {
+    sigset_t oldmask;
+    if (pthread_sigmask(SIG_SETMASK, NULL, &oldmask) != 0) return 0;
+    int ok = send_contract() && host_state_intact(&oldmask, 0);
+    return with_host_pending(send_contract) && ok;
 }
 
 static struct sockaddr_in server_addr;
@@ -131,8 +167,8 @@ int main(int argc, char **argv) {
     /* Bound a stalled control without a platform-specific timeout tool. */
     alarm(10);
 
-    if (strcmp(argv[1], "write") == 0) return io_contract(0) ? 0 : 1;
-    if (strcmp(argv[1], "send") == 0) return io_contract(1) ? 0 : 1;
+    if (strcmp(argv[1], "send") == 0) return socket_send_contract() ? 0 : 1;
+    if (strcmp(argv[1], "net_send") == 0) return net_send_contract() ? 0 : 1;
     if (strcmp(argv[1], "exec_capture") == 0)
         return run_eval("r is exec_capture of [\"printf\", \"captured\"]\n"
                         "assert of [r[0] == 0, \"exec_capture failed\"]\n"
@@ -144,7 +180,7 @@ int main(int argc, char **argv) {
         server_addr.sin_family = AF_INET;
         server_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         int output[2];
-        if (eigs_pipe_no_sigpipe(output) != 0) return 2;
+        if (pipe(output) != 0) return 2;
         int saved_stdout = dup(STDOUT_FILENO);
         if (saved_stdout < 0 || dup2(output[1], STDOUT_FILENO) < 0) return 2;
         close(output[1]);
