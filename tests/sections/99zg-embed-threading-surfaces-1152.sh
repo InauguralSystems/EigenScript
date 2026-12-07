@@ -6,7 +6,8 @@
 #   bullet that says **locked**, **per-thread**, **per-state** or
 #   **shared: the host must serialize** and cites an issue (#N).
 #   Examined == declared.
-#   Row 2: the first identifier of every code span in the section is a word in
+#   Row 2: the first identifier of every code span in the section (a span
+#   may wrap across lines) is a word in
 #   src/*.c or src/*.h, so a renamed symbol or a removed builtin goes red.
 # Not claimed: that the prose is true. The section's own references are the
 # claim; this pins that the list exists and stays tied to the source.
@@ -54,13 +55,15 @@ else
 fi
 # Extract with awk, not grep -o (tests rules: grep -o is not portable).
 # Every code span counts, not only a bare identifier: the docs write calls
-# as `f of [x]`, so the span's first identifier is the name it cites.
-_1152_tokens=$(awk '{ line = $0
+# as `f of [x]`, so the span's first identifier is the name it cites. The
+# section is joined into one line first, so a span wrapped across two lines
+# is read whole and later backticks keep their partners.
+_1152_tokens=$({ tr '\n' ' ' <<< "$_1152_section"; echo; } | awk '{ line = $0
     while (match(line, /`[^`]+`/)) {
         span = substr(line, RSTART + 1, RLENGTH - 2)
         line = substr(line, RSTART + RLENGTH)
         if (match(span, /[A-Za-z_][A-Za-z0-9_]*/)) print substr(span, RSTART, RLENGTH)
-    } }' <<< "$_1152_section" | sort -u)
+    } }' | sort -u)
 _1152_names=0; _1152_gone=""
 while IFS= read -r _1152_tok; do
     [ -n "$_1152_tok" ] || continue
