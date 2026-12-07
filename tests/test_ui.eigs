@@ -2685,6 +2685,74 @@ assert_eq of [(_hit_test_dock of [dkst1683, 0, 0, 10, 130]).id, "sb1683", "#1683
 dkst1683.south_h is 15
 _layout of [dkst1683, 0, 0]
 assert_eq of [(dock_view of dkst1683).panels.south[0].title, null, "#1683 a south region shorter than a title bar lays out no title bar"]
+# A south region exactly one bar tall holds that bar.
+dkst1683.south_h is 20
+_layout of [dkst1683, 0, 0]
+assert_eq of [(dock_view of dkst1683).panels.south[0].title, [0, 205, 400, 20], "#1683 a south region exactly one title bar tall lays the bar out"]
+# The bar that only starts inside its region is the one to leave out:
+# a 110px band holds five 20px bars, and a sixth at 100..120 would be
+# cut at 110, so it is drawn nowhere and does not take the click on the
+# south title just below the band.
+dkpt1683 is dock of ["dkpt1683", 0, 0, 400, 235]
+dkpt1683.south_h is 120
+for wi1683 in range of 7:
+    dock_add of [dkpt1683, "west", dock_panel of [f"p{wi1683}", (label of [f"pl{wi1683}", 0, 0, "x"])]]
+dock_add of [dkpt1683, "south", dock_panel of ["s", (button of ["pb1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dkpt1683, 0, 0]
+vpt1683 is dock_view of dkpt1683
+ptin1683 is 0
+ptout1683 is 0
+for pe1683 in vpt1683.panels.west:
+    if pe1683.title == null:
+        ptout1683 is ptout1683 + 1
+    elif pe1683.title[1] >= vpt1683.west[1] and pe1683.title[1] + pe1683.title[3] <= vpt1683.west[1] + vpt1683.west[3]:
+        ptin1683 is ptin1683 + 1
+assert_eq of [[vpt1683.west[3], ptin1683, ptout1683], [110, 5, 2], "#1683 a 110px region leaves out the sixth bar, which would only start inside it"]
+_record_render_dock of [dkpt1683, 0, 0]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 235]), ["- p0", "- p1", "- p2", "- p3", "- p4", "- s", "s"], "#1683 no cut title bar is drawn at the foot of a region"]
+_mousedown_dock of [dkpt1683, dkpt1683, 10, 119, null]
+assert_eq of [[vpt1683.panels.south[0].p.collapsed, vpt1683.panels.west[5].p.collapsed], [true, false], "#1683 a click on the south title toggles the south panel, not a left-out bar above it"]
+# The clamp is measured from the region's own top, not the dock's.
+dkoy1683 is dock of ["dkoy1683", 0, 50, 400, 225]
+dkoy1683.south_h is 120
+for wi1683 in range of 7:
+    dock_add of [dkoy1683, "west", dock_panel of [f"o{wi1683}", (label of [f"ol{wi1683}", 0, 0, "x"])]]
+dock_add of [dkoy1683, "south", dock_panel of ["s", (button of ["ob1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dkoy1683, 0, 0]
+voy1683 is dock_view of dkoy1683
+oyn1683 is 0
+for pe1683 in voy1683.panels.west:
+    if pe1683.title != null:
+        oyn1683 is oyn1683 + 1
+assert_eq of [[voy1683.west[1], voy1683.west[3], oyn1683], [50, 100, 5], "#1683 a dock placed lower down lays out the same five bars"]
+
+# A box shorter than one line of text draws none of it: the clip would cut
+# the glyphs' lower rows, and at scale 2 "AF=01E0" then draws exactly as
+# "AF=01F0" (E loses its bottom bar). A dock body can be that short.
+short1683 is label of ["short1683", 0, 0, "AF=01E0"]
+short1683.auto_size is false
+short1683.w is 150
+short1683.h is (text_height of short1683.scale) - 1
+_record_widget_1683 of short1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), [], "#1683 a label box shorter than one line draws none of its text"]
+short1683.h is text_height of short1683.scale
+_record_widget_1683 of short1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01E0"], "#1683 a label box exactly one line tall draws the line"]
+short1683.text is regs_text_1683
+short1683.h is 10
+_record_widget_1683 of short1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), [], "#1683 nor does a short box draw the first line of text it would wrap"]
+dksh1683 is dock of ["dksh1683", 0, 0, 400, 155]
+dksh1683.south_h is 120
+shl1683 is label of ["shl1683", 0, 0, "AF=01E0"]
+shl1683.auto_size is false
+dock_add of [dksh1683, "west", dock_panel of ["r", shl1683]]
+dock_add of [dksh1683, "south", dock_panel of ["s", (button of ["shb1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dksh1683, 0, 0]
+shb1683 is (dock_view of dksh1683).panels.west[0].body
+_record_render_dock of [dksh1683, 0, 0]
+assert_true of [shb1683[3] > 0 and shb1683[3] < (text_height of shl1683.scale), "#1683 the repro: a dock body shorter than one line of text"]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 155]), ["- r", "- s", "s"], "#1683 a label in a body shorter than one line draws none of its text"]
 
 # ---- #1683: panel titles at the theme's label scale and contrast ----
 _record_render_dock of [dk1683, 10, 10]

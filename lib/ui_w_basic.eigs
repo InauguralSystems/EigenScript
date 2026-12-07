@@ -110,13 +110,17 @@ define progress_bar(id, x, y, w, value) as:
 # rather than an unmarked mid-glyph cut by
 # the containment clip. When a line needs the marker and the box is too
 # narrow for it, none of the text is drawn (_text_wrap gives no lines).
+# A box shorter than one line draws none of the text either: the clip
+# would cut the glyphs' lower rows, and a cut E reads as F.
 define _render_label(widget, ax, ay) as:
     local c is widget.color
     local sc is widget.scale
+    local th is text_height of sc
+    if widget.h < th:
+        return null
     if (_text_fit_width of [widget.text, sc]) <= widget.w:
         gfx_text of [ax, ay, (_text_fit_draw of [widget.text, widget.w, sc]), c[0], c[1], c[2], sc]
         return null
-    local th is text_height of sc
     local lh is th + 4
     local nl is 1
     if widget.h > th:

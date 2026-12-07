@@ -857,7 +857,9 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   wraps at spaces into the lines the box height holds, and the last line
   ends in `...` when non-whitespace text remains and the ellipsis fits.
   A box too narrow for `...` where a line needs it draws none of the
-  text, rather than the words around the part it cannot show.
+  text, rather than the words around the part it cannot show, and so
+  does a box shorter than one line of text, whose clip would cut the
+  glyphs' lower rows (a cut `E` reads as `F`).
   Trailing whitespace (ASCII space, tab, LF, VT, FF and CR, and the
   no-break space U+00A0, so a tab or a CRLF line end too) does not count
   toward fit, so it never cuts a value. Fitting text is drawn unchanged,
@@ -1951,7 +1953,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `badge(id, x, y, text, color)` | Creates a colored badge padded around measured text. |
 | `progress_bar(id, x, y, w, value)` | Creates a 12-pixel-high bar with fill width equal to the floored fraction times width. |
 | `_label_measure(widget)` | Internal measurement hook updates width and height from current text and scale. |
-| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it; fit ignores trailing whitespace, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
+| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it, or when the box is shorter than one line; fit ignores trailing whitespace, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
 | `_render_separator(widget, ax, ay)` | Internal renderer emits the widget's line bounds and color. |
 | `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines. |
 | `_render_color_dot(widget, ax, ay)` | Internal renderer centers a circle using half the widget dimensions. |
