@@ -22,7 +22,8 @@
 #     an ellipsis when the bar is too narrow (#1683). A bar with no
 #     room for the ellipsis beside the marker shows the marker alone,
 #     and one narrower than the marker shows no title text: never an
-#     unmarked part of the title.
+#     unmarked part of the title. Title bars stay inside their region:
+#     one with no room left in it is not laid out, drawn or hit.
 #   - THEME-KEYED (#820): dock_bg / dock_title_bg / dock_title_fg /
 #     dock_handle / dock_border come off the active theme (with
 #     fallbacks, so a theme dict predating the keys still renders).
@@ -109,7 +110,9 @@ define _dock_origin(dk) as:
 # panels take no space and report null rects.
 #   {west, east, south, center: [x,y,w,h]|null,
 #    hw, he, hs: handle rects|null, title_h,
-#    panels: {region: [{p, title: rect, body: rect|null}...]}}
+#    panels: {region: [{p, title: rect|null, body: rect|null}...]}}
+# A title bar that does not fit whole inside its region has a null rect:
+# it is neither drawn over the region below nor hit there (#1683).
 define dock_view(dk) as:
     local o is _dock_origin of dk
     local ox is o[0]
@@ -180,7 +183,9 @@ define dock_view(dk) as:
             local y is rr[1]
             for i in range of n:
                 local p is ps[i]
-                local pe is {"p": p, "title": [rr[0], y, rr[2], th], "body": null}
+                local pe is {"p": p, "title": null, "body": null}
+                if y + th <= rr[1] + rr[3]:
+                    pe.title is [rr[0], y, rr[2], th]
                 y is y + th
                 if p.collapsed != null and not p.collapsed:
                     local bh is share
@@ -199,7 +204,9 @@ define dock_view(dk) as:
             local cw2 is colw
             if i == ns2 - 1:
                 cw2 is sr[0] + sr[2] - x
-            local pe is {"p": p, "title": [x, sr[1], cw2, th], "body": null}
+            local pe is {"p": p, "title": null, "body": null}
+            if th <= sr[3]:
+                pe.title is [x, sr[1], cw2, th]
             if p.collapsed != null and not p.collapsed:
                 local bh2 is sr[3] - th
                 if bh2 > 0:
@@ -267,23 +274,25 @@ define _render_dock(widget, ax, ay) as:
         for i in range of (len of pes):
             local pe is pes[i]
             local tr is pe.title
-            gfx_rect of [tr[0], tr[1], tr[2], tr[3], tbg[0], tbg[1], tbg[2]]
-            local mark is "-"
-            if pe.p.collapsed:
-                mark is "+"
-            # The marker shows whenever the bar has room for it; a title
-            # too long for the bar ends in an ellipsis (#1683), and the
-            # whole label stays inside it. When not even "..." fits beside
-            # the marker, the title is omitted rather than cut unmarked
-            # (_text_ellipsize gives ""); a bar narrower than the marker
-            # draws no title text.
-            local mark_lab is f"{mark} "
-            local avail is tr[2] - 8
-            if avail > 0:
-                # The f-string keeps a non-string title (a number,
-                # null) drawable, as the old f"{mark} {title}" label did.
-                local tl is _text_ellipsize of [f"{pe.p.title}", avail - (text_width of [mark_lab, ts]), ts]
-                _draw_text_clipped of [tr[0] + 4, tr[1] + 3, avail, mark_lab + tl, tfg, ts]
+            # A title bar with no room in its region has no rect (dock_view).
+            if tr != null:
+                gfx_rect of [tr[0], tr[1], tr[2], tr[3], tbg[0], tbg[1], tbg[2]]
+                local mark is "-"
+                if pe.p.collapsed:
+                    mark is "+"
+                # The marker shows whenever the bar has room for it; a title
+                # too long for the bar ends in an ellipsis (#1683), and the
+                # whole label stays inside it. When not even "..." fits beside
+                # the marker, the title is omitted rather than cut unmarked
+                # (_text_ellipsize gives ""); a bar narrower than the marker
+                # draws no title text.
+                local mark_lab is f"{mark} "
+                local avail is tr[2] - 8
+                if avail > 0:
+                    # The f-string keeps a non-string title (a number,
+                    # null) drawable, as the old f"{mark} {title}" label did.
+                    local tl is _text_ellipsize of [f"{pe.p.title}", avail - (text_width of [mark_lab, ts]), ts]
+                    _draw_text_clipped of [tr[0] + 4, tr[1] + 3, avail, mark_lab + tl, tfg, ts]
             if pe.body != null:
                 local hosted is pe.p.widget
                 if hosted.visible:

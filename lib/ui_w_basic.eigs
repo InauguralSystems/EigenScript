@@ -108,7 +108,8 @@ define progress_bar(id, x, y, w, value) as:
 # wraps at spaces into the lines the box height holds, and the last line
 # ends in an ellipsis when non-whitespace text remains and the marker fits (#1683),
 # rather than an unmarked mid-glyph cut by
-# the containment clip.
+# the containment clip. When a line needs the marker and the box is too
+# narrow for it, none of the text is drawn (_text_wrap gives no lines).
 define _render_label(widget, ax, ay) as:
     local c is widget.color
     local sc is widget.scale

@@ -2521,6 +2521,36 @@ clamp1683.w is 130
 clamp1683.h is 32
 _record_widget_1683 of clamp1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 130, 32]), ["AF=01B0", "BC=0013..."], "#1683 a two-line box wraps, then its last line ends in an ellipsis"]
+# A box holds the lines whose whole height fits it: 14px lines at an
+# 18px pitch, so 46px holds two (a third would end at 50) and 50 holds three.
+clamp1683.h is 46
+_record_widget_1683 of clamp1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01B0", "BC=0013..."], "#1683 a 46px box draws two lines, not a third that would hang below it"]
+clamp1683.h is 50
+_record_widget_1683 of clamp1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01B0", "BC=0013", "DE=00D8..."], "#1683 a 50px box draws the third line that ends exactly at its bottom"]
+# A box narrower than "..." (36px at scale 2) cannot mark a cut, so a
+# label with a word too wide for it draws none of its text: drawing the
+# words around it would read "OK" / "OK" for "OK FAILED OK".
+nar1683 is label of ["nar1683", 0, 0, "OK FAILED OK"]
+nar1683.auto_size is false
+nar1683.w is 30
+nar1683.h is 50
+_record_widget_1683 of nar1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), [], "#1683 a label too narrow for a word and for the ellipsis draws none of its text, never a later word in its place"]
+nar1683.text is "OK GO NO"
+nar1683.w is 24
+_record_widget_1683 of nar1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["OK", "GO", "NO"], "#1683 a label narrower than the ellipsis still draws words that each fit a line"]
+# Trailing whitespace at an interior break is not width either: "cd" and
+# its tab stay on the first line, and the tab is not drawn across the box.
+tabw1683 is label of ["tabw1683", 0, 0, "ab cd\t ef"]
+tabw1683.scale is 1
+tabw1683.auto_size is false
+tabw1683.w is 30
+tabw1683.h is 18
+_record_widget_1683 of tabw1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["ab cd", "ef"], "#1683 a word whose trailing tab crosses the box stays on its wrapped line"]
 
 # Padding is not undisplayed content: judge fit without trailing ASCII
 # spaces, while preserving the original drawn string when the value fits.
@@ -2627,6 +2657,34 @@ rab1683 is (dock_view of dk1683b).panels.west[0].body
 _record_render_dock of [dk1683b, 0, 0]
 rabt1683 is _texts_in_1683 of rab1683
 assert_true of [(len of rabt1683) > 0 and (_widest_1683 of rabt1683) <= rab1683[2], "#1683 a default auto-sized label hosted in a panel also fits the body"]
+assert_eq of [[auto1683.w, auto1683.h], [rab1683[2], rab1683[3]], "#1683 a default auto-sized label hosted in a panel takes the body height as well as its width"]
+assert_eq of [_strings_1683 of rabt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 so it wraps inside the body rather than ending one measured line in an ellipsis"]
+assert_eq of [(label of ["m1683", 0, 0, "AF=01B0  "]).w, 108, "#1683 a label's own width is its exact text width, trailing spaces included"]
+# Title bars stack down a region; one that does not fit whole inside it
+# is not laid out (null rect), so it is neither drawn over the panel
+# below nor hit there. 225 - 120 (south) - 5 (handle) leaves a 100px
+# north band: five 20px west title bars, not seven.
+dkst1683 is dock of ["dkst1683", 0, 0, 400, 225]
+dkst1683.south_h is 120
+for wi1683 in range of 7:
+    dock_add of [dkst1683, "west", dock_panel of [f"w{wi1683}", (label of [f"wl{wi1683}", 0, 0, "x"])]]
+dock_add of [dkst1683, "south", dock_panel of ["s", (button of ["sb1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dkst1683, 0, 0]
+vst1683 is dock_view of dkst1683
+stin1683 is 0
+stout1683 is 0
+for pe1683 in vst1683.panels.west:
+    if pe1683.title == null:
+        stout1683 is stout1683 + 1
+    elif pe1683.title[1] >= vst1683.west[1] and pe1683.title[1] + pe1683.title[3] <= vst1683.west[1] + vst1683.west[3]:
+        stin1683 is stin1683 + 1
+assert_eq of [[vst1683.west[3], stin1683, stout1683], [100, 5, 2], "#1683 a 100px region lays out the five title bars that fit whole and no part of the other two"]
+_record_render_dock of [dkst1683, 0, 0]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 225]), ["- w0", "- w1", "- w2", "- w3", "- w4", "- s", "s"], "#1683 a title bar past its region is not drawn over the south panel"]
+assert_eq of [(_hit_test_dock of [dkst1683, 0, 0, 10, 130]).id, "sb1683", "#1683 nor does a title bar past its region take a click in the south panel body"]
+dkst1683.south_h is 15
+_layout of [dkst1683, 0, 0]
+assert_eq of [(dock_view of dkst1683).panels.south[0].title, null, "#1683 a south region shorter than a title bar lays out no title bar"]
 
 # ---- #1683: panel titles at the theme's label scale and contrast ----
 _record_render_dock of [dk1683, 10, 10]
@@ -4269,7 +4327,8 @@ assert_eq of [_text_wrap of ["a bcdefgh c", 36, 1, 5], ["a", "bcd...", "c"], "wr
 assert_eq of [_text_wrap of [" abcdefghij k", 36, 1, 2], ["abc...", "k"], "wrap skips leading spaces before the first line too"]
 assert_eq of [_text_wrap of ["  ab   cd", 12, 1, 5], ["ab", "cd"], "wrap spends no line on a run of leading spaces"]
 assert_eq of [_text_ellipsize of ["AF=01B0     ", 90, 2], "AF=01B0     ", "ellipsize preserves drawn padding when only trailing spaces cross the clip"]
-assert_eq of [_text_ellipsize of [" ab  cd   ", 42, 1], " ab  cd   ", "ellipsize still counts leading and interior spaces"]
+assert_eq of [_text_ellipsize of [" ab  cd   ", 42, 1], " ab  cd   ", "ellipsize keeps text whose width without trailing spaces is exactly w"]
+assert_eq of [_text_ellipsize of ["ab  cd", 35, 1], "ab...", "ellipsize counts interior spaces toward fit"]
 assert_eq of [_text_ellipsize of ["ab cd ef   ", 36, 1], "ab...", "ellipsize still marks remaining nonspace text after a word boundary"]
 assert_eq of [_text_ellipsize of ["    ", 0, 1], "    ", "ellipsize needs no ellipsis for padding alone"]
 assert_eq of [_text_wrap of ["AF=01B0 BC=0013   ", 96, 2, 2], ["AF=01B0", "BC=0013   "], "wrap last line preserves a fitting value and its trailing spaces"]
@@ -4284,6 +4343,10 @@ assert_eq of [_text_fit_width of ["\ta\tb", 1], 24, "fit width counts leading an
 assert_eq of [_text_fit_width of ["ab" + (chr of 1), 1], 18, "fit width counts a trailing control character that is not whitespace"]
 assert_eq of [_text_ellipsize of ["AF=01B0\t", 42, 1], "AF=01B0\t", "ellipsize preserves a fitting value followed by a tab"]
 assert_eq of [_text_wrap of ["AF=01B0 BC=0013\r\n", 84, 2, 2], ["AF=01B0", "BC=0013\r\n"], "wrap last line keeps a value whose CR and LF both cross the width"]
+assert_eq of [_text_wrap of ["ab cd\t ef", 30, 1, 2], ["ab cd\t", "ef"], "wrap packs a word whose trailing tab crosses the width onto its line"]
+assert_eq of [_text_wrap of ["OK FAILED OK", 30, 2, 3], [], "wrap gives no lines when a word fits neither a line nor beside the ellipsis"]
+assert_eq of [_text_wrap of ["AB CD EFGHIJ", 12, 1, 2], [], "wrap gives no lines when its last line has no room for the ellipsis"]
+assert_eq of [_text_wrap of ["OK GO NO", 24, 2, 3], ["OK", "GO", "NO"], "wrap narrower than the ellipsis still gives words that each fit a line"]
 assert_eq of [_text_fit_end of "ab \t\r\n", 2, "fit end stops before a trailing whitespace run"]
 assert_eq of [_text_fit_end of ("à" + (chr of 194) + (chr of 160)), 2, "fit end drops a no-break space but keeps à (C3 A0)"]
 assert_eq of [_text_fit_end of " \t ", 0, "fit end of whitespace alone is 0"]
@@ -4291,6 +4354,8 @@ assert_eq of [_text_fit_draw of ["AF=01B0     ", 84, 2], "AF=01B0     ", "fit dr
 assert_eq of [_text_fit_draw of ["AF=01B0\t", 45, 1], "AF=01B0", "fit draw drops a tab that crosses the width"]
 assert_eq of [_text_fit_draw of ["AF=01B0\t", 48, 1], "AF=01B0\t", "fit draw keeps a tab inside the width"]
 assert_eq of [_text_fit_draw of ["AF=01B0\t  ", 45, 1], "AF=01B0", "fit draw drops a run of spaces after a tab with the tab"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t ", 48, 1], "AF=01B0", "fit draw drops a run holding a tab when its space crosses the width, the fitting tab too"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t\t", 48, 1], "AF=01B0", "fit draw drops the whole trailing run, not only the part that crosses the width"]
 assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
 assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
 assert_eq of [_text_ellipsize of ["€€€€", 30, 1], "...", "ellipsize drops a 3-byte character whole, not one byte of it"]
@@ -4308,6 +4373,8 @@ assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text keeps a value whole and does not draw a CRLF line end across w"]
 coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 48, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a CRLF line end whole: the CR that fits w with the LF that crosses it"]
+coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 48, "AF=01B0" + (chr of 194) + (chr of 160), [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a no-break space across w whole, never half of it"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0  \t", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a trailing run with a tab in it across w"]
@@ -4315,8 +4382,10 @@ assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0  \t", [11, 22, 33], 1
 # (W advances 9px) the same call keeps fewer glyphs than len*6 would.
 _proportional_metrics is 1
 assert_eq of [_text_ellipsize of ["WWWW x", 35, 1], "W...", "ellipsize measures proportional glyph widths"]
+assert_eq of [_text_ellipsize of ["x W yyyy", 37, 1], "x...", "ellipsize measures whole-word prefixes: x W... is 39px with a 9px W"]
 _proportional_metrics is 0
 assert_eq of [_text_ellipsize of ["WWWW x", 35, 1], "WW...", "ellipsize under bitmap metrics keeps one more glyph"]
+assert_eq of [_text_ellipsize of ["x W yyyy", 37, 1], "x W...", "ellipsize under bitmap metrics keeps the whole-word prefix x W (36px)"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_focus_ring of [10, 20, 30, 40, 0]) == null and (len of _gfx_log) == coverage_draw_start + 4 and (str of _gfx_log[coverage_draw_start]) == (str of ["rect", [8, 18, 34, 2, _theme.focus_ring[0], _theme.focus_ring[1], _theme.focus_ring[2]]]), "focus ring extends outside box"]
 coverage_draw_start is len of _gfx_log

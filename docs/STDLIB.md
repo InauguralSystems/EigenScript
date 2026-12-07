@@ -856,6 +856,8 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   than the label's OWN box (an app-owned box, or one a dock stamped)
   wraps at spaces into the lines the box height holds, and the last line
   ends in `...` when non-whitespace text remains and the ellipsis fits.
+  A box too narrow for `...` where a line needs it draws none of the
+  text, rather than the words around the part it cannot show.
   Trailing whitespace (ASCII space, tab, LF, VT, FF and CR, and the
   no-break space U+00A0, so a tab or a CRLF line end too) does not count
   toward fit, so it never cuts a value. Fitting text is drawn unchanged,
@@ -1949,7 +1951,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `badge(id, x, y, text, color)` | Creates a colored badge padded around measured text. |
 | `progress_bar(id, x, y, w, value)` | Creates a 12-pixel-high bar with fill width equal to the floored fraction times width. |
 | `_label_measure(widget)` | Internal measurement hook updates width and height from current text and scale. |
-| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits; fit ignores trailing whitespace, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
+| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it; fit ignores trailing whitespace, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
 | `_render_separator(widget, ax, ay)` | Internal renderer emits the widget's line bounds and color. |
 | `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines. |
 | `_render_color_dot(widget, ax, ay)` | Internal renderer centers a circle using half the widget dimensions. |
@@ -2125,12 +2127,12 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `dock_set_collapsed(dk, p, v)` | Sets collapse state silently; layout later updates visibility. |
 | `_dock_title_h()` | Internal: Returns the theme label-scale title text height plus six pixels of padding (#1683). |
 | `_dock_origin(dk)` | Internal: Uses cached absolute origin when available, otherwise local coordinates. |
-| `dock_view(dk)` | Returns absolute region, title, body, handle and center geometry. |
+| `dock_view(dk)` | Returns absolute region, title, body, handle and center geometry; a title bar that does not fit whole inside its region has a null rect and is neither drawn nor hit (#1683). |
 | `_layout_dock(dk)` | Internal: Stamps panel-hosted bounds, final over the panel widget's own remeasure, and hides collapsed panel bodies. |
-| `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles using `_text_ellipsize` for overflow (a bar with no room for the ellipsis beside the collapse marker shows the marker alone, and one narrower than the marker shows no title text), clipped hosted content, handles and borders. |
+| `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles using `_text_ellipsize` for overflow (a bar with no room for the ellipsis beside the collapse marker shows the marker alone, and one narrower than the marker shows no title text; a bar with no room in its region is not drawn), clipped hosted content, handles and borders. |
 | `_dock_in(r, mx, my)` | Internal: Checks a finite rectangle, returning false for null. |
 | `_dock_in_handle(r, mx, my, horiz)` | Internal: Checks thin handle bounds with axis-specific three-pixel hit slop. |
-| `_hit_test_dock(widget, ax, ay, mx, my)` | Internal: Routes handles/titles to the dock and bodies to hosted widgets. |
+| `_hit_test_dock(widget, ax, ay, mx, my)` | Internal: Routes handles/titles to the dock and bodies to hosted widgets; a title with a null rect is not hit. |
 | `_mousedown_dock(hit, root, mx, my, ev)` | Internal: Claims a region drag or toggles a title, honoring interactive state. |
 | `_drag_dock(w, ev)` | Internal: Resizes the held region with minimum-region and minimum-center constraints. |
 | `_clear_pressed_dock(widget)` | Internal: Clears the active drag region. |
@@ -2278,9 +2280,9 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: truncate text to measured available width before emitting the text primitive; text that fits without its trailing whitespace is drawn whole through `_text_fit_draw` instead. |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded (ASCII space, tab, LF, VT, FF and CR, and the no-break space U+00A0 as the UTF-8 pair C2 A0); leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
-| `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or only spaces cross `w` (a space draws no ink, so padding is kept), else the text without its trailing whitespace run, since a tab, CR, LF, VT, FF or no-break space can draw ink (`?` in the bitmap font) (#1683). |
+| `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since a tab, CR, LF, VT, FF or no-break space can draw ink (`?` in the bitmap font) (#1683). |
 | `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing whitespace and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then after whole characters: only prefixes ending on a UTF-8 character boundary are measured and kept, never one inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |
-| `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing whitespace fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when non-whitespace text remains; a too-wide word gets its own ellipsized line (#1683). |
+| `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing whitespace fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when non-whitespace text remains; a too-wide word gets its own ellipsized line; when a line needs the ellipsis and `w` is narrower than `...`, it returns no lines, so no part of the text is drawn as the whole (#1683). |
 | `_find_scrollable_at(widget, ox, oy, mx, my)` | Internal: find the deepest visible registered scroll target containing the pointer. |
 | `_find_visible_dialog(widget)` | Internal: recursively locate the first visible dialog in a widget tree. |
 | `_focus_next(root, reverse)` | Internal: rebuild the visible focus order and move forward or backward with wraparound. |

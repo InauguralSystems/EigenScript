@@ -54,10 +54,11 @@ define _text_fit_width(text, scale) as:
     return text_width of [(substr of [text, 0, (_text_fit_end of text)]), scale]
 
 # The string to draw for text that fits w without its trailing whitespace.
-# It is the text unchanged when it fits whole, or when only spaces cross w:
-# a space draws no ink, so padding is kept. Any other whitespace can draw
-# ink (the bitmap font draws a tab, CR or no-break space as "?"), so a
-# trailing run holding one is not drawn when it would cross w.
+# It is the text unchanged when it fits whole, or when its trailing
+# whitespace run is spaces only: a space draws no ink, so padding is kept.
+# Any other whitespace can draw ink (the bitmap font draws a tab, CR or
+# no-break space as "?"), so when the text does not fit whole and its
+# trailing run holds one, the whole run is not drawn, even a part inside w.
 define _text_fit_draw(text, w, scale) as:
     if (text_width of [text, scale]) <= w:
         return text
@@ -214,6 +215,9 @@ define _text_ellipsize(text, w, scale) as:
 # when the text needs more, the last line is the rest of the text,
 # ellipsized only if non-whitespace text remains. A fitting remainder on the
 # last allowed line keeps its padding. A word wider than w alone takes its own ellipsized line.
+# A line that needs the ellipsis where even "..." does not fit (w narrower
+# than "...") can be neither drawn nor marked, so the wrap gives no lines:
+# drawing the lines around it would show part of the text as the whole.
 define _text_wrap(text, w, scale, max_lines) as:
     local words is split of [text, " "]
     local n is len of words
@@ -231,7 +235,10 @@ define _text_wrap(text, w, scale, max_lines) as:
         if i >= n:
             break
         if (len of lines) >= max_lines - 1:
-            append of [lines, (_text_ellipsize of [(substr of [text, pos, (len of text) - pos]), w, scale])]
+            local last is _text_ellipsize of [(substr of [text, pos, (len of text) - pos]), w, scale]
+            if last == "":
+                return []
+            append of [lines, last]
             return lines
         local cur is words[i]
         pos is pos + (len of cur) + 1
@@ -242,7 +249,10 @@ define _text_wrap(text, w, scale, max_lines) as:
             i is i + 1
         loop while (len of cur) > 0 and (ends_with of [cur, " "]):
             cur is substr of [cur, 0, (len of cur) - 1]
-        append of [lines, (_text_ellipsize of [cur, w, scale])]
+        local line is _text_ellipsize of [cur, w, scale]
+        if line == "":
+            return []
+        append of [lines, line]
     return lines
 
 # ---- Focus ring ----
