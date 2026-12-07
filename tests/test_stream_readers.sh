@@ -7,8 +7,9 @@ BIN=${EIGS_BIN:-../src/eigenscript}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+FAILURES=0
 pass() { echo "  PASS: $1"; }
-fail() { echo "  FAIL: $1"; }
+fail() { echo "  FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 
 cat >"$TMP/text.eigs" <<'EOF'
 s is read_text of "/dev/stdin"
@@ -111,3 +112,7 @@ for bad in nan inf -inf; do
     fi
 done
 [ "$boundary" = 1 ] && pass 'IEEE tape words are refused by the reader-size and random consumer domains' || fail "non-finite tape number crossed a consumer boundary:$boundary_detail"
+# [42a] gates on this script's exit status and pins its output as a golden
+# transcript (#1298): a failed check must make the exit status nonzero, or
+# --bless would record its FAIL: line as expected output.
+[ "$FAILURES" -eq 0 ]

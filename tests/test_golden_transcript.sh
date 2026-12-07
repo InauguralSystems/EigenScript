@@ -18,6 +18,8 @@
 #   [zzt3] golden_begin without golden_end in the run's last section.
 #   [zzt4] output written to the step files after the last golden_add.
 #   [zzt5] a normalizer (awk) that writes its output and then fails.
+#   [zzt6] a command that reports a failed check (FAIL:) and exits 0, under
+#          a golden that records the same line.
 # Usage: bash tests/test_golden_transcript.sh --selftest (tools/selftests.txt).
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u
@@ -116,6 +118,16 @@ unset -f awk
 echo ""
 FRAG
             ;;
+        zzt6) cat > "$T/tests/sections/zzt6-golden-fail-marker.sh" <<'FRAG'
+echo "[zzt6] golden plant: a command reports a failed check and exits 0 (#1298)"
+golden_begin
+{ echo "  PASS: a check that passed"; echo "  FAIL: a check that failed"; } > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT6_RC=$?
+golden_add "fail-marker plant"
+check "fail-marker plant exit status" "$ZZT6_RC" "0"
+golden_end
+echo ""
+FRAG
+            ;;
         esac
     done
 }
@@ -124,6 +136,8 @@ printf '## plant output\na warning on stderr\n' > "$G/zzt1.stderr"
 for z in zzt2 zzt3; do printf '## open plant\nopen plant\n' > "$G/$z.stdout"; printf '## open plant\n' > "$G/$z.stderr"; done
 printf '## recorded plant\nrecorded\n' > "$G/zzt4.stdout"; printf '## recorded plant\n' > "$G/zzt4.stderr"
 printf '## normalizer plant\nnormalized\n' > "$G/zzt5.stdout"; printf '## normalizer plant\n' > "$G/zzt5.stderr"
+printf '## fail-marker plant\n  PASS: a check that passed\n  FAIL: a check that failed\n' > "$G/zzt6.stdout"
+printf '## fail-marker plant\n' > "$G/zzt6.stderr"
 
 # 1. A transcript matches its golden. Without golden support in the runner
 # nothing below can be measured, so the rest is not run.
@@ -209,7 +223,22 @@ else
 fi
 rm -rf "$TMPDIR"/eigs-golden.*
 
-# 8-11. The runner's one argument is --bless <label>; usage errors are
+# 8. A failed check in a command's own output fails its section although the
+# command exited 0 and its golden records the same line (a golden written by
+# hand, or copied from the kept actual file): the diff alone would pass it.
+plant zzt6
+run_full
+if [ "$RC" -eq 1 ] && grep -qF '  FAIL: golden transcript: [zzt6] stdout records 1 failed check(s)' <<< "$OUT" \
+   && grep -qxF '    3:  FAIL: a check that failed' <<< "$OUT" \
+   && grep -qxF '  PASS: [zzt6] stdout matches tests/golden/zzt6.stdout' <<< "$OUT" \
+   && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$OUT"; then
+    ok "a transcript that records a failed check fails although it matches its golden"
+else
+    bad "a recorded failed check was not a failure (rc=$RC)" "$OUT"
+fi
+rm -rf "$TMPDIR"/eigs-golden.*
+
+# 9-12. The runner's one argument is --bless <label>; usage errors are
 # refused before anything runs.
 plant zzt1
 usage_refused() {   # usage_refused <what> <args...>

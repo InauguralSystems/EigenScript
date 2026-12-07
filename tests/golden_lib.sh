@@ -37,6 +37,12 @@
 #                  golden_temp_root is written as <tmp>.
 # PASS/FAIL/SKIP text in a command's own output is kept.
 #
+# A failed check is never expected output: a transcript line that starts with
+# FAIL: (after indentation), the suite's failed-check marker, is a counted
+# FAIL in either mode, so --bless writes no candidate for it and a golden
+# that records one still fails. A converted command reports a failed check
+# through its exit status as well; the section's exit-status row is the gate.
+#
 # Variant key: `golden_begin --by-variant` appends the binary's hosted
 # variant, release or server (whether it carries the HTTP extension), to the
 # key, for a section whose output differs between them.
@@ -46,9 +52,10 @@
 # where golden_end writes candidates instead of comparing them (not counted),
 # and renames the two candidates over tests/golden/<key>.{stdout,stderr}
 # only when the run exited 0, the section executed at least one assertion of
-# its own, the binary is the one the run started with, and the run changed no
-# file in tests/golden/. Otherwise it refuses and writes nothing; if the
-# second rename fails, the first target is put back from a kept copy.
+# its own, the transcript records no failed check, the binary is the one the
+# run started with, and the run changed no file in tests/golden/. Otherwise
+# it refuses and writes nothing; if the second rename fails, the first target
+# is put back from a kept copy.
 
 # A label the planner can select (no whitespace: EIGS_SUITE_SECTIONS is a
 # space-separated list) made of the characters labels use today.
@@ -156,7 +163,7 @@ golden_normalize() {
 }
 
 golden_end() {
-    local stream actual golden keep=0 drc label broken=0 nrc norm_stdout=0 norm_stderr=0
+    local stream actual golden keep=0 drc label broken=0 nrc norm_stdout=0 norm_stderr=0 marks mrc
     [ -n "${GOLDEN_LABEL:-}" ] || { golden_row_fail "golden_end without golden_begin"; return 1; }
     label=$GOLDEN_LABEL
     if [ "$GOLDEN_STEPS" -eq 0 ]; then
@@ -175,6 +182,25 @@ golden_end() {
         golden_normalize "$GOLDEN_WORK/transcript.$stream" > "$GOLDEN_WORK/$GOLDEN_KEY.$stream"; nrc=$?
         if [ "$nrc" -ne 0 ]; then
             if [ "$stream" = stdout ]; then norm_stdout=$nrc; else norm_stderr=$nrc; fi
+            broken=1
+        fi
+    done
+    # A failed check a command reports in its own output is a failed check,
+    # whatever its exit status: a child that prints FAIL: and exits 0 was
+    # blessed as expected output, and a golden that records the line compares
+    # equal. The marker is the suite's (a line that starts FAIL:, after
+    # indentation); no converted section expects one.
+    for stream in stdout stderr; do
+        if [ "$stream" = stdout ]; then nrc=$norm_stdout; else nrc=$norm_stderr; fi
+        [ "$nrc" -eq 0 ] || continue
+        marks=$(grep -n -E '^[[:space:]]*FAIL:' "$GOLDEN_WORK/$GOLDEN_KEY.$stream"); mrc=$?
+        if [ "$mrc" -eq 0 ]; then
+            golden_row_fail "[$label] $stream records $(wc -l <<< "$marks" | tr -d ' ') failed check(s), so it cannot be expected output" \
+                "(transcript lines that start FAIL:; a command reports a failed check through its exit status too):"
+            sed 's/^/    /' <<< "$marks"
+            broken=1
+        elif [ "$mrc" -ne 1 ]; then
+            golden_row_fail "[$label] $stream could not be scanned for failed checks (grep rc=$mrc)"
             broken=1
         fi
     done
@@ -354,7 +380,7 @@ golden_bless() {
     if [ "$n" != 2 ] || [ "$(cat "$work/manifest")" != "$f.stdout
 $f.stderr" ]; then
         why="$why
-    section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, or it closed two)"
+    section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, it closed two, or golden_end wrote no candidate: see its FAIL above)"
     else
         case "$f" in
             "$key"|"$key".release|"$key".server) key=$f ;;

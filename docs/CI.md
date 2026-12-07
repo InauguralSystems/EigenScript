@@ -513,6 +513,13 @@ and SKIP text in a command's own output is kept. A section whose output
 differs between the hosted variants uses `golden_begin --by-variant`, which
 keys its files `<key>.release` or `<key>.server`.
 
+A failed check is never expected output. A transcript line that starts with
+`FAIL:` (after indentation), the suite's failed-check marker, is a counted
+FAIL in either mode, so `--bless` writes no candidate for it and a golden file
+that records one still fails. A converted child script must also exit nonzero
+when any of its checks fails, because the section's row for that command is
+its exit status.
+
 A transcript must not compare less than the section ran, so each of these is
 a counted FAIL in its section: a transcript `golden_begin` opened that
 `golden_end` never closed (the section close checks it, and the epilogue
@@ -533,8 +540,9 @@ git diff -- tests/golden/
 `tools/section_plan.sh --chunks` (an unknown, ambiguous or malformed label is
 refused), and runs that section through the planner. It replaces only that
 section's two files, by rename, and only when the run exited 0, the section
-executed at least one assertion of its own, `src/eigenscript` is the binary
-the run started with, and the run itself changed no file in `tests/golden/`.
+executed at least one assertion of its own, its transcript records no failed
+check, `src/eigenscript` is the binary the run started with, and the run
+itself changed no file in `tests/golden/`.
 Otherwise it refuses and writes nothing; if the second rename fails, the file
 the first one replaced is put back. Two `tools/selftests.txt` rows run the
 real runner over planted sections to check these rules:

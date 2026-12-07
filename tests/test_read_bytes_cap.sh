@@ -12,6 +12,7 @@
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN="$(cd "$TESTS_DIR/.." && pwd)/src/eigenscript"
+FAILURES=0
 
 TMPDIR=$(mktemp -d /tmp/eigs_rbc_XXXXXX)
 trap 'rm -rf "$TMPDIR"' EXIT
@@ -30,12 +31,12 @@ run_case() {
     local out rc
     out=$("$BIN" "$f" 2>&1); rc=$?
     if [ $rc -eq 139 ] || [ $rc -eq 134 ]; then
-        echo "  FAIL: $name (crash rc=$rc)"
+        echo "  FAIL: $name (crash rc=$rc)"; FAILURES=$((FAILURES + 1))
         echo "$out" | tail -2
     elif echo "$out" | grep -qF "$want"; then
         echo "  PASS: $name (rc=$rc)"
     else
-        echo "  FAIL: $name (missing '$want', rc=$rc)"
+        echo "  FAIL: $name (missing '$want', rc=$rc)"; FAILURES=$((FAILURES + 1))
         echo "$out" | tail -2
     fi
 }
@@ -133,7 +134,11 @@ REP=$(EIGS_REPLAY="$TAPE" "$BIN" "$PROG" 2>&1)
 if [ "$REC" = "$REP" ] && echo "$REC" | grep -q "^io|"; then
     echo "  PASS: over-cap raise replays byte-identical from the tape"
 else
-    echo "  FAIL: over-cap replay diverged"
+    echo "  FAIL: over-cap replay diverged"; FAILURES=$((FAILURES + 1))
     echo "    rec='$REC'"
     echo "    rep='$REP'"
 fi
+# [42a] gates on this script's exit status and pins its output as a golden
+# transcript (#1298): a failed check must make the exit status nonzero, or
+# --bless would record its FAIL: line as expected output.
+[ "$FAILURES" -eq 0 ]

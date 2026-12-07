@@ -22,8 +22,14 @@
 #          before it renames anything.
 #   [zzga] a stderr target that cannot be replaced: the stdout target the
 #          first rename replaced must be put back.
+#   [zzgb] a child script that reports a failed check (FAIL:) and still
+#          exits 0: bless must refuse to record the failure as expected.
+# Two cases use the real [42a] instead of a plant: one failed check planted
+# in one of its children must make --bless 42a refuse, and every converted
+# step that runs a child script must exit nonzero when one of its checks fails.
 # The scratch tree has its own copy of src/eigenscript, so [zzg6] changes the
-# copy and never the build.
+# copy and never the build. docs/ is linked into it because the planner runs
+# [42a/47] with [42a], and that section reads docs/TRACE.md.
 # Usage: bash tests/test_golden_bless.sh --selftest (tools/selftests.txt).
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u
@@ -43,7 +49,7 @@ bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); printf '%s\n' "${2:-}" | sed 's/^
 
 T="$WORK/tree"
 mkdir -p "$T/src" && cp -R "$ROOT/tests" "$ROOT/tools" "$T/" && cp -R "$ROOT/.github" "$T/.github" \
-    && ln -s "$ROOT/lib" "$T/lib" && cp "$ROOT/src/eigenscript" "$T/src/eigenscript" \
+    && ln -s "$ROOT/lib" "$T/lib" && ln -s "$ROOT/docs" "$T/docs" && cp "$ROOT/src/eigenscript" "$T/src/eigenscript" \
     || { echo "INSTRUMENT ERROR: cannot build scratch tree"; exit 2; }
 unset EIGS_TREE_LOCK_HELD EIGS_PLAN_ACTIVE EIGS_SUITE_SHARD EIGS_SUITE_CHANGED EIGS_SUITE_SECTIONS \
       EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL
@@ -144,6 +150,22 @@ check "rollback plant exit status" "$ZZGA_RC" "0"
 golden_end
 echo ""
 FRAG
+cat > "$T/tests/test_golden_zzgb_1298.sh" <<'KID'
+#!/bin/bash
+# A child that reports a failed check and still exits 0 (#1298).
+echo "  PASS: a check that passed"
+echo "  FAIL: a check that failed"
+echo ""
+KID
+cat > "$T/tests/sections/zzgb-golden-fail-marker.sh" <<'FRAG'
+echo "[zzgb] golden plant: a child reports a failed check and exits 0 (#1298)"
+golden_begin
+bash "$TESTS_DIR/test_golden_zzgb_1298.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGB_RC=$?
+golden_add "test_golden_zzgb_1298.sh"
+check "test_golden_zzgb_1298.sh exit status" "$ZZGB_RC" "0"
+golden_end
+echo ""
+FRAG
 printf '## plant output\nline one\nline two\nscratch: <tmp>/file\n  PASS: the program'"'"'s own text\n' > "$G/zzg1.stdout"
 printf '## plant output\na warning on stderr\n' > "$G/zzg1.stderr"
 
@@ -227,7 +249,7 @@ else
 $out2"
 fi
 
-# 8-12. Bless refuses after a run it cannot trust, and writes nothing.
+# 8-13. Bless refuses after a run it cannot trust, and writes nothing.
 before=$(snapshot)
 refused() {   # refused <label> <what> <reason text>
     out=$(runner --bless "$1"); rc=$?
@@ -242,14 +264,15 @@ refused zzg4 "the section executed no assertion of its own" "executed no asserti
 refused zzg5 "the section skipped and wrote no transcript" "wrote no golden transcript"
 refused zzg6 "the binary changed during the run" "binary-fingerprint guard"
 refused zzg8 "the normalizer died part-way; no truncated candidate" "could not be normalized"
+refused zzgb "a child reported a failed check and exited 0" "[zzgb] stdout records 1 failed check(s)"
 after=$(snapshot)
 if [ "$before" = "$after" ]; then
-    ok "the five refusals left every golden file byte-identical"
+    ok "the six refusals left every golden file byte-identical"
 else
     bad "a refused bless changed the golden directory" "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
 fi
 
-# 14. The section run itself wrote into tests/golden/: refused before any
+# 15. The section run itself wrote into tests/golden/: refused before any
 # rename, so the section's own two files are not written.
 out=$(runner --bless zzg9); rc=$?
 if [ "$rc" -eq 1 ] && grep -qF 'tests/golden/ changed during the section run, and only --bless may write it: zzg9.note' <<< "$out" \
@@ -261,7 +284,7 @@ else
 fi
 rm -f "$G/zzg9.note" "$G/zzg9.stdout" "$G/zzg9.stderr"
 
-# 15. The second rename fails (its target is a directory): the first target
+# 16. The second rename fails (its target is a directory): the first target
 # is put back byte for byte.
 printf 'old stdout\n' > "$G/zzga.stdout"
 mkdir -p "$G/zzga.stderr/zzga.stderr"
@@ -273,6 +296,71 @@ else
     bad "a failed second rename (rc=$rc, zzga.stdout now: '$(cat "$G/zzga.stdout" 2>&1)')" "$out"
 fi
 rm -rf "$G/zzga.stdout" "$G/zzga.stderr"
+
+# 17. The review finding's own shape, in the real [42a]: one failed check in
+# one child. The child exits nonzero and its FAIL: line is a failed check, so
+# --bless 42a is refused and tests/golden/42a.* stay byte-identical. Before,
+# the child exited 0 and the bless recorded the FAIL: line as expected output.
+kid="$T/tests/test_builtin_overflow.sh"
+sed 's/"bXnXnX"$/"bXnXnY"/' "$ROOT/tests/test_builtin_overflow.sh" > "$kid"
+if cmp -s "$kid" "$ROOT/tests/test_builtin_overflow.sh"; then
+    bad "the planted failed check did not land in tests/test_builtin_overflow.sh (its expected value moved?)"
+else
+    before=$(snapshot)
+    out=$(runner --bless 42a); rc=$?
+    after=$(snapshot)
+    if [ "$rc" -eq 1 ] && grep -qF "  FAIL: test_builtin_overflow.sh exit status (got '1', expected '0')" <<< "$out" \
+       && grep -qF '[42a] stdout records' <<< "$out" && grep -qF 'BLESS [42a]: refused, nothing written' <<< "$out" \
+       && [ "$before" = "$after" ] && [ -z "$(leftovers)" ]; then
+        ok "--bless 42a is refused when one check of one [42a] child fails; tests/golden/42a.* unchanged"
+    else
+        bad "--bless 42a with a failed child check (rc=$rc)" "$out
+$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
+    fi
+fi
+cp "$ROOT/tests/test_builtin_overflow.sh" "$kid"
+
+# 18. Every converted step that runs a child script reports a failed check
+# through its exit status, so its exit-status row is a gate. Each child runs
+# against a binary whose first invocation crashes (one failed check) and whose
+# later ones are the real binary; it must print a FAIL: line and exit nonzero.
+# The population is every `bash "$TESTS_DIR/NAME.sh" > "$GOLDEN_STEP_OUT"`
+# step in the runner and its fragments; converting another child changes
+# KIDS_DECLARED, which is the review.
+KIDS_DECLARED=8
+K="$WORK/kids"
+mkdir -p "$K/src" "$K/tests" || { echo "INSTRUMENT ERROR: cannot make $K"; exit 2; }
+cat > "$K/src/eigenscript" <<EOF
+#!/bin/sh
+# The first invocation after a reset crashes; every later one is the binary.
+mkdir "$K/first-call" 2>/dev/null && exit 139
+exec "$T/src/eigenscript" "\$@"
+EOF
+chmod +x "$K/src/eigenscript" || { echo "INSTRUMENT ERROR: cannot make the crash-once binary"; exit 2; }
+kids=$(awk 'index($0, "> \"$GOLDEN_STEP_OUT\"") && match($0, /bash "[$]TESTS_DIR\/[A-Za-z0-9_.-]+[.]sh"/) {
+        print substr($0, RSTART + 17, RLENGTH - 18) }' "$ROOT/tests/run_all_tests.sh" "$ROOT/tests/sections/"*.sh); arc=$?
+kids=$(printf '%s\n' "$kids" | LC_ALL=C sort -u | sed '/^$/d')
+found=$(printf '%s\n' "$kids" | sed '/^$/d' | wc -l | tr -d ' ')
+offenders=
+for kid in $kids; do
+    if ! cp "$ROOT/tests/$kid" "$K/tests/$kid"; then offenders="$offenders
+$kid: cannot be copied"; continue; fi
+    rm -rf "$K/first-call"
+    kout=$(cd "$K/src" && unset EIGS EIGS_BIN && $EIGS_TMO bash "$K/tests/$kid" 2>&1); krc=$?
+    nfail=$(grep -c -E '^[[:space:]]*FAIL:' <<< "$kout")
+    if [ ! -d "$K/first-call" ] || [ "$nfail" -eq 0 ]; then
+        offenders="$offenders
+$kid: the planted crash was not a failed check (binary called: $([ -d "$K/first-call" ] && echo yes || echo no), FAIL: lines: $nfail, rc=$krc)"
+    elif [ "$krc" -eq 0 ]; then
+        offenders="$offenders
+$kid: reported $nfail failed check(s) and exited 0"
+    fi
+done
+if [ "$arc" -eq 0 ] && [ "$found" -eq "$KIDS_DECLARED" ] && [ -z "$offenders" ]; then
+    ok "all $found converted child scripts exit nonzero when one of their checks fails"
+else
+    bad "converted child scripts (awk rc=$arc, found $found, declared $KIDS_DECLARED)" "$kids$offenders"
+fi
 
 echo "1298 selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
