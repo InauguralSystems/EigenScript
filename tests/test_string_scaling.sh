@@ -31,7 +31,7 @@
 # string of 20,000 and of 160,000 characters, in both execution tiers, and
 # fails when the per-call cost grows with the length: an O(1) `len of` reads
 # 1.00, and reverting `builtin_len`'s `val_str_len(arg)` to
-# `strlen(arg->data.strv.ptr)` reads 3.8. It runs in the `bench` merge-queue
+# `strlen(arg->data.strv.ptr)` has read 3.8-4.9 (machine-dependent). It runs in the `bench` merge-queue
 # job on the release binary only, because EIGS_STR_LEN_CHECK (asan, valgrind,
 # poison) makes `len of` O(n) BY DESIGN. Here `len of` stays out of the timed
 # loop on purpose: in the loop condition it caught that reversion (3.68 /

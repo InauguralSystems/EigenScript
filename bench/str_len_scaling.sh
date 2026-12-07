@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# str_len_scaling.sh -- `len of` a STRING must cost the same per call however
-# long the string is: O(1), read from the cached length #1183 added (#1192).
+# str_len_scaling.sh -- `len of` a STRING must not cost more per call as the
+# string grows: O(1), read from the cached length #1183 added (#1192).
 #
 #   EIGENSCRIPT=src/eigenscript bash bench/str_len_scaling.sh   # the gate
 #   bash bench/str_len_scaling.sh --selftest                     # prove it can fail
@@ -17,14 +17,15 @@
 # (Ir(K2) - Ir(K1)) / (K2 - K1) is the cost of ONE loop iteration at that
 # length: start-up, the string's construction and the JIT's compile are the
 # same in both runs and cancel. That is taken at N1 and at N2 = 8 x N1, and the
-# verdict is their ratio, per execution tier. Measured on this tree: the
-# `make` release build reads exactly 1.0000 in both tiers (2287.00 Ir per
-# iteration at both lengths with the JIT off, 2258.00 with it on), and so does
-# the `./build.sh` binary the bench job measures (2221.00 and 2200.00); the
-# #1192 mutation -- `builtin_len` returning
-# `make_int(strlen(arg->data.strv.ptr))` instead of
-# `make_int(val_str_len(arg))` -- reads 3.81 (JIT off) and 3.83 (JIT on) on
-# the first, 3.85 and 3.87 on the second.
+# verdict is their ratio, per execution tier. A healthy build reads exactly
+# 1.0000 in both tiers: the per-call Ir is the same to the instruction at both
+# lengths. The per-call Ir itself depends on the compiler and build recipe, so
+# no figure is pinned here; the bench job logs its own (run 47782575402 read
+# 2131.00 with the JIT off and 2112.00 with it on). The #1192 mutation --
+# `builtin_len` returning `make_int(strlen(arg->data.strv.ptr))` instead of
+# `make_int(val_str_len(arg))` -- has read between 3.8 and 4.9 on the builds
+# measured so far (two machines, `make` and `./build.sh`); its exact figure
+# also depends on the machine, and the gate needs only that it is above 1.10.
 #
 # WHY INSTRUCTIONS AND NOT A WALL CLOCK. The first attempt timed `len of` in
 # the indexing gate's loop (tests/test_string_scaling.sh) and could not stay:
@@ -56,8 +57,8 @@ VALGRIND="${VALGRIND:-valgrind}"
 
 # The verdict's bound on (per-call Ir at N2) / (per-call Ir at N1). An O(1)
 # operation reads 1.00 here -- measured 1.0000 exactly, both tiers -- and one
-# that touches every character reads up to N2/N1 = 8. The #1192 mutant reads
-# 3.81-3.87. 1.10 leaves 10% for a future change to the loop's own constant
+# that touches every character reads up to N2/N1 = 8. The #1192 mutant has read
+# 3.8-4.9 (machine-dependent). 1.10 leaves 10% for a future change to the loop's own constant
 # cost and still catches a scan 30x cheaper per character than strlen(3)
 # (1.16); the selftest pins it below 1.25 and plants a 1.15 reading that must
 # go red.
