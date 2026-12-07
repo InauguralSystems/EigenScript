@@ -188,7 +188,7 @@ int main(void) {
         else printf("2718\t%s\tREFUSE:%s\n",input,error_text);
     }
     g_has_error=0;
-    double origins[]={-12,-10.5,-10,-9.5,-3.5,3.5,5.5,9.5,10,10.5};
+    double origins[]={-13,-12,-10.5,-10,-9.5,-3.5,3.5,5.5,8.5,9.5,10,10.5};
     for(unsigned a=0;a<sizeof origins/sizeof *origins;a++)
     for(unsigned b=0;b<sizeof origins/sizeof *origins;b++) {
         double x=origins[a],y=origins[b]; EigsShape shape;
@@ -271,6 +271,8 @@ def main():
         if not args.base_control and base['site'] in ('2801', '2881') and base['input'] in (
                 'seconds=0.0005', 'seconds=0.0015'):
             want = str(int(want) + 1)
+        if not args.base_control and base['head'] != want:
+            raise ValueError(f"stored head column violates base policy: {base}")
         if head['base'] != want:
             failures += 1
             print(f"ROW {base['site']} {base['input']}: base={base['base']} "
