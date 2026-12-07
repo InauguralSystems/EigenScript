@@ -257,12 +257,17 @@ print of (thread_join of h)
 
 **A spawned closure, by contrast, SHARES the parent heap by reference.** A list
 or dict the closure captured is the *same object* the parent still holds. Two
-threads mutating it concurrently is a data race — and the race is yours to
-avoid, exactly as in C. The safe pattern is to *communicate* results (return
-them, or `send` them through a channel) rather than to mutate shared state. The
-unsafe pattern is an unsynchronized read-modify-write on a shared list from two
-workers. ThreadSanitizer can diagnose such races, but programs must not depend
-on a particular report from an undefined, scheduling-dependent race.
+threads mutating it concurrently, or one mutating it while another reads it, is
+a data race — and the race is yours to avoid, exactly as in C. Such a race is
+undefined and can crash the process, not merely lose an update (the measured
+`realloc(): invalid old size` and `double free or corruption` above). The
+runtime's `#607` lock serializes only a shared env's own binding storage; it
+never locks a list or dict the program shares. The safe pattern is to
+*communicate* results (return them, or `send` them through a channel) rather
+than to mutate shared state. The unsafe pattern is an unsynchronized
+read-modify-write on a shared list from two workers. ThreadSanitizer can
+diagnose such races, but programs must not depend on a particular report from
+an undefined, scheduling-dependent race.
 
 ### A key written by a worker outlives the worker (#1141)
 
