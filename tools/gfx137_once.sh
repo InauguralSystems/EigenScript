@@ -31,8 +31,10 @@ ALLOW="${GFX137_ALLOWLIST:-$ROOT/tests/gfx137_defer_allowlist.txt}"
 # early. The dev image (.devcontainer/Dockerfile: gcc, the ASan runtime, SDL2)
 # and the compiler guard wrappers (tools/cc-guard-bin/) are here because they
 # change the toolchain [137] builds with. lib/ui*.eigs is not here: no corpus
-# program loads or imports a module.
-INPUT_RE='^(src/ext_gfx[^/]*|\.devcontainer/Dockerfile|tools/cc-guard-bin/.*|tests/gfx_asan_corpus/.*|tests/test_asan_gfx\.sh|tests/lsan_classify\.sh|tests/test_gfx_timeout\.py|tools/werror_flags\.txt|tools/read_werror_flags\.sh|Makefile|tests/run_all_tests\.sh|tools/gfx137_once\.sh|tests/gfx137_defer_allowlist\.txt)$'
+# program loads or imports a module. tests/gfx_headless.sh is here because its
+# gfx_renderer_required decides whether a corpus run that opened no renderer
+# is a FAIL in a lane that sets EIGS_REQUIRE_GFX_RENDERER (#1609).
+INPUT_RE='^(src/ext_gfx[^/]*|\.devcontainer/Dockerfile|tools/cc-guard-bin/.*|tests/gfx_asan_corpus/.*|tests/test_asan_gfx\.sh|tests/gfx_headless\.sh|tests/lsan_classify\.sh|tests/test_gfx_timeout\.py|tools/werror_flags\.txt|tools/read_werror_flags\.sh|Makefile|tests/run_all_tests\.sh|tools/gfx137_once\.sh|tests/gfx137_defer_allowlist\.txt)$'
 
 # allow_rows -> "id|owner|reason" per entry; rc 1 (with the reason on stderr)
 # when the file is unreadable, empty, malformed, or has a duplicate id.

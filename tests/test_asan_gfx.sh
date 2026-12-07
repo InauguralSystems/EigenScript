@@ -341,6 +341,8 @@ if [ "$SDL_RC" -ne 0 ] || [ "$SDL_CLASS" -ne 2 ]; then
     exit 1
 fi
 if printf '%s\n' "$SDL_OUT" | grep -q '^sdl-present: true$'; then
+    # #1609: the runner's [137] keys on this exact line where the lane sets
+    # EIGS_REQUIRE_GFX_RENDERER (tests/test_gfx_renderer_required_1609.sh).
     ok "SDL2 real renderer opened under ASan"
 else
     # gfx_open reports the precise failing stage on stderr (dlopen, SDL_Init,
