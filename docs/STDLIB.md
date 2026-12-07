@@ -862,7 +862,8 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   Breaks fall between words, so a cut
   never shows a partial value as if it were whole; a word is cut only
   when no whole word fits beside the ellipsis, and it still ends in
-  `...`. Drawing is still clipped to the label's rect intersected with
+  `...`, cut at a character boundary (never inside a multi-byte UTF-8
+  sequence). Drawing is still clipped to the label's rect intersected with
   its ancestors', so an auto-sized label wider than its column crops at
   the column edge instead of drawing over the neighbouring chrome. To
   size deliberately rather than discover truncation in a screenshot,
@@ -2121,7 +2122,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_dock_origin(dk)` | Internal: Uses cached absolute origin when available, otherwise local coordinates. |
 | `dock_view(dk)` | Returns absolute region, title, body, handle and center geometry. |
 | `_layout_dock(dk)` | Internal: Stamps panel-hosted bounds, final over the panel widget's own remeasure, and hides collapsed panel bodies. |
-| `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles using `_text_ellipsize` for overflow, clipped hosted content, handles and borders. |
+| `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles using `_text_ellipsize` for overflow (a bar with no room for the ellipsis beside the collapse marker shows the marker alone), clipped hosted content, handles and borders. |
 | `_dock_in(r, mx, my)` | Internal: Checks a finite rectangle, returning false for null. |
 | `_dock_in_handle(r, mx, my, horiz)` | Internal: Checks thin handle bounds with axis-specific three-pixel hit slop. |
 | `_hit_test_dock(widget, ax, ay, mx, my)` | Internal: Routes handles/titles to the dock and bodies to hosted widgets. |
@@ -2271,7 +2272,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_rbox(x, y, w, h, rad, bg, border)` | Internal: draw an optional border and inset fill using the supplied corner radius. |
 | `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: truncate text to measured available width before emitting the text primitive; ignore trailing ASCII spaces for fit and preserve fitting text unchanged. |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing ASCII spaces excluded; leading and interior spaces still count. Layout and alignment continue to use exact `text_width`. |
-| `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing ASCII spaces and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and nothing is returned when the ellipsis itself does not fit (#1683). |
+| `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing ASCII spaces and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then at a UTF-8 character boundary, never inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |
 | `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing ASCII spaces fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when nonspace text remains; a too-wide word gets its own ellipsized line (#1683). |
 | `_find_scrollable_at(widget, ox, oy, mx, my)` | Internal: find the deepest visible registered scroll target containing the pointer. |
 | `_find_visible_dialog(widget)` | Internal: recursively locate the first visible dialog in a widget tree. |

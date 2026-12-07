@@ -2508,6 +2508,18 @@ pad1683.w is 108
 pad1683.h is text_height of pad1683.scale
 _record_widget_1683 of pad1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 108, pad1683.h]), ["  AF=01B0     "], "#1683 fitting padded label preserves its leading spaces too"]
+pad1683.w is 100
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 100, pad1683.h]), ["AF=01B0     "], "#1683 leading spaces count toward a label's fit: too wide with them, the line drops them and the value stays whole"]
+# substr counts bytes, so a cut word must still end on a character
+# boundary: "é" is two bytes, and half of one is not text.
+utf1683 is label of ["utf1683", 0, 0, "éééé"]
+utf1683.scale is 1
+utf1683.auto_size is false
+utf1683.w is 36
+utf1683.h is text_height of 1
+_record_widget_1683 of utf1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 36, utf1683.h]), ["é..."], "#1683 a cut non-ASCII label ends on a character boundary"]
 
 # At min_size (60px) no register fits beside the ellipsis, so each line
 # is a word cut short — still within the body, still marked.
@@ -2518,6 +2530,10 @@ _record_render_dock of [dk1683, 10, 10]
 rnt1683 is _texts_in_1683 of rn1683
 assert_true of [(len of rnt1683) > 0 and (_widest_1683 of rnt1683) <= 60, "#1683 at min_size every text primitive still fits the 60px body"]
 assert_eq of [_strings_1683 of rnt1683, ["AF...", "BC...", "DE...", "HL..."], "#1683 at min_size each too-wide register is cut and marked"]
+# The title bar is as narrow: at the theme scale not even "..." fits
+# beside the "- " marker, so the marker shows alone. No unmarked part of
+# the title is drawn (main drew "- regist" at scale 1).
+assert_eq of [_strings_1683 of (_texts_in_1683 of (dock_view of dk1683).panels.west[0].title), ["- "], "#1683 at min_size a title with no room for the ellipsis shows only its marker"]
 dk1683.west_w is 200
 _layout of [dk1683, 0, 0]
 
@@ -4177,6 +4193,10 @@ assert_eq of [_text_ellipsize of [" ab  cd   ", 42, 1], " ab  cd   ", "ellipsize
 assert_eq of [_text_ellipsize of ["ab cd ef   ", 36, 1], "ab...", "ellipsize still marks remaining nonspace text after a word boundary"]
 assert_eq of [_text_ellipsize of ["    ", 0, 1], "    ", "ellipsize needs no ellipsis for padding alone"]
 assert_eq of [_text_wrap of ["AF=01B0 BC=0013   ", 96, 2, 2], ["AF=01B0", "BC=0013   "], "wrap last line preserves a fitting value and its trailing spaces"]
+assert_eq of [_text_ellipsize of [" ab  cd   ", 41, 1], " ab...", "ellipsize counts leading spaces toward fit"]
+assert_eq of [_text_fit_width of ["ab\t", 1], 18, "fit width ignores trailing ASCII spaces only, not a trailing tab"]
+assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
+assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 2]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0     ", 11, 22, 33, 2]]), "clipped text preserves drawn padding when the value fits"]
 # Widths are measured, not counted: with proportional stub metrics

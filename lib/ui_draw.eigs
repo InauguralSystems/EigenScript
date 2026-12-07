@@ -136,7 +136,8 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
 
 # `text` unchanged if it fits without trailing spaces; otherwise its longest
 # whole-word prefix that fits with "..." appended, else its longest
-# character prefix with "...", else "" when even "..." does not fit.
+# character prefix with "..." (cut at a UTF-8 character boundary, never
+# inside a multi-byte sequence), else "" when even "..." does not fit.
 define _text_ellipsize(text, w, scale) as:
     if (_text_fit_width of [text, scale]) <= w:
         return text
@@ -161,6 +162,10 @@ define _text_ellipsize(text, w, scale) as:
         local n is 0
         loop while n < (len of text) and (text_width of [(substr of [text, 0, n + 1]) + "...", scale]) <= w:
             n is n + 1
+        # substr counts bytes: never end the prefix inside a UTF-8
+        # sequence, or gfx_text would get invalid text before the "...".
+        loop while n > 0 and n < (len of text) and (ord of (substr of [text, n, 1])) >= 128 and (ord of (substr of [text, n, 1])) < 192:
+            n is n - 1
         best is substr of [text, 0, n]
     return best + "..."
 
