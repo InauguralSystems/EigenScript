@@ -1,5 +1,8 @@
 #!/bin/bash
-# #1298: golden section transcripts and the runner's --bless <label> mode.
+# #1298: the runner's --bless <label> mode for golden section transcripts.
+# Normal-mode comparison and the runner's argument dispatch are the fast row,
+# tests/test_golden_transcript.sh; this one runs the planner (about two calls
+# per bless), so tools/selftests.txt keys it on the golden and planner files.
 #
 # The cases run the REAL runner over a scratch tree whose only fragments are
 # plants, so every run selects one planted section through the planner and
@@ -13,6 +16,12 @@
 #   [zzg5] a section that skips and writes no transcript: bless must refuse.
 #   [zzg6] a section that changes the binary mid-run: bless must refuse.
 #   [zzg7] one label printed by two chunks: bless must refuse it as ambiguous.
+#   [zzg8] a normalizer (awk) that dies part-way: bless must refuse, and
+#          write no truncated candidate.
+#   [zzg9] a section that writes into tests/golden/ itself: bless must refuse
+#          before it renames anything.
+#   [zzga] a stderr target that cannot be replaced: the stdout target the
+#          first rename replaced must be put back.
 # The scratch tree has its own copy of src/eigenscript, so [zzg6] changes the
 # copy and never the build.
 # Usage: bash tests/test_golden_bless.sh --selftest (tools/selftests.txt).
@@ -105,6 +114,36 @@ for z in a b; do
     printf 'echo "[zzg7] golden plant: one label, two chunks (#1298)"\ncheck "duplicate %s" "1" "1"\necho ""\n' "$z" \
         > "$T/tests/sections/zzg7$z-golden-duplicate.sh"
 done
+cat > "$T/tests/sections/zzg8-golden-awk.sh" <<'FRAG'
+echo "[zzg8] golden plant whose normalizer dies part-way (#1298)"
+golden_begin
+printf 'first line\nsecond line\n' > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZG8_RC=$?
+golden_add "normalizer plant"
+check "normalizer plant exit status" "$ZZG8_RC" "0"
+awk() { command awk "$@" | head -n 1; return 2; }
+golden_end
+unset -f awk
+echo ""
+FRAG
+cat > "$T/tests/sections/zzg9-golden-side-effect.sh" <<'FRAG'
+echo "[zzg9] golden plant that writes into tests/golden/ during its run (#1298)"
+golden_begin
+echo "side effect plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZG9_RC=$?
+golden_add "side effect plant"
+check "side effect plant exit status" "$ZZG9_RC" "0"
+golden_end
+echo "written by the section" > "$TESTS_DIR/golden/zzg9.note"
+echo ""
+FRAG
+cat > "$T/tests/sections/zzga-golden-rollback.sh" <<'FRAG'
+echo "[zzga] golden plant whose stderr target cannot be replaced (#1298)"
+golden_begin
+echo "new stdout" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGA_RC=$?
+golden_add "rollback plant"
+check "rollback plant exit status" "$ZZGA_RC" "0"
+golden_end
+echo ""
+FRAG
 printf '## plant output\nline one\nline two\nscratch: <tmp>/file\n  PASS: the program'"'"'s own text\n' > "$G/zzg1.stdout"
 printf '## plant output\na warning on stderr\n' > "$G/zzg1.stderr"
 
@@ -129,22 +168,7 @@ else
     exit 1
 fi
 
-# 2-5. Usage errors are refused before anything runs.
-usage_refused() {   # usage_refused <what> <args...>
-    local what="$1"; shift
-    out=$(runner "$@"); rc=$?
-    if [ "$rc" -eq 2 ] && ! grep -q 'RESULTS:' <<< "$out"; then
-        ok "$what is refused, rc 2, nothing run"
-    else
-        bad "$what was not refused (rc=$rc)" "$out"
-    fi
-}
-usage_refused "--bless without a label" --bless
-usage_refused "--bless with two labels" --bless zzg1 zzg2
-usage_refused "an unknown argument" --blessed zzg1
-usage_refused "a malformed label" --bless 'zz g1'
-
-# 6. An unknown label, validated against tools/section_plan.sh --chunks.
+# 2. An unknown label, validated against tools/section_plan.sh --chunks.
 out=$(runner --bless zz9); rc=$?
 if [ "$rc" -eq 2 ] && grep -qF 'no section is labelled [zz9]' <<< "$out" && ! grep -q 'RESULTS:' <<< "$out"; then
     ok "an unknown label is refused, rc 2, nothing run"
@@ -152,7 +176,7 @@ else
     bad "an unknown label was not refused (rc=$rc)" "$out"
 fi
 
-# 7. A label two chunks print is ambiguous.
+# 3. A label two chunks print is ambiguous.
 out=$(runner --bless zzg7); rc=$?
 if [ "$rc" -eq 2 ] && grep -qF 'ambiguous' <<< "$out" && ! grep -q 'RESULTS:' <<< "$out"; then
     ok "a label printed by two chunks is refused as ambiguous, rc 2, nothing run"
@@ -160,7 +184,7 @@ else
     bad "an ambiguous label was not refused (rc=$rc)" "$out"
 fi
 
-# 8. --bless is one section; another selection is refused, not combined.
+# 4. --bless is one section; another selection is refused, not combined.
 out=$(EIGS_SUITE_SECTIONS=zzg1 runner --bless zzg1); rc=$?
 if [ "$rc" -eq 2 ] && grep -qF 'EIGS_SUITE_SECTIONS' <<< "$out" && ! grep -q 'RESULTS:' <<< "$out"; then
     ok "--bless with EIGS_SUITE_SECTIONS set is refused, rc 2, nothing run"
@@ -168,21 +192,9 @@ else
     bad "--bless with EIGS_SUITE_SECTIONS set was not refused (rc=$rc)" "$out"
 fi
 
-# 9. A planted output change fails with a readable diff naming both files,
-# and the final tally is still printed.
+# 5. A planted output change (tests/test_golden_transcript.sh shows the red
+# run's diff): --bless rewrites that section's two files and nothing else.
 printf 'line one\nline 2\n' > "$T/tests/golden_plant_1298.txt"
-out=$(EIGS_SUITE_SECTIONS=zzg1 runner); rc=$?
-if [ "$rc" -eq 1 ] && grep -qxF '  FAIL: [zzg1] stdout differs from tests/golden/zzg1.stdout' <<< "$out" \
-   && grep -qxF '    -line two' <<< "$out" && grep -qxF '    +line 2' <<< "$out" \
-   && grep -qF "    expected: $G/zzg1.stdout" <<< "$out" && grep -qE '^    actual: +/' <<< "$out" \
-   && grep -qxF '  PASS: [zzg1] stderr matches tests/golden/zzg1.stderr' <<< "$out" \
-   && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$out"; then
-    ok "a planted output change fails: unified diff, both paths, the tally still printed"
-else
-    bad "a planted output change did not fail as specified (rc=$rc)" "$out"
-fi
-
-# 10. --bless rewrites that section's two files and nothing else.
 before=$(snapshot)
 out=$(runner --bless zzg1); rc=$?
 after=$(snapshot)
@@ -194,7 +206,7 @@ else
     bad "--bless zzg1 (rc=$rc) changed: '$changed' leftovers: '$(leftovers)'" "$out"
 fi
 
-# 11. After the bless the section is green again.
+# 6. After the bless the section is green again.
 out=$(EIGS_SUITE_SECTIONS=zzg1 runner); rc=$?
 if [ "$rc" -eq 0 ] && grep -qxF '  PASS: [zzg1] stdout matches tests/golden/zzg1.stdout' <<< "$out"; then
     ok "after --bless the planted change passes"
@@ -202,7 +214,7 @@ else
     bad "after --bless the section is still red (rc=$rc)" "$out"
 fi
 
-# 12. A variant-keyed transcript is written under the variant's key, then read.
+# 7. A variant-keyed transcript is written under the variant's key, then read.
 variant=release
 "$T/src/eigenscript" -e 'print of (http_route of ["GET", "/v", "v"])' >/dev/null 2>&1 && variant=server
 out=$(runner --bless zzg2); rc=$?
@@ -215,7 +227,7 @@ else
 $out2"
 fi
 
-# 13-16. Bless refuses after a run it cannot trust, and writes nothing.
+# 8-12. Bless refuses after a run it cannot trust, and writes nothing.
 before=$(snapshot)
 refused() {   # refused <label> <what> <reason text>
     out=$(runner --bless "$1"); rc=$?
@@ -229,12 +241,38 @@ refused zzg3 "the section's command exited nonzero" "the section run exited 1"
 refused zzg4 "the section executed no assertion of its own" "executed no assertion"
 refused zzg5 "the section skipped and wrote no transcript" "wrote no golden transcript"
 refused zzg6 "the binary changed during the run" "binary-fingerprint guard"
+refused zzg8 "the normalizer died part-way; no truncated candidate" "could not be normalized"
 after=$(snapshot)
 if [ "$before" = "$after" ]; then
-    ok "the four refusals left every golden file byte-identical"
+    ok "the five refusals left every golden file byte-identical"
 else
     bad "a refused bless changed the golden directory" "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
 fi
+
+# 14. The section run itself wrote into tests/golden/: refused before any
+# rename, so the section's own two files are not written.
+out=$(runner --bless zzg9); rc=$?
+if [ "$rc" -eq 1 ] && grep -qF 'tests/golden/ changed during the section run, and only --bless may write it: zzg9.note' <<< "$out" \
+   && grep -qF 'refused, nothing written' <<< "$out" && [ ! -e "$G/zzg9.stdout" ] && [ ! -e "$G/zzg9.stderr" ] \
+   && [ -z "$(leftovers)" ]; then
+    ok "--bless zzg9 is refused before any rename: the run itself changed tests/golden/"
+else
+    bad "--bless zzg9 was not refused before renaming (rc=$rc)" "$out"
+fi
+rm -f "$G/zzg9.note" "$G/zzg9.stdout" "$G/zzg9.stderr"
+
+# 15. The second rename fails (its target is a directory): the first target
+# is put back byte for byte.
+printf 'old stdout\n' > "$G/zzga.stdout"
+mkdir -p "$G/zzga.stderr/zzga.stderr"
+out=$(runner --bless zzga); rc=$?
+if [ "$rc" -eq 1 ] && grep -qF 'FAILED: cannot rename the stderr candidate into tests/golden/; nothing written: tests/golden/zzga.stdout is restored' <<< "$out" \
+   && [ "$(cat "$G/zzga.stdout")" = "old stdout" ] && [ -z "$(leftovers)" ]; then
+    ok "a failed second rename puts the first target back (tests/golden/zzga.stdout unchanged)"
+else
+    bad "a failed second rename (rc=$rc, zzga.stdout now: '$(cat "$G/zzga.stdout" 2>&1)')" "$out"
+fi
+rm -rf "$G/zzga.stdout" "$G/zzga.stderr"
 
 echo "1298 selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

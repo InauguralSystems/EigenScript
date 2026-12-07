@@ -1,0 +1,230 @@
+#!/bin/bash
+# #1298: golden section transcripts in the runner's normal mode, and the
+# runner's argument dispatch. This is the fast half of the golden self-tests:
+# tools/selftests.txt keys it on tests/run_all_tests.sh, so it runs on every
+# runner change and must stay well under that table's 60 s bound for rows a
+# product file triggers. tests/test_golden_bless.sh covers --bless.
+#
+# The cases run the REAL runner over a scratch tree whose only fragments are
+# plants. Most use the elided runner of tests/test_fragment_undefined_helper_
+# hq58.sh: the real preamble (tests/golden_lib.sh, the argument dispatch, the
+# echo seam, the section close) and everything from the fragment loop on
+# ([99p], the epilogue), verbatim, with the inline sections cut out. One case
+# runs the untouched runner in section-plan mode, where fragments are inlined.
+#   [zzt1] stdout and stderr, a registered temporary root, two harness lines
+#          (SECTION_TIME, a chunk sentinel) the transcript must omit, PASS text
+#          in the program's own output kept; then a planted output change.
+#   [zzt2] golden_begin without golden_end, and another section after it.
+#   [zzt3] golden_begin without golden_end in the run's last section.
+#   [zzt4] output written to the step files after the last golden_add.
+#   [zzt5] a normalizer (awk) that writes its output and then fails.
+# Usage: bash tests/test_golden_transcript.sh --selftest (tools/selftests.txt).
+# Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
+set -u
+[ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -x "$ROOT/src/eigenscript" ] || { echo "INSTRUMENT ERROR: build src/eigenscript first"; exit 2; }
+WORK=$(mktemp -d "$(dirname "$ROOT")/eigs_1298t.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
+trap 'rm -rf "$WORK"' EXIT
+. "$ROOT/tests/timeout_select.sh" || { echo "INSTRUMENT ERROR: cannot source tests/timeout_select.sh"; exit 2; }
+# A runaway bound per runner invocation, not a latency check: a refused
+# argument that ran the whole suite instead is what it stops.
+eigs_timeout_select 30
+PASS=0; FAIL=0
+ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
+bad() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); printf '%s\n' "${2:-}" | sed 's/^/      /'; }
+
+T="$WORK/tree"
+mkdir -p "$T/src" && cp -R "$ROOT/tests" "$ROOT/tools" "$T/" && cp -R "$ROOT/.github" "$T/.github" \
+    && ln -s "$ROOT/lib" "$T/lib" && cp "$ROOT/src/eigenscript" "$T/src/eigenscript" \
+    || { echo "INSTRUMENT ERROR: cannot build scratch tree"; exit 2; }
+unset EIGS_TREE_LOCK_HELD EIGS_PLAN_ACTIVE EIGS_SUITE_SHARD EIGS_SUITE_CHANGED EIGS_SUITE_SECTIONS \
+      EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL
+rm -f "$T/tests/sections/"*.sh
+RUNNER="$ROOT/tests/run_all_tests.sh"
+first=$(grep -n '^echo "\[' "$RUNNER" | head -1 | cut -d: -f1)
+seam=$(grep -n '^# EIGS_SECTION_FRAGMENTS$' "$RUNNER" | cut -d: -f1)
+if [ -z "$first" ] || [ -z "$seam" ] || [ "$first" -ge "$seam" ]; then
+    echo "INSTRUMENT ERROR: cannot find the first section ($first) or the fragment seam ($seam) in $RUNNER"; exit 2
+fi
+{ head -n $((first - 1)) "$RUNNER"; tail -n +"$seam" "$RUNNER"; } > "$T/tests/run_full.sh"
+# A red golden row keeps its actual files in a TMPDIR directory for the
+# reader; point TMPDIR into the scratch so the planted failures leave nothing
+# behind, and so a transcript's scratch directory can be looked for.
+mkdir -p "$WORK/tmp" && export TMPDIR="$WORK/tmp" || { echo "INSTRUMENT ERROR: cannot make a scratch TMPDIR"; exit 2; }
+G="$T/tests/golden"
+mkdir -p "$G"
+printf 'line one\nline two\n' > "$T/tests/golden_plant_1298.txt"
+
+run_full() { OUT=$(cd "$T/tests" && $EIGS_TMO bash run_full.sh 2>&1); RC=$?; }
+leftover_work() { ls -A "$TMPDIR" | grep '^eigs-golden\.' || true; }
+plant() {   # plant <name>...: the scratch tree's fragments are exactly these
+    local name
+    rm -f "$T/tests/sections/"*.sh
+    for name in "$@"; do
+        case "$name" in
+        zzt1) cat > "$T/tests/sections/zzt1-golden.sh" <<'FRAG'
+echo "[zzt1] golden plant: two streams, a temporary root, harness lines (#1298)"
+golden_begin
+ZZT1_DIR=$(mktemp -d "${TMPDIR:-/tmp}/eigs_zzt1.XXXXXX")
+golden_temp_root "$ZZT1_DIR"
+{ cat "$TESTS_DIR/golden_plant_1298.txt"; echo "scratch: $ZZT1_DIR/file"
+  echo "SECTION_TIME: [zzt1] 0.01"; echo "@@EIGS-CHUNK 12@@"; echo "  PASS: the program's own text"
+  echo "a warning on stderr" >&2; } > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT1_RC=$?
+golden_add "plant output"
+rm -rf "$ZZT1_DIR"
+check "plant exit status" "$ZZT1_RC" "0"
+golden_end
+echo ""
+FRAG
+            ;;
+        zzt2) cat > "$T/tests/sections/zzt2-golden-open.sh" <<'FRAG'
+echo "[zzt2] golden plant whose transcript is never closed (#1298)"
+golden_begin
+echo "open plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT2_RC=$?
+golden_add "open plant"
+check "open plant exit status" "$ZZT2_RC" "0"
+echo ""
+FRAG
+            ;;
+        zzt2b) cat > "$T/tests/sections/zzt2b-after-open.sh" <<'FRAG'
+echo "[zzt2b] the section after a transcript left open (#1298)"
+check "the next section runs" "1" "1"
+echo ""
+FRAG
+            ;;
+        zzt4) cat > "$T/tests/sections/zzt4-golden-stray.sh" <<'FRAG'
+echo "[zzt4] golden plant with output after its last golden_add (#1298)"
+golden_begin
+echo "recorded" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT4_RC=$?
+golden_add "recorded plant"
+check "recorded plant exit status" "$ZZT4_RC" "0"
+echo "never recorded" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
+golden_end
+echo ""
+FRAG
+            ;;
+        zzt5) cat > "$T/tests/sections/zzt5-golden-awk.sh" <<'FRAG'
+echo "[zzt5] golden plant whose normalizer fails after writing its output (#1298)"
+golden_begin
+echo "normalized" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT5_RC=$?
+golden_add "normalizer plant"
+check "normalizer plant exit status" "$ZZT5_RC" "0"
+awk() { command awk "$@"; return 2; }
+golden_end
+unset -f awk
+echo ""
+FRAG
+            ;;
+        esac
+    done
+}
+printf '## plant output\nline one\nline two\nscratch: <tmp>/file\n  PASS: the program'"'"'s own text\n' > "$G/zzt1.stdout"
+printf '## plant output\na warning on stderr\n' > "$G/zzt1.stderr"
+for z in zzt2 zzt3; do printf '## open plant\nopen plant\n' > "$G/$z.stdout"; printf '## open plant\n' > "$G/$z.stderr"; done
+printf '## recorded plant\nrecorded\n' > "$G/zzt4.stdout"; printf '## recorded plant\n' > "$G/zzt4.stderr"
+printf '## normalizer plant\nnormalized\n' > "$G/zzt5.stdout"; printf '## normalizer plant\n' > "$G/zzt5.stderr"
+
+# 1. A transcript matches its golden. Without golden support in the runner
+# nothing below can be measured, so the rest is not run.
+plant zzt1
+run_full
+if [ "$RC" -eq 0 ] && grep -qxF '  PASS: [zzt1] stdout matches tests/golden/zzt1.stdout' <<< "$OUT" \
+   && grep -qxF '  PASS: [zzt1] stderr matches tests/golden/zzt1.stderr' <<< "$OUT" && [ -z "$(leftover_work)" ]; then
+    ok "[zzt1] matches its golden: temporary root mapped, harness lines omitted, PASS text kept"
+else
+    bad "[zzt1] did not match its golden (rc=$RC, left: $(leftover_work))" "$OUT"
+    echo "  FAIL: the runner has no working golden transcript support; the other cases were not run"
+    echo "1298 transcript selftest: $PASS passed, $((FAIL + 1)) failed"
+    exit 1
+fi
+
+# 2. The same section in section-plan mode, where the planner inlines it.
+OUT=$(cd "$T/tests" && EIGS_SUITE_SECTIONS=zzt1 $EIGS_TMO bash run_all_tests.sh 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && grep -qxF '  PASS: [zzt1] stdout matches tests/golden/zzt1.stdout' <<< "$OUT" \
+   && grep -qxF '  PASS: [zzt1] stderr matches tests/golden/zzt1.stderr' <<< "$OUT"; then
+    ok "[zzt1] matches its golden in section-plan mode (EIGS_SUITE_SECTIONS)"
+else
+    bad "[zzt1] in section-plan mode (rc=$RC)" "$OUT"
+fi
+
+# 3. A planted output change fails with a readable diff naming both files,
+# and the final tally is still printed.
+printf 'line one\nline 2\n' > "$T/tests/golden_plant_1298.txt"
+run_full
+printf 'line one\nline two\n' > "$T/tests/golden_plant_1298.txt"
+if [ "$RC" -eq 1 ] && grep -qxF '  FAIL: [zzt1] stdout differs from tests/golden/zzt1.stdout' <<< "$OUT" \
+   && grep -qxF '    -line two' <<< "$OUT" && grep -qxF '    +line 2' <<< "$OUT" \
+   && grep -qF "    expected: $G/zzt1.stdout" <<< "$OUT" && grep -qE '^    actual: +/' <<< "$OUT" \
+   && grep -qxF '  PASS: [zzt1] stderr matches tests/golden/zzt1.stderr' <<< "$OUT" \
+   && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$OUT"; then
+    ok "a planted output change fails: unified diff, both paths, the tally still printed"
+else
+    bad "a planted output change did not fail as specified (rc=$RC)" "$OUT"
+fi
+rm -rf "$TMPDIR"/eigs-golden.*
+
+# 4-5. A transcript golden_end never closed was never compared: the section
+# close fails it, whether the next section or the epilogue closes it, and
+# removes its scratch directory.
+open_fails() {   # open_fails <label> <what> <expected PASS line or empty>
+    if [ "$RC" -eq 1 ] && grep -qF "  FAIL: golden transcript: [$1] golden_begin opened a transcript that golden_end never closed" <<< "$OUT" \
+       && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$OUT" \
+       && { [ -z "$3" ] || grep -qxF "$3" <<< "$OUT"; } && [ -z "$(leftover_work)" ]; then
+        ok "$2"
+    else
+        bad "$2 (rc=$RC, left: $(leftover_work))" "$OUT"
+    fi
+    rm -rf "$TMPDIR"/eigs-golden.*
+}
+plant zzt2 zzt2b
+run_full
+open_fails zzt2 "a transcript left open fails when the next section opens" "  PASS: the next section runs"
+plant zzt2
+sed -i.bak 's/zzt2/zzt3/g' "$T/tests/sections/zzt2-golden-open.sh" && rm -f "$T/tests/sections/zzt2-golden-open.sh.bak"
+run_full
+open_fails zzt3 "a transcript left open in the run's last section fails when the epilogue closes it" ""
+
+# 6. Output written after the last golden_add is in no transcript.
+plant zzt4
+run_full
+if [ "$RC" -eq 1 ] && grep -qF '  FAIL: golden transcript: [zzt4] output was written to the step files after the last golden_add' <<< "$OUT" \
+   && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$OUT"; then
+    ok "output written after the last golden_add fails its section"
+else
+    bad "output written after the last golden_add did not fail (rc=$RC)" "$OUT"
+fi
+rm -rf "$TMPDIR"/eigs-golden.*
+
+# 7. A normalizer that fails is not a comparison, even when what it wrote
+# happens to match.
+plant zzt5
+run_full
+if [ "$RC" -eq 1 ] && grep -qF '  FAIL: [zzt5] stdout could not be normalized (awk exited 2)' <<< "$OUT" \
+   && grep -qF '  FAIL: [zzt5] stderr could not be normalized (awk exited 2)' <<< "$OUT" \
+   && ! grep -qF '  PASS: [zzt5] stdout matches' <<< "$OUT"; then
+    ok "a normalizer that exits nonzero fails both rows instead of comparing"
+else
+    bad "a failing normalizer was not reported (rc=$RC)" "$OUT"
+fi
+rm -rf "$TMPDIR"/eigs-golden.*
+
+# 8-11. The runner's one argument is --bless <label>; usage errors are
+# refused before anything runs.
+plant zzt1
+usage_refused() {   # usage_refused <what> <args...>
+    local what="$1"; shift
+    OUT=$(cd "$T/tests" && $EIGS_TMO bash run_all_tests.sh "$@" 2>&1); RC=$?
+    if [ "$RC" -eq 2 ] && ! grep -q 'RESULTS:' <<< "$OUT"; then
+        ok "$what is refused, rc 2, nothing run"
+    else
+        bad "$what was not refused (rc=$RC)" "$OUT"
+    fi
+}
+usage_refused "--bless without a label" --bless
+usage_refused "--bless with two labels" --bless zzt1 zzt2
+usage_refused "an unknown argument" --blessed zzt1
+usage_refused "a malformed label" --bless 'zz t1'
+
+echo "1298 transcript selftest: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

@@ -135,6 +135,9 @@ __eigs_section_close() {
     # Before the outcome rule: a section whose only statement was an undefined
     # command has an outcome now, and it is FAIL (defined further down, hq#58).
     __eigs_undefined_commands_tally
+    # Likewise a golden transcript the section opened and never closed: its
+    # output was never compared, and that is a FAIL (tests/golden_lib.sh, #1298).
+    golden_section_close
     now=$(__eigs_now_us)
     d=$(( now - __EIGS_SEC_T0 ))
     [ "$d" -ge 0 ] || d=0
@@ -572,7 +575,10 @@ bash() {
             # whose key is not in tests/temporal_memory_skip_allowlist.txt,
             # and missing GNU time on Linux is not listed. This generic rule
             # still accepts any child that prints only SKIP: and exits 0.)
-            if ! printf '%s\n' "$__out" | grep -q -E '(PASS|FAIL|SKIP):'; then
+            # A here-string, not printf piped into grep -q: bash 3.2 can print
+            # a broken-pipe error for the builtin when grep stops reading, and
+            # this stderr is compared byte for byte in a golden section (#1298).
+            if ! grep -q -E '(PASS|FAIL|SKIP):' <<< "$__out"; then
                 echo "  FAIL: $__base exited 0 but reported no checks at all — a section cannot pass on zero checks (#988)"
                 printf '%s\t%s\n' "vacuous" "$__what" >> "$CHILD_LEDGER"
                 return 1

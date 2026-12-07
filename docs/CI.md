@@ -513,6 +513,14 @@ and SKIP text in a command's own output is kept. A section whose output
 differs between the hosted variants uses `golden_begin --by-variant`, which
 keys its files `<key>.release` or `<key>.server`.
 
+A transcript must not compare less than the section ran, so each of these is
+a counted FAIL in its section: a transcript `golden_begin` opened that
+`golden_end` never closed (the section close checks it, and the epilogue
+closes the last section); output left in the step files after the last
+`golden_add`; and a normalizer that exits nonzero, even when what it wrote
+matches. `make test-changed` maps a changed `tests/golden/<key>.*` file to the
+section whose label has that key.
+
 When a change to a converted section's output is intended, rewrite its
 golden files and review them as an ordinary diff:
 
@@ -525,10 +533,14 @@ git diff -- tests/golden/
 `tools/section_plan.sh --chunks` (an unknown, ambiguous or malformed label is
 refused), and runs that section through the planner. It replaces only that
 section's two files, by rename, and only when the run exited 0, the section
-executed at least one assertion of its own, and `src/eigenscript` is the
-binary the run started with. Otherwise it refuses and writes nothing.
-`tests/test_golden_bless.sh --selftest` (a `tools/selftests.txt` row) runs the
-real runner over planted sections to check these rules.
+executed at least one assertion of its own, `src/eigenscript` is the binary
+the run started with, and the run itself changed no file in `tests/golden/`.
+Otherwise it refuses and writes nothing; if the second rename fails, the file
+the first one replaced is put back. Two `tools/selftests.txt` rows run the
+real runner over planted sections to check these rules:
+`tests/test_golden_transcript.sh --selftest` (normal mode and the runner's
+argument; fast, so a runner change runs it) and
+`tests/test_golden_bless.sh --selftest` (`--bless`).
 
 ## The ASan suite runs in shards
 

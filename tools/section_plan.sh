@@ -800,7 +800,7 @@ sp_lib_closure() {
 # the WORKING TREE plus untracked files against the merge base, because an
 # uncommitted fix is exactly what this gate is run on.
 build_changed_plan() {
-    local base="$1" mb p tok d lines dlines seam_start seam_end seam_delta
+    local base="$1" mb p tok d lines dlines seam_start seam_end seam_delta gkey
     SP_WORK=$(sp_workdir changed)
     derive_chunks "$RUNNER" > "$SP_WORK/chunks"
     verify_partition "$RUNNER" "$SP_WORK/chunks"
@@ -852,6 +852,19 @@ build_changed_plan() {
                     [ -n "$label" ] || continue
                     sp_refs "$RUNNER" "$label" >> "$SP_WORK/lines"
                 done < <(sed -n 's/^[[:space:]]*echo "\(\[[^]"]*\]\).*$/\1/p' "$fragment")
+                continue ;;
+            tests/golden/*)
+                # A golden transcript (#1298) is named by no runner line:
+                # golden_end builds tests/golden/<key>.<stream> from the section
+                # label at run time ([1/15] -> 1_15, with an optional .release
+                # or .server variant key). Select the chunk whose label has that
+                # key; a file no label keys is reported, never matched by name.
+                gkey=${p##*/}; gkey=${gkey%.stdout}; gkey=${gkey%.stderr}; gkey=${gkey%.release}; gkey=${gkey%.server}
+                lines=$(SP_GOLDEN_KEY="$gkey" awk '{ for (i = 3; i <= NF; i++) { k = $i
+                        if (k !~ /^[[].*[]]$/) continue
+                        k = substr(k, 2, length(k) - 2); gsub(/\//, "_", k)
+                        if (k == ENVIRON["SP_GOLDEN_KEY"]) print $1 } }' "$SP_WORK/chunks")
+                if [ -n "$lines" ]; then printf '%s\n' "$lines" >> "$SP_WORK/lines"; else echo "$p" >> "$SP_WORK/unmatched"; fi
                 continue ;;
         esac
         # The hop also reads the tools/ gates the runner calls (docs_claims
@@ -1209,6 +1222,10 @@ selftest() {
     expect_plan 'changed: a program the runner names also selects the section whose script re-runs it' '[103a]'
     printf '\n' >> "$dir/cl/examples/functional.eigs"
     expect_plan 'changed: a file shares a name elsewhere; the section globbing its dir is selected' '[97]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/44_47.stdout"
+    expect_plan 'changed: a golden transcript selects the section whose label keys its name (#1298)' '[44/47]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/zz_keyed_by_nothing.stderr"
+    expect_plan 'changed: a golden transcript no label keys is reported' 'unmatched: tests/golden/zz_keyed_by_nothing.stderr'
     # Inert runner with the real dispatch/timer preamble. Every source header
     # is top-level; a test-only echo override hides all but three at runtime.
     local stub="$dir/stub" i

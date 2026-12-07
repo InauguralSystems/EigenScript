@@ -23,6 +23,13 @@
 # per stream; a mismatch prints `diff -u golden actual`, both paths, and keeps
 # the actual files.
 #
+# A transcript must not measure less than the section ran, so each of these
+# is a counted FAIL: a transcript golden_begin opened and golden_end never
+# closed (the runner's section close calls golden_section_close, and the
+# epilogue closes the last section); output left in the step files after the
+# last golden_add; a normalizer (awk) that exits nonzero; and a golden_end
+# with no golden_add before it.
+#
 # Normalization is limited to two named rules, and nothing else is rewritten
 # (never arbitrary numbers or paths):
 #   harness-lines  SECTION_TIME records and plan chunk sentinels are omitted;
@@ -39,7 +46,9 @@
 # where golden_end writes candidates instead of comparing them (not counted),
 # and renames the two candidates over tests/golden/<key>.{stdout,stderr}
 # only when the run exited 0, the section executed at least one assertion of
-# its own, and the binary is the one the run started with.
+# its own, the binary is the one the run started with, and the run changed no
+# file in tests/golden/. Otherwise it refuses and writes nothing; if the
+# second rename fails, the first target is put back from a kept copy.
 
 # A label the planner can select (no whitespace: EIGS_SUITE_SECTIONS is a
 # space-separated list) made of the characters labels use today.
@@ -147,16 +156,37 @@ golden_normalize() {
 }
 
 golden_end() {
-    local stream actual golden keep=0 drc label
+    local stream actual golden keep=0 drc label broken=0 nrc norm_stdout=0 norm_stderr=0
     [ -n "${GOLDEN_LABEL:-}" ] || { golden_row_fail "golden_end without golden_begin"; return 1; }
     label=$GOLDEN_LABEL
     if [ "$GOLDEN_STEPS" -eq 0 ]; then
-        golden_row_fail "[$label] recorded no command (golden_add was never called)"
+        golden_row_fail "[$label] recorded no command (golden_add was never called)"; broken=1
     fi
+    # What a command wrote to the step files after the last golden_add is in
+    # no transcript; dropping it would compare less than the section ran.
+    if [ -s "$GOLDEN_STEP_OUT" ] || [ -s "$GOLDEN_STEP_ERR" ]; then
+        golden_row_fail "[$label] output was written to the step files after the last golden_add and is in no transcript" \
+            "(stdout $(wc -c < "$GOLDEN_STEP_OUT" | tr -d ' ') bytes, stderr $(wc -c < "$GOLDEN_STEP_ERR" | tr -d ' ') bytes): record it with golden_add"
+        broken=1
+    fi
+    # A normalizer that failed wrote nothing trustworthy, even when what it
+    # wrote happens to match: that stream is not compared, and not blessed.
     for stream in stdout stderr; do
-        golden_normalize "$GOLDEN_WORK/transcript.$stream" > "$GOLDEN_WORK/$GOLDEN_KEY.$stream"
+        golden_normalize "$GOLDEN_WORK/transcript.$stream" > "$GOLDEN_WORK/$GOLDEN_KEY.$stream"; nrc=$?
+        if [ "$nrc" -ne 0 ]; then
+            if [ "$stream" = stdout ]; then norm_stdout=$nrc; else norm_stderr=$nrc; fi
+            broken=1
+        fi
     done
-    if [ -n "${EIGS_GOLDEN_BLESS_DIR:-}" ] && [ "${EIGS_GOLDEN_BLESS_LABEL:-}" = "$label" ]; then
+    if [ -n "${EIGS_GOLDEN_BLESS_DIR:-}" ] && [ "${EIGS_GOLDEN_BLESS_LABEL:-}" = "$label" ] && [ "$broken" -ne 0 ]; then
+        # The run exits nonzero on these rows, so the bless refuses; writing
+        # no candidate makes the refusal not depend on that alone.
+        if [ "$norm_stdout" -ne 0 ] || [ "$norm_stderr" -ne 0 ]; then
+            golden_row_fail "[$label] the transcript could not be normalized (awk exited $norm_stdout for stdout, $norm_stderr for stderr)"
+        fi
+        echo "  BLESS: [$label] no candidate written: the transcript is not trustworthy (see the FAIL above)"
+        keep=1
+    elif [ -n "${EIGS_GOLDEN_BLESS_DIR:-}" ] && [ "${EIGS_GOLDEN_BLESS_LABEL:-}" = "$label" ]; then
         # Bless run: write the candidates and how many assertions of its own
         # the section executed before its transcript closed. Not counted: a
         # section whose only rows are its goldens has no outcome here, and
@@ -173,6 +203,13 @@ golden_end() {
             actual="$GOLDEN_WORK/$GOLDEN_KEY.$stream"
             golden="$TESTS_DIR/golden/$GOLDEN_KEY.$stream"
             TOTAL=$((TOTAL + 1))
+            if [ "$stream" = stdout ]; then nrc=$norm_stdout; else nrc=$norm_stderr; fi
+            if [ "$nrc" -ne 0 ]; then
+                FAIL=$((FAIL + 1)); keep=1
+                echo "  FAIL: [$label] $stream could not be normalized (awk exited $nrc); it was not compared with tests/golden/$GOLDEN_KEY.$stream"
+                echo "    transcript: $GOLDEN_WORK/transcript.$stream"
+                continue
+            fi
             if [ ! -f "$golden" ]; then
                 FAIL=$((FAIL + 1)); keep=1
                 echo "  FAIL: [$label] $stream has no golden file tests/golden/$GOLDEN_KEY.$stream"
@@ -199,8 +236,28 @@ golden_end() {
         done
     fi
     if [ "$keep" -eq 0 ]; then rm -rf "$GOLDEN_WORK"; fi
-    GOLDEN_LABEL= GOLDEN_KEY= GOLDEN_WORK= GOLDEN_ROOTS= GOLDEN_STEP_TEXT=
+    golden_reset
     return 0
+}
+
+# Forget the open transcript. The step paths are cleared too, so a command
+# that still writes to "$GOLDEN_STEP_OUT" fails loudly ('': No such file).
+golden_reset() {
+    GOLDEN_LABEL= GOLDEN_KEY= GOLDEN_WORK= GOLDEN_ROOTS= GOLDEN_STEP_TEXT=
+    GOLDEN_STEP_OUT= GOLDEN_STEP_ERR=
+}
+
+# The runner's section close (__eigs_section_close) calls this; the epilogue
+# closes the last section the same way. A transcript golden_begin opened and
+# golden_end never closed was never compared with its golden files, and a
+# section that only looks green because of that is the absent-measurement
+# class: it is a counted FAIL in that section.
+golden_section_close() {
+    [ -n "${GOLDEN_LABEL:-}" ] || return 0
+    golden_row_fail "[$GOLDEN_LABEL] golden_begin opened a transcript that golden_end never closed;" \
+        "its output was not compared with tests/golden/$GOLDEN_KEY.stdout and .stderr"
+    [ -z "${GOLDEN_WORK:-}" ] || rm -rf "$GOLDEN_WORK"
+    golden_reset
 }
 
 # ---- the --bless driver ----------------------------------------------------
@@ -229,7 +286,7 @@ golden_cli() {
 }
 
 golden_bless() {
-    local label="$1" key id chunks crc n v golden_dir work before after changed rc why f
+    local label="$1" key id chunks crc n v golden_dir work before mid after changed rc why f
     local id_before id_after
     label=${label#\[}; label=${label%\]}
     key=$(golden_key "$label") || {
@@ -309,6 +366,14 @@ $f.stderr" ]; then
     section [$label] executed no assertion of its own before its transcript closed ($(cat "$work/$key.outcome" 2>/dev/null || echo 'no outcome recorded'))"
         fi
     fi
+    # Scope, checked before anything is written: the section run itself must
+    # not have changed tests/golden/ (only this driver writes there).
+    mid=$(golden_snapshot "$golden_dir")
+    if [ "$mid" != "$before" ]; then
+        changed=$(LC_ALL=C comm -3 <(printf '%s\n' "$before") <(printf '%s\n' "$mid") | awk '{ print $1 }' | LC_ALL=C sort -u | tr '\n' ' ')
+        why="$why
+    tests/golden/ changed during the section run, and only --bless may write it: ${changed% }"
+    fi
     if [ -n "$why" ]; then
         echo "BLESS [$label]: refused, nothing written:$why"
         return 1
@@ -323,8 +388,26 @@ $f.stderr" ]; then
             diff -u "$golden_dir/$f" "$work/$f" | sed 's/^/    /'
         fi
     done
-    mv -f "$work/$key.stdout" "$golden_dir/$key.stdout" && mv -f "$work/$key.stderr" "$golden_dir/$key.stderr" || {
-        echo "BLESS [$label]: FAILED to rename the candidates into tests/golden/" >&2; return 1; }
+    # Each rename is atomic; the pair is not. Keep the files they replace, so
+    # a failed second rename puts the first one back and nothing is written.
+    for f in "$key.stdout" "$key.stderr"; do
+        if [ -f "$golden_dir/$f" ] && ! cp -p "$golden_dir/$f" "$work/orig.$f"; then
+            echo "BLESS [$label]: refused, nothing written: cannot keep a copy of tests/golden/$f" >&2; return 1
+        fi
+    done
+    if ! mv -f "$work/$key.stdout" "$golden_dir/$key.stdout"; then
+        echo "BLESS [$label]: FAILED, nothing written: cannot rename the stdout candidate into tests/golden/" >&2; return 1
+    fi
+    if ! mv -f "$work/$key.stderr" "$golden_dir/$key.stderr"; then
+        if [ -f "$work/orig.$key.stdout" ]; then
+            mv -f "$work/orig.$key.stdout" "$golden_dir/$key.stdout"
+        else
+            rm -f "$golden_dir/$key.stdout"
+        fi && f="nothing written: tests/golden/$key.stdout is restored" \
+           || f="tests/golden/$key.stdout was replaced and could NOT be restored; check git diff -- tests/golden/"
+        echo "BLESS [$label]: FAILED: cannot rename the stderr candidate into tests/golden/; $f" >&2
+        return 1
+    fi
     after=$(golden_snapshot "$golden_dir")
     changed=$(LC_ALL=C comm -3 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | awk '{ print $1 }' | LC_ALL=C sort -u)
     while IFS= read -r f; do
