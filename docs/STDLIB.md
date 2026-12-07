@@ -855,7 +855,11 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   the layout engine. **Overflow is defined (#823, #1683)**: text wider
   than the label's OWN box (an app-owned box, or one a dock stamped)
   wraps at spaces into the lines the box height holds, and the last line
-  ends in `...` when text remains. Breaks fall between words, so a cut
+  ends in `...` when nonspace text remains and the ellipsis fits. Trailing
+  ASCII spaces do not count toward fit; fitting text is drawn unchanged,
+  including its padding. Fit measurements still count leading and interior
+  spaces; wrapping drops spaces before each line, including the first.
+  Breaks fall between words, so a cut
   never shows a partial value as if it were whole; a word is cut only
   when no whole word fits beside the ellipsis, and it still ends in
   `...`. Drawing is still clipped to the label's rect intersected with
@@ -1939,7 +1943,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `badge(id, x, y, text, color)` | Creates a colored badge padded around measured text. |
 | `progress_bar(id, x, y, w, value)` | Creates a 12-pixel-high bar with fill width equal to the floored fraction times width. |
 | `_label_measure(widget)` | Internal measurement hook updates width and height from current text and scale. |
-| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis (#1683). |
+| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when nonspace text remains and the ellipsis fits; fit ignores trailing ASCII spaces and preserves the drawn fitting string (#1683). |
 | `_render_separator(widget, ax, ay)` | Internal renderer emits the widget's line bounds and color. |
 | `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines. |
 | `_render_color_dot(widget, ax, ay)` | Internal renderer centers a circle using half the widget dimensions. |
@@ -2116,8 +2120,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_dock_title_h()` | Internal: Returns the theme label-scale title text height plus six pixels of padding (#1683). |
 | `_dock_origin(dk)` | Internal: Uses cached absolute origin when available, otherwise local coordinates. |
 | `dock_view(dk)` | Returns absolute region, title, body, handle and center geometry. |
-| `_layout_dock(dk)` | Internal: Stamps hosted bounds, final over a hosted widget's own remeasure, and hides collapsed panel bodies. |
-| `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles ending in an ellipsis when too long, clipped hosted content, handles and borders. |
+| `_layout_dock(dk)` | Internal: Stamps panel-hosted bounds, final over the panel widget's own remeasure, and hides collapsed panel bodies. |
+| `_render_dock(widget, ax, ay)` | Internal: Draws region chrome, theme-scale titles using `_text_ellipsize` for overflow, clipped hosted content, handles and borders. |
 | `_dock_in(r, mx, my)` | Internal: Checks a finite rectangle, returning false for null. |
 | `_dock_in_handle(r, mx, my, horiz)` | Internal: Checks thin handle bounds with axis-specific three-pixel hit slop. |
 | `_hit_test_dock(widget, ax, ay, mx, my)` | Internal: Routes handles/titles to the dock and bodies to hosted widgets. |
@@ -2265,9 +2269,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_focus_ring(x, y, w, h, rad)` | Internal: paint four two-pixel strips outside the focused widget bounds. |
 | `_draw_hover_shade(widget, ax, ay, w, h, radius)` | Internal: overlay the enabled widget's pressed or hover theme shade without replacing its fill. |
 | `_draw_rbox(x, y, w, h, rad, bg, border)` | Internal: draw an optional border and inset fill using the supplied corner radius. |
-| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: truncate text to measured available width before emitting the text primitive. |
-| `_text_ellipsize(text, w, scale)` | Internal: return fitting text unchanged, else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and nothing is returned when the ellipsis itself does not fit (#1683). |
-| `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into measured lines no wider than w, breaking only at spaces; the last allowed line carries the ellipsized rest and a too-wide word gets its own ellipsized line (#1683). |
+| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: truncate text to measured available width before emitting the text primitive; ignore trailing ASCII spaces for fit and preserve fitting text unchanged. |
+| `_text_fit_width(text, scale)` | Internal: measured width with trailing ASCII spaces excluded; leading and interior spaces still count. Layout and alignment continue to use exact `text_width`. |
+| `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing ASCII spaces and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and nothing is returned when the ellipsis itself does not fit (#1683). |
+| `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing ASCII spaces fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when nonspace text remains; a too-wide word gets its own ellipsized line (#1683). |
 | `_find_scrollable_at(widget, ox, oy, mx, my)` | Internal: find the deepest visible registered scroll target containing the pointer. |
 | `_find_visible_dialog(widget)` | Internal: recursively locate the first visible dialog in a widget tree. |
 | `_focus_next(root, reverse)` | Internal: rebuild the visible focus order and move forward or backward with wraparound. |

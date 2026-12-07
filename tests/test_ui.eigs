@@ -2490,6 +2490,25 @@ clamp1683.h is 32
 _record_widget_1683 of clamp1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 130, 32]), ["AF=01B0", "BC=0013..."], "#1683 a two-line box wraps, then its last line ends in an ellipsis"]
 
+# Padding is not undisplayed content: judge fit without trailing ASCII
+# spaces, while preserving the original drawn string when the value fits.
+pad1683 is label of ["pad1683", 0, 0, "AF=01B0     "]
+pad1683.auto_size is false
+pad1683.w is 90
+pad1683.h is text_height of pad1683.scale
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 90, pad1683.h]), ["AF=01B0     "], "#1683 trailing spaces never cut a fitting value in a single-line box"]
+pad1683.text is "AF=01B0 BC=0013   "
+pad1683.w is 96
+pad1683.h is 32
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 96, 32]), ["AF=01B0", "BC=0013   "], "#1683 trailing spaces never cut the last value in a multi-line box"]
+pad1683.text is "  AF=01B0     "
+pad1683.w is 108
+pad1683.h is text_height of pad1683.scale
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 108, pad1683.h]), ["  AF=01B0     "], "#1683 fitting padded label preserves its leading spaces too"]
+
 # At min_size (60px) no register fits beside the ellipsis, so each line
 # is a word cut short — still within the body, still marked.
 dk1683.west_w is 60
@@ -4139,6 +4158,7 @@ assert_true of [(_draw_rbox of [1, 2, 8, 9, 3, [11, 22, 33], [44, 55, 66]]) == n
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 12, "abcd", [11, 22, 33], 1]) == null and (len of _gfx_log) == coverage_draw_start + 1 and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "clipped text truncates by measured width"]
 # #1683 overflow helpers, scale 1 (6px a glyph, so "..." is 18px).
+assert_eq of [_text_fit_width of [" ab  cd   ", 1], 42, "fit width ignores trailing spaces and counts leading and interior spaces"]
 assert_eq of [_text_ellipsize of ["ab cd ef", 48, 1], "ab cd ef", "ellipsize leaves text that fits unchanged"]
 assert_eq of [_text_ellipsize of ["ab cd ef gh", 48, 1], "ab cd...", "ellipsize keeps the longest whole-word prefix beside the ellipsis"]
 assert_eq of [_text_ellipsize of ["ab cd ef gh", 47, 1], "ab...", "ellipsize cuts between words, never mid-word, while a word fits"]
@@ -4152,6 +4172,13 @@ assert_eq of [_text_wrap of ["ab   cd", 12, 1, 5], ["ab", "cd"], "wrap drops the
 assert_eq of [_text_wrap of ["a bcdefgh c", 36, 1, 5], ["a", "bcd...", "c"], "wrap gives a too-wide word its own ellipsized line"]
 assert_eq of [_text_wrap of [" abcdefghij k", 36, 1, 2], ["abc...", "k"], "wrap skips leading spaces before the first line too"]
 assert_eq of [_text_wrap of ["  ab   cd", 12, 1, 5], ["ab", "cd"], "wrap spends no line on a run of leading spaces"]
+assert_eq of [_text_ellipsize of ["AF=01B0     ", 90, 2], "AF=01B0     ", "ellipsize preserves drawn padding when only trailing spaces cross the clip"]
+assert_eq of [_text_ellipsize of [" ab  cd   ", 42, 1], " ab  cd   ", "ellipsize still counts leading and interior spaces"]
+assert_eq of [_text_ellipsize of ["ab cd ef   ", 36, 1], "ab...", "ellipsize still marks remaining nonspace text after a word boundary"]
+assert_eq of [_text_ellipsize of ["    ", 0, 1], "    ", "ellipsize needs no ellipsis for padding alone"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013   ", 96, 2, 2], ["AF=01B0", "BC=0013   "], "wrap last line preserves a fitting value and its trailing spaces"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 2]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0     ", 11, 22, 33, 2]]), "clipped text preserves drawn padding when the value fits"]
 # Widths are measured, not counted: with proportional stub metrics
 # (W advances 9px) the same call keeps fewer glyphs than len*6 would.
 _proportional_metrics is 1

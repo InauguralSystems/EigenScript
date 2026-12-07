@@ -32,6 +32,14 @@ define text_width(text, scale) as:
         return gfx_text_width of [text, scale]
     return (len of text) * 6 * scale
 
+# Fit ignores trailing ASCII spaces, not leading or interior spacing.
+# Keep text_width exact for layout, alignment and editable text geometry.
+define _text_fit_width(text, scale) as:
+    local end is len of text
+    loop while end > 0 and (substr of [text, end - 1, 1]) == " ":
+        end is end - 1
+    return text_width of [(substr of [text, 0, end]), scale]
+
 define text_height(scale) as:
     if _has_text_metrics == 1:
         return gfx_text_height of scale
@@ -108,7 +116,7 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
     # bitmap mode — where this reduces to the old floor(w / (6*scale))
     # character clip). Widget text is short; the shrink loop is fine.
     local display is text
-    if (text_width of [display, scale]) > w:
+    if (_text_fit_width of [display, scale]) > w:
         local n is len of display
         loop while n > 0 and (text_width of [(substr of [display, 0, n]), scale]) > w:
             n is n - 1
@@ -126,11 +134,11 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
 # (otherwise the line would show nothing); it still ends in the
 # ellipsis. Widths are MEASURED (text_width), so this holds under TTF.
 
-# `text` if it fits in w; otherwise its longest whole-word prefix that
-# fits with "..." appended, else (no whole word fits) its longest
+# `text` unchanged if it fits without trailing spaces; otherwise its longest
+# whole-word prefix that fits with "..." appended, else its longest
 # character prefix with "...", else "" when even "..." does not fit.
 define _text_ellipsize(text, w, scale) as:
-    if (text_width of [text, scale]) <= w:
+    if (_text_fit_width of [text, scale]) <= w:
         return text
     if (text_width of ["...", scale]) > w:
         return ""
@@ -156,10 +164,11 @@ define _text_ellipsize(text, w, scale) as:
         best is substr of [text, 0, n]
     return best + "..."
 
-# Greedy word wrap of `text` into lines no wider than w, breaking only at
+# Greedy word wrap of `text` into lines whose non-padding width fits w, breaking at
 # spaces (the spaces at a break are dropped). At most max_lines lines:
 # when the text needs more, the last line is the rest of the text,
-# ellipsized. A word wider than w alone takes its own ellipsized line.
+# ellipsized only if nonspace text remains. A fitting remainder on the
+# last allowed line keeps its padding. A word wider than w alone takes its own ellipsized line.
 define _text_wrap(text, w, scale, max_lines) as:
     local words is split of [text, " "]
     local n is len of words
@@ -182,7 +191,7 @@ define _text_wrap(text, w, scale, max_lines) as:
         local cur is words[i]
         pos is pos + (len of cur) + 1
         i is i + 1
-        loop while i < n and (text_width of [cur + " " + words[i], scale]) <= w:
+        loop while i < n and (_text_fit_width of [cur + " " + words[i], scale]) <= w:
             cur is cur + " " + words[i]
             pos is pos + (len of words[i]) + 1
             i is i + 1
