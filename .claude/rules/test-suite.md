@@ -48,6 +48,11 @@ paths:
     row) runs these sections through the real runner with a fake-sanitizer
     binary and turns red if a row passes a planted report. A row that cannot
     be fixed yet goes in `tests/san_report_sweep_2306.allow` with a reason.
+- **A section with files in `tests/golden/` compares its commands' output with
+  them (#1298).** Do not add `grep`/`check` rows over that output; when the
+  output changes on purpose, run `bash tests/run_all_tests.sh --bless <label>`
+  and review `git diff -- tests/golden/`. The helpers and the two
+  normalization rules are in `tests/golden_lib.sh`; docs/CI.md has the summary.
 - **A set-but-empty (or whitespace-only) `EIGS_SUITE_SECTIONS` is refused, rc 1 (#2525)**; only unset means the whole suite, so never pass an unchecked lookup result through it.
 - **Never edit `run_all_tests.sh` (or any child `.sh`) while the suite is
   running.** bash reads a script INCREMENTALLY as it executes — it seeks by

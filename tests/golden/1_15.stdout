@@ -1,0 +1,109 @@
+## test_gen0_baseline.eigs
+=== GEN 0 BASELINE TEST SUITE ===
+Tests that basic EigenScript compiles identically
+
+--- T01: Numeric Assignment ---
+42
+EXPECT: 42
+
+--- T02: String Assignment ---
+hello world
+EXPECT: hello world
+
+--- T03: Arithmetic ---
+30
+EXPECT: 30
+
+--- T04: Subtraction ---
+63
+EXPECT: 63
+
+--- T05: Multiplication ---
+42
+EXPECT: 42
+
+--- T06: Division ---
+25.0
+EXPECT: 25
+
+--- T07: String Concatenation ---
+hello world
+EXPECT: hello world
+
+--- T08: Boolean And ---
+1
+EXPECT: 1
+
+--- T09: Boolean Or ---
+1
+EXPECT: 1
+
+--- T10: Boolean Not ---
+true
+EXPECT: 1
+
+--- T11: Comparison ---
+true
+EXPECT: 1
+
+--- T12: Less Than ---
+true
+EXPECT: 1
+
+--- T13: Equality ---
+true
+EXPECT: 1
+
+--- T13b: Inequality ---
+false
+EXPECT: 0
+
+--- T13c: String Equality ---
+true
+EXPECT: 1
+
+--- T13d: String Inequality ---
+false
+EXPECT: 0
+
+--- T14: If Statement ---
+big
+EXPECT: big
+
+--- T15: If-Else ---
+small
+EXPECT: small
+
+--- T16: While Loop ---
+5
+EXPECT: 5
+
+--- T17: List Creation ---
+[1, 2, 3]
+EXPECT: [1, 2, 3]
+
+--- T18: List Index ---
+20
+EXPECT: 20
+
+--- T19: Function Definition ---
+42
+EXPECT: 42
+
+--- T20: Nested Arithmetic ---
+42
+EXPECT: 42
+
+--- T21: String Length ---
+5
+EXPECT: 5
+
+--- T22: Reassignment ---
+4
+EXPECT: 4
+
+--- T23: Mixed Types ---
+value is 42
+EXPECT: value is 42
+
+=== GEN 0 BASELINE COMPLETE ===

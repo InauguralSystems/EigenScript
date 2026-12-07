@@ -1,0 +1,57 @@
+## test_interrogative_spec.eigs
+=== INTERROGATIVE SPEC COMPLIANCE TEST ===
+Verifies each interrogative matches LLVM IR semantics
+
+--- WHAT: eigen_get_value() ---
+42
+EXPECT: 42
+
+--- WHAT: list length ---
+5
+EXPECT: 5
+
+--- WHAT: string length ---
+5
+EXPECT: 5
+
+--- WHAT: computed value ---
+42
+EXPECT: 42
+
+--- WHO: variable name ---
+myvar
+EXPECT: myvar
+
+--- WHO: different variable ---
+counter
+EXPECT: counter
+
+--- WHEN: temporal step ---
+1
+EXPECT: 1
+
+--- WHEN: after multiple assignments ---
+3
+EXPECT: 3
+
+--- WHERE: current numeric value ---
+WHERE returns current value (number):
+100
+
+--- WHY: displacement (null on first sample) ---
+WHY returns displacement (null on first sample):
+null
+
+--- HOW: settledness (null on first sample) ---
+HOW returns settledness (null on first sample):
+null
+
+--- ARITHMETIC COMPOSITION ---
+Arithmetic on interrogatives works:
+103.0
+
+--- ASSIGNMENT THEN INTERROGATIVE ---
+256
+EXPECT: 256
+
+=== INTERROGATIVE SPEC COMPLETE ===

@@ -1,0 +1,25 @@
+## test_report_alignment.eigs
+=== REPORT-PREDICATE ALIGNMENT TEST ===
+Verifies report of x agrees with predicate vocabulary
+
+--- RA1: Diverging (linear runaway, raw same-sign steps) ---
+true
+diverging
+
+--- RA2: Improving (contracting approach, not yet settled) ---
+true
+improving
+
+--- RA3: Converged (settled decay) ---
+true
+converged
+
+--- RA4: Oscillating (sign-flipping steps) ---
+true
+oscillating
+
+--- RA5: Equilibrium (balanced jitter, not converged) ---
+true
+equilibrium
+
+=== REPORT-PREDICATE ALIGNMENT COMPLETE ===

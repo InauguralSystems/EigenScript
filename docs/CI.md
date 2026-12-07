@@ -487,6 +487,49 @@ The existing
 header/footer format. `--self-test` plants faults once when the harness
 changes; it is not a permanent check of every internal branch.
 
+## Golden section transcripts (#1298)
+
+A converted section keeps the expected output of the commands it tests as
+data in `tests/golden/<key>.stdout` and `tests/golden/<key>.stderr`, not as
+`grep`/`check` assertions over that output. The key is the section label
+(`[1/15]` is `1_15`). The section still asserts each command's exit status;
+its golden rows are one counted row per stream, and a mismatch prints
+`diff -u golden actual` with both paths and keeps the actual files. The
+helpers and their rules are in `tests/golden_lib.sh`:
+
+```bash
+echo "[1/15] Title"
+golden_begin
+./eigenscript ../tests/x.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; X_RC=$?
+golden_add "x.eigs"
+check "x.eigs exit status" "$(rc_ok "$X_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+golden_end
+```
+
+Normalization has two rules and nothing else is rewritten: `SECTION_TIME`
+lines and plan chunk sentinels are omitted, and a temporary directory the
+section registered with `golden_temp_root` is written as `<tmp>`. PASS, FAIL
+and SKIP text in a command's own output is kept. A section whose output
+differs between the hosted variants uses `golden_begin --by-variant`, which
+keys its files `<key>.release` or `<key>.server`.
+
+When a change to a converted section's output is intended, rewrite its
+golden files and review them as an ordinary diff:
+
+```bash
+bash tests/run_all_tests.sh --bless 1/15
+git diff -- tests/golden/
+```
+
+`--bless` takes exactly one label, checked against
+`tools/section_plan.sh --chunks` (an unknown, ambiguous or malformed label is
+refused), and runs that section through the planner. It replaces only that
+section's two files, by rename, and only when the run exited 0, the section
+executed at least one assertion of its own, and `src/eigenscript` is the
+binary the run started with. Otherwise it refuses and writes nothing.
+`tests/test_golden_bless.sh --selftest` (a `tools/selftests.txt` row) runs the
+real runner over planted sections to check these rules.
+
 ## The ASan suite runs in shards
 
 Measured on the first real PR run of this change (run 34962403732, head

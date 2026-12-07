@@ -1,0 +1,422 @@
+## test_report_reserved.sh
+PLAN: 223
+PASS: control define
+PASS: report: define / file
+PASS: report: define / -e
+PASS: report: define / lint
+PASS: report_value: define / file
+PASS: report_value: define / -e
+PASS: report_value: define / lint
+PASS: control implicit parameter define
+PASS: report: implicit parameter define / file
+PASS: report: implicit parameter define / -e
+PASS: report: implicit parameter define / lint
+PASS: report_value: implicit parameter define / file
+PASS: report_value: implicit parameter define / -e
+PASS: report_value: implicit parameter define / lint
+PASS: control assignment
+PASS: report: assignment / file
+PASS: report: assignment / -e
+PASS: report: assignment / lint
+PASS: report_value: assignment / file
+PASS: report_value: assignment / -e
+PASS: report_value: assignment / lint
+PASS: control local
+PASS: report: local / file
+PASS: report: local / -e
+PASS: report: local / lint
+PASS: report_value: local / file
+PASS: report_value: local / -e
+PASS: report_value: local / lint
+PASS: control compound assignment
+PASS: report: compound assignment / file
+PASS: report: compound assignment / -e
+PASS: report: compound assignment / lint
+PASS: report_value: compound assignment / file
+PASS: report_value: compound assignment / -e
+PASS: report_value: compound assignment / lint
+PASS: control parameter
+PASS: report: parameter / file
+PASS: report: parameter / -e
+PASS: report: parameter / lint
+PASS: report_value: parameter / file
+PASS: report_value: parameter / -e
+PASS: report_value: parameter / lint
+PASS: control second parameter
+PASS: report: second parameter / file
+PASS: report: second parameter / -e
+PASS: report: second parameter / lint
+PASS: report_value: second parameter / file
+PASS: report_value: second parameter / -e
+PASS: report_value: second parameter / lint
+PASS: control default parameter
+PASS: report: default parameter / file
+PASS: report: default parameter / -e
+PASS: report: default parameter / lint
+PASS: report_value: default parameter / file
+PASS: report_value: default parameter / -e
+PASS: report_value: default parameter / lint
+PASS: control multiline parameter
+PASS: report: multiline parameter / file
+PASS: report: multiline parameter / -e
+PASS: report: multiline parameter / lint
+PASS: report_value: multiline parameter / file
+PASS: report_value: multiline parameter / -e
+PASS: report_value: multiline parameter / lint
+PASS: control lambda parameter
+PASS: report: lambda parameter / file
+PASS: report: lambda parameter / -e
+PASS: report: lambda parameter / lint
+PASS: report_value: lambda parameter / file
+PASS: report_value: lambda parameter / -e
+PASS: report_value: lambda parameter / lint
+PASS: control second lambda parameter
+PASS: report: second lambda parameter / file
+PASS: report: second lambda parameter / -e
+PASS: report: second lambda parameter / lint
+PASS: report_value: second lambda parameter / file
+PASS: report_value: second lambda parameter / -e
+PASS: report_value: second lambda parameter / lint
+PASS: control multiline lambda parameter
+PASS: report: multiline lambda parameter / file
+PASS: report: multiline lambda parameter / -e
+PASS: report: multiline lambda parameter / lint
+PASS: report_value: multiline lambda parameter / file
+PASS: report_value: multiline lambda parameter / -e
+PASS: report_value: multiline lambda parameter / lint
+PASS: control missing-comma parameter
+PASS: report: missing-comma parameter / file
+PASS: report: missing-comma parameter / -e
+PASS: report: missing-comma parameter / lint
+PASS: report_value: missing-comma parameter / file
+PASS: report_value: missing-comma parameter / -e
+PASS: report_value: missing-comma parameter / lint
+PASS: control missing-comma lambda parameter
+PASS: report: missing-comma lambda parameter / file
+PASS: report: missing-comma lambda parameter / -e
+PASS: report: missing-comma lambda parameter / lint
+PASS: report_value: missing-comma lambda parameter / file
+PASS: report_value: missing-comma lambda parameter / -e
+PASS: report_value: missing-comma lambda parameter / lint
+PASS: control for binder
+PASS: report: for binder / file
+PASS: report: for binder / -e
+PASS: report: for binder / lint
+PASS: report_value: for binder / file
+PASS: report_value: for binder / -e
+PASS: report_value: for binder / lint
+PASS: control catch binder
+PASS: report: catch binder / file
+PASS: report: catch binder / -e
+PASS: report: catch binder / lint
+PASS: report_value: catch binder / file
+PASS: report_value: catch binder / -e
+PASS: report_value: catch binder / lint
+PASS: control list match name
+PASS: report: list match name / file
+PASS: report: list match name / -e
+PASS: report: list match name / lint
+PASS: report_value: list match name / file
+PASS: report_value: list match name / -e
+PASS: report_value: list match name / lint
+PASS: control second list match name
+PASS: report: second list match name / file
+PASS: report: second list match name / -e
+PASS: report: second list match name / lint
+PASS: report_value: second list match name / file
+PASS: report_value: second list match name / -e
+PASS: report_value: second list match name / lint
+PASS: control comprehension binder
+PASS: report: comprehension binder / file
+PASS: report: comprehension binder / -e
+PASS: report: comprehension binder / lint
+PASS: report_value: comprehension binder / file
+PASS: report_value: comprehension binder / -e
+PASS: report_value: comprehension binder / lint
+PASS: control filtered comprehension binder
+PASS: report: filtered comprehension binder / file
+PASS: report: filtered comprehension binder / -e
+PASS: report: filtered comprehension binder / lint
+PASS: report_value: filtered comprehension binder / file
+PASS: report_value: filtered comprehension binder / -e
+PASS: report_value: filtered comprehension binder / lint
+PASS: control destructure first
+PASS: report: destructure first / file
+PASS: report: destructure first / -e
+PASS: report: destructure first / lint
+PASS: report_value: destructure first / file
+PASS: report_value: destructure first / -e
+PASS: report_value: destructure first / lint
+PASS: control destructure second
+PASS: report: destructure second / file
+PASS: report: destructure second / -e
+PASS: report: destructure second / lint
+PASS: report_value: destructure second / file
+PASS: report_value: destructure second / -e
+PASS: report_value: destructure second / lint
+PASS: control import binder
+PASS: report: import binder / file
+PASS: report: import binder / -e
+PASS: report: import binder / lint
+PASS: report_value: import binder / file
+PASS: report_value: import binder / -e
+PASS: report_value: import binder / lint
+PASS: control cold branch
+PASS: report: cold branch / file
+PASS: report: cold branch / -e
+PASS: report: cold branch / lint
+PASS: report_value: cold branch / file
+PASS: report_value: cold branch / -e
+PASS: report_value: cold branch / lint
+PASS: control nested local
+PASS: report: nested local / file
+PASS: report: nested local / -e
+PASS: report: nested local / lint
+PASS: report_value: nested local / file
+PASS: report_value: nested local / -e
+PASS: report_value: nested local / lint
+PASS: control unobserved
+PASS: report: unobserved / file
+PASS: report: unobserved / -e
+PASS: report: unobserved / lint
+PASS: report_value: unobserved / file
+PASS: report_value: unobserved / -e
+PASS: report_value: unobserved / lint
+PASS: report: operand 5
+PASS: report: operand (x + 1)
+PASS: report: operand x[0]
+PASS: report: operand d.key
+PASS: report: operand [x]
+PASS: report: operand []
+PASS: report: operand [x, x]
+PASS: report: operand ([x])
+PASS: report: operand (len of x)
+PASS: report: operand "literal"
+PASS: report: operand null
+PASS: report: operand ((x + 0))
+PASS: report: cannot take first-class form report
+PASS: report: cannot take first-class form (report)
+PASS: report: cannot take first-class form 5 |> report
+PASS: report: eval
+PASS: report: load_file
+PASS: report: import
+PASS: report: REPL rejection and recovery
+PASS: report_value: operand 5
+PASS: report_value: operand (x + 1)
+PASS: report_value: operand x[0]
+PASS: report_value: operand d.key
+PASS: report_value: operand [x]
+PASS: report_value: operand []
+PASS: report_value: operand [x, x]
+PASS: report_value: operand ([x])
+PASS: report_value: operand (len of x)
+PASS: report_value: operand "literal"
+PASS: report_value: operand null
+PASS: report_value: operand ((x + 0))
+PASS: report_value: cannot take first-class form report_value
+PASS: report_value: cannot take first-class form (report_value)
+PASS: report_value: cannot take first-class form 5 |> report_value
+PASS: report_value: eval
+PASS: report_value: load_file
+PASS: report_value: import
+PASS: report_value: REPL rejection and recovery
+PASS: identifier operands and field keys
+PASS: formatted observer forms run unchanged
+PASS: formatter is idempotent
+RESULTS: 223/223 passed, 0 failed (reserved observer forms)
+## test_strict_math.sh
+  PASS: SM01 non-strict sqrt(-1) -> NaN
+  PASS: SM02 non-strict asin(5) -> NaN
+  PASS: SM03 default (unset) sqrt(-1) -> NaN
+  PASS: SM03a default (unset) asin(5) -> NaN
+  PASS: SM03b EIGS_STRICT= (empty) keeps IEEE result
+  PASS: SM03c EIGS_STRICT=yes is strict
+  PASS: SM03h EIGS_STRICT=01 is strict (only exactly 0 is off)
+  PASS: SM03i EIGS_STRICT=00 is strict (only exactly 0 is off)
+  PASS: SM03d strict abs(str) raises
+  PASS: SM03e strict abs(list) raises
+  PASS: SM03f strict floor(list) raises
+  PASS: SM03g arithmetic-off abs(str) raises
+  PASS: SM04 strict sqrt(-1) raises
+  PASS: SM05 strict log(0) raises
+  PASS: SM05b strict log1p(-1) raises
+  PASS: SM06 strict asin(5) raises
+  PASS: SM07 strict acos(-2) raises
+  PASS: SM08 strict raise is catchable
+  PASS: SM09 strict valid sqrt(16)=4
+  PASS: SM10 strict tensor sqrt raises
+  PASS: SM11 arithmetic-off cos(str) raises
+  PASS: SM12 arithmetic-off str_upper(num) raises
+  PASS: SM13 strict cos(str) raises
+  PASS: SM14 strict str_upper(num) raises
+  PASS: SM15 strict arity guard raises
+  PASS: SM16 strict type raise is catchable
+  PASS: SM17 strict leaves valid args alone
+  PASS: SM18 strict: try_parse(bad) still answers false
+  PASS: SM19 strict: unknown task id still not alive
+  PASS: SM20 strict contains(list, num) raises
+  PASS: SM21 strict char_at(num, i) raises
+  PASS: SM22 strict substr element type raises
+  PASS: SM23 strict has_key(num, k) raises
+  PASS: SM24 strict max over a non-number raises
+  PASS: SM25 strict path_join element type raises
+  PASS: SM26 strict elementwise add element type raises
+  PASS: SM27 strict write_bytes type raises
+  PASS: SM28 arithmetic-off str_replace(num) raises
+  PASS: SM29 strict str_replace coercion raises
+  PASS: SM30 strict: ends_with, suffix too long, still false
+  PASS: SM31 strict: char_at past the end still empty
+  PASS: SM32 strict: join of an empty list still empty
+  PASS: SM33 strict: num rejects a list
+  PASS: SM34 strict: list_contains finding nothing is false
+  PASS: SM35 strict: JSON false decodes to false (#1637)
+  PASS: SM36 arithmetic-off json_path(bad number) raises
+  PASS: SM37 arithmetic-off json_path(truncated array) raises
+  PASS: SM38 strict json_path(bad number) raises with position
+  PASS: SM39 strict json_path(truncated) raises
+  PASS: SM40 strict json_path(trailing garbage) raises
+  PASS: SM41 strict json_path(empty document) raises
+  PASS: SM42 strict json_path raise is catchable as value
+  PASS: SM43 strict: JSON false is still false
+  PASS: SM44 strict: absent key is still empty
+  PASS: SM45 strict: JSON null still renders empty
+  PASS: SM46 strict: valid nested path still resolves
+  PASS: SM47 non-strict pow(-8, 0.5) is NaN
+  PASS: SM48 N10 opt-out num nan refuses grammar
+  PASS: SM49a non-strict matmul(inf-inf) LIST path keeps NaN + invalid
+  PASS: SM49b opt-out matmul(inf-inf) BUFFER read refuses
+  PASS: SM49c opt-out matmul buffer refuses each NaN and preserves finite neighbor
+  PASS: SM50 strict pow(-8, 0.5) raises, named
+  PASS: SM51 strict elementwise pow raises
+  PASS: SM52 strict num("nan") raises, named
+  PASS: SM53 strict f64_from_bytes(NaN bits) raises
+  PASS: SM54 strict matmul list inf-inf raises
+  PASS: SM55 strict matmul buffer inf-inf raises
+  PASS: SM55b strict matmul buffer finds NaN after a finite result
+  PASS: SM56 strict divide-by-zero (elementwise) raises
+  PASS: SM57 strict NaN raise is catchable as value
+  PASS: T1438a arithmetic-off numerical_grad raises
+  PASS: T1438b arithmetic-off numerical_grad_rows raises
+  PASS: T1438c arithmetic-off numerical_grad_cols raises
+  PASS: T1438d strict numerical_grad names non-number loss
+  PASS: T1438e strict numerical_grad_rows names non-number loss
+  PASS: T1438f strict numerical_grad_cols names non-number loss
+  PASS: SM58 N10 strict num inf refuses grammar
+  PASS: SM59 strict: pow with an integer exponent is defined
+  PASS: SM60 strict: tensor_load of NaN bytes raises, named
+  PASS: SM61 strict pow raises with the JIT off too
+  PASS: SM61b default (unset) pow -> NaN with the JIT off
+  PASS: SM61c non-strict pow -> NaN with the JIT off
+  PASS: SM62 strict: index_of miss is still -1
+  PASS: SM63 strict: file_exists of an absent path is false
+  PASS: SM64 strict: is_dir of an absent path is false
+  PASS: SM65 strict: read_text of an absent path raises io
+  PASS: SM66 strict index_of(num, str) raises
+  PASS: SM67 strict file_exists(num) raises
+  PASS: SM68 arithmetic-off split(num) raises
+  PASS: SM69 strict split(num) raises
+  PASS: SM70 strict split with a non-string delimiter raises
+  PASS: SM71 strict scan_ints(dict) raises
+  PASS: SM72 strict buffer(str) raises
+  PASS: SM73 strict channel_closed(num) raises
+  PASS: SM74 strict: unknown channel is still closed (true)
+  PASS: SM75 strict f64_to_bytes(str) raises
+  PASS: SM76 strict random_int(bad bounds) raises
+  PASS: SM77 strict json_build(dict) raises
+  PASS: SM78 strict: json_build of null is still {}
+  PASS: SM79 strict sort(dict) raises
+  PASS: SM80 strict token_name(str) raises
+  PASS: SM81 strict: token_name of an unknown id is still ?
+  PASS: SM83 strict random_hex(str) raises
+  PASS: SM84 strict: random_hex of 0 is still empty
+  PASS: SM86 strict scan_int_tokens(num) raises
+  PASS: SM88 arithmetic-off scan_int_tokens(num) raises
+  PASS: SM89 mode=0 matmul list rounds product before sum
+  PASS: SM90 mode=0 matmul buffer rounds product before sum
+  PASS: SM91 mode=0 matmul_at list rounds product before sum
+  PASS: SM92 mode=0 matmul_at buffer rounds product before sum
+  PASS: SM93 mode=0 matmul_bt list rounds product before sum
+  PASS: SM94 mode=0 matmul_bt buffer rounds product before sum
+  PASS: SM89 mode=1 matmul list rounds product before sum
+  PASS: SM90 mode=1 matmul buffer rounds product before sum
+  PASS: SM91 mode=1 matmul_at list rounds product before sum
+  PASS: SM92 mode=1 matmul_at buffer rounds product before sum
+  PASS: SM93 mode=1 matmul_bt list rounds product before sum
+  PASS: SM94 mode=1 matmul_bt buffer rounds product before sum
+  PASS: sign_extend arithmetic-off invalid value raises
+  PASS: sign_extend arithmetic-off invalid width raises
+  PASS: sign_extend bool remains a type error
+  PASS: R16b-D2 min empty args mode=0
+  PASS: R16b-D2 min empty list mode=0
+  PASS: R16b-D2 max empty args mode=0
+  PASS: R16b-D2 max empty list mode=0
+  PASS: R16b-D2 min empty args mode=1
+  PASS: R16b-D2 min empty list mode=1
+  PASS: R16b-D2 max empty args mode=1
+  PASS: R16b-D2 max empty list mode=1
+STRICT: 129 passed, 0 failed
+## test_parse_depth.sh
+  PASS: unary 'not' nesting bomb (clean rc=1, no crash)
+  PASS: unary '-' nesting bomb (clean rc=1, no crash)
+  PASS: 'of' relation nesting bomb (clean rc=1, no crash)
+  PASS: mixed prefix nesting bomb (clean rc=1, no crash)
+  PASS: postfix index chain bomb (clean rc=1, no crash)
+  PASS: postfix dot chain bomb (clean rc=1, no crash)
+  PASS: binop '+' chain bomb (clean rc=1, no crash)
+  PASS: binop '&' chain bomb (clean rc=1, no crash)
+  PASS: logical 'and' chain bomb (clean rc=1, no crash)
+  PASS: 300-arm chain: plain mode has the bounded PARSE diagnostic (rc=1, errors=8, stderr_lines=12)
+  PASS: 300-arm chain: --lint has the bounded PARSE diagnostic (rc=1, errors=8, stderr_lines=12)
+  PASS: two 200-arm chains: arm depth does not leak across statements (rc=1, compile_errors=14, parse_diagnostics=0, stderr_lines=2)
+  PASS: 14,000-arm chain: plain mode stays bounded (rc=1, errors=8, stderr_lines=12)
+  PASS: 14,000-arm chain: --lint stays bounded (rc=1, errors=8, stderr_lines=12)
+## test_builtin_overflow.sh
+  PASS: str_replace expansion overflow → catchable (rc=0)
+  PASS: str_replace normal correctness (rc=0)
+  PASS: buf_copy offset/count overflow → catchable, no OOB (rc=0)
+  PASS: flat-buffer matmul result overflow → catchable, no OOB (rc=0)
+  PASS: matmul normal correctness (rc=0)
+  PASS: substr huge length → clamped, no abort (rc=0)
+## test_parse_caps.sh
+  PASS: 17-param define: one error naming the cap
+  PASS: 16-param define parses clean
+  PASS: 17-param lambda: one error naming the cap
+  PASS: 65-case match: one error naming the cap
+  PASS: 64-case match parses clean
+  PASS: define: three params, no commas: one error
+  PASS: lambda: three params, no commas: one error
+  PASS: define: missing comma after a default, required next: one error
+  PASS: define: required after default (commas present) still reported once
+PASS: parse caps
+## test_exit.sh
+  PASS: exit of 1 sets code, skips code after (rc=1)
+  PASS: exit of 0 (rc=0)
+  PASS: exit of 42 (rc=42)
+  PASS: exit is uncatchable (try does not swallow it) (rc=5)
+  PASS: exit unwinds out of a function and loop (rc=7)
+  PASS: exit inside a spawned worker stops main (rc=9)
+  PASS: worker exit interrupts main recv (rc=5)
+  PASS: worker exit interrupts main recv_timeout (rc=5)
+  PASS: worker exit interrupts main usleep (rc=5)
+  PASS: worker exit interrupts main thread_join (rc=5)
+  PASS: worker exit interrupts busy main (rc=5)
+  PASS: worker exit interrupts a loop that starts before spawn (rc=5)
+## test_stream_readers.sh
+  PASS: read_text reads a /dev/stdin pipe to EOF
+  PASS: read_bytes reads binary /dev/stdin to EOF
+  PASS: read_text reads a named FIFO to EOF
+  PASS: an over-cap stream stops at cap+1 and raises io
+  PASS: stream over-cap replay preserves the non-exact message byte for byte
+  PASS: pipe bytes replay without consulting changed or empty stdin
+  PASS: fractional, negative, and out-of-range taped sizes are refused by the reader
+  PASS: IEEE tape words are refused by the reader-size and random consumer domains
+## test_read_bytes_cap.sh
+  PASS: over-cap raises catchable io error with size+cap (rc=0)
+  PASS: opt-in [path, max_bytes] reads a >10MB file (rc=0)
+  PASS: opt-in cap still enforced (rc=0)
+  PASS: 1-arg small read unchanged (rc=0)
+  PASS: max_bytes 0 raises type mismatch (rc=0)
+  PASS: max_bytes over 512MB ceiling raises value (rc=0)
+  PASS: non-numeric max_bytes raises type mismatch (rc=0)
+  PASS: missing file raises io with OS reason (rc=0)
+  PASS: over-cap raise replays byte-identical from the tape

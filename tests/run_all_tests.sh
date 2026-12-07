@@ -18,6 +18,12 @@ if [ -z "${EIGS_TREE_LOCK_HELD:-}" ]; then
     "$BASH" "$TESTS_DIR/../tools/tree_lock.sh" "$TESTS_DIR/.." $$ || exit 1
 fi
 export EIGS_TREE_LOCK_HELD=1
+# Golden section transcripts (#1298). `--bless <label>` is the runner's one
+# argument: it rewrites one section's tests/golden/ files and exits. Any other
+# argument is refused; the runner used to ignore its arguments, so a typo ran
+# the whole suite.
+. "$TESTS_DIR/golden_lib.sh" || exit 1
+if [ "$#" -gt 0 ]; then golden_cli "$@"; exit $?; fi
 export WERROR_FLAGS_FILE="$TESTS_DIR/../tools/werror_flags.txt"
 . "$TESTS_DIR/../tools/read_werror_flags.sh" || exit 1
 export EIGS_TEST_DIR="$TESTS_DIR"
@@ -984,60 +990,23 @@ echo ""
 
 echo "[1/15] Gen 0 Baseline (basic language features)"
 check_binary_fingerprint
-OUTPUT=$(./eigenscript ../tests/test_gen0_baseline.eigs 2>&1)
+# Golden transcript (#1298): the program's output is tests/golden/1_15.*.
+golden_begin
+./eigenscript ../tests/test_gen0_baseline.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 GEN0_RC=$?
-check "GEN0 program completed (status and final marker)" "$(rc_ok "$GEN0_RC" "$OUTPUT" && grep -qxF '=== GEN 0 BASELINE COMPLETE ===' <<< "$OUTPUT" && echo ok)" "ok"
-check "T01 Numeric Assignment" "$(echo "$OUTPUT" | grep -A1 'T01' | tail -1)" "42"
-check "T02 String Assignment" "$(echo "$OUTPUT" | grep -A1 'T02' | tail -1)" "hello world"
-check "T03 Addition" "$(echo "$OUTPUT" | grep -A1 'T03' | tail -1)" "30"
-check "T04 Subtraction" "$(echo "$OUTPUT" | grep -A1 'T04' | tail -1)" "63"
-check "T05 Multiplication" "$(echo "$OUTPUT" | grep -A1 'T05' | tail -1)" "42"
-check "T06 Division" "$(echo "$OUTPUT" | grep -A1 'T06' | tail -1)" "25.0"
-check "T07 String Concat" "$(echo "$OUTPUT" | grep -A1 'T07' | tail -1)" "hello world"
-check "T08 Boolean And" "$(echo "$OUTPUT" | grep -A1 'T08' | tail -1)" "1"
-check "T09 Boolean Or" "$(echo "$OUTPUT" | grep -A1 'T09' | tail -1)" "1"
-check "T10 Boolean Not" "$(echo "$OUTPUT" | grep -A1 'T10' | tail -1)" "true"
-check "T11 Greater Than" "$(echo "$OUTPUT" | grep -A1 'T11' | tail -1)" "true"
-check "T12 Less Than" "$(echo "$OUTPUT" | grep -A1 'T12' | tail -1)" "true"
-check "T13 Equality (42==42)" "$(echo "$OUTPUT" | grep -A1 'T13:' | tail -1)" "true"
-check "T13b Inequality (42==99)" "$(echo "$OUTPUT" | grep -A1 'T13b' | tail -1)" "false"
-check "T13c String Equality" "$(echo "$OUTPUT" | grep -A1 'T13c' | tail -1)" "true"
-check "T13d String Inequality" "$(echo "$OUTPUT" | grep -A1 'T13d' | tail -1)" "false"
-check "T14 If Statement" "$(echo "$OUTPUT" | grep -A1 'T14' | tail -1)" "big"
-check "T15 If-Else" "$(echo "$OUTPUT" | grep -A1 'T15' | tail -1)" "small"
-check "T16 While Loop" "$(echo "$OUTPUT" | grep -A1 'T16' | tail -1)" "5"
-check "T17 List Creation" "$(echo "$OUTPUT" | grep -A1 'T17' | tail -1)" "[1, 2, 3]"
-check "T18 List Index" "$(echo "$OUTPUT" | grep -A1 'T18' | tail -1)" "20"
-check "T19 Function Def" "$(echo "$OUTPUT" | grep -A1 'T19' | tail -1)" "42"
-check "T20 Nested Arith" "$(echo "$OUTPUT" | grep -A1 'T20' | tail -1)" "42"
-check "T21 String Length" "$(echo "$OUTPUT" | grep -A1 'T21' | tail -1)" "5"
-check "T22 Reassignment" "$(echo "$OUTPUT" | grep -A1 'T22' | tail -1)" "4"
-check "T23 Mixed Types" "$(echo "$OUTPUT" | grep -A1 'T23' | tail -1)" "value is 42"
+golden_add "test_gen0_baseline.eigs"
+check "GEN0 program exit status" "$(rc_ok "$GEN0_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+golden_end
 echo ""
 
 echo "[2/15] Interrogative Spec Compliance (LLVM IR parity)"
-OUTPUT=$(./eigenscript ../tests/test_interrogative_spec.eigs 2>&1)
+# Golden transcript (#1298): the program's output is tests/golden/2_15.*.
+golden_begin
+./eigenscript ../tests/test_interrogative_spec.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 INTERROGATIVE_RC=$?
-check "Interrogative program completed (status and final marker)" "$(rc_ok "$INTERROGATIVE_RC" "$OUTPUT" && grep -qxF '=== INTERROGATIVE SPEC COMPLETE ===' <<< "$OUTPUT" && echo ok)" "ok"
-check "WHAT scalar (42)" "$(echo "$OUTPUT" | grep -A1 'eigen_get_value' | tail -1)" "42"
-check "WHAT list length (5)" "$(echo "$OUTPUT" | grep -A1 'list length' | tail -1)" "5" # S9-K1 (#1758): published counts are ints.
-check "WHAT string length (5)" "$(echo "$OUTPUT" | grep -A1 'string length' | tail -1)" "5" # S9-K1 (#1758): published counts are ints.
-check "WHAT computed (42)" "$(echo "$OUTPUT" | grep -A1 'computed value' | tail -1)" "42"
-check "WHO name (myvar)" "$(echo "$OUTPUT" | grep -A1 'variable name' | tail -1)" "myvar"
-check "WHO name (counter)" "$(echo "$OUTPUT" | grep -A1 'different variable' | tail -1)" "counter"
-check "WHEN step (1)" "$(echo "$OUTPUT" | grep -A1 'temporal step' | tail -1)" "1" # S9-K1 (#1758): published counts are ints.
-check "WHEN multi-assign (3)" "$(echo "$OUTPUT" | grep -A1 'multiple assignments' | tail -1)" "3" # S9-K1 (#1758): published counts are ints.
-
-WHERE_VAL=$(echo "$OUTPUT" | grep -A1 'WHERE returns current value' | tail -1)
-check "WHERE current value" "$WHERE_VAL" "100"
-
-WHY_VAL=$(echo "$OUTPUT" | grep -A1 'WHY returns displacement' | tail -1)
-check "WHY first sample has no displacement" "$WHY_VAL" "null"
-
-HOW_VAL=$(echo "$OUTPUT" | grep -A1 'HOW returns settledness' | tail -1)
-check "HOW first sample has no settledness" "$HOW_VAL" "null"
-
-check "WHAT assignment (256)" "$(echo "$OUTPUT" | grep -A1 'ASSIGNMENT THEN' | tail -1)" "256"
+golden_add "test_interrogative_spec.eigs"
+check "Interrogative program exit status" "$(rc_ok "$INTERROGATIVE_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+golden_end
 echo ""
 
 echo "[3/15] Benchmark Interrogative Arithmetic"
@@ -1119,34 +1088,13 @@ fi
 echo ""
 
 echo "[5/15] Report-Predicate Alignment"
-RA_OUTPUT=$(./eigenscript ../tests/test_report_alignment.eigs 2>&1)
+# Golden transcript (#1298): the program's output is tests/golden/5_15.*.
+golden_begin
+./eigenscript ../tests/test_report_alignment.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 RA_RC=$?
-check "RA program completed (status and final marker)" "$(rc_ok "$RA_RC" "$RA_OUTPUT" && grep -qxF '=== REPORT-PREDICATE ALIGNMENT COMPLETE ===' <<< "$RA_OUTPUT" && echo ok)" "ok"
-
-RA1_D=$(echo "$RA_OUTPUT" | grep -A2 'RA1:' | tail -2 | head -1)
-RA1_R=$(echo "$RA_OUTPUT" | grep -A2 'RA1:' | tail -1)
-check "RA1 diverging predicate" "$RA1_D" "true"     # #861: linear runaway, raw same-sign
-check "RA1 report=diverging" "$RA1_R" "diverging"
-
-RA2_I=$(echo "$RA_OUTPUT" | grep -A2 'RA2:' | tail -2 | head -1)
-RA2_R=$(echo "$RA_OUTPUT" | grep -A2 'RA2:' | tail -1)
-check "RA2 improving predicate" "$RA2_I" "true"
-check "RA2 report=improving" "$RA2_R" "improving"
-
-RA3_C=$(echo "$RA_OUTPUT" | grep -A2 'RA3:' | tail -2 | head -1)
-RA3_R=$(echo "$RA_OUTPUT" | grep -A2 'RA3:' | tail -1)
-check "RA3 converged predicate" "$RA3_C" "true"
-check "RA3 report=converged" "$RA3_R" "converged"
-
-RA4_O=$(echo "$RA_OUTPUT" | grep -A2 'RA4:' | tail -2 | head -1)
-RA4_R=$(echo "$RA_OUTPUT" | grep -A2 'RA4:' | tail -1)
-check "RA4 oscillating predicate" "$RA4_O" "true"
-check "RA4 report=oscillating" "$RA4_R" "oscillating"
-
-RA5_E=$(echo "$RA_OUTPUT" | grep -A2 'RA5:' | tail -2 | head -1)
-RA5_R=$(echo "$RA_OUTPUT" | grep -A2 'RA5:' | tail -1)
-check "RA5 equilibrium predicate" "$RA5_E" "true"   # #861: balanced jitter, NOT converged
-check "RA5 report=equilibrium" "$RA5_R" "equilibrium"
+golden_add "test_report_alignment.eigs"
+check "RA program exit status" "$(rc_ok "$RA_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+golden_end
 echo ""
 
 echo "[6/15] Halting: Runaway Loop Contract (#861)"
@@ -1475,21 +1423,13 @@ check_eigs_suite "reduction builtins dot/sum/norm (vs explicit loop + edge cases
 echo ""
 
 echo "[15/15] try_parse Validation"
-TP_OUTPUT=$(./eigenscript ../tests/test_try_parse.eigs 2>&1)
+# Golden transcript (#1298): the program's output is tests/golden/15_15.*.
+golden_begin
+./eigenscript ../tests/test_try_parse.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 TP_RC=$?
-check "try_parse program completed" "$(rc_ok "$TP_RC" "$TP_OUTPUT" && echo ok)" "ok"
-
-check "TP_V1 valid assignment" "$(echo "$TP_OUTPUT" | grep -A1 'TP_V1:' | tail -1)" "true"
-check "TP_V2 valid define" "$(echo "$TP_OUTPUT" | grep -A1 'TP_V2:' | tail -1)" "true"
-check "TP_V3 valid if" "$(echo "$TP_OUTPUT" | grep -A1 'TP_V3:' | tail -1)" "true"
-check "TP_V4 valid for" "$(echo "$TP_OUTPUT" | grep -A1 'TP_V4:' | tail -1)" "true"
-check "TP_I1 rejects x is )" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I1:' | tail -1)" "false"
-check "TP_I2 rejects if without colon" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I2:' | tail -1)" "false"
-check "TP_I3 rejects empty string" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I3:' | tail -1)" "false"
-check "TP_I4 rejects bracket garbage" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I4:' | tail -1)" "false"
-check "TP_I5 rejects unknown char @" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I5:' | tail -1)" "false"
-check "TP_I6 rejects unterminated string" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I6:' | tail -1)" "false"
-check "TP_I7 rejects lone !" "$(echo "$TP_OUTPUT" | grep -A1 'TP_I7:' | tail -1)" "false"
+golden_add "test_try_parse.eigs"
+check "try_parse program exit status" "$(rc_ok "$TP_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+golden_end
 echo ""
 
 echo "[16/16] Error Messages"
@@ -2421,90 +2361,46 @@ echo ""
 # #1102: reserved observer forms. Require the complete fixture population as
 # well as its exit status; a partial run cannot silently reduce this section.
 echo "[42a] Reserved observer forms (#1102)"
-REPORT_OUT=$(bash "$TESTS_DIR/test_report_reserved.sh" 2>&1); REPORT_RC=$?
-REPORT_PASS=$(echo "$REPORT_OUT" | grep -c "^PASS:" || true)
-REPORT_FAIL=$(echo "$REPORT_OUT" | grep -c "^FAIL:" || true)
-TOTAL=$((TOTAL + 1))
-if child_plan_ok "$REPORT_OUT" "$REPORT_RC" "^PASS:" "^FAIL:"; then
-    PASS=$((PASS + 1))
-    echo "  PASS: all $REPORT_PASS reserved observer checks"
-else
-    FAIL=$((FAIL + 1))
-    echo "  FAIL: reserved observer forms (rc=$REPORT_RC, $REPORT_PASS/${CHILD_PLAN:-no-plan} checks passed)"
-    echo "$REPORT_OUT" | tail -20
-fi
+# Golden transcript (#1298): the eight child scripts' output, each under its
+# own title, is tests/golden/42a.*; each child's exit status is a row.
+golden_begin
+bash "$TESTS_DIR/test_report_reserved.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_REPORT_RC=$?
+golden_add "test_report_reserved.sh"
+check "test_report_reserved.sh exit status" "$G42A_REPORT_RC" "0"
 echo ""
 
 # #971 / R2.2: explicit strict math traps domain results; default is IEEE.
 echo "Strict math mode (EIGS_STRICT domain-op raises)"
-SM_OUTPUT=$(bash "$TESTS_DIR/test_strict_math.sh" 2>&1)
-SM_PASS=$(echo "$SM_OUTPUT" | grep -c "PASS:" || true)
-SM_FAIL=$(echo "$SM_OUTPUT" | grep -c "FAIL:" || true)
-TOTAL=$((TOTAL + SM_PASS + SM_FAIL))
-PASS=$((PASS + SM_PASS))
-FAIL=$((FAIL + SM_FAIL))
-if [ "$SM_FAIL" -gt 0 ]; then
-    echo "  FAIL: $SM_FAIL strict-math check(s) failed"
-    echo "$SM_OUTPUT" | grep "FAIL:" | head -5
-else
-    echo "  PASS: all $SM_PASS strict-math checks"
-fi
+bash "$TESTS_DIR/test_strict_math.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_STRICT_MATH_RC=$?
+golden_add "test_strict_math.sh"
+check "test_strict_math.sh exit status" "$G42A_STRICT_MATH_RC" "0"
 echo ""
 
 # Crash-safety regressions: parser depth guard + builtin int-overflow bounds.
 echo "Crash-safety regressions (parser depth + builtin overflow)"
-PD_OUTPUT=$(bash "$TESTS_DIR/test_parse_depth.sh" 2>&1)
-PD_PASS=$(echo "$PD_OUTPUT" | grep -c "PASS:" || true)
-PD_FAIL=$(echo "$PD_OUTPUT" | grep -c "FAIL:" || true)
-BO_OUTPUT=$(bash "$TESTS_DIR/test_builtin_overflow.sh" 2>&1)
-BO_PASS=$(echo "$BO_OUTPUT" | grep -c "PASS:" || true)
-BO_FAIL=$(echo "$BO_OUTPUT" | grep -c "FAIL:" || true)
-PC_OUTPUT=$(bash "$TESTS_DIR/test_parse_caps.sh" 2>&1)
-PC_PASS=$(echo "$PC_OUTPUT" | grep -c "  PASS:" || true)
-PC_FAIL=$(echo "$PC_OUTPUT" | grep -c "FAIL:" || true)
-TOTAL=$((TOTAL + PD_PASS + PD_FAIL + BO_PASS + BO_FAIL + PC_PASS + PC_FAIL))
-PASS=$((PASS + PD_PASS + BO_PASS + PC_PASS))
-FAIL=$((FAIL + PD_FAIL + BO_FAIL + PC_FAIL))
-if [ "$PD_FAIL" -gt 0 ] || [ "$BO_FAIL" -gt 0 ] || [ "$PC_FAIL" -gt 0 ]; then
-    echo "  FAIL: crash-safety regression"
-    echo "$PD_OUTPUT" | grep "FAIL:" | head -5
-    echo "$BO_OUTPUT" | grep "FAIL:" | head -5
-    echo "$PC_OUTPUT" | grep "FAIL:" | head -5
-else
-    echo "  PASS: all $((PD_PASS + BO_PASS + PC_PASS)) crash-safety checks"
-fi
+bash "$TESTS_DIR/test_parse_depth.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_PARSE_DEPTH_RC=$?
+golden_add "test_parse_depth.sh"
+check "test_parse_depth.sh exit status" "$G42A_PARSE_DEPTH_RC" "0"
+bash "$TESTS_DIR/test_builtin_overflow.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_BUILTIN_OVERFLOW_RC=$?
+golden_add "test_builtin_overflow.sh"
+check "test_builtin_overflow.sh exit status" "$G42A_BUILTIN_OVERFLOW_RC" "0"
+bash "$TESTS_DIR/test_parse_caps.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_PARSE_CAPS_RC=$?
+golden_add "test_parse_caps.sh"
+check "test_parse_caps.sh exit status" "$G42A_PARSE_CAPS_RC" "0"
 echo ""
 
 # exit builtin: clean process exit with a code, uncatchable, leak-clean.
 echo "exit builtin (code + uncatchable + leak-clean)"
-EX_OUTPUT=$(bash "$TESTS_DIR/test_exit.sh" 2>&1)
-EX_PASS=$(echo "$EX_OUTPUT" | grep -c "PASS:" || true)
-EX_FAIL=$(echo "$EX_OUTPUT" | grep -c "FAIL:" || true)
-TOTAL=$((TOTAL + EX_PASS + EX_FAIL))
-PASS=$((PASS + EX_PASS))
-FAIL=$((FAIL + EX_FAIL))
-if [ "$EX_FAIL" -gt 0 ]; then
-    echo "  FAIL: $EX_FAIL exit check(s) failed"
-    echo "$EX_OUTPUT" | grep "FAIL:" | head -5
-else
-    echo "  PASS: all $EX_PASS exit checks"
-fi
+bash "$TESTS_DIR/test_exit.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_EXIT_RC=$?
+golden_add "test_exit.sh"
+check "test_exit.sh exit status" "$G42A_EXIT_RC" "0"
 echo ""
 
 # #1845: unseekable path readers use a bounded EOF read, including tape replay.
 echo "stream path readers (#1845)"
-SR_OUTPUT=$(bash "$TESTS_DIR/test_stream_readers.sh" 2>&1)
-SR_PASS=$(echo "$SR_OUTPUT" | grep -c "PASS:" || true)
-SR_FAIL=$(echo "$SR_OUTPUT" | grep -c "FAIL:" || true)
-TOTAL=$((TOTAL + SR_PASS + SR_FAIL))
-PASS=$((PASS + SR_PASS))
-FAIL=$((FAIL + SR_FAIL))
-if [ "$SR_FAIL" -gt 0 ]; then
-    echo "  FAIL: $SR_FAIL stream reader check(s) failed"
-    echo "$SR_OUTPUT" | grep "FAIL:" | head -5
-else
-    echo "  PASS: all $SR_PASS stream reader checks"
-fi
+bash "$TESTS_DIR/test_stream_readers.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_STREAM_READERS_RC=$?
+golden_add "test_stream_readers.sh"
+check "test_stream_readers.sh exit status" "$G42A_STREAM_READERS_RC" "0"
 echo ""
 
 # #601: read_bytes_buf cap policy — over-cap raises a catchable io error
@@ -2512,18 +2408,10 @@ echo ""
 # opt-in up to the 512 MB hard ceiling, missing-file null contract, and
 # the over-cap raise re-derived byte-identical under EIGS_REPLAY.
 echo "read_bytes_buf cap policy (#601)"
-RBC_OUTPUT=$(bash "$TESTS_DIR/test_read_bytes_cap.sh" 2>&1)
-RBC_PASS=$(echo "$RBC_OUTPUT" | grep -c "PASS:" || true)
-RBC_FAIL=$(echo "$RBC_OUTPUT" | grep -c "FAIL:" || true)
-TOTAL=$((TOTAL + RBC_PASS + RBC_FAIL))
-PASS=$((PASS + RBC_PASS))
-FAIL=$((FAIL + RBC_FAIL))
-if [ "$RBC_FAIL" -gt 0 ]; then
-    echo "  FAIL: $RBC_FAIL read_bytes_buf cap check(s) failed"
-    echo "$RBC_OUTPUT" | grep "FAIL:" | head -5
-else
-    echo "  PASS: all $RBC_PASS read_bytes_buf cap checks"
-fi
+bash "$TESTS_DIR/test_read_bytes_cap.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_READ_BYTES_CAP_RC=$?
+golden_add "test_read_bytes_cap.sh"
+check "test_read_bytes_cap.sh exit status" "$G42A_READ_BYTES_CAP_RC" "0"
+golden_end
 echo ""
 
 # [42a] Replay tape (record/replay determinism for list/dict/buffer)
@@ -5170,8 +5058,9 @@ echo ""
 # The fixture pins both halves AND the invariant #915's last comment names:
 # explicitly passed history stays visible to an imported reader, asserted
 # on the VALUE (diverging), plus the import-time raise for a module rewritten
-# between scan and import. Count pinned like [42a]: a check added or deleted
-# without moving the number goes red here.
+# between scan and import. Count pinned by the child's PLAN line
+# (child_plan_ok): a check added or deleted without moving the number goes
+# red here.
 echo "[99u+] Observer gate: import half + string data (#1046)"
 OBSIMP_OUT=$(bash "$TESTS_DIR/test_obs_gate_import.sh" 2>&1); OBSIMP_RC=$?
 OBSIMP_PASS=$(echo "$OBSIMP_OUT" | grep -c "^PASS:" || true)
