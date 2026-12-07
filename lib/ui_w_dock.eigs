@@ -19,9 +19,10 @@
 #     hosted widget's own primitives the way chart/timeline clip their
 #     items; it stamps each child's rect to fit and #823 applies to the
 #     child itself.) Titles draw at the theme's label scale and end in
-#     an ellipsis when the bar is too narrow (#1683). A bar too narrow
-#     for even the ellipsis beside the marker shows the marker alone,
-#     never an unmarked part of the title.
+#     an ellipsis when the bar is too narrow (#1683). A bar with no
+#     room for the ellipsis beside the marker shows the marker alone,
+#     and one narrower than the marker shows no title text: never an
+#     unmarked part of the title.
 #   - THEME-KEYED (#820): dock_bg / dock_title_bg / dock_title_fg /
 #     dock_handle / dock_border come off the active theme (with
 #     fallbacks, so a theme dict predating the keys still renders).
@@ -270,10 +271,12 @@ define _render_dock(widget, ax, ay) as:
             local mark is "-"
             if pe.p.collapsed:
                 mark is "+"
-            # The marker always shows; a title too long for the bar ends
-            # in an ellipsis (#1683), and the whole label stays inside it.
-            # When not even "..." fits beside the marker, the title is
-            # omitted rather than cut unmarked (_text_ellipsize gives "").
+            # The marker shows whenever the bar has room for it; a title
+            # too long for the bar ends in an ellipsis (#1683), and the
+            # whole label stays inside it. When not even "..." fits beside
+            # the marker, the title is omitted rather than cut unmarked
+            # (_text_ellipsize gives ""); a bar narrower than the marker
+            # draws no title text.
             local mark_lab is f"{mark} "
             local avail is tr[2] - 8
             if avail > 0:

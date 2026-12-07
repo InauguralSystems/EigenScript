@@ -77,6 +77,38 @@ define gfx_ticks(args) as:
 # installed on the machine running the suite.
 define gfx_text_width(text, scale) as:
     _bool_metrics.calls += 1
+    if _proportional_metrics == 3:
+        # UTF-8-aware, as a TTF font measures: each whole character is
+        # 6px; a byte that does not start a complete sequence is sized as
+        # the replacement glyph, wider than the character it cuts (#1683).
+        local total is 0
+        local tl is len of text
+        local i is 0
+        loop while i < tl:
+            local b is ord of (substr of [text, i, 1])
+            local nb is 1
+            if b >= 240 and b < 248:
+                nb is 4
+            elif b >= 224:
+                nb is 3
+            elif b >= 192:
+                nb is 2
+            elif b >= 128:
+                nb is 0
+            local whole is nb > 0 and i + nb <= tl
+            local k is 1
+            loop while whole and k < nb:
+                local cb is ord of (substr of [text, i + k, 1])
+                if cb < 128 or cb >= 192:
+                    whole is false
+                k is k + 1
+            if whole:
+                total is total + 6
+                i is i + nb
+            else:
+                total is total + 12
+                i is i + 1
+        return total * scale
     if _proportional_metrics == 2:
         local total is 0
         for i in range of (len of text):
@@ -2536,6 +2568,15 @@ assert_eq of [_strings_1683 of rnt1683, ["AF...", "BC...", "DE...", "HL..."], "#
 assert_eq of [_strings_1683 of (_texts_in_1683 of (dock_view of dk1683).panels.west[0].title), ["- "], "#1683 at min_size a title with no room for the ellipsis shows only its marker"]
 dk1683.west_w is 200
 _layout of [dk1683, 0, 0]
+# Ten south panels in a 180px dock make 18px columns: narrower than the
+# "- " marker at the theme scale, so no title text is drawn at all.
+dk1683s is dock of ["dk1683s", 0, 0, 180, 510]
+for si1683 in range of 10:
+    dock_add of [dk1683s, "south", dock_panel of [f"s{si1683}", (label of [f"sl{si1683}", 0, 0, "x"])]]
+_layout of [dk1683s, 0, 0]
+_record_render_dock of [dk1683s, 0, 0]
+st1683 is (dock_view of dk1683s).panels.south[0].title
+assert_true of [st1683[2] < (text_width of ["-", _theme.font_scale]) + 8 and (len of (_texts_in_1683 of st1683)) == 0, "#1683 a title bar narrower than its marker draws no title text"]
 
 # A default (auto-sized) label hosted in a panel: the dock owns hosted
 # geometry, so its stamp holds over the label's own text measure.
@@ -4197,6 +4238,16 @@ assert_eq of [_text_ellipsize of [" ab  cd   ", 41, 1], " ab...", "ellipsize cou
 assert_eq of [_text_fit_width of ["ab\t", 1], 18, "fit width ignores trailing ASCII spaces only, not a trailing tab"]
 assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
 assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
+assert_eq of [_text_ellipsize of ["€€€€", 30, 1], "...", "ellipsize drops a 3-byte character whole, not one byte of it"]
+assert_eq of [_text_ellipsize of ["€€€€", 36, 1], "€...", "ellipsize keeps a whole 3-byte character that fits"]
+assert_eq of [_text_ellipsize of ["😀😀", 36, 1], "...", "ellipsize drops a 4-byte character whole, not one or two bytes of it"]
+# A TTF font sizes a partial sequence as a replacement glyph wider than
+# the character, so a byte-by-byte scan stopped before a whole character
+# that fits; the scan measures whole characters only (#1683).
+_proportional_metrics is 3
+assert_eq of [_text_ellipsize of ["éééééé", 24, 1], "é...", "ellipsize measures whole characters: a fitting 2-byte character is kept under UTF-8 metrics"]
+assert_eq of [_text_ellipsize of ["€€€€€€", 30, 1], "€€...", "ellipsize measures whole characters: fitting 3-byte characters are kept under UTF-8 metrics"]
+_proportional_metrics is 0
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 2]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0     ", 11, 22, 33, 2]]), "clipped text preserves drawn padding when the value fits"]
 # Widths are measured, not counted: with proportional stub metrics

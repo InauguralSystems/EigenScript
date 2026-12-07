@@ -159,13 +159,20 @@ define _text_ellipsize(text, w, scale) as:
                 break
             best is acc
     if best == "":
+        # Grow the prefix a whole character at a time. substr counts
+        # bytes, and a prefix ending inside a UTF-8 sequence is invalid
+        # text for gfx_text and mis-measured besides (a TTF font sizes it
+        # as a replacement glyph wider than the character), so only
+        # character boundaries are measured and kept.
+        local tl is len of text
         local n is 0
-        loop while n < (len of text) and (text_width of [(substr of [text, 0, n + 1]) + "...", scale]) <= w:
-            n is n + 1
-        # substr counts bytes: never end the prefix inside a UTF-8
-        # sequence, or gfx_text would get invalid text before the "...".
-        loop while n > 0 and n < (len of text) and (ord of (substr of [text, n, 1])) >= 128 and (ord of (substr of [text, n, 1])) < 192:
-            n is n - 1
+        loop while n < tl:
+            local m is n + 1
+            loop while m < tl and (ord of (substr of [text, m, 1])) >= 128 and (ord of (substr of [text, m, 1])) < 192:
+                m is m + 1
+            if (text_width of [(substr of [text, 0, m]) + "...", scale]) > w:
+                break
+            n is m
         best is substr of [text, 0, n]
     return best + "..."
 
