@@ -6,7 +6,7 @@
 #   bullet that says **locked**, **per-thread**, **per-state** or
 #   **shared: the host must serialize** and cites an issue (#N).
 #   Examined == declared.
-#   Row 2: every backticked identifier in the section is still a word in
+#   Row 2: the first identifier of every code span in the section is a word in
 #   src/*.c or src/*.h, so a renamed symbol or a removed builtin goes red.
 # Not claimed: that the prose is true. The section's own references are the
 # claim; this pins that the list exists and stays tied to the source.
@@ -53,10 +53,13 @@ else
     echo "  FAIL: threading surfaces (examined=$_1152_examined declared=$_1152_declared)${_1152_bad}"
 fi
 # Extract with awk, not grep -o (tests rules: grep -o is not portable).
+# Every code span counts, not only a bare identifier: the docs write calls
+# as `f of [x]`, so the span's first identifier is the name it cites.
 _1152_tokens=$(awk '{ line = $0
-    while (match(line, /`[A-Za-z_][A-Za-z0-9_]*`/)) {
-        print substr(line, RSTART + 1, RLENGTH - 2)
+    while (match(line, /`[^`]+`/)) {
+        span = substr(line, RSTART + 1, RLENGTH - 2)
         line = substr(line, RSTART + RLENGTH)
+        if (match(span, /[A-Za-z_][A-Za-z0-9_]*/)) print substr(span, RSTART, RLENGTH)
     } }' <<< "$_1152_section" | sort -u)
 _1152_names=0; _1152_gone=""
 while IFS= read -r _1152_tok; do
@@ -66,7 +69,7 @@ while IFS= read -r _1152_tok; do
 done <<< "$_1152_tokens"
 TOTAL=$((TOTAL + 1))
 if [ "$_1152_names" -gt 0 ] && [ -z "$_1152_gone" ]; then
-    PASS=$((PASS + 1)); echo "  PASS: every backticked name in the section is still in src/ ($_1152_names names)"
+    PASS=$((PASS + 1)); echo "  PASS: every code span's name in the section is still in src/ ($_1152_names names)"
 else
     FAIL=$((FAIL + 1)); echo "  FAIL: section names absent from src/ (examined $_1152_names):${_1152_gone:- none examined}"
 fi
