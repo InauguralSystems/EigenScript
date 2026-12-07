@@ -33,6 +33,20 @@ INIT_CAP = 256
 HTTP_INIT_DEADLINE = 1.0
 
 
+def telemetry(*args, **kwargs):
+    """Keep measured evidence visible without making it expected bytes.
+
+    The suite supplies one append-only log shared by these HTTP producers;
+    standalone invocations continue to print their full measurements.
+    """
+    target = os.environ.get('EIGS_HTTP_TELEMETRY_FILE')
+    if target:
+        with open(target, 'a') as stream:
+            print(*args, file=stream, **kwargs)
+    else:
+        print(*args, **kwargs)
+
+
 def require(ok, message):
     global REQUIRE_EVALS
     REQUIRE_EVALS += 1
@@ -415,7 +429,7 @@ def check_capacity_livez_shed(port, inside, method='HEAD'):
     require_shed_wire(got, method)
     require(elapsed < .5, f'capacity shed delayed /livez by {elapsed:.3f}s (limit 0.5s)')
     require(before and inside(), 'request was not proved inside init window')
-    print(f'    init-cap shed {method} /livez: {elapsed:.3f}s status={got.status} body={len(got.body)}', flush=True)
+    telemetry(f'    init-cap shed {method} /livez: {elapsed:.3f}s status={got.status} body={len(got.body)}', flush=True)
 
 
 def check_init_latency(port, directory, case, inside):
@@ -430,7 +444,7 @@ def check_init_latency(port, directory, case, inside):
     elapsed = time.monotonic() - start
     check_response(case, got, HEADERS, inside=before and inside())
     require(elapsed < .5, f'other idle clients delayed {case.path} by {elapsed:.3f}s (limit 0.5s)')
-    print(f'    init-idle latency {case.path}: {elapsed:.3f}s', flush=True)
+    telemetry(f'    init-idle latency {case.path}: {elapsed:.3f}s', flush=True)
 
 
 def init_idle_cases(directory):
@@ -764,7 +778,7 @@ def init_shed_nonblocking_case(directory):
                 require_shed_wire(got, 'GET', huge)
                 assert_peer_finished_or_closed(blocker)
                 require(proc.poll() is None, 'process died under backpressure')
-                print(f'    init-shed-nonblocking /livez: {elapsed:.3f}s status={got.status}',
+                telemetry(f'    init-shed-nonblocking /livez: {elapsed:.3f}s status={got.status}',
                       flush=True)
             finally:
                 blocker.close()
@@ -787,7 +801,7 @@ def init_reply_nonblocking_case(directory):
             check_response(live, got, huge, inside=inside())
             assert_peer_finished_or_closed(blocker)
             require(proc.poll() is None, 'process died under backpressure')
-            print(f'    init-reply-nonblocking /livez: {elapsed:.3f}s status={got.status}',
+            telemetry(f'    init-reply-nonblocking /livez: {elapsed:.3f}s status={got.status}',
                   flush=True)
         finally:
             blocker.close()
@@ -906,8 +920,9 @@ def live_cases(directory):
     run_check('R2-teardown-drain', lambda: teardown_drain_cases(directory))
     if small_sndbuf_so() is None:
         why = 'no cc' if not shutil.which('cc') else 'LD_PRELOAD not usable on ' + sys.platform
-        print(f'  SKIP: R2-init-shed-nonblocking: {why} for accept SO_SNDBUF interposer', flush=True)
-        print(f'  SKIP: R2-init-reply-nonblocking: {why} for accept SO_SNDBUF interposer', flush=True)
+        telemetry(f'accept SO_SNDBUF interposer unavailable: {why}', flush=True)
+        print('  SKIP: R2-init-shed-nonblocking: requires Linux and cc for accept SO_SNDBUF interposer', flush=True)
+        print('  SKIP: R2-init-reply-nonblocking: requires Linux and cc for accept SO_SNDBUF interposer', flush=True)
     else:
         run_check('R2-init-shed-nonblocking', lambda: init_shed_nonblocking_case(directory))
         run_check('R2-init-reply-nonblocking', lambda: init_reply_nonblocking_case(directory))

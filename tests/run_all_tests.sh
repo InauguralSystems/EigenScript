@@ -23,7 +23,13 @@ export EIGS_TREE_LOCK_HELD=1
 # argument is refused; the runner used to ignore its arguments, so a typo ran
 # the whole suite.
 . "$TESTS_DIR/golden_lib.sh" || exit 1
-if [ "$#" -gt 0 ]; then golden_cli "$@"; exit $?; fi
+# Candidate mode is an explicit private invocation, never inherited state.
+unset EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL GOLDEN_VARIANT
+if [ "${1:-}" = --golden-candidate ] && [ "$#" -eq 3 ] && [ -d "$3" ]; then
+    export EIGS_GOLDEN_BLESS_LABEL=$2 EIGS_GOLDEN_BLESS_DIR=$3
+elif [ "$#" -gt 0 ]; then
+    golden_cli "$@"; exit $?
+fi
 export WERROR_FLAGS_FILE="$TESTS_DIR/../tools/werror_flags.txt"
 . "$TESTS_DIR/../tools/read_werror_flags.sh" || exit 1
 export EIGS_TEST_DIR="$TESTS_DIR"
@@ -2375,6 +2381,7 @@ echo "[42a] Reserved observer forms (#1102)"
 golden_begin
 bash "$TESTS_DIR/test_report_reserved.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_REPORT_RC=$?
 golden_add "test_report_reserved.sh"
+check "test_report_reserved.sh declared plan" "$(child_plan_ok "$GOLDEN_STEP_TEXT" "$G42A_REPORT_RC" '^PASS:' '^FAIL:' && echo ok)" "ok"
 check "test_report_reserved.sh exit status" "$G42A_REPORT_RC" "0"
 echo ""
 
@@ -2786,95 +2793,100 @@ else
 fi
 echo ""
 
-# [44] HTTP extension builtins (probe-gated)
-HTTP_PROBE_FILE=$(mktemp /tmp/eigs_http_probe_XXXXXX.eigs)
-cat > "$HTTP_PROBE_FILE" <<'PROBE'
-r is http_route of ["GET", "/probe", "probe"]
-print of r
-PROBE
-HTTP_PROBE_OUT=$(./eigenscript "$HTTP_PROBE_FILE" 2>&1)
-rm -f "$HTTP_PROBE_FILE"
-
+# [44] HTTP extension builtins. Each HTTP sublabel owns its transcript,
+# including an explicit availability transcript on hosted release builds.
+# Keep the planner's original HTTP group atomic: the sibling labels share
+# this established capability probe and the availability helper.
 echo "[44/47] HTTP Builtins"
-if ! echo "$HTTP_PROBE_OUT" | grep -Eq "undefined variable|capability unavailable"; then
-    HTTP_OUTPUT=$(./eigenscript ../tests/test_http.eigs 2>&1); HTTP_OUTPUT_RC=$?
-    if rc_ok "$HTTP_OUTPUT_RC" "$HTTP_OUTPUT" && echo "$HTTP_OUTPUT" | grep -q "All tests passed"; then
-        TOTAL=$((TOTAL + 1))
-        PASS=$((PASS + 1))
-        echo "  PASS: all HTTP builtin checks"
-    else
-        TOTAL=$((TOTAL + 1))
-        FAIL=$((FAIL + 1))
-        echo "  FAIL: HTTP builtin tests"
-        echo "$HTTP_OUTPUT" | grep -iE "assert|error" | head -5
-    fi
-    echo ""
+if :; then
+golden_variant; HTTP_VARIANT_RC=$?
+http_golden_unavailable() {
+    golden_skip "binary built without EIGENSCRIPT_EXT_HTTP" > "$GOLDEN_STEP_OUT"
+    cat "$GOLDEN_STEP_OUT"
+    golden_add "HTTP availability"
+    if [ "$HTTP_VARIANT_RC" -ne 0 ]; then check "HTTP hosted-variant probe exit status" "$HTTP_VARIANT_RC" "0"; fi
+}
 
-    # [45] HTTP server integration (probe-gated)
-    echo "[45/47] HTTP Server Integration"
-    HS_OUTPUT=$(bash "$TESTS_DIR/test_http_server.sh" 2>&1)
-    HS_PASS=$(echo "$HS_OUTPUT" | grep -c "PASS:" || true)
-    HS_FAIL=$(echo "$HS_OUTPUT" | grep -c "FAIL:" || true)
-    TOTAL=$((TOTAL + HS_PASS + HS_FAIL))
-    PASS=$((PASS + HS_PASS))
-    FAIL=$((FAIL + HS_FAIL))
-    if [ "$HS_FAIL" -gt 0 ]; then
-        echo "  FAIL: $HS_FAIL HTTP server check(s) failed"
-        echo "$HS_OUTPUT" | grep "FAIL:" | head -5
-    else
-        echo "  PASS: all $HS_PASS HTTP server checks"
-    fi
-    echo ""
+golden_begin --by-variant
+if [ "${GOLDEN_VARIANT:-}" = server ]; then
+    ./eigenscript ../tests/test_http.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; HTTP_OUTPUT_RC=$?
+    golden_add "test_http.eigs"
+    check "test_http.eigs exit status" "$(rc_ok "$HTTP_OUTPUT_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+else
+    http_golden_unavailable
+fi
+golden_end
+echo ""
 
-    # [45a] Readiness and response attribution.
-    echo "[45a/47] HTTP Readiness and Response Headers"
-    HR_OUTPUT=$(bash "$TESTS_DIR/test_http_readiness.sh" 2>&1); HR_RC=$?
-    HR_PASS=$(echo "$HR_OUTPUT" | grep -c "PASS:" || true)
-    HR_FAIL=$(echo "$HR_OUTPUT" | grep -c "FAIL:" || true)
-    HR_SKIP=$(echo "$HR_OUTPUT" | grep -c "SKIP:" || true)
-    TOTAL=$((TOTAL + HR_PASS + HR_FAIL))
-    PASS=$((PASS + HR_PASS))
-    FAIL=$((FAIL + HR_FAIL))
-    HR_LABEL='HTTP_READINESS'
-    HR_WANT=136
-    # Two SKIPs are the nonblocking witnesses (no cc / not Linux).
-    if [ "$HR_SKIP" -eq 2 ]; then HR_WANT=134; fi
-    if [ "$HR_RC" -ne 0 ] || [ "$HR_PASS" -ne "$HR_WANT" ] || [ "$HR_FAIL" -ne 0 ] \
-       || [ "$HR_SKIP" -gt 2 ] ||
-       ! echo "$HR_OUTPUT" | grep -qx "${HR_LABEL}: ${HR_WANT} passed, 0 failed"; then
-        TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
-        echo "  FAIL: HTTP readiness live (exit=$HR_RC, passed=$HR_PASS, failed=$HR_FAIL, skipped=$HR_SKIP, want=$HR_WANT)"
-        echo "$HR_OUTPUT" | grep 'FAIL:' | head -5
-        echo "$HR_OUTPUT" | grep 'SKIP:' | head -5
-        echo "$HR_OUTPUT" | tail -5
-    else
-        echo "  PASS: all $HR_PASS HTTP readiness live checks"
-    fi
-    echo ""
+# [45] Preserve the child's partial populations when an optional tool is
+# absent; the availability key identifies the raw PASS/SKIP branch.
+echo "[45/47] HTTP Server Integration"
+golden_begin --by-variant
+if [ "${GOLDEN_VARIANT:-}" = server ]; then
+    HTTP_CURL=0; command -v curl >/dev/null 2>&1 && HTTP_CURL=1
+    HTTP_TIMEOUT=0; command -v timeout >/dev/null 2>&1 && HTTP_TIMEOUT=1
+    HTTP_TELEMETRY="$GOLDEN_WORK/http-telemetry.log"; : > "$HTTP_TELEMETRY"
+    EIGS_HTTP_TELEMETRY_FILE="$HTTP_TELEMETRY" bash "$TESTS_DIR/test_http_server.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; HS_RC=$?
+    HTTP_SYMLINK=1
+    # This reports the outcome of the child's filesystem capability attempt,
+    # not a second probe with a different directory or permissions.
+    if [ "$HTTP_CURL" -eq 0 ] || grep -qF 'SKIP: HS06b (could not create symlink)' "$GOLDEN_STEP_OUT"; then HTTP_SYMLINK=0; fi
+    golden_availability_key "curl$HTTP_CURL-timeout$HTTP_TIMEOUT-symlink$HTTP_SYMLINK"
+    golden_add "test_http_server.sh"
+    cat "$HTTP_TELEMETRY"
+    check "test_http_server.sh exit status" "$HS_RC" "0"
+else
+    http_golden_unavailable
+fi
+golden_end
+echo ""
 
-    # [45b] HTTP slow-loris hardening (per-IP cap + header-phase timeout/min-rate)
-    # The #988 wrapper still treats a non-completing child as untrustworthy —
-    # do not route this through env/timeout/$EIGS_TMO; bash must be the command
-    # word.
-    echo "[45b/47] HTTP slow-loris hardening"
-    SL_OUTPUT=$(bash "$TESTS_DIR/test_http_slowloris.sh" 2>&1)
-    SL_PASS=$(echo "$SL_OUTPUT" | grep -c "PASS:" || true)
-    SL_FAIL=$(echo "$SL_OUTPUT" | grep -c "FAIL:" || true)
-    TOTAL=$((TOTAL + SL_PASS + SL_FAIL))
-    PASS=$((PASS + SL_PASS))
-    FAIL=$((FAIL + SL_FAIL))
-    if [ "$SL_FAIL" -gt 0 ]; then
-        echo "  FAIL: $SL_FAIL HTTP slow-loris check(s) failed"
-        echo "$SL_OUTPUT" | grep "FAIL:" | head -5
-    else
-        echo "  PASS: all $SL_PASS HTTP slow-loris checks"
-    fi
-    echo ""
+# [45a] Latency evidence is emitted by its producer into a separate log;
+# the canonical transcript retains every check and the two optional SKIPs.
+echo "[45a/47] HTTP Readiness and Response Headers"
+golden_begin --by-variant
+if [ "${GOLDEN_VARIANT:-}" = server ]; then
+    HTTP_CC=0; command -v cc >/dev/null 2>&1 && HTTP_CC=1
+    HTTP_LINUX=0; [ "$(uname -s)" = Linux ] && HTTP_LINUX=1
+    golden_availability_key "cc$HTTP_CC-linux$HTTP_LINUX"
+    HTTP_TELEMETRY="$GOLDEN_WORK/http-telemetry.log"; : > "$HTTP_TELEMETRY"
+    EIGS_HTTP_TELEMETRY_FILE="$HTTP_TELEMETRY" bash "$TESTS_DIR/test_http_readiness.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; HR_RC=$?
+    golden_add "test_http_readiness.sh"
+    cat "$HTTP_TELEMETRY"
+    check "test_http_readiness.sh exit status" "$HR_RC" "0"
+else
+    http_golden_unavailable
+fi
+golden_end
+echo ""
 
-    # [45c] Per-request leak gate by RSS growth (#731, #752). Not covered by the
-    # ASan job: LSan runs atexit and the test server is killed, so a per-request
-    # leak in ext_http.c is invisible to every sanitizer build.
-    echo "[45c/47] HTTP per-request leak gate (RSS growth)"
+# [45b] The #988 wrapper retains exit/vacuity authority: bash stays the
+# command word. A retry's actual port remains visible in the telemetry log.
+echo "[45b/47] HTTP slow-loris hardening"
+golden_begin --by-variant
+if [ "${GOLDEN_VARIANT:-}" = server ]; then
+    HTTP_PYTHON=0; command -v python3 >/dev/null 2>&1 && HTTP_PYTHON=1
+    golden_availability_key "python$HTTP_PYTHON"
+    HTTP_TELEMETRY="$GOLDEN_WORK/http-telemetry.log"; : > "$HTTP_TELEMETRY"
+    EIGS_HTTP_TELEMETRY_FILE="$HTTP_TELEMETRY" bash "$TESTS_DIR/test_http_slowloris.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; SL_RC=$?
+    golden_add "test_http_slowloris.sh"
+    cat "$HTTP_TELEMETRY"
+    if [ "$HTTP_PYTHON" -eq 0 ]; then
+        if [ "$SL_RC" -ne 0 ]; then check "test_http_slowloris.sh exit status" "$SL_RC" "0"; fi
+        golden_skip "python3 not available for HTTP slowloris checks"
+    else
+        check "test_http_slowloris.sh exit status" "$SL_RC" "0"
+    fi
+else
+    http_golden_unavailable
+fi
+golden_end
+echo ""
+
+# [45c] Intrinsic gate machinery stays live, as the selection record permits.
+# Its measured RSS/heap thresholds are an oracle, not expected program bytes.
+echo "[45c/47] HTTP per-request leak gate (RSS growth)"
+if [ "${GOLDEN_VARIANT:-}" = server ]; then
     RSS_OUTPUT=$(bash "$TESTS_DIR/test_http_rss_growth.sh" 2>&1)
     RSS_PASS=$(echo "$RSS_OUTPUT" | grep -c "PASS:" || true)
     RSS_FAIL=$(echo "$RSS_OUTPUT" | grep -c "FAIL:" || true)
@@ -2897,6 +2909,8 @@ if ! echo "$HTTP_PROBE_OUT" | grep -Eq "undefined variable|capability unavailabl
 else
     section_skip "binary built without EIGENSCRIPT_EXT_HTTP"
     echo ""
+fi
+unset -f http_golden_unavailable
 fi
 
 # [46] Database extension (probe-gated)
@@ -3446,11 +3460,20 @@ rm -f "$GA_PROBE_FILE"
 
 echo "[133] Gfx Argument-Type Guards"
 if ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
-    # #2502: all three arithmetic settings refuse wrong-typed arguments.
-    GA_PLAIN=$(suite_program_run test_gfx_argtypes.eigs gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy ./eigenscript ../tests/test_gfx_argtypes.eigs 2>&1); GA_PLAIN_RC=$?
-    GA_DEFAULT=$(suite_program_run test_gfx_argtypes.eigs gfx_headless_run 30 env -u EIGS_STRICT SDL_AUDIODRIVER=dummy ./eigenscript ../tests/test_gfx_argtypes.eigs 2>&1); GA_DEFAULT_RC=$?
-    GA_STRICT=$(suite_program_run test_gfx_argtypes.eigs gfx_headless_run 30 env EIGS_STRICT=1 SDL_AUDIODRIVER=dummy ./eigenscript ../tests/test_gfx_argtypes.eigs 2>&1); GA_STRICT_RC=$?
-
+    golden_begin --by-variant
+    for GA_MODE in plain default strict; do
+        case "$GA_MODE" in plain) GA_ENV=(EIGS_STRICT=0) ;; default) GA_ENV=(-u EIGS_STRICT) ;; strict) GA_ENV=(EIGS_STRICT=1) ;; esac
+        suite_program_run test_gfx_argtypes.eigs gfx_headless_run 30 env "${GA_ENV[@]}" SDL_AUDIODRIVER=dummy ./eigenscript ../tests/test_gfx_argtypes.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; GA_RC=$?
+        # These two declared capability bits choose one of four data files;
+        # all markers and counts remain byte-exact in the transcript.
+        GA_BITS=00
+        if grep -qxF 'pixel-proof: 1' "$GOLDEN_STEP_OUT"; then GA_BITS=10; fi
+        if grep -qxF 'audio-device: 1' "$GOLDEN_STEP_OUT"; then GA_BITS="${GA_BITS%?}1"; fi
+        if [ "$GA_MODE" = plain ]; then GA_FIRST_BITS=$GA_BITS; golden_gfx_key "$GA_BITS"; fi
+        check "$GA_MODE gfx availability stable across modes" "$GA_BITS" "$GA_FIRST_BITS"
+        golden_add "test_gfx_argtypes.eigs $GA_MODE"
+        check "$GA_MODE gfx argument-type exit status" "$(rc_ok "$GA_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+    done
     # THIRD PASS: the tape. audio_capture_open is trace-recorded, so a guard
     # placed below TRACE_NONDET_TAKE returns before TRACE_NONDET_RECORD and
     # writes no record on capture — while replay's TAKE still consumes one,
@@ -3470,8 +3493,10 @@ print of (audio_capture_open of [44100, 1])
 print of (audio_capture_close of null)
 TAPEPROG
     # The rejected call raises into catch; only the valid call reaches the tape.
-    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_TRACE="$GA_TDIR/r.tape" ./eigenscript "$GA_TDIR/tape.eigs" > "$GA_TDIR/first.out" 2>&1
-    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_REPLAY="$GA_TDIR/r.tape" ./eigenscript "$GA_TDIR/tape.eigs" > "$GA_TDIR/second.out" 2>&1
+    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_TRACE="$GA_TDIR/r.tape" ./eigenscript "$GA_TDIR/tape.eigs" > "$GA_TDIR/first.out" 2>&1; GA_RC=$?
+    golden_check_run "audio tape capture" "$GA_RC" "$(cat "$GA_TDIR/first.out")"
+    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_REPLAY="$GA_TDIR/r.tape" ./eigenscript "$GA_TDIR/tape.eigs" > "$GA_TDIR/second.out" 2>&1; GA_RC=$?
+    golden_check_run "audio tape replay" "$GA_RC" "$(cat "$GA_TDIR/second.out")"
     if cmp -s "$GA_TDIR/first.out" "$GA_TDIR/second.out"; then GA_TAPE_OK=1; else GA_TAPE_OK=0; fi
     # A rejected call must consume NO record, so a tape of this program holds
     # exactly one — the well-typed call. Pinned rather than merely compared,
@@ -3500,8 +3525,10 @@ print of (gfx_read of [1, 1])
 ignore is gfx_close of null
 READPROG
     # The rejected read raises into catch before the well-typed read.
-    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_TRACE="$GA_RDIR/r.tape" ./eigenscript "$GA_RDIR/tape.eigs" > "$GA_RDIR/first.out" 2>&1
-    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_REPLAY="$GA_RDIR/r.tape" ./eigenscript "$GA_RDIR/tape.eigs" > "$GA_RDIR/second.out" 2>&1
+    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_TRACE="$GA_RDIR/r.tape" ./eigenscript "$GA_RDIR/tape.eigs" > "$GA_RDIR/first.out" 2>&1; GA_RC=$?
+    golden_check_run "gfx_read tape capture" "$GA_RC" "$(cat "$GA_RDIR/first.out")"
+    gfx_headless_run 30 env EIGS_STRICT=0 SDL_AUDIODRIVER=dummy EIGS_REPLAY="$GA_RDIR/r.tape" ./eigenscript "$GA_RDIR/tape.eigs" > "$GA_RDIR/second.out" 2>&1; GA_RC=$?
+    golden_check_run "gfx_read tape replay" "$GA_RC" "$(cat "$GA_RDIR/second.out")"
     if cmp -s "$GA_RDIR/first.out" "$GA_RDIR/second.out"; then GA_READ_OK=1; else GA_READ_OK=0; fi
     GA_READ_N=$(grep -c '^N [0-9][0-9]* gfx_read=' "$GA_RDIR/r.tape" 2>/dev/null); GA_READ_N=${GA_READ_N:-0}
     rm -rf "$GA_RDIR"
@@ -3531,59 +3558,22 @@ ignore is gfx_close of null
 DFLTREAD
     GA_DFLT_OK=1
     for __ga_p in cap read; do
-        gfx_headless_run 30 env EIGS_STRICT=1 SDL_AUDIODRIVER=dummy EIGS_TRACE="$GA_DDIR/$__ga_p.tape" ./eigenscript "$GA_DDIR/$__ga_p.eigs" > "$GA_DDIR/$__ga_p.1" 2>&1
-        gfx_headless_run 30 env EIGS_STRICT=1 SDL_AUDIODRIVER=dummy EIGS_REPLAY="$GA_DDIR/$__ga_p.tape" ./eigenscript "$GA_DDIR/$__ga_p.eigs" > "$GA_DDIR/$__ga_p.2" 2>&1
+        gfx_headless_run 30 env EIGS_STRICT=1 SDL_AUDIODRIVER=dummy EIGS_TRACE="$GA_DDIR/$__ga_p.tape" ./eigenscript "$GA_DDIR/$__ga_p.eigs" > "$GA_DDIR/$__ga_p.1" 2>&1; GA_RC=$?
+        golden_check_run "strict $__ga_p tape capture" "$GA_RC" "$(cat "$GA_DDIR/$__ga_p.1")"
+        gfx_headless_run 30 env EIGS_STRICT=1 SDL_AUDIODRIVER=dummy EIGS_REPLAY="$GA_DDIR/$__ga_p.tape" ./eigenscript "$GA_DDIR/$__ga_p.eigs" > "$GA_DDIR/$__ga_p.2" 2>&1; GA_RC=$?
+        golden_check_run "strict $__ga_p tape replay" "$GA_RC" "$(cat "$GA_DDIR/$__ga_p.2")"
         cmp -s "$GA_DDIR/$__ga_p.1" "$GA_DDIR/$__ga_p.2" || GA_DFLT_OK=0
         grep -qx rejected "$GA_DDIR/$__ga_p.1" || GA_DFLT_OK=0   # the strict path really raised
     done
     GA_DFLT_CAP_N=$(grep -c '^N [0-9][0-9]* audio_capture_open=' "$GA_DDIR/cap.tape" 2>/dev/null); GA_DFLT_CAP_N=${GA_DFLT_CAP_N:-0}
     GA_DFLT_READ_N=$(grep -c '^N [0-9][0-9]* gfx_read=' "$GA_DDIR/read.tape" 2>/dev/null); GA_DFLT_READ_N=${GA_DFLT_READ_N:-0}
     rm -rf "$GA_DDIR"
-    # Derive device-only assertion counts from the file's explicit marker.
-    GA_WANT_PLAIN=84; GA_WANT_STRICT=84
-    echo "$GA_PLAIN"  | grep -q "pixel-proof: 1"  && GA_WANT_PLAIN=$((GA_WANT_PLAIN + 8))
-    echo "$GA_STRICT" | grep -q "pixel-proof: 1"  && GA_WANT_STRICT=$((GA_WANT_STRICT + 8))
-    if echo "$GA_STRICT" | grep -q "audio-device: 1"; then
-        GA_WANT_PLAIN=$((GA_WANT_PLAIN + 3)); GA_WANT_STRICT=$((GA_WANT_STRICT + 3))
-    fi
-    GA_GOT_PLAIN=$(echo "$GA_PLAIN"   | sed -n 's/^Tests: \([0-9]*\) .*/\1/p' | tail -1)
-    GA_GOT_DEFAULT=$(echo "$GA_DEFAULT" | sed -n 's/^Tests: \([0-9]*\) .*/\1/p' | tail -1)
-    GA_GOT_STRICT=$(echo "$GA_STRICT" | sed -n 's/^Tests: \([0-9]*\) .*/\1/p' | tail -1)
-    # Require both the completion marker and the exact assertion count.
-    if rc_ok "$GA_PLAIN_RC" "$GA_PLAIN" && echo "$GA_PLAIN" | grep -q "All tests passed" \
-       && echo "$GA_PLAIN" | grep -q "strict-pass: 1" \
-       && rc_ok "$GA_DEFAULT_RC" "$GA_DEFAULT" && echo "$GA_DEFAULT" | grep -q "All tests passed" \
-       && echo "$GA_DEFAULT" | grep -q "strict-pass: 1" && [ "$GA_GOT_DEFAULT" = "$GA_WANT_STRICT" ] \
-       && rc_ok "$GA_STRICT_RC" "$GA_STRICT" && echo "$GA_STRICT" | grep -q "All tests passed" \
-       && echo "$GA_STRICT" | grep -q "strict-pass: 1" \
-       && [ "$GA_GOT_PLAIN" = "$GA_WANT_PLAIN" ] && [ "$GA_GOT_STRICT" = "$GA_WANT_STRICT" ] \
-       && [ "$GA_TAPE_OK" = "1" ] && [ "$GA_TAPE_N" = "1" ] \
-       && [ "$GA_READ_OK" = "1" ] && [ "$GA_READ_N" = "1" ] \
-       && [ "$GA_DFLT_OK" = "1" ] && [ "$GA_DFLT_CAP_N" = "1" ] && [ "$GA_DFLT_READ_N" = "1" ]; then
-        TOTAL=$((TOTAL + 1))
-        PASS=$((PASS + 1))
-        echo "  PASS: wrong-typed w/h and freq/channels are refused in both modes ($GA_GOT_PLAIN + $GA_GOT_STRICT checks)"
-        echo "  PASS: a rejected audio_capture_open consumes no tape record; capture == replay"
-        echo "  PASS: a rejected gfx_read consumes no tape record; capture == replay"
-        echo "  PASS: explicit strict mode: a rejected call raises into catch, consumes no record; capture == replay"
-        # Say out loud what this environment could NOT exercise, rather than
-        # letting a green line imply full coverage.
-        echo "$GA_PLAIN" | grep -q "pixel-proof: 1" \
-            || echo "  NOTE: dummy SDL unavailable — rejected-draw framebuffer preservation was not exercised."
-        echo "$GA_STRICT" | grep -q "audio-device: 1" \
-            || echo "  NOTE: no audio device — the sample-element coercion rows did not run."
-    else
-        TOTAL=$((TOTAL + 1))
-        FAIL=$((FAIL + 1))
-        echo "  FAIL: gfx argument-type guards"
-        echo "    counts: plain $GA_GOT_PLAIN/$GA_WANT_PLAIN, strict $GA_GOT_STRICT/$GA_WANT_STRICT"
-        echo "    tape: capture==replay $GA_TAPE_OK (want 1), N records $GA_TAPE_N (want 1)"
-        echo "    gfx_read tape: capture==replay $GA_READ_OK (want 1), N gfx_read records $GA_READ_N (want 1)"
-        echo "    strict-mode tape: capture==replay+raised $GA_DFLT_OK (want 1), N audio_capture_open $GA_DFLT_CAP_N, N gfx_read $GA_DFLT_READ_N (want 1 each)"
-        echo "$GA_DEFAULT" | grep -iE "assert|error|FAIL" | head -3
-        echo "$GA_PLAIN"  | grep -iE "assert|error|FAIL" | head -3
-        echo "$GA_STRICT" | grep -iE "assert|error|FAIL" | head -3
-    fi
+    # Intrinsic tape oracles stay live; a transcript cannot replace these
+    # comparisons and independently pinned record counts.
+    check "audio capture tape roundtrip" "$GA_TAPE_OK:$GA_TAPE_N" "1:1"
+    check "gfx_read tape roundtrip" "$GA_READ_OK:$GA_READ_N" "1:1"
+    check "strict gfx tape roundtrip and rejection" "$GA_DFLT_OK:$GA_DFLT_CAP_N:$GA_DFLT_READ_N" "1:1:1"
+    golden_end
     echo ""
 else
     section_skip "binary built without EIGENSCRIPT_EXT_GFX"

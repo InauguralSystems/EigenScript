@@ -28,6 +28,17 @@ FAIL=0
 ok()   { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1${2:+ ($2)}"; FAIL=$((FAIL+1)); }
 
+# Numeric measurements and retry ports are diagnostic evidence. The suite
+# replays this log outside its byte-exact command transcript; standalone
+# invocations keep the same human-visible evidence on stdout.
+http_telemetry() {
+    if [ -n "${EIGS_HTTP_TELEMETRY_FILE:-}" ]; then
+        printf '%s\n' "$*" >> "$EIGS_HTTP_TELEMETRY_FILE"
+    else
+        printf '%s\n' "$*"
+    fi
+}
+
 # Plants drive the REAL script (this file without --self-test), so gutting
 # wait_server would turn them red. Inner FAIL: lines stay in the capture.
 sl_selftest() {
@@ -39,6 +50,7 @@ sl_selftest() {
     SLST_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/eigs-sl-st-XXXXXX")
     mkdir -p "$SLST_ROOT/tmp" "$SLST_ROOT/stubs"
     export TMPDIR="$SLST_ROOT/tmp"
+    unset EIGS_HTTP_TELEMETRY_FILE
     # ONE EXIT trap: it REPLACES, it does not accumulate (mechanical-gates §7).
     # SL_BUSY_PID is plant 4's port holder; guarded because set -u is on.
     SL_BUSY_PID=""
@@ -285,7 +297,7 @@ while :; do
     # is the failure this section exists to report, by name, first time.
     if [ "$SL_ATTEMPT" -eq 1 ] && [ -f "$LOG" ] \
        && grep -qi 'address already in use' "$LOG"; then
-        echo "  NOTE: port $PORT was already in use — retrying once on a fresh port (#1231)"
+        http_telemetry "  NOTE: port $PORT was already in use — retrying once on a fresh port (#1231)"
         if [ -n "$SRV_PID" ]; then
             kill "$SRV_PID" 2>/dev/null || true
             wait "$SRV_PID" 2>/dev/null || true

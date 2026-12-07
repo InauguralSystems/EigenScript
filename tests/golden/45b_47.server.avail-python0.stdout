@@ -1,0 +1,3 @@
+## test_http_slowloris.sh
+  SKIP: python3 not available
+HTTP_SLOWLORIS: 0 passed, 0 failed (skipped)

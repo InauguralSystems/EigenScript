@@ -1,0 +1,24 @@
+## test_bool.eigs default
+
+Tests: 165 | Pass: 165 | Fail: 0
+All tests passed.
+## test_bool.eigs interpreter
+
+Tests: 165 | Pass: 165 | Fail: 0
+All tests passed.
+## test_bool.eigs strict
+
+Tests: 165 | Pass: 165 | Fail: 0
+All tests passed.
+## bool tape capture
+[true, "bool", false]
+## bool tape replay
+[true, "bool", false]
+## tape format v5 refusal
+## tape format v6 refusal
+## tape format v7 refusal
+## tape format v8 refusal
+## tape format v9 refusal
+## tampered t1 tape refusal
+## tampered t2 tape refusal
+## tampered t3 tape refusal

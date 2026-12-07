@@ -13,6 +13,14 @@ FAIL=0
 ok()   { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1${2:+ ($2)}"; FAIL=$((FAIL+1)); }
 
+http_telemetry() {
+    if [ -n "${EIGS_HTTP_TELEMETRY_FILE:-}" ]; then
+        printf '%s\n' "$*" >> "$EIGS_HTTP_TELEMETRY_FILE"
+    else
+        printf '%s\n' "$*"
+    fi
+}
+
 # #1947: a wrong-typed shared-store argument must not be indistinguishable
 # from a real miss. Opt into strict before starting a server; the
 # type guard precedes the inactive-server fallback in all five builtins.
@@ -556,7 +564,8 @@ fi
 # curl measures time to the first response byte, so this directly probes the
 # send_response ordering without GNU-only date flags. Allow 50 ms of jitter.
 if awk -v t="$STARTTRANSFER" 'BEGIN { exit !(t >= 0.15) }'; then
-    ok "HS01d failing spawn is drained before response (${STARTTRANSFER}s)"
+    http_telemetry "HS01d failing spawn is drained before response (${STARTTRANSFER}s)"
+    ok "HS01d failing spawn is drained before response"
 else
     fail "HS01d failing spawn response order" "starttransfer=${STARTTRANSFER}s"
 fi
@@ -567,7 +576,8 @@ STARTTRANSFER=${PROBE#* }
 RESP=$(cat /tmp/eigs_http_spawn_$$); rm -f /tmp/eigs_http_spawn_$$
 if [ "$STATUS" = "200" ] && [ "$RESP" = "route ended" ] &&
    awk -v t="$STARTTRANSFER" 'BEGIN { exit !(t >= 0.15) }'; then
-    ok "HS01e normal spawn delays the 200 response until it ends (${STARTTRANSFER}s)"
+    http_telemetry "HS01e normal spawn delays the 200 response until it ends (${STARTTRANSFER}s)"
+    ok "HS01e normal spawn delays the 200 response until it ends"
 else
     fail "HS01e normal delayed spawn" "status=$STATUS starttransfer=${STARTTRANSFER}s resp='$RESP'"
 fi
@@ -670,7 +680,8 @@ fi
 STATUS=$(curl -s --max-time 2 -o /dev/null -w "%{http_code}" \
          "http://127.0.0.1:$PORT/files/../etc/passwd")
 if [ "$STATUS" = "403" ] || [ "$STATUS" = "404" ]; then
-    ok "HS06 path traversal rejected (status=$STATUS)"
+    http_telemetry "HS06: rejected status=$STATUS"
+    ok "HS06 path traversal rejected"
 else
     fail "HS06 path traversal" "status=$STATUS (expected 403 or 404)"
 fi
@@ -683,7 +694,8 @@ if [ -L "$STATIC_DIR/escape" ]; then
     STATUS=$(curl -s --max-time 2 -o /dev/null -w "%{http_code}" \
              "http://127.0.0.1:$PORT/files/escape")
     if [ "$STATUS" = "403" ] || [ "$STATUS" = "404" ]; then
-        ok "HS06b symlink escape rejected (status=$STATUS)"
+        http_telemetry "HS06b: rejected status=$STATUS"
+        ok "HS06b symlink escape rejected"
     else
         fail "HS06b symlink escape" "status=$STATUS (expected 403 or 404)"
     fi
@@ -804,7 +816,8 @@ if command -v timeout >/dev/null 2>&1; then
     T1=$(date +%s%N)
     ELAPSED_MS=$(( (T1 - T0) / 1000000 ))
     if [ "$RESP" = "pong" ] && [ "$ELAPSED_MS" -lt 1500 ]; then
-        ok "HS13 GET served in ${ELAPSED_MS}ms during 16 slow conns"
+        http_telemetry "HS13 GET served in ${ELAPSED_MS}ms during 16 slow conns"
+        ok "HS13 GET served within threshold during 16 slow conns"
     else
         fail "HS13 GET starved by slow conns" "resp='$RESP' elapsed=${ELAPSED_MS}ms"
     fi
@@ -1242,7 +1255,8 @@ else
     MARKERS=$(grep -c '^A [0-9][0-9]* zz=' "$TAPE3" 2>/dev/null || echo 0)
     # The readiness probe is request 1, so requests 2+ are what the bug ate.
     if [ "$MARKERS" -ge 3 ]; then
-        ok "HS33 tape keeps recording after the first request ($MARKERS markers)"
+        http_telemetry "HS33: $MARKERS request markers (expected >= 3)"
+        ok "HS33 tape keeps recording after the first request"
     else
         fail "HS33 tape stopped after the first request" \
              "got $MARKERS request markers (expected >= 3)"
@@ -1316,13 +1330,17 @@ EIGS
 # http_serve IS reached and serves forever, so an unbounded run would HANG the
 # suite instead of failing it. Verified against a planted fault — without the
 # guard this block reports rc=124 and fails, in ~5s.
-OUT5=$(timeout 5 "$EIGS" "$SRV5" 2>&1); RC5=$?
-if [ "$RC5" = "124" ]; then
-    fail "HS35 callable body reached http_serve — server ran until killed" "output: $OUT5"
-elif [ "$RC5" != "0" ] && ! printf '%s\n' "$OUT5" | grep -q 'UNREACHABLE-SERVE'; then
-    ok "HS35 an uncaught callable body aborts before http_serve (rc=$RC5)"
+if command -v timeout >/dev/null 2>&1; then
+    OUT5=$(timeout 5 "$EIGS" "$SRV5" 2>&1); RC5=$?
+    if [ "$RC5" = "124" ]; then
+        fail "HS35 callable body reached http_serve — server ran until killed" "output: $OUT5"
+    elif [ "$RC5" != "0" ] && ! printf '%s\n' "$OUT5" | grep -q 'UNREACHABLE-SERVE'; then
+        ok "HS35 an uncaught callable body aborts before http_serve (rc=$RC5)"
+    else
+        fail "HS35 callable body did not stop startup" "rc=$RC5 output: $OUT5"
+    fi
 else
-    fail "HS35 callable body did not stop startup" "rc=$RC5 output: $OUT5"
+    echo "  SKIP: HS35 uncaught callable body startup (timeout not available)"
 fi
 rm -f "$SRV4" "$SRV5"
 

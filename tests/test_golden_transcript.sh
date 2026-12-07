@@ -28,7 +28,7 @@ set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ -x "$ROOT/src/eigenscript" ] || { echo "INSTRUMENT ERROR: build src/eigenscript first"; exit 2; }
-WORK=$(mktemp -d "$(dirname "$ROOT")/eigs_1298t.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs_1298t.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 . "$ROOT/tests/timeout_select.sh" || { echo "INSTRUMENT ERROR: cannot source tests/timeout_select.sh"; exit 2; }
 # A runaway bound per runner invocation, not a latency check: a refused
@@ -123,7 +123,7 @@ FRAG
         zzt6) cat > "$T/tests/sections/zzt6-golden-fail-marker.sh" <<'FRAG'
 echo "[zzt6] golden plant: a command reports a failed check and exits 0 (#1298)"
 golden_begin
-{ echo "  PASS: a check that passed"; echo "  FAIL: a check that failed"; } > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT6_RC=$?
+command bash -c 'echo "  PASS: a check that passed"; echo "  FAIL: a check that failed"; exit 0' > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT6_RC=$?
 golden_add "fail-marker plant"
 check "fail-marker plant exit status" "$ZZT6_RC" "0"
 golden_end
@@ -287,6 +287,38 @@ usage_refused "--bless without a label" --bless
 usage_refused "--bless with two labels" --bless zzt1 zzt2
 usage_refused "an unknown argument" --blessed zzt1
 usage_refused "a malformed label" --bless 'zz t1'
+
+# The review found these branches worked but had no regression coverage.
+plant zzt1
+python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).unlink()' "$G/zzt1.stderr"
+run_full
+if [ "$RC" -eq 1 ] && grep -qF 'stderr has no golden file' <<< "$OUT" \
+   && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$OUT"; then
+    ok "a missing golden stream fails"
+else
+    bad "a missing golden stream passed (rc=$RC)" "$OUT"
+fi
+plant zzt4
+sed '/^golden_add /d' "$T/tests/sections/zzt4-golden-stray.sh" > "$WORK/no-add.sh"
+cp "$WORK/no-add.sh" "$T/tests/sections/zzt4-golden-stray.sh"
+run_full
+if [ "$RC" -eq 1 ] && grep -qF 'recorded no command' <<< "$OUT"; then
+    ok "golden_end without golden_add fails"
+else
+    bad "a transcript with no command passed (rc=$RC)" "$OUT"
+fi
+
+plant zzt1
+printf '## plant output\na warning on stderr\n' > "$G/zzt1.stderr"
+sed 's/check "plant exit status" "$ZZT1_RC" "0"/golden_skip "fixture capability absent"/' "$T/tests/sections/zzt1-golden.sh" > "$WORK/skip.sh"
+cp "$WORK/skip.sh" "$T/tests/sections/zzt1-golden.sh"
+run_full
+if [ "$RC" -eq 0 ] && grep -qF 'matches availability evidence' <<< "$OUT" \
+   && ! grep -qF '  PASS: [zzt1]' <<< "$OUT"; then
+    ok "matching availability evidence is uncounted in a skipped section"
+else
+    bad "skip evidence was counted as product coverage (rc=$RC)" "$OUT"
+fi
 
 echo "1298 transcript selftest: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

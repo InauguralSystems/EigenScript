@@ -1,0 +1,11 @@
+## test_http_server.sh
+  PASS: HS00 the shared-store builtins reject wrong-typed arguments in strict mode
+  PASS: HS00a all eight shared-store builtins operate from a spawned thread
+  PASS: HS00b cold shared_set/shared_incr from sixteen spawned threads: 16000 and intact writes
+  PASS: HS00c concurrent spawned http_route raises twenty catchable value errors
+  PASS: HS00d spawned server configuration raises; nested spawn keeps the store
+  PASS: HS00e over-cap shared_set raises value without insertion or replacement
+  PASS: HS00f nonnumeric shared_incr raises type_mismatch without mutation
+  PASS: HS00g over-cap shared_incr raises value without mutation
+  SKIP: curl not available
+HTTP_SERVER: 0 passed, 0 failed (skipped)

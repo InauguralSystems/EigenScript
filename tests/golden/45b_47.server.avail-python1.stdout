@@ -1,0 +1,6 @@
+## test_http_slowloris.sh
+  PASS: SL1 5th concurrent conn from one IP shed with 503 (per-IP cap)
+  PASS: SL2 partial-then-trickle dropped in seconds, not held to the deadline
+  PASS: SL3 normal fast request unaffected by header-phase bounds
+  PASS: SL4 server healthy after slow-loris battery
+HTTP_SLOWLORIS: 4 passed, 0 failed

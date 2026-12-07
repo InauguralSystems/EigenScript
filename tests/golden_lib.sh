@@ -40,8 +40,8 @@
 # A failed check is never expected output: a transcript line that starts with
 # FAIL: (after indentation), the suite's failed-check marker, is a counted
 # FAIL in either mode, so --bless writes no candidate for it and a golden
-# that records one still fails. A converted command reports a failed check
-# through its exit status as well; the section's exit-status row is the gate.
+# that records one still fails. The section also checks each command's exit
+# status. [42a]'s children additionally propagate failed checks as nonzero exits.
 #
 # A command that declares its population, a `PLAN: N` line, is held to it by
 # the suite's one plan predicate, child_plan_ok (tools/child_plan.sh, #2051,
@@ -115,8 +115,29 @@ golden_begin() {
     GOLDEN_ROOTS=
     GOLDEN_STEPS=0
     GOLDEN_PLAN_FAILS=0
+    GOLDEN_BROKEN=0
+    GOLDEN_SKIPPED=0
     : > "$GOLDEN_WORK/transcript.stdout"; : > "$GOLDEN_WORK/transcript.stderr"
     : > "$GOLDEN_STEP_OUT"; : > "$GOLDEN_STEP_ERR"
+}
+
+# An unavailable product section may compare its availability evidence, but
+# matching that data is not a product PASS and cannot authorize a bless.
+golden_skip() { GOLDEN_SKIPPED=1; section_skip "$@"; }
+
+golden_availability_key() {
+    case "$1" in
+        ''|*[!A-Za-z0-9_-]*)
+            golden_row_fail "[$GOLDEN_LABEL] invalid availability key '$1'"
+            GOLDEN_BROKEN=1; return 1 ;;
+    esac
+    GOLDEN_KEY="$GOLDEN_KEY.avail-$1"
+}
+
+golden_gfx_key() {
+    case "$1" in 00|01|10|11) GOLDEN_KEY="$GOLDEN_KEY.gfx$1" ;;
+        *) golden_row_fail "[$GOLDEN_LABEL] invalid gfx availability '$1'"; GOLDEN_BROKEN=1 ;;
+    esac
 }
 
 golden_temp_root() {   # golden_temp_root DIR: DIR is written as <tmp>
@@ -128,6 +149,18 @@ golden_temp_root() {   # golden_temp_root DIR: DIR is written as <tmp>
 
 # Append the step files to the transcript under a `## TITLE` line in each
 # stream, so every line of the golden is attributable to its command.
+golden_check_markers() {   # TITLE OUTPUT: also for intrinsic gates outside the transcript
+    if grep -qE '^[[:space:]]*FAIL:' <<< "$2"; then
+        golden_row_fail "[$GOLDEN_LABEL] $1 reported a FAIL: marker"
+        GOLDEN_BROKEN=1
+    fi
+}
+
+golden_check_run() {   # TITLE RC OUTPUT: live programs outside the transcript
+    golden_check_markers "$1" "$3"
+    check "$1 exit status" "$(rc_ok "$2" "$3" && echo ok)" "ok"
+}
+
 golden_add() {
     local stream f
     [ -n "${GOLDEN_LABEL:-}" ] || { golden_row_fail "golden_add outside golden_begin"; return 1; }
@@ -180,7 +213,7 @@ golden_normalize() {
 }
 
 golden_end() {
-    local stream actual golden keep=0 drc label broken=0 nrc norm_stdout=0 norm_stderr=0 marks mrc
+    local stream actual golden keep=0 drc label broken=${GOLDEN_BROKEN:-0} nrc norm_stdout=0 norm_stderr=0 marks mrc
     [ -n "${GOLDEN_LABEL:-}" ] || { golden_row_fail "golden_end without golden_begin"; return 1; }
     label=$GOLDEN_LABEL
     if [ "$GOLDEN_STEPS" -eq 0 ]; then
@@ -237,12 +270,20 @@ golden_end() {
         # section whose only rows are its goldens has no outcome here, and
         # the bless refuses it.
         for stream in stdout stderr; do
-            cp "$GOLDEN_WORK/$GOLDEN_KEY.$stream" "$EIGS_GOLDEN_BLESS_DIR/$GOLDEN_KEY.$stream"
-            printf '%s\n' "$GOLDEN_KEY.$stream" >> "$EIGS_GOLDEN_BLESS_DIR/manifest"
+            if ! cp "$GOLDEN_WORK/$GOLDEN_KEY.$stream" "$EIGS_GOLDEN_BLESS_DIR/$GOLDEN_KEY.$stream" ||
+               ! printf '%s\n' "$GOLDEN_KEY.$stream" >> "$EIGS_GOLDEN_BLESS_DIR/manifest"; then
+                golden_row_fail "[$label] cannot write $stream candidate or manifest"
+                broken=1; keep=1
+            fi
         done
-        printf 'assertions=%s skipped=%s\n' "$((TOTAL - ${__EIGS_SEC_TOTAL0:-0}))" "$((SKIPPED - ${__EIGS_SEC_SKIPPED0:-0}))" \
-            >> "$EIGS_GOLDEN_BLESS_DIR/$GOLDEN_KEY.outcome"
-        echo "  BLESS: [$label] candidate $GOLDEN_KEY.stdout and $GOLDEN_KEY.stderr written (not counted)"
+        if ! printf 'assertions=%s skipped=%s\n' "$((TOTAL - ${__EIGS_SEC_TOTAL0:-0}))" "$((SKIPPED - ${__EIGS_SEC_SKIPPED0:-0}))" \
+            >> "$EIGS_GOLDEN_BLESS_DIR/$GOLDEN_KEY.outcome"; then
+            golden_row_fail "[$label] cannot write candidate outcome"
+            broken=1; keep=1
+        fi
+        if [ "$broken" -eq 0 ]; then
+            echo "  BLESS: [$label] candidate $GOLDEN_KEY.stdout and $GOLDEN_KEY.stderr written (not counted)"
+        fi
     else
         for stream in stdout stderr; do
             actual="$GOLDEN_WORK/$GOLDEN_KEY.$stream"
@@ -264,8 +305,13 @@ golden_end() {
             fi
             diff -u "$golden" "$actual" > "$GOLDEN_WORK/$stream.diff" 2>&1; drc=$?
             if [ "$drc" -eq 0 ]; then
-                PASS=$((PASS + 1))
-                echo "  PASS: [$label] $stream matches tests/golden/$GOLDEN_KEY.$stream"
+                if [ "${GOLDEN_SKIPPED:-0}" -eq 1 ]; then
+                    TOTAL=$((TOTAL - 1))
+                    echo "  NOTE: [$label] $stream matches availability evidence tests/golden/$GOLDEN_KEY.$stream (not counted)"
+                else
+                    PASS=$((PASS + 1))
+                    echo "  PASS: [$label] $stream matches tests/golden/$GOLDEN_KEY.$stream"
+                fi
             else
                 FAIL=$((FAIL + 1)); keep=1
                 if [ "$drc" -eq 1 ]; then
@@ -382,7 +428,7 @@ golden_bless() {
     id_before=$(golden_binary_id "$TESTS_DIR/../src/eigenscript")
     echo "BLESS [$label]: running the section through the planner (EIGS_SUITE_SECTIONS=$id)"
     EIGS_GOLDEN_BLESS_DIR="$work" EIGS_GOLDEN_BLESS_LABEL="$label" EIGS_SUITE_SECTIONS="$id" \
-        "$BASH" "$TESTS_DIR/run_all_tests.sh"
+        "$BASH" "$TESTS_DIR/run_all_tests.sh" --golden-candidate "$label" "$work"
     rc=$?
     id_after=$(golden_binary_id "$TESTS_DIR/../src/eigenscript")
     why=
@@ -399,10 +445,16 @@ golden_bless() {
     if [ "$n" != 2 ] || [ "$(cat "$work/manifest")" != "$f.stdout
 $f.stderr" ]; then
         why="$why
-    section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, it closed two, or golden_end wrote no candidate: see its FAIL above)"
+    section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, or it closed two)"
     else
         case "$f" in
-            "$key"|"$key".release|"$key".server) key=$f ;;
+            "$key"|"$key".release|"$key".server|"$key".release.gfx[01][01]|"$key".server.gfx[01][01]) key=$f ;;
+            "$key".release.avail-*|"$key".server.avail-*)
+                case "${f#*.avail-}" in
+                    ''|*[!A-Za-z0-9_-]*) why="$why
+    section [$label] wrote an invalid availability key: $f" ;;
+                    *) key=$f ;;
+                esac ;;
             *) why="$why
     section [$label] wrote a transcript under a key that is not its own: $f" ;;
         esac

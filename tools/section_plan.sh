@@ -37,8 +37,6 @@ SKIP_WAIVERS='
 d8bbaacdbda76484|(b) the [99n] classifier-gate FAIL line, which QUOTES its own skipped tally; that section fails on any skip
 e52b3a5c670b2434|(b) prose inside that same FAIL, explaining why a skipped check there is coverage loss
 86e12c645c5ad672|(c) sub-check: [119] Part B (the #548 borrow guard) is compiled out on a release build; Part A runs on every build and its PASS/FAIL lines are tallied
-459741ca98fe2fc5|(b) the [44] HTTP-readiness FAIL line, which quotes skipped= in its verdict; two skips are the expected witnesses and any other count is already a FAIL there
-23bf2806c94855bb|(b) a diagnostic inside that FAIL branch, printed only when the section is already red
 cc548685179a777b|(c) sub-check: the JIT thunk gate on a non-x86_64 host; the JIT section asserts its fast-path checks on every host
 00fd233b835a1ddb|(c) sub-check: the EIGS_JIT_HOT gate on a non-x86_64 host; same section, same reason
 4158c9982233a440|(c) sub-check: the EIGS_JIT_HOT OSR weighting gate on a non-x86_64 host; the JIT section still asserts all portable fast-path checks
@@ -859,7 +857,10 @@ build_changed_plan() {
                 # label at run time ([1/15] -> 1_15, with an optional .release
                 # or .server variant key). Select the chunk whose label has that
                 # key; a file no label keys is reported, never matched by name.
-                gkey=${p##*/}; gkey=${gkey%.stdout}; gkey=${gkey%.stderr}; gkey=${gkey%.release}; gkey=${gkey%.server}
+                gkey=${p##*/}; gkey=${gkey%.stdout}; gkey=${gkey%.stderr}
+                # Labels cannot contain dots. The suffix is the hosted variant
+                # and optional declared availability, never part of the label.
+                gkey=${gkey%%.*}
                 lines=$(SP_GOLDEN_KEY="$gkey" awk '{ for (i = 3; i <= NF; i++) { k = $i
                         if (k !~ /^[[].*[]]$/) continue
                         k = substr(k, 2, length(k) - 2); gsub(/\//, "_", k)
@@ -1224,6 +1225,11 @@ selftest() {
     expect_plan 'changed: a file shares a name elsewhere; the section globbing its dir is selected' '[97]'
     mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/44_47.stdout"
     expect_plan 'changed: a golden transcript selects the section whose label keys its name (#1298)' '[44/47]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/133.release.gfx11.stdout"
+    expect_plan 'changed: a gfx availability golden selects its section (#1298)' '[133]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/45_47.server.avail-curl1-timeout1-symlink1.stderr"
+    # The HTTP chunk is atomic; selected summaries name its first label.
+    expect_plan 'changed: an HTTP availability golden selects its group (#1298)' '[44/47]'
     mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/zz_keyed_by_nothing.stderr"
     expect_plan 'changed: a golden transcript no label keys is reported' 'unmatched: tests/golden/zz_keyed_by_nothing.stderr'
     # Inert runner with the real dispatch/timer preamble. Every source header

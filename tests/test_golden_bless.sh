@@ -4,9 +4,9 @@
 # tests/test_golden_transcript.sh; this one runs the planner (about two calls
 # per bless), so tools/selftests.txt keys it on the golden and planner files.
 #
-# The cases run the REAL runner over a scratch tree whose only fragments are
-# plants, so every run selects one planted section through the planner and
-# takes seconds. The plants exercise each rule tests/golden_lib.sh states:
+# The cases run the real runner preamble, [42a], and epilogue in a scratch
+# tree, with unrelated inline sections replaced by unselected padding labels.
+# Every case uses the real planner. The plants exercise these rules:
 #   [zzg1] stdout and stderr, a registered temporary root, and two harness
 #          lines (SECTION_TIME, a chunk sentinel) the transcript must omit;
 #          PASS text in the program's own output must stay.
@@ -26,6 +26,10 @@
 #          exits 0: bless must refuse to record the failure as expected.
 #   [zzgc] a child script that declares PLAN: 2, runs one check and exits 0:
 #          bless must refuse to record the shorter transcript as expected.
+#   [zzgd] a live intrinsic gate reports FAIL: before its success summary:
+#          bless must refuse even though that output is outside the transcript.
+#   [zzge] a plain hosted-variant transcript, without an availability suffix:
+#          bless and normal comparison must retain that key shape too.
 # Three cases use the real [42a] instead of a plant: one failed check planted
 # in one of its children, and one check of test_report_reserved.sh that
 # silently does not run, must each make --bless 42a refuse; and every
@@ -40,7 +44,7 @@ set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ -x "$ROOT/src/eigenscript" ] || { echo "INSTRUMENT ERROR: build src/eigenscript first"; exit 2; }
-WORK=$(mktemp -d "$(dirname "$ROOT")/eigs_1298.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs_1298.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 . "$ROOT/tests/timeout_select.sh" || { echo "INSTRUMENT ERROR: cannot source tests/timeout_select.sh"; exit 2; }
 # A runaway bound per runner invocation, not a latency check: one planned
@@ -58,11 +62,40 @@ mkdir -p "$T/src" && cp -R "$ROOT/tests" "$ROOT/tools" "$T/" && cp -R "$ROOT/.gi
 unset EIGS_TREE_LOCK_HELD EIGS_PLAN_ACTIVE EIGS_SUITE_SHARD EIGS_SUITE_CHANGED EIGS_SUITE_SECTIONS \
       EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL
 rm -f "$T/tests/sections/"*.sh
+# Like the normal-mode selftest, retain the actual dispatch/guard seams.
+# Keep [42a] verbatim for the real-child regressions. Padding satisfies the
+# planner's unchanged population floor without parsing unrelated products
+# for every fixture. No padding label is selected by a case below.
+RUNNER="$ROOT/tests/run_all_tests.sh"
+first=$(grep -n '^echo "\[' "$RUNNER" | head -1 | cut -d: -f1)
+seam=$(grep -n '^# EIGS_SECTION_FRAGMENTS$' "$RUNNER" | cut -d: -f1)
+[ -n "$first" ] && [ -n "$seam" ] && [ "$first" -lt "$seam" ] || {
+    echo "INSTRUMENT ERROR: cannot find the runner section seams"; exit 2;
+}
+{
+    head -n $((first - 1)) "$RUNNER"
+    for ((pad = 0; pad < 400; pad++)); do
+        printf 'echo "[zzpad%s] unrelated fixture section"\necho ""\n' "$pad"
+    done
+    awk '/^echo "\[42a\]/ { inside = 1 } inside { print } inside && /^golden_end$/ { exit }' "$RUNNER"
+    printf 'echo ""\n'
+    tail -n +"$seam" "$RUNNER"
+} > "$T/tests/run_all_tests.sh"
 # A red golden row keeps its candidate files in a TMPDIR directory for the
 # reader; point TMPDIR into the scratch so the planted failures leave nothing.
 mkdir -p "$WORK/tmp" && export TMPDIR="$WORK/tmp" || { echo "INSTRUMENT ERROR: cannot make a scratch TMPDIR"; exit 2; }
 mkdir -p "$T/tests/golden"
 G="$T/tests/golden"
+# Keep the real-child oracle and use it as an unrelated scope witness.
+# Other product expectations are not inputs to these fixture cases, and
+# fingerprinting every availability file on every case scales with the repo.
+python3 - "$G" <<'PY'
+from pathlib import Path
+import sys
+for path in Path(sys.argv[1]).iterdir():
+    if path.is_file() and path.name not in ('42a.stdout', '42a.stderr'):
+        path.unlink()
+PY
 printf 'line one\nline two\n' > "$T/tests/golden_plant_1298.txt"
 
 cat > "$T/tests/sections/zzg1-golden-plant.sh" <<'FRAG'
@@ -82,6 +115,7 @@ FRAG
 cat > "$T/tests/sections/zzg2-golden-variant.sh" <<'FRAG'
 echo "[zzg2] golden plant keyed by hosted variant (#1298)"
 golden_begin --by-variant
+golden_availability_key fixture
 echo "variant plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZG2_RC=$?
 golden_add "variant plant"
 check "variant plant exit status" "$ZZG2_RC" "0"
@@ -188,6 +222,16 @@ FRAG
 printf '## plant output\nline one\nline two\nscratch: <tmp>/file\n  PASS: the program'"'"'s own text\n' > "$G/zzg1.stdout"
 printf '## plant output\na warning on stderr\n' > "$G/zzg1.stderr"
 
+cat > "$T/tests/sections/zzge-golden-plain-variant.sh" <<'FRAG'
+echo "[zzge] golden plant keyed by plain hosted variant (#1298)"
+golden_begin --by-variant
+echo "plain variant plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGE_RC=$?
+golden_add "plain variant plant"
+check "plain variant plant exit status" "$ZZGE_RC" "0"
+golden_end
+echo ""
+FRAG
+
 snapshot() {   # name + cksum of every file in the golden dir, dot-files included
     (cd "$G" && for f in * .[!.]*; do [ -f "$f" ] && printf '%s %s\n' "$f" "$(cksum < "$f")"; done) | LC_ALL=C sort
 }
@@ -260,15 +304,27 @@ variant=release
 "$T/src/eigenscript" -e 'print of (http_route of ["GET", "/v", "v"])' >/dev/null 2>&1 && variant=server
 out=$(runner --bless zzg2); rc=$?
 out2=$(EIGS_SUITE_SECTIONS=zzg2 runner); rc2=$?
-if [ "$rc" -eq 0 ] && [ -f "$G/zzg2.$variant.stdout" ] && [ -f "$G/zzg2.$variant.stderr" ] && [ ! -e "$G/zzg2.stdout" ] \
-   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzg2] stdout matches tests/golden/zzg2.$variant.stdout" <<< "$out2"; then
-    ok "a --by-variant transcript is blessed and compared as zzg2.$variant.{stdout,stderr}"
+if [ "$rc" -eq 0 ] && [ -f "$G/zzg2.$variant.avail-fixture.stdout" ] && [ -f "$G/zzg2.$variant.avail-fixture.stderr" ] && [ ! -e "$G/zzg2.stdout" ] \
+   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzg2] stdout matches tests/golden/zzg2.$variant.avail-fixture.stdout" <<< "$out2"; then
+    ok "a --by-variant availability transcript is blessed and compared under its own key"
 else
     bad "the variant-keyed transcript (bless rc=$rc, run rc=$rc2, variant=$variant)" "$out
 $out2"
 fi
 
-# 8-13. Bless refuses after a run it cannot trust, and writes nothing.
+# The author's plain hosted-variant control and round 2's availability case
+# exercise distinct accepted key shapes; neither replaces the other.
+out=$(runner --bless zzge); rc=$?
+out2=$(EIGS_SUITE_SECTIONS=zzge runner); rc2=$?
+if [ "$rc" -eq 0 ] && [ -f "$G/zzge.$variant.stdout" ] && [ -f "$G/zzge.$variant.stderr" ] && [ ! -e "$G/zzge.stdout" ] \
+   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzge] stdout matches tests/golden/zzge.$variant.stdout" <<< "$out2"; then
+    ok "a plain --by-variant transcript is blessed and compared as zzge.$variant.{stdout,stderr}"
+else
+    bad "the plain variant-keyed transcript (bless rc=$rc, run rc=$rc2, variant=$variant)" "$out
+$out2"
+fi
+
+# Bless refuses after a run it cannot trust, and writes nothing.
 before=$(snapshot)
 refused() {   # refused <label> <what> <reason text>
     out=$(runner --bless "$1"); rc=$?
@@ -367,13 +423,12 @@ $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
 fi
 cp "$ROOT/tests/test_report_reserved.sh" "$kid"
 
-# 18. Every converted step that runs a child script reports a failed check
+# 18. Every [42a] step that runs a child script reports a failed check
 # through its exit status, so its exit-status row is a gate. Each child runs
 # against a binary whose first invocation crashes (one failed check) and whose
 # later ones are the real binary; it must print a FAIL: line and exit nonzero.
-# The population is every `bash "$TESTS_DIR/NAME.sh" > "$GOLDEN_STEP_OUT"`
-# step in the runner and its fragments; converting another child changes
-# KIDS_DECLARED, which is the review.
+# The population is the eight children in [42a]. Other converted children
+# also pass both streams through golden_end's shared FAIL: guard.
 KIDS_DECLARED=8
 K="$WORK/kids"
 mkdir -p "$K/src" "$K/tests" || { echo "INSTRUMENT ERROR: cannot make $K"; exit 2; }
@@ -384,8 +439,8 @@ mkdir "$K/first-call" 2>/dev/null && exit 139
 exec "$T/src/eigenscript" "\$@"
 EOF
 chmod +x "$K/src/eigenscript" || { echo "INSTRUMENT ERROR: cannot make the crash-once binary"; exit 2; }
-kids=$(awk 'index($0, "> \"$GOLDEN_STEP_OUT\"") && match($0, /bash "[$]TESTS_DIR\/[A-Za-z0-9_.-]+[.]sh"/) {
-        print substr($0, RSTART + 17, RLENGTH - 18) }' "$ROOT/tests/run_all_tests.sh" "$ROOT/tests/sections/"*.sh); arc=$?
+kids=$(awk '/^echo "\[42a\]/ { inside = 1 } inside && index($0, "> \"$GOLDEN_STEP_OUT\"") && match($0, /bash "[$]TESTS_DIR\/[A-Za-z0-9_.-]+[.]sh"/) {
+        print substr($0, RSTART + 17, RLENGTH - 18) } inside && /^golden_end$/ { exit }' "$ROOT/tests/run_all_tests.sh"); arc=$?
 kids=$(printf '%s\n' "$kids" | LC_ALL=C sort -u | sed '/^$/d')
 found=$(printf '%s\n' "$kids" | sed '/^$/d' | wc -l | tr -d ' ')
 offenders=
@@ -404,9 +459,49 @@ $kid: reported $nfail failed check(s) and exited 0"
     fi
 done
 if [ "$arc" -eq 0 ] && [ "$found" -eq "$KIDS_DECLARED" ] && [ -z "$offenders" ]; then
-    ok "all $found converted child scripts exit nonzero when one of their checks fails"
+    ok "all $found [42a] child scripts exit nonzero when one of their checks fails"
 else
     bad "converted child scripts (awk rc=$arc, found $found, declared $KIDS_DECLARED)" "$kids$offenders"
+fi
+
+# The same zero-exit child must also be refused when FAIL: is on stderr.
+sed 's/echo "  FAIL: a check that failed"/echo "  FAIL: a check that failed" >\&2/' "$T/tests/test_golden_zzgb_1298.sh" > "$WORK/stderr-kid.sh"
+cp "$WORK/stderr-kid.sh" "$T/tests/test_golden_zzgb_1298.sh"
+before=$(snapshot)
+refused zzgb "a zero-exit child failed on stderr" "[zzgb] stderr records 1 failed check(s)"
+if [ "$before" = "$(snapshot)" ]; then ok "stderr refusal left every golden unchanged"; else bad "stderr refusal changed goldens"; fi
+
+# Live relational gates outside the transcript use the marker guard too.
+cat > "$T/tests/sections/zzgd-golden-intrinsic.sh" <<'FRAG'
+echo "[zzgd] golden intrinsic gate marker plant (#1298)"
+golden_begin
+ZZGD_OUT=$(command bash -c 'echo "  FAIL: earlier assertion" >&2; echo "PASS: final summary"; exit 0' 2>&1)
+golden_check_markers "intrinsic gate" "$ZZGD_OUT"
+echo "program output" > "$GOLDEN_STEP_OUT"
+golden_add "program output"
+check "intrinsic gate exit" "0" "0"
+golden_end
+echo ""
+FRAG
+refused zzgd "an intrinsic gate failed before its success summary" "reported a FAIL: marker"
+
+printf 'different output\n' > "$T/tests/golden_plant_1298.txt"
+out=$(EIGS_GOLDEN_BLESS_DIR="$WORK/nonexistent" EIGS_GOLDEN_BLESS_LABEL=zzg1 EIGS_SUITE_SECTIONS=zzg1 runner); rc=$?
+if [ "$rc" -eq 1 ] && grep -qF 'stdout differs' <<< "$out"; then
+    ok "inherited bless variables cannot bypass normal comparison"
+else
+    bad "inherited bless variables bypassed comparison (rc=$rc)" "$out"
+fi
+
+# A lost successful check is a plan failure, including in candidate mode.
+sed '/    global passed, failed/a\    if label == "control define": return' "$ROOT/tests/test_report_reserved.sh" > "$T/tests/test_report_reserved.sh"
+before=$(snapshot)
+out=$(runner --bless 42a); rc=$?
+if [ "$rc" -eq 1 ] && grep -qF 'test_report_reserved.sh declared plan' <<< "$out" \
+   && grep -qF 'BLESS [42a]: refused, nothing written' <<< "$out" && [ "$before" = "$(snapshot)" ]; then
+    ok "a silently omitted child check blocks bless through its declared plan"
+else
+    bad "an incomplete child plan was blessed (rc=$rc)" "$out"
 fi
 
 echo "1298 selftest: $PASS passed, $FAIL failed"

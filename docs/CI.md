@@ -512,6 +512,11 @@ section registered with `golden_temp_root` is written as `<tmp>`. PASS, FAIL
 and SKIP text in a command's own output is kept. A section whose output
 differs between the hosted variants uses `golden_begin --by-variant`, which
 keys its files `<key>.release` or `<key>.server`.
+Availability-dependent output adds a declared suffix: `.gfx00` through
+`.gfx11` for the renderer/audio bits, or `.avail-<token>` for an HTTP
+child's optional tools. These select separate expectations; they do not
+normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
+without counting matching transcript streams as passing test coverage.
 
 A failed check is never expected output. A transcript line that starts with
 `FAIL:` (after indentation), the suite's failed-check marker, is a counted
@@ -523,12 +528,19 @@ line is held to it by `child_plan_ok` (`tools/child_plan.sh`), as an
 unconverted section's plan row is: a planned check that never ran is a
 counted FAIL, and `--bless` writes no candidate for it.
 
+The HTTP children send
+variable timing and port measurements to `EIGS_HTTP_TELEMETRY_FILE`
+when requested; the runner prints that evidence outside the transcript.
+Their live threshold checks and stable PASS/FAIL/SKIP messages remain active.
+The per-request RSS/heap gate [45c/47] keeps its live predicates and measured
+output; it is gate machinery, excluded from transcript conversion.
+
 A transcript must not compare less than the section ran, so each of these is
 a counted FAIL in its section: a transcript `golden_begin` opened that
 `golden_end` never closed (the section close checks it, and the epilogue
 closes the last section); output left in the step files after the last
-`golden_add`; and a normalizer that exits nonzero, even when what it wrote
-matches. `make test-changed` maps a changed `tests/golden/<key>.*` file to the
+`golden_add`; an empty transcript with no steps; and a normalizer that exits
+nonzero, even when what it wrote matches. `make test-changed` maps a changed `tests/golden/<key>.*` file to the
 section whose label has that key.
 
 When a change to a converted section's output is intended, rewrite its
@@ -547,7 +559,9 @@ executed at least one assertion of its own, its transcript records no failed
 check and no unmet plan, `src/eigenscript` is the binary the run started with,
 and the run itself changed no file in `tests/golden/`.
 Otherwise it refuses and writes nothing; if the second rename fails, the file
-the first one replaced is put back. Two `tools/selftests.txt` rows run the
+the first one replaced is put back. Runner entry clears inherited candidate
+and variant variables; the bless driver passes its candidate request as
+private arguments through the planner. Two `tools/selftests.txt` rows run the
 real runner over planted sections to check these rules:
 `tests/test_golden_transcript.sh --selftest` (normal mode and the runner's
 argument; fast, so a runner change runs it) and
