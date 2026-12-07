@@ -2090,6 +2090,14 @@ jobs:
         name: Build this commit
         run: ./build.sh
 
+      # `len of` a string is O(1) (#1192): Ir per call at two string lengths,
+      # no wall clock. This job is its declared lane because the binary is the
+      # release build above: EIGS_STR_LEN_CHECK (asan/valgrind/poison) makes
+      # the length read O(n) on purpose, so no sanitizer lane runs it.
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: len of a string is O(1) — Ir at two lengths (#1192)
+        run: EIGENSCRIPT="$PWD/src/eigenscript" bash bench/str_len_scaling.sh
+
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: Build the baseline in a worktree (same environment)
         # In the merge queue the candidate is main + the PRs queued AHEAD + this
