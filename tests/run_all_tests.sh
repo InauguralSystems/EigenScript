@@ -3469,6 +3469,12 @@ if ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
         GA_BITS=00
         if grep -qxF 'pixel-proof: 1' "$GOLDEN_STEP_OUT"; then GA_BITS=10; fi
         if grep -qxF 'audio-device: 1' "$GOLDEN_STEP_OUT"; then GA_BITS="${GA_BITS%?}1"; fi
+        # A host with no libSDL2 at all (the macOS runners) prints the same
+        # stdout as 00 and adds the runtime's load failure to stderr: that is
+        # its own expectation, not a line to normalize away. A load failure
+        # beside a bit that needs SDL is contradictory; golden_gfx_key
+        # refuses the combined value.
+        if grep -qxF 'gfx_open: cannot load libSDL2' "$GOLDEN_STEP_ERR"; then GA_BITS="nosdl${GA_BITS#00}"; fi
         if [ "$GA_MODE" = plain ]; then GA_FIRST_BITS=$GA_BITS; golden_gfx_key "$GA_BITS"; fi
         check "$GA_MODE gfx availability stable across modes" "$GA_BITS" "$GA_FIRST_BITS"
         golden_add "test_gfx_argtypes.eigs $GA_MODE"

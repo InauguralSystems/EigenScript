@@ -30,6 +30,10 @@
 #          bless must refuse even though that output is outside the transcript.
 #   [zzge] a plain hosted-variant transcript, without an availability suffix:
 #          bless and normal comparison must retain that key shape too.
+#   [zzgf] a gfx availability key for a host with no libSDL2: bless and
+#          normal comparison must accept <key>.<variant>.gfx-nosdl.
+#   [zzgg] a gfx availability value that contradicts itself (no libSDL2
+#          beside a pixel proof): bless must refuse it.
 # Three cases use the real [42a] instead of a plant: one failed check planted
 # in one of its children, and one check of test_report_reserved.sh that
 # silently does not run, must each make --bless 42a refuse; and every
@@ -232,6 +236,27 @@ golden_end
 echo ""
 FRAG
 
+cat > "$T/tests/sections/zzgf-golden-nosdl.sh" <<'FRAG'
+echo "[zzgf] golden plant keyed by a host with no libSDL2 (#1298)"
+golden_begin --by-variant
+golden_gfx_key nosdl
+echo "no renderer plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGF_RC=$?
+golden_add "no renderer plant"
+check "no renderer plant exit status" "$ZZGF_RC" "0"
+golden_end
+echo ""
+FRAG
+cat > "$T/tests/sections/zzgg-golden-bad-gfx.sh" <<'FRAG'
+echo "[zzgg] golden plant with a contradictory gfx availability (#1298)"
+golden_begin --by-variant
+golden_gfx_key nosdl10
+echo "contradiction plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGG_RC=$?
+golden_add "contradiction plant"
+check "contradiction plant exit status" "$ZZGG_RC" "0"
+golden_end
+echo ""
+FRAG
+
 snapshot() {   # name + cksum of every file in the golden dir, dot-files included
     (cd "$G" && for f in * .[!.]*; do [ -f "$f" ] && printf '%s %s\n' "$f" "$(cksum < "$f")"; done) | LC_ALL=C sort
 }
@@ -324,6 +349,17 @@ else
 $out2"
 fi
 
+# A host that cannot load libSDL2 has its own gfx key, beside the four bits.
+out=$(runner --bless zzgf); rc=$?
+out2=$(EIGS_SUITE_SECTIONS=zzgf runner); rc2=$?
+if [ "$rc" -eq 0 ] && [ -f "$G/zzgf.$variant.gfx-nosdl.stdout" ] && [ -f "$G/zzgf.$variant.gfx-nosdl.stderr" ] && [ ! -e "$G/zzgf.stdout" ] \
+   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzgf] stdout matches tests/golden/zzgf.$variant.gfx-nosdl.stdout" <<< "$out2"; then
+    ok "a no-libSDL2 transcript is blessed and compared as zzgf.$variant.gfx-nosdl.{stdout,stderr}"
+else
+    bad "the no-libSDL2 transcript (bless rc=$rc, run rc=$rc2, variant=$variant)" "$out
+$out2"
+fi
+
 # Bless refuses after a run it cannot trust, and writes nothing.
 before=$(snapshot)
 refused() {   # refused <label> <what> <reason text>
@@ -341,6 +377,7 @@ refused zzg6 "the binary changed during the run" "binary-fingerprint guard"
 refused zzg8 "the normalizer died part-way; no truncated candidate" "could not be normalized"
 refused zzgb "a child reported a failed check and exited 0" "[zzgb] stdout records 1 failed check(s)"
 refused zzgc "a child ran short of its PLAN and exited 0" "[zzgc] test_golden_zzgc_1298.sh does not meet its plan: 1/2 passed"
+refused zzgg "a gfx availability that says no libSDL2 and a pixel proof" "[zzgg] invalid gfx availability 'nosdl10'"
 after=$(snapshot)
 if [ "$before" = "$after" ]; then
     ok "the seven refusals left every golden file byte-identical"

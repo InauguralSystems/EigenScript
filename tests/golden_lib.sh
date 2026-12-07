@@ -134,8 +134,11 @@ golden_availability_key() {
     GOLDEN_KEY="$GOLDEN_KEY.avail-$1"
 }
 
+# Two bits the program reports (renderer pixel proof, audio device), or nosdl
+# when the runtime could not load libSDL2 at all and said so on stderr.
 golden_gfx_key() {
     case "$1" in 00|01|10|11) GOLDEN_KEY="$GOLDEN_KEY.gfx$1" ;;
+        nosdl) GOLDEN_KEY="$GOLDEN_KEY.gfx-nosdl" ;;
         *) golden_row_fail "[$GOLDEN_LABEL] invalid gfx availability '$1'"; GOLDEN_BROKEN=1 ;;
     esac
 }
@@ -448,7 +451,7 @@ $f.stderr" ]; then
     section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, or it closed two)"
     else
         case "$f" in
-            "$key"|"$key".release|"$key".server|"$key".release.gfx[01][01]|"$key".server.gfx[01][01]) key=$f ;;
+            "$key"|"$key".release|"$key".server|"$key".release.gfx[01][01]|"$key".server.gfx[01][01]|"$key".release.gfx-nosdl|"$key".server.gfx-nosdl) key=$f ;;
             "$key".release.avail-*|"$key".server.avail-*)
                 case "${f#*.avail-}" in
                     ''|*[!A-Za-z0-9_-]*) why="$why

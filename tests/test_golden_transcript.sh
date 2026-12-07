@@ -10,7 +10,8 @@
 # hq58.sh: the real preamble (tests/golden_lib.sh, the argument dispatch, the
 # echo seam, the section close) and everything from the fragment loop on
 # ([99p], the epilogue), verbatim, with the inline sections cut out. One case
-# runs the untouched runner in section-plan mode, where fragments are inlined.
+# runs the same preamble and epilogue in section-plan mode, where fragments are
+# inlined, with padding sections for the planner's chunk floor.
 #   [zzt1] stdout and stderr, a registered temporary root, two harness lines
 #          (SECTION_TIME, a chunk sentinel) the transcript must omit, PASS text
 #          in the program's own output kept; then a planted output change.
@@ -52,6 +53,18 @@ if [ -z "$first" ] || [ -z "$seam" ] || [ "$first" -ge "$seam" ]; then
     echo "INSTRUMENT ERROR: cannot find the first section ($first) or the fragment seam ($seam) in $RUNNER"; exit 2
 fi
 { head -n $((first - 1)) "$RUNNER"; tail -n +"$seam" "$RUNNER"; } > "$T/tests/run_full.sh"
+# Section-plan mode (case 2) and the usage cases run run_all_tests.sh. The copy
+# is the same preamble and epilogue with padding in place of the inline
+# sections, as in tests/test_golden_bless.sh: the padding meets the planner's
+# chunk floor, and the planner does not parse the real sections, which cut
+# case 2's time by about a fifth here (Codex review of #2664).
+{
+    head -n $((first - 1)) "$RUNNER"
+    for ((pad = 0; pad < 400; pad++)); do
+        printf 'echo "[zzpad%s] unrelated fixture section"\necho ""\n' "$pad"
+    done
+    tail -n +"$seam" "$RUNNER"
+} > "$T/tests/run_all_tests.sh"
 # A red golden row keeps its actual files in a TMPDIR directory for the
 # reader; point TMPDIR into the scratch so the planted failures leave nothing
 # behind, and so a transcript's scratch directory can be looked for.
@@ -171,7 +184,13 @@ else
 fi
 
 # 2. The same section in section-plan mode, where the planner inlines it.
+# Planning costs about the same per chunk whatever the chunk holds, and the
+# floor keeps 400 of them, so this case takes seconds where the others take a
+# fraction of one; on a two-CPU container it passed 30 s. Its runaway bound is
+# the bless self-test's 240 s, which also plans; the row's 60 s still holds.
+eigs_timeout_select 240
 OUT=$(cd "$T/tests" && EIGS_SUITE_SECTIONS=zzt1 $EIGS_TMO bash run_all_tests.sh 2>&1); RC=$?
+eigs_timeout_select 30
 if [ "$RC" -eq 0 ] && grep -qxF '  PASS: [zzt1] stdout matches tests/golden/zzt1.stdout' <<< "$OUT" \
    && grep -qxF '  PASS: [zzt1] stderr matches tests/golden/zzt1.stderr' <<< "$OUT"; then
     ok "[zzt1] matches its golden in section-plan mode (EIGS_SUITE_SECTIONS)"

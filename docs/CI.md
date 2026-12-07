@@ -513,8 +513,9 @@ and SKIP text in a command's own output is kept. A section whose output
 differs between the hosted variants uses `golden_begin --by-variant`, which
 keys its files `<key>.release` or `<key>.server`.
 Availability-dependent output adds a declared suffix: `.gfx00` through
-`.gfx11` for the renderer/audio bits, or `.avail-<token>` for an HTTP
-child's optional tools. These select separate expectations; they do not
+`.gfx11` for the renderer/audio bits, `.gfx-nosdl` where the runtime
+cannot load libSDL2 at all and says so on stderr, or `.avail-<token>` for
+an HTTP child's optional tools. These select separate expectations; they do not
 normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
 without counting matching transcript streams as passing test coverage.
 
