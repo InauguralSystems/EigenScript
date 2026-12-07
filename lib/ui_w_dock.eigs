@@ -273,7 +273,9 @@ define _render_dock(widget, ax, ay) as:
             local mark_lab is f"{mark} "
             local avail is tr[2] - 8
             if avail > 0:
-                local tl is _text_ellipsize of [pe.p.title, avail - (text_width of [mark_lab, ts]), ts]
+                # The f-string keeps a non-string title (a number,
+                # null) drawable, as the old f"{mark} {title}" label did.
+                local tl is _text_ellipsize of [f"{pe.p.title}", avail - (text_width of [mark_lab, ts]), ts]
                 _draw_text_clipped of [tr[0] + 4, tr[1] + 3, avail, mark_lab + tl, tfg, ts]
             if pe.body != null:
                 local hosted is pe.p.widget

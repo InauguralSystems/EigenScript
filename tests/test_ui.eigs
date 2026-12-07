@@ -2519,6 +2519,13 @@ tr1683 is (dock_view of dk1683).panels.west[0].title
 tt1683 is _texts_in_1683 of tr1683
 assert_true of [(len of tt1683) == 1 and tt1683[0][6] == _theme.font_scale, "#1683 the panel title draws at the theme label scale"]
 assert_eq of [_strings_1683 of tt1683, ["- registers"], "#1683 a title that fits is drawn whole"]
+# A non-string title (dock_panel does not type it) still draws as text,
+# as the f-string label did before #1683 ellipsized titles.
+dk1683n is dock of ["dk1683n", 0, 0, 880, 510]
+dock_add of [dk1683n, "west", dock_panel of [42, (label of ["n1683", 0, 0, "x"])]]
+_layout of [dk1683n, 0, 0]
+_record_render_dock of [dk1683n, 0, 0]
+assert_eq of [_strings_1683 of (_texts_in_1683 of (dock_view of dk1683n).panels.west[0].title), ["- 42"], "#1683 a numeric panel title still draws, as text"]
 assert_eq of [_dock_title_h of null, (text_height of _theme.font_scale) + 6, "#1683 the title bar height derives from the theme label scale"]
 dt1683 is theme_dark of null
 big1683 is {}
@@ -4143,6 +4150,8 @@ assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 130, 2, 2], ["AF
 assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 200, 2, 1], ["AF=01B0..."], "wrap with one line is the ellipsized text"]
 assert_eq of [_text_wrap of ["ab   cd", 12, 1, 5], ["ab", "cd"], "wrap drops the spaces it breaks at"]
 assert_eq of [_text_wrap of ["a bcdefgh c", 36, 1, 5], ["a", "bcd...", "c"], "wrap gives a too-wide word its own ellipsized line"]
+assert_eq of [_text_wrap of [" abcdefghij k", 36, 1, 2], ["abc...", "k"], "wrap skips leading spaces before the first line too"]
+assert_eq of [_text_wrap of ["  ab   cd", 12, 1, 5], ["ab", "cd"], "wrap spends no line on a run of leading spaces"]
 # Widths are measured, not counted: with proportional stub metrics
 # (W advances 9px) the same call keeps fewer glyphs than len*6 would.
 _proportional_metrics is 1

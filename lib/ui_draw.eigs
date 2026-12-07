@@ -169,12 +169,13 @@ define _text_wrap(text, w, scale, max_lines) as:
     # rather than a re-join of every remaining word.
     local pos is 0
     loop while i < n:
-        if (len of lines) > 0:
-            loop while i < n and words[i] == "":
-                pos is pos + 1
-                i is i + 1
-            if i >= n:
-                break
+        # Skip the spaces before every line, the first included: a
+        # leading space must not spend a line of the budget on "".
+        loop while i < n and words[i] == "":
+            pos is pos + 1
+            i is i + 1
+        if i >= n:
+            break
         if (len of lines) >= max_lines - 1:
             append of [lines, (_text_ellipsize of [(substr of [text, pos, (len of text) - pos]), w, scale])]
             return lines
