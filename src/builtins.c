@@ -5043,7 +5043,35 @@ typedef struct {
     pthread_cond_t not_empty;
     pthread_cond_t not_full;
     pthread_cond_t completed;
+#ifdef EIGS_TSAN_TEST_SEAM
+    int tsan_recv_waiters;   /* #1152: receivers inside recv's wait (mutex) */
+#endif
 } Channel;
+
+#ifdef EIGS_TSAN_TEST_SEAM
+/* #1152 gate witness, TSan build only. With EIGS_TSAN_CLOSE_AWAIT_RECEIVERS=N
+ * set, close_channel waits until N receivers are counted inside recv's
+ * condition wait, then prints that count before it closes. A receiver counts
+ * itself under ch->mutex just before pthread_cond_wait and uncounts after the
+ * wait returns with the mutex held again, so while this function holds the
+ * mutex every counted receiver is blocked in the wait: the close races
+ * blocked receivers, not receivers that have yet to arrive. The poll
+ * releases the mutex between reads so receivers can enter. */
+static void tsan_close_await_receivers(Channel *ch) {
+    const char *want_s = getenv("EIGS_TSAN_CLOSE_AWAIT_RECEIVERS");
+    if (!want_s || !*want_s) return;
+    int want = atoi(want_s);
+    while (ch->tsan_recv_waiters < want &&
+           !eigs_state_exit_requested(eigs_current_state(), NULL)) {
+        pthread_mutex_unlock(&ch->mutex);
+        struct timespec pause = {0, 1000000};
+        nanosleep(&pause, NULL);
+        pthread_mutex_lock(&ch->mutex);
+    }
+    fprintf(stderr, "close_channel: %d receiver(s) blocked in recv\n",
+            ch->tsan_recv_waiters);
+}
+#endif
 
 /* Wake channel waiters after publishing a state-wide exit request. Channel
  * slots remain alive until the exit drain, so holding handle_mutex makes this
@@ -5241,8 +5269,15 @@ Value* builtin_recv(Value *arg) {
     if (replay_blocks("recv", "subprocess/concurrency")) return make_null();
     pthread_mutex_lock(&ch->mutex);
     while (ch->count == 0 && !ch->closed &&
-           !eigs_state_exit_requested(eigs_current_state(), NULL))
+           !eigs_state_exit_requested(eigs_current_state(), NULL)) {
+#ifdef EIGS_TSAN_TEST_SEAM
+        ch->tsan_recv_waiters++;   /* #1152: see tsan_close_await_receivers */
+#endif
         pthread_cond_wait(&ch->not_empty, &ch->mutex);
+#ifdef EIGS_TSAN_TEST_SEAM
+        ch->tsan_recv_waiters--;
+#endif
+    }
     Value *val = NULL;
     if (ch->count > 0) {
         val = ch->buffer[ch->head];
@@ -5334,6 +5369,9 @@ Value* builtin_close_channel(Value *arg) {
     Channel *ch = channel_arg(arg, "close_channel");
     if (!ch) return make_null();
     pthread_mutex_lock(&ch->mutex);
+#ifdef EIGS_TSAN_TEST_SEAM
+    tsan_close_await_receivers(ch);
+#endif
     ch->closed = 1;
     pthread_cond_broadcast(&ch->not_empty);
     pthread_cond_broadcast(&ch->not_full);

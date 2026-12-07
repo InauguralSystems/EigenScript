@@ -1044,7 +1044,7 @@ freestanding-libc-diff:
 	$(CC) -O2 -fno-builtin -ffp-contract=off -Wall -Wextra $(WERROR_FLAGS) \
 		-o /tmp/eigs_libc_diff tests/freestanding_libc_diff.c \
 		src/freestanding/mini_libc.c src/freestanding/mini_libm.c \
-		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c -lm
+		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c src/float_int.c -lm
 	/tmp/eigs_libc_diff
 
 # RISC-V's fenv image is a single fcsr rather than x87 + MXCSR.  Build against
@@ -1055,7 +1055,7 @@ freestanding-libc-diff-riscv:
 		-ffp-contract=off -Wall -Wextra $(WERROR_FLAGS) -static \
 		-o /tmp/eigs_libc_diff-riscv64 tests/freestanding_libc_diff.c \
 		src/freestanding/mini_libc.c src/freestanding/mini_libm.c \
-		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c -lm
+		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c src/float_int.c -lm
 	qemu-riscv64 /tmp/eigs_libc_diff-riscv64 --fenv-only
 
 # #1984: run #1674's old-2^32-boundary row on the actual 32-bit target.  The
