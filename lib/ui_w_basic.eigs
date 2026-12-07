@@ -101,10 +101,10 @@ define progress_bar(id, x, y, w, value) as:
 
 # ---- Render functions ----
 
-# Text that fits without trailing ASCII spaces draws unchanged as one line.
+# Text that fits without trailing whitespace draws unchanged as one line.
 # Text wider than the box (an app-owned box, auto_size false, or one a dock stamped)
 # wraps at spaces into the lines the box height holds, and the last line
-# ends in an ellipsis when nonspace text remains and the marker fits (#1683),
+# ends in an ellipsis when non-whitespace text remains and the marker fits (#1683),
 # rather than an unmarked mid-glyph cut by
 # the containment clip.
 define _render_label(widget, ax, ay) as:

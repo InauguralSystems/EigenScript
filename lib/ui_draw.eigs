@@ -32,12 +32,21 @@ define text_width(text, scale) as:
         return gfx_text_width of [text, scale]
     return (len of text) * 6 * scale
 
-# Fit ignores trailing ASCII spaces, not leading or interior spacing.
+# Fit ignores trailing whitespace, not leading or interior spacing: ASCII
+# space, tab, LF, VT, FF and CR, and the no-break space U+00A0 (the UTF-8
+# pair C2 A0, never a lone A0 byte, which ends a character such as "à").
+# A value padded or ended by whitespace that fits is never cut (#1683).
 # Keep text_width exact for layout, alignment and editable text geometry.
 define _text_fit_width(text, scale) as:
     local end is len of text
-    loop while end > 0 and (substr of [text, end - 1, 1]) == " ":
-        end is end - 1
+    loop while end > 0:
+        local b is ord of (substr of [text, end - 1, 1])
+        if b == 32 or (b >= 9 and b <= 13):
+            end is end - 1
+        elif b == 160 and end > 1 and (ord of (substr of [text, end - 2, 1])) == 194:
+            end is end - 2
+        else:
+            break
     return text_width of [(substr of [text, 0, end]), scale]
 
 define text_height(scale) as:
@@ -134,7 +143,7 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
 # (otherwise the line would show nothing); it still ends in the
 # ellipsis. Widths are MEASURED (text_width), so this holds under TTF.
 
-# `text` unchanged if it fits without trailing spaces; otherwise its longest
+# `text` unchanged if it fits without trailing whitespace; otherwise its longest
 # whole-word prefix that fits with "..." appended, else its longest
 # character prefix with "..." (cut at a UTF-8 character boundary, never
 # inside a multi-byte sequence), else "" when even "..." does not fit.
@@ -179,7 +188,7 @@ define _text_ellipsize(text, w, scale) as:
 # Greedy word wrap of `text` into lines whose non-padding width fits w, breaking at
 # spaces (the spaces at a break are dropped). At most max_lines lines:
 # when the text needs more, the last line is the rest of the text,
-# ellipsized only if nonspace text remains. A fitting remainder on the
+# ellipsized only if non-whitespace text remains. A fitting remainder on the
 # last allowed line keeps its padding. A word wider than w alone takes its own ellipsized line.
 define _text_wrap(text, w, scale, max_lines) as:
     local words is split of [text, " "]

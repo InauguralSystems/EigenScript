@@ -2535,6 +2535,23 @@ pad1683.w is 96
 pad1683.h is 32
 _record_widget_1683 of pad1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 96, 32]), ["AF=01B0", "BC=0013   "], "#1683 trailing spaces never cut the last value in a multi-line box"]
+# Trailing whitespace of any kind (a tab, a CRLF line end, a no-break
+# space) is padding too: it never cuts a value that fits. Main drew these
+# whole; judging fit on trailing spaces alone cut them to "AF=0...".
+ws1683 is label of ["ws1683", 0, 0, "AF=01B0\t"]
+ws1683.scale is 1
+ws1683.auto_size is false
+ws1683.w is 45
+ws1683.h is text_height of 1
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0\t"], "#1683 a trailing tab never cuts a fitting value"]
+ws1683.text is "AF=01B0\r\n"
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0\r\n"], "#1683 a CRLF line end never cuts a fitting value"]
+nbsp1683 is (chr of 194) + (chr of 160)
+ws1683.text is "AF=01B0" + nbsp1683
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0" + nbsp1683], "#1683 a trailing no-break space never cuts a fitting value"]
 pad1683.text is "  AF=01B0     "
 pad1683.w is 108
 pad1683.h is text_height of pad1683.scale
@@ -4235,7 +4252,16 @@ assert_eq of [_text_ellipsize of ["ab cd ef   ", 36, 1], "ab...", "ellipsize sti
 assert_eq of [_text_ellipsize of ["    ", 0, 1], "    ", "ellipsize needs no ellipsis for padding alone"]
 assert_eq of [_text_wrap of ["AF=01B0 BC=0013   ", 96, 2, 2], ["AF=01B0", "BC=0013   "], "wrap last line preserves a fitting value and its trailing spaces"]
 assert_eq of [_text_ellipsize of [" ab  cd   ", 41, 1], " ab...", "ellipsize counts leading spaces toward fit"]
-assert_eq of [_text_fit_width of ["ab\t", 1], 18, "fit width ignores trailing ASCII spaces only, not a trailing tab"]
+assert_eq of [_text_fit_width of ["ab\t", 1], 12, "fit width ignores a trailing tab"]
+assert_eq of [_text_fit_width of ["ab \t\r\n", 1], 12, "fit width ignores a trailing run of mixed ASCII whitespace, CRLF included"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 11) + (chr of 12), 1], 12, "fit width ignores trailing VT and FF"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 194) + (chr of 160), 1], 12, "fit width ignores a trailing no-break space (U+00A0)"]
+assert_eq of [_text_fit_width of ["à", 1], 12, "fit width keeps a character whose last byte is 0xA0 (à is C3 A0)"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 160), 1], 18, "fit width keeps a lone 0xA0 byte: only C2 A0 is a no-break space"]
+assert_eq of [_text_fit_width of ["\ta\tb", 1], 24, "fit width counts leading and interior tabs"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 1), 1], 18, "fit width counts a trailing control character that is not whitespace"]
+assert_eq of [_text_ellipsize of ["AF=01B0\t", 42, 1], "AF=01B0\t", "ellipsize preserves a fitting value followed by a tab"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013\r\n", 96, 2, 2], ["AF=01B0", "BC=0013\r\n"], "wrap last line preserves a fitting value and its CRLF line end"]
 assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
 assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
 assert_eq of [_text_ellipsize of ["€€€€", 30, 1], "...", "ellipsize drops a 3-byte character whole, not one byte of it"]
@@ -4250,6 +4276,8 @@ assert_eq of [_text_ellipsize of ["€€€€€€", 30, 1], "€€...", "el
 _proportional_metrics is 0
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 2]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0     ", 11, 22, 33, 2]]), "clipped text preserves drawn padding when the value fits"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0\r\n", 11, 22, 33, 1]]), "clipped text preserves a fitting value and its CRLF line end"]
 # Widths are measured, not counted: with proportional stub metrics
 # (W advances 9px) the same call keeps fewer glyphs than len*6 would.
 _proportional_metrics is 1
