@@ -37,14 +37,10 @@ char *eigs_executable_path(const char *argv0);
 /* The EK_IO message naming every root the chain tried. Hosted; caller frees. */
 char *eigs_file_resolve_message(const char *operation, const char *base,
                                 const char *path);
-/* Owned subprocess pipe: configure its write end before it is published.
- * On macOS this prevents process-directed SIGPIPE without a signal wait. */
-int eigs_pipe_no_sigpipe(int fd[2]);
-/* fd must be the write end made above. Preserve byte/partial counts and errno
- * without changing the process-wide disposition. Preexisting pending SIGPIPE
- * is left alone; this is not an interface for routing arbitrary host signals. */
-ssize_t eigs_write_no_sigpipe(int fd, const void *buf, size_t count);
-/* Owned HTTP socket; suppress generation per send, retaining caller flags. */
+/* Owned HTTP socket; suppress SIGPIPE per send (MSG_NOSIGNAL), retaining the
+ * caller's flags. The host's disposition, mask and pending signals are not
+ * touched. Every *_no_sigpipe helper declared here has a production caller;
+ * section [0f2] checks that (#1607). */
 ssize_t eigs_send_no_sigpipe(int fd, const void *buf, size_t count, int flags);
 #endif
 
