@@ -2536,22 +2536,44 @@ pad1683.h is 32
 _record_widget_1683 of pad1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 96, 32]), ["AF=01B0", "BC=0013   "], "#1683 trailing spaces never cut the last value in a multi-line box"]
 # Trailing whitespace of any kind (a tab, a CRLF line end, a no-break
-# space) is padding too: it never cuts a value that fits. Main drew these
-# whole; judging fit on trailing spaces alone cut them to "AF=0...".
+# space) never counts toward fit, so it never cuts a value: judging fit on
+# trailing spaces alone cut these to "AF=0...". Unlike spaces, those bytes
+# can draw ink (the bitmap font draws them as "?"), so a run holding one
+# that crosses the box is not drawn; one that fits is drawn unchanged.
 ws1683 is label of ["ws1683", 0, 0, "AF=01B0\t"]
 ws1683.scale is 1
 ws1683.auto_size is false
 ws1683.w is 45
 ws1683.h is text_height of 1
 _record_widget_1683 of ws1683
-assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0\t"], "#1683 a trailing tab never cuts a fitting value"]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0"], "#1683 a trailing tab never cuts a fitting value and is not drawn across the box"]
 ws1683.text is "AF=01B0\r\n"
 _record_widget_1683 of ws1683
-assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0\r\n"], "#1683 a CRLF line end never cuts a fitting value"]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0"], "#1683 a CRLF line end never cuts a fitting value and is not drawn across the box"]
 nbsp1683 is (chr of 194) + (chr of 160)
 ws1683.text is "AF=01B0" + nbsp1683
 _record_widget_1683 of ws1683
-assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0" + nbsp1683], "#1683 a trailing no-break space never cuts a fitting value"]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0"], "#1683 a trailing no-break space never cuts a fitting value and is not drawn across the box"]
+ws1683.text is "AF=01B0\t"
+ws1683.w is 48
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 48, ws1683.h]), ["AF=01B0\t"], "#1683 a trailing tab inside the box is drawn unchanged"]
+ws1683.text is "AF=01B0 BC=0013\r\n"
+ws1683.scale is 2
+ws1683.w is 84
+ws1683.h is 32
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 84, 32]), ["AF=01B0", "BC=0013"], "#1683 a CRLF line end on the last wrapped line is not drawn across the box"]
+# A dock title ending in a CR (a title read from a CRLF file) keeps the
+# whole label inside its bar.
+dkcr1683 is dock of ["dkcr1683", 0, 0, 880, 510]
+dock_add of [dkcr1683, "west", dock_panel of ["registers" + (chr of 13), (label of ["cr1683", 0, 0, "x"])]]
+dkcr1683.west_w is (text_width of ["- registers", _theme.font_scale]) + 14
+_layout of [dkcr1683, 0, 0]
+_record_render_dock of [dkcr1683, 0, 0]
+trc1683 is (dock_view of dkcr1683).panels.west[0].title
+tcr1683 is _texts_in_1683 of trc1683
+assert_true of [(len of tcr1683) == 1 and tcr1683[0][2] == "- registers" and (text_width of [tcr1683[0][2], tcr1683[0][6]]) <= trc1683[2] - 8, "#1683 a title's trailing CR that would cross the bar is not drawn"]
 pad1683.text is "  AF=01B0     "
 pad1683.w is 108
 pad1683.h is text_height of pad1683.scale
@@ -4261,7 +4283,14 @@ assert_eq of [_text_fit_width of ["ab" + (chr of 160), 1], 18, "fit width keeps 
 assert_eq of [_text_fit_width of ["\ta\tb", 1], 24, "fit width counts leading and interior tabs"]
 assert_eq of [_text_fit_width of ["ab" + (chr of 1), 1], 18, "fit width counts a trailing control character that is not whitespace"]
 assert_eq of [_text_ellipsize of ["AF=01B0\t", 42, 1], "AF=01B0\t", "ellipsize preserves a fitting value followed by a tab"]
-assert_eq of [_text_wrap of ["AF=01B0 BC=0013\r\n", 96, 2, 2], ["AF=01B0", "BC=0013\r\n"], "wrap last line preserves a fitting value and its CRLF line end"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013\r\n", 84, 2, 2], ["AF=01B0", "BC=0013\r\n"], "wrap last line keeps a value whose CR and LF both cross the width"]
+assert_eq of [_text_fit_end of "ab \t\r\n", 2, "fit end stops before a trailing whitespace run"]
+assert_eq of [_text_fit_end of ("à" + (chr of 194) + (chr of 160)), 2, "fit end drops a no-break space but keeps à (C3 A0)"]
+assert_eq of [_text_fit_end of " \t ", 0, "fit end of whitespace alone is 0"]
+assert_eq of [_text_fit_draw of ["AF=01B0     ", 84, 2], "AF=01B0     ", "fit draw keeps padding of spaces that crosses the width"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t", 45, 1], "AF=01B0", "fit draw drops a tab that crosses the width"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t", 48, 1], "AF=01B0\t", "fit draw keeps a tab inside the width"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t  ", 45, 1], "AF=01B0", "fit draw drops a run of spaces after a tab with the tab"]
 assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
 assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
 assert_eq of [_text_ellipsize of ["€€€€", 30, 1], "...", "ellipsize drops a 3-byte character whole, not one byte of it"]
@@ -4277,7 +4306,11 @@ _proportional_metrics is 0
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 2]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0     ", 11, 22, 33, 2]]), "clipped text preserves drawn padding when the value fits"]
 coverage_draw_start is len of _gfx_log
-assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0\r\n", 11, 22, 33, 1]]), "clipped text preserves a fitting value and its CRLF line end"]
+assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text keeps a value whole and does not draw a CRLF line end across w"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 48, "AF=01B0" + (chr of 194) + (chr of 160), [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a no-break space across w whole, never half of it"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0  \t", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a trailing run with a tab in it across w"]
 # Widths are measured, not counted: with proportional stub metrics
 # (W advances 9px) the same call keeps fewer glyphs than len*6 would.
 _proportional_metrics is 1

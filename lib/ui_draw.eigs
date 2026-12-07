@@ -35,9 +35,10 @@ define text_width(text, scale) as:
 # Fit ignores trailing whitespace, not leading or interior spacing: ASCII
 # space, tab, LF, VT, FF and CR, and the no-break space U+00A0 (the UTF-8
 # pair C2 A0, never a lone A0 byte, which ends a character such as "à").
-# A value padded or ended by whitespace that fits is never cut (#1683).
+# A value followed by whitespace that fits is never cut (#1683).
 # Keep text_width exact for layout, alignment and editable text geometry.
-define _text_fit_width(text, scale) as:
+# _text_fit_end is the byte offset where that trailing run starts.
+define _text_fit_end(text) as:
     local end is len of text
     loop while end > 0:
         local b is ord of (substr of [text, end - 1, 1])
@@ -47,7 +48,26 @@ define _text_fit_width(text, scale) as:
             end is end - 2
         else:
             break
-    return text_width of [(substr of [text, 0, end]), scale]
+    return end
+
+define _text_fit_width(text, scale) as:
+    return text_width of [(substr of [text, 0, (_text_fit_end of text)]), scale]
+
+# The string to draw for text that fits w without its trailing whitespace.
+# It is the text unchanged when it fits whole, or when only spaces cross w:
+# a space draws no ink, so padding is kept. Any other whitespace can draw
+# ink (the bitmap font draws a tab, CR or no-break space as "?"), so a
+# trailing run holding one is not drawn when it would cross w.
+define _text_fit_draw(text, w, scale) as:
+    if (text_width of [text, scale]) <= w:
+        return text
+    local sp_end is len of text
+    loop while sp_end > 0 and (substr of [text, sp_end - 1, 1]) == " ":
+        sp_end is sp_end - 1
+    local fe is _text_fit_end of text
+    if sp_end > fe:
+        return substr of [text, 0, fe]
+    return text
 
 define text_height(scale) as:
     if _has_text_metrics == 1:
@@ -124,8 +144,12 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
     # Truncate by MEASURED width (proportional under TTF, len*6*scale in
     # bitmap mode — where this reduces to the old floor(w / (6*scale))
     # character clip). Widget text is short; the shrink loop is fine.
+    # Text that fits without its trailing whitespace is drawn whole
+    # (_text_fit_draw), so a value is never cut by what follows it.
     local display is text
-    if (_text_fit_width of [display, scale]) > w:
+    if (_text_fit_width of [display, scale]) <= w:
+        display is _text_fit_draw of [display, w, scale]
+    else:
         local n is len of display
         loop while n > 0 and (text_width of [(substr of [display, 0, n]), scale]) > w:
             n is n - 1

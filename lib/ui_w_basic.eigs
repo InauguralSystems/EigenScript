@@ -101,7 +101,9 @@ define progress_bar(id, x, y, w, value) as:
 
 # ---- Render functions ----
 
-# Text that fits without trailing whitespace draws unchanged as one line.
+# Text that fits without trailing whitespace draws as one line, unchanged
+# but for a trailing run with non-space whitespace that would cross the box
+# (_text_fit_draw: the bitmap font draws such bytes as "?").
 # Text wider than the box (an app-owned box, auto_size false, or one a dock stamped)
 # wraps at spaces into the lines the box height holds, and the last line
 # ends in an ellipsis when non-whitespace text remains and the marker fits (#1683),
@@ -111,7 +113,7 @@ define _render_label(widget, ax, ay) as:
     local c is widget.color
     local sc is widget.scale
     if (_text_fit_width of [widget.text, sc]) <= widget.w:
-        gfx_text of [ax, ay, widget.text, c[0], c[1], c[2], sc]
+        gfx_text of [ax, ay, (_text_fit_draw of [widget.text, widget.w, sc]), c[0], c[1], c[2], sc]
         return null
     local th is text_height of sc
     local lh is th + 4
@@ -120,7 +122,7 @@ define _render_label(widget, ax, ay) as:
         nl is 1 + (floor of ((widget.h - th) / lh))
     local lines is _text_wrap of [widget.text, widget.w, sc, nl]
     for i in range of (len of lines):
-        gfx_text of [ax, ay + i * lh, lines[i], c[0], c[1], c[2], sc]
+        gfx_text of [ax, ay + i * lh, (_text_fit_draw of [lines[i], widget.w, sc]), c[0], c[1], c[2], sc]
 
 define _render_separator(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, widget.color[0], widget.color[1], widget.color[2]]
