@@ -43,6 +43,13 @@
 # that records one still fails. A converted command reports a failed check
 # through its exit status as well; the section's exit-status row is the gate.
 #
+# A command that declares its population, a `PLAN: N` line, is held to it by
+# the suite's one plan predicate, child_plan_ok (tools/child_plan.sh, #2051,
+# which the runner's preamble sources): golden_add fails the step unless it
+# printed exactly N passed checks and no failed one. A planned check that
+# never ran shortens the transcript, and --bless would record the shorter
+# transcript as expected output.
+#
 # Variant key: `golden_begin --by-variant` appends the binary's hosted
 # variant, release or server (whether it carries the HTTP extension), to the
 # key, for a section whose output differs between them.
@@ -52,10 +59,10 @@
 # where golden_end writes candidates instead of comparing them (not counted),
 # and renames the two candidates over tests/golden/<key>.{stdout,stderr}
 # only when the run exited 0, the section executed at least one assertion of
-# its own, the transcript records no failed check, the binary is the one the
-# run started with, and the run changed no file in tests/golden/. Otherwise
-# it refuses and writes nothing; if the second rename fails, the first target
-# is put back from a kept copy.
+# its own, the transcript records no failed check and no unmet plan, the
+# binary is the one the run started with, and the run changed no file in
+# tests/golden/. Otherwise it refuses and writes nothing; if the second rename
+# fails, the first target is put back from a kept copy.
 
 # A label the planner can select (no whitespace: EIGS_SUITE_SECTIONS is a
 # space-separated list) made of the characters labels use today.
@@ -107,6 +114,7 @@ golden_begin() {
     GOLDEN_STEP_TEXT=
     GOLDEN_ROOTS=
     GOLDEN_STEPS=0
+    GOLDEN_PLAN_FAILS=0
     : > "$GOLDEN_WORK/transcript.stdout"; : > "$GOLDEN_WORK/transcript.stderr"
     : > "$GOLDEN_STEP_OUT"; : > "$GOLDEN_STEP_ERR"
 }
@@ -138,6 +146,15 @@ golden_add() {
     GOLDEN_STEP_TEXT=$(cat "$GOLDEN_STEP_OUT" "$GOLDEN_STEP_ERR")
     : > "$GOLDEN_STEP_OUT"; : > "$GOLDEN_STEP_ERR"
     GOLDEN_STEPS=$((GOLDEN_STEPS + 1))
+    # A declared plan is part of the command's verdict: before [42a] was
+    # converted, the runner's child_plan_ok row held test_report_reserved.sh
+    # to its PLAN, and a check that silently did not run was red.
+    if grep -q '^PLAN:' <<< "$GOLDEN_STEP_TEXT" \
+       && ! child_plan_ok "$GOLDEN_STEP_TEXT" 0 '^[[:space:]]*PASS:' '^[[:space:]]*FAIL:'; then
+        golden_row_fail "[$GOLDEN_LABEL] $1 does not meet its plan: $CHILD_PLAN_ERROR" \
+            "(PLAN: ${CHILD_PLAN:-none}, $CHILD_PASS passed, $CHILD_FAIL failed; tools/child_plan.sh)"
+        GOLDEN_PLAN_FAILS=$((GOLDEN_PLAN_FAILS + 1))
+    fi
 }
 
 # The two named normalizations, and only those. Roots arrive through the
@@ -176,6 +193,8 @@ golden_end() {
             "(stdout $(wc -c < "$GOLDEN_STEP_OUT" | tr -d ' ') bytes, stderr $(wc -c < "$GOLDEN_STEP_ERR" | tr -d ' ') bytes): record it with golden_add"
         broken=1
     fi
+    # golden_add counted each unmet plan; a transcript with one is not blessed.
+    [ "${GOLDEN_PLAN_FAILS:-0}" -eq 0 ] || broken=1
     # A normalizer that failed wrote nothing trustworthy, even when what it
     # wrote happens to match: that stream is not compared, and not blessed.
     for stream in stdout stderr; do
@@ -270,7 +289,7 @@ golden_end() {
 # that still writes to "$GOLDEN_STEP_OUT" fails loudly ('': No such file).
 golden_reset() {
     GOLDEN_LABEL= GOLDEN_KEY= GOLDEN_WORK= GOLDEN_ROOTS= GOLDEN_STEP_TEXT=
-    GOLDEN_STEP_OUT= GOLDEN_STEP_ERR=
+    GOLDEN_STEP_OUT= GOLDEN_STEP_ERR= GOLDEN_PLAN_FAILS=0
 }
 
 # The runner's section close (__eigs_section_close) calls this; the epilogue

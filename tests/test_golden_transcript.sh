@@ -20,6 +20,8 @@
 #   [zzt5] a normalizer (awk) that writes its output and then fails.
 #   [zzt6] a command that reports a failed check (FAIL:) and exits 0, under
 #          a golden that records the same line.
+#   [zzt7] a command that meets its PLAN: N, and one that declares PLAN: 2,
+#          runs one check and exits 0, under a golden that records the same.
 # Usage: bash tests/test_golden_transcript.sh --selftest (tools/selftests.txt).
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u
@@ -128,6 +130,19 @@ golden_end
 echo ""
 FRAG
             ;;
+        zzt7) cat > "$T/tests/sections/zzt7-golden-plan.sh" <<'FRAG'
+echo "[zzt7] golden plant: one command meets its plan, one runs short and exits 0 (#1298)"
+golden_begin
+{ echo "PLAN: 1"; echo "  PASS: the one planned check"; } > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT7_MET_RC=$?
+golden_add "met plan"
+check "met plan exit status" "$ZZT7_MET_RC" "0"
+{ echo "PLAN: 2"; echo "  PASS: the first planned check"; } > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZT7_SHORT_RC=$?
+golden_add "short plan"
+check "short plan exit status" "$ZZT7_SHORT_RC" "0"
+golden_end
+echo ""
+FRAG
+            ;;
         esac
     done
 }
@@ -138,6 +153,8 @@ printf '## recorded plant\nrecorded\n' > "$G/zzt4.stdout"; printf '## recorded p
 printf '## normalizer plant\nnormalized\n' > "$G/zzt5.stdout"; printf '## normalizer plant\n' > "$G/zzt5.stderr"
 printf '## fail-marker plant\n  PASS: a check that passed\n  FAIL: a check that failed\n' > "$G/zzt6.stdout"
 printf '## fail-marker plant\n' > "$G/zzt6.stderr"
+printf '## met plan\nPLAN: 1\n  PASS: the one planned check\n## short plan\nPLAN: 2\n  PASS: the first planned check\n' > "$G/zzt7.stdout"
+printf '## met plan\n## short plan\n' > "$G/zzt7.stderr"
 
 # 1. A transcript matches its golden. Without golden support in the runner
 # nothing below can be measured, so the rest is not run.
@@ -238,7 +255,23 @@ else
 fi
 rm -rf "$TMPDIR"/eigs-golden.*
 
-# 9-12. The runner's one argument is --bless <label>; usage errors are
+# 9. A command that declares PLAN: N is held to it (tools/child_plan.sh), as
+# an unconverted section's plan row is: a planned check that never ran fails
+# the section although the command exited 0 and its golden records the same
+# shorter output. The command that meets its plan is not failed.
+plant zzt7
+run_full
+if [ "$RC" -eq 1 ] && grep -qxF '  FAIL: golden transcript: [zzt7] short plan does not meet its plan: 1/2 passed (PLAN: 2, 1 passed, 0 failed; tools/child_plan.sh)' <<< "$OUT" \
+   && ! grep -qF '[zzt7] met plan does not meet' <<< "$OUT" \
+   && grep -qxF '  PASS: [zzt7] stdout matches tests/golden/zzt7.stdout' <<< "$OUT" \
+   && grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 1 failed' <<< "$OUT"; then
+    ok "a command that runs short of its PLAN fails although it matches its golden; a met plan passes"
+else
+    bad "an unmet plan was not a failure, or a met plan was (rc=$RC)" "$OUT"
+fi
+rm -rf "$TMPDIR"/eigs-golden.*
+
+# 10-13. The runner's one argument is --bless <label>; usage errors are
 # refused before anything runs.
 plant zzt1
 usage_refused() {   # usage_refused <what> <args...>

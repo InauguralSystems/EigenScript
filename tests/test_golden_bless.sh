@@ -24,9 +24,13 @@
 #          first rename replaced must be put back.
 #   [zzgb] a child script that reports a failed check (FAIL:) and still
 #          exits 0: bless must refuse to record the failure as expected.
-# Two cases use the real [42a] instead of a plant: one failed check planted
-# in one of its children must make --bless 42a refuse, and every converted
-# step that runs a child script must exit nonzero when one of its checks fails.
+#   [zzgc] a child script that declares PLAN: 2, runs one check and exits 0:
+#          bless must refuse to record the shorter transcript as expected.
+# Three cases use the real [42a] instead of a plant: one failed check planted
+# in one of its children, and one check of test_report_reserved.sh that
+# silently does not run, must each make --bless 42a refuse; and every
+# converted step that runs a child script must exit nonzero when one of its
+# checks fails.
 # The scratch tree has its own copy of src/eigenscript, so [zzg6] changes the
 # copy and never the build. docs/ is linked into it because the planner runs
 # [42a/47] with [42a], and that section reads docs/TRACE.md.
@@ -166,6 +170,21 @@ check "test_golden_zzgb_1298.sh exit status" "$ZZGB_RC" "0"
 golden_end
 echo ""
 FRAG
+cat > "$T/tests/test_golden_zzgc_1298.sh" <<'KID'
+#!/bin/bash
+# A child that declares two checks, runs one, and exits 0 (#1298).
+echo "PLAN: 2"
+echo "  PASS: the first planned check"
+KID
+cat > "$T/tests/sections/zzgc-golden-plan.sh" <<'FRAG'
+echo "[zzgc] golden plant: a child runs short of its PLAN and exits 0 (#1298)"
+golden_begin
+bash "$TESTS_DIR/test_golden_zzgc_1298.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGC_RC=$?
+golden_add "test_golden_zzgc_1298.sh"
+check "test_golden_zzgc_1298.sh exit status" "$ZZGC_RC" "0"
+golden_end
+echo ""
+FRAG
 printf '## plant output\nline one\nline two\nscratch: <tmp>/file\n  PASS: the program'"'"'s own text\n' > "$G/zzg1.stdout"
 printf '## plant output\na warning on stderr\n' > "$G/zzg1.stderr"
 
@@ -265,9 +284,10 @@ refused zzg5 "the section skipped and wrote no transcript" "wrote no golden tran
 refused zzg6 "the binary changed during the run" "binary-fingerprint guard"
 refused zzg8 "the normalizer died part-way; no truncated candidate" "could not be normalized"
 refused zzgb "a child reported a failed check and exited 0" "[zzgb] stdout records 1 failed check(s)"
+refused zzgc "a child ran short of its PLAN and exited 0" "[zzgc] test_golden_zzgc_1298.sh does not meet its plan: 1/2 passed"
 after=$(snapshot)
 if [ "$before" = "$after" ]; then
-    ok "the six refusals left every golden file byte-identical"
+    ok "the seven refusals left every golden file byte-identical"
 else
     bad "a refused bless changed the golden directory" "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
 fi
@@ -319,6 +339,33 @@ $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
     fi
 fi
 cp "$ROOT/tests/test_builtin_overflow.sh" "$kid"
+
+# 17b. A check of test_report_reserved.sh that silently does not run (the
+# blind review's plant: no FAIL: line, every other check passes). Its PLAN: N
+# is the population: the child itself exits nonzero, golden_add holds the step
+# to its plan, and --bless 42a is refused with tests/golden/42a.* unchanged.
+# Before, the bless exited 0 and recorded the 222-check transcript, and the
+# next ordinary run was green.
+kid="$T/tests/test_report_reserved.sh"
+sed "s/^    check('formatter is idempotent', /    0 and check('formatter is idempotent', /" \
+    "$ROOT/tests/test_report_reserved.sh" > "$kid"
+if cmp -s "$kid" "$ROOT/tests/test_report_reserved.sh"; then
+    bad "the planted skipped check did not land in tests/test_report_reserved.sh (its line moved?)"
+else
+    before=$(snapshot)
+    out=$(runner --bless 42a); rc=$?
+    after=$(snapshot)
+    if [ "$rc" -eq 1 ] && grep -qF "  FAIL: test_report_reserved.sh exit status (got '1', expected '0')" <<< "$out" \
+       && grep -qF '[42a] test_report_reserved.sh does not meet its plan' <<< "$out" \
+       && grep -qF 'BLESS [42a]: refused, nothing written' <<< "$out" \
+       && [ "$before" = "$after" ] && [ -z "$(leftovers)" ]; then
+        ok "--bless 42a is refused when one planned check of test_report_reserved.sh does not run; tests/golden/42a.* unchanged"
+    else
+        bad "--bless 42a with a skipped planned check (rc=$rc)" "$out
+$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
+    fi
+fi
+cp "$ROOT/tests/test_report_reserved.sh" "$kid"
 
 # 18. Every converted step that runs a child script reports a failed check
 # through its exit status, so its exit-status row is a gate. Each child runs

@@ -2369,7 +2369,9 @@ echo ""
 echo "[42a] Reserved observer forms (#1102)"
 # Golden transcript (#1298): the eight child scripts' output, each under its
 # own title, is tests/golden/42a.*; each child's exit status is a row, and
-# each child exits nonzero when any check of its own fails.
+# each child exits nonzero when any check of its own fails. The population is
+# test_report_reserved.sh's PLAN: N: the child checks it itself, and golden_add
+# holds the step to it (child_plan_ok), so --bless cannot record a shortfall.
 golden_begin
 bash "$TESTS_DIR/test_report_reserved.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; G42A_REPORT_RC=$?
 golden_add "test_report_reserved.sh"

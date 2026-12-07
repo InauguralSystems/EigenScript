@@ -518,7 +518,10 @@ A failed check is never expected output. A transcript line that starts with
 FAIL in either mode, so `--bless` writes no candidate for it and a golden file
 that records one still fails. A converted child script must also exit nonzero
 when any of its checks fails, because the section's row for that command is
-its exit status.
+its exit status. A command that declares its population with a `PLAN: N`
+line is held to it by `child_plan_ok` (`tools/child_plan.sh`), as an
+unconverted section's plan row is: a planned check that never ran is a
+counted FAIL, and `--bless` writes no candidate for it.
 
 A transcript must not compare less than the section ran, so each of these is
 a counted FAIL in its section: a transcript `golden_begin` opened that
@@ -541,8 +544,8 @@ git diff -- tests/golden/
 refused), and runs that section through the planner. It replaces only that
 section's two files, by rename, and only when the run exited 0, the section
 executed at least one assertion of its own, its transcript records no failed
-check, `src/eigenscript` is the binary the run started with, and the run
-itself changed no file in `tests/golden/`.
+check and no unmet plan, `src/eigenscript` is the binary the run started with,
+and the run itself changed no file in `tests/golden/`.
 Otherwise it refuses and writes nothing; if the second rename fails, the file
 the first one replaced is put back. Two `tools/selftests.txt` rows run the
 real runner over planted sections to check these rules:
