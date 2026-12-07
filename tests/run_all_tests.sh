@@ -3652,8 +3652,19 @@ DFLTREAD
     GA_GOT_PLAIN=$(echo "$GA_PLAIN"   | sed -n 's/^Tests: \([0-9]*\) .*/\1/p' | tail -1)
     GA_GOT_DEFAULT=$(echo "$GA_DEFAULT" | sed -n 's/^Tests: \([0-9]*\) .*/\1/p' | tail -1)
     GA_GOT_STRICT=$(echo "$GA_STRICT" | sed -n 's/^Tests: \([0-9]*\) .*/\1/p' | tail -1)
+    # #1609: in a lane that owns renderer coverage (gfx_renderer_required,
+    # tests/gfx_headless.sh) the pixel proof must run in all three passes, so
+    # the counts above are 92 or 95 there, never 84 or 87, and a missing SDL is
+    # a FAIL that names gfx_open's own reason instead of the NOTE below.
+    GA_PIXEL_N=0
+    for __ga_o in "$GA_PLAIN" "$GA_DEFAULT" "$GA_STRICT"; do
+        grep -qx 'pixel-proof: 1' <<< "$__ga_o" && GA_PIXEL_N=$((GA_PIXEL_N + 1))
+    done
+    GA_RENDERER_OK=1
+    gfx_renderer_required && [ "$GA_PIXEL_N" != 3 ] && GA_RENDERER_OK=0
     # Require both the completion marker and the exact assertion count.
-    if rc_ok "$GA_PLAIN_RC" "$GA_PLAIN" && echo "$GA_PLAIN" | grep -q "All tests passed" \
+    if [ "$GA_RENDERER_OK" = 1 ] \
+       && rc_ok "$GA_PLAIN_RC" "$GA_PLAIN" && echo "$GA_PLAIN" | grep -q "All tests passed" \
        && echo "$GA_PLAIN" | grep -q "strict-pass: 1" \
        && rc_ok "$GA_DEFAULT_RC" "$GA_DEFAULT" && echo "$GA_DEFAULT" | grep -q "All tests passed" \
        && echo "$GA_DEFAULT" | grep -q "strict-pass: 1" && [ "$GA_GOT_DEFAULT" = "$GA_WANT_STRICT" ] \
@@ -3670,15 +3681,24 @@ DFLTREAD
         echo "  PASS: a rejected gfx_read consumes no tape record; capture == replay"
         echo "  PASS: explicit strict mode: a rejected call raises into catch, consumes no record; capture == replay"
         # Say out loud what this environment could NOT exercise, rather than
-        # letting a green line imply full coverage.
-        echo "$GA_PLAIN" | grep -q "pixel-proof: 1" \
-            || echo "  NOTE: dummy SDL unavailable — rejected-draw framebuffer preservation was not exercised."
+        # letting a green line imply full coverage. The renderer evidence gets
+        # its own line, apart from the argument checks above (#1609).
+        if [ "$GA_PIXEL_N" = 3 ]; then
+            echo "  PASS: the pixel proof ran on a real SDL renderer in all three passes (rejected draws left the framebuffer unchanged)"
+        else
+            echo "  NOTE: dummy SDL unavailable — rejected-draw framebuffer preservation was not exercised."
+        fi
         echo "$GA_STRICT" | grep -q "audio-device: 1" \
             || echo "  NOTE: no audio device — the sample-element coercion rows did not run."
     else
         TOTAL=$((TOTAL + 1))
         FAIL=$((FAIL + 1))
-        echo "  FAIL: gfx argument-type guards"
+        if [ "$GA_RENDERER_OK" = 1 ]; then
+            echo "  FAIL: gfx argument-type guards"
+        else
+            GA_ALL=$(printf '%s\n%s\n%s\n' "$GA_PLAIN" "$GA_DEFAULT" "$GA_STRICT")
+            echo "  FAIL: [133] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the pixel proof ran in $GA_PIXEL_N of 3 passes: $(gfx_open_reason "$GA_ALL")"
+        fi
         echo "    counts: plain $GA_GOT_PLAIN/$GA_WANT_PLAIN, strict $GA_GOT_STRICT/$GA_WANT_STRICT"
         echo "    tape: capture==replay $GA_TAPE_OK (want 1), N records $GA_TAPE_N (want 1)"
         echo "    gfx_read tape: capture==replay $GA_READ_OK (want 1), N gfx_read records $GA_READ_N (want 1)"
@@ -3687,6 +3707,11 @@ DFLTREAD
         echo "$GA_PLAIN"  | grep -iE "assert|error|FAIL" | head -3
         echo "$GA_STRICT" | grep -iE "assert|error|FAIL" | head -3
     fi
+    echo ""
+elif gfx_renderer_required; then
+    TOTAL=$((TOTAL + 1))
+    FAIL=$((FAIL + 1))
+    echo "  FAIL: [133] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the binary was built without EIGENSCRIPT_EXT_GFX"
     echo ""
 else
     section_skip "binary built without EIGENSCRIPT_EXT_GFX"
@@ -3845,8 +3870,9 @@ echo ""
 # guard), so the section is live in a release run too. It skips cleanly with
 # no ASan toolchain, and needs no libSDL2 — SDL is dlopen'd, so the corpus
 # walks every argument and allocation path either way and says so when the
-# renderer was absent. Its own positive/negative leak controls run BEFORE any
-# corpus verdict is believed.
+# renderer was absent. A lane that sets EIGS_REQUIRE_GFX_RENDERER fails on
+# that absence instead (#1609). Its own positive/negative leak controls run
+# BEFORE any corpus verdict is believed.
 echo "[137] ext_gfx ASan/LSan corpus (#1007)"
 # #2320: [137] runs ONCE per CI run. Its binary is never the lane's own (see
 # above), so every Linux container lane compiled the same gcc build and judged
@@ -3877,12 +3903,22 @@ else
             TOTAL=$((TOTAL - 1))
             ag_skip_line=$(echo "$AG_OUTPUT" | grep -m1 'SKIP:' | sed 's/^ *//')
             section_skip "$ag_skip_line"
+        elif gfx_renderer_required \
+             && ! grep -qxF '  PASS: SDL2 real renderer opened under ASan' <<< "$AG_OUTPUT"; then
+            # #1609: a lane that owns renderer coverage needs the corpus to have
+            # rendered, not only walked the argument paths. No receipt: the
+            # owner's receipt step then fails too.
+            FAIL=$((FAIL + 1))
+            ag_reason=$(sed -n 's/^  NOTE: no SDL2 renderer coverage — \(.*\); the corpus exercised.*/\1/p' <<< "$AG_OUTPUT")
+            echo "  FAIL: [137] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the ASan corpus ran without one: ${ag_reason:-test_asan_gfx.sh reported no opened renderer}"
         else
             PASS=$((PASS + 1))
             echo "  PASS: ext_gfx.c is leak- and UB-clean over the gfx corpus" \
                  "(${AG_PASSED:-?} checks, controls included)"
             # #2320: the owner lane's receipt (tools/gfx137_once.sh receipt).
             echo "  GFX137: ran"
+            # #1609: the renderer evidence, on its own line.
+            grep -m1 -xF '  PASS: SDL2 real renderer opened under ASan' <<< "$AG_OUTPUT" || true
             echo "$AG_OUTPUT" | grep -m1 "NOTE:" || true
             # #1916: the controls' process-start timing, printed on every pass so
             # each CI host (macOS included) records the distribution its budget
@@ -3919,19 +3955,36 @@ echo "[132] UI Containment Render-Decode Oracle"
 if ! echo "$UC_PROBE_OUT" | grep -q "undefined variable"; then
     UC_OUTPUT=$(suite_program_run test_ui_containment_gfx.eigs gfx_headless_run 30 ./eigenscript ../tests/test_ui_containment_gfx.eigs 2>&1); UC_RC=$?
     UC_N=$(derive_count "$UC_OUTPUT" "[132] UI Containment Render-Decode Oracle")
-    if rc_ok "$UC_RC" "$UC_OUTPUT" && echo "$UC_OUTPUT" | grep -q "All tests passed"; then
+    # #1609: the declared population. The file's one gate is gfx_open; once
+    # the window opens every assertion runs, so a run that renders reports
+    # exactly this many, and fewer means rows went missing.
+    UC_WANT=25
+    if rc_ok "$UC_RC" "$UC_OUTPUT" && echo "$UC_OUTPUT" | grep -q "All tests passed" \
+       && [ "$UC_N" = "$UC_WANT" ]; then
         TOTAL=$((TOTAL + UC_N))
         PASS=$((PASS + UC_N))
         echo "  PASS: real-pixel containment + overlay z-order + planted faults ($UC_N checks)"
     elif echo "$UC_OUTPUT" | grep -q "^SKIP:"; then
         uc_skip_line=$(echo "$UC_OUTPUT" | grep "^SKIP:" | head -1)
-        section_skip "$uc_skip_line"
+        if gfx_renderer_required; then
+            # #1609: a lane that owns renderer coverage may not skip here.
+            TOTAL=$((TOTAL + 1))
+            FAIL=$((FAIL + 1))
+            echo "  FAIL: [132] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the oracle skipped ($uc_skip_line): $(gfx_open_reason "$UC_OUTPUT")"
+        else
+            section_skip "$uc_skip_line"
+        fi
     else
         TOTAL=$((TOTAL + UC_N))
         FAIL=$((FAIL + UC_N))
-        echo "  FAIL: ui containment oracle"
+        echo "  FAIL: ui containment oracle ($UC_N checks ran, $UC_WANT declared)"
         echo "$UC_OUTPUT" | grep -iE "assert|error|FAIL" | head -5
     fi
+    echo ""
+elif gfx_renderer_required; then
+    TOTAL=$((TOTAL + 1))
+    FAIL=$((FAIL + 1))
+    echo "  FAIL: [132] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the binary was built without EIGENSCRIPT_EXT_GFX"
     echo ""
 else
     section_skip "binary built without EIGENSCRIPT_EXT_GFX"

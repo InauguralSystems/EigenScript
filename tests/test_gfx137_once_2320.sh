@@ -244,6 +244,10 @@ EOF
     cat > "$d/harness.sh" <<'EOF'
 TESTS_DIR=$1; TOTAL=0; PASS=0; FAIL=0; SKIPPED=0
 section_skip() { echo "  SKIP: $1"; SKIPPED=$((SKIPPED + 1)); }
+# #1609: the stub corpus prints no renderer line, so the block runs here as in
+# a lane that does not own renderer coverage. The requirement has its own
+# selftest (tests/test_gfx_renderer_required_1609.sh).
+gfx_renderer_required() { return 1; }
 . "$2"
 echo "COUNTS total=$TOTAL pass=$PASS fail=$FAIL skipped=$SKIPPED"
 EOF

@@ -764,8 +764,15 @@ jobs:
       - name: Verify binary
         run: ./src/eigenscript --version
 
+      # #1609: this job owns real-renderer coverage for the release profile.
+      # The image installs SDL2, and [132], [133] and [137] FAIL here when no
+      # renderer opened rather than skipping or printing a NOTE
+      # (tests/gfx_headless.sh: gfx_renderer_required). Lanes without the
+      # switch keep their capability skips.
       - name: Run release suite on gcc
         if: github.event_name != 'pull_request' || matrix.cc == 'gcc'
+        env:
+          EIGS_REQUIRE_GFX_RENDERER: '1'
         run: |
           set -o pipefail
           cd tests && bash run_all_tests.sh 2>&1 | tee "$RUNNER_TEMP/suite.log"
@@ -1685,6 +1692,11 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           EIGS_SUITE_SHARD: ${{ matrix.shard }}/3
+          # #1609: the sanitizer owner of real-renderer coverage. The shards
+          # that run [132] and [133] render under ASan+LSan and fail when SDL
+          # cannot open a window; the aggregator's summed leak tally of zero
+          # covers those runs.
+          EIGS_REQUIRE_GFX_RENDERER: '1'
         run: |
           set -o pipefail
           cd tests && bash run_all_tests.sh 2>&1 | tee "$GITHUB_WORKSPACE/shard.log"
