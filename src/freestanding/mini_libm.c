@@ -15,6 +15,7 @@
  * inside that; Payne-Hanek is a later refinement if anything needs it).
  */
 #include "mini_libc.h"
+#include "../float_int.h"
 #include <stdint.h>
 
 typedef union { double d; uint64_t u; } db;
@@ -371,7 +372,9 @@ static int trig_reduce(double x, double *r_out, double *c_out) {
     w = w - ((r2 - r) + t3);
     *r_out = r2;
     *c_out = w;
-    return (int)eigs_fmod(n, 4.0);                     /* quadrant, sign-correct below */
+    int quadrant = 0;
+    (void)FLOAT_TO_INT_ROUND_CLAMP(eigs_fmod(n, 4.0), int, &quadrant);
+    return quadrant;                                  /* quadrant, sign-correct below */
 }
 
 /* sin/cos of (r + c) with |c| tiny: first-order correction terms. */

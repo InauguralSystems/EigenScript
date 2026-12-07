@@ -1192,8 +1192,11 @@ Value* builtin_gfx_text(Value *arg) {
                         }
                         if (!shape.empty) {
                             SDL_Rect dst = {shape.x, shape.y, shape.w, shape.h};
-                            SDL_Rect src = {(int)((long double)shape.x-roundl(x)),
-                                            (int)((long double)shape.y-roundl(y)), shape.w, shape.h};
+                            SDL_Rect src = {0, 0, shape.w, shape.h};
+                            /* These computed offsets are integral and C-int sized;
+                             * their narrowing from long double to double is exact. */
+                            (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.x-roundl(x), int, 0, tw, &src.x);
+                            (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.y-roundl(y), int, 0, th, &src.y);
                             p_SDL_RenderCopy(g_renderer, tex, &src, &dst);
                         }
                         p_SDL_DestroyTexture(tex);
@@ -1350,6 +1353,8 @@ static void audio_mix_callback(void *ud, uint8_t *stream, int len) {
     for (int c = 0; c < AUDIO_MAX_CHANNELS; c++) {
         AudioChannel *ch = &g_audio_ch[c];
         if (!ch->active || !ch->samples || ch->count <= 0) continue;
+        int32_t vol = 0;
+        (void)FLOAT_TO_INT_ROUND_CLAMP_RANGE(ch->volume, int32_t, 0, 4, &vol);
         for (int i = 0; i < n; i++) {
             if (ch->pos >= ch->count) {
                 if (ch->loops < 0) { ch->pos = 0; }
@@ -1357,7 +1362,7 @@ static void audio_mix_callback(void *ud, uint8_t *stream, int len) {
                 else { ch->active = 0; break; }
             }
             int32_t v = (int32_t)out[i]
-                      + (int32_t)((double)ch->samples[ch->pos++] * ch->volume);
+                      + (int32_t)ch->samples[ch->pos++] * vol;
             if (v > 32767) v = 32767;
             if (v < -32768) v = -32768;
             out[i] = (int16_t)v;
@@ -2636,7 +2641,12 @@ Value* builtin_gfx_fb(Value *arg) {
             g_fb_w = w; g_fb_h = h;
         }
         p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*(int)sizeof *pixels);
-        SDL_Rect dst = {(int)rx, (int)ry, (int)rw, (int)rh};
+        SDL_Rect dst = {0, 0, 0, 0};
+        /* Already integral and inside the C-int area: narrowing to double is exact. */
+        (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(rx, int, area.x, area.x+area.w, &dst.x);
+        (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(ry, int, area.y, area.y+area.h, &dst.y);
+        (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(rw, int, 0, area.w, &dst.w);
+        (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(rh, int, 0, area.h, &dst.h);
         p_SDL_RenderCopy(g_renderer, g_fb_texture, NULL, &dst);
     } else {
         /* A destination outside SDL's integer rectangle domain is sampled
