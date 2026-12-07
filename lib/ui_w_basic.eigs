@@ -101,8 +101,25 @@ define progress_bar(id, x, y, w, value) as:
 
 # ---- Render functions ----
 
+# Text that fits its box draws as one line, as it always has. Text wider
+# than the box (an app-owned box, auto_size false, or one a dock stamped)
+# wraps at spaces into the lines the box height holds, and the last line
+# ends in an ellipsis when text remains (#1683) — never a mid-glyph cut by
+# the containment clip.
 define _render_label(widget, ax, ay) as:
-    gfx_text of [ax, ay, widget.text, widget.color[0], widget.color[1], widget.color[2], widget.scale]
+    local c is widget.color
+    local sc is widget.scale
+    if (text_width of [widget.text, sc]) <= widget.w:
+        gfx_text of [ax, ay, widget.text, c[0], c[1], c[2], sc]
+        return null
+    local th is text_height of sc
+    local lh is th + 4
+    local nl is 1
+    if widget.h > th:
+        nl is 1 + (floor of ((widget.h - th) / lh))
+    local lines is _text_wrap of [widget.text, widget.w, sc, nl]
+    for i in range of (len of lines):
+        gfx_text of [ax, ay + i * lh, lines[i], c[0], c[1], c[2], sc]
 
 define _render_separator(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, widget.color[0], widget.color[1], widget.color[2]]

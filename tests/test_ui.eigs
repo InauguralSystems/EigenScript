@@ -2417,6 +2417,129 @@ set_theme of old_theme3
 assert_true of [(_record_render_dock of [st, 0, 0]) > 0, "#848 a theme dict without the dock keys falls back instead of crashing"]
 set_theme of saved_theme
 
+# ---- #1683: overflowing panel text wraps or ends in an ellipsis ----
+# examples/ui_dock.eigs: the registers label (372px at font_scale 2) sat
+# in a 200px west body as ONE 372px text primitive, and the body clip cut
+# it mid-value: "DE=00D" reads as a real register value. Asserted on the
+# recorded draw list, not on the clip: what the label emits must fit its
+# box, and a cut falls between words and is marked with an ellipsis.
+
+# Text primitives whose origin lies in rect r, in draw order.
+define _texts_in_1683(r) as:
+    local out is []
+    for i in range of (len of _gfx_log):
+        local e is _gfx_log[i]
+        if e[0] == "text":
+            local a is e[1]
+            if a[0] >= r[0] and a[0] < r[0] + r[2] and a[1] >= r[1] and a[1] < r[1] + r[3]:
+                append of [out, a]
+    return out
+
+define _widest_1683(prims) as:
+    local m is 0
+    for i in range of (len of prims):
+        local tw is text_width of [prims[i][2], prims[i][6]]
+        if tw > m:
+            m is tw
+    return m
+
+define _strings_1683(prims) as:
+    local out is []
+    for i in range of (len of prims):
+        append of [out, prims[i][2]]
+    return out
+
+define _record_widget_1683(w) as:
+    _gfx_log is []
+    _gfx_rec is 1
+    render of [w, 0, 0]
+    _gfx_rec is 0
+    return len of _gfx_log
+
+regs_text_1683 is "AF=01B0 BC=0013 DE=00D8 HL=014D"
+dk1683 is dock of ["dk1683", 10, 10, 880, 510]
+regs1683 is label of ["regs1683", 0, 0, regs_text_1683]
+regs1683.auto_size is false
+dock_add of [dk1683, "west", dock_panel of ["registers", regs1683]]
+watch1683 is label of ["watch1683", 0, 0, "watch: (empty)"]
+watch1683.auto_size is false
+dock_add of [dk1683, "west", dock_panel of ["watch", watch1683]]
+_layout of [dk1683, 0, 0]
+rb1683 is (dock_view of dk1683).panels.west[0].body
+_record_render_dock of [dk1683, 10, 10]
+rt1683 is _texts_in_1683 of rb1683
+assert_true of [rb1683[2] == 200 and (text_width of [regs_text_1683, regs1683.scale]) == 372, "#1683 the repro: a 372px register line in a 200px west body"]
+assert_true of [(len of rt1683) > 0 and (_widest_1683 of rt1683) <= rb1683[2], "#1683 every text primitive in the registers body fits the body width"]
+assert_eq of [_strings_1683 of rt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 the register line wraps between registers, every value whole"]
+
+# A box one line tall cannot wrap: it ends in an ellipsis, cut between
+# words, so no partial value is drawn.
+slot1683 is label of ["slot1683", 0, 0, regs_text_1683]
+slot1683.auto_size is false
+slot1683.w is 200
+slot1683.h is text_height of slot1683.scale
+_record_widget_1683 of slot1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 200, slot1683.h]), ["AF=01B0..."], "#1683 a one-line box ends in an ellipsis at a word boundary"]
+
+# Two lines tall: the second, last line takes the rest and ends in the
+# ellipsis.
+clamp1683 is label of ["clamp1683", 0, 0, regs_text_1683]
+clamp1683.auto_size is false
+clamp1683.w is 130
+clamp1683.h is 32
+_record_widget_1683 of clamp1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 130, 32]), ["AF=01B0", "BC=0013..."], "#1683 a two-line box wraps, then its last line ends in an ellipsis"]
+
+# At min_size (60px) no register fits beside the ellipsis, so each line
+# is a word cut short — still within the body, still marked.
+dk1683.west_w is 60
+_layout of [dk1683, 0, 0]
+rn1683 is (dock_view of dk1683).panels.west[0].body
+_record_render_dock of [dk1683, 10, 10]
+rnt1683 is _texts_in_1683 of rn1683
+assert_true of [(len of rnt1683) > 0 and (_widest_1683 of rnt1683) <= 60, "#1683 at min_size every text primitive still fits the 60px body"]
+assert_eq of [_strings_1683 of rnt1683, ["AF...", "BC...", "DE...", "HL..."], "#1683 at min_size each too-wide register is cut and marked"]
+dk1683.west_w is 200
+_layout of [dk1683, 0, 0]
+
+# A default (auto-sized) label hosted in a panel: the dock owns hosted
+# geometry, so its stamp holds over the label's own text measure.
+dk1683b is dock of ["dk1683b", 0, 0, 880, 510]
+auto1683 is label of ["auto1683", 0, 0, regs_text_1683]
+dock_add of [dk1683b, "west", dock_panel of ["registers", auto1683]]
+_layout of [dk1683b, 0, 0]
+rab1683 is (dock_view of dk1683b).panels.west[0].body
+_record_render_dock of [dk1683b, 0, 0]
+rabt1683 is _texts_in_1683 of rab1683
+assert_true of [(len of rabt1683) > 0 and (_widest_1683 of rabt1683) <= rab1683[2], "#1683 a default auto-sized label hosted in a panel also fits the body"]
+
+# ---- #1683: panel titles at the theme's label scale and contrast ----
+_record_render_dock of [dk1683, 10, 10]
+tr1683 is (dock_view of dk1683).panels.west[0].title
+tt1683 is _texts_in_1683 of tr1683
+assert_true of [(len of tt1683) == 1 and tt1683[0][6] == _theme.font_scale, "#1683 the panel title draws at the theme label scale"]
+assert_eq of [_strings_1683 of tt1683, ["- registers"], "#1683 a title that fits is drawn whole"]
+assert_eq of [_dock_title_h of null, (text_height of _theme.font_scale) + 6, "#1683 the title bar height derives from the theme label scale"]
+dt1683 is theme_dark of null
+big1683 is {}
+for k in keys of dt1683:
+    big1683[k] is dt1683[k]
+big1683.font_scale is 3
+set_theme of big1683
+assert_eq of [_dock_title_h of null, 27, "#1683 a theme at font_scale 3 gets a 27px title bar (7*3 + 6)"]
+_layout of [dk1683, 0, 0]
+_record_render_dock of [dk1683, 10, 10]
+tt1683b is _texts_in_1683 of (dock_view of dk1683).panels.west[0].title
+assert_true of [(len of tt1683b) == 1 and tt1683b[0][6] == 3, "#1683 and its titles draw at scale 3"]
+# 192px of bar at scale 3 (18px a glyph): the marker, then the title
+# shortened to fit beside its ellipsis.
+assert_eq of [_strings_1683 of tt1683b, ["- regis..."], "#1683 a title too long for its bar keeps the marker and ends in an ellipsis"]
+set_theme of saved_theme
+_layout of [dk1683, 0, 0]
+
+# (The WCAG title-contrast rows for #1683 sit beside _wcag_contrast, in
+# the theme coverage below.)
+
 _gfx_log is []
 
 # ============================================================
@@ -3223,6 +3346,14 @@ assert_ui_transition1 of [_label_measure, probe_label, {"w": 36, "h": 14}, "labe
 _gfx_rec is 1
 probe_label.color is [11, 22, 33]
 assert_ui_render of [_render_label, probe_label, "text", [10, 20, "abc", 11, 22, 33, 2], "label text primitive"]
+# #1683: text wider than the box wraps; line 2 sits one line pitch
+# (text height 14 + 4) below the origin.
+probe_wrap is label of ["probe-wrap", 0, 0, "AF=01B0 BC=0013 DE=00D8 HL=014D"]
+probe_wrap.auto_size is false
+probe_wrap.w is 200
+probe_wrap.h is 40
+probe_wrap.color is [11, 22, 33]
+assert_ui_render of [_render_label, probe_wrap, "text", [10, 38, "DE=00D8 HL=014D", 11, 22, 33, 2], "wrapped label second line one pitch down"]
 probe_sep is separator of ["probe-sep-render", 0, 0, 17, 1]
 probe_sep.color is [11, 22, 33]
 assert_ui_render of [_render_separator, probe_sep, "rect", [10, 20, 1, 17, 11, 22, 33], "separator geometry"]
@@ -3632,7 +3763,7 @@ assert_eq of [len of coverage_dock.children, 1, "dock add enrolls hosted child"]
 assert_ui_fields of [dock_set_center of [coverage_dock, coverage_dock_center], {"id": "cov-dock-center"}, "dock center returns hosted widget"]
 assert_eq of [len of coverage_dock.children, 2, "dock center enrolls child"]
 assert_true of [(dock_set_collapsed of [coverage_dock, coverage_dock_panel, true]) == null and coverage_dock_panel.collapsed and coverage_dock_log.layouts == 0, "programmatic collapse is silent"]
-assert_eq of [_dock_title_h of null, 13, "dock title uses scale-one text height"]
+assert_eq of [_dock_title_h of null, (text_height of _theme.font_scale) + 6, "dock title uses the theme label scale"]
 assert_eq of [(_dock_origin of coverage_dock)[0], 10, "dock origin falls back to local x"]
 assert_eq of [(dock_view of coverage_dock).center[0], 215, "west region plus handle shifts center"]
 assert_eq of [(dock_view of coverage_dock).center[2], 195, "center excludes west and handle widths"]
@@ -3910,6 +4041,49 @@ for ti in range of (len of coverage_builtin_themes):
         assert_true of [coverage_builtin_themes[ti][coverage_theme_roles[ri]] != null, "built-in theme supplies generic highlight role"]
         local chosen is _hex_contrast_text of coverage_builtin_themes[ti][coverage_theme_roles[ri]]
         assert_true of [(_wcag_contrast of [chosen, coverage_builtin_themes[ti][coverage_theme_roles[ri]]]) >= 4.5, "#1646 black/white chooser meets WCAG contrast for built-in highlight fills"]
+# #1683: the dock title's contrast as DRAWN under each built-in theme.
+# _wcag_contrast is first anchored to published WCAG values, then judges
+# the title bar rect colour and the title text colour the dock emitted.
+assert_near of [_wcag_contrast of [[0, 0, 0], [255, 255, 255]], 21, 0.001, "#1683 WCAG anchor: black on white is 21:1"]
+assert_near of [_wcag_contrast of [[118, 118, 118], [255, 255, 255]], 4.54, 0.005, "#1683 WCAG anchor: #767676 on white is 4.54:1, the AA pass"]
+assert_near of [_wcag_contrast of [[119, 119, 119], [255, 255, 255]], 4.48, 0.005, "#1683 WCAG anchor: #777777 on white is 4.48:1, the AA fail"]
+
+# -1 when either primitive is missing, so a lost primitive fails instead
+# of passing.
+define _title_contrast_1683(dk, ax, ay) as:
+    _record_render_dock of [dk, ax, ay]
+    local tr is (dock_view of dk).panels.west[0].title
+    local bg is null
+    for i in range of (len of _gfx_log):
+        local e is _gfx_log[i]
+        if e[0] == "rect":
+            local a is e[1]
+            if a[0] == tr[0] and a[1] == tr[1] and a[2] == tr[2] and a[3] == tr[3]:
+                bg is [a[4], a[5], a[6]]
+    local tx is _texts_in_1683 of tr
+    if bg == null or (len of tx) == 0:
+        return -1
+    return _wcag_contrast of [[tx[0][3], tx[0][4], tx[0][5]], bg]
+
+contrast1683_saved is {"theme": (theme of null), "rec": _gfx_rec, "log": _gfx_log}
+set_theme of (theme_dark of null)
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) >= 4.5, "#1683 dark theme: dock title text meets WCAG AA 4.5:1 on its bar"]
+set_theme of (theme_light of null)
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) >= 4.5, "#1683 light theme: dock title text meets WCAG AA 4.5:1 on its bar"]
+set_theme of (theme_high_contrast of null)
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) >= 4.5, "#1683 high-contrast theme: dock title text meets WCAG AA 4.5:1 on its bar"]
+# Planted fault: a theme whose title text matches its bar must read
+# below the bar, or the three rows above could not go red.
+plant1683 is {}
+for k in keys of (theme_dark of null):
+    plant1683[k] is (theme_dark of null)[k]
+plant1683.dock_title_fg is plant1683.dock_title_bg
+set_theme of plant1683
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) < 4.5, "#1683 planted: an unreadable title pair is caught by the same probe"]
+set_theme of contrast1683_saved.theme
+_gfx_rec is contrast1683_saved.rec
+_gfx_log is contrast1683_saved.log
+
 coverage_legacy_theme is {"bg": [7, 8, 9]}
 set_theme of coverage_legacy_theme
 assert_eq of [(theme_color of ["highlight_bg", [11, 22, 33]])[1], 22, "legacy theme missing highlight role uses fallback"]
@@ -3957,6 +4131,24 @@ coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_rbox of [1, 2, 8, 9, 3, [11, 22, 33], [44, 55, 66]]) == null and (len of _gfx_log) == coverage_draw_start + 2 and (str of _gfx_log[coverage_draw_start + 1]) == (str of ["rrect", [2, 3, 6, 7, 3, 11, 22, 33]]), "rounded border insets fill"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 12, "abcd", [11, 22, 33], 1]) == null and (len of _gfx_log) == coverage_draw_start + 1 and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "clipped text truncates by measured width"]
+# #1683 overflow helpers, scale 1 (6px a glyph, so "..." is 18px).
+assert_eq of [_text_ellipsize of ["ab cd ef", 48, 1], "ab cd ef", "ellipsize leaves text that fits unchanged"]
+assert_eq of [_text_ellipsize of ["ab cd ef gh", 48, 1], "ab cd...", "ellipsize keeps the longest whole-word prefix beside the ellipsis"]
+assert_eq of [_text_ellipsize of ["ab cd ef gh", 47, 1], "ab...", "ellipsize cuts between words, never mid-word, while a word fits"]
+assert_eq of [_text_ellipsize of ["ab  cd ef", 48, 1], "ab...", "ellipsize treats a run of spaces as one break"]
+assert_eq of [_text_ellipsize of ["abcdefgh ij", 36, 1], "abc...", "ellipsize cuts a word only when no whole word fits beside the ellipsis"]
+assert_eq of [_text_ellipsize of ["abcdefgh", 17, 1], "", "ellipsize draws nothing when even the ellipsis does not fit"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 200, 2, 10], ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "wrap breaks between words within the width"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 130, 2, 2], ["AF=01B0", "BC=0013..."], "wrap ellipsizes the rest on its last allowed line"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 200, 2, 1], ["AF=01B0..."], "wrap with one line is the ellipsized text"]
+assert_eq of [_text_wrap of ["ab   cd", 12, 1, 5], ["ab", "cd"], "wrap drops the spaces it breaks at"]
+assert_eq of [_text_wrap of ["a bcdefgh c", 36, 1, 5], ["a", "bcd...", "c"], "wrap gives a too-wide word its own ellipsized line"]
+# Widths are measured, not counted: with proportional stub metrics
+# (W advances 9px) the same call keeps fewer glyphs than len*6 would.
+_proportional_metrics is 1
+assert_eq of [_text_ellipsize of ["WWWW x", 35, 1], "W...", "ellipsize measures proportional glyph widths"]
+_proportional_metrics is 0
+assert_eq of [_text_ellipsize of ["WWWW x", 35, 1], "WW...", "ellipsize under bitmap metrics keeps one more glyph"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_focus_ring of [10, 20, 30, 40, 0]) == null and (len of _gfx_log) == coverage_draw_start + 4 and (str of _gfx_log[coverage_draw_start]) == (str of ["rect", [8, 18, 34, 2, _theme.focus_ring[0], _theme.focus_ring[1], _theme.focus_ring[2]]]), "focus ring extends outside box"]
 coverage_draw_start is len of _gfx_log

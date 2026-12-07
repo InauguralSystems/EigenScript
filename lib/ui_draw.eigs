@@ -117,6 +117,79 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
         display is substr of [display, 0, n]
     gfx_text of [x, y, display, color[0], color[1], color[2], scale]
 
+# ---- Overflowing text: wrap at spaces, end in an ellipsis (#1683) ----
+# A box narrower than its text must not let the clip cut it mid-glyph: a
+# register line cut at the edge read "DE=00D", a plausible WRONG value.
+# So text breaks only between space-separated words, and a cut is marked
+# with "..." (ASCII: the bitmap font has no U+2026). A word is cut
+# mid-word only when no whole word fits beside the ellipsis on its line
+# (otherwise the line would show nothing); it still ends in the
+# ellipsis. Widths are MEASURED (text_width), so this holds under TTF.
+
+# `text` if it fits in w; otherwise its longest whole-word prefix that
+# fits with "..." appended, else (no whole word fits) its longest
+# character prefix with "...", else "" when even "..." does not fit.
+define _text_ellipsize(text, w, scale) as:
+    if (text_width of [text, scale]) <= w:
+        return text
+    if (text_width of ["...", scale]) > w:
+        return ""
+    local words is split of [text, " "]
+    local best is ""
+    local acc is ""
+    for i in range of (len of words):
+        local wd is words[i]
+        if i == 0:
+            acc is wd
+        else:
+            acc is acc + " " + wd
+        # An empty word is a run of spaces, not a new break point.
+        if wd != "":
+            # Prefix widths only grow, so the first miss ends the scan.
+            if (text_width of [acc + "...", scale]) > w:
+                break
+            best is acc
+    if best == "":
+        local n is 0
+        loop while n < (len of text) and (text_width of [(substr of [text, 0, n + 1]) + "...", scale]) <= w:
+            n is n + 1
+        best is substr of [text, 0, n]
+    return best + "..."
+
+# Greedy word wrap of `text` into lines no wider than w, breaking only at
+# spaces (the spaces at a break are dropped). At most max_lines lines:
+# when the text needs more, the last line is the rest of the text,
+# ellipsized. A word wider than w alone takes its own ellipsized line.
+define _text_wrap(text, w, scale, max_lines) as:
+    local words is split of [text, " "]
+    local n is len of words
+    local lines is []
+    local i is 0
+    # Offset of words[i] in text, so the last line's rest is one substr
+    # rather than a re-join of every remaining word.
+    local pos is 0
+    loop while i < n:
+        if (len of lines) > 0:
+            loop while i < n and words[i] == "":
+                pos is pos + 1
+                i is i + 1
+            if i >= n:
+                break
+        if (len of lines) >= max_lines - 1:
+            append of [lines, (_text_ellipsize of [(substr of [text, pos, (len of text) - pos]), w, scale])]
+            return lines
+        local cur is words[i]
+        pos is pos + (len of cur) + 1
+        i is i + 1
+        loop while i < n and (text_width of [cur + " " + words[i], scale]) <= w:
+            cur is cur + " " + words[i]
+            pos is pos + (len of words[i]) + 1
+            i is i + 1
+        loop while (len of cur) > 0 and (ends_with of [cur, " "]):
+            cur is substr of [cur, 0, (len of cur) - 1]
+        append of [lines, (_text_ellipsize of [cur, w, scale])]
+    return lines
+
 # ---- Focus ring ----
 # Draws a 2px accent-colored border outside widget bounds
 
