@@ -368,10 +368,10 @@ def selftest():
                                   declaration +
                                   f"{result_type} g({result_type} x)"
                                   f"{{return {name}(x);}}\n", 0))
-        # #2650: the oracle's own population is pinned by the issue's grammar,
-        # 3 prefixes x 8 integer names x 10 suffixes and 3 x 4 floating names x 10,
-        # so deleting a member from the oracle lists is red here, not only a
-        # smaller total.
+        # #2650: the oracle lists are pinned by count and distinctness only
+        # (240 spellings, 120 controls) plus the issue's three named plants, so
+        # deleting a member is red here. Replacing a member with another
+        # distinct name is not caught (#2650, filed).
         spellings = [c[0] for c in cases if c[0].startswith("round spelling ")]
         controls = [c[0] for c in cases if c[0].startswith("floating-result control ")]
         if len(spellings) != 3 * 8 * 10 or len(set(spellings)) != len(spellings):
