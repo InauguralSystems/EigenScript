@@ -2612,7 +2612,9 @@ static int eigs_geom_line(const EigsRect *d, const double *v, EigsShape *out) {
         eigs_geom_max(y0,y1)<top || eigs_geom_min(y0,y1)>=bottom) return 0;
     int dx=(x1>x0)-(x1<x0),dy=(y1>y0)-(y1<y0);
     if (!dx && !dy) {
-        out->x=out->x2=(int)round(x0); out->y=out->y2=(int)round(y0);
+        if (!FLOAT_TO_INT_ROUND_CLAMP(x0, int, &out->x) ||
+            !FLOAT_TO_INT_ROUND_CLAMP(y0, int, &out->y)) return 0;
+        out->x2=out->x; out->y2=out->y;
         return out->x<right && out->y<bottom;
     }
     int sx,sy,xe,ye;
@@ -2648,10 +2650,10 @@ static int eigs_geom_line(const EigsRect *d, const double *v, EigsShape *out) {
         if (leave_edge<2) ly=eigs_geom_intersection(v,0,bound[leave_edge],1);
         else lx=eigs_geom_intersection(v,1,bound[leave_edge],1);
     }
-    out->x=(int)round(eigs_geom_max(left,eigs_geom_min(right,ex)));
-    out->y=(int)round(eigs_geom_max(top,eigs_geom_min(bottom,ey)));
-    out->x2=(int)round(eigs_geom_max(left,eigs_geom_min(right,lx)));
-    out->y2=(int)round(eigs_geom_max(top,eigs_geom_min(bottom,ly)));
+    if (!FLOAT_TO_INT_ROUND_CLAMP(eigs_geom_max(left,eigs_geom_min(right,ex)), int, &out->x) ||
+        !FLOAT_TO_INT_ROUND_CLAMP(eigs_geom_max(top,eigs_geom_min(bottom,ey)), int, &out->y) ||
+        !FLOAT_TO_INT_ROUND_CLAMP(eigs_geom_max(left,eigs_geom_min(right,lx)), int, &out->x2) ||
+        !FLOAT_TO_INT_ROUND_CLAMP(eigs_geom_max(top,eigs_geom_min(bottom,ly)), int, &out->y2)) return 0;
     return 1;
 }
 
@@ -2676,7 +2678,8 @@ int eigs_geom_shape(const Value *args, int first, EigsShapeKind kind,
     double x = out->raw[0], y = out->raw[1], x2, y2;
     if (kind == EIGS_POINT) {
         if (x < left || x >= right || y < top || y >= bottom) return 1;
-        out->x = (int)round(x); out->y = (int)round(y);
+        if (!FLOAT_TO_INT_ROUND_CLAMP(x, int, &out->x) ||
+            !FLOAT_TO_INT_ROUND_CLAMP(y, int, &out->y)) return 0;
         if (out->x >= right || out->y >= bottom) return 1;
         out->w = out->h = 1;
     } else if (kind == EIGS_LINE) {
@@ -2693,9 +2696,13 @@ int eigs_geom_shape(const Value *args, int first, EigsShapeKind kind,
         x = eigs_geom_max(left, x); y = eigs_geom_max(top, y);
         x2 = eigs_geom_min(right, x2); y2 = eigs_geom_min(bottom, y2);
         if (x >= x2 || y >= y2) return 1;
-        out->x = (int)round(x); out->y = (int)round(y);
-        out->w = (int)round(x2) - out->x;
-        out->h = (int)round(y2) - out->y;
+        int right_i, bottom_i;
+        if (!FLOAT_TO_INT_ROUND_CLAMP(x, int, &out->x) ||
+            !FLOAT_TO_INT_ROUND_CLAMP(y, int, &out->y) ||
+            !FLOAT_TO_INT_ROUND_CLAMP(x2, int, &right_i) ||
+            !FLOAT_TO_INT_ROUND_CLAMP(y2, int, &bottom_i)) return 0;
+        out->w = right_i - out->x;
+        out->h = bottom_i - out->y;
         if (out->w <= 0 || out->h <= 0) return 1;
     }
     out->empty = 0;
@@ -2715,8 +2722,7 @@ int eigs_bounded_arg(const Value *v, double lo, double hi, int *out, const char 
         rt_error(EK_VALUE, 0, "%s: bounded value does not fit a C int", num_who(who));
         return 0;
     }
-    *out = (int)x;
-    return 1;
+    return FLOAT_TO_INT_ROUND_CLAMP(x, int, out);
 }
 
 int eigs_magnitude_arg(const Value *v, int64_t lo, int64_t hi,

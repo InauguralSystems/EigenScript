@@ -2798,7 +2798,9 @@ static void door_linger(int fd, char *buf, size_t room, uint64_t most) {
         double left = until - monotonic_now();
         if (left <= 0) break;
         struct pollfd pfd = { .fd = fd, .events = POLLIN };
-        int r = poll(&pfd, 1, (int)(left * 1000) + 1);
+        int ms = 0;
+        (void)FLOAT_TO_INT_ROUND_CLAMP_RANGE(left * 1000, int, 0, INT_MAX - 1, &ms);
+        int r = poll(&pfd, 1, ms + 1);
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) break;
         ssize_t got = read(fd, buf, room);
@@ -2878,7 +2880,9 @@ static int door_read(int fd, Door *d, char *rbuf) {
             return received ? 408 : -1;
         }
         struct pollfd pfd = { .fd = fd, .events = POLLIN };
-        int r = poll(&pfd, 1, (int)(wait * 1000) + 1);
+        int ms = 0;
+        (void)FLOAT_TO_INT_ROUND_CLAMP_RANGE(wait * 1000, int, 0, INT_MAX - 1, &ms);
+        int r = poll(&pfd, 1, ms + 1);
         if (r < 0 && errno == EINTR) continue;
         if (r < 0) { d->why = "Bad Request"; return received ? 400 : -1; }
         if (r == 0) continue;           /* the loop's top decides which limit passed */
