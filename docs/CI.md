@@ -823,7 +823,7 @@ triggers) are listed in #1278.
 | `tsan (concurrency race gate)` | 1 | gate |
 | `tsan-http (race gate over ext_http)` | 1 | gate: the HTTP sections ([44], [45a], [45b]) under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
-| `bench (instruction-count regression gate)` | 1 | gate (undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it) |
+| `bench (instruction-count regression gate)` | 1 | gate (undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost the same `Ir` per call at 20,000 and 160,000 characters (#1192). No sanitizer lane runs it, because `EIGS_STR_LEN_CHECK` makes that read O(n) on purpose |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |
 | `nightly / gate self-tests` | **2** (`nightly.yml`) | calibrates every checker |
 | `nightly / valgrind (full corpus, JIT off)` | **2** (`nightly.yml`) | slow; the PR and main lanes run the smoke spread |

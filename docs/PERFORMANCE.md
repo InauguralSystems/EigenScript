@@ -152,15 +152,27 @@ families honestly and the release lane stays the authority.
 What it does NOT cover, stated exactly, because the list was once wrong. It
 measures the SHAPE of the growth for **one operation — indexing** — and not
 absolute cost; a change making every string operation uniformly 10x slower
-passes. **`len of` is not covered and cannot be by this gate**: putting the
-call in the timed loop does catch a `len of`-only regression (3.68 against
-2.06 healthy), but `EIGS_STR_LEN_CHECK` makes `len of` O(n) by design in the
-asan, valgrind and poison builds, which then read 2.56–2.98 under load against
-a 2.90 threshold — 2 false reds in 5, with the lowest unhealthy reading at
-3.36. No threshold separates those, so the coverage and the sanitizer lanes
-cannot both be had from one gate. Tracked as
-[#1192](https://github.com/InauguralSystems/EigenScript/issues/1192), which
-suggests a deterministic `Ir` comparison instead of a wall clock.
+passes. **`len of` is not covered by this gate**: putting the call in the
+timed loop does catch a `len of`-only regression (3.68 against 2.06 healthy),
+but `EIGS_STR_LEN_CHECK` makes `len of` O(n) by design in the asan, valgrind
+and poison builds, which then read 2.56–2.98 under load against a 2.90
+threshold — 2 false reds in 5, with the lowest unhealthy reading at 3.36. No
+threshold separates those, so the coverage and the sanitizer lanes cannot both
+be had from one timing gate.
+
+`len of` has its own gate instead, `bench/str_len_scaling.sh`
+([#1192](https://github.com/InauguralSystems/EigenScript/issues/1192)), and it
+uses no wall clock. It counts Cachegrind `Ir` per `len of s` call on a string
+of 20,000 and of 160,000 characters, as the difference between runs of 10,000
+and 30,000 calls, in both execution tiers, and fails when the per-call cost at
+the longer length exceeds 1.10 times the cost at the shorter one. The release
+build reads exactly 1.0000 in both tiers; reverting `builtin_len` to
+`strlen(arg->data.strv.ptr)` reads 3.81 with the JIT off and 3.83 with it on.
+Its one caller is the `bench` merge-queue job, which measures the release
+binary `./build.sh` built: on an `EIGS_STR_LEN_CHECK` build the gate reads
+`len of` as O(n), which is true there, so no sanitizer lane runs it, and it
+does not inspect the binary to decide (#1191). Its timings stay out of the
+indexing gate's `s[i]` ratio.
 
 ## The observer overhead, measured
 
