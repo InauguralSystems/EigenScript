@@ -18,10 +18,13 @@
 # length: start-up, the string's construction and the JIT's compile are the
 # same in both runs and cancel. That is taken at N1 and at N2 = 8 x N1, and the
 # verdict is their ratio, per execution tier. Measured on this tree: the
-# release build reads exactly 1.0000 in both tiers (2287.00 Ir per iteration
-# at both lengths with the JIT off, 2258.00 with it on); the #1192 mutation --
-# `builtin_len` returning `make_int(strlen(arg->data.strv.ptr))` instead of
-# `make_int(val_str_len(arg))` -- reads 3.81 (JIT off) and 3.83 (JIT on).
+# `make` release build reads exactly 1.0000 in both tiers (2287.00 Ir per
+# iteration at both lengths with the JIT off, 2258.00 with it on), and so does
+# the `./build.sh` binary the bench job measures (2221.00 and 2200.00); the
+# #1192 mutation -- `builtin_len` returning
+# `make_int(strlen(arg->data.strv.ptr))` instead of
+# `make_int(val_str_len(arg))` -- reads 3.81 (JIT off) and 3.83 (JIT on) on
+# the first, 3.85 and 3.87 on the second.
 #
 # WHY INSTRUCTIONS AND NOT A WALL CLOCK. The first attempt timed `len of` in
 # the indexing gate's loop (tests/test_string_scaling.sh) and could not stay:
@@ -54,7 +57,7 @@ VALGRIND="${VALGRIND:-valgrind}"
 # The verdict's bound on (per-call Ir at N2) / (per-call Ir at N1). An O(1)
 # operation reads 1.00 here -- measured 1.0000 exactly, both tiers -- and one
 # that touches every character reads up to N2/N1 = 8. The #1192 mutant reads
-# 3.81-3.83. 1.10 leaves 10% for a future change to the loop's own constant
+# 3.81-3.87. 1.10 leaves 10% for a future change to the loop's own constant
 # cost and still catches a scan 30x cheaper per character than strlen(3)
 # (1.16); the selftest pins it below 1.25 and plants a 1.15 reading that must
 # go red.

@@ -167,7 +167,8 @@ of 20,000 and of 160,000 characters, as the difference between runs of 10,000
 and 30,000 calls, in both execution tiers, and fails when the per-call cost at
 the longer length exceeds 1.10 times the cost at the shorter one. The release
 build reads exactly 1.0000 in both tiers; reverting `builtin_len` to
-`strlen(arg->data.strv.ptr)` reads 3.81 with the JIT off and 3.83 with it on.
+`strlen(arg->data.strv.ptr)` reads 3.81 with the JIT off and 3.83 with it on
+(`make`), 3.85 and 3.87 (`./build.sh`).
 Its one caller is the `bench` merge-queue job, which measures the release
 binary `./build.sh` built: on an `EIGS_STR_LEN_CHECK` build the gate reads
 `len of` as O(n), which is true there, so no sanitizer lane runs it, and it
