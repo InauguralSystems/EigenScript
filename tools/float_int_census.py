@@ -87,10 +87,12 @@ def sources() -> list[Path]:
         names.add(p.relative_to(ROOT).as_posix())
     # Freestanding files are independent units too.  Derive their population
     # from Git, just as release evidence does, rather than maintaining a list.
-    tracked = subprocess.run(["git", "ls-files", "src/freestanding/*.c"],
-                             cwd=ROOT, check=True, text=True,
-                             capture_output=True).stdout.splitlines()
-    names.update(tracked)
+    listed = subprocess.run(["git", "ls-files", "src/freestanding/*.c"],
+                            cwd=ROOT, text=True, capture_output=True)
+    if listed.returncode != 0:
+        raise SystemExit("float-int-census: FAIL: git ls-files src/freestanding/*.c "
+                         f"exited {listed.returncode}: {listed.stderr.strip()}")
+    names.update(listed.stdout.splitlines())
     return [ROOT / n for n in sorted(names)]
 
 def freestanding_flags(makefile: Path = ROOT / "Makefile") -> list[str]:

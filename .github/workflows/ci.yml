@@ -1438,7 +1438,11 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true'
         name: Check float-to-integer conversion census
-        run: python3 tools/float_int_census.py --check
+        run: |
+          # The job's container runs as another user than the checkout's owner;
+          # the census lists src/freestanding/*.c with git (#2650).
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 tools/float_int_census.py --check
 
       - if: needs.scope.outputs.code == 'true'
         name: Run full suite against full build with live DATABASE_URL
