@@ -547,18 +547,25 @@ cannot open a window skips or prints a NOTE, so an image that lost SDL2 would
 leave every lane green. The suite steps of `linux / gcc` (and its clang leg,
 which runs the suite in the merge queue) and of the `asan + ubsan` shards set
 `EIGS_REQUIRE_GFX_RENDERER=1`. There `[132]` must run its declared population
-of real-pixel checks, `[133]`'s pixel proof must run in all three passes, and
-`[137]` must report `SDL2 real renderer opened under ASan`. Each FAILs instead,
-quoting gfx_open's own reason, when SDL cannot be loaded or initialised. The
-release lane runs `[132]` and `[133]` under `tests/gfx_headless.sh`: the SDL
-dummy video driver, no display, and the address-space cap. The shards run them
-under ASan+LSan, and their summed leak tally of zero covers those renders. Other
-lanes keep their capability skips and NOTEs. Each section prints its renderer
-evidence on its own line, apart from its argument and fallback checks.
+of real-pixel checks and `[133]`'s pixel proof must run in all three passes.
+`[137]` runs once per CI run (above), so the switch reaches it only where it
+runs: the gcc leg in every queue run and on a pull request that touches a
+`[137]` input, and the shards only in an `asan`-only dispatch. There it must
+report `SDL2 real renderer opened under ASan`; elsewhere it defers as before.
+Each section FAILs instead, quoting gfx_open's own reason, when SDL cannot be
+loaded or initialised. The release lane runs `[132]` and `[133]` under
+`tests/gfx_headless.sh`: the SDL dummy video driver, no display, and the
+address-space cap. The shards run them under ASan+LSan, and their summed leak
+tally of zero covers those renders. Other lanes keep their capability skips
+and NOTEs. Each section prints its renderer evidence on its own line, apart
+from its argument and fallback checks.
 `tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.txt`
 row) hides libSDL2 behind empty files on `LD_LIBRARY_PATH` and requires each
 section to go red with the switch, green with SDL restored, and unchanged
-without the switch.
+without the switch. That row needs a Linux host whose SDL2 opens a dummy
+window, and stops with an instrument error anywhere else rather than passing.
+The PR self-test job has SDL2 from the dev image; the nightly self-test job,
+on a bare runner, installs `libsdl2-2.0-0` for it.
 
 **A shard is a subset of the chunk list**, so "the shards cover the suite" is a
 set identity rather than a belief:

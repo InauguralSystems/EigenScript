@@ -6,8 +6,8 @@
 # linux / gcc + clang, which run the release profile, and the asan + ubsan
 # shards). There, [132] (UI containment render-decode oracle), [133] (gfx
 # argument-type guards, whose pixel proof needs a renderer) and [137] (the
-# ext_gfx ASan/LSan corpus) FAIL when no renderer opened. Every other lane keeps
-# its capability skip or NOTE.
+# ext_gfx ASan/LSan corpus, where its owner runs it: tools/gfx137_once.sh) FAIL
+# when no renderer opened. Every other lane keeps its capability skip or NOTE.
 #
 # This file plants the missing dependency through the REAL code rather than a
 # copy of its logic:
@@ -34,7 +34,11 @@
 # carry the switch, and a copy with one owner's switch removed is caught.
 #
 # Usage: bash tests/test_gfx_renderer_required_1609.sh --selftest
-# (tools/selftests.txt). Linux only: the plant is an ELF loader property.
+# (tools/selftests.txt). Host requirement: Linux (the plant is an ELF loader
+# property, and gfx_open loads only the Linux SONAMEs) with an SDL2 runtime that
+# opens a dummy window (Debian/Ubuntu: libsdl2-2.0-0). The PR self-test job
+# runs in the dev image, which has it; the nightly self-test job installs it.
+# Anywhere else this is an instrument error, never a skip or a pass.
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest" >&2; exit 2; }
@@ -72,7 +76,7 @@ esac
 printf 'o is gfx_open of [8, 8, "eigs #1609 preflight"]\nprint of f"sdl-present: {o}"\nignore is gfx_close of null\n' > "$W/probe.eigs"
 out=$(gfx_headless_run 30 "$BIN" "$W/probe.eigs" 2>&1)
 grep -qx 'sdl-present: true' <<< "$out" \
-    || ierr "this host cannot open an SDL dummy window, so the restored-renderer cases cannot run here (the dev image has libSDL2): $out"
+    || ierr "this host cannot open an SDL dummy window, so the restored-renderer cases cannot run here (install the SDL2 runtime, libsdl2-2.0-0 on Debian/Ubuntu; the dev image has it): $out"
 out=$(LD_LIBRARY_PATH="$HIDE" gfx_headless_run 30 "$BIN" "$W/probe.eigs" 2>&1)
 { grep -qx 'sdl-present: false' <<< "$out" && grep -qx 'gfx_open: cannot load libSDL2' <<< "$out"; } \
     || ierr "the plant did not hide libSDL2 from gfx_open: $out"
@@ -134,6 +138,10 @@ done
 for f in section_skip rc_ok derive_count; do
     fn "$f" > "$W/fn_$f.sh" || ierr "cannot find exactly one $f() in tests/run_all_tests.sh"
 done
+# [132]'s declared population, read from the block itself so the number lives
+# in one place. A block that declares none fails the restored case below.
+UC_WANT=$(sed -n 's/^    UC_WANT=\([1-9][0-9]*\)$/\1/p' "$W/block132.sh")
+case "$UC_WANT" in *[!0-9]*|"") UC_WANT="" ;; esac
 
 # The [137] child: test_asan_gfx.sh's own renderer probe, run as written.
 mkdir -p "$W/t137" || ierr "cannot create the [137] child directory"
@@ -201,9 +209,10 @@ run_block 132 1 1
 if red_ok; then ok "[132] required, SDL hidden: FAIL names the switch and 'cannot load libSDL2'"
 else bad "[132] required, SDL hidden: want one FAIL naming EIGS_REQUIRE_GFX_RENDERER=1 and the loader reason" "$OUT"; fi
 run_block 132 1 ""
-if [ "$(counts)" = "total=25 pass=25 fail=0 skipped=0" ] && has '^  PASS: real-pixel containment'; then
-    ok "[132] required, SDL restored: the 25 declared real-pixel checks pass"
-else bad "[132] required, SDL restored: want the 25 declared checks passing" "$OUT"; fi
+if [ -n "$UC_WANT" ] && [ "$(counts)" = "total=$UC_WANT pass=$UC_WANT fail=0 skipped=0" ] \
+   && hasx "  PASS: real-pixel containment + overlay z-order + planted faults ($UC_WANT checks)"; then
+    ok "[132] required, SDL restored: the $UC_WANT declared real-pixel checks pass"
+else bad "[132] required, SDL restored: want the block's declared UC_WANT=${UC_WANT:-<none>} checks passing" "$OUT"; fi
 run_block 132 "" 1
 if [ "$(counts)" = "total=0 pass=0 fail=0 skipped=1" ] && hasx '  SKIP: gfx_open failed (no SDL2)'; then
     ok "[132] not required, SDL hidden: still a counted capability skip"

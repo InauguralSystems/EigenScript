@@ -115,8 +115,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+      # libsdl2-2.0-0: the renderer-required row (#1609,
+      # tests/test_gfx_renderer_required_1609.sh) needs an SDL2 that opens a
+      # dummy window, and stops with an instrument error without one. The PR
+      # gate self-test job gets SDL2 from the dev image instead.
       - name: Self-test prerequisites
-        run: sudo apt-get update && sudo apt-get install -y valgrind python3-yaml time
+        run: sudo apt-get update && sudo apt-get install -y valgrind python3-yaml time libsdl2-2.0-0
       - name: Build
         run: make
       - name: Calibrate all gates

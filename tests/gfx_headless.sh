@@ -11,10 +11,11 @@ fi
 # #1609: EIGS_REQUIRE_GFX_RENDERER marks a lane that OWNS real-renderer
 # coverage (ci.yml sets it to 1 on the linux and asan-shard suite steps; both
 # run in the dev image, which installs SDL2). There, [132], [133] and [137]
-# FAIL when no renderer opened, instead of a capability skip or a NOTE: a
-# shared image that lost SDL2 would otherwise leave every lane green. Unset or
-# 0 keeps those skips and NOTEs. Any other value requires the renderer, so a
-# misspelt value cannot switch the requirement off.
+# (where its owner runs it, tools/gfx137_once.sh) FAIL when no renderer
+# opened, instead of a capability skip or a NOTE: a shared image that lost
+# SDL2 would otherwise leave every lane green. Unset or 0 keeps those skips and
+# NOTEs. Any other value requires the renderer, so a misspelt value cannot
+# switch the requirement off.
 gfx_renderer_required() {
     [ -n "${EIGS_REQUIRE_GFX_RENDERER:-}" ] && [ "$EIGS_REQUIRE_GFX_RENDERER" != 0 ]
 }
