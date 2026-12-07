@@ -27,17 +27,10 @@
 # here; the fleet bench and bench_perf judge absolute cost.
 #
 # `len of` is covered by bench/str_len_scaling.sh, NOT by this gate (#1192).
-# That gate counts instructions (cachegrind Ir) per `len of s` call on a
-# string of 20,000 and of 160,000 characters, in both execution tiers, and
-# fails when the per-call cost grows with the length: an O(1) `len of` reads
-# 1.00, and reverting `builtin_len`'s `val_str_len(arg)` to
-# `strlen(arg->data.strv.ptr)` has read 3.8-4.9 (machine-dependent). It runs in the `bench` merge-queue
-# job on the release binary only, because EIGS_STR_LEN_CHECK (asan, valgrind,
-# poison) makes `len of` O(n) BY DESIGN. Here `len of` stays out of the timed
-# loop on purpose: in the loop condition it caught that reversion (one
-# cloud-session measurement, 2026-12-07: 3.68 / 3.36), but the asan lanes then read 2.56-2.98 against this 2.90 threshold
-# under load, and no threshold separated them. Its timings are kept out of
-# the `s[i]` ratio so neither operation's cost dilutes the other's.
+# That gate counts instructions (cachegrind Ir) per `len of s` call on a string of 20,000 and of 160,000 characters, in both execution tiers, and fails when the per-call cost at the longer length is more than 1.10 times that at the shorter.
+# It runs in the `bench` merge-queue job on the release binary only, because EIGS_STR_LEN_CHECK (asan, valgrind, poison) makes `len of` O(n) BY DESIGN.
+# Here `len of` stays out of the timed loop on purpose; the timing attempt that put it in the loop is recorded in #1192.
+# Its timings are kept out of the `s[i]` ratio so neither operation's cost dilutes the other's.
 #
 # Concat is excluded too: building the string is quadratic on its own and
 # would swamp the signal (see the note at build time).

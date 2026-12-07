@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# str_len_scaling.sh -- `len of` a STRING must not cost more per call as the
-# string grows: O(1), read from the cached length #1183 added (#1192).
+# str_len_scaling.sh -- `len of` a STRING must be O(1): its per-call Ir at
+# N2 characters may be at most MAX_GROWTH times that at N1 (#1183, #1192).
 #
 #   EIGENSCRIPT=src/eigenscript bash bench/str_len_scaling.sh   # the gate
 #   bash bench/str_len_scaling.sh --selftest                     # prove it can fail
@@ -19,25 +19,17 @@
 # same in both runs and cancel. That is taken at N1 and at N2 = 8 x N1, and the
 # verdict is their ratio, per execution tier. A healthy build reads exactly
 # 1.0000 in both tiers: the per-call Ir is the same to the instruction at both
-# lengths. The per-call Ir itself depends on the compiler and build recipe, so
-# no figure is pinned here; the bench job logs its own (run 47782575402 read
-# 2131.00 with the JIT off and 2112.00 with it on). The #1192 mutation --
-# `builtin_len` returning `make_int(strlen(arg->data.strv.ptr))` instead of
-# `make_int(val_str_len(arg))` -- has read between 3.8 and 4.9 on the builds
-# measured so far (two machines, `make` and `./build.sh`); its exact figure
-# also depends on the machine, and the gate needs only that it is above 1.10.
+# lengths.
 #
-# WHY INSTRUCTIONS AND NOT A WALL CLOCK. The first attempt timed `len of` in
-# the indexing gate's loop (tests/test_string_scaling.sh) and could not stay:
-# its healthy and unhealthy readings overlapped under load. An Ir count of one
+# WHY INSTRUCTIONS AND NOT A WALL CLOCK. A wall-clock attempt is recorded in #1192.
+# An Ir count of one
 # binary on one input does not depend on the machine's load, so there is no
 # noise band to place a threshold inside: the healthy reading is 1.0000 run
 # after run, and MAX_GROWTH only has to sit above it.
 #
 # WHY ONLY THE RELEASE BUILD. EIGS_STR_LEN_CHECK (the asan, valgrind and
 # poison profiles; see the Makefile) re-derives every cached length with
-# strlen(3) at every read, so `len of` IS O(n) in those builds by design, and
-# this gate reads them RED -- correctly. It does not try to tell the profiles
+# strlen(3) at every read, so `len of` IS O(n) in those builds by design and this gate is not run on them. It does not try to tell the profiles
 # apart: #1191 showed that a binary's content is not evidence of how it was
 # compiled. The lane is declared instead. Its one caller is the `bench` job in
 # .github/workflows/ci.yml, a merge-queue required check, which measures the
@@ -56,11 +48,11 @@ EIGS="${EIGENSCRIPT:-$DIR/../src/eigenscript}"
 VALGRIND="${VALGRIND:-valgrind}"
 
 # The verdict's bound on (per-call Ir at N2) / (per-call Ir at N1). An O(1)
-# operation reads 1.00 here -- measured 1.0000 exactly, both tiers -- and one
-# that touches every character reads up to N2/N1 = 8. The #1192 mutant has read
-# 3.8-4.9 (machine-dependent). 1.10 leaves 10% for a future change to the loop's own constant
+# operation reads 1.00 here and one
+# that touches every character reads up to N2/N1 = 8.
+# 1.10 leaves 10% for a future change to the loop's own constant
 # cost; any per-call cost that grows by more than that between the two lengths
-# goes red, however cheap the scan per character. The selftest pins the bound
+# goes red. The selftest pins the bound
 # below 1.25 and plants a 1.15 reading that must go red.
 MAX_GROWTH=1.10
 N1=20000
@@ -180,8 +172,7 @@ if [ "${1:-}" = --selftest ]; then
     # verdict and refusal paths are pinned without a build. The last two
     # cases run the real profiler and runtime on subjects whose cost shape
     # (O(1) list `len of`, O(n) `path_ext`) does not depend on
-    # EIGS_STR_LEN_CHECK. They are run on the release binary only: an ASan
-    # build does not run under Valgrind at all.
+    # EIGS_STR_LEN_CHECK. An ASan build does not run under Valgrind at all (rc 2).
     echo "PLAN: 15"
     setup || exit 2
     pass=0 bad=0
