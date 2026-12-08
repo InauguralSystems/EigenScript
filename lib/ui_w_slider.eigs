@@ -68,9 +68,9 @@ define scrollbar(id, x, y, length, vertical, on_change) as:
 
 # ---- Render functions ----
 
-# The fraction a slider draws (#1714): its value's place in [min, max],
-# held to [0, 1] so a value set outside the range draws the thumb at the
-# nearer end of the track instead of past it.
+# The fraction a slider draws (#1714): its value's place in [min, max], held
+# to [0, 1] so a value set outside the range draws the thumb at the nearer
+# end of the track instead of past it. A NaN fraction is returned as is.
 define _slider_draw_frac(frac) as:
     if frac < 0:
         return 0
@@ -78,8 +78,8 @@ define _slider_draw_frac(frac) as:
         return 1
     return frac
 
-# A slider thumb's length along its track: 10px, or the whole track when
-# the track is shorter than that, so the thumb never leaves it (#1714).
+# A slider thumb's length along its track: 10px, or the track's own length
+# when that is shorter, and never negative (#1714).
 define _slider_thumb_len(track_len) as:
     if track_len < 10:
         return max of [track_len, 0]
@@ -99,9 +99,10 @@ define _render_slider(widget, ax, ay) as:
     fill_w is floor of (frac * (widget.w - 8))
     if fill_w > 0:
         gfx_rrect of [ax, track_y, fill_w, 4, 2, _theme.slider_fill[0], _theme.slider_fill[1], _theme.slider_fill[2]]
-    # Thumb: it travels the track minus its own width, so at every value
-    # but NaN it is drawn whole between the track's ends (#1714). The
-    # fill ends under it, or where it starts.
+    # Thumb: it travels the track minus its own width, so on a range whose
+    # width max_val - min_val is finite and above 0 it is drawn whole
+    # between the track's ends at every value but NaN (#1714). The fill ends
+    # under it, or where it starts.
     thumb_w is _slider_thumb_len of widget.w
     thumb_x is ax + floor of (frac * (widget.w - thumb_w))
     gfx_rrect of [thumb_x, ay + 2, thumb_w, widget.h - 4, 3, _theme.slider_thumb[0], _theme.slider_thumb[1], _theme.slider_thumb[2]]
@@ -208,10 +209,11 @@ define _mousedown_scrollbar(hit, root, mx, my, ev) as:
 
 # The pointer maps over the thumb's travel, as the renderer draws it: the
 # thumb's centre runs from half a thumb in from one end of the track to half
-# a thumb in from the other (#1714). So on a track longer than the thumb,
-# a whole number of pixels long and placed at a whole pixel, a press 5px
-# in from the drawn thumb's left or top edge at the minimum or the maximum
-# sets the value to min_val, or to min_val + (max_val - min_val), which
+# a thumb in from the other (#1714). So on a range whose width
+# max_val - min_val is finite and above 0 and a track longer than the thumb,
+# a whole number of pixels long and placed at a whole pixel, a press 5px in
+# from the drawn thumb's left or top edge at the minimum or the maximum sets
+# the value to min_val, or to min_val + (max_val - min_val), which
 # floating-point rounding can make differ from max_val. The scrollbar's
 # press maps over its own thumb's travel the same way. A slider track no
 # longer than its thumb has no travel, and keeps the whole-track mapping.
