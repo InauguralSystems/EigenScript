@@ -2,11 +2,18 @@
 """#1636: `eprint of value` writes print's rendering to the open stderr stream.
 
 Usage: test_eprint_1636.py <eigenscript>
+       test_eprint_1636.py --selftest <eigenscript>
 
 Each check prints `PASS: <what>`, `FAIL: <what>` or `SKIP: <what>`, then one
 summary line `eprint contract: P passed, F failed, S skipped (D declared)`.
 Exit 0 only when nothing failed and P + S == D. A SKIP is allowed only off
 Linux, for the one control that depends on Linux's /dev/stderr semantics.
+
+Every stream a run hands back is also scanned for a sanitizer report, whatever
+its own row compares, and the last row fails on any report or on a scan count
+other than the declared one (#2694 review). --selftest runs the harness
+against wrappers of <eigenscript> that plant a report or a bad exit where a
+row once did not look, and requires exactly the named rows to go red.
 
 The rows follow the decision comment on #1636 (2026-10-18):
   - stdout and stderr redirected separately each hold only their own lines;
@@ -26,6 +33,7 @@ The rows follow the decision comment on #1636 (2026-10-18):
 import json
 import os
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -33,12 +41,109 @@ import sys
 import tempfile
 import time
 
-BIN = os.path.abspath(sys.argv[1])
-DECLARED = 23
+DECLARED = 24
 TIMEOUT = 30
-passed = failed = skipped = 0
 SAN = ('AddressSanitizer', 'LeakSanitizer', 'UndefinedBehaviorSanitizer',
        'ThreadSanitizer', 'runtime error:')
+# Streams scanned on Linux; off Linux the skipped /dev/stderr control
+# scans 2 fewer.
+SCANS_DECLARED = 46
+ROW_API = ('`eigenscript --api --json` lists eprint as a builtin, exits 0 and '
+           'prints no sanitizer report')
+ROW_CLOCK = ('replay eprints the recorded clock value the capture eprinted '
+             '(a live run eprints its own, differing value)')
+ROW_SCAN = ('no stream any row captured carries a sanitizer report, and every '
+            'declared stream was scanned')
+
+
+def selftest(real):
+    """Run this harness against wrappers of `real` that each plant one fault
+    where a row once did not look (#2694 review), and require exactly the
+    named rows to go red. The control wrapper plants nothing."""
+    live_clock = ('case "$*" in *clk.eigs*)\n'
+                  '    if [ -z "${EIGS_TRACE:-}" ] && [ -z "${EIGS_REPLAY:-}" ]; then\n'
+                  '        %s\n'
+                  '    fi;;\n'
+                  'esac\n')
+    ubsan = 'echo "src/vm.c:1:1: runtime error: planted by --selftest" >&2'
+    plants = [
+        ('control', '', 0, []),
+        ('api-ubsan',
+         'case " $* " in *" --api "*) "$REAL" "$@"; rc=$?; %s; exit $rc;; esac\n' % ubsan,
+         1, [ROW_API, ROW_SCAN]),
+        ('clock-live-ubsan',
+         live_clock % ('"$REAL" "$@"; rc=$?; %s; exit $rc' % ubsan),
+         1, [ROW_CLOCK, ROW_SCAN]),
+        ('clock-live-exit', live_clock % 'exit 3', 1, [ROW_CLOCK]),
+    ]
+    linux = sys.platform.startswith('linux')
+    want_skipped = 0 if linux else 1
+    print('PLAN: %d' % len(plants), flush=True)
+    ok_n = bad_n = 0
+    with tempfile.TemporaryDirectory() as d:
+        for name, body, want_rc, want_fails in plants:
+            wrapper = os.path.join(d, name + '.sh')
+            with open(wrapper, 'w') as f:
+                f.write('#!/bin/sh\nREAL=%s\n%sexec "$REAL" "$@"\n'
+                        % (shlex.quote(real), body))
+            os.chmod(wrapper, 0o755)
+            r = subprocess.run([sys.executable, os.path.abspath(__file__), wrapper],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=8 * TIMEOUT)
+            out = r.stdout.decode('utf-8', 'replace')
+            fails = [l[len('FAIL: '):] for l in out.splitlines() if l.startswith('FAIL: ')]
+            summary = ('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
+                       % (DECLARED - want_skipped - len(want_fails), len(want_fails),
+                          want_skipped, DECLARED))
+            why = []
+            if r.returncode != want_rc:
+                why.append('exit %d, want %d' % (r.returncode, want_rc))
+            if fails != want_fails:
+                why.append('red rows %r, want %r' % (fails, want_fails))
+            if summary not in out.splitlines():
+                why.append('no line %r' % summary)
+            what = 'plant %s: exit %d, red at exactly %d named row(s)' % (name, want_rc, len(want_fails))
+            if why:
+                bad_n += 1
+                print('  FAIL: ' + what, flush=True)
+                for line in why + out.splitlines()[-40:]:
+                    print('      ' + line, flush=True)
+            else:
+                ok_n += 1
+                print('  PASS: ' + what, flush=True)
+    print('eprint selftest: %d passed, %d failed' % (ok_n, bad_n), flush=True)
+    return 0 if bad_n == 0 and ok_n == len(plants) else 1
+
+
+if sys.argv[1:2] == ['--selftest']:
+    if len(sys.argv) != 3:
+        print('usage: %s --selftest <eigenscript>' % sys.argv[0], file=sys.stderr)
+        sys.exit(2)
+    sys.exit(selftest(os.path.abspath(sys.argv[2])))
+
+BIN = os.path.abspath(sys.argv[1])
+passed = failed = skipped = 0
+san_seen = []
+scanned = 0
+
+
+def scan(where, *streams):
+    """Every stream a run hands back comes through here, whatever its own row
+    compares. Row 1 once compared only the JSON on stdout and threw the
+    probe's stderr away, so a recoverable UBSan report there passed and the
+    section's rc_ok never saw it (#2694 review)."""
+    global scanned
+    for s in streams:
+        scanned += 1
+        text = (s or b'').decode('utf-8', 'replace')
+        for line in text.splitlines():
+            if any(m in line for m in SAN):
+                san_seen.append('%s: %s' % (where, line[:200]))
+                break
+
+
+def label(prog, extra_env):
+    return os.path.basename(prog) + ''.join(' ' + k for k in sorted(extra_env or {}))
 
 
 def env():
@@ -80,6 +185,7 @@ def run_split(prog, extra_env=None, cwd=None):
     r = subprocess.run([BIN, prog], stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, env=e, cwd=cwd,
                        timeout=TIMEOUT)
+    scan('split ' + label(prog, extra_env), r.stdout, r.stderr)
     return r.returncode, r.stdout, r.stderr
 
 
@@ -91,7 +197,9 @@ def run_merged(prog, log, extra_env=None, cwd=None):
     r = subprocess.run(['sh', '-c', '"$0" "$1" > "$2" 2>&1', BIN, prog, log],
                        env=e, cwd=cwd, timeout=TIMEOUT)
     with open(log, 'rb') as f:
-        return r.returncode, f.read()
+        merged = f.read()
+    scan('merged ' + label(prog, extra_env), merged)
+    return r.returncode, merged
 
 
 def clean(*streams):
@@ -108,17 +216,22 @@ ALT_MERGED = ''.join('out-%d\nerr-%d\n' % (i, i) for i in range(ALT_N)).encode()
 
 with tempfile.TemporaryDirectory() as d:
     # 1. The builtin/API surface lists it.
+    #    Its stderr is part of the row: a recoverable UBSan report there
+    #    exits 0 beside valid JSON (#2694 review).
     api = subprocess.run([BIN, '--api', '--json'], stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, env=env(), timeout=TIMEOUT)
+    scan('--api --json', api.stdout, api.stderr)
     try:
         names = json.loads(api.stdout)['builtins']
     except Exception as exc:  # report the tool's own words
         names = []
-        api_detail = 'api parse: %s\n%s' % (exc, api.stderr.decode('utf-8', 'replace'))
+        api_why = 'api parse: %s' % exc
     else:
-        api_detail = 'eprint missing from --api --json builtins'
-    row(api.returncode == 0 and 'eprint' in names,
-        '`eigenscript --api --json` lists eprint as a builtin', api_detail)
+        api_why = '' if 'eprint' in names else 'eprint missing from --api --json builtins'
+    row(api.returncode == 0 and 'eprint' in names and clean(api.stdout, api.stderr),
+        ROW_API,
+        'rc=%d %s\nstderr:\n%s' % (api.returncode, api_why,
+                                   api.stderr.decode('utf-8', 'replace')))
 
     # 2. Separate redirection: each stream holds only its own lines.
     alt = write_prog(d, 'alt.eigs', ALT)
@@ -176,7 +289,9 @@ with tempfile.TemporaryDirectory() as d:
                 if not c:
                     break
                 chunks.append(c)
-            return p.returncode, out, b''.join(chunks)
+            got = b''.join(chunks)
+            scan('socket ' + label(prog, None), out, got)
+            return p.returncode, out, got
         finally:
             a.close()
     sock = write_prog(d, 'sock.eigs', 'eprint of "to-socket"\nprint of "done"\n')
@@ -226,9 +341,14 @@ with tempfile.TemporaryDirectory() as d:
     c_live = run_split(clk)
     c_cap = run_split(clk, {'EIGS_TRACE': tape_c})
     c_rep = run_split(clk, {'EIGS_REPLAY': tape_c})
-    ok = (c_cap[0] == 0 and c_cap == c_rep and c_cap[2] == c_cap[1].replace(b'"out"', b'"err"')
+    #    Each run's stderr is its own stdout with "out" read as "err", the
+    #    live run's included: it was once compared only by inequality, so a
+    #    report or a nonzero exit there passed (#2694 review).
+    def clock_pair(r):
+        return r[0] == 0 and r[2] == r[1].replace(b'"out"', b'"err"')
+    ok = (clock_pair(c_live) and clock_pair(c_cap) and c_cap == c_rep
           and c_live[2] != c_cap[2])
-    row(ok, 'replay eprints the recorded clock value the capture eprinted (a live run differs)',
+    row(ok, ROW_CLOCK,
         'live=%r\ncapture=%r\nreplay=%r' % (c_live, c_cap, c_rep))
 
     # 9. Threads: a worker's eprint is ordered before main's output by the
@@ -270,6 +390,7 @@ with tempfile.TemporaryDirectory() as d:
         for name in sorted(os.listdir(san_dir)):
             with open(os.path.join(san_dir, name), 'rb') as f:
                 reports += name + ':\n' + f.read().decode('utf-8', 'replace')
+        scan('closed-pipe ' + label(prog, None), r.stdout)
         return r.returncode, r.stdout, reports
     caught = write_prog(d, 'caught.eigs',
                         'try:\n'
@@ -340,8 +461,10 @@ with tempfile.TemporaryDirectory() as d:
             r = subprocess.run([BIN] + list(args) + [prog], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, env=env(), timeout=TIMEOUT)
         except subprocess.TimeoutExpired as exc:
+            scan('overlap ' + label(prog, None), exc.stdout, exc.stderr)
             row(False, what, 'timed out after %ds; stdout=%r' % (TIMEOUT, (exc.stdout or b'')[:200]))
             return
+        scan('overlap ' + label(prog, None), r.stdout, r.stderr)
         got = r.stderr.count(b'\n')
         row(r.returncode == 0 and r.stdout == b'done\n' and r.stderr == want_err,
             what,
@@ -437,6 +560,7 @@ with tempfile.TemporaryDirectory() as d:
         for name in sorted(os.listdir(san_dir)):
             with open(os.path.join(san_dir, name), 'rb') as f:
                 reports += name + ':\n' + f.read().decode('utf-8', 'replace')
+        scan('stall ' + label(prog, None), out)
         row(not why and not reports and out == b'done\n', what,
             '%s\nstdout=%r\nsanitizer=%s' % (why, out[:200], reports))
     stall_row(stall_prog('st_tp.eigs', 'ok is try_parse of "x is ("'),
@@ -446,6 +570,12 @@ with tempfile.TemporaryDirectory() as d:
     stall_row(stall_prog('st_json.eigs', 'v is eval of "1"'),
               'a worker blocked in eprint on a full stderr pipe does not stall main\'s eval parse under --json (%d calls)' % S,
               ['--json'])
+
+# 15. The stream scan. Rows 10 and 14 point fd 2 at a pipe and read sanitizer
+#     reports from log_path files instead; their stdout is scanned here.
+want_scans = SCANS_DECLARED if sys.platform.startswith('linux') else SCANS_DECLARED - 2
+row(not san_seen and scanned == want_scans, ROW_SCAN,
+    'scanned %d of %d declared streams\n%s' % (scanned, want_scans, '\n'.join(san_seen)))
 
 print('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
       % (passed, failed, skipped, DECLARED), flush=True)
