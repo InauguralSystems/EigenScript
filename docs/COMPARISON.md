@@ -107,7 +107,7 @@ EigenScript names its absence value consistently: `type of null` returns `"null"
 | blocks | indentation | braces | braces | parens | indentation |
 | booleans | `True/False` | `true/false` | `bool` | `#t/#f` | `true`/`false` (`bool`) |
 | null | `None` | `null/undefined` | `Option` | `nil` | `null` |
-| line to stderr | `print(x, file=sys.stderr)` | `console.error(x)` | `eprintln!("{x}")` | `(display x (current-error-port))` | `eprint of x` |
+| line to stderr | `print(x, file=sys.stderr)` | `console.error(x)` | `eprintln!("{x}")` | `(display x (current-error-port))` then `(newline (current-error-port))` | `eprint of x` |
 | errors | exceptions | exceptions | `Result` | conditions | `try`/`catch` |
 | self-inspection | none | none | none | macros | interrogatives + observer |
 

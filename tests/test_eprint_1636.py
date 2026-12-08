@@ -25,14 +25,16 @@ The rows follow the decision comment on #1636 (2026-10-18):
 """
 import json
 import os
+import select
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 BIN = os.path.abspath(sys.argv[1])
-DECLARED = 20
+DECLARED = 23
 TIMEOUT = 30
 passed = failed = skipped = 0
 SAN = ('AddressSanitizer', 'LeakSanitizer', 'UndefinedBehaviorSanitizer',
@@ -373,6 +375,77 @@ with tempfile.TemporaryDirectory() as d:
     row(rc == 0 and out == b'done\n' and err == b'after-join\n',
         'two threads in try_parse at once: fd 2 is restored afterwards and no parse diagnostic leaks',
         'rc=%d\nstdout=%r\nstderr bytes=%d head=%r' % (rc, out, len(err), err[:300]))
+
+    # 14. A worker blocked in eprint must not stall another thread's window
+    #     (#2694 review). fd 2 is a pipe nobody reads, so the worker's
+    #     1000-byte lines fill it and its write blocks for good, as print's
+    #     would on a full stdout. Main waits until the worker has written once,
+    #     then opens the window S times and prints done. When eprint held the
+    #     stderr mutex across its write, main's next window waited on that
+    #     mutex forever and done never came. The row reads stdout until done
+    #     arrives, then kills the process: with the worker still blocked, exit
+    #     waits for it in handle_table_drain, as it does for a worker blocked
+    #     in print. Sanitizer reports go to a log file (fd 2 is full).
+    S = 2000
+    def stall_prog(name, call):
+        line = 'e' * 1000
+        return write_prog(d, name,
+                          'ch is channel of null\n'
+                          'define flood(n) as:\n'
+                          '    eprint of "%s"\n'
+                          '    send of [ch, "started"]\n'
+                          '    loop while true:\n'
+                          '        eprint of "%s"\n'
+                          '    return n\n'
+                          'h is spawn of [flood, 0]\n'
+                          'started is recv of ch\n'
+                          'i is 0\n'
+                          'loop while i < %d:\n'
+                          '    %s\n'
+                          '    i is i + 1\n'
+                          'print of "done"\n' % (line, line, S, call))
+    def stall_row(prog, what, args=()):
+        reader, writer = os.pipe()
+        san_dir = tempfile.mkdtemp(dir=d)
+        e = env()
+        for var in ('ASAN_OPTIONS', 'UBSAN_OPTIONS', 'TSAN_OPTIONS', 'LSAN_OPTIONS'):
+            prior = e.get(var, '')
+            e[var] = (prior + ':' if prior else '') + 'log_path=' + os.path.join(san_dir, 'report')
+        out, why = b'', 'done did not arrive within %ds' % TIMEOUT
+        p = subprocess.Popen([BIN] + list(args) + [prog], stdout=subprocess.PIPE,
+                             stderr=writer, env=e)
+        try:
+            deadline = time.monotonic() + TIMEOUT
+            while b'\n' not in out:
+                left = deadline - time.monotonic()
+                if left <= 0 or not select.select([p.stdout], [], [], left)[0]:
+                    break
+                chunk = os.read(p.stdout.fileno(), 4096)
+                if not chunk:
+                    why = 'stdout closed before a full line; rc=%r' % p.poll()
+                    break
+                out += chunk
+            else:
+                why = ''
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+            os.close(writer)
+            os.close(reader)
+        reports = ''
+        for name in sorted(os.listdir(san_dir)):
+            with open(os.path.join(san_dir, name), 'rb') as f:
+                reports += name + ':\n' + f.read().decode('utf-8', 'replace')
+        row(not why and not reports and out == b'done\n', what,
+            '%s\nstdout=%r\nsanitizer=%s' % (why, out[:200], reports))
+    stall_row(stall_prog('st_tp.eigs', 'ok is try_parse of "x is ("'),
+              'a worker blocked in eprint on a full stderr pipe does not stall main\'s try_parse (%d calls)' % S)
+    stall_row(stall_prog('st_sbx.eigs', 'r is sandbox_run of ["return 1"]'),
+              'a worker blocked in eprint on a full stderr pipe does not stall main\'s sandbox_run compile (%d calls)' % S)
+    stall_row(stall_prog('st_json.eigs', 'v is eval of "1"'),
+              'a worker blocked in eprint on a full stderr pipe does not stall main\'s eval parse under --json (%d calls)' % S,
+              ['--json'])
 
 print('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
       % (passed, failed, skipped, DECLARED), flush=True)

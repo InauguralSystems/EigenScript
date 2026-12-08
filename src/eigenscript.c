@@ -10,6 +10,9 @@
 #include "vm.h"   /* EigsChunk layout: the cycle collector traverses
                    * fn -> chunk -> env_cache / functions[] edges */
 #include <pthread.h>
+#if !EIGENSCRIPT_FREESTANDING
+#include <sys/uio.h>   /* writev: eprint's line and newline in one write */
+#endif
 
 /* #298 follow-up: surface use-after-recycle on the per-thread Value NUM
  * freelist to Valgrind. A NUM whose refcount hits 0 is recycled (not freed),
@@ -134,8 +137,11 @@ const char *vm_current_file(void);
  * real fd 2 and points fd 2 at /dev/null; the last to close restores it.
  * eprint writes to the saved real fd while any window is open
  * (eigs_stderr_write_line). The mutex is held only across those fd
- * operations and eprint's write, never across a parse, so nothing a window
- * runs can wait on it.
+ * operations, never across a parse, so nothing a window runs can wait on it.
+ * eprint takes its own dup of the target under the mutex and writes to the
+ * dup after releasing it, so a blocked stderr write does not make another
+ * thread wait either (#2694 review). Only when no descriptor is free for
+ * the dup does eprint write under the mutex.
  *
  * Not covered: the runtime's own stderr writes from another thread (an error
  * report, a warning) still land in the sink while a window is open, as they
@@ -184,36 +190,61 @@ void eigs_stderr_mute_end(void) {
 }
 
 #if !EIGENSCRIPT_FREESTANDING
-static int stderr_write_all(int fd, const char *p, size_t n) {
-    while (n > 0) {
-        ssize_t w = write(fd, p, n);
+/* Every byte of the iovecs to fd, resuming after a short write or EINTR. */
+static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
+    while (cnt > 0) {
+        ssize_t w = writev(fd, iov, cnt);
         if (w < 0) {
             if (errno == EINTR) continue;
             return -1;
         }
-        p += w;
-        n -= (size_t)w;
+        while (cnt > 0 && (size_t)w >= iov->iov_len) {
+            w -= (ssize_t)iov->iov_len;
+            iov++;
+            cnt--;
+        }
+        if (cnt > 0) {
+            iov->iov_base = (char *)iov->iov_base + w;
+            iov->iov_len -= (size_t)w;
+        }
     }
     return 0;
 }
 #endif
 
 /* eprint's write (#1636): s and a newline to the process's stderr, flushed.
- * While a mute window is open on any thread, fd 2 is that window's sink, so
- * the line goes to the saved real fd instead. Returns 0, or -1 with errno
- * set. */
+ * The target is the real stderr: the saved real fd while a mute window is
+ * open on any thread (fd 2 is then that window's sink), fd 2 otherwise.
+ * Under the mutex this only takes a private dup of the target; the write
+ * runs after the mutex is released, so a write that blocks (a full pipe
+ * nobody drains) stalls this thread alone, as print's does, and never a
+ * window opening or closing on another thread (#2694 review). The dup names
+ * the same open file as the target, so a window that opens or closes during
+ * the write can neither redirect the line nor close the fd under it. If the
+ * dup fails (no free descriptor), the line is written under the mutex as
+ * before. Returns 0, or -1 with errno set. */
 int eigs_stderr_write_line(const char *s) {
     int rc;
 #if !EIGENSCRIPT_FREESTANDING
+    struct iovec iov[2] = {
+        { .iov_base = (void *)s, .iov_len = strlen(s) },
+        { .iov_base = (void *)"\n", .iov_len = 1 },
+    };
+    fflush(stderr);   /* earlier stdio stderr output first */
     pthread_mutex_lock(&g_stderr_mute_mu);
-    if (g_stderr_mute_real_fd >= 0) {
-        rc = stderr_write_all(g_stderr_mute_real_fd, s, strlen(s)) < 0 ||
-             stderr_write_all(g_stderr_mute_real_fd, "\n", 1) < 0 ? -1 : 0;
-    } else {
-        rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;
+    int target = g_stderr_mute_real_fd >= 0 ? g_stderr_mute_real_fd : STDERR_FILENO;
+    int fd = fcntl(target, F_DUPFD_CLOEXEC, 0);
+    if (fd < 0) {
+        rc = stderr_writev_all(target, iov, 2);
+        int saved_errno = errno;
+        pthread_mutex_unlock(&g_stderr_mute_mu);
+        errno = saved_errno;
+        return rc;
     }
-    int saved_errno = errno;
     pthread_mutex_unlock(&g_stderr_mute_mu);
+    rc = stderr_writev_all(fd, iov, 2);
+    int saved_errno = errno;
+    close(fd);
     errno = saved_errno;
 #else
     rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;

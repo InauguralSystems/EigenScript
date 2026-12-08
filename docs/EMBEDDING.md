@@ -770,12 +770,16 @@ CLI installs no handler either; it runs under the disposition it inherited.
   `print: stdout write failed: <reason>`. Under the default disposition the
   write delivers SIGPIPE and the process ends, as a C program writing to a
   closed pipe does.
-- **`eprint`** (#1636) writes stderr through stdio the same way, except while
-  another thread has fd 2 muted for a parse (`try_parse`, `sandbox_run`'s
-  source compile, a `--json` parse): then it writes the saved real stderr
-  descriptor directly. Either way, when the host ignores or handles SIGPIPE, a
-  failed write raises an `io` error, `eprint: stderr write failed: <reason>`;
-  under the default disposition the write delivers SIGPIPE.
+- **`eprint`** (#1636) flushes stdio's stderr buffer, then writes its line and
+  newline together with `writev` on a duplicate of the stderr descriptor,
+  continuing after a partial write. While another thread has fd 2 muted for a
+  parse (`try_parse`, `sandbox_run`'s source compile, a `--json` parse), the
+  duplicate is of the saved real stderr descriptor instead. The mute's lock is
+  held only while the duplicate is taken, so an `eprint` blocked on a full
+  pipe does not hold up a parse on another thread. Either way, when the host
+  ignores or handles SIGPIPE, a failed write raises an `io` error,
+  `eprint: stderr write failed: <reason>`; under the default disposition the
+  write delivers SIGPIPE.
 - **`exec_capture`** resets SIGPIPE to `SIG_DFL` in the forked child only,
   before `execvp` (`src/builtins_host.c`), so the captured command keeps the
   conventional broken-pipe behavior when the host ignores SIGPIPE. The parent
