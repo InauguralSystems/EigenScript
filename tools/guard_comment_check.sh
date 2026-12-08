@@ -130,18 +130,22 @@ function sentence(text, at, len,   pre, b, i, rest, e) {
     if (e > 0) return substr(text, b + 1, at + len + e - 1 - b)
     return substr(text, b + 1)
 }
-function emit(   t, p, off, abs, s, n, k, key) {
+function emit(   t, p, off, rest, abs, s, n, k, key) {
     comments++
     t = tolower(ctext)
     n = 0
     for (p = 1; p <= npat; p++) {
         off = 0
-        while (match(substr(t, off + 1), pat[p])) {
+        # match() takes a variable, never a substr() call: BWK awk 20231127
+        # (original-awk) answers RSTART -1 for match(substr(...), re).
+        rest = t
+        while (match(rest, pat[p])) {
             abs = off + RSTART
             s = sentence(t, abs, RLENGTH)
             if (!(s in hitpat)) { n++; order[n] = s; hitln[s] = line_at(SB); hitpat[s] = pat[p] }
             else if (index(hitpat[s], pat[p]) == 0) hitpat[s] = hitpat[s] "; " pat[p]
             off = abs + (RLENGTH > 0 ? RLENGTH : 1) - 1
+            rest = substr(t, off + 1)
         }
     }
     for (k = 1; k <= n; k++) {
