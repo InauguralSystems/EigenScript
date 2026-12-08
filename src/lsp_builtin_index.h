@@ -237,7 +237,7 @@ static const char *builtin_docs[][2] = {
     {"numerical_grad_cols", "numerical_grad_cols of [loss_fn, matrix, col_indices, eps]"},
     {"numerical_grad_rows", "numerical_grad_rows of [loss_fn, matrix, row_indices, eps]"},
     {"observe", "observe — builtin; see docs/BUILTINS.md"},
-    {"ord", "ord of s → first byte of s as integer (0..255), or -1 on empty / non-string"},
+    {"ord", "ord of s → first byte of s as integer (0..255), or -1 on an empty string"},
     {"path_base", "path_base of \"a/b/c.txt\" → \"c.txt\""},
     {"path_dir", "path_dir of \"a/b/c.txt\" → \"a/b\""},
     {"path_ext", "path_ext of \"a/b/c.txt\" → \".txt\""},

@@ -146,9 +146,9 @@ Value* builtin_regex_replace(Value *arg) {
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "regex_replace requires [string, pattern, replacement]");
         /* fs:CHANNEL the rt_error above already raised on g_has_error (it is
-         * unconditional, not gated on strict-guard), so this builtin is ALREADY
-         * loud in both modes; the "" only satisfies the C signature, and the VM
-         * discards it at the CHECK_ERROR seam. */
+         * unconditional, as every argument guard is since #2502), so this
+         * builtin raises in every EIGS_STRICT state; the "" only satisfies the
+         * C signature, and the VM discards it at the CHECK_ERROR seam. */
         return make_str("");
     }
     if (list_elem_type(arg, 0) != VAL_STR ||
@@ -156,8 +156,8 @@ Value* builtin_regex_replace(Value *arg) {
         list_elem_type(arg, 2) != VAL_STR) {
         rt_error(EK_TYPE, 0, "regex_replace: string, pattern and replacement must be strings");
         /* fs:CHANNEL same as above — the unconditional rt_error is the error
-         * channel; converting to ARG_GUARD would make this site quieter with
-         * strict OFF, not louder. */
+         * channel. ARG_GUARD would raise the same type_mismatch in every
+         * EIGS_STRICT state (#2502); only the message would change. */
         return make_str("");
     }
     const char *str = list_get_ref(arg, 0)->data.str;
@@ -267,9 +267,9 @@ Value* builtin_stream_write(Value *arg) {
     }
     /* The two halves of the original single condition are separated because
      * only one of them is about the ARGUMENT: `!g_stream_file` is a stream
-     * state, and strict must not report it as a type error. Both halves still
-     * answer make_bool(0) with strict off, in either order, so the non-strict
-     * result is unchanged. */
+     * state, and must not be reported as a type error. Since #2502 the
+     * argument half raises type_mismatch in every EIGS_STRICT state; only the
+     * stream-state half answers make_bool(0). */
     ARG_GUARD(!arg || !val_is_number(arg), "stream_write", "a number", make_bool(0));
     /* fs:ANSWER no stream is open — the state, not the argument (which the
      * guard above already accepted); 0 is the failure bit paired with the
@@ -1267,9 +1267,10 @@ Value* builtin_exec_capture(Value *arg) {
      * layer and [-1, ""] is exec_capture's documented "did not run". */
     /* #1008: these launder through a HELPER, so no `return make_float(-1)`
      * appears and the classifier's matcher — which enumerates literal soft
-     * returns — cannot see them at all. ARG_GUARD's soft argument is
-     * evaluated only on the non-strict path, so the helper call is fine
-     * there and the default answer is unchanged. */
+     * returns — cannot see them at all. Since #2502 ARG_GUARD never
+     * evaluates its soft argument, so the helper is never called here and
+     * allocates nothing; a wrong-shaped argument raises type_mismatch in
+     * every EIGS_STRICT state. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 1,
               "exec_capture", "[command, ...] or [[command, ...], timeout]",
               exec_capture_result(-1, ""));
@@ -1438,7 +1439,9 @@ Value* builtin_exec_capture(Value *arg) {
  * Capability builtin: provides randomness so .eigs libraries can generate tokens. */
 Value* builtin_random_hex(Value *arg) {
     /* #971 Phase D: a non-number length answered "" (as does a length of 0,
-     * which stays the answer). Taped: the soft half records as before. */
+     * which stays the answer). Since #2502 ARG_GUARD_TAPED is ARG_GUARD: a
+     * non-number length raises type_mismatch in every EIGS_STRICT state, and
+     * its "" is never evaluated or recorded. */
     ARG_GUARD_TAPED(!arg || !val_is_number(arg), "random_hex", "a number of hex digits", make_str(""));
     int n = builtin_host_c_int(arg, "random_hex");
     if (g_has_error) return make_null();
@@ -1504,8 +1507,8 @@ Value* builtin_write_bytes(Value *arg) {
          * was written as a NUL byte, so `write_bytes of [p, ["a","b"]]` wrote
          * two zero bytes and reported success. Same class as join/str_replace
          * — no stand-in return, so invisible to the classifier. The free()
-         * matters: STRICT_REQUIRE returns, and `out` is already allocated. */
-        if (data->type == VAL_LIST && (list_elem_type(data, i) != VAL_FLOAT && list_elem_type(data, i) != VAL_INT)) {   /* #1637: a bool in every mode */
+         * matters: the raise below returns, and `out` is already allocated. */
+        if (data->type == VAL_LIST && (list_elem_type(data, i) != VAL_FLOAT && list_elem_type(data, i) != VAL_INT)) {   /* #1637/#2502: any non-number, a bool included, in every EIGS_STRICT state */
             free(out);
             rt_error(EK_TYPE, 0, "write_bytes: expected every element to be a number");
             return make_null();

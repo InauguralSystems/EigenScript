@@ -1669,7 +1669,8 @@ Value* builtin_split(Value *arg) {
     /* #971 Phase D: a non-string subject coerced to "" (so `split of 42` was
      * [""], a plausible one-part answer) and a non-string delimiter fell
      * back to " " silently. Coercion shape — no single stand-in to name —
-     * so STRICT_REQUIRE: raise under strict, byte-identical otherwise. */
+     * so STRICT_REQUIRE, which raises type_mismatch in every EIGS_STRICT
+     * state (#2502). */
     STRICT_REQUIRE(!arg || !(arg->type == VAL_STR ||
                              (arg->type == VAL_LIST && arg->data.list.count >= 1 &&
                               BUILTIN_LIST_VIEW(arg, 0)->type == VAL_STR)),
@@ -1746,10 +1747,11 @@ Value* builtin_scan_ints(Value *arg) {
     }
 
     /* #971 Phase D: no string in the argument — a wrong type read as
-     * "no tokens". Coercion shape: raise under strict, unchanged otherwise.
-     * The guard sits ABOVE the make_list: STRICT_REQUIRE returns, so a list
-     * allocated first would be abandoned by the raise (see write_bytes in
-     * builtins_host.c, which frees instead because its buffer is raw). */
+     * "no tokens". Coercion shape: STRICT_REQUIRE, which raises type_mismatch
+     * in every EIGS_STRICT state (#2502). The guard sits ABOVE the make_list:
+     * STRICT_REQUIRE returns, so a list allocated first would be abandoned
+     * by the raise (see write_bytes in builtins_host.c, which frees instead
+     * because its buffer is raw). */
     ARG_GUARD(arg && arg->type == VAL_LIST && arg->data.list.count >= 2 &&
               list_elem_type(arg, 1) != VAL_STR, "scan_ints", "a string comment marker", make_null());
     STRICT_REQUIRE(!str, "scan_ints", "a string or [string, comment_marker]");
@@ -1815,10 +1817,11 @@ Value* builtin_scan_int_tokens(Value *arg) {
     }
 
     /* #971 Phase D: no string in the argument — a wrong type read as
-     * "no tokens". Coercion shape: raise under strict, unchanged otherwise.
-     * The guard sits ABOVE the make_list: STRICT_REQUIRE returns, so a list
-     * allocated first would be abandoned by the raise (see write_bytes in
-     * builtins_host.c, which frees instead because its buffer is raw). */
+     * "no tokens". Coercion shape: STRICT_REQUIRE, which raises type_mismatch
+     * in every EIGS_STRICT state (#2502). The guard sits ABOVE the make_list:
+     * STRICT_REQUIRE returns, so a list allocated first would be abandoned
+     * by the raise (see write_bytes in builtins_host.c, which frees instead
+     * because its buffer is raw). */
     ARG_GUARD(arg && arg->type == VAL_LIST && arg->data.list.count >= 2 &&
               list_elem_type(arg, 1) != VAL_STR, "scan_int_tokens", "a string comment marker", make_null());
     STRICT_REQUIRE(!str, "scan_int_tokens", "a string or [string, comment_marker]");
@@ -1918,7 +1921,8 @@ Value* builtin_str_replace(Value *arg) {
      * search runs over an empty string. STRICT_REQUIRE rather than ARG_GUARD
      * because there is no single stand-in — a non-string `old` makes
      * old_len 0, which returns the ORIGINAL string, while a non-string
-     * `string` returns "". The non-strict path is untouched. */
+     * `string` returns "". Since #2502 both macros raise type_mismatch in
+     * every EIGS_STRICT state, so the choice no longer changes behaviour. */
     STRICT_REQUIRE(BUILTIN_LIST_VIEW(arg, 0)->type != VAL_STR, "str_replace", "a string as its first argument");
     STRICT_REQUIRE(BUILTIN_LIST_VIEW(arg, 1)->type != VAL_STR, "str_replace", "a string as its second argument");
     STRICT_REQUIRE(BUILTIN_LIST_VIEW(arg, 2)->type != VAL_STR, "str_replace", "a string as its third argument");
@@ -2055,16 +2059,17 @@ Value* builtin_substr(Value *arg) {
 
 /* ==== BUILTIN: index_of ==== */
 /* index_of of [haystack, needle] → first index, or -1. Non-string operands
- * are a miss (-1), never a fold-to-"" false positive at index 0 (#316). */
+ * raise type_mismatch in every EIGS_STRICT state (#2502), never a
+ * fold-to-"" false positive at index 0 (#316). */
 Value* builtin_index_of(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "index_of");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "index_of", "[haystack, needle]", make_int(-1));
     Value *h = BUILTIN_LIST_VIEW(arg, 0), *n = BUILTIN_LIST_VIEW(arg, 1);
-    /* #1008: the -1 for non-string operands is a deliberate choice (#316 —
-     * folding to "" gave a false positive at index 0), so ARG_GUARD is
-     * exactly the right shape: the answer is preserved with the flag off and
-     * the mistake becomes loud with it on. */
+    /* #1008: the -1 for non-string operands was a deliberate choice (#316 —
+     * folding to "" gave a false positive at index 0), so ARG_GUARD took it
+     * as its placeholder. Since #2502 a non-string operand raises
+     * type_mismatch in every EIGS_STRICT state; -1 is only the miss below. */
     ARG_GUARD(!h || h->type != VAL_STR || !n || n->type != VAL_STR,
               "index_of", "two strings", make_int(-1));
     const char *p = strstr(h->data.str, n->data.str);
@@ -2313,7 +2318,9 @@ Value* builtin_random(Value *arg) {
 Value* builtin_random_int(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "random_int");
     /* #971 Phase D: a malformed range answered 0 — a number in nobody's
-     * range. Taped shape: the soft half still records/replays as before. */
+     * range. Since #2502 ARG_GUARD_TAPED is ARG_GUARD: the call raises
+     * type_mismatch in every EIGS_STRICT state, and its 0 is never
+     * evaluated or recorded. */
     ARG_GUARD_TAPED(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
                     "random_int", "[lo, hi]", make_float(0));
     Value *lo = BUILTIN_LIST_VIEW(arg, 0);
@@ -2509,15 +2516,15 @@ Value* builtin_json_path(Value *arg) {
     /* #971 Phase C. A DOCUMENT that failed to parse is not "no value at that
      * path", yet the lenient walk below answers the same "" an absent key
      * returns, so a caller cannot tell malformed JSON from a missing field.
-     * Decided: under EIGS_STRICT the parse failure raises — a catchable
-     * `value` error naming the position, on exactly the acceptance test
-     * json_decode applies (structural error, a repaired scalar, or trailing
-     * garbage after the value). With the flag off nothing changes: the
-     * partial document is walked as before, which the flag channel's other
-     * consumers (ext_http's shared store and header parsing, the store's
-     * catalog) rely on and which this raise does not touch — they never
-     * pass through json_path. JSON `false`/`null`/literals are answers and
-     * stay quiet in both modes. */
+     * Decided: the parse failure raises — a catchable `value` error naming
+     * the position, on exactly the acceptance test json_decode applies
+     * (structural error, a repaired scalar, or trailing garbage after the
+     * value). Until #2502 this block was gated on the guard flag; since then
+     * it raises in every EIGS_STRICT state and a partial document is never
+     * walked. The parse flags' other consumers (ext_http's shared store and
+     * header parsing, the store's catalog) keep their lenient parse: they
+     * never pass through json_path, so this raise does not reach them. JSON
+     * `false`/`null`/literals are answers and stay quiet. */
     {
         int end = pos;
         eigs_json_skip_ws(json_str, &end);
@@ -2528,8 +2535,9 @@ Value* builtin_json_path(Value *arg) {
             return make_null();
         }
     }
-    /* fs:STRICT the strict-guard block above raised on a parse failure; the soft
-     * "" is the flag-off path (unchanged since before #971 Phase C). */
+    /* fs:STRICT the block above raises on every parse failure, a NULL root
+     * included, so this return is not reached; it only keeps the walk below
+     * from reading a NULL root. */
     if (!root) return make_str("");
     Value *current = root;   /* walks borrowed children of root */
     EIGS_VIEW(current_view);
@@ -2836,14 +2844,16 @@ Value* builtin_hex(Value *arg) {
 }
 
 /* ==== BUILTIN: ord ==== */
-/* ord of s → first byte of s as integer (0..255), or -1 on empty / non-string */
+/* ord of s → first byte of s as integer (0..255), or -1 on an empty string
+ * (a non-string raises type_mismatch in every EIGS_STRICT state, #2502) */
 Value* builtin_ord(Value *arg) {
     /* #1008: this was ONE condition carrying two different verdicts — a
      * non-string argument (a mistake) OR an empty string (the documented
      * answer). The classifier never revisits a site that carries a decision,
      * so tagging it either way would have blessed the other half; split, per
-     * the same rule that #1008 applied to sum/mean/norm. Non-strict is
-     * byte-identical: both halves still answer -1. */
+     * the same rule that #1008 applied to sum/mean/norm. Since #2502 the
+     * non-string half raises type_mismatch in every EIGS_STRICT state; only
+     * the empty string answers -1. */
     ARG_GUARD(!arg || arg->type != VAL_STR || !arg->data.str,
               "ord", "a string", make_float(-1));
     /* fs:ANSWER an empty string has no first byte, so -1 is ord's documented
@@ -5677,7 +5687,9 @@ Value* builtin_task_send(Value *arg) {
      * returned 0 without ever reaching this guard — a guard nothing can
      * trigger, and the differential's probe (which spawns a task first) could
      * not see it. `task_kill` and `stream_write` already order it this way.
-     * Non-strict is unchanged: both halves answer 0. */
+     * Since #2502 the wrong-typed id raises type_mismatch in every
+     * EIGS_STRICT state; 0 is left for the drops: no scheduler (below), and
+     * a finished or unknown task (the header). */
     ARG_GUARD(!idv || !val_is_number(idv), "task_send", "a task id (number)", make_bool(0));
     /* fs:ANSWER no scheduler means there is no task to deliver to, which is
      * the dead-letter drop this function's contract documents ("0 if
@@ -6344,8 +6356,8 @@ Value* builtin_list_remove_at(Value *arg) {
     Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_remove_at",
               "a list as its first argument", make_null());
-    /* #1637: a non-number index raises under EIGS_STRICT (a bool in every
-     * mode) instead of silently doing nothing. */
+    /* #1637: a non-number index raises type_mismatch in every EIGS_STRICT
+     * state (#2502) instead of silently doing nothing. */
     ARG_GUARD(!idx_val || !val_is_number(idx_val), "list_remove_at", "a number index", list);
     int idx = builtin_c_int(idx_val, "list_remove_at");
     if (g_has_error) return make_null();
@@ -6369,8 +6381,8 @@ Value* builtin_list_insert_at(Value *arg) {
     Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_insert_at",
               "a list as its first argument", make_null());
-    /* #1637: a non-number index raises under EIGS_STRICT (a bool in every
-     * mode) instead of silently doing nothing. */
+    /* #1637: a non-number index raises type_mismatch in every EIGS_STRICT
+     * state (#2502) instead of silently doing nothing. */
     ARG_GUARD(!idx_val || !val_is_number(idx_val), "list_insert_at", "a number index", list);
     int idx = builtin_c_int(idx_val, "list_insert_at");
     if (g_has_error) return make_null();
@@ -6397,10 +6409,10 @@ Value* builtin_list_insert_at(Value *arg) {
 
 /* list_index_of of [list, value] — index of the first element structurally
  * equal to value, reusing values_equal (the same comparison `==` uses), so
- * nested lists and dicts match by structure. -1 when absent. Bad args give
- * -1, mirroring index_of's miss. (That parenthetical used to say there was
- * "no raise mechanism in the builtin layer"; ARG_GUARD is one, and #1008
- * wired these guards into it — the -1 still stands with the flag off.) */
+ * nested lists and dicts match by structure. -1 when absent. A wrong-shaped
+ * argument raises type_mismatch in every EIGS_STRICT state (#2502). (This
+ * comment once said there was "no raise mechanism in the builtin layer";
+ * ARG_GUARD is one, and #1008 wired these guards into it.) */
 Value* builtin_list_index_of(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "list_index_of");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,

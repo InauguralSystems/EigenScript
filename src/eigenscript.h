@@ -1469,9 +1469,9 @@ int eigs_arg_has_bool(const Value *arg);
 int eigs_number_read(const Value *v, EigsNum *out, const char *who);
 /* #1758 R1.6a: final numeric readers. All inputs are BORROWED, including
  * on a raise: no reader allocates, retains, or releases its argument. Every
- * floating input must be finite. Required/list reads reject non-numbers;
- * element reads retain the legacy non-strict zero default (never for bool);
- * optional reads return 0 for absent/null or a raise, leaving *out unchanged.
+ * floating input must be finite. Required, list and element reads reject
+ * non-numbers in every EIGS_STRICT state (#2502); optional reads return 0
+ * for absent/null or a raise, leaving *out unchanged.
  * A successful range/optional read returns 1. Callers stop on g_has_error. */
 EigsNum eigs_number_arg(const Value *v, const char *who);
 EigsNum eigs_list_number(const Value *list, int i, const char *who);
@@ -1559,6 +1559,12 @@ void eigs_bool_gate_exempt(BuiltinFn fn);   /* a host function: never gated */
         }                                                                     \
     } while (0)
 
+/* ARG_GUARD without the unused soft operand, for a coercion-shaped check
+ * that never had a single stand-in to name. The STRICT_ prefix is history:
+ * before #2502 this raised only under the guard flag or for a bool; it now
+ * raises type_mismatch in every EIGS_STRICT state, exactly as ARG_GUARD
+ * does. tools/strict_differential.sh finds guard sites by this name, so the
+ * name is kept (#2601). */
 #define STRICT_REQUIRE(cond, who, want)                                       \
     do {                                                                      \
         if (cond) {                              \
