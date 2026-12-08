@@ -1124,6 +1124,10 @@ exact integers in 0..255; fractions and out-of-range bytes raise `value`.
 buffer storage and scalar buffer reads are floats. `buf_get`, `buf_peak`,
 `buf_dot` and the byte/PCM codecs refuse non-finite input cells with `value`.
 
+`buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
+count raises `type_mismatch` in every `EIGS_STRICT` state; see
+[`buf_deinterleave`](docs/BUILTINS.md) (#2467).
+
 Graphics and audio magnitudes round half away from zero and raise `value`
 when the result exceeds the C call's range. This refusal happens even before
 SDL is loaded:

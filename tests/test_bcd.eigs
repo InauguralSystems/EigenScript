@@ -43,6 +43,59 @@ catch err:
     caught is 1
 check of ["fraction raises", caught, 1]
 
+# --- the exact range (#2238) ---
+# A packed value must be a non-negative int64: 16 nibbles with the top
+# one at most 7. to_bcd takes 0..7999999999999999 and from_bcd takes
+# 0..0x7999999999999999; both raise outside that instead of rounding.
+# attempt turns a raise into a string, so one row's raise never hides
+# the rows after it.
+define attempt(fn, arg) as:
+    local out is null
+    try:
+        out is fn of arg
+    catch e:
+        if (type of e) == "str":
+            out is f"raised: {e}"
+        if (type of e) != "str":
+            out is f"raised: {e.message}"
+    return out
+
+define round_trip(v) as:
+    return from_bcd of (to_bcd of v)
+
+# 14 digits pack to 56 bits, past 2^53: it used to come back as 99999999999998
+check of ["round-trip 14 nines exact", attempt of [round_trip, 99999999999999], 99999999999999]
+check of ["to_bcd 14 nines exact", attempt of [to_bcd, 99999999999999], 0x99999999999999]
+check of ["round-trip 15 nines exact", attempt of [round_trip, 999999999999999], 999999999999999]
+# the largest supported width: 16 digits, leading digit at most 7
+check of ["to_bcd largest", attempt of [to_bcd, 7999999999999999], 0x7999999999999999]
+check of ["from_bcd largest", attempt of [from_bcd, 0x7999999999999999], 7999999999999999]
+check of ["round-trip largest", attempt of [round_trip, 7999999999999999], 7999999999999999]
+check of ["round-trip 16 digits", attempt of [round_trip, 1234567890123456], 1234567890123456]
+check of ["from_bcd int result", num_type of (attempt of [from_bcd, 0x26]), "int"]
+check of ["to_bcd int result", num_type of (attempt of [to_bcd, 59]), "int"]
+
+# one digit more raises, and so does a 16-digit value whose packing needs
+# bit 63; the raise is the module's own message, not an overflow on the way
+check of ["to_bcd 17 digits raises", attempt of [to_bcd, 10000000000000000], "raised: to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"]
+check of ["to_bcd 16 nines raises", attempt of [to_bcd, 9999999999999999], "raised: to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"]
+check of ["to_bcd 8000000000000000 raises", attempt of [to_bcd, 8000000000000000], "raised: to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"]
+check of ["to_bcd float past range raises", attempt of [to_bcd, 1e16], "raised: to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"]
+# 0x9999999999999999 wraps to a negative int64: not a packed value
+check of ["from_bcd 16 nibbles top 9 raises", attempt of [from_bcd, 0x9999999999999999], "raised: from_bcd: input must be non-negative"]
+
+# A float input is exact only while no other integer rounds to it, up to
+# 2^53 - 1. The rounded 14-nines packing decoded silently to 99999999999998.
+check of ["from_bcd rounded float raises", attempt of [from_bcd, 4.323455642275676e+16], "raised: from_bcd: float input above 2^53 - 1 may be rounded; pass an int"]
+check of ["from_bcd float 2^53 raises", attempt of [from_bcd, 9007199254740992.0], "raised: from_bcd: float input above 2^53 - 1 may be rounded; pass an int"]
+# 2^53 - 1 is 0x1FFFFFFFFFFFFF: past the float gate, refused by the nibble check
+check of ["from_bcd float 2^53-1 passes the float gate", attempt of [from_bcd, 9007199254740991.0], "raised: from_bcd: invalid BCD nibble"]
+# 2702159776422297.0 is 0x9999999999999 as a float (52 bits, below 2^53)
+check of ["from_bcd float in range", attempt of [from_bcd, 2702159776422297.0], 9999999999999]
+check of ["from_bcd integral float", attempt of [from_bcd, 38.0], 26]
+check of ["to_bcd integral float", attempt of [to_bcd, 59.0], 0x59]
+check of ["from_bcd float result is int", num_type of (attempt of [from_bcd, 38.0]), "int"]
+
 if fails == 0:
     print of "BCD_ALL_PASS"
 if fails > 0:
