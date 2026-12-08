@@ -592,7 +592,7 @@ define hex_set_cursor(hv, addr) as:
 
 # Keep the printable ASCII scan once per active font/scale; the one-string signature is also a
 # cheap invalidation seam for metric providers used by embedders and tests.
-_hex_glyph_metrics is {"scale": null, "signature": null, "cw": 0, "hex_cw": 0, "zero_cw": 0, "row_h": 0}
+_hex_glyph_metrics is {"scale": null, "signature": null, "cw": 0, "hex_cw": 0, "zero_cw": 0, "row_h": 0, "ink_trail": 0}
 
 # Geometry shared by render, hit-testing and the tests: cell/gutter metrics
 # derived from the active font.  Rendering, mousemove, mousedown and scroll
@@ -602,10 +602,20 @@ define hex_view_metrics(hv) as:
     local signature is (text_width of [" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~", scale]) + (text_height of scale * 10000)
     if _hex_glyph_metrics.scale != scale or _hex_glyph_metrics.signature != signature:
         local cw is 0
+        # The 5x7 bitmap font draws a glyph as 5 * scale columns of ink in a
+        # 6 * scale advance (builtin_gfx_text), so each advance ends in a
+        # blank column scale pixels wide. Metrics that are the bitmap
+        # font's (every printable glyph 6 * scale wide, a 7 * scale line)
+        # leave that column out of a glyph's ink (ink_trail). Under any
+        # other font no metric bounds the ink more tightly than the advance,
+        # so ink_trail is 0 (#1714).
+        local bitmap_glyphs is 1
         for b in range of [32, 127]:
             local bw is text_width of [(chr of b), scale]
             if bw > cw:
                 cw is bw
+            if bw != 6 * scale:
+                bitmap_glyphs is 0
         local hex_cw is 0
         for b in range of [0, 16]:
             local bw is text_width of [(hex of [b, 1]), scale]
@@ -616,7 +626,11 @@ define hex_view_metrics(hv) as:
         _hex_glyph_metrics.cw is cw
         _hex_glyph_metrics.hex_cw is hex_cw
         _hex_glyph_metrics.zero_cw is text_width of ["0", scale]
-        _hex_glyph_metrics.row_h is (text_height of scale) + 4
+        local line_h is text_height of scale
+        _hex_glyph_metrics.row_h is line_h + 4
+        _hex_glyph_metrics.ink_trail is 0
+        if bitmap_glyphs == 1 and line_h == 7 * scale:
+            _hex_glyph_metrics.ink_trail is scale
     local cw is _hex_glyph_metrics.cw
     local row_h is _hex_glyph_metrics.row_h
     local hex_cw is _hex_glyph_metrics.hex_cw
@@ -631,7 +645,8 @@ define hex_view_metrics(hv) as:
     local ascii_x is gutter + hex_w + 8
     return {"cw": cw, "hex_cw": hex_cw, "row_h": row_h, "gutter": gutter,
             "cell_w": cell_w, "half_gap": half_gap,
-            "hex_w": hex_w, "ascii_x": ascii_x, "bpr": bpr}
+            "hex_w": hex_w, "ascii_x": ascii_x, "bpr": bpr,
+            "ink_trail": _hex_glyph_metrics.ink_trail}
 
 # Absolute screen (mx, my) -> byte addr, or -1 (gutter, gaps, ascii
 # column and out-of-range all miss). The seam a test/consumer reads.
@@ -759,12 +774,17 @@ define _render_hex_view(widget, ax, ay) as:
                     local cellcol is ascol
                     if ascii_fill != null:
                         cellcol is _hex_contrast_text of ascii_fill
-                    # A cell promises exactly one character.  Let gfx_text
-                    # rasterise it and the widget clip crop any bearing/ink;
-                    # the multi-character clipper must not discard the glyph.
-                    # Whole cells only: a cell the right edge would cut is
-                    # not drawn (#1714).
-                    if axx + m.cw <= hedge:
+                    # A cell promises exactly one character, so gfx_text
+                    # draws it directly: the multi-character clipper must
+                    # not discard the glyph (#1646). It is drawn only where
+                    # its ink ends before the clip's right edge (#1714): the
+                    # glyph's own advance, less the bitmap font's blank last
+                    # column (m.ink_trail). cw is the widest advance, so a
+                    # cell it fits is drawn without measuring its glyph.
+                    local ascii_fits is axx + m.cw - m.ink_trail <= hedge
+                    if (not ascii_fits) and axx < hedge:
+                        ascii_fits is axx + (text_width of [ch, 1]) - m.ink_trail <= hedge
+                    if ascii_fits:
                         gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
     ui_clip_pop of null
     gfx_rrect of [ax, ay, widget.w, 1, 0, bcol[0], bcol[1], bcol[2]]

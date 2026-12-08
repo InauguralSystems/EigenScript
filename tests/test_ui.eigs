@@ -5451,23 +5451,51 @@ assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25,
 sb1714 is statusbar of ["sb1714", 0, 0, 140]
 sb1714.sections is [{"text": "Ready", "width": 80}, {"text": "Line 12", "width": 90}]
 assert_eq of [str of (_texts_1714 of [_render_statusbar, sb1714]), str of ([[16, 25, "Ready", td1714[0], td1714[1], td1714[2], 2], [96, 25, "L...", td1714[0], td1714[1], td1714[2], 2]]), "#1714 statusbar text in a section past the bar's edge ends in an ellipsis before the edge, not cut there"]
-# hex_view: the stub gives a 34px gutter, 16px hex cells and ASCII cells
-# from x 304. Bytes AB 41 42 in a 70px view at x 10: the clip's right
-# edge is x 79. 0000 (24px) fits the gutter; AB at 44 and 41 at 60 have
-# their 16px; 42 at 76 has 3px and is not drawn; every ASCII cell starts
-# past the edge and is not drawn either.
+# hex_view: the stub gives a 34px gutter, 16px hex cells and 6px ASCII
+# cells that start 304px into the view. Bytes AB 41 42 in a 70px view at
+# x 10: the clip's right edge is x 79. 0000 (24px) fits the gutter; AB at
+# 44 and 41 at 60 have their 16px; 42 at 76 has 3px and is not drawn; every
+# ASCII cell, from x 314, starts past the edge and is not drawn either.
 hc1714a is theme_color of ["hex_addr", _theme.text_dim]
 hc1714t is theme_color of ["hex_text", _theme.text_color]
 hc1714s is theme_color of ["hex_ascii", _theme.text_dim]
 hx1714 is hex_view of ["hx1714", 0, 0, 70, 40, (x) => [171, 65, 66][x], 3]
 assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "AB", hc1714t[0], hc1714t[1], hc1714t[2], 1], [60, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 a hex byte the view's right edge would cut is not drawn, nor are ASCII cells past it"]
-# One byte 41 in a 310px view: the clip's right edge is x 319, and the
-# ASCII cell at 314..320 would cross it: not drawn. At 311px (edge 320)
-# it fits and is drawn.
-hy1714 is hex_view of ["hy1714", 0, 0, 310, 40, (x) => 65, 1]
-assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 an ASCII cell the view's right edge would cut is not drawn"]
+# One byte 41 at ASCII x 314. The stub's metrics are the bitmap font's,
+# which draws a glyph as 5px of ink in its 6px advance (ink_trail 1): the
+# glyph's ink is x 314..318. In a 309px view the clip's right edge is
+# x 318, which would cut it: not drawn. At 310px (edge 319) only the
+# advance's blank last column is past the edge, so it is drawn, as it is
+# at 311px (edge 320).
+hy1714 is hex_view of ["hy1714", 0, 0, 309, 40, (x) => 65, 1]
+assert_eq of [(hex_view_metrics of hy1714).ink_trail, 1, "#1714 under the bitmap font's metrics a glyph's advance ends in one blank column"]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 an ASCII cell whose ink the view's right edge would cut is not drawn"]
+hy1714.w is 310
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell whose ink fits is drawn though its advance's blank last column is past the edge"]
 hy1714.w is 311
 assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell that fits the view is drawn, as before"]
+# A 16-byte view sized to its row's measured width, ascii_x + 16 * cw =
+# 304 + 96 = 400px: the last ASCII cell (byte 80, P) is at x 404, the
+# clip's right edge at x 409. Its ink, 404..408, fits: it is drawn, with
+# the address, 16 hex bytes and the other 15 ASCII cells.
+hz1714 is hex_view of ["hz1714", 0, 0, 400, 40, (x) => 65 + x, 16]
+hz1714m is hex_view_metrics of hz1714
+hz1714.w is hz1714m.ascii_x + 16 * hz1714m.cw
+hz1714t is _texts_1714 of [_render_hex_view, hz1714]
+assert_eq of [str of [hz1714.w, len of hz1714t, hz1714t[(len of hz1714t) - 1]], str of [400, 33, [404, 22, "P", hc1714s[0], hc1714s[1], hc1714s[2], 1]], "#1714 a view sized to its row's measured width draws its last ASCII cell"]
+# Under metrics that are not the bitmap font's (ink_trail 0) a glyph is
+# drawn where its own advance fits, not the widest glyph's: with W, M and @
+# 9px and the rest 6px, cw is 9 and the geometry is unchanged (gutter 34,
+# hex cells 16px, ASCII from 304px in). A (6px) at 314 fits a 311px view
+# (edge 320) though cw does not; at 310px (edge 319) it does not fit, and
+# no blank column is assumed.
+_proportional_metrics is 1
+hy1714.w is 311
+assert_eq of [str of [(hex_view_metrics of hy1714).ink_trail, (hex_view_metrics of hy1714).cw], str of [0, 9], "#1714 under other metrics no blank column is assumed"]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell is drawn where its own glyph's advance fits, not the widest glyph's"]
+hy1714.w is 310
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 under other metrics an ASCII cell whose advance the edge would cross is not drawn"]
+_proportional_metrics is 0
 
 # ---- The helpers #1714 adds ----
 start1714 is len of _gfx_log

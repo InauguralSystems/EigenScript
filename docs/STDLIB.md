@@ -901,7 +901,9 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   menu-bar titles and radio items past their widget's edge end in `...` or
   are not drawn, and so does text in a table column, a status-bar section or
   a `hex_view` column that runs past it (a table's sort mark and a
-  `hex_view` ASCII cell, one glyph each, are drawn only where they fit).
+  `hex_view` ASCII cell, one glyph each, are drawn only where they fit; an
+  ASCII cell fits when its glyph's own advance does, less the blank column
+  that ends every bitmap-font glyph).
   Centred text (a button label, a gauge, a bar's value and
   label) centres the ink it draws: the drawn string less its trailing
   whitespace. Where not even `...` fits, no text is drawn, so a narrow
@@ -2211,11 +2213,11 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_scroll_item_list(widget, dx, dy)` | Internal: Applies vertical delta and clamps to actual visible data extent. |
 | `hex_view(id, x, y, w, h, reader, size)` | Creates a reader-backed byte view without copying source data. |
 | `hex_set_cursor(hv, addr)` | Sets absolute cursor silently, without user callback. |
-| `hex_view_metrics(hv)` | Returns measured glyph, gutter, cell and row dimensions. |
+| `hex_view_metrics(hv)` | Returns measured glyph, gutter, cell and row dimensions, and `ink_trail`: the blank columns that end each glyph's advance under the bitmap font's metrics (0 under any other font). |
 | `hex_view_addr_at(hv, mx, my)` | Maps screen coordinates to byte address or -1 for a miss. |
 | `_hex_style_color(st)` | Internal: Resolves a theme-key color or preserves literal RGB. |
 | `_hex_contrast_text(fill)` | Internal: Returns black or white, whichever contrasts more with the RGB fill. |
-| `_render_hex_view(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; an address or hex byte past the clip's right edge ends in an ellipsis or is not drawn, and an ASCII cell is drawn only when it fits (#1714). |
+| `_render_hex_view(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; an address or hex byte past the clip's right edge ends in an ellipsis or is not drawn, and an ASCII cell is drawn only when its glyph's advance, less `ink_trail`, ends before that edge (#1714). |
 | `_mousemove_hex_view(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousedown_hex_view(hit, root, mx, my, ev)` | Internal: Selects or toggles a valid data target and reports its configured callback. |
 | `_clear_hover_hex_view(widget)` | Internal: Resets all data-specific hover sentinels. |
