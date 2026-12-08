@@ -1,8 +1,9 @@
 #!/bin/bash
 # #971/#1361 and R2.2 / N11: EIGS_STRICT is an opt-in trap.
 # Unset, empty and 0 keep IEEE NaN/infinity results; explicit nonzero values
-# retain strict arithmetic/domain and argument-type errors. The argument
-# guards and finite data-reader policies are otherwise unchanged.
+# retain strict arithmetic/domain errors. Argument-type errors raise in every
+# EIGS_STRICT state (#2502). The finite data-reader policies are otherwise
+# unchanged.
 # Run directly or from run_all_tests.sh. Prints: STRICT: N passed, M failed
 # Exit code: 0 if all pass, 1 if any fail.
 
@@ -137,8 +138,8 @@ run "SM10 strict tensor sqrt raises"  1 1 "out of domain"              'print of
 # --- #971 Phase A: argument TYPE guards, same gate ---------------------------
 # ~34 builtins answered a wrong-typed argument with a soft stand-in, so a type
 # mistake became a plausible value: `cos of "hello"` was 0, `str_upper of 42`
-# was "". Under EIGS_STRICT=0 that is unchanged (SM11/SM12 pin it); strict
-# raises a catchable `type` error naming the builtin.
+# was "". Since #2502 every EIGS_STRICT state raises a catchable `type`
+# error naming the builtin; SM11/SM12 pin it with the trap off.
 run "SM11 arithmetic-off cos(str) raises" 0 1 "cos: expected a number"    'print of (cos of "hello")'
 run "SM12 arithmetic-off str_upper(num) raises" 0 1 "str_upper: expected a string" 'print of f"[{str_upper of 42}]"'
 run "SM13 strict cos(str) raises"      1 1 "cos: expected a number"        'print of (cos of "hello")'
@@ -181,8 +182,9 @@ run "SM27 strict write_bytes type raises"     1 1 "write_bytes: expected" 'print
 # str_replace COERCES rather than returning a stand-in — a non-string element
 # silently became "" and the search ran over an empty string. It has no
 # `return make_float(0)` to convert, so it is invisible to the classifier and
-# needed STRICT_REQUIRE (raise under strict, no-op otherwise). Found by the
-# differential, not by the classifier: SM29 is why both harnesses exist.
+# needed STRICT_REQUIRE, which raises in every EIGS_STRICT state since #2502
+# (SM28 pins it with the trap off). Found by the differential, not by the
+# classifier: SM29 is why both harnesses exist.
 run "SM28 arithmetic-off str_replace(num) raises" 0 1 "str_replace: expected" \
 'local r is str_replace of [42, "a", "b"]
 print of f"[{r}]"'
@@ -206,11 +208,12 @@ run "SM35 strict: JSON false decodes to false (#1637)" 1 0 "false" \
 
 # --- #971 Phase C: JSON parse failure in json_path ----------------------------
 # json_path walked a PARTIAL document and answered the same "" an absent key
-# returns, so malformed JSON was indistinguishable from a missing field. Under
-# strict the parse failure raises (json_decode's acceptance test: structural
-# error, repaired scalar, trailing garbage) as a catchable `value` error naming
-# the position. EIGS_STRICT=0: byte-identical (SM36/SM37 pin the lenient walk). JSON
-# `false`/`null`/absent-key are ANSWERS and stay quiet in both modes.
+# returns, so malformed JSON was indistinguishable from a missing field. Since
+# #2502 the parse failure raises in every EIGS_STRICT state (json_decode's
+# acceptance test: structural error, repaired scalar, trailing garbage) as a
+# catchable `value` error naming the position; SM36/SM37 pin the raise with
+# the trap off. JSON `false`/`null`/absent-key are ANSWERS and stay quiet in
+# both modes.
 run "SM36 arithmetic-off json_path(bad number) raises" 0 1 "json_path: invalid JSON" \
     'print of f"[{json_path of ["{\"a\": 1e", "a"]}]"'
 run "SM37 arithmetic-off json_path(truncated array) raises" 0 1 "json_path: invalid JSON" \

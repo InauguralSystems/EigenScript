@@ -1371,8 +1371,9 @@ Value* builtin_tensor_mean(Value *arg) {
      * is the identity, `mean of "hello"` is a laundered type mistake. The
      * mixed line could not be classified honestly (a blind review caught it
      * tagged fs:EMPTY, which would have blessed the laundering permanently),
-     * so the type half is hoisted out. Non-strict is byte-identical: both
-     * halves still answer 0.0. Closes the main half of #1008. */
+     * so the type half is hoisted out. Since #2502 the type half raises
+     * type_mismatch in every EIGS_STRICT state; only the empty case answers
+     * 0.0. Closes the main half of #1008. */
     ARG_GUARD(arg && !val_is_number(arg) && arg->type != VAL_LIST
               && arg->type != VAL_BUFFER,   /* #1093 */
               "mean", "a number, a list of numbers or a buffer", make_float(0.0));
@@ -1480,8 +1481,9 @@ Value* builtin_tensor_norm(Value *arg) {
      * is the identity, `norm of "hello"` is a laundered type mistake. The
      * mixed line could not be classified honestly (a blind review caught it
      * tagged fs:EMPTY, which would have blessed the laundering permanently),
-     * so the type half is hoisted out. Non-strict is byte-identical: both
-     * halves still answer 0.0. Closes the main half of #1008. */
+     * so the type half is hoisted out. Since #2502 the type half raises
+     * type_mismatch in every EIGS_STRICT state; only the empty case answers
+     * 0.0. Closes the main half of #1008. */
     ARG_GUARD(arg && !val_is_number(arg) && arg->type != VAL_LIST
               && arg->type != VAL_BUFFER,   /* #1093 */
               "norm", "a number, a list of numbers or a buffer", make_float(0.0));
@@ -1801,8 +1803,8 @@ Value* builtin_tensor_gather(Value *arg) {
      * falls through (it raises at its branch), so what is left is only the
      * GUARD reading — `tensor` is not a list or buffer, or `indices` is
      * neither a vector nor a number — and it converts to ARG_GUARD like every
-     * other wrong-type case: a raise in strict mode (the default, #1361),
-     * 0.0 under EIGS_STRICT=0. */
+     * other wrong-type case: a type_mismatch raise in every EIGS_STRICT state
+     * (#2502). */
     ARG_GUARD(1, "gather", "a tensor and an index or index vector", make_float(0.0));
     return make_null();   /* unreachable: the guard above always returns, but
                            * -O0 does not fold its constant test (#1775) */
