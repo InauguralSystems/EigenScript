@@ -206,11 +206,21 @@ define _mousedown_scrollbar(hit, root, mx, my, ev) as:
 
 # ---- Drag math ----
 
+# The pointer maps over the thumb's travel, as the renderer draws it: the
+# thumb's centre runs from half a thumb in from one end of the track to half
+# a thumb in from the other (#1714), so pressing the drawn thumb at the
+# minimum or the maximum leaves the value where it is. The scrollbar maps
+# the same way. A track no longer than the thumb has no travel, and keeps
+# the whole-track mapping.
 define _update_drag(widget, mx) as:
     range_val is widget.max_val - widget.min_val
     if range_val <= 0:
         return null
-    frac is (mx - _ui.drag_ox) / widget.w
+    thumb_w is _slider_thumb_len of widget.w
+    if widget.w > thumb_w:
+        frac is (mx - _ui.drag_ox - thumb_w / 2) / (widget.w - thumb_w)
+    else:
+        frac is (mx - _ui.drag_ox) / widget.w
     if frac < 0:
         frac is 0
     if frac > 1:
@@ -223,8 +233,13 @@ define _update_vdrag(widget, my) as:
     range_val is widget.max_val - widget.min_val
     if range_val <= 0:
         return null
-    # Inverted: top = max, bottom = min
-    frac is 1.0 - (my - _ui.drag_oy) / widget.h
+    # Inverted: top = max, bottom = min. Over the thumb's travel, as the
+    # horizontal slider's.
+    thumb_h is _slider_thumb_len of widget.h
+    if widget.h > thumb_h:
+        frac is 1.0 - (my - _ui.drag_oy - thumb_h / 2) / (widget.h - thumb_h)
+    else:
+        frac is 1.0 - (my - _ui.drag_oy) / widget.h
     if frac < 0:
         frac is 0
     if frac > 1:

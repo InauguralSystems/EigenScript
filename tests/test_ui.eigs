@@ -554,21 +554,23 @@ add_child of [dr, dwv]
 add_child of [dr, dcp]
 _layout of [dr, 0, 0]
 
-# slider: press, drag, release
-ui_dispatch of [dr, {"type": "mousedown", "x": 60, "y": 18, "button": 1}]
-assert_eq of [dsl.value, 25, "slider mousedown sets value"]
-ui_dispatch of [dr, {"type": "mousemove", "x": 110, "y": 18}]
-assert_eq of [dsl.value, 50, "slider drag updates value via registry on_drag"]
-ui_dispatch of [dr, {"type": "mouseup", "x": 110, "y": 18, "button": 1}]
+# slider: press, drag, release. The 200px slider at x 10 maps the pointer
+# over its thumb's travel, x 15..205 (#1714): x 110 is half, x 205 the end.
+ui_dispatch of [dr, {"type": "mousedown", "x": 110, "y": 18, "button": 1}]
+assert_eq of [dsl.value, 50, "slider mousedown sets value"]
+ui_dispatch of [dr, {"type": "mousemove", "x": 205, "y": 18}]
+assert_eq of [dsl.value, 100, "slider drag updates value via registry on_drag"]
+ui_dispatch of [dr, {"type": "mouseup", "x": 205, "y": 18, "button": 1}]
 assert_eq of [dsl.dragging, false, "slider dragging cleared on release"]
 assert_true of [_ui.drag_widget == null, "slider capture released"]
 assert_eq of [sl_changes, 3, "slider on_change fired on press+drag+release"]
 
-# vslider
-ui_dispatch of [dr, {"type": "mousedown", "x": 18, "y": 100, "button": 1}]
-ui_dispatch of [dr, {"type": "mousemove", "x": 18, "y": 75}]
-assert_eq of [dvs.value, 75, "vslider drag updates value"]
-ui_dispatch of [dr, {"type": "mouseup", "x": 18, "y": 75, "button": 1}]
+# vslider: the 100px track at y 50 maps y 55..145 (#1714): y 55 is the
+# top (the maximum), y 100 half.
+ui_dispatch of [dr, {"type": "mousedown", "x": 18, "y": 55, "button": 1}]
+ui_dispatch of [dr, {"type": "mousemove", "x": 18, "y": 100}]
+assert_eq of [dvs.value, 50, "vslider drag updates value"]
+ui_dispatch of [dr, {"type": "mouseup", "x": 18, "y": 100, "button": 1}]
 
 # knob (vertical relative drag)
 ui_dispatch of [dr, {"type": "mousedown", "x": 260, "y": 30, "button": 1}]
@@ -3910,7 +3912,7 @@ b1263._ay is 20
 e1263 is {"type": "mousedown", "x": 60, "y": 45, "button": 1}
 assert_ui_transition5 of [_mousedown_slider, s1263, s1263, 60, 45, e1263, {"dragging": true, "value": 50}, "slider press starts positioned drag"]
 assert_eq of [_ui.drag_widget == s1263, true, "slider press owns capture"]
-assert_ui_transition5 of [_mousedown_vslider, v1263, v1263, 60, 45, e1263, {"dragging": true, "value": 75}, "vertical press reverses axis"]
+assert_ui_transition5 of [_mousedown_vslider, v1263, v1263, 60, 25, e1263, {"dragging": true, "value": 100}, "vertical press reverses axis"]
 assert_ui_transition5 of [_mousedown_knob, k1263, k1263, 60, 45, e1263, {"dragging": true, "drag_start_y": 45, "drag_start_val": 25}, "knob press snapshots baseline"]
 assert_ui_transition5 of [_mousedown_scrollbar, b1263, b1263, 60, 45, e1263, {"dragging": true, "value": 0.5}, "scrollbar press centers thumb"]
 _ui.drag_ox is 10
@@ -3921,7 +3923,7 @@ k1263.drag_start_y is 50
 k1263.drag_start_val is 25
 assert_ui_transition2 of [_update_knob_drag, k1263, 0, {"value": 50}, "knob delta uses captured baseline"]
 assert_ui_transition3 of [_update_scrollbar_drag, b1263, 90, 45, {"value": 0.875}, "scrollbar usable track excludes thumb"]
-assert_ui_transition2 of [_drag_slider, s1263, {"x": 35, "y": 99}, {"value": 25}, "slider event uses x"]
+assert_ui_transition2 of [_drag_slider, s1263, {"x": 60, "y": 99}, {"value": 50}, "slider event uses x"]
 assert_ui_transition2 of [_drag_vslider, v1263, {"x": 999, "y": 70}, {"value": 50}, "vertical event uses y"]
 assert_ui_transition2 of [_drag_knob, k1263, {"x": 999, "y": 100}, {"value": 0}, "knob event clamps negative result"]
 assert_ui_transition2 of [_drag_scrollbar, b1263, {"x": 30, "y": 999}, {"value": 0.125}, "horizontal scrollbar event uses x"]
@@ -5336,6 +5338,54 @@ assert_eq of [str of (_fill_1714 of [_render_vslider, vh1714]), str of [16, 28, 
 st1714 is slider of ["st1714", 0, 0, 6, 0, 100, 50, null]
 th1714 is _thumb_1714 of [_render_slider, st1714]
 assert_true of [th1714[0] >= 10 and th1714[0] + th1714[2] <= 16, "#1714 a 6px slider draws its thumb inside the track"]
+
+# ---- Pressing the drawn thumb leaves the value where it is ----
+# A press maps over the thumb's travel, the track less its own 10px, as the
+# thumb is drawn (#2698 review). Mapping over the whole track read a press on
+# the centre of an 80px slider's thumb at the minimum (x 15) as 5 / 80 = 6.25
+# and at the maximum (x 85) as 75 / 80 = 93.75.
+# On a 90px track the travel is 80px, so the thumb at 0, 25, 50, 75 and 100
+# is drawn on a whole pixel and a press on its centre maps back exactly.
+saved_drag_1714 is {"w": _ui.drag_widget, "ox": _ui.drag_ox, "oy": _ui.drag_oy}
+define _press_1714(press_fn, widget, x, y) as:
+    widget._ax is 10
+    widget._ay is 20
+    press_fn of [widget, widget, x, y, {"type": "mousedown", "x": x, "y": y, "button": 1}]
+    widget.dragging is false
+    return widget.value
+define _press_thumb_1714(render_fn, press_fn, widget) as:
+    local t is _thumb_1714 of [render_fn, widget]
+    return _press_1714 of [press_fn, widget, t[0] + t[2] / 2, t[1] + t[3] / 2]
+for v1714 in [0, 25, 50, 75, 100]:
+    ph1714 is slider of ["ph1714", 0, 0, 90, 0, 100, v1714, null]
+    assert_eq of [_press_thumb_1714 of [_render_slider, _mousedown_slider, ph1714], v1714, f"#1714 pressing the centre of a 90px slider's thumb at {v1714} leaves the value {v1714}"]
+    pv1714 is vslider of ["pv1714", 0, 0, 90, 0, 100, v1714, null]
+    assert_eq of [_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pv1714], v1714, f"#1714 pressing the centre of a 90px vertical slider's thumb at {v1714} leaves the value {v1714}"]
+# The renderer places the thumb on a whole pixel, so where the travel times
+# the fraction is not whole the drawn centre is up to a pixel short of it and
+# a press there lands within one pixel's share of the range: on the 80px
+# track (travel 70) the thumb at 25 is drawn at 17px, not 17.5, and a press
+# on its centre reads 100 * 17 / 70 = 24.29.
+for v1714 in [0, 25, 50, 75, 100]:
+    pn1714 is slider of ["pn1714", 0, 0, 80, 0, 100, v1714, null]
+    d1714 is abs of ((_press_thumb_1714 of [_render_slider, _mousedown_slider, pn1714]) - v1714)
+    assert_true of [d1714 < 100 / 70, f"#1714 pressing the centre of an 80px slider's thumb at {v1714} moves the value by less than one pixel's share (moved {d1714})"]
+    pm1714 is vslider of ["pm1714", 0, 0, 80, 0, 100, v1714, null]
+    d1714 is abs of ((_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pm1714]) - v1714)
+    assert_true of [d1714 < 100 / 70, f"#1714 pressing the centre of an 80px vertical slider's thumb at {v1714} moves the value by less than one pixel's share (moved {d1714})"]
+# The track's ends still reach the minimum and the maximum: the slider's
+# first and last pixel columns, the vertical slider's last and first rows.
+pe1714 is slider of ["pe1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_slider, pe1714, 10, 31], 0, "#1714 pressing a slider track's left end sets the minimum"]
+pe1714 is slider of ["pe1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_slider, pe1714, 99, 31], 100, "#1714 pressing a slider track's right end sets the maximum"]
+pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 109], 0, "#1714 pressing a vertical slider track's bottom end sets the minimum"]
+pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 20], 100, "#1714 pressing a vertical slider track's top end sets the maximum"]
+_ui.drag_widget is saved_drag_1714.w
+_ui.drag_ox is saved_drag_1714.ox
+_ui.drag_oy is saved_drag_1714.oy
 
 # ---- Trailing spaces draw no ink: the ink is what is centred ----
 # "Play  " is 72px with its two trailing spaces and 48px without them; it
