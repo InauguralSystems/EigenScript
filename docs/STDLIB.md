@@ -912,8 +912,10 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   `Settings Panel` shows `Settings...`, although its last ink column is the
   widget's last.
   Centred text (a button label, a gauge, a bar's value and
-  label) centres the ink it draws: the drawn string less its trailing
-  whitespace. Where not even `...` fits, no text is drawn, so a narrow
+  label) centres the string it draws, less the trailing spaces that draw
+  no ink (under a TTF font, the no-break and other Unicode spaces too),
+  but a trailing tab the string keeps is drawn (the bitmap font draws it
+  as `?`), so it is centred with the rest. Where not even `...` fits, no text is drawn, so a narrow
   spinbox never shows `120` as `12`. Editable text (`text_input`, an
   `editable_label` being edited, an open `combobox`'s filter) and
   `code_view` lines are the exception: their caret and span colours are
@@ -2331,7 +2333,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_focus_ring(x, y, w, h, rad)` | Internal: paint four two-pixel strips outside the focused widget bounds. |
 | `_draw_hover_shade(widget, ax, ay, w, h, radius)` | Internal: overlay the enabled widget's pressed or hover theme shade without replacing its fill. |
 | `_draw_rbox(x, y, w, h, rad, bg, border)` | Internal: draw an optional border and inset fill using the supplied corner radius. |
-| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, ending in `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
+| `_text_clipped_display(text, w, scale)` | Internal: the string `_draw_text_clipped` draws for text in `w`: `_text_fit_draw`'s string when the text fits without its trailing whitespace, else `_text_ellipsize`'s, or null when that is empty because not even `...` fits (#1714). |
+| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width, the string `_text_clipped_display` returns: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, ending in `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
+| `_text_centre_width(text, w, scale)` | Internal: the width text centred in `w` is placed by: the advance of the string `_text_clipped_display` returns, less its trailing characters that draw no ink (0 when it draws nothing). Under the bitmap font, which draws every other whitespace byte as `?`, that is trailing spaces; under any other font, the trailing run of `_blank_space` members. A tab draws ink under the bitmap font and every TTF font measured, and is counted (#2698 review). |
+| `_blank_space` | Internal: the Unicode space separators (category Zs, less U+1680) that draw no ink under a TTF font, measured with `gfx_read`; `_text_centre_width` leaves a trailing run of them out under any font but the bitmap one (#2698 review). |
 | `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for text placed by character position (editable fields and `code_view` lines): fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to its longest measured byte prefix with no ellipsis, and nothing is drawn when no byte fits (#1714). |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
@@ -2358,7 +2363,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_register_widget(type_name, opts)` | Internal: install a widget type's rendering, event and container options in the registry. |
 | `_remove_tween(widget, field)` | Internal: remove an active tween for one widget id and field while retaining other fields. |
 | `_render_button(widget, ax, ay)` | Internal: draw themed or custom fill, enabled feedback and the label through `_draw_button_label`. |
-| `_draw_button_label(widget, ax, ay, tc)` | Internal: ellipsize the label to the button width less 4px and centre the ink drawn (the drawn string's width without trailing whitespace, `_text_fit_width`), not the whole label; a button too narrow for `...` draws no label (#1714). |
+| `_draw_button_label(widget, ax, ay, tc)` | Internal: ellipsize the label to the button width less 4px and centre the string drawn, less its trailing spaces (`_text_centre_width`), not the whole label; a button too narrow for `...` draws no label (#1714). |
 | `_render_checkbox(widget, ax, ay)` | Internal: draw selected check strokes or an empty box, label and hover feedback; a label whose ink runs past the widget's edge (`_text_edge_room`) ends in an ellipsis (#1714). |
 | `_render_dnd()` | Internal: paint the active drag label beside the current pointer with translucent background. |
 | `_render_toasts()` | Internal: paint active messages at the window's right edge, fading near expiry. |

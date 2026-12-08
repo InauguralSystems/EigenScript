@@ -111,19 +111,20 @@ define _render_button(widget, ax, ay) as:
     _draw_button_label of [widget, ax, ay, tc]
 
 # A button's label, centred (#1714): a label wider than the button ends
-# in an ellipsis (_text_ellipsize), and it is the ink actually drawn that
-# is centred: the drawn string's width without its trailing whitespace
-# (_text_fit_width), which draws no ink. Centring the whole label, or a
-# width that counts trailing spaces, put the ink's start left of the
-# button, where the clip cropped its first glyph. A button too narrow for
-# even "..." draws no label.
+# in an ellipsis (_text_ellipsize), and it is the string actually drawn
+# that is centred, less the trailing characters that draw no ink
+# (_text_centre_width). Centring the whole label, or a width that counts
+# trailing spaces, put the ink's start left of the button, where the clip
+# cropped its first glyph; a width that left out trailing tabs, which the
+# bitmap font draws, put its end right of the button (#2698 review). A
+# button too narrow for even "..." draws no label.
 define _draw_button_label(widget, ax, ay, tc) as:
     local fs is _theme.font_scale
     local avail is widget.w - 4
     local shown is _text_ellipsize of [widget.label, avail, fs]
     if shown == "":
         return null
-    local tw is _text_fit_width of [shown, fs]
+    local tw is _text_centre_width of [shown, avail, fs]
     local th is text_height of fs
     local tx is ax + floor of ((widget.w - tw) / 2)
     local ty is ay + floor of ((widget.h - th) / 2)

@@ -7,7 +7,9 @@
 # lane's default font discovery; and the bitmap font, forced by an
 # unreadable EIGS_GFX_FONT (pinned R...). A pass that
 # cannot open a renderer is a capability skip, or a FAIL where the lane owns
-# renderer coverage (#1609, gfx_renderer_required).
+# renderer coverage (#1609, gfx_renderer_required). A skip counts only when
+# rc_ok accepts the run: a SKIP: line beside a crash or a hard sanitizer
+# report is a FAIL.
 DF_DEJAVU=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 DF_PROBE_FILE=$(mktemp /tmp/eigs_df_probe_XXXXXX.eigs)
 echo 'print of (gfx_text_width of ["m", 1])' > "$DF_PROBE_FILE"
@@ -25,13 +27,17 @@ if ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
         else
             DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
         fi
-        if rc_ok "$DF_RC" "$DF_OUT" && grep -qxF "Tests: 12 | Pass: 12 | Fail: 0" <<< "$DF_OUT" \
+        # rc_ok decides once per pass: it tallies a leak-only report each time
+        # it is asked. Both the pass and the skip need it, so a crash or a
+        # hard sanitizer report beside a SKIP: line is a FAIL (#2698 review).
+        if rc_ok "$DF_RC" "$DF_OUT"; then DF_CLEAN=1; else DF_CLEAN=0; fi
+        if [ "$DF_CLEAN" = 1 ] && grep -qxF "Tests: 12 | Pass: 12 | Fail: 0" <<< "$DF_OUT" \
            && grep -qxF "All tests passed." <<< "$DF_OUT"; then
             TOTAL=$((TOTAL + 1))
             PASS=$((PASS + 1))
             echo "  PASS: $DF_FONT font: the Random label is whole or ends in ..., and the Swing thumb is whole inside its track"
             grep -E '^(font:|Random button label (drawn|pin):|Swing thumb at)' <<< "$DF_OUT" | sed 's/^/      /'
-        elif grep -q "^SKIP:" <<< "$DF_OUT"; then
+        elif [ "$DF_CLEAN" = 1 ] && grep -q "^SKIP:" <<< "$DF_OUT"; then
             df_skip_line=$(grep "^SKIP:" <<< "$DF_OUT" | head -1)
             if gfx_renderer_required; then
                 TOTAL=$((TOTAL + 1))
@@ -43,7 +49,20 @@ if ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
         else
             TOTAL=$((TOTAL + 1))
             FAIL=$((FAIL + 1))
-            echo "  FAIL: $DF_FONT font: drums_demo label/thumb render-decode (rc=$DF_RC)"
+            # Name what the transcript shows. lsan_classify_name does not
+            # tally, so asking it here leaves rc_ok's one count alone.
+            if [ "$(lsan_classify_name "$DF_OUT")" = hard ]; then
+                df_why="the driver printed a sanitizer report"
+            elif [ "$DF_RC" = 124 ]; then
+                df_why="the driver timed out"
+            elif [ "$DF_RC" = 125 ]; then
+                df_why="gfx_headless_run could not start the driver"
+            elif [ "$DF_RC" -gt 128 ]; then
+                df_why="the driver died on signal $((DF_RC - 128))"
+            else
+                df_why="drums_demo label/thumb render-decode"
+            fi
+            echo "  FAIL: $DF_FONT font: $df_why (rc=$DF_RC)"
             printf '%s\n' "$DF_OUT" | sed 's/^/      /'
         fi
     done
@@ -54,5 +73,5 @@ elif gfx_renderer_required; then
 else
     section_skip "binary built without EIGENSCRIPT_EXT_GFX"
 fi
-unset DF_PROBE_OUT DF_FONT DF_OUT DF_RC df_skip_line DF_DEJAVU
+unset DF_PROBE_OUT DF_FONT DF_OUT DF_RC DF_CLEAN df_skip_line df_why DF_DEJAVU
 echo ""

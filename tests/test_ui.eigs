@@ -5423,6 +5423,49 @@ assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29,
 # Volume (36px at scale 1) draws Vo... (30px) at 25 - 15 = 10.
 ga1714 is gauge of ["ga1714", 0, 0, 30, 0, 1000, 100, "Volume"]
 assert_eq of [str of (_texts_1714 of [_render_gauge, ga1714]), str of ([[10, 40, "Vo...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a gauge too narrow for its value draws none, and its label ends in an ellipsis"]
+# Centred text is placed by the string drawn, less its trailing spaces
+# (#2698 review). The bitmap font draws a tab as "?", so a tab the string
+# keeps is centred with it: a button 80px at x 10 has 76px for its label,
+# and Play followed by two tabs (72px) is drawn whole from 10 + 4 = 14.
+# Centred on Play alone (48px) it was drawn from 26 and its last glyph
+# crossed the button's edge at x 90.
+bw1714 is button of ["bw1714", 0, 0, 80, 24, "Play\t\t", null]
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[14, 25, "Play\t\t", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a button label's trailing tabs, drawn, are centred with it and end inside the button"]
+bw1714.label is "Play\t"
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[20, 25, "Play\t", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a button label's trailing tab, drawn, is centred with it"]
+# Controls: trailing spaces draw no ink and are not centred; three tabs
+# (84px) do not fit 76px, so the run is not drawn and Play is centred.
+bw1714.label is "Play  "
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play  ", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a button label's trailing spaces are not centred"]
+bw1714.label is "Play\t\t\t"
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 trailing tabs that do not fit are not drawn, and the label is centred without them"]
+# A toggle button draws its label through the same helper: an 80px one
+# labelled Play and two tabs draws it whole from 14 as well.
+tw2698 is toggle_button of ["tw2698", 0, 0, 80, 24, "Play\t\t", null]
+assert_eq of [str of (_texts_1714 of [_render_toggle_button, tw2698]), str of ([[14, 25, "Play\t\t", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a toggle button label's trailing tabs, drawn, are centred with it and end inside the button"]
+# A no-break space (2 bytes, 24px here) after Play is 72px and fits 76px.
+# The bitmap font draws its bytes as "??", so it is centred with the
+# label, from 14; centred on Play alone it was drawn from 26 and crossed
+# the button's edge. Under other metrics (6px a byte, W, M and @ 9px:
+# not the bitmap font's) it draws no ink, so Play is centred, from 26.
+nbsp2698 is (chr of 194) + (chr of 160)
+bw1714.label is "Play" + nbsp2698
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[14, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under the bitmap font a trailing no-break space, drawn as ?, is centred with the label"]
+_proportional_metrics is 1
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under other metrics a trailing no-break space, which draws no ink, is not centred"]
+_proportional_metrics is 0
+# gauge 30px at x 10, centre 25: Load and a tab (30px at scale 1) fits
+# the width and is drawn from 25 - 15 = 10, ending at the edge, x 40.
+# Centred on Load alone (24px) it was drawn from 13 and crossed it.
+gt1714 is gauge of ["gt1714", 0, 0, 30, 0, 1000, 100, "Load\t"]
+assert_eq of [str of (_texts_1714 of [_render_gauge, gt1714]), str of ([[10, 40, "Load\t", td1714[0], td1714[1], td1714[2], 1]]), "#2698 a gauge label's trailing tab, drawn, is centred with it and ends inside the gauge"]
+# bar 1 of bc1714 (28px at x 50) has 53px centred room: Sept and three
+# tabs (42px) fit and are drawn from 50 + floor((28 - 42) / 2) = 43.
+# Centred on Sept alone (24px) it was drawn from 52, its ink ending at
+# x 93, past the widget's edge at 90.
+bc1714.labels is ["", "Sept\t\t\t"]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [43, 68, "Sept\t\t\t", td1714[0], td1714[1], td1714[2], 1]]), "#2698 a bar chart label's trailing tabs, drawn, are centred with it and end inside the chart"]
+bc1714.labels is ["January", "September"]
 # code_view 12px with line numbers, scrolled so line 10 is the first in
 # view (line 9 ends at the view's top edge): each number has the room to
 # the view's inner edge, 12 - 5 = 7px. 10, 11 and 12 (12px each) do not
@@ -5613,6 +5656,23 @@ assert_eq of [_text_edge_room of [96, null, 117, "Do", 2], 23, "#1714 with no sl
 assert_eq of [_text_centred_room of [28, 40, 12, "September", 1], 55, "#1714 centred room with the right side nearer: 2 * 12 + 1, plus the trail on each half"]
 assert_eq of [_text_centred_room of [28, 40, 12, "Sept", 1], 53, "#1714 centred room measures no trail for text that fits without it"]
 assert_eq of [_text_centred_room of [28, 8, 44, "January", 1], 44, "#1714 centred room with the left side nearer is twice its room"]
+assert_eq of [_text_clipped_display of ["Play\t\t", 76, 2], "Play\t\t", "#2698 the clipped display keeps trailing tabs that fit"]
+assert_eq of [_text_clipped_display of ["Play\t\t\t", 76, 2], "Play", "#2698 the clipped display drops a trailing tab run that does not fit"]
+assert_eq of [_text_clipped_display of ["abcdef", 24, 1], "a...", "#2698 the clipped display ellipsizes text that does not fit"]
+assert_eq of [_text_clipped_display of ["abcd", 12, 1], null, "#2698 the clipped display is null when not even the ellipsis fits"]
+assert_eq of [_text_centre_width of ["Play\t\t", 76, 2], 72, "#2698 the centre width counts trailing tabs the display keeps"]
+assert_eq of [_text_centre_width of ["Play  ", 76, 2], 48, "#2698 the centre width leaves out trailing spaces"]
+assert_eq of [_text_centre_width of ["Play\t\t\t", 76, 2], 48, "#2698 the centre width leaves out a tab run the display drops"]
+assert_eq of [_text_centre_width of ["abcdef", 24, 1], 24, "#2698 the centre width of text that does not fit is its ellipsized string's"]
+assert_eq of [_text_centre_width of ["abcd", 12, 1], 0, "#2698 the centre width of text that draws nothing is 0"]
+assert_eq of [_text_centre_width of ["Play" + nbsp2698, 76, 1], 36, "#2698 under the bitmap font the centre width counts a trailing no-break space"]
+_proportional_metrics is 1
+ideo2698 is (chr of 227) + (chr of 128) + (chr of 128)
+ogham2698 is (chr of 225) + (chr of 154) + (chr of 128)
+assert_eq of [_text_centre_width of ["Play" + nbsp2698 + ideo2698 + "  ", 76, 1], 24, "#2698 under other metrics the centre width leaves out a trailing run of spaces, no-break and ideographic spaces"]
+assert_eq of [_text_centre_width of ["Play" + ogham2698, 76, 1], 42, "#2698 under other metrics the centre width counts U+1680, which draws a mark"]
+assert_eq of [_text_centre_width of ["Play\t" + nbsp2698, 76, 1], 30, "#2698 under other metrics the centre width counts a tab before a trailing no-break space"]
+_proportional_metrics is 0
 
 _gfx_rec is saved_rec_1714
 set_theme of saved_theme_1714

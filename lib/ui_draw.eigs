@@ -259,21 +259,62 @@ define _draw_rbox(x, y, w, h, rad, bg, border) as:
         else:
             gfx_rrect of [x, y, w, h, rad, bg[0], bg[1], bg[2]]
 
+# The string _draw_text_clipped draws for text in w, or null when not even
+# "..." fits and it draws nothing. Fit by MEASURED width (proportional
+# under TTF, len*6*scale in bitmap mode). Text that fits without its
+# trailing whitespace is drawn whole (_text_fit_draw), so a value is
+# never cut by what follows it. Text that does not fit ends in an
+# ellipsis (_text_ellipsize, #1714): a label cut at the edge read
+# "Rando", a cut nothing marked.
+define _text_clipped_display(text, w, scale) as:
+    if (_text_fit_width of [text, scale]) <= w:
+        return _text_fit_draw of [text, w, scale]
+    local cut is _text_ellipsize of [text, w, scale]
+    if cut == "":
+        return null
+    return cut
+
 define _draw_text_clipped(x, y, w, text, color, scale) as:
-    # Fit by MEASURED width (proportional under TTF, len*6*scale in
-    # bitmap mode). Text that fits without its trailing whitespace is
-    # drawn whole (_text_fit_draw), so a value is never cut by what
-    # follows it. Text that does not fit ends in an ellipsis
-    # (_text_ellipsize, #1714): a label cut at the edge read "Rando", a
-    # cut nothing marked. When not even "..." fits, nothing is drawn.
-    local display is text
-    if (_text_fit_width of [display, scale]) <= w:
-        display is _text_fit_draw of [display, w, scale]
-    else:
-        display is _text_ellipsize of [display, w, scale]
-        if display == "":
-            return null
+    local display is _text_clipped_display of [text, w, scale]
+    if display == null:
+        return null
     gfx_text of [x, y, display, color[0], color[1], color[2], scale]
+
+# The Unicode space separators that draw no ink under a TTF font: every
+# White_Space member in category Zs except U+1680, which draws a mark.
+# Measured with gfx_read under DejaVu Sans and Liberation Sans, the
+# runtime's first two font candidates, and five other installed fonts
+# (#2698 review). The bitmap font draws each of them but U+0020 as "?".
+_blank_space is [32, 160, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8239, 8287, 12288]
+
+# The width text centred in w is placed by: the advance of the string
+# _draw_text_clipped draws for it in w, less the trailing characters of
+# that string that draw no ink. A space draws none, so a padded label
+# centres on its words. Under any font but the bitmap one, the Unicode
+# space separators (_blank_space) draw none either and are left out too.
+# The bitmap font draws any other whitespace byte as "?", and every TTF
+# font measured draws ink for a tab, so those are counted: centring on
+# the width without them moved the string right by half their width, and
+# the clip cropped its last glyph (#2698 review: "Play\t\t" on an 80px
+# button at scale 2). The bitmap font is told by its glyph scan
+# (_text_ink_trail). A TTF font whose metrics match the bitmap font's is
+# taken for it: its label ending in such a space is placed left of
+# centre by half that space's advance, never cropped.
+define _text_centre_width(text, w, scale) as:
+    local drawn is _text_clipped_display of [text, w, scale]
+    if drawn == null:
+        return 0
+    local end is len of drawn
+    if (_text_ink_trail of scale) > 0:
+        loop while end > 0 and (substr of [drawn, end - 1, 1]) == " ":
+            end is end - 1
+    else:
+        loop while end > 0:
+            local lc is _text_last_char of [drawn, end]
+            if not (list_contains of [_blank_space, lc[1]]):
+                break
+            end is lc[0]
+    return text_width of [(substr of [drawn, 0, end]), scale]
 
 # The unmarked cut (#1714): text wider than w is cut to its longest byte
 # prefix that fits, with no ellipsis. Only for text whose characters must
