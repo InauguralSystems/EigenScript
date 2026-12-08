@@ -3462,13 +3462,16 @@ rm -f "$GA_PROBE_FILE"
 
 echo "[133] Gfx Argument-Type Guards"
 if ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
-    golden_begin --by-variant
+    # One transcript for both hosted variants: the program uses no HTTP
+    # builtin, and release and server print the same bytes in every state.
+    golden_begin
     GA_PIXEL_N=0; GA_AUDIO_STRICT=0; GA_ALL=
     for GA_MODE in plain default strict; do
         case "$GA_MODE" in plain) GA_ENV=(EIGS_STRICT=0) ;; default) GA_ENV=(-u EIGS_STRICT) ;; strict) GA_ENV=(EIGS_STRICT=1) ;; esac
         suite_program_run test_gfx_argtypes.eigs gfx_headless_run 30 env "${GA_ENV[@]}" SDL_AUDIODRIVER=dummy ./eigenscript ../tests/test_gfx_argtypes.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; GA_RC=$?
-        # These two declared capability bits choose one of four data files;
-        # all markers and counts remain byte-exact in the transcript.
+        # Two declared capability bits, or a failed SDL load, choose the
+        # golden pair: tests/golden/133.{gfx10,gfx11,gfx-nosdl}. All markers
+        # and counts remain byte-exact in the transcript.
         GA_BITS=00
         if grep -qxF 'pixel-proof: 1' "$GOLDEN_STEP_OUT"; then GA_BITS=10; GA_PIXEL_N=$((GA_PIXEL_N + 1)); fi
         if grep -qxF 'audio-device: 1' "$GOLDEN_STEP_OUT"; then

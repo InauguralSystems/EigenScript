@@ -473,7 +473,7 @@ $f.stderr" ]; then
     section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, or it closed two)"
     else
         case "$f" in
-            "$key"|"$key".release|"$key".server|"$key".release.gfx[01][01]|"$key".server.gfx[01][01]|"$key".release.gfx-nosdl|"$key".server.gfx-nosdl) key=$f ;;
+            "$key"|"$key".release|"$key".server|"$key".gfx[01][01]|"$key".release.gfx[01][01]|"$key".server.gfx[01][01]|"$key".gfx-nosdl|"$key".release.gfx-nosdl|"$key".server.gfx-nosdl) key=$f ;;
             "$key".release.avail-*|"$key".server.avail-*)
                 case "${f#*.avail-}" in
                     ''|*[!A-Za-z0-9_-]*) why="$why

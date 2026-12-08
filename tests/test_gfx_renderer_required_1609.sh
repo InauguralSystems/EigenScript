@@ -34,8 +34,13 @@
 # keep the old skip or NOTE: that run shows the switch, not the plant, is what
 # turns the section red). [133] records many rows, so its red case is a
 # differential against that last run: the switch adds exactly one row, the
-# FAIL, and every other row keeps its verdict. Two static cases read ci.yml: the owner suite steps
-# carry the switch, and a copy with one owner's switch removed is caught.
+# FAIL, and every other row keeps its verdict. [133] also runs a fourth way,
+# with SDL loaded and its audio device refused (SDL_AUDIO_DEVICE_NAME names a
+# device the dummy driver does not have), which is the gfx10 expectation. Its
+# runs together must compare every tests/golden/133.* file: a golden that no
+# case compares fails here, so none is kept on trust. Two static cases read
+# ci.yml: the owner suite steps carry the switch, and a copy with one owner's
+# switch removed is caught.
 #
 # Usage: bash tests/test_gfx_renderer_required_1609.sh --selftest
 # (tools/selftests.txt). Host requirement: Linux (the plant is an ELF loader
@@ -193,14 +198,24 @@ n=0 fail=0
 ok()  { n=$((n + 1)); echo "  PASS: $1"; }
 bad() { n=$((n + 1)); fail=$((fail + 1)); echo "  FAIL: $1"; printf '%s\n' "${2:-}" | tail -25 | sed 's/^/      /'; }
 
-# run_block LABEL REQUIRE(1|"") HIDE(1|"") -> the block's output in $OUT
+# run_block LABEL REQUIRE(1|"") HIDE(1|"") [NAME=VALUE...] -> the block's
+# output in $OUT; any NAME=VALUE is added to the block's environment.
 run_block() {
     local label=$1 req=$2 hide=$3 tdir="$ROOT/tests" envs=(env -u EIGS_REQUIRE_GFX_RENDERER)
+    shift 3
     [ "$label" = 137 ] && tdir="$W/t137"
     [ -n "$req" ] && envs+=(EIGS_REQUIRE_GFX_RENDERER=1)
     [ -n "$hide" ] && envs+=("LD_LIBRARY_PATH=$HIDE")
+    envs+=("$@")
     OUT=$(cd "$ROOT/src" && "${envs[@]}" \
           "$BASH_BIN" "$W/harness.sh" "$ROOT/tests" "$tdir" "$W/block$label.sh" "$W" "$label" 2>&1)
+    [ "$label" = 133 ] && compared133
+    return 0
+}
+# compared133: the golden files this [133] run matched, added to $W/compared133.
+compared133() {
+    awk 'index($0, "  PASS: [133] stdout matches tests/golden/") == 1 || index($0, "  PASS: [133] stderr matches tests/golden/") == 1 {
+             sub(/^.* matches tests[/]golden[/]/, ""); print }' <<< "$OUT" >> "$W/compared133"
 }
 counts() { sed -n 's/^COUNTS //p' <<< "$OUT"; }
 has()   { grep -q -- "$1" <<< "$OUT"; }
@@ -232,8 +247,8 @@ green_ok() {
     local c total
     c=$(counts); total=${c#total=}; total=${total%% *}
     [ -n "$total" ] && [ "$total" -gt 2 ] && [ "$c" = "total=$total pass=$total fail=0 skipped=0" ] \
-        && has "^  PASS: \[133\] stdout matches tests/golden/133\.[a-z]*\.$1\.stdout$" \
-        && has "^  PASS: \[133\] stderr matches tests/golden/133\.[a-z]*\.$1\.stderr$"
+        && has "^  PASS: \[133\] stdout matches tests/golden/133\.$1\.stdout$" \
+        && has "^  PASS: \[133\] stderr matches tests/golden/133\.$1\.stderr$"
 }
 run_block 133 "" 1
 NOREQ_OUT=$OUT NOREQ_COUNTS=$(counts)
@@ -257,6 +272,21 @@ if green_ok gfx-nosdl && has 'NOTE: dummy SDL unavailable' \
    && ! has 'pixel proof ran on a real SDL renderer'; then
     ok "[133] not required, SDL hidden: still green on the gfx-nosdl goldens, with its no-renderer NOTE"
 else bad "[133] not required, SDL hidden: want every row passing on the gfx-nosdl goldens + the NOTE" "$OUT"; fi
+# SDL loads and draws, but its dummy audio driver has no device of this name,
+# so audio_open answers 0 with no diagnostic (src/ext_gfx.c): a host whose SDL
+# renders and opens no audio device.
+run_block 133 "" "" SDL_AUDIO_DEVICE_NAME=eigs-1298-no-such-device
+if green_ok gfx10 && has '^  PASS: the pixel proof ran on a real SDL renderer in all three passes' \
+   && has 'NOTE: no audio device' && ! has 'NOTE: dummy SDL unavailable'; then
+    ok "[133] not required, audio device refused: green on the gfx10 goldens, with its no-audio NOTE"
+else bad "[133] not required, audio device refused: want every row passing on the gfx10 goldens + the pixel proof + the no-audio NOTE" "$OUT"; fi
+# Every golden file of [133] was compared by one of the runs above.
+declared=$(cd "$ROOT/tests/golden" && for f in 133.*; do [ -f "$f" ] && echo "$f"; done | LC_ALL=C sort)
+compared=$(LC_ALL=C sort -u "$W/compared133")
+if [ -n "$declared" ] && [ "$declared" = "$compared" ]; then
+    ok "[133]: each of its $(wc -l <<< "$declared" | tr -d ' ') golden files was compared by a case"
+else bad "[133]: its golden files and the files the cases compared differ (< golden only, > compared only)" \
+         "$(diff <(printf '%s\n' "$declared") <(printf '%s\n' "$compared") | grep '^[<>]')"; fi
 
 # [137]
 run_block 137 1 1
@@ -284,7 +314,7 @@ case "$res" in
     *) bad "ci.yml plant: the asan shards' switch removed is NOT caught" "$res" ;;
 esac
 
-[ "$n" -eq 11 ] || { echo "renderer-required selftest: ran $n cases, want 11"; exit 1; }
+[ "$n" -eq 13 ] || { echo "renderer-required selftest: ran $n cases, want 13"; exit 1; }
 echo "PLAN: $n"
 echo "renderer-required selftest: $((n - fail)) of $n passed"
 [ "$fail" -eq 0 ]

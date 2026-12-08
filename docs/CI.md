@@ -515,7 +515,9 @@ keys its files `<key>.release` or `<key>.server`.
 Availability-dependent output adds a declared suffix: `.gfx00` through
 `.gfx11` for the renderer/audio bits, `.gfx-nosdl` where the runtime
 cannot load libSDL2 at all and says so on stderr, or `.avail-<token>` for
-an HTTP child's optional tools. These select separate expectations; they do not
+an HTTP child's optional tools. A suffix needs no variant when the output is the
+same on both: `[133]`'s files are `133.gfx10`, `133.gfx11` and `133.gfx-nosdl`.
+These select separate expectations; they do not
 normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
 without counting matching transcript streams as passing test coverage.
 Evidence records no assertion, so `--bless` refuses it: when an evidence
@@ -648,7 +650,10 @@ from its argument and fallback checks.
 `tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.txt`
 row) hides libSDL2 behind empty files on `LD_LIBRARY_PATH` and requires each
 section to go red with the switch, green with SDL restored, and unchanged
-without the switch. That row needs a Linux host whose SDL2 opens a dummy
+without the switch. It also runs `[133]` with SDL loaded and its audio device
+refused (`SDL_AUDIO_DEVICE_NAME` names a device the dummy driver lacks), which
+no lane does, and fails unless its runs together compared every
+`tests/golden/133.*` file. That row needs a Linux host whose SDL2 opens a dummy
 window, and stops with an instrument error anywhere else rather than passing.
 The PR self-test job has SDL2 from the dev image; the nightly self-test job,
 on a bare runner, installs `libsdl2-2.0-0` for it.

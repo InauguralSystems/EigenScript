@@ -34,6 +34,9 @@
 #          normal comparison must accept <key>.<variant>.gfx-nosdl.
 #   [zzgg] a gfx availability value that contradicts itself (no libSDL2
 #          beside a pixel proof): bless must refuse it.
+#   [zzgh] a gfx availability key on a transcript that is not keyed by
+#          hosted variant (its output is the same on both): bless and normal
+#          comparison must accept <key>.gfx10, as [133] uses.
 # Three cases use the real [42a] instead of a plant: one failed check planted
 # in one of its children, and one check of test_report_reserved.sh that
 # silently does not run, must each make --bless 42a refuse; and every
@@ -246,6 +249,16 @@ check "no renderer plant exit status" "$ZZGF_RC" "0"
 golden_end
 echo ""
 FRAG
+cat > "$T/tests/sections/zzgh-golden-gfx-plain.sh" <<'FRAG'
+echo "[zzgh] golden plant with a gfx availability and no hosted variant (#1298)"
+golden_begin
+golden_gfx_key 10
+echo "renderer without audio plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGH_RC=$?
+golden_add "renderer without audio plant"
+check "renderer without audio plant exit status" "$ZZGH_RC" "0"
+golden_end
+echo ""
+FRAG
 cat > "$T/tests/sections/zzgg-golden-bad-gfx.sh" <<'FRAG'
 echo "[zzgg] golden plant with a contradictory gfx availability (#1298)"
 golden_begin --by-variant
@@ -357,6 +370,18 @@ if [ "$rc" -eq 0 ] && [ -f "$G/zzgf.$variant.gfx-nosdl.stdout" ] && [ -f "$G/zzg
     ok "a no-libSDL2 transcript is blessed and compared as zzgf.$variant.gfx-nosdl.{stdout,stderr}"
 else
     bad "the no-libSDL2 transcript (bless rc=$rc, run rc=$rc2, variant=$variant)" "$out
+$out2"
+fi
+
+# A section whose output is the same on both hosted variants keys its gfx
+# availability without a variant ([133] does).
+out=$(runner --bless zzgh); rc=$?
+out2=$(EIGS_SUITE_SECTIONS=zzgh runner); rc2=$?
+if [ "$rc" -eq 0 ] && [ -f "$G/zzgh.gfx10.stdout" ] && [ -f "$G/zzgh.gfx10.stderr" ] && [ ! -e "$G/zzgh.$variant.gfx10.stdout" ] \
+   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzgh] stdout matches tests/golden/zzgh.gfx10.stdout" <<< "$out2"; then
+    ok "a gfx transcript with no hosted variant is blessed and compared as zzgh.gfx10.{stdout,stderr}"
+else
+    bad "the gfx transcript with no hosted variant (bless rc=$rc, run rc=$rc2)" "$out
 $out2"
 fi
 
