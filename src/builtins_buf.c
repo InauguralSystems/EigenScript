@@ -945,10 +945,10 @@ Value* builtin_buf_to_pcm16le(Value *arg) {
  * starting at index `channel` into a NEW buffer (frame-interleaved
  * channel split; wavio addresses sample (i, c) at i*nch + c). count
  * defaults to the full available tail when it is omitted. Pure copy — no
- * arithmetic. #2467: a count that is given is a number, like every other
- * optional trailing argument (sandbox_run's limits, read_bytes_buf's cap,
- * hex's width); an explicit null used to be read as "omitted" and copied
- * the whole tail. */
+ * arithmetic. #2467: a count that is given must be a number, as
+ * sandbox_run's limits, read_bytes_buf's cap and hex's width must; an
+ * explicit null used to be read as "omitted" and copied the whole
+ * tail. */
 Value* builtin_buf_deinterleave(Value *arg) {
     STRICT_LIST_MAX(arg, 4, "buf_deinterleave");
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {

@@ -29,6 +29,15 @@ define message_of_call(f, args) as:
 assert_eq of [kind_of_call of [buf_deinterleave, [b4, 0, 2, null]], "type_mismatch", "buf_deinterleave null count raises type_mismatch"]
 assert_eq of [message_of_call of [buf_deinterleave, [b4, 0, 2, null]], "buf_deinterleave: count must be a number", "buf_deinterleave null count message names the builtin"]
 assert_eq of [kind_of_call of [buf_deinterleave, [b4, 1, 2, null]], "type_mismatch", "buf_deinterleave null count raises on channel 1"]
+# Channels past 1, so a null count that is refused only for channel 0 or 1
+# still turns these red. The last row's channel is past the buffer's end,
+# where the available tail is empty.
+b6 is buf_from_list of ([1, 2, 3, 4, 5, 6])
+assert_eq of [kind_of_call of [buf_deinterleave, [b6, 2, 3, null]], "type_mismatch", "buf_deinterleave null count raises on channel 2"]
+assert_eq of [kind_of_call of [buf_deinterleave, [b6, 3, 4, null]], "type_mismatch", "buf_deinterleave null count raises on channel 3"]
+assert_eq of [kind_of_call of [buf_deinterleave, [b6, 7, 8, null]], "type_mismatch", "buf_deinterleave null count raises when the channel is past the end"]
+assert_eq of [buf_len of (buf_deinterleave of [b6, 2, 3]), 2, "omitted count copies the tail of channel 2"]
+assert_eq of [buf_len of (buf_deinterleave of [b6, 7, 8]), 0, "omitted count past the end copies nothing"]
 
 # Omitting the count still defaults to the full available tail.
 assert_eq of [buf_len of (buf_deinterleave of [b4, 0, 2]), 2, "omitted count copies the tail of channel 0"]
