@@ -1,17 +1,19 @@
 # Regression for #2600: a non-finite subscript is refused with kind `value`,
 # and the message names the subscript the way the language prints it (`nan`,
 # `inf`, `-inf`). The boxed paths used to say "got 0". Every read path
-# (xs[v], s[v], b[v]) and store path (xs[v] is x, b[v] is x, with an int and a
-# float value) runs at module scope, in a function body and in a function the
-# JIT compiles, and inside sandbox_run, whose first-error latch used to keep a
-# different, secondary message.
+# (xs[v], s[v], b[v]) and store path (xs[v] is x with an int, a string and a
+# float value; b[v] is x with an int and a float value) runs at module scope,
+# in a function body and in a function the JIT compiles, and inside
+# sandbox_run, whose first-error latch used to keep a different, secondary
+# message.
 load_file of "lib/test.eigs"
 
-# Bit patterns, not arithmetic, so an arithmetic trap mode cannot intervene.
-# The second NaN has its sign bit set; `print of` spells both NaNs `nan`.
-# k = 0..3 are the builtin's results, which reach the subscript as boxed
-# numbers; k = 4..7 are produced by runtime division and overflow, which
-# reach it as immediate slots. So both subscript paths are exercised.
+# k = 0..3 come from bit patterns (f64_from_bits: a NaN, a NaN with its sign
+# bit set, inf, -inf) and reach the subscript as boxed numbers. k = 4..7 come
+# from runtime division and overflow and reach it as immediate slots, so both
+# subscript paths are exercised. Producing k = 4..7 is arithmetic, which
+# EIGS_STRICT=1 traps before any assertion runs, so section [18g2] runs this
+# file with EIGS_STRICT=0. `print of` spells both NaNs `nan`.
 define boxed(k) as:
     if k == 0:
         return f64_from_bits of 9221120237041090560
@@ -77,6 +79,12 @@ for k in range of 8:
     assert_eq of [got, want of k, "module xs[v] is 9.5, v=" + names[k]]
     got is "no error"
     try:
+        xs[v] is "s"
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module xs[v] is \"s\", v=" + names[k]]
+    got is "no error"
+    try:
         b[v] is 4
     catch e:
         got is e.kind + ": " + e.message
@@ -128,6 +136,12 @@ define in_function(k) as:
     assert_eq of [got, want of k, "function xs[v] is 9.5, v=" + names[k]]
     got is "no error"
     try:
+        lxs[lv] is "s"
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function xs[v] is \"s\", v=" + names[k]]
+    got is "no error"
+    try:
         lb[lv] is 4
     catch e:
         got is e.kind + ": " + e.message
@@ -155,6 +169,9 @@ define hot_list_put_int(c, i) as:
 define hot_list_put_float(c, i) as:
     c[i] is 9.5
     return c
+define hot_list_put_str(c, i) as:
+    c[i] is "s"
+    return c
 define hot_buf_put_int(c, i) as:
     c[i] is 4
     return c
@@ -163,6 +180,7 @@ define hot_buf_put_float(c, i) as:
     return c
 
 hl is [1, 2, 3]
+hls is [1, 2, 3]
 hs is "abc"
 hb is buffer of 4
 for w in range of 2000:
@@ -171,6 +189,7 @@ for w in range of 2000:
     hot_buf_get of [hb, w % 3]
     hot_list_put_int of [hl, w % 3]
     hot_list_put_float of [hl, w % 3]
+    hot_list_put_str of [hls, w % 3]
     hot_buf_put_int of [hb, w % 3]
     hot_buf_put_float of [hb, w % 3]
 
@@ -206,6 +225,12 @@ for k in range of 8:
     catch e:
         got is e.kind + ": " + e.message
     assert_eq of [got, want of k, "hot xs[v] is 9.5, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_list_put_str of [hls, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot xs[v] is \"s\", v=" + names[k]]
     got is "no error"
     try:
         hot_buf_put_int of [hb, v]
