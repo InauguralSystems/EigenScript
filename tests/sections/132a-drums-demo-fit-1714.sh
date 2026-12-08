@@ -1,0 +1,52 @@
+# [132a] #1714: examples/drums_demo.eigs, run unchanged under the real SDL
+# renderer (dummy video driver), decoded by gfx_read. The Random button's
+# label pixels must be those of the whole label or a prefix of it ending in
+# "...", and the Swing slider's thumb must be whole and inside its track at
+# the minimum and the maximum. Two passes: the lane's default font discovery
+# (DejaVu Sans under SDL2_ttf where both are installed, as in the dev image)
+# and the bitmap font, forced by an unreadable EIGS_GFX_FONT. A pass that
+# cannot open a renderer is a capability skip, or a FAIL where the lane owns
+# renderer coverage (#1609, gfx_renderer_required).
+DF_PROBE_FILE=$(mktemp /tmp/eigs_df_probe_XXXXXX.eigs)
+echo 'print of (gfx_text_width of ["m", 1])' > "$DF_PROBE_FILE"
+DF_PROBE_OUT=$(./eigenscript "$DF_PROBE_FILE" 2>&1)
+rm -f "$DF_PROBE_FILE"
+echo "[132a] drums_demo on real pixels: button label ellipsis, whole slider thumb (#1714)"
+if ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
+    for DF_FONT in default bitmap; do
+        if [ "$DF_FONT" = bitmap ]; then
+            DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT=/nonexistent-font-1714.ttf ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
+        else
+            DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
+        fi
+        if rc_ok "$DF_RC" "$DF_OUT" && grep -qxF "Tests: 11 | Pass: 11 | Fail: 0" <<< "$DF_OUT" \
+           && grep -qxF "All tests passed." <<< "$DF_OUT"; then
+            TOTAL=$((TOTAL + 1))
+            PASS=$((PASS + 1))
+            echo "  PASS: $DF_FONT font: the Random label is whole or ends in ..., and the Swing thumb is whole inside its track"
+            grep -E '^(font:|Random button label drawn:|Swing thumb at)' <<< "$DF_OUT" | sed 's/^/      /'
+        elif grep -q "^SKIP:" <<< "$DF_OUT"; then
+            df_skip_line=$(grep "^SKIP:" <<< "$DF_OUT" | head -1)
+            if gfx_renderer_required; then
+                TOTAL=$((TOTAL + 1))
+                FAIL=$((FAIL + 1))
+                echo "  FAIL: [132a] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the $DF_FONT-font pass skipped ($df_skip_line): $(gfx_open_reason "$DF_OUT")"
+            else
+                section_skip "$DF_FONT font: $df_skip_line"
+            fi
+        else
+            TOTAL=$((TOTAL + 1))
+            FAIL=$((FAIL + 1))
+            echo "  FAIL: $DF_FONT font: drums_demo label/thumb render-decode (rc=$DF_RC)"
+            printf '%s\n' "$DF_OUT" | sed 's/^/      /'
+        fi
+    done
+elif gfx_renderer_required; then
+    TOTAL=$((TOTAL + 1))
+    FAIL=$((FAIL + 1))
+    echo "  FAIL: [132a] needs a real SDL renderer here (EIGS_REQUIRE_GFX_RENDERER=$EIGS_REQUIRE_GFX_RENDERER), but the binary was built without EIGENSCRIPT_EXT_GFX"
+else
+    section_skip "binary built without EIGENSCRIPT_EXT_GFX"
+fi
+unset DF_PROBE_OUT DF_FONT DF_OUT DF_RC df_skip_line
+echo ""

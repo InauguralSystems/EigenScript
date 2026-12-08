@@ -68,6 +68,23 @@ define scrollbar(id, x, y, length, vertical, on_change) as:
 
 # ---- Render functions ----
 
+# The fraction a slider draws (#1714): its value's place in [min, max],
+# held to [0, 1] so a value set outside the range draws the thumb at the
+# nearer end of the track instead of past it.
+define _slider_draw_frac(frac) as:
+    if frac < 0:
+        return 0
+    if frac > 1:
+        return 1
+    return frac
+
+# A slider thumb's length along its track: 10px, or the whole track when
+# the track is shorter than that, so the thumb never leaves it (#1714).
+define _slider_thumb_len(track_len) as:
+    if track_len < 10:
+        return max of [track_len, 0]
+    return 10
+
 define _render_slider(widget, ax, ay) as:
     track_y is ay + floor of (widget.h / 2) - 2
     # Track background
@@ -78,12 +95,16 @@ define _render_slider(widget, ax, ay) as:
         frac is (widget.value - widget.min_val) / range_val
     else:
         frac is 0
+    frac is _slider_draw_frac of frac
     fill_w is floor of (frac * (widget.w - 8))
     if fill_w > 0:
         gfx_rrect of [ax, track_y, fill_w, 4, 2, _theme.slider_fill[0], _theme.slider_fill[1], _theme.slider_fill[2]]
-    # Thumb
-    thumb_x is ax + fill_w - 5
-    gfx_rrect of [thumb_x, ay + 2, 10, widget.h - 4, 3, _theme.slider_thumb[0], _theme.slider_thumb[1], _theme.slider_thumb[2]]
+    # Thumb: it travels the track minus its own width, so at the minimum
+    # and the maximum it is drawn whole, inside the track (#1714). The
+    # fill's end always lies under it.
+    thumb_w is _slider_thumb_len of widget.w
+    thumb_x is ax + floor of (frac * (widget.w - thumb_w))
+    gfx_rrect of [thumb_x, ay + 2, thumb_w, widget.h - 4, 3, _theme.slider_thumb[0], _theme.slider_thumb[1], _theme.slider_thumb[2]]
 
 define _render_vslider(widget, ax, ay) as:
     track_x is ax + floor of (widget.w / 2) - 2
@@ -93,13 +114,16 @@ define _render_vslider(widget, ax, ay) as:
         frac is (widget.value - widget.min_val) / range_val
     else:
         frac is 0
+    frac is _slider_draw_frac of frac
     # Fill from bottom up
     fill_h is floor of (frac * (widget.h - 8))
     if fill_h > 0:
         gfx_rrect of [track_x, ay + widget.h - fill_h, 4, fill_h, 2, _theme.slider_fill[0], _theme.slider_fill[1], _theme.slider_fill[2]]
-    # Thumb
-    thumb_y is ay + widget.h - fill_h - 5
-    gfx_rrect of [ax + 2, thumb_y, widget.w - 4, 10, 3, _theme.slider_thumb[0], _theme.slider_thumb[1], _theme.slider_thumb[2]]
+    # Thumb: whole and inside the track at both ends, as the horizontal
+    # slider's (#1714).
+    thumb_h is _slider_thumb_len of widget.h
+    thumb_y is ay + widget.h - thumb_h - floor of (frac * (widget.h - thumb_h))
+    gfx_rrect of [ax + 2, thumb_y, widget.w - 4, thumb_h, 3, _theme.slider_thumb[0], _theme.slider_thumb[1], _theme.slider_thumb[2]]
 
 define _render_knob(widget, ax, ay) as:
     # Draw knob as a filled circle with a pointer line

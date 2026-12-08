@@ -1020,7 +1020,9 @@ define _render_code_view(widget, ax, ay) as:
                             local sw is text_width of [seg, 1]
                             if sx < ax + widget.w - 4 and sx + sw > ax:
                                 gfx_rect of [sx, ly - 1, sw, line_h - 1, bgc[0], bgc[1], bgc[2]]
-            _draw_text_clipped of [tx, ly, tmaxw, lines[li], _theme.text_color, 1]
+            # Unmarked cut: the span foregrounds below overdraw this text
+            # by position; horizontal overflow here is #2668's (#1714).
+            _draw_text_cut of [tx, ly, tmaxw, lines[li], _theme.text_color, 1]
             # #838 span foregrounds — recolor glyphs over the base text
             # (monospace, so the overdraw is position-exact)
             if sps != null:
@@ -1039,7 +1041,7 @@ define _render_code_view(widget, ax, ay) as:
                             local seg is substr of [lines[li], a0 - ls, a1 - a0]
                             local sx is tx + (text_width of [pre, 1])
                             local sxw is text_width of [pre, 1]
-                            _draw_text_clipped of [sx, ly, tmaxw - sxw, seg, fgc, 1]
+                            _draw_text_cut of [sx, ly, tmaxw - sxw, seg, fgc, 1]
     ui_clip_pop of null
     # Border
     gfx_rrect of [ax, ay, widget.w, 1, 0, 35, 35, 45]

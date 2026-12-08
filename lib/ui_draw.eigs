@@ -186,11 +186,28 @@ define _draw_rbox(x, y, w, h, rad, bg, border) as:
             gfx_rrect of [x, y, w, h, rad, bg[0], bg[1], bg[2]]
 
 define _draw_text_clipped(x, y, w, text, color, scale) as:
-    # Truncate by MEASURED width (proportional under TTF, len*6*scale in
-    # bitmap mode — where this reduces to the old floor(w / (6*scale))
-    # character clip). Widget text is short; the shrink loop is fine.
-    # Text that fits without its trailing whitespace is drawn whole
-    # (_text_fit_draw), so a value is never cut by what follows it.
+    # Fit by MEASURED width (proportional under TTF, len*6*scale in
+    # bitmap mode). Text that fits without its trailing whitespace is
+    # drawn whole (_text_fit_draw), so a value is never cut by what
+    # follows it. Text that does not fit ends in an ellipsis
+    # (_text_ellipsize, #1714): a label cut at the edge read "Rando", a
+    # cut nothing marked. When not even "..." fits, nothing is drawn.
+    local display is text
+    if (_text_fit_width of [display, scale]) <= w:
+        display is _text_fit_draw of [display, w, scale]
+    else:
+        display is _text_ellipsize of [display, w, scale]
+        if display == "":
+            return null
+    gfx_text of [x, y, display, color[0], color[1], color[2], scale]
+
+# The unmarked cut (#1714): text wider than w is cut to its longest byte
+# prefix that fits, with no ellipsis. Only for text whose characters must
+# stay where they are drawn: an editable field, whose caret is placed by
+# character index, and code_view lines, whose span colours overdraw the
+# base text by position (their horizontal overflow is #2668). Every other
+# widget draws its text through _draw_text_clipped.
+define _draw_text_cut(x, y, w, text, color, scale) as:
     local display is text
     if (_text_fit_width of [display, scale]) <= w:
         display is _text_fit_draw of [display, w, scale]

@@ -7,6 +7,7 @@ export EIGS_TEST_DIR="$TESTS_DIR"
 . "$TESTS_DIR/suite_program_env.sh" || exit 1
 
 expected='test_audio.eigs
+test_drums_demo_fit_gfx.eigs
 test_gfx_argtypes.eigs
 test_gfx_text.eigs
 test_line_after_return.eigs

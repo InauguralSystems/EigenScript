@@ -108,12 +108,24 @@ define _render_button(widget, ax, ay) as:
     # theme-colored case already swapped bg above, so it skips this.
     if custom == 1:
         _draw_hover_shade of [widget, ax, ay, widget.w, widget.h, _theme.radius_sm]
-    # Center text in button
-    tw is text_width of [widget.label, _theme.font_scale]
-    th is text_height of _theme.font_scale
-    tx is ax + floor of ((widget.w - tw) / 2)
-    ty is ay + floor of ((widget.h - th) / 2)
-    _draw_text_clipped of [tx, ty, widget.w - 4, widget.label, tc, _theme.font_scale]
+    _draw_button_label of [widget, ax, ay, tc]
+
+# A button's label, centred (#1714): a label wider than the button ends
+# in an ellipsis (_text_ellipsize), and it is the string actually drawn
+# that is centred. Centring the whole label put a cut one's start left of
+# the button, where the clip cropped its first glyph. A button too narrow
+# for even "..." draws no label.
+define _draw_button_label(widget, ax, ay, tc) as:
+    local fs is _theme.font_scale
+    local avail is widget.w - 4
+    local shown is _text_ellipsize of [widget.label, avail, fs]
+    if shown == "":
+        return null
+    local tw is text_width of [shown, fs]
+    local th is text_height of fs
+    local tx is ax + floor of ((widget.w - tw) / 2)
+    local ty is ay + floor of ((widget.h - th) / 2)
+    _draw_text_clipped of [tx, ty, avail, shown, tc, fs]
 
 define _render_toggle_button(widget, ax, ay) as:
     if widget.value:
@@ -126,11 +138,7 @@ define _render_toggle_button(widget, ax, ay) as:
     tc is _theme.btn_text
     if widget.value:
         tc is [255, 255, 255]
-    tw is text_width of [widget.label, _theme.font_scale]
-    th is text_height of _theme.font_scale
-    tx is ax + floor of ((widget.w - tw) / 2)
-    ty is ay + floor of ((widget.h - th) / 2)
-    _draw_text_clipped of [tx, ty, widget.w - 4, widget.label, tc, _theme.font_scale]
+    _draw_button_label of [widget, ax, ay, tc]
 
 define _render_checkbox(widget, ax, ay) as:
     # Box

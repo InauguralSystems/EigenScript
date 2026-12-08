@@ -86,7 +86,9 @@ define _render_text_input(widget, ax, ay) as:
         sel_w is (se - ss) * _theme.char_w
         sbg is _theme.selection_bg
         gfx_rect of [sel_x, ay + 3, sel_w, widget.h - 6, sbg[0], sbg[1], sbg[2], 100]
-    _draw_text_clipped of [ax + 6, ay + 5, widget.w - 12, widget.text, _theme.text_color, _theme.font_scale]
+    # An editable field: its caret is placed by character index, so the
+    # text keeps an unmarked cut rather than an ellipsis (#1714).
+    _draw_text_cut of [ax + 6, ay + 5, widget.w - 12, widget.text, _theme.text_color, _theme.font_scale]
     # Blinking cursor
     if widget.focused and ((gfx_ticks of null) % 1000) < 530:
         cursor_x is ax + 6 + widget.cursor * _theme.char_w
@@ -100,7 +102,7 @@ define _render_editable_label(widget, ax, ay) as:
         if ew < 60:
             ew is 60
         _draw_rbox of [ax, ay - 2, ew, widget.h + 4, _theme.radius_sm, _theme.dropdown_bg, _theme.accent]
-        _draw_text_clipped of [ax + 4, ay, ew - 8, widget.text, _theme.text_color, widget.scale]
+        _draw_text_cut of [ax + 4, ay, ew - 8, widget.text, _theme.text_color, widget.scale]
         if ((gfx_ticks of null) % 1000) < 530:
             cursor_x is ax + 4 + widget.cursor * (6 * widget.scale)
             gfx_line of [cursor_x, ay, cursor_x, ay + widget.h, _theme.accent[0], _theme.accent[1], _theme.accent[2]]
@@ -148,7 +150,12 @@ define _render_combobox(widget, ax, ay) as:
         disp_text is widget.items[widget.selected]
     else:
         disp_text is widget.filter_text
-    _draw_text_clipped of [ax + 6, ay + 5, widget.w - 24, disp_text, _theme.text_color, _theme.font_scale]
+    # Open, the box is an editable filter with a caret (an unmarked cut);
+    # closed, it shows the selected item like any label (#1714).
+    if widget.open:
+        _draw_text_cut of [ax + 6, ay + 5, widget.w - 24, disp_text, _theme.text_color, _theme.font_scale]
+    else:
+        _draw_text_clipped of [ax + 6, ay + 5, widget.w - 24, disp_text, _theme.text_color, _theme.font_scale]
     # Arrow
     arrow_x is ax + widget.w - 16
     arrow_y is ay + 8

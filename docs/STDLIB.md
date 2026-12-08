@@ -888,6 +888,22 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   the column edge instead of drawing over the neighbouring chrome. To
   size deliberately rather than discover truncation in a screenshot,
   measure first with `text_width`.
+- **One-line widget text ends in `...` when it does not fit (#1714).**
+  A `button` or `toggle_button` label, a list, tree or table cell, a table
+  header, a menu or dropdown entry, a closed `combobox`, a `spinbox` value
+  and status-bar text keep one line: text wider than the widget's text area
+  ends in an ellipsis under the same rule as a label's last line, and a
+  button centres the string it draws. Where not even `...` fits, no text is
+  drawn, so a narrow spinbox never shows `120` as `12`. Editable text
+  (`text_input`, an `editable_label` being edited, an open `combobox`'s
+  filter) and `code_view` lines are the exception: their caret and span
+  colours are placed by character position, so they keep an unmarked cut.
+  To see the whole label, size the widget from `text_width`.
+- **Slider thumbs stay inside the track.** A `slider` or `vslider` thumb
+  travels the track less its own 10px, so at the minimum and the maximum it
+  is drawn whole inside the widget (#1714); a value set outside
+  `min_val`..`max_val` draws the thumb at the nearer end. The fill and the
+  drag mapping are unchanged.
 - **`grid.owns_cells`** (default true) decides who owns the pattern. Leave it
   true and the widget flips `cells[r][c]` itself, then calls `on_cell`. Set
   it false and mouse/keyboard report `(row, col)` without touching `cells` —
@@ -1984,10 +2000,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `editable_label(id, x, y, text, on_commit)` | Create a nonediting label sized from text metrics; retains commit callback and scale. |
 | `spinbox(id, x, y, w, min_val, max_val, value, step, on_change)` | Create a 24px stepped numeric control carrying min/max/value and change callback. |
 | `combobox(id, x, y, w, items, on_change)` | Create a closed, unselected filter control; filtered rows initially match supplied items. |
-| `_render_text_input(widget, ax, ay)` | Internal: paint input frame, clipped text, selection and focused blinking caret at supplied absolute origin. |
+| `_render_text_input(widget, ax, ay)` | Internal: paint input frame, text cut without an ellipsis by `_draw_text_cut`, selection and focused blinking caret at supplied absolute origin. |
 | `_render_editable_label(widget, ax, ay)` | Internal: paint plain supplied label colors, or editing frame/text/caret when editing. |
 | `_render_spinbox(widget, ax, ay)` | Internal: paint numeric text and distinct minus/plus controls using hover state. |
-| `_render_combobox(widget, ax, ay)` | Internal: cache absolute origin and paint box, current filter/selection and arrow; popup uses separate pass. |
+| `_render_combobox(widget, ax, ay)` | Internal: cache absolute origin and paint box, current filter/selection and arrow; closed, the selection ends in an ellipsis when it does not fit, open, the edited filter keeps the unmarked cut (#1714); popup uses separate pass. |
 | `_combobox_popup_rect(widget)` | Internal: return absolute popup rectangle below box with 24px rows capped at 200px height. |
 | `_render_combobox_popup(widget)` | Internal: paint open cached-origin popup frame and filtered rows; closed/empty/unplaced popup emits nothing. |
 | `_hit_test_combobox(widget, ax, ay, mx, my)` | Internal: return the widget only within its closed box; popup is excluded from in-tree hit bounds. |
@@ -2085,8 +2101,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `vslider(id, x, y, h, min_val, max_val, value, on_change)` | Create a vertical 16px-wide slider; drag maps the top to the maximum. |
 | `knob(id, x, y, size, min_val, max_val, value, on_change)` | Create a square rotary control with captured drag-origin fields initially zero. |
 | `scrollbar(id, x, y, length, vertical, on_change)` | Create a horizontal or vertical 12px track with normalized value zero and 0.2 thumb proportion. |
-| `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and thumb at the supplied absolute origin. |
-| `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom. |
+| `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width, so it is whole inside the track at the minimum and the maximum (#1714). |
+| `_slider_draw_frac(frac)` | Internal: hold the fraction a slider draws to 0 through 1, so a value outside the range draws at the nearer end (#1714). |
+| `_slider_thumb_len(track_len)` | Internal: a slider thumb's length along its track: 10px, or the track's own length when shorter, and never negative (#1714). |
+| `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that stays whole inside the track at both ends (#1714). |
 | `_render_knob(widget, ax, ay)` | Internal: draw knob disk and angle indicator derived from its normalized value. |
 | `_render_scrollbar(widget, ax, ay)` | Internal: draw oriented track and minimum-sized proportional thumb, highlighting hover or drag. |
 | `_mousedown_slider(hit, root, mx, my, ev)` | Internal: enabled press captures horizontal origin, starts dragging and applies mouse x. |
@@ -2290,7 +2308,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_focus_ring(x, y, w, h, rad)` | Internal: paint four two-pixel strips outside the focused widget bounds. |
 | `_draw_hover_shade(widget, ax, ay, w, h, radius)` | Internal: overlay the enabled widget's pressed or hover theme shade without replacing its fill. |
 | `_draw_rbox(x, y, w, h, rad, bg, border)` | Internal: draw an optional border and inset fill using the supplied corner radius. |
-| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: truncate text to measured available width before emitting the text primitive; text that fits without its trailing whitespace is drawn whole through `_text_fit_draw` instead. |
+| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, ending in `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
+| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for text placed by character position (editable fields and `code_view` lines): fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to its longest measured byte prefix with no ellipsis, and nothing is drawn when no byte fits (#1714). |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
 | `_text_last_char(text, end)` | Internal: the start offset and code point of the whole UTF-8 character that ends at byte offset `end`; `[end - 1, -1]` when those bytes are not one well-formed character (a lone or extra continuation byte, a truncated sequence, an overlong form) (#1683). |
@@ -2311,12 +2330,13 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_match_hotkey(ev)` | Internal: invoke the first registered callback matching the event key and exact modifiers. |
 | `_register_widget(type_name, opts)` | Internal: install a widget type's rendering, event and container options in the registry. |
 | `_remove_tween(widget, field)` | Internal: remove an active tween for one widget id and field while retaining other fields. |
-| `_render_button(widget, ax, ay)` | Internal: draw themed or custom fill, enabled feedback and centered measured button text. |
+| `_render_button(widget, ax, ay)` | Internal: draw themed or custom fill, enabled feedback and the label through `_draw_button_label`. |
+| `_draw_button_label(widget, ax, ay, tc)` | Internal: ellipsize the label to the button width less 4px and centre the string drawn, not the whole label; a button too narrow for `...` draws no label (#1714). |
 | `_render_checkbox(widget, ax, ay)` | Internal: draw selected check strokes or an empty box, label and hover feedback. |
 | `_render_dnd()` | Internal: paint the active drag label beside the current pointer with translucent background. |
 | `_render_toasts()` | Internal: paint active messages at the window's right edge, fading near expiry. |
 | `_render_toggle(widget, ax, ay)` | Internal: paint the pill background and position its thumb according to the current value. |
-| `_render_toggle_button(widget, ax, ay)` | Internal: draw the active or inactive button palette and centered label. |
+| `_render_toggle_button(widget, ax, ay)` | Internal: draw the active or inactive button palette and the label through `_draw_button_label`. |
 | `_render_tooltip()` | Internal: paint a delayed tooltip near its pointer, clamped to window bounds. |
 | `_scroll_panels(widget, dx, dy)` | Internal: route scroll deltas to registered handlers or recurse through nested containers. |
 | `_sync_focus_to(widget)` | Internal: set the focused widget and locate its index in the current focus list. |
