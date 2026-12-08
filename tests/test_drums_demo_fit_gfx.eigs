@@ -19,7 +19,9 @@
 # drawn alone by the same gfx_text path, in the same colours: the whole
 # label, or a nonempty prefix of it followed by "...". "Rando" (a cut with
 # no mark) and a label whose first glyph the button's clip crops match
-# neither. The matcher is checked to reject "Rando" on every run.
+# neither. The matcher is checked to reject "Rando" on every run. Which
+# string is drawn is pinned for the bitmap font (R...) and for DejaVu Sans
+# (Rand...); another font is not pinned, and the run prints that.
 # Thumb: the pixels in the theme's thumb colour must form the whole 10px
 # thumb, inside the track, at the slider's minimum and at its maximum.
 
@@ -142,6 +144,27 @@ define _check_1714(root, on_key, on_tick) as:
     local shown is _match_1714 of [got[0], rb.label, fg, bg, scale]
     print of f"Random button label drawn: {shown}"
     assert_true of [shown != null, "#1714 the Random button's label pixels are the whole label or a prefix of it ending in ... (not a cut like Rando)"]
+    # The string is pinned per font. The bitmap font is recognised by its
+    # metrics, as lib/ui recognises it: every printable glyph 6 * scale wide
+    # and a 7 * scale line. Random is 72px there and the label area 56px:
+    # R... (48px) fits and Ra... (60px) does not. DejaVu Sans is named by the
+    # runner (EIGS_1714_FONT=dejavu) when it forces that font; there the
+    # label is Rand..., the string #1714's Done-when names. Any other font is
+    # not pinned, and the run says so.
+    local bitmap is (ui.text_height of scale) == 7 * scale
+    for b in range of [32, 127]:
+        if (ui.text_width of [(chr of b), scale]) != 6 * scale:
+            bitmap is false
+    local want is null
+    if bitmap:
+        want is "R..."
+    elif (env_get of "EIGS_1714_FONT") == "dejavu":
+        want is "Rand..."
+    if want == null:
+        print of "Random button label pin: none (the font is neither the bitmap font nor DejaVu Sans)"
+    else:
+        print of f"Random button label pin: {want}"
+    assert_true of [want == null or shown == want, f"#1714 the Random button draws the label pinned for this font ({want})"]
     assert_true of [got[1] >= ax + 2 and got[2] <= ax + rb.w - 3, "#1714 the Random label's ink lies inside the button, clear of its border"]
     # The matcher can tell a mark from an unmarked cut.
     _redraw_1714 of root

@@ -5578,6 +5578,16 @@ assert_eq of [str of (_texts_1714 of [_render_code_view, cn1714]), str of ([[14,
 _proportional_metrics is 2
 bc1714.labels is ["", "Webcams"]
 assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[28, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [60, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "Webcams", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose advance ends at the widget's edge is drawn whole"]
+# Under those metrics a blank column past the advance is not assumed
+# either, so text whose advance crosses the edge by 1px ends in "...": a
+# section 107px has 97px from x 20 for "Settings Panel" (98px), and a
+# checkbox 103px has 83px right of its box for "Enable" at scale 2 (84px).
+# Assuming the bitmap font's blank column here drew both whole, their last
+# advance column past the edge.
+se1714.w is 107
+assert_eq of [str of (_texts_1714 of [_render_section, se1714]), str of ([[20, 26, "Settings...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 under other metrics a section title whose advance crosses the edge by 1px ends in an ellipsis"]
+cx1714.w is 103
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "En...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 under other metrics a checkbox label whose advance crosses the edge by 1px ends in an ellipsis"]
 _proportional_metrics is 0
 
 # ---- The helpers #1714 adds ----

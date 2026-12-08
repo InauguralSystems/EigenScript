@@ -2,11 +2,13 @@
 # renderer (dummy video driver), decoded by gfx_read. The Random button's
 # label pixels must be those of the whole label or a prefix of it ending in
 # "...", and the Swing slider's thumb must be whole and inside its track at
-# the minimum and the maximum. Two passes: the lane's default font discovery
-# (DejaVu Sans under SDL2_ttf where both are installed, as in the dev image)
-# and the bitmap font, forced by an unreadable EIGS_GFX_FONT. A pass that
+# the minimum and the maximum. Two passes: DejaVu Sans where its file is
+# installed (forced, and named to the driver so it pins Rand...), else the
+# lane's default font discovery; and the bitmap font, forced by an
+# unreadable EIGS_GFX_FONT (pinned R...). A pass that
 # cannot open a renderer is a capability skip, or a FAIL where the lane owns
 # renderer coverage (#1609, gfx_renderer_required).
+DF_DEJAVU=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 DF_PROBE_FILE=$(mktemp /tmp/eigs_df_probe_XXXXXX.eigs)
 echo 'print of (gfx_text_width of ["m", 1])' > "$DF_PROBE_FILE"
 DF_PROBE_OUT=$(./eigenscript "$DF_PROBE_FILE" 2>&1)
@@ -16,15 +18,19 @@ if ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
     for DF_FONT in default bitmap; do
         if [ "$DF_FONT" = bitmap ]; then
             DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT=/nonexistent-font-1714.ttf ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
+        elif [ -r "$DF_DEJAVU" ]; then
+            # Default discovery tries DejaVu Sans first; forcing it names
+            # the font, so the driver can pin the label it draws (Rand...).
+            DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT="$DF_DEJAVU" EIGS_1714_FONT=dejavu ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
         else
             DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
         fi
-        if rc_ok "$DF_RC" "$DF_OUT" && grep -qxF "Tests: 11 | Pass: 11 | Fail: 0" <<< "$DF_OUT" \
+        if rc_ok "$DF_RC" "$DF_OUT" && grep -qxF "Tests: 12 | Pass: 12 | Fail: 0" <<< "$DF_OUT" \
            && grep -qxF "All tests passed." <<< "$DF_OUT"; then
             TOTAL=$((TOTAL + 1))
             PASS=$((PASS + 1))
             echo "  PASS: $DF_FONT font: the Random label is whole or ends in ..., and the Swing thumb is whole inside its track"
-            grep -E '^(font:|Random button label drawn:|Swing thumb at)' <<< "$DF_OUT" | sed 's/^/      /'
+            grep -E '^(font:|Random button label (drawn|pin):|Swing thumb at)' <<< "$DF_OUT" | sed 's/^/      /'
         elif grep -q "^SKIP:" <<< "$DF_OUT"; then
             df_skip_line=$(grep "^SKIP:" <<< "$DF_OUT" | head -1)
             if gfx_renderer_required; then
@@ -48,5 +54,5 @@ elif gfx_renderer_required; then
 else
     section_skip "binary built without EIGENSCRIPT_EXT_GFX"
 fi
-unset DF_PROBE_OUT DF_FONT DF_OUT DF_RC df_skip_line
+unset DF_PROBE_OUT DF_FONT DF_OUT DF_RC df_skip_line DF_DEJAVU
 echo ""

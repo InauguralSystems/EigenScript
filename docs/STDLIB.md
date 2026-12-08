@@ -902,13 +902,15 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   are not drawn, and so does text in a table column, a status-bar section or
   a `hex_view` column that runs past it (a table's sort mark and a
   `hex_view` ASCII cell, one glyph each, are drawn only where they fit).
-  Where the room ends at the widget's edge, the text fits when its ink
-  does: under the bitmap font every glyph's advance ends in a blank column,
-  which may lie past the edge, so text whose last ink column is the
-  widget's last is drawn whole, as the widget's clip alone drew it before.
-  Under any other font the runtime reports no ink bound tighter than the
-  advance, so there text whose advance crosses the edge ends in `...` even
-  when its ink would have fitted.
+  Where the room ends at the widget's edge, the fit test allows the
+  advance one blank column past the edge under the bitmap font, whose
+  every glyph's advance ends in one (`scale` px wide). No other blank
+  column counts, a glyph's own included, and under any other font the
+  runtime reports no ink bound tighter than the advance, so none does.
+  Text whose advance crosses the edge by more ends in `...` even when its
+  ink would have fitted (#2695): under the bitmap font a 92px `section` titled
+  `Settings Panel` shows `Settings...`, although its last ink column is the
+  widget's last.
   Centred text (a button label, a gauge, a bar's value and
   label) centres the ink it draws: the drawn string less its trailing
   whitespace. Where not even `...` fits, no text is drawn, so a narrow
