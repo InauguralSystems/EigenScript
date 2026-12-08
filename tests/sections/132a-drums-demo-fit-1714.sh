@@ -9,14 +9,23 @@
 # cannot open a renderer is a capability skip, or a FAIL where the lane owns
 # renderer coverage (#1609, gfx_renderer_required). A skip counts only when
 # rc_ok accepts the run: a SKIP: line beside a crash or a hard sanitizer
-# report is a FAIL.
+# report is a FAIL. The capability probe is judged the same way: a probe that
+# crashed or printed a hard sanitizer report fails the section, and its
+# transcript is shown (#2698 review).
 DF_DEJAVU=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 DF_PROBE_FILE=$(mktemp /tmp/eigs_df_probe_XXXXXX.eigs)
-echo 'print of (gfx_text_width of ["m", 1])' > "$DF_PROBE_FILE"
-DF_PROBE_OUT=$(./eigenscript "$DF_PROBE_FILE" 2>&1)
+# A build without ext_gfx has no gfx_text_width. The probe catches that, so a
+# clean probe exits 0 with or without it, and rc_ok can judge its run.
+printf 'try:\n    print of (gfx_text_width of ["m", 1])\ncatch problem:\n    print of problem.message\n' > "$DF_PROBE_FILE"
+DF_PROBE_OUT=$(./eigenscript "$DF_PROBE_FILE" 2>&1); DF_PROBE_RC=$?
 rm -f "$DF_PROBE_FILE"
 echo "[132a] drums_demo on real pixels: button label ellipsis, whole slider thumb (#1714)"
-if ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
+if ! rc_ok "$DF_PROBE_RC" "$DF_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1))
+    FAIL=$((FAIL + 1))
+    echo "  FAIL: [132a] the gfx capability probe did not run cleanly (rc=$DF_PROBE_RC)"
+    printf '%s\n' "$DF_PROBE_OUT" | sed 's/^/      /'
+elif ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
     for DF_FONT in default bitmap; do
         if [ "$DF_FONT" = bitmap ]; then
             DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT=/nonexistent-font-1714.ttf ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
@@ -73,5 +82,5 @@ elif gfx_renderer_required; then
 else
     section_skip "binary built without EIGENSCRIPT_EXT_GFX"
 fi
-unset DF_PROBE_OUT DF_FONT DF_OUT DF_RC DF_CLEAN df_skip_line df_why DF_DEJAVU
+unset DF_PROBE_OUT DF_PROBE_RC DF_FONT DF_OUT DF_RC DF_CLEAN df_skip_line df_why DF_DEJAVU
 echo ""
