@@ -271,7 +271,7 @@ $ echo $?
 | `cannot apply 'OP' to T1 and T2` | Binary operator on incompatible types | `[1,2] - 5` |
 | `undefined variable 'NAME'` | Using a name that hasn't been assigned | `print of x` (never defined) |
 | `index N out of range (list length M)` | List/string/buffer index outside bounds | `items[10]` on a 3-element list |
-| `index must be an integer, got X` | Fractional index (use `floor of`) | `items[2.5]` |
+| `index must be an integer, got X` | Fractional index (use `floor of`), or a non-finite one, which `X` names as `print of` spells it: `nan`, `inf`, `-inf` | `items[2.5]` |
 | `'for' requires a list, got T` | For loop over non-list value | `for i in 42:` |
 | `cannot call T (not a function)` | Using `of` with a non-function | `5 of 10` |
 | `cannot negate T` | Unary minus on non-number | `-"hello"` |
