@@ -49,9 +49,12 @@ start both workers before the slower worker becomes eligible to print.
 Standard output and standard error are written live too. `print`, `write`
 and `eprint` (#1636) are side effects, not recorded values: the tape holds no
 stdout or stderr records, and replay runs each call again with the values the
-tape serves. On one thread the lines therefore come out in program order in
-capture and replay alike, whether the two streams go to separate files or to
-one (`> log 2>&1`). Lines written by different threads are ordered only by
+tape serves. On one thread `print` and `eprint` lines therefore come out in
+program order in capture and replay alike, whether the two streams go to
+separate files or to one (`> log 2>&1`): each call is flushed. `write` text is
+not: it stays buffered until the next `print` or `flush of null`, so in a
+merged log an `eprint` after an unflushed `write` comes out first, live and in
+replay alike. Lines written by different threads are ordered only by
 the program's own synchronization (`thread_join`, a channel, a wait as above);
 neither capture nor replay promises a total order across threads that do not
 synchronize.

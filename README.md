@@ -299,9 +299,9 @@ not a number: `true + 1` and `(x > 0) == 1` raise, so test a bool directly
 
 `print` writes a line to stdout; `eprint` writes the same line to stderr and
 returns `null`, as `print` does. It writes to the stderr the program already
-has, so `eigenscript prog.eigs > out.log 2>&1` keeps both streams' lines in
-program order, and a failed write raises `io`. The output block below is
-stdout only; the `eprint` line went to stderr.
+has, so `eigenscript prog.eigs > out.log 2>&1` keeps one thread's `print`
+and `eprint` lines in program order, and a failed write raises `io`. The
+output block below is stdout only; the `eprint` line went to stderr.
 
 ```eigenscript
 print of "result: 42"
