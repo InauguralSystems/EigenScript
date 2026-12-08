@@ -99,9 +99,9 @@ define _render_slider(widget, ax, ay) as:
     fill_w is floor of (frac * (widget.w - 8))
     if fill_w > 0:
         gfx_rrect of [ax, track_y, fill_w, 4, 2, _theme.slider_fill[0], _theme.slider_fill[1], _theme.slider_fill[2]]
-    # Thumb: it travels the track minus its own width, so at the minimum
-    # and the maximum it is drawn whole, inside the track (#1714). The
-    # fill's end always lies under it.
+    # Thumb: it travels the track minus its own width, so at every value
+    # but NaN it is drawn whole between the track's ends (#1714). The
+    # fill ends under it, or where it starts.
     thumb_w is _slider_thumb_len of widget.w
     thumb_x is ax + floor of (frac * (widget.w - thumb_w))
     gfx_rrect of [thumb_x, ay + 2, thumb_w, widget.h - 4, 3, _theme.slider_thumb[0], _theme.slider_thumb[1], _theme.slider_thumb[2]]
@@ -119,7 +119,7 @@ define _render_vslider(widget, ax, ay) as:
     fill_h is floor of (frac * (widget.h - 8))
     if fill_h > 0:
         gfx_rrect of [track_x, ay + widget.h - fill_h, 4, fill_h, 2, _theme.slider_fill[0], _theme.slider_fill[1], _theme.slider_fill[2]]
-    # Thumb: whole and inside the track at both ends, as the horizontal
+    # Thumb: whole and between the track's ends, as the horizontal
     # slider's (#1714).
     thumb_h is _slider_thumb_len of widget.h
     thumb_y is ay + widget.h - thumb_h - floor of (frac * (widget.h - thumb_h))
@@ -208,10 +208,13 @@ define _mousedown_scrollbar(hit, root, mx, my, ev) as:
 
 # The pointer maps over the thumb's travel, as the renderer draws it: the
 # thumb's centre runs from half a thumb in from one end of the track to half
-# a thumb in from the other (#1714), so pressing the drawn thumb at the
-# minimum or the maximum leaves the value where it is. The scrollbar maps
-# the same way. A track no longer than the thumb has no travel, and keeps
-# the whole-track mapping.
+# a thumb in from the other (#1714). So on a track longer than the thumb,
+# a whole number of pixels long and placed at a whole pixel, a press 5px
+# in from the drawn thumb's left or top edge at the minimum or the maximum
+# sets the value to min_val, or to min_val + (max_val - min_val), which
+# floating-point rounding can make differ from max_val. The scrollbar's
+# press maps over its own thumb's travel the same way. A slider track no
+# longer than its thumb has no travel, and keeps the whole-track mapping.
 define _update_drag(widget, mx) as:
     range_val is widget.max_val - widget.min_val
     if range_val <= 0:

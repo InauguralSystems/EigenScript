@@ -921,16 +921,19 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   `code_view` lines are the exception: their caret and span colours are
   placed by character position, so they keep an unmarked cut. To see the
   whole label, size the widget from `text_width`.
-- **Slider thumbs stay inside the track.** A `slider` or `vslider` thumb
-  travels the track less its own 10px, so at the minimum and the maximum it
-  is drawn whole inside the widget (#1714); a value set outside
-  `min_val`..`max_val` draws the thumb at the nearer end, and its fill stops
-  at the track's end instead of running past it; an in-range fill is
-  unchanged. A press or a drag maps over the same travel, so pressing the
-  centre of the drawn thumb leaves the value where it is, to within the
-  pixel the thumb is drawn on, and the track's first and last pixels set
-  the minimum and the maximum (a `vslider`'s bottom and top). A track no
-  longer than the thumb maps over its whole length.
+- **Slider thumbs stay between the track's ends.** A `slider` or `vslider`
+  thumb travels the track less its own 10px, or is as long as the track when
+  that is shorter, so at every value but NaN, which raises when drawn as it
+  did before, it is drawn whole inside the widget (#1714). A value set outside
+  `min_val`..`max_val` is drawn as the nearer end of the range, thumb and fill
+  alike; an in-range fill is drawn as before. On a track longer than the
+  thumb, a press or a drag maps over the same travel, so the track's first and
+  last pixels (a `vslider`'s bottom and top) set the value to `min_val` and to
+  `min_val + (max_val - min_val)`, which floating-point rounding can make
+  differ from `max_val`: for a range from -3.0 to 0.1 it is
+  0.10000000000000009. A track of 10px or less, whose thumb has no travel,
+  maps a press or a drag over its whole length, as before: the value follows
+  the pointer's offset along the track.
 - **`grid.owns_cells`** (default true) decides who owns the pattern. Leave it
   true and the widget flips `cells[r][c]` itself, then calls `on_cell`. Set
   it false and mouse/keyboard report `(row, col)` without touching `cells` —
@@ -2128,10 +2131,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `vslider(id, x, y, h, min_val, max_val, value, on_change)` | Create a vertical 16px-wide slider; drag maps the top to the maximum. |
 | `knob(id, x, y, size, min_val, max_val, value, on_change)` | Create a square rotary control with captured drag-origin fields initially zero. |
 | `scrollbar(id, x, y, length, vertical, on_change)` | Create a horizontal or vertical 12px track with normalized value zero and 0.2 thumb proportion. |
-| `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width, so it is whole inside the track at the minimum and the maximum; both are drawn from the fraction `_slider_draw_frac` holds to 0 through 1 (#1714). |
+| `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width, so it is whole between the track's ends; both are drawn from the fraction `_slider_draw_frac` holds to 0 through 1 (#1714). |
 | `_slider_draw_frac(frac)` | Internal: hold the fraction a slider draws to 0 through 1, so a value outside the range draws at the nearer end (#1714). |
 | `_slider_thumb_len(track_len)` | Internal: a slider thumb's length along its track: 10px, or the track's own length when shorter, and never negative (#1714). |
-| `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that stays whole inside the track at both ends; both are drawn from the fraction `_slider_draw_frac` holds to 0 through 1 (#1714). |
+| `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that stays whole between the track's ends; both are drawn from the fraction `_slider_draw_frac` holds to 0 through 1 (#1714). |
 | `_render_knob(widget, ax, ay)` | Internal: draw knob disk and angle indicator derived from its normalized value. |
 | `_render_scrollbar(widget, ax, ay)` | Internal: draw oriented track and minimum-sized proportional thumb, highlighting hover or drag. |
 | `_mousedown_slider(hit, root, mx, my, ev)` | Internal: enabled press captures horizontal origin, starts dragging and applies mouse x. |

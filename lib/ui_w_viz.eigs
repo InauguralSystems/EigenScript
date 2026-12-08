@@ -867,9 +867,10 @@ define _render_gauge(widget, ax, ay) as:
     _draw_arc of [cx, cy, r, fill_end, start_a, 3, widget.color]
     # Center text: value, and the label below. Each is centred on cx and
     # has the widget's width; wider, it ends in an ellipsis, or is not
-    # drawn, rather than being cut at both edges (a value 100 cut to a
-    # plausible 10), and the string drawn is the one centred (#1714), by
-    # _text_centre_width in the same width.
+    # drawn, rather than being cut at both edges (under the bitmap font a
+    # 30px gauge cut a column off each edge of its value 100), and the
+    # string drawn is the one centred (#1714), by _text_centre_width in the
+    # same width.
     vt is _text_ellipsize of [f"{floor of widget.value}", widget.w, _theme.font_scale]
     if vt != "":
         vw is _text_centre_width of [vt, widget.w, _theme.font_scale]
