@@ -17,7 +17,11 @@ The rows follow the decision comment on #1636 (2026-10-18):
     with the tape's values, as it re-executes print;
   - a failed stderr write raises `io` (caught: its kind; uncaught: exit 1),
     and the host's SIGPIPE disposition is left as inherited in both
-    directions: default kills the process, ignored gives the `io` error.
+    directions: default kills the process, ignored gives the `io` error;
+  - no eprint line is lost while another thread is inside a window that
+    silences parse diagnostics by pointing fd 2 elsewhere (try_parse,
+    sandbox_run's compile step, the --json parse guard), and two such
+    windows on different threads leave fd 2 open and silent afterwards.
 """
 import json
 import os
@@ -28,7 +32,7 @@ import sys
 import tempfile
 
 BIN = os.path.abspath(sys.argv[1])
-DECLARED = 16
+DECLARED = 20
 TIMEOUT = 30
 passed = failed = skipped = 0
 SAN = ('AddressSanitizer', 'LeakSanitizer', 'UndefinedBehaviorSanitizer',
@@ -242,16 +246,29 @@ with tempfile.TemporaryDirectory() as d:
         'rc=%d\nlog=%r' % (rc, merged))
 
     # 10. Failed stderr writes. fd 2 is a pipe whose reader closed before launch.
+    #     A sanitizer report would go to that closed fd 2, where nothing
+    #     reads it, and ASan/UBSan halt with exit 1 -- the status row 14
+    #     expects. So each run sends sanitizer reports to a log_path file
+    #     instead, and a row fails if any report file was written (#2306).
     def closed_pipe_stderr(prog, keep_ignored):
         reader, writer = os.pipe()
         os.close(reader)
+        san_dir = tempfile.mkdtemp(dir=d)
+        e = env()
+        for var in ('ASAN_OPTIONS', 'UBSAN_OPTIONS', 'TSAN_OPTIONS', 'LSAN_OPTIONS'):
+            prior = e.get(var, '')
+            e[var] = (prior + ':' if prior else '') + 'log_path=' + os.path.join(san_dir, 'report')
         try:
             r = subprocess.run([BIN, prog], stdout=subprocess.PIPE, stderr=writer,
-                               env=env(), timeout=TIMEOUT,
+                               env=e, timeout=TIMEOUT,
                                restore_signals=not keep_ignored)
         finally:
             os.close(writer)
-        return r.returncode, r.stdout
+        reports = ''
+        for name in sorted(os.listdir(san_dir)):
+            with open(os.path.join(san_dir, name), 'rb') as f:
+                reports += name + ':\n' + f.read().decode('utf-8', 'replace')
+        return r.returncode, r.stdout, reports
     caught = write_prog(d, 'caught.eigs',
                         'try:\n'
                         '    eprint of "lost"\n'
@@ -259,27 +276,27 @@ with tempfile.TemporaryDirectory() as d:
                         '    print of e.kind\n'
                         '    print of e.message\n'
                         'print of "after"\n')
-    rc, out = closed_pipe_stderr(caught, True)
+    rc, out, san = closed_pipe_stderr(caught, True)
     lines = out.split(b'\n')
-    row(rc == 0 and len(lines) == 4 and lines[0] == b'io'
+    row(not san and rc == 0 and len(lines) == 4 and lines[0] == b'io'
         and lines[1].startswith(b'eprint: stderr write failed: ') and len(lines[1]) > 30
         and lines[2] == b'after' and lines[3] == b'',
         'SIGPIPE ignored by the host: a failed stderr write raises a catchable `io` error naming eprint',
-        'rc=%d\nstdout=%r' % (rc, out))
+        'rc=%d\nstdout=%r\nsanitizer=%s' % (rc, out, san))
     # `type of eprint` first, so these two rows cannot pass on a build where
     # the name is undefined (that also exits 1 and also writes to fd 2).
     uncaught = write_prog(d, 'uncaught.eigs',
                           'print of (type of eprint)\n'
                           'eprint of "lost"\n'
                           'print of "unreached"\n')
-    rc, out = closed_pipe_stderr(uncaught, True)
-    row(rc == 1 and out == b'builtin\n',
-        'SIGPIPE ignored by the host: an uncaught failed eprint stops the program with exit status 1',
-        'rc=%d\nstdout=%r' % (rc, out))
-    rc, out = closed_pipe_stderr(uncaught, False)
-    row(rc == -signal.SIGPIPE and out == b'builtin\n',
+    rc, out, san = closed_pipe_stderr(uncaught, True)
+    row(not san and rc == 1 and out == b'builtin\n',
+        'SIGPIPE ignored by the host: an uncaught failed eprint stops the program with exit status 1, no sanitizer report',
+        'rc=%d\nstdout=%r\nsanitizer=%s' % (rc, out, san))
+    rc, out, san = closed_pipe_stderr(uncaught, False)
+    row(not san and rc == -signal.SIGPIPE and out == b'builtin\n',
         'SIGPIPE at the default disposition: the failed eprint delivers SIGPIPE, the runtime does not ignore it',
-        'rc=%d\nstdout=%r' % (rc, out))
+        'rc=%d\nstdout=%r\nsanitizer=%s' % (rc, out, san))
 
     # 11. Fail closed in sandbox_run: eprint is not on the sandbox allowlist.
     sbx = write_prog(d, 'sbx.eigs',
@@ -289,6 +306,65 @@ with tempfile.TemporaryDirectory() as d:
     row(rc == 0 and out == b'[false, "sandbox"]\n' and err == b'',
         'sandbox_run refuses eprint (fail-closed allowlist), writing nothing to stderr',
         'rc=%d\nstdout=%r\nstderr=%r' % (rc, out, err))
+
+    # 12. Windows that silence parse diagnostics by pointing the process's
+    #     fd 2 at a sink. A worker eprints W lines while main keeps opening
+    #     one window after another until the worker says it is done, so the
+    #     two overlap for the worker's whole run. Every line must arrive.
+    W = 50000
+    def overlap_prog(name, call):
+        return write_prog(d, name,
+                          'ch is channel of null\n'
+                          'define work(n) as:\n'
+                          '    local i is 0\n'
+                          '    loop while i < n:\n'
+                          '        eprint of f"w-{i}"\n'
+                          '        i is i + 1\n'
+                          '    send of [ch, "done"]\n'
+                          '    return n\n'
+                          'h is spawn of [work, %d]\n'
+                          'loop while (try_recv of ch) == null:\n'
+                          '    %s\n'
+                          'thread_join of h\n'
+                          'print of "done"\n' % (W, call))
+    want_err = ''.join('w-%d\n' % i for i in range(W)).encode()
+    def overlap_row(prog, what, args=()):
+        e = env()
+        r = subprocess.run([BIN] + list(args) + [prog], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, env=e, timeout=TIMEOUT)
+        got = r.stderr.count(b'\n')
+        row(r.returncode == 0 and r.stdout == b'done\n' and r.stderr == want_err,
+            what,
+            'rc=%d\nstdout=%r\nstderr lines=%d of %d\nstderr head=%r'
+            % (r.returncode, r.stdout, got, W, r.stderr[:200]))
+    overlap_row(overlap_prog('ov_tp.eigs', 'ok is try_parse of "x is ("'),
+                "no worker eprint line is lost while main runs try_parse (%d of %d lines arrive)" % (W, W))
+    overlap_row(overlap_prog('ov_sbx.eigs', 'r is sandbox_run of ["return 1"]'),
+                "no worker eprint line is lost while main runs sandbox_run's source compile (%d of %d)" % (W, W))
+    overlap_row(overlap_prog('ov_json.eigs', 'v is eval of "1"'),
+                "no worker eprint line is lost while main parses eval source under --json (%d of %d)" % (W, W),
+                ['--json'])
+
+    # 13. Two threads inside try_parse at the same time: afterwards fd 2 is
+    #     the real stderr again (a later eprint arrives) and no parse
+    #     diagnostic reached it.
+    both = write_prog(d, 'both_tp.eigs',
+                      'define tp(n) as:\n'
+                      '    local i is 0\n'
+                      '    loop while i < n:\n'
+                      '        ok is try_parse of "x is ("\n'
+                      '        i is i + 1\n'
+                      '    return n\n'
+                      'a is spawn of [tp, 20000]\n'
+                      'b is spawn of [tp, 20000]\n'
+                      'thread_join of a\n'
+                      'thread_join of b\n'
+                      'eprint of "after-join"\n'
+                      'print of "done"\n')
+    rc, out, err = run_split(both)
+    row(rc == 0 and out == b'done\n' and err == b'after-join\n',
+        'two threads in try_parse at once: fd 2 is restored afterwards and no parse diagnostic leaks',
+        'rc=%d\nstdout=%r\nstderr bytes=%d head=%r' % (rc, out, len(err), err[:300]))
 
 print('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
       % (passed, failed, skipped, DECLARED), flush=True)

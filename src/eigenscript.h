@@ -2363,11 +2363,16 @@ int vm_error_has_handler(void);        /* active VM slice has an open try */
 void vm_print_json_error(FILE *out, int column, int span);
 
 typedef struct {
-    int saved_fd;
-    FILE *sink;
+    int active;   /* this guard opened a window of the shared mute below */
 } EigsStderrSilence;
 void eigs_json_parse_silence_begin(EigsStderrSilence *guard);
 void eigs_json_parse_silence_end(EigsStderrSilence *guard);
+/* #1636: the process-wide, counted fd-2 mute that every parse-silencing
+ * window shares, and eprint's write, which reaches the real stderr while a
+ * window is open on any thread (eigenscript.c). */
+void eigs_stderr_mute_begin(void);
+void eigs_stderr_mute_end(void);
+int eigs_stderr_write_line(const char *s);
 int vm_current_line(void);             /* live source line (vm.c); 0 without a VM */
 const char *vm_current_file(void);      /* stable source identity or <native> */
 void eigs_record_first_error(int line, const char *msg);

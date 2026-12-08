@@ -116,36 +116,129 @@ void eigs_clear_error_value(void) {
 void vm_print_stack_trace(FILE *out);
 const char *vm_current_file(void);
 
+/* #1636: ONE process-wide fd-2 mute, shared by every window that silences
+ * parse/compile diagnostics while other threads may be running: try_parse,
+ * sandbox_run's source compile, and the --json parse guard below.
+ *
+ * The diagnostics are raw fprintf(stderr) calls spread across lexer, parser
+ * and compiler, so the windows mute at the file descriptor (see compiler.c's
+ * obs_gate comment for why per-site gating was rejected). fd 2 is process
+ * state, though. Each window used to save its own dup of fd 2, point fd 2 at
+ * a sink and restore its own dup, and every overlap went wrong: two windows
+ * on different threads restored each other's sink, so the later restore put
+ * the sink back for good (every later stderr line of the process lost, exit
+ * status unchanged) and the earlier one unmuted the other's diagnostics; and
+ * eprint on another thread wrote its line into the sink.
+ *
+ * So the windows are counted under one mutex. The first to open saves the
+ * real fd 2 and points fd 2 at /dev/null; the last to close restores it.
+ * eprint writes to the saved real fd while any window is open
+ * (eigs_stderr_write_line). The mutex is held only across those fd
+ * operations and eprint's write, never across a parse, so nothing a window
+ * runs can wait on it.
+ *
+ * Not covered: the runtime's own stderr writes from another thread (an error
+ * report, a warning) still land in the sink while a window is open, as they
+ * did before. The two other fd-2 swaps in the tree run only while the
+ * process is single-threaded: main.c's --json parse of the program, before
+ * any of it runs, and compiler.c's #915 eager compile, which reserves the
+ * process with eigs_process_single_thread_begin first. */
+#if !EIGENSCRIPT_FREESTANDING
+static pthread_mutex_t g_stderr_mute_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_stderr_mute_depth = 0;      /* open windows, all threads */
+static int g_stderr_mute_real_fd = -1;   /* the real fd 2 while muted */
+#endif
+
+void eigs_stderr_mute_begin(void) {
+#if !EIGENSCRIPT_FREESTANDING
+    pthread_mutex_lock(&g_stderr_mute_mu);
+    if (g_stderr_mute_depth++ == 0) {
+        fflush(stderr);
+        int real = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 0);
+        int devnull = real >= 0 ? open("/dev/null", O_WRONLY | O_CLOEXEC) : -1;
+        /* If either fails, fd 2 stays unmuted: diagnostics would show, but
+         * no restore is pending that could fail and lose stderr for good. */
+        if (devnull >= 0 && dup2(devnull, STDERR_FILENO) >= 0) {
+            g_stderr_mute_real_fd = real;
+        } else if (real >= 0) {
+            close(real);
+        }
+        if (devnull >= 0) close(devnull);
+    }
+    pthread_mutex_unlock(&g_stderr_mute_mu);
+#endif
+}
+
+void eigs_stderr_mute_end(void) {
+#if !EIGENSCRIPT_FREESTANDING
+    pthread_mutex_lock(&g_stderr_mute_mu);
+    if (g_stderr_mute_depth > 0 && --g_stderr_mute_depth == 0 &&
+        g_stderr_mute_real_fd >= 0) {
+        fflush(stderr);
+        (void)dup2(g_stderr_mute_real_fd, STDERR_FILENO);
+        close(g_stderr_mute_real_fd);
+        g_stderr_mute_real_fd = -1;
+    }
+    pthread_mutex_unlock(&g_stderr_mute_mu);
+#endif
+}
+
+#if !EIGENSCRIPT_FREESTANDING
+static int stderr_write_all(int fd, const char *p, size_t n) {
+    while (n > 0) {
+        ssize_t w = write(fd, p, n);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+    return 0;
+}
+#endif
+
+/* eprint's write (#1636): s and a newline to the process's stderr, flushed.
+ * While a mute window is open on any thread, fd 2 is that window's sink, so
+ * the line goes to the saved real fd instead. Returns 0, or -1 with errno
+ * set. */
+int eigs_stderr_write_line(const char *s) {
+    int rc;
+#if !EIGENSCRIPT_FREESTANDING
+    pthread_mutex_lock(&g_stderr_mute_mu);
+    if (g_stderr_mute_real_fd >= 0) {
+        rc = stderr_write_all(g_stderr_mute_real_fd, s, strlen(s)) < 0 ||
+             stderr_write_all(g_stderr_mute_real_fd, "\n", 1) < 0 ? -1 : 0;
+    } else {
+        rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;
+    }
+    int saved_errno = errno;
+    pthread_mutex_unlock(&g_stderr_mute_mu);
+    errno = saved_errno;
+#else
+    rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;
+#endif
+    return rc;
+}
+
 /* Parser diagnostics are legacy text writes spread across lexer/parser.  A
  * runtime parse failure is subsequently raised through the normal structured
  * error path, so hide those precursor writes for the duration of that parse.
  * This is deliberately keyed to the state-wide run mode so spawned workers
- * receive the same contract as the CLI attachment. */
+ * receive the same contract as the CLI attachment. The mute is the shared
+ * counted one above (#1636). */
 void eigs_json_parse_silence_begin(EigsStderrSilence *guard) {
-    guard->saved_fd = -1;
-    guard->sink = NULL;
+    guard->active = 0;
 #if !EIGENSCRIPT_FREESTANDING
     if (!g_json_diagnostics) return;
-    fflush(stderr);
-    guard->saved_fd = dup(STDERR_FILENO);
-    guard->sink = tmpfile();
-    if (guard->saved_fd >= 0 && guard->sink)
-        (void)dup2(fileno(guard->sink), STDERR_FILENO);
+    eigs_stderr_mute_begin();
+    guard->active = 1;
 #endif
 }
 
 void eigs_json_parse_silence_end(EigsStderrSilence *guard) {
-#if !EIGENSCRIPT_FREESTANDING
-    if (!g_json_diagnostics) return;
-    fflush(stderr);
-    if (guard->saved_fd >= 0) {
-        (void)dup2(guard->saved_fd, STDERR_FILENO);
-        close(guard->saved_fd);
-    }
-    if (guard->sink) fclose(guard->sink);
-#else
-    (void)guard;
-#endif
+    if (guard->active) eigs_stderr_mute_end();
+    guard->active = 0;
 }
 
 /* #406: kind → the string `catch` sees in the bound dict's "kind" field.
