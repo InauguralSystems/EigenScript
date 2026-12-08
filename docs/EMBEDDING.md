@@ -705,6 +705,86 @@ between minor releases.
 
 ## Threading and re-entrancy
 
+- Inside one attachment, a host function the VM called may call
+  `eigs_eval_string` again. The nested eval belongs to the evaluation that
+  called the host function and shares its stop scope (#1149).
+- One `EigsState` used from several OS threads: each thread calls
+  `eigs_thread_attach`, and the host serializes eval calls on that state (a
+  mutex around `eigs_eval_string` per state is enough). The global env and
+  module cache belong to the state and are visible to every attached thread.
+  Workers started by `spawn` follow docs/CONCURRENCY.md instead.
+- Separate `EigsState` instances have separate VM heaps and execution state.
+  A host running states concurrently must still allow for these process-wide
+  surfaces:
+  - Trace tape, sink and replay state: one per process (#739). Each record
+    and each replay take is **locked** by one process-wide tape mutex (#1142),
+    and a sink installs atomically with its header. Installing a replay tape
+    (`eigs_set_replay_tape`), `eigs_replay_advance_session` and
+    `eigs_trace_shutdown` are **shared: the host must serialize** them against
+    every state's evaluation (#1143).
+  - Observer history behind `prev`, `state_at` and the temporal queries is
+    **per-thread** (#739). The process-wide arming sets that decide which
+    names it records are **locked** (#1145).
+  - `g_trace_current_line` is **per-thread**: each attached `EigsThread` keeps
+    its own diagnostic line, which neither a worker nor another state's thread
+    overwrites (#1435). Unattached tooling uses a process-global fallback.
+  - `g_source_provider` and its userdata are one process-wide registration:
+    **shared: the host must serialize** `eigs_set_source_provider` against
+    every state's evaluation (#1152). States importing on different threads
+    can call the provider concurrently.
+  - The module-namespace table behind `M.field` reads is process-wide and
+    **locked**: writers take one leaf mutex, readers load an atomically
+    published table that removal tombstones rather than rehashes, and a
+    replaced table is retired while any thread could still be reading it
+    (#1144).
+  - `g_random_seeded` and the PRNG (one drand48 stream) behind `random`,
+    `random_int`, `random_normal`, `audio_noise` and `seed_random` are
+    **locked** (#1150). `seed_random` in one state reseeds the stream every
+    state draws from, and thread scheduling decides the order of draws.
+  - The process's SIGPIPE disposition is **shared: the host must serialize**
+    any change it makes to it. The runtime never changes it (#1151).
+  - The flag pointer that `eigs_set_abort_flag` installs is one process-wide
+    abort source (#410): **shared: the host must serialize** registration
+    against every state's evaluation. A set flag is consumed by whichever
+    evaluation polls it, in any state; it cannot target one state.
+
+### SIGPIPE
+
+SIGPIPE belongs to the host. The runtime never changes the process's SIGPIPE
+disposition, and no runtime code blocks, waits for or consumes SIGPIPE: the
+host's handler, each thread's signal mask and any pending SIGPIPE stay as the
+host left them, in every state and on every thread (#1151). The standalone
+CLI installs no handler either; it runs under the disposition it inherited.
+
+- **Socket sends** suppress SIGPIPE per call with `MSG_NOSIGNAL`. The HTTP
+  server writes every response through `eigs_send_no_sigpipe`
+  (`src/fsutil.c`, called from `src/ext_http.c`), and `net_send` makes its
+  own `send` call with the flag (`src/ext_net.c`). A send to a closed or
+  reset peer returns its error instead: `net_send` returns `-1`, and the HTTP
+  server stops writing that response. `http_fetch` and `http_post` use libcurl
+  with `CURLOPT_NOSIGNAL` set, so libcurl does not change the disposition
+  either; SIGPIPE on those connections, and on the database extension's
+  libpq connection (`src/ext_db.c`), is handled by that library.
+- **`print`** goes through stdio like any other write to stdout. When the host
+  ignores or handles SIGPIPE, a failed write raises an `io` error,
+  `print: stdout write failed: <reason>`. Under the default disposition the
+  write delivers SIGPIPE and the process ends, as a C program writing to a
+  closed pipe does.
+- **`exec_capture`** resets SIGPIPE to `SIG_DFL` in the forked child only,
+  before `execvp` (`src/builtins_host.c`), so the captured command keeps the
+  conventional broken-pipe behavior when the host ignores SIGPIPE. The parent
+  never writes to the child: it reads the child's stdout, and the child's
+  stdin is `/dev/null`.
+
+The runtime has no parent subprocess-pipe-write path, and it is not a signal
+router. It makes no promise about the origin or the count of a SIGPIPE that
+arrives asynchronously while an evaluation runs, whether the host, another
+thread or another process sends it: that signal is delivered under the host's
+disposition and mask, and the runtime neither consumes nor attributes it. A
+future runtime path that writes to a pipe brings its own measured requirement
+and states its contract here (#1607). Section [0f2] checks that this
+subsection names every `src/` file that controls SIGPIPE.
+
 ## Stability
 
 The embedding API is stable in shape — names, signatures, and ownership

@@ -48,6 +48,10 @@ tsan_warnings() {
     local out
     if [ "${1##*/}" = "tsan_spawn_emitted_jit.eigs" ]; then
         out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R env EIGS_JIT_STATS=1 EIGS_JIT_HOT=1 "$EIGS" "$1" 2>&1)
+    elif [ "${1##*/}" = "tsan_close_blocked.eigs" ]; then
+        # #1152: the TSan build's close_channel waits until two receivers are
+        # counted inside recv's wait, then prints the count (the witness).
+        out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R env EIGS_TSAN_CLOSE_AWAIT_RECEIVERS=2 "$EIGS" "$1" 2>&1)
     else
         out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R "$EIGS" "$1" 2>&1)
     fi
@@ -430,19 +434,30 @@ for t in $SHAPE_FIXTURES; do
         echo "  FAIL: $t HUNG (killed after ${TSAN_RUN_TIMEOUT}s)"; FAIL=$((FAIL + 1))
     elif [ "$WARNINGS" -ne 0 ]; then
         echo "  FAIL: $t reported $WARNINGS ThreadSanitizer warning(s)"; FAIL=$((FAIL + 1))
+        tsan_report <<< "$RUN_OUTPUT"
     elif [ "$LAST_RC" -ne "$expected_rc" ]; then
         echo "  FAIL: $t exited $LAST_RC (want $expected_rc)"; FAIL=$((FAIL + 1))
     elif [ "$t" = tsan_worker_exit ] && [ "$RUN_OUTPUT" != WORKER_EXIT_REQUEST ]; then
         echo "  FAIL: $t requires only the pre-exit marker; output='$RUN_OUTPUT'"; FAIL=$((FAIL + 1))
+    elif [ "$t" = tsan_close_blocked ] &&
+         [ "$RUN_OUTPUT" != "close_channel: 2 receiver(s) blocked in recv" ]; then
+        # The witness is counted under the channel mutex: each counted
+        # receiver is inside pthread_cond_wait when close sets `closed`.
+        echo "  FAIL: $t missing the blocked-receiver witness; output='$RUN_OUTPUT'"; FAIL=$((FAIL + 1))
     elif [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" != none ] &&
          ! grep -Eq '\[jit\].*compiled=[1-9][0-9]*' <<< "$RUN_OUTPUT"; then
         echo "  FAIL: $t did not compile emitted JIT code"; FAIL=$((FAIL + 1))
     elif [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" != none ] &&
-         ! grep -Eq '^hot[[:space:]]+80[[:space:]]+yes[[:space:]]+[0-9.]+%[[:space:]]+RET[[:space:]]' <<< "$RUN_OUTPUT"; then
-        # The named hot row's RET is the native-return sentinel, written by
-        # execution; compilation initializes advance to a byte count. The 80
-        # entries precede spawn; MT calls do not increment this counter.
-        echo "  FAIL: $t missing hot native-return witness after 80 warm calls"; FAIL=$((FAIL + 1))
+         ! grep -Eq '^spawner_control[[:space:]]+81[[:space:]]+yes[[:space:]]+[0-9.]+%[[:space:]]+[0-9]+[[:space:]]' <<< "$RUN_OUTPUT"; then
+        # Control: the same body after only warm calls must end at a byte
+        # offset, or RET on the spawner row would not prove anything.
+        echo "  FAIL: $t control row does not end warm calls at a byte offset"; FAIL=$((FAIL + 1))
+    elif [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" != none ] &&
+         ! grep -Eq '^spawner[[:space:]]+81[[:space:]]+yes[[:space:]]+[0-9.]+%[[:space:]]+RET[[:space:]]' <<< "$RUN_OUTPUT"; then
+        # RET is the native-return sentinel, written by execution. Warm calls
+        # leave a byte offset (the control row), so RET here means the last,
+        # spawning call ran natively through spawn to its RETURN.
+        echo "  FAIL: $t missing the spawn-in-native-caller witness (spawner RET)"; FAIL=$((FAIL + 1))
     else
         if [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" = none ]; then
             echo "  SKIP: $t emitted-code checks: this build has no JIT backend (jit-backend=$JIT_BACKEND)"

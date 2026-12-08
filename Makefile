@@ -100,7 +100,7 @@ define AUX_REFRESH
 	done
 endef
 
-.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test sigpipe-partial-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
+.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
 
 # ---- Per-variant objdir engine (#740) -------------------------------------
 # The engine's rules are defined before `all`, so pin the default goal.
@@ -400,25 +400,15 @@ build/$(ARMING_MT_VARIANT)/test_arming_two_states: tests/test_arming_two_states.
 arming-mt-test: build/$(ARMING_MT_VARIANT)/test_arming_two_states
 	@echo "Arming two-state test built: build/$(ARMING_MT_VARIANT)/test_arming_two_states"
 
-# #1151: host signal dispositions survive proc and HTTP entry points. Build
-# against the selected runtime variant without repointing the CLI alias.
+# #1151/#1607: host signal dispositions survive the socket, net, exec_capture
+# and HTTP entry points. Build against the selected runtime variant without
+# repointing the CLI alias.
 SIGPIPE_VARIANT ?= release
 SIGPIPE_OBJ := $(filter-out build/$(SIGPIPE_VARIANT)/main.o,$(OBJ_$(SIGPIPE_VARIANT)))
 build/$(SIGPIPE_VARIANT)/test_sigpipe_contract: tests/test_sigpipe_contract.c $(SIGPIPE_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
 	$(CC) $(FLAGS_$(SIGPIPE_VARIANT)) -I$(SRC_DIR) -o $@ $< $(SIGPIPE_OBJ) $(LIBS_$(SIGPIPE_VARIANT))
 sigpipe-contract-test: build/$(SIGPIPE_VARIANT)/test_sigpipe_contract
 	@echo "SIGPIPE contract test built: $<"
-
-# Exercise the real helper with a finite partial-write observation. Only this
-# test object's write call is renamed; production objects have no test hook.
-SIGPIPE_PARTIAL_FSUTIL := build/$(SIGPIPE_VARIANT)/test_sigpipe_partial_fsutil.o
-SIGPIPE_PARTIAL_OBJ := $(filter-out build/$(SIGPIPE_VARIANT)/main.o build/$(SIGPIPE_VARIANT)/fsutil.o,$(OBJ_$(SIGPIPE_VARIANT)))
-$(SIGPIPE_PARTIAL_FSUTIL): $(SRC_DIR)/fsutil.c $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt | build/$(SIGPIPE_VARIANT)
-	$(CC) $(FLAGS_$(SIGPIPE_VARIANT)) -I$(SRC_DIR) -Dwrite=eigs_sigpipe_test_write -MMD -MP -c $< -o $@
-build/$(SIGPIPE_VARIANT)/test_sigpipe_partial: tests/test_sigpipe_partial.c $(SIGPIPE_PARTIAL_FSUTIL) $(SIGPIPE_PARTIAL_OBJ) $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
-	$(CC) $(FLAGS_$(SIGPIPE_VARIANT)) -I$(SRC_DIR) -o $@ $< $(SIGPIPE_PARTIAL_FSUTIL) $(SIGPIPE_PARTIAL_OBJ) $(LIBS_$(SIGPIPE_VARIANT))
-sigpipe-partial-test: build/$(SIGPIPE_VARIANT)/test_sigpipe_partial
-	@echo "SIGPIPE partial test built: $<"
 
 # #1038/#1028: same runtime variant as the suite; never repoint the CLI alias.
 EMBED_NAN_VARIANT ?= release
@@ -1054,7 +1044,7 @@ freestanding-libc-diff:
 	$(CC) -O2 -fno-builtin -ffp-contract=off -Wall -Wextra $(WERROR_FLAGS) \
 		-o /tmp/eigs_libc_diff tests/freestanding_libc_diff.c \
 		src/freestanding/mini_libc.c src/freestanding/mini_libm.c \
-		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c -lm
+		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c src/float_int.c -lm
 	/tmp/eigs_libc_diff
 
 # RISC-V's fenv image is a single fcsr rather than x87 + MXCSR.  Build against
@@ -1065,7 +1055,7 @@ freestanding-libc-diff-riscv:
 		-ffp-contract=off -Wall -Wextra $(WERROR_FLAGS) -static \
 		-o /tmp/eigs_libc_diff-riscv64 tests/freestanding_libc_diff.c \
 		src/freestanding/mini_libc.c src/freestanding/mini_libm.c \
-		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c -lm
+		src/freestanding/mini_fmt.c src/freestanding/mini_strtod.c src/float_int.c -lm
 	qemu-riscv64 /tmp/eigs_libc_diff-riscv64 --fenv-only
 
 # #1984: run #1674's old-2^32-boundary row on the actual 32-bit target.  The

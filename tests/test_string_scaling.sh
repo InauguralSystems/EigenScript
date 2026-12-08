@@ -26,17 +26,11 @@
 # timed loop. A change that makes every operation uniformly 10x slower passes
 # here; the fleet bench and bench_perf judge absolute cost.
 #
-# `len of` IS NOT COVERED, and cannot be by this gate. The header used to
-# claim it while the probe hoisted the call out of the loop, and a blind
-# critic proved the consequence: reverting ONLY `builtin_len`'s
-# `val_str_len(arg)` to `strlen(arg->data.strv.ptr)` -- half of the #1183
-# regression, one line -- left this gate GREEN at 2.01. Putting the call in
-# the loop condition does catch it (that build then reads 3.68 / 3.36), and
-# was tried. It cannot stay: under EIGS_STR_LEN_CHECK `len of` is O(n) BY
-# DESIGN, so the asan lanes went 2.56-2.98 against this 2.90 threshold --
-# 2 false reds in 5 under load -- while the lowest unhealthy reading is 3.36.
-# There is no threshold separating those, so the coverage and the sanitizer
-# lanes cannot both be had here. Tracked as #1192, with the measurements.
+# `len of` is covered by bench/str_len_scaling.sh, NOT by this gate (#1192).
+# That gate counts instructions (cachegrind Ir) per `len of s` call on a string of 20,000 and of 160,000 characters, in both execution tiers, and fails when the per-call cost at the longer length is more than 1.10 times that at the shorter.
+# It runs in the `bench` merge-queue job on the release binary only, because EIGS_STR_LEN_CHECK (asan, valgrind, poison) makes `len of` O(n) BY DESIGN.
+# Here `len of` stays out of the timed loop on purpose; the timing attempt that put it in the loop is recorded in #1192.
+# Its timings are kept out of the `s[i]` ratio so neither operation's cost dilutes the other's.
 #
 # Concat is excluded too: building the string is quadratic on its own and
 # would swamp the signal (see the note at build time).
@@ -245,8 +239,8 @@ cat > "$WORK/scan.eigs" <<'EOF'
 define scan(s, n) as:
     i is 0
     acc is 0
-    # The bound is HOISTED, and that is a real limit of this gate rather than
-    # an oversight -- see "WHAT THIS GATE DOES NOT COVER" in the header.
+    # The bound is HOISTED on purpose: `len of` is bench/str_len_scaling.sh's
+    # (#1192) -- see "WHAT THIS GATE DOES NOT COVER" in the header.
     loop while i < n:
         c is s[i]
         acc is acc + 1

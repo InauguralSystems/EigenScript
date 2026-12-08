@@ -28,7 +28,7 @@ esac
 echo "SIGPIPE contract: runtime=$variant HTTP=$http_variant"
 # File/auxiliary targets never repoint src/eigenscript or auxiliary aliases.
 make --no-print-directory -C "$ROOT" "build/$variant/eigenscript" \
-    "SIGPIPE_VARIANT=$variant" sigpipe-contract-test sigpipe-partial-test || exit 1
+    "SIGPIPE_VARIANT=$variant" sigpipe-contract-test || exit 1
 make --no-print-directory -C "$ROOT" "SIGPIPE_VARIANT=$http_variant" \
     sigpipe-contract-test || exit 1
 
@@ -37,10 +37,6 @@ row() {
     local name=$1 output rc classification
     shift
     output=$("$@" 2>&1); rc=$?
-    if [ "$name" = 'positive partial write uses the real production helper' ] &&
-       ! grep -q '^SIGPIPE partial: 9/9 passed, 0 failed$' <<< "$output"; then
-        rc=1
-    fi
     classification=0
     lsan_classify "$output" || classification=$?
     if [ "$rc" -eq 0 ] && [ "$classification" -eq 2 ]; then
@@ -54,12 +50,69 @@ row() {
     fi
     if [ -n "$output" ]; then printf '%s\n' "$output" | sed 's/^/    /'; fi
 }
-row 'pipe writes preserve handler, mask, pending state and errno' "$ROOT/build/$variant/test_sigpipe_contract" write
+# Extract every match of the ERE in $PAT from stdin, one per line. grep -o is
+# not POSIX (GNU and BSD differ), so awk match() extracts; the pattern comes
+# through the environment, never awk -v, and carries no backslash.
+extract_matches() {
+    PAT="$1" awk 'BEGIN { p = ENVIRON["PAT"] }
+        { line = $0
+          while (match(line, p)) {
+              print substr(line, RSTART, RLENGTH)
+              line = substr(line, RSTART + RLENGTH)
+          } }'
+}
+# #1607: the tree, not a binary. Every SIGPIPE helper fsutil.h declares has a
+# caller in another src/ file: a helper with none was removed, not kept for a
+# future consumer, which brings its own measured requirement and contract.
+helpers_have_callers() {
+    local helper file callers found=0 status=0
+    for helper in $(extract_matches 'eigs_[a-z_]+_no_sigpipe' < "$ROOT/src/fsutil.h" | sort -u); do
+        found=$((found + 1))
+        callers=
+        for file in "$ROOT"/src/*.c "$ROOT"/src/*/*.c "$ROOT"/src/*/*/*.c; do
+            [ -f "$file" ] && [ "$file" != "$ROOT/src/fsutil.c" ] || continue
+            if grep -qF "$helper(" "$file"; then callers="$callers ${file#"$ROOT"/}"; fi
+        done
+        if [ -n "$callers" ]; then echo "$helper: called from$callers"
+        else echo "$helper: no caller in src/ outside its definition"; status=1; fi
+    done
+    if [ "$found" -eq 0 ]; then echo "no *_no_sigpipe helper declared in src/fsutil.h"; status=1; fi
+    return $status
+}
+# The embedding contract names every src/ file that controls SIGPIPE, in a
+# "### SIGPIPE" subsection under "## Threading and re-entrancy" (#1607).
+boundary_documented() {
+    local doc="$ROOT/docs/EMBEDDING.md" section file site path sites=0 status=0
+    section=$(awk -v under='## Threading and re-entrancy' '/^##/ && on { exit } /^## / { top = $0 } /^### SIGPIPE$/ && top == under { on = 1; next } on' "$doc")
+    if [ -z "$section" ]; then
+        echo "docs/EMBEDDING.md: no '### SIGPIPE' subsection under '## Threading and re-entrancy'"
+        return 1
+    fi
+    for file in "$ROOT"/src/*.c "$ROOT"/src/*/*.c "$ROOT"/src/*/*/*.c; do
+        [ -f "$file" ] && grep -qE 'SIGPIPE|MSG_NOSIGNAL|NOSIGPIPE|_no_sigpipe' "$file" || continue
+        sites=$((sites + 1))
+        site=${file#"$ROOT"/}
+        if grep -qF "$site" <<< "$section"; then echo "names $site"
+        else echo "docs/EMBEDDING.md SIGPIPE subsection does not name $site"; status=1; fi
+    done
+    if [ "$sites" -eq 0 ]; then echo "no src/ file mentions SIGPIPE: the scan found nothing"; status=1; fi
+    local named=0
+    for path in $(extract_matches 'src/[A-Za-z0-9_/]+[.][ch]' <<< "$section" | sort -u); do
+        named=$((named + 1))
+        [ -f "$ROOT/$path" ] || { echo "docs/EMBEDDING.md SIGPIPE subsection names missing $path"; status=1; }
+    done
+    # Found nothing is a failure, not a pass: the subsection names files by
+    # path, so an extraction that returns none measured nothing.
+    if [ "$named" -eq 0 ]; then echo "no src/ path extracted from the SIGPIPE subsection: the scan found nothing"; status=1; fi
+    return $status
+}
+row 'every SIGPIPE helper in src/fsutil.h has a caller' helpers_have_callers
+row 'EMBEDDING.md names every src/ file that controls SIGPIPE' boundary_documented
 row 'socket sends preserve handler, mask, pending state and errno' "$ROOT/build/$variant/test_sigpipe_contract" send
-row 'positive partial write uses the real production helper' "$ROOT/build/$variant/test_sigpipe_partial"
 row 'exec_capture preserves the host SIGPIPE handler' "$ROOT/build/$variant/test_sigpipe_contract" exec_capture
 row 'http_early_bind preserves the host SIGPIPE handler' "$ROOT/build/$http_variant/test_sigpipe_contract" early
 row 'http_serve preserves the host SIGPIPE handler after a real response' "$ROOT/build/$http_variant/test_sigpipe_contract" serve
+row 'net_send to a reset peer preserves handler, mask and pending state' "$ROOT/build/$http_variant/test_sigpipe_contract" net_send
 
 # A reader closed BEFORE launching the program makes one ordinary print
 # sufficient. Python itself ignores SIGPIPE; restore_signals selects the Unix
@@ -101,5 +154,5 @@ sys.stdout.buffer.write(result.stderr)
 sys.exit(0 if ok else 1)
 PY
 done
-echo "SIGPIPE contract: $pass passed, $fail failed (10 declared)"
-[ "$pass" -eq 10 ] && [ "$fail" -eq 0 ]
+echo "SIGPIPE contract: $pass passed, $fail failed (11 declared)"
+[ "$pass" -eq 11 ] && [ "$fail" -eq 0 ]

@@ -158,9 +158,7 @@ call in the timed loop does catch a `len of`-only regression (3.68 against
 asan, valgrind and poison builds, which then read 2.56–2.98 under load against
 a 2.90 threshold — 2 false reds in 5, with the lowest unhealthy reading at
 3.36. No threshold separates those, so the coverage and the sanitizer lanes
-cannot both be had from one gate. Tracked as
-[#1192](https://github.com/InauguralSystems/EigenScript/issues/1192), which
-suggests a deterministic `Ir` comparison instead of a wall clock.
+cannot both be had from one gate. It is covered instead by `bench/str_len_scaling.sh` ([#1192](https://github.com/InauguralSystems/EigenScript/issues/1192)), an instruction-count gate run only on the release build.
 
 ## The observer overhead, measured
 
