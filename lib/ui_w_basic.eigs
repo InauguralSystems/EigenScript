@@ -130,16 +130,18 @@ define _render_separator(widget, ax, ay) as:
 
 define _render_section(widget, ax, ay) as:
     # Line — label — line. The label has the room from ax + 10 to the
-    # widget's edge; wider, it ends in an ellipsis (#1714). The second
-    # line starts after the string drawn, and is drawn only where that
-    # leaves it some length inside the widget.
-    local shown is _text_ellipsize of [widget.text, widget.w - 10, 1]
+    # widget's edge (_text_edge_room); a label whose ink would cross the
+    # edge ends in an ellipsis (#1714). The second line starts after the
+    # string drawn, and is drawn only where that leaves it some length
+    # inside the widget.
+    local room is _text_edge_room of [ax + 10, null, ax + widget.w, widget.text, 1]
+    local shown is _text_ellipsize of [widget.text, room, 1]
     local lw is 0
     line_y is ay + 10
     gfx_line of [ax, line_y, ax + 6, line_y, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
     if shown != "":
         lw is text_width of [shown, 1]
-        _draw_text_clipped of [ax + 10, ay + 6, widget.w - 10, shown, _theme.text_dim, 1]
+        _draw_text_clipped of [ax + 10, ay + 6, room, shown, _theme.text_dim, 1]
     if 14 + lw < widget.w:
         gfx_line of [ax + 14 + lw, line_y, ax + widget.w, line_y, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
 

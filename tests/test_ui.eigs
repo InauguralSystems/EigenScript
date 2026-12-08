@@ -5405,13 +5405,19 @@ assert_eq of [str of (_texts_1714 of [_render_color_picker, cp1714]), str of ([[
 el1714 is editable_label of ["el1714", 0, 0, "Name", null]
 el1714.text is "Name of pattern"
 assert_eq of [str of (_texts_1714 of [_render_editable_label, el1714]), str of ([[10, 20, "N...", el1714.color[0], el1714.color[1], el1714.color[2], 2]]), "#1714 an editable label not being edited ends text wider than its box in an ellipsis"]
-# bar_chart 80px x 60px, bars 28px at x 18 and 50, gap 4. Centred text
-# has the bar plus twice the nearer side's room: 28 + 2 * 8 = 44px for
-# bar 0, 28 + 2 * 12 = 52px for bar 1. January (42px) fits at
-# 18 + (28 - 42) / 2 = 11; September (54px) draws Septe... (48px) at
-# 50 + (28 - 48) / 2 = 40, ending at 88 inside the 90px edge.
-bc1714 is bar_chart of ["bc1714", 0, 0, 80, 60, ["January", "September"], [1, 2], null]
-assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [11, 68, "January", td1714[0], td1714[1], td1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [40, 68, "Septe...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label that would cross the widget's edge ends in an ellipsis, centred on its bar"]
+# bar_chart 80px x 60px at x 10..90, bars 28px at x 18 and 50, gap 4.
+# Text centred on a bar is drawn from bx + floor((28 - width) / 2), so it
+# may start 8px left of bar 0 (28 + 2 * 8 = 44px) and, for bar 1, end its
+# ink 12px right of it: 28 + 2 * 12, plus 1px the floor puts on the left,
+# plus the bitmap font's blank last column on each half, 55px. January
+# (42px) fits at 18 + (28 - 42) / 2 = 11. Septembers (60px) draws
+# Septem... (54px) at 50 + (28 - 54) / 2 = 37, its ink ending at x 90.
+bc1714 is bar_chart of ["bc1714", 0, 0, 80, 60, ["January", "Septembers"], [1, 2], null]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [11, 68, "January", td1714[0], td1714[1], td1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "Septem...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose ink would cross the widget's edge ends in an ellipsis, centred on its bar"]
+# September (54px) at 37 has its advance end at x 91 and its ink at x 90,
+# the edge: it is drawn whole, as it was before #1714.
+bc1714.labels is ["January", "September"]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [11, 68, "January", td1714[0], td1714[1], td1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "September", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose ink ends at the widget's edge is drawn whole, not in an ellipsis"]
 # gauge 30px: the value 100 (36px at scale 2) does not fit, nor does
 # "..." (36px): no value is drawn, where the cut showed 10 and part of 0.
 # Volume (36px at scale 1) draws Vo... (30px) at 25 - 15 = 10.
@@ -5497,6 +5503,83 @@ hy1714.w is 310
 assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 under other metrics an ASCII cell whose advance the edge would cross is not drawn"]
 _proportional_metrics is 0
 
+# ---- Text whose ink ends at a clip edge is drawn whole ----
+# The stub's metrics are the bitmap font's, which draws a glyph as 5 * scale
+# columns of ink in its 6 * scale advance: the advance ends in a blank
+# column 2px wide at scale 2 and 1px at scale 1. Text whose advance crosses
+# a clip edge by that column alone has its ink inside the edge, and the
+# clip drew it whole before #1714; each row below sizes its widget so that
+# is the case, and expects the text whole.
+# table 109px at x 10..119, its right border at x 118: the second column's
+# header and cell start at 96, and Do and Lo (24px) end their advance at
+# 120 and their ink at 118. One pixel narrower, the ink would cross the
+# border, and neither fits beside "..." (36px): neither is drawn.
+te1714 is table of ["te1714", 0, 0, 109, 80, [{"name": "N", "width": 80}, {"name": "Do", "width": 120}], null]
+te1714.rows is [["a", "Lo"]]
+assert_eq of [str of (_texts_1714 of [_render_table, te1714]), str of ([[16, 25, "N", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "Do", tta1714[0], tta1714[1], tta1714[2], 2], [16, 48, "a", tc1714[0], tc1714[1], tc1714[2], 2], [96, 48, "Lo", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 table text whose ink ends at the right border is drawn whole"]
+te1714.w is 108
+assert_eq of [str of (_texts_1714 of [_render_table, te1714]), str of ([[16, 25, "N", tta1714[0], tta1714[1], tta1714[2], 2], [16, 48, "a", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 table text whose ink would cross the right border by 1px is not drawn"]
+# Sort mark: columns of 80 + 80px in a 152px table, border at x 160; the
+# second column's ^ at 156 (6px at scale 1) ends its ink at 160.
+ts1714.w is 152
+ts1714.sort_col is 1
+assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25, "A", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "B", tta1714[0], tta1714[1], tta1714[2], 2], [156, 25, "^", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]]), "#1714 a table's sort mark whose ink ends at the border is drawn"]
+ts1714.w is 150
+# statusbar 108px at x 10..118: the second section's Li (24px) at 96 ends
+# its ink at 118.
+se2_1714 is statusbar of ["se2_1714", 0, 0, 108]
+se2_1714.sections is [{"text": "Ready", "width": 80}, {"text": "Li", "width": 90}]
+assert_eq of [str of (_texts_1714 of [_render_statusbar, se2_1714]), str of ([[16, 25, "Ready", td1714[0], td1714[1], td1714[2], 2], [96, 25, "Li", td1714[0], td1714[1], td1714[2], 2]]), "#1714 statusbar text whose ink ends at the bar's edge is drawn whole"]
+# tabs 70px at x 10..80: A's tab is 36px, so Do (24px) starts at 58 and
+# ends its ink at 80.
+tq1714 is tabs of ["tq1714", 0, 0, 70, 60, ["A", "Do"], null]
+assert_eq of [str of (_texts_1714 of [_render_tabs, tq1714]), str of ([[22, 27, "A", tta1714[0], tta1714[1], tta1714[2], 2], [58, 27, "Do", ttn1714[0], ttn1714[1], ttn1714[2], 2]]), "#1714 a tab name whose ink ends at the widget's edge is drawn whole"]
+# menu_bar 130px at x 10..140: Edit (48px) at 94 ends its ink at 140.
+mb1714.w is 130
+assert_eq of [str of (_texts_1714 of [_render_menu_bar, mb1714]), str of ([[22, 24, "File", tc1714[0], tc1714[1], tc1714[2], 2], [94, 24, "Edit", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a menu bar title whose ink ends at the bar's edge is drawn whole"]
+# radio_group 130px at x 10..140: Square (72px) at 70 ends its ink at 140.
+rg1714.w is 130
+assert_eq of [str of (_texts_1714 of [_render_radio_group, rg1714]), str of ([[18, 25, "Saw", 255, 255, 255, 2], [70, 25, "Square", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a radio item whose ink ends at the group's edge is drawn whole"]
+# hex_view 78px at x 10, its clip's right edge at x 87: 42 (12px at scale
+# 1) at 76 ends its ink at 87. A 28px view's edge is x 37: the address
+# 0000 (24px) at 14 ends its ink there.
+hx1714.w is 78
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "AB", hc1714t[0], hc1714t[1], hc1714t[2], 1], [60, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [76, 22, "42", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 a hex byte whose ink ends at the view's right edge is drawn whole"]
+hx1714.w is 28
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1]]), "#1714 a hex address whose ink ends at the view's right edge is drawn whole"]
+hx1714.w is 70
+# section 93px at scale 1: Settings Panel (84px) at 20 ends its ink at
+# 103, the edge; no second line fits after it.
+se1714.w is 93
+assert_eq of [str of (_texts_1714 of [_render_section, se1714]), str of ([[20, 26, "Settings Panel", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a section title whose ink ends at the widget's edge is drawn whole"]
+se1714.w is 90
+# checkbox 90px: Enable (72px) at 30 ends its ink at 100, the edge.
+cx1714.w is 90
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "Enable", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox label whose ink ends at the widget's edge is drawn whole"]
+# grid 83px: Kick drum loop (84px at scale 1) at 10 ends its ink at 93.
+gr1714.row_labels is ["Kick drum loop"]
+gr1714.w is 83
+assert_eq of [str of (_texts_1714 of [_render_grid, gr1714]), str of ([[10, 21, "Kick drum loop", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a grid row label whose ink ends at the widget's edge is drawn whole"]
+# color_picker 125px: R:255 G:0 B:0 (78px) at 58 ends its ink at 135.
+cp1714.w is 125
+assert_eq of [str of (_texts_1714 of [_render_color_picker, cp1714]), str of ([[58, 152, "R:255 G:0 B:0", tc1714[0], tc1714[1], tc1714[2], 1]]), "#1714 a color picker's RGB readout whose ink ends at the widget's edge is drawn whole"]
+# editable_label 46px, not being edited: Name (48px) ends its ink at 56.
+el1714.text is "Name"
+el1714.w is 46
+assert_eq of [str of (_texts_1714 of [_render_editable_label, el1714]), str of ([[10, 20, "Name", el1714.color[0], el1714.color[1], el1714.color[2], 2]]), "#1714 an editable label whose ink ends at its box's edge is drawn whole"]
+# code_view 16px: the inner edge is x 25, and 10, 11 and 12 (12px) at 14
+# end their ink there.
+cn1714.w is 16
+assert_eq of [str of (_texts_1714 of [_render_code_view, cn1714]), str of ([[14, 20, "10", td1714[0], td1714[1], td1714[2], 1], [14, 38, "11", td1714[0], td1714[1], td1714[2], 1], [14, 56, "12", td1714[0], td1714[1], td1714[2], 1]]), "#1714 code view line numbers whose ink ends at the inner edge are drawn whole"]
+# Under metrics that are not the bitmap font's no blank column is assumed:
+# 7px glyphs, W 11px. Webcams (53px) centred on bar 1 is drawn from
+# 50 + floor((28 - 53) / 2) = 37, its advance ending at the edge, x 90:
+# the floor's extra pixel on the left leaves it room.
+_proportional_metrics is 2
+bc1714.labels is ["", "Webcams"]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[28, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [60, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "Webcams", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose advance ends at the widget's edge is drawn whole"]
+_proportional_metrics is 0
+
 # ---- The helpers #1714 adds ----
 start1714 is len of _gfx_log
 assert_true of [(_draw_text_cut of [1, 2, 12, "abcd", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "#1714 cut text truncates by measured width, unmarked"]
@@ -5508,6 +5591,18 @@ assert_eq of [_slider_draw_frac of 0.25, 0.25, "#1714 a fraction in range draws 
 assert_eq of [_slider_thumb_len of 80, 10, "#1714 a thumb is 10px on a longer track"]
 assert_eq of [_slider_thumb_len of 6, 6, "#1714 a thumb shrinks to a track shorter than 10px"]
 assert_eq of [_slider_thumb_len of -3, 0, "#1714 a thumb is empty on a negative-length track"]
+assert_eq of [str of [(_text_glyphs of 2).cw, (_text_glyphs of 2).trail, (_text_glyphs of 2).line_h], str of [12, 2, 14], "#1714 the glyph scan under the bitmap font's metrics: 12px glyphs, a 2px trail, a 14px line at scale 2"]
+assert_eq of [_text_ink_trail of 1, 1, "#1714 the bitmap font's trail is 1px at scale 1"]
+_proportional_metrics is 1
+assert_eq of [_text_ink_trail of 2, 0, "#1714 under other metrics the trail is 0"]
+_proportional_metrics is 0
+assert_eq of [_text_edge_room of [96, 108, 118, "Do", 2], 24, "#1714 the edge room counts the trail when the text does not fit without it"]
+assert_eq of [_text_edge_room of [96, 108, 140, "Do", 2], 44, "#1714 the edge room is the room to the edge when the text fits it"]
+assert_eq of [_text_edge_room of [96, 20, 118, "Do", 2], 20, "#1714 the slot's own room limits the edge room, with no trail"]
+assert_eq of [_text_edge_room of [96, null, 117, "Do", 2], 23, "#1714 with no slot room the edge alone limits it"]
+assert_eq of [_text_centred_room of [28, 40, 12, "September", 1], 55, "#1714 centred room with the right side nearer: 2 * 12 + 1, plus the trail on each half"]
+assert_eq of [_text_centred_room of [28, 40, 12, "Sept", 1], 53, "#1714 centred room measures no trail for text that fits without it"]
+assert_eq of [_text_centred_room of [28, 8, 44, "January", 1], 44, "#1714 centred room with the left side nearer is twice its room"]
 
 _gfx_rec is saved_rec_1714
 set_theme of saved_theme_1714

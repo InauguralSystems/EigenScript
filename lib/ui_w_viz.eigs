@@ -819,16 +819,20 @@ define _render_bar_chart(widget, ax, ay) as:
                 bc is [bc[0] + 30, bc[1] + 30, bc[2] + 30]
             gfx_rrect of [bx, by, bar_w, bh, 2, bc[0], bc[1], bc[2]]
             # Value above the bar and label below it, each centred on the
-            # bar. Centred text has the bar's width plus twice the nearer
-            # side's room to the widget's edge; wider, it ends in an
+            # bar. Centred text has the width that keeps it inside the
+            # widget's edges (_text_centred_room); wider, it ends in an
             # ellipsis, or is not drawn, rather than being cut at the edge,
             # and the string drawn is the one centred (#1714).
-            room is bar_w + 2 * (min of [bx - ax, ax + widget.w - bx - bar_w])
-            vt is _text_ellipsize of [f"{widget.values[bi]}", room, 1]
+            local side_l is bx - ax
+            local side_r is ax + widget.w - bx - bar_w
+            local vtext is f"{widget.values[bi]}"
+            room is _text_centred_room of [bar_w, side_l, side_r, vtext, 1]
+            vt is _text_ellipsize of [vtext, room, 1]
             if vt != "":
                 vw is _text_fit_width of [vt, 1]
                 _draw_text_clipped of [bx + floor of ((bar_w - vw) / 2), by - 10, room, vt, _theme.text_color, 1]
             if bi < (len of widget.labels):
+                room is _text_centred_room of [bar_w, side_l, side_r, widget.labels[bi], 1]
                 lt is _text_ellipsize of [widget.labels[bi], room, 1]
                 if lt != "":
                     lw is _text_fit_width of [lt, 1]
@@ -1008,10 +1012,10 @@ define _render_code_view(widget, ax, ay) as:
             if widget.line_numbers:
                 ln_text is f"{li + 1}"
                 # The room to the view's inner edge (its clip ends 1px
-                # inside the border): a number wider than that ends in an
-                # ellipsis, or is not drawn, never a cut that reads as a
-                # smaller number (#1714).
-                _draw_text_clipped of [ax + 4, ly, widget.w - 5, ln_text, _theme.text_dim, 1]
+                # inside the border, _text_edge_room): a number whose ink
+                # would cross it ends in an ellipsis, or is not drawn, never
+                # a cut that reads as a smaller number (#1714).
+                _draw_text_clipped of [ax + 4, ly, (_text_edge_room of [ax + 4, null, ax + widget.w - 1, ln_text, 1]), ln_text, _theme.text_dim, 1]
             # #838 span backgrounds — under the text
             local tx is ax + gutter_w + 4
             local tmaxw is widget.w - gutter_w - 8

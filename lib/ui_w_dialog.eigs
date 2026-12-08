@@ -226,8 +226,10 @@ define _render_color_picker(widget, ax, ay) as:
     pc is widget.color
     gfx_rrect of [ax, ay + sq_h + 6, 40, 24, 4, pc[0], pc[1], pc[2]]
     # RGB text
-    # The room right of the preview, to the widget's edge (#1714).
-    _draw_text_clipped of [ax + 48, ay + sq_h + 12, widget.w - 48, f"R:{pc[0]} G:{pc[1]} B:{pc[2]}", _theme.text_color, 1]
+    # The room right of the preview, to the widget's edge (_text_edge_room,
+    # #1714).
+    local rgb is f"R:{pc[0]} G:{pc[1]} B:{pc[2]}"
+    _draw_text_clipped of [ax + 48, ay + sq_h + 12, (_text_edge_room of [ax + 48, null, ax + widget.w, rgb, 1]), rgb, _theme.text_color, 1]
 
 # ---- Mousedown functions ----
 

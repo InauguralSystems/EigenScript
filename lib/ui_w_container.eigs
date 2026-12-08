@@ -135,9 +135,11 @@ define _render_statusbar(widget, ax, ay) as:
             gfx_line of [sx, ay + 4, sx, ay + widget.h - 4, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
         # Fixed section widths are not fitted to widget.w: a section's text
         # has its section less 6px each side, and no more than the room
-        # left before the bar's edge, so text past the edge ends in an
-        # ellipsis, or is not drawn, rather than being cut (#1714).
-        _draw_text_clipped of [sx + 6, ay + 5, min of [sw - 12, ax + widget.w - sx - 6], sec.text, _theme.text_dim, _theme.font_scale]
+        # left before the bar's edge (_text_edge_room), so text whose ink
+        # would cross the edge ends in an ellipsis, or is not drawn, rather
+        # than being cut (#1714).
+        local tx is sx + 6
+        _draw_text_clipped of [tx, ay + 5, (_text_edge_room of [tx, sw - 12, ax + widget.w, sec.text, _theme.font_scale]), sec.text, _theme.text_dim, _theme.font_scale]
         sx is sx + sw
 
 define _render_scroll_panel(widget, ax, ay) as:

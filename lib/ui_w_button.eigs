@@ -156,9 +156,10 @@ define _render_checkbox(widget, ax, ay) as:
         # Empty box border
         gfx_rrect of [ax, ay, 14, 14, 2, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
         gfx_rrect of [ax + 1, ay + 1, 12, 12, 2, box_bg[0], box_bg[1], box_bg[2]]
-    # Label: the room right of the box, to the widget's edge; a label
-    # wider than that ends in an ellipsis (#1714).
-    _draw_text_clipped of [ax + 20, ay + 1, widget.w - 20, widget.label, _theme.text_color, _theme.font_scale]
+    # Label: the room right of the box, to the widget's edge
+    # (_text_edge_room); a label whose ink would cross the edge ends in an
+    # ellipsis (#1714).
+    _draw_text_clipped of [ax + 20, ay + 1, (_text_edge_room of [ax + 20, null, ax + widget.w, widget.label, _theme.font_scale]), widget.label, _theme.text_color, _theme.font_scale]
     # Hover feedback across the whole row — the full rect is the hit area
     # (dispatch already sets .hover here; only the renderer ignored it).
     _draw_hover_shade of [widget, ax, ay, widget.w, widget.h, _theme.radius_sm]
