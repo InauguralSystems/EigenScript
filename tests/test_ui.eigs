@@ -77,6 +77,38 @@ define gfx_ticks(args) as:
 # installed on the machine running the suite.
 define gfx_text_width(text, scale) as:
     _bool_metrics.calls += 1
+    if _proportional_metrics == 3:
+        # UTF-8-aware, as a TTF font measures: each whole character is
+        # 6px; a byte that does not start a complete sequence is sized as
+        # the replacement glyph, wider than the character it cuts (#1683).
+        local total is 0
+        local tl is len of text
+        local i is 0
+        loop while i < tl:
+            local b is ord of (substr of [text, i, 1])
+            local nb is 1
+            if b >= 240 and b < 248:
+                nb is 4
+            elif b >= 224:
+                nb is 3
+            elif b >= 192:
+                nb is 2
+            elif b >= 128:
+                nb is 0
+            local whole is nb > 0 and i + nb <= tl
+            local k is 1
+            loop while whole and k < nb:
+                local cb is ord of (substr of [text, i + k, 1])
+                if cb < 128 or cb >= 192:
+                    whole is false
+                k is k + 1
+            if whole:
+                total is total + 6
+                i is i + nb
+            else:
+                total is total + 12
+                i is i + 1
+        return total * scale
     if _proportional_metrics == 2:
         local total is 0
         for i in range of (len of text):
@@ -2417,6 +2449,360 @@ set_theme of old_theme3
 assert_true of [(_record_render_dock of [st, 0, 0]) > 0, "#848 a theme dict without the dock keys falls back instead of crashing"]
 set_theme of saved_theme
 
+# ---- #1683: overflowing panel text wraps or ends in an ellipsis ----
+# examples/ui_dock.eigs: the registers label (372px at font_scale 2) sat
+# in a 200px west body as ONE 372px text primitive, and the body clip cut
+# it mid-value: "DE=00D" reads as a real register value. Asserted on the
+# recorded draw list, not on the clip: what the label emits must fit its
+# box, and a cut falls between words and is marked with an ellipsis.
+
+# Text primitives whose origin lies in rect r, in draw order.
+define _texts_in_1683(r) as:
+    local out is []
+    for i in range of (len of _gfx_log):
+        local e is _gfx_log[i]
+        if e[0] == "text":
+            local a is e[1]
+            if a[0] >= r[0] and a[0] < r[0] + r[2] and a[1] >= r[1] and a[1] < r[1] + r[3]:
+                append of [out, a]
+    return out
+
+define _widest_1683(prims) as:
+    local m is 0
+    for i in range of (len of prims):
+        local tw is text_width of [prims[i][2], prims[i][6]]
+        if tw > m:
+            m is tw
+    return m
+
+define _strings_1683(prims) as:
+    local out is []
+    for i in range of (len of prims):
+        append of [out, prims[i][2]]
+    return out
+
+define _record_widget_1683(w) as:
+    _gfx_log is []
+    _gfx_rec is 1
+    render of [w, 0, 0]
+    _gfx_rec is 0
+    return len of _gfx_log
+
+regs_text_1683 is "AF=01B0 BC=0013 DE=00D8 HL=014D"
+dk1683 is dock of ["dk1683", 10, 10, 880, 510]
+regs1683 is label of ["regs1683", 0, 0, regs_text_1683]
+regs1683.auto_size is false
+dock_add of [dk1683, "west", dock_panel of ["registers", regs1683]]
+watch1683 is label of ["watch1683", 0, 0, "watch: (empty)"]
+watch1683.auto_size is false
+dock_add of [dk1683, "west", dock_panel of ["watch", watch1683]]
+_layout of [dk1683, 0, 0]
+rb1683 is (dock_view of dk1683).panels.west[0].body
+_record_render_dock of [dk1683, 10, 10]
+rt1683 is _texts_in_1683 of rb1683
+assert_true of [rb1683[2] == 200 and (text_width of [regs_text_1683, regs1683.scale]) == 372, "#1683 the repro: a 372px register line in a 200px west body"]
+assert_true of [(len of rt1683) > 0 and (_widest_1683 of rt1683) <= rb1683[2], "#1683 every text primitive in the registers body fits the body width"]
+assert_eq of [_strings_1683 of rt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 the register line wraps between registers, every value whole"]
+
+# A box one line tall cannot wrap: it ends in an ellipsis, cut between
+# words, so no partial value is drawn.
+slot1683 is label of ["slot1683", 0, 0, regs_text_1683]
+slot1683.auto_size is false
+slot1683.w is 200
+slot1683.h is text_height of slot1683.scale
+_record_widget_1683 of slot1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 200, slot1683.h]), ["AF=01B0..."], "#1683 a one-line box ends in an ellipsis at a word boundary"]
+
+# Two lines tall: the second, last line takes the rest and ends in the
+# ellipsis.
+clamp1683 is label of ["clamp1683", 0, 0, regs_text_1683]
+clamp1683.auto_size is false
+clamp1683.w is 130
+clamp1683.h is 32
+_record_widget_1683 of clamp1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 130, 32]), ["AF=01B0", "BC=0013..."], "#1683 a two-line box wraps, then its last line ends in an ellipsis"]
+# A box holds the lines whose whole height fits it: 14px lines at an
+# 18px pitch, so 46px holds two (a third would end at 50) and 50 holds three.
+clamp1683.h is 46
+_record_widget_1683 of clamp1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01B0", "BC=0013..."], "#1683 a 46px box draws two lines, not a third that would hang below it"]
+clamp1683.h is 50
+_record_widget_1683 of clamp1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01B0", "BC=0013", "DE=00D8..."], "#1683 a 50px box draws the third line that ends exactly at its bottom"]
+# A box narrower than "..." (36px at scale 2) cannot mark a cut, so a
+# label with a word too wide for it draws none of its text: drawing the
+# words around it would read "OK" / "OK" for "OK FAILED OK".
+nar1683 is label of ["nar1683", 0, 0, "OK FAILED OK"]
+nar1683.auto_size is false
+nar1683.w is 30
+nar1683.h is 50
+_record_widget_1683 of nar1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), [], "#1683 a label too narrow for a word and for the ellipsis draws none of its text, never a later word in its place"]
+nar1683.text is "OK GO NO"
+nar1683.w is 24
+_record_widget_1683 of nar1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["OK", "GO", "NO"], "#1683 a label narrower than the ellipsis still draws words that each fit a line"]
+# Trailing whitespace at an interior break is not width either: "cd" and
+# its tab stay on the first line, and the tab is not drawn across the box.
+tabw1683 is label of ["tabw1683", 0, 0, "ab cd\t ef"]
+tabw1683.scale is 1
+tabw1683.auto_size is false
+tabw1683.w is 30
+tabw1683.h is 18
+_record_widget_1683 of tabw1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["ab cd", "ef"], "#1683 a word whose trailing tab crosses the box stays on its wrapped line"]
+
+# Padding is not undisplayed content: judge fit without trailing ASCII
+# spaces, while preserving the original drawn string when the value fits.
+pad1683 is label of ["pad1683", 0, 0, "AF=01B0     "]
+pad1683.auto_size is false
+pad1683.w is 90
+pad1683.h is text_height of pad1683.scale
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 90, pad1683.h]), ["AF=01B0     "], "#1683 trailing spaces never cut a fitting value in a single-line box"]
+pad1683.text is "AF=01B0 BC=0013   "
+pad1683.w is 96
+pad1683.h is 32
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 96, 32]), ["AF=01B0", "BC=0013   "], "#1683 trailing spaces never cut the last value in a multi-line box"]
+# Trailing whitespace of any kind (a tab, a CRLF line end, a no-break
+# space) never counts toward fit, so it never cuts a value: judging fit on
+# trailing spaces alone cut these to "AF=0...". Unlike spaces, those bytes
+# can draw ink (the bitmap font draws them as "?"), so a run holding one
+# that crosses the box is not drawn; one that fits is drawn unchanged.
+ws1683 is label of ["ws1683", 0, 0, "AF=01B0\t"]
+ws1683.scale is 1
+ws1683.auto_size is false
+ws1683.w is 45
+ws1683.h is text_height of 1
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0"], "#1683 a trailing tab never cuts a fitting value and is not drawn across the box"]
+ws1683.text is "AF=01B0\r\n"
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0"], "#1683 a CRLF line end never cuts a fitting value and is not drawn across the box"]
+nbsp1683 is (chr of 194) + (chr of 160)
+ws1683.text is "AF=01B0" + nbsp1683
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 45, ws1683.h]), ["AF=01B0"], "#1683 a trailing no-break space never cuts a fitting value and is not drawn across the box"]
+ws1683.text is "AF=01B0\t"
+ws1683.w is 48
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 48, ws1683.h]), ["AF=01B0\t"], "#1683 a trailing tab inside the box is drawn unchanged"]
+ws1683.text is "AF=01B0 BC=0013\r\n"
+ws1683.scale is 2
+ws1683.w is 84
+ws1683.h is 32
+_record_widget_1683 of ws1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 84, 32]), ["AF=01B0", "BC=0013"], "#1683 a CRLF line end on the last wrapped line is not drawn across the box"]
+# A dock title ending in a CR (a title read from a CRLF file) keeps the
+# whole label inside its bar.
+dkcr1683 is dock of ["dkcr1683", 0, 0, 880, 510]
+dock_add of [dkcr1683, "west", dock_panel of ["registers" + (chr of 13), (label of ["cr1683", 0, 0, "x"])]]
+dkcr1683.west_w is (text_width of ["- registers", _theme.font_scale]) + 14
+_layout of [dkcr1683, 0, 0]
+_record_render_dock of [dkcr1683, 0, 0]
+trc1683 is (dock_view of dkcr1683).panels.west[0].title
+tcr1683 is _texts_in_1683 of trc1683
+assert_true of [(len of tcr1683) == 1 and tcr1683[0][2] == "- registers" and (text_width of [tcr1683[0][2], tcr1683[0][6]]) <= trc1683[2] - 8, "#1683 a title's trailing CR that would cross the bar is not drawn"]
+pad1683.text is "  AF=01B0     "
+pad1683.w is 108
+pad1683.h is text_height of pad1683.scale
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 108, pad1683.h]), ["  AF=01B0     "], "#1683 fitting padded label preserves its leading spaces too"]
+pad1683.w is 100
+_record_widget_1683 of pad1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 100, pad1683.h]), ["AF=01B0     "], "#1683 leading spaces count toward a label's fit: too wide with them, the line drops them and the value stays whole"]
+# substr counts bytes, so a cut word must still end on a character
+# boundary: "é" is two bytes, and half of one is not text.
+utf1683 is label of ["utf1683", 0, 0, "éééé"]
+utf1683.scale is 1
+utf1683.auto_size is false
+utf1683.w is 36
+utf1683.h is text_height of 1
+_record_widget_1683 of utf1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 36, utf1683.h]), ["é..."], "#1683 a cut non-ASCII label ends on a character boundary"]
+
+# At min_size (60px) no register fits beside the ellipsis, so each line
+# is a word cut short — still within the body, still marked.
+dk1683.west_w is 60
+_layout of [dk1683, 0, 0]
+rn1683 is (dock_view of dk1683).panels.west[0].body
+_record_render_dock of [dk1683, 10, 10]
+rnt1683 is _texts_in_1683 of rn1683
+assert_true of [(len of rnt1683) > 0 and (_widest_1683 of rnt1683) <= 60, "#1683 at min_size every text primitive still fits the 60px body"]
+assert_eq of [_strings_1683 of rnt1683, ["AF...", "BC...", "DE...", "HL..."], "#1683 at min_size each too-wide register is cut and marked"]
+# The title bar is as narrow: at the theme scale not even "..." fits
+# beside the "- " marker, so the marker shows alone. No unmarked part of
+# the title is drawn (main drew "- regist" at scale 1).
+assert_eq of [_strings_1683 of (_texts_in_1683 of (dock_view of dk1683).panels.west[0].title), ["- "], "#1683 at min_size a title with no room for the ellipsis shows only its marker"]
+dk1683.west_w is 200
+_layout of [dk1683, 0, 0]
+# Ten south panels in a 180px dock make 18px columns: narrower than the
+# "- " marker at the theme scale, so no title text is drawn at all.
+dk1683s is dock of ["dk1683s", 0, 0, 180, 510]
+for si1683 in range of 10:
+    dock_add of [dk1683s, "south", dock_panel of [f"s{si1683}", (label of [f"sl{si1683}", 0, 0, "x"])]]
+_layout of [dk1683s, 0, 0]
+_record_render_dock of [dk1683s, 0, 0]
+st1683 is (dock_view of dk1683s).panels.south[0].title
+assert_true of [st1683[2] < (text_width of ["-", _theme.font_scale]) + 8 and (len of (_texts_in_1683 of st1683)) == 0, "#1683 a title bar narrower than its marker draws no title text"]
+
+# A default (auto-sized) label hosted in a panel: the dock owns hosted
+# geometry, so its stamp holds over the label's own text measure.
+dk1683b is dock of ["dk1683b", 0, 0, 880, 510]
+auto1683 is label of ["auto1683", 0, 0, regs_text_1683]
+dock_add of [dk1683b, "west", dock_panel of ["registers", auto1683]]
+_layout of [dk1683b, 0, 0]
+rab1683 is (dock_view of dk1683b).panels.west[0].body
+_record_render_dock of [dk1683b, 0, 0]
+rabt1683 is _texts_in_1683 of rab1683
+assert_true of [(len of rabt1683) > 0 and (_widest_1683 of rabt1683) <= rab1683[2], "#1683 a default auto-sized label hosted in a panel also fits the body"]
+assert_eq of [[auto1683.w, auto1683.h], [rab1683[2], rab1683[3]], "#1683 a default auto-sized label hosted in a panel takes the body height as well as its width"]
+assert_eq of [_strings_1683 of rabt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 so it wraps inside the body rather than ending one measured line in an ellipsis"]
+assert_eq of [(label of ["m1683", 0, 0, "AF=01B0  "]).w, 108, "#1683 a label's own width is its exact text width, trailing spaces included"]
+# Title bars stack down a region; one that does not fit whole inside it
+# is not laid out (null rect), so it is neither drawn over the panel
+# below nor hit there. 225 - 120 (south) - 5 (handle) leaves a 100px
+# north band: five 20px west title bars, not seven.
+dkst1683 is dock of ["dkst1683", 0, 0, 400, 225]
+dkst1683.south_h is 120
+for wi1683 in range of 7:
+    dock_add of [dkst1683, "west", dock_panel of [f"w{wi1683}", (label of [f"wl{wi1683}", 0, 0, "x"])]]
+dock_add of [dkst1683, "south", dock_panel of ["s", (button of ["sb1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dkst1683, 0, 0]
+vst1683 is dock_view of dkst1683
+stin1683 is 0
+stout1683 is 0
+for pe1683 in vst1683.panels.west:
+    if pe1683.title == null:
+        stout1683 is stout1683 + 1
+    elif pe1683.title[1] >= vst1683.west[1] and pe1683.title[1] + pe1683.title[3] <= vst1683.west[1] + vst1683.west[3]:
+        stin1683 is stin1683 + 1
+assert_eq of [[vst1683.west[3], stin1683, stout1683], [100, 5, 2], "#1683 a 100px region lays out the five title bars that fit whole and no part of the other two"]
+_record_render_dock of [dkst1683, 0, 0]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 225]), ["- w0", "- w1", "- w2", "- w3", "- w4", "- s", "s"], "#1683 a title bar past its region is not drawn over the south panel"]
+assert_eq of [(_hit_test_dock of [dkst1683, 0, 0, 10, 130]).id, "sb1683", "#1683 nor does a title bar past its region take a click in the south panel body"]
+dkst1683.south_h is 15
+_layout of [dkst1683, 0, 0]
+assert_eq of [(dock_view of dkst1683).panels.south[0].title, null, "#1683 a south region shorter than a title bar lays out no title bar"]
+# A south region exactly one bar tall holds that bar.
+dkst1683.south_h is 20
+_layout of [dkst1683, 0, 0]
+assert_eq of [(dock_view of dkst1683).panels.south[0].title, [0, 205, 400, 20], "#1683 a south region exactly one title bar tall lays the bar out"]
+# The bar that only starts inside its region is the one to leave out:
+# a 110px band holds five 20px bars, and a sixth at 100..120 would be
+# cut at 110, so it is drawn nowhere and does not take the click on the
+# south title just below the band.
+dkpt1683 is dock of ["dkpt1683", 0, 0, 400, 235]
+dkpt1683.south_h is 120
+for wi1683 in range of 7:
+    dock_add of [dkpt1683, "west", dock_panel of [f"p{wi1683}", (label of [f"pl{wi1683}", 0, 0, "x"])]]
+dock_add of [dkpt1683, "south", dock_panel of ["s", (button of ["pb1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dkpt1683, 0, 0]
+vpt1683 is dock_view of dkpt1683
+ptin1683 is 0
+ptout1683 is 0
+for pe1683 in vpt1683.panels.west:
+    if pe1683.title == null:
+        ptout1683 is ptout1683 + 1
+    elif pe1683.title[1] >= vpt1683.west[1] and pe1683.title[1] + pe1683.title[3] <= vpt1683.west[1] + vpt1683.west[3]:
+        ptin1683 is ptin1683 + 1
+assert_eq of [[vpt1683.west[3], ptin1683, ptout1683], [110, 5, 2], "#1683 a 110px region leaves out the sixth bar, which would only start inside it"]
+_record_render_dock of [dkpt1683, 0, 0]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 235]), ["- p0", "- p1", "- p2", "- p3", "- p4", "- s", "s"], "#1683 no cut title bar is drawn at the foot of a region"]
+_mousedown_dock of [dkpt1683, dkpt1683, 10, 119, null]
+assert_eq of [[vpt1683.panels.south[0].p.collapsed, vpt1683.panels.west[5].p.collapsed], [true, false], "#1683 a click on the south title toggles the south panel, not a left-out bar above it"]
+# The clamp is measured from the region's own top, not the dock's.
+dkoy1683 is dock of ["dkoy1683", 0, 50, 400, 225]
+dkoy1683.south_h is 120
+for wi1683 in range of 7:
+    dock_add of [dkoy1683, "west", dock_panel of [f"o{wi1683}", (label of [f"ol{wi1683}", 0, 0, "x"])]]
+dock_add of [dkoy1683, "south", dock_panel of ["s", (button of ["ob1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dkoy1683, 0, 0]
+voy1683 is dock_view of dkoy1683
+oyn1683 is 0
+for pe1683 in voy1683.panels.west:
+    if pe1683.title != null:
+        oyn1683 is oyn1683 + 1
+assert_eq of [[voy1683.west[1], voy1683.west[3], oyn1683], [50, 100, 5], "#1683 a dock placed lower down lays out the same five bars"]
+
+# A box shorter than one line of text draws what main draws there: the
+# same strings as a box one line tall, which the containment clip then
+# cuts vertically. Hiding such text is #2677: under TTF the ink of
+# capitals and digits ends above text_height, so a short box can show the
+# whole value.
+short1683 is label of ["short1683", 0, 0, "AF=01E0"]
+short1683.auto_size is false
+short1683.w is 150
+short1683.h is text_height of short1683.scale
+_record_widget_1683 of short1683
+assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01E0"], "#1683 a label box exactly one line tall draws the line"]
+short1683.h is 3 * (text_height of short1683.scale)
+_record_widget_1683 of short1683
+full_fit1683 is _strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])
+short1683.text is regs_text_1683
+short1683.h is text_height of short1683.scale
+_record_widget_1683 of short1683
+one_wrap1683 is _strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])
+sh_ok1683 is 0
+for dh1683 in [1, 2, 3, 4, 5]:
+    short1683.text is "AF=01E0"
+    short1683.h is (text_height of short1683.scale) - dh1683
+    _record_widget_1683 of short1683
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == full_fit1683:
+        sh_ok1683 is sh_ok1683 + 1
+    short1683.text is regs_text_1683
+    _record_widget_1683 of short1683
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == one_wrap1683:
+        sh_ok1683 is sh_ok1683 + 1
+assert_eq of [[full_fit1683, one_wrap1683], [["AF=01E0"], ["AF=01B0..."]], "#1683 the references: a fitting label at full height, a wrapping one in one line"]
+assert_eq of [sh_ok1683, 10, "#1683 a box 1 to 5px shorter than one line draws the same strings as a full-height box (fitting) and a one-line box (wrapping)"]
+dksh1683 is dock of ["dksh1683", 0, 0, 400, 155]
+dksh1683.south_h is 120
+shl1683 is label of ["shl1683", 0, 0, "AF=01E0"]
+shl1683.auto_size is false
+dock_add of [dksh1683, "west", dock_panel of ["r", shl1683]]
+dock_add of [dksh1683, "south", dock_panel of ["s", (button of ["shb1683", 0, 0, 20, 20, "s", null])]]
+_layout of [dksh1683, 0, 0]
+shb1683 is (dock_view of dksh1683).panels.west[0].body
+_record_render_dock of [dksh1683, 0, 0]
+assert_true of [shb1683[3] > 0 and shb1683[3] < (text_height of shl1683.scale), "#1683 the repro: a dock body shorter than one line of text"]
+assert_true of [list_contains of [(_strings_1683 of (_texts_in_1683 of [0, 0, 400, 155])), "AF=01E0"], "#1683 a label in a dock body shorter than one line draws AF=01E0, as main does"]
+
+# ---- #1683: panel titles at the theme's label scale and contrast ----
+_record_render_dock of [dk1683, 10, 10]
+tr1683 is (dock_view of dk1683).panels.west[0].title
+tt1683 is _texts_in_1683 of tr1683
+assert_true of [(len of tt1683) == 1 and tt1683[0][6] == _theme.font_scale, "#1683 the panel title draws at the theme label scale"]
+assert_eq of [_strings_1683 of tt1683, ["- registers"], "#1683 a title that fits is drawn whole"]
+# A non-string title (dock_panel does not type it) still draws as text,
+# as the f-string label did before #1683 ellipsized titles.
+dk1683n is dock of ["dk1683n", 0, 0, 880, 510]
+dock_add of [dk1683n, "west", dock_panel of [42, (label of ["n1683", 0, 0, "x"])]]
+_layout of [dk1683n, 0, 0]
+_record_render_dock of [dk1683n, 0, 0]
+assert_eq of [_strings_1683 of (_texts_in_1683 of (dock_view of dk1683n).panels.west[0].title), ["- 42"], "#1683 a numeric panel title still draws, as text"]
+assert_eq of [_dock_title_h of null, (text_height of _theme.font_scale) + 6, "#1683 the title bar height derives from the theme label scale"]
+dt1683 is theme_dark of null
+big1683 is {}
+for k in keys of dt1683:
+    big1683[k] is dt1683[k]
+big1683.font_scale is 3
+set_theme of big1683
+assert_eq of [_dock_title_h of null, 27, "#1683 a theme at font_scale 3 gets a 27px title bar (7*3 + 6)"]
+_layout of [dk1683, 0, 0]
+_record_render_dock of [dk1683, 10, 10]
+tt1683b is _texts_in_1683 of (dock_view of dk1683).panels.west[0].title
+assert_true of [(len of tt1683b) == 1 and tt1683b[0][6] == 3, "#1683 and its titles draw at scale 3"]
+# 192px of bar at scale 3 (18px a glyph): the marker, then the title
+# shortened to fit beside its ellipsis.
+assert_eq of [_strings_1683 of tt1683b, ["- regis..."], "#1683 a title too long for its bar keeps the marker and ends in an ellipsis"]
+set_theme of saved_theme
+_layout of [dk1683, 0, 0]
+
+# (The WCAG title-contrast rows for #1683 sit beside _wcag_contrast, in
+# the theme coverage below.)
+
 _gfx_log is []
 
 # ============================================================
@@ -3223,6 +3609,14 @@ assert_ui_transition1 of [_label_measure, probe_label, {"w": 36, "h": 14}, "labe
 _gfx_rec is 1
 probe_label.color is [11, 22, 33]
 assert_ui_render of [_render_label, probe_label, "text", [10, 20, "abc", 11, 22, 33, 2], "label text primitive"]
+# #1683: text wider than the box wraps; line 2 sits one line pitch
+# (text height 14 + 4) below the origin.
+probe_wrap is label of ["probe-wrap", 0, 0, "AF=01B0 BC=0013 DE=00D8 HL=014D"]
+probe_wrap.auto_size is false
+probe_wrap.w is 200
+probe_wrap.h is 40
+probe_wrap.color is [11, 22, 33]
+assert_ui_render of [_render_label, probe_wrap, "text", [10, 38, "DE=00D8 HL=014D", 11, 22, 33, 2], "wrapped label second line one pitch down"]
 probe_sep is separator of ["probe-sep-render", 0, 0, 17, 1]
 probe_sep.color is [11, 22, 33]
 assert_ui_render of [_render_separator, probe_sep, "rect", [10, 20, 1, 17, 11, 22, 33], "separator geometry"]
@@ -3632,7 +4026,7 @@ assert_eq of [len of coverage_dock.children, 1, "dock add enrolls hosted child"]
 assert_ui_fields of [dock_set_center of [coverage_dock, coverage_dock_center], {"id": "cov-dock-center"}, "dock center returns hosted widget"]
 assert_eq of [len of coverage_dock.children, 2, "dock center enrolls child"]
 assert_true of [(dock_set_collapsed of [coverage_dock, coverage_dock_panel, true]) == null and coverage_dock_panel.collapsed and coverage_dock_log.layouts == 0, "programmatic collapse is silent"]
-assert_eq of [_dock_title_h of null, 13, "dock title uses scale-one text height"]
+assert_eq of [_dock_title_h of null, (text_height of _theme.font_scale) + 6, "dock title uses the theme label scale"]
 assert_eq of [(_dock_origin of coverage_dock)[0], 10, "dock origin falls back to local x"]
 assert_eq of [(dock_view of coverage_dock).center[0], 215, "west region plus handle shifts center"]
 assert_eq of [(dock_view of coverage_dock).center[2], 195, "center excludes west and handle widths"]
@@ -3910,6 +4304,49 @@ for ti in range of (len of coverage_builtin_themes):
         assert_true of [coverage_builtin_themes[ti][coverage_theme_roles[ri]] != null, "built-in theme supplies generic highlight role"]
         local chosen is _hex_contrast_text of coverage_builtin_themes[ti][coverage_theme_roles[ri]]
         assert_true of [(_wcag_contrast of [chosen, coverage_builtin_themes[ti][coverage_theme_roles[ri]]]) >= 4.5, "#1646 black/white chooser meets WCAG contrast for built-in highlight fills"]
+# #1683: the dock title's contrast as DRAWN under each built-in theme.
+# _wcag_contrast is first anchored to published WCAG values, then judges
+# the title bar rect colour and the title text colour the dock emitted.
+assert_near of [_wcag_contrast of [[0, 0, 0], [255, 255, 255]], 21, 0.001, "#1683 WCAG anchor: black on white is 21:1"]
+assert_near of [_wcag_contrast of [[118, 118, 118], [255, 255, 255]], 4.54, 0.005, "#1683 WCAG anchor: #767676 on white is 4.54:1, the AA pass"]
+assert_near of [_wcag_contrast of [[119, 119, 119], [255, 255, 255]], 4.48, 0.005, "#1683 WCAG anchor: #777777 on white is 4.48:1, the AA fail"]
+
+# -1 when either primitive is missing, so a lost primitive fails instead
+# of passing.
+define _title_contrast_1683(dk, ax, ay) as:
+    _record_render_dock of [dk, ax, ay]
+    local tr is (dock_view of dk).panels.west[0].title
+    local bg is null
+    for i in range of (len of _gfx_log):
+        local e is _gfx_log[i]
+        if e[0] == "rect":
+            local a is e[1]
+            if a[0] == tr[0] and a[1] == tr[1] and a[2] == tr[2] and a[3] == tr[3]:
+                bg is [a[4], a[5], a[6]]
+    local tx is _texts_in_1683 of tr
+    if bg == null or (len of tx) == 0:
+        return -1
+    return _wcag_contrast of [[tx[0][3], tx[0][4], tx[0][5]], bg]
+
+contrast1683_saved is {"theme": (theme of null), "rec": _gfx_rec, "log": _gfx_log}
+set_theme of (theme_dark of null)
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) >= 4.5, "#1683 dark theme: dock title text meets WCAG AA 4.5:1 on its bar"]
+set_theme of (theme_light of null)
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) >= 4.5, "#1683 light theme: dock title text meets WCAG AA 4.5:1 on its bar"]
+set_theme of (theme_high_contrast of null)
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) >= 4.5, "#1683 high-contrast theme: dock title text meets WCAG AA 4.5:1 on its bar"]
+# Planted fault: a theme whose title text matches its bar must read
+# below the bar, or the three rows above could not go red.
+plant1683 is {}
+for k in keys of (theme_dark of null):
+    plant1683[k] is (theme_dark of null)[k]
+plant1683.dock_title_fg is plant1683.dock_title_bg
+set_theme of plant1683
+assert_true of [(_title_contrast_1683 of [dk1683, 10, 10]) < 4.5, "#1683 planted: an unreadable title pair is caught by the same probe"]
+set_theme of contrast1683_saved.theme
+_gfx_rec is contrast1683_saved.rec
+_gfx_log is contrast1683_saved.log
+
 coverage_legacy_theme is {"bg": [7, 8, 9]}
 set_theme of coverage_legacy_theme
 assert_eq of [(theme_color of ["highlight_bg", [11, 22, 33]])[1], 22, "legacy theme missing highlight role uses fallback"]
@@ -3957,6 +4394,192 @@ coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_rbox of [1, 2, 8, 9, 3, [11, 22, 33], [44, 55, 66]]) == null and (len of _gfx_log) == coverage_draw_start + 2 and (str of _gfx_log[coverage_draw_start + 1]) == (str of ["rrect", [2, 3, 6, 7, 3, 11, 22, 33]]), "rounded border insets fill"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 12, "abcd", [11, 22, 33], 1]) == null and (len of _gfx_log) == coverage_draw_start + 1 and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "clipped text truncates by measured width"]
+# #1683 overflow helpers, scale 1 (6px a glyph, so "..." is 18px).
+assert_eq of [_text_fit_width of [" ab  cd   ", 1], 42, "fit width ignores trailing spaces and counts leading and interior spaces"]
+assert_eq of [_text_ellipsize of ["ab cd ef", 48, 1], "ab cd ef", "ellipsize leaves text that fits unchanged"]
+assert_eq of [_text_ellipsize of ["ab cd ef gh", 48, 1], "ab cd...", "ellipsize keeps the longest whole-word prefix beside the ellipsis"]
+assert_eq of [_text_ellipsize of ["ab cd ef gh", 47, 1], "ab...", "ellipsize cuts between words, never mid-word, while a word fits"]
+assert_eq of [_text_ellipsize of ["ab  cd ef", 48, 1], "ab...", "ellipsize treats a run of spaces as one break"]
+assert_eq of [_text_ellipsize of ["abcdefgh ij", 36, 1], "abc...", "ellipsize cuts a word only when no whole word fits beside the ellipsis"]
+assert_eq of [_text_ellipsize of ["abcdefgh", 17, 1], "", "ellipsize draws nothing when even the ellipsis does not fit"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 200, 2, 10], ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "wrap breaks between words within the width"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 130, 2, 2], ["AF=01B0", "BC=0013..."], "wrap ellipsizes the rest on its last allowed line"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013 DE=00D8 HL=014D", 200, 2, 1], ["AF=01B0..."], "wrap with one line is the ellipsized text"]
+assert_eq of [_text_wrap of ["ab   cd", 12, 1, 5], ["ab", "cd"], "wrap drops the spaces it breaks at"]
+assert_eq of [_text_wrap of ["a bcdefgh c", 36, 1, 5], ["a", "bcd...", "c"], "wrap gives a too-wide word its own ellipsized line"]
+assert_eq of [_text_wrap of [" abcdefghij k", 36, 1, 2], ["abc...", "k"], "wrap skips leading spaces before the first line too"]
+assert_eq of [_text_wrap of ["  ab   cd", 12, 1, 5], ["ab", "cd"], "wrap spends no line on a run of leading spaces"]
+assert_eq of [_text_ellipsize of ["AF=01B0     ", 90, 2], "AF=01B0     ", "ellipsize preserves drawn padding when only trailing spaces cross the clip"]
+assert_eq of [_text_ellipsize of [" ab  cd   ", 42, 1], " ab  cd   ", "ellipsize keeps text whose width without trailing spaces is exactly w"]
+assert_eq of [_text_ellipsize of ["ab  cd", 35, 1], "ab...", "ellipsize counts interior spaces toward fit"]
+assert_eq of [_text_ellipsize of ["ab cd ef   ", 36, 1], "ab...", "ellipsize still marks remaining nonspace text after a word boundary"]
+assert_eq of [_text_ellipsize of ["    ", 0, 1], "    ", "ellipsize needs no ellipsis for padding alone"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013   ", 96, 2, 2], ["AF=01B0", "BC=0013   "], "wrap last line preserves a fitting value and its trailing spaces"]
+assert_eq of [_text_ellipsize of [" ab  cd   ", 41, 1], " ab...", "ellipsize counts leading spaces toward fit"]
+assert_eq of [_text_fit_width of ["ab\t", 1], 12, "fit width ignores a trailing tab"]
+assert_eq of [_text_fit_width of ["ab \t\r\n", 1], 12, "fit width ignores a trailing run of mixed ASCII whitespace, CRLF included"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 11) + (chr of 12), 1], 12, "fit width ignores trailing VT and FF"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 194) + (chr of 160), 1], 12, "fit width ignores a trailing no-break space (U+00A0)"]
+assert_eq of [_text_fit_width of ["à", 1], 12, "fit width keeps a character whose last byte is 0xA0 (à is C3 A0)"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 160), 1], 18, "fit width keeps a lone 0xA0 byte: only C2 A0 is a no-break space"]
+assert_eq of [_text_fit_width of ["\ta\tb", 1], 24, "fit width counts leading and interior tabs"]
+assert_eq of [_text_fit_width of ["ab" + (chr of 1), 1], 18, "fit width counts a trailing control character that is not whitespace"]
+assert_eq of [_text_ellipsize of ["AF=01B0\t", 42, 1], "AF=01B0\t", "ellipsize preserves a fitting value followed by a tab"]
+assert_eq of [_text_wrap of ["AF=01B0 BC=0013\r\n", 84, 2, 2], ["AF=01B0", "BC=0013\r\n"], "wrap last line keeps a value whose CR and LF both cross the width"]
+assert_eq of [_text_wrap of ["ab cd\t ef", 30, 1, 2], ["ab cd\t", "ef"], "wrap packs a word whose trailing tab crosses the width onto its line"]
+assert_eq of [_text_wrap of ["OK FAILED OK", 30, 2, 3], [], "wrap gives no lines when a word fits neither a line nor beside the ellipsis"]
+assert_eq of [_text_wrap of ["AB CD EFGHIJ", 12, 1, 2], [], "wrap gives no lines when its last line has no room for the ellipsis"]
+assert_eq of [_text_wrap of ["OK GO NO", 24, 2, 3], ["OK", "GO", "NO"], "wrap narrower than the ellipsis still gives words that each fit a line"]
+assert_eq of [_text_fit_end of "ab \t\r\n", 2, "fit end stops before a trailing whitespace run"]
+assert_eq of [_text_fit_end of ("à" + (chr of 194) + (chr of 160)), 2, "fit end drops a no-break space but keeps à (C3 A0)"]
+assert_eq of [_text_fit_end of " \t ", 0, "fit end of whitespace alone is 0"]
+assert_eq of [_text_fit_draw of ["AF=01B0     ", 84, 2], "AF=01B0     ", "fit draw keeps padding of spaces that crosses the width"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t", 45, 1], "AF=01B0", "fit draw drops a tab that crosses the width"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t", 48, 1], "AF=01B0\t", "fit draw keeps a tab inside the width"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t  ", 45, 1], "AF=01B0", "fit draw drops a run of spaces after a tab with the tab"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t ", 48, 1], "AF=01B0", "fit draw drops a run holding a tab when its space crosses the width, the fitting tab too"]
+assert_eq of [_text_fit_draw of ["AF=01B0\t\t", 48, 1], "AF=01B0", "fit draw drops the whole trailing run, not only the part that crosses the width"]
+# The trailing run is Unicode White_Space (PropList.txt), written out here
+# rather than read from lib/ui_draw.eigs, so a member dropped from the
+# table there turns these rows red (#1683).
+ws_cps_1683 is [0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x0085, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+# UTF-8 bytes of a code point below U+10000, built with chr because a
+# string literal has no \u escape.
+define _utf8_1683(cp) as:
+    if cp < 0x80:
+        return chr of cp
+    if cp < 0x800:
+        return (chr of (0xC0 + (floor of (cp / 64)))) + (chr of (0x80 + cp % 64))
+    return (chr of (0xE0 + (floor of (cp / 4096)))) + (chr of (0x80 + (floor of (cp / 64)) % 64)) + (chr of (0x80 + cp % 64))
+assert_eq of [[_utf8_1683 of 0x0085, _utf8_1683 of 0x1680, _utf8_1683 of 0x3000, _utf8_1683 of 0xFEFF], [(chr of 0xC2) + (chr of 0x85), (chr of 0xE1) + (chr of 0x9A) + (chr of 0x80), (chr of 0xE3) + (chr of 0x80) + (chr of 0x80), (chr of 0xEF) + (chr of 0xBB) + (chr of 0xBF)], "#1683 the test's UTF-8 encoder gives the bytes PropList's code points have"]
+ws_seen_1683 is {}
+for cp_1683 in ws_cps_1683:
+    ws_seen_1683[str of cp_1683] is 1
+assert_eq of [[len of ws_cps_1683, len of (keys of ws_seen_1683)], [25, 25], "#1683 the White_Space list holds 25 distinct code points"]
+ws_v_1683 is "AF=01B0"
+# These rows record into their own logs; the coverage block around them
+# keeps its recording state.
+ws_saved_rec_1683 is _gfx_rec
+ws_saved_log_1683 is _gfx_log
+ws_lbl_1683 is label of ["ws_lbl_1683", 0, 0, ws_v_1683]
+ws_lbl_1683.auto_size is false
+ws_sc_1683 is ws_lbl_1683.scale
+ws_th_1683 is text_height of ws_sc_1683
+ws_bad_fit_1683 is []
+ws_bad_clip_1683 is []
+ws_bad_one_1683 is []
+ws_bad_wrap_1683 is []
+for cp_1683 in ws_cps_1683:
+    ws_t_1683 is ws_v_1683 + (_utf8_1683 of cp_1683)
+    # A space draws no ink, so a trailing space is padding and is kept
+    # (the padding row above); every other member is not drawn.
+    ws_want_1683 is ws_v_1683
+    if cp_1683 == 0x20:
+        ws_want_1683 is ws_v_1683 + " "
+    if (_text_fit_width of [ws_t_1683, 1]) != (text_width of [ws_v_1683, 1]):
+        append of [ws_bad_fit_1683, cp_1683]
+    # The hard clip at exactly the value's width, and one pixel short of
+    # the whole string, where a byte cut would keep part of the member.
+    for cw_1683 in [text_width of [ws_v_1683, 1], (text_width of [ws_t_1683, 1]) - 1]:
+        _gfx_log is []
+        _gfx_rec is 1
+        _draw_text_clipped of [0, 0, cw_1683, ws_t_1683, [1, 2, 3], 1]
+        _gfx_rec is 0
+        if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) != [ws_want_1683]:
+            append of [ws_bad_clip_1683, [cp_1683, cw_1683]]
+    # A single-line label exactly the value's width.
+    ws_lbl_1683.text is ws_t_1683
+    ws_lbl_1683.w is text_width of [ws_v_1683, ws_sc_1683]
+    ws_lbl_1683.h is ws_th_1683
+    _record_widget_1683 of ws_lbl_1683
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) != [ws_want_1683]:
+        append of [ws_bad_one_1683, cp_1683]
+    # The value on a wrapped label's last line: the last of two lines
+    # takes the rest, padding kept; the second of three is packed, and
+    # the packer drops the spaces it breaks at.
+    ws_lbl_1683.text is "AF=01E0 " + ws_t_1683
+    for nl_1683 in [2, 3]:
+        ws_lbl_1683.h is ws_th_1683 + (nl_1683 - 1) * (ws_th_1683 + 4)
+        ws_wl_1683 is ws_want_1683
+        if nl_1683 == 3:
+            ws_wl_1683 is ws_v_1683
+        _record_widget_1683 of ws_lbl_1683
+        if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) != ["AF=01E0", ws_wl_1683]:
+            append of [ws_bad_wrap_1683, [cp_1683, nl_1683]]
+_gfx_log is ws_saved_log_1683
+_gfx_rec is ws_saved_rec_1683
+assert_eq of [ws_bad_fit_1683, [], "#1683 fit width of AF=01B0 followed by each of the 25 White_Space code points is the value's width"]
+assert_eq of [ws_bad_clip_1683, [], "#1683 the hard clip, at the value's width or one pixel short of the whole, draws AF=01B0 whole and no byte of a trailing White_Space character but a space"]
+assert_eq of [ws_bad_one_1683, [], "#1683 a single-line label at the value's width draws AF=01B0 whole before each White_Space character"]
+assert_eq of [ws_bad_wrap_1683, [], "#1683 a wrapped label's last line draws AF=01B0 whole before each White_Space character"]
+# Characters outside White_Space are text, including the format and
+# control characters that look blank: they count toward fit.
+tx_bad_1683 is []
+for cp_1683 in [0x001C, 0x001F, 0x200B, 0xFEFF, 0x180E]:
+    ws_t_1683 is ws_v_1683 + (_utf8_1683 of cp_1683)
+    if (_text_fit_end of ws_t_1683) != (len of ws_t_1683) or (_text_fit_width of [ws_t_1683, 1]) != (text_width of [ws_t_1683, 1]):
+        append of [tx_bad_1683, cp_1683]
+assert_eq of [tx_bad_1683, [], "#1683 U+001C, U+001F, U+200B, U+FEFF and U+180E are not White_Space and count as text"]
+# Membership is tested on the decoded last character, not on its last
+# byte: these end in a member's last byte and are kept whole.
+lb_chars_1683 is [(chr of 0xC3) + (chr of 0x85), (chr of 0xC3) + (chr of 0xA0), (chr of 0xE5) + (chr of 0x80) + (chr of 0x80)]
+assert_eq of [lb_chars_1683, [_utf8_1683 of 0x00C5, _utf8_1683 of 0x00E0, _utf8_1683 of 0x5000], "#1683 the shared-last-byte characters are Å (C3 85), à (C3 A0) and U+5000 (E5 80 80)"]
+lb_bad_1683 is []
+for ch_1683 in lb_chars_1683:
+    ws_t_1683 is ws_v_1683 + ch_1683
+    if (_text_fit_end of ws_t_1683) != (len of ws_t_1683):
+        append of [lb_bad_1683, ch_1683]
+    if (_text_fit_end of (ws_t_1683 + (_utf8_1683 of 0x0085))) != (len of ws_t_1683):
+        append of [lb_bad_1683, ch_1683 + "+U+0085"]
+assert_eq of [lb_bad_1683, [], "#1683 Å, à and U+5000 are kept whole, alone and before a trailing U+0085"]
+# Bytes that are not one well-formed character are text: a lone
+# continuation byte, and overlong forms of U+0020 and U+0085.
+bad_seq_1683 is [chr of 0x85, (chr of 0x80) + (chr of 0x80), (chr of 0xC0) + (chr of 0xA0), (chr of 0xE0) + (chr of 0x80) + (chr of 0xA0), (chr of 0xE0) + (chr of 0x82) + (chr of 0x85)]
+bs_bad_1683 is []
+for i_1683 in range of (len of bad_seq_1683):
+    ws_t_1683 is ws_v_1683 + bad_seq_1683[i_1683]
+    if (_text_fit_end of ws_t_1683) != (len of ws_t_1683):
+        append of [bs_bad_1683, i_1683]
+assert_eq of [bs_bad_1683, [], "#1683 a lone continuation byte and overlong forms of a space or U+0085 are text"]
+assert_eq of [_text_last_char of ["ab", 2], [1, 98], "#1683 last char: an ASCII byte is its own character"]
+assert_eq of [_text_last_char of ["a" + (_utf8_1683 of 0x3000), 4], [1, 0x3000], "#1683 last char: a 3-byte character decodes whole from its lead byte"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xF0) + (chr of 0x9F) + (chr of 0x98) + (chr of 0x80), 5], [1, 0x1F600], "#1683 last char: a 4-byte character decodes whole"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xE3) + (chr of 0x80), 3], [2, -1], "#1683 last char: a truncated sequence is one byte that is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xC0) + (chr of 0xA0), 3], [2, -1], "#1683 last char: an overlong form is one byte that is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0x80) + (chr of 0x80) + (chr of 0x80) + (chr of 0x80), 5], [4, -1], "#1683 last char: a run of continuation bytes longer than a character is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xED) + (chr of 0xA0) + (chr of 0x80), 4], [3, -1], "#1683 last char: a UTF-16 surrogate (ED A0 80) is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xF4) + (chr of 0x90) + (chr of 0x80) + (chr of 0x80), 5], [4, -1], "#1683 last char: a code point past U+10FFFF is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xF4) + (chr of 0x8F) + (chr of 0xBF) + (chr of 0xBF), 5], [1, 0x10FFFF], "#1683 last char: U+10FFFF is the last character"]
+assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
+assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
+assert_eq of [_text_ellipsize of ["€€€€", 30, 1], "...", "ellipsize drops a 3-byte character whole, not one byte of it"]
+assert_eq of [_text_ellipsize of ["€€€€", 36, 1], "€...", "ellipsize keeps a whole 3-byte character that fits"]
+assert_eq of [_text_ellipsize of ["😀😀", 36, 1], "...", "ellipsize drops a 4-byte character whole, not one or two bytes of it"]
+# A TTF font sizes a partial sequence as a replacement glyph wider than
+# the character, so a byte-by-byte scan stopped before a whole character
+# that fits; the scan measures whole characters only (#1683).
+_proportional_metrics is 3
+assert_eq of [_text_ellipsize of ["éééééé", 24, 1], "é...", "ellipsize measures whole characters: a fitting 2-byte character is kept under UTF-8 metrics"]
+assert_eq of [_text_ellipsize of ["€€€€€€", 30, 1], "€€...", "ellipsize measures whole characters: fitting 3-byte characters are kept under UTF-8 metrics"]
+_proportional_metrics is 0
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 84, "AF=01B0     ", [11, 22, 33], 2]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0     ", 11, 22, 33, 2]]), "clipped text preserves drawn padding when the value fits"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text keeps a value whole and does not draw a CRLF line end across w"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 48, "AF=01B0\r\n", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a CRLF line end whole: the CR that fits w with the LF that crosses it"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 48, "AF=01B0" + (chr of 194) + (chr of 160), [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a no-break space across w whole, never half of it"]
+coverage_draw_start is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 42, "AF=01B0  \t", [11, 22, 33], 1]) == null and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "AF=01B0", 11, 22, 33, 1]]), "clipped text drops a trailing run with a tab in it across w"]
+# Widths are measured, not counted: with proportional stub metrics
+# (W advances 9px) the same call keeps fewer glyphs than len*6 would.
+_proportional_metrics is 1
+assert_eq of [_text_ellipsize of ["WWWW x", 35, 1], "W...", "ellipsize measures proportional glyph widths"]
+assert_eq of [_text_ellipsize of ["x W yyyy", 37, 1], "x...", "ellipsize measures whole-word prefixes: x W... is 39px with a 9px W"]
+_proportional_metrics is 0
+assert_eq of [_text_ellipsize of ["WWWW x", 35, 1], "WW...", "ellipsize under bitmap metrics keeps one more glyph"]
+assert_eq of [_text_ellipsize of ["x W yyyy", 37, 1], "x W...", "ellipsize under bitmap metrics keeps the whole-word prefix x W (36px)"]
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_focus_ring of [10, 20, 30, 40, 0]) == null and (len of _gfx_log) == coverage_draw_start + 4 and (str of _gfx_log[coverage_draw_start]) == (str of ["rect", [8, 18, 34, 2, _theme.focus_ring[0], _theme.focus_ring[1], _theme.focus_ring[2]]]), "focus ring extends outside box"]
 coverage_draw_start is len of _gfx_log

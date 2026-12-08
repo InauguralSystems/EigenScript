@@ -32,6 +32,88 @@ define text_width(text, scale) as:
         return gfx_text_width of [text, scale]
     return (len of text) * 6 * scale
 
+# Fit ignores a trailing run of whitespace, not leading or interior
+# spacing, so a value followed by whitespace that fits is never cut
+# (#1683). Whitespace is Unicode White_Space (PropList.txt, 25 code
+# points), the table below; every other character counts as text.
+# Membership is tested on each decoded last whole UTF-8 character, so a
+# member is dropped whole, and a byte that is not a whole character (a
+# lone 0xA0) or a character that merely ends in a member's last byte
+# ("à" is C3 A0) is text.
+# Keep text_width exact for layout, alignment and editable text geometry.
+_white_space is [9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288]
+
+# The start offset of the whole UTF-8 character that ends at byte offset
+# end, and its code point; [end - 1, -1] when those bytes are not one
+# well-formed character, which is never White_Space.
+define _text_last_char(text, end) as:
+    local start is end - 1
+    loop while start > 0 and start > end - 4:
+        local cb is ord of (substr of [text, start, 1])
+        if cb < 128 or cb > 191:
+            break
+        start is start - 1
+    local lead is ord of (substr of [text, start, 1])
+    local n is end - start
+    local cp is -1
+    if n == 1 and lead < 128:
+        cp is lead
+    elif n == 2 and lead >= 194 and lead <= 223:
+        cp is (lead - 192) * 64
+    elif n == 3 and lead >= 224 and lead <= 239:
+        cp is (lead - 224) * 4096
+    elif n == 4 and lead >= 240 and lead <= 244:
+        cp is (lead - 240) * 262144
+    if cp < 0:
+        return [end - 1, -1]
+    local i is start + 1
+    loop while i < end:
+        local cb is ord of (substr of [text, i, 1])
+        if cb < 128 or cb > 191:
+            return [end - 1, -1]
+        local scale is 1
+        local k is end - 1 - i
+        loop while k > 0:
+            scale is scale * 64
+            k is k - 1
+        cp is cp + (cb - 128) * scale
+        i is i + 1
+    # Overlong forms, UTF-16 surrogates and code points past U+10FFFF are
+    # not well-formed UTF-8.
+    if (n == 3 and cp < 2048) or (n == 4 and cp < 65536) or cp > 1114111 or (cp >= 55296 and cp <= 57343):
+        return [end - 1, -1]
+    return [start, cp]
+
+# _text_fit_end is the byte offset where that trailing run starts.
+define _text_fit_end(text) as:
+    local end is len of text
+    loop while end > 0:
+        local lc is _text_last_char of [text, end]
+        if not (list_contains of [_white_space, lc[1]]):
+            break
+        end is lc[0]
+    return end
+
+define _text_fit_width(text, scale) as:
+    return text_width of [(substr of [text, 0, (_text_fit_end of text)]), scale]
+
+# The string to draw for text that fits w without its trailing whitespace.
+# It is the text unchanged when it fits whole, or when its trailing
+# whitespace run is spaces only: a space draws no ink, so padding is kept.
+# Any other whitespace can draw ink (the bitmap font draws a tab, CR or
+# no-break space as "?"), so when the text does not fit whole and its
+# trailing run holds one, the whole run is not drawn, even a part inside w.
+define _text_fit_draw(text, w, scale) as:
+    if (text_width of [text, scale]) <= w:
+        return text
+    local sp_end is len of text
+    loop while sp_end > 0 and (substr of [text, sp_end - 1, 1]) == " ":
+        sp_end is sp_end - 1
+    local fe is _text_fit_end of text
+    if sp_end > fe:
+        return substr of [text, 0, fe]
+    return text
+
 define text_height(scale) as:
     if _has_text_metrics == 1:
         return gfx_text_height of scale
@@ -107,8 +189,12 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
     # Truncate by MEASURED width (proportional under TTF, len*6*scale in
     # bitmap mode — where this reduces to the old floor(w / (6*scale))
     # character clip). Widget text is short; the shrink loop is fine.
+    # Text that fits without its trailing whitespace is drawn whole
+    # (_text_fit_draw), so a value is never cut by what follows it.
     local display is text
-    if (text_width of [display, scale]) > w:
+    if (_text_fit_width of [display, scale]) <= w:
+        display is _text_fit_draw of [display, w, scale]
+    else:
         local n is len of display
         loop while n > 0 and (text_width of [(substr of [display, 0, n]), scale]) > w:
             n is n - 1
@@ -116,6 +202,102 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
             return null
         display is substr of [display, 0, n]
     gfx_text of [x, y, display, color[0], color[1], color[2], scale]
+
+# ---- Overflowing text: wrap at spaces, end in an ellipsis (#1683) ----
+# A box narrower than its text must not let the clip cut it mid-glyph: a
+# register line cut at the edge read "DE=00D", a plausible WRONG value.
+# So text breaks only between space-separated words, and a cut is marked
+# with "..." (ASCII: the bitmap font has no U+2026). A word is cut
+# mid-word only when no whole word fits beside the ellipsis on its line
+# (otherwise the line would show nothing); it still ends in the
+# ellipsis. Widths are MEASURED (text_width), so this holds under TTF.
+
+# `text` unchanged if it fits without trailing whitespace; otherwise its longest
+# whole-word prefix that fits with "..." appended, else its longest
+# character prefix with "..." (cut at a UTF-8 character boundary, never
+# inside a multi-byte sequence), else "" when even "..." does not fit.
+define _text_ellipsize(text, w, scale) as:
+    if (_text_fit_width of [text, scale]) <= w:
+        return text
+    if (text_width of ["...", scale]) > w:
+        return ""
+    local words is split of [text, " "]
+    local best is ""
+    local acc is ""
+    for i in range of (len of words):
+        local wd is words[i]
+        if i == 0:
+            acc is wd
+        else:
+            acc is acc + " " + wd
+        # An empty word is a run of spaces, not a new break point.
+        if wd != "":
+            # Prefix widths only grow, so the first miss ends the scan.
+            if (text_width of [acc + "...", scale]) > w:
+                break
+            best is acc
+    if best == "":
+        # Grow the prefix a whole character at a time. substr counts
+        # bytes, and a prefix ending inside a UTF-8 sequence is invalid
+        # text for gfx_text and mis-measured besides (a TTF font sizes it
+        # as a replacement glyph wider than the character), so only
+        # character boundaries are measured and kept.
+        local tl is len of text
+        local n is 0
+        loop while n < tl:
+            local m is n + 1
+            loop while m < tl and (ord of (substr of [text, m, 1])) >= 128 and (ord of (substr of [text, m, 1])) < 192:
+                m is m + 1
+            if (text_width of [(substr of [text, 0, m]) + "...", scale]) > w:
+                break
+            n is m
+        best is substr of [text, 0, n]
+    return best + "..."
+
+# Greedy word wrap of `text` into lines whose non-padding width fits w, breaking at
+# spaces (the spaces at a break are dropped). At most max_lines lines:
+# when the text needs more, the last line is the rest of the text,
+# ellipsized only if non-whitespace text remains. A fitting remainder on the
+# last allowed line keeps its padding. A word wider than w alone takes its own ellipsized line.
+# A line that needs the ellipsis where even "..." does not fit (w narrower
+# than "...") can be neither drawn nor marked, so the wrap gives no lines:
+# drawing the lines around it would show part of the text as the whole.
+define _text_wrap(text, w, scale, max_lines) as:
+    local words is split of [text, " "]
+    local n is len of words
+    local lines is []
+    local i is 0
+    # Offset of words[i] in text, so the last line's rest is one substr
+    # rather than a re-join of every remaining word.
+    local pos is 0
+    loop while i < n:
+        # Skip the spaces before every line, the first included: a
+        # leading space must not spend a line of the budget on "".
+        loop while i < n and words[i] == "":
+            pos is pos + 1
+            i is i + 1
+        if i >= n:
+            break
+        if (len of lines) >= max_lines - 1:
+            local last is _text_ellipsize of [(substr of [text, pos, (len of text) - pos]), w, scale]
+            if last == "":
+                return []
+            append of [lines, last]
+            return lines
+        local cur is words[i]
+        pos is pos + (len of cur) + 1
+        i is i + 1
+        loop while i < n and (_text_fit_width of [cur + " " + words[i], scale]) <= w:
+            cur is cur + " " + words[i]
+            pos is pos + (len of words[i]) + 1
+            i is i + 1
+        loop while (len of cur) > 0 and (ends_with of [cur, " "]):
+            cur is substr of [cur, 0, (len of cur) - 1]
+        local line is _text_ellipsize of [cur, w, scale]
+        if line == "":
+            return []
+        append of [lines, line]
+    return lines
 
 # ---- Focus ring ----
 # Draws a 2px accent-colored border outside widget bounds
