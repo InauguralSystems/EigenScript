@@ -770,6 +770,10 @@ CLI installs no handler either; it runs under the disposition it inherited.
   `print: stdout write failed: <reason>`. Under the default disposition the
   write delivers SIGPIPE and the process ends, as a C program writing to a
   closed pipe does.
+- **`eprint`** (#1636) writes stderr through stdio the same way: when the host
+  ignores or handles SIGPIPE, a failed write raises an `io` error,
+  `eprint: stderr write failed: <reason>`; under the default disposition the
+  write delivers SIGPIPE.
 - **`exec_capture`** resets SIGPIPE to `SIG_DFL` in the forked child only,
   before `execvp` (`src/builtins_host.c`), so the captured command keeps the
   conventional broken-pipe behavior when the host ignores SIGPIPE. The parent

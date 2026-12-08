@@ -297,6 +297,22 @@ Comparisons, `not` and predicates return `true`/`false`, a `bool`. A bool is
 not a number: `true + 1` and `(x > 0) == 1` raise, so test a bool directly
 (`if x > 0:`). See [docs/SPEC.md](docs/SPEC.md#booleans-comparison-and-logic).
 
+`print` writes a line to stdout; `eprint` writes the same line to stderr and
+returns `null`, as `print` does. It writes to the stderr the program already
+has, so `eigenscript prog.eigs > out.log 2>&1` keeps both streams' lines in
+program order, and a failed write raises `io`. The output block below is
+stdout only; the `eprint` line went to stderr.
+
+```eigenscript
+print of "result: 42"
+r is eprint of "note: this line goes to stderr"
+print of (r == null)
+```
+```output
+result: 42
+true
+```
+
 
 Bitwise operators and `bit_*` builtins return ints, including when an
 operand is an integral float. They use Lua 5.4's 64-bit shift rules: `>>`

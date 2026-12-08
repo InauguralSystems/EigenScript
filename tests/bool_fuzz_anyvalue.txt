@@ -11,6 +11,9 @@
 print|u|renders any value
 print|e0|renders any value
 print|e1|renders any value
+eprint|u|renders any value
+eprint|e0|renders any value
+eprint|e1|renders any value
 write|u|renders any value
 write|e0|renders any value
 write|e1|renders any value

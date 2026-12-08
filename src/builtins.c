@@ -150,6 +150,23 @@ Value* builtin_print(Value *arg) {
     return make_null();
 }
 
+/* eprint of value — print's line, written and flushed to stderr (#1636).
+ * Same rendering, newline and null result as print, on the already-open
+ * stderr stream. Never a pathname: write_text of ["/dev/stderr", s] opens
+ * with truncate, wiping a log that `2>&1` shares with stdout, and has no
+ * spelling on a platform without /dev/stderr. Flushed per call, as print
+ * flushes stdout, so alternating print/eprint lines keep program order in
+ * a merged log. Untraced: replay re-executes it live, exactly like print
+ * (docs/TRACE.md). */
+Value* builtin_eprint(Value *arg) {
+    char *s = value_to_string(arg);
+    int failed = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF;
+    int saved_errno = errno;
+    free(s);
+    if (failed) rt_error(EK_IO, 0, "eprint: stderr write failed: %s", strerror(saved_errno));
+    return make_null();
+}
+
 /* write of value — output without trailing newline */
 Value* builtin_write(Value *arg) {
     char *s = value_to_string(arg);
@@ -6729,6 +6746,7 @@ static Value* builtin_dot(Value *arg) {
 #define BA_ANY      (BA_ARG | BA_ELEMS)
 static const struct { const char *name; unsigned mask; const char *why; } k_bool_policy[] = {
     {"print",          BA_ANY,  "renders any value"},
+    {"eprint",         BA_ANY,  "renders any value"},
     {"write",          BA_ANY,  "renders any value"},
     {"str",            BA_ANY,  "converts any value to text (\"true\"/\"false\")"},
     {"type",           BA_ANY,  "names any value's type (null is named null)"},
@@ -6929,6 +6947,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "fround", make_builtin(builtin_fround));
 
     env_set_local_owned(env, "print", make_builtin(builtin_print));
+    env_set_local_owned(env, "eprint", make_builtin(builtin_eprint));
     env_set_local_owned(env, "write", make_builtin(builtin_write));
     env_set_local_owned(env, "flush", make_builtin(builtin_flush));
     env_set_local_owned(env, "usleep", make_builtin(builtin_usleep));

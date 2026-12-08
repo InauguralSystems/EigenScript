@@ -112,6 +112,26 @@ print of "hello, world"
 hello, world
 ```
 
+`eprint of x` writes the line `print of x` would write, rendered and
+terminated the same way, to the process's already-open stderr stream, and
+returns `null`. It opens no pathname. Each call is flushed before it returns,
+as `print` flushes stdout, so within one thread `print` and `eprint` lines keep
+program order when both streams go to one file (`> log 2>&1`). A failed write
+raises `io` (`eprint: stderr write failed: <reason>`). Neither builtin is
+recorded on the trace tape: replay runs each call again. Lines written by
+different threads are ordered only by the program's own synchronization. The
+output block below shows stdout only.
+
+```eigenscript
+print of "to stdout"
+r is eprint of "to stderr"
+print of [type of r, r == null]
+```
+```output
+to stdout
+["null", true]
+```
+
 `set_exit_code of N` sets the process status used after graceful completion,
 without stopping execution. This follows Node.js `process.exitCode`: `N` must
 be an integer from 0 through 255, the last call wins, and an explicit

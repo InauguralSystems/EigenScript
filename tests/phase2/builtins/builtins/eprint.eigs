@@ -1,0 +1,8 @@
+# #1636: other (N6 printing via value_to_string, to stderr); the runner keeps
+# stderr aside, so stdout records the result; catch also records absence on old pins.
+for input_value in [9007199254740993, 2.5, 3.0, [9007199254740993, 1e300]]:
+    try:
+        answer is eprint of input_value
+        print of [type of answer, answer == null]
+    catch e:
+        print of e.kind
