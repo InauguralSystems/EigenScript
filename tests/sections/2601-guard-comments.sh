@@ -11,10 +11,10 @@ GUARD_COMMENT_RE='^guard-comment: files=[1-9][0-9]* comments=[1-9][0-9]* guard_s
 if [ "$GUARD_COMMENT_RC" -eq 0 ] && grep -qE "$GUARD_COMMENT_RE" <<< "$GUARD_COMMENT_OUT" \
    && grep -qxF 'guard-comment: OK' <<< "$GUARD_COMMENT_OUT"; then
     PASS=$((PASS + 1))
-    echo "  PASS: no stale guard comment ($(grep '^guard-comment: files=' <<< "$GUARD_COMMENT_OUT"))"
+    echo "  PASS: no comment uses a stale guard phrasing ($(grep '^guard-comment: files=' <<< "$GUARD_COMMENT_OUT"))"
 else
     FAIL=$((FAIL + 1))
-    echo "  FAIL: stale guard comment or a failed scan (rc=$GUARD_COMMENT_RC); output follows"
+    echo "  FAIL: a stale guard phrasing or a failed scan (rc=$GUARD_COMMENT_RC); output follows"
     printf '%s\n' "$GUARD_COMMENT_OUT" | sed 's/^/    | /'
 fi
 echo ""
