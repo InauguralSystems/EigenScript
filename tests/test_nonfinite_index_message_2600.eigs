@@ -12,8 +12,9 @@ load_file of "lib/test.eigs"
 # bit set, inf, -inf) and reach the subscript as boxed numbers. k = 4..7 come
 # from runtime division and overflow and reach it as immediate slots, so both
 # subscript paths are exercised. Producing k = 4..7 is arithmetic, which
-# EIGS_STRICT=1 traps before any assertion runs, so section [18g2] runs this
-# file with EIGS_STRICT=0. `print of` spells both NaNs `nan`.
+# EIGS_STRICT=1 traps: the run would stop at k = 4 in the module-scope loop,
+# before test_summary, so section [18g2] runs this file with EIGS_STRICT=0.
+# `print of` spells both NaNs `nan`.
 define boxed(k) as:
     if k == 0:
         return f64_from_bits of 9221120237041090560
