@@ -1507,8 +1507,8 @@ Value* builtin_write_bytes(Value *arg) {
          * was written as a NUL byte, so `write_bytes of [p, ["a","b"]]` wrote
          * two zero bytes and reported success. Same class as join/str_replace
          * — no stand-in return, so invisible to the classifier. The free()
-         * matters: STRICT_REQUIRE returns, and `out` is already allocated. */
-        if (data->type == VAL_LIST && (list_elem_type(data, i) != VAL_FLOAT && list_elem_type(data, i) != VAL_INT)) {   /* #1637: a bool in every mode */
+         * matters: the raise below returns, and `out` is already allocated. */
+        if (data->type == VAL_LIST && (list_elem_type(data, i) != VAL_FLOAT && list_elem_type(data, i) != VAL_INT)) {   /* #1637/#2502: any non-number, a bool included, in every EIGS_STRICT state */
             free(out);
             rt_error(EK_TYPE, 0, "write_bytes: expected every element to be a number");
             return make_null();
