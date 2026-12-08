@@ -322,7 +322,8 @@ static int strict_numeric_byte_list(Value *arg, const char *who, int nul_ends) {
     for (int i = 0; i < arg->data.list.count; i++) {
         EIGS_VIEW(item_view);
         Value *item = list_get_view(arg, i, &item_view);
-        /* #1637: a bool byte is refused in every strict mode. */
+        /* #1637/#2502: a non-number byte, a bool included, is refused in
+         * every EIGS_STRICT state. */
         if (!item || !val_is_number(item)) {
             rt_error(EK_TYPE, 0, "%s: expected numeric byte values", who);
             return 0;
@@ -439,8 +440,8 @@ Value* builtin_f64_from_bytes(Value *arg) {
  *
  * Byte representation mirrors read_bytes/write_bytes exactly: input is
  * a list of exact bytes 0-255 or a VAL_BUFFER with exact byte cells; output is
- * always a fresh list of ints 0-255. Strict mode rejects nonnumeric list
- * elements; compatibility mode retains their numeric-zero conversion.
+ * always a fresh list of ints 0-255. A nonnumeric list element raises
+ * type_mismatch in every EIGS_STRICT state (#2502).
  *
  * The raw codec uses windowBits -15 — the ZIP member format, so
  * .xlsx/.ods entries are readable.

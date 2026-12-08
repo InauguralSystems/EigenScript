@@ -498,9 +498,9 @@ static const char* scancode_name(int sc) {
  * with no type check. `Value`'s union overlaps `double num` with
  * `char *str`, so an unchecked read reinterprets a pointer as a double
  * and then `(int)`-casts it — the read itself is the defect, which is why
- * every guard built on these helpers sits BEFORE it in BOTH modes:
- * ARG_GUARD's soft half returns the same stand-in the function already
- * answered, without performing the pun.
+ * every guard built on these helpers sits BEFORE it: ARG_GUARD raises
+ * type_mismatch in every EIGS_STRICT state (#2502) and returns without
+ * performing the pun.
  *
  * `to` is clamped to the list count so an OPTIONAL trailing argument
  * (gfx_rect's alpha, gfx_text's scale) can be named unconditionally.
@@ -687,14 +687,13 @@ Value* builtin_gfx_clear(Value *arg) {
     int shaped = (arg && arg->type == VAL_LIST && arg->data.list.count >= 3);
     /* A wrong SHAPE is the COERCION shape here, not a stand-in one: an
      * unusable argument fell through to r = g = b = 0 and the buffer WAS
-     * cleared, to black. Refusing to clear at all would be a default-path
-     * behaviour change, which this reform does not make -- so STRICT_REQUIRE,
-     * which raises under the flag and does nothing otherwise. */
+     * cleared, to black. STRICT_REQUIRE refuses it: since #2502 it raises
+     * type_mismatch in every EIGS_STRICT state, so nothing is cleared. */
     STRICT_REQUIRE(!shaped && arg && arg->type != VAL_NULL,
                    "gfx_clear", "[number r, number g, number b] or null");
     /* A wrong ELEMENT TYPE is different: the read itself is the union pun,
-     * so it is removed in both modes and the stand-in is the same null every
-     * path of this builtin answers. */
+     * so ARG_GUARD raises type_mismatch before it, in every EIGS_STRICT
+     * state (#2502). */
     ARG_GUARD(shaped && !gfx_nums(arg, 0, 3),
               "gfx_clear", "[number r, number g, number b]", make_null());
     int colour[4] = {0, 0, 0, 255};
@@ -1252,13 +1251,14 @@ Value* builtin_gfx_text_width(Value *arg) {
                 bad_scale = 1;
         }
     }
-    /* #1007: converted out of its #971 deferral marker. The 0 stays the non-strict
-     * stand-in — tests/test_gfx_text.eigs pins `gfx_text_width of 5` at 0. */
+    /* #1007: converted out of its #971 deferral marker. Since #2502 it raises
+     * type_mismatch in every EIGS_STRICT state; tests/test_gfx_text.eigs
+     * pins `gfx_text_width of 5` to that raise. */
     ARG_GUARD(!text, "gfx_text_width",
               "string text or [string text, number scale]", make_int(0));
     /* A wrong-typed SCALE is the COERCION shape, not a stand-in one: the
-     * width for scale 1 is still computed and returned. STRICT_REQUIRE
-     * leaves the default path byte-identical by construction. */
+     * width for scale 1 used to be computed and returned. STRICT_REQUIRE
+     * refuses it with type_mismatch in every EIGS_STRICT state (#2502). */
     STRICT_REQUIRE(bad_scale, "gfx_text_width", "[string text, number scale]");
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "gfx_text_width: not replayable under EIGS_REPLAY "
@@ -1288,8 +1288,9 @@ Value* builtin_gfx_text_height(Value *arg) {
     int scale = 1;
     /* #1007, the COERCION shape: a wrong-typed scale silently fell back to
      * 1 and the caller was told the height it did not ask for. There is no
-     * stand-in to name (the height for scale 1 is still returned), so this
-     * raises under strict and does nothing otherwise. */
+     * stand-in to name (the height for scale 1 used to be returned), so this
+     * is a STRICT_REQUIRE, which raises type_mismatch in every EIGS_STRICT
+     * state (#2502). */
     STRICT_REQUIRE(arg && arg->type != VAL_NULL && !val_is_number(arg)
                    && !(arg->type == VAL_LIST && arg->data.list.count >= 1
                         && (list_elem_type(arg, 0) == VAL_FLOAT || list_elem_type(arg, 0) == VAL_INT)),
@@ -1459,8 +1460,8 @@ Value* builtin_audio_open(Value *arg) {
      * mistake whether or not libSDL2 is present, and checking it first is
      * also what makes the guard reachable on a machine with no SDL — CI has
      * none, so a guard placed after the load would never be exercised there.
-     * Non-strict is unaffected: the stand-in is the same 0 the missing-SDL
-     * path already answers. */
+     * It raises type_mismatch in every EIGS_STRICT state (#2502), with or
+     * without libSDL2. */
     /* #1007, the SHORT/NON-LIST half of the same defect, found by a blind
      * review against this binary: the element guard below is NESTED inside
      * `count >= 2`, so an argument that never reaches two elements skips it
@@ -1472,9 +1473,9 @@ Value* builtin_audio_open(Value *arg) {
      * the shape the generators (audio_sine et al) already reject.
      *
      * COERCION shape, so STRICT_REQUIRE: there is no single stand-in to
-     * name -- non-strict still opens at the defaults and answers whatever
-     * device SDL gives, byte-identical to before BY CONSTRUCTION. `null`
-     * stays the documented "use the defaults" form (BUILTINS.md spells
+     * name. Since #2502 it raises type_mismatch in every EIGS_STRICT state,
+     * so no setting opens the device at the defaults for it. `null` stays
+     * the documented "use the defaults" form (BUILTINS.md spells
      * `audio_open of null` out), so only a PRESENT, non-null argument
      * that is not a >= 2-element list is refused. Above the element guard, and
      * so above the SDL load -- the [135] rule. */
@@ -1630,9 +1631,9 @@ Value* builtin_audio_capture_open(Value *arg) {
      * the shape the generators (audio_sine et al) already reject.
      *
      * COERCION shape, so STRICT_REQUIRE: there is no single stand-in to
-     * name -- non-strict still opens at the defaults and answers whatever
-     * device SDL gives, byte-identical to before BY CONSTRUCTION. `null`
-     * stays the documented "use the defaults" form (tests/test_audio.eigs
+     * name. Since #2502 it raises type_mismatch in every EIGS_STRICT state,
+     * so no setting opens the device at the defaults for it. `null` stays
+     * the documented "use the defaults" form (tests/test_audio.eigs
      * calls `audio_capture_open of null`), so only a PRESENT,
      * non-null argument that is not a >= 2-element list is refused. Above the element guard, and
      * so above the SDL load and above the tape seam (a rejected argument
@@ -1766,9 +1767,9 @@ Value* builtin_audio_stream_open(Value *arg) {
      * the shape the generators (audio_sine et al) already reject.
      *
      * COERCION shape, so STRICT_REQUIRE: there is no single stand-in to
-     * name -- non-strict still opens at the defaults and answers whatever
-     * device SDL gives, byte-identical to before BY CONSTRUCTION. `null`
-     * stays the documented "use the defaults" form (tests/test_audio.eigs
+     * name. Since #2502 it raises type_mismatch in every EIGS_STRICT state,
+     * so no setting opens the device at the defaults for it. `null` stays
+     * the documented "use the defaults" form (tests/test_audio.eigs
      * calls `audio_stream_open of null`), so only a PRESENT,
      * non-null argument that is not a >= 2-element list is refused. Above the element guard, and
      * so above the SDL load -- the [135] rule. */
@@ -2135,11 +2136,11 @@ Value* builtin_audio_sine(Value *arg) {
     /* #1007 round 2. The ARITY/SHAPE half of the same laundering: a short or
      * non-list argument was answered with an empty sample list, which is
      * indistinguishable from a legitimately empty generation (`n <= 0`
-     * returns the same list four lines down). Under EIGS_STRICT=1 it now
-     * raises; the empty list stays the non-strict stand-in, so the EIGS_STRICT=0
-     * path is byte-identical. Found by a blind review measuring the docs'
-     * "a wrong type, a short argument list or an out-of-domain value raises"
-     * claim against the binary: eight sites answered 0 quietly. */
+     * returns the same list four lines down). It now raises type_mismatch
+     * in every EIGS_STRICT state (#2502). Found by a blind review measuring
+     * the docs' "a wrong type, a short argument list or an out-of-domain
+     * value raises" claim against the binary: eight sites answered 0
+     * quietly. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3,
               "audio_sine", "[number freq, number duration, number amplitude]", make_list(0));
     /* #1007, pointer-disclosure half. The generators BUILD their returned
