@@ -899,7 +899,10 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   numbers keep one line: text wider than the room it has inside its widget
   ends in an ellipsis under the same rule as a label's last line. Tabs,
   menu-bar titles and radio items past their widget's edge end in `...` or
-  are not drawn. Centred text (a button label, a gauge, a bar's value and
+  are not drawn, and so does text in a table column, a status-bar section or
+  a `hex_view` column that runs past it (a table's sort mark and a
+  `hex_view` ASCII cell, one glyph each, are drawn only where they fit).
+  Centred text (a button label, a gauge, a bar's value and
   label) centres the ink it draws: the drawn string less its trailing
   whitespace. Where not even `...` fits, no text is drawn, so a narrow
   spinbox never shows `120` as `12`. Editable text (`text_input`, an
@@ -910,7 +913,8 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
 - **Slider thumbs stay inside the track.** A `slider` or `vslider` thumb
   travels the track less its own 10px, so at the minimum and the maximum it
   is drawn whole inside the widget (#1714); a value set outside
-  `min_val`..`max_val` draws the thumb at the nearer end. The fill and the
+  `min_val`..`max_val` draws the thumb at the nearer end, and its fill stops
+  at the track's end instead of running past it. An in-range fill and the
   drag mapping are unchanged, so a press maps to `(x - slider x) / w` of
   the range, not to the thumb's centre: pressing the centre of the thumb at
   the minimum of an 80px slider sets 6.25% of the range.
@@ -2111,10 +2115,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `vslider(id, x, y, h, min_val, max_val, value, on_change)` | Create a vertical 16px-wide slider; drag maps the top to the maximum. |
 | `knob(id, x, y, size, min_val, max_val, value, on_change)` | Create a square rotary control with captured drag-origin fields initially zero. |
 | `scrollbar(id, x, y, length, vertical, on_change)` | Create a horizontal or vertical 12px track with normalized value zero and 0.2 thumb proportion. |
-| `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width, so it is whole inside the track at the minimum and the maximum (#1714). |
+| `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width, so it is whole inside the track at the minimum and the maximum; both are drawn from the fraction `_slider_draw_frac` holds to 0 through 1 (#1714). |
 | `_slider_draw_frac(frac)` | Internal: hold the fraction a slider draws to 0 through 1, so a value outside the range draws at the nearer end (#1714). |
 | `_slider_thumb_len(track_len)` | Internal: a slider thumb's length along its track: 10px, or the track's own length when shorter, and never negative (#1714). |
-| `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that stays whole inside the track at both ends (#1714). |
+| `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that stays whole inside the track at both ends; both are drawn from the fraction `_slider_draw_frac` holds to 0 through 1 (#1714). |
 | `_render_knob(widget, ax, ay)` | Internal: draw knob disk and angle indicator derived from its normalized value. |
 | `_render_scrollbar(widget, ax, ay)` | Internal: draw oriented track and minimum-sized proportional thumb, highlighting hover or drag. |
 | `_mousedown_slider(hit, root, mx, my, ev)` | Internal: enabled press captures horizontal origin, starts dragging and applies mouse x. |
@@ -2154,7 +2158,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_hbox(widget, ax, ay)` | Internal: Renders optional background then horizontal children. |
 | `_render_vbox(widget, ax, ay)` | Internal: Renders optional background then vertical children. |
 | `_render_toolbar(widget, ax, ay)` | Internal: Renders toolbar strip then children. |
-| `_render_statusbar(widget, ax, ay)` | Internal: Renders fixed/flexible text sections and separators. |
+| `_render_statusbar(widget, ax, ay)` | Internal: Renders fixed/flexible text sections and separators; section text past the bar's edge ends in an ellipsis or is not drawn (#1714). |
 | `_render_scroll_panel(widget, ax, ay)` | Internal: Clips scrolled children and draws proportional scroll thumbs. |
 | `_hit_test_container(widget, ax, ay, mx, my)` | Internal: Hit-tests children in reverse paint order. |
 | `_hit_test_scroll_panel(widget, ax, ay, mx, my)` | Internal: Returns scrollbar, scrolled child or container within bounds. |
@@ -2183,7 +2187,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `item_list(id, x, y, w, h, items, on_select)` | Creates a selectable scrolling list with drag mode disabled. |
 | `grid(id, x, y, cols, rows, cell_w, cell_h, on_cell)` | Allocates finite zero cells and defaults to widget-owned toggling. |
 | `_flatten_tree(nodes, depth, out)` | Internal: Appends depth-tagged visible nodes, descending only expanded branches. |
-| `_render_table(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
+| `_render_table(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; header and cell text in a column past the right border ends in an ellipsis or is not drawn, and a sort mark that would cross the border is not drawn (#1714). |
 | `_render_tree(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
 | `_render_item_list(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
 | `_grid_gutter(widget)` | Internal: Returns zero without labels, otherwise configured gutter width. |
@@ -2211,7 +2215,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `hex_view_addr_at(hv, mx, my)` | Maps screen coordinates to byte address or -1 for a miss. |
 | `_hex_style_color(st)` | Internal: Resolves a theme-key color or preserves literal RGB. |
 | `_hex_contrast_text(fill)` | Internal: Returns black or white, whichever contrasts more with the RGB fill. |
-| `_render_hex_view(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
+| `_render_hex_view(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; an address or hex byte past the clip's right edge ends in an ellipsis or is not drawn, and an ASCII cell is drawn only when it fits (#1714). |
 | `_mousemove_hex_view(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousedown_hex_view(hit, root, mx, my, ev)` | Internal: Selects or toggles a valid data target and reports its configured callback. |
 | `_clear_hover_hex_view(widget)` | Internal: Resets all data-specific hover sentinels. |

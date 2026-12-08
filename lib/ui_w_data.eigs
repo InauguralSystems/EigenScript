@@ -120,6 +120,11 @@ define _flatten_tree(nodes, depth, out) as:
 define _render_table(widget, ax, ay) as:
     # Background
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius_sm, _theme.panel_bg, _theme.panel_border]
+    # The table has no horizontal scroll, and its columns are not fitted to
+    # widget.w. Text in a column that runs past the widget's edge has only
+    # the room left before the right border (x < tedge): it ends in an
+    # ellipsis, or is not drawn, rather than being cut there (#1714).
+    local tedge is ax + widget.w - 1
     # Column headers
     hx is ax
     for ci in range of (len of widget.columns):
@@ -128,13 +133,15 @@ define _render_table(widget, ax, ay) as:
         if ci == widget.hover_col_header:
             hbg is _theme.tab_hover
         gfx_rect of [hx, ay, col.width, widget.header_h, hbg[0], hbg[1], hbg[2]]
-        _draw_text_clipped of [hx + 6, ay + 5, col.width - 12, col.name, _theme.tab_text_active, _theme.font_scale]
-        # Sort indicator
+        _draw_text_clipped of [hx + 6, ay + 5, min of [col.width - 12, tedge - hx - 6], col.name, _theme.tab_text_active, _theme.font_scale]
+        # Sort indicator: one glyph, drawn only where it fits before the
+        # right border (#1714).
         if ci == widget.sort_col:
+            local sort_mark is "v"
             if widget.sort_asc:
-                gfx_text of [hx + col.width - 14, ay + 5, "^", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]
-            else:
-                gfx_text of [hx + col.width - 14, ay + 5, "v", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]
+                sort_mark is "^"
+            if hx + col.width - 14 + (text_width of [sort_mark, 1]) <= tedge:
+                gfx_text of [hx + col.width - 14, ay + 5, sort_mark, _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]
         # Column separator
         gfx_line of [hx + col.width - 1, ay, hx + col.width - 1, ay + widget.header_h, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
         hx is hx + col.width
@@ -166,7 +173,7 @@ define _render_table(widget, ax, ay) as:
                 cell_text is ""
                 if ci < (len of row):
                     cell_text is f"{row[ci]}"
-                _draw_text_clipped of [cx + 6, ry + 4, col.width - 12, cell_text, row_tc, _theme.font_scale]
+                _draw_text_clipped of [cx + 6, ry + 4, min of [col.width - 12, tedge - cx - 6], cell_text, row_tc, _theme.font_scale]
                 cx is cx + col.width
     ui_clip_pop of null
     # Scrollbar
@@ -687,6 +694,11 @@ define _render_hex_view(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, bg[0], bg[1], bg[2]]
     ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
     local m is hex_view_metrics of widget
+    # bytes_per_row is not fitted to widget.w. The text of a column that
+    # runs past the clip's right edge (x < hedge) has only the room left
+    # before it: an address or hex byte ends in an ellipsis or is not
+    # drawn, rather than being cut there (#1714).
+    local hedge is ax + widget.w - 1
     local bpr is m.bpr
     local half is floor of (bpr / 2)
     local nrows is ceil of (widget.size / bpr)
@@ -705,7 +717,7 @@ define _render_hex_view(widget, ax, ay) as:
         # never leave its rect even in a renderer without clipping.
         if ry < ay + 1 or ry + m.row_h > ay + widget.h - 1:
             continue
-        _draw_text_clipped of [ax + 4, ry, m.gutter - 6, (hex of [widget.base + addr0, widget.addr_nibbles]), acol, 1]
+        _draw_text_clipped of [ax + 4, ry, min of [m.gutter - 6, hedge - ax - 4], (hex of [widget.base + addr0, widget.addr_nibbles]), acol, 1]
         for ci in range of bpr:
             local addr is addr0 + ci
             if addr < widget.size:
@@ -735,12 +747,12 @@ define _render_hex_view(widget, ax, ay) as:
                     local cellcol is acol
                     if text_fill != null:
                         cellcol is _hex_contrast_text of text_fill
-                    _draw_text_clipped of [cx, ry, m.cell_w, "..", cellcol, 1]
+                    _draw_text_clipped of [cx, ry, min of [m.cell_w, hedge - cx], "..", cellcol, 1]
                 else:
                     local cellcol is tcol
                     if text_fill != null:
                         cellcol is _hex_contrast_text of text_fill
-                    _draw_text_clipped of [cx, ry, m.cell_w, (hex of [b, 2]), cellcol, 1]
+                    _draw_text_clipped of [cx, ry, min of [m.cell_w, hedge - cx], (hex of [b, 2]), cellcol, 1]
                     local ch is "."
                     if b >= 32 and b <= 126:
                         ch is chr of b
@@ -750,7 +762,10 @@ define _render_hex_view(widget, ax, ay) as:
                     # A cell promises exactly one character.  Let gfx_text
                     # rasterise it and the widget clip crop any bearing/ink;
                     # the multi-character clipper must not discard the glyph.
-                    gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
+                    # Whole cells only: a cell the right edge would cut is
+                    # not drawn (#1714).
+                    if axx + m.cw <= hedge:
+                        gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
     ui_clip_pop of null
     gfx_rrect of [ax, ay, widget.w, 1, 0, bcol[0], bcol[1], bcol[2]]
     gfx_rrect of [ax, ay + widget.h - 1, widget.w, 1, 0, bcol[0], bcol[1], bcol[2]]

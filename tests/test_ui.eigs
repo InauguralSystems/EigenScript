@@ -5238,6 +5238,18 @@ define _thumb_1714(fn, widget) as:
             found is [e[1][0], e[1][1], e[1][2], e[1][3]]
     return found
 
+# The fill fn draws for widget at (10, 20): the last rrect in the theme's
+# fill colour, as [x, y, w, h].
+define _fill_1714(fn, widget) as:
+    local start is len of _gfx_log
+    fn of [widget, 10, 20]
+    local found is null
+    for i in range of [start, len of _gfx_log]:
+        local e is _gfx_log[i]
+        if e[0] == "rrect" and e[1][5] == _theme.slider_fill[0] and e[1][6] == _theme.slider_fill[1] and e[1][7] == _theme.slider_fill[2]:
+            found is [e[1][0], e[1][1], e[1][2], e[1][3]]
+    return found
+
 # ---- The shared clipper marks every cut ----
 start1714 is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 24, "abcdef", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "a...", 11, 22, 33, 1]]), "#1714 clipped text that does not fit ends in an ellipsis: abcdef (36px) in 24px draws a..."]
@@ -5306,6 +5318,9 @@ assert_true of [th1714[2] == 10 and th1714[0] >= 10 and th1714[0] + th1714[2] <=
 sh1714 is slider of ["sh1714", 0, 0, 80, 0, 100, 150, null]
 th1714 is _thumb_1714 of [_render_slider, sh1714]
 assert_true of [th1714[2] == 10 and th1714[0] >= 10 and th1714[0] + th1714[2] <= 90, "#1714 a value above the range draws the thumb at the track's end, inside it"]
+# The fill is drawn from the same held fraction: 1 * (80 - 8) = 72px, the
+# fill's in-range maximum, where 1.5 * 72 = 108px ran past the track.
+assert_eq of [str of (_fill_1714 of [_render_slider, sh1714]), str of [10, 26, 72, 4], "#1714 a value above the range fills the track to its in-range maximum (72px), not 108px past its end"]
 # Vertical 80px track at y 20..100; the thumb is 10px tall; the minimum is
 # at the bottom.
 v0_1714 is vslider of ["v0_1714", 0, 0, 80, 0, 100, 0, null]
@@ -5313,6 +5328,10 @@ assert_eq of [str of (_thumb_1714 of [_render_vslider, v0_1714]), str of [12, 90
 v1_1714 is vslider of ["v1_1714", 0, 0, 80, 0, 100, 100, null]
 th1714 is _thumb_1714 of [_render_vslider, v1_1714]
 assert_true of [th1714[3] == 10 and th1714[1] >= 20 and th1714[1] + th1714[3] <= 100, "#1714 a vertical slider thumb at its maximum is whole and inside the track (y 20..100)"]
+# Value 150: the fill is held to 72px from the bottom (y 28..100), where
+# 108px reached y -8, above the track.
+vh1714 is vslider of ["vh1714", 0, 0, 80, 0, 100, 150, null]
+assert_eq of [str of (_fill_1714 of [_render_vslider, vh1714]), str of [16, 28, 4, 72], "#1714 a vertical slider's value above the range fills the track to its in-range maximum (72px), not 108px past its top"]
 # A track shorter than the thumb: the thumb shrinks to the track.
 st1714 is slider of ["st1714", 0, 0, 6, 0, 100, 50, null]
 th1714 is _thumb_1714 of [_render_slider, st1714]
@@ -5406,6 +5425,49 @@ assert_eq of [str of (_texts_1714 of [_render_gauge, ga1714]), str of ([[10, 40,
 cn1714 is code_view of ["cn1714", 0, 0, 12, 40, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"]
 cn1714.scroll_y is 9 * (_theme.char_h + 4) + 2
 assert_eq of [str of (_texts_1714 of [_render_code_view, cn1714]), str of ([]), "#1714 a code view too narrow for a line number draws none, not a cut"]
+# Widgets whose columns or sections are not fitted to widget.w: text in a
+# column that runs past the widget's edge has only the room left before
+# it. table 150px at x 10..160, its right border at x 159: columns of 80
+# and 120px, the second from x 90. Its header and cell text start at 96
+# with 159 - 96 = 63px: Description (132px) draws De... (60px) and Long
+# text here (168px) draws Lo... (60px); Long... is 84px. The column's own
+# 108px gave Descri... and Long..., which the edge cut (main's unmarked
+# cut gave Descripti and Long text, which the edge cut too).
+tb1714 is table of ["tb1714", 0, 0, 150, 80, [{"name": "Name", "width": 80}, {"name": "Description", "width": 120}], null]
+tb1714.rows is [["a", "Long text here"]]
+assert_eq of [str of (_texts_1714 of [_render_table, tb1714]), str of ([[16, 25, "Name", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "De...", tta1714[0], tta1714[1], tta1714[2], 2], [16, 48, "a", tc1714[0], tc1714[1], tc1714[2], 2], [96, 48, "Lo...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 table header and cell text in a column past the widget's edge ends in an ellipsis before the border, not cut there"]
+# Columns of 80 + 80px: the second column's sort mark sits at
+# 90 + 80 - 14 = 156 and is 6px wide, ending at 162, past the border at
+# 159: it is not drawn. The first column's mark at 10 + 80 - 14 = 76 fits.
+ts1714 is table of ["ts1714", 0, 0, 150, 80, [{"name": "A", "width": 80}, {"name": "B", "width": 80}], null]
+ts1714.sort_col is 1
+assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25, "A", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "B", tta1714[0], tta1714[1], tta1714[2], 2]]), "#1714 a table's sort mark that would cross the border is not drawn, not cut by it"]
+ts1714.sort_col is 0
+assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25, "A", tta1714[0], tta1714[1], tta1714[2], 2], [76, 25, "^", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1], [96, 25, "B", tta1714[0], tta1714[1], tta1714[2], 2]]), "#1714 a table's sort mark that fits is drawn, as before"]
+# statusbar 140px at x 10..150, sections of 80 and 90px. Line 12 starts at
+# 96 with 150 - 96 = 54px: L... (48px). The section's own 78px gave
+# Lin..., which the edge cut (main's unmarked cut gave Line 1, which the
+# edge cut too).
+sb1714 is statusbar of ["sb1714", 0, 0, 140]
+sb1714.sections is [{"text": "Ready", "width": 80}, {"text": "Line 12", "width": 90}]
+assert_eq of [str of (_texts_1714 of [_render_statusbar, sb1714]), str of ([[16, 25, "Ready", td1714[0], td1714[1], td1714[2], 2], [96, 25, "L...", td1714[0], td1714[1], td1714[2], 2]]), "#1714 statusbar text in a section past the bar's edge ends in an ellipsis before the edge, not cut there"]
+# hex_view: the stub gives a 34px gutter, 16px hex cells and ASCII cells
+# from x 304. Bytes AB 41 42 in a 70px view at x 10: the clip's right
+# edge is x 79. 0000 (24px) fits the gutter; AB at 44 and 41 at 60 have
+# their 16px; 42 at 76 has 3px and is not drawn; every ASCII cell starts
+# past the edge and is not drawn either.
+hc1714a is theme_color of ["hex_addr", _theme.text_dim]
+hc1714t is theme_color of ["hex_text", _theme.text_color]
+hc1714s is theme_color of ["hex_ascii", _theme.text_dim]
+hx1714 is hex_view of ["hx1714", 0, 0, 70, 40, (x) => [171, 65, 66][x], 3]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "AB", hc1714t[0], hc1714t[1], hc1714t[2], 1], [60, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 a hex byte the view's right edge would cut is not drawn, nor are ASCII cells past it"]
+# One byte 41 in a 310px view: the clip's right edge is x 319, and the
+# ASCII cell at 314..320 would cross it: not drawn. At 311px (edge 320)
+# it fits and is drawn.
+hy1714 is hex_view of ["hy1714", 0, 0, 310, 40, (x) => 65, 1]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 an ASCII cell the view's right edge would cut is not drawn"]
+hy1714.w is 311
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell that fits the view is drawn, as before"]
 
 # ---- The helpers #1714 adds ----
 start1714 is len of _gfx_log
