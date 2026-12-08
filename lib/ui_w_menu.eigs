@@ -230,7 +230,10 @@ define _render_menu_bar(widget, ax, ay) as:
             gfx_rrect of [tx, ay, widget.title_w[i], widget.h, _theme.radius_sm, _theme.tab_hover[0], _theme.tab_hover[1], _theme.tab_hover[2]]
         lx is tx + 12
         ly is ay + floor of ((widget.h - (text_height of _theme.font_scale)) / 2)
-        gfx_text of [lx, ly, widget.menus[i].title, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale]
+        # A title has its own slot less 12px each side, and no more than
+        # the room left before the bar's edge: a title past the edge ends
+        # in an ellipsis, or is not drawn, rather than being cut (#1714).
+        _draw_text_clipped of [lx, ly, min of [widget.title_w[i] - 24, ax + widget.w - lx], widget.menus[i].title, _theme.text_color, _theme.font_scale]
 
 # Drawn by the _render_popups overlay pass, never by _render_menu_bar —
 # a pull-down must sit above whatever the bar overlaps, and the main
@@ -335,7 +338,9 @@ define _render_radio_group(widget, ax, ay) as:
             gfx_rrect of [rx, ay, rw, widget.h, _theme.radius_sm, rbg[0], rbg[1], rbg[2]]
         else:
             gfx_rect of [rx, ay, rw, widget.h, rbg[0], rbg[1], rbg[2]]
-        gfx_text of [rx + 8, ay + 5, widget.items[i], rtc[0], rtc[1], rtc[2], _theme.font_scale]
+        # An item's label has its segment less 8px each side, and no more
+        # than the room left before the group's edge (#1714).
+        _draw_text_clipped of [rx + 8, ay + 5, min of [rw - 16, ax + widget.w - rx - 8], widget.items[i], rtc, _theme.font_scale]
         rx is rx + rw
 
 define _render_tabs(widget, ax, ay) as:
@@ -355,7 +360,10 @@ define _render_tabs(widget, ax, ay) as:
             tbg is _theme.tab_bg
             tc is _theme.tab_text
         gfx_rect of [tab_x, ay, tw, tab_h, tbg[0], tbg[1], tbg[2]]
-        gfx_text of [tab_x + 12, ay + 7, widget.tab_names[i], tc[0], tc[1], tc[2], _theme.font_scale]
+        # A tab sizes itself from its name, but the strip does not fit the
+        # tabs to widget.w: a name past the widget's edge ends in an
+        # ellipsis, or is not drawn, rather than being cut (#1714).
+        _draw_text_clipped of [tab_x + 12, ay + 7, min of [tw - 24, ax + widget.w - tab_x - 12], widget.tab_names[i], tc, _theme.font_scale]
         tab_x is tab_x + tw
     # Active tab panel
     if widget.active < (len of widget.tab_panels):

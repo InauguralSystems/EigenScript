@@ -111,17 +111,19 @@ define _render_button(widget, ax, ay) as:
     _draw_button_label of [widget, ax, ay, tc]
 
 # A button's label, centred (#1714): a label wider than the button ends
-# in an ellipsis (_text_ellipsize), and it is the string actually drawn
-# that is centred. Centring the whole label put a cut one's start left of
-# the button, where the clip cropped its first glyph. A button too narrow
-# for even "..." draws no label.
+# in an ellipsis (_text_ellipsize), and it is the ink actually drawn that
+# is centred: the drawn string's width without its trailing whitespace
+# (_text_fit_width), which draws no ink. Centring the whole label, or a
+# width that counts trailing spaces, put the ink's start left of the
+# button, where the clip cropped its first glyph. A button too narrow for
+# even "..." draws no label.
 define _draw_button_label(widget, ax, ay, tc) as:
     local fs is _theme.font_scale
     local avail is widget.w - 4
     local shown is _text_ellipsize of [widget.label, avail, fs]
     if shown == "":
         return null
-    local tw is text_width of [shown, fs]
+    local tw is _text_fit_width of [shown, fs]
     local th is text_height of fs
     local tx is ax + floor of ((widget.w - tw) / 2)
     local ty is ay + floor of ((widget.h - th) / 2)
@@ -154,8 +156,9 @@ define _render_checkbox(widget, ax, ay) as:
         # Empty box border
         gfx_rrect of [ax, ay, 14, 14, 2, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
         gfx_rrect of [ax + 1, ay + 1, 12, 12, 2, box_bg[0], box_bg[1], box_bg[2]]
-    # Label
-    gfx_text of [ax + 20, ay + 1, widget.label, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale]
+    # Label: the room right of the box, to the widget's edge; a label
+    # wider than that ends in an ellipsis (#1714).
+    _draw_text_clipped of [ax + 20, ay + 1, widget.w - 20, widget.label, _theme.text_color, _theme.font_scale]
     # Hover feedback across the whole row — the full rect is the hit area
     # (dispatch already sets .hover here; only the renderer ignored it).
     _draw_hover_shade of [widget, ax, ay, widget.w, widget.h, _theme.radius_sm]

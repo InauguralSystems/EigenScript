@@ -3752,6 +3752,10 @@ assert_ui_render of [_render_dropdown, coverage_dd, "line", [94, 28, 98, 34, _th
 coverage_menu.visible is true
 assert_ui_render of [_render_menu, coverage_menu, "rrect", [12, 22, 140, 48, _theme.radius_sm, 10, 10, 15, 120], "menu shadow"]
 assert_ui_render of [_render_menu_bar, coverage_bar, "rect", [10, 20, 200, coverage_bar.h, _theme.menu_bg[0], _theme.menu_bg[1], _theme.menu_bg[2]], "menu bar strip"]
+# radio_group builds itself 0px wide and nothing sizes it, so render's clip
+# shows none of it. Its labels keep inside its box since #1714, so this row
+# gives it the width of its two segments, the box its labels need.
+coverage_radio.w is 2 * ((6 * _theme.font_scale) + 16)
 assert_ui_render of [_render_radio_group, coverage_radio, "text", [18, 25, "A", 255, 255, 255, _theme.font_scale], "selected radio label"]
 assert_ui_render of [_render_tabs, coverage_tabs, "rect", [10, 20, 120, 28, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]], "tabs bar"]
 coverage_menu._ax is 10
@@ -5313,6 +5317,95 @@ assert_true of [th1714[3] == 10 and th1714[1] >= 20 and th1714[1] + th1714[3] <=
 st1714 is slider of ["st1714", 0, 0, 6, 0, 100, 50, null]
 th1714 is _thumb_1714 of [_render_slider, st1714]
 assert_true of [th1714[0] >= 10 and th1714[0] + th1714[2] <= 16, "#1714 a 6px slider draws its thumb inside the track"]
+
+# ---- Trailing spaces draw no ink: the ink is what is centred ----
+# "Play  " is 72px with its two trailing spaces and 48px without them; it
+# fits the 56px label area. Its ink is centred: x 10 + (60 - 48) / 2 = 16.
+# Centring the 72px string put it at 10 + (60 - 72) / 2 = 4, left of the
+# button at x 10, where the clip cropped the P.
+bs1714 is button of ["bs1714", 0, 0, 60, 24, "Play  ", null]
+assert_eq of [str of (_texts_1714 of [_render_button, bs1714]), str of ([[16, 25, "Play  ", bt1714[0], bt1714[1], bt1714[2], 2]]), "#1714 a button label with trailing spaces centres its ink (x 16), not the spaces too (x 4, left of the button at x 10)"]
+
+# ---- Every other label-bearing widget: fits its box or ends in ... ----
+td1714 is _theme.text_dim
+# checkbox: the label has the room right of the box, w - 20. A checkbox
+# a layout stamped 70px wide has 50px: "Enable" (72px) draws E... (48px).
+cx1714 is checkbox of ["cx1714", 0, 0, "Enable", false, null]
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "Enable", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox at its constructed width (94px) draws its label whole, as before"]
+cx1714.w is 70
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "E...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox narrower than its label ends the label in an ellipsis, not a cut at its edge"]
+# section 90px at scale 1: the text has 80px from x 20. "Settings Panel"
+# (84px) draws Settings... (66px); the second line runs from
+# 10 + 14 + 66 = 90 to the edge at 100.
+se1714 is section of ["se1714", 0, 0, 90, "Settings Panel"]
+assert_eq of [str of (_texts_1714 of [_render_section, se1714]), str of ([[20, 26, "Settings...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a section title wider than its widget ends in an ellipsis, not a cut at its edge"]
+start1714 is len of _gfx_log
+_render_section of [se1714, 10, 20]
+last1714 is _gfx_log[(len of _gfx_log) - 1]
+assert_eq of [str of last1714, str of ["line", [90, 30, 100, 30, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]], "#1714 a section's second line starts after the title drawn"]
+# badge "3" is built 24px wide (text area 12px, x 16..28). A count set to
+# "12" (24px) fits neither whole nor as "..." (36px): no digits are drawn,
+# where the pill's clip at x 34 cut 12 6px into the 2.
+bd1714 is badge of ["bd1714", 0, 0, "3", [200, 0, 0]]
+assert_eq of [str of (_texts_1714 of [_render_badge, bd1714]), str of ([[16, 23, "3", 255, 255, 255, 2]]), "#1714 a badge draws its own text whole, as before"]
+bd1714.text is "12"
+assert_eq of [len of (_texts_1714 of [_render_badge, bd1714]), 0, "#1714 a badge whose count grew past its pill draws no digits, not 12 cut inside the 2"]
+# tabs 140px at x 10..150. Alpha (60px) has its tab, 84px, from x 10;
+# Beta's tab starts at 94, so its name has 150 - 94 - 12 = 44px: Beta
+# (48px) and B... (48px) do not fit, ... (36px) does. Gamma's tab starts
+# at 166, past the edge: no name drawn.
+tt1714 is tabs of ["tt1714", 0, 0, 140, 60, ["Alpha", "Beta", "Gamma"], null]
+tta1714 is _theme.tab_text_active
+ttn1714 is _theme.tab_text
+assert_eq of [str of (_texts_1714 of [_render_tabs, tt1714]), str of ([[22, 27, "Alpha", tta1714[0], tta1714[1], tta1714[2], 2], [106, 27, "...", ttn1714[0], ttn1714[1], ttn1714[2], 2]]), "#1714 tab names past the widget's edge end in an ellipsis or are not drawn, not cut mid-glyph"]
+# menu_bar 120px at x 10..130: title slots are 72px. File draws at 22;
+# Edit at 94 has 130 - 94 = 36px, room for ... only (the clip cut Edit
+# to Edi, unmarked).
+mb1714 is menu_bar of ["mb1714", 0, 0, 120, [{"title": "File", "items": ["Open"], "on_select": null}, {"title": "Edit", "items": ["Undo"], "on_select": null}]]
+assert_eq of [str of (_texts_1714 of [_render_menu_bar, mb1714]), str of ([[22, 24, "File", tc1714[0], tc1714[1], tc1714[2], 2], [94, 24, "...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a menu bar title past the bar's edge ends in an ellipsis, not the unmarked cut Edi"]
+# radio_group given 100px (x 10..110): Saw's segment is 52px from 10;
+# Square's starts at 62, its label at 70 with 110 - 70 = 40px: ... only.
+rg1714 is radio_group of ["rg1714", 0, 0, ["Saw", "Square"], 0, null]
+rg1714.w is 100
+assert_eq of [str of (_texts_1714 of [_render_radio_group, rg1714]), str of ([[18, 25, "Saw", 255, 255, 255, 2], [70, 25, "...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a radio item past the group's edge ends in an ellipsis, not cut mid-glyph"]
+# grid with an 80px box (60px gutter + 2 cells of 10px): a row label of
+# 126px at scale 1 draws A very... (54px), not a cut at the edge.
+gr1714 is grid of ["gr1714", 0, 0, 2, 1, 10, 10, null]
+gr1714.row_labels is ["A very long row label"]
+_grid_measure of gr1714
+assert_eq of [str of (_texts_1714 of [_render_grid, gr1714]), str of ([[10, 21, "A very...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a grid row label wider than the grid ends in an ellipsis"]
+# color_picker stamped 120px: the RGB readout has 120 - 48 = 72px at
+# scale 1; "R:255 G:0 B:0" (78px) draws R:255 G:0... (72px), where the
+# clip at x 130 dropped the final 0 and left R:255 G:0 B:.
+cp1714 is color_picker of ["cp1714", 0, 0, null]
+cp1714.w is 120
+assert_eq of [str of (_texts_1714 of [_render_color_picker, cp1714]), str of ([[58, 152, "R:255 G:0...", tc1714[0], tc1714[1], tc1714[2], 1]]), "#1714 a color picker's RGB readout ends in an ellipsis where it does not fit, not R:255 G:0 B: with its value cut off"]
+# editable_label "Name" is measured 56px; text set to "Name of pattern"
+# (180px) without a commit draws N... (48px) until the next commit
+# re-measures it.
+el1714 is editable_label of ["el1714", 0, 0, "Name", null]
+el1714.text is "Name of pattern"
+assert_eq of [str of (_texts_1714 of [_render_editable_label, el1714]), str of ([[10, 20, "N...", el1714.color[0], el1714.color[1], el1714.color[2], 2]]), "#1714 an editable label not being edited ends text wider than its box in an ellipsis"]
+# bar_chart 80px x 60px, bars 28px at x 18 and 50, gap 4. Centred text
+# has the bar plus twice the nearer side's room: 28 + 2 * 8 = 44px for
+# bar 0, 28 + 2 * 12 = 52px for bar 1. January (42px) fits at
+# 18 + (28 - 42) / 2 = 11; September (54px) draws Septe... (48px) at
+# 50 + (28 - 48) / 2 = 40, ending at 88 inside the 90px edge.
+bc1714 is bar_chart of ["bc1714", 0, 0, 80, 60, ["January", "September"], [1, 2], null]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [11, 68, "January", td1714[0], td1714[1], td1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [40, 68, "Septe...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label that would cross the widget's edge ends in an ellipsis, centred on its bar"]
+# gauge 30px: the value 100 (36px at scale 2) does not fit, nor does
+# "..." (36px): no value is drawn, where the cut showed 10 and part of 0.
+# Volume (36px at scale 1) draws Vo... (30px) at 25 - 15 = 10.
+ga1714 is gauge of ["ga1714", 0, 0, 30, 0, 1000, 100, "Volume"]
+assert_eq of [str of (_texts_1714 of [_render_gauge, ga1714]), str of ([[10, 40, "Vo...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a gauge too narrow for its value draws none, and its label ends in an ellipsis"]
+# code_view 12px with line numbers, scrolled so line 10 is the first in
+# view (line 9 ends at the view's top edge): each number has the room to
+# the view's inner edge, 12 - 5 = 7px. 10, 11 and 12 (12px each) do not
+# fit, nor does "..." (18px): no number is drawn, where the clip cut each
+# at 7px of its 12px. (The code text has no room right of the 30px gutter.)
+cn1714 is code_view of ["cn1714", 0, 0, 12, 40, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"]
+cn1714.scroll_y is 9 * (_theme.char_h + 4) + 2
+assert_eq of [str of (_texts_1714 of [_render_code_view, cn1714]), str of ([]), "#1714 a code view too narrow for a line number draws none, not a cut"]
 
 # ---- The helpers #1714 adds ----
 start1714 is len of _gfx_log

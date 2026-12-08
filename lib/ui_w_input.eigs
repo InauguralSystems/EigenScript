@@ -107,7 +107,10 @@ define _render_editable_label(widget, ax, ay) as:
             cursor_x is ax + 4 + widget.cursor * (6 * widget.scale)
             gfx_line of [cursor_x, ay, cursor_x, ay + widget.h, _theme.accent[0], _theme.accent[1], _theme.accent[2]]
     else:
-        gfx_text of [ax, ay, widget.text, widget.color[0], widget.color[1], widget.color[2], widget.scale]
+        # Not being edited, it is a label: text set wider than its box (the
+        # box is measured at construction and on commit) ends in an
+        # ellipsis rather than being cut at the edge (#1714).
+        _draw_text_clipped of [ax, ay, widget.w, widget.text, widget.color, widget.scale]
 
 define _render_spinbox(widget, ax, ay) as:
     # Main box

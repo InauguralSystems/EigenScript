@@ -303,7 +303,9 @@ define _render_grid(widget, ax, ay) as:
         for r in range of widget.rows:
             if r < (len of widget.row_labels):
                 ly is ay + r * widget.cell_h + floor of ((widget.cell_h - lh) / 2)
-                gfx_text of [ax, ly, widget.row_labels[r], _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], lscale]
+                # A label wider than the widget ends in an ellipsis rather
+                # than being cut at its edge (#1714).
+                _draw_text_clipped of [ax, ly, widget.w, widget.row_labels[r], _theme.text_dim, lscale]
 
 # ---- Mousemove functions ----
 

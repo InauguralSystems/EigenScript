@@ -774,7 +774,8 @@ detected in O(1) is rewriting a data list in place with the same length
 zoom, can paint outside the widget rect: segments are clipped to the plot
 rect before they are drawn (so the containment is a property of the
 render code, not of the renderer) and `gfx_clip` is set as well; tick,
-legend and marker text is truncated to measured width rather than
+legend and marker text that does not fit its measured width ends in
+`...`, or is not drawn when not even `...` fits (#1714), rather than
 overflowing. Colors come from the theme keys `plot_bg`, `plot_grid`,
 `plot_axis`, `plot_border` and the `plot_series` palette — shared with
 `bar_chart`, while `waveform_view` uses `wave_bg`/`wave_center`/
@@ -890,20 +891,29 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   measure first with `text_width`.
 - **One-line widget text ends in `...` when it does not fit (#1714).**
   A `button` or `toggle_button` label, a list, tree or table cell, a table
-  header, a menu or dropdown entry, a closed `combobox`, a `spinbox` value
-  and status-bar text keep one line: text wider than the widget's text area
-  ends in an ellipsis under the same rule as a label's last line, and a
-  button centres the string it draws. Where not even `...` fits, no text is
-  drawn, so a narrow spinbox never shows `120` as `12`. Editable text
-  (`text_input`, an `editable_label` being edited, an open `combobox`'s
-  filter) and `code_view` lines are the exception: their caret and span
-  colours are placed by character position, so they keep an unmarked cut.
-  To see the whole label, size the widget from `text_width`.
+  header, a menu or dropdown entry, a closed `combobox`, a `spinbox` value,
+  status-bar text, a `checkbox` label, a `section` title, `badge` text,
+  `tabs` names, `menu_bar` titles, `radio_group` items, `grid` row labels,
+  a `color_picker` readout, an `editable_label` not being edited, `chart`
+  and `bar_chart` text, a `gauge` value and label, and `code_view` line
+  numbers keep one line: text wider than the room it has inside its widget
+  ends in an ellipsis under the same rule as a label's last line. Tabs,
+  menu-bar titles and radio items past their widget's edge end in `...` or
+  are not drawn. Centred text (a button label, a gauge, a bar's value and
+  label) centres the ink it draws: the drawn string less its trailing
+  whitespace. Where not even `...` fits, no text is drawn, so a narrow
+  spinbox never shows `120` as `12`. Editable text (`text_input`, an
+  `editable_label` being edited, an open `combobox`'s filter) and
+  `code_view` lines are the exception: their caret and span colours are
+  placed by character position, so they keep an unmarked cut. To see the
+  whole label, size the widget from `text_width`.
 - **Slider thumbs stay inside the track.** A `slider` or `vslider` thumb
   travels the track less its own 10px, so at the minimum and the maximum it
   is drawn whole inside the widget (#1714); a value set outside
   `min_val`..`max_val` draws the thumb at the nearer end. The fill and the
-  drag mapping are unchanged.
+  drag mapping are unchanged, so a press maps to `(x - slider x) / w` of
+  the range, not to the thumb's centre: pressing the centre of the thumb at
+  the minimum of an 80px slider sets 6.25% of the range.
 - **`grid.owns_cells`** (default true) decides who owns the pattern. Leave it
   true and the widget flips `cells[r][c]` itself, then calls `on_cell`. Set
   it false and mouse/keyboard report `(row, col)` without touching `cells` —
@@ -1982,9 +1992,9 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_label_measure(widget)` | Internal measurement hook updates width and height from current text and scale. |
 | `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it; a box shorter than its line height draws what a one-line box draws, cut vertically by its clip (#2677); fit ignores trailing Unicode White_Space, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
 | `_render_separator(widget, ax, ay)` | Internal renderer emits the widget's line bounds and color. |
-| `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines. |
+| `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines; a caption wider than the room to the widget's edge ends in an ellipsis, and the second line starts after the caption drawn (#1714). |
 | `_render_color_dot(widget, ax, ay)` | Internal renderer centers a circle using half the widget dimensions. |
-| `_render_badge(widget, ax, ay)` | Internal renderer paints a rounded background and padded white text. |
+| `_render_badge(widget, ax, ay)` | Internal renderer paints a rounded background and padded white text; text set wider than the pill's 6px insets ends in an ellipsis, or is not drawn (#1714). |
 | `_render_progress_bar(widget, ax, ay)` | Internal renderer paints the track and positive fractional fill with theme colors. |
 | `_mousedown_button(hit, root, mx, my, ev)` | Internal handler sets pressed only for an enabled button. |
 | `_clear_pressed_button(widget)` | Internal reset hook clears pressed state. |
@@ -2001,7 +2011,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `spinbox(id, x, y, w, min_val, max_val, value, step, on_change)` | Create a 24px stepped numeric control carrying min/max/value and change callback. |
 | `combobox(id, x, y, w, items, on_change)` | Create a closed, unselected filter control; filtered rows initially match supplied items. |
 | `_render_text_input(widget, ax, ay)` | Internal: paint input frame, text cut without an ellipsis by `_draw_text_cut`, selection and focused blinking caret at supplied absolute origin. |
-| `_render_editable_label(widget, ax, ay)` | Internal: paint plain supplied label colors, or editing frame/text/caret when editing. |
+| `_render_editable_label(widget, ax, ay)` | Internal: paint plain supplied label colors, ending text wider than the box in an ellipsis (#1714), or editing frame/text/caret when editing. |
 | `_render_spinbox(widget, ax, ay)` | Internal: paint numeric text and distinct minus/plus controls using hover state. |
 | `_render_combobox(widget, ax, ay)` | Internal: cache absolute origin and paint box, current filter/selection and arrow; closed, the selection ends in an ellipsis when it does not fit, open, the edited filter keeps the unmarked cut (#1714); popup uses separate pass. |
 | `_combobox_popup_rect(widget)` | Internal: return absolute popup rectangle below box with 24px rows capped at 200px height. |
@@ -2038,15 +2048,15 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_menu(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
 | `_menu_bar_title_at(widget, rel_x)` | Internal: Returns the title interval index or -1. |
 | `_menu_bar_popup_pos(widget, idx)` | Internal: Places a pull-down below its title and clamps to window width. |
-| `_render_menu_bar(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
+| `_render_menu_bar(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; a title past the bar's edge ends in an ellipsis or is not drawn (#1714). |
 | `_render_menu_bar_popup(widget)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
 | `_hit_test_menu_bar(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
 | `_mousedown_menu_bar(hit, root, mx, my, ev)` | Internal: Applies click selection/toggle state and invokes the configured callback for a valid choice. |
 | `_mousemove_menu_bar(hit, root, mx, my)` | Internal: Updates the widget hover row/title/segment from actual absolute pointer coordinates. |
 | `_clear_hover_menu_bar(widget)` | Internal: Clears the widget-specific hover fields to their inactive sentinel. |
 | `_menu_bar_close(widget)` | Internal: Hides the owned open popup and resets open_index. |
-| `_render_radio_group(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
-| `_render_tabs(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
+| `_render_radio_group(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; an item label past the group's edge ends in an ellipsis or is not drawn (#1714). |
+| `_render_tabs(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; a tab name past the widget's edge ends in an ellipsis or is not drawn (#1714). |
 | `_hit_test_dropdown(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
 | `_hit_test_tabs(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
 | `_hit_test_menu(widget, ax, ay, mx, my)` | Internal: Returns this widget for its specified hit rectangle, otherwise null; overlays are handled separately where applicable. |
@@ -2080,7 +2090,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_make_prop_cb(on_change, key)` | Internal: Returns a callback translating a control value into a key/value change record. |
 | `_hsv_to_rgb(h, s, v)` | Internal: Converts finite HSV components to floored RGB channels. |
 | `_render_dialog(widget, ax, ay)` | Internal: Draws modal dimming, chrome, children and button strip. |
-| `_render_color_picker(widget, ax, ay)` | Internal: Draws SV/hue gradients, cursor marks and the actual RGB preview. |
+| `_render_color_picker(widget, ax, ay)` | Internal: Draws SV/hue gradients, cursor marks and the actual RGB preview; an RGB readout wider than the room to the widget's edge ends in an ellipsis (#1714). |
 | `_mousedown_color_picker(hit, root, mx, my, ev)` | Internal: Selects the SV or hue drag region and calls the change callback. |
 | `_drag_color_picker(w, ev)` | Internal: Clamps dragged HSV coordinates, recomputes RGB and calls the callback. |
 | `_hit_test_dialog(widget, ax, ay, mx, my)` | Internal: Hit-tests children topmost-first, then visible dialog chrome. |
@@ -2179,7 +2189,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_grid_gutter(widget)` | Internal: Returns zero without labels, otherwise configured gutter width. |
 | `_grid_measure(widget)` | Internal: Restamps width from gutter plus cell columns. |
 | `grid_cell_origin(widget)` | Returns cached absolute cell-zero origin including gutter. |
-| `_render_grid(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
+| `_render_grid(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; a row label wider than the grid ends in an ellipsis (#1714). |
 | `_mousemove_table(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousemove_tree(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousemove_item_list(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
@@ -2237,7 +2247,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_chart_line(x0, y0, x1, y1, r, c)` | Internal: Emits a clipped, floored and clamped line primitive. |
 | `_clampi(v, lo, hi)` | Internal: Clamps a scalar to a finite interval. |
 | `_chart_dot(x, y, rad, r, c)` | Internal: Intersects a sample marker rectangle with plot bounds. |
-| `_chart_text(x, y, txt, c, scale, r)` | Internal: Emits only vertically fitting text, horizontally width-clipped. |
+| `_chart_text(x, y, txt, c, scale, r)` | Internal: Emits only vertically fitting text; text wider than the rect ends in an ellipsis, or is not drawn (#1714). |
 | `_chart_series_color(ch, si)` | Internal: Returns literal series color or indexed theme palette. |
 | `bar_chart(id, x, y, w, h, labels, values, on_click)` | Creates a labeled bar chart with callback and hover defaults. |
 | `gauge(id, x, y, size, min_val, max_val, value, label)` | Creates a square range gauge. |
@@ -2246,12 +2256,12 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `waveform_view(id, x, y, w, h)` | Creates an unselected waveform view with identity sample transform. |
 | `code_view(id, x, y, w, h, text)` | Creates a scrolling code view with optional styled spans. |
 | `_render_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
-| `_render_bar_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
-| `_render_gauge(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
+| `_render_bar_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; a value or label has its bar's width plus twice the nearer side's room to the edge, and wider ends in an ellipsis, centred on the bar (#1714). |
+| `_render_gauge(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; the value and label wider than the widget end in an ellipsis, or are not drawn, centred (#1714). |
 | `_render_meter(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_canvas(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_waveform_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
-| `_render_code_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
+| `_render_code_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; a line number wider than the room to the inner edge ends in an ellipsis, or is not drawn (#1714). |
 | `_mousemove_chart(hit, root, mx, my)` | Internal: Computes observable nearest sample/bar/item hover from actual pointer coordinates. |
 | `_mousedown_chart(hit, root, mx, my, ev)` | Internal: Applies the widget's pointer gesture and invokes its configured callback or claims drag. |
 | `_drag_chart(w, ev)` | Internal: Updates the held pan, selection or scrub gesture from event coordinates. |
@@ -2331,8 +2341,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_register_widget(type_name, opts)` | Internal: install a widget type's rendering, event and container options in the registry. |
 | `_remove_tween(widget, field)` | Internal: remove an active tween for one widget id and field while retaining other fields. |
 | `_render_button(widget, ax, ay)` | Internal: draw themed or custom fill, enabled feedback and the label through `_draw_button_label`. |
-| `_draw_button_label(widget, ax, ay, tc)` | Internal: ellipsize the label to the button width less 4px and centre the string drawn, not the whole label; a button too narrow for `...` draws no label (#1714). |
-| `_render_checkbox(widget, ax, ay)` | Internal: draw selected check strokes or an empty box, label and hover feedback. |
+| `_draw_button_label(widget, ax, ay, tc)` | Internal: ellipsize the label to the button width less 4px and centre the ink drawn (the drawn string's width without trailing whitespace, `_text_fit_width`), not the whole label; a button too narrow for `...` draws no label (#1714). |
+| `_render_checkbox(widget, ax, ay)` | Internal: draw selected check strokes or an empty box, label and hover feedback; a label wider than the room right of the box ends in an ellipsis (#1714). |
 | `_render_dnd()` | Internal: paint the active drag label beside the current pointer with translucent background. |
 | `_render_toasts()` | Internal: paint active messages at the window's right edge, fading near expiry. |
 | `_render_toggle(widget, ax, ay)` | Internal: paint the pill background and position its thumb according to the current value. |
