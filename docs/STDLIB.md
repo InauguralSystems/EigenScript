@@ -857,15 +857,26 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   wraps at spaces into the lines the box height holds, and the last line
   ends in `...` when non-whitespace text remains and the ellipsis fits.
   A box too narrow for `...` where a line needs it draws none of the
-  text, rather than the words around the part it cannot show, and so
-  does a box shorter than one line of text, whose clip would cut the
-  glyphs' lower rows (a cut `E` reads as `F`).
-  Trailing whitespace (ASCII space, tab, LF, VT, FF and CR, and the
-  no-break space U+00A0, so a tab or a CRLF line end too) does not count
-  toward fit, so it never cuts a value. Fitting text is drawn unchanged,
+  text, rather than the words around the part it cannot show.
+  A box shorter than its line height draws what a one-line box draws,
+  and the box's clip cuts that line vertically (#2677 tracks hiding text
+  only where the clip would cut ink). Dock title bars now grow with the
+  theme label scale, so a short region can leave a panel body shorter
+  than its label's line height where the old scale-1 bars did not; the
+  label is cut the same way.
+  Trailing whitespace does not count toward fit, so it never cuts a
+  value. Whitespace here is Unicode White_Space (25 code points: U+0009
+  to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+  U+2029, U+202F, U+205F and U+3000), tested on each last whole UTF-8
+  character, so a tab, a CRLF line end and an ideographic space are all
+  whitespace, and a multi-byte member is excluded whole. Every other character counts as text: a format
+  character such as U+200B or U+FEFF, a byte that is not part of a whole
+  character, and a character such as `à` (C3 A0) that merely ends in a
+  member's last byte. Fitting text is drawn unchanged,
   including padding of spaces, except that a trailing whitespace run
   holding anything but spaces is not drawn when it would cross the box:
-  those bytes can draw ink (the bitmap font draws them as `?`). Fit measurements still count
+  those characters can draw ink (the bitmap font draws each of their bytes
+  as `?`). Fit measurements still count
   leading and interior whitespace; wrapping drops spaces before each line,
   including the first.
   Breaks fall between words, so a cut
@@ -1953,7 +1964,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `badge(id, x, y, text, color)` | Creates a colored badge padded around measured text. |
 | `progress_bar(id, x, y, w, value)` | Creates a 12-pixel-high bar with fill width equal to the floored fraction times width. |
 | `_label_measure(widget)` | Internal measurement hook updates width and height from current text and scale. |
-| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it, or when the box is shorter than one line; fit ignores trailing whitespace, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
+| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it; a box shorter than its line height draws what a one-line box draws, cut vertically by its clip (#2677); fit ignores trailing Unicode White_Space, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
 | `_render_separator(widget, ax, ay)` | Internal renderer emits the widget's line bounds and color. |
 | `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines. |
 | `_render_color_dot(widget, ax, ay)` | Internal renderer centers a circle using half the widget dimensions. |
@@ -2280,9 +2291,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_hover_shade(widget, ax, ay, w, h, radius)` | Internal: overlay the enabled widget's pressed or hover theme shade without replacing its fill. |
 | `_draw_rbox(x, y, w, h, rad, bg, border)` | Internal: draw an optional border and inset fill using the supplied corner radius. |
 | `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: truncate text to measured available width before emitting the text primitive; text that fits without its trailing whitespace is drawn whole through `_text_fit_draw` instead. |
-| `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded (ASCII space, tab, LF, VT, FF and CR, and the no-break space U+00A0 as the UTF-8 pair C2 A0); leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
+| `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
-| `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since a tab, CR, LF, VT, FF or no-break space can draw ink (`?` in the bitmap font) (#1683). |
+| `_text_last_char(text, end)` | Internal: the start offset and code point of the whole UTF-8 character that ends at byte offset `end`; `[end - 1, -1]` when those bytes are not one well-formed character (a lone or extra continuation byte, a truncated sequence, an overlong form) (#1683). |
+| `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since any member but a space can draw ink (the bitmap font draws each of its bytes as `?`); a multi-byte member is dropped whole, never cut (#1683). |
 | `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing whitespace and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then after whole characters: only prefixes ending on a UTF-8 character boundary are measured and kept, never one inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |
 | `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing whitespace fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when non-whitespace text remains; a too-wide word gets its own ellipsized line; when a line needs the ellipsis and `w` is narrower than `...`, it returns no lines, so no part of the text is drawn as the whole (#1683). |
 | `_find_scrollable_at(widget, ox, oy, mx, my)` | Internal: find the deepest visible registered scroll target containing the pointer. |

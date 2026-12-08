@@ -2726,22 +2726,37 @@ for pe1683 in voy1683.panels.west:
         oyn1683 is oyn1683 + 1
 assert_eq of [[voy1683.west[1], voy1683.west[3], oyn1683], [50, 100, 5], "#1683 a dock placed lower down lays out the same five bars"]
 
-# A box shorter than one line of text draws none of it: the clip would cut
-# the glyphs' lower rows, and at scale 2 "AF=01E0" then draws exactly as
-# "AF=01F0" (E loses its bottom bar). A dock body can be that short.
+# A box shorter than one line of text draws what main draws there: the
+# same strings as a box one line tall, which the containment clip then
+# cuts vertically. Hiding such text is #2677: under TTF the ink of
+# capitals and digits ends above text_height, so a short box can show the
+# whole value.
 short1683 is label of ["short1683", 0, 0, "AF=01E0"]
 short1683.auto_size is false
 short1683.w is 150
-short1683.h is (text_height of short1683.scale) - 1
-_record_widget_1683 of short1683
-assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), [], "#1683 a label box shorter than one line draws none of its text"]
 short1683.h is text_height of short1683.scale
 _record_widget_1683 of short1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), ["AF=01E0"], "#1683 a label box exactly one line tall draws the line"]
-short1683.text is regs_text_1683
-short1683.h is 10
+short1683.h is 3 * (text_height of short1683.scale)
 _record_widget_1683 of short1683
-assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400]), [], "#1683 nor does a short box draw the first line of text it would wrap"]
+full_fit1683 is _strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])
+short1683.text is regs_text_1683
+short1683.h is text_height of short1683.scale
+_record_widget_1683 of short1683
+one_wrap1683 is _strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])
+sh_ok1683 is 0
+for dh1683 in [1, 2, 3, 4, 5]:
+    short1683.text is "AF=01E0"
+    short1683.h is (text_height of short1683.scale) - dh1683
+    _record_widget_1683 of short1683
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == full_fit1683:
+        sh_ok1683 is sh_ok1683 + 1
+    short1683.text is regs_text_1683
+    _record_widget_1683 of short1683
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == one_wrap1683:
+        sh_ok1683 is sh_ok1683 + 1
+assert_eq of [[full_fit1683, one_wrap1683], [["AF=01E0"], ["AF=01B0..."]], "#1683 the references: a fitting label at full height, a wrapping one in one line"]
+assert_eq of [sh_ok1683, 10, "#1683 a box 1 to 5px shorter than one line draws the same strings as a full-height box (fitting) and a one-line box (wrapping)"]
 dksh1683 is dock of ["dksh1683", 0, 0, 400, 155]
 dksh1683.south_h is 120
 shl1683 is label of ["shl1683", 0, 0, "AF=01E0"]
@@ -2752,7 +2767,7 @@ _layout of [dksh1683, 0, 0]
 shb1683 is (dock_view of dksh1683).panels.west[0].body
 _record_render_dock of [dksh1683, 0, 0]
 assert_true of [shb1683[3] > 0 and shb1683[3] < (text_height of shl1683.scale), "#1683 the repro: a dock body shorter than one line of text"]
-assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 155]), ["- r", "- s", "s"], "#1683 a label in a body shorter than one line draws none of its text"]
+assert_true of [list_contains of [(_strings_1683 of (_texts_in_1683 of [0, 0, 400, 155])), "AF=01E0"], "#1683 a label in a dock body shorter than one line draws AF=01E0, as main does"]
 
 # ---- #1683: panel titles at the theme's label scale and contrast ----
 _record_render_dock of [dk1683, 10, 10]
@@ -4424,6 +4439,117 @@ assert_eq of [_text_fit_draw of ["AF=01B0\t", 48, 1], "AF=01B0\t", "fit draw kee
 assert_eq of [_text_fit_draw of ["AF=01B0\t  ", 45, 1], "AF=01B0", "fit draw drops a run of spaces after a tab with the tab"]
 assert_eq of [_text_fit_draw of ["AF=01B0\t ", 48, 1], "AF=01B0", "fit draw drops a run holding a tab when its space crosses the width, the fitting tab too"]
 assert_eq of [_text_fit_draw of ["AF=01B0\t\t", 48, 1], "AF=01B0", "fit draw drops the whole trailing run, not only the part that crosses the width"]
+# The trailing run is Unicode White_Space (PropList.txt), written out here
+# rather than read from lib/ui_draw.eigs, so a member dropped from the
+# table there turns these rows red (#1683).
+ws_cps_1683 is [0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x0085, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+# UTF-8 bytes of a code point below U+10000, built with chr because a
+# string literal has no \u escape.
+define _utf8_1683(cp) as:
+    if cp < 0x80:
+        return chr of cp
+    if cp < 0x800:
+        return (chr of (0xC0 + (floor of (cp / 64)))) + (chr of (0x80 + cp % 64))
+    return (chr of (0xE0 + (floor of (cp / 4096)))) + (chr of (0x80 + (floor of (cp / 64)) % 64)) + (chr of (0x80 + cp % 64))
+assert_eq of [[_utf8_1683 of 0x0085, _utf8_1683 of 0x1680, _utf8_1683 of 0x3000, _utf8_1683 of 0xFEFF], [(chr of 0xC2) + (chr of 0x85), (chr of 0xE1) + (chr of 0x9A) + (chr of 0x80), (chr of 0xE3) + (chr of 0x80) + (chr of 0x80), (chr of 0xEF) + (chr of 0xBB) + (chr of 0xBF)], "#1683 the test's UTF-8 encoder gives the bytes PropList's code points have"]
+ws_seen_1683 is {}
+for cp_1683 in ws_cps_1683:
+    ws_seen_1683[str of cp_1683] is 1
+assert_eq of [[len of ws_cps_1683, len of (keys of ws_seen_1683)], [25, 25], "#1683 the White_Space list holds 25 distinct code points"]
+ws_v_1683 is "AF=01B0"
+# These rows record into their own logs; the coverage block around them
+# keeps its recording state.
+ws_saved_rec_1683 is _gfx_rec
+ws_saved_log_1683 is _gfx_log
+ws_lbl_1683 is label of ["ws_lbl_1683", 0, 0, ws_v_1683]
+ws_lbl_1683.auto_size is false
+ws_sc_1683 is ws_lbl_1683.scale
+ws_th_1683 is text_height of ws_sc_1683
+ws_bad_fit_1683 is []
+ws_bad_clip_1683 is []
+ws_bad_one_1683 is []
+ws_bad_wrap_1683 is []
+for cp_1683 in ws_cps_1683:
+    ws_t_1683 is ws_v_1683 + (_utf8_1683 of cp_1683)
+    # A space draws no ink, so a trailing space is padding and is kept
+    # (the padding row above); every other member is not drawn.
+    ws_want_1683 is ws_v_1683
+    if cp_1683 == 0x20:
+        ws_want_1683 is ws_v_1683 + " "
+    if (_text_fit_width of [ws_t_1683, 1]) != (text_width of [ws_v_1683, 1]):
+        append of [ws_bad_fit_1683, cp_1683]
+    # The hard clip at exactly the value's width, and one pixel short of
+    # the whole string, where a byte cut would keep part of the member.
+    for cw_1683 in [text_width of [ws_v_1683, 1], (text_width of [ws_t_1683, 1]) - 1]:
+        _gfx_log is []
+        _gfx_rec is 1
+        _draw_text_clipped of [0, 0, cw_1683, ws_t_1683, [1, 2, 3], 1]
+        _gfx_rec is 0
+        if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) != [ws_want_1683]:
+            append of [ws_bad_clip_1683, [cp_1683, cw_1683]]
+    # A single-line label exactly the value's width.
+    ws_lbl_1683.text is ws_t_1683
+    ws_lbl_1683.w is text_width of [ws_v_1683, ws_sc_1683]
+    ws_lbl_1683.h is ws_th_1683
+    _record_widget_1683 of ws_lbl_1683
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) != [ws_want_1683]:
+        append of [ws_bad_one_1683, cp_1683]
+    # The value on a wrapped label's last line: the last of two lines
+    # takes the rest, padding kept; the second of three is packed, and
+    # the packer drops the spaces it breaks at.
+    ws_lbl_1683.text is "AF=01E0 " + ws_t_1683
+    for nl_1683 in [2, 3]:
+        ws_lbl_1683.h is ws_th_1683 + (nl_1683 - 1) * (ws_th_1683 + 4)
+        ws_wl_1683 is ws_want_1683
+        if nl_1683 == 3:
+            ws_wl_1683 is ws_v_1683
+        _record_widget_1683 of ws_lbl_1683
+        if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) != ["AF=01E0", ws_wl_1683]:
+            append of [ws_bad_wrap_1683, [cp_1683, nl_1683]]
+_gfx_log is ws_saved_log_1683
+_gfx_rec is ws_saved_rec_1683
+assert_eq of [ws_bad_fit_1683, [], "#1683 fit width of AF=01B0 followed by each of the 25 White_Space code points is the value's width"]
+assert_eq of [ws_bad_clip_1683, [], "#1683 the hard clip, at the value's width or one pixel short of the whole, draws AF=01B0 whole and no byte of a trailing White_Space character but a space"]
+assert_eq of [ws_bad_one_1683, [], "#1683 a single-line label at the value's width draws AF=01B0 whole before each White_Space character"]
+assert_eq of [ws_bad_wrap_1683, [], "#1683 a wrapped label's last line draws AF=01B0 whole before each White_Space character"]
+# Characters outside White_Space are text, including the format and
+# control characters that look blank: they count toward fit.
+tx_bad_1683 is []
+for cp_1683 in [0x001C, 0x001F, 0x200B, 0xFEFF, 0x180E]:
+    ws_t_1683 is ws_v_1683 + (_utf8_1683 of cp_1683)
+    if (_text_fit_end of ws_t_1683) != (len of ws_t_1683) or (_text_fit_width of [ws_t_1683, 1]) != (text_width of [ws_t_1683, 1]):
+        append of [tx_bad_1683, cp_1683]
+assert_eq of [tx_bad_1683, [], "#1683 U+001C, U+001F, U+200B, U+FEFF and U+180E are not White_Space and count as text"]
+# Membership is tested on the decoded last character, not on its last
+# byte: these end in a member's last byte and are kept whole.
+lb_chars_1683 is [(chr of 0xC3) + (chr of 0x85), (chr of 0xC3) + (chr of 0xA0), (chr of 0xE5) + (chr of 0x80) + (chr of 0x80)]
+assert_eq of [lb_chars_1683, [_utf8_1683 of 0x00C5, _utf8_1683 of 0x00E0, _utf8_1683 of 0x5000], "#1683 the shared-last-byte characters are Å (C3 85), à (C3 A0) and U+5000 (E5 80 80)"]
+lb_bad_1683 is []
+for ch_1683 in lb_chars_1683:
+    ws_t_1683 is ws_v_1683 + ch_1683
+    if (_text_fit_end of ws_t_1683) != (len of ws_t_1683):
+        append of [lb_bad_1683, ch_1683]
+    if (_text_fit_end of (ws_t_1683 + (_utf8_1683 of 0x0085))) != (len of ws_t_1683):
+        append of [lb_bad_1683, ch_1683 + "+U+0085"]
+assert_eq of [lb_bad_1683, [], "#1683 Å, à and U+5000 are kept whole, alone and before a trailing U+0085"]
+# Bytes that are not one well-formed character are text: a lone
+# continuation byte, and overlong forms of U+0020 and U+0085.
+bad_seq_1683 is [chr of 0x85, (chr of 0x80) + (chr of 0x80), (chr of 0xC0) + (chr of 0xA0), (chr of 0xE0) + (chr of 0x80) + (chr of 0xA0), (chr of 0xE0) + (chr of 0x82) + (chr of 0x85)]
+bs_bad_1683 is []
+for i_1683 in range of (len of bad_seq_1683):
+    ws_t_1683 is ws_v_1683 + bad_seq_1683[i_1683]
+    if (_text_fit_end of ws_t_1683) != (len of ws_t_1683):
+        append of [bs_bad_1683, i_1683]
+assert_eq of [bs_bad_1683, [], "#1683 a lone continuation byte and overlong forms of a space or U+0085 are text"]
+assert_eq of [_text_last_char of ["ab", 2], [1, 98], "#1683 last char: an ASCII byte is its own character"]
+assert_eq of [_text_last_char of ["a" + (_utf8_1683 of 0x3000), 4], [1, 0x3000], "#1683 last char: a 3-byte character decodes whole from its lead byte"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xF0) + (chr of 0x9F) + (chr of 0x98) + (chr of 0x80), 5], [1, 0x1F600], "#1683 last char: a 4-byte character decodes whole"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xE3) + (chr of 0x80), 3], [2, -1], "#1683 last char: a truncated sequence is one byte that is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xC0) + (chr of 0xA0), 3], [2, -1], "#1683 last char: an overlong form is one byte that is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0x80) + (chr of 0x80) + (chr of 0x80) + (chr of 0x80), 5], [4, -1], "#1683 last char: a run of continuation bytes longer than a character is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xED) + (chr of 0xA0) + (chr of 0x80), 4], [3, -1], "#1683 last char: a UTF-16 surrogate (ED A0 80) is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xF4) + (chr of 0x90) + (chr of 0x80) + (chr of 0x80), 5], [4, -1], "#1683 last char: a code point past U+10FFFF is no character"]
+assert_eq of [_text_last_char of ["a" + (chr of 0xF4) + (chr of 0x8F) + (chr of 0xBF) + (chr of 0xBF), 5], [1, 0x10FFFF], "#1683 last char: U+10FFFF is the last character"]
 assert_eq of [_text_ellipsize of ["éééé", 36, 1], "é...", "ellipsize never cuts inside a UTF-8 sequence"]
 assert_eq of [_text_ellipsize of ["éééé", 24, 1], "...", "ellipsize backs off a lone lead byte to the ellipsis alone"]
 assert_eq of [_text_ellipsize of ["€€€€", 30, 1], "...", "ellipsize drops a 3-byte character whole, not one byte of it"]

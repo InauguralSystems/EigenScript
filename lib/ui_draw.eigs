@@ -32,22 +32,66 @@ define text_width(text, scale) as:
         return gfx_text_width of [text, scale]
     return (len of text) * 6 * scale
 
-# Fit ignores trailing whitespace, not leading or interior spacing: ASCII
-# space, tab, LF, VT, FF and CR, and the no-break space U+00A0 (the UTF-8
-# pair C2 A0, never a lone A0 byte, which ends a character such as "à").
-# A value followed by whitespace that fits is never cut (#1683).
+# Fit ignores a trailing run of whitespace, not leading or interior
+# spacing, so a value followed by whitespace that fits is never cut
+# (#1683). Whitespace is Unicode White_Space (PropList.txt, 25 code
+# points), the table below; every other character counts as text.
+# Membership is tested on each decoded last whole UTF-8 character, so a
+# member is dropped whole, and a byte that is not a whole character (a
+# lone 0xA0) or a character that merely ends in a member's last byte
+# ("à" is C3 A0) is text.
 # Keep text_width exact for layout, alignment and editable text geometry.
+_white_space is [9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288]
+
+# The start offset of the whole UTF-8 character that ends at byte offset
+# end, and its code point; [end - 1, -1] when those bytes are not one
+# well-formed character, which is never White_Space.
+define _text_last_char(text, end) as:
+    local start is end - 1
+    loop while start > 0 and start > end - 4:
+        local cb is ord of (substr of [text, start, 1])
+        if cb < 128 or cb > 191:
+            break
+        start is start - 1
+    local lead is ord of (substr of [text, start, 1])
+    local n is end - start
+    local cp is -1
+    if n == 1 and lead < 128:
+        cp is lead
+    elif n == 2 and lead >= 194 and lead <= 223:
+        cp is (lead - 192) * 64
+    elif n == 3 and lead >= 224 and lead <= 239:
+        cp is (lead - 224) * 4096
+    elif n == 4 and lead >= 240 and lead <= 244:
+        cp is (lead - 240) * 262144
+    if cp < 0:
+        return [end - 1, -1]
+    local i is start + 1
+    loop while i < end:
+        local cb is ord of (substr of [text, i, 1])
+        if cb < 128 or cb > 191:
+            return [end - 1, -1]
+        local scale is 1
+        local k is end - 1 - i
+        loop while k > 0:
+            scale is scale * 64
+            k is k - 1
+        cp is cp + (cb - 128) * scale
+        i is i + 1
+    # Overlong forms, UTF-16 surrogates and code points past U+10FFFF are
+    # not well-formed UTF-8.
+    if (n == 3 and cp < 2048) or (n == 4 and cp < 65536) or cp > 1114111 or (cp >= 55296 and cp <= 57343):
+        return [end - 1, -1]
+    return [start, cp]
+
 # _text_fit_end is the byte offset where that trailing run starts.
 define _text_fit_end(text) as:
     local end is len of text
     loop while end > 0:
-        local b is ord of (substr of [text, end - 1, 1])
-        if b == 32 or (b >= 9 and b <= 13):
-            end is end - 1
-        elif b == 160 and end > 1 and (ord of (substr of [text, end - 2, 1])) == 194:
-            end is end - 2
-        else:
+        local lc is _text_last_char of [text, end]
+        if not (list_contains of [_white_space, lc[1]]):
             break
+        end is lc[0]
     return end
 
 define _text_fit_width(text, scale) as:
