@@ -2298,7 +2298,9 @@ Value* builtin_random(Value *arg) {
 Value* builtin_random_int(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "random_int");
     /* #971 Phase D: a malformed range answered 0 — a number in nobody's
-     * range. Taped shape: the soft half still records/replays as before. */
+     * range. Since #2502 ARG_GUARD_TAPED is ARG_GUARD: the call raises
+     * type_mismatch in every EIGS_STRICT state, and its 0 is never
+     * evaluated or recorded. */
     ARG_GUARD_TAPED(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
                     "random_int", "[lo, hi]", make_float(0));
     Value *lo = BUILTIN_LIST_VIEW(arg, 0);
@@ -5675,7 +5677,8 @@ Value* builtin_task_send(Value *arg) {
      * trigger, and the differential's probe (which spawns a task first) could
      * not see it. `task_kill` and `stream_write` already order it this way.
      * Since #2502 the wrong-typed id raises type_mismatch in every
-     * EIGS_STRICT state; only the missing scheduler answers 0. */
+     * EIGS_STRICT state; 0 is left for the drops the header names (no
+     * scheduler, a finished or unknown task). */
     ARG_GUARD(!idv || !val_is_number(idv), "task_send", "a task id (number)", make_bool(0));
     /* fs:ANSWER no scheduler means there is no task to deliver to, which is
      * the dead-letter drop this function's contract documents ("0 if

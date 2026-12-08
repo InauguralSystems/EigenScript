@@ -12,9 +12,14 @@
 # searched in that text, so a phrase wrapped over two comment lines is still
 # found. A hit is reported with its source line and the sentence around it.
 #
-# STALE holds the phrasings the #2601 sweep found on main at 83c3fb3. It is a
-# vocabulary, not a parser of meaning: a stale comment worded some other way
-# passes this check.
+# STALE holds the phrasings the #2601 sweep found on main at 83c3fb3, plus
+# two that match nothing there ("only under strict", "silent otherwise") but
+# say the same thing another way. It is a vocabulary, not a parser of
+# meaning: a stale comment worded some other way passes this check. Several
+# patterns are plain English ("with the flag off", "unchanged otherwise",
+# "compatibility mode"), so a later comment that uses them about something
+# other than a guard turns [2601] red; reword it, or add a reviewed waiver
+# (the row pins the waiver count, so that edits the row too).
 #
 # WAIVERS: a hit is allowed only when its file and its whole sentence equal a
 # waiver's exactly; a waiver that no hit uses is red, so an edited, moved or
@@ -45,7 +50,10 @@ under eigs_strict=0
 soft (half|argument) (returns|is evaluated)
 compatibility mode
 default path byte-identical
-(gated on|block above) strict-guard|strict-guard block'
+(gated on|block above) strict-guard|strict-guard block
+soft half (still )?(records|replays)
+only under (eigs_)?strict
+silent otherwise'
 
 # reason|file|exact sentence (lower-case, whitespace squeezed, as reported).
 WAIVERS='json_decode has its own strict-decode flag (#495/#724), not an argument guard|src/builtins.c|recoverable conditions therefore never touch g_json_parse_err: lenient callers receive the complete document with u+fffd in the one bad string, and only builtin_json_decode reads this flag to raise under strict decode.'

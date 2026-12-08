@@ -1439,7 +1439,9 @@ Value* builtin_exec_capture(Value *arg) {
  * Capability builtin: provides randomness so .eigs libraries can generate tokens. */
 Value* builtin_random_hex(Value *arg) {
     /* #971 Phase D: a non-number length answered "" (as does a length of 0,
-     * which stays the answer). Taped: the soft half records as before. */
+     * which stays the answer). Since #2502 ARG_GUARD_TAPED is ARG_GUARD: a
+     * non-number length raises type_mismatch in every EIGS_STRICT state, and
+     * its "" is never evaluated or recorded. */
     ARG_GUARD_TAPED(!arg || !val_is_number(arg), "random_hex", "a number of hex digits", make_str(""));
     int n = builtin_host_c_int(arg, "random_hex");
     if (g_has_error) return make_null();
