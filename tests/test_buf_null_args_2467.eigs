@@ -48,8 +48,11 @@ for f in [buffer, buf_from_list, reshape, buf_from_pcm16le, buf_to_pcm16le, buf_
 
 # A null in each position of each list-form buffer constructor. Every one
 # raises type_mismatch except buf_deinterleave's channel and nch, which raise
-# value (recorded in tests/type_errors_2509_other_kind.tsv); the null count
-# above was the one position that answered.
+# value ("channel and nch must be numbers"); the null count above was the one
+# position that answered. tests/type_errors_2509_other_kind.tsv records value
+# for a string, dict or list in channel and nch, but has no null rows (the
+# #2509 census does not probe null), and docs/BUILTINS.md does not document
+# value for a null there. These two rows assert the kind raised today.
 cases is [
     [buffer, [null, 2], "type_mismatch"],
     [buffer, [2, null], "type_mismatch"],
