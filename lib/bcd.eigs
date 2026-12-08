@@ -23,6 +23,17 @@
 # integral and at most 2^53 - 1 (9007199254740991), the largest value
 # no other integer rounds to; above that from_bcd raises, because the
 # float may already have lost the digits it would decode. Pass an int.
+#
+# tools/phase2_lib_diff.sh also runs this source on the double-only
+# reference runtime (design 9.5), which has neither the num_type builtin
+# nor the `//` operator. So num_type is detected, as lib/eigen.eigs does,
+# and to_bcd reads the decimal digits from `str of` an int instead of
+# dividing: `/` would give a float and round past 2^53.
+_bcd_num_type is null
+try:
+    _bcd_num_type is num_type
+catch _bcd_missing_phase2_builtin:
+    _bcd_num_type is null
 
 define from_bcd(v) as:
     if v != (v - (v % 1)):
@@ -30,10 +41,11 @@ define from_bcd(v) as:
     if v < 0:
         throw of "from_bcd: input must be non-negative"
     local rest is v
-    if (num_type of v) == "float":
-        if v > 9007199254740991:
-            throw of "from_bcd: float input above 2^53 - 1 may be rounded; pass an int"
-        rest is floor of v
+    if _bcd_num_type != null:
+        if (_bcd_num_type of v) == "float":
+            if v > 9007199254740991:
+                throw of "from_bcd: float input above 2^53 - 1 may be rounded; pass an int"
+            rest is floor of v
     local out is 0
     local scale is 1
     loop while rest > 0:
@@ -52,14 +64,12 @@ define to_bcd(v) as:
         throw of "to_bcd: input must be non-negative"
     if v > 7999999999999999:
         throw of "to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"
-    local rest is v
-    if (num_type of v) == "float":
-        # every float up to 7999999999999999 is below 2^53, so exact
-        rest is floor of v
+    # floor gives an int for an int or an integral float, and every float
+    # up to 7999999999999999 is below 2^53, so the digits are exact.
+    local digits is str of (floor of v)
     local out is 0
-    local shift is 0
-    loop while rest > 0:
-        out is out | ((rest % 10) << shift)
-        shift is shift + 4
-        rest is rest // 10
+    local i is 0
+    loop while i < (len of digits):
+        out is (out << 4) | ((ord of (digits[i])) - 48)
+        i is i + 1
     return out
