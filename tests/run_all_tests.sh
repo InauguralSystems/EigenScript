@@ -24,8 +24,10 @@ export EIGS_TREE_LOCK_HELD=1
 # the whole suite.
 . "$TESTS_DIR/golden_lib.sh" || exit 1
 # Candidate mode is an explicit private invocation, never inherited state.
+# Its label's section writes candidates instead of comparing, so its run exits
+# 0 whatever that output is: only the bless driver's work directory takes it.
 unset EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL GOLDEN_VARIANT
-if [ "${1:-}" = --golden-candidate ] && [ "$#" -eq 3 ] && [ -d "$3" ]; then
+if [ "${1:-}" = --golden-candidate ] && [ "$#" -eq 3 ] && golden_candidate_dir "$3"; then
     export EIGS_GOLDEN_BLESS_LABEL=$2 EIGS_GOLDEN_BLESS_DIR=$3
 elif [ "$#" -gt 0 ]; then
     golden_cli "$@"; exit $?
@@ -3469,11 +3471,13 @@ if ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
         GA_BITS=00
         if grep -qxF 'pixel-proof: 1' "$GOLDEN_STEP_OUT"; then GA_BITS=10; fi
         if grep -qxF 'audio-device: 1' "$GOLDEN_STEP_OUT"; then GA_BITS="${GA_BITS%?}1"; fi
-        # A host with no libSDL2 at all (the macOS runners) prints the same
-        # stdout as 00 and adds the runtime's load failure to stderr: that is
-        # its own expectation, not a line to normalize away. A load failure
-        # beside a bit that needs SDL is contradictory; golden_gfx_key
-        # refuses the combined value.
+        # A host with no libSDL2 at all (the macOS runners) prints the
+        # runtime's load failure on stderr: that is its own expectation, not a
+        # line to normalize away. A load failure beside a bit that needs SDL is
+        # contradictory; golden_gfx_key refuses the combined value. Bits 00 and
+        # 01 without it have no golden files: gfx_open answers 0 only after a
+        # stderr diagnostic (src/ext_gfx.c), and past a successful load that
+        # names a failing SDL on the host, not an expectation.
         if grep -qxF 'gfx_open: cannot load libSDL2' "$GOLDEN_STEP_ERR"; then GA_BITS="nosdl${GA_BITS#00}"; fi
         if [ "$GA_MODE" = plain ]; then GA_FIRST_BITS=$GA_BITS; golden_gfx_key "$GA_BITS"; fi
         check "$GA_MODE gfx availability stable across modes" "$GA_BITS" "$GA_FIRST_BITS"

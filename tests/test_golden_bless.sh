@@ -380,7 +380,7 @@ refused zzgc "a child ran short of its PLAN and exited 0" "[zzgc] test_golden_zz
 refused zzgg "a gfx availability that says no libSDL2 and a pixel proof" "[zzgg] invalid gfx availability 'nosdl10'"
 after=$(snapshot)
 if [ "$before" = "$after" ]; then
-    ok "the seven refusals left every golden file byte-identical"
+    ok "the eight refusals left every golden file byte-identical"
 else
     bad "a refused bless changed the golden directory" "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
 fi

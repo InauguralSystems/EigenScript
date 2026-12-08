@@ -186,9 +186,10 @@ fi
 # 2. The same section in section-plan mode, where the planner inlines it.
 # Planning costs about the same per chunk whatever the chunk holds, and the
 # floor keeps 400 of them, so this case takes seconds where the others take a
-# fraction of one; on a two-CPU container it passed 30 s. Its runaway bound is
-# the bless self-test's 240 s, which also plans; the row's 60 s still holds.
-eigs_timeout_select 240
+# fraction of one; on a two-CPU container it passed 30 s. Its bound stays
+# below the row's 60 s (tools/selftests.txt), so a runaway here is still named
+# as this case and the cases after it still report.
+eigs_timeout_select 45
 OUT=$(cd "$T/tests" && EIGS_SUITE_SECTIONS=zzt1 $EIGS_TMO bash run_all_tests.sh 2>&1); RC=$?
 eigs_timeout_select 30
 if [ "$RC" -eq 0 ] && grep -qxF '  PASS: [zzt1] stdout matches tests/golden/zzt1.stdout' <<< "$OUT" \
@@ -337,6 +338,42 @@ if [ "$RC" -eq 0 ] && grep -qF 'matches availability evidence' <<< "$OUT" \
     ok "matching availability evidence is uncounted in a skipped section"
 else
     bad "skip evidence was counted as product coverage (rc=$RC)" "$OUT"
+fi
+
+# Availability evidence records no assertion, so --bless refuses it (the HTTP
+# sections' release transcripts are evidence). A changed or missing evidence
+# file names the copy of the kept actual file that updates it, never --bless,
+# and running that copy makes the evidence match.
+evidence_hint() {   # evidence_hint <what>: the run before it printed the hint
+    local cmd
+    cmd=$(awk '/^    (if the new output is right|to create it): cp / { sub(/^    [^:]*: /, ""); print; exit }' <<< "$OUT")
+    if [ "$RC" -eq 1 ] && [ -n "$cmd" ] && ! grep -qF -- '--bless zzt1' <<< "$OUT" && eval "$cmd"; then
+        run_full
+        if [ "$RC" -eq 0 ] && grep -qF 'stdout matches availability evidence' <<< "$OUT"; then
+            ok "$1"; return
+        fi
+    fi
+    bad "$1 (rc=$RC)" "$OUT"
+}
+printf '## plant output\nother evidence\n' > "$G/zzt1.stdout"
+run_full
+evidence_hint "changed availability evidence names the copy that updates it, not --bless"
+python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).unlink()' "$G/zzt1.stdout"
+run_full
+evidence_hint "missing availability evidence names the copy that creates it, not --bless"
+rm -rf "$TMPDIR"/eigs-golden.*
+
+# --golden-candidate is the bless driver's private step: the label's section
+# writes candidates instead of comparing, so its run exits 0 whatever the
+# output. Only a bless work directory (tests/golden/.bless.*) may receive them.
+plant zzt1
+printf '## plant output\nnot this output\n' > "$G/zzt1.stdout"
+mkdir -p "$WORK/candidate"
+OUT=$(cd "$T/tests" && $EIGS_TMO bash run_all_tests.sh --golden-candidate zzt1 "$WORK/candidate" 2>&1); RC=$?
+if [ "$RC" -eq 2 ] && ! grep -q 'RESULTS:' <<< "$OUT" && [ -z "$(ls -A "$WORK/candidate")" ]; then
+    ok "--golden-candidate outside a bless work directory is refused, rc 2, nothing run"
+else
+    bad "--golden-candidate ran outside a bless work directory (rc=$RC)" "$OUT"
 fi
 
 echo "1298 transcript selftest: $PASS passed, $FAIL failed"

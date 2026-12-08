@@ -518,6 +518,9 @@ cannot load libSDL2 at all and says so on stderr, or `.avail-<token>` for
 an HTTP child's optional tools. These select separate expectations; they do not
 normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
 without counting matching transcript streams as passing test coverage.
+Evidence records no assertion, so `--bless` refuses it: when an evidence
+file changes on purpose, the failure prints the `cp` of the kept actual file
+that updates it.
 
 A failed check is never expected output. A transcript line that starts with
 `FAIL:` (after indentation), the suite's failed-check marker, is a counted

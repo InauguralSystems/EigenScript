@@ -143,6 +143,28 @@ golden_gfx_key() {
     esac
 }
 
+# How a failed comparison is put right. Availability evidence (golden_skip)
+# records no assertion, so --bless refuses it; it is updated by copying the
+# kept actual file over the golden.
+golden_update_hint() {   # golden_update_hint <lead> <golden> <actual>
+    if [ "${GOLDEN_SKIPPED:-0}" -eq 1 ]; then
+        echo "    this is availability evidence, which --bless refuses (the section ran no assertion of its own)"
+        echo "    $1: cp '$3' '$2'"
+    else
+        echo "    $1: bash tests/run_all_tests.sh --bless $GOLDEN_LABEL"
+    fi
+}
+
+# --golden-candidate is the bless driver's private step, and the only caller
+# passes the work directory it made beside the goldens.
+golden_candidate_dir() {   # golden_candidate_dir DIR: a bless work directory
+    case "$1" in
+        "$TESTS_DIR/golden/.bless."*/*) return 1 ;;
+        "$TESTS_DIR/golden/.bless."?*) [ -d "$1" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 golden_temp_root() {   # golden_temp_root DIR: DIR is written as <tmp>
     [ -n "${GOLDEN_LABEL:-}" ] || { golden_row_fail "golden_temp_root outside golden_begin"; return 1; }
     [ -n "${1:-}" ] || { golden_row_fail "[$GOLDEN_LABEL] golden_temp_root needs a directory"; return 1; }
@@ -303,7 +325,7 @@ golden_end() {
                 FAIL=$((FAIL + 1)); keep=1
                 echo "  FAIL: [$label] $stream has no golden file tests/golden/$GOLDEN_KEY.$stream"
                 echo "    actual:   $actual"
-                echo "    to create it: bash tests/run_all_tests.sh --bless $label"
+                golden_update_hint "to create it" "$golden" "$actual"
                 continue
             fi
             diff -u "$golden" "$actual" > "$GOLDEN_WORK/$stream.diff" 2>&1; drc=$?
@@ -325,7 +347,7 @@ golden_end() {
                 echo "    expected: $golden"
                 echo "    actual:   $actual"
                 sed 's/^/    /' "$GOLDEN_WORK/$stream.diff"
-                echo "    if the new output is right: bash tests/run_all_tests.sh --bless $label"
+                golden_update_hint "if the new output is right" "$golden" "$actual"
             fi
         done
     fi
