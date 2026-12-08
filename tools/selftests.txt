@@ -43,6 +43,7 @@ tools/codspeed_unit_guard.py | timeout 30 python3 tools/codspeed_unit_guard.py -
 tools/consumer_acceptance.sh tools/_derive_variants.py tools/_extract_runcmd.py reports/consumer_acceptance/* tools/_shell_tokens.py | timeout 60 bash tools/consumer_acceptance.sh --self-test
 tools/core_ext_boundary_check.sh tools/core_ext_boundary_selftest.sh | timeout 120 bash tools/core_ext_boundary_selftest.sh --selftest | [{"pattern":"^PASS: core-ext boundary:","count":1}]
 tools/gfx_guard_order_check.sh | timeout 30 bash tools/gfx_guard_order_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one planted guard caught:","count":1}]
+tools/guard_comment_check.sh | timeout 30 bash tools/guard_comment_check.sh --selftest | [{"pattern":"^  PASS:","count":4},{"pattern":"^  FAIL:","count":0},{"pattern":"^guard-comment selftest: 4 case\\(s\\) run, 4 passed, 0 failed$","count":1}]
 tools/num_read_check.sh | timeout 30 bash tools/num_read_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one raw-number bypass caught:","count":1}]
 tools/pipefail_verdict_check.sh | timeout 30 bash tools/pipefail_verdict_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one planted early-reader pipeline caught$","count":1}]
 tools/portability_parse_check.sh tools/_derive_variants.py tools/_shell_tokens.py | timeout 30 bash tools/portability_parse_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean BSD sed/comment/heredoc control passed; GNU flag and shell syntax plants caught$","count":1}]

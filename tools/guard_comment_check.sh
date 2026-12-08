@@ -8,9 +8,11 @@
 #
 # Population: every C comment (block and line) outside string and character
 # literals, in the files named under "Files" below, joined to one line,
-# lower-cased, with its whitespace squeezed. Each STALE pattern below is
-# searched in that text, so a phrase wrapped over two comment lines is still
-# found. A hit is reported with its source line and the sentence around it.
+# lower-cased, with its whitespace squeezed. Consecutive // lines are one
+# comment when every line after the first has no code before its //; the
+# first may follow code. Each STALE pattern below is searched in that text, so
+# a phrase wrapped over two comment lines is still found. A hit is reported
+# with its source line and the sentence around it.
 #
 # STALE holds the phrasings the #2601 sweep found on main at 83c3fb3, plus
 # two that match nothing there ("only under strict", "silent otherwise") but
@@ -33,11 +35,71 @@
 # Files: with no argument, the tracked src/*.c and src/*.h, so a build product
 # such as src/lsp_stdlib_index.h (made by `make lsp`) never changes the
 # verdict; the untracked files the glob also lists are named as not scanned.
-# Outside a git checkout, or given SRC_DIR, every *.c and *.h there is scanned.
+# git runs with safe.directory set to this tree, because CI jobs that run in a
+# container see a checkout owned by another user. In a checkout (this tree has
+# a .git), a git that still refuses is a scan failure (exit 2), never a wider
+# population. Only a tree with no .git, or a given SRC_DIR, scans every *.c and
+# *.h there.
 #
 # Usage: tools/guard_comment_check.sh [SRC_DIR]    (default: this tree's src)
+#        tools/guard_comment_check.sh --selftest   (planted cases; a tools/selftests.txt row)
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# --selftest: each case runs this script as a separate process on a planted
+# directory (or with git made to refuse) and checks its exit code and its own
+# words. Exit 0 only when every case ran and passed.
+if [ "${1:-}" = "--selftest" ]; then
+    st_pass=0; st_fail=0; st_run=0
+    st_dir=$(mktemp -d "${TMPDIR:-/tmp}/guard_comment_selftest.XXXXXX") || { echo "SELFTEST FAILED: mktemp"; exit 1; }
+    trap 'rm -rf "$st_dir"' EXIT
+    st_case() {   # NAME WANT_RC REQUIRED_LINE_ERE OUTPUT RC
+        st_run=$((st_run + 1))
+        if [ "$5" -eq "$2" ] && grep -qE "$3" <<< "$4"; then
+            st_pass=$((st_pass + 1)); echo "  PASS: $1"
+        else
+            st_fail=$((st_fail + 1)); echo "  FAIL: $1 (rc=$5, wanted $2 and a line matching $3); output follows"
+            printf '%s\n' "$4" | sed 's/^/    | /'
+        fi
+    }
+    st_plant() {  # DIR LINE... : write DIR/plant.c from the given lines
+        mkdir -p "$1"; d=$1; shift; printf '%s\n' "$@" > "$d/plant.c"
+    }
+    # 1. A trailing // comment continued by a // line below it is one comment
+    #    (#2691 review): the phrase wrapped across the two lines is found and
+    #    reported at the first line.
+    st_plant "$st_dir/trailing" 'void f(void) {' \
+        '    ARG_GUARD(1, "f", "x", 0); // this guard raises under' \
+        '                              // strict and does nothing else' '}'
+    out=$(bash "$0" "$st_dir/trailing" 2>&1); rc=$?
+    st_case "a phrase wrapped from a trailing // comment onto the next line is found" 1 \
+        '^STALE: [^ ]*plant[.]c:2: this guard raises under strict and does nothing else$' "$out" "$rc"
+    # 2. The shape the scan already joined: two full-line // comments.
+    st_plant "$st_dir/full" 'void f(void) {' '    // this guard raises under' \
+        '    // strict and does nothing else' '    ARG_GUARD(1, "f", "x", 0);' '}'
+    out=$(bash "$0" "$st_dir/full" 2>&1); rc=$?
+    st_case "a phrase wrapped over two full-line // comments is found" 1 \
+        '^STALE: [^ ]*plant[.]c:2: this guard raises under strict and does nothing else$' "$out" "$rc"
+    # 3. Control: code between the two comments ends the first one, so nothing
+    #    is joined and nothing is stale (rc 1 only for the unused waiver).
+    st_plant "$st_dir/split" 'void f(void) {' \
+        '    ARG_GUARD(1, "f", "x", 0); // this guard raises under' \
+        '    ARG_GUARD(2, "f", "x", 0); // strict and does nothing else' '}'
+    out=$(bash "$0" "$st_dir/split" 2>&1); rc=$?
+    st_case "two trailing comments on two code lines are not joined" 1 \
+        'stale_sentences=0$' "$out" "$rc"
+    # 4. In a checkout, a git that refuses leaves the tracked population
+    #    unknown: exit 2, never a scan of every file in src/ (#2691 review).
+    out=$(GIT_DIR=/nonexistent-guard-comment-selftest bash "$0" 2>&1); rc=$?
+    st_case "a git that refuses the checkout fails the scan" 2 \
+        '^guard-comment: ERROR: git ls-files failed in ' "$out" "$rc"
+    if grep -q '^guard-comment: population=every' <<< "$out"; then
+        st_fail=$((st_fail + 1)); echo "  FAIL: the refused scan widened its population to every file"
+    fi
+    echo "guard-comment selftest: $st_run case(s) run, $st_pass passed, $st_fail failed"
+    [ "$st_run" -eq 4 ] && [ "$st_fail" -eq 0 ] && [ "$st_pass" -eq 4 ] || exit 1
+    exit 0
+fi
 SRC_DIR="${1:-$ROOT/src}"
 
 # One lower-case ERE per line, matched against the joined comment text.
@@ -65,8 +127,9 @@ die() { echo "guard-comment: ERROR: $*"; exit 2; }
 
 [ -d "$SRC_DIR" ] || die "no source directory $SRC_DIR"
 files=()
-if [ $# -eq 0 ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-    tracked=$(git -C "$ROOT" ls-files -- 'src/*.c' 'src/*.h') || die "git ls-files failed in $ROOT"
+if [ $# -eq 0 ] && [ -e "$ROOT/.git" ]; then
+    tracked=$(git -c safe.directory="$ROOT" -C "$ROOT" ls-files -- 'src/*.c' 'src/*.h' 2>&1) \
+        || die "git ls-files failed in $ROOT, so the tracked population is unknown: $tracked"
     tracked_top=""
     while IFS= read -r p; do
         case "$p" in
@@ -211,12 +274,11 @@ FNR == 1 {
             add(substr(s, 1, e - 1), FNR); emit()
             s = substr(s, e + 2)
         } else if (tok == "//") {
-            if (lpend && lline == FNR - 1 && code ~ /^[ \t]*$/ && lfull) {
+            if (lpend && lline == FNR - 1 && code ~ /^[ \t]*$/) {
                 add(s, FNR)
             } else {
                 flush_line_comment()
                 start(FNR); add(s, FNR)
-                lfull = (code ~ /^[ \t]*$/)
             }
             lpend = 1; lline = FNR
             s = ""
@@ -242,7 +304,7 @@ END {
     printf "guard-comment: files=%d comments=%d guard_sites=%d patterns=%d waivers=%d waivers_used=%d stale_sentences=%d\n", files, comments, sites, npat, nw, nused, stale
     if (files != ENVIRON["GCC_NFILES"]) { print "guard-comment: ERROR: examined " files " files, the population lists " ENVIRON["GCC_NFILES"]; exit 2 }
     if (comments == 0 || sites == 0) { print "guard-comment: ERROR: the scan found no comments or no guard sites"; exit 2 }
-    if (stale || unused) { print "guard-comment: FAIL: " stale " stale sentence(s), " unused " unused waiver(s) (#2601: guards raise in every EIGS_STRICT state since #2502)"; exit 1 }
+    if (stale || unused) { print "guard-comment: FAIL: " stale + 0 " stale sentence(s), " unused " unused waiver(s) (#2601: guards raise in every EIGS_STRICT state since #2502)"; exit 1 }
     print "guard-comment: OK"
 }
 '
