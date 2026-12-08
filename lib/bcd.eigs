@@ -1,5 +1,5 @@
 # ============================================================
-# BCD Library — packed binary-coded decimal, any width
+# BCD Library — packed binary-coded decimal in a non-negative int64
 # ============================================================
 #
 # How to use:
@@ -14,22 +14,35 @@
 # score counters (DMG). Validate-don't-tolerate: a nibble above 9 in
 # from_bcd, or a negative/fractional input anywhere, raises — a torn
 # register read should fail loudly, not decode to a plausible number.
+#
+# Range (#2238): a packed value is a non-negative int64, so it holds at
+# most 16 digits and the leading one of 16 is at most 7. to_bcd takes
+# 0..7999999999999999 and from_bcd takes 0..0x7999999999999999; both
+# work in exact int arithmetic and return ints. A larger to_bcd input
+# raises instead of overflowing or rounding. A float input must be
+# integral and at most 2^53 - 1 (9007199254740991), the largest value
+# no other integer rounds to; above that from_bcd raises, because the
+# float may already have lost the digits it would decode. Pass an int.
 
 define from_bcd(v) as:
     if v != (v - (v % 1)):
         throw of "from_bcd: input must be an integer"
     if v < 0:
         throw of "from_bcd: input must be non-negative"
+    local rest is v
+    if (num_type of v) == "float":
+        if v > 9007199254740991:
+            throw of "from_bcd: float input above 2^53 - 1 may be rounded; pass an int"
+        rest is floor of v
     local out is 0
     local scale is 1
-    local rest is v
     loop while rest > 0:
-        local nib is rest % 16
+        local nib is rest & 15
         if nib > 9:
             throw of "from_bcd: invalid BCD nibble"
         out is out + (nib * scale)
         scale is scale * 10
-        rest is (rest - nib) / 16
+        rest is rest >> 4
     return out
 
 define to_bcd(v) as:
@@ -37,12 +50,16 @@ define to_bcd(v) as:
         throw of "to_bcd: input must be an integer"
     if v < 0:
         throw of "to_bcd: input must be non-negative"
-    local out is 0
-    local scale is 1
+    if v > 7999999999999999:
+        throw of "to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"
     local rest is v
+    if (num_type of v) == "float":
+        # every float up to 7999999999999999 is below 2^53, so exact
+        rest is floor of v
+    local out is 0
+    local shift is 0
     loop while rest > 0:
-        local dig is rest % 10
-        out is out + (dig * scale)
-        scale is scale * 16
-        rest is (rest - dig) / 10
+        out is out | ((rest % 10) << shift)
+        shift is shift + 4
+        rest is rest // 10
     return out
