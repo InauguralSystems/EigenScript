@@ -2023,7 +2023,8 @@ Value* builtin_audio_play_loop(Value *arg) {
     /* #1007 round 3: the samples slot, beside the loops slot and above the
      * device check for the same reachability reason. */
     /* #1637: a non-number sample element is refused here too, above the
-     * device check (a bool in every strict mode, through STRICT_REQUIRE). */
+     * device check: STRICT_REQUIRE raises type_mismatch in every EIGS_STRICT
+     * state (#2502). */
     EIGS_VIEW(samples_view);
     Value *samples = list_get_view(arg, 0, &samples_view);
     STRICT_REQUIRE(gfx_bad_samples(samples)

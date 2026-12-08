@@ -5677,8 +5677,8 @@ Value* builtin_task_send(Value *arg) {
      * trigger, and the differential's probe (which spawns a task first) could
      * not see it. `task_kill` and `stream_write` already order it this way.
      * Since #2502 the wrong-typed id raises type_mismatch in every
-     * EIGS_STRICT state; 0 is left for the drops the header names (no
-     * scheduler, a finished or unknown task). */
+     * EIGS_STRICT state; 0 is left for the drops: no scheduler (below), and
+     * a finished or unknown task (the header). */
     ARG_GUARD(!idv || !val_is_number(idv), "task_send", "a task id (number)", make_bool(0));
     /* fs:ANSWER no scheduler means there is no task to deliver to, which is
      * the dead-letter drop this function's contract documents ("0 if
@@ -6345,8 +6345,8 @@ Value* builtin_list_remove_at(Value *arg) {
     Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_remove_at",
               "a list as its first argument", make_null());
-    /* #1637: a non-number index raises under EIGS_STRICT (a bool in every
-     * mode) instead of silently doing nothing. */
+    /* #1637: a non-number index raises type_mismatch in every EIGS_STRICT
+     * state (#2502) instead of silently doing nothing. */
     ARG_GUARD(!idx_val || !val_is_number(idx_val), "list_remove_at", "a number index", list);
     int idx = builtin_c_int(idx_val, "list_remove_at");
     if (g_has_error) return make_null();
@@ -6370,8 +6370,8 @@ Value* builtin_list_insert_at(Value *arg) {
     Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_insert_at",
               "a list as its first argument", make_null());
-    /* #1637: a non-number index raises under EIGS_STRICT (a bool in every
-     * mode) instead of silently doing nothing. */
+    /* #1637: a non-number index raises type_mismatch in every EIGS_STRICT
+     * state (#2502) instead of silently doing nothing. */
     ARG_GUARD(!idx_val || !val_is_number(idx_val), "list_insert_at", "a number index", list);
     int idx = builtin_c_int(idx_val, "list_insert_at");
     if (g_has_error) return make_null();

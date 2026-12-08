@@ -322,8 +322,8 @@ static int strict_numeric_byte_list(Value *arg, const char *who, int nul_ends) {
     for (int i = 0; i < arg->data.list.count; i++) {
         EIGS_VIEW(item_view);
         Value *item = list_get_view(arg, i, &item_view);
-        /* #1637/#2502: a non-number byte, a bool included, is refused in
-         * every EIGS_STRICT state. */
+        /* #1637/#2502: a non-number byte the conversion reads, a bool
+         * included, is refused in every EIGS_STRICT state. */
         if (!item || !val_is_number(item)) {
             rt_error(EK_TYPE, 0, "%s: expected numeric byte values", who);
             return 0;

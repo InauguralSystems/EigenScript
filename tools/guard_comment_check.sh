@@ -14,7 +14,9 @@
 #
 # STALE holds the phrasings the #2601 sweep found on main at 83c3fb3, plus
 # two that match nothing there ("only under strict", "silent otherwise") but
-# say the same thing another way. It is a vocabulary, not a parser of
+# say the same thing another way. "raises under EIGS_STRICT" counts only when
+# EIGS_STRICT is not followed by "=" or "_", so "raises under EIGS_STRICT=1"
+# (the opt-in arithmetic trap) is not a hit. It is a vocabulary, not a parser of
 # meaning: a stale comment worded some other way passes this check. Several
 # patterns are plain English ("with the flag off", "unchanged otherwise",
 # "compatibility mode"), so a later comment that uses them about something
@@ -40,6 +42,7 @@ SRC_DIR="${1:-$ROOT/src}"
 
 # One lower-case ERE per line, matched against the joined comment text.
 STALE='raises? under strict
+raises? under eigs_strict($|[^=_])
 (does nothing|no-op|unchanged|byte-identical|untouched|unaffected) otherwise
 non-strict (is|path|result|still|stand-in)
 legacy non-strict
@@ -136,8 +139,10 @@ function emit(   t, p, off, rest, abs, s, n, k, key) {
     n = 0
     for (p = 1; p <= npat; p++) {
         off = 0
-        # match() takes a variable, never a substr() call: BWK awk 20231127
-        # (original-awk) answers RSTART -1 for match(substr(...), re).
+        # match() takes a variable, never a substr() call: under BWK awk
+        # 20231127 (original-awk) a while (match(substr(t, off + 1), re)) loop
+        # set RSTART to -1 on some iterations; the same loop over a variable
+        # agreed with mawk, gawk and busybox awk.
         rest = t
         while (match(rest, pat[p])) {
             abs = off + RSTART
