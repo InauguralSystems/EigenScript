@@ -37,8 +37,6 @@ SKIP_WAIVERS='
 d8bbaacdbda76484|(b) the [99n] classifier-gate FAIL line, which QUOTES its own skipped tally; that section fails on any skip
 e52b3a5c670b2434|(b) prose inside that same FAIL, explaining why a skipped check there is coverage loss
 86e12c645c5ad672|(c) sub-check: [119] Part B (the #548 borrow guard) is compiled out on a release build; Part A runs on every build and its PASS/FAIL lines are tallied
-459741ca98fe2fc5|(b) the [44] HTTP-readiness FAIL line, which quotes skipped= in its verdict; two skips are the expected witnesses and any other count is already a FAIL there
-23bf2806c94855bb|(b) a diagnostic inside that FAIL branch, printed only when the section is already red
 cc548685179a777b|(c) sub-check: the JIT thunk gate on a non-x86_64 host; the JIT section asserts its fast-path checks on every host
 00fd233b835a1ddb|(c) sub-check: the EIGS_JIT_HOT gate on a non-x86_64 host; same section, same reason
 4158c9982233a440|(c) sub-check: the EIGS_JIT_HOT OSR weighting gate on a non-x86_64 host; the JIT section still asserts all portable fast-path checks
@@ -800,7 +798,7 @@ sp_lib_closure() {
 # the WORKING TREE plus untracked files against the merge base, because an
 # uncommitted fix is exactly what this gate is run on.
 build_changed_plan() {
-    local base="$1" mb p tok d lines dlines seam_start seam_end seam_delta
+    local base="$1" mb p tok d lines dlines seam_start seam_end seam_delta gkey
     SP_WORK=$(sp_workdir changed)
     derive_chunks "$RUNNER" > "$SP_WORK/chunks"
     verify_partition "$RUNNER" "$SP_WORK/chunks"
@@ -852,6 +850,22 @@ build_changed_plan() {
                     [ -n "$label" ] || continue
                     sp_refs "$RUNNER" "$label" >> "$SP_WORK/lines"
                 done < <(sed -n 's/^[[:space:]]*echo "\(\[[^]"]*\]\).*$/\1/p' "$fragment")
+                continue ;;
+            tests/golden/*)
+                # A golden transcript (#1298) is named by no runner line:
+                # golden_end builds tests/golden/<key>.<stream> from the section
+                # label at run time ([1/15] -> 1_15, with an optional .release
+                # or .server variant key). Select the chunk whose label has that
+                # key; a file no label keys is reported, never matched by name.
+                gkey=${p##*/}; gkey=${gkey%.stdout}; gkey=${gkey%.stderr}
+                # Labels cannot contain dots. The suffix is the hosted variant
+                # and optional declared availability, never part of the label.
+                gkey=${gkey%%.*}
+                lines=$(SP_GOLDEN_KEY="$gkey" awk '{ for (i = 3; i <= NF; i++) { k = $i
+                        if (k !~ /^[[].*[]]$/) continue
+                        k = substr(k, 2, length(k) - 2); gsub(/\//, "_", k)
+                        if (k == ENVIRON["SP_GOLDEN_KEY"]) print $1 } }' "$SP_WORK/chunks")
+                if [ -n "$lines" ]; then printf '%s\n' "$lines" >> "$SP_WORK/lines"; else echo "$p" >> "$SP_WORK/unmatched"; fi
                 continue ;;
         esac
         # The hop also reads the tools/ gates the runner calls (docs_claims
@@ -1209,6 +1223,15 @@ selftest() {
     expect_plan 'changed: a program the runner names also selects the section whose script re-runs it' '[103a]'
     printf '\n' >> "$dir/cl/examples/functional.eigs"
     expect_plan 'changed: a file shares a name elsewhere; the section globbing its dir is selected' '[97]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/44_47.stdout"
+    expect_plan 'changed: a golden transcript selects the section whose label keys its name (#1298)' '[44/47]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/133.release.gfx11.stdout"
+    expect_plan 'changed: a gfx availability golden selects its section (#1298)' '[133]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/45_47.server.avail-curl1-timeout1-symlink1.stderr"
+    # The HTTP chunk is atomic; selected summaries name its first label.
+    expect_plan 'changed: an HTTP availability golden selects its group (#1298)' '[44/47]'
+    mkdir -p "$dir/cl/tests/golden" && printf 'plant\n' > "$dir/cl/tests/golden/zz_keyed_by_nothing.stderr"
+    expect_plan 'changed: a golden transcript no label keys is reported' 'unmatched: tests/golden/zz_keyed_by_nothing.stderr'
     # Inert runner with the real dispatch/timer preamble. Every source header
     # is top-level; a test-only echo override hides all but three at runtime.
     local stub="$dir/stub" i

@@ -9,6 +9,7 @@
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN="$(cd "$TESTS_DIR/.." && pwd)/src/eigenscript"
+FAILURES=0
 
 run_case() {
     local name="$1" prog="$2" want="$3"
@@ -18,12 +19,12 @@ run_case() {
     out=$("$BIN" "$f" 2>&1); rc=$?
     rm -f "$f"
     if [ $rc -eq 139 ] || [ $rc -eq 134 ]; then
-        echo "  FAIL: $name (crash rc=$rc)"
+        echo "  FAIL: $name (crash rc=$rc)"; FAILURES=$((FAILURES + 1))
         echo "$out" | tail -2
     elif echo "$out" | grep -qF "$want"; then
         echo "  PASS: $name (rc=$rc)"
     else
-        echo "  FAIL: $name (missing '$want', rc=$rc)"
+        echo "  FAIL: $name (missing '$want', rc=$rc)"; FAILURES=$((FAILURES + 1))
         echo "$out" | tail -2
     fi
 }
@@ -86,3 +87,7 @@ run_case "substr huge length → clamped, no abort" \
 'print of (substr of ["hello", 1, 2147483647])' "ello"
 
 echo ""
+# [42a] gates on this script's exit status and pins its output as a golden
+# transcript (#1298): a failed check must make the exit status nonzero, or
+# --bless would record its FAIL: line as expected output.
+[ "$FAILURES" -eq 0 ]

@@ -20,6 +20,8 @@
 #               directory changes, and it is deleted on exit.
 #   [132]/[133] the runner's own blocks, cut out of tests/run_all_tests.sh and
 #               run with the runner's own helpers against the real binary.
+#               [133] is a golden transcript (#1298): its block runs with
+#               tests/golden_lib.sh and compares with the checked-in goldens.
 #   [137]       the runner's own block; its child is tests/test_asan_gfx.sh's
 #               own renderer probe (the file's tail, run as written) against
 #               the release binary. The ASan build, the leak controls and the
@@ -30,8 +32,15 @@
 # the switch and the loader's reason), required with SDL restored (must PASS
 # with the real-renderer population), and NOT required with SDL hidden (must
 # keep the old skip or NOTE: that run shows the switch, not the plant, is what
-# turns the section red). Two static cases read ci.yml: the owner suite steps
-# carry the switch, and a copy with one owner's switch removed is caught.
+# turns the section red). [133] records many rows, so its red case is a
+# differential against that last run: the switch adds exactly one row, the
+# FAIL, and every other row keeps its verdict. [133] also runs a fourth way,
+# with SDL loaded and its audio device refused (SDL_AUDIO_DEVICE_NAME names a
+# device the dummy driver does not have), which is the gfx10 expectation. Its
+# runs together must compare every tests/golden/133.* file: a golden that no
+# case compares fails here, so none is kept on trust. Two static cases read
+# ci.yml: the owner suite steps carry the switch, and a copy with one owner's
+# switch removed is caught.
 #
 # Usage: bash tests/test_gfx_renderer_required_1609.sh --selftest
 # (tools/selftests.txt). Host requirement: Linux (the plant is an ELF loader
@@ -135,7 +144,7 @@ for label in 132 133 137; do
     block "$label" > "$W/block$label.sh" || ierr "cannot find exactly one [$label] block in tests/run_all_tests.sh"
     grep -q "^echo \"\\[$label\\] " "$W/block$label.sh" || ierr "the [$label] block has no header line"
 done
-for f in section_skip rc_ok derive_count; do
+for f in section_skip rc_ok derive_count check; do
     fn "$f" > "$W/fn_$f.sh" || ierr "cannot find exactly one $f() in tests/run_all_tests.sh"
 done
 # [132]'s declared population, read from the block itself so the number lives
@@ -164,17 +173,21 @@ grep -q 'ok "SDL2 real renderer opened under ASan"' "$W/probe_tail.sh" || ierr "
 
 # The harness: the runner's helpers, its counters, one block, then the counts.
 cat > "$W/harness.sh" <<'EOF'
-REAL_TESTS=$1; TESTS_DIR=$2; BLOCK=$3; FNS=$4
+REAL_TESTS=$1; TESTS_DIR=$2; BLOCK=$3; FNS=$4; LABEL=$5
 export EIGS_TEST_DIR="$REAL_TESTS"
 . "$REAL_TESTS/suite_program_env.sh" || exit 2
 . "$REAL_TESTS/gfx_headless.sh" || exit 2
 . "$REAL_TESTS/timeout_select.sh" || exit 2
 . "$REAL_TESTS/lsan_classify.sh" || exit 2
+. "$REAL_TESTS/golden_lib.sh" || exit 2
+. "$REAL_TESTS/../tools/child_plan.sh" || exit 2
 eigs_timeout_select 180
 TOTAL=0; PASS=0; FAIL=0; SKIPPED=0; LEAKED=0
 TOLERATED_LSAN_REPORTS=$(mktemp "${TMPDIR:-/tmp}/eigs_1609_lsan.XXXXXX") || exit 2
-for f in section_skip rc_ok derive_count; do . "$FNS/fn_$f.sh" || exit 2; done
-unset EIGS_GFX137_DEFER
+for f in section_skip rc_ok derive_count check; do . "$FNS/fn_$f.sh" || exit 2; done
+unset EIGS_GFX137_DEFER GOLDEN_VARIANT EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL
+# The runner's echo seam records the section label; golden_begin keys on it.
+__EIGS_SEC_LABEL="[$LABEL]"
 . "$BLOCK"
 rm -f "$TOLERATED_LSAN_REPORTS"
 echo "COUNTS total=$TOTAL pass=$PASS fail=$FAIL skipped=$SKIPPED"
@@ -185,14 +198,24 @@ n=0 fail=0
 ok()  { n=$((n + 1)); echo "  PASS: $1"; }
 bad() { n=$((n + 1)); fail=$((fail + 1)); echo "  FAIL: $1"; printf '%s\n' "${2:-}" | tail -25 | sed 's/^/      /'; }
 
-# run_block LABEL REQUIRE(1|"") HIDE(1|"") -> the block's output in $OUT
+# run_block LABEL REQUIRE(1|"") HIDE(1|"") [NAME=VALUE...] -> the block's
+# output in $OUT; any NAME=VALUE is added to the block's environment.
 run_block() {
     local label=$1 req=$2 hide=$3 tdir="$ROOT/tests" envs=(env -u EIGS_REQUIRE_GFX_RENDERER)
+    shift 3
     [ "$label" = 137 ] && tdir="$W/t137"
     [ -n "$req" ] && envs+=(EIGS_REQUIRE_GFX_RENDERER=1)
     [ -n "$hide" ] && envs+=("LD_LIBRARY_PATH=$HIDE")
+    envs+=("$@")
     OUT=$(cd "$ROOT/src" && "${envs[@]}" \
-          "$BASH_BIN" "$W/harness.sh" "$ROOT/tests" "$tdir" "$W/block$label.sh" "$W" 2>&1)
+          "$BASH_BIN" "$W/harness.sh" "$ROOT/tests" "$tdir" "$W/block$label.sh" "$W" "$label" 2>&1)
+    [ "$label" = 133 ] && compared133
+    return 0
+}
+# compared133: the golden files this [133] run matched, added to $W/compared133.
+compared133() {
+    awk 'index($0, "  PASS: [133] stdout matches tests/golden/") == 1 || index($0, "  PASS: [133] stderr matches tests/golden/") == 1 {
+             sub(/^.* matches tests[/]golden[/]/, ""); print }' <<< "$OUT" >> "$W/compared133"
 }
 counts() { sed -n 's/^COUNTS //p' <<< "$OUT"; }
 has()   { grep -q -- "$1" <<< "$OUT"; }
@@ -218,20 +241,52 @@ if [ "$(counts)" = "total=0 pass=0 fail=0 skipped=1" ] && hasx '  SKIP: gfx_open
     ok "[132] not required, SDL hidden: still a counted capability skip"
 else bad "[132] not required, SDL hidden: want the counted skip" "$OUT"; fi
 
-# [133]
+# [133], a golden transcript (#1298): green_ok KEY -> every row passed, and
+# both streams matched the goldens of that availability key.
+green_ok() {
+    local c total
+    c=$(counts); total=${c#total=}; total=${total%% *}
+    [ -n "$total" ] && [ "$total" -gt 2 ] && [ "$c" = "total=$total pass=$total fail=0 skipped=0" ] \
+        && has "^  PASS: \[133\] stdout matches tests/golden/133\.$1\.stdout$" \
+        && has "^  PASS: \[133\] stderr matches tests/golden/133\.$1\.stderr$"
+}
+run_block 133 "" 1
+NOREQ_OUT=$OUT NOREQ_COUNTS=$(counts)
 run_block 133 1 1
-if red_ok; then ok "[133] required, SDL hidden: FAIL names the switch and 'cannot load libSDL2'"
-else bad "[133] required, SDL hidden: want one FAIL naming EIGS_REQUIRE_GFX_RENDERER=1 and the loader reason" "$OUT"; fi
+NT=${NOREQ_COUNTS#total=}; NT=${NT%% *}
+if [ -n "$NT" ] && [ "$NOREQ_COUNTS" = "total=$NT pass=$NT fail=0 skipped=0" ] \
+   && [ "$(counts)" = "total=$((NT + 1)) pass=$NT fail=1 skipped=0" ] \
+   && [ "$(grep -c '^  FAIL: ' <<< "$OUT")" = 1 ] \
+   && grep -E '^  FAIL: ' <<< "$OUT" | grep -F 'EIGS_REQUIRE_GFX_RENDERER=1' | grep -qF 'cannot load libSDL2' \
+   && [ "$(grep -E '^  (PASS|FAIL|SKIP):' <<< "$OUT" | grep -v '^  FAIL: ')" = "$(grep -E '^  (PASS|FAIL|SKIP):' <<< "$NOREQ_OUT")" ]; then
+    ok "[133] required, SDL hidden: the switch adds exactly one row, a FAIL naming it and 'cannot load libSDL2'"
+else bad "[133] required, SDL hidden: want the not-required rows ($NOREQ_COUNTS) plus one FAIL naming EIGS_REQUIRE_GFX_RENDERER=1 and the loader reason" "$OUT"; fi
 run_block 133 1 ""
-if [ "$(counts)" = "total=1 pass=1 fail=0 skipped=0" ] \
+if green_ok 'gfx1[01]' \
    && has '^  PASS: the pixel proof ran on a real SDL renderer in all three passes' \
    && ! has 'NOTE: dummy SDL unavailable'; then
     ok "[133] required, SDL restored: the pixel proof runs in all three passes"
-else bad "[133] required, SDL restored: want PASS with the pixel proof in every pass" "$OUT"; fi
-run_block 133 "" 1
-if [ "$(counts)" = "total=1 pass=1 fail=0 skipped=0" ] && has 'NOTE: dummy SDL unavailable'; then
-    ok "[133] not required, SDL hidden: still a PASS with its no-renderer NOTE"
-else bad "[133] not required, SDL hidden: want PASS + the NOTE" "$OUT"; fi
+else bad "[133] required, SDL restored: want every row passing, a renderer golden, and the pixel proof in every pass" "$OUT"; fi
+OUT=$NOREQ_OUT
+if green_ok gfx-nosdl && has 'NOTE: dummy SDL unavailable' \
+   && ! has 'pixel proof ran on a real SDL renderer'; then
+    ok "[133] not required, SDL hidden: still green on the gfx-nosdl goldens, with its no-renderer NOTE"
+else bad "[133] not required, SDL hidden: want every row passing on the gfx-nosdl goldens + the NOTE" "$OUT"; fi
+# SDL loads and draws, but its dummy audio driver has no device of this name,
+# so audio_open answers 0 with no diagnostic (src/ext_gfx.c): a host whose SDL
+# renders and opens no audio device.
+run_block 133 "" "" SDL_AUDIO_DEVICE_NAME=eigs-1298-no-such-device
+if green_ok gfx10 && has '^  PASS: the pixel proof ran on a real SDL renderer in all three passes' \
+   && has 'NOTE: no audio device' && ! has 'NOTE: dummy SDL unavailable'; then
+    ok "[133] not required, audio device refused: green on the gfx10 goldens, with its no-audio NOTE"
+else bad "[133] not required, audio device refused: want every row passing on the gfx10 goldens + the pixel proof + the no-audio NOTE" "$OUT"; fi
+# Every golden file of [133] was compared by one of the runs above.
+declared=$(cd "$ROOT/tests/golden" && for f in 133.*; do [ -f "$f" ] && echo "$f"; done | LC_ALL=C sort)
+compared=$(LC_ALL=C sort -u "$W/compared133")
+if [ -n "$declared" ] && [ "$declared" = "$compared" ]; then
+    ok "[133]: each of its $(wc -l <<< "$declared" | tr -d ' ') golden files was compared by a case"
+else bad "[133]: its golden files and the files the cases compared differ (< golden only, > compared only)" \
+         "$(diff <(printf '%s\n' "$declared") <(printf '%s\n' "$compared") | grep '^[<>]')"; fi
 
 # [137]
 run_block 137 1 1
@@ -259,7 +314,7 @@ case "$res" in
     *) bad "ci.yml plant: the asan shards' switch removed is NOT caught" "$res" ;;
 esac
 
-[ "$n" -eq 11 ] || { echo "renderer-required selftest: ran $n cases, want 11"; exit 1; }
+[ "$n" -eq 13 ] || { echo "renderer-required selftest: ran $n cases, want 13"; exit 1; }
 echo "PLAN: $n"
 echo "renderer-required selftest: $((n - fail)) of $n passed"
 [ "$fail" -eq 0 ]

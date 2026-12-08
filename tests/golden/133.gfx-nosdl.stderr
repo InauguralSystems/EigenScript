@@ -1,0 +1,9 @@
+## test_gfx_argtypes.eigs plain
+gfx_open: cannot load libSDL2
+gfx_open: cannot load libSDL2
+## test_gfx_argtypes.eigs default
+gfx_open: cannot load libSDL2
+gfx_open: cannot load libSDL2
+## test_gfx_argtypes.eigs strict
+gfx_open: cannot load libSDL2
+gfx_open: cannot load libSDL2

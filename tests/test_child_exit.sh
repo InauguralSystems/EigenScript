@@ -321,7 +321,7 @@ PY
     mutate ".sh filter removed" \
       "s.replace('    case \"\$__what\" in\n        *.sh) ;;\n        *) command bash \"\$@\"; return \$? ;;\n    esac\n', '', 1)"
     mutate "vacuity rule removed" \
-      "s.replace('            if ! printf \'%s\\\\n\' \"\$__out\" | grep -q -E \'(PASS|FAIL|SKIP):\'; then', '            if false; then', 1)"
+      "s.replace('            if ! grep -q -E \'(PASS|FAIL|SKIP):\' <<< \"\$__out\"; then', '            if false; then', 1)"
     mutate "no-marker waiver removed" \
       "s.replace('            case \"\$CHILD_NO_MARKERS\" in\n                *\" \$__base \"*) return 0 ;;\n            esac\n', '', 1)"
     mutate "option-argument skip removed" \

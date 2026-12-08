@@ -42,6 +42,16 @@ enrolment_cases() {
         && cp tests/sections/*.sh "$ST/tests/sections/" && cp tools/*.sh tools/*.py tools/selftests.txt "$ST/tools/" \
         && cp -R .github/. "$ST/.github/" && cp Makefile "$ST/") || return 2
     [ -d "$ROOT/bench" ] && cp -R "$ROOT/bench" "$ST/bench"
+    # This fixture judges helper scope, not unrelated inline test invocations.
+    # Keep the real runner preamble, fragment sourcing and epilogue, just as
+    # run_full below does. All fragment/helper sources and all test programs
+    # stay in the fixture. Parsing every unrelated inline window twice pushed
+    # these four plants past the registered 60-second bound on the dev box.
+    local runner="$ROOT/tests/run_all_tests.sh" first seam
+    first=$(grep -n '^echo "\[' "$runner" | head -1 | cut -d: -f1)
+    seam=$(grep -n '^# EIGS_SECTION_FRAGMENTS$' "$runner" | cut -d: -f1)
+    [ -n "$first" ] && [ -n "$seam" ] && [ "$first" -lt "$seam" ] || return 2
+    { head -n $((first - 1)) "$runner"; tail -n +"$seam" "$runner"; } > "$ST/tests/run_all_tests.sh"
     printf 'test_summary of null\n' > "$ST/tests/test_zz_hq58_undefined.eigs"
     printf 'test_summary of null\n' > "$ST/tests/test_zz_hq58_ungoverned.eigs"
     printf 'test_summary of null\n' > "$ST/tests/test_zz_hq58_outofscope.eigs"

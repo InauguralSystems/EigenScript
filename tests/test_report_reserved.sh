@@ -15,7 +15,8 @@ import tempfile
 
 binary = str(pathlib.Path(sys.argv[1]).resolve())
 passed = failed = 0
-print('PLAN: 223')
+PLAN = 223
+print(f'PLAN: {PLAN}')
 
 def check(label, ok, result=None):
     global passed, failed
@@ -179,6 +180,14 @@ print of (eigen_run of "report of print")
     rr = run(['--fmt', str(source_file)])
     check('formatter is idempotent', ok and rr.returncode == 0 and rr.stdout == r.stdout and clean(rr), rr)
 
+# A planned check that never ran is a failed check. [42a] gates on this
+# script's exit status and pins its output as a golden transcript (#1298), so
+# a shortfall must make the exit status nonzero, or --bless would record the
+# shorter transcript as expected output.
+ran = passed + failed
+if ran != PLAN:
+    failed += 1
+    print(f'FAIL: {ran} of the {PLAN} planned checks ran')
 print(f'RESULTS: {passed}/{passed + failed} passed, {failed} failed (reserved observer forms)')
 sys.exit(bool(failed))
 PY

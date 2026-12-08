@@ -1,0 +1,24 @@
+## test_gfx_argtypes.eigs plain
+strict-pass: 1
+sdl-present: true
+pixel-proof: 1
+audio-device: 0
+
+Tests: 92 | Pass: 92 | Fail: 0
+All tests passed.
+## test_gfx_argtypes.eigs default
+strict-pass: 1
+sdl-present: true
+pixel-proof: 1
+audio-device: 0
+
+Tests: 92 | Pass: 92 | Fail: 0
+All tests passed.
+## test_gfx_argtypes.eigs strict
+strict-pass: 1
+sdl-present: true
+pixel-proof: 1
+audio-device: 0
+
+Tests: 92 | Pass: 92 | Fail: 0
+All tests passed.

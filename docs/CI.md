@@ -487,6 +487,92 @@ The existing
 header/footer format. `--self-test` plants faults once when the harness
 changes; it is not a permanent check of every internal branch.
 
+## Golden section transcripts (#1298)
+
+A converted section keeps the expected output of the commands it tests as
+data in `tests/golden/<key>.stdout` and `tests/golden/<key>.stderr`, not as
+`grep`/`check` assertions over that output. The key is the section label
+(`[1/15]` is `1_15`). The section still asserts each command's exit status;
+its golden rows are one counted row per stream, and a mismatch prints
+`diff -u golden actual` with both paths and keeps the actual files. The
+helpers and their rules are in `tests/golden_lib.sh`:
+
+```bash
+echo "[1/15] Title"
+golden_begin
+./eigenscript ../tests/x.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; X_RC=$?
+golden_add "x.eigs"
+check "x.eigs exit status" "$(rc_ok "$X_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+golden_end
+```
+
+Normalization has two rules and nothing else is rewritten: `SECTION_TIME`
+lines and plan chunk sentinels are omitted, and a temporary directory the
+section registered with `golden_temp_root` is written as `<tmp>`. PASS, FAIL
+and SKIP text in a command's own output is kept. A section whose output
+differs between the hosted variants uses `golden_begin --by-variant`, which
+keys its files `<key>.release` or `<key>.server`.
+Availability-dependent output adds a declared suffix: `.gfx00` through
+`.gfx11` for the renderer/audio bits, `.gfx-nosdl` where the runtime
+cannot load libSDL2 at all and says so on stderr, or `.avail-<token>` for
+an HTTP child's optional tools. A suffix needs no variant when the output is the
+same on both: `[133]`'s files are `133.gfx10`, `133.gfx11` and `133.gfx-nosdl`.
+These select separate expectations; they do not
+normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
+without counting matching transcript streams as passing test coverage.
+Evidence records no assertion, so `--bless` refuses it: when an evidence
+file changes on purpose, the failure prints the `cp` of the kept actual file
+that updates it.
+
+A failed check is never expected output. A transcript line that starts with
+`FAIL:` (after indentation), the suite's failed-check marker, is a counted
+FAIL in either mode, so `--bless` writes no candidate for it and a golden file
+that records one still fails. A converted child script must also exit nonzero
+when any of its checks fails, because the section's row for that command is
+its exit status. A command that declares its population with a `PLAN: N`
+line is held to it by `child_plan_ok` (`tools/child_plan.sh`), as an
+unconverted section's plan row is: a planned check that never ran is a
+counted FAIL, and `--bless` writes no candidate for it.
+
+The HTTP children send
+variable timing and port measurements to `EIGS_HTTP_TELEMETRY_FILE`
+when requested; the runner prints that evidence outside the transcript.
+Their live threshold checks and stable PASS/FAIL/SKIP messages remain active.
+The per-request RSS/heap gate [45c/47] keeps its live predicates and measured
+output; it is gate machinery, excluded from transcript conversion.
+
+A transcript must not compare less than the section ran, so each of these is
+a counted FAIL in its section: a transcript `golden_begin` opened that
+`golden_end` never closed (the section close checks it, and the epilogue
+closes the last section); output left in the step files after the last
+`golden_add`; an empty transcript with no steps; and a normalizer that exits
+nonzero, even when what it wrote matches. `make test-changed` maps a changed `tests/golden/<key>.*` file to the
+section whose label has that key.
+
+When a change to a converted section's output is intended, rewrite its
+golden files and review them as an ordinary diff:
+
+```bash
+bash tests/run_all_tests.sh --bless 1/15
+git diff -- tests/golden/
+```
+
+`--bless` takes exactly one label, checked against
+`tools/section_plan.sh --chunks` (an unknown, ambiguous or malformed label is
+refused), and runs that section through the planner. It replaces only that
+section's two files, by rename, and only when the run exited 0, the section
+executed at least one assertion of its own, its transcript records no failed
+check and no unmet plan, `src/eigenscript` is the binary the run started with,
+and the run itself changed no file in `tests/golden/`.
+Otherwise it refuses and writes nothing; if the second rename fails, the file
+the first one replaced is put back. Runner entry clears inherited candidate
+and variant variables; the bless driver passes its candidate request as
+private arguments through the planner. Two `tools/selftests.txt` rows run the
+real runner over planted sections to check these rules:
+`tests/test_golden_transcript.sh --selftest` (normal mode and the runner's
+argument; fast, so a runner change runs it) and
+`tests/test_golden_bless.sh --selftest` (`--bless`).
+
 ## The ASan suite runs in shards
 
 Measured on the first real PR run of this change (run 34962403732, head
@@ -553,7 +639,9 @@ runs: the gcc leg in every queue run and on a pull request that touches a
 `[137]` input, and the shards only in an `asan`-only dispatch. There it must
 report `SDL2 real renderer opened under ASan`; elsewhere it defers as before.
 Each section FAILs instead, quoting gfx_open's own reason, when SDL cannot be
-loaded or initialised. The release lane runs `[132]` and `[133]` under
+loaded or initialised. `[133]` is a golden transcript, so there the FAIL is one
+row added beside the transcript's own rows: a matching `.gfx-nosdl`
+transcript does not satisfy the switch. The release lane runs `[132]` and `[133]` under
 `tests/gfx_headless.sh`: the SDL dummy video driver, no display, and the
 address-space cap. The shards run them under ASan+LSan, and their summed leak
 tally of zero covers those renders. Other lanes keep their capability skips
@@ -562,7 +650,10 @@ from its argument and fallback checks.
 `tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.txt`
 row) hides libSDL2 behind empty files on `LD_LIBRARY_PATH` and requires each
 section to go red with the switch, green with SDL restored, and unchanged
-without the switch. That row needs a Linux host whose SDL2 opens a dummy
+without the switch. It also runs `[133]` with SDL loaded and its audio device
+refused (`SDL_AUDIO_DEVICE_NAME` names a device the dummy driver lacks), which
+no lane does, and fails unless its runs together compared every
+`tests/golden/133.*` file. That row needs a Linux host whose SDL2 opens a dummy
 window, and stops with an instrument error anywhere else rather than passing.
 The PR self-test job has SDL2 from the dev image; the nightly self-test job,
 on a bare runner, installs `libsdl2-2.0-0` for it.

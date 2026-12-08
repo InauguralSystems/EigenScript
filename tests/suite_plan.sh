@@ -122,7 +122,9 @@ if [ -z "${EIGS_PLAN_ACTIVE:-}" ]; then
         __plan_log=$(mktemp "${TMPDIR:-/tmp}/eigs_plan_log.XXXXXX")
         # Sentinels stay visible: tee is the only display path, so a failed
         # filter cannot silently hide the LeakSanitizer tally from CI logs.
-        bash "$__plan_runner" | tee "$__plan_log"
+        # Preserve the runner's explicit private candidate arguments. Bless
+        # state is never authorized by inherited environment variables.
+        bash "$__plan_runner" "$@" | tee "$__plan_log"
         __plan_rc=${PIPESTATUS[0]}
         verify_shard_chunks "$__plan_runner" "$__plan_log" "$__plan_bearing" "$__plan_chunks"
         __witness_rc=$?

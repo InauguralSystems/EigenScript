@@ -7,6 +7,7 @@
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN="$(cd "$TESTS_DIR/.." && pwd)/src/eigenscript"
+FAILURES=0
 
 check_exit() {
     local name="$1" prog="$2" want_code="$3" want_out="$4"
@@ -17,7 +18,7 @@ check_exit() {
     if [ "$rc" = "$want_code" ] && [ "$out" = "$want_out" ]; then
         echo "  PASS: $name (rc=$rc)"
     else
-        echo "  FAIL: $name (rc=$rc want=$want_code | out='$out' want='$want_out')"
+        echo "  FAIL: $name (rc=$rc want=$want_code | out='$out' want='$want_out')"; FAILURES=$((FAILURES + 1))
     fi
 }
 
@@ -49,7 +50,7 @@ check_worker_exit() {
     if [ "$rc" = 5 ] && [ "$out" = "$want_out" ]; then
         echo "  PASS: $name (rc=$rc)"
     else
-        echo "  FAIL: $name (rc=$rc want=5 | out='$out' want='$want_out')"
+        echo "  FAIL: $name (rc=$rc want=5 | out='$out' want='$want_out')"; FAILURES=$((FAILURES + 1))
     fi
 }
 
@@ -135,3 +136,7 @@ loop while i < 1000000000:
 print of "MARK_END"' ""
 
 echo ""
+# [42a] gates on this script's exit status and pins its output as a golden
+# transcript (#1298): a failed check must make the exit status nonzero, or
+# --bless would record its FAIL: line as expected output.
+[ "$FAILURES" -eq 0 ]

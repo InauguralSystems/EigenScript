@@ -179,14 +179,14 @@ echo "  PASS: a try just after a make exits takes the lock"
 # 9. Cases 1--8 already prove that a held lock makes plain make wait and makes
 # --try answer busy.  This case proves only the missing lifetime property: the
 # suite keeps its lock across section seams, then releases it when it exits.
-# Use a sibling copy with its own lock inode so this runs even when an enclosing
+# Use a scratch copy with its own lock inode so this runs even when an enclosing
 # `make precheck` owns ROOT's lock.  Hard links make the copy cheap; the printed
 # fallback is deliberately visible rather than turning a failed copy into skip.
-COPY_PARENT=$(dirname "$ROOT")
+COPY_PARENT=${TMPDIR:-/tmp}
 SUITE_TREE=$(mktemp -d "$COPY_PARENT/eigs-lock-suite.XXXXXX") \
-    || fail "could not create sibling suite tree"
+    || fail "could not create scratch suite tree"
 rm -rf "$SUITE_TREE"
-mkdir "$SUITE_TREE" || fail "could not initialize sibling suite tree"
+mkdir "$SUITE_TREE" || fail "could not initialize scratch suite tree"
 # These are all the roots used by the runner preamble and inert sections.
 # Naming them avoids copying unrelated untracked directories (for example an
 # editor's node_modules).
@@ -195,7 +195,7 @@ SUITE_COPY_ITEMS='Makefile VERSION src tests tools'
 if ! (cd "$ROOT" && cp -al $SUITE_COPY_ITEMS "$SUITE_TREE/") 2>/dev/null; then
     echo "    NOTE: hard-link scratch copy failed; falling back to cp -a"
     rm -rf "$SUITE_TREE"
-    mkdir "$SUITE_TREE" || fail "could not reinitialize sibling suite tree"
+    mkdir "$SUITE_TREE" || fail "could not reinitialize scratch suite tree"
     # shellcheck disable=SC2086
     (cd "$ROOT" && cp -a $SUITE_COPY_ITEMS "$SUITE_TREE/") || fail "could not copy suite fixture"
 fi

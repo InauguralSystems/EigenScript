@@ -20,7 +20,7 @@ set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ -x "$ROOT/src/eigenscript" ] || { echo "INSTRUMENT ERROR: build src/eigenscript first"; exit 2; }
-WORK=$(mktemp -d "$(dirname "$ROOT")/eigs_2525.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs_2525.XXXXXX") || { echo "INSTRUMENT ERROR: cannot make a scratch directory"; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 ok()  { echo "  PASS: $1"; PASS=$((PASS + 1)); }
