@@ -778,8 +778,12 @@ CLI installs no handler either; it runs under the disposition it inherited.
   held only while the duplicate is taken, so an `eprint` blocked on a full
   pipe does not hold up a parse on another thread. A second lock, `eprint`'s
   own, is held across the whole write, so lines from `eprint` on different
-  threads do not interleave even when one is longer than `PIPE_BUF`; an
-  `eprint` blocked on a full pipe holds up only other `eprint` calls. That
+  threads do not interleave even when one is longer than `PIPE_BUF`, and an
+  `eprint` blocked on a full pipe holds up only other `eprint` calls. One
+  exception: when no descriptor is free for the duplicate (the process is at
+  its open-file limit), `eprint` writes to the target while still holding the
+  mute's lock, so if that write blocks on a full pipe, a parse on any thread
+  waits until it completes. That
   lock does not cover the runtime's own stderr writes or `print`, so with
   `2>&1` a `print` line and an `eprint` line from different threads can still
   interleave past `PIPE_BUF`. Either way, when the host
