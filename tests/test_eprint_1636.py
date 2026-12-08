@@ -311,15 +311,20 @@ with tempfile.TemporaryDirectory() as d:
     #     fd 2 at a sink. A worker eprints W lines while main keeps opening
     #     one window after another until the worker says it is done, so the
     #     two overlap for the worker's whole run. Every line must arrive.
+    #     The worker signals even when eprint raises (or does not exist), so
+    #     main's loop always ends; the caught kind then shows on stdout.
     W = 50000
     def overlap_prog(name, call):
         return write_prog(d, name,
                           'ch is channel of null\n'
                           'define work(n) as:\n'
                           '    local i is 0\n'
-                          '    loop while i < n:\n'
-                          '        eprint of f"w-{i}"\n'
-                          '        i is i + 1\n'
+                          '    try:\n'
+                          '        loop while i < n:\n'
+                          '            eprint of f"w-{i}"\n'
+                          '            i is i + 1\n'
+                          '    catch e:\n'
+                          '        print of ["worker", e.kind]\n'
                           '    send of [ch, "done"]\n'
                           '    return n\n'
                           'h is spawn of [work, %d]\n'
@@ -329,9 +334,12 @@ with tempfile.TemporaryDirectory() as d:
                           'print of "done"\n' % (W, call))
     want_err = ''.join('w-%d\n' % i for i in range(W)).encode()
     def overlap_row(prog, what, args=()):
-        e = env()
-        r = subprocess.run([BIN] + list(args) + [prog], stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, env=e, timeout=TIMEOUT)
+        try:
+            r = subprocess.run([BIN] + list(args) + [prog], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, env=env(), timeout=TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            row(False, what, 'timed out after %ds; stdout=%r' % (TIMEOUT, (exc.stdout or b'')[:200]))
+            return
         got = r.stderr.count(b'\n')
         row(r.returncode == 0 and r.stdout == b'done\n' and r.stderr == want_err,
             what,
