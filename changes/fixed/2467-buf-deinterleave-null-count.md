@@ -1,0 +1,1 @@
+- `buf_deinterleave` raises `type_mismatch` for an explicit `null` count in every `EIGS_STRICT` state instead of reading it as an omitted count and copying the whole channel tail; omitting the count still defaults to the tail (#2467).

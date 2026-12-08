@@ -1,0 +1,77 @@
+# #2467: a wrong-typed argument to a buffer constructor raises; it never
+# answers. buf_from_list of a non-list raises type_mismatch naming the
+# builtin (Done-when 1), and a null in any position of a buffer constructor
+# that takes a list or a size is a wrong type. buf_deinterleave's count is
+# optional by OMISSION only: an explicit null count used to copy the whole
+# tail as if the count were absent (Done-when 3). The section runs this file
+# with EIGS_STRICT unset, =0 and =1; the answers must not differ.
+load_file of "lib/test.eigs"
+
+b4 is buf_from_list of ([1, 2, 3, 4])
+by4 is buf_from_list of ([0, 1, 2, 3])
+
+# The kind of error a call raises, or "answered" when it returns.
+define kind_of_call(f, args) as:
+    try:
+        r is f of args
+        return "answered"
+    catch e:
+        return e.kind
+
+define message_of_call(f, args) as:
+    try:
+        r is f of args
+        return "answered"
+    catch e:
+        return e.message
+
+# Done-when 3, the case that answered: an explicit null count.
+assert_eq of [kind_of_call of [buf_deinterleave, [b4, 0, 2, null]], "type_mismatch", "buf_deinterleave null count raises type_mismatch"]
+assert_eq of [message_of_call of [buf_deinterleave, [b4, 0, 2, null]], "buf_deinterleave: count must be a number", "buf_deinterleave null count message names the builtin"]
+assert_eq of [kind_of_call of [buf_deinterleave, [b4, 1, 2, null]], "type_mismatch", "buf_deinterleave null count raises on channel 1"]
+
+# Omitting the count still defaults to the full available tail.
+assert_eq of [buf_len of (buf_deinterleave of [b4, 0, 2]), 2, "omitted count copies the tail of channel 0"]
+assert_eq of [buf_len of (buf_deinterleave of [b4, 1, 2]), 2, "omitted count copies the tail of channel 1"]
+assert_eq of [buf_len of (buf_deinterleave of [b4, 0, 2, 1]), 1, "an explicit count still limits the copy"]
+assert_eq of [buf_get of [buf_deinterleave of [b4, 1, 2], 1], 4.0, "omitted count reads channel 1 through the end"]
+
+# Done-when 1: buf_from_list of a value that is not a list.
+for wrong in [1, "a", null, {"a": 1}, true]:
+    assert_eq of [kind_of_call of [buf_from_list, wrong], "type_mismatch", "buf_from_list of a " + (type of wrong) + " raises type_mismatch"]
+for wrong in [1, "a", null, {"a": 1}]:
+    assert_eq of [message_of_call of [buf_from_list, wrong], "buf_from_list: expected a list", "buf_from_list of a " + (type of wrong) + " names the builtin"]
+
+# A null as the whole argument of each buffer constructor.
+for f in [buffer, buf_from_list, reshape, buf_from_pcm16le, buf_to_pcm16le, buf_deinterleave, buf_resample_linear]:
+    assert_eq of [kind_of_call of [f, null], "type_mismatch", "null as the whole argument raises type_mismatch"]
+
+# A null in each position of each list-form buffer constructor. Every one
+# raises type_mismatch except buf_deinterleave's channel and nch, which raise
+# value (recorded in tests/type_errors_2509_other_kind.tsv); the null count
+# above was the one position that answered.
+cases is [
+    [buffer, [null, 2], "type_mismatch"],
+    [buffer, [2, null], "type_mismatch"],
+    [reshape, [null, 2, 2], "type_mismatch"],
+    [reshape, [b4, null, 2], "type_mismatch"],
+    [reshape, [b4, 2, null], "type_mismatch"],
+    [buf_from_pcm16le, [null, 0, 2], "type_mismatch"],
+    [buf_from_pcm16le, [by4, null, 2], "type_mismatch"],
+    [buf_from_pcm16le, [by4, 0, null], "type_mismatch"],
+    [buf_to_pcm16le, [null, 0, 2], "type_mismatch"],
+    [buf_to_pcm16le, [b4, null, 2], "type_mismatch"],
+    [buf_to_pcm16le, [b4, 0, null], "type_mismatch"],
+    [buf_deinterleave, [null, 0, 2, 2], "type_mismatch"],
+    [buf_deinterleave, [b4, null, 2, 2], "value"],
+    [buf_deinterleave, [b4, 0, null, 2], "value"],
+    [buf_deinterleave, [b4, 0, 2, null], "type_mismatch"],
+    [buf_resample_linear, [null, 3], "type_mismatch"],
+    [buf_resample_linear, [b4, null], "type_mismatch"]]
+i is 0
+for c in cases:
+    assert_eq of [kind_of_call of [c[0], c[1]], c[2], "null in buffer-constructor case " + (str of i)]
+    i is i + 1
+assert_eq of [i, 17, "every null-position case ran"]
+
+test_summary of null
