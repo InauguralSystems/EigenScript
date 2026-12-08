@@ -295,7 +295,7 @@ leaf_exec OP_NUM_ONE               OP_NUM_ONE
 leaf_exec OP_NUM_ZERO              OP_NUM_ZERO
 
 ## Slot classifiers (R1.1 worklist)
-D1=66 D2=23 D3=28 T=74 dispositions=117 missing=0 stale=0
+D1=66 D2=23 D3=28 T=73 dispositions=117 missing=0 stale=0
 D1 container.h:dict_value_get_f64             guarded          slot_f64_value=1
 D1 container.h:dict_value_get_int             smi-arm          slot_int_value=1
 D1 container.h:dict_value_get_ref             smi-arm          eigs_slot_ref=1 slot_is_f64=1 slot_is_smi=1
@@ -1170,13 +1170,13 @@ builtins_buf.c:837 builtin_buf_dot make_float PRODUCE c
 builtins_buf.c:889 builtin_buf_from_pcm16le buffer_byte_at READ b
 builtins_buf.c:890 builtin_buf_from_pcm16le buffer_byte_at READ b
 builtins_buf.c:930 builtin_buf_to_pcm16le buffer_read_f64 READ b
-builtins_buf.c:965 builtin_buf_deinterleave val_is_number TEST a
-builtins_buf.c:965 builtin_buf_deinterleave val_is_number TEST a
-builtins_buf.c:969 builtin_buf_deinterleave eigs_int_arg READ b
-builtins_buf.c:970 builtin_buf_deinterleave eigs_int_arg READ b
-builtins_buf.c:1064 builtin_buf_resample_linear eigs_math_result GUARD c
-builtins_buf.c:1064 builtin_buf_resample_linear eigs_math_result GUARD c
-builtins_buf.c:1065 builtin_buf_resample_linear eigs_math_result GUARD c
+builtins_buf.c:969 builtin_buf_deinterleave val_is_number TEST a
+builtins_buf.c:969 builtin_buf_deinterleave val_is_number TEST a
+builtins_buf.c:973 builtin_buf_deinterleave eigs_int_arg READ b
+builtins_buf.c:974 builtin_buf_deinterleave eigs_int_arg READ b
+builtins_buf.c:1068 builtin_buf_resample_linear eigs_math_result GUARD c
+builtins_buf.c:1068 builtin_buf_resample_linear eigs_math_result GUARD c
+builtins_buf.c:1069 builtin_buf_resample_linear eigs_math_result GUARD c
 builtins_host.c:41 builtin_host_c_int eigs_int_arg_range READ b
 builtins_host.c:226 builtin_stream_open val_is_number TEST a
 builtins_host.c:228 builtin_stream_open eigs_int_arg READ b

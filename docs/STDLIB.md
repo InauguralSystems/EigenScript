@@ -425,10 +425,19 @@ The gradient of `sum(relu(x·w))` with respect to `w` is the column sum of
 
 ### lib/bcd.eigs — Packed BCD Codec
 
-`from_bcd of 0x26` → 26, `to_bcd of 59` → 0x59 — any width, each hex
-nibble a decimal digit. Invalid nibbles, negatives, and fractions
-raise (a torn RTC register read must fail loudly, not decode to a
-plausible number). Consumers: CMOS RTC registers, the Game Boy's DAA.
+`from_bcd of 0x26` → 26, `to_bcd of 59` → 0x59, each hex nibble a
+decimal digit. Invalid nibbles, negatives, and fractions raise (a torn
+RTC register read must fail loudly, not decode to a plausible number).
+Consumers: CMOS RTC registers, the Game Boy's DAA.
+
+The packed value is a non-negative int64, so it holds up to 16 digits,
+and a 16-digit value must start with a digit from 0 to 7: `to_bcd` takes
+0 through 7999999999999999 and `from_bcd` takes 0 through
+0x7999999999999999. Both use exact integer arithmetic and return ints;
+a larger `to_bcd` input raises instead of overflowing or rounding. An
+integral float input is accepted up to 2^53 − 1 (9007199254740991);
+above that `from_bcd` raises, because such a float may already have
+been rounded (#2238). Pass an int for wider packed values.
 
 ### lib/harness.eigs — Count-and-Continue Test Scaffolding
 

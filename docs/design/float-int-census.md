@@ -38,7 +38,7 @@ are reviewed as such; the boundary test checks helper semantics.
 
 | Site | Function | Source type | Destination type | RULE | Current behaviour and code justification |
 |---|---|---|---|---|---|
-| `src/builtins_buf.c:1052` | `builtin_buf_resample_linear` | `double` | `long long` | **truncate-after-own-test** | **truncate-after-own-test** — `src/builtins_buf.c:1045-1051`: construction keeps `pos` in `[0, n-1]`, and `floor` makes `lo_f` integral before this conversion; conversion is `long long lo = (long long)lo_f;`. |
+| `src/builtins_buf.c:1056` | `builtin_buf_resample_linear` | `double` | `long long` | **truncate-after-own-test** | **truncate-after-own-test** — `src/builtins_buf.c:1049-1055`: construction keeps `pos` in `[0, n-1]`, and `floor` makes `lo_f` integral before this conversion; conversion is `long long lo = (long long)lo_f;`. |
 | `src/eigenscript.c:2060` | `observer_slot_from_trajectory` | `double` | `uint8_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/eigenscript.c:2059`: the range/integrality guard at `src/eigenscript.c:2059` precedes this conversion; conversion is `out->win_override = (uint8_t)n;`. |
 | `src/eigenscript.c:2117` | `observer_slot_from_trajectory` | `double` | `uint8_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/eigenscript.c:2116`: the range/integrality guard at `src/eigenscript.c:2116` precedes this conversion; conversion is `out->since = (uint8_t)age;`. |
 | `src/eigenscript.h:317` | `eigs_cmp_int_float` | `double` | `int64_t` | **truncate-after-own-test** | **truncate-after-range-test** — `src/eigenscript.h:316-317`: the preceding comparisons establish that `fl` lies strictly inside the `int64_t` range before truncation. |

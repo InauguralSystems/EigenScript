@@ -1,5 +1,5 @@
 # ============================================================
-# BCD Library — packed binary-coded decimal, any width
+# BCD Library — packed binary-coded decimal in a non-negative int64
 # ============================================================
 #
 # How to use:
@@ -14,22 +14,47 @@
 # score counters (DMG). Validate-don't-tolerate: a nibble above 9 in
 # from_bcd, or a negative/fractional input anywhere, raises — a torn
 # register read should fail loudly, not decode to a plausible number.
+#
+# Range (#2238): a packed value is a non-negative int64, so it holds at
+# most 16 digits and the leading one of 16 is at most 7. to_bcd takes
+# 0..7999999999999999 and from_bcd takes 0..0x7999999999999999; both
+# work in exact int arithmetic and return ints. A larger to_bcd input
+# raises instead of overflowing or rounding. A float input must be
+# integral and at most 2^53 - 1 (9007199254740991), the largest value
+# no other integer rounds to; above that from_bcd raises, because the
+# float may already have lost the digits it would decode. Pass an int.
+#
+# tools/phase2_lib_diff.sh also runs this source on the double-only
+# reference runtime (design 9.5), which has neither the num_type builtin
+# nor the `//` operator. So num_type is detected, as lib/eigen.eigs does,
+# and to_bcd reads the decimal digits from `str of` an int instead of
+# dividing: `/` would give a float and round past 2^53.
+_bcd_num_type is null
+try:
+    _bcd_num_type is num_type
+catch _bcd_missing_phase2_builtin:
+    _bcd_num_type is null
 
 define from_bcd(v) as:
     if v != (v - (v % 1)):
         throw of "from_bcd: input must be an integer"
     if v < 0:
         throw of "from_bcd: input must be non-negative"
+    local rest is v
+    if _bcd_num_type != null:
+        if (_bcd_num_type of v) == "float":
+            if v > 9007199254740991:
+                throw of "from_bcd: float input above 2^53 - 1 may be rounded; pass an int"
+            rest is floor of v
     local out is 0
     local scale is 1
-    local rest is v
     loop while rest > 0:
-        local nib is rest % 16
+        local nib is rest & 15
         if nib > 9:
             throw of "from_bcd: invalid BCD nibble"
         out is out + (nib * scale)
         scale is scale * 10
-        rest is (rest - nib) / 16
+        rest is rest >> 4
     return out
 
 define to_bcd(v) as:
@@ -37,12 +62,14 @@ define to_bcd(v) as:
         throw of "to_bcd: input must be an integer"
     if v < 0:
         throw of "to_bcd: input must be non-negative"
+    if v > 7999999999999999:
+        throw of "to_bcd: input above 7999999999999999 does not fit a non-negative int64 once packed"
+    # floor gives an int for an int or an integral float, and every float
+    # up to 7999999999999999 is below 2^53, so the digits are exact.
+    local digits is str of (floor of v)
     local out is 0
-    local scale is 1
-    local rest is v
-    loop while rest > 0:
-        local dig is rest % 10
-        out is out + (dig * scale)
-        scale is scale * 16
-        rest is (rest - dig) / 10
+    local i is 0
+    loop while i < (len of digits):
+        out is (out << 4) | ((ord of (digits[i])) - 48)
+        i is i + 1
     return out
