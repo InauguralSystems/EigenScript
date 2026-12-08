@@ -776,7 +776,13 @@ CLI installs no handler either; it runs under the disposition it inherited.
   parse (`try_parse`, `sandbox_run`'s source compile, a `--json` parse), the
   duplicate is of the saved real stderr descriptor instead. The mute's lock is
   held only while the duplicate is taken, so an `eprint` blocked on a full
-  pipe does not hold up a parse on another thread. Either way, when the host
+  pipe does not hold up a parse on another thread. A second lock, `eprint`'s
+  own, is held across the whole write, so lines from `eprint` on different
+  threads do not interleave even when one is longer than `PIPE_BUF`; an
+  `eprint` blocked on a full pipe holds up only other `eprint` calls. That
+  lock does not cover the runtime's own stderr writes or `print`, so with
+  `2>&1` a `print` line and an `eprint` line from different threads can still
+  interleave past `PIPE_BUF`. Either way, when the host
   ignores or handles SIGPIPE, a failed write raises an `io` error,
   `eprint: stderr write failed: <reason>`; under the default disposition the
   write delivers SIGPIPE.

@@ -138,10 +138,10 @@ const char *vm_current_file(void);
  * eprint writes to the saved real fd while any window is open
  * (eigs_stderr_write_line). The mutex is held only across those fd
  * operations, never across a parse, so nothing a window runs can wait on it.
- * eprint takes its own dup of the target under the mutex and writes to the
- * dup after releasing it, so a blocked stderr write does not make another
- * thread wait either (#2694 review). Only when no descriptor is free for
- * the dup does eprint write under the mutex.
+ * eprint dups the target under it and writes outside it, so a blocked write
+ * holds up no window; its own write mutex, held across the write, keeps two
+ * threads' eprint lines whole and holds up only other eprints (#2694 review).
+ * With no descriptor free for the dup, eprint writes under the mute mutex.
  *
  * Not covered: the runtime's own stderr writes from another thread (an error
  * report, a warning) still land in the sink while a window is open, as they
@@ -151,6 +151,7 @@ const char *vm_current_file(void);
  * process with eigs_process_single_thread_begin first. */
 #if !EIGENSCRIPT_FREESTANDING
 static pthread_mutex_t g_stderr_mute_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_stderr_write_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_stderr_mute_depth = 0;      /* open windows, all threads */
 static int g_stderr_mute_real_fd = -1;   /* the real fd 2 while muted */
 #endif
@@ -212,39 +213,38 @@ static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
 }
 #endif
 
-/* eprint's write (#1636): s and a newline to the process's stderr, flushed.
- * The target is the real stderr: the saved real fd while a mute window is
- * open on any thread (fd 2 is then that window's sink), fd 2 otherwise.
- * Under the mutex this only takes a private dup of the target; the write
- * runs after the mutex is released, so a write that blocks (a full pipe
- * nobody drains) stalls this thread alone, as print's does, and never a
- * window opening or closing on another thread (#2694 review). The dup names
- * the same open file as the target, so a window that opens or closes during
- * the write can neither redirect the line nor close the fd under it. If the
- * dup fails (no free descriptor), the line is written under the mutex as
- * before. Returns 0, or -1 with errno set. */
+/* eprint's write (#1636): s and a newline, flushed, to the real stderr: the
+ * saved real fd while a mute window is open on any thread, else fd 2. The
+ * write mutex is held throughout, so no other eprint tears a line longer than
+ * PIPE_BUF (a pipe's atomic write); the mute mutex only while the target is
+ * dup'd, so a write blocked on a full pipe stalls no window (#2694 review).
+ * The dup keeps the line on the target's open file if a window opens or
+ * closes meanwhile; with no fd free for it, the write runs under the mute
+ * mutex. Returns 0, or -1 with errno set. */
 int eigs_stderr_write_line(const char *s) {
     int rc;
 #if !EIGENSCRIPT_FREESTANDING
+    int saved_errno;
     struct iovec iov[2] = {
         { .iov_base = (void *)s, .iov_len = strlen(s) },
         { .iov_base = (void *)"\n", .iov_len = 1 },
     };
+    pthread_mutex_lock(&g_stderr_write_mu);
     fflush(stderr);   /* earlier stdio stderr output first */
     pthread_mutex_lock(&g_stderr_mute_mu);
     int target = g_stderr_mute_real_fd >= 0 ? g_stderr_mute_real_fd : STDERR_FILENO;
     int fd = fcntl(target, F_DUPFD_CLOEXEC, 0);
     if (fd < 0) {
         rc = stderr_writev_all(target, iov, 2);
-        int saved_errno = errno;
+        saved_errno = errno;
         pthread_mutex_unlock(&g_stderr_mute_mu);
-        errno = saved_errno;
-        return rc;
+    } else {
+        pthread_mutex_unlock(&g_stderr_mute_mu);
+        rc = stderr_writev_all(fd, iov, 2);
+        saved_errno = errno;
+        close(fd);
     }
-    pthread_mutex_unlock(&g_stderr_mute_mu);
-    rc = stderr_writev_all(fd, iov, 2);
-    int saved_errno = errno;
-    close(fd);
+    pthread_mutex_unlock(&g_stderr_write_mu);
     errno = saved_errno;
 #else
     rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;

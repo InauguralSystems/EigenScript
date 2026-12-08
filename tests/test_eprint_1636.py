@@ -12,8 +12,10 @@ Linux, for the one control that depends on Linux's /dev/stderr semantics.
 Every stream a run hands back is also scanned for a sanitizer report, whatever
 its own row compares, and the last row fails on any report or on a scan count
 other than the declared one (#2694 review). --selftest runs the harness
-against wrappers of <eigenscript> that plant a report or a bad exit where a
-row once did not look, and requires exactly the named rows to go red.
+against wrappers of <eigenscript> that plant a report, a bad exit or an empty
+run where a row once did not look, and requires exactly the named rows to go
+red. One more plant runs a copy of this harness with one scan() call deleted
+and requires the last row to report fewer streams scanned than declared.
 
 The rows follow the decision comment on #1636 (2026-10-18):
   - stdout and stderr redirected separately each hold only their own lines;
@@ -29,9 +31,14 @@ The rows follow the decision comment on #1636 (2026-10-18):
     silences parse diagnostics by pointing fd 2 elsewhere (try_parse,
     sandbox_run's compile step, the --json parse guard), and two such
     windows on different threads leave fd 2 open and silent afterwards.
+Two more come from the #2694 reviews: an eprint blocked on a full stderr pipe
+stalls no window on another thread, before or inside that window; and lines
+longer than PIPE_BUF from two threads' eprints arrive whole.
 """
+import fcntl
 import json
 import os
+import re
 import select
 import shlex
 import signal
@@ -41,25 +48,30 @@ import sys
 import tempfile
 import time
 
-DECLARED = 24
+DECLARED = 26
 TIMEOUT = 30
 SAN = ('AddressSanitizer', 'LeakSanitizer', 'UndefinedBehaviorSanitizer',
        'ThreadSanitizer', 'runtime error:')
 # Streams scanned on Linux; off Linux the skipped /dev/stderr control
 # scans 2 fewer.
-SCANS_DECLARED = 46
+SCANS_DECLARED = 49
 ROW_API = ('`eigenscript --api --json` lists eprint as a builtin, exits 0 and '
            'prints no sanitizer report')
 ROW_CLOCK = ('replay eprints the recorded clock value the capture eprinted '
              '(a live run eprints its own, differing value)')
 ROW_SCAN = ('no stream any row captured carries a sanitizer report, and every '
             'declared stream was scanned')
+# The line --selftest deletes from a copy of this file: run_merged's scan().
+MERGED_SCAN = "    scan('merged ' + label(prog, extra_env), merged)\n"
 
 
 def selftest(real):
     """Run this harness against wrappers of `real` that each plant one fault
     where a row once did not look (#2694 review), and require exactly the
-    named rows to go red. The control wrapper plants nothing."""
+    named rows to go red. The control wrapper plants nothing. The scan-dropped
+    plant runs, under the control wrapper, a copy of this file without
+    run_merged's scan(): every merged stream goes unscanned, which only the
+    last row's count can see."""
     live_clock = ('case "$*" in *clk.eigs*)\n'
                   '    if [ -z "${EIGS_TRACE:-}" ] && [ -z "${EIGS_REPLAY:-}" ]; then\n'
                   '        %s\n'
@@ -67,27 +79,42 @@ def selftest(real):
                   'esac\n')
     ubsan = 'echo "src/vm.c:1:1: runtime error: planted by --selftest" >&2'
     plants = [
-        ('control', '', 0, []),
+        ('control', '', 0, [], False),
         ('api-ubsan',
          'case " $* " in *" --api "*) "$REAL" "$@"; rc=$?; %s; exit $rc;; esac\n' % ubsan,
-         1, [ROW_API, ROW_SCAN]),
+         1, [ROW_API, ROW_SCAN], False),
         ('clock-live-ubsan',
          live_clock % ('"$REAL" "$@"; rc=$?; %s; exit $rc' % ubsan),
-         1, [ROW_CLOCK, ROW_SCAN]),
-        ('clock-live-exit', live_clock % 'exit 3', 1, [ROW_CLOCK]),
+         1, [ROW_CLOCK, ROW_SCAN], False),
+        ('clock-live-exit', live_clock % 'exit 3', 1, [ROW_CLOCK], False),
+        # A live run that exits 0 and prints nothing: its stderr equals its
+        # stdout with "out" read as "err", and differs from the capture's.
+        ('clock-live-empty', live_clock % 'exit 0', 1, [ROW_CLOCK], False),
+        ('scan-dropped', '', 1, [ROW_SCAN], True),
     ]
     linux = sys.platform.startswith('linux')
     want_skipped = 0 if linux else 1
+    want_scans = SCANS_DECLARED if linux else SCANS_DECLARED - 2
+    with open(os.path.abspath(__file__)) as f:
+        source = f.read()
+    if source.count(MERGED_SCAN) != 1:
+        print('eprint selftest: INSTRUMENT ERROR: %r occurs %d times in %s, want 1'
+              % (MERGED_SCAN, source.count(MERGED_SCAN), __file__), flush=True)
+        return 2
     print('PLAN: %d' % len(plants), flush=True)
     ok_n = bad_n = 0
     with tempfile.TemporaryDirectory() as d:
-        for name, body, want_rc, want_fails in plants:
+        dropped = os.path.join(d, 'scan_dropped.py')
+        with open(dropped, 'w') as f:
+            f.write(source.replace(MERGED_SCAN, ''))
+        for name, body, want_rc, want_fails, mutant in plants:
             wrapper = os.path.join(d, name + '.sh')
             with open(wrapper, 'w') as f:
                 f.write('#!/bin/sh\nREAL=%s\n%sexec "$REAL" "$@"\n'
                         % (shlex.quote(real), body))
             os.chmod(wrapper, 0o755)
-            r = subprocess.run([sys.executable, os.path.abspath(__file__), wrapper],
+            harness = dropped if mutant else os.path.abspath(__file__)
+            r = subprocess.run([sys.executable, harness, wrapper],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                timeout=8 * TIMEOUT)
             out = r.stdout.decode('utf-8', 'replace')
@@ -102,6 +129,14 @@ def selftest(real):
                 why.append('red rows %r, want %r' % (fails, want_fails))
             if summary not in out.splitlines():
                 why.append('no line %r' % summary)
+            if mutant:
+                counts = [m.groups() for m in
+                          (re.fullmatch(r'    scanned ([0-9]+) of ([0-9]+) declared streams', l)
+                           for l in out.splitlines()) if m]
+                if len(counts) != 1 or int(counts[0][1]) != want_scans \
+                        or int(counts[0][0]) >= want_scans:
+                    why.append('scan counts %r, want one line "scanned N of %d declared '
+                               'streams" with N < %d' % (counts, want_scans, want_scans))
             what = 'plant %s: exit %d, red at exactly %d named row(s)' % (name, want_rc, len(want_fails))
             if why:
                 bad_n += 1
@@ -341,11 +376,13 @@ with tempfile.TemporaryDirectory() as d:
     c_live = run_split(clk)
     c_cap = run_split(clk, {'EIGS_TRACE': tape_c})
     c_rep = run_split(clk, {'EIGS_REPLAY': tape_c})
-    #    Each run's stderr is its own stdout with "out" read as "err", the
-    #    live run's included: it was once compared only by inequality, so a
-    #    report or a nonzero exit there passed (#2694 review).
+    #    Each run prints one clock line, and its stderr is that line with
+    #    "out" read as "err", the live run's included: it was once compared
+    #    only by inequality, so a report or a nonzero exit there passed, and
+    #    then a live run that printed nothing did (#2694 review).
     def clock_pair(r):
-        return r[0] == 0 and r[2] == r[1].replace(b'"out"', b'"err"')
+        return (r[0] == 0 and re.fullmatch(rb'\["out", -?[0-9]+\]\n', r[1]) is not None
+                and r[2] == r[1].replace(b'"out"', b'"err"'))
     ok = (clock_pair(c_live) and clock_pair(c_cap) and c_cap == c_rep
           and c_live[2] != c_cap[2])
     row(ok, ROW_CLOCK,
@@ -571,7 +608,91 @@ with tempfile.TemporaryDirectory() as d:
               'a worker blocked in eprint on a full stderr pipe does not stall main\'s eval parse under --json (%d calls)' % S,
               ['--json'])
 
-# 15. The stream scan. Rows 10 and 14 point fd 2 at a pipe and read sanitizer
+    # 15. The same stall, with the worker's write blocking INSIDE main's
+    #     window (#2694 review). Rows 14 fill the pipe before main opens a
+    #     window, so they stay green when eprint holds the mute mutex across
+    #     its write only while stderr is muted. Here main sends go and parses
+    #     one source of 65536 statements; the worker waits 10 ms after go, so
+    #     its 1000-byte lines fill the pipe while that one parse has fd 2
+    #     muted.
+    line = 'e' * 1000
+    muted = write_prog(d, 'st_muted.eigs',
+                       'ch is channel of null\n'
+                       'define flood(n) as:\n'
+                       '    go is recv of ch\n'
+                       '    usleep of 10000\n'
+                       '    loop while true:\n'
+                       '        eprint of "%s"\n'
+                       '    return n\n'
+                       'src is "x is 1\\n"\n'
+                       'k is 0\n'
+                       'loop while k < 16:\n'
+                       '    src is src + src\n'
+                       '    k is k + 1\n'
+                       'h is spawn of [flood, 0]\n'
+                       'send of [ch, "go"]\n'
+                       'ok is try_parse of src\n'
+                       'print of "done"\n' % line)
+    stall_row(muted, 'a worker whose eprint blocks on a full stderr pipe while main\'s '
+              'try_parse has stderr muted does not stall that try_parse')
+
+    # 16. Two workers eprint 400 lines of 5000 bytes each into one stderr
+    #     pipe (#2694 review). A pipe write is atomic only up to PIPE_BUF
+    #     bytes, so two such lines interleave unless eprint holds a lock
+    #     across its whole write. Every line must arrive whole. Linux keeps
+    #     a longer write whole too unless the pipe fills during it, so there
+    #     the pipe is shrunk to one page: every line then waits mid-write.
+    T_LEN, T_N = 5000, 400
+    ta, tb = b'a' * T_LEN, b'b' * T_LEN
+    torn = write_prog(d, 'torn.eigs',
+                      'define w(line, n) as:\n'
+                      '    local i is 0\n'
+                      '    loop while i < n:\n'
+                      '        eprint of line\n'
+                      '        i is i + 1\n'
+                      '    return n\n'
+                      'x is spawn of [w, "%s", %d]\n'
+                      'y is spawn of [w, "%s", %d]\n'
+                      'thread_join of x\n'
+                      'thread_join of y\n'
+                      'print of "done"\n' % (ta.decode(), T_N, tb.decode(), T_N))
+    reader, writer = os.pipe()
+    pipe_size = 'default'
+    if hasattr(fcntl, 'F_SETPIPE_SZ'):
+        pipe_size = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
+    p = subprocess.Popen([BIN, torn], stdout=subprocess.PIPE, stderr=writer, env=env())
+    os.close(writer)
+    out, err, live = b'', b'', {p.stdout.fileno(): 'out', reader: 'err'}
+    deadline = time.monotonic() + TIMEOUT
+    while live and time.monotonic() < deadline:
+        for fd in select.select(list(live), [], [], max(0, deadline - time.monotonic()))[0]:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                del live[fd]
+            elif live[fd] == 'out':
+                out += chunk
+            else:
+                err += chunk
+    if live:
+        p.kill()
+    rc = p.wait()
+    p.stdout.close()
+    os.close(reader)
+    scan('torn ' + label(torn, None), out, err)
+    lines = err.split(b'\n')
+    tail = lines.pop()
+    bad = [l for l in lines if l not in (ta, tb)]
+    row(rc == 0 and out == b'done\n' and tail == b'' and not bad
+        and lines.count(ta) == T_N and lines.count(tb) == T_N,
+        'two threads eprinting %d lines of %d bytes each into one stderr pipe: '
+        'every line arrives whole' % (T_N, T_LEN),
+        'rc=%d%s pipe size=%s\nstdout=%r\nlines=%d whole a=%d whole b=%d torn=%d '
+        'unterminated tail=%d bytes\nfirst torn line: %d bytes, head=%r'
+        % (rc, ' (killed: streams open after %ds)' % TIMEOUT if live else '', pipe_size, out,
+           len(lines), lines.count(ta), lines.count(tb), len(bad), len(tail),
+           len(bad[0]) if bad else 0, bad[0][:80] if bad else b''))
+
+# 17. The stream scan. Rows 10, 14 and 15 point fd 2 at a pipe and read sanitizer
 #     reports from log_path files instead; their stdout is scanned here.
 want_scans = SCANS_DECLARED if sys.platform.startswith('linux') else SCANS_DECLARED - 2
 row(not san_seen and scanned == want_scans, ROW_SCAN,
