@@ -915,14 +915,17 @@ missing PyYAML is exit 2, never a pass.
   - a row's own command run directly by another step, such as `bash
     tools/phase2_plants.sh --selftest` in the rows worker: its time is in no
     budget line;
-  - the environment a worker's run step runs in, tracked by #2770: a
-    `BASH_ENV` (or another shell, loader or path variable) in the workflow's
-    `env:`, in a worker job's `env:`, or in its `container:`'s `env:` or
-    `options:`; one that another step writes to `$GITHUB_ENV`; and a
-    directory written to `$GITHUB_PATH`. A workflow-level `BASH_ENV` is
-    refused today only because it also reaches the tag step `[ci-main]`
-    checks. The driver's Python runs isolated (`python3 -I`), so `PYTHONPATH`
-    and user site cannot load code into the driver itself;
+  - the environment a worker's run step, and the rows worker's precheck step,
+    run in, tracked by #2770: a `BASH_ENV` (or another shell, loader or path
+    variable) in the workflow's `env:`, in a worker job's `env:`, or in its
+    `container:`'s `env:` or `options:`; one that another step writes to
+    `$GITHUB_ENV`; and a directory written to `$GITHUB_PATH`. A `BASH_ENV`
+    file runs after the precheck step's `PRECHECK_SELFTESTS=0` prefix and can
+    set it back to 1; a `MAKEFLAGS` cannot, since that step runs `bash
+    tools/precheck.sh`, not make. A workflow-level `BASH_ENV` is refused today
+    only because it also reaches the tag step `[ci-main]` checks. The driver's
+    Python runs isolated (`python3 -I`), so `PYTHONPATH` and user site cannot
+    load code into the driver itself;
   - another step's edit to the checked-out tree.
 
   It does not refuse a `GITHUB_*` name in an `env:`: the runner sets
@@ -1152,10 +1155,11 @@ Only a worker's run is judged: `--changed` on Actions, which is the step
 shard is run by exactly one `ci.yml` job, from one exact step with nothing
 appended, after that job's `select` step; no other step names the driver or
 precheck but the reviewed precheck step; and the aggregator needs that job,
-tests its result by name, and keeps its reviewed `if:`. `tools/selftests_selection_selftest.sh` checks that the
-shards' listings partition the unsharded listing, in a fixture and in this
-tree, and that a planted driver which drops a row from every shard, runs one in
-two, or names a default shard that is not in `SHARD_NAMES` turns red: the
+tests its result by name, and keeps its reviewed `if:`.
+`tools/selftests_selection_selftest.sh` checks that the shards' listings
+partition the unsharded listing, in a fixture and in this tree, and that a
+planted driver which drops a row from every shard, runs one in two, or names a
+default shard that is not in `SHARD_NAMES` turns red: the
 driver refuses that default on every call (exit 2), `--list` included, so a
 renamed shard cannot leave the other rows in a shard no worker runs. Both read
 the shard list from `tools/selftests.sh`.

@@ -429,10 +429,12 @@ for jid, j in ci.items():
 #     escape still counts, and so does one in a comment or a quoted string. What it does not see, review
 #     holds: a name the step's own text does not spell, which an expansion builds (a variable, a
 #     substitution, a glob or brace pattern, an ANSI-C escape) or another program assembles; a script
-#     file or an action that runs the driver or precheck; a row's own command run directly; the run
-#     step's environment (a BASH_ENV or other shell, loader or path variable in the workflow's, the
-#     job's or its container's env:, or written to $GITHUB_ENV, and a $GITHUB_PATH entry: #2770); and
-#     another step's edit to the tree. No rule refuses a GITHUB_* name in an env::
+#     file or an action that runs the driver or precheck; a row's own command run directly; the
+#     environment of a worker's run step and of the precheck step (a BASH_ENV or other shell, loader or
+#     path variable in the workflow's, the job's or its container's env:, or written to $GITHUB_ENV, and
+#     a $GITHUB_PATH entry: #2770; a BASH_ENV file runs after that step's PRECHECK_SELFTESTS=0 prefix
+#     and can set it back, while a MAKEFLAGS cannot, as the step runs no make); and another step's edit
+#     to the tree. No rule refuses a GITHUB_* name in an env::
 #     the runner sets GITHUB_ACTIONS=true for every process it starts, the docker client included,
 #     passes it into a container step as a bare `-e KEY`, and rewrites GITHUB_EVENT_NAME from the github
 #     context before each run step (actions/runner 34c96b71: ProcessInvoker.cs:282, StepHost.cs:211-216,
