@@ -12,16 +12,13 @@ EXPECTED=(DeslanStudio DMG dynamics eddy eigen-edit EigenGauntlet EigenLua Eigen
 EXCLUDED=(EigenAttention EigenAttic iLambdaAi tmp legibility-experiment awesome-eigenscript eigs-package-template homebrew-eigenscript EigenOS)
 # Declared commands, used only when a consumer's CI yields no runCmd (see
 # accept_cmd_of). eigen-edit, eigen-sheet, EigenGauntlet and EigenMiniSat have
-# no devcontainer runCmd in their CI, so these are their commands. EigenLua's
-# CI has one (tests.yml), which comes first; its entry covers a checkout whose
-# CI has none. Its tests/run.sh runs the grader itself (`tools/grade.sh
-# --candidate bin/eigenlua --tier all --ledger`, then joins it), and grade.sh
-# with no arguments exits 2 (`HARNESS missing --candidate`).
+# no devcontainer runCmd in their CI, so these are their commands. EigenLua has
+# none: its CI (tests.yml) yields its command, and a checkout whose CI yields
+# none is UNRUNNABLE, as for any other consumer, so a failed extraction is loud.
 declared_cmd() {
   case "$1" in
     eigen-edit|eigen-sheet) printf '%s' 'bash tests/test_smoke.sh' ;;
     EigenGauntlet) printf '%s' 'bash tests/run_smoke.sh' ;;
-    EigenLua) printf '%s' 'bash tests/run.sh' ;;
     EigenMiniSat) printf '%s' "python3 -m unittest discover -s benchmarks -p 'test_*.py' && bash tests/run_smoke.sh && bash tests/run_proof_check.sh && eigenscript minisat.eigs --proof-bench --size 1 && bash tests/run_regime_c_check.sh" ;;
     *) return 1 ;;
   esac
@@ -802,14 +799,14 @@ selftest() {
   printf 'no_command\n' > "$st_eco/.ca_expected"
   st_rc=0; st_run || st_rc=$?
   st_check b missing-command 'row|no_command|v0.43.0|UNRUNNABLE' "$st_record"
-  # (b1) An EigenLua checkout whose CI carries no extractable runCmd falls back
-  # to the declared command, exactly `bash tests/run.sh`, whose script runs the
-  # grader. EigenLua's real CI has a runCmd, which comes first.
+  # (b1) EigenLua has no declared command (#2602): a checkout whose CI carries
+  # no extractable runCmd is UNRUNNABLE, so a failed extraction is never
+  # replaced by a command that silently drops a gate of its CI.
   st_reset; st_consumer EigenLua
   st_rc=0; CA_ECO="$st_eco" bash "$HERE/tools/consumer_acceptance.sh" plan --cmd EigenLua > "$st_out" 2>&1 || st_rc=$?
-  if [ "$st_rc" -eq 0 ] && [ "$(cat "$st_out")" = 'bash tests/run.sh' ]; then
-    echo 'plant b1 check=eigenlua-declared-command GREEN command=tests/run.sh'
-  else echo 'plant b1 check=eigenlua-declared-command SILENT'; st_bad=1; fi
+  if [ "$st_rc" -eq 1 ] && [ "$(cat "$st_out")" = 'UNRUNNABLE: EigenLua' ]; then
+    echo 'plant b1 check=eigenlua-no-declared-command RED UNRUNNABLE: EigenLua'
+  else echo 'plant b1 check=eigenlua-no-declared-command SILENT'; st_bad=1; fi
   # (b2) Every workflow runCmd runs in order and in its own shell.
   st_reset; st_consumer multi
   st_workflow multi <<'YAML'

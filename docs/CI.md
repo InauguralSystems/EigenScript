@@ -299,11 +299,10 @@ dispatch API and the workflow validates the value again before doing work.
     ref waits, and a third replaces the waiting one before it starts any job.
   - A later push to the branch does not stop a dispatch either. To drop an
     outdated one, run `gh run cancel <run-id>` and dispatch again. The cancel
-    stops every job: no `if:` in `ci.yml` can be true on a cancelled run with
-    no failure (`[always]`, below, checks it; #2713), so no job outlives the
-    cancel. The check scores `failure()` false, so a `failure()` condition
-    would pass it and could still run after a cancel that follows a failure;
-    `ci.yml` has none.
+    stops every job: each `if:` in `ci.yml` that names a status function has
+    `!cancelled()` or `success()` as a top-level `&&` operand (`[always]`,
+    below; #2713), and GitHub puts `success() &&` before one that names none,
+    so no job outlives the cancel.
 - **Where the results show.** In the dispatch run itself: `gh run view
   <run-id>`, or `gh run list --commit <sha>`. GitHub's status rollup for a
   commit, which pull requests and the queue read, leaves out `workflow_dispatch`
@@ -417,10 +416,8 @@ credentials that can read it, and fails without them, so no checkout is made.
 Nothing is skipped: a missing checkout of any
 inventory member is an inventory gap (`declared consumer absent`) and makes
 both `plan` and `run` fail. As for any consumer, a `runCmd` extracted from its
-CI workflow is its command; EigenLua's CI has one. EigenLua's declared
-command, `bash tests/run.sh`, applies only to a checkout whose CI yields none;
-that script runs the grader itself (`tools/grade.sh --candidate bin/eigenlua
---tier all --ledger`).
+CI workflow is its command. EigenLua has no declared command: its CI yields
+one, and a checkout whose CI yields none is `UNRUNNABLE`.
 
 Before `plan` or `run`, real consumer checkouts require an explicit local
 source-selection manifest. Set `CA_SOURCE_REFS` to a file containing one
@@ -873,30 +870,32 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
 - `[uncovered]` — a `ci.yml` job is neither required nor the worker of exactly
   one required `if: (!cancelled())` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
-- `[always]` — a job or step `if:` in `ci.yml` can be true on a cancelled run
-  with no failure (#2713). The checker evaluates each `if:` that names a
-  status function with `always()` and `cancelled()` true, `failure()` and
-  `success()` false, and contexts and comparisons unknown; true or unknown is
-  red. So `always()`, a non-negated `cancelled()`, `!failure()` and
-  `!success()` are red in any letter case and however parenthesised (GitHub
-  matches status-function names case-insensitively), and an `if:` that names a
-  status function but does not parse is red; `!cancelled()` and `failure()`
-  pass. `!cancelled()` still runs after a failed or skipped dependency, which
-  is what an aggregator or a report step needs, and it stops on a cancel.
-  `always()` survives the cancel too: a superseded PR run's 90-minute
-  self-test job kept running and held the concurrency group the new head's run
-  waited on. A job that must outlive a cancel needs an exception in the
-  checker, with its reason. Only `ci.yml` is checked; `nightly.yml`'s report
-  job and one `observer-reveal.yml` upload step keep `always()`, each with its
-  reason beside it. The check's own run plants fifteen clauses that can hold
-  on a cancel, at job and step level and in several letter cases, among them
-  a `cancelled()` beside a negated unknown, a doubly negated unknown, a
-  negated `cancelled() && <unknown>`, a negated comparison, a string and a
-  bare context, and one `if:` that names a status function and does not
-  parse. It requires one `[always]` line for each, naming its job and, for a
-  step, the step's index.
-  It also plants `!CANCELLED()`, `!(Cancelled())`, `! cancelled ( )` and
-  `failure()` and requires no failure from them.
+- `[always]` — a job or step `if:` in `ci.yml` names a status function (the
+  word `always`, `cancelled`, `failure` or `success` followed by `(`, in any
+  letter case and anywhere in its text) but none of its top-level `&&` operands is
+  exactly `!cancelled()` or `success()` (#2713). Either operand is false on
+  every cancelled run, so the whole condition is; an `if:` that names no status
+  function gets GitHub's implicit `success() &&`, which a cancel also makes
+  false. Parentheses do not matter, and only the top-level `&&` is split. So
+  `always()`, `cancelled()`, `!failure()`, `failure()` on its own,
+  `success() || failure()`, `x || !cancelled()` and `!(x && !cancelled())` are
+  red, and `!cancelled() && failure()` passes: a job that must run after a
+  failure writes that. An `if:` with text outside one whole `${{ }}` (a block
+  scalar's trailing newline, a space inside quotes, a second template) is red,
+  because GitHub then evaluates a `format()` string, which is true; so is an
+  `if:` that does not parse. `!cancelled()` still runs after a failed or
+  skipped dependency, which is what an aggregator or a report step needs, and
+  it stops on a cancel. `always()` survives the cancel too: a superseded PR
+  run's 90-minute self-test job kept running and held the concurrency group
+  the new head's run waited on. A job that must outlive a cancel needs an
+  exception in the checker, with its reason. Only `ci.yml` is checked;
+  `nightly.yml`'s report job and one `observer-reveal.yml` upload step keep
+  `always()`, each with its reason beside it. The check's own run plants the
+  self-test job's old `always()` and a `!CANCELLED()` control at job level,
+  then appends steps to one job: one or more conditions of each kind that must
+  be red (no such operand, text outside the template, a condition that does
+  not parse) and controls that must pass. It requires exactly one `[always]`
+  line of the right kind for each red plant, and no other failure.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
   matrix and requires that it never emits `ci-main`. It then requires the sole

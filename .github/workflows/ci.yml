@@ -58,12 +58,12 @@ env:
 # third replaces the waiting one before it starts any job. Nothing else stops
 # a running dispatch either, a later push to its branch included: cancel it
 # with `gh run cancel <run-id>`.
-# Status conditions here are `!cancelled()` (#2713): an aggregator or a report
-# step still runs after a failed dependency, and a cancel stops it. Never one
-# that can hold on a cancelled run, such as `always()` or `!failure()`
-# (tools/ci_tier_check.sh, [always]): `always()` kept a superseded PR run's
-# 90-minute self-test job alive, holding this group so the new head's run
-# waited behind it.
+# Each `if:` here that names a status function has `!cancelled()` or
+# `success()` as a top-level `&&` operand, so a cancel stops it (#2713;
+# tools/ci_tier_check.sh, [always]). `!cancelled()` still runs an aggregator or
+# a report step after a failed dependency. `always()` kept a superseded PR
+# run's 90-minute self-test job alive, holding this group so the new head's
+# run waited behind it.
 concurrency:
   group: ci-${{ github.event_name == 'push' && format('main-push-{0}', github.sha) || github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}

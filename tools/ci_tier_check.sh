@@ -47,12 +47,13 @@ def cond(x):
 def needs(j): n = j.get("needs") or []; return [n] if isinstance(n, str) else list(n)
 def after_failure(j):
     """True when the job's `if:`, with its `github.event_name` push comparisons
-    blanked, contains the text `always()` (not as the end of a longer name) or
-    `!cancelled()`, in any letter case and with any whitespace between the
-    tokens. This is a substring test, not a parse: it does not check that the
-    call is evaluated, nor what the rest of the condition does, so it does not
-    show that the job runs after a failed or skipped dependency. [always]
-    rejects `always()` itself (#2713)."""
+    blanked, contains the text `always()` (not preceded by a letter, digit or
+    underscore) or `!cancelled()`, in any letter case and with any whitespace
+    between the tokens. This is a substring test, not a parse: it does not check
+    that the call is evaluated, nor what the rest of the condition does, so it
+    does not show that the job runs after a failed or skipped dependency.
+    [always] rejects an `if:` whose top-level `&&` has no `!cancelled()` or
+    `success()` operand, so `always()` alone is red (#2713)."""
     c = PUSH_ATOM.sub("_", cond(j.get("if", "")))
     return re.search(r"\balways\s*\(\s*\)|!\s*cancelled\s*\(\s*\)", c, re.I) is not None
 G = r"github\s*(?:\.\s*{0}\b|\[\s*['\"]{0}['\"]\s*\])"
@@ -203,28 +204,32 @@ for jid, j in ci.items():
     V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required `if: !cancelled()` job — it can colour main without blocking the queue")
 # [always]  #2713: `always()` also survives a cancel, so a superseded PR run's
 #   90-minute self-test job kept running and held the concurrency group the new
-#   head's run waited on. ci.yml uses `!cancelled()`, which runs after a failed
-#   dependency and stops on a cancel. Each job and step `if:` in ci.yml that
-#   names a status function is evaluated for a cancelled run with no failure:
-#   always() and cancelled() are true there, failure() and success() false.
-#   The literals true, false, null and strings have their values; contexts,
-#   numbers, comparisons and other functions are unknown, and `!`, `&&` and
-#   `||` combine true, false and unknown the way they combine truthiness. A
-#   condition that is true or unknown fails, so always(), a non-negated
-#   cancelled(), !failure() and !success() each fail, in any letter case (the
-#   runner matches function names case-insensitively, its true/false/null
-#   keywords case-sensitively) and however parenthesised; !cancelled() and
-#   failure() pass. An `if:` with no status function gets GitHub's implicit
-#   `success() && (...)`, which a cancel makes false, so it is not evaluated.
-#   One that names a status function but does not parse here fails. A job or
-#   step that truly must outlive a cancel needs an exception here, with its
+#   head's run waited on. The witness rule covers every job of ci.yml: the job's
+#   `if:` and each step's. An `if:` whose text, as YAML loads it, names a status
+#   function (the word always, cancelled, failure or success, then `(`, in any
+#   letter case and anywhere, inside arguments and strings too) passes only if one of
+#   its top-level `&&` operands is exactly `!cancelled()` or `success()`. Each is
+#   false on every cancelled run, so the whole `&&` is false. Only the top-level
+#   `&&` is flattened, and parentheses add no node. So always(), cancelled(),
+#   !failure(), !success(), failure() alone, success() || failure(),
+#   x || !cancelled(), !(x && !cancelled()) and (!cancelled()) == false fail,
+#   and !cancelled() && failure() passes. An `if:` naming no status function is
+#   skipped: GitHub prefixes it with `success() &&`, which a cancel makes false.
+#   The text match is deliberately blind to position: it over-approximates the
+#   runner's own test, and a status name inside a string costs only a false red.
+#   Text outside one whole `${{ }}` (a block scalar's trailing newline, a space
+#   inside quotes, a second template) makes the runner build a format() string,
+#   which is true, so it fails; so does an `if:` that does not parse here. A job
+#   or step that must outlive a cancel needs an exception here, with its
 #   reason; none does today.
-ON_CANCEL = {"always": True, "cancelled": True, "failure": False, "success": False}
+STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
 EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
-def on_cancel(text):
-    """(whether `text` calls a status function, its truth on a cancelled run with no
-    failure: True, False, or None for unknown). Raises ValueError if it does not parse."""
-    toks, pos, i, calls = [], 0, 0, []
+WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
+def parse_if(text):
+    """The syntax tree of expression `text`; raises ValueError if it does not parse.
+    Precedence, loosest first: ||, &&, comparison, unary !, postfix (.name, .*,
+    [expr]), primary. Parentheses return their inner node; call names are lowered."""
+    toks, pos, i = [], 0, 0
     while text[pos:].strip():
         m = EXPR_TOKEN.match(text, pos)
         if not m: raise ValueError(f"unexpected {text[pos:].strip()[:12]!r}")
@@ -237,51 +242,56 @@ def on_cancel(text):
     def name(t): return t[0].isalpha() or t[0] == "_"
     def primary():
         t = take()
-        if t == "(": v = expr(); take(")"); return v
-        if t.startswith("'"): return len(t) > 2         # a non-empty string is truthy
-        if t[0] in "-0123456789": return None
+        if t == "(": n = expr(); take(")"); return n
+        if t[0] in "'-0123456789": return ("literal", t)
         if not name(t): raise ValueError(f"unexpected {t!r}")
-        if peek() != "(": return {"true": True, "false": False, "null": False}.get(t)  # keywords are case-sensitive; a context is unknown
-        take("(")
+        if peek() != "(": return ("name", t)
+        take("("); args = []
         if peek() != ")":
-            expr()
-            while peek() == ",": take(","); expr()
-        take(")")
-        if t.lower() not in ON_CANCEL: return None
-        calls.append(t); return ON_CANCEL[t.lower()]
+            args.append(expr())
+            while peek() == ",": take(","); args.append(expr())
+        take(")"); return ("call", t.lower(), args)
     def postfix():
-        v = primary()
+        n = primary()
         while peek() in (".", "["):
-            if take() == "[": expr(); take("]")
-            elif not (peek() == "*" or (peek() and name(peek()))): raise ValueError(f"bad property at token {i}")
-            else: take()
-            v = None
-        return v
+            if take() == "[": n = ("index", n, expr()); take("]")
+            elif peek() == "*" or (peek() and name(peek())): n = ("property", n, take())
+            else: raise ValueError(f"bad property at token {i}")
+        return n
     def unary():
         if peek() != "!": return postfix()
-        take(); v = unary(); return None if v is None else not v
-    def level(ops, sub, f):
-        v = sub()
-        while peek() in ops: take(); v = f(v, sub())
-        return v
-    def compare(): return level(("==", "!=", "<", "<=", ">", ">="), unary, lambda a, b: None)
-    def conj(): return level(("&&",), compare, lambda a, b: False if False in (a, b) else None if None in (a, b) else True)
-    def expr(): return level(("||",), conj, lambda a, b: True if True in (a, b) else None if None in (a, b) else False)
-    v = expr()
+        take(); return ("not", unary())
+    def level(ops, sub):
+        n = sub()
+        while peek() in ops: op = take(); n = (op, n, sub())
+        return n
+    def compare(): return level(("==", "!=", "<", "<=", ">", ">="), unary)
+    def conj(): return level(("&&",), compare)
+    def expr(): return level(("||",), conj)
+    n = expr()
     if i != len(toks): raise ValueError(f"unexpected {toks[i]!r} at token {i}")
-    return bool(calls), v
+    return n
+def and_operands(n): return and_operands(n[1]) + and_operands(n[2]) if n[0] == "&&" else [n]
 for jid, j in ci.items():
     conds = [("job", j.get("if", ""))] + [(f"step {i} ({st.get('name', st.get('uses', '?'))})", st.get("if", ""))
                                           for i, st in enumerate(j.get("steps") or []) if isinstance(st, dict)]
     for where, c in conds:
-        if not re.search(r"\b(always|cancelled|failure|success)\s*\(", str(c), re.I): continue
-        try: calls, v = on_cancel(cond(c))
+        raw = str(c)
+        if not STATUS.search(raw): continue
+        text = raw
+        if "${{" in raw:
+            m = re.fullmatch(r"\$\{\{(.*)\}\}", raw, re.S)
+            if not m or "${{" in m.group(1) or "}}" in m.group(1):
+                V("always", f"ci.yml:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}`, so the runner reads it "
+                            f"as a format() string, which is true even on a cancelled run (#2713); write the bare expression")
+                continue
+            text = m.group(1)
+        try: tree = parse_if(text)
         except ValueError as e:
-            V("always", f"ci.yml:{jid} {where}: `if:` does not parse ({e}), so it cannot be shown to stop on a cancel"); continue
-        if calls and v is not False:
-            V("always", f"ci.yml:{jid} {where}: `if:` can be true on a cancelled run with no failure (it evaluates to "
-                        f"{'true' if v else 'unknown'}; always(), a non-negated cancelled(), !failure() and !success() are true there, "
-                        f"in any letter case), so it survives a cancel (#2713); use `!cancelled()`")
+            V("always", f"ci.yml:{jid} {where}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)"); continue
+        if not any(o in WITNESSES for o in and_operands(tree)):
+            V("always", f"ci.yml:{jid} {where}: `if:` names a status function but no top-level `&&` operand is `!cancelled()` or `success()`, "
+                        f"so it can run on a cancelled run (#2713); add `!cancelled() &&` or write an exception here with its reason")
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
     jc = cond(j.get("if", ""))
@@ -664,140 +674,83 @@ plant_always_selftests() {
     tmp=$(mktemp -d); out="$tmp/out"
     trap 'rm -rf "$tmp"' RETURN
     cp -R "$WF_DIR" "$tmp/workflows"
-    # #2713: status clauses that hold on a cancelled run with no failure, planted
-    # in one ci.yml: always() at job level (lower and mixed case) and at step
-    # level (upper case), and at step level Cancelled(), !failure(),
-    # !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()). Six more
-    # pair cancelled() with a clause the evaluator must not take as false:
-    # !contains(...) and !(!contains(...)) are unknown only if `!` of an unknown
-    # stays unknown (taken as false, the first would pass; taken as true, the
-    # second would); !(cancelled() && contains(...)) only if `&&` of true and
-    # unknown stays unknown; !(needs... == 'true') only if a comparison is
-    # unknown; 'true' is true only if a non-empty string is true; and a bare
-    # `matrix` only if a context is unknown. Three more test `||`:
-    # failure() || cancelled() and cancelled() || failure() are true only if
-    # `||` is true when either side is true, whichever side it is, and
-    # cancelled() && (failure() || matrix) is unknown only if `||` of false and
-    # unknown stays unknown. Three more test the grammar:
-    # !cancelled() && ... || always() is true only if `&&` binds tighter than
-    # `||`; contains(toJSON(always()), 'true') is rejected only if a status
-    # call inside another function's argument counts (the runner sees it and
-    # adds no implicit success()); and !cancelled() == false is unknown only
-    # if a comparison does not take one side's value. Nineteen more clauses,
-    # appended to werror-audit as steps of their own, pin the rest of the
-    # grammar (see EXTRA below): strings, numbers, true/false/null, contexts,
-    # properties, nested `!`, comparisons of known sides and trailing tokens;
-    # eight of them are controls. Each planted clause must produce
-    # its own [always] line, naming its job and, for a step, the step's index.
-    # One more step `if:` names a status function and lacks a closing
-    # parenthesis, and must produce an [always] line saying it does not parse,
-    # for that step. The negative controls must produce no FAIL line of any
-    # kind: !cancelled() spelled !CANCELLED() (on the tsan aggregator, which
-    # must still cover tsan-core), !(Cancelled()) and ! cancelled ( ),
-    # failure(), and failure() || !cancelled() on the macOS aggregator, which
-    # is false only if `||` of two falses is false (and which must still cover
-    # its worker). The Always() on the extensions aggregator must likewise
-    # still cover its workers.
-    python3 - "$tmp/workflows/ci.yml" "$tmp/want" <<'PY'
-import re, sys, yaml
-p = sys.argv[1]
+    # #2713 calibration of [always]: one plant for each way to pass or fail the
+    # witness rule. At job level: #2713's incumbent, the self-test job's
+    # always(), must fail, and the tsan aggregator's !cancelled() spelled
+    # !CANCELLED() must fail nothing (it must still cover tsan-core). The other
+    # plants are steps appended to werror-audit, each with its own `if:`; some
+    # are unnamed and one uses an action instead of a script. Each plant that
+    # must fail has to produce exactly its own [always] line, of its kind, and
+    # the planted copy no other FAIL line.
+    python3 - "$tmp/workflows/ci.yml" "$tmp/want" "$tmp/summary" <<'PY' || { echo "ci-tier: SELFTEST FAIL — an [always] plant site moved (see the error above); re-anchor the plant in plant_always_selftests"; return 1; }
+import json, re, sys, yaml
+p, want_file, summary_file = sys.argv[1:]
 s = open(p, encoding="utf-8").read()
-SITES = [  # (job, text, planted text, the [always] line it must produce or None)
-    ("gate-selftests", "((!cancelled()) && ", "((always()) && ", "job"),
-    ("gate-selftests", "if: (!cancelled()) && (steps.build", "if: ALWAYS() && (steps.build", "step"),
-    ("extensions", "((!cancelled()) && ", "((Always()) && ", "job"),
-    ("build-and-test-linux", "if: (!cancelled())\n", "if: (!failure())\n", "step"),
-    ("jit-differential", "if: (!cancelled())\n", "if: (!(Failure()))\n", "step"),
-    ("replay-differential", "if: (!cancelled())\n", "if: (! ( SUCCESS ( ) ))\n", "step"),
-    ("freestanding", "if: (!cancelled()) && needs", "if: (Cancelled()) && needs", "step"),
-    ("extensions-zlib", "if: (!cancelled()) && needs", "if: (!success()) && needs", "step"),
-    ("install-smoke", "if: (!cancelled()) && needs", "if: (!(!cancelled())) && needs", "step"),
-    ("extensions-http", "if: (!cancelled()) && needs",
-     "if: (cancelled() && !contains(needs.scope.outputs.code, 'false')) && needs", "step"),
-    ("valgrind", "(!cancelled() && needs", "(!(!contains(needs.scope.outputs.code, 'true')) && cancelled() && needs", "step"),
-    ("sanitizers-core", "guard activity\n        if: (!cancelled()) && needs",
-     "guard activity\n        if: (cancelled() && !(cancelled() && contains(needs.scope.outputs.code, 'true'))) && needs", "step"),
-    ("tsan-http", "(!cancelled() && needs", "(cancelled() && !(needs.scope.outputs.code == 'true') && needs", "step"),
-    ("bench", "(!cancelled() && needs", "(cancelled() && 'true' && needs", "step"),
-    ("sanitizers-core", "measured.\n      - if: (!cancelled()) && needs", "measured.\n      - if: (cancelled() && matrix) && needs", "step"),
-    ("sanitizers-core", ".txt\n\n      - if: (!cancelled()) && needs", ".txt\n\n      - if: (cancelled()) && (needs", "step unparsed"),
-    ("build-and-test-linux", "if: github.event_name != 'pull_request' || matrix.cc == 'clang'\n",
-     "if: (failure() || cancelled()) && (github.event_name != 'pull_request' || matrix.cc == 'clang')\n", "step"),
-    ("release-dry-run", "if: needs.scope.outputs.release == 'true'\n",
-     "if: (cancelled() || failure()) && needs.scope.outputs.release == 'true'\n", "step"),
-    ("release-dry-run", "if: needs.scope.outputs.release != 'true'\n",
-     "if: cancelled() && (failure() || matrix) && needs.scope.outputs.release != 'true'\n", "step"),
-    ("werror-audit", "if: (github.event_name != 'push') && (",
-     "if: (github.event_name != 'push') && (!cancelled() && needs.scope.outputs.code == 'true' || always()) && (", "job"),
-    ("ic-hitcount", "if: github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'\n",
-     "if: contains(toJSON(always()), 'true') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux')\n", "job"),
-    ("gate-selftests", "if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'\n",
-     "if: (!cancelled() == false) && github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'\n", "step"),
-    ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
-    ("database-worker", "if: (!cancelled()) && needs", "if: (!(Cancelled())) && needs", None),
-    ("build-and-test-macos-worker", "if: (!cancelled()) && needs", "if: (! cancelled ( )) && needs", None),
-    ("tsan-core", "if: (!cancelled()) && needs", "if: (failure()) && needs", None),
-    ("build-and-test-macos", "((!cancelled()) && ", "((failure() || !cancelled()) && ", None),
-]
-want = []
-for job, old, planted, line in SITES:
+def span(job):
     a = s.index(f"\n  {job}:\n") + 1
     m = re.compile(r"\n  [A-Za-z0-9_-]+:\n").search(s, a)
-    b = m.start() + 1 if m else len(s)
+    return a, m.start() + 1 if m else len(s)
+SITES = [  # (job, text, planted text, the line it must produce or None)
+    ("gate-selftests", "((!cancelled()) && ", "((always()) && ", "witness"),
+    ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
+]
+for job, old, planted, _ in SITES:
+    a, b = span(job)
     assert s.count(old, a, b) == 1, f"plant site moved: {job} {old!r}"
     s = s[:a] + s[a:b].replace(old, planted, 1) + s[b:]
-    if line: want.append((job, line, planted.split("if: ", 1)[-1].rstrip("\n")))
-# Clauses with no site of their own are appended to werror-audit as steps,
-# one clause per step, each with the line it must produce or None.
-EXTRA = [
-    ("(cancelled() && !'')", "step"),            # '' is false, so !'' is true
-    ("(cancelled() && !0)", "step"),             # a number is unknown, not true
-    ("(cancelled() && 10)", "step"),             # ... and not false (two digits: one token)
-    ("(cancelled() && true)", "step"),           # true is true
-    ("(cancelled() && FALSE)", "step"),          # FALSE is a context: the keyword is case-sensitive
-    ("(cancelled() && !null)", "step"),          # null is false, so !null is true
-    ("(cancelled() && !matrix)", "step"),        # a context is unknown, not true
-    ("(cancelled() && !cancelled().x)", "step"), # a property of anything is unknown
-    ("(!!cancelled())", "step"),                 # `!` nests without parentheses
-    ("(cancelled() && !('a' == 'b'))", "step"),  # a comparison is unknown, whatever its sides
-    ("failure() cancelled()", "step unparsed"),  # trailing tokens do not parse
-    ("(!always())", None),                       # always() is true
-    ("(null && cancelled())", None),             # null is false
-    ("(cancelled() && false)", None),            # false is false
-    ("(cancelled() && !true)", None),            # !true is false
-    ("(cancelled() && !'x')", None),             # a non-empty string is true
-    ("(!(cancelled() || matrix))", None),        # true || unknown is true
-    ("(contains('cancelled()', needs.scope.outputs.code))", None),  # a status name in a string is no call
-    ("(!cancelled() && contains(needs.scope.outputs.code, 'it''s'))", None),  # '' escapes a quote
+X, Y = "needs.scope.outputs.code == 'true'", "matrix.cc == 'gcc'"
+STEPS = [  # (the `if:` as YAML loads it, the line it must produce or None)
+    ("ALWAYS()", "witness"),
+    ("cancelled()", "witness"),
+    ("!failure()", "witness"),
+    ("failure()", "witness"),
+    ("success() || failure()", "witness"),
+    (f"{X} || !cancelled()", "witness"),
+    (f"!({X} && !cancelled())", "witness"),
+    ("(!cancelled()) == false", "witness"),
+    (f"{X} || {Y} && !cancelled()", "witness"),
+    ("${{ !cancelled() }} ", "template"),
+    (f"(!cancelled() && {X}", "unparsed"),
+    ("!cancelled()", None),
+    (f"({X} && ((!cancelled()) && {Y}))", None),
+    (f"success() && {X}", None),
+    (f"${{{{ !cancelled() && {X} }}}}", None),
+    ("!cancelled() && failure()", None),
 ]
-a = s.index("\n  werror-audit:\n") + 1
-end = "        run: bash tools/werror_switch_check.sh\n"
-assert s.count(end, a) >= 1 and s.index(end, a) < s.index("\n  gate-selftests:\n"), "werror-audit's last step moved"
-k = s.index(end, a) + len(end)
-s = s[:k] + "".join(f"\n      - name: always plant {n}\n        if: {c}\n        run: \"true\"\n" for n, (c, _) in enumerate(EXTRA)) + s[k:]
-want += [("werror-audit", line, c) for c, line in EXTRA if line]
+steps = yaml.safe_load(s)["jobs"]["werror-audit"]["steps"]
+first, action = len(steps), next(st["uses"] for st in steps if "uses" in st)
+def step(n, c):   # a named script, an unnamed script, an unnamed action, in turn
+    body = [f"name: always plant {n}", 'run: "true"'] if n % 3 == 0 else ['run: "true"'] if n % 3 == 1 else [f"uses: {action}"]
+    return f"\n      - if: {json.dumps(c)}\n" + "".join(f"        {x}\n" for x in body)
+k = span("werror-audit")[1]   # werror-audit's steps: are its last key
+s = s[:k] + "".join(step(n, c) for n, (c, _) in enumerate(STEPS)) + s[k:]
 open(p, "w", encoding="utf-8").write(s)
-# A step plant's line names the step's index: find the one step whose `if:` holds the planted text.
-jobs = yaml.safe_load(s)["jobs"]
-for k, (job, line, text) in enumerate(want):
-    if line == "job": want[k] = f"{job} job"; continue
-    at = [i for i, st in enumerate(jobs[job].get("steps") or []) if isinstance(st, dict) and text in str(st.get("if", ""))]
-    assert len(at) == 1, f"plant site is not one step: {job} {text!r} {at}"
-    want[k] = f"{job} step {at[0]}" + line[len("step"):]
-open(sys.argv[2], "w", encoding="utf-8").write("".join(w + "\n" for w in sorted(want)))
+got = [st.get("if") for st in yaml.safe_load(s)["jobs"]["werror-audit"]["steps"][first:]]
+assert got == [c for c, _ in STEPS], f"plant site moved: the steps appended to werror-audit load as {got!r}"
+want = [f"{job} job {line}" for job, _, _, line in SITES if line]
+want += [f"werror-audit step {first + n} {line}" for n, (_, line) in enumerate(STEPS) if line]
+open(want_file, "w", encoding="utf-8").write("".join(w + "\n" for w in sorted(want)))
+lines = [line for *_, line in SITES] + [line for _, line in STEPS]
+job_lines = [line for *_, line in SITES]
+open(summary_file, "w", encoding="utf-8").write(
+    f"{len(lines) - lines.count(None)} planted `if:`s are each rejected as always with their own line "
+    f"({len(job_lines) - job_lines.count(None)} at job level): {lines.count('witness')} with no top-level !cancelled() or success(), "
+    f"{lines.count('template')} with text outside one template, {lines.count('unparsed')} that does not parse; "
+    f"{lines.count(None)} controls ({job_lines.count(None)} at job level) fail nothing")
 PY
     rc=0
     CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
-    sed -nE -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*`if:` can be true on a cancelled run.*/\1 \2/p' \
-        -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*`if:` does not parse .*/\1 \2 unparsed/p' "$out" \
+    sed -nE -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*no top-level `&&` operand is .*/\1 \2 witness/p' \
+        -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*has text outside one whole .*/\1 \2 template/p' \
+        -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*does not parse .*/\1 \2 unparsed/p' "$out" \
         | LC_ALL=C sort > "$tmp/got"
     if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" \
         || [ "$(grep -c '^FAIL ' "$out")" -ne "$(wc -l < "$tmp/want")" ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — the 31 planted status clauses were not each rejected as always, the two unparseable ones as not parsing, or a negative control failed"
+        echo "ci-tier: SELFTEST FAIL — the [always] plants were not each rejected with their own line of their kind, or a control failed"
         return 1
     fi
-    echo "ci-tier: SELFTEST OK — 31 planted clauses that can hold on a cancel are each rejected as always (always() at job and step level in three letter cases; Cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()); cancelled() beside a negated unknown, a doubly negated unknown, a negated cancelled() && unknown, a negated comparison, a string and a bare context; failure() || cancelled(), cancelled() || failure() and cancelled() && (failure() || matrix); !cancelled() && ... || always() unparenthesised, always() inside toJSON() inside contains(), and !cancelled() == false; and ten that pin strings, numbers, true/false/null, contexts, properties, nested ! and comparisons of known sides), and two unparseable clauses as not parsing; thirteen controls, among them !CANCELLED(), !(Cancelled()), ! cancelled ( ), failure() and failure() || !cancelled(), fail nothing"
+    echo "ci-tier: SELFTEST OK — $(cat "$tmp/summary")"
 }
 plant_pull_proof() {
     local tmp out rc
