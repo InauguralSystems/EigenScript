@@ -202,7 +202,11 @@ pristine_tree() {   # archive REF into $PRISTINE and build it, once
     (cd "$PRISTINE" && env -u MAKEFLAGS -u MFLAGS $TMO make) > "$log" 2>&1
     rc=$?
     if [ "$rc" -ne 0 ] || grep -q 'warning:' "$log"; then
-        echo "  the pristine build did not finish warning-free (rc=$rc):"; tail -20 "$log" | sed 's/^/    | /'
+        # Its diagnostics, not its last compile lines: the log goes with $WORK. The tail only
+        # when it has none (a timeout, or a failure that prints neither word).
+        echo "  the pristine build did not finish warning-free (rc=$rc):"
+        if grep -qE 'warning:|error:' "$log"; then grep -n -B2 -A3 -E 'warning:|error:' "$log" | head -60
+        else tail -20 "$log"; fi | sed 's/^/    | /'
         return 1
     fi
     PRISTINE_STATE=built
