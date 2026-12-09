@@ -878,23 +878,24 @@ missing PyYAML is exit 2, never a pass.
   --shard S`, after that job's one `select` step, which is the reviewed
   selection of shard S: above it, `steps.select.outputs.n` is null, so the run
   step is skipped and the job succeeds without its rows.
-  Every other step's `run:` script, in every job, is read as the shell reads
-  it, as far as finding its commands: backslash-newline continuations are
-  joined, quotes are removed, and the script is split at newlines, `;`, `&`,
-  `&&`, `||`, `|`, `(` and `)`, but not at those characters inside quotes.
-  - A command that has a word containing `selftests.sh` (assignment values and
-    `-c` strings included, so a path with a doubled slash and `cd tools && bash
-    selftests.sh` count) runs the driver, and is refused outside a worker's two
-    pinned steps.
-  - A command that has a word containing `precheck.sh`, or runs `make` or
-    `gmake` with a `precheck` target, runs precheck. It sets
-    `PRECHECK_SELFTESTS=0` in its own prefix and has no other
-    `PRECHECK_SELFTESTS` word: a `make` command-line variable overrides the
-    environment. Otherwise precheck runs every selected row, unsharded; only
-    the rows worker runs precheck.
-  - A script that names either and does not tokenize, or that quotes or escapes
-    an operator character (`';'`, `\;`), is refused as unreadable: the
-    tokenizer gives a quoted `;` the operator's token.
+  A step that names the driver or precheck, in any job, is one of the reviewed
+  steps: a worker's pinned `select` or run step, or the rows worker's
+  `Contributor precheck` step, pinned by a hash of the whole step
+  (`PRECHECK_PIN`). That step runs precheck with `PRECHECK_SELFTESTS=0`, so
+  precheck runs no self-test row; any edit to it is red until reviewed and
+  re-pinned, as the pull proof's script is (`[writer-actions]`).
+  - A step's text is every key and value but its `name:`. It names the driver
+    if it holds `selftests.sh`, and precheck if it holds `precheck.sh`, or
+    `make`, `gmake` or `$(MAKE)` and then `precheck` on one line, once
+    backslash-newlines are joined and every quote, `$` before a quote and
+    backslash is deleted.
+  - The shell is not read. Deleting only brings characters together, so a name
+    split by a continuation (`bash tools/self\<newline>tests.sh`), quotes
+    (`self$''t"es"ts.sh`) or an escape still counts, as does a doubled slash, a
+    name in a quoted string or a comment, and a name after `cd tools`. Where
+    the join goes further than bash (a comment, or an escaped backslash, at the
+    end of a line: bash continues neither), the next line's name is in the
+    joined line, so the step is refused either way.
 
   No `defaults:` can swap the shell of a worker or of the aggregator. The
   aggregator needs each worker, and its job-level `if:` is exactly one reviewed
@@ -904,9 +905,11 @@ missing PyYAML is exit 2, never a pass.
   the aggregator that reads a worker's result holds only `name`, `env:` values
   `${{ needs.<job>.result }}`, and `run:` lines `test "$VAR" = success || {
   echo "::error::TEXT"; exit 1; }`.
-  What the rule does not read, review holds:
-  - a name built from a variable or a substitution (`s=selftests; bash
-    tools/$s.sh`);
+  What the rule does not see, review holds:
+  - a name the step's own text does not spell: one an expansion builds (a
+    variable, `s=selftests; bash tools/$s.sh`; a substitution; a glob or brace
+    pattern, `tools/selftest?.sh`; an ANSI-C escape, `$'\x73elftests.sh'`), or
+    one another program assembles (`python3 -c` joining two strings);
   - a script file that a step runs and that itself runs the driver or precheck;
   - a row's own command run directly by another step, such as `bash
     tools/phase2_plants.sh --selftest` in the rows worker: its time is in no
@@ -930,12 +933,13 @@ missing PyYAML is exit 2, never a pass.
   - a shard no job runs, a third shard in `SHARD_NAMES` with no worker, and
     `|| true` on a worker's run step;
   - a run step above `select`, in each worker;
-  - a driver command outside the pinned steps: a `;` compound, a
-    backslash-newline continuation, a doubled slash in the driver's path,
-    `cd tools && bash selftests.sh`, and a script that does not tokenize;
-  - precheck without `PRECHECK_SELFTESTS=0`, with it set to 1, with the `0`
-    before a single `&`, with a second `PRECHECK_SELFTESTS` word on `make`, and
-    with a quoted `;` before that word;
+  - a step outside the reviewed ones that names the driver: in a `;`
+    compound, split by a backslash-newline continuation, by quotes, or by an
+    escape, and on the line after a comment that ends in a backslash; and one
+    that runs `make precheck`;
+  - an edit of the reviewed precheck step: `PRECHECK_SELFTESTS=0` dropped,
+    commented out before a continuation, and set on an `echo` that an escaped
+    backslash or a trailing comment ends;
   - an aggregator `if:` that reads a worker's result, or is
     `(!(!cancelled()))`;
   - an aggregator that passes a skipped worker, or tests only one.
@@ -1145,9 +1149,9 @@ Only a worker's run is judged: `--changed` on Actions, which is the step
 
 `tools/ci_tier_check.sh` checks the wiring (`[selftest-shards]`, above): each
 shard is run by exactly one `ci.yml` job, from one exact step with nothing
-appended, after that job's `select` step; no other command it reads runs the
-driver; and the aggregator needs that job, tests its result by name, and keeps
-its reviewed `if:`. `tools/selftests_selection_selftest.sh` checks that the
+appended, after that job's `select` step; no other step names the driver or
+precheck but the reviewed precheck step; and the aggregator needs that job,
+tests its result by name, and keeps its reviewed `if:`. `tools/selftests_selection_selftest.sh` checks that the
 shards' listings partition the unsharded listing, in a fixture and in this
 tree, and that a planted driver which drops a row from every shard, runs one in
 two, or names a default shard that is not in `SHARD_NAMES` turns red: the

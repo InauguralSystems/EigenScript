@@ -14,7 +14,7 @@ check() {
                   j && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ {n++} END {print n+0}' "$WF_DIR/ci.yml") \
     CT_GREP=$(grep -cvE '^(#|$)' "$REQ_FILE") CT_WF="$WF_DIR" CT_REQ="$REQ_FILE" \
     CT_SELFTESTS="${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}" python3 - <<'PY'
-import ast, hashlib, itertools, os, re, shlex, subprocess, sys, tempfile; from fnmatch import fnmatchcase
+import ast, hashlib, itertools, os, re, subprocess, sys, tempfile; from fnmatch import fnmatchcase
 def instrument(m): print(f"ci-tier: INSTRUMENT ERROR — {m}; nothing was checked"); sys.exit(2)
 try:
     import yaml
@@ -420,18 +420,18 @@ for jid, j in ci.items():
 #   - one job runs it, from a step that is exactly SHARD_RUN, after that job's one `select` step, which
 #     is the reviewed selection (SELECT_PIN) of that shard: above it, steps.select.outputs.n is null, so
 #     the run step is skipped and the job succeeds without its rows;
-#   - every other step's run script is read as the shell reads it, as far as commands() goes:
-#     backslash-newlines joined, quotes removed, and split at newlines, ;, &, &&, ||, |, ( and ). A
-#     command names the driver if a word of it (assignment values and -c strings included) contains
-#     selftests.sh, and is refused outside those two pinned steps. A command names precheck if a word
-#     contains precheck.sh or it runs make or gmake with a precheck target; it sets PRECHECK_SELFTESTS=0
-#     in its own prefix and holds no other PRECHECK_SELFTESTS word (a make command-line variable
-#     overrides the environment), else precheck runs every selected row, unsharded. A script that names
-#     either and does not tokenize, or quotes or escapes an operator character (shlex gives `';'` and
-#     `\;` the operator's token), is refused as unreadable. What is not read, review holds: a name built
-#     from a variable or a substitution, a script file that runs the driver or precheck, a row's own
-#     command run directly, the run step's environment (a BASH_ENV in the workflow's, the job's or its
-#     container's env:, or written to $GITHUB_ENV, and a $GITHUB_PATH entry: #2770), and another step's
+#   - a step that names the driver or precheck is a worker's pinned select or run step, or the reviewed
+#     precheck step (PRECHECK_PIN, which sets PRECHECK_SELFTESTS=0, so precheck runs no row). Its text
+#     (every key and value but name:) names the driver if it holds selftests.sh, and precheck if it holds
+#     precheck.sh or make (gmake, $(MAKE)) and then precheck on one line, once backslash-newlines are
+#     joined and every quote, `$` before a quote and backslash is deleted (named()). The shell is not
+#     read: deleting only brings characters together, so a name split by a continuation, quotes or an
+#     escape still counts, and so does one in a comment or a quoted string. What it does not see, review
+#     holds: a name the step's own text does not spell, which an expansion builds (a variable, a
+#     substitution, a glob or brace pattern, an ANSI-C escape) or another program assembles; a script
+#     file that runs the driver or precheck; a row's own command run directly; the run step's environment
+#     (a BASH_ENV, MAKEFLAGS or other shell, loader or path variable in the workflow's, the job's or its
+#     container's env:, or written to $GITHUB_ENV, and a $GITHUB_PATH entry: #2770); and another step's
 #     edit to the tree. No rule refuses a GITHUB_* name in an env::
 #     the runner sets GITHUB_ACTIONS=true for every process it starts, the docker client included,
 #     passes it into a container step as a bare `-e KEY`, and rewrites GITHUB_EVENT_NAME from the github
@@ -464,40 +464,19 @@ SHARD_RUN = {"if": "steps.select.outputs.n != '0'", "name": "Self-tests for chan
 AGGREGATOR_IF = ("(github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || "
                  "inputs.lanes == 'all' || inputs.lanes == 'linux'))")
 TEST_LINE = re.compile(r'test "\$(\w+)" = success \|\| \{ echo "::error::[^"$`\\]*\$\1\b[^"$`\\]*"; exit 1; \}')
-OPERATOR, REDIRECT = re.compile(r"[();<>|&\n]+"), re.compile(r"[<>]+&?|&>>?|>\|")
-MAKE_PRECHECK = re.compile(r"(?<![\w.-])g?make(?![\w.-]).*(?<![\w.-])precheck(?![\w.-])", re.S)
-RESERVED = {"!", "{", "}", "if", "then", "elif", "else", "do", "while", "until", "time"}
-def names_driver(t): return "selftests.sh" in t
-def names_precheck(t): return "precheck.sh" in t or MAKE_PRECHECK.search(t) is not None
-# A quoted or escaped operator character (`';'`, `\;`) comes out of shlex as the same token as the
-# operator, so a script that has one cannot be split as the shell splits it.
-QUOTED_OPERATOR = re.compile(r"(['\"])[();<>|&\n]+\1|\\[();<>|&]")
-def commands(script):
-    """A run script's commands, each a list of words, as far as the shell reads them; a string, why it
-    cannot be read, if it does not tokenize or quotes or escapes an operator character. A punctuation
-    token is a separator unless it is a redirection."""
-    s = re.sub(r"\$(?:\(MAKE\)|\{MAKE\}|MAKE\b)", "make", script.replace("\\\n", ""))
-    s = "\n".join(l for l in s.split("\n") if not l.lstrip().startswith("#"))
-    quoted = QUOTED_OPERATOR.search(s)
-    if quoted: return f"it quotes or escapes an operator character ({quoted.group(0)!r}), which its words cannot tell from an operator"
-    lex = shlex.shlex(s, posix=True, punctuation_chars="();<>|&\n")
-    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
-    try: tokens = list(lex)
-    except ValueError: return "it does not tokenize (an unclosed quote?)"
-    out = [[]]
-    for t in tokens:
-        if OPERATOR.fullmatch(t) and not REDIRECT.fullmatch(t): out.append([])
-        else: out[-1].append(t)
-    return [c for c in out if c]
-def prefix(words):
-    """The NAME=value words a command starts with, after any reserved word."""
-    words, env = list(words), {}
-    while words and words[0] in RESERVED: words.pop(0)
-    for w in words:
-        m = re.fullmatch(r"([A-Za-z_]\w*)=(.*)", w, re.S)
-        if not m: break
-        env[m.group(1)] = m.group(2)
-    return env
+# The rows worker's `Contributor precheck` step, reviewed: it runs precheck with PRECHECK_SELFTESTS=0, so
+# precheck runs no self-test row. A hash of the whole step (step_pin), as PULL_PIN is.
+PRECHECK_PIN = "a4ea9ff07c7b7ae2"
+NAMED = re.compile(r"^.*(?:selftests\.sh|precheck\.sh|(?<![\w.-])g?make(?![\w.-]).*(?<![\w.-])precheck(?![\w.-])).*$", re.M)
+def named(st):
+    """The first line of a step's text (every key and value but its name:) that names the driver or
+    precheck, or None. The text has its backslash-newlines joined and every quote, `$` before a quote and
+    backslash deleted. Deleting only brings characters together, so a name the shell reads through a
+    continuation, quotes or an escape still matches, and so does a name in a comment."""
+    t = "\n".join(strings({k: v for k, v in st.items() if k != "name"}))
+    t = re.sub(r"\$?['\"]|\\", "", t.replace("\\\n", ""))
+    m = NAMED.search(re.sub(r"\$(?:\(MAKE\)|\{MAKE\}|MAKE\b)", "make", t))
+    return m.group(0).strip() if m else None
 workers, gate, tested = {}, ci.get("gate-selftests") or {}, set()
 for shard in shard_names(os.environ["CT_SELFTESTS"]):
     want = dict(SHARD_RUN, run=SHARD_RUN["run"] % shard)
@@ -514,26 +493,13 @@ if len(set(workers.values())) != len(workers): V("selftest-shards", f"ci.yml: th
 for jid, j in ci.items():
     mine = [s for s, w in workers.items() if w == jid]
     for st in j.get("steps") or []:
-        if not isinstance(st, dict) or mine and (st == dict(SHARD_RUN, run=SHARD_RUN["run"] % mine[0]) or
-                                                 st.get("id") == "select" and select_pin(st) == (SELECT_PIN, mine[0])): continue
-        script = str(st.get("run", ""))
-        cmds = commands(script)
-        if isinstance(cmds, str):
-            if names_driver(script) or names_precheck(script):
-                V("selftest-shards", f"ci.yml:{jid} step {st.get('name', '?')!r}: its run script names the driver or precheck and "
-                                     f"cannot be read: {cmds}")
-            continue
-        for words in cmds:
-            text = " ".join(words)
-            if names_driver(text):
-                V("selftest-shards", f"ci.yml:{jid}: `{text}` runs the driver outside a worker's pinned select and run steps, "
-                                     "so it can run or list rows outside its one shard")
-            if names_precheck(text) and prefix(words).get("PRECHECK_SELFTESTS") != "0":
-                V("selftest-shards", f"ci.yml:{jid}: `{text}` runs precheck without PRECHECK_SELFTESTS=0 in its own prefix, "
-                                     "so precheck runs every selected row, outside any shard")
-            elif names_precheck(text) and sum("PRECHECK_SELFTESTS" in w for w in words) != 1:
-                V("selftest-shards", f"ci.yml:{jid}: `{text}` runs precheck with a second PRECHECK_SELFTESTS word, which can "
-                                     "override its prefix (a make command-line variable does), so precheck can run every selected row")
+        if not isinstance(st, dict) or step_pin(st) == PRECHECK_PIN or mine and (
+                st == dict(SHARD_RUN, run=SHARD_RUN["run"] % mine[0]) or
+                st.get("id") == "select" and select_pin(st) == (SELECT_PIN, mine[0])): continue
+        line = named(st)
+        if line: V("selftest-shards", f"ci.yml:{jid} step {st.get('name', '?')!r} names the driver or precheck (`{line}`) but is "
+                                      "not a worker's pinned select or run step or the reviewed precheck step (PRECHECK_PIN): "
+                                      "it could run rows outside their one shard; review it, then re-pin")
 if DOCS["ci.yml"].get("defaults") or any(ci.get(w, {}).get("defaults") for w in [*workers.values(), "gate-selftests"]):
     V("selftest-shards", "ci.yml: a defaults: block could change the shell a self-test worker or gate-selftests runs in")
 if gate.get("if") != AGGREGATOR_IF:
@@ -754,6 +720,7 @@ select = "      - name: Select self-tests for changed gates\n"
 test = '          test "$%s" = success || {'
 section = "        run: bash tools/section_plan.sh --skip-audit\n"   # a rows-worker step
 precheck = "PRECHECK_BASE=$base PRECHECK_SELFTESTS=0 bash tools/precheck.sh"
+ind = "\n" + (re.search(r"^( *)" + re.escape(precheck) + "$", s, re.M) or [None, ""])[1]   # its line's indent
 KEY = re.compile(r"^  [A-Za-z0-9_-]+:", re.M)
 def block_at(pos):
     """The block of the job whose key comes last before POS: from that key to the next two-space job key."""
@@ -786,23 +753,25 @@ PLANTS = [  # name, old, new, the FAIL text it must produce
      "gate-selftests: its job-level if: is not exactly the reviewed condition"),
     ("gate-if-not-not", *gate_if_plant(gate_if.replace("(!cancelled())", "(!(!cancelled()))", 1)),
      "gate-selftests: its job-level if: is not exactly the reviewed condition"),   # the same as cancelled()
-    ("compound-line", section, "        run: bash tools/selftests.sh --all; bash tools/selftests.sh --changed origin/main --list --shard rows\n",
-     "`bash tools/selftests.sh --all` runs the driver outside"),
-    ("continuation", section, "        run: |\n          bash tools/self\\\n          tests.sh --all --list\n",
-     "`bash tools/selftests.sh --all --list` runs the driver outside"),
-    ("respelled-path", section, "        run: bash tools//selftests.sh --all\n", "`bash tools//selftests.sh --all` runs the driver outside"),
-    ("tools-basename", section, "        run: cd tools && bash selftests.sh --all\n", "`bash selftests.sh --all` runs the driver outside"),
-    ("unreadable", section, "        run: bash tools/selftests.sh --all 'x\n", "names the driver or precheck and cannot be read: it does not tokenize"),
-    ("quoted-operator", section, "        run: PRECHECK_SELFTESTS=0 make precheck ';' PRECHECK_SELFTESTS=1\n",
-     "names the driver or precheck and cannot be read: it quotes or escapes an operator character"),
-    ("precheck-selftests-dropped", precheck, "PRECHECK_BASE=$base bash tools/precheck.sh",
-     "`PRECHECK_BASE=$base bash tools/precheck.sh` runs precheck without PRECHECK_SELFTESTS=0"),
-    ("precheck-selftests-on", precheck, "PRECHECK_BASE=$base PRECHECK_SELFTESTS=1 bash tools/precheck.sh",
-     "`PRECHECK_BASE=$base PRECHECK_SELFTESTS=1 bash tools/precheck.sh` runs precheck without PRECHECK_SELFTESTS=0"),
-    ("single-ampersand", precheck, "PRECHECK_SELFTESTS=0 true & PRECHECK_BASE=${base} bash tools/precheck.sh",
-     "`PRECHECK_BASE=${base} bash tools/precheck.sh` runs precheck without PRECHECK_SELFTESTS=0"),
-    ("make-override", precheck, "PRECHECK_SELFTESTS=0 make precheck PRECHECK_SELFTESTS=1",
-     "`PRECHECK_SELFTESTS=0 make precheck PRECHECK_SELFTESTS=1` runs precheck with a second PRECHECK_SELFTESTS word"),
+    # A step that names the driver or precheck and is not a reviewed one; the FAIL quotes the line that names it.
+    ("driver-compound", section, "        run: bash tools/selftests.sh --all; bash tools/selftests.sh --changed origin/main --list --shard rows\n",
+     "(`bash tools/selftests.sh --all; bash tools/selftests.sh --changed origin/main --list --shard rows`)"),
+    ("driver-continuation", section, "        run: |\n          bash tools/self\\\n          tests.sh --all --list\n",
+     "(`bash tools/selftests.sh --all --list`)"),
+    ("driver-quotes", section, "        run: bash tools/self$''t\"es\"ts.sh --list --all\n", "(`bash tools/selftests.sh --list --all`)"),
+    ("driver-escape", section, "        run: cd tools && bash self\\tests.sh --all\n", "(`cd tools && bash selftests.sh --all`)"),
+    ("driver-comment", section, "        run: |\n          # section accounting first \\\n          bash tools/selftests.sh --all\n",
+     "(`# section accounting first bash tools/selftests.sh --all`)"),
+    ("make-precheck", section, "        run: PRECHECK_SELFTESTS=0 make precheck PRECHECK_SELFTESTS=1\n",
+     "(`PRECHECK_SELFTESTS=0 make precheck PRECHECK_SELFTESTS=1`)"),
+    # An edit of the reviewed precheck step: each no longer hashes to PRECHECK_PIN.
+    ("precheck-selftests-dropped", precheck, "PRECHECK_BASE=$base bash tools/precheck.sh", "(`PRECHECK_BASE=$base bash tools/precheck.sh`)"),
+    ("precheck-comment", precheck, f"# PRECHECK_SELFTESTS=0 \\{ind}PRECHECK_BASE=$base bash tools/precheck.sh",
+     "(`# PRECHECK_SELFTESTS=0 PRECHECK_BASE=$base bash tools/precheck.sh`)"),
+    ("precheck-escaped-backslash", precheck, f"PRECHECK_SELFTESTS=0 echo precheck next \\\\{ind}PRECHECK_BASE=$base bash tools/precheck.sh",
+     "(`PRECHECK_SELFTESTS=0 echo precheck next PRECHECK_BASE=$base bash tools/precheck.sh`)"),
+    ("precheck-trailing-comment", precheck, f"PRECHECK_SELFTESTS=0 echo precheck next # then precheck \\{ind}PRECHECK_BASE=$base bash tools/precheck.sh",
+     "(`PRECHECK_SELFTESTS=0 echo precheck next # then precheck PRECHECK_BASE=$base bash tools/precheck.sh`)"),
     ("plants-run-above-select", *run_above_select("plants"), "shard plants's run step does not follow one `select` step"),
     ("rows-run-above-select", *run_above_select("rows"), "shard rows's run step does not follow one `select` step"),
 ]
