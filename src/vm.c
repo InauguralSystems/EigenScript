@@ -2818,25 +2818,6 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
-/* #2600: the one "index must be an integer" refusal for every subscript read
- * and store (interpreter, JIT helpers, immediate and boxed index). A finite
- * non-integer keeps its %g text; a non-finite index is named by the
- * language's number->text rule (eigs_num_text: nan, inf, -inf). The boxed
- * paths used to format eigs_float_arg(idx), which raises its own
- * finite-number error and returns 0 for a non-finite value: they said "got 0"
- * (or, under sandbox_run's first-error latch, "index: expected a finite
- * number"). Only a float reaches here: an int index never fails the test. */
-__attribute__((noinline, cold))
-static void raise_index_not_int(int line, double d) {
-    if (isfinite(d)) {
-        rt_error(EK_VALUE, line, "index must be an integer, got %g", d);
-        return;
-    }
-    char text[32];
-    eigs_num_text(text, sizeof(text), d);
-    rt_error(EK_VALUE, line, "index must be an integer, got %s", text);
-}
-
 /* A buffer cell takes a finite number; a refused store leaves it (#2528). */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
     if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;

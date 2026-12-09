@@ -2260,6 +2260,9 @@ char* value_to_string(Value *v);
  * with a different precision cannot reappear. Needs 32 bytes. */
 void eigs_num_text(char *buf, size_t nbuf, double n);
 void eigs_int_text(char *buf, size_t nbuf, int64_t i);   /* #1758 R1.2a: exact digits */
+/* #2600: "index must be an integer, got X" (value), X spelled by
+ * eigs_num_text when the index is not finite. Defined in eigenscript.c. */
+void raise_index_not_int(int line, double d) __attribute__((cold));
 void eigs_json_escape_string(strbuf *out, const char *s);
 /* #880: decode a JSON string body (s[*pos] = first byte after the opening
  * quote) into `out`, leaving *pos past the closing quote. Returns whether

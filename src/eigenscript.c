@@ -4296,6 +4296,26 @@ void eigs_num_text(char *buf, size_t nbuf, double n) {
     snprintf(buf, nbuf, "%s", text);
 }
 
+/* #2600: the one "index must be an integer" refusal for every subscript read
+ * and store (interpreter, JIT helpers, immediate and boxed index). A finite
+ * non-integer keeps its %g text; a non-finite index is named by the
+ * language's number->text rule (eigs_num_text: nan, inf, -inf). The boxed
+ * paths used to format eigs_float_arg(idx), which raises its own
+ * finite-number error and returns 0 for a non-finite value: they said "got 0"
+ * (or, under sandbox_run's first-error latch, "index: expected a finite
+ * number"). Only a float reaches here: an int index never fails the test.
+ * Defined here rather than in vm.c, beside eigs_num_text (#2686). */
+__attribute__((noinline, cold))
+void raise_index_not_int(int line, double d) {
+    if (isfinite(d)) {
+        rt_error(EK_VALUE, line, "index must be an integer, got %g", d);
+        return;
+    }
+    char text[32];
+    eigs_num_text(text, sizeof(text), d);
+    rt_error(EK_VALUE, line, "index must be an integer, got %s", text);
+}
+
 char* value_to_string(Value *v) {
     if (!v) return xstrdup("null");
     if (g_vts_depth > 64) return xstrdup("[...]");
