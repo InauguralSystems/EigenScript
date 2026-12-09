@@ -873,11 +873,11 @@ missing PyYAML is exit 2, never a pass.
 - `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
   The shards are read from `SHARD_NAMES` in `tools/selftests.sh`. Each is run
   by exactly one job, from a step that is exactly `if:
-  steps.select.outputs.n != '0'`, `name: Self-tests for changed gates` and
+  steps.select.outputs.n != '0'`, `name: Self-tests for changed gates` and <!-- {% raw %} -->
   `run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}'
-  --shard S`, after that job's one `select` step, which is the reviewed
-  selection of shard S: above it, `steps.select.outputs.n` is null, so the run
-  step is skipped and the job succeeds without its rows.
+  --shard S`<!-- {% endraw %} -->, after that job's one `select` step, which is the
+  reviewed selection of shard S: above it, `steps.select.outputs.n` is null, so
+  the run step is skipped and the job succeeds without its rows.
   A step that names the driver or precheck, in any job, is one of the reviewed
   steps: a worker's pinned `select` or run step, or the rows worker's
   `Contributor precheck` step, pinned by a hash of the whole step
@@ -903,8 +903,9 @@ missing PyYAML is exit 2, never a pass.
   string, as a worker's run step is: any other condition, a test of a worker's
   result or `(!(!cancelled()))` alike, could skip the aggregator, and a skipped
   required check is a success. A new shard leaves that `if:` as it is. A step of
-  the aggregator that reads a worker's result holds only `name`, `env:` values
-  `${{ needs.<job>.result }}`, and `run:` lines `test "$VAR" = success || {
+  the aggregator that reads a worker's result holds only `name`, `env:` values <!-- {% raw %} -->
+  `${{ needs.<job>.result }}`<!-- {% endraw %} -->, and `run:` lines
+  `test "$VAR" = success || {
   echo "::error::TEXT"; exit 1; }`.
   What the rule does not see, review holds:
   - a name the step's own text does not spell: one an expansion builds (a
@@ -1282,8 +1283,9 @@ What to do:
      comment on the plant row (`# The plant row (tools/phase2_plants.sh)
      only: …`) reworded for the moved row;
    - in the same file, add JOB to the `needs:` of `gate-selftests`, and to its
-     `Require self-test worker success` step an `env:` line `VAR: ${{
-     needs.JOB.result }}` and a `run:` line `test "$VAR" = success || { echo
+     `Require self-test worker success` step an `env:` line <!-- {% raw %} -->
+     `VAR: ${{ needs.JOB.result }}`<!-- {% endraw %} --> and a `run:` line
+     `test "$VAR" = success || { echo
      "::error::<the worker's name>: result $VAR, not success"; exit 1; }`, with
      a VAR of its own;
    - in `docs/INSTRUMENTS.md`, copy the row whose device is the `ci.yml` job
