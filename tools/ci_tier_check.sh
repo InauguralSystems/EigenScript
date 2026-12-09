@@ -432,7 +432,8 @@ for jid, j in ci.items():
 #   - no defaults: can swap the shell a worker or gate-selftests runs in.
 #   The required gate-selftests needs each worker. Its job-level if: reads no needs.* and calls no
 #   status function but AGGREGATOR_STATUS: a test of a worker's result there could skip the aggregator,
-#   and a skipped required check is a success. A step of it that reads a worker's result holds only
+#   and a skipped required check is a success. Both scans ignore letter case, as the runner's name and
+#   function lookups do, and skip quoted strings, which call nothing. A step of it that reads a worker's result holds only
 #   name, env bound to `${{ needs.<job>.result }}`, and run lines
 #   `test "$VAR" = success || { echo "::error::TEXT"; exit 1; }`. Its other steps (spec Lean's) are not
 #   held here.
@@ -465,7 +466,7 @@ SHARD_RUN = {"if": "steps.select.outputs.n != '0'", "name": "Self-tests for chan
 AGGREGATOR_STATUS = "!cancelled()"
 TEST_LINE = re.compile(r'test "\$(\w+)" = success \|\| \{ echo "::error::[^"$`\\]*\$\1\b[^"$`\\]*"; exit 1; \}')
 SEGMENT = re.compile(r"\n|;|&&|\|\||\|")
-STATUS_CALL = re.compile(r"!?\s*\b(?:always|success|failure|cancelled)\s*\(\s*\)")
+STATUS_CALL = re.compile(r"!?\s*\b(?:always|success|failure|cancelled)\s*\(\s*\)", re.I)
 workers, gate, tested = {}, ci.get("gate-selftests") or {}, set()
 for shard in shard_names(os.environ["CT_SELFTESTS"]):
     want = dict(SHARD_RUN, run=SHARD_RUN["run"] % shard)
@@ -493,11 +494,11 @@ for jid, j in ci.items():
                                      "so precheck runs every selected row, outside any shard")
 if DOCS["ci.yml"].get("defaults") or any(ci.get(w, {}).get("defaults") for w in [*workers.values(), "gate-selftests"]):
     V("selftest-shards", "ci.yml: a defaults: block could change the shell a self-test worker or gate-selftests runs in")
-gate_if = cond(gate.get("if", ""))
-if re.search(r"\bneeds\b", gate_if):
+gate_if = re.sub(r"'(?:[^']|'')*'", "''", cond(gate.get("if", "")))   # a quoted string reads and calls nothing
+if re.search(r"\bneeds\b", gate_if, re.I):
     V("selftest-shards", "ci.yml:gate-selftests: its job-level if: reads needs: it could skip the required check when a worker "
                          "did not succeed, and a skipped required check is a success")
-calls = [re.sub(r"\s+", "", m.group(0)) for m in STATUS_CALL.finditer(gate_if)]
+calls = [re.sub(r"\s+", "", m.group(0)).lower() for m in STATUS_CALL.finditer(gate_if)]
 if calls != [AGGREGATOR_STATUS]:
     V("selftest-shards", f"ci.yml:gate-selftests: its job-level if: calls {calls}, not {AGGREGATOR_STATUS} alone: any other status "
                          "function skips the required check for some worker result, and a skipped required check is a success")
@@ -727,10 +728,12 @@ PLANTS = [  # name, old, new, the FAIL text it must produce
     ("failed-passes", s[s.find(test % "ROWS"):s.find("\n", s.find(test % "ROWS")) + 1], "",
      "has no step that tests shard rows's worker 'gate-selftests-rows' succeeded"),
     ("gate-if-needs", gate_if, gate_if.replace("(github.event_name != 'workflow_dispatch'",
-     "needs.gate-selftests-plants.result != 'failure' && (github.event_name != 'workflow_dispatch'", 1),
-     "gate-selftests: its job-level if: reads needs"),
+     "NEEDS.gate-selftests-plants.result != 'failure' && (github.event_name != 'workflow_dispatch'", 1),
+     "gate-selftests: its job-level if: reads needs"),   # the runner reads names in any letter case
     ("gate-if-success", gate_if, gate_if.replace("(github.event_name != 'workflow_dispatch'",
-     "success() && (github.event_name != 'workflow_dispatch'", 1), "gate-selftests: its job-level if: calls"),
+     "Success() && (github.event_name != 'workflow_dispatch'", 1), "gate-selftests: its job-level if: calls"),
+    ("gate-if-string", gate_if, gate_if.replace("(!cancelled())", "('!cancelled()' != '')", 1),
+     "gate-selftests: its job-level if: calls []"),   # a string calls nothing
     ("compound-line", "        run: bash tools/section_plan.sh --skip-audit\n",
      "        run: bash tools/selftests.sh --all; bash tools/selftests.sh --changed origin/main --list --shard rows\n",
      "`bash tools/selftests.sh --all` runs or lists rows outside its one shard"),
