@@ -2150,6 +2150,37 @@ jobs:
 
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: Diagnostic for #2686 (scratch branch only) — Ir per function and per line, base vs this commit
+        continue-on-error: true
+        run: |
+          set -u
+          gcc --version | head -1; objdump --version | head -1; valgrind --version
+          base=$(git merge-base origin/main HEAD)
+          echo "diag base: $base  cand: $(git rev-parse HEAD)"
+          git worktree add /tmp/base-g "$base" >/dev/null
+          git worktree add /tmp/cand-g HEAD >/dev/null
+          for s in base cand; do
+            CC="gcc -g -fopt-info-inline-optimized" /tmp/$s-g/build.sh > /tmp/build_$s.out 2> /tmp/inl_$s.txt \
+              || { echo "-g build $s failed"; tail -50 /tmp/inl_$s.txt; exit 1; }
+          done
+          strip_eigs() { compgen -e | grep '^EIGS_' | sed 's/^/-u /' || true; }
+          for spec in "bench/observed_loop.eigs off" "bench/observed_loop.eigs jit" "bench/scalar_loop.eigs off"; do
+            set -- $spec; w=$1; t=$2; tag=$(basename "$w" .eigs)_$t
+            f="$PWD/bench/../$w"
+            tenv=; if [ "$t" = off ]; then tenv=EIGS_JIT_OFF=1; fi
+            echo "#### $w tier=$t"
+            for bin in "$PWD/src/eigenscript" /tmp/main-ref/src/eigenscript; do
+              env $(strip_eigs) $tenv valgrind --tool=cachegrind --cachegrind-out-file=/dev/null "$bin" "$f" 2>&1 | grep -E 'I *refs' | sed "s|^|gate binary $bin: |"
+            done
+            for s in base cand; do
+              env $(strip_eigs) $tenv valgrind --tool=cachegrind --cachegrind-out-file=/tmp/cg_${s}_$tag.out /tmp/$s-g/src/eigenscript "$f" > /tmp/cg_${s}_$tag.log 2>&1
+              grep -E 'I *refs' /tmp/cg_${s}_$tag.log | sed "s|^|-g binary $s: |"
+            done
+            python3 tools/diag_2686.py /tmp/cg_base_$tag.out /tmp/cg_cand_$tag.out /tmp/base-g /tmp/cand-g \
+              /tmp/base-g/src/eigenscript /tmp/cand-g/src/eigenscript /tmp/inl_base.txt /tmp/inl_cand.txt
+          done
+
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: Regression gate — Ir of this commit vs its baseline
         run: EIGENSCRIPT="$PWD/src/eigenscript" bash bench/check_regression.sh --vs /tmp/main-ref/src/eigenscript /tmp/number-model-ref/src/eigenscript
 
