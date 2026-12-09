@@ -4,6 +4,64 @@
 # acquire different answers. Builds install their link-time dependencies first.
 set -euo pipefail
 
+# GNU timeout for Intel macOS (#2778). Homebrew ships no Intel macOS bottles
+# (Tier 3; coreutils 9.12_1 has arm64 and Linux bottles only), and
+# --force-bottle refuses rather than compile coreutils and openssl@4 from
+# source. So on Intel this builds coreutils from the GNU release and keeps
+# only timeout. The pin is the sha256 that both the GNU detached signature
+# (gpgv against gnu-keyring.gpg, key 6C37DC12121A5006BC1DB804DF6FD971306037D9)
+# and Homebrew's formula give for this tarball; a version bump re-checks both.
+COREUTILS_VERSION=9.12
+COREUTILS_SHA256=a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210
+
+# Sets timeout_dir to a directory holding the built timeout. No code from the
+# tarball runs until its sha256 matches the pin.
+build_gnu_timeout() {
+    local root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gnu-timeout"
+    local name="coreutils-$COREUTILS_VERSION"
+    local tarball="$root/$name.tar.xz" url got rc
+    rm -rf "$root"
+    mkdir -p "$root/bin"
+    for url in "https://ftp.gnu.org/gnu/coreutils/$name.tar.xz" \
+               "https://ftpmirror.gnu.org/coreutils/$name.tar.xz"; do
+        # A connection that stalls after it opens must fail, so that the
+        # retries and the second URL get their turn.
+        if curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1024 --speed-time 30 \
+                -o "$tarball" "$url"; then break; fi
+        rm -f "$tarball"
+    done
+    if [ ! -f "$tarball" ]; then
+        echo "$name: download failed from both GNU URLs" >&2
+        exit 1
+    fi
+    got=$(shasum -a 256 "$tarball" | cut -d' ' -f1) || got=
+    if [ "$got" != "$COREUTILS_SHA256" ]; then
+        echo "$name: sha256 '$got' is not the pinned $COREUTILS_SHA256; refusing to build it" >&2
+        exit 1
+    fi
+    echo "$name: sha256 $got matches the pin"
+    tar -xf "$tarball" -C "$root"
+    # The runner's bash is 3.2, where errexit does not stop the script when a
+    # ( ... ) subshell fails, so the failure is checked here.
+    if ! (cd "$root/$name" \
+        && ./configure --quiet --disable-dependency-tracking --disable-nls \
+               --without-openssl --without-libgmp --without-selinux \
+        && make -s -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"); then
+        echo "$name: configure or make failed" >&2
+        exit 1
+    fi
+    cp "$root/$name/src/timeout" "$root/bin/timeout"
+    # The built binary must enforce a limit, not only start: an expired limit
+    # exits 124.
+    "$root/bin/timeout" 10 true
+    if "$root/bin/timeout" 1 sleep 5; then rc=0; else rc=$?; fi
+    if [ "$rc" -ne 124 ]; then
+        echo "$name: the built timeout exited $rc on an expired limit, want 124" >&2
+        exit 1
+    fi
+    timeout_dir="$root/bin"
+}
+
 case "${1:-}" in
     linux)
         # time: GNU time, which suite section [70d] (#827 peak-RSS gate) needs.
@@ -25,12 +83,17 @@ case "${1:-}" in
         # coreutils supplies timeout (or gtimeout), required by the gfx example
         # and sanitizer controls. Removing this provision makes the release
         # dry-run fail on macOS rather than deferring discovery to a tag cut.
+        # Intel has no bottle, so it builds timeout itself (above, #2778).
+        timeout_dir=
         if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1; then
-            brew install --force-bottle coreutils
+            case "$runner" in
+                macos-15-intel) build_gnu_timeout ;;
+                *) brew install --force-bottle coreutils ;;
+            esac
         fi
         brewbin="$(brew --prefix "$formula")/bin"
         test -x "$brewbin/clang"
-        echo "PATH=$brewbin:$PATH" >> "$GITHUB_ENV"
+        echo "PATH=${timeout_dir:+$timeout_dir:}$brewbin:$PATH" >> "$GITHUB_ENV"
         echo "EIGS_ASAN_GFX_CC=clang" >> "$GITHUB_ENV"
         ;;
     *) echo "usage: $0 linux | macos <macos-latest|macos-15-intel>" >&2; exit 2 ;;
