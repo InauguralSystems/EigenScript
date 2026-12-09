@@ -7,6 +7,7 @@ test_audio.eigs SDL_AUDIODRIVER=dummy
 test_gfx_text.eigs SDL_VIDEODRIVER=dummy
 test_gfx_argtypes.eigs SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 test_ui_containment_gfx.eigs SDL_VIDEODRIVER=dummy
+test_drums_demo_fit_gfx.eigs SDL_VIDEODRIVER=dummy
 test_phase2_gfx_q7.eigs SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 
 # R2.2: this successful line-cache regression deliberately catches strict
