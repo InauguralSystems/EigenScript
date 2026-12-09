@@ -876,14 +876,17 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
   exactly `!cancelled()` or `success()` (#2713). Either operand is false on
   every cancelled run, so the whole condition is; an `if:` that names no status
   function gets GitHub's implicit `success() &&`, which a cancel also makes
-  false. Parentheses do not matter, and only the top-level `&&` is split. So
-  `always()`, `cancelled()`, `!failure()`, `failure()` on its own,
-  `success() || failure()`, `x || !cancelled()` and `!(x && !cancelled())` are
-  red, and `!cancelled() && failure()` passes: a job that must run after a
-  failure writes that. An `if:` with text outside one whole `${{ }}` (a block
-  scalar's trailing newline, a space inside quotes, a second template) is red,
-  because GitHub then evaluates a `format()` string, which is true; so is an
-  `if:` that does not parse. `!cancelled()` still runs after a failed or
+  false. A parenthesised operand counts as what it contains (parentheses add
+  no node), and only the top-level `&&` is split, so `(x || y) && !cancelled()`
+  passes and `x || y && !cancelled()` is red. `always()`, `cancelled()`,
+  `!failure()`, `failure()` on its own, `success() || failure()`,
+  `x || !cancelled()` and `!(x && !cancelled())` are red too, and
+  `!cancelled() && failure()` passes: a job that must run after a failure
+  writes that. An `if:` that names a status function and has text outside one
+  whole `${{ }}` (a block scalar's trailing newline, a space inside quotes, a
+  second template) is red, because GitHub then evaluates a `format()` string,
+  which is true; so is one that names a status function and does not parse.
+  `!cancelled()` still runs after a failed or
   skipped dependency, which is what an aggregator or a report step needs, and
   it stops on a cancel. `always()` survives the cancel too: a superseded PR
   run's 90-minute self-test job kept running and held the concurrency group

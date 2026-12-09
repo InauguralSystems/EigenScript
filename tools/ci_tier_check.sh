@@ -217,11 +217,11 @@ for jid, j in ci.items():
 #   skipped: GitHub prefixes it with `success() &&`, which a cancel makes false.
 #   The text match is deliberately blind to position: it over-approximates the
 #   runner's own test, and a status name inside a string costs only a false red.
-#   Text outside one whole `${{ }}` (a block scalar's trailing newline, a space
-#   inside quotes, a second template) makes the runner build a format() string,
-#   which is true, so it fails; so does an `if:` that does not parse here. A job
-#   or step that must outlive a cancel needs an exception here, with its
-#   reason; none does today.
+#   In an `if:` that names one, text outside one whole `${{ }}` (a block
+#   scalar's trailing newline, a space inside quotes, a second template) makes
+#   the runner build a format() string, which is true, so it fails; so does
+#   such an `if:` that does not parse here. A job or step that must outlive a
+#   cancel needs an exception here, with its reason; none does today.
 STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
 EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
 WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
@@ -679,9 +679,9 @@ plant_always_selftests() {
     # always(), must fail, and the tsan aggregator's !cancelled() spelled
     # !CANCELLED() must fail nothing (it must still cover tsan-core). The other
     # plants are steps appended to werror-audit, each with its own `if:`; some
-    # are unnamed and one uses an action instead of a script. Each plant that
-    # must fail has to produce exactly its own [always] line, of its kind, and
-    # the planted copy no other FAIL line.
+    # are unnamed and every third uses an action instead of a script. Each
+    # plant that must fail has to produce exactly its own [always] line, of its
+    # kind, and the planted copy no other FAIL line.
     python3 - "$tmp/workflows/ci.yml" "$tmp/want" "$tmp/summary" <<'PY' || { echo "ci-tier: SELFTEST FAIL — an [always] plant site moved (see the error above); re-anchor the plant in plant_always_selftests"; return 1; }
 import json, re, sys, yaml
 p, want_file, summary_file = sys.argv[1:]
