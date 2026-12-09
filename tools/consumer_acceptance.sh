@@ -796,8 +796,9 @@ selftest() {
   printf 'no_command\n' > "$st_eco/.ca_expected"
   st_rc=0; st_run || st_rc=$?
   st_check b missing-command 'row|no_command|v0.43.0|UNRUNNABLE' "$st_record"
-  # (b1) EigenLua is private and has no extractable runCmd, so its complete
-  # release command must remain in the explicit inventory.
+  # (b1) A checkout whose CI carries no extractable runCmd falls back to the
+  # declared EigenLua command, which must stay complete (tests and grader).
+  # EigenLua is public (#2602); its real CI has a runCmd, which comes first.
   st_reset; st_consumer EigenLua
   st_rc=0; CA_ECO="$st_eco" bash "$HERE/tools/consumer_acceptance.sh" plan --cmd EigenLua > "$st_out" 2>&1 || st_rc=$?
   if [ "$st_rc" -eq 0 ] && [ "$(cat "$st_out")" = 'bash tests/run.sh && bash tools/grade.sh' ]; then
@@ -873,7 +874,7 @@ YAML
     echo 'plant d1 check=declared-row-budget GREEN EigenLua=7800 default=1'
   else echo 'plant d1 check=declared-row-budget SILENT'; st_bad=1; fi
   # Do not wait for the real allowance to prove its edge: execute row() with a
-  # private self-test declaration while retaining the same selection path.
+  # self-test-only declaration while retaining the same selection path.
   st_reset; st_consumer EigenLua 'sleep 8; eigenscript late.eigs'
   printf '1\n' > "$st_eco/EigenLua/.ca_budget"
   printf 'EigenLua\n' > "$st_eco/.ca_expected"

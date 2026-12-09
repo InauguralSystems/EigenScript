@@ -79,9 +79,9 @@ def ev(expr, ctx):
         pos = m.end(); lit, op, fn, name = m.groups()
         if lit is not None: py.append(repr(lit[1:-1]))
         elif op: py.append({"&&": " and ", "||": " or ", "!": " not "}.get(op, op))
-        elif fn:
-            if fn not in ("always()", "success()"): raise ValueError(f"unsupported function {fn}")
-            py.append("True")
+        elif fn:   # a run that is not cancelled: ci.yml's status guard is !cancelled() (#2713)
+            if fn not in ("always()", "success()", "cancelled()"): raise ValueError(f"unsupported function {fn}")
+            py.append("False" if fn == "cancelled()" else "True")
         elif name in ("true", "false", "null"): py.append({"true": "True", "false": "False", "null": "None"}[name])
         else:
             if name not in ctx: raise ValueError(f"unknown context {name}")

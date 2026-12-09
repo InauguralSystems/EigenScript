@@ -1,1 +1,1 @@
-- Release consumer acceptance now requires EigenLua's tests and grader instead of leaving the private consumer unchecked (#1658).
+- Release consumer acceptance now requires EigenLua's tests and grader instead of leaving that consumer unchecked (#1658).

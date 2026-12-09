@@ -29,7 +29,7 @@
 #               what the PR changed; the only conditions left gate the Pages
 #               steps to non-PR events. It leaves a RECEIPT (`built=true`)
 #               only after web/build.sh exited 0 and produced its outputs.
-#   playground  the aggregator, `if: always()`, with the stable check name
+#   playground  the aggregator, `if: (!cancelled())`, with the stable check name
 #               `playground (real emcc wasm32 build)`. Success only when the
 #               worker succeeded AND left the receipt. It still earns its
 #               place with no scope to combine: a SKIPPED job reads as passing
@@ -150,13 +150,14 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
 
   # The stable, requirable check. Same shape as ci.yml's `extensions` and
-  # `asan + ubsan (full suite)` aggregators: `if: always()` so it reports even
+  # `asan + ubsan (full suite)` aggregators: `!cancelled()` so it reports even
   # when the worker failed, and a failed/cancelled/skipped worker, or one with
-  # no receipt, is never success.
+  # no receipt, is never success. Not always(): that also outlives a cancel of
+  # the whole run, which a superseded PR head needs to stop (#2713).
   playground:
     name: playground (real emcc wasm32 build)
     needs: [build]
-    if: always()
+    if: (!cancelled())
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

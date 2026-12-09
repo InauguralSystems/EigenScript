@@ -55,10 +55,13 @@ env:
 # merge-queue runs, main's included. GitHub compares group names
 # case-insensitively, so refs differing only in case share one. A dispatch is
 # never cancelled in progress: a newer dispatch on the same ref waits, and a
-# third replaces the waiting one before it starts any job. So no cancelled
-# dispatch leaves its `if: always()` aggregators failing under required names.
-# Nothing else stops a running dispatch either, a later push to its branch
-# included: cancel it with `gh run cancel <run-id>`.
+# third replaces the waiting one before it starts any job. Nothing else stops
+# a running dispatch either, a later push to its branch included: cancel it
+# with `gh run cancel <run-id>`.
+# Status conditions here are `!cancelled()`, never `always()` (#2713): an
+# aggregator or a report step still runs after a failed dependency, and a
+# cancel stops it. `always()` kept a superseded PR run's 90-minute self-test
+# job alive, holding this group so the new head's run waited behind it.
 concurrency:
   group: ci-${{ github.event_name == 'push' && format('main-push-{0}', github.sha) || github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -287,7 +290,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: all
     needs: [scope, release-dry-run-worker]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -400,7 +403,7 @@ jobs:
           key: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean/lean-toolchain') }}-${{ hashFiles('spec/lean/lake-manifest.json') }}-${{ github.sha }}
           restore-keys: lake-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean/lean-toolchain') }}-${{ hashFiles('spec/lean/lake-manifest.json') }}
       - name: Validate pre-build infrastructure
-        if: always() && needs.scope.outputs.spec == 'true'
+        if: (!cancelled()) && needs.scope.outputs.spec == 'true'
         id: prebuild
         env:
           TOOLCHAIN_READY: ${{ steps.toolchain.outputs.ready }}
@@ -420,7 +423,7 @@ jobs:
           fi
           echo 'infrastructure-failure=false' >> "$GITHUB_OUTPUT"
       - name: Report pre-build infrastructure failure
-        if: always() && needs.scope.outputs.spec == 'true' && steps.prebuild.outputs.infrastructure-failure == 'true'
+        if: (!cancelled()) && needs.scope.outputs.spec == 'true' && steps.prebuild.outputs.infrastructure-failure == 'true'
         run: |
           echo '::error::INFRASTRUCTURE failure: Lean pre-build setup failed; the specification did not run'
           exit 1
@@ -537,6 +540,37 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # #2385: container jobs that started seconds after the push lost a race
+      # with the registry ("failed to resolve reference", then the in-toto
+      # attestation blob "not found") and failed in Initialize containers,
+      # whose own pull gives up after about 20 s. This job pushed the image
+      # and is the one place that knows its digest, so it proves the image
+      # pulls (by digest, then by the tag the consumers use) before any of
+      # them starts. Bounded: 8 attempts, about 2 minutes of waiting. A fork
+      # PR pushes nothing and its jobs run in ci-main, so it skips this.
+      # tools/ci_tier_check.sh pins this script ([writer-actions]).
+      - name: Prove the pushed image pulls by digest
+        if: github.event.pull_request.head.repo.fork != true
+        timeout-minutes: 10
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          case "$DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::the push reported no image digest ('$DIGEST'), so there is nothing to pull"; exit 1 ;;
+          esac
+          ref="${IMAGE%:*}@$DIGEST"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if docker pull --quiet "$ref" && docker pull --quiet "$IMAGE"; then
+              echo "pulled $ref and $IMAGE on attempt $attempt of 8"
+              exit 0
+            fi
+            if [ "$attempt" -lt 8 ]; then sleep $((attempt * 4)); fi
+          done
+          echo "::error::the dev image $ref did not pull in 8 attempts (about 2 minutes); every container job would fail in Initialize containers"
+          exit 1
+
       # The push workflow retrieves this artifact from the exact successful
       # merge_group run. Unlike ci-<sha>, the recorded registry digest cannot
       # be replaced by a later dispatch rebuild of the same commit.
@@ -586,7 +620,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: linux
     needs: [dev-image, scope, spec-lean]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -669,24 +703,24 @@ jobs:
       - if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'
         name: embed smoke (release, PR-time; #1935)
         run: make embed-smoke
+      # The dev image provides these (.devcontainer/Dockerfile); nothing is
+      # fetched here (#2341). A missing one is the image's fault, named loudly.
       - if: steps.select.outputs.n != '0'
         name: Self-test prerequisites (PyYAML and Cachegrind)
         run: |
-          if python3 -c 'import yaml' 2>/dev/null; then
-            echo "PyYAML already present: $(python3 -c 'import yaml; print(yaml.__version__)')"
-          else
-            apt-get update && apt-get install -y --no-install-recommends python3-yaml
-          fi
-          python3 -c 'import yaml; print("yaml", yaml.__version__)'
-          if ! command -v valgrind >/dev/null || [ ! -x /usr/bin/time ]; then
-            apt-get update && apt-get install -y --no-install-recommends valgrind time
+          missing=
+          python3 -c 'import yaml; print("yaml", yaml.__version__)' || missing="$missing python3-yaml"
+          command -v valgrind >/dev/null && valgrind --version || missing="$missing valgrind"
+          [ -x /usr/bin/time ] || missing="$missing time"
+          if [ -n "$missing" ]; then
+            echo "::error::the dev image lacks:$missing; install it in .devcontainer/Dockerfile, not at job start"
+            exit 1
           fi
       # Platform tiers (#1264): every name in .github/required-checks.txt is
       # produced by one job that reports on pull_request AND merge_group, no
       # required path runs work only on push, and every job in THIS file is
-      # required or a worker of a required aggregator. Needs the PyYAML
-      # installed above; a missing loader is exit 2
-      # (instrument error), never a pass.
+      # required or a worker of a required aggregator. Needs the image's
+      # PyYAML; a missing loader is exit 2 (instrument error), never a pass.
       - if: needs.scope.outputs.code == 'true'
         name: Platform tiers — required-checks.txt vs the workflows (#1264)
         run: |
@@ -713,7 +747,7 @@ jobs:
           grep -q 'expected=[1-9]' "$fx/plan.out"
 
       - name: Require compiler guard activity
-        if: always() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        if: (!cancelled()) && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         run: bash tools/cc_guard.sh --report
 
   # Linux build + full suite, inside the shared image, for gcc and clang.
@@ -819,7 +853,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Require compiler guard activity
-        if: always()
+        if: (!cancelled())
         run: bash tools/cc_guard.sh --report
 
   # JIT differential oracle: the interpreter IS the JIT's oracle. Every corpus
@@ -888,7 +922,7 @@ jobs:
           grep -q "^EIGS_JIT_CHECKED: local slot out of range (slot vs fn_env->count) (1 vs 1) at GET_LOCAL offset 2 in chunk 'jit-checked-positive-control' line 1704$" "$RUNNER_TEMP/jit-checked-plant.log"
 
       - name: Require compiler guard activity
-        if: always()
+        if: (!cancelled())
         run: bash tools/cc_guard.sh --report
 
   # Tape replay fidelity (#1072): the tape's own contract is that a recording
@@ -928,7 +962,7 @@ jobs:
         run: bash tools/replay_diff.sh
 
       - name: Require compiler guard activity
-        if: always()
+        if: (!cancelled())
         run: bash tools/cc_guard.sh --report
 
   # The observer oracle's per-verdict floor (#1764), a required check (#1778):
@@ -1030,7 +1064,7 @@ jobs:
         run: make freestanding-env-version-riscv32
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
   # macOS exercises the BSD/clang toolchain and (on arm64) the non-x86 JIT
@@ -1130,7 +1164,7 @@ jobs:
         run: make lsp CC=clang
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
   # Build the server (http+net) variant and run the suite against it: the
@@ -1155,7 +1189,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: all
     needs: [scope, build-and-test-macos-worker]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1182,7 +1216,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: fuzz
     needs: [scope, extensions-http, extensions-zlib]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'fuzz'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'fuzz'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1361,7 +1395,7 @@ jobs:
           grep -qxF '  FUZZ: 0 passed, 1 failed' "$result"
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
   extensions-zlib:
     name: extensions / zlib suite
@@ -1399,7 +1433,7 @@ jobs:
         run: cd tests && bash run_all_tests.sh
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
   database-worker:
     name: db extension suite (postgres service)
@@ -1460,7 +1494,7 @@ jobs:
         run: cd tests && bash run_all_tests.sh
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
   database:
@@ -1468,7 +1502,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: all
     needs: [scope, database-worker]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1500,7 +1534,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: asan
     needs: [scope, sanitizers-core]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1738,7 +1772,7 @@ jobs:
       # The receipt the aggregator checks: the plan line this shard printed and
       # the LeakSanitizer tally it tolerated. Written even on failure, so a red
       # shard still reports what it measured.
-      - if: always() && needs.scope.outputs.code == 'true'
+      - if: (!cancelled()) && needs.scope.outputs.code == 'true'
         name: Write the shard receipt
         shell: bash
         run: |
@@ -1756,7 +1790,7 @@ jobs:
           } > "shard-${{ matrix.shard }}.txt"
           cat shard-${{ matrix.shard }}.txt
 
-      - if: always() && needs.scope.outputs.code == 'true'
+      - if: (!cancelled()) && needs.scope.outputs.code == 'true'
         name: Upload the shard receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -1765,7 +1799,7 @@ jobs:
           if-no-files-found: error
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
   # Valgrind/Memcheck over a representative spread of programs — the
   # uninitialised-read / use-after-free / definite+indirect-leak net at the
@@ -1774,16 +1808,24 @@ jobs:
   # instrumented libc is needed; JIT is forced off (its runtime-emitted native
   # code needs --smc-check=all and muddies the signal). A smoke set, not the
   # full suite, to fit the runtime budget under Valgrind's ~20-30x slowdown.
+  # Valgrind and libc6-dbg are in the dev image (#2341): an apt install at
+  # job start made a package-server outage eject every queued PR in turn.
   valgrind:
     name: valgrind (memcheck smoke, JIT off)
     env:
       CI_DISPATCH_LANES: linux
     if: (github.event_name != 'push') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux')
-    needs: scope
+    needs: [dev-image, scope]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Deferred on pull requests
         if: github.event_name == 'pull_request'
@@ -1799,13 +1841,6 @@ jobs:
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
-        name: Install Valgrind
-        # #987 keeps mirror operations bounded and setup failures explicit;
-        # #1923 shares that logic and restores image/version-specific archives.
-        timeout-minutes: 10
-        uses: ./.github/actions/install-valgrind
-
-      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: Build (-O1 -g, minimal)
         run: make valgrind
 
@@ -1814,7 +1849,7 @@ jobs:
         run: cd tests && bash valgrind_smoke.sh
 
       - name: Require compiler guard activity
-        if: github.event_name != 'pull_request' && (always() && needs.scope.outputs.code == 'true')
+        if: github.event_name != 'pull_request' && (!cancelled() && needs.scope.outputs.code == 'true')
         run: bash tools/cc_guard.sh --report
 
   # ThreadSanitizer concurrency race gate (#401): the spawn/channel slice must
@@ -1858,7 +1893,7 @@ jobs:
         run: bash tests/test_tsan.sh
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
   # Keep one stable required check while the queue fans the identical gate out
@@ -1869,7 +1904,7 @@ jobs:
     env:
       CI_DISPATCH_LANES: tsan
     needs: [scope, tsan-core]
-    if: (github.event_name != 'push') && ((always()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'tsan'))
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'tsan'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1972,7 +2007,7 @@ jobs:
         run: bash tests/test_tsan.sh --seeded-only
 
       - name: Require compiler guard activity
-        if: github.event_name != 'pull_request' && (always() && needs.scope.outputs.code == 'true')
+        if: github.event_name != 'pull_request' && (!cancelled() && needs.scope.outputs.code == 'true')
         run: bash tools/cc_guard.sh --report
 
   # First-run tooling unification (#400): the VS Code tree is canonical and has
@@ -2063,23 +2098,30 @@ jobs:
           bash tests/run_install_smoke_subset.sh
 
       - name: Require compiler guard activity
-        if: always() && needs.scope.outputs.code == 'true'
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
   # Performance regression gate (#398). Wall-clock flakes on shared runners, so
   # the gate compares deterministic cachegrind instruction counts (Ir) of THIS
   # commit against its queue base and the named pre-number-model commit. All
-  # builds share a runner, so the differences are never machine noise.
+  # builds share one container on one runner, so the differences are never
+  # machine noise. Cachegrind is in the dev image, not fetched at start (#2341).
   bench:
     name: bench (instruction-count regression gate)
     env:
       CI_DISPATCH_LANES: linux
     if: (github.event_name != 'push') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux')
-    needs: scope
+    needs: [dev-image, scope]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Deferred on pull requests
         if: github.event_name == 'pull_request'
@@ -2093,13 +2135,6 @@ jobs:
           echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
-
-      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
-        name: Install Valgrind
-        # #987 keeps mirror operations bounded and setup failures explicit;
-        # #1923 shares that logic and restores image/version-specific archives.
-        timeout-minutes: 10
-        uses: ./.github/actions/install-valgrind
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: Build this commit
@@ -2123,11 +2158,15 @@ jobs:
         # On a dispatch the baseline is the branch's merge-base with main: the
         # branch's own changes, as the queue will measure them, not main's
         # changes since the fork counted against it (or hiding its own).
+        # python3, not jq: the dev image has no jq. The container runs as root
+        # over a checkout the runner owns, so git needs the safe.directory line
+        # (HOME persists, so the gate step's `git ls-files` sees it too).
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           base=origin/main
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-            base=$(jq -r '.merge_group.base_sha' "$GITHUB_EVENT_PATH")
-            [ -n "$base" ] && [ "$base" != null ] || { echo "merge_group event without base_sha"; exit 1; }
+            base=$(python3 -c 'import json,os; print((json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("merge_group") or {}).get("base_sha") or "")')
+            [ -n "$base" ] || { echo "merge_group event without base_sha"; exit 1; }
             git fetch --no-tags --depth=1 origin "$base"
           elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --no-tags --unshallow origin main
@@ -2154,7 +2193,7 @@ jobs:
         run: EIGENSCRIPT="$PWD/src/eigenscript" bash bench/check_regression.sh --vs /tmp/main-ref/src/eigenscript /tmp/number-model-ref/src/eigenscript
 
       - name: Require compiler guard activity
-        if: github.event_name != 'pull_request' && (always() && needs.scope.outputs.code == 'true')
+        if: github.event_name != 'pull_request' && (!cancelled() && needs.scope.outputs.code == 'true')
         run: bash tools/cc_guard.sh --report
 
   ic-hitcount:

@@ -95,8 +95,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      # Not a merge gate, so a plain install is enough: a package-server outage
+      # costs one night's verdict on the tracking issue, never the queue. The
+      # merge-gating valgrind and bench jobs run in the dev image (#2341).
       - name: Install Valgrind
-        uses: ./.github/actions/install-valgrind
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind libc6-dbg
+          valgrind --quiet /bin/true
 
       - name: Build (-O1 -g, minimal)
         run: make valgrind
@@ -151,6 +158,8 @@ jobs:
   report:
     name: nightly / tracking issue on failure
     needs: [macos-intel, valgrind-full, gate-selftests, release-dry-run]
+    # always(), not !cancelled() (#2713): a nightly cancelled by hand is still
+    # a night without verdicts from lanes only it runs, so it must still post.
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
