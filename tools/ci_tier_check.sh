@@ -46,9 +46,11 @@ def triggers(on, ev):
 def cond(x):
     s = str(x).strip(); m = re.fullmatch(r"\$\{\{(.*)\}\}", s, re.S); return (m.group(1) if m else s).strip()
 def needs(j): n = j.get("needs") or []; return [n] if isinstance(n, str) else list(n)
-def always(j):
+def after_failure(j):
+    """The job still runs when a dependency failed or was skipped: its `if:` holds a
+    status function. ci.yml's is `!cancelled()`; [always] rejects `always()` there (#2713)."""
     c = PUSH_ATOM.sub("_", cond(j.get("if", "")))
-    return "always()" in c
+    return "always()" in c or re.search(r"!\s*cancelled\(\s*\)", c) is not None
 G = r"github\s*(?:\.\s*{0}\b|\[\s*['\"]{0}['\"]\s*\])"
 PR_ATOM = re.compile(G.format("event_name") + r"\s*[=!]=\s*['\"]pull_request['\"]|['\"]pull_request['\"]\s*[=!]=\s*" + G.format("event_name"), re.I)
 PR_BODY = re.compile(G.format("event") + r"\s*(?:\.\s*pull_request\b|\[\s*['\"]pull_request['\"]\s*\])", re.I)
@@ -80,7 +82,8 @@ WAIVE = {("ci.yml", "scope", "detect"): "a218536a4442faff",
          ("ci.yml", "spec-lean", "toolchain"): "653dcf2522f68246",
          # Reviewed for #2105 fix round: this combines provisioning and the
          # pinned Lake-cache action outcomes, and can only suppress Lean work.
-         ("ci.yml", "spec-lean", "prebuild"): "114fa7e323c3f11d",
+         # Re-pinned for #2713: only its `if:` moved from always() to !cancelled().
+         ("ci.yml", "spec-lean", "prebuild"): "45f3eba9732ca79e",
          # Reviewed for #2105 fix round, re-pinned for #2275 (actions/cache/restore
          # v6.1.0 keeps the cache-hit output): cache-hit only avoids a redundant
          # save; it cannot select whether the specification runs.
@@ -201,14 +204,25 @@ for jid, j in ci.items():
         continue                    # deliberately not a required merge check
     if all(n in REQ for n in NAMES[("ci.yml", jid)]): counts["required"] += 1; continue
     cons = [k for k, kj in ci.items() if jid in needs(kj)]
-    if len(cons) == 1 and always(ci[cons[0]]) and all(n in REQ for n in NAMES[("ci.yml", cons[0])]):
+    if len(cons) == 1 and after_failure(ci[cons[0]]) and all(n in REQ for n in NAMES[("ci.yml", cons[0])]):
         counts["worker"] += 1; closure("ci.yml", jid, path); continue
-    V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required `if: always()` job — it can colour main without blocking the queue")
+    V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required `if: !cancelled()` job — it can colour main without blocking the queue")
+# [always]  #2713: `always()` also survives a cancel, so a superseded PR run's
+#   90-minute self-test job kept running and held the concurrency group the new
+#   head's run waited on. ci.yml uses `!cancelled()`, which runs after a failed
+#   dependency and stops on a cancel. A job or step that truly must outlive a
+#   cancel needs an exception here, with its reason; none does today.
+for jid, j in ci.items():
+    conds = [("job", j.get("if", ""))] + [(f"step {i} ({st.get('name', st.get('uses', '?'))})", st.get("if", ""))
+                                          for i, st in enumerate(j.get("steps") or []) if isinstance(st, dict)]
+    for where, c in conds:
+        if re.search(r"\balways\s*\(", str(c)):
+            V("always", f"ci.yml:{jid} {where}: `if:` uses always(), which survives a cancel (#2713); use `!cancelled()`")
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
     jc = cond(j.get("if", ""))
     # Heavy workers are the one safe job-level exception: their sole required
-    # consumer is an always() aggregator which prints the PR deferral and, on
+    # consumer is a !cancelled() aggregator which prints the PR deferral and, on
     # merge_group, rejects any result other than worker success.
     worker_defer = wf == "ci.yml" and jid in HEAVY_WORKERS and "github.event_name != 'pull_request'" in jc
     # ci.yml's required graph is queue/PR/dispatch-only.  Every incumbent job
@@ -262,7 +276,10 @@ for jid in sorted(HEAVY_WORKERS):
 #   SHA is still main's tip, and only then retag ci-<sha> as ci-main.
 # [writer-actions]  a job that can write uses only allowlisted actions (compared
 #   without @ref) with the inputs vetted for each (no outputs:, cache-to: only type=gha),
-#   no ./ or docker:// actions, and no script but that tag step.
+#   no ./ or docker:// actions, and no script but that tag step and the pinned,
+#   reviewed scripts below.
+# [image-pull]  #2385: dev-image proves its push pulls, by digest, after the push and
+#   before any container job starts; the reviewed step is pinned by PULL_PIN.
 # [secrets]  ci.yml reads no secret but GITHUB_TOKEN, so only permissions: can write.
 def writes(p): return p == "write-all" or (isinstance(p, dict) and "write" in p.values())
 INPUTS = {"actions/checkout": set(), "actions/upload-artifact": {"name", "path", "if-no-files-found", "retention-days"}, "docker/setup-buildx-action": set(), "docker/login-action": {"registry", "username", "password"},
@@ -348,6 +365,8 @@ else:
     positions = [ps.find(x) for x in required]
     if missing or positions != sorted(positions):
         V("ci-main", f"ci.yml:promote-main-image must verify exact-SHA merge_group success, then main tip, then read that run's digest artifact and promote base@digest; missing/out-of-order {missing or positions}")
+PULL_STEP, PULL_PIN = "Prove the pushed image pulls by digest", "2215c4278747d56b"
+def step_pin(st): return hashlib.sha256(yaml.safe_dump(st, sort_keys=True).encode()).hexdigest()[:16]
 writers, judged = [], 0
 for jid, j in ci.items():
     if not writes(j["permissions"] if "permissions" in j else PERMS["ci.yml"]): continue
@@ -359,6 +378,11 @@ for jid, j in ci.items():
     if len(tag_ids) != len(push) or len(tag_ids) > 1:
         V("ci-main", f"ci.yml:{jid}: each image push must take its tags from one step (`tags: ${{{{ steps.<id>.outputs.tags }}}}`), the step the matrix runs")
     tag = next((st for st in steps if st.get("id") in tag_ids), None)
+    if jid == "dev-image":
+        pulls = [i for i, st in enumerate(steps) if st.get("name") == PULL_STEP]
+        pushed = [i for i, st in enumerate(steps) if st in push]
+        if len(pulls) != 1 or len(pushed) != 1 or pulls[0] < pushed[0]:
+            V("image-pull", f"ci.yml:dev-image must run one {PULL_STEP!r} step after its one image push; found it at step(s) {pulls}, the push at {pushed} (#2385)")
     for i, st in enumerate(steps):
         u = str(st.get("uses", "")).strip(); ident = re.sub(r"@[^@]*$", "", u).lower(); w = st.get("with") or {}
         if u and (u.startswith(("./", "docker://")) or ident not in INPUTS):
@@ -366,6 +390,9 @@ for jid, j in ci.items():
         elif u and (set(map(str, w)) - INPUTS[ident] or any(not l.strip().startswith("type=gha") for l in str(w.get("cache-to", "type=gha")).splitlines() if l.strip())):
             V("writer-actions", f"ci.yml:{jid} step {i} gives {ident} {sorted(map(str, w))}: in a job that can write, an action takes only the inputs vetted for it "
                                 f"({sorted(INPUTS[ident])}, cache-to: only type=gha); outputs: or a registry cache can push any name")
+        elif "run" in st and jid == "dev-image" and st.get("name") == PULL_STEP:
+            if step_pin(st) != PULL_PIN:
+                V("writer-actions", f"ci.yml:dev-image step {i} ({PULL_STEP}) reviewed script changed (now {step_pin(st)}); review it, then re-pin PULL_PIN")
         elif "run" in st and st is not tag and not (jid == "promote-main-image" and st in promote_runs) and not (
                 jid == "dev-image" and st.get("name") == "Record dev image digest" and
                 str(st.get("run", "")).strip() == "printf '%s\\n' \"$DIGEST\" > dev-image-digest.txt"):
@@ -433,7 +460,7 @@ def precheck_off(line):
     return prefix.get("PRECHECK_SELFTESTS") == "0"
 SHARD_RUN = {"if": "steps.select.outputs.n != '0'", "name": "Self-tests for changed gates",
              "run": "bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard %s"}
-AGGREGATOR_STATUS = "always()"
+AGGREGATOR_STATUS = "!cancelled()"
 TEST_LINE = re.compile(r'test "\$(\w+)" = success \|\| \{ echo "::error::[^"$`\\]*\$\1\b[^"$`\\]*"; exit 1; \}')
 SEGMENT = re.compile(r"\n|;|&&|\|\||\|")
 STATUS_CALL = re.compile(r"!?\s*\b(?:always|success|failure|cancelled)\s*\(\s*\)")
@@ -740,8 +767,65 @@ PY
     done
     echo "ci-tier: SELFTEST OK — planted self-test wiring faults are rejected: $(ls "$tmp"/*.want | wc -l | tr -d ' ') plants"
 }
+plant_always_selftests() {
+    local tmp out rc
+    tmp=$(mktemp -d); out="$tmp/out"
+    trap 'rm -rf "$tmp"' RETURN
+    cp -R "$WF_DIR" "$tmp/workflows"
+    # #2713's incumbent: the self-test job's always(), which a cancel cannot stop.
+    python3 - "$tmp/workflows/ci.yml" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+a = s.index("  gate-selftests:\n")
+b = s.index("\n  build-and-test-linux:\n", a)
+job = s[a:b].replace("((!cancelled()) && ", "((always()) && ", 1)
+assert job != s[a:b], "plant site moved"
+open(p, "w", encoding="utf-8").write(s[:a] + job + s[b:])
+PY
+    rc=0
+    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[always\] ci.yml:gate-selftests job' "$out"; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — a job-level always() was not rejected as always"
+        return 1
+    fi
+    echo "ci-tier: SELFTEST OK — planted job-level always() on the self-test job is rejected"
+}
+plant_pull_proof() {
+    local tmp out rc
+    tmp=$(mktemp -d); out="$tmp/out"
+    trap 'rm -rf "$tmp"' RETURN
+    cp -R "$WF_DIR" "$tmp/workflows"
+    # #2385: an edited proof script (one attempt, no retry) must fail its pin...
+    sed 's/for attempt in 1 2 3 4 5 6 7 8; do/for attempt in 1; do/' "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml"
+    rc=0
+    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[writer-actions\] ci.yml:dev-image .*reviewed script changed' "$out"; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — an edited pull proof was not rejected as writer-actions"
+        return 1
+    fi
+    echo "ci-tier: SELFTEST OK — planted edit of the pinned pull proof is rejected"
+    # ...and a dev-image job without the proof must fail as image-pull.
+    python3 - "$WF_DIR/ci.yml" "$tmp/workflows/ci.yml" <<'PY'
+import sys
+s = open(sys.argv[1], encoding="utf-8").read()
+a = s.index("      - name: Prove the pushed image pulls by digest\n")
+b = s.index("\n\n", a)
+open(sys.argv[2], "w", encoding="utf-8").write(s[:a] + s[b + 2:])
+PY
+    rc=0
+    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[image-pull\]' "$out"; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — a dev-image job without the pull proof was not rejected as image-pull"
+        return 1
+    fi
+    echo "ci-tier: SELFTEST OK — planted removal of the pull proof is rejected"
+}
 case "${1:-}" in
-    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main; }; } ;;
+    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main && plant_always_selftests && plant_pull_proof; }; } ;;
     # The [selftest-shards] plants run as a tools/selftests.txt row, when ci.yml, this script or
     # tools/selftests.sh changes, and nightly (PRINCIPLES 5), not on every call.
     --selftest) check && plant_selftest_shards ;;

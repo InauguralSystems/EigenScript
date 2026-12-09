@@ -53,6 +53,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   qemu-user/ziglang-> execute the RISC-V mini-libc fenv differential against
 #                       zig's target musl (#1983)
 #   SDL2_ttf/DejaVu   -> proportional-font render checks in the gfx lane
+#   valgrind         -> Memcheck (`valgrind` job) and Cachegrind (`bench` job),
+#                       baked in so neither fetches packages at start (#2341)
+#   libc6-dbg        -> the loader symbols Memcheck needs; Debian's valgrind
+#                       Depends on it, named so the contract is visible here
+#   (GNU time, /usr/bin/time, comes from install_release_test_dependencies.sh)
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         build-essential \
@@ -70,6 +75,8 @@ RUN apt-get update \
         procps \
         musl-tools \
         qemu-user \
+        valgrind \
+        libc6-dbg \
  && rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m pip install --break-system-packages ziglang==0.17.0

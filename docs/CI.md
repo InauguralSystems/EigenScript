@@ -109,7 +109,7 @@ What is true now:
     Standalone `web/build.sh` uses the nearest stable release tag
     from `git describe` unless `DOCS_RELEASE_TAG` is supplied; fetch tags first.
   - **`playground (real emcc wasm32 build)`** is the aggregator (`if:
-    always()`, the shape of ci.yml's aggregators, see **The PR-lane job set,
+    (!cancelled())`, the shape of ci.yml's aggregators, see **The PR-lane job set,
     and which are aggregators** below). It succeeds only when the worker
     succeeded AND left the receipt. With no scope left to combine it still
     earns its place: a skipped job reads as passing to a required-check rule
@@ -298,10 +298,9 @@ dispatch API and the workflow validates the value again before doing work.
   - The group never cancels a running dispatch. A newer dispatch on the same
     ref waits, and a third replaces the waiting one before it starts any job.
   - A later push to the branch does not stop a dispatch either. To drop an
-    outdated one, run `gh run cancel <run-id>` and dispatch again. A cancelled
-    run's `if: always()` aggregators then conclude failure under their required
-    names on that commit; that failure records the cancellation, not a test
-    result.
+    outdated one, run `gh run cancel <run-id>` and dispatch again. The cancel
+    stops every job: status conditions in `ci.yml` are `!cancelled()`, never
+    `always()` (#2713), so no job outlives the cancel.
 - **Where the results show.** In the dispatch run itself: `gh run view
   <run-id>`, or `gh run list --commit <sha>`. GitHub's status rollup for a
   commit, which pull requests and the queue read, leaves out `workflow_dispatch`
@@ -407,14 +406,14 @@ The scanned inventory must cover the recorded inventory floor, and every
 consumer needs a command. The commands returned by `plan` are compared
 byte for byte with the pre-change oracle when this gate changes.
 
-EigenLua is a private inventory member. Before a release wave, an operator
-with repository access must place a credentialed checkout at
-`$CA_ECO/EigenLua` (for example, with
+EigenLua is a public inventory member like the others (#2602). Before a
+release wave, place a checkout at `$CA_ECO/EigenLua` (for example, with
 `gh repo clone InauguralSystems/EigenLua "$CA_ECO/EigenLua"`) and include its
-selected commit in `CA_SOURCE_REFS` as described below. The helper never treats
-an inaccessible private repository as a skip: a missing EigenLua checkout is
-an inventory gap and makes both `plan` and `run` fail. Its declared acceptance
-command runs both `bash tests/run.sh` and `bash tools/grade.sh`.
+selected commit in `CA_SOURCE_REFS` as described below. Nothing is skipped: a
+missing EigenLua checkout is an inventory gap and makes both `plan` and `run`
+fail. As for any consumer, a `runCmd` extracted from its CI workflow is its
+command. The declared command, which runs both `bash tests/run.sh` and
+`bash tools/grade.sh`, applies only when none is extracted.
 
 Before `plan` or `run`, real consumer checkouts require an explicit local
 source-selection manifest. Set `CA_SOURCE_REFS` to a file containing one
@@ -867,7 +866,7 @@ A missing PyYAML is exit 2, never a pass.
 - `[continue-on-error]` — a job or step on a required path sets it, so its
   failure would not fail the check.
 - `[uncovered]` — a `ci.yml` job is neither required nor the worker of exactly
-  one required `if: always()` aggregator. A failing non-required job does not
+  one required `if: (!cancelled())` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
 - `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
   Each shard of `tools/selftests.sh` (`plants`, `rows`) is run by exactly one
@@ -883,6 +882,14 @@ A missing PyYAML is exit 2, never a pass.
   echo "::error::TEXT"; exit 1; }`. Its self-test plants a shard no job runs,
   `|| true` on a worker's step, a worker `env:` override, and an aggregator
   that passes a skipped worker or tests only one.
+- `[always]` — a job or step `if:` in `ci.yml` uses `always()` (#2713).
+  `!cancelled()` still runs after a failed or skipped dependency, which is
+  what an aggregator or a report step needs, and it stops on a cancel.
+  `always()` survives the cancel too: a superseded PR run's 90-minute
+  self-test job kept running and held the concurrency group the new head's run
+  waited on. A job that must outlive a cancel needs an exception in the
+  checker, with its reason. The check's own run plants an `always()` on the
+  self-test job and requires it red.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
   matrix and requires that it never emits `ci-main`. It then requires the sole
@@ -915,11 +922,21 @@ A missing PyYAML is exit 2, never a pass.
     registry cache is shared across refs.
   - A new input goes red until someone vets it and adds it to `INPUTS`.
   - No `./` or `docker://` action, and no reusable-workflow call.
-  - No script except the immutable tag step and the promotion script that
-    `[ci-main]` validates.
+  - No script except the immutable tag step, the promotion script that
+    `[ci-main]` validates, the one-line digest record, and the image pull
+    proof that `[image-pull]` requires; the two longer scripts are
+    hash-pinned, so an edit is red until reviewed and re-pinned.
 
   A job can write when it holds a write permission: its own, or the workflow's,
   where a missing block counts as the repository default, which may write.
+- `[image-pull]` — `build dev/ci image` runs exactly one `Prove the pushed
+  image pulls by digest` step, after its image push (#2385). The step pulls
+  `image@digest` and then the `ci-<sha>` tag, up to 8 times over about two
+  minutes, and fails naming the digest. Container jobs that started seconds
+  after the push used to lose a race with the registry in `Initialize
+  containers`; the job that pushed is the one place that knows the digest.
+  Fork PRs push nothing and skip it. The check's own run plants an edit of the
+  pinned script and the step's removal, and requires each red.
 - `[secrets]` — `ci.yml` reads no secret but `secrets.GITHUB_TOKEN`, in dot or
   bracket syntax, and passes none to a reusable workflow. So `permissions:`
   alone decide what it can write.
@@ -939,7 +956,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | Job (check name) | Tier | Why |
 |---|---|---|
 | `scope` | 1 | decides docs-only; the runtime legs read its output |
-| `build dev/ci image` | 1 | the image every `container:` job (the Linux legs, the extension/ASan workers, db, the audits, the differentials, freestanding) runs inside; required because required jobs `needs` it, and a failed prerequisite *skips* them — added by #1264 |
+| `build dev/ci image` | 1 | the image every `container:` job (the Linux legs, the extension/ASan workers, db, the audits, the differentials, freestanding, valgrind, bench) runs inside; required because required jobs `needs` it, and a failed prerequisite *skips* them — added by #1264. It proves its push pulls by digest before they start (#2385, `[image-pull]`) |
 | `werror flags ([99i])` | 1 | gate |
 | `gate self-tests (changed rows)` | 1 | **aggregator** over the two self-test workers; also requires spec Lean (#2580) |
 | `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
@@ -954,11 +971,11 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `jit differential (…)`, `replay differential (…)` | 1 | gates |
 | `freestanding profile (symbol gate + smoke)` | 1 | gate |
 | `observer oracle (floor)` | 1 | gate: the observer oracle's per-verdict floor (#1778), gated on `code` like the differentials |
-| `valgrind (memcheck smoke, JIT off)` | 1 | the smoke spread (the full corpus is tier 2) |
+| `valgrind (memcheck smoke, JIT off)` | 1 | the smoke spread (the full corpus is tier 2); runs in the dev image, which carries Valgrind, so no package server is needed to start (#2341) |
 | `tsan (concurrency race gate)` | 1 | gate |
 | `tsan-http (race gate over ext_http)` | 1 | gate: the HTTP sections ([44], [45a], [45b]) under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
-| `bench (instruction-count regression gate)` | 1 | gate (undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it, because `EIGS_STR_LEN_CHECK` makes that read O(n) on purpose |
+| `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it, because `EIGS_STR_LEN_CHECK` makes that read O(n) on purpose |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |
 | `nightly / gate self-tests` | **2** (`nightly.yml`) | calibrates every checker |
 | `nightly / valgrind (full corpus, JIT off)` | **2** (`nightly.yml`) | slow; the PR and main lanes run the smoke spread |
@@ -981,7 +998,6 @@ file:
 | `codspeed (simulation)` (`codspeed.yml`), and the CodSpeed app's `CodSpeed Performance Analysis` | advisory | path-filtered (`paths-ignore: '**.md'`), so it never reports on a docs-only PR; the instruction-count gate that blocks is `bench`. The lane's Value is modeled cycles, not instructions (runner pinned; `tools/codspeed_unit_guard.py` fails the job if that unit drifts; see INSTRUMENTS.md) |
 | `build` (`docker.yml`) | advisory | runs on push to `main`, `v*` tags and `workflow_dispatch`, never on a PR |
 | `observer reveal (sealed / dry H-cal)` (`observer-reveal.yml`) | advisory | path-filtered (`tools/observer_oracle/**` and the workflow itself), so it reports only on a PR that touches the oracle; on `workflow_dispatch` it runs the sealed reveal (**Observer oracle**, above) |
-| `valgrind cache (main)` (`valgrind-cache.yml`) | advisory | runs on push to `main`, daily and on `workflow_dispatch`, never on a PR: it installs Valgrind and saves the `.deb` cache on `main`, where the merge queue's `valgrind` and `bench` jobs can restore it, and fails when what it would save holds no Valgrind or no `libc6-dbg` archive (#2341) |
 | `Scorecard analysis` (`scorecard.yml`) | advisory | runs on push, schedule and `branch_protection_rule`, never on a PR; a posture score |
 | `Analyze (python)`, `Analyze (javascript-typescript)` | advisory | CodeQL *default setup* (a GitHub app, not a workflow file) over the repo's non-C code; the C analysis that blocks is `Analyze C` |
 | `issue-triage / …` (`issue-triage.yml`), `release.yml` jobs | advisory | not triggered by PRs or pushes to `main` |
