@@ -24,7 +24,10 @@ build_gnu_timeout() {
     mkdir -p "$root/bin"
     for url in "https://ftp.gnu.org/gnu/coreutils/$name.tar.xz" \
                "https://ftpmirror.gnu.org/coreutils/$name.tar.xz"; do
-        if curl -fsSL --retry 3 --connect-timeout 30 -o "$tarball" "$url"; then break; fi
+        # A connection that stalls after it opens must fail, so that the
+        # retries and the second URL get their turn.
+        if curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1024 --speed-time 30 \
+                -o "$tarball" "$url"; then break; fi
         rm -f "$tarball"
     done
     if [ ! -f "$tarball" ]; then
@@ -38,10 +41,15 @@ build_gnu_timeout() {
     fi
     echo "$name: sha256 $got matches the pin"
     tar -xf "$tarball" -C "$root"
-    (cd "$root/$name" \
+    # The runner's bash is 3.2, where errexit does not stop the script when a
+    # ( ... ) subshell fails, so the failure is checked here.
+    if ! (cd "$root/$name" \
         && ./configure --quiet --disable-dependency-tracking --disable-nls \
                --without-openssl --without-libgmp --without-selinux \
-        && make -s -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 2)")
+        && make -s -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"); then
+        echo "$name: configure or make failed" >&2
+        exit 1
+    fi
     cp "$root/$name/src/timeout" "$root/bin/timeout"
     # The built binary must enforce a limit, not only start: an expired limit
     # exits 124.
