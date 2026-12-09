@@ -1015,9 +1015,10 @@ refuses (exit 2) an aggregator that does not need `spec-lean`, or has no
 `Require … success` step that reads `needs.spec-lean.result` and runs `test
 "$VAR" = success` on a line that is not a comment, and
 `tools/selftests_selection_selftest.sh` plants that test's removal from this
-tree's aggregator. The rest of that step, its cancelled and infrastructure
-branch, is held by review, as every other aggregator's script is. The gate's other
-accepted limits (matrix `include`/`exclude`, expressions inside `run:`
+tree's aggregator. The rest of that step is held by review, as every other
+aggregator's script is: what it does when that test fails (an `exit 0` there
+passes both checks), and its cancelled and infrastructure branch. The gate's
+other accepted limits (matrix `include`/`exclude`, expressions inside `run:`
 scripts, `schedule:` triggers) are listed in #1278.
 
 ### Every `ci.yml` job, classified
