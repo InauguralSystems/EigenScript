@@ -1099,7 +1099,7 @@ and to 3,818 s on the pull request's runner, 70 minutes, which failed its own
 budget check. The summed rows were 1.43 times longer on the pull request's
 runner, but not every row was slower: over the 30 rows above 5 s the ratio ran
 from 0.57 (`tests/test_eprint_1636.py`, faster there) to 1.69, with a median
-of 1.38, and about 1.0 for `tools/jit_diff.sh`, `tests/test_gfx_signal_cleanup.py`
+of 1.37, and about 1.0 for `tools/jit_diff.sh`, `tests/test_gfx_signal_cleanup.py`
 and `tests/test_http_slowloris.sh`. The plant row was 1,285 s and 1,886 s of
 those (1.47 times). On the slower runner the two workers' expected worst case
 is the longer shard plus the overhead, max(1,886 s, 1,932 s) + 750 s =
