@@ -473,8 +473,9 @@ export CHILD_LEDGER
 : > "$CHILD_LEDGER"
 # The suite has several `exit 1` paths before [99p] (the mid-run-rebuild abort
 # among them) and can be interrupted; without this the ledger leaks one file
-# per aborted run. The runner has no other trap — `trap ... EXIT` REPLACES
-# rather than accumulates, so if one is ever added it must call this too.
+# per aborted run. The runner has no other EXIT trap — `trap ... EXIT` REPLACES
+# rather than accumulates, so if one is ever added it must call this too. (The
+# ERR trap installed before [0] is a different signal; see #2303 below.)
 trap 'rm -f "${CHILD_LEDGER:-}" "${UNDEFINED_COMMAND_LEDGER:-}"; suite_diagnostic_cleanup' EXIT
 # A command that does not exist fails its section (hq#58). In statement
 # position bash only prints "x: command not found", sets $? = 127 and runs the
@@ -486,10 +487,11 @@ trap 'rm -f "${CHILD_LEDGER:-}" "${UNDEFINED_COMMAND_LEDGER:-}"; suite_diagnosti
 # it. A launcher (`timeout`, `env`, `$EIGS_TMO`) execs the name and never asks,
 # and a name with a slash (`./x.sh`, `"$TESTS_DIR/x.sh"`) that does not exist
 # is "No such file or directory", rc 127, with no hook call: both still fail
-# open unless their rc is checked (#2303). The hook needs bash >= 4: on the
-# macOS lane's bash 3.2 it never fires (#2304), and the cross-platform guard
-# is that tools/enrolment_edges.py trusts a launch helper only where it is
-# defined (tests/test_fragment_undefined_helper_hq58.sh).
+# open unless their rc is checked. The hook needs bash >= 4: on the macOS
+# lane's bash 3.2 it never fires. Both holes are closed by the ERR trap below
+# (__eigs_unchecked_status, #2303/#2304); the hook stays because it also sees
+# a bare undefined name inside a function or a command substitution, where
+# the trap does not run.
 UNDEFINED_COMMAND_LEDGER=$(mktemp "${TMPDIR:-/tmp}/eigs_undefined_cmds.XXXXXX") || exit 1
 UNDEFINED_COMMAND_SEEN=0
 command_not_found_handle() {
@@ -509,6 +511,75 @@ __eigs_undefined_commands_tally() {
         done
     FAIL=$((FAIL + rows - UNDEFINED_COMMAND_SEEN)); TOTAL=$((TOTAL + rows - UNDEFINED_COMMAND_SEEN))
     UNDEFINED_COMMAND_SEEN=$rows
+}
+# An unchecked exit status of 126 or 127 fails the section that is running
+# (#2303, #2304). Those two codes mean the shell could not run the command at
+# all: a path that does not exist, a launcher (`timeout 30 x`, `env x`) whose
+# target does not exist, a file that is not executable, or, on bash 3.2 where
+# command_not_found_handle never runs, a bare undefined name. Either way the
+# checks after it did not run, and only `$?` says so. "Unchecked" is bash's
+# own rule for ERR (not an if/while condition, not before && or ||, not
+# negated), plus one rule of ours for an assignment, which is how a capture's
+# status is taken (#2322): `X=$(cmd); rc=$?`, or `X=$(cmd)` with `rc=$?` as
+# the next statement, is checked. An assignment that ends 126/127 is judged
+# just before the next command runs, by a one-shot DEBUG trap that disarms
+# itself: if that command's text reads `$?` (or `${?}`) the status was taken
+# and nothing is counted; any other command, or the end of the fragment (the
+# runner's own `.`/seam lines are not reads), fails the section once, under
+# the label the assignment ran in. Every other statement is judged at once.
+#   The mechanism is an ERR trap because bash 3.2 has it: it is installed just
+# before the first section, so the sourced runner and the EIGS_SUITE_SECTIONS
+# plan runner (which inlines the fragments) both carry it. No errtrace (-E):
+# the trap does not run inside functions, subshells or command substitutions,
+# so a failure there counts only when it decides the status of a statement at
+# section level. The DEBUG trap is set only while a judgement is pending, and
+# bash (3.2 and 5, measured) neither runs it inside a function or a subshell
+# nor lets it change `$?`. Residual: a pipeline stage before the last is not
+# seen (no pipefail); bash 3.2 does not run ERR for a `( ... )` compound at
+# all; a statement run through `eval` reports twice; the read is judged on the
+# next command's TEXT, so a `$?` anywhere in it counts, while a `( ... )`
+# subshell or a function that reads `$?` only in its body does not; and a
+# missing command named through a variable that the hook also recorded is
+# reported twice.
+#   Re-reports of a status are not new failures and are skipped: the fragment
+# loop's own `.` (it returns the fragment's last status), the plan runner's
+# seam replay `(exit "$__eigs_chunk_status")`, and a bare name the hook above
+# recorded for THIS command (bash >= 4; the newest ledger row names a word of
+# the command). A row recorded earlier, from a checked context, does not hide
+# a later command's own failure. On bash >= 4 the hook fails a bare undefined
+# name even inside a capture whose status is read (hq58: that name is a bug
+# wherever it runs).
+__eigs_status_fail() {   # <section label> <command text> <status>
+    FAIL=$((FAIL + 1)); TOTAL=$((TOTAL + 1))
+    builtin printf '  FAIL: %s ran a command that could not run: %s (exit %s, status unchecked; its checks did not run)\n' \
+        "$1" "$2" "$3"
+}
+__eigs_deferred_status() {   # <the next command's text>: the pending judgement
+    case "$1" in
+        "$__EIGS_DEFER_CMD"|*__eigs_*) ;;   # runner seams and trap actions (bash 3.2 shows the stale text) are not reads
+        *'$?'*|*'${?}'*) return 0 ;;
+    esac
+    __eigs_status_fail "$__EIGS_DEFER_LABEL" "$__EIGS_DEFER_CMD" "$__EIGS_DEFER_STATUS"
+}
+__eigs_unchecked_status() {   # <status> <command text> <BASH_SOURCE depth>
+    case "$1" in 126|127) ;; *) return 0 ;; esac
+    [ "${__EIGS_SOURCING_FRAGMENT:-0}" = 1 ] && [ "$3" -le 1 ] && return 0
+    case "$2" in *__eigs_chunk_status*) return 0 ;; esac
+    local seen=$UNDEFINED_COMMAND_SEEN newest lhs
+    __eigs_undefined_commands_tally
+    if [ "$UNDEFINED_COMMAND_SEEN" -gt "$seen" ]; then
+        newest=$(tail -n 1 "$UNDEFINED_COMMAND_LEDGER"); newest=${newest#*$'\t'}
+        case " ${2//[!A-Za-z0-9_.+-]/ } " in *" $newest "*) return 0 ;; esac
+    fi
+    lhs=${2%%=*}; lhs=${lhs%+}; lhs=${lhs%%\[*}
+    case "$2" in *=*) ;; *) lhs=- ;; esac
+    case "$lhs" in
+        ''|[0-9]*|*[!A-Za-z0-9_]*) __eigs_status_fail "${__EIGS_SEC_LABEL:-(no section)}" "$2" "$1" ;;
+        *)  # An assignment: judge it at the next command. The trap must be the
+            # LAST command this handler runs, or it fires inside the handler.
+            __EIGS_DEFER_LABEL=${__EIGS_SEC_LABEL:-(no section)}; __EIGS_DEFER_CMD=$2; __EIGS_DEFER_STATUS=$1
+            trap '__eigs_deferred_status "$BASH_COMMAND"; trap - DEBUG' DEBUG ;;
+    esac
 }
 # Children that legitimately emit no PASS:/FAIL: markers, so the vacuity rule
 # must not fire on them. Each is a waiver and states why; an entry that stops
@@ -704,6 +775,8 @@ echo ""
 
 # Record the binary fingerprint at suite start; every section seam re-checks it.
 record_binary_fingerprint
+# From here on an unchecked 126/127 fails its section (#2303/#2304; above).
+trap '__eigs_unchecked_status "$?" "$BASH_COMMAND" "${#BASH_SOURCE[@]}"' ERR
 
 echo "[0] Opcode ABI Guard"
 check_binary_fingerprint
@@ -780,14 +853,15 @@ else
     # line live history does (the test prints the live line; its tape stop 95
     # follows the store).
     EL_LIVE=$(sed -n 's/^LIVE: errline_1434=2 line \([0-9]*\)$/\1/p' <<< "$ERRLINE_OUT")
-    EL_STEP=$(printf 'j 95\nt errline_1434\nq\n' | $EIGS_TMO ./eigenscript --step "$EL_TAPE" 2>&1 |
-              sed -n 's/^  #[0-9]* *line \([0-9]*\) *2[.]0 .*/\1/p')
+    # The stepper's own exit is read before its output is filtered (#2322).
+    EL_STEP_OUT=$(printf 'j 95\nt errline_1434\nq\n' | $EIGS_TMO ./eigenscript --step "$EL_TAPE" 2>&1); EL_STEP_RC=$?
+    EL_STEP=$(sed -n 's/^  #[0-9]* *line \([0-9]*\) *2[.]0 .*/\1/p' <<< "$EL_STEP_OUT")
     rm -f "$EL_TAPE"
     TOTAL=$((TOTAL + 1))
-    if [ -n "$EL_LIVE" ] && [ "$EL_LIVE" = "$EL_STEP" ]; then
+    if [ -n "$EL_LIVE" ] && [ "$EL_LIVE" = "$EL_STEP" ] && rc_ok "$EL_STEP_RC" "$EL_STEP_OUT"; then
         PASS=$((PASS + 1)); echo "  PASS: tape stepper and live history file the store under line $EL_LIVE ($EL_TIER)"
     else
-        FAIL=$((FAIL + 1)); echo "  FAIL: tape stepper says line '$EL_STEP', live history '$EL_LIVE' ($EL_TIER)"
+        FAIL=$((FAIL + 1)); echo "  FAIL: tape stepper says line '$EL_STEP' (rc=$EL_STEP_RC), live history '$EL_LIVE' ($EL_TIER)"
     fi
     EL_PASS=$(echo "$ERRLINE_OUT" | grep -c "^PASS:" || true)
     EL_FAIL=$(echo "$ERRLINE_OUT" | grep -c "^FAIL:" || true)
@@ -888,15 +962,17 @@ for LAR_TIER in "JIT" "EIGS_JIT_OFF=1" "EIGS_JIT_OSR_THRESHOLD=1"; do
     # statement's line, not the returned callee's (live: `what is x at 15`).
     LAR_TAPE=$(mktemp /tmp/eigs_lar_XXXXXX.tape); rm -f "$LAR_TAPE"
     LAR_OUT=$($EIGS_TMO env $LAR_ENV EIGS_TRACE="$LAR_TAPE" ./eigenscript ../tests/line_after_callback_tape.eigs </dev/null 2>&1); LAR_RC=$?
-    LAR_STEP=$(printf 'c\njb 9\ns\nq\n' | $EIGS_TMO ./eigenscript --step "$LAR_TAPE" 2>&1 | sed -n 's/^step [0-9]*\/[0-9]* *line \([0-9]*\)$/\1/p' | tail -1)
+    LAR_STEP_OUT=$(printf 'c\njb 9\ns\nq\n' | $EIGS_TMO ./eigenscript --step "$LAR_TAPE" 2>&1); LAR_STEP_RC=$?
+    LAR_STEP=$(sed -n 's/^step [0-9]*\/[0-9]* *line \([0-9]*\)$/\1/p' <<< "$LAR_STEP_OUT" | tail -1)
     rm -f "$LAR_TAPE"
     TOTAL=$((TOTAL + 1))
     if [ "$(lar_jit_witness "$LAR_TIER" "$LAR_OUT")" != ok ]; then
         FAIL=$((FAIL + 1)); echo "  FAIL: line_after_callback_tape.eigs ($LAR_TIER): compiled nothing, so it measured the interpreter"
-    elif rc_expect 0 "$LAR_RC" "$LAR_OUT" && grep -qx 2 <<< "$LAR_OUT" && [ "$LAR_STEP" = 15 ]; then
+    elif rc_expect 0 "$LAR_RC" "$LAR_OUT" && grep -qx 2 <<< "$LAR_OUT" && [ "$LAR_STEP" = 15 ] \
+         && rc_ok "$LAR_STEP_RC" "$LAR_STEP_OUT"; then
         PASS=$((PASS + 1)); echo "  PASS: tape stop after the callbacks is the statement's line 15 ($LAR_TIER)"
     else
-        FAIL=$((FAIL + 1)); echo "  FAIL: line_after_callback_tape.eigs ($LAR_TIER, rc=$LAR_RC): tape stop '$LAR_STEP', want 15"
+        FAIL=$((FAIL + 1)); echo "  FAIL: line_after_callback_tape.eigs ($LAR_TIER, rc=$LAR_RC, stepper rc=$LAR_STEP_RC): tape stop '$LAR_STEP', want 15"
         printf '%s\n' "$LAR_OUT" | sed 's/^/      /'
     fi
 done
@@ -2257,16 +2333,19 @@ SH821_BIN="$PWD/eigenscript"
 printf 'MARKER is 42\n' > "$SH821_DIR/physics.eigs"
 printf 'import physics\nimport physics\nprint of physics.MARKER\n' > "$SH821_DIR/shadow.eigs"
 printf 'import math\nprint of (math.math_abs of -5)\n' > "$SH821_DIR/clean.eigs"
-SH821_ERR=$(cd "$SH821_DIR" && "$SH821_BIN" shadow.eigs 2>&1 >/dev/null)
+# Both programs run to a clean exit; their stderr is classified (#2322).
+SH821_ERR=$(cd "$SH821_DIR" && "$SH821_BIN" shadow.eigs 2>&1 >/dev/null); SH821_ERR_RC=$?
 SH821_WARNS=$(printf '%s\n' "$SH821_ERR" | grep -c "Warning: import 'physics'")
-SH821_CLEAN=$(cd "$SH821_DIR" && "$SH821_BIN" clean.eigs 2>&1 >/dev/null | grep -c "Warning: import")
+SH821_CLEAN_ERR=$(cd "$SH821_DIR" && "$SH821_BIN" clean.eigs 2>&1 >/dev/null); SH821_CLEAN_RC=$?
+SH821_CLEAN=$(printf '%s\n' "$SH821_CLEAN_ERR" | grep -c "Warning: import")
 TOTAL=$((TOTAL + 1))
-if [ "$SH821_WARNS" = "1" ] && [ "$SH821_CLEAN" = "0" ]; then
+if [ "$SH821_WARNS" = "1" ] && [ "$SH821_CLEAN" = "0" ] \
+   && rc_ok "$SH821_ERR_RC" "$SH821_ERR" && rc_ok "$SH821_CLEAN_RC" "$SH821_CLEAN_ERR"; then
     PASS=$((PASS + 1))
     echo "  PASS: import collision warning (#821: once on shadow, none clean)"
 else
     FAIL=$((FAIL + 1))
-    echo "  FAIL: import collision warning (#821) — shadow warnings=$SH821_WARNS (want 1), clean warnings=$SH821_CLEAN (want 0)"
+    echo "  FAIL: import collision warning (#821) — shadow warnings=$SH821_WARNS (want 1, rc=$SH821_ERR_RC), clean warnings=$SH821_CLEAN (want 0, rc=$SH821_CLEAN_RC)"
     printf '%s\n' "$SH821_ERR" | head -3
 fi
 rm -rf "$SH821_DIR"
@@ -2291,18 +2370,20 @@ printf 'INSTALLED_COPY is 1\n' > "$SH904_DIR/home/.local/lib/eigenscript/math.ei
 printf 'import math\nprint of (math.math_abs of -5)\n' > "$SH904_DIR/clean.eigs"
 printf 'MARKER is 42\n' > "$SH904_DIR/physics.eigs"
 printf 'import physics\nprint of physics.MARKER\n' > "$SH904_DIR/shadow.eigs"
-SH904_OUT=$(cd "$SH904_DIR" && HOME="$SH904_DIR/home" "$SH904_BIN" clean.eigs 2>/dev/null)
-SH904_WARNS=$(cd "$SH904_DIR" && HOME="$SH904_DIR/home" "$SH904_BIN" clean.eigs 2>&1 >/dev/null \
-    | grep -c "Warning: import")
-SH904_SHADOW=$(cd "$SH904_DIR" && HOME="$SH904_DIR/home" "$SH904_BIN" shadow.eigs 2>&1 >/dev/null \
-    | grep -c "Warning: import 'physics'")
+# Three runs, each to a clean exit; stderr is what is classified (#2322).
+SH904_OUT=$(cd "$SH904_DIR" && HOME="$SH904_DIR/home" "$SH904_BIN" clean.eigs 2>/dev/null); SH904_OUT_RC=$?
+SH904_WARN_ERR=$(cd "$SH904_DIR" && HOME="$SH904_DIR/home" "$SH904_BIN" clean.eigs 2>&1 >/dev/null); SH904_WARN_RC=$?
+SH904_WARNS=$(printf '%s\n' "$SH904_WARN_ERR" | grep -c "Warning: import")
+SH904_SHADOW_ERR=$(cd "$SH904_DIR" && HOME="$SH904_DIR/home" "$SH904_BIN" shadow.eigs 2>&1 >/dev/null); SH904_SHADOW_RC=$?
+SH904_SHADOW=$(printf '%s\n' "$SH904_SHADOW_ERR" | grep -c "Warning: import 'physics'")
 TOTAL=$((TOTAL + 1))
-if [ "$SH904_WARNS" = "0" ] && [ "$SH904_OUT" = "5" ] && [ "$SH904_SHADOW" = "1" ]; then
+if [ "$SH904_WARNS" = "0" ] && [ "$SH904_OUT" = "5" ] && [ "$SH904_SHADOW" = "1" ] && [ "$SH904_OUT_RC" -eq 0 ] \
+   && rc_ok "$SH904_WARN_RC" "$SH904_WARN_ERR" && rc_ok "$SH904_SHADOW_RC" "$SH904_SHADOW_ERR"; then
     PASS=$((PASS + 1))
     echo "  PASS: installed stdlib is not a project file (#904)"
 else
     FAIL=$((FAIL + 1))
-    echo "  FAIL: installed stdlib is not a project file (#904) — warnings=$SH904_WARNS (want 0), math.math_abs of -5 = '$SH904_OUT' (want 5), real-shadow warnings=$SH904_SHADOW (want 1)"
+    echo "  FAIL: installed stdlib is not a project file (#904) — warnings=$SH904_WARNS (want 0), math.math_abs of -5 = '$SH904_OUT' (want 5), real-shadow warnings=$SH904_SHADOW (want 1); rc $SH904_OUT_RC/$SH904_WARN_RC/$SH904_SHADOW_RC (want 0)"
 fi
 rm -rf "$SH904_DIR"
 echo ""
@@ -2918,14 +2999,25 @@ fi
 # [46] Database extension (probe-gated)
 DB_PROBE_FILE=$(mktemp /tmp/eigs_db_probe_XXXXXX.eigs)
 cat > "$DB_PROBE_FILE" <<'PROBE'
-r is db_connect of null
-print of "probed"
+try:
+    r is db_connect of null
+    print of "probed"
+catch problem:
+    print of problem.message
 PROBE
-DB_PROBE_OUT=$(./eigenscript "$DB_PROBE_FILE" 2>&1)
+# The probe runs inside try/catch, so it exits 0 whether or not the builtin
+# exists, and its own run is judged (#2322): a probe that dies is a FAIL
+# in its section, not a silent skip (the [132a] pattern).
+DB_PROBE_OUT=$(./eigenscript "$DB_PROBE_FILE" 2>&1); DB_PROBE_RC=$?
 rm -f "$DB_PROBE_FILE"
 
 echo "[46/47] DB Builtins"
-if ! echo "$DB_PROBE_OUT" | grep -Eq "undefined variable|capability unavailable"; then
+if ! rc_ok "$DB_PROBE_RC" "$DB_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [46/47] the capability probe did not run cleanly (rc=$DB_PROBE_RC)"
+    printf '%s\n' "$DB_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$DB_PROBE_OUT" | grep -Eq "undefined variable|capability unavailable"; then
     DB_OUTPUT=$(./eigenscript ../tests/test_db.eigs 2>&1); DB_OUTPUT_RC=$?
     if rc_ok "$DB_OUTPUT_RC" "$DB_OUTPUT" && echo "$DB_OUTPUT" | grep -q "All db tests passed"; then
         TOTAL=$((TOTAL + 1))
@@ -2948,11 +3040,14 @@ else
 fi
 
 # [48] Large-buffer regression tests — exercise strbuf growth paths
-# that replaced the fixed MAX_STR stack arrays in v0.8.0.
+# that replaced the fixed MAX_STR stack arrays in v0.8.0. Each row pins its
+# program's own count line (#2322): a file that lost tests still prints
+# "All tests passed.", so the marker alone cannot see it.
 echo "[48a] Large Strings"
 LS_OUTPUT=$(./eigenscript "$TESTS_DIR/test_large_strings.eigs" 2>&1)
 LS_RC=$?
-if rc_ok "$LS_RC" "$LS_OUTPUT" && echo "$LS_OUTPUT" | grep -qxF "All tests passed."; then
+if rc_ok "$LS_RC" "$LS_OUTPUT" && echo "$LS_OUTPUT" | grep -qxF "All tests passed." \
+   && grep -qxF "Tests: 4 | Pass: 4 | Fail: 0" <<< "$LS_OUTPUT"; then
     TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1))
     echo "  PASS: all large-string checks"
 else
@@ -2963,7 +3058,8 @@ fi
 echo "[48b] F-String Large"
 FL_OUTPUT=$(./eigenscript "$TESTS_DIR/test_fstring_large.eigs" 2>&1)
 FL_RC=$?
-if rc_ok "$FL_RC" "$FL_OUTPUT" && echo "$FL_OUTPUT" | grep -qxF "All tests passed."; then
+if rc_ok "$FL_RC" "$FL_OUTPUT" && echo "$FL_OUTPUT" | grep -qxF "All tests passed." \
+   && grep -qxF "Tests: 3 | Pass: 3 | Fail: 0" <<< "$FL_OUTPUT"; then
     TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1))
     echo "  PASS: all f-string-large checks"
 else
@@ -2974,7 +3070,8 @@ fi
 echo "[48c] Regex Large"
 RL_OUTPUT=$(./eigenscript "$TESTS_DIR/test_regex_large.eigs" 2>&1)
 RL_RC=$?
-if rc_ok "$RL_RC" "$RL_OUTPUT" && echo "$RL_OUTPUT" | grep -qxF "All tests passed."; then
+if rc_ok "$RL_RC" "$RL_OUTPUT" && echo "$RL_OUTPUT" | grep -qxF "All tests passed." \
+   && grep -qxF "Tests: 3 | Pass: 3 | Fail: 0" <<< "$RL_OUTPUT"; then
     TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1))
     echo "  PASS: all regex-large checks"
 else
@@ -2985,7 +3082,8 @@ fi
 echo "[48d] JSON Large"
 JL_OUTPUT=$(./eigenscript "$TESTS_DIR/test_json_large.eigs" 2>&1)
 JL_RC=$?
-if rc_ok "$JL_RC" "$JL_OUTPUT" && echo "$JL_OUTPUT" | grep -qxF "All tests passed."; then
+if rc_ok "$JL_RC" "$JL_OUTPUT" && echo "$JL_OUTPUT" | grep -qxF "All tests passed." \
+   && grep -qxF "Tests: 6 | Pass: 6 | Fail: 0" <<< "$JL_OUTPUT"; then
     TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1))
     echo "  PASS: all json-large checks"
 else
@@ -3206,7 +3304,12 @@ echo ""
 echo "[55] Concurrency"
 CC_OUTPUT=$(./eigenscript ../tests/test_concurrent.eigs 2>&1)
 CC_RC=$?
-check "Concurrency program completed (status and final summary)" "$(rc_ok "$CC_RC" "$CC_OUTPUT" && grep -qxE 'Concurrent: [0-9]+ passed, 0 failed' <<< "$CC_OUTPUT" && echo ok)" "ok"
+# rc_ok runs in this shell, not inside $(...), so a tolerated leak reaches the
+# LEAKED tally; the summary is pinned to the file's six tests (T1-T6, #2322),
+# so a run that stops after T1 with "Concurrent: 1 passed, 0 failed" is red.
+CC_DONE=no
+if rc_ok "$CC_RC" "$CC_OUTPUT" && grep -qxF 'Concurrent: 6 passed, 0 failed' <<< "$CC_OUTPUT"; then CC_DONE=ok; fi
+check "Concurrency program completed (status and final summary)" "$CC_DONE" "ok"
 CC_PASS=$(echo "$CC_OUTPUT" | grep -c "^PASS:" || true)
 CC_FAIL=$(echo "$CC_OUTPUT" | grep -c "^FAIL:" || true)
 TOTAL=$((TOTAL + CC_PASS + CC_FAIL))
@@ -3351,14 +3454,22 @@ echo ""
 # [62] Audio synthesis builtins (probe-gated — needs gfx build)
 AUDIO_PROBE_FILE=$(mktemp /tmp/eigs_audio_probe_XXXXXX.eigs)
 cat > "$AUDIO_PROBE_FILE" <<'PROBE'
-s is audio_sine of [440, 0.01, 0.5]
-print of (len of s)
+try:
+    s is audio_sine of [440, 0.01, 0.5]
+    print of (len of s)
+catch problem:
+    print of problem.message
 PROBE
-AUDIO_PROBE_OUT=$(./eigenscript "$AUDIO_PROBE_FILE" 2>&1)
+AUDIO_PROBE_OUT=$(./eigenscript "$AUDIO_PROBE_FILE" 2>&1); AUDIO_PROBE_RC=$?   # try/catch probe, judged (#2322)
 rm -f "$AUDIO_PROBE_FILE"
 
 echo "[62] Audio Synthesis"
-if ! echo "$AUDIO_PROBE_OUT" | grep -q "undefined variable"; then
+if ! rc_ok "$AUDIO_PROBE_RC" "$AUDIO_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [62] the capability probe did not run cleanly (rc=$AUDIO_PROBE_RC)"
+    printf '%s\n' "$AUDIO_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$AUDIO_PROBE_OUT" | grep -q "undefined variable"; then
     # #1361 EIGS_STRICT=0: pins the rejected-argument stand-ins audio_sine/audio_mix -> [], audio_play_loop -> 0, audio_stream_push -> 0.
     AU_OUTPUT=$(suite_program_run test_audio.eigs ./eigenscript ../tests/test_audio.eigs 2>&1); AU_OUTPUT_RC=$?
     if rc_ok "$AU_OUTPUT_RC" "$AU_OUTPUT" && echo "$AU_OUTPUT" | grep -q "All tests passed"; then
@@ -3385,13 +3496,21 @@ fi
 # driver for the windowed gfx_text render smoke.
 GT_PROBE_FILE=$(mktemp /tmp/eigs_gt_probe_XXXXXX.eigs)
 cat > "$GT_PROBE_FILE" <<'PROBE'
-print of (gfx_text_width of ["m", 1])
+try:
+    print of (gfx_text_width of ["m", 1])
+catch problem:
+    print of problem.message
 PROBE
-GT_PROBE_OUT=$(./eigenscript "$GT_PROBE_FILE" 2>&1)
+GT_PROBE_OUT=$(./eigenscript "$GT_PROBE_FILE" 2>&1); GT_PROBE_RC=$?   # try/catch probe, judged (#2322)
 rm -f "$GT_PROBE_FILE"
 
 echo "[120b] Gfx Text Metrics"
-if ! echo "$GT_PROBE_OUT" | grep -q "undefined variable"; then
+if ! rc_ok "$GT_PROBE_RC" "$GT_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [120b] the capability probe did not run cleanly (rc=$GT_PROBE_RC)"
+    printf '%s\n' "$GT_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$GT_PROBE_OUT" | grep -q "undefined variable"; then
     # #1361 EIGS_STRICT=0: pins gfx_text_width of a non-string answering 0 (line 38), in both renderer modes.
     GT_FB=$(suite_program_run test_gfx_text.eigs gfx_headless_run 30 env EIGS_STRICT=0 EIGS_GFX_FONT=/nonexistent/eigs-no-font.ttf ./eigenscript ../tests/test_gfx_text.eigs 2>&1); GT_FB_RC=$?
     GT_DEF=$(suite_program_run test_gfx_text.eigs gfx_headless_run 30 env EIGS_STRICT=0 ./eigenscript ../tests/test_gfx_text.eigs 2>&1); GT_DEF_RC=$?
@@ -3455,13 +3574,21 @@ fi
 # readback halves live in [99s].
 GA_PROBE_FILE=$(mktemp /tmp/eigs_ga_probe_XXXXXX.eigs)
 cat > "$GA_PROBE_FILE" <<'PROBE'
-print of (gfx_text_width of ["m", 1])
+try:
+    print of (gfx_text_width of ["m", 1])
+catch problem:
+    print of problem.message
 PROBE
-GA_PROBE_OUT=$(./eigenscript "$GA_PROBE_FILE" 2>&1)
+GA_PROBE_OUT=$(./eigenscript "$GA_PROBE_FILE" 2>&1); GA_PROBE_RC=$?   # try/catch probe, judged (#2322)
 rm -f "$GA_PROBE_FILE"
 
 echo "[133] Gfx Argument-Type Guards"
-if ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
+if ! rc_ok "$GA_PROBE_RC" "$GA_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [133] the capability probe did not run cleanly (rc=$GA_PROBE_RC)"
+    printf '%s\n' "$GA_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
     # One transcript for both hosted variants: the program uses no HTTP
     # builtin, and release and server print the same bytes in every state.
     golden_begin
@@ -3647,13 +3774,21 @@ fi
 # section fails regardless of the other rows.
 GD_PROBE_FILE=$(mktemp /tmp/eigs_gd_probe_XXXXXX.eigs)
 cat > "$GD_PROBE_FILE" <<'PROBE'
-print of (gfx_text_width of ["m", 1])
+try:
+    print of (gfx_text_width of ["m", 1])
+catch problem:
+    print of problem.message
 PROBE
-GD_PROBE_OUT=$(./eigenscript "$GD_PROBE_FILE" 2>&1)
+GD_PROBE_OUT=$(./eigenscript "$GD_PROBE_FILE" 2>&1); GD_PROBE_RC=$?   # try/catch probe, judged (#2322)
 rm -f "$GD_PROBE_FILE"
 
 echo "[134] Pointer-Disclosure Oracle (#1007)"
-if ! echo "$GD_PROBE_OUT" | grep -q "undefined variable"; then
+if ! rc_ok "$GD_PROBE_RC" "$GD_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [134] the capability probe did not run cleanly (rc=$GD_PROBE_RC)"
+    printf '%s\n' "$GD_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$GD_PROBE_OUT" | grep -q "undefined variable"; then
     GD_DIR=$(mktemp -d /tmp/eigs_gd_XXXXXX)
     GD_LEAKS=""; GD_RUN=0; GD_EMPTY=""
     gd_probe() {   # <name> <program> <expect: same|differ>
@@ -3849,25 +3984,37 @@ echo ""
 # red).
 UC_PROBE_FILE=$(mktemp /tmp/eigs_uc_probe_XXXXXX.eigs)
 cat > "$UC_PROBE_FILE" <<'PROBE'
-print of (gfx_text_width of ["m", 1])
+try:
+    print of (gfx_text_width of ["m", 1])
+catch problem:
+    print of problem.message
 PROBE
-UC_PROBE_OUT=$(./eigenscript "$UC_PROBE_FILE" 2>&1)
+UC_PROBE_OUT=$(./eigenscript "$UC_PROBE_FILE" 2>&1); UC_PROBE_RC=$?   # try/catch probe, judged (#2322)
 rm -f "$UC_PROBE_FILE"
 
 echo "[132] UI Containment Render-Decode Oracle"
-if ! echo "$UC_PROBE_OUT" | grep -q "undefined variable"; then
+if ! rc_ok "$UC_PROBE_RC" "$UC_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [132] the capability probe did not run cleanly (rc=$UC_PROBE_RC)"
+    printf '%s\n' "$UC_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$UC_PROBE_OUT" | grep -q "undefined variable"; then
     UC_OUTPUT=$(suite_program_run test_ui_containment_gfx.eigs gfx_headless_run 30 ./eigenscript ../tests/test_ui_containment_gfx.eigs 2>&1); UC_RC=$?
     UC_N=$(derive_count "$UC_OUTPUT" "[132] UI Containment Render-Decode Oracle")
     # #1609: the declared population. The file's one gate is gfx_open; once
     # the window opens every assertion runs, so a run that renders reports
     # exactly this many, and fewer means rows went missing.
     UC_WANT=25
-    if rc_ok "$UC_RC" "$UC_OUTPUT" && echo "$UC_OUTPUT" | grep -q "All tests passed" \
+    # #2705: rc_ok decides ONCE and both the PASS and the SKIP branch require
+    # it. A `SKIP:` line printed beside a crash or a sanitizer report is not a
+    # skip; it used to be counted as one (the [132a] pattern).
+    if rc_ok "$UC_RC" "$UC_OUTPUT"; then UC_CLEAN=1; else UC_CLEAN=0; fi
+    if [ "$UC_CLEAN" = 1 ] && echo "$UC_OUTPUT" | grep -q "All tests passed" \
        && [ "$UC_N" = "$UC_WANT" ]; then
         TOTAL=$((TOTAL + UC_N))
         PASS=$((PASS + UC_N))
         echo "  PASS: real-pixel containment + overlay z-order + planted faults ($UC_N checks)"
-    elif echo "$UC_OUTPUT" | grep -q "^SKIP:"; then
+    elif [ "$UC_CLEAN" = 1 ] && echo "$UC_OUTPUT" | grep -q "^SKIP:"; then
         uc_skip_line=$(echo "$UC_OUTPUT" | grep "^SKIP:" | head -1)
         if gfx_renderer_required; then
             # #1609: a lane that owns renderer coverage may not skip here.
@@ -3878,9 +4025,14 @@ if ! echo "$UC_PROBE_OUT" | grep -q "undefined variable"; then
             section_skip "$uc_skip_line"
         fi
     else
-        TOTAL=$((TOTAL + UC_N))
-        FAIL=$((FAIL + UC_N))
-        echo "  FAIL: ui containment oracle ($UC_N checks ran, $UC_WANT declared)"
+        # A run that printed "Tests: 0" still fails one row: FAIL+=0 would let
+        # a refused run (a SKIP: beside a sanitizer report) pass.
+        uc_fail=$UC_N; [ "$uc_fail" -gt 0 ] 2>/dev/null || uc_fail=1
+        TOTAL=$((TOTAL + uc_fail))
+        FAIL=$((FAIL + uc_fail))
+        if [ "$UC_CLEAN" = 1 ]; then uc_why="$UC_N checks ran, $UC_WANT declared"
+        else uc_why="$UC_N checks ran; rc_ok refused the run (rc=$UC_RC, or a sanitizer report), so a SKIP: in it is not a skip"; fi
+        echo "  FAIL: ui containment oracle ($uc_why)"
         echo "$UC_OUTPUT" | grep -iE "assert|error|FAIL" | head -5
     fi
     echo ""
@@ -4017,13 +4169,21 @@ echo ""
 # unexplained change in tape accounting is a regression, not noise.
 NET_PROBE_FILE=$(mktemp /tmp/eigs_net_probe_XXXXXX.eigs)
 cat > "$NET_PROBE_FILE" <<'PROBE'
-print of (net_close of -1)
+try:
+    print of (net_close of -1)
+catch problem:
+    print of problem.message
 PROBE
-NET_PROBE_OUT=$(./eigenscript "$NET_PROBE_FILE" 2>&1)
+NET_PROBE_OUT=$(./eigenscript "$NET_PROBE_FILE" 2>&1); NET_PROBE_RC=$?   # try/catch probe, judged (#2322)
 rm -f "$NET_PROBE_FILE"
 
 echo "[125] Network Extension (#414)"
-if ! echo "$NET_PROBE_OUT" | grep -Eq "undefined variable|capability unavailable"; then
+if ! rc_ok "$NET_PROBE_RC" "$NET_PROBE_OUT"; then
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [125] the capability probe did not run cleanly (rc=$NET_PROBE_RC)"
+    printf '%s\n' "$NET_PROBE_OUT" | sed 's/^/      /' | head -10
+    echo ""
+elif ! echo "$NET_PROBE_OUT" | grep -Eq "undefined variable|capability unavailable"; then
     NET_OUTPUT=$(./eigenscript ../tests/test_net.eigs 2>&1); NET_OUTPUT_RC=$?
     if rc_ok "$NET_OUTPUT_RC" "$NET_OUTPUT" && echo "$NET_OUTPUT" | grep -q "All net tests passed"; then
         TOTAL=$((TOTAL + 1))
@@ -4383,14 +4543,38 @@ obs_tmo() {
     elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$OBS_TMO_S" "$@"
     else "$@"; fi
 }
+# Exit status for the gate-DECISION rows (#2322). They grep the gate's stats
+# line or a raise out of a pipeline, and `$(prog | grep -c ...)` keeps grep's
+# status, never the program's: a run that printed the right stats and then hit
+# a heap-use-after-free scored PASS. obs_cap runs the program ONCE, in this
+# shell (so rc_expect's leak tally is not lost in a subshell), and records
+# whether its exit is the expected one; obs_pick then reads the captured text,
+# or answers exit-refused-rcN, which no expected value matches.
+# obs_cap <want-rc> <all|err> <cmd...>: err keeps stderr alone (the stats line).
+obs_cap() {
+    local want="$1" which="$2"; shift 2
+    if [ "$which" = err ]; then OBS_CAP=$("$@" 2>&1 >/dev/null); OBS_CAP_RC=$?
+    else OBS_CAP=$("$@" 2>&1); OBS_CAP_RC=$?; fi
+    if rc_expect "$want" "$OBS_CAP_RC" "$OBS_CAP"; then OBS_OK=1; else OBS_OK=0; fi
+}
+# obs_pick count ERE | open ERE | head | tail
+obs_pick() {
+    [ "$OBS_OK" = 1 ] || { echo "exit-refused-rc$OBS_CAP_RC"; return; }
+    case "$1" in
+        count) printf '%s\n' "$OBS_CAP" | grep -cE "$2" ;;
+        open)  if printf '%s\n' "$OBS_CAP" | grep -qE "$2"; then echo open; else echo closed; fi ;;
+        head)  printf '%s\n' "$OBS_CAP" | sed -n 1p ;;
+        tail)  printf '%s\n' "$OBS_CAP" | sed -n '$p' ;;
+    esac
+}
 # 2. The gate must CLOSE on a program with no observer surface. If this ever
 #    reports "observed", the gate has silently stopped paying for itself and
 #    every performance number attributed to it is stale.
 printf 'x is 0\nfor i in range of 5:\n    x is x + i\nprint of x\n' > "$OBS_GATE_TMP/plain.eigs"
-OBS_G1=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 | grep -c 'obs-gate: unobserved')
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/plain.eigs"; OBS_G1=$(obs_pick count 'obs-gate: unobserved')
 check "gate CLOSES on a program with no observer surface" "$OBS_G1" "1"
 # 3. And OPEN on a direct observer surface.
-OBS_G2=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$TESTS_DIR/test_observer_level_set.eigs" 2>&1 | grep -c 'obs-gate: observed')
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$TESTS_DIR/test_observer_level_set.eigs"; OBS_G2=$(obs_pick count 'obs-gate: observed')
 check "gate OPENS on a direct observer surface" "$OBS_G2" "1"
 # 4. And OPEN on the INDIRECT form. `local r is observe` emits NO reader opcode —
 #    it compiles to GET_NAME + CALL — so this passes only because the scan also
@@ -4398,12 +4582,12 @@ check "gate OPENS on a direct observer surface" "$OBS_G2" "1"
 #    scan reports "unobserved" here and silently breaks aliased observer reads.
 #    #1102: report is now reserved; observe still exercises the same mechanism.
 printf 'x is 1.0\nlocal r is observe\nx is 2.0\nprint of (r of x)\n' > "$OBS_GATE_TMP/alias.eigs"
-OBS_G3=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/alias.eigs" 2>&1 | grep -c 'obs-gate: observed')
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/alias.eigs"; OBS_G3=$(obs_pick count 'obs-gate: observed')
 check "gate OPENS on an aliased observe (no reader opcode emitted)" "$OBS_G3" "1"
 # 5. The escape hatch, which is also the baseline arm for perf work: ONE
 #    byte-identical binary serves both arms, so a measurement cannot be
 #    confounded by a second build.
-OBS_G4=$(EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE=1 $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 | grep -c 'obs-gate: observed')
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE=1 $EIGS_BIN "$OBS_GATE_TMP/plain.eigs"; OBS_G4=$(obs_pick count 'obs-gate: observed')
 check "EIGS_OBS_FORCE=1 reopens the gate" "$OBS_G4" "1"
 # 6-8. The three misgating classes found by adversarial review. Each is
 #    SILENT: the program runs, prints, and exits 0 while every observer query
@@ -4449,7 +4633,7 @@ printf 'load_file of "%s/mfree.eigs"\nprint of (lf_helper of 1)\n' "$OBS_GATE_TM
 # program's own output first.
 OBS_LFOK_OUT=$(obs_gate_answer "$OBS_GATE_TMP/lf_ok.eigs" tail)
 if [ "$OBS_LFOK_OUT" = "2" ]; then
-    OBS_G8=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_ok.eigs" 2>&1 | grep -q 'obs-gate: observed' && echo open || echo closed)
+    obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_ok.eigs"; OBS_G8=$(obs_pick open 'obs-gate: observed')
 else
     OBS_G8="fixture-did-not-run"
 fi
@@ -4457,18 +4641,18 @@ check "a literal load of an observer-free module still GATES" "$OBS_G8" "closed"
 # 10. A COMPUTED path is not a literal and nothing can resolve it. This is
 #    recorded failure (1) of the token-era pre-scan, which silently skipped it.
 printf 'local d is "%s"\nload_file of (d + "/mfree.eigs")\nprint of (lf_helper of 1)\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_computed.eigs"
-OBS_G9=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_computed.eigs" 2>&1 | grep -q 'obs-gate: observed' && echo open || echo closed)
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_computed.eigs"; OBS_G9=$(obs_pick open 'obs-gate: observed')
 check "a COMPUTED load path keeps the gate open" "$OBS_G9" "open"
 # 11. ONE unrecognized use makes the WHOLE unit opaque — the fallback is an AND,
 #    not an OR. Recorded failure (2): as an OR, one benign literal load disarmed
 #    the fallback for every other load in the unit, so the bug got LESS likely
 #    the simpler the program got and no corpus differential could have found it.
 printf 'load_file of "%s/mfree.eigs"\nlocal d is "%s"\nload_file of (d + "/mfree.eigs")\nprint of (lf_helper of 1)\n' "$OBS_GATE_TMP" "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_mixed.eigs"
-OBS_G10=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_mixed.eigs" 2>&1 | grep -q 'obs-gate: observed' && echo open || echo closed)
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_mixed.eigs"; OBS_G10=$(obs_pick open 'obs-gate: observed')
 check "one computed load poisons a unit that also has a literal one" "$OBS_G10" "open"
 # 12. An ALIAS emits GET_NAME "load_file" outside the recognized shape.
 printf 'local lf is load_file\nlf of "%s/mfree.eigs"\nprint of (lf_helper of 1)\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_alias.eigs"
-OBS_G11=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_alias.eigs" 2>&1 | grep -q 'obs-gate: observed' && echo open || echo closed)
+obs_cap 0 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_alias.eigs"; OBS_G11=$(obs_pick open 'obs-gate: observed')
 check "an ALIASED load_file keeps the gate open" "$OBS_G11" "open"
 # 14. TRANSITIVE: the parent's literal load reaches an observer two modules down.
 #    Asserted on the VALUE — the gate's own stats cannot see a wrong answer.
@@ -4480,7 +4664,7 @@ check "an observer TWO literal loads down still sees earlier assignments" "$OBS_
 # 15. A missing literal cannot be scanned, so it cannot be cleared either. (The
 #    load still fails at runtime exactly as before; this asserts the DECISION.)
 printf 'load_file of "%s/nope.eigs"\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_missing.eigs"
-OBS_G14=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_missing.eigs" 2>&1 | grep -q 'obs-gate: observed' && echo open || echo closed)
+obs_cap 1 all env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/lf_missing.eigs"; OBS_G14=$(obs_pick open 'obs-gate: observed')
 check "an unresolvable literal load keeps the gate open" "$OBS_G14" "open"
 # 16. A MUTUAL literal load recurses through the eager compile exactly as #496's
 #    did through vm_execute. The depth bound must stop it, and stopping must set
@@ -4496,8 +4680,15 @@ printf 'load_file of "%s/lf_a.eigs"\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_b.eig
 obs_tmo 20 $EIGS_BIN "$OBS_GATE_TMP/lf_a.eigs" > "$OBS_GATE_TMP/mut_g.out" 2>&1
 OBS_MUT_RC=$?
 EIGS_OBS_FORCE=1 obs_tmo 20 $EIGS_BIN "$OBS_GATE_TMP/lf_a.eigs" > "$OBS_GATE_TMP/mut_b.out" 2>&1
+OBS_MUT_B_RC=$?
 if [ "$OBS_MUT_RC" -eq 124 ]; then
     OBS_G15="hung"
+elif ! rc_expect 1 "$OBS_MUT_RC" "$(cat "$OBS_GATE_TMP/mut_g.out")" \
+     || ! rc_expect 1 "$OBS_MUT_B_RC" "$(cat "$OBS_GATE_TMP/mut_b.out")"; then
+    # Both arms raise the circular-dependency error (exit 1). Two arms that
+    # each print it and then append the same sanitizer report still compare
+    # identical, so each arm's exit and report are judged first (#2322).
+    OBS_G15="exit-refused-rc$OBS_MUT_RC/$OBS_MUT_B_RC"
 else
     # Both arms degrading to the same nothing is not evidence (the vacuous-
     # reference trap). The reference arm must carry the circular-dependency
@@ -4522,12 +4713,19 @@ check "a MUTUAL literal load terminates, both arms identical" "$OBS_G15" "identi
 printf 'break\n' > "$OBS_GATE_TMP/lf_broken.eigs"
 printf 'load_file of "%s/lf_broken.eigs"\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_brokenpar.eigs"
 EIGS_OBS_FORCE=1 $EIGS_BIN "$OBS_GATE_TMP/lf_brokenpar.eigs" > "$OBS_GATE_TMP/base.out" 2>&1
+OBS_BRK_B_RC=$?
 $EIGS_BIN "$OBS_GATE_TMP/lf_brokenpar.eigs" > "$OBS_GATE_TMP/gated.out" 2>&1
+OBS_BRK_G_RC=$?
 # A bare `cmp` passes vacuously when BOTH arms degrade to the same nothing (the
 # vacuous-reference trap): with the fixture missing, both print the same "cannot
 # read" and compare equal. Require the reference arm to carry the diagnostic
 # this check is ABOUT before believing the comparison.
-if grep -q "'break' outside a loop" "$OBS_GATE_TMP/base.out"; then
+# Both arms exit 1 (the load raises), and each arm's exit and report are judged
+# before the comparison, as check 16's are (#2322).
+if ! rc_expect 1 "$OBS_BRK_B_RC" "$(cat "$OBS_GATE_TMP/base.out")" \
+   || ! rc_expect 1 "$OBS_BRK_G_RC" "$(cat "$OBS_GATE_TMP/gated.out")"; then
+    OBS_G16="exit-refused-rc$OBS_BRK_B_RC/$OBS_BRK_G_RC"
+elif grep -q "'break' outside a loop" "$OBS_GATE_TMP/base.out"; then
     OBS_G16=$(cmp -s "$OBS_GATE_TMP/base.out" "$OBS_GATE_TMP/gated.out" && echo identical || echo differs)
 else
     OBS_G16="reference-arm-vacuous"
@@ -4544,7 +4742,7 @@ check "a module that fails to compile reports IDENTICALLY under the gate" "$OBS_
 # 18. Route A: the program rewrites the module between the two reads.
 printf 'print of "idle"\n' > "$OBS_GATE_TMP/toc_mod.eigs"
 printf 'x is 1.0\nx is 2.0\nx is 3.0\nwrite_text of ["%s/toc_mod.eigs", "print of (report of x)"]\nload_file of "%s/toc_mod.eigs"\n' "$OBS_GATE_TMP" "$OBS_GATE_TMP" > "$OBS_GATE_TMP/toc_a.eigs"
-OBS_G17=$($EIGS_BIN "$OBS_GATE_TMP/toc_a.eigs" 2>&1 | grep -c 'reads observer state, but the observer gate was closed')
+obs_cap 1 all $EIGS_BIN "$OBS_GATE_TMP/toc_a.eigs"; OBS_G17=$(obs_pick count 'reads observer state, but the observer gate was closed')
 check "a module REWRITTEN between the two reads raises, not answers" "$OBS_G17" "1"
 # 19. And the escape hatch named in that error must actually work — otherwise
 #     the diagnostic sends the reader somewhere that does not help.
@@ -4556,7 +4754,7 @@ check "EIGS_OBS_FORCE=1 (named in the error) runs that program correctly" "$OBS_
 #     rewriting a module to something that still does NOT observe must run.
 printf 'print of "idle"\n' > "$OBS_GATE_TMP/toc_mod2.eigs"
 printf 'x is 1.0\nwrite_text of ["%s/toc_mod2.eigs", "print of 42"]\nload_file of "%s/toc_mod2.eigs"\n' "$OBS_GATE_TMP" "$OBS_GATE_TMP" > "$OBS_GATE_TMP/toc_b.eigs"
-OBS_G19=$($EIGS_BIN "$OBS_GATE_TMP/toc_b.eigs" 2>&1 | tail -1)
+obs_cap 0 all $EIGS_BIN "$OBS_GATE_TMP/toc_b.eigs"; OBS_G19=$(obs_pick tail)
 check "a BENIGN rewrite of a loaded module still runs (no false positive)" "$OBS_G19" "42"
 # 21-22. The guard must be PER-LOAD, not one-shot, and must not fire on a
 #     conservative bail elsewhere. A first draft compared the monotonic observer
@@ -4567,7 +4765,7 @@ check "a BENIGN rewrite of a loaded module still runs (no false positive)" "$OBS
 printf 'print of "stub"\n' > "$OBS_GATE_TMP/dis_a.eigs"
 printf 'print of "stub"\n' > "$OBS_GATE_TMP/dis_b.eigs"
 printf 'x is 1.0\nx is 2.0\nx is 3.0\nwrite_text of ["%s/dis_a.eigs", "print of (report of x)"]\ntry:\n    load_file of "%s/dis_a.eigs"\ncatch e:\n    print of "caught"\nwrite_text of ["%s/dis_b.eigs", "print of (report of x)"]\nload_file of "%s/dis_b.eigs"\n' "$OBS_GATE_TMP" "$OBS_GATE_TMP" "$OBS_GATE_TMP" "$OBS_GATE_TMP" > "$OBS_GATE_TMP/disarm.eigs"
-OBS_G20=$($EIGS_BIN "$OBS_GATE_TMP/disarm.eigs" 2>&1 | grep -c 'reads observer state, but the observer gate was closed')
+obs_cap 1 all $EIGS_BIN "$OBS_GATE_TMP/disarm.eigs"; OBS_G20=$(obs_pick count 'reads observer state, but the observer gate was closed')
 check "catching the first raise does NOT disarm the guard for later loads" "$OBS_G20" "1"
 # 22. OVER-BROAD: the eager pass bails conservatively for six reasons, only one
 #     of which is staleness. `spawn` + a module that itself loads a module hit
@@ -4595,7 +4793,7 @@ printf 'x is 1.0\nfor i in range of 40:\n    x is x * 2.0\nlocal warm is vm_run_
 #     both sound but not identical, and comparing the arms would fail on the
 #     very behaviour this pins. Before the fix this program printed
 #     `equilibrium` and exited 0.
-OBS_G22=$($EIGS_BIN "$OBS_GATE_TMP/composed.eigs" 2>&1 | grep -c 'reads observer state, but the observer gate was closed')
+obs_cap 1 all $EIGS_BIN "$OBS_GATE_TMP/composed.eigs"; OBS_G22=$(obs_pick count 'reads observer state, but the observer gate was closed')
 check "a mid-run arming does not disarm the load_file guard" "$OBS_G22" "1"
 # 24. GATE-SENSITIVE, and DISCRIMINATING — the previous fixture was not.
 #     It ended with a string-literal load of an observing module, which the
@@ -4629,7 +4827,7 @@ check "a mid-run arming does not disarm the load_file guard" "$OBS_G22" "1"
   printf 'local mod is [38, 0, 0, 39, 0, 0, 40]\n'
   printf 'print of (vm_run_bytecode of [1, mod, [], [fn], 0, "<probe>", []])\n'
 } > "$OBS_GATE_TMP/desc_arm.eigs"
-OBS_DESC_GATE=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/desc_arm.eigs" 2>&1 >/dev/null | grep -c 'obs-gate: observed')
+obs_cap 0 err env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/desc_arm.eigs"; OBS_DESC_GATE=$(obs_pick count 'obs-gate: observed')
 OBS_G23=$(obs_gate_answer "$OBS_GATE_TMP/desc_arm.eigs" tail)
 # The gate must be CLOSED for this to mean anything — if the host opened it,
 # the descriptor's arming is irrelevant and the check is back to decoration.
@@ -4702,8 +4900,10 @@ printf 'load_file of "%s/fe_mod.eigs"\nx is\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/
 #     module's error was suppressed" from "no diagnostic was produced". Found
 #     by a blind critic. The parent's own error is `Parse error line 2:` on
 #     fe_par, and requiring it is what makes the absence mean something.
-OBS_FE_OUT=$($EIGS_BIN --lint "$OBS_GATE_TMP/fe_par.eigs" 2>&1)
-if echo "$OBS_FE_OUT" | grep -q "fe_mod"; then
+obs_cap 1 all $EIGS_BIN --lint "$OBS_GATE_TMP/fe_par.eigs"; OBS_FE_OUT=$OBS_CAP
+if [ "$OBS_OK" != 1 ]; then
+    OBS_G27="exit-refused-rc$OBS_CAP_RC"
+elif echo "$OBS_FE_OUT" | grep -q "fe_mod"; then
     OBS_G27="module-error-leaked"
 elif [ -z "$OBS_FE_OUT" ]; then
     OBS_G27="lint-produced-nothing"
@@ -4734,7 +4934,7 @@ while [ $i -lt 24 ]; do
 done
 { i=0; while [ $i -lt 24 ]; do printf 'load_file of "%s/m%d.eigs"\n' "$OBS_BUD_DIR" "$i"; i=$((i+1)); done; printf 'print of "done"\n'; } > "$OBS_GATE_TMP/budget.eigs"
 printf 'load_file of "%s/m0.eigs"\nprint of "done"\n' "$OBS_BUD_DIR" > "$OBS_GATE_TMP/budget_ctl.eigs"
-OBS_G28=$(EIGS_OBS_GATE_STATS=1 obs_tmo 60 $EIGS_BIN "$OBS_GATE_TMP/budget.eigs" 2>&1 >/dev/null | grep -q 'obs-gate: observed' && echo open || echo closed)
+obs_cap 0 err obs_tmo 60 env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/budget.eigs"; OBS_G28=$(obs_pick open 'obs-gate: observed')
 check "a literal-load tree past the speculative budget leaves the gate open" "$OBS_G28" "open"
 # Verdict helper for the closed-expectation checks below (round 10). "closed"
 # must be PROVEN, never inferred from silence: a planted abort() at 20 memo
@@ -4814,14 +5014,15 @@ check "the largest real module tree (lib/ui) still gates closed" "$OBS_G32" "clo
 OBS_FORCE_V=""
 for OBS_FV in unset 0 EMPTY 1; do
     case "$OBS_FV" in
-        unset) OBS_FR=$(EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 >/dev/null | head -1) ;;
-        EMPTY) OBS_FR=$(EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE= $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 >/dev/null | head -1) ;;
-        *)     OBS_FR=$(EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE="$OBS_FV" $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 >/dev/null | head -1) ;;
+        unset) obs_cap 0 err env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
+        EMPTY) obs_cap 0 err env EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE= $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
+        *)     obs_cap 0 err env EIGS_OBS_GATE_STATS=1 EIGS_OBS_FORCE="$OBS_FV" $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
     esac
+    OBS_FR=$(obs_pick head)
     case "$OBS_FR" in
         *unobserved*) OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=off " ;;
         *observed*)   OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=on " ;;
-        *)            OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=? " ;;
+        *)            OBS_FORCE_V="$OBS_FORCE_V$OBS_FV=?$OBS_FR " ;;
     esac
 done
 check "EIGS_OBS_FORCE: only a non-empty non-0 value arms it" "$OBS_FORCE_V" "unset=off 0=off EMPTY=off 1=on "
@@ -4852,9 +5053,9 @@ printf 'load_file of "%s/inner.eigs"\n' "$OBS_MT_DIR" > "$OBS_MT_DIR/mid.eigs"
 printf 'define w(ch) as:\n    return recv of ch\nlocal ch is channel of null\nlocal t is spawn of [w, ch]\nlocal m is load_file of "%s/mid.eigs"\nsend of [ch, 1]\nlocal j is thread_join of t\nprint of "done"\n' "$OBS_MT_DIR" > "$OBS_GATE_TMP/mt.eigs"
 printf 'define w() as:\n    return 1\nlocal t is spawn of w\nlocal j is thread_join of t\nlocal m is load_file of "%s/mid.eigs"\nprint of "done"\n' "$OBS_MT_DIR" > "$OBS_GATE_TMP/mt_joined.eigs"
 printf 'local m is load_file of "%s/mid.eigs"\nprint of "done"\n' "$OBS_MT_DIR" > "$OBS_GATE_TMP/mt_ctl.eigs"
-OBS_G35=$(EIGS_OBS_GATE_STATS=1 obs_tmo 60 $EIGS_BIN "$OBS_GATE_TMP/mt.eigs" 2>&1 >/dev/null | grep -c 'obs-gate: observed')
-OBS_G35J=$(EIGS_OBS_GATE_STATS=1 obs_tmo 60 $EIGS_BIN "$OBS_GATE_TMP/mt_joined.eigs" 2>&1 >/dev/null | grep -c 'obs-gate: observed')
-OBS_G35C=$(EIGS_OBS_GATE_STATS=1 obs_tmo 60 $EIGS_BIN "$OBS_GATE_TMP/mt_ctl.eigs" 2>&1 >/dev/null | grep -c 'obs-gate: observed')
+obs_cap 0 err obs_tmo 60 env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/mt.eigs"; OBS_G35=$(obs_pick count 'obs-gate: observed')
+obs_cap 0 err obs_tmo 60 env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/mt_joined.eigs"; OBS_G35J=$(obs_pick count 'obs-gate: observed')
+obs_cap 0 err obs_tmo 60 env EIGS_OBS_GATE_STATS=1 $EIGS_BIN "$OBS_GATE_TMP/mt_ctl.eigs"; OBS_G35C=$(obs_pick count 'obs-gate: observed')
 check "a literal load while a worker is live hits the multithreaded bail" "$OBS_G35" "2"
 check "after the last join the same load no longer bails (#1147)" "$OBS_G35J" "0"
 check "control: the same load with no spawn does not" "$OBS_G35C" "0"
@@ -4869,11 +5070,16 @@ check "control: the same load with no spawn does not" "$OBS_G35C" "0"
 OBS_STATS_V=""
 for OBS_SV in unset 0 EMPTY 1; do
     case "$OBS_SV" in
-        unset) OBS_SR=$($EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 >/dev/null | grep -c 'obs-gate:') ;;
-        EMPTY) OBS_SR=$(EIGS_OBS_GATE_STATS= $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 >/dev/null | grep -c 'obs-gate:') ;;
-        *)     OBS_SR=$(EIGS_OBS_GATE_STATS="$OBS_SV" $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" 2>&1 >/dev/null | grep -c 'obs-gate:') ;;
+        unset) obs_cap 0 err $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
+        EMPTY) obs_cap 0 err env EIGS_OBS_GATE_STATS= $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
+        *)     obs_cap 0 err env EIGS_OBS_GATE_STATS="$OBS_SV" $EIGS_BIN "$OBS_GATE_TMP/plain.eigs" ;;
     esac
-    if [ "$OBS_SR" = "0" ]; then OBS_STATS_V="$OBS_STATS_V$OBS_SV=quiet "; else OBS_STATS_V="$OBS_STATS_V$OBS_SV=prints "; fi
+    OBS_SR=$(obs_pick count 'obs-gate:')
+    case "$OBS_SR" in
+        0) OBS_STATS_V="$OBS_STATS_V$OBS_SV=quiet " ;;
+        exit-refused*) OBS_STATS_V="$OBS_STATS_V$OBS_SV=$OBS_SR " ;;
+        *) OBS_STATS_V="$OBS_STATS_V$OBS_SV=prints " ;;
+    esac
 done
 check "EIGS_OBS_GATE_STATS: only a non-empty non-0 value prints" "$OBS_STATS_V" "unset=quiet 0=quiet EMPTY=quiet 1=prints "
 # 37. The memo keys on FILE IDENTITY, not on the path SPELLING.
@@ -4960,16 +5166,13 @@ check "control: one budget-fixture module alone proves closed" "$OBS_G41" "close
 #     40 — written in the same commit as the round-11 fix). Prose did not stop
 #     it; per the standing hooks-beat-advice rule a thrice-bitten mistake gets
 #     a write-site gate. This greps THIS FILE's [99u] region for bare
-#     `$EIGS_BIN ... | head/tail -1)` captures; each existing one is WAIVED by
-#     count with its reason, and the count is pinned so a new unrouted capture
-#     — or a silently vanished waived one — both go red. Waived (4):
-#       1x OBS_G19  — module rewritten between reads RAISES: nonzero rc and
-#                     the raise text ARE the expectation; a crash reads red.
-#       3x OBS_FR   — check 34 captures the stderr STATS line, not a program
-#                     answer; a crash yields no stats line, an empty verdict,
-#                     and the composite comparison goes red on its own.
-#     Everything else must route through obs_gate_answer / the inline rc
-#     pattern / obs_gate_closed_verdict.
+#     `$EIGS_BIN ... | head/tail -1)` captures, and the count is pinned at 0:
+#     the four it used to waive (OBS_G19 and three OBS_FR) read their exit
+#     status through obs_cap since #2322 (and OBS_G19's waiver reason
+#     described the wrong row: its program is the BENIGN rewrite, exit 0).
+#     Everything must route through obs_gate_answer / obs_cap / the inline rc
+#     pattern / obs_gate_closed_verdict; tools/child_exit_check.sh refuses an
+#     unread capture of the binary suite-wide.
 #     ANCHORED ON THE CAPTURE SHAPE, NOT THE BINARY'S NAME. The first version
 #     grepped for `$EIGS_BIN ... | head -1)` — and the round-12 bug that
 #     motivated this gate was spelled `"$OBS_EIGS_ABS" ... | head -1)`, so the
@@ -4988,7 +5191,7 @@ check "control: one budget-fixture module alone proves closed" "$OBS_G41" "close
 #     of scope — review is the layer for that.
 OBS_META_N=$(sed -n '/^# \[99u\]/,/^OBS_GATE_RAN=/p' "$TESTS_DIR/run_all_tests.sh" \
     | grep -cE '(2>&1|2>/dev/null) *(>/dev/null *)?\| *(head|tail) +(-n *)?-?1\)')
-check "no new rc-blind answer capture in [99u] (4 pinned waivers)" "$OBS_META_N" "4"
+check "no rc-blind answer capture in [99u] (none waived)" "$OBS_META_N" "0"
 # 43. A FATAL ERROR inside the muted window must still reach stderr. The
 #     eager pass mutes fd 2 around its speculative compile; x_oom and
 #     chunk_verify_self_check call eigs_obs_unmute_for_fatal() before their
@@ -5944,11 +6147,8 @@ echo "[Calls] Leaf-accessor fast path"
 check_eigs_suite "leaf-accessor calls" test_leaf_call.eigs "LEAF_CALL_OK"
 echo ""
 
-# [87] Closure-cycle shapes — functional correctness of every env<->fn
-# and value cycle (a KNOWN accumulating leak the runtime can't reclaim;
-# see docs/CLOSURE_CYCLE_GC.md). Locks that the shapes compute correctly
-# and that the non-leaking invariants (self-ref containers, non-escaping
-# recursion) hold. Tolerated leak-exit under ASan (counted by rc_ok).
+# [87] Closure-cycle shapes — every env<->fn and value cycle computes
+# correctly and the cycle collector reclaims it (docs/CLOSURE_CYCLE_GC.md).
 echo "[87] Closure Cycle Shapes"
 # STRICT exit gate (no rc_ok leak tolerance): the cycle collector must
 # keep every shape in this file ASan-clean. A LeakSanitizer exit here is
@@ -6093,7 +6293,9 @@ else
 fi
 TOTAL=$((TOTAL + 1))
 if command -v python3 >/dev/null 2>&1; then
-    API_JSON_OK=$(./eigenscript --api --json 2>/dev/null | python3 -c "
+    # The binary's exit is read before python sees its text (#2322).
+    API_JSON=$(./eigenscript --api --json 2>/dev/null); API_JSON_RC=$?
+    API_JSON_OK=$(printf '%s' "$API_JSON" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 ok = ('sort_by' in d['builtins']
@@ -6103,12 +6305,12 @@ ok = ('sort_by' in d['builtins']
               and e['params'] == ['items', 'fn'] for e in d['lib']))
 print('OK' if ok else 'BAD')
 " 2>&1)
-    if [ "$API_JSON_OK" = "OK" ]; then
+    if [ "$API_JSON_RC" -eq 0 ] && [ "$API_JSON_OK" = "OK" ]; then
         PASS=$((PASS + 1))
         echo "  PASS: --api --json parses and carries the same facts"
     else
         FAIL=$((FAIL + 1))
-        echo "  FAIL: --api --json ($API_JSON_OK)"
+        echo "  FAIL: --api --json (rc=$API_JSON_RC: $API_JSON_OK)"
     fi
 else
     PASS=$((PASS + 1))
@@ -6488,12 +6690,19 @@ echo ""
 echo "[stdlib] lint-gate every lib/*.eigs (--lint: parse errors + E-class findings)"
 for libf in ../lib/*.eigs; do
     TOTAL=$((TOTAL + 1))
-    PC_OUT=$(./eigenscript --lint "$libf" 2>&1 | grep -iE 'Parse error line')
+    # --lint-level error: exit 1 means a parse error or an E-class finding and
+    # nothing else (W-class stays advisory), so the exit is read too (#2322).
+    PC_RUN=$(./eigenscript --lint --lint-level error "$libf" 2>&1); PC_RC=$?
+    PC_OUT=$(grep -iE 'Parse error line' <<< "$PC_RUN")
     # One JSON array per file; an E-class object is `"severity":"error"`.
-    E_OUT=$(./eigenscript --lint --json "$libf" 2>/dev/null \
-            | grep -oE '\{[^{}]*"severity":"error"[^{}]*\}')
-    if [ -z "$PC_OUT" ] && [ -z "$E_OUT" ]; then
+    E_RUN=$(./eigenscript --lint --lint-level error --json "$libf" 2>/dev/null); E_RC=$?
+    E_OUT=$(grep -oE '\{[^{}]*"severity":"error"[^{}]*\}' <<< "$E_RUN")
+    if [ -z "$PC_OUT" ] && [ -z "$E_OUT" ] && rc_ok "$PC_RC" "$PC_RUN" && rc_ok "$E_RC" "$E_RUN"; then
         PASS=$((PASS + 1))
+    elif [ -z "$PC_OUT" ] && [ -z "$E_OUT" ]; then
+        echo "  FAIL: $(basename "$libf"): --lint exited $PC_RC, --lint --json exited $E_RC, with no error finding"
+        printf '%s\n' "$PC_RUN" | tail -3
+        FAIL=$((FAIL + 1))
     elif [ -n "$PC_OUT" ]; then
         echo "  FAIL: $(basename "$libf") has a parse error:"
         printf '%s\n' "$PC_OUT" | head -3
@@ -7471,10 +7680,19 @@ echo ""
 __eigs_old_lc_all=${LC_ALL-}; LC_ALL=C
 for __eigs_section_file in "$TESTS_DIR"/sections/*.sh; do
     [ -f "$__eigs_section_file" ] || continue
-    . "$__eigs_section_file" || exit 1
+    # Unchecked on purpose (#2303): under `. f || exit 1` every statement of f
+    # is in a checked context, and bash >= 4 then never runs the ERR trap.
+    __EIGS_SOURCING_FRAGMENT=1
+    . "$__eigs_section_file"
+    __eigs_section_rc=$?
+    __EIGS_SOURCING_FRAGMENT=0
+    if [ "$__eigs_section_rc" -ne 0 ]; then
+        builtin printf '  FAIL: %s returned %s; the suite stops here\n' "${__eigs_section_file##*/}" "$__eigs_section_rc"
+        exit 1
+    fi
 done
 if [ -n "$__eigs_old_lc_all" ]; then LC_ALL=$__eigs_old_lc_all; else unset LC_ALL; fi
-unset __eigs_old_lc_all __eigs_section_file
+unset __eigs_old_lc_all __eigs_section_file __eigs_section_rc
 # EIGS_SECTION_FRAGMENTS_END
 
 # [99p] Child-script exit-status ledger (#988). The synthetic FAIL: markers

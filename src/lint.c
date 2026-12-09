@@ -469,11 +469,9 @@ static void check_empty_blocks(ASTNode *node, LintContext *ctx) {
         case AST_IF:
             if (node->data.cond.if_count == 0)
                 lint_warn(ctx, node->line, "W004", "empty if block");
-            if (node->data.cond.else_count == 0 && node->data.cond.if_count > 0) {
-                /* else block is optional, only warn if there IS an else but it's empty.
-                 * We can't easily distinguish "no else" from "empty else" at AST level
-                 * without extra info. Skip this for now. */
-            }
+            /* No empty-else check: the parser refuses an `else:` with no
+             * indented block, a comment-only one included ("expected indent"),
+             * so the linter never sees one (#2605). */
             for (int i = 0; i < node->data.cond.if_count; i++)
                 check_empty_blocks(node->data.cond.if_body[i], ctx);
             for (int i = 0; i < node->data.cond.else_count; i++)

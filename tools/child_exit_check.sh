@@ -5,10 +5,76 @@
 # invocation count is floored: growth is free, a drop is a review. Zero is red.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+if [ "${1:-}" = "--selftest" ]; then
+    # The capture-status rule (#2322) through this script itself, on a scratch
+    # copy of the runner and its fragments, one planted fragment per case.
+    # Every inner run uses "$BASH", the bash running this selftest, so
+    # `bash32 tools/child_exit_check.sh --selftest` measures bash 3.2.
+    ST=$(mktemp -d "${TMPDIR:-/tmp}/eigs_capture_selftest.XXXXXX") || exit 2
+    trap 'rm -rf "$ST"' EXIT
+    mkdir -p "$ST/tests/sections" && cp tests/run_all_tests.sh "$ST/tests/" \
+        && cp tests/sections/*.sh "$ST/tests/sections/" || { echo "INSTRUMENT ERROR: scratch runner"; exit 2; }
+    SELF="$PWD/tools/child_exit_check.sh"; P=0; F=0
+    echo "capture-status selftest: inner runs under $BASH ($BASH_VERSION)"
+    frag() { printf '%s\n' "$@" > "$ST/tests/sections/zz-capture-plant.sh"; }
+    run() { OUT=$(RUNNER="$ST/tests/run_all_tests.sh" "$BASH" "${1:-$SELF}" 2>&1); RC=$?; }
+    want() {   # want <label> <rc> <fixed string expected in the output>...
+        local label="$1" rc="$2" miss=""; shift 2
+        for w in "$@"; do grep -qF -- "$w" <<< "$OUT" || miss="$miss [$w]"; done
+        if [ "$RC" -eq "$rc" ] && [ -z "$miss" ]; then echo "  PASS: $label"; P=$((P + 1))
+        else echo "  FAIL: $label (rc=$RC, want $rc; missing:$miss)"; printf '%s\n' "$OUT" | sed 's/^/      /' | tail -12; F=$((F + 1)); fi
+    }
+    PLANT='PLANT=$(./eigenscript ../tests/test_equality.eigs 2>&1)'
+    rm -f "$ST/tests/sections/zz-capture-plant.sh"; run
+    want "control: the tree as it is passes, every capture reading its status" 0 "refused=0" "PASS: child-exit accounting present"
+    grep -qE '^capture-status: examined=[1-9][0-9]* ' <<< "$OUT" || { echo "  FAIL: control examined no capture"; F=$((F + 1)); }
+    frag 'echo "[zzcap] plant"' "$PLANT"; run
+    want "plant: an unread capture of ./eigenscript is refused" 1 "refused=1" "zz-capture-plant.sh:2 (UNREAD) $PLANT"
+    frag 'echo "[zzcap] read forms"' 'A=$(./eigenscript x.eigs 2>&1); A_RC=$?' 'B=$("$EIGS" x.eigs 2>&1) || B_RC=$?' \
+         'C=$($EIGS_BIN x.eigs 2>&1)' '# the status, next statement' 'C_RC=$?' \
+         'D=$(cd /tmp && $EIGS_TMO ./eigenscript x.eigs \' '    2>&1); D_RC=$?' \
+         'E=$( (ulimit -v 60000; timeout 30 ./eigenscript x.eigs) 2>&1 ); E_RC=$?'
+    run
+    want "controls: '; rc=\$?', '|| rc=\$?', the next statement, a continued line and a subshell are reads" 0 "refused=0"
+    frag 'echo "[zzcap] refused shapes"' 'MY_BIN="$PWD/eigenscript"' 'D=$(env FOO=1 "$EIGS" x.eigs 2>&1)' \
+         'E=$($EIGS_TMO ./eigenscript x.eigs 2>&1)' 'F=$("$MY_BIN" x.eigs 2>&1)' \
+         'G=$(./eigenscript x.eigs 2>&1 | grep -c y); G_RC=$?' 'H=$(./eigenscript x.eigs 2>&1)' 'echo "$H"' 'H_RC=$?' \
+         'lf() {' '    local L=$(./eigenscript x.eigs 2>&1); L_RC=$?' '}' \
+         'M=$(./eigenscript x.eigs 2>&1; echo done); M_RC=$?' 'check "x" "$(./eigenscript y.eigs)"; R_RC=$?'
+    run
+    want "refused: env, a launcher, an alias, a pipe, a late \$?, local, a trailing command, an argument" 1 "refused=8" \
+         '(UNREAD) D=$(env' '(UNREAD) E=$(' '(UNREAD) F=$("$MY_BIN"' '(PIPED) G=$(' '(UNREAD) H=$(' \
+         '(MASKED) local L=$(' '(MASKED) M=$(' '(UNREAD) check "x"'
+    frag 'echo "[zzcap] plant"' "$PLANT"
+    OUT=$(CAPTURE_STATUS_ALLOW_SELFTEST='PLANT|a reviewed reason' RUNNER="$ST/tests/run_all_tests.sh" "$BASH" "$SELF" 2>&1); RC=$?
+    want "allowlist: an exemption by name with a reason passes" 0 "allowlisted=1 refused=0"
+    OUT=$(CAPTURE_STATUS_ALLOW_SELFTEST='PLANT|' RUNNER="$ST/tests/run_all_tests.sh" "$BASH" "$SELF" 2>&1); RC=$?
+    want "allowlist: an exemption without a reason is refused" 1 "'PLANT' has no reason"
+    rm -f "$ST/tests/sections/zz-capture-plant.sh"
+    OUT=$(CAPTURE_STATUS_ALLOW_SELFTEST='PLANT|a reviewed reason' RUNNER="$ST/tests/run_all_tests.sh" "$BASH" "$SELF" 2>&1); RC=$?
+    want "allowlist: an entry that names no refused capture is stale" 1 "exempts 'PLANT', which names no refused capture"
+    # Gutted: the refusal deleted from a copy of this script; the plant must
+    # come back green, or the plant is not measuring the rule. The copy lives
+    # outside the tree, so its `cd` is pointed back at the tree.
+    frag 'echo "[zzcap] plant"' "$PLANT"
+    ROOT_Q=$(pwd); GUT='fail "a capture'' runs the binary under test'   # split: this line must survive
+    grep -vF "$GUT" "$SELF" \
+        | sed "s|^cd \"\$(dirname \"\$0\")/..\" \|\| exit 1\$|cd \"$ROOT_Q\" \|\| exit 1|" > "$ST/gutted.sh"
+    if [ "$(grep -cF "$GUT" "$ST/gutted.sh")" -ne 0 ] || [ "$(grep -cF "$GUT" "$SELF")" -ne 1 ] \
+       || ! grep -qxF "cd \"$ROOT_Q\" || exit 1" "$ST/gutted.sh"; then
+        echo "  FAIL: gutted: could not remove the refusal or re-root the copy -- harness bug"; F=$((F + 1))
+    else
+        run "$ST/gutted.sh"
+        want "gutted: without the refusal the plant passes (the rule is the witness)" 0 "PASS: child-exit accounting present" "refused=1"
+    fi
+    echo "capture-status selftest: $P passed, $F failed"
+    [ "$F" -eq 0 ]; exit $?
+fi
 RUNNER="${RUNNER:-tests/run_all_tests.sh}"
+RUNNER_SOURCE="$RUNNER"
 RUNNER_TEXT=$(mktemp "${TMPDIR:-/tmp}/eigs_child_runner.XXXXXX") || exit 2
 trap 'rm -f "$RUNNER_TEXT"' EXIT
-bash tools/runner_text.sh "$RUNNER" > "$RUNNER_TEXT" || exit 2
+"$BASH" tools/runner_text.sh "$RUNNER" > "$RUNNER_TEXT" || exit 2
 RUNNER="$RUNNER_TEXT"
 CHILD_SITES_FLOOR="${CHILD_SITES_FLOOR:-86}"
 fail() { echo "GATE ERROR: $*" >&2; RC=1; }
@@ -88,6 +154,199 @@ if [ "${ENV_RUNTIME_CHILDREN:-0}" -eq 0 ]; then
 elif [ "$ENV_RUNTIME_CHILDREN" -lt "$ENV_RUNTIME_CHILDREN_FLOOR" ]; then
     fail "$ENV_RUNTIME_CHILDREN child test(s) take their runtime from the environment, below the floor of $ENV_RUNTIME_CHILDREN_FLOOR — a child lost its \${EIGS:-...} default; lower the floor if deliberate"
 fi
+# ---- #2322: a capture that runs the binary under test reads its status -----
+# `X=$(./eigenscript ...)` keeps the program's output and drops its exit
+# status, so a run that printed the right answer and then hit a sanitizer
+# report or a crash scored PASS. The rule (decided on #2322): the status of
+# such a capture is taken on the same line (`; rc=$?`, `|| rc=$?`) or as the
+# next statement (`rc=$?`); everything else is refused, and a legacy line is
+# exempted only by its variable's name with a reason (CAPTURE_STATUS_ALLOW
+# below, empty today).
+# Refused kinds: UNREAD (nothing takes the status, or the capture is an
+# argument of another command), PIPED (the binary feeds a later pipeline
+# stage, whose status `$?` would read), MASKED (another command follows it in
+# the substitution, `local`/`export` hides it, or it sits in a nested one).
+#   The scan reads the runner and each fragment (file:line in the report)
+# with the shared shell tokenizer, tools/_shell_tokens.py, not a new lexer.
+# "The binary" is ./eigenscript, a path ending /eigenscript, $EIGS_BIN, $EIGS,
+# and every NAME assigned one of those (SH821_BIN="$PWD/eigenscript"); it
+# runs when it is a command word, or an argument of env, timeout, gtimeout,
+# obs_tmo, gfx_headless_run, suite_program_run, nice, command or exec.
+# RESIDUAL: a run through a helper function (`obs_cap ... $EIGS_BIN`; the
+# helper's own capture of "$@" is not a spelling of the binary), eval, or a
+# binary held in an array is not seen.
+CAPTURE_SITES_FLOOR="${CAPTURE_SITES_FLOOR:-200}"
+# The reviewed exemptions: NAME|reason, one per line. An entry without a
+# reason, or one that names no refused capture (stale), fails. The --selftest
+# substitutes its own list through CAPTURE_STATUS_ALLOW_SELFTEST.
+CAPTURE_STATUS_ALLOW=''
+[ -n "${CAPTURE_STATUS_ALLOW_SELFTEST+set}" ] && CAPTURE_STATUS_ALLOW=$CAPTURE_STATUS_ALLOW_SELFTEST
+capture_status_py() {
+cat <<'PY'
+import os, re, sys
+sys.path.insert(0, os.path.abspath("tools"))
+import _shell_tokens as ST
+
+BIN_VALUE = re.compile(r'(^|/)eigenscript"?$|\$\{EIGS_BIN#\./\}"?$|basename "?\$\{?EIGS_BIN\}?"?\)"?$')
+LAUNCHERS = {"env", "timeout", "gtimeout", "obs_tmo", "gfx_headless_run",
+             "suite_program_run", "nice", "command", "exec"}
+MASKERS = {"local", "export", "declare", "readonly", "typeset"}
+STATUS = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\$\?$")
+VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$")
+
+files = []
+for path in sys.argv[1:]:
+    with open(path, encoding="utf-8", errors="surrogateescape") as fh:
+        text = fh.read()
+    files.append((path, text.split("\n"), ST.tokenize_file(text, path)))
+
+def var(u):
+    m = VAR.match(u)
+    return m.group(1) if m else None
+
+alias = {"EIGS_BIN", "EIGS"}
+for _ in range(2):   # an alias of an alias
+    for _, _, toks in files:
+        for t in toks:
+            nv = t.kind == "word" and ST.assignment_split(t.text)
+            if nv and (BIN_VALUE.search(nv[1]) or var(ST.unquote(nv[1])) in alias):
+                alias.add(nv[0])
+
+def is_bin(w):
+    if ST.assignment_split(w):
+        return False
+    u = ST.unquote(w)
+    return u == "./eigenscript" or u.endswith("/eigenscript") or var(u) in alias
+
+def commands(toks):
+    """[(words, op)]: each simple command and the operator or newline that
+    ends it ('' at the end). Redirection targets are not its words."""
+    out, cur = [], []
+    for t in toks:
+        if t.kind == "word" and t.role not in ("target", "delimiter"):
+            cur.append(t)
+        elif t.kind in ("op", "newline"):
+            out.append((cur, t.text))
+            cur = []
+    out.append((cur, ""))
+    return out
+
+def runs_bin(words):
+    cmd = [w for w in words if w.role == "command"]
+    if any(is_bin(w.text) for w in cmd):
+        return True
+    return (any(ST.unquote(w.text) in LAUNCHERS for w in cmd)
+            and any(is_bin(w.text) for w in words if w.role == "argument"))
+
+def scan_body(body, depth):
+    """One kind per run of the binary in a substitution body: LAST when the
+    substitution's status is the binary's (depth 1, last command)."""
+    try:
+        toks = ST.tokenize(body)
+    except ST.ShellLexError:
+        return ["UNLEXABLE"]
+    kinds = []
+    for t in toks:
+        for b in t.subst:
+            kinds += [k if k == "UNLEXABLE" else "MASKED" for k in scan_body(b, depth + 1)]
+    cmds = commands(toks)
+    for i, (words, op) in enumerate(cmds):
+        if not runs_bin(words):
+            continue
+        later = [ws for ws, _ in cmds[i + 1:] if ws and [w.text for w in ws] != ["}"]]
+        if depth > 1:
+            kinds.append("MASKED")
+        elif op in ("|", "|&"):
+            kinds.append("PIPED")
+        elif op == "&" or later:
+            kinds.append("MASKED")
+        else:
+            kinds.append("LAST")
+    return kinds
+
+examined = 0
+for path, lines, toks in files:
+    groups, cur = [], []
+    for t in toks:
+        if t.kind == "newline":
+            if cur:
+                groups.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    if cur:
+        groups.append(cur)
+    for gi, g in enumerate(groups):
+        cmds = commands(g)
+        for ci, (words, op) in enumerate(cmds):
+            for wi, w in enumerate(words):
+                for b in w.subst:
+                    for k in scan_body(b, 1):
+                        examined += 1
+                        name = (ST.assignment_split(w.text) or ("-",))[0]
+                        if k == "LAST":
+                            k = "UNREAD"
+                            after = [ws for ws, _ in cmds[ci + 1:]]
+                            if words[0].role == "command" and ST.unquote(words[0].text) in MASKERS:
+                                k = "MASKED"
+                            elif all(x.role == "assignment" for x in words) and wi == len(words) - 1:
+                                if op in (";", "||") and after and after[0] and STATUS.match(after[0][0].text):
+                                    k = "READ"
+                                elif (op in ("", ";") and not any(after) and gi + 1 < len(groups)
+                                      and STATUS.match(groups[gi + 1][0].text)):
+                                    k = "READ"
+                        print(k, "%s:%d" % (path, w.line), name, lines[w.line - 1].strip()[:160])
+        # A substitution in a redirection (here-string, here-document,
+        # process substitution) has no status to take at all.
+        for t in g:
+            if t.kind == "redir" or (t.kind == "word" and t.role in ("target", "delimiter")):
+                for b in t.subst:
+                    for k in scan_body(b, 1):
+                        examined += 1
+                        print("UNLEXABLE" if k == "UNLEXABLE" else "UNREAD", "%s:%d" % (path, t.line), "-",
+                              lines[t.line - 1].strip()[:160])
+print("EXAMINED", examined)
+PY
+}
+CAPTURE_CODE=$(capture_status_py)
+CAPTURE_SCAN=$(python3 -I -c "$CAPTURE_CODE" "$RUNNER_SOURCE" "$(dirname "$RUNNER_SOURCE")"/sections/*.sh 2>&1)
+CAPTURE_SCAN_RC=$?
+CAPTURE_EXAMINED=$(sed -n 's/^EXAMINED \([0-9][0-9]*\)$/\1/p' <<< "$CAPTURE_SCAN")
+if [ "$CAPTURE_SCAN_RC" -ne 0 ] || [ -z "$CAPTURE_EXAMINED" ]; then
+    fail "the capture-status scan did not run (rc=$CAPTURE_SCAN_RC):"
+    printf '%s\n' "$CAPTURE_SCAN" | tail -5 | sed 's/^/    /' >&2
+    CAPTURE_SCAN=""; CAPTURE_EXAMINED=0
+fi
+CAPTURE_READ=$(grep -c '^READ ' <<< "$CAPTURE_SCAN")
+CAPTURE_REFUSED=""; CAPTURE_ALLOWED=0
+while read -r kind loc var text; do
+    case "$kind" in UNREAD|PIPED|MASKED|UNLEXABLE) ;; *) continue ;; esac
+    if [ "$kind" != UNLEXABLE ] && [ "$var" != - ] && grep -q "^$var|" <<< "$CAPTURE_STATUS_ALLOW"; then
+        CAPTURE_ALLOWED=$((CAPTURE_ALLOWED + 1)); continue
+    fi
+    CAPTURE_REFUSED="$CAPTURE_REFUSED$loc ($kind) $text
+"
+done <<< "$CAPTURE_SCAN"
+if [ "$CAPTURE_EXAMINED" -lt "$CAPTURE_SITES_FLOOR" ]; then
+    fail "the capture-status scan examined $CAPTURE_EXAMINED captures of the binary, below the floor of $CAPTURE_SITES_FLOOR — the scan lost its population (or sites were removed; lower CAPTURE_SITES_FLOOR in the same commit if deliberate)"
+fi
+if [ -n "$CAPTURE_REFUSED" ]; then
+    fail "a capture runs the binary under test and drops its exit status (#2322): take it with '; rc=\$?' or '|| rc=\$?' on the same line or 'rc=\$?' as the next statement; capture first and filter the text afterwards:"
+    printf '%s' "$CAPTURE_REFUSED" | sed 's/^/    /' >&2
+fi
+while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    name=${entry%%|*}; why=${entry#*|}
+    case "$name" in
+        ''|[0-9]*|*[!A-Za-z0-9_]*) fail "CAPTURE_STATUS_ALLOW entry '$entry' does not start with a variable name" ;;
+        *) if [ "$why" = "$entry" ] || [ -z "$(printf '%s' "$why" | tr -d '[:space:]')" ]; then
+               fail "CAPTURE_STATUS_ALLOW entry '$name' has no reason — an exemption must say why"
+           elif ! grep -qE "^(UNREAD|PIPED|MASKED) [^ ]+ $name " <<< "$CAPTURE_SCAN"; then
+               fail "CAPTURE_STATUS_ALLOW exempts '$name', which names no refused capture — stale entry"
+           fi ;;
+    esac
+done <<< "$CAPTURE_STATUS_ALLOW"
+echo "capture-status: examined=$CAPTURE_EXAMINED read=$CAPTURE_READ allowlisted=$CAPTURE_ALLOWED refused=$(printf '%s' "$CAPTURE_REFUSED" | grep -c .)"
 if [ "$RC" -eq 0 ]; then
     echo "PASS: child-exit accounting present; $CHILD_SITES child-script sites (floor $CHILD_SITES_FLOOR), no bypass spellings; EIGS bound for $ENV_RUNTIME_CHILDREN environment-selectable child(ren)"
 fi
