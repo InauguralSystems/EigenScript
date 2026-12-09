@@ -1059,9 +1059,23 @@ worst case is the longer shard plus the overhead, max(1,886 s, 1,932 s) +
 pristine tree once and seeds every plant from a copy, so a plant recompiles
 only what its edit touches (#2378).
 
-**Measured share — PLACEHOLDER, to be filled after the push (#2580 item 1):**
-five all-rows runs of this design, each with the minutes from queueing to the
-aggregator's conclusion and both workers' `job budget:` lines.
+**Measured share (#2580 item 1).** Five runs of this design at `9248dba3`, each
+with every row selected (the PR changes the driver). Minutes run from the run's
+creation to the aggregator's conclusion. Each worker's share is its `job budget:`
+line: its rows plus the 600 s overhead, as a share of the queue's 5,400 s.
+
+| run | event | queued to verdict | plants worker | rows worker |
+|---|---|---|---|---|
+| 48250845769 | pull_request | 42 min 44 s | 2,310 s, 54% | 1,919 s, 47% |
+| 48250900017 | workflow_dispatch | 33 min 42 s | 1,488 s, 39% | 1,695 s, 42% |
+| 48262420491 | workflow_dispatch | 35 min 21 s | 1,983 s, 48% | 1,922 s, 47% |
+| 48270967356 | workflow_dispatch | 32 min 26 s | 1,834 s, 45% | 1,290 s, 35% |
+| 48279107786 | workflow_dispatch | 26 min 13 s | 1,371 s, 37% | 1,420 s, 37% |
+
+All five concluded within the 60 minutes item 1 asks for, and no worker passed
+two thirds of the limit. The pull request's run was the slowest: its plants
+worker took 2,310 s, more than the 1,886 s the estimate above assumed, and the
+run still concluded 17 minutes inside the 60.
 
 The formatter suite uses `eigenscript --dump-tokens FILE` as its safe-mode
 oracle.  The command performs no execution and writes one tab-separated row
