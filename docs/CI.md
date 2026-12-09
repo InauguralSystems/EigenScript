@@ -910,7 +910,8 @@ missing PyYAML is exit 2, never a pass.
     variable, `s=selftests; bash tools/$s.sh`; a substitution; a glob or brace
     pattern, `tools/selftest?.sh`; an ANSI-C escape, `$'\x73elftests.sh'`), or
     one another program assembles (`python3 -c` joining two strings);
-  - a script file that a step runs and that itself runs the driver or precheck;
+  - a script file that a step runs, or an action it uses, that itself runs the
+    driver or precheck;
   - a row's own command run directly by another step, such as `bash
     tools/phase2_plants.sh --selftest` in the rows worker: its time is in no
     budget line;
