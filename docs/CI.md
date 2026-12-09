@@ -826,8 +826,9 @@ and sync it names the drift — expected, which is why CI does not run `--live`.
 ### What `tools/ci_tier_check.sh` enforces
 
 Only what the queue cannot guarantee by itself. It runs in `tools/precheck.sh`
-and, when the code changed, in the `gate self-tests worker (other rows)` job.
-A missing PyYAML is exit 2, never a pass.
+and, when the code changed, in the `gate self-tests worker (other rows)` job;
+`tools/ci_tier_check.sh --selftest` runs as a `tools/selftests.txt` row. A
+missing PyYAML is exit 2, never a pass.
 
 - `[unproduced]` / `[ambiguous]` — a required name is produced by no job, or by
   more than one.
@@ -855,9 +856,10 @@ A missing PyYAML is exit 2, never a pass.
   `if:` that reads `env.*`, `needs.*.outputs` or `steps.*.outputs` is traced
   to where the value is set — unresolvable is red, `vars.*` is always red.
   Reviewed step outputs are waived by a hash of their step, among them
-  `scope`/`detect` for docs-only classification and the `select` step of each
-  self-test worker (`gate-selftests-plants`, `gate-selftests-rows`) for
-  changed-gate selection; a waiver that matches nothing is red.
+  `scope`/`detect` for docs-only classification; a waiver that matches nothing
+  is red. The `select` step of every self-test worker, the changed-gate
+  selection, is pinned once, by a hash of the step with its shard's name taken
+  out, so a new shard's worker needs no pin of its own.
 - `[heavy-deferral]` / `[heavy-on-pr]` / `[heavy-no-merge-work]` — every
   enumerated heavy required job has exactly one PR step printing `deferred to
   merge queue`, every other step excludes PRs, and real work remains for the
@@ -869,19 +871,37 @@ A missing PyYAML is exit 2, never a pass.
   one required `if: (!cancelled())` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
 - `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
-  Each shard of `tools/selftests.sh` (`plants`, `rows`) is run by exactly one
-  job, from a step that is exactly `if: steps.select.outputs.n != '0'`, `name:
-  Self-tests for changed gates` and `run: bash tools/selftests.sh --changed
-  '${{ steps.select.outputs.base }}' --shard S`, so the rows and the job budget
-  decide that job's result. No other line of a job runs or lists rows outside
-  its own shard. Neither the workflow's nor a worker's `env:` sets a `GITHUB_*`
-  name, which could turn the budget off, and no `defaults:` can swap the shell
-  of a worker or of the aggregator. The aggregator needs each worker, and a
-  step of it that reads a worker's result holds only `name`, `env:` values
-  `${{ needs.<job>.result }}`, and `run:` lines `test "$VAR" = success || {
-  echo "::error::TEXT"; exit 1; }`. Its self-test plants a shard no job runs,
-  `|| true` on a worker's step, a worker `env:` override, and an aggregator
-  that passes a skipped worker or tests only one.
+  The shards are read from `SHARD_NAMES` in `tools/selftests.sh` (`plants`,
+  `rows`). Each is run by exactly one job, from a step that is exactly `if:
+  steps.select.outputs.n != '0'`, `name: Self-tests for changed gates` and
+  `run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}'
+  --shard S`, after that job's one `select` step, which is the reviewed
+  selection of shard S: above it, `steps.select.outputs.n` is null, so the run
+  step is skipped and the job succeeds without its rows. Run scripts are split
+  at newlines, `;`, `&&`, `||` and `|`, and no resulting line of any job runs
+  or lists rows outside its own shard. A line that runs `tools/precheck.sh` or
+  `make precheck` sets `PRECHECK_SELFTESTS=0` in its own prefix, since precheck
+  otherwise runs every selected row, unsharded; only the rows worker runs
+  precheck. No `defaults:` can swap the shell of a worker or of the
+  aggregator. The aggregator needs each worker. Its job-level `if:` reads no
+  `needs.*` and calls no status function but `!cancelled()`: a test of a
+  worker's result there could skip the aggregator, and a skipped required
+  check is a success. A step of it that reads a worker's result holds only
+  `name`, `env:` values `${{ needs.<job>.result }}`, and `run:` lines `test
+  "$VAR" = success || { echo "::error::TEXT"; exit 1; }`.
+  The rule does not see a line that reaches the driver through another script,
+  or another step of a worker that changes what the run step runs (an edit to
+  the checked-out tree, or a `BASH_ENV` exported through `$GITHUB_ENV`):
+  review holds those. It does not refuse a `GITHUB_*` name in an `env:`: the
+  runner sets `GITHUB_ACTIONS=true` for every process it starts and rewrites
+  `GITHUB_EVENT_NAME` before each run step, so such a name cannot reach the
+  budget. Its plants, `tools/ci_tier_check.sh --selftest`, run when `ci.yml`,
+  the checker or the driver changes, not on the default call: a shard no job
+  runs, a third shard in `SHARD_NAMES` with no worker, `|| true` on a worker's
+  step, a run step above `select` in either worker, a compound line that runs
+  every row, precheck without `PRECHECK_SELFTESTS=0` or with it set to 1, an
+  aggregator `if:` that reads a worker's result or calls `success()`, and an
+  aggregator that passes a skipped worker or tests only one.
 - `[always]` — a job or step `if:` in `ci.yml` uses `always()` (#2713).
   `!cancelled()` still runs after a failed or skipped dependency, which is
   what an aggregator or a report step needs, and it stops on a cancel.
@@ -946,8 +966,10 @@ recorded in PR #1785 (`docs/PRINCIPLES.md` §5); none is re-proven on every
 run.
 
 Whether an aggregator's script really fails on every non-success worker
-result remains a code-review question, except for `gate self-tests (changed
-rows)`, whose step is held by `[selftest-shards]` (#2580). The gate's other
+result remains a code-review question. For `gate self-tests (changed rows)`,
+`[selftest-shards]` holds two parts (#2580): its job-level `if:`, and its
+`Require self-test worker success` step. Its `Require spec Lean worker success`
+step is held by review alone, as every other aggregator's script is. The gate's other
 accepted limits (matrix `include`/`exclude`, expressions inside `run:`
 scripts, `schedule:` triggers) are listed in #1278.
 
