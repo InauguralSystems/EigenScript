@@ -873,16 +873,18 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
 - `[always]` — a job or step `if:` in `ci.yml` names a status function (the
   word `always`, `cancelled`, `failure` or `success` followed by `(`, in any
   letter case and anywhere in its text) but none of its top-level `&&` operands is
-  exactly `!cancelled()` or `success()` (#2713). Either operand is false on
-  every cancelled run, so the whole condition is; an `if:` that names no status
-  function gets GitHub's implicit `success() &&`, which a cancel also makes
-  false. A parenthesised operand counts as what it contains (parentheses add
-  no node), and only the top-level `&&` is split, so `(x || y) && !cancelled()`
-  passes and `x || y && !cancelled()` is red. `always()`, `cancelled()`,
-  `!failure()`, `failure()` on its own, `success() || failure()`,
-  `x || !cancelled()` and `!(x && !cancelled())` are red too, and
-  `!cancelled() && failure()` passes: a job that must run after a failure
-  writes that. An `if:` that names a status function and has text outside one
+  exactly `!cancelled()` or `success()` in any letter case (#2713). Either
+  operand is false on every cancelled run, so the whole condition is; an
+  `if:` that names no status function gets GitHub's implicit `success() &&`,
+  which a cancel also makes false. A parenthesised operand counts as what it
+  contains (parentheses add no node), and only the top-level `&&` is split,
+  so `(x || y) && !cancelled()` passes and `x || y && !cancelled()` is red.
+  `always()`, `cancelled()`, `!failure()`, `failure()` on its own,
+  `success() || failure()`, `x || !cancelled()` and `!(x && !cancelled())`
+  are red too, and `!cancelled() && failure()` passes: a job that must run
+  after a failure writes that, unless it is on the required path, where it
+  is skipped on every green run and its skipped required check passes
+  (#2766). An `if:` that names a status function and has text outside one
   whole `${{ }}` (a block scalar's trailing newline, a space inside quotes, a
   second template) is red, because GitHub then evaluates the whole value as a
   `format()` string, which is true whenever it is not empty, whatever the
