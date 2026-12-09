@@ -415,8 +415,8 @@ D3 vm.c:vm_run_ex/CASE(INT_CONST)             not-a-classifier SLOT_SMI_MAX=1 SL
 D3 vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_GET)     guarded          slot_is_null=1
 
 ## Builtins
-registered=388 numeric=311 classified=311 unclassified=0 stale=0
-classes: float-producing=59 int-preserving=38 int-requiring=162 other=52
+registered=389 numeric=312 classified=312 unclassified=0 stale=0
+classes: float-producing=59 int-preserving=38 int-requiring=162 other=53
 LOSS (37): abs add ceil db_execute db_query_json db_query_value floor hex http_post json_build json_decode json_encode json_path max min monotonic_ns multiply negative num num_copy random_int round scan_int_tokens scan_ints seed_random shared_incr sign_extend sort sort_by store_delete store_get store_put store_query store_update subtract sum task_sched_seed
 Q7: geometry=9 bounded=13 magnitude=14
 abs                          builtin_abs                        int-preserving   LOSS  -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number
@@ -486,6 +486,7 @@ db_query_value               builtin_db_query_value             other           
 dispatch                     builtin_dispatch                   int-requiring    -     -                        eigs_num_text,eigs_number_arg,num_to_i64_exact,val_is_number
 divide                       builtin_tensor_divide              float-producing  -     -                        buffer_read_f64,eigs_arithmetic_number,eigs_float_arg,eigs_math_result,eigs_math_result_named,make_float,make_int,val_is_number
 dot                          builtin_dot                        float-producing  -     -                        buffer_read_f64,eigs_math_result,make_float
+eprint                       builtin_eprint                     other            -     -                        eigs_num_text
 exec_capture                 builtin_exec_capture               other            -     magnitude                VAL_FLOAT,VAL_INT,eigs_list_float,eigs_magnitude_arg,make_float,make_int
 exit                         builtin_exit                       int-requiring    -     -                        eigs_int_arg_range,val_is_number
 exp                          builtin_tensor_exp                 float-producing  -     -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number

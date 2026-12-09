@@ -66,6 +66,7 @@ db_query_value	-	db
 dispatch	main	release
 divide	-	release
 dot	-	release
+eprint	-	release
 exec_capture	-	release
 exit	-	release
 exp	-	release

@@ -150,6 +150,26 @@ Value* builtin_print(Value *arg) {
     return make_null();
 }
 
+/* eprint of value — print's line, written and flushed to stderr (#1636).
+ * Same rendering, newline and null result as print, on the already-open
+ * stderr stream. Never a pathname: write_text of ["/dev/stderr", s] opens
+ * with truncate, wiping a log that `2>&1` shares with stdout, and has no
+ * spelling on a platform without /dev/stderr. Flushed per call, as print
+ * flushes stdout, so alternating print/eprint lines keep program order in
+ * a merged log. Untraced: replay re-executes it live, exactly like print
+ * (docs/TRACE.md). */
+Value* builtin_eprint(Value *arg) {
+    char *s = value_to_string(arg);
+    /* Through the shared fd-2 mute's lock: while another thread has stderr
+     * muted (try_parse, sandbox_run's compile, the --json parse guard), the
+     * line goes to the saved real fd, not the sink (eigenscript.c). */
+    int failed = eigs_stderr_write_line(s) < 0;
+    int saved_errno = errno;
+    free(s);
+    if (failed) rt_error(EK_IO, 0, "eprint: stderr write failed: %s", strerror(saved_errno));
+    return make_null();
+}
+
 /* write of value — output without trailing newline */
 Value* builtin_write(Value *arg) {
     char *s = value_to_string(arg);
@@ -2858,12 +2878,10 @@ Value* builtin_try_parse(Value *arg) {
     if (!src || !src[0]) return make_bool(0);
 
     /* Suppress stderr during parse attempt (needs fd plumbing — parse
-     * diagnostics print unsuppressed in the freestanding profile) */
-#if !EIGENSCRIPT_FREESTANDING
-    int saved_stderr = dup(STDERR_FILENO);
-    int devnull = open("/dev/null", O_WRONLY);
-    if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
-#endif
+     * diagnostics print unsuppressed in the freestanding profile). The mute
+     * is the process-wide counted one, so another thread's window or eprint
+     * cannot lose or unmute stderr (#1636, eigenscript.c). */
+    eigs_stderr_mute_begin();
 
     /* Reset parse error counter before parsing */
     int saved_errors = g_parse_errors;
@@ -2876,9 +2894,7 @@ Value* builtin_try_parse(Value *arg) {
     g_parse_errors = saved_errors; /* restore for caller */
 
     /* Restore stderr */
-#if !EIGENSCRIPT_FREESTANDING
-    if (saved_stderr >= 0) { dup2(saved_stderr, STDERR_FILENO); close(saved_stderr); }
-#endif
+    eigs_stderr_mute_end();
 
     /* Valid only if: non-null AST, at least one statement, AND no parse errors */
     int valid = (ast != NULL && ast->type == AST_PROGRAM
@@ -3913,11 +3929,8 @@ Value* builtin_sandbox_run(Value *arg) {
             g_first_error_line = 0;
             g_first_error_col = 0;
             g_first_error_msg[0] = '\0';
-#if !EIGENSCRIPT_FREESTANDING
-            int saved_stderr = dup(STDERR_FILENO);
-            int devnull = open("/dev/null", O_WRONLY);
-            if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
-#endif
+            /* The shared counted fd-2 mute (#1636, eigenscript.c). */
+            eigs_stderr_mute_begin();
             /* Compiling sandboxed source must not arm process-wide temporal
              * history: a `prev of x` compiled here would make later HOST
              * assignments to x record history that a later sandbox could
@@ -3929,9 +3942,7 @@ Value* builtin_sandbox_run(Value *arg) {
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;
-#if !EIGENSCRIPT_FREESTANDING
-            if (saved_stderr >= 0) { dup2(saved_stderr, STDERR_FILENO); close(saved_stderr); }
-#endif
+            eigs_stderr_mute_end();
             free_tokenlist(&tl);
             free_ast(ast);
             g_parse_errors = saved_errors;
@@ -6741,6 +6752,7 @@ static Value* builtin_dot(Value *arg) {
 #define BA_ANY      (BA_ARG | BA_ELEMS)
 static const struct { const char *name; unsigned mask; const char *why; } k_bool_policy[] = {
     {"print",          BA_ANY,  "renders any value"},
+    {"eprint",         BA_ANY,  "renders any value"},
     {"write",          BA_ANY,  "renders any value"},
     {"str",            BA_ANY,  "converts any value to text (\"true\"/\"false\")"},
     {"type",           BA_ANY,  "names any value's type (null is named null)"},
@@ -6941,6 +6953,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "fround", make_builtin(builtin_fround));
 
     env_set_local_owned(env, "print", make_builtin(builtin_print));
+    env_set_local_owned(env, "eprint", make_builtin(builtin_eprint));
     env_set_local_owned(env, "write", make_builtin(builtin_write));
     env_set_local_owned(env, "flush", make_builtin(builtin_flush));
     env_set_local_owned(env, "usleep", make_builtin(builtin_usleep));

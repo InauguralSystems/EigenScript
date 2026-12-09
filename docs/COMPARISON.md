@@ -107,12 +107,20 @@ EigenScript names its absence value consistently: `type of null` returns `"null"
 | blocks | indentation | braces | braces | parens | indentation |
 | booleans | `True/False` | `true/false` | `bool` | `#t/#f` | `true`/`false` (`bool`) |
 | null | `None` | `null/undefined` | `Option` | `nil` | `null` |
+| line to stderr | `print(x, file=sys.stderr)` | `console.error(x)` | `eprintln!("{x}")` | `(display x (current-error-port))` then `(newline (current-error-port))` | `eprint of x` |
 | errors | exceptions | exceptions | `Result` | conditions | `try`/`catch` |
 | self-inspection | none | none | none | macros | interrogatives + observer |
 
 Like Python, EigenScript's `read_text`, `read_bytes`, and `read_bytes_buf`
 raise a catchable `io` error carrying the path and operating-system reason for
 missing, unreadable, and directory paths. Empty files return empty values.
+
+Like Rust's `eprintln!`, EigenScript's `eprint` writes `print`'s line to the
+stderr stream the process already has, and returns what `print` returns,
+`null`. It is flushed per call, as Python's `print(x, file=sys.stderr, flush=True)`
+is, so a shell's `> log 2>&1` keeps one thread's `print` and `eprint` lines in
+program order. A failed write raises `io` instead of being ignored. Unlike
+writing to `/dev/stderr` by path, it opens nothing and truncates nothing.
 
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
