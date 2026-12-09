@@ -274,30 +274,38 @@ else
     failed=$((failed + 1))
 fi
 
-# The shards partition the rows (#2580). CI's two workers run --shard plants
-# and --shard rows; every selected row must run in exactly one of them.
-# partition DIR OUT PLANTS-ERE lists DIR's rows unsharded and per shard into
-# OUT. It passes when the two shards' lines together are exactly the
-# unsharded lines (a row in neither is missing, one in both is doubled) and
-# the plants shard is one row, matching PLANTS-ERE.
+# The shards partition the rows (#2580). CI runs each shard in a worker of
+# its own; every selected row must run in exactly one of them. The shard list
+# is the driver's own (the names its --shard refusal offers), so a new shard
+# is partitioned with no edit here. partition DIR OUT PLANTS-ERE lists DIR's
+# rows unsharded and per shard into OUT. It passes when the shards' lines
+# together are exactly the unsharded lines (a row in none is missing, one in
+# two is doubled) and the plants shard is one row, matching PLANTS-ERE.
 partition() {
-    local dir="$1" out="$2" plants_re="$3" shard
+    local dir="$1" out="$2" plants_re="$3" shard shards
     mkdir -p "$out"
     timeout 20 bash "$dir/tools/selftests.sh" --all --list >"$out/all" 2>&1 || { sed 's/^/    /' "$out/all"; return 2; }
-    for shard in plants rows; do
-        timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard "$shard" >"$out/$shard" 2>&1 ||
-            { sed 's/^/    /' "$out/$shard"; return 2; }
+    timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard '' >"$out/names" 2>&1
+    shards=$(sed -n 's/^selftests: INSTRUMENT ERROR: --shard takes one of: //p' "$out/names")
+    case " $shards " in *" plants "*) ;; *) shards="" ;; esac
+    case " $shards " in *" rows "*) ;; *) shards="" ;; esac
+    [ -n "$shards" ] || { echo "    the driver names no shard list with plants and rows:"; sed 's/^/      /' "$out/names"; return 2; }
+    : >"$out/sharded"
+    for shard in $shards; do
+        timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard "$shard" >"$out/shard.$shard" 2>&1 ||
+            { sed 's/^/    /' "$out/shard.$shard"; return 2; }
+        grep -v '^selftests: ' "$out/shard.$shard" >>"$out/sharded" || true
     done
     grep -v '^selftests: ' "$out/all" | LC_ALL=C sort >"$out/want"
-    grep -hv '^selftests: ' "$out/plants" "$out/rows" | LC_ALL=C sort >"$out/got"
+    LC_ALL=C sort "$out/sharded" >"$out/got"
     if ! cmp -s "$out/want" "$out/got"; then
-        echo "    the shards do not partition the rows (< in no shard, > in both):"
+        echo "    the shards ($shards) do not partition the rows (< in no shard, > in two):"
         diff "$out/want" "$out/got" | grep '^[<>]' | sed 's/^/      /'
         return 1
     fi
-    if [ "$(grep -vc '^selftests: ' "$out/plants")" -ne 1 ] || ! grep -Eq "$plants_re" "$out/plants"; then
+    if [ "$(grep -vc '^selftests: ' "$out/shard.plants")" -ne 1 ] || ! grep -Eq "$plants_re" "$out/shard.plants"; then
         echo "    the plants shard is not one row matching $plants_re:"
-        sed 's/^/      /' "$out/plants"
+        sed 's/^/      /' "$out/shard.plants"
         return 1
     fi
 }
@@ -354,9 +362,10 @@ shard_plant_case shard-plant-dropped "    return SHARDS.get(target, 'rows')" \
 shard_plant_case shard-plant-both "if shard_of(r[2]) == shard]" \
     "if shard_of(r[2]) == shard or r[2] == 'tools/phase2_plants.sh']" \
     "> $fixture_row"
-# A shard that does not exist is refused, not read as an empty shard.
+# A shard that does not exist is refused, not read as an empty shard. The
+# refusal lists the shards (partition reads it), whatever their number.
 set +e; timeout 20 bash "$tmp/shard-partition/tools/selftests.sh" --all --list --shard plant >"$tmp/shard-unknown.log" 2>&1; rc=$?; set -e
-if [ "$rc" -eq 2 ] && grep -Fq 'INSTRUMENT ERROR: --shard takes one of: plants rows' "$tmp/shard-unknown.log"; then
+if [ "$rc" -eq 2 ] && grep -Eq '^selftests: INSTRUMENT ERROR: --shard takes one of: ([a-z-]+ )*plants( [a-z-]+)*$' "$tmp/shard-unknown.log"; then
     echo '  PASS: shard-unknown: --shard plant is an instrument error'
     passed=$((passed + 1))
 else
