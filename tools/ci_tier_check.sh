@@ -74,7 +74,10 @@ IND = re.compile(r"\b(env|vars)\s*(?:\.\s*|\[\s*['\"])([\w-]+)['\"]?\s*\]?|\b(ne
 # code/spec from --all and `release` from their own candidate diff, so push and
 # merge_group select identical lanes (#1264); an unknown verdict exits 1.
 WAIVE = {("ci.yml", "scope", "detect"): "a218536a4442faff",
-         ("ci.yml", "gate-selftests", "select"): "d1e9f765e40d53d8",
+         # Re-pinned for #2580: the self-test job's selection moved, unchanged but
+         # for `--shard`, into its two workers; n only says whether a shard has rows.
+         ("ci.yml", "gate-selftests-plants", "select"): "f48e64a971e70e34",
+         ("ci.yml", "gate-selftests-rows", "select"): "e3136ec4a5afd4c0",
          # Reviewed for #2105: outputs only describe whether the exact cache
          # hit or bounded, pinned provisioning made the toolchain available.
          ("ci.yml", "spec-lean", "toolchain"): "653dcf2522f68246",

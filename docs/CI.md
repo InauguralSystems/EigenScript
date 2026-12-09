@@ -854,9 +854,10 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
   required path may not read the event (outside those two forms), and an
   `if:` that reads `env.*`, `needs.*.outputs` or `steps.*.outputs` is traced
   to where the value is set — unresolvable is red, `vars.*` is always red.
-  Two reviewed step outputs are waived by a hash of their step (`scope`/`detect`
-  for docs-only classification and `gate-selftests`/`select` for changed-gate
-  selection); a waiver that matches nothing is red.
+  Reviewed step outputs are waived by a hash of their step, among them
+  `scope`/`detect` for docs-only classification and the `select` step of each
+  self-test worker (`gate-selftests-plants`, `gate-selftests-rows`) for
+  changed-gate selection; a waiver that matches nothing is red.
 - `[heavy-deferral]` / `[heavy-on-pr]` / `[heavy-no-merge-work]` — every
   enumerated heavy required job has exactly one PR step printing `deferred to
   merge queue`, every other step excludes PRs, and real work remains for the
@@ -913,7 +914,9 @@ recorded in PR #1785 (`docs/PRINCIPLES.md` §5); none is re-proven on every
 run.
 
 Whether an aggregator's script really fails on every non-success worker
-result remains a code-review question. The gate's other accepted limits
+result remains a code-review question, except for `gate self-tests (changed
+rows)`: `tools/selftests.sh` refuses a step reading its workers' results that
+is not only `test "$VAR" = success` lines (#2580). The gate's other accepted limits
 (matrix `include`/`exclude`, expressions inside `run:` scripts, `schedule:`
 triggers) are listed in #1278.
 
@@ -924,7 +927,8 @@ triggers) are listed in #1278.
 | `scope` | 1 | decides docs-only; the runtime legs read its output |
 | `build dev/ci image` | 1 | the image every `container:` job (the Linux legs, the extension/ASan workers, db, the audits, the differentials, freestanding) runs inside; required because required jobs `needs` it, and a failed prerequisite *skips* them — added by #1264 |
 | `werror flags ([99i])` | 1 | gate |
-| `gate self-tests (changed rows)` | 1 | gate |
+| `gate self-tests (changed rows)` | 1 | **aggregator** over the two self-test workers; also requires spec Lean (#2580) |
+| `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
 | `linux / gcc` | 1 | release suite on every code event |
 | `linux / clang` | 1 | clang `-Werror` build and PR LSP compile check; full suite in the queue/main lane |
 | `macos / macos-latest` | 1 | required aggregator; PR deferral on Ubuntu, native full-suite worker in the queue/main lane |
@@ -980,7 +984,7 @@ their coverage and leak tally before the PR can merge.
 The suite runs each gate's live check; `tools/selftests.sh --changed origin/main`
 runs checker self-tests whose scripts, fixtures or helpers changed, including
 uncommitted and untracked files, and `make precheck` includes that selection.
-The required `gate self-tests (changed rows)` check uses the
+The workers of the required `gate self-tests (changed rows)` check use the
 PR base SHA or merge-group base SHA, the pushed range on `main`, or
 `origin/main` on a `workflow_dispatch` (which carries no base SHA), while
 nightly runs `tools/selftests.sh --all`
@@ -988,18 +992,55 @@ and reports failures through its tracking issue.
 `tools/selftests.txt` owns the trigger globs, bounded commands and existing
 result pins; changing it or the driver selects every row.
 
-**The job's budget (#2580).** The merge queue waits at most 90 minutes for a
-required check (`check_response_timeout_minutes` of ruleset 17713865), and
-with every row selected this job is the longest one it waits on. Before its
-summary, `tools/selftests.sh` prints a `job budget:` line: the selected rows'
-time plus 600 s of fixed overhead (the runner's start and the job's other
-steps, measured on #2559's queue run), as a share of that limit. A run outside
-the merge queue fails when the total passes two thirds of the limit (3,600 s),
-so a pull request that would make the queue's run too long is stopped before
-it is queued; a merge-group run only warns, so the queue never ejects a pull
-request over its own budget. The plant row (`tools/phase2_plants.sh`) was most
-of the job: it now builds the pristine tree once and seeds every plant from a
-copy, so a plant recompiles only what its edit touches (#2378).
+**Two workers, one required check, and their budget (#2580).** The merge
+queue waits at most 90 minutes for a required check
+(`check_response_timeout_minutes` of ruleset 17713865). `gate self-tests
+(changed rows)` is an aggregator. It needs two workers, which run at the same
+time in the dev image, and requires each one's success, and spec Lean's for
+the `ci-step` row; a worker that was skipped, cancelled or failed fails it.
+
+- `gate self-tests worker (phase2 plants)` runs only the plant row,
+  `tools/phase2_plants.sh --selftest`, when it is selected.
+- `gate self-tests worker (other rows)` runs every other selected row, and the
+  contributor checks: precheck, section skip accounting, the PR embed smoke,
+  the platform tiers and the consumer-acceptance plan.
+
+Each worker selects its own shard (`tools/selftests.sh --changed BASE --shard
+plants` or `--shard rows`), runs it only if it has a row, and prints its own
+`job budget:` line before its summary: its rows' time plus 600 s of fixed
+overhead (the runner's start and the job's other steps, measured on #2559's
+queue run), as a share of the 90-minute limit. The plants worker builds only
+when its shard has a row; the rows worker also builds when the code changed,
+for its contributor checks.
+
+- On a pull request or a dispatch, a worker whose total passes two thirds of
+  the limit (3,600 s) fails, so a pull request that would make the queue's run
+  too long is stopped before it is queued.
+- In the merge queue it only warns, so the queue never ejects a pull request
+  over its own budget. A local or nightly run only prints the line.
+
+`tools/selftests.sh` checks the wiring on every run. Each shard is run by
+exactly one `ci.yml` job, from one exact step with nothing appended, and the
+aggregator needs that job and reads its result in a step that holds nothing
+but `test "$VAR" = success` lines. `tools/selftests_selection_selftest.sh`
+checks that the two shards' listings partition the unsharded listing, in a
+fixture and in this tree, and that a planted driver which drops a row from
+both shards, or runs one in both, turns that check red.
+
+Why two workers: with every row selected, the plant row was half of the one
+job. The same head (PR #2712 at `393cab4`) ran every row twice. The rows
+summed to 2,668 s on a dispatch, which concluded 54 minutes after queueing,
+and to 3,818 s on the pull request's runner, 70 minutes, which failed its own
+budget check: every row there was about 1.43 times slower. The plant row was
+1,285 s and 1,886 s of those. On the slower runner the two workers' expected
+worst case is the longer shard plus the overhead, max(1,886 s, 1,932 s) +
+600 s = 2,532 s, about 42 minutes of the 90. The plant row itself builds the
+pristine tree once and seeds every plant from a copy, so a plant recompiles
+only what its edit touches (#2378).
+
+**Measured share — PLACEHOLDER, to be filled after the push (#2580 item 1):**
+five all-rows runs of this design, each with the minutes from queueing to the
+aggregator's conclusion and both workers' `job budget:` lines.
 
 The formatter suite uses `eigenscript --dump-tokens FILE` as its safe-mode
 oracle.  The command performs no execution and writes one tab-separated row
@@ -1038,7 +1079,8 @@ re-pinned.
 `make precheck` (`tools/precheck.sh`) runs the static gates — the ones that
 need no suite run — plus changed-gate self-tests, exit 1 on any failure; the docs-claims gate
 joins when a binary exists. Its gate list is the only copy: the
-`gate-selftests` CI job runs the same script. Among them,
+`gate-selftests-rows` CI job (a worker of the required `gate self-tests
+(changed rows)`) runs the same script. Among them,
 `tools/enrolment_check.sh` (also suite `[99ab]`) fails when a `tests/*.sh` or
 `tests/*.py` is invoked by no suite section, workflow step or enrolled script,
 and when a `tools/` entry point (a top-level `tools/*.sh` or `tools/*.py`, or a

@@ -46,8 +46,10 @@
 # transverse=N`; exit 0 only for exactly that, with N > 0. --only ID runs
 # one named plant and its transverse control; a successful restricted run
 # prints RESTRICTED and exits 3, never PASS for the full population.
-# About 3 minutes
-# per plant on the 4 GB box (two -O0 compiles of the amalgamated slot test).
+# Measured with the shared pristine build (#2378): the whole row took 1,700 s
+# cold and serial on two cores (taskset -c 0,1; PR #2712), against its 7,200 s
+# bound, and 1,285 s to 1,886 s on hosted runners (dispatch 48219568314, PR run
+# 48219564281). CI runs it in a self-test worker of its own (#2580).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REF=HEAD
