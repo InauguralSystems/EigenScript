@@ -500,8 +500,8 @@ for jid, j in ci.items():
                 st.get("id") == "select" and select_pin(st) == (SELECT_PIN, mine[0])): continue
         line = named(st)
         if line: V("selftest-shards", f"ci.yml:{jid} step {st.get('name', '?')!r} names the driver or precheck (`{line}`) but is "
-                                      "not a worker's pinned select or run step or the reviewed precheck step (PRECHECK_PIN): "
-                                      "it could run rows outside their one shard; review it, then re-pin")
+                                      "not a worker's pinned select or run step or the reviewed precheck step (PRECHECK_PIN; this "
+                                      f"step's pin is {step_pin(st)}): it could run rows outside their one shard; review it, then re-pin")
 if DOCS["ci.yml"].get("defaults") or any(ci.get(w, {}).get("defaults") for w in [*workers.values(), "gate-selftests"]):
     V("selftest-shards", "ci.yml: a defaults: block could change the shell a self-test worker or gate-selftests runs in")
 if gate.get("if") != AGGREGATOR_IF:

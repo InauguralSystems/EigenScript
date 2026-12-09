@@ -883,7 +883,8 @@ missing PyYAML is exit 2, never a pass.
   `Contributor precheck` step, pinned by a hash of the whole step
   (`PRECHECK_PIN`). That step runs precheck with `PRECHECK_SELFTESTS=0`, so
   precheck runs no self-test row; any edit to it is red until reviewed and
-  re-pinned, as the pull proof's script is (`[writer-actions]`).
+  re-pinned, as the pull proof's script is (`[writer-actions]`), and the
+  refusal prints the edited step's pin.
   - A step's text is every key and value but its `name:`. It names the driver
     if it holds `selftests.sh`, and precheck if it holds `precheck.sh`, or
     `make`, `gmake` or `$(MAKE)` and then `precheck` on one line, once
