@@ -884,9 +884,10 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
   `!cancelled() && failure()` passes: a job that must run after a failure
   writes that. An `if:` that names a status function and has text outside one
   whole `${{ }}` (a block scalar's trailing newline, a space inside quotes, a
-  second template) is red, because GitHub then evaluates a `format()` string,
-  which is true; so is one that names a status function and does not parse.
-  `!cancelled()` still runs after a failed or
+  second template) is red, because GitHub then evaluates the whole value as a
+  `format()` string, which is true whenever it is not empty, whatever the
+  condition inside says; so is one that names a status function and does not
+  parse. `!cancelled()` still runs after a failed or
   skipped dependency, which is what an aggregator or a report step needs, and
   it stops on a cancel. `always()` survives the cancel too: a superseded PR
   run's 90-minute self-test job kept running and held the concurrency group

@@ -219,9 +219,10 @@ for jid, j in ci.items():
 #   runner's own test, and a status name inside a string costs only a false red.
 #   In an `if:` that names one, text outside one whole `${{ }}` (a block
 #   scalar's trailing newline, a space inside quotes, a second template) makes
-#   the runner build a format() string, which is true, so it fails; so does
-#   such an `if:` that does not parse here. A job or step that must outlive a
-#   cancel needs an exception here, with its reason; none does today.
+#   the runner evaluate the whole value as a format() string, which is true
+#   whenever it is not empty, so it fails; so does such an `if:` that does not
+#   parse here. A job or step that must outlive a cancel needs an exception
+#   here, with its reason; none does today.
 STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
 EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
 WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
@@ -283,7 +284,7 @@ for jid, j in ci.items():
             m = re.fullmatch(r"\$\{\{(.*)\}\}", raw, re.S)
             if not m or "${{" in m.group(1) or "}}" in m.group(1):
                 V("always", f"ci.yml:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}`, so the runner reads it "
-                            f"as a format() string, which is true even on a cancelled run (#2713); write the bare expression")
+                            f"as a format() string, which is true whenever it is not empty, even on a cancelled run (#2713); write the bare expression")
                 continue
             text = m.group(1)
         try: tree = parse_if(text)
