@@ -83,8 +83,14 @@ Contents:
 
 `python3 tools/phase2_inventory.py` prints `examined=1798 classified=1798
 unclassified=0` on this tree and writes every site to
-`docs/design/phase2-inventory.txt` (file:line, enclosing function, token,
-syntactic kind, category).
+`docs/design/phase2-inventory.txt` (file, enclosing function, token,
+syntactic kind, category; identical sites in one scope are one row
+ending `xN`, where a scope is the enclosing function, a `#define` body, a
+dispatcher arm or `<file scope>`). The rows carry no line numbers (#2660),
+so an edit that only moves lines leaves the file unchanged, and so does
+one that moves a site within its scope or swaps two categories there with
+every count unchanged. A site that fails to classify is still reported as
+`UNCLASSIFIED: file:line ...`.
 
 **Population.** A site is one occurrence, outside comments and string
 literals, of a token of the value model's numeric vocabulary in `src/*.c` and
@@ -1558,6 +1564,7 @@ current state behind several rows:
 | `dispatch` | int-requiring | - | - | integer table key, already exactness-checked |
 | `divide` | float-producing | - | - | mirrors `/` (Lua §3.4.1: always float) |
 | `dot` | float-producing | - | - | buffer dot product |
+| `eprint` | other | - | - | N6 printing via value_to_string, to stderr (#1636) |
 | `exec_capture` | other | - | magnitude | the timeout is a continuous duration in seconds: a poll interval the C int cannot hold raises (Q7 magnitude); returns exit status ints |
 | `exit` | int-requiring | - | - | exit code: N5, then the C int range (Q1) |
 | `exp` | float-producing | - | - | Lua math.exp |

@@ -297,6 +297,22 @@ Comparisons, `not` and predicates return `true`/`false`, a `bool`. A bool is
 not a number: `true + 1` and `(x > 0) == 1` raise, so test a bool directly
 (`if x > 0:`). See [docs/SPEC.md](docs/SPEC.md#booleans-comparison-and-logic).
 
+`print` writes a line to stdout; `eprint` writes the same line to stderr and
+returns `null`, as `print` does. It writes to the stderr the program already
+has, so `eigenscript prog.eigs > out.log 2>&1` keeps one thread's `print`
+and `eprint` lines in program order, and a failed write raises `io`. The
+output block below is stdout only; the `eprint` line went to stderr.
+
+```eigenscript
+print of "result: 42"
+r is eprint of "note: this line goes to stderr"
+print of (r == null)
+```
+```output
+result: 42
+true
+```
+
 
 Bitwise operators and `bit_*` builtins return ints, including when an
 operand is an integral float. They use Lua 5.4's 64-bit shift rules: `>>`
@@ -1107,6 +1123,10 @@ exact integers in 0..255; fractions and out-of-range bytes raise `value`.
 `buf_len`, `f64_to_bytes` and `inflate` return integer counts or bytes;
 buffer storage and scalar buffer reads are floats. `buf_get`, `buf_peak`,
 `buf_dot` and the byte/PCM codecs refuse non-finite input cells with `value`.
+
+`buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
+count raises `type_mismatch` in every `EIGS_STRICT` state; see
+[`buf_deinterleave`](docs/BUILTINS.md) (#2467).
 
 Graphics and audio magnitudes round half away from zero and raise `value`
 when the result exceeds the C call's range. This refusal happens even before

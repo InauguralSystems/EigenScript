@@ -1,0 +1,195 @@
+# ============================================================
+# #1714 — examples/drums_demo.eigs on real pixels
+# ============================================================
+# The issue was found on a screenshot: the toolbar's 60px "Random" button
+# read "Rando" and the Swing slider's thumb at value 0 showed only its right
+# half. The [63] rows prove the rule on recorded primitives under stub
+# metrics; this driver checks the demo itself. It runs the demo unchanged:
+# ui.app_loop is replaced before the demo is loaded (the demo's own
+# `import ui` gets the same module), so the demo builds its tree, opens its
+# window and enters the loop exactly as when run by hand. The replacement
+# runs the real app_loop for one frame (the demo's on_tick asks it to
+# quit), then draws the same tree once more without presenting it, and
+# gfx_read decodes that back buffer. Runs under SDL_VIDEODRIVER=dummy
+# (tests/gfx_headless.sh) with whatever font the run selects: the runner
+# drives it once with the bitmap font and once with the default font
+# discovery, which is DejaVu Sans under SDL2_ttf where both are installed.
+#
+# Label: the button's label pixels must be exactly the pixels of one string
+# drawn alone by the same gfx_text path, in the same colours: the whole
+# label, or a nonempty prefix of it followed by "...". "Rando" (a cut with
+# no mark) and a label whose first glyph the button's clip crops match
+# neither. The matcher is checked to reject "Rando" on every run. Which
+# string is drawn is pinned for the bitmap font (R...) and for DejaVu Sans
+# (Rand...); another font is not pinned, and the run prints that.
+# Thumb: the pixels in the theme's thumb colour must form the whole 10px
+# thumb, inside the track, at the slider's minimum and at its maximum.
+
+load_file of "lib/test.eigs"
+import ui
+
+_d1714 is {"ran": 0}
+
+define _px_eq_1714(a, b) as:
+    return a != null and b != null and a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
+
+# Ink of the region [x0, x1) x [y0, y1): every pixel that is not bg, as
+# [dx, dy, r, g, b] from the ink's top-left, row-major. `skip` is a corner
+# radius: pixels within skip of a corner of the region are not read (a
+# rounded border shows there, not text). Returns [ink, minx, maxx].
+define _ink_1714(x0, y0, x1, y1, bg, skip) as:
+    local pts is []
+    local minx is x1
+    local maxx is x0 - 1
+    local miny is y1
+    local y is y0
+    loop while y < y1:
+        local x is x0
+        loop while x < x1:
+            local corner is (x < x0 + skip or x >= x1 - skip) and (y < y0 + skip or y >= y1 - skip)
+            if not corner:
+                local p is gfx_read of [x, y]
+                if not (_px_eq_1714 of [p, bg]):
+                    append of [pts, [x, y, p[0], p[1], p[2]]]
+                    if x < minx:
+                        minx is x
+                    if x > maxx:
+                        maxx is x
+                    if y < miny:
+                        miny is y
+            x is x + 1
+        y is y + 1
+    local rel is []
+    for i in range of (len of pts):
+        local q is pts[i]
+        append of [rel, [q[0] - minx, q[1] - miny, q[2], q[3], q[4]]]
+    return [rel, minx, maxx]
+
+# The ink of `text` drawn alone by gfx_text over a bg-filled scratch strip.
+define _ref_ink_1714(text, color, bg, scale) as:
+    gfx_rect of [0, 300, 400, 60, bg[0], bg[1], bg[2]]
+    gfx_text of [20, 310, text, color[0], color[1], color[2], scale]
+    return (_ink_1714 of [0, 300, 400, 360, bg, 0])[0]
+
+# Every string the rule allows for `label`: the label itself, and each
+# nonempty prefix of it followed by "...".
+define _allowed_1714(label) as:
+    local out is [label]
+    for k in range of [1, len of label]:
+        append of [out, (substr of [label, 0, k]) + "..."]
+    return out
+
+# The allowed string whose drawing has exactly `ink`, or null.
+define _match_1714(ink, label, color, bg, scale) as:
+    local want is str of ink
+    local cands is _allowed_1714 of label
+    for i in range of (len of cands):
+        if (str of (_ref_ink_1714 of [cands[i], color, bg, scale])) == want:
+            return cands[i]
+    return null
+
+# Pixels of the theme's thumb colour in the slider's rect, widened by 8px
+# each side: [minx, maxx, miny, maxy, count], or null when there are none.
+define _thumb_box_1714(sx, sy, sw, sh, thumb) as:
+    local minx is 100000
+    local maxx is 0 - 1
+    local miny is 100000
+    local maxy is 0 - 1
+    local n is 0
+    for y in range of [sy - 8, sy + sh + 8]:
+        for x in range of [sx - 8, sx + sw + 8]:
+            if _px_eq_1714 of [(gfx_read of [x, y]), thumb]:
+                n is n + 1
+                if x < minx:
+                    minx is x
+                if x > maxx:
+                    maxx is x
+                if y < miny:
+                    miny is y
+                if y > maxy:
+                    maxy is y
+    if n == 0:
+        return null
+    return [minx, maxx, miny, maxy, n]
+
+define _redraw_1714(root) as:
+    gfx_clear of [0, 0, 0]
+    ui.render of [root, 0, 0]
+
+define _check_1714(root, on_key, on_tick) as:
+    _d1714.ran is 1
+    if (gfx_read of [0, 0]) == null:
+        print of "SKIP: gfx_open failed (no SDL2 renderer)"
+        return null
+    # One frame of the demo's real loop.
+    define _once_1714(r) as:
+        on_tick of r
+        ui.request_quit of null
+    _d1714.loop of [root, on_key, _once_1714]
+    _redraw_1714 of root
+
+    local scale is ui.theme_color of ["font_scale", null]
+    local bg is ui.theme_color of ["btn_bg", null]
+    local fg is ui.theme_color of ["btn_text", null]
+    local rad is ui.theme_color of ["radius_sm", null]
+    local tb is ui.find_by_id of [root, "toolbar"]
+    local rb is ui.find_by_id of [root, "random"]
+    assert_eq of [rb.label, "Random", "#1714 the demo's 60px button is the Random button"]
+    assert_eq of [rb.w, 60, "#1714 the demo's Random button is 60px wide"]
+    local ax is tb.x + rb.x
+    local ay is tb.y + rb.y
+    print of f"font: text_width of Random at scale {scale} is {ui.text_width of [rb.label, scale]}px; the button's label area is {rb.w - 4}px"
+    local got is _ink_1714 of [ax + 1, ay + 1, ax + rb.w - 1, ay + rb.h - 1, bg, rad + 1]
+    assert_true of [(len of got[0]) > 0, "#1714 the Random button draws label ink"]
+    local shown is _match_1714 of [got[0], rb.label, fg, bg, scale]
+    print of f"Random button label drawn: {shown}"
+    assert_true of [shown != null, "#1714 the Random button's label pixels are the whole label or a prefix of it ending in ... (not a cut like Rando)"]
+    # The string is pinned per font. The bitmap font is recognised by its
+    # metrics, as lib/ui recognises it: every printable glyph 6 * scale wide
+    # and a 7 * scale line. Random is 72px there and the label area 56px:
+    # R... (48px) fits and Ra... (60px) does not. DejaVu Sans is named by the
+    # runner (EIGS_1714_FONT=dejavu) when it forces that font; there the
+    # label is Rand..., the string #1714's Done-when names. Any other font is
+    # not pinned, and the run says so.
+    local bitmap is (ui.text_height of scale) == 7 * scale
+    for b in range of [32, 127]:
+        if (ui.text_width of [(chr of b), scale]) != 6 * scale:
+            bitmap is false
+    local want is null
+    if bitmap:
+        want is "R..."
+    elif (env_get of "EIGS_1714_FONT") == "dejavu":
+        want is "Rand..."
+    if want == null:
+        print of "Random button label pin: none (the font is neither the bitmap font nor DejaVu Sans)"
+    else:
+        print of f"Random button label pin: {want}"
+    assert_true of [want == null or shown == want, f"#1714 the Random button draws the label pinned for this font ({want})"]
+    assert_true of [got[1] >= ax + 2 and got[2] <= ax + rb.w - 3, "#1714 the Random label's ink lies inside the button, clear of its border"]
+    # The matcher can tell a mark from an unmarked cut.
+    _redraw_1714 of root
+    local cut is _ref_ink_1714 of ["Rando", fg, bg, scale]
+    assert_eq of [_match_1714 of [cut, rb.label, fg, bg, scale], null, "#1714 the matcher rejects an unmarked cut: Rando's pixels match no allowed string"]
+
+    local thumb is ui.theme_color of ["slider_thumb", null]
+    local sw is ui.find_by_id of [root, "swing"]
+    local sx is tb.x + sw.x
+    local sy is tb.y + sw.y
+    assert_eq of [sw.value, 0, "#1714 the demo's Swing slider starts at its minimum"]
+    local ends is [[sw.min_val, "minimum"], [sw.max_val, "maximum"]]
+    for ei in range of (len of ends):
+        sw.value is ends[ei][0]
+        _redraw_1714 of root
+        local box is _thumb_box_1714 of [sx, sy, sw.w, sw.h, thumb]
+        print of f"Swing thumb at its {ends[ei][1]}: {box} (track x {sx}..{sx + sw.w - 1})"
+        assert_true of [box != null and box[1] - box[0] + 1 == 10 and box[3] - box[2] + 1 == sw.h - 4, f"#1714 the Swing thumb at its {ends[ei][1]} is whole: 10px wide and {sw.h - 4}px tall"]
+        assert_true of [box != null and box[0] >= sx and box[1] <= sx + sw.w - 1, f"#1714 the Swing thumb at its {ends[ei][1]} lies inside the track"]
+    sw.value is 0
+    test_summary of null
+
+_d1714.loop is ui.app_loop
+ui.app_loop is _check_1714
+load_file of "examples/drums_demo.eigs"
+if _d1714.ran != 1:
+    print of "FAIL: the demo never reached ui.app_loop"
+    exit of 1

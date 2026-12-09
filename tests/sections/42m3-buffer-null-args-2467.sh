@@ -1,0 +1,5 @@
+echo "[42m3] Buffer constructors refuse a null argument, including buf_deinterleave's count (#2467)"
+check_eigs_suite "buffer-constructor null arguments: default" test_buf_null_args_2467.eigs "All tests passed."
+EIGS_STRICT=0 check_eigs_suite "buffer-constructor null arguments: EIGS_STRICT=0" test_buf_null_args_2467.eigs "All tests passed."
+EIGS_STRICT=1 check_eigs_suite "buffer-constructor null arguments: EIGS_STRICT=1" test_buf_null_args_2467.eigs "All tests passed."
+echo ""

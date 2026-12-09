@@ -66,6 +66,7 @@ db_query_value	db_query_value	-	-
 dispatch	dispatch	-	-
 divide	divide	-	-
 dot	dot	-	-
+eprint	eprint	-	-
 exec_capture	exec_capture	-	-
 exit	exit	-	-
 exp	exp	-	-

@@ -863,7 +863,7 @@ def main():
     ap.add_argument('--no-write', action='store_true')
     ap.add_argument('--check', action='store_true',
                     help='write nothing, and FAIL when --out differs from the generated text (#1804)')
-    ap.add_argument('--sites', action='store_true', help='print every site')
+    ap.add_argument('--sites', action='store_true', help='print the site rows (one per file, scope, token, kind and category, with xN counts)')
     ap.add_argument('--slot-population', action='store_true',
                     help='print the C slot test population (design 2.5) and exit')
     args = ap.parse_args()
@@ -1032,9 +1032,22 @@ def main():
         cls, loss, q7 = (table or {}).get(name, ('-', '-', '-'))
         out.append('%-28s %-34s %-16s %-5s %-24s %s' % (name, fn, cls, loss, q7, ','.join(toks)))
     out.append('')
-    out.append('## Sites (file:line scope token kind category)')
-    for (rel, ln, scope, tok, kind), cat in sorted(classified, key=lambda x: (x[0][0], x[0][1], x[0][3])):
-        out.append('%s:%d %s %s %s %s' % (rel, ln, scope, tok, kind, cat))
+    # Rows carry no line number (#2660): a site is keyed by file, scope,
+    # token, kind and category, and N identical sites in one scope are one
+    # row ending xN. A scope is the enclosing function, a #define body, a
+    # dispatcher arm (vm_run_ex/CASE(X)) or <file scope>. An edit that only
+    # moves lines leaves this file unchanged. An edit that changes the count
+    # of any (file, scope, token, kind, category) row changes it; one that
+    # moves a site within its scope, or swaps two categories there so every
+    # count holds, does not.
+    out.append('## Sites (file scope token kind category [xN])')
+    site_rows = {}
+    for (rel, _ln, scope, tok, kind), cat in classified:
+        row = (rel, scope, tok, kind, cat)
+        site_rows[row] = site_rows.get(row, 0) + 1
+    for row in sorted(site_rows):
+        n = site_rows[row]
+        out.append(' '.join(row) + (' x%d' % n if n > 1 else ''))
     text = '\n'.join(out) + '\n'
 
     stale = None
