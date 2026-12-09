@@ -667,18 +667,24 @@ plant_always_selftests() {
     # #2713: status clauses that hold on a cancelled run with no failure, planted
     # in one ci.yml: always() at job level (lower and mixed case) and at step
     # level (upper case), and at step level Cancelled(), !failure(),
-    # !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()). Two more
-    # pair cancelled() with a negated and a doubly negated unknown,
-    # !contains(...) and !(!contains(...)): each is unknown on a cancel, so
-    # each must fail, and each fails only if `!` of an unknown stays unknown
-    # (taken as false, the first would pass; taken as true, the second would).
-    # Each must produce its own [always] line, for its job and level. The negative
-    # controls must produce no FAIL line of any kind: !cancelled() spelled
-    # !CANCELLED() (on the tsan aggregator, which must still cover tsan-core),
-    # !(Cancelled()) and ! cancelled ( ), and failure(). The Always() on the
-    # extensions aggregator must likewise still cover its workers.
+    # !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()). Six more
+    # pair cancelled() with a clause the evaluator must not take as false:
+    # !contains(...) and !(!contains(...)) are unknown only if `!` of an unknown
+    # stays unknown (taken as false, the first would pass; taken as true, the
+    # second would); !(cancelled() && contains(...)) only if `&&` of true and
+    # unknown stays unknown; !(needs... == 'true') only if a comparison is
+    # unknown; 'true' is true only if a non-empty string is true; and a bare
+    # `matrix` only if a context is unknown. Each planted clause must produce
+    # its own [always] line, naming its job and, for a step, the step's index.
+    # One more step `if:` names a status function and lacks a closing
+    # parenthesis, and must produce an [always] line saying it does not parse,
+    # for that step. The negative controls must produce no FAIL line of any
+    # kind: !cancelled() spelled !CANCELLED() (on the tsan aggregator, which
+    # must still cover tsan-core), !(Cancelled()) and ! cancelled ( ), and
+    # failure(). The Always() on the extensions aggregator must likewise still
+    # cover its workers.
     python3 - "$tmp/workflows/ci.yml" "$tmp/want" <<'PY'
-import re, sys
+import re, sys, yaml
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
 SITES = [  # (job, text, planted text, the [always] line it must produce or None)
@@ -694,6 +700,12 @@ SITES = [  # (job, text, planted text, the [always] line it must produce or None
     ("extensions-http", "if: (!cancelled()) && needs",
      "if: (cancelled() && !contains(needs.scope.outputs.code, 'false')) && needs", "step"),
     ("valgrind", "(!cancelled() && needs", "(!(!contains(needs.scope.outputs.code, 'true')) && cancelled() && needs", "step"),
+    ("sanitizers-core", "guard activity\n        if: (!cancelled()) && needs",
+     "guard activity\n        if: (cancelled() && !(cancelled() && contains(needs.scope.outputs.code, 'true'))) && needs", "step"),
+    ("tsan-http", "(!cancelled() && needs", "(cancelled() && !(needs.scope.outputs.code == 'true') && needs", "step"),
+    ("bench", "(!cancelled() && needs", "(cancelled() && 'true' && needs", "step"),
+    ("sanitizers-core", "measured.\n      - if: (!cancelled()) && needs", "measured.\n      - if: (cancelled() && matrix) && needs", "step"),
+    ("sanitizers-core", ".txt\n\n      - if: (!cancelled()) && needs", ".txt\n\n      - if: (cancelled()) && (needs", "step unparsed"),
     ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
     ("database-worker", "if: (!cancelled()) && needs", "if: (!(Cancelled())) && needs", None),
     ("build-and-test-macos-worker", "if: (!cancelled()) && needs", "if: (! cancelled ( )) && needs", None),
@@ -706,21 +718,29 @@ for job, old, planted, line in SITES:
     b = m.start() + 1 if m else len(s)
     assert s.count(old, a, b) == 1, f"plant site moved: {job} {old!r}"
     s = s[:a] + s[a:b].replace(old, planted, 1) + s[b:]
-    if line: want.append(f"{job} {line}")
+    if line: want.append((job, line, planted.split("if: ", 1)[-1].rstrip("\n")))
 open(p, "w", encoding="utf-8").write(s)
+# A step plant's line names the step's index: find the one step whose `if:` holds the planted text.
+jobs = yaml.safe_load(s)["jobs"]
+for k, (job, line, text) in enumerate(want):
+    if line == "job": want[k] = f"{job} job"; continue
+    at = [i for i, st in enumerate(jobs[job].get("steps") or []) if isinstance(st, dict) and text in str(st.get("if", ""))]
+    assert len(at) == 1, f"plant site is not one step: {job} {text!r} {at}"
+    want[k] = f"{job} step {at[0]}" + line[len("step"):]
 open(sys.argv[2], "w", encoding="utf-8").write("".join(w + "\n" for w in sorted(want)))
 PY
     rc=0
     CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
-    sed -nE 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step)[ :].*`if:` can be true on a cancelled run.*/\1 \2/p' "$out" \
+    sed -nE -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*`if:` can be true on a cancelled run.*/\1 \2/p' \
+        -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*`if:` does not parse .*/\1 \2 unparsed/p' "$out" \
         | LC_ALL=C sort > "$tmp/got"
     if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" \
         || [ "$(grep -c '^FAIL ' "$out")" -ne "$(wc -l < "$tmp/want")" ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — the 11 planted status clauses were not each rejected as always, or a negative control failed"
+        echo "ci-tier: SELFTEST FAIL — the 15 planted status clauses were not each rejected as always, the unparseable one as not parsing, or a negative control failed"
         return 1
     fi
-    echo "ci-tier: SELFTEST OK — 11 planted clauses that survive a cancel (always() at job and step level in three letter cases, Cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ), !(!cancelled()), and cancelled() with a negated and a doubly negated unknown) are each rejected as always; !CANCELLED(), !(Cancelled()), ! cancelled ( ) and failure() fail nothing"
+    echo "ci-tier: SELFTEST OK — 15 planted clauses that can hold on a cancel are each rejected as always (always() at job and step level in three letter cases; Cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()); and cancelled() beside a negated unknown, a doubly negated unknown, a negated cancelled() && unknown, a negated comparison, a string and a bare context), and one unparseable clause as not parsing; !CANCELLED(), !(Cancelled()), ! cancelled ( ) and failure() fail nothing"
 }
 plant_pull_proof() {
     local tmp out rc

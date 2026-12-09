@@ -886,12 +886,15 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
   waited on. A job that must outlive a cancel needs an exception in the
   checker, with its reason. Only `ci.yml` is checked; `nightly.yml`'s report
   job and one `observer-reveal.yml` upload step keep `always()`, each with its
-  reason beside it. The check's own run plants eleven clauses that survive a
-  cancel, at job and step level and in several letter cases, two of them a
-  `cancelled()` beside a negated and a doubly negated unknown, and requires
-  one `[always]` line for each; it also plants `!CANCELLED()`,
-  `!(Cancelled())`, `! cancelled ( )` and `failure()` and requires no failure
-  from them.
+  reason beside it. The check's own run plants fifteen clauses that can hold
+  on a cancel, at job and step level and in several letter cases, among them
+  a `cancelled()` beside a negated unknown, a doubly negated unknown, a
+  negated `cancelled() && <unknown>`, a negated comparison, a string and a
+  bare context, and one `if:` that names a status function and does not
+  parse. It requires one `[always]` line for each, naming its job and, for a
+  step, the step's index.
+  It also plants `!CANCELLED()`, `!(Cancelled())`, `! cancelled ( )` and
+  `failure()` and requires no failure from them.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
   matrix and requires that it never emits `ci-main`. It then requires the sole
