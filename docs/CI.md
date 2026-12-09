@@ -871,37 +871,66 @@ missing PyYAML is exit 2, never a pass.
   one required `if: (!cancelled())` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
 - `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
-  The shards are read from `SHARD_NAMES` in `tools/selftests.sh` (`plants`,
-  `rows`). Each is run by exactly one job, from a step that is exactly `if:
+  The shards are read from `SHARD_NAMES` in `tools/selftests.sh`. Each is run
+  by exactly one job, from a step that is exactly `if:
   steps.select.outputs.n != '0'`, `name: Self-tests for changed gates` and
   `run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}'
   --shard S`, after that job's one `select` step, which is the reviewed
   selection of shard S: above it, `steps.select.outputs.n` is null, so the run
-  step is skipped and the job succeeds without its rows. Run scripts are split
-  at newlines, `;`, `&&`, `||` and `|`, and no resulting line of any job runs
-  or lists rows outside its own shard. A line that runs `tools/precheck.sh` or
-  `make precheck` sets `PRECHECK_SELFTESTS=0` in its own prefix, since precheck
-  otherwise runs every selected row, unsharded; only the rows worker runs
-  precheck. No `defaults:` can swap the shell of a worker or of the
-  aggregator. The aggregator needs each worker. Its job-level `if:` reads no
-  `needs.*` and calls no status function but `!cancelled()`: a test of a
-  worker's result there could skip the aggregator, and a skipped required
-  check is a success. A step of it that reads a worker's result holds only
-  `name`, `env:` values `${{ needs.<job>.result }}`, and `run:` lines `test
-  "$VAR" = success || { echo "::error::TEXT"; exit 1; }`.
-  The rule does not see a line that reaches the driver through another script,
-  or another step of a worker that changes what the run step runs (an edit to
-  the checked-out tree, or a `BASH_ENV` exported through `$GITHUB_ENV`):
-  review holds those. It does not refuse a `GITHUB_*` name in an `env:`: the
-  runner sets `GITHUB_ACTIONS=true` for every process it starts and rewrites
+  step is skipped and the job succeeds without its rows.
+  Every other step's `run:` script, in every job, is read as the shell reads
+  it, as far as finding its commands: backslash-newline continuations are
+  joined, quotes are removed, and the script is split at newlines, `;`, `&`,
+  `&&`, `||`, `|`, `(` and `)`, but not at those characters inside quotes.
+  - A command that has a word containing `selftests.sh` (assignment values and
+    `-c` strings included, so a path with a doubled slash and `cd tools && bash
+    selftests.sh` count) runs the driver, and is refused outside a worker's two
+    pinned steps.
+  - A command that has a word containing `precheck.sh`, or runs `make` or
+    `gmake` with a `precheck` target, runs precheck. It sets
+    `PRECHECK_SELFTESTS=0` in its own prefix and has no other
+    `PRECHECK_SELFTESTS` word: a `make` command-line variable overrides the
+    environment. Otherwise precheck runs every selected row, unsharded; only
+    the rows worker runs precheck.
+  - A script that names either and does not tokenize is refused as unreadable.
+
+  No `defaults:` can swap the shell of a worker or of the aggregator. The
+  aggregator needs each worker, and its job-level `if:` is exactly one reviewed
+  string, as a worker's run step is: any other condition, a test of a worker's
+  result or `(!(!cancelled()))` alike, could skip the aggregator, and a skipped
+  required check is a success. A new shard leaves that `if:` as it is. A step of
+  the aggregator that reads a worker's result holds only `name`, `env:` values
+  `${{ needs.<job>.result }}`, and `run:` lines `test "$VAR" = success || {
+  echo "::error::TEXT"; exit 1; }`.
+  What the rule does not read, review holds:
+  - a name built from a variable or a substitution (`s=selftests; bash
+    tools/$s.sh`);
+  - a script file that a step runs and that itself runs the driver or precheck;
+  - a row's own command run directly by another step, such as `bash
+    tools/phase2_plants.sh --selftest` in the rows worker: its time is in no
+    budget line;
+  - another step of a worker that changes what the run step runs: an edit to
+    the checked-out tree, or a `BASH_ENV` set through `$GITHUB_ENV` or through a
+    job- or workflow-level `env:`. The driver's Python runs isolated
+    (`python3 -I`), so `PYTHONPATH` and user site cannot load code into it.
+
+  It does not refuse a `GITHUB_*` name in an `env:`: the runner sets
+  `GITHUB_ACTIONS=true` for every process it starts and rewrites
   `GITHUB_EVENT_NAME` before each run step, so such a name cannot reach the
   budget. Its plants, `tools/ci_tier_check.sh --selftest`, run when `ci.yml`,
-  the checker or the driver changes, not on the default call: a shard no job
-  runs, a third shard in `SHARD_NAMES` with no worker, `|| true` on a worker's
-  step, a run step above `select` in either worker, a compound line that runs
-  every row, precheck without `PRECHECK_SELFTESTS=0` or with it set to 1, an
-  aggregator `if:` that reads a worker's result or calls `success()`, and an
-  aggregator that passes a skipped worker or tests only one.
+  the checker or the driver changes, not on the default call. Each takes its
+  site from the files, so a new shard moves none of them:
+  - a shard no job runs, a third shard in `SHARD_NAMES` with no worker, and
+    `|| true` on a worker's run step;
+  - a run step above `select`, in each worker;
+  - a driver command outside the pinned steps: a `;` compound, a
+    backslash-newline continuation, a doubled slash in the driver's path,
+    `cd tools && bash selftests.sh`, and a script that does not tokenize;
+  - precheck without `PRECHECK_SELFTESTS=0`, with it set to 1, with the `0`
+    before a single `&`, and with a second `PRECHECK_SELFTESTS` word on `make`;
+  - an aggregator `if:` that reads a worker's result, or is
+    `(!(!cancelled()))`;
+  - an aggregator that passes a skipped worker, or tests only one.
 - `[always]` — a job or step `if:` in `ci.yml` uses `always()` (#2713).
   `!cancelled()` still runs after a failed or skipped dependency, which is
   what an aggregator or a report step needs, and it stops on a cancel.
@@ -967,8 +996,8 @@ run.
 
 Whether an aggregator's script really fails on every non-success worker
 result remains a code-review question. For `gate self-tests (changed rows)`,
-`[selftest-shards]` holds two parts (#2580): its job-level `if:`, and its
-`Require self-test worker success` step. Its `Require spec Lean worker success`
+`[selftest-shards]` holds two parts (#2580): its job-level `if:`, pinned to one
+reviewed string, and its `Require self-test worker success` step. Its `Require spec Lean worker success`
 step is held by review alone, as every other aggregator's script is. The gate's other
 accepted limits (matrix `include`/`exclude`, expressions inside `run:`
 scripts, `schedule:` triggers) are listed in #1278.
@@ -980,7 +1009,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `scope` | 1 | decides docs-only; the runtime legs read its output |
 | `build dev/ci image` | 1 | the image every `container:` job (the Linux legs, the extension/ASan workers, db, the audits, the differentials, freestanding, valgrind, bench) runs inside; required because required jobs `needs` it, and a failed prerequisite *skips* them — added by #1264. It proves its push pulls by digest before they start (#2385, `[image-pull]`) |
 | `werror flags ([99i])` | 1 | gate |
-| `gate self-tests (changed rows)` | 1 | **aggregator** over the two self-test workers; also requires spec Lean (#2580) |
+| `gate self-tests (changed rows)` | 1 | **aggregator** over the self-test workers; also requires spec Lean (#2580) |
 | `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
 | `linux / gcc` | 1 | release suite on every code event |
 | `linux / clang` | 1 | clang `-Werror` build and PR LSP compile check; full suite in the queue/main lane |
@@ -1046,7 +1075,13 @@ result pins; changing it or the driver selects every row.
 
 **Two workers, one required check, and their budget (#2580).** The merge
 queue waits at most 90 minutes for a required check
-(`check_response_timeout_minutes` of ruleset 17713865). `gate self-tests
+(`check_response_timeout_minutes` of ruleset 17713865). This page counts those
+minutes from the queue run's creation, and that is an assumption the queue does
+not hold to exactly: merge_group run 48160140501 was created at 21:00:05Z, its
+self-test verdict came at 22:31:21Z, 91 min 16 s later, and its pull request
+(#2691) still merged, at 22:31:54Z. So the queue's clock starts after the
+run's creation, or is enforced with slack: 5,400 s from creation is the
+deadline this page assumes, not the moment the queue removes a pull request. `gate self-tests
 (changed rows)` is an aggregator. It needs two workers, which run at the same
 time in the dev image, and requires each one's success, and spec Lean's for
 the `ci-step` row; a worker that was skipped, cancelled or failed fails it,
@@ -1085,12 +1120,15 @@ Only a worker's run is judged: `--changed` on Actions, which is the step
 
 `tools/ci_tier_check.sh` checks the wiring (`[selftest-shards]`, above): each
 shard is run by exactly one `ci.yml` job, from one exact step with nothing
-appended, after that job's `select` step, and the aggregator needs that job,
-tests its result by name, and has an `if:` that reads no worker's result.
-`tools/selftests_selection_selftest.sh` checks that the shards' listings
-partition the unsharded listing, in a fixture and in this tree, and that a
-planted driver which drops a row from every shard, or runs one in two, turns
-that check red. Both read the shard list from `tools/selftests.sh`.
+appended, after that job's `select` step; no other command it reads runs the
+driver; and the aggregator needs that job, tests its result by name, and keeps
+its reviewed `if:`. `tools/selftests_selection_selftest.sh` checks that the
+shards' listings partition the unsharded listing, in a fixture and in this
+tree, and that a planted driver which drops a row from every shard, runs one in
+two, or names a default shard that is not in `SHARD_NAMES` turns red: the
+driver refuses that default on every call (exit 2), `--list` included, so a
+renamed shard cannot leave the other rows in a shard no worker runs. Both read
+the shard list from `tools/selftests.sh`.
 
 Why two workers: with every row selected, the plant row was half of the one
 job. The same head (PR #2712 at `393cab4`) ran every row twice. The rows
@@ -1107,27 +1145,37 @@ is the longer shard plus the overhead, max(1,886 s, 1,932 s) + 750 s =
 tree once and seeds every plant from a copy, so a plant recompiles only what
 its edit touches (#2378).
 
-**Measured share (#2580 item 1).** Five runs of this design at `9248dba3`, each
-with every row selected (the PR changes the driver). Minutes run from the run's
-creation to the aggregator's conclusion. Each worker's share is its `job budget:`
-line as it then read: its rows plus the 600 s overhead then declared, as a
-share of the queue's 5,400 s.
+**Measured share (#2580 item 1).** Five runs of this design at `9248dba3`, and
+one at `70594afa`, each with every row selected (the PR changes the driver).
+Minutes run from the run's creation to the aggregator's conclusion. Each
+worker's share is its `job budget:` line as it then read: its rows plus the
+overhead then declared (600 s at `9248dba3`, 750 s at `70594afa`), as a share
+of the queue's 5,400 s.
 
 | run | event | queued to verdict | plants worker | rows worker |
 |---|---|---|---|---|
 | 48250845769 | pull_request | 42 min 44 s | 2,310 s, 54% | 1,919 s, 47% |
 | 48250900017 | workflow_dispatch (lanes=linux) | 33 min 42 s | 1,488 s, 39% | 1,695 s, 42% |
-| 48262420491 | workflow_dispatch (lanes=linux) | 35 min 21 s | 1,983 s, 48% | 1,922 s, 47% |
-| 48270967356 | workflow_dispatch (lanes=linux) | 32 min 26 s | 1,834 s, 45% | 1,290 s, 35% |
-| 48279107786 | workflow_dispatch (lanes=linux) | 26 min 13 s | 1,371 s, 37% | 1,420 s, 37% |
+| 48262420491 | workflow_dispatch (lanes=linux), image already built | 35 min 21 s | 1,983 s, 48% | 1,922 s, 47% |
+| 48270967356 | workflow_dispatch (lanes=linux), image already built | 32 min 26 s | 1,834 s, 45% | 1,290 s, 35% |
+| 48279107786 | workflow_dispatch (lanes=linux), image already built | 26 min 13 s | 1,371 s, 37% | 1,420 s, 37% |
+| 48333526240 | workflow_dispatch (lanes=all), at `70594afa` | 34 min 52 s | 1,561 s, 43% | 1,649 s, 44% |
 
-All five concluded within the 60 minutes item 1 asks for, and no worker passed
+All six concluded within the 60 minutes item 1 asks for, and no worker passed
 two thirds of the limit. The pull request's run was the slowest: its plants
 worker took 2,310 s, more than the 1,886 s the estimate above assumed, and the
 run still concluded 17 minutes inside the 60.
 
-The four dispatches ran `lanes=linux` (each scope log reads `SELECTED_LANE:
-linux`; 17 jobs ran and 15 were skipped). The two workers and the aggregator
+Three of the dispatches re-ran `9248dba3`, whose dev image was already built:
+their `build dev/ci image` job took 23 s to 32 s, against 2 min 43 s to
+4 min 41 s on the first run of a commit here and 2 min 30 s and 3 min 24 s in
+merge_group runs 48227535442 and 48160140501. Every queue run builds its image,
+so those three are about 2 to 4 minutes shorter than a queue run of the same
+rows would be. The lanes=all dispatch, 48333526240, is the main lane, and built
+its image (4 min 41 s).
+
+The four dispatches at `9248dba3` ran `lanes=linux` (each scope log reads
+`SELECTED_LANE: linux`; 17 jobs ran and 15 were skipped). The two workers and the aggregator
 are the same jobs under `linux` and `all`: the only lane condition on them is
 their job-level `if:`, which admits both, their `needs:` and runners are the
 same, and none of their steps depends on the lane. What `linux` skips (ASan,
@@ -1164,7 +1212,9 @@ The budget is a margin for the queue, not a guarantee, in either direction:
 
 - A pull request whose rows pass on its own runner can still be removed from
   the queue. At the threshold, its rows stay inside 5,400 s only on a queue
-  runner at most (5,400 - 721) / 2,850 = 1.64 times slower than its own. The
+  runner at most (5,400 - 721) / 2,850 = 1.64 times slower than its own
+  (5,400 s from the run's creation, the deadline this page assumes: see "Two
+  workers, one required check, and their budget" above). The
   plant row alone took 1,285 s to 2,310 s, 1.80 times, over nine hosted runs
   of the same plant code (1,338.93 s to 2,309.80 s, 1.73 times, over the seven
   of the two-worker design).
@@ -1179,22 +1229,43 @@ What to do:
    RUN_ID --failed`, or "Re-run failed jobs"): that reruns the worker, on
    another runner, and then the aggregator.
 2. If the rows themselves grew past the budget (a new row, or a row that got
-   slower), make the row faster, or give it a shard of its own:
-   - in `tools/selftests.sh`, map the row's script to a new name in `SHARDS`
-     and add that name to `SHARD_NAMES`;
-   - in `.github/workflows/ci.yml`, copy the `gate-selftests-plants` job under
-     a new id and `name:`, with the new name in both `--shard` arguments, the
-     `select` step's and the run step's;
-   - in the same file, add the new job to the `needs:` of `gate-selftests`,
-     and to its `Require self-test worker success` step an `env:` line
-     `NAME_RESULT: ${{ needs.<job>.result }}` and a `run:` line `test
-     "$NAME_RESULT" = success || { echo "::error::<name>: result
-     $NAME_RESULT, not success"; exit 1; }`.
+   slower), make the row faster, or give it a shard of its own. A new shard
+   NAME, run by a new job JOB, takes these edits:
+   - in `tools/selftests.sh`, map the row's script to NAME in `SHARDS`, and add
+     NAME to `SHARD_NAMES`;
+   - in `.github/workflows/ci.yml`, copy the `gate-selftests-plants` job, from
+     its key up to the next job's comment or key, to a place between two jobs
+     (after one job's last line, before the next job's comment or key), with
+     JOB as its key, a `name:` of its own, and NAME for `plants` in both
+     `--shard` arguments, the `select` step's and the run step's;
+   - in the same file, add JOB to the `needs:` of `gate-selftests`, and to its
+     `Require self-test worker success` step an `env:` line `VAR: ${{
+     needs.JOB.result }}` and a `run:` line `test "$VAR" = success || { echo
+     "::error::<the worker's name>: result $VAR, not success"; exit 1; }`, with
+     a VAR of its own;
+   - in `docs/INSTRUMENTS.md`, copy the row whose device is the `ci.yml` job
+     `gate-selftests-plants` to the line under it, with JOB for each
+     `gate-selftests-plants`, `the moved row` for `the plant row`, the moved
+     row's script and arguments for `tools/phase2_plants.sh --selftest`, and
+     `plants: N (the moved row's N declared cases)` as its plants cell, N being
+     the count of cases that row's line in `tools/selftests.txt` pins; in the
+     `gate-selftests-rows` row, subtract N from the plants count and add
+     `and the moved row's N` after `less the plant row's 66`; and in the
+     `gate-selftests` row, add `JOB` to the results that its population cell
+     lists;
+   - in this file, add the worker's `name:` to the workers' row of the table
+     under "Every `ci.yml` job, classified".
 
-   `tools/ci_tier_check.sh` and `tools/selftests_selection_selftest.sh` read
-   the shards from `tools/selftests.sh` and need no edit; the first fails
-   until the worker and the aggregator's lines exist. As for any job, the
-   worker also gets its row in `docs/INSTRUMENTS.md`.
+   Nothing else changes. `tools/ci_tier_check.sh`, its `--selftest` plants and
+   `tools/selftests_selection_selftest.sh` read the shards from
+   `tools/selftests.sh` and their sites from `ci.yml`, and need no edit; the
+   checker fails until the worker and the aggregator's lines exist. The
+   aggregator's job-level `if:` names no worker and stays as it is. PR #2712
+   applied exactly these edits to copies of its tree, for shards `heavy` and
+   `extra`, with the new job after each of the three self-test jobs in turn, and
+   every check passed: the checker's default call and `--selftest`, the
+   selection self-test, the new shard's listing, the `docs/INSTRUMENTS.md`
+   table-shape audit, and actionlint.
 
 The 3,600 s threshold and the fail on a pull request stay. 3,600 s is #2580's
 own target: every row within 60 minutes of queueing. The pull request is the
