@@ -50,11 +50,11 @@
 # Measured with the shared pristine build (#2378): the whole row took 1,700 s
 # cold and serial against its 7,200 s bound (PR #2712), on two cores
 # (taskset -c 0,1) of a 4-core 2.1 GHz Xeon cloud container, not on the 2-core
-# 4 GB reference box. That container ran tools/enrolment_check.sh --selftest on
-# the same tree 2.3 to 2.6 times faster than the box, so the box's time is not
-# yet measured (#2768). On hosted runners the row took 1,285 s to 2,310 s over nine runs
-# of this code (docs/CI.md, "Gate self-tests on change"). CI runs it in a
-# self-test worker of its own (#2580).
+# 4 GB reference box. That container ran tools/enrolment_check.sh --selftest
+# 1.8 to 3.6 times faster than the box, at two older trees, and this row has not
+# been timed on the box (#2768). On hosted runners the row took 1,285 s to
+# 2,310 s over nine runs at 393cab4, 9248dba3 and 7aef7c8e (docs/CI.md, "Gate
+# self-tests on change"). CI runs it in a self-test worker of its own (#2580).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REF=HEAD
