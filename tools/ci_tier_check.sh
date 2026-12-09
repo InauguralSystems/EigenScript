@@ -666,9 +666,13 @@ plant_always_selftests() {
     cp -R "$WF_DIR" "$tmp/workflows"
     # #2713: status clauses that hold on a cancelled run with no failure, planted
     # in one ci.yml: always() at job level (lower and mixed case) and at step
-    # level (upper case), and at step level cancelled(), !failure(),
-    # !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()). Each must
-    # produce its own [always] line, for its job and level. The negative
+    # level (upper case), and at step level Cancelled(), !failure(),
+    # !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()). Two more
+    # pair cancelled() with a negated and a doubly negated unknown,
+    # !contains(...) and !(!contains(...)): each is unknown on a cancel, so
+    # each must fail, and each fails only if `!` of an unknown stays unknown
+    # (taken as false, the first would pass; taken as true, the second would).
+    # Each must produce its own [always] line, for its job and level. The negative
     # controls must produce no FAIL line of any kind: !cancelled() spelled
     # !CANCELLED() (on the tsan aggregator, which must still cover tsan-core),
     # !(Cancelled()) and ! cancelled ( ), and failure(). The Always() on the
@@ -687,6 +691,9 @@ SITES = [  # (job, text, planted text, the [always] line it must produce or None
     ("freestanding", "if: (!cancelled()) && needs", "if: (Cancelled()) && needs", "step"),
     ("extensions-zlib", "if: (!cancelled()) && needs", "if: (!success()) && needs", "step"),
     ("install-smoke", "if: (!cancelled()) && needs", "if: (!(!cancelled())) && needs", "step"),
+    ("extensions-http", "if: (!cancelled()) && needs",
+     "if: (cancelled() && !contains(needs.scope.outputs.code, 'false')) && needs", "step"),
+    ("valgrind", "(!cancelled() && needs", "(!(!contains(needs.scope.outputs.code, 'true')) && cancelled() && needs", "step"),
     ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
     ("database-worker", "if: (!cancelled()) && needs", "if: (!(Cancelled())) && needs", None),
     ("build-and-test-macos-worker", "if: (!cancelled()) && needs", "if: (! cancelled ( )) && needs", None),
@@ -710,10 +717,10 @@ PY
     if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" \
         || [ "$(grep -c '^FAIL ' "$out")" -ne "$(wc -l < "$tmp/want")" ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — the 9 planted status clauses were not each rejected as always, or a negative control failed"
+        echo "ci-tier: SELFTEST FAIL — the 11 planted status clauses were not each rejected as always, or a negative control failed"
         return 1
     fi
-    echo "ci-tier: SELFTEST OK — 9 planted clauses that survive a cancel (always() at job and step level in three letter cases, cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ), !(!cancelled())) are each rejected as always; !CANCELLED(), !(Cancelled()), ! cancelled ( ) and failure() fail nothing"
+    echo "ci-tier: SELFTEST OK — 11 planted clauses that survive a cancel (always() at job and step level in three letter cases, Cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ), !(!cancelled()), and cancelled() with a negated and a doubly negated unknown) are each rejected as always; !CANCELLED(), !(Cancelled()), ! cancelled ( ) and failure() fail nothing"
 }
 plant_pull_proof() {
     local tmp out rc
