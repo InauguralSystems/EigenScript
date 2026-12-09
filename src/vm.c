@@ -2818,25 +2818,6 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
-/* #2600: the one "index must be an integer" refusal for every subscript read
- * and store (interpreter, JIT helpers, immediate and boxed index). A finite
- * non-integer keeps its %g text; a non-finite index is named by the
- * language's number->text rule (eigs_num_text: nan, inf, -inf). The boxed
- * paths used to format eigs_float_arg(idx), which raises its own
- * finite-number error and returns 0 for a non-finite value: they said "got 0"
- * (or, under sandbox_run's first-error latch, "index: expected a finite
- * number"). Only a float reaches here: an int index never fails the test. */
-__attribute__((noinline, cold))
-static void raise_index_not_int(int line, double d) {
-    if (isfinite(d)) {
-        rt_error(EK_VALUE, line, "index must be an integer, got %g", d);
-        return;
-    }
-    char text[32];
-    eigs_num_text(text, sizeof(text), d);
-    rt_error(EK_VALUE, line, "index must be an integer, got %s", text);
-}
-
 /* A buffer cell takes a finite number; a refused store leaves it (#2528). */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
     if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;
@@ -2867,7 +2848,7 @@ void jit_helper_index_set(void) {
             if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
                 buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
             } else {
-                if (!_ok) raise_index_not_int(g_vm.current_line, SLOT_F64_RAW(idx_s));
+                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                 else raise_index_range(g_vm.current_line, "buffer index",
                         eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
             }
@@ -2882,7 +2863,7 @@ void jit_helper_index_set(void) {
                 double n = SLOT_F64_RAW(val_s); /* already guarded in a slot */
                 list_rewrite_f64(target, i, n);
             } else {
-                if (!_ok) raise_index_not_int(g_vm.current_line, SLOT_F64_RAW(idx_s));
+                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                 else raise_index_range(g_vm.current_line, "index",
                         eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
             }
@@ -2897,7 +2878,7 @@ void jit_helper_index_set(void) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            raise_index_not_int(g_vm.current_line, VAL_F64_RAW(idx));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             val_incref(val);
             list_set_slot_owned(target, i, slot_from_heap(val));
@@ -2908,7 +2889,7 @@ void jit_helper_index_set(void) {
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            raise_index_not_int(g_vm.current_line, VAL_F64_RAW(idx));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
             raise_index_range(g_vm.current_line, "buffer index", eigs_number_arg(idx, __func__),
                               "length", target->data.buffer.count);
@@ -2942,7 +2923,7 @@ int jit_helper_index_get(void) {
                 slot_decref(tgt_s);
                 vm_push_slot(r);
             } else {
-                if (!_ok) raise_index_not_int(g_vm.current_line, SLOT_F64_RAW(idx_s));
+                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                 else raise_index_range(g_vm.current_line, "index",
                         eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
                 slot_decref(tgt_s);
@@ -2956,7 +2937,7 @@ int jit_helper_index_get(void) {
                 slot_decref(tgt_s);
                 vm_push_slot(slot_from_f64(v));
             } else {
-                if (!_ok) raise_index_not_int(g_vm.current_line, SLOT_F64_RAW(idx_s));
+                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                 else raise_index_range(g_vm.current_line, "buffer index",
                         eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
                 slot_decref(tgt_s);
@@ -2974,7 +2955,7 @@ int jit_helper_index_get(void) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            raise_index_not_int(g_vm.current_line, VAL_F64_RAW(idx));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             result = list_get_owned(target, i);
         } else {
@@ -2988,7 +2969,7 @@ int jit_helper_index_get(void) {
     } else if (target->type == VAL_STR && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            raise_index_not_int(g_vm.current_line, VAL_F64_RAW(idx));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, (int)val_str_len(target))) {
             char buf[2] = { target->data.str[i], 0 };
             result = make_str_len(buf, 1);
@@ -2999,7 +2980,7 @@ int jit_helper_index_get(void) {
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i))
-            raise_index_not_int(g_vm.current_line, VAL_F64_RAW(idx));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         else if (vm_index_resolve(&i, target->data.buffer.count))
             result = make_float(buffer_read_f64(target, i));
         else
@@ -5194,7 +5175,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     slot_decref(tgt_s);
                     vm_push_slot(r);
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
                                            "list length", target->data.list.count);
                     slot_decref(tgt_s);
@@ -5208,7 +5189,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     slot_decref(tgt_s);
                     vm_push_slot(slot_from_f64(v));
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
                                            "length", target->data.buffer.count);
                     slot_decref(tgt_s);
@@ -5237,7 +5218,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
                     buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
                                            "length", target->data.buffer.count);
                 }
@@ -5251,7 +5232,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 if (_ok && vm_index_resolve(&i, target->data.list.count)) {
                     list_set_f64(target, i, SLOT_F64_RAW(val_s));
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
                                            "list length", target->data.list.count);
                 }
@@ -5266,7 +5247,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         if (target->type == VAL_LIST && val_is_number(idx)) {
             int i;
             if (!vm_subscript_index_is_int(idx, &i)) {
-                raise_index_not_int(current_line, VAL_F64_RAW(idx));
+                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
             } else if (vm_index_resolve(&i, target->data.list.count)) {
                 val_incref(val);
                 list_set_slot_owned(target, i, slot_from_heap(val));
@@ -5277,7 +5258,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
             int i;
             if (!vm_subscript_index_is_int(idx, &i)) {
-                raise_index_not_int(current_line, VAL_F64_RAW(idx));
+                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
             } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
                 raise_index_range(current_line, "buffer index", eigs_number_arg(idx, __func__),
                                   "length", target->data.buffer.count);

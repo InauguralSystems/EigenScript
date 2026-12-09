@@ -575,3 +575,16 @@ Value* builtin_fround(Value *arg) {
      * infinity result. Strict arithmetic remains an opt-in trap. */
     return make_float(eigs_math_result_named((double)(float)value, "fround"));
 }
+
+/* #2600: a number's value for a message that names it (eigenscript.h).
+ * vm.c's subscript refusals call this where they called eigs_float_arg,
+ * which refuses a non-finite float and returns 0. The runtime stores one
+ * positive quiet NaN, so their "%g" spells nan, inf and -inf as `print of`
+ * does. Out of line, with eigs_float_arg's signature, and kept out of
+ * eigenscript.c: neither vm.c nor eigenscript.c changes an inlining
+ * decision, and gcc 15 spilled vm_run_ex's ip when vm.c's moved (#2686). */
+double eigs_float_payload(const Value *v, const char *who) {
+    EigsNum n = { .is_int = 0, .value = { .f64 = 0.0 } };
+    (void)eigs_number_read(v, &n, who);
+    return n.is_int ? (double)n.value.i64 : n.value.f64;
+}
