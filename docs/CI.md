@@ -826,8 +826,9 @@ and sync it names the drift — expected, which is why CI does not run `--live`.
 
 ### What `tools/ci_tier_check.sh` enforces
 
-Only what the queue cannot guarantee by itself. It runs in the `gate
-self-tests` job. A missing PyYAML is exit 2, never a pass.
+Only what the queue cannot guarantee by itself. It runs in `tools/precheck.sh`
+and, when the code changed, in the `gate self-tests worker (other rows)` job.
+A missing PyYAML is exit 2, never a pass.
 
 - `[unproduced]` / `[ambiguous]` — a required name is produced by no job, or by
   more than one.
@@ -868,6 +869,20 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
 - `[uncovered]` — a `ci.yml` job is neither required nor the worker of exactly
   one required `if: always()` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
+- `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
+  Each shard of `tools/selftests.sh` (`plants`, `rows`) is run by exactly one
+  job, from a step that is exactly `if: steps.select.outputs.n != '0'`, `name:
+  Self-tests for changed gates` and `run: bash tools/selftests.sh --changed
+  '${{ steps.select.outputs.base }}' --shard S`, so the rows and the job budget
+  decide that job's result. No other line of a job runs or lists rows outside
+  its own shard. Neither the workflow's nor a worker's `env:` sets a `GITHUB_*`
+  name, which could turn the budget off, and no `defaults:` can swap the shell
+  of a worker or of the aggregator. The aggregator needs each worker, and a
+  step of it that reads a worker's result holds only `name`, `env:` values
+  `${{ needs.<job>.result }}`, and `run:` lines `test "$VAR" = success || {
+  echo "::error::TEXT"; exit 1; }`. Its self-test plants a shard no job runs,
+  `|| true` on a worker's step, a worker `env:` override, and an aggregator
+  that passes a skipped worker or tests only one.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
   matrix and requires that it never emits `ci-main`. It then requires the sole
@@ -915,10 +930,9 @@ run.
 
 Whether an aggregator's script really fails on every non-success worker
 result remains a code-review question, except for `gate self-tests (changed
-rows)`: `tools/selftests.sh` refuses a step reading its workers' results that
-is not only `test "$VAR" = success` lines (#2580). The gate's other accepted limits
-(matrix `include`/`exclude`, expressions inside `run:` scripts, `schedule:`
-triggers) are listed in #1278.
+rows)`, whose step is held by `[selftest-shards]` (#2580). The gate's other
+accepted limits (matrix `include`/`exclude`, expressions inside `run:`
+scripts, `schedule:` triggers) are listed in #1278.
 
 ### Every `ci.yml` job, classified
 
@@ -997,7 +1011,8 @@ queue waits at most 90 minutes for a required check
 (`check_response_timeout_minutes` of ruleset 17713865). `gate self-tests
 (changed rows)` is an aggregator. It needs two workers, which run at the same
 time in the dev image, and requires each one's success, and spec Lean's for
-the `ci-step` row; a worker that was skipped, cancelled or failed fails it.
+the `ci-step` row; a worker that was skipped, cancelled or failed fails it,
+with an `::error::` naming the worker and its result.
 
 - `gate self-tests worker (phase2 plants)` runs only the plant row,
   `tools/phase2_plants.sh --selftest`, when it is selected.
@@ -1008,21 +1023,27 @@ the `ci-step` row; a worker that was skipped, cancelled or failed fails it.
 Each worker selects its own shard (`tools/selftests.sh --changed BASE --shard
 plants` or `--shard rows`), runs it only if it has a row, and prints its own
 `job budget:` line before its summary: its rows' time plus 600 s of fixed
-overhead (the runner's start and the job's other steps, measured on #2559's
-queue run), as a share of the 90-minute limit. The plants worker builds only
-when its shard has a row; the rows worker also builds when the code changed,
-for its contributor checks.
+overhead, as a share of the 90-minute limit. The overhead is rounded up from
+#2559's queue run (45847499574): by the jobs API the job started 5 min 29 s
+after the run was created, and its steps other than the rows took 105 s. The
+plants worker builds only when its shard has a row; the rows worker also
+builds when the code changed, for its contributor checks.
+
+Only a worker's run is judged: `--changed` on Actions, which is the step
+`[selftest-shards]` pins in both workers.
 
 - On a pull request or a dispatch, a worker whose total passes two thirds of
   the limit (3,600 s) fails, so a pull request that would make the queue's run
   too long is stopped before it is queued.
 - In the merge queue it only warns, so the queue never ejects a pull request
-  over its own budget. A local or nightly run only prints the line.
+  over its own budget.
+- Every other run only prints the line: `make precheck`, and the nightly
+  `tools/selftests.sh --all` job, scheduled or dispatched.
 
-`tools/selftests.sh` checks the wiring on every run. Each shard is run by
-exactly one `ci.yml` job, from one exact step with nothing appended, and the
-aggregator needs that job and reads its result in a step that holds nothing
-but `test "$VAR" = success` lines. `tools/selftests_selection_selftest.sh`
+`tools/ci_tier_check.sh` checks the wiring (`[selftest-shards]`, above): each
+shard is run by exactly one `ci.yml` job, from one exact step with nothing
+appended, and the aggregator needs that job and tests its result, by name.
+`tools/selftests_selection_selftest.sh`
 checks that the two shards' listings partition the unsharded listing, in a
 fixture and in this tree, and that a planted driver which drops a row from
 both shards, or runs one in both, turns that check red.

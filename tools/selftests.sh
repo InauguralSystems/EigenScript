@@ -28,13 +28,17 @@ TIME_BOUND_REPORT_SHARE = 0.5
 # The job budget (#2580). A CI worker of `gate self-tests (changed rows)` runs its shard's selected
 # rows one after another, so their sum is most of its time, and the merge queue removes a PR whose
 # checks have not all reported within check_response_timeout_minutes (ruleset 17713865: 90
-# minutes). JOB_OVERHEAD_S is a job's time outside the rows, from #2559's queue run (45847499574):
-# 5 min 49 s from queueing to the job's start and 2 min 17 s of its other steps, rounded up. The
-# rows must leave a third of the limit spare: one queue runner measured 18% slower than the PR run
-# of the same rows, and one PR runner 43% slower than a dispatch of the same head (48219564281 vs
-# 48219568314). On a pull request or a dispatch a run over the share fails; in the merge queue it
-# only names the job, which a fail there would remove. Any other run (make precheck, the nightly
-# all-rows job, which the queue does not wait on) prints the line.
+# minutes). JOB_OVERHEAD_S is a job's time outside the rows, rounded up from #2559's queue run
+# (45847499574, jobs API): the job started 5 min 29 s after the run was created, and its steps
+# other than the rows took 105 s. The rows must leave a third of the limit spare: one queue runner
+# measured 18% slower than the PR run of the same rows, and one PR runner 43% slower than a
+# dispatch of the same head (48219564281 vs 48219568314). Only a worker's run is judged: `--changed`
+# on Actions, which is what both ci.yml workers run (tools/ci_tier_check.sh [selftest-shards] holds
+# their step to it). There a run over the share fails on a pull request or a dispatch, and in the
+# merge queue only names the job, which a fail there would remove. Every other run prints the line:
+# make precheck, and nightly.yml's `--all` job, scheduled or dispatched, which the queue does not
+# wait on. The mode decides, not GITHUB_WORKFLOW_REF: ci_tier_check pins the workers' mode in the
+# tree, while the ref's value exists only on a hosted runner, so no local case could check it.
 QUEUE_LIMIT_S = 90 * 60
 JOB_OVERHEAD_S = 600
 JOB_BUDGET_SHARE = 2 / 3
@@ -42,70 +46,15 @@ JOB_BUDGET_SHARE = 2 / 3
 # for the longer shard, not the sum: the plant row alone was about half of every all-rows run (1,886
 # of 3,818 s in PR run 48219564281). A row's shard is SHARDS[its script], else 'rows', so each row
 # is in exactly one shard. An entry whose script is not in the tree does nothing (the fixture trees
-# of selftests_selection_selftest.sh), as for BODIES. main() checks that ci.yml runs each shard in
-# exactly one worker whose success gate-selftests requires; selftests_selection_selftest.sh checks
-# that the shards' listings partition the unsharded one, here and in planted copies.
+# of selftests_selection_selftest.sh), as for BODIES. tools/ci_tier_check.sh [selftest-shards] checks
+# that ci.yml runs each shard in exactly one worker whose success gate-selftests requires;
+# selftests_selection_selftest.sh checks that the shards' listings partition the unsharded one, here
+# and in planted copies.
 SHARDS = {'tools/phase2_plants.sh': 'plants'}
 SHARD_NAMES = ('plants', 'rows')
-# The one step of a shard's worker that runs its rows: exactly this, with nothing appended or
-# prefixed and no other key, so that the rows and the job budget decide the worker's result.
-SHARD_RUN_STEP = ("      - if: steps.select.outputs.n != '0'\n"
-                  "        name: Self-tests for changed gates\n"
-                  "        run: bash tools/selftests.sh --changed '${{{{ steps.select.outputs.base }}}}' --shard {shard}\n")
 
 def shard_of(target):
     return SHARDS.get(target, 'rows')
-
-def shard_workers(jobs, workflow):
-    """The ci.yml worker of each shard; an instrument error names what could leave a row unrun."""
-    workers = {}
-    for shard in SHARD_NAMES:
-        step = SHARD_RUN_STEP.format(shard=shard)
-        found = [jid for jid, text in jobs.items() if re.search('^' + re.escape(step) + '(?!        )', text, re.M)]
-        if len(found) != 1:
-            error(f'ci.yml: shard {shard} is run by {len(found)} jobs {found}, not 1; its step must read exactly:\n{step}')
-        workers[shard] = found[0]
-    if len(set(workers.values())) != len(workers):
-        error(f'ci.yml: the shards share a worker {workers}: they run one after the other, not at once')
-    # Any other line that calls the driver is its worker's own selection: `--list --shard` of the same
-    # shard, so that a worker builds and runs exactly when its shard has a row.
-    for jid, text in jobs.items():
-        mine = [s for s, w in workers.items() if w == jid]
-        for line in text.splitlines():
-            if 'tools/selftests.sh' not in line or line.lstrip().startswith('#'):
-                continue
-            if not mine or not (line == SHARD_RUN_STEP.format(shard=mine[0]).splitlines()[2] or
-                                re.search(r'\s--list --shard ' + mine[0] + r'(\s|$)', line) and line.count('--shard') == 1):
-                error(f'ci.yml job {jid}: `{line.strip()}` runs or selects rows outside its one shard')
-    gate = jobs.get('gate-selftests', '')
-    needs = re.search(r'^ {4}needs:\s*\[([^]]*)\]', gate, re.M)
-    if re.search(r'^defaults:', workflow, re.M) or re.search(r'^ {4}defaults:', gate, re.M):
-        error('ci.yml: a defaults: block could change the shell that gate-selftests tests its workers in')
-    # A Require step that reads a worker's result holds only name, env and run, and its script is
-    # `test "$VAR" = success` lines, each VAR bound to needs.<job>.result. The runner's shell stops at
-    # the first that fails, so a worker that was skipped, cancelled or failed fails the check.
-    tested = set()
-    for step in re.findall(r'^ {6}- name: Require .*? success\n(.*?)(?=^ {6}- |\Z)', gate, re.M | re.S):
-        bound = dict(re.findall(r'^ {10}([A-Z0-9_]+): \$\{\{ needs\.([A-Za-z0-9_-]+)\.result \}\}$', step, re.M))
-        if not set(bound.values()) & set(workers.values()):
-            continue
-        keys = re.findall(r'^ {8}([A-Za-z_-]+):', step, re.M)
-        body = step.splitlines()
-        at = next((i for i, l in enumerate(body) if l.startswith('        run:')), len(body))
-        first = body[at][len('        run:'):].strip() if at < len(body) else ''
-        script = ([] if first == '|' else [first]) + [l.strip() for l in body[at + 1:] if l.startswith(' ' * 10)]
-        tests = [re.fullmatch(r'test "\$([A-Z0-9_]+)" = success', l) for l in script if l]
-        if sorted(keys) != ['env', 'run'] or not tests or not all(m and m.group(1) in bound for m in tests):
-            error('ci.yml: gate-selftests reads a self-test worker\'s result in a step that is not only '
-                  '`test "$VAR" = success` lines (no other key, command or condition): it could pass a '
-                  'worker that did not succeed')
-        tested |= {bound[m.group(1)] for m in tests}
-    for shard, worker in workers.items():
-        if not needs or worker not in [s.strip() for s in needs.group(1).split(',')]:
-            error(f'ci.yml: gate-selftests does not need shard {shard}\'s worker {worker!r}')
-        if worker not in tested:
-            error(f'ci.yml: gate-selftests has no Require success check for shard {shard}\'s worker {worker!r}')
-    return workers
 
 # A self-test whose body is a Python module of its own (#2330): body -> the script that dispatches
 # to it. The dispatch pattern matches the body's own calls of the mode, but the body has no command;
@@ -198,7 +147,6 @@ def main():
     rows, enrolled, product_rows = [], set(), 0
     workflow = Path('.github/workflows/ci.yml').read_text()
     jobs = {m.group(1): m.group(2) for m in re.finditer(r'^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:|\Z)', workflow, re.M | re.S)}
-    shard_workers(jobs, workflow)
     for n, line in enumerate(Path('tools/selftests.txt').read_text().splitlines(), 1):
         if not line.strip() or line.startswith('#'):
             continue
@@ -364,7 +312,8 @@ def main():
     print(f'selftests: job budget{label}: rows {total:.0f}s + overhead {JOB_OVERHEAD_S}s = {job:.0f}s, '
           f'{job / QUEUE_LIMIT_S:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit; '
           f'budget {JOB_BUDGET_SHARE:.0%} ({budget:.0f}s): {"OVER" if job > budget else "within"}', flush=True)
-    event = os.environ.get('GITHUB_EVENT_NAME') if os.environ.get('GITHUB_ACTIONS') == 'true' else None
+    worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
+    event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
     if job > budget and event == 'merge_group':
         print(f'::warning::gate self-tests (changed rows){label}: the rows took {total:.0f}s, over the job budget '
               f'of {budget:.0f}s less {JOB_OVERHEAD_S}s overhead (#2580)', flush=True)

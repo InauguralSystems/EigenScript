@@ -586,8 +586,8 @@ jobs:
   # runner over the queue's limit. Each worker selects its own shard with
   # tools/selftests.sh, runs it only if it has a row, and states its own job
   # budget; the plants worker builds only then, the rows worker also when the
-  # code changed, for its contributor checks. tools/selftests.sh checks that each shard runs
-  # in exactly one worker and that the aggregator requires each one's success.
+  # code changed, for its contributor checks. tools/ci_tier_check.sh [selftest-shards] checks
+  # that each shard runs in exactly one worker and that the aggregator requires each one's success.
   # Full history (fetch-depth: 0) serves the selection's base and the
   # formatter incumbent self-test, which resolves `git merge-base HEAD origin/main`.
   gate-selftests-plants:
@@ -790,15 +790,16 @@ jobs:
             exit 1
           fi
           echo 'spec Lean passed or was legitimately skipped by scope'
-      # tools/selftests.sh holds this step to `test "$VAR" = success` lines, one
-      # per worker: skipped, cancelled and failed all fail the required check.
+      # tools/ci_tier_check.sh [selftest-shards] holds this step to one line per
+      # worker, `test "$VAR" = success || { echo "::error::TEXT"; exit 1; }`:
+      # skipped, cancelled and failed all fail the required check, by name.
       - name: Require self-test worker success
         env:
           PLANTS_RESULT: ${{ needs.gate-selftests-plants.result }}
           ROWS_RESULT: ${{ needs.gate-selftests-rows.result }}
         run: |
-          test "$PLANTS_RESULT" = success
-          test "$ROWS_RESULT" = success
+          test "$PLANTS_RESULT" = success || { echo "::error::gate self-tests worker (phase2 plants): result $PLANTS_RESULT, not success"; exit 1; }
+          test "$ROWS_RESULT" = success || { echo "::error::gate self-tests worker (other rows): result $ROWS_RESULT, not success"; exit 1; }
 
   # Linux build + full suite, inside the shared image, for gcc and clang.
   # gcc and clang shake out different warnings and codegen.

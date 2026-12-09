@@ -35,46 +35,19 @@ untracked.txt | timeout 5 bash tools/untracked.sh --selftest
 unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest
 tools/ci.py | ci-step spec-lean python3 tools/ci.py --selftest | -
 EOF
-# The workflow selftests.sh validates: the ci-step job, and one worker per
-# shard, whose success the gate-selftests aggregator requires (#2580).
 cat >.github/workflows/ci.yml <<'EOF'
 jobs:
   spec-lean:
     steps:
       - name: Run external self-test
         run: python3 tools/ci.py --selftest
-  gate-selftests-plants:
-    steps:
-      - name: Select self-tests for changed gates
-        id: select
-        run: |
-          bash tools/selftests.sh --changed "$base" --list --shard plants > selection.txt
-      - if: steps.select.outputs.n != '0'
-        name: Self-tests for changed gates
-        run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard plants
-  gate-selftests-rows:
-    steps:
-      - name: Select self-tests for changed gates
-        id: select
-        run: |
-          bash tools/selftests.sh --changed "$base" --list --shard rows > selection.txt
-      - if: steps.select.outputs.n != '0'
-        name: Self-tests for changed gates
-        run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard rows
   gate-selftests:
-    needs: [spec-lean, gate-selftests-plants, gate-selftests-rows]
+    needs: [spec-lean]
     steps:
       - name: Require spec Lean success
         env:
           SPEC_LEAN_RESULT: ${{ needs.spec-lean.result }}
         run: test "$SPEC_LEAN_RESULT" = success
-      - name: Require self-test worker success
-        env:
-          PLANTS_RESULT: ${{ needs.gate-selftests-plants.result }}
-          ROWS_RESULT: ${{ needs.gate-selftests-rows.result }}
-        run: |
-          test "$PLANTS_RESULT" = success
-          test "$ROWS_RESULT" = success
 EOF
 for n in $(seq 1 100); do : >"docs/$n"; done
 printf 'base\n' >feature.txt
@@ -161,36 +134,7 @@ ci_step_wrong_command() {
     python3 -c "p='tools/selftests.txt'; s=open(p).read(); open(p,'w').write(s.replace('python3 tools/ci.py --selftest', 'python3 tools/ci.py --selftest-wrong'))"
 }
 ci_step_not_needed() {
-    python3 -c "p='.github/workflows/ci.yml'; s=open(p).read(); open(p,'w').write(s.replace('needs: [spec-lean, ', 'needs: [scope, '))"
-}
-# Planted workflows (#2580). edit_file FILE OLD NEW replaces OLD, which must
-# occur exactly once: a plant whose site moved fails its case's setup.
-edit_file() {
-    python3 -c '
-import sys
-p, old, new = sys.argv[1:]
-s = open(p).read()
-if s.count(old) != 1:
-    sys.exit("plant site moved: %r occurs %d times in %s" % (old, s.count(old), p))
-open(p, "w").write(s.replace(old, new))' "$@"
-}
-# Both workers run the rows shard, so no job runs the plant row.
-shard_unrun() {
-    edit_file .github/workflows/ci.yml "base }}' --shard plants" "base }}' --shard rows"
-}
-# The rows worker's result no longer depends on its rows or its job budget.
-shard_budget_off() {
-    edit_file .github/workflows/ci.yml "base }}' --shard rows" "base }}' --shard rows || true"
-}
-# The aggregator passes a skipped plants worker.
-shard_skipped_passes() {
-    edit_file .github/workflows/ci.yml 'test "$PLANTS_RESULT" = success' \
-        'test "$PLANTS_RESULT" = success || test "$PLANTS_RESULT" = skipped'
-}
-# The aggregator stops testing the rows worker, so a failed one passes.
-shard_failed_passes() {
-    edit_file .github/workflows/ci.yml '          test "$ROWS_RESULT" = success
-' ''
+    python3 -c "p='.github/workflows/ci.yml'; s=open(p).read(); open(p,'w').write(s.replace('needs: [spec-lean]', 'needs: [scope]'))"
 }
 
 run_case pending-resolved 0 1 '1 self-tests selected' pending_resolved
@@ -204,10 +148,6 @@ run_case ci-step-real 0 4 'covered by CI job spec-lean' ci_step_real
 run_case ci-step-unknown-job 2 0 "CI job 'absent-job' is missing" ci_step_unknown_job
 run_case ci-step-wrong-command 2 0 "command is missing from CI job 'spec-lean'" ci_step_wrong_command
 run_case ci-step-not-needed 2 0 "does not need CI job 'spec-lean'" ci_step_not_needed
-run_case shard-unrun 2 0 'ci.yml: shard plants is run by 0 jobs' shard_unrun
-run_case shard-budget-off 2 0 'ci.yml: shard rows is run by 0 jobs' shard_budget_off
-run_case shard-skipped-passes 2 0 'in a step that is not only `test "$VAR" = success` lines' shard_skipped_passes
-run_case shard-failed-passes 2 0 "has no Require success check for shard rows's worker 'gate-selftests-rows'" shard_failed_passes
 
 # Run passing fixture rows through the real command path, but supply a clock
 # with exact durations: two above half their bound, one below, one exactly at
@@ -248,18 +188,28 @@ else
     failed=$((failed + 1))
 fi
 # The job budget (#2580). A supplied clock again: every row takes STEP
-# seconds, so four timed rows sum to 4*STEP. Over the budget (3,100 s of rows
-# plus 600 s of overhead, past two thirds of 5,400 s) a pull request's run
-# fails and names the job budget, the merge queue's only warns, and a local
-# or nightly (schedule) run only prints the line; exactly at the budget
-# (3,000 s) it passes. budget_args and budget_passed are the driver's
-# arguments and the passed count its summary must show.
-budget_args='--all' budget_passed=5
+# seconds. Only a CI worker's run is judged, `--changed` on Actions: over the
+# budget (3,100 s of rows plus 600 s of overhead, past two thirds of 5,400 s)
+# a pull request's or a dispatch's run fails and names the job budget, the
+# merge queue's only warns, and a local run only prints the line; exactly at
+# the budget (3,000 s) it passes. nightly.yml's `--all`, scheduled or
+# dispatched, only prints. The clock edit leaves tools/selftests.sh changed,
+# so `--changed` selects every row: four timed rows sum to 4*STEP.
+# budget_fixture makes the clone, budget_args are the driver's arguments and
+# budget_passed is the passed count its summary must show.
+seed_clone() { git clone -q "$seed" "$1"; }
+# A fixture clone with a plant row of its own.
+plants_fixture() {
+    git clone -q "$seed" "$1"
+    printf '#!/usr/bin/env bash\nif [ "${1-}" = "--selftest" ]; then exit 0; fi\nexit 2\n' >"$1/tools/phase2_plants.sh"
+    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest\n' >>"$1/tools/selftests.txt"
+}
+budget_fixture=seed_clone budget_args="--changed $base" budget_passed=5
 budget_case() {   # budget_case STEP RC GREP-FIXED [ABSENT-FIXED] -- env...
     local step="$1" want_rc="$2" want="$3" absent="$4" dir rc
     shift 4
-    dir="$tmp/job-budget-$step-$want_rc-$(printf '%s' "$budget_args $*" | tr -c 'a-z' '-')"
-    git clone -q "$seed" "$dir"
+    dir="$tmp/job-budget-$step-$want_rc-$(printf '%s' "$budget_fixture $budget_args $*" | tr -c 'a-z' '-')"
+    "$budget_fixture" "$dir"
     ( cd "$dir"
       python3 - "$step" <<'PY'
 import sys
@@ -282,7 +232,7 @@ PY
        { [ -z "$absent" ] || ! grep -Fq -- "$absent" "$dir/actual.out"; }; then
         return 0
     fi
-    echo "    job-budget STEP=$step args=[$budget_args] env=[$*] expected_rc=$want_rc observed_rc=$rc want=[$want] absent=[$absent]"
+    echo "    job-budget STEP=$step fixture=$budget_fixture args=[$budget_args] env=[$*] expected_rc=$want_rc observed_rc=$rc want=[$want] absent=[$absent]"
     sed 's/^/      /' "$dir/actual.out"
     return 1
 }
@@ -290,22 +240,34 @@ if budget_case 775 1 'FAIL: job budget: the rows took 3100s' '::warning::' GITHU
    budget_case 775 1 'FAIL: job budget: the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
    budget_case 775 0 '::warning::gate self-tests (changed rows): the rows took 3100s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
    budget_case 775 0 'selftests: job budget: rows 3100s + overhead 600s = 3700s, 69% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&
-   budget_case 775 0 'budget 67% (3600s): OVER' 'the rows took' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=schedule &&
    budget_case 750 0 'rows 3000s + overhead 600s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
-    echo '  PASS: job-budget fails a PR or dispatch run over two thirds of the queue limit, warns in the queue, prints locally and nightly, passes at the budget'
+    echo '  PASS: job-budget: a worker'"'"'s run (--changed on Actions) fails over two thirds of the queue limit on a PR or dispatch, warns in the queue, prints locally, passes at the budget'
     passed=$((passed + 1))
 else
     echo '  FAIL: job-budget'
     failed=$((failed + 1))
 fi
+# nightly.yml runs `--all` on a schedule and on workflow_dispatch: never a
+# worker's run, so over the budget it prints OVER and neither fails nor warns.
+budget_args='--all'
+if budget_case 775 0 'budget 67% (3600s): OVER' 'the rows took' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
+   budget_case 775 0 'budget 67% (3600s): OVER' 'the rows took' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=schedule; then
+    echo '  PASS: job-budget-nightly: --all over the budget, dispatched or scheduled, only prints'
+    passed=$((passed + 1))
+else
+    echo '  FAIL: job-budget-nightly'
+    failed=$((failed + 1))
+fi
 # Each CI worker states its own shard's budget: the same rule, on the shard's
-# rows only, so a worker cannot lose the check the unsharded run keeps.
-budget_args='--all --shard rows'
+# rows only, so neither worker loses the check the unsharded run keeps.
+budget_args="--changed $base --shard rows"
 if budget_case 775 1 'FAIL: job budget (shard rows): the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
    budget_case 775 0 '::warning::gate self-tests (changed rows) (shard rows): the rows took 3100s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
-   budget_args='--all --shard plants' budget_passed=0 &&
+   budget_fixture=plants_fixture budget_args="--changed $base --shard plants" budget_passed=1 &&
+   budget_case 3100 1 'FAIL: job budget (shard plants): the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_fixture=seed_clone budget_passed=0 &&
    budget_case 775 0 'selftests: job budget (shard plants): rows 0s + overhead 600s = 600s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
-    echo '  PASS: job-budget-shard: a worker fails its own shard over budget on a PR, warns in the queue, and an empty shard is within'
+    echo '  PASS: job-budget-shard: each worker fails its own shard over budget on a PR, the rows worker warns in the queue, and an empty shard is within'
     passed=$((passed + 1))
 else
     echo '  FAIL: job-budget-shard'
@@ -339,12 +301,6 @@ partition() {
         return 1
     fi
 }
-# A fixture clone with a plant row of its own.
-plants_fixture() {
-    git clone -q "$seed" "$1"
-    printf '#!/usr/bin/env bash\nif [ "${1-}" = "--selftest" ]; then exit 0; fi\nexit 2\n' >"$1/tools/phase2_plants.sh"
-    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest\n' >>"$1/tools/selftests.txt"
-}
 fixture_row='timeout 5 bash tools/phase2_plants.sh --selftest'
 plants_fixture "$tmp/shard-partition"
 set +e; partition "$tmp/shard-partition" "$tmp/shard-partition.out" "^$fixture_row\$" >"$tmp/shard-partition.log" 2>&1; rc=$?; set -e
@@ -365,6 +321,17 @@ else
     failed=$((failed + 1))
 fi
 # Planted drivers: each must turn the partition red, naming the row it moved.
+# edit_file FILE OLD NEW replaces OLD, which must occur exactly once: a plant
+# whose site moved fails its case.
+edit_file() {
+    python3 -c '
+import sys
+p, old, new = sys.argv[1:]
+s = open(p).read()
+if s.count(old) != 1:
+    sys.exit("plant site moved: %r occurs %d times in %s" % (old, s.count(old), p))
+open(p, "w").write(s.replace(old, new))' "$@"
+}
 shard_plant_case() {   # shard_plant_case NAME OLD NEW ROW
     local name="$1" old="$2" new="$3" row="$4" dir="$tmp/$1" rc
     plants_fixture "$dir"
@@ -396,5 +363,5 @@ else
     echo "  FAIL: shard-unknown rc=$rc"; sed 's/^/    /' "$tmp/shard-unknown.log"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 23 declared"
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 20 declared"
 [ "$failed" -eq 0 ]

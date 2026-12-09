@@ -377,6 +377,47 @@ for x in {e for v in strings(DOCS["ci.yml"]) for e in exprs(v)}:
             V("secrets", f"ci.yml reads `{m.group(0)}` in `${{{{{x.strip()}}}}}`: only secrets.GITHUB_TOKEN may appear, so permissions: alone decide what ci.yml can write")
 for jid, j in ci.items():
     if "secrets" in j: V("secrets", f"ci.yml:{jid} passes secrets ({j['secrets']!r}) to a reusable workflow")
+# [selftest-shards]  #2580: tools/selftests.sh runs its rows in two ci.yml workers at once, one per
+#   shard (selftests_selection_selftest.sh proves that plants and rows partition every row). Each
+#   shard is run by one job, from a step that is exactly SHARD_RUN, so its rows and its job budget
+#   decide that job's result; no other line of a job runs or lists rows outside its own shard; no
+#   workflow or worker env sets a GITHUB_* name (the budget reads GITHUB_ACTIONS and
+#   GITHUB_EVENT_NAME), and no defaults: can swap the shell. The required gate-selftests needs each
+#   worker, and a step of it that reads a worker's result holds only name, env bound to
+#   `${{ needs.<job>.result }}`, and run lines `test "$VAR" = success || { echo "::error::TEXT"; exit 1; }`.
+SHARD_RUN = {"if": "steps.select.outputs.n != '0'", "name": "Self-tests for changed gates",
+             "run": "bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard %s"}
+TEST_LINE = re.compile(r'test "\$(\w+)" = success \|\| \{ echo "::error::[^"$`\\]*\$\1\b[^"$`\\]*"; exit 1; \}')
+workers, gate, tested = {}, ci.get("gate-selftests") or {}, set()
+for shard in ("plants", "rows"):
+    want = dict(SHARD_RUN, run=SHARD_RUN["run"] % shard)
+    found = [jid for jid, j in ci.items() if want in (j.get("steps") or [])]
+    if len(found) == 1: workers[shard] = found[0]
+    else: V("selftest-shards", f"ci.yml: shard {shard} is run by {len(found)} jobs {found}, not 1, from a step that is exactly {want}")
+if len(set(workers.values())) != len(workers): V("selftest-shards", f"ci.yml: the shards share a worker {workers}, so they run one after the other")
+for jid, j in ci.items():
+    mine = [s for s, w in workers.items() if w == jid]
+    for line in (l for st in j.get("steps") or [] if isinstance(st, dict) for l in str(st.get("run", "")).splitlines()):
+        if "tools/selftests.sh" in line and not line.lstrip().startswith("#") and not (mine and (
+                line == SHARD_RUN["run"] % mine[0] or re.search(rf"\s--list --shard {mine[0]}(\s|$)", line) and line.count("--shard") == 1)):
+            V("selftest-shards", f"ci.yml:{jid}: `{line.strip()}` runs or lists rows outside its one shard")
+if DOCS["ci.yml"].get("defaults") or any(ci.get(w, {}).get("defaults") for w in [*workers.values(), "gate-selftests"]):
+    V("selftest-shards", "ci.yml: a defaults: block could change the shell a self-test worker or gate-selftests runs in")
+for where, env in [("the workflow", W["ci.yml"][2])] + [(f"job {w}", ci[w].get("env") or {}) for w in workers.values()]:
+    if any(str(k).upper().startswith("GITHUB_") for k in env):
+        V("selftest-shards", f"ci.yml: {where} env sets {sorted(k for k in env if str(k).upper().startswith('GITHUB_'))}, which could turn off a self-test worker's job budget")
+for st in gate.get("steps") or []:
+    if not isinstance(st, dict) or not any(re.search(r"needs\s*(?:\.\s*|\[\s*['\"])" + re.escape(w) + r"\b", yaml.safe_dump(st)) for w in workers.values()): continue
+    env = st.get("env") or {}
+    bound = {k: m.group(1) for k, v in env.items() for m in [re.fullmatch(r"\$\{\{\s*needs\.([\w-]+)\.result\s*\}\}", str(v).strip())] if m}
+    tests = [TEST_LINE.fullmatch(l.strip()) for l in str(st.get("run", "")).splitlines() if l.strip()]
+    if set(st) != {"name", "env", "run"} or len(bound) != len(env) or not tests or not all(m and m.group(1) in bound for m in tests):
+        V("selftest-shards", f"ci.yml:gate-selftests step {st.get('name', '?')!r} reads a self-test worker's result but is not only name, env and "
+                             "`test \"$VAR\" = success || { echo \"::error::TEXT\"; exit 1; }` lines: it could pass a worker that did not succeed")
+    else: tested |= {bound[m.group(1)] for m in tests}
+for shard, w in workers.items():
+    if w not in needs(gate): V("selftest-shards", f"ci.yml:gate-selftests does not need shard {shard}'s worker {w!r}")
+    elif w not in tested: V("selftest-shards", f"ci.yml:gate-selftests has no step that tests shard {shard}'s worker {w!r} succeeded")
 if set(WAIVE) - used: V("event-condition", f"waiver(s) {sorted(set(WAIVE) - used)} matched nothing — stale; remove or re-pin")
 if bad: print(f"ci-tier: FAIL — {len(bad)} violation(s): {' '.join(sorted(set(bad)))}"); sys.exit(1)
 print(f"ci-tier: OK — ci.yml jobs={len(ci)} (awk={os.environ['CT_AWK']}) required={counts['required']} worker={counts['worker']}; "
@@ -560,8 +601,48 @@ plant_mutable_ci_main() {
     fi
     echo "ci-tier: SELFTEST OK — planted mutable ci-<sha> promotion is rejected"
 }
+plant_selftest_shards() {
+    local tmp out rc name
+    tmp=$(mktemp -d); out="$tmp/out"
+    trap 'rm -rf "$tmp"' RETURN
+    # #2580: each wiring fault the [selftest-shards] rule exists for, planted alone in a copy;
+    # each must fail as [selftest-shards] with its own text (NAME.want).
+    python3 - "$WF_DIR" "$tmp" <<'PY' || return 1
+import os, shutil, sys
+src, tmp = sys.argv[1:]
+s = open(os.path.join(src, "ci.yml"), encoding="utf-8").read()
+run = "        run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard %s\n"
+test = '          test "$%s_RESULT" = success || {'
+PLANTS = [  # name, old, new, the FAIL text it must produce
+    ("unrun", run % "plants", run % "rows", "shard plants is run by 0 jobs"),
+    ("budget-off", run % "rows", run.replace("\n", " || true\n") % "rows", "shard rows is run by 0 jobs"),
+    ("skipped-passes", test % "PLANTS", test.replace(" || {", ' || test "$%s_RESULT" = skipped || {') % ("PLANTS", "PLANTS"),
+     "step 'Require self-test worker success' reads a self-test worker's result but is not only"),
+    ("failed-passes", s[s.find(test % "ROWS"):s.find("\n", s.find(test % "ROWS")) + 1], "",
+     "has no step that tests shard rows's worker 'gate-selftests-rows' succeeded"),
+    ("env-override", "    name: gate self-tests worker (phase2 plants)\n    env:\n",
+     "    name: gate self-tests worker (phase2 plants)\n    env:\n      GITHUB_ACTIONS: 'false'\n",
+     "job gate-selftests-plants env sets ['GITHUB_ACTIONS']"),
+]
+for name, old, new, want in PLANTS:
+    if not old or s.count(old) != 1: sys.exit(f"ci-tier: SELFTEST FAIL — plant {name}: its site moved ({s.count(old) if old else 0} matches)")
+    shutil.copytree(src, os.path.join(tmp, name))
+    open(os.path.join(tmp, name, "ci.yml"), "w", encoding="utf-8").write(s.replace(old, new))
+    open(os.path.join(tmp, name + ".want"), "w", encoding="utf-8").write(want)
+PY
+    for name in "$tmp"/*.want; do
+        name=$(basename "$name" .want) rc=0
+        CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/$name" bash "$0" >"$out" 2>&1 || rc=$?
+        if [ "$rc" -ne 1 ] || ! grep -F 'FAIL [selftest-shards]' "$out" | grep -qF -- "$(cat "$tmp/$name.want")"; then
+            cat "$out"
+            echo "ci-tier: SELFTEST FAIL — planted self-test wiring fault $name was not rejected as selftest-shards"
+            return 1
+        fi
+    done
+    echo "ci-tier: SELFTEST OK — planted self-test wiring faults are rejected: a shard no job runs, a worker step with || true, a worker env override, an aggregator that passes a skipped or an untested worker"
+}
 case "${1:-}" in
-    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main; }; } ;;
+    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main && plant_selftest_shards; }; } ;;
     --live) live ;;
     --dispatch-table) dispatch_table "${2:-}" "${3:-}" ;;
     *) echo "usage: $0 [--live | --dispatch-table [workflow [label]]]" >&2; exit 2 ;;
