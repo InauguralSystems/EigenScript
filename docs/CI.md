@@ -1191,13 +1191,17 @@ worker took 2,310 s, more than the 1,886 s the estimate above assumed, and the
 run still concluded 17 minutes inside the 60.
 
 Three of the dispatches re-ran `9248dba3`, whose dev image was already built:
-their `build dev/ci image` job took 23 s to 32 s, against 2 min 43 s to
-4 min 41 s in the four runs here that started before their commit's image
-existed (48250845769, 48250900017, 48333418454 and 48333526240) and 2 min 30 s
-and 3 min 24 s in merge_group runs 48227535442 and 48160140501. Every queue run
-builds its image, so those three are about 2 to 4 minutes shorter than a queue
-run of the same rows would be. The lanes=all dispatch, 48333526240, is the main
-lane, and built its image (4 min 41 s).
+their `build dev/ci image` job took 23 s to 32 s. That job builds with the
+buildx cache (`cache-from: type=gha`), and its time follows the cache, not
+whether the commit is new: 2 min 43 s and 2 min 44 s in the first two runs at
+`9248dba3`, 22 s and 24 s in the two at `7aef7c8e` (a new commit with the same
+Dockerfile), and 3 min 10 s and 4 min 41 s in the two at `70594afa` (the branch
+had merged `main`, where #2716 changed the Dockerfile). It took 2 min 30 s and
+3 min 24 s in the two merge_group runs measured, 48227535442 and 48160140501,
+so those three dispatches are about 2 to 3 minutes shorter than a queue run of
+the same rows with that image time would be. With 4 min 41 s, the longest image
+job measured, in place of theirs, they take 30 min 31 s to 39 min 30 s. The
+lanes=all dispatch, 48333526240, is the main lane.
 
 The four dispatches at `9248dba3` ran `lanes=linux` (each scope log reads
 `SELECTED_LANE: linux`; 17 jobs ran and 15 were skipped). The two workers and the aggregator
