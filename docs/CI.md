@@ -873,25 +873,30 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
 - `[always]` — a job or step `if:` in `ci.yml` names a status function (the
   word `always`, `cancelled`, `failure` or `success` followed by `(`, in any
   letter case and anywhere in its text) but none of its top-level `&&` operands is
-  exactly `!cancelled()` or `success()` in any letter case (#2713). Either
-  operand is false on every cancelled run, so the whole condition is; an
-  `if:` that names no status function gets GitHub's implicit `success() &&`,
-  which a cancel also makes false. A parenthesised operand counts as what it
+  exactly `!cancelled()` or `success()`, in any letter case and with any
+  whitespace between tokens (#2713). Either operand is false on every
+  cancelled run, so the whole condition is; an `if:` that names no status
+  function gets GitHub's implicit `success() &&`, which a cancel also makes
+  false. A parenthesised operand counts as what it
   contains (parentheses add no node), and only the top-level `&&` is split,
   so `(x || y) && !cancelled()` passes and `x || y && !cancelled()` is red.
   `always()`, `cancelled()`, `!failure()`, `failure()` on its own,
   `success() || failure()`, `x || !cancelled()` and `!(x && !cancelled())`
   are red too, and `!cancelled() && failure()` passes: a job that must run
   after a failure writes that, unless it is on the required path, where it
-  is skipped on every green run and its skipped required check passes
-  (#2766). An `if:` that names a status function and has text outside one
-  whole `${{ }}` (a block scalar's trailing newline, a space inside quotes, a
-  second template) is red, because GitHub then evaluates the whole value as a
-  `format()` string, which is true whenever it is not empty, whatever the
-  condition inside says; so is one that names a status function and does not
-  parse. `!cancelled()` still runs after a failed or
-  skipped dependency, which is what an aggregator or a report step needs, and
-  it stops on a cancel. `always()` survives the cancel too: a superseded PR
+  is skipped on every green run. A required job written so reports a
+  skipped check, which passes; a worker written so is skipped, and its
+  aggregator fails wherever it checks that worker's result (#2766). An
+  `if:` that names a status function and has text outside one
+  whole `${{ }}` (a block scalar's trailing newline, a space inside quotes)
+  is red, because GitHub then evaluates the whole value as a `format()`
+  string, which is true whenever it is not empty, whatever the condition
+  inside says; so is one that names a status function and does not parse,
+  and a value with a second template never parses. A quoted `}}` or `${{`
+  inside one template is part of a string, as the runner reads it.
+  `!cancelled()` still runs after a failed or skipped dependency, which is
+  what an aggregator or a report step needs, and it stops on a cancel.
+  `always()` survives the cancel too: a superseded PR
   run's 90-minute self-test job kept running and held the concurrency group
   the new head's run waited on. A job that must outlive a cancel needs an
   exception in the checker, with its reason. Only `ci.yml` is checked;

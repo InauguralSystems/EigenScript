@@ -208,8 +208,9 @@ for jid, j in ci.items():
 #   `if:` and each step's. An `if:` whose text, as YAML loads it, names a status
 #   function (the word always, cancelled, failure or success, then `(`, in any
 #   letter case and anywhere, inside arguments and strings too) passes only if one of
-#   its top-level `&&` operands is exactly `!cancelled()` or `success()`. Each is
-#   false on every cancelled run, so the whole `&&` is false. Only the top-level
+#   its top-level `&&` operands is exactly `!cancelled()` or `success()`, in any
+#   letter case and with any whitespace between tokens. Each is false on every
+#   cancelled run, so the whole `&&` is false. Only the top-level
 #   `&&` is flattened, and parentheses add no node. So always(), cancelled(),
 #   !failure(), !success(), failure() alone, success() || failure(),
 #   x || !cancelled(), !(x && !cancelled()) and (!cancelled()) == false fail,
@@ -218,11 +219,13 @@ for jid, j in ci.items():
 #   The text match is deliberately blind to position: it over-approximates the
 #   runner's own test, and a status name inside a string costs only a false red.
 #   In an `if:` that names one, text outside one whole `${{ }}` (a block
-#   scalar's trailing newline, a space inside quotes, a second template) makes
-#   the runner evaluate the whole value as a format() string, which is true
-#   whenever it is not empty, so it fails; so does such an `if:` that does not
-#   parse here. A job or step that must outlive a cancel needs an exception
-#   here, with its reason; none does today.
+#   scalar's trailing newline, a space inside quotes) makes the runner
+#   evaluate the whole value as a format() string, which is true whenever it
+#   is not empty, so it fails; so does such an `if:` that does not parse here,
+#   and a second template never parses. A quoted `}}` or `${{` inside one
+#   template is part of a string, as the runner reads it. A job or step that
+#   must outlive a cancel needs an exception here, with its reason; none does
+#   today.
 STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
 EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
 WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
@@ -282,9 +285,9 @@ for jid, j in ci.items():
         text = raw
         if "${{" in raw:
             m = re.fullmatch(r"\$\{\{(.*)\}\}", raw, re.S)
-            if not m or "${{" in m.group(1) or "}}" in m.group(1):
-                V("always", f"ci.yml:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}`, so the runner reads it "
-                            f"as a format() string, which is true whenever it is not empty, even on a cancelled run (#2713); write the bare expression")
+            if not m:
+                V("always", f"ci.yml:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}`, so the runner reads the whole value "
+                            f"as a format() string, not as the condition inside, and the rule cannot show that it stops on a cancel (#2713); write the bare expression")
                 continue
             text = m.group(1)
         try: tree = parse_if(text)
@@ -292,7 +295,7 @@ for jid, j in ci.items():
             V("always", f"ci.yml:{jid} {where}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)"); continue
         if not any(o in WITNESSES for o in and_operands(tree)):
             V("always", f"ci.yml:{jid} {where}: `if:` names a status function but no top-level `&&` operand is `!cancelled()` or `success()`, "
-                        f"so it can run on a cancelled run (#2713); add `!cancelled() &&` or write an exception here with its reason")
+                        f"so the rule cannot show that it stops on a cancel (#2713); add `!cancelled() &&` or write an exception here with its reason")
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
     jc = cond(j.get("if", ""))
