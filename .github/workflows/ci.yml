@@ -1827,6 +1827,11 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: "PLANT (#2341 evidence, not for merge): package servers unreachable"
+        run: |
+          printf '192.0.2.1 deb.debian.org security.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com\n' >> /etc/hosts
+          getent hosts deb.debian.org | grep -q '^192\.0\.2\.1'
+          ! timeout 20 apt-get update --error-on=any
       - name: Deferred on pull requests
         if: github.event_name == 'pull_request'
         run: echo "deferred to merge queue"
@@ -2123,6 +2128,11 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: "PLANT (#2341 evidence, not for merge): package servers unreachable"
+        run: |
+          printf '192.0.2.1 deb.debian.org security.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com\n' >> /etc/hosts
+          getent hosts deb.debian.org | grep -q '^192\.0\.2\.1'
+          ! timeout 20 apt-get update --error-on=any
       - name: Deferred on pull requests
         if: github.event_name == 'pull_request'
         run: echo "deferred to merge queue"
