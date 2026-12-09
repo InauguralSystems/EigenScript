@@ -1829,8 +1829,13 @@ jobs:
     steps:
       - name: "PLANT (#2341 evidence, not for merge): package servers unreachable"
         run: |
-          names='deb.debian.org security.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com'
+          names='deb.debian.org security.debian.org debian.map.fastlydns.net snapshot.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com'
           printf '192.0.2.1 %s\n100::1 %s\n' "$names" "$names" >> /etc/hosts
+          # apt follows the SRV record _http._tcp.deb.debian.org -> debian.map.fastlydns.net
+          # (apt.conf(5) EnableSrvRecords, default true), which bypasses /etc/hosts:
+          # turn that off and send every apt fetch through a dead proxy as well.
+          printf 'Acquire::EnableSrvRecords "false";\nAcquire::http::Proxy "http://192.0.2.1:9/";\nAcquire::https::Proxy "http://192.0.2.1:9/";\n' > /etc/apt/apt.conf.d/99-plant-2341
+          apt-config dump | grep -E 'EnableSrvRecords|Proxy'
           for q in hosts ahosts; do
             out=$(getent $q deb.debian.org) || { echo "getent $q found nothing"; exit 1; }
             echo "$out"
@@ -2136,8 +2141,13 @@ jobs:
     steps:
       - name: "PLANT (#2341 evidence, not for merge): package servers unreachable"
         run: |
-          names='deb.debian.org security.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com'
+          names='deb.debian.org security.debian.org debian.map.fastlydns.net snapshot.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com'
           printf '192.0.2.1 %s\n100::1 %s\n' "$names" "$names" >> /etc/hosts
+          # apt follows the SRV record _http._tcp.deb.debian.org -> debian.map.fastlydns.net
+          # (apt.conf(5) EnableSrvRecords, default true), which bypasses /etc/hosts:
+          # turn that off and send every apt fetch through a dead proxy as well.
+          printf 'Acquire::EnableSrvRecords "false";\nAcquire::http::Proxy "http://192.0.2.1:9/";\nAcquire::https::Proxy "http://192.0.2.1:9/";\n' > /etc/apt/apt.conf.d/99-plant-2341
+          apt-config dump | grep -E 'EnableSrvRecords|Proxy'
           for q in hosts ahosts; do
             out=$(getent $q deb.debian.org) || { echo "getent $q found nothing"; exit 1; }
             echo "$out"
