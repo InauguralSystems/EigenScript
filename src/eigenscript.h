@@ -1480,9 +1480,9 @@ int eigs_opt_number(const Value *v, EigsNum *out, const char *who);
 double eigs_float_arg(const Value *v, const char *who);
 /* #2600: a number's value for a message that names it, finite or not
  * ("index must be an integer, got nan"). eigs_float_arg refuses a
- * non-finite float, raising its own error, and returns 0. Non-numbers raise
- * type. Only for text: a computation reads through eigs_float_arg.
- * Defined in builtins_int.c. */
+ * non-finite float, raising its own error, and returns 0. A NaN comes back
+ * with its sign bit clear. Non-numbers raise type. Only for text: a
+ * computation reads through eigs_float_arg. Defined in builtins_int.c. */
 double eigs_float_payload(const Value *v, const char *who);
 double eigs_list_float(const Value *list, int i, const char *who);
 double eigs_elem_float(const Value *v, const char *who);
