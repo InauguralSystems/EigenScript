@@ -425,8 +425,10 @@ for jid, j in ci.items():
 #     gate-selftests-rows runs precheck). A line that reaches the driver through another script is not
 #     seen: review holds the rest of a worker's steps, which can also change what the run step runs
 #     (an edit to the tree, a BASH_ENV). No rule refuses a GITHUB_* name in an env:: the runner sets
-#     GITHUB_ACTIONS=true for every process it starts and rewrites GITHUB_EVENT_NAME before each run
-#     step (actions/runner ProcessInvoker.cs, ScriptHandler.cs), so such a name cannot reach the budget;
+#     GITHUB_ACTIONS=true for every process it starts, the docker client included, passes it into a
+#     container step as a bare `-e KEY`, and rewrites GITHUB_EVENT_NAME from the github context before
+#     each run step (actions/runner 34c96b71: ProcessInvoker.cs:282, StepHost.cs:211-216,
+#     ScriptHandler.cs:290-297), so such a name cannot reach the budget;
 #   - no defaults: can swap the shell a worker or gate-selftests runs in.
 #   The required gate-selftests needs each worker. Its job-level if: reads no needs.* and calls no
 #   status function but AGGREGATOR_STATUS: a test of a worker's result there could skip the aggregator,
