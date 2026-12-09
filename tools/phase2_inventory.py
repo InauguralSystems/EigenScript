@@ -1031,9 +1031,18 @@ def main():
         cls, loss, q7 = (table or {}).get(name, ('-', '-', '-'))
         out.append('%-28s %-34s %-16s %-5s %-24s %s' % (name, fn, cls, loss, q7, ','.join(toks)))
     out.append('')
-    out.append('## Sites (file:line scope token kind category)')
-    for (rel, ln, scope, tok, kind), cat in sorted(classified, key=lambda x: (x[0][0], x[0][1], x[0][3])):
-        out.append('%s:%d %s %s %s %s' % (rel, ln, scope, tok, kind, cat))
+    # Rows carry no line number (#2660): a site is keyed by file, enclosing
+    # function, token, kind and category, and N identical sites in one
+    # function are one row ending xN. An edit that only moves lines leaves
+    # this file unchanged; adding, removing or reclassifying a site changes it.
+    out.append('## Sites (file scope token kind category [xN])')
+    site_rows = {}
+    for (rel, _ln, scope, tok, kind), cat in classified:
+        row = (rel, scope, tok, kind, cat)
+        site_rows[row] = site_rows.get(row, 0) + 1
+    for row in sorted(site_rows):
+        n = site_rows[row]
+        out.append(' '.join(row) + (' x%d' % n if n > 1 else ''))
     text = '\n'.join(out) + '\n'
 
     stale = None
