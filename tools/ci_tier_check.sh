@@ -442,7 +442,8 @@ for jid, j in ci.items():
 #   but !cancelled(), could skip the aggregator, and a skipped required check is a success. A new shard
 #   leaves it as it is. A step of it that reads a worker's result holds only name, env bound to
 #   `${{ needs.<job>.result }}`, and run lines `test "$VAR" = success || { echo "::error::TEXT"; exit 1; }`.
-#   Its other steps (spec Lean's) are not held here.
+#   Its other steps (spec Lean's) are not held here: tools/selftests.sh, for its ci-step row, requires
+#   that one to read needs.spec-lean.result and run a success test on a line that is not a comment.
 def shard_names(path):
     """SHARD_NAMES, read from the Python of tools/selftests.sh without running it."""
     try: src = open(path, encoding="utf-8").read()

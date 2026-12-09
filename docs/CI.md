@@ -1000,8 +1000,15 @@ run.
 Whether an aggregator's script really fails on every non-success worker
 result remains a code-review question. For `gate self-tests (changed rows)`,
 `[selftest-shards]` holds two parts (#2580): its job-level `if:`, pinned to one
-reviewed string, and its `Require self-test worker success` step. Its `Require spec Lean worker success`
-step is held by review alone, as every other aggregator's script is. The gate's other
+reviewed string, and its `Require self-test worker success` step. Its `Require
+spec Lean worker success` step is held in part by `tools/selftests.sh`, for the
+`ci-step spec-lean` row of `tools/selftests.txt`: on every call the driver
+refuses (exit 2) an aggregator that does not need `spec-lean`, or has no
+`Require … success` step that reads `needs.spec-lean.result` and runs `test
+"$VAR" = success` on a line that is not a comment, and
+`tools/selftests_selection_selftest.sh` plants that test's removal from this
+tree's aggregator. The rest of that step, its cancelled and infrastructure
+branch, is held by review, as every other aggregator's script is. The gate's other
 accepted limits (matrix `include`/`exclude`, expressions inside `run:`
 scripts, `schedule:` triggers) are listed in #1278.
 

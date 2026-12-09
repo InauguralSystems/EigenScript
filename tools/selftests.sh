@@ -186,7 +186,10 @@ def main():
             needs = re.search(r'^\s{4}needs:\s*\[([^]]*)\]', gate, re.M)
             if not needs or ci_job not in [s.strip() for s in needs.group(1).split(',')]:
                 error(f'selftests.txt:{n}: gate-selftests does not need CI job {ci_job!r}')
-            require_steps = re.findall(r'^\s{6}- name: Require .*? success\n(.*?)(?=^\s{6}- |\Z)', gate, re.M | re.S)
+            # A step's text runs to the next step, so it holds any comment between the two; a line
+            # that starts with `#`, a YAML or a shell comment, runs no test and binds nothing (#2580).
+            require_steps = ['\n'.join(l for l in step.split('\n') if not l.lstrip().startswith('#'))
+                             for step in re.findall(r'^\s{6}- name: Require .*? success\n(.*?)(?=^\s{6}- |\Z)', gate, re.M | re.S)]
             if not any(f'needs.{ci_job}.result' in step and re.search(r'test\s+"\$[A-Z0-9_]+"\s*=\s*success', step) for step in require_steps):
                 error(f'selftests.txt:{n}: gate-selftests has no Require success check for CI job {ci_job!r}')
             argv = []

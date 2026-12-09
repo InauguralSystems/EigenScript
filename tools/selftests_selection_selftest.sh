@@ -136,6 +136,33 @@ ci_step_wrong_command() {
 ci_step_not_needed() {
     python3 -c "p='.github/workflows/ci.yml'; s=open(p).read(); open(p,'w').write(s.replace('needs: [spec-lean]', 'needs: [scope]'))"
 }
+# The tree's own aggregator in place of the fixture's (#2580): its spec Lean step, and the comment
+# between its two Require steps, which names `test "$VAR" = success`. With `untested`, the spec Lean
+# step loses its `if ! test "$VAR" = success; then ... fi` block; a comment that names the test does
+# not stand in for it. The sites are read from the tree's ci.yml.
+ci_step_tree_gate() {
+    printf '# select all rows\n' >>tools/selftests.txt
+    python3 - "$root/.github/workflows/ci.yml" "${1-}" <<'PY'
+import re, sys
+src, mode = sys.argv[1:]
+s = open(src).read()
+keys = list(re.finditer(r"^  [A-Za-z0-9_-]+:", s, re.M))
+at = [k for k, m in enumerate(keys) if s[m.start():m.end() + 1] == "  gate-selftests:\n"]
+if len(at) != 1:
+    sys.exit("plant site moved: no one gate-selftests job")
+block = s[keys[at[0]].start():keys[at[0] + 1].start() if at[0] + 1 < len(keys) else len(s)]
+if mode == "untested":
+    var = re.findall(r"^ +(\w+): \$\{\{ needs\.spec-lean\.result \}\}$", block, re.M)
+    test = list(re.finditer(r'^( +)if ! test "\$%s" = success; then\n(?:.*\n)*?\1fi\n' % (var[0] if len(var) == 1 else "-"), block, re.M))
+    if len(test) != 1:
+        sys.exit("plant site moved: no one spec Lean success test")
+    block = block[:test[0].start()] + block[test[0].end():]
+p = ".github/workflows/ci.yml"
+f = open(p).read()
+open(p, "w").write(f[:f.index("  gate-selftests:\n")] + block)
+PY
+}
+ci_step_tree_gate_untested() { ci_step_tree_gate untested; }
 
 run_case pending-resolved 0 1 '1 self-tests selected' pending_resolved
 run_case pending-unresolved 2 0 'unresolved merge' pending_unresolved
@@ -148,6 +175,8 @@ run_case ci-step-real 0 4 'covered by CI job spec-lean' ci_step_real
 run_case ci-step-unknown-job 2 0 "CI job 'absent-job' is missing" ci_step_unknown_job
 run_case ci-step-wrong-command 2 0 "command is missing from CI job 'spec-lean'" ci_step_wrong_command
 run_case ci-step-not-needed 2 0 "does not need CI job 'spec-lean'" ci_step_not_needed
+run_case ci-step-tree-gate 0 4 'covered by CI job spec-lean' ci_step_tree_gate
+run_case ci-step-tree-gate-untested 2 0 "gate-selftests has no Require success check for CI job 'spec-lean'" ci_step_tree_gate_untested
 
 # Run passing fixture rows through the real command path, but supply a clock
 # with exact durations: two above half their bound, one below, one exactly at
@@ -400,5 +429,5 @@ else
     echo "  FAIL: shard-default-renamed rc=$rc"; sed 's/^/    /' "$dir.log"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 21 declared"
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 23 declared"
 [ "$failed" -eq 0 ]
