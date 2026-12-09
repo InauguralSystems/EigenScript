@@ -2818,6 +2818,20 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
+/* #2686 diagnostic E1 (scratch branch only, never for merge): #2600's helper,
+ * unused, at the place #2600 puts it. Tests whether its presence alone moves
+ * gcc 15's register allocation in vm_run_ex. */
+__attribute__((unused, noinline, cold))
+static void diag_2686_unused(int line, double d) {
+    if (isfinite(d)) {
+        rt_error(EK_VALUE, line, "index must be an integer, got %g", d);
+        return;
+    }
+    char text[32];
+    eigs_num_text(text, sizeof(text), d);
+    rt_error(EK_VALUE, line, "index must be an integer, got %s", text);
+}
+
 /* A buffer cell takes a finite number; a refused store leaves it (#2528). */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
     if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;
