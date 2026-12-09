@@ -46,10 +46,16 @@ def cond(x):
     s = str(x).strip(); m = re.fullmatch(r"\$\{\{(.*)\}\}", s, re.S); return (m.group(1) if m else s).strip()
 def needs(j): n = j.get("needs") or []; return [n] if isinstance(n, str) else list(n)
 def after_failure(j):
-    """The job still runs when a dependency failed or was skipped: its `if:` holds a
-    status function. ci.yml's is `!cancelled()`; [always] rejects `always()` there (#2713)."""
+    """True when the job's `if:`, with its `github.event_name` push comparisons
+    blanked, contains the text `always()` (not preceded by a letter, digit or
+    underscore) or `!cancelled()`, in any letter case and with any whitespace
+    between the tokens. This is a substring test, not a parse: it does not check
+    that the call is evaluated, nor what the rest of the condition does, so it
+    does not show that the job runs after a failed or skipped dependency.
+    [always] rejects an `if:` whose top-level `&&` has no `!cancelled()` or
+    `success()` operand, so `always()` alone is red (#2713)."""
     c = PUSH_ATOM.sub("_", cond(j.get("if", "")))
-    return "always()" in c or re.search(r"!\s*cancelled\(\s*\)", c) is not None
+    return re.search(r"\balways\s*\(\s*\)|!\s*cancelled\s*\(\s*\)", c, re.I) is not None
 G = r"github\s*(?:\.\s*{0}\b|\[\s*['\"]{0}['\"]\s*\])"
 PR_ATOM = re.compile(G.format("event_name") + r"\s*[=!]=\s*['\"]pull_request['\"]|['\"]pull_request['\"]\s*[=!]=\s*" + G.format("event_name"), re.I)
 PR_BODY = re.compile(G.format("event") + r"\s*(?:\.\s*pull_request\b|\[\s*['\"]pull_request['\"]\s*\])", re.I)
@@ -198,15 +204,98 @@ for jid, j in ci.items():
     V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required `if: !cancelled()` job — it can colour main without blocking the queue")
 # [always]  #2713: `always()` also survives a cancel, so a superseded PR run's
 #   90-minute self-test job kept running and held the concurrency group the new
-#   head's run waited on. ci.yml uses `!cancelled()`, which runs after a failed
-#   dependency and stops on a cancel. A job or step that truly must outlive a
-#   cancel needs an exception here, with its reason; none does today.
+#   head's run waited on. The witness rule covers every job of ci.yml: the job's
+#   `if:` and each step's. An `if:` whose text, as YAML loads it, names a status
+#   function (the word always, cancelled, failure or success, then `(`, in any
+#   letter case and anywhere, inside arguments and strings too) passes only if one of
+#   its top-level `&&` operands is exactly `!cancelled()` or `success()`, in any
+#   letter case and with any whitespace between tokens. Each is false on every
+#   cancelled run, so the whole `&&` is false. Only the top-level
+#   `&&` is flattened, and parentheses add no node. So always(), cancelled(),
+#   !failure(), !success(), failure() alone, success() || failure(),
+#   x || !cancelled(), !(x && !cancelled()) and (!cancelled()) == false fail,
+#   and !cancelled() && failure() passes. An `if:` naming no status function is
+#   skipped: GitHub prefixes it with `success() &&`, which a cancel makes false.
+#   The text match is deliberately blind to position: it over-approximates the
+#   runner's own test, and a status name inside a string costs only a false red.
+#   In an `if:` that names one, text outside one whole `${{ }}` (a block
+#   scalar's trailing newline, a space inside quotes) makes the runner
+#   evaluate the whole value as a format() string, which is true whenever it
+#   is not empty, so it fails; so does such an `if:` that does not parse here,
+#   and a second template never parses. A quoted `}}` or `${{` inside one
+#   template is part of a string, as the runner reads it. A job or step that
+#   must outlive a cancel needs an exception here, with its reason; none does
+#   today.
+STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
+EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
+WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
+def parse_if(text):
+    """The syntax tree of expression `text`; raises ValueError if it does not parse.
+    Precedence, loosest first: ||, &&, comparison, unary !, postfix (.name, .*,
+    [expr]), primary. Parentheses return their inner node; call names are lowered."""
+    toks, pos, i = [], 0, 0
+    while text[pos:].strip():
+        m = EXPR_TOKEN.match(text, pos)
+        if not m: raise ValueError(f"unexpected {text[pos:].strip()[:12]!r}")
+        toks.append(next(g for g in m.groups() if g is not None)); pos = m.end()
+    def peek(): return toks[i] if i < len(toks) else None
+    def take(t=None):
+        nonlocal i
+        if i >= len(toks) or t not in (None, toks[i]): raise ValueError(f"expected {t or 'an operand'} at token {i}")
+        i += 1; return toks[i - 1]
+    def name(t): return t[0].isalpha() or t[0] == "_"
+    def primary():
+        t = take()
+        if t == "(": n = expr(); take(")"); return n
+        if t[0] in "'-0123456789": return ("literal", t)
+        if not name(t): raise ValueError(f"unexpected {t!r}")
+        if peek() != "(": return ("name", t)
+        take("("); args = []
+        if peek() != ")":
+            args.append(expr())
+            while peek() == ",": take(","); args.append(expr())
+        take(")"); return ("call", t.lower(), args)
+    def postfix():
+        n = primary()
+        while peek() in (".", "["):
+            if take() == "[": n = ("index", n, expr()); take("]")
+            elif peek() == "*" or (peek() and name(peek())): n = ("property", n, take())
+            else: raise ValueError(f"bad property at token {i}")
+        return n
+    def unary():
+        if peek() != "!": return postfix()
+        take(); return ("not", unary())
+    def level(ops, sub):
+        n = sub()
+        while peek() in ops: op = take(); n = (op, n, sub())
+        return n
+    def compare(): return level(("==", "!=", "<", "<=", ">", ">="), unary)
+    def conj(): return level(("&&",), compare)
+    def expr(): return level(("||",), conj)
+    n = expr()
+    if i != len(toks): raise ValueError(f"unexpected {toks[i]!r} at token {i}")
+    return n
+def and_operands(n): return and_operands(n[1]) + and_operands(n[2]) if n[0] == "&&" else [n]
 for jid, j in ci.items():
     conds = [("job", j.get("if", ""))] + [(f"step {i} ({st.get('name', st.get('uses', '?'))})", st.get("if", ""))
                                           for i, st in enumerate(j.get("steps") or []) if isinstance(st, dict)]
     for where, c in conds:
-        if re.search(r"\balways\s*\(", str(c)):
-            V("always", f"ci.yml:{jid} {where}: `if:` uses always(), which survives a cancel (#2713); use `!cancelled()`")
+        raw = str(c)
+        if not STATUS.search(raw): continue
+        text = raw
+        if "${{" in raw:
+            m = re.fullmatch(r"\$\{\{(.*)\}\}", raw, re.S)
+            if not m:
+                V("always", f"ci.yml:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}`, so the runner reads the whole value "
+                            f"as a format() string, not as the condition inside, and the rule cannot show that it stops on a cancel (#2713); write the bare expression")
+                continue
+            text = m.group(1)
+        try: tree = parse_if(text)
+        except ValueError as e:
+            V("always", f"ci.yml:{jid} {where}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)"); continue
+        if not any(o in WITNESSES for o in and_operands(tree)):
+            V("always", f"ci.yml:{jid} {where}: `if:` names a status function but no top-level `&&` operand is `!cancelled()` or `success()`, "
+                        f"so the rule cannot show that it stops on a cancel (#2713); add `!cancelled() &&` or write an exception here with its reason")
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
     jc = cond(j.get("if", ""))
@@ -589,25 +678,83 @@ plant_always_selftests() {
     tmp=$(mktemp -d); out="$tmp/out"
     trap 'rm -rf "$tmp"' RETURN
     cp -R "$WF_DIR" "$tmp/workflows"
-    # #2713's incumbent: the self-test job's always(), which a cancel cannot stop.
-    python3 - "$tmp/workflows/ci.yml" <<'PY'
-import sys
-p = sys.argv[1]
+    # #2713 calibration of [always]: one plant for each way to pass or fail the
+    # witness rule. At job level: #2713's incumbent, the self-test job's
+    # always(), must fail, and the tsan aggregator's !cancelled() spelled
+    # !CANCELLED() must fail nothing (it must still cover tsan-core). The other
+    # plants are steps appended to werror-audit, each with its own `if:`; some
+    # are unnamed and every third uses an action instead of a script. Each
+    # plant that must fail has to produce exactly its own [always] line, of its
+    # kind, and the planted copy no other FAIL line.
+    python3 - "$tmp/workflows/ci.yml" "$tmp/want" "$tmp/summary" <<'PY' || { echo "ci-tier: SELFTEST FAIL — an [always] plant site moved (see the error above); re-anchor the plant in plant_always_selftests"; return 1; }
+import json, re, sys, yaml
+p, want_file, summary_file = sys.argv[1:]
 s = open(p, encoding="utf-8").read()
-a = s.index("  gate-selftests:\n")
-b = s.index("\n  build-and-test-linux:\n", a)
-job = s[a:b].replace("((!cancelled()) && ", "((always()) && ", 1)
-assert job != s[a:b], "plant site moved"
-open(p, "w", encoding="utf-8").write(s[:a] + job + s[b:])
+def span(job):
+    a = s.index(f"\n  {job}:\n") + 1
+    m = re.compile(r"\n  [A-Za-z0-9_-]+:\n").search(s, a)
+    return a, m.start() + 1 if m else len(s)
+SITES = [  # (job, text, planted text, the line it must produce or None)
+    ("gate-selftests", "((!cancelled()) && ", "((always()) && ", "witness"),
+    ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
+]
+for job, old, planted, _ in SITES:
+    a, b = span(job)
+    assert s.count(old, a, b) == 1, f"plant site moved: {job} {old!r}"
+    s = s[:a] + s[a:b].replace(old, planted, 1) + s[b:]
+X, Y = "needs.scope.outputs.code == 'true'", "matrix.cc == 'gcc'"
+STEPS = [  # (the `if:` as YAML loads it, the line it must produce or None)
+    ("ALWAYS()", "witness"),
+    ("cancelled()", "witness"),
+    ("!failure()", "witness"),
+    ("failure()", "witness"),
+    ("success() || failure()", "witness"),
+    (f"{X} || !cancelled()", "witness"),
+    (f"!({X} && !cancelled())", "witness"),
+    ("(!cancelled()) == false", "witness"),
+    (f"{X} || {Y} && !cancelled()", "witness"),
+    ("${{ !cancelled() }} ", "template"),
+    (f"(!cancelled() && {X}", "unparsed"),
+    ("!cancelled()", None),
+    (f"({X} && ((!cancelled()) && {Y}))", None),
+    (f"success() && {X}", None),
+    (f"${{{{ !cancelled() && {X} }}}}", None),
+    ("!cancelled() && failure()", None),
+]
+steps = yaml.safe_load(s)["jobs"]["werror-audit"]["steps"]
+first, action = len(steps), next(st["uses"] for st in steps if "uses" in st)
+def step(n, c):   # a named script, an unnamed script, an unnamed action, in turn
+    body = [f"name: always plant {n}", 'run: "true"'] if n % 3 == 0 else ['run: "true"'] if n % 3 == 1 else [f"uses: {action}"]
+    return f"\n      - if: {json.dumps(c)}\n" + "".join(f"        {x}\n" for x in body)
+k = span("werror-audit")[1]   # werror-audit's steps: are its last key
+s = s[:k] + "".join(step(n, c) for n, (c, _) in enumerate(STEPS)) + s[k:]
+open(p, "w", encoding="utf-8").write(s)
+got = [st.get("if") for st in yaml.safe_load(s)["jobs"]["werror-audit"]["steps"][first:]]
+assert got == [c for c, _ in STEPS], f"plant site moved: the steps appended to werror-audit load as {got!r}"
+want = [f"{job} job {line}" for job, _, _, line in SITES if line]
+want += [f"werror-audit step {first + n} {line}" for n, (_, line) in enumerate(STEPS) if line]
+open(want_file, "w", encoding="utf-8").write("".join(w + "\n" for w in sorted(want)))
+lines = [line for *_, line in SITES] + [line for _, line in STEPS]
+job_lines = [line for *_, line in SITES]
+open(summary_file, "w", encoding="utf-8").write(
+    f"{len(lines) - lines.count(None)} planted `if:`s are each rejected as always with their own line "
+    f"({len(job_lines) - job_lines.count(None)} at job level): {lines.count('witness')} with no top-level !cancelled() or success(), "
+    f"{lines.count('template')} with text outside one template, {lines.count('unparsed')} that does not parse; "
+    f"{lines.count(None)} controls ({job_lines.count(None)} at job level) fail nothing")
 PY
     rc=0
     CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
-    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[always\] ci.yml:gate-selftests job' "$out"; then
+    sed -nE -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*no top-level `&&` operand is .*/\1 \2 witness/p' \
+        -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*has text outside one whole .*/\1 \2 template/p' \
+        -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*does not parse .*/\1 \2 unparsed/p' "$out" \
+        | LC_ALL=C sort > "$tmp/got"
+    if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" \
+        || [ "$(grep -c '^FAIL ' "$out")" -ne "$(wc -l < "$tmp/want")" ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — a job-level always() was not rejected as always"
+        echo "ci-tier: SELFTEST FAIL — the [always] plants were not each rejected with their own line of their kind, or a control failed"
         return 1
     fi
-    echo "ci-tier: SELFTEST OK — planted job-level always() on the self-test job is rejected"
+    echo "ci-tier: SELFTEST OK — $(cat "$tmp/summary")"
 }
 plant_pull_proof() {
     local tmp out rc
