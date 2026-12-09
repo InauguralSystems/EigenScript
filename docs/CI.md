@@ -888,12 +888,14 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
   skipped check, which passes; a worker written so is skipped, and its
   aggregator fails wherever it checks that worker's result (#2766). An
   `if:` that names a status function and has text outside one
-  whole `${{ }}` (a block scalar's trailing newline, a space inside quotes)
+  whole <!-- {% raw %} -->`${{ }}`<!-- {% endraw %} --> (a block scalar's
+  trailing newline, a space inside quotes)
   is red, because GitHub then evaluates the whole value as a `format()`
   string, which is true whenever it is not empty, whatever the condition
   inside says; so is one that names a status function and does not parse,
-  and a value with a second template never parses. A quoted `}}` or `${{`
-  inside one template is part of a string, as the runner reads it.
+  and a value with a second template never parses. A quoted <!-- {% raw %} -->`}}`
+  or `${{`<!-- {% endraw %} --> inside one template is part of a string, as
+  the runner reads it.
   `!cancelled()` still runs after a failed or skipped dependency, which is
   what an aggregator or a report step needs, and it stops on a cancel.
   `always()` survives the cancel too: a superseded PR
