@@ -1827,22 +1827,6 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: "PLANT (#2341 evidence, not for merge): package servers unreachable"
-        run: |
-          names='deb.debian.org security.debian.org debian.map.fastlydns.net snapshot.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com'
-          printf '192.0.2.1 %s\n100::1 %s\n' "$names" "$names" >> /etc/hosts
-          # apt follows the SRV record _http._tcp.deb.debian.org -> debian.map.fastlydns.net
-          # (apt.conf(5) EnableSrvRecords, default true), which bypasses /etc/hosts:
-          # turn that off and send every apt fetch through a dead proxy as well.
-          printf 'Acquire::EnableSrvRecords "false";\nAcquire::http::Proxy "http://192.0.2.1:9/";\nAcquire::https::Proxy "http://192.0.2.1:9/";\n' > /etc/apt/apt.conf.d/99-plant-2341
-          apt-config dump | grep -E 'EnableSrvRecords|Proxy'
-          for q in hosts ahosts; do
-            out=$(getent $q deb.debian.org) || { echo "getent $q found nothing"; exit 1; }
-            echo "$out"
-            echo "$out" | awk '$1 != "192.0.2.1" && $1 != "100::1" { bad = 1 } END { exit bad }'
-          done
-          grep -rhoE 'https?://[^ /]+' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | sort -u || true
-          if timeout 20 apt-get update --error-on=any; then echo "plant did not take: apt-get update succeeded"; exit 1; fi
       - name: Deferred on pull requests
         if: github.event_name == 'pull_request'
         run: echo "deferred to merge queue"
@@ -1887,12 +1871,13 @@ jobs:
             os: ubuntu-latest
           - arch: arm64
             os: ubuntu-24.04-arm
-    # Backstop for the per-run timeouts in test_tsan.sh: the seeded-race UB
-    # hung ~1/3 of runs overnight (2026-07-05) and burned the 6h default.
-    timeout-minutes: 20
+    # PLANT (#2713 F3, not for merge): the worker times out.
+    timeout-minutes: 1
     permissions:
       contents: read
     steps:
+      - name: "PLANT (#2713 F3, not for merge): outlive timeout-minutes"
+        run: sleep 120
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install compiler guard
         run: |
@@ -2139,22 +2124,6 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: "PLANT (#2341 evidence, not for merge): package servers unreachable"
-        run: |
-          names='deb.debian.org security.debian.org debian.map.fastlydns.net snapshot.debian.org archive.ubuntu.com security.ubuntu.com azure.archive.ubuntu.com'
-          printf '192.0.2.1 %s\n100::1 %s\n' "$names" "$names" >> /etc/hosts
-          # apt follows the SRV record _http._tcp.deb.debian.org -> debian.map.fastlydns.net
-          # (apt.conf(5) EnableSrvRecords, default true), which bypasses /etc/hosts:
-          # turn that off and send every apt fetch through a dead proxy as well.
-          printf 'Acquire::EnableSrvRecords "false";\nAcquire::http::Proxy "http://192.0.2.1:9/";\nAcquire::https::Proxy "http://192.0.2.1:9/";\n' > /etc/apt/apt.conf.d/99-plant-2341
-          apt-config dump | grep -E 'EnableSrvRecords|Proxy'
-          for q in hosts ahosts; do
-            out=$(getent $q deb.debian.org) || { echo "getent $q found nothing"; exit 1; }
-            echo "$out"
-            echo "$out" | awk '$1 != "192.0.2.1" && $1 != "100::1" { bad = 1 } END { exit bad }'
-          done
-          grep -rhoE 'https?://[^ /]+' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | sort -u || true
-          if timeout 20 apt-get update --error-on=any; then echo "plant did not take: apt-get update succeeded"; exit 1; fi
       - name: Deferred on pull requests
         if: github.event_name == 'pull_request'
         run: echo "deferred to merge queue"
