@@ -413,8 +413,8 @@ Every inventory member needs a checkout at `$CA_ECO/<name>` before a release
 wave (for example, `gh repo clone InauguralSystems/EigenLua
 "$CA_ECO/EigenLua"`), and its selected commit in `CA_SOURCE_REFS` as described
 below. EigenLua is public (#2602). DeslanStudio is private: a clone needs
-credentials that can read it, and without them GitHub answers `Repository not
-found` and no checkout is made. Nothing is skipped: a missing checkout of any
+credentials that can read it, and fails without them, so no checkout is made.
+Nothing is skipped: a missing checkout of any
 inventory member is an inventory gap (`declared consumer absent`) and makes
 both `plan` and `run` fail. As for any consumer, a `runCmd` extracted from its
 CI workflow is its command; EigenLua's CI has one. EigenLua's declared

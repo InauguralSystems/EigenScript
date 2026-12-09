@@ -678,7 +678,16 @@ plant_always_selftests() {
     # failure() || cancelled() and cancelled() || failure() are true only if
     # `||` is true when either side is true, whichever side it is, and
     # cancelled() && (failure() || matrix) is unknown only if `||` of false and
-    # unknown stays unknown. Each planted clause must produce
+    # unknown stays unknown. Three more test the grammar:
+    # !cancelled() && ... || always() is true only if `&&` binds tighter than
+    # `||`; contains(toJSON(always()), 'true') is rejected only if a status
+    # call inside another function's argument counts (the runner sees it and
+    # adds no implicit success()); and !cancelled() == false is unknown only
+    # if a comparison does not take one side's value. Nineteen more clauses,
+    # appended to werror-audit as steps of their own, pin the rest of the
+    # grammar (see EXTRA below): strings, numbers, true/false/null, contexts,
+    # properties, nested `!`, comparisons of known sides and trailing tokens;
+    # eight of them are controls. Each planted clause must produce
     # its own [always] line, naming its job and, for a step, the step's index.
     # One more step `if:` names a status function and lacks a closing
     # parenthesis, and must produce an [always] line saying it does not parse,
@@ -718,6 +727,12 @@ SITES = [  # (job, text, planted text, the [always] line it must produce or None
      "if: (cancelled() || failure()) && needs.scope.outputs.release == 'true'\n", "step"),
     ("release-dry-run", "if: needs.scope.outputs.release != 'true'\n",
      "if: cancelled() && (failure() || matrix) && needs.scope.outputs.release != 'true'\n", "step"),
+    ("werror-audit", "if: (github.event_name != 'push') && (",
+     "if: (github.event_name != 'push') && (!cancelled() && needs.scope.outputs.code == 'true' || always()) && (", "job"),
+    ("ic-hitcount", "if: github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'\n",
+     "if: contains(toJSON(always()), 'true') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux')\n", "job"),
+    ("gate-selftests", "if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'\n",
+     "if: (!cancelled() == false) && github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'\n", "step"),
     ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
     ("database-worker", "if: (!cancelled()) && needs", "if: (!(Cancelled())) && needs", None),
     ("build-and-test-macos-worker", "if: (!cancelled()) && needs", "if: (! cancelled ( )) && needs", None),
@@ -732,6 +747,35 @@ for job, old, planted, line in SITES:
     assert s.count(old, a, b) == 1, f"plant site moved: {job} {old!r}"
     s = s[:a] + s[a:b].replace(old, planted, 1) + s[b:]
     if line: want.append((job, line, planted.split("if: ", 1)[-1].rstrip("\n")))
+# Clauses with no site of their own are appended to werror-audit as steps,
+# one clause per step, each with the line it must produce or None.
+EXTRA = [
+    ("(cancelled() && !'')", "step"),            # '' is false, so !'' is true
+    ("(cancelled() && !0)", "step"),             # a number is unknown, not true
+    ("(cancelled() && 10)", "step"),             # ... and not false (two digits: one token)
+    ("(cancelled() && true)", "step"),           # true is true
+    ("(cancelled() && FALSE)", "step"),          # FALSE is a context: the keyword is case-sensitive
+    ("(cancelled() && !null)", "step"),          # null is false, so !null is true
+    ("(cancelled() && !matrix)", "step"),        # a context is unknown, not true
+    ("(cancelled() && !cancelled().x)", "step"), # a property of anything is unknown
+    ("(!!cancelled())", "step"),                 # `!` nests without parentheses
+    ("(cancelled() && !('a' == 'b'))", "step"),  # a comparison is unknown, whatever its sides
+    ("failure() cancelled()", "step unparsed"),  # trailing tokens do not parse
+    ("(!always())", None),                       # always() is true
+    ("(null && cancelled())", None),             # null is false
+    ("(cancelled() && false)", None),            # false is false
+    ("(cancelled() && !true)", None),            # !true is false
+    ("(cancelled() && !'x')", None),             # a non-empty string is true
+    ("(!(cancelled() || matrix))", None),        # true || unknown is true
+    ("(contains('cancelled()', needs.scope.outputs.code))", None),  # a status name in a string is no call
+    ("(!cancelled() && contains(needs.scope.outputs.code, 'it''s'))", None),  # '' escapes a quote
+]
+a = s.index("\n  werror-audit:\n") + 1
+end = "        run: bash tools/werror_switch_check.sh\n"
+assert s.count(end, a) >= 1 and s.index(end, a) < s.index("\n  gate-selftests:\n"), "werror-audit's last step moved"
+k = s.index(end, a) + len(end)
+s = s[:k] + "".join(f"\n      - name: always plant {n}\n        if: {c}\n        run: \"true\"\n" for n, (c, _) in enumerate(EXTRA)) + s[k:]
+want += [("werror-audit", line, c) for c, line in EXTRA if line]
 open(p, "w", encoding="utf-8").write(s)
 # A step plant's line names the step's index: find the one step whose `if:` holds the planted text.
 jobs = yaml.safe_load(s)["jobs"]
@@ -750,10 +794,10 @@ PY
     if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" \
         || [ "$(grep -c '^FAIL ' "$out")" -ne "$(wc -l < "$tmp/want")" ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — the 18 planted status clauses were not each rejected as always, the unparseable one as not parsing, or a negative control failed"
+        echo "ci-tier: SELFTEST FAIL — the 31 planted status clauses were not each rejected as always, the two unparseable ones as not parsing, or a negative control failed"
         return 1
     fi
-    echo "ci-tier: SELFTEST OK — 18 planted clauses that can hold on a cancel are each rejected as always (always() at job and step level in three letter cases; Cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()); cancelled() beside a negated unknown, a doubly negated unknown, a negated cancelled() && unknown, a negated comparison, a string and a bare context; and failure() || cancelled(), cancelled() || failure() and cancelled() && (failure() || matrix)), and one unparseable clause as not parsing; !CANCELLED(), !(Cancelled()), ! cancelled ( ), failure() and failure() || !cancelled() fail nothing"
+    echo "ci-tier: SELFTEST OK — 31 planted clauses that can hold on a cancel are each rejected as always (always() at job and step level in three letter cases; Cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()); cancelled() beside a negated unknown, a doubly negated unknown, a negated cancelled() && unknown, a negated comparison, a string and a bare context; failure() || cancelled(), cancelled() || failure() and cancelled() && (failure() || matrix); !cancelled() && ... || always() unparenthesised, always() inside toJSON() inside contains(), and !cancelled() == false; and ten that pin strings, numbers, true/false/null, contexts, properties, nested ! and comparisons of known sides), and two unparseable clauses as not parsing; thirteen controls, among them !CANCELLED(), !(Cancelled()), ! cancelled ( ), failure() and failure() || !cancelled(), fail nothing"
 }
 plant_pull_proof() {
     local tmp out rc
