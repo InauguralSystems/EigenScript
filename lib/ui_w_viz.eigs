@@ -524,9 +524,10 @@ define _chart_dot(x, y, rad, r, c) as:
         return null
     gfx_rect of [ix0, iy0, ix1 - ix0, iy1 - iy0, c[0], c[1], c[2]]
 
-# Text inside a rect: dropped when it cannot fit vertically, truncated by
-# MEASURED width when it cannot fit horizontally (#823 — a label must
-# never be discovered running off the widget in a screenshot).
+# Text inside a rect: dropped when it cannot fit vertically; when it cannot
+# fit horizontally by MEASURED width it ends in an ellipsis, or is not
+# drawn when not even "..." fits (_draw_text_clipped, #1714). #823: a label
+# must never be discovered running off the widget in a screenshot.
 define _chart_text(x, y, txt, c, scale, r) as:
     if txt == null:
         return null
@@ -817,15 +818,26 @@ define _render_bar_chart(widget, ax, ay) as:
                 # Lighten on hover
                 bc is [bc[0] + 30, bc[1] + 30, bc[2] + 30]
             gfx_rrect of [bx, by, bar_w, bh, 2, bc[0], bc[1], bc[2]]
-            # Value above bar
-            vt is f"{widget.values[bi]}"
-            vw is text_width of [vt, 1]
-            gfx_text of [bx + floor of ((bar_w - vw) / 2), by - 10, vt, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], 1]
-            # Label below bar
+            # Value above the bar and label below it, each centred on the
+            # bar. Centred text has the width that keeps it inside the
+            # widget's edges (_text_centred_room); wider, it ends in an
+            # ellipsis, or is not drawn, rather than being cut at the edge,
+            # and the string drawn is the one centred (#1714), by
+            # _text_centre_width in the same room.
+            local side_l is bx - ax
+            local side_r is ax + widget.w - bx - bar_w
+            local vtext is f"{widget.values[bi]}"
+            room is _text_centred_room of [bar_w, side_l, side_r, vtext, 1]
+            vt is _text_ellipsize of [vtext, room, 1]
+            if vt != "":
+                vw is _text_centre_width of [vt, room, 1]
+                _draw_text_clipped of [bx + floor of ((bar_w - vw) / 2), by - 10, room, vt, _theme.text_color, 1]
             if bi < (len of widget.labels):
-                lt is widget.labels[bi]
-                lw is text_width of [lt, 1]
-                gfx_text of [bx + floor of ((bar_w - lw) / 2), ay + widget.h - 12, lt, _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], 1]
+                room is _text_centred_room of [bar_w, side_l, side_r, widget.labels[bi], 1]
+                lt is _text_ellipsize of [widget.labels[bi], room, 1]
+                if lt != "":
+                    lw is _text_centre_width of [lt, room, 1]
+                    _draw_text_clipped of [bx + floor of ((bar_w - lw) / 2), ay + widget.h - 12, room, lt, _theme.text_dim, 1]
     # Border
     gfx_rrect of [ax, ay, widget.w, 1, 0, bar_border[0], bar_border[1], bar_border[2]]
     gfx_rrect of [ax, ay + widget.h - 1, widget.w, 1, 0, bar_border[0], bar_border[1], bar_border[2]]
@@ -853,14 +865,21 @@ define _render_gauge(widget, ax, ay) as:
     # Filled arc (from start to current value)
     fill_end is start_a - frac * sweep
     _draw_arc of [cx, cy, r, fill_end, start_a, 3, widget.color]
-    # Center text: value
-    vt is f"{floor of widget.value}"
-    vw is text_width of [vt, _theme.font_scale]
-    gfx_text of [cx - floor of (vw / 2), cy - floor of (_theme.char_h / 2), vt, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale]
-    # Label below
+    # Center text: value, and the label below. Each is centred on cx and
+    # has the widget's width; wider, it ends in an ellipsis, or is not
+    # drawn, rather than being cut at both edges (under the bitmap font a
+    # 30px gauge cut a column off each edge of its value 100), and the
+    # string drawn is the one centred (#1714), by _text_centre_width in the
+    # same width.
+    vt is _text_ellipsize of [f"{floor of widget.value}", widget.w, _theme.font_scale]
+    if vt != "":
+        vw is _text_centre_width of [vt, widget.w, _theme.font_scale]
+        _draw_text_clipped of [cx - floor of (vw / 2), cy - floor of (_theme.char_h / 2), widget.w, vt, _theme.text_color, _theme.font_scale]
     if (len of widget.label) > 0:
-        lw is text_width of [widget.label, 1]
-        gfx_text of [cx - floor of (lw / 2), ay + widget.h - 10, widget.label, _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], 1]
+        lt is _text_ellipsize of [widget.label, widget.w, 1]
+        if lt != "":
+            lw is _text_centre_width of [lt, widget.w, 1]
+            _draw_text_clipped of [cx - floor of (lw / 2), ay + widget.h - 10, widget.w, lt, _theme.text_dim, 1]
 
 define _render_meter(widget, ax, ay) as:
     # Background
@@ -995,7 +1014,11 @@ define _render_code_view(widget, ax, ay) as:
         if ly + line_h > ay and ly < ay + widget.h:
             if widget.line_numbers:
                 ln_text is f"{li + 1}"
-                gfx_text of [ax + 4, ly, ln_text, _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], 1]
+                # The room to the view's inner edge (its clip ends 1px
+                # inside the border, _text_edge_room): a number whose ink
+                # would cross it ends in an ellipsis, or is not drawn, never
+                # a cut that reads as a smaller number (#1714).
+                _draw_text_clipped of [ax + 4, ly, (_text_edge_room of [ax + 4, null, ax + widget.w - 1, ln_text, 1]), ln_text, _theme.text_dim, 1]
             # #838 span backgrounds — under the text
             local tx is ax + gutter_w + 4
             local tmaxw is widget.w - gutter_w - 8
@@ -1020,7 +1043,9 @@ define _render_code_view(widget, ax, ay) as:
                             local sw is text_width of [seg, 1]
                             if sx < ax + widget.w - 4 and sx + sw > ax:
                                 gfx_rect of [sx, ly - 1, sw, line_h - 1, bgc[0], bgc[1], bgc[2]]
-            _draw_text_clipped of [tx, ly, tmaxw, lines[li], _theme.text_color, 1]
+            # Unmarked cut: the span foregrounds below overdraw this text
+            # by position; horizontal overflow here is #2668's (#1714).
+            _draw_text_cut of [tx, ly, tmaxw, lines[li], _theme.text_color, 1]
             # #838 span foregrounds — recolor glyphs over the base text
             # (monospace, so the overdraw is position-exact)
             if sps != null:
@@ -1039,7 +1064,7 @@ define _render_code_view(widget, ax, ay) as:
                             local seg is substr of [lines[li], a0 - ls, a1 - a0]
                             local sx is tx + (text_width of [pre, 1])
                             local sxw is text_width of [pre, 1]
-                            _draw_text_clipped of [sx, ly, tmaxw - sxw, seg, fgc, 1]
+                            _draw_text_cut of [sx, ly, tmaxw - sxw, seg, fgc, 1]
     ui_clip_pop of null
     # Border
     gfx_rrect of [ax, ay, widget.w, 1, 0, 35, 35, 45]

@@ -120,6 +120,13 @@ define _flatten_tree(nodes, depth, out) as:
 define _render_table(widget, ax, ay) as:
     # Background
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius_sm, _theme.panel_bg, _theme.panel_border]
+    # The table has no horizontal scroll, and its columns are not fitted to
+    # widget.w. Text in a column that runs past the widget's edge has only
+    # the room left before the right border (x < tedge), where the bitmap
+    # font's blank last column counts (_text_edge_room): its ink ends
+    # before the border, or it ends in an ellipsis or is not drawn, rather
+    # than being cut there (#1714).
+    local tedge is ax + widget.w - 1
     # Column headers
     hx is ax
     for ci in range of (len of widget.columns):
@@ -128,13 +135,16 @@ define _render_table(widget, ax, ay) as:
         if ci == widget.hover_col_header:
             hbg is _theme.tab_hover
         gfx_rect of [hx, ay, col.width, widget.header_h, hbg[0], hbg[1], hbg[2]]
-        _draw_text_clipped of [hx + 6, ay + 5, col.width - 12, col.name, _theme.tab_text_active, _theme.font_scale]
-        # Sort indicator
+        _draw_text_clipped of [hx + 6, ay + 5, (_text_edge_room of [hx + 6, col.width - 12, tedge, col.name, _theme.font_scale]), col.name, _theme.tab_text_active, _theme.font_scale]
+        # Sort indicator: one glyph, drawn only where its ink ends before
+        # the right border (#1714).
         if ci == widget.sort_col:
+            local sort_mark is "v"
             if widget.sort_asc:
-                gfx_text of [hx + col.width - 14, ay + 5, "^", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]
-            else:
-                gfx_text of [hx + col.width - 14, ay + 5, "v", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]
+                sort_mark is "^"
+            local mark_x is hx + col.width - 14
+            if (text_width of [sort_mark, 1]) <= (_text_edge_room of [mark_x, null, tedge, sort_mark, 1]):
+                gfx_text of [mark_x, ay + 5, sort_mark, _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]
         # Column separator
         gfx_line of [hx + col.width - 1, ay, hx + col.width - 1, ay + widget.header_h, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
         hx is hx + col.width
@@ -166,7 +176,7 @@ define _render_table(widget, ax, ay) as:
                 cell_text is ""
                 if ci < (len of row):
                     cell_text is f"{row[ci]}"
-                _draw_text_clipped of [cx + 6, ry + 4, col.width - 12, cell_text, row_tc, _theme.font_scale]
+                _draw_text_clipped of [cx + 6, ry + 4, (_text_edge_room of [cx + 6, col.width - 12, tedge, cell_text, _theme.font_scale]), cell_text, row_tc, _theme.font_scale]
                 cx is cx + col.width
     ui_clip_pop of null
     # Scrollbar
@@ -303,7 +313,10 @@ define _render_grid(widget, ax, ay) as:
         for r in range of widget.rows:
             if r < (len of widget.row_labels):
                 ly is ay + r * widget.cell_h + floor of ((widget.cell_h - lh) / 2)
-                gfx_text of [ax, ly, widget.row_labels[r], _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], lscale]
+                # A label whose ink would cross the widget's edge ends in an
+                # ellipsis rather than being cut there (#1714).
+                local row_label is widget.row_labels[r]
+                _draw_text_clipped of [ax, ly, (_text_edge_room of [ax, null, ax + widget.w, row_label, lscale]), row_label, _theme.text_dim, lscale]
 
 # ---- Mousemove functions ----
 
@@ -581,35 +594,30 @@ define hex_view(id, x, y, w, h, reader, size) as:
 define hex_set_cursor(hv, addr) as:
     hv.cursor is addr
 
-# Keep the printable ASCII scan once per active font/scale; the one-string signature is also a
-# cheap invalidation seam for metric providers used by embedders and tests.
-_hex_glyph_metrics is {"scale": null, "signature": null, "cw": 0, "hex_cw": 0, "zero_cw": 0, "row_h": 0}
+# The printable glyph scan (cw, the line height and the bitmap font's
+# trail) is ui_draw's _text_glyphs, shared with every widget that fits text
+# at a clip edge (#1714). The hex digits and the zero are measured here,
+# again only when that scan's font signature changes.
+_hex_glyph_metrics is {"scale": null, "signature": null, "hex_cw": 0, "zero_cw": 0}
 
 # Geometry shared by render, hit-testing and the tests: cell/gutter metrics
 # derived from the active font.  Rendering, mousemove, mousedown and scroll
 # each call this at most once per dispatch; only a changed signature rescans.
 define hex_view_metrics(hv) as:
     local scale is 1
-    local signature is (text_width of [" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~", scale]) + (text_height of scale * 10000)
-    if _hex_glyph_metrics.scale != scale or _hex_glyph_metrics.signature != signature:
-        local cw is 0
-        for b in range of [32, 127]:
-            local bw is text_width of [(chr of b), scale]
-            if bw > cw:
-                cw is bw
+    local glyphs is _text_glyphs of scale
+    if _hex_glyph_metrics.scale != scale or _hex_glyph_metrics.signature != glyphs.signature:
         local hex_cw is 0
         for b in range of [0, 16]:
             local bw is text_width of [(hex of [b, 1]), scale]
             if bw > hex_cw:
                 hex_cw is bw
         _hex_glyph_metrics.scale is scale
-        _hex_glyph_metrics.signature is signature
-        _hex_glyph_metrics.cw is cw
+        _hex_glyph_metrics.signature is glyphs.signature
         _hex_glyph_metrics.hex_cw is hex_cw
         _hex_glyph_metrics.zero_cw is text_width of ["0", scale]
-        _hex_glyph_metrics.row_h is (text_height of scale) + 4
-    local cw is _hex_glyph_metrics.cw
-    local row_h is _hex_glyph_metrics.row_h
+    local cw is glyphs.cw
+    local row_h is glyphs.line_h + 4
     local hex_cw is _hex_glyph_metrics.hex_cw
     # The "0" advance sizes the gutter and the hex cells; they grow only when
     # the widest hex digit would not fit in them.
@@ -622,7 +630,8 @@ define hex_view_metrics(hv) as:
     local ascii_x is gutter + hex_w + 8
     return {"cw": cw, "hex_cw": hex_cw, "row_h": row_h, "gutter": gutter,
             "cell_w": cell_w, "half_gap": half_gap,
-            "hex_w": hex_w, "ascii_x": ascii_x, "bpr": bpr}
+            "hex_w": hex_w, "ascii_x": ascii_x, "bpr": bpr,
+            "ink_trail": glyphs.trail}
 
 # Absolute screen (mx, my) -> byte addr, or -1 (gutter, gaps, ascii
 # column and out-of-range all miss). The seam a test/consumer reads.
@@ -685,6 +694,13 @@ define _render_hex_view(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, bg[0], bg[1], bg[2]]
     ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
     local m is hex_view_metrics of widget
+    # bytes_per_row is not fitted to widget.w. The text of a column that
+    # runs past the clip's right edge (x < hedge) has only the room left
+    # before it, plus the bitmap font's blank last column (m.ink_trail), as
+    # _text_edge_room gives: an address or hex byte whose ink ends before
+    # the edge is drawn whole, and one whose ink would cross it ends in an
+    # ellipsis or is not drawn, rather than being cut there (#1714).
+    local hedge is ax + widget.w - 1
     local bpr is m.bpr
     local half is floor of (bpr / 2)
     local nrows is ceil of (widget.size / bpr)
@@ -703,7 +719,7 @@ define _render_hex_view(widget, ax, ay) as:
         # never leave its rect even in a renderer without clipping.
         if ry < ay + 1 or ry + m.row_h > ay + widget.h - 1:
             continue
-        _draw_text_clipped of [ax + 4, ry, m.gutter - 6, (hex of [widget.base + addr0, widget.addr_nibbles]), acol, 1]
+        _draw_text_clipped of [ax + 4, ry, min of [m.gutter - 6, hedge - ax - 4 + m.ink_trail], (hex of [widget.base + addr0, widget.addr_nibbles]), acol, 1]
         for ci in range of bpr:
             local addr is addr0 + ci
             if addr < widget.size:
@@ -733,22 +749,30 @@ define _render_hex_view(widget, ax, ay) as:
                     local cellcol is acol
                     if text_fill != null:
                         cellcol is _hex_contrast_text of text_fill
-                    _draw_text_clipped of [cx, ry, m.cell_w, "..", cellcol, 1]
+                    _draw_text_clipped of [cx, ry, min of [m.cell_w, hedge - cx + m.ink_trail], "..", cellcol, 1]
                 else:
                     local cellcol is tcol
                     if text_fill != null:
                         cellcol is _hex_contrast_text of text_fill
-                    _draw_text_clipped of [cx, ry, m.cell_w, (hex of [b, 2]), cellcol, 1]
+                    _draw_text_clipped of [cx, ry, min of [m.cell_w, hedge - cx + m.ink_trail], (hex of [b, 2]), cellcol, 1]
                     local ch is "."
                     if b >= 32 and b <= 126:
                         ch is chr of b
                     local cellcol is ascol
                     if ascii_fill != null:
                         cellcol is _hex_contrast_text of ascii_fill
-                    # A cell promises exactly one character.  Let gfx_text
-                    # rasterise it and the widget clip crop any bearing/ink;
-                    # the multi-character clipper must not discard the glyph.
-                    gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
+                    # A cell promises exactly one character, so gfx_text
+                    # draws it directly: the multi-character clipper must
+                    # not discard the glyph (#1646). It is drawn only where
+                    # its ink ends before the clip's right edge (#1714): the
+                    # glyph's own advance, less the bitmap font's blank last
+                    # column (m.ink_trail). cw is the widest advance, so a
+                    # cell it fits is drawn without measuring its glyph.
+                    local ascii_fits is axx + m.cw - m.ink_trail <= hedge
+                    if (not ascii_fits) and axx < hedge:
+                        ascii_fits is axx + (text_width of [ch, 1]) - m.ink_trail <= hedge
+                    if ascii_fits:
+                        gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
     ui_clip_pop of null
     gfx_rrect of [ax, ay, widget.w, 1, 0, bcol[0], bcol[1], bcol[2]]
     gfx_rrect of [ax, ay + widget.h - 1, widget.w, 1, 0, bcol[0], bcol[1], bcol[2]]

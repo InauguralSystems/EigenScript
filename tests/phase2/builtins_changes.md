@@ -401,6 +401,7 @@ Historical import records above are already included in the pin.
 | `tests/phase2/builtins/builtins/http_fetch.branch` | `9f0a19f8e7f7bfc7cc335a41998b0421ff2c52329ee22355bc0172b94d3109c4` | HTTP2375 | NEW exchange builtin; Decision timeout refusals and accepted edges with deterministic curl3 attempt, preregistered before candidate observation |
 | `tests/phase2/builtins/builtins/expm1.branch` | `6c9333cbc0c24c0dbb80830c939ea686868b5cda6f9b2e6a2d01bd2297c040d2` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
 | `tests/phase2/builtins/builtins/log1p.branch` | `3ef6306fecefe01b8aa6675c32d85aeecb609abcd982816d1a0d7c4fac3a6bb2` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
+| `tests/phase2/builtins/builtins/eprint.branch` | `60b60ebd3643766a41b71804030735fa4e1596ce17de6dca5d4cfab722457b9d` | OUT1636 | NEW output builtin (#1636 decision, 2026-10-18): print's rendering to stderr and print's null result; the probe records that result on stdout, preregistered before candidate observation. |
 
 ## R1.6b bar amendments
 

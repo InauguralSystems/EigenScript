@@ -77,9 +77,12 @@ Caught errors print nothing; the handler decides.
 Ordinary file and `-e` runs opt into machine-readable errors with `--json`,
 the same flag spelling used by `--lint --json`. Place it before the program:
 `eigenscript --json app.eigs` or `eigenscript --json -e 'source'`. This mode
-changes only an uncaught parse or runtime error: stderr contains exactly one
-JSON object followed by a newline, and the process still exits 1. Without the
-flag, the human diagnostic is unchanged. Program output remains on stdout.
+changes only an uncaught parse or runtime error: the runtime writes exactly
+one JSON object to stderr, followed by a newline, and the process still exits
+with status 1. Lines the program itself writes with `eprint` share stderr with
+it: on one thread they come before the object, which is then the last line of
+stderr. Without the flag, the human diagnostic is unchanged. Program output
+remains on stdout.
 
 Schema version 1 has these fields (the names shared with lint JSON retain the
 same meanings):

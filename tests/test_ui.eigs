@@ -554,21 +554,23 @@ add_child of [dr, dwv]
 add_child of [dr, dcp]
 _layout of [dr, 0, 0]
 
-# slider: press, drag, release
-ui_dispatch of [dr, {"type": "mousedown", "x": 60, "y": 18, "button": 1}]
-assert_eq of [dsl.value, 25, "slider mousedown sets value"]
-ui_dispatch of [dr, {"type": "mousemove", "x": 110, "y": 18}]
-assert_eq of [dsl.value, 50, "slider drag updates value via registry on_drag"]
-ui_dispatch of [dr, {"type": "mouseup", "x": 110, "y": 18, "button": 1}]
+# slider: press, drag, release. The 200px slider at x 10 maps the pointer
+# over its thumb's travel, x 15..205 (#1714): x 110 is half, x 205 the end.
+ui_dispatch of [dr, {"type": "mousedown", "x": 110, "y": 18, "button": 1}]
+assert_eq of [dsl.value, 50, "slider mousedown sets value"]
+ui_dispatch of [dr, {"type": "mousemove", "x": 205, "y": 18}]
+assert_eq of [dsl.value, 100, "slider drag updates value via registry on_drag"]
+ui_dispatch of [dr, {"type": "mouseup", "x": 205, "y": 18, "button": 1}]
 assert_eq of [dsl.dragging, false, "slider dragging cleared on release"]
 assert_true of [_ui.drag_widget == null, "slider capture released"]
 assert_eq of [sl_changes, 3, "slider on_change fired on press+drag+release"]
 
-# vslider
-ui_dispatch of [dr, {"type": "mousedown", "x": 18, "y": 100, "button": 1}]
-ui_dispatch of [dr, {"type": "mousemove", "x": 18, "y": 75}]
-assert_eq of [dvs.value, 75, "vslider drag updates value"]
-ui_dispatch of [dr, {"type": "mouseup", "x": 18, "y": 75, "button": 1}]
+# vslider: the 100px track at y 50 maps y 55..145 (#1714): y 55 is the
+# top (the maximum), y 100 half.
+ui_dispatch of [dr, {"type": "mousedown", "x": 18, "y": 55, "button": 1}]
+ui_dispatch of [dr, {"type": "mousemove", "x": 18, "y": 100}]
+assert_eq of [dvs.value, 50, "vslider drag updates value"]
+ui_dispatch of [dr, {"type": "mouseup", "x": 18, "y": 100, "button": 1}]
 
 # knob (vertical relative drag)
 ui_dispatch of [dr, {"type": "mousedown", "x": 260, "y": 30, "button": 1}]
@@ -3752,6 +3754,10 @@ assert_ui_render of [_render_dropdown, coverage_dd, "line", [94, 28, 98, 34, _th
 coverage_menu.visible is true
 assert_ui_render of [_render_menu, coverage_menu, "rrect", [12, 22, 140, 48, _theme.radius_sm, 10, 10, 15, 120], "menu shadow"]
 assert_ui_render of [_render_menu_bar, coverage_bar, "rect", [10, 20, 200, coverage_bar.h, _theme.menu_bg[0], _theme.menu_bg[1], _theme.menu_bg[2]], "menu bar strip"]
+# radio_group builds itself 0px wide and nothing sizes it, so render's clip
+# shows none of it. Its labels keep inside its box since #1714, so this row
+# gives it the width of its two segments, the box its labels need.
+coverage_radio.w is 2 * ((6 * _theme.font_scale) + 16)
 assert_ui_render of [_render_radio_group, coverage_radio, "text", [18, 25, "A", 255, 255, 255, _theme.font_scale], "selected radio label"]
 assert_ui_render of [_render_tabs, coverage_tabs, "rect", [10, 20, 120, 28, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]], "tabs bar"]
 coverage_menu._ax is 10
@@ -3906,7 +3912,7 @@ b1263._ay is 20
 e1263 is {"type": "mousedown", "x": 60, "y": 45, "button": 1}
 assert_ui_transition5 of [_mousedown_slider, s1263, s1263, 60, 45, e1263, {"dragging": true, "value": 50}, "slider press starts positioned drag"]
 assert_eq of [_ui.drag_widget == s1263, true, "slider press owns capture"]
-assert_ui_transition5 of [_mousedown_vslider, v1263, v1263, 60, 45, e1263, {"dragging": true, "value": 75}, "vertical press reverses axis"]
+assert_ui_transition5 of [_mousedown_vslider, v1263, v1263, 60, 25, e1263, {"dragging": true, "value": 100}, "vertical press reverses axis"]
 assert_ui_transition5 of [_mousedown_knob, k1263, k1263, 60, 45, e1263, {"dragging": true, "drag_start_y": 45, "drag_start_val": 25}, "knob press snapshots baseline"]
 assert_ui_transition5 of [_mousedown_scrollbar, b1263, b1263, 60, 45, e1263, {"dragging": true, "value": 0.5}, "scrollbar press centers thumb"]
 _ui.drag_ox is 10
@@ -3917,7 +3923,7 @@ k1263.drag_start_y is 50
 k1263.drag_start_val is 25
 assert_ui_transition2 of [_update_knob_drag, k1263, 0, {"value": 50}, "knob delta uses captured baseline"]
 assert_ui_transition3 of [_update_scrollbar_drag, b1263, 90, 45, {"value": 0.875}, "scrollbar usable track excludes thumb"]
-assert_ui_transition2 of [_drag_slider, s1263, {"x": 35, "y": 99}, {"value": 25}, "slider event uses x"]
+assert_ui_transition2 of [_drag_slider, s1263, {"x": 60, "y": 99}, {"value": 50}, "slider event uses x"]
 assert_ui_transition2 of [_drag_vslider, v1263, {"x": 999, "y": 70}, {"value": 50}, "vertical event uses y"]
 assert_ui_transition2 of [_drag_knob, k1263, {"x": 999, "y": 100}, {"value": 0}, "knob event clamps negative result"]
 assert_ui_transition2 of [_drag_scrollbar, b1263, {"x": 30, "y": 999}, {"value": 0.125}, "horizontal scrollbar event uses x"]
@@ -4393,7 +4399,7 @@ assert_true of [(_draw_box of [1, 2, 8, 9, [11, 22, 33], null]) == null and (len
 coverage_draw_start is len of _gfx_log
 assert_true of [(_draw_rbox of [1, 2, 8, 9, 3, [11, 22, 33], [44, 55, 66]]) == null and (len of _gfx_log) == coverage_draw_start + 2 and (str of _gfx_log[coverage_draw_start + 1]) == (str of ["rrect", [2, 3, 6, 7, 3, 11, 22, 33]]), "rounded border insets fill"]
 coverage_draw_start is len of _gfx_log
-assert_true of [(_draw_text_clipped of [1, 2, 12, "abcd", [11, 22, 33], 1]) == null and (len of _gfx_log) == coverage_draw_start + 1 and (str of _gfx_log[coverage_draw_start]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "clipped text truncates by measured width"]
+assert_true of [(_draw_text_clipped of [1, 2, 12, "abcd", [11, 22, 33], 1]) == null and (len of _gfx_log) == coverage_draw_start, "#1714 clipped text too wide for even the ellipsis draws nothing, not a cut prefix"]
 # #1683 overflow helpers, scale 1 (6px a glyph, so "..." is 18px).
 assert_eq of [_text_fit_width of [" ab  cd   ", 1], 42, "fit width ignores trailing spaces and counts leading and interior spaces"]
 assert_eq of [_text_ellipsize of ["ab cd ef", 48, 1], "ab cd ef", "ellipsize leaves text that fits unchanged"]
@@ -5191,6 +5197,535 @@ catch _bool_separator_error:
     _bool_separator_message is _bool_separator_error
 assert_eq of [_bool_separator_rejected, true, "separator rejects bool orientation"]
 assert_eq of [_bool_separator_message, "separator: vertical must be num, got bool", "separator names invalid vertical argument"]
+
+
+# ============================================================
+# #1714 — label text ends in an ellipsis; slider thumbs stay whole
+# ============================================================
+# Bitmap stub metrics: 6px a glyph at scale 1, 12px at the dark theme's
+# font_scale 2, so "..." is 18px or 36px and text_height of 2 is 14. Every
+# expected operand below is worked by hand from those metrics, not read
+# back from the code under test. Rows that call a helper #1714 adds come
+# last, so on a tree without it every earlier row still reports.
+print of "--- #1714 label ellipsis and slider thumbs ---"
+saved_theme_1714 is theme of null
+set_theme of (theme_dark of null)
+saved_rec_1714 is _gfx_rec
+_gfx_rec is 1
+_proportional_metrics is 0
+assert_eq of [_theme.font_scale, 2, "#1714 rows assume the dark theme's font scale 2"]
+c1714 is [11, 22, 33]
+bt1714 is _theme.btn_text
+tc1714 is _theme.text_color
+
+# The text primitives fn draws for widget at (10, 20), as operand lists.
+define _texts_1714(fn, widget) as:
+    local start is len of _gfx_log
+    fn of [widget, 10, 20]
+    local out is []
+    for i in range of [start, len of _gfx_log]:
+        if _gfx_log[i][0] == "text":
+            append of [out, _gfx_log[i][1]]
+    return out
+
+# The thumb fn draws for widget at (10, 20): the last rrect in the theme's
+# thumb colour, as [x, y, w, h].
+define _thumb_1714(fn, widget) as:
+    local start is len of _gfx_log
+    fn of [widget, 10, 20]
+    local found is null
+    for i in range of [start, len of _gfx_log]:
+        local e is _gfx_log[i]
+        if e[0] == "rrect" and e[1][5] == _theme.slider_thumb[0] and e[1][6] == _theme.slider_thumb[1] and e[1][7] == _theme.slider_thumb[2]:
+            found is [e[1][0], e[1][1], e[1][2], e[1][3]]
+    return found
+
+# The fill fn draws for widget at (10, 20): the last rrect in the theme's
+# fill colour, as [x, y, w, h].
+define _fill_1714(fn, widget) as:
+    local start is len of _gfx_log
+    fn of [widget, 10, 20]
+    local found is null
+    for i in range of [start, len of _gfx_log]:
+        local e is _gfx_log[i]
+        if e[0] == "rrect" and e[1][5] == _theme.slider_fill[0] and e[1][6] == _theme.slider_fill[1] and e[1][7] == _theme.slider_fill[2]:
+            found is [e[1][0], e[1][1], e[1][2], e[1][3]]
+    return found
+
+# ---- The shared clipper marks every cut ----
+start1714 is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 24, "abcdef", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "a...", 11, 22, 33, 1]]), "#1714 clipped text that does not fit ends in an ellipsis: abcdef (36px) in 24px draws a..."]
+start1714 is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 48, "ab cd efgh", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab cd...", 11, 22, 33, 1]]), "#1714 clipped text cuts between words and marks it: ab cd efgh in 48px draws ab cd..., not the plausible ab cd ef"]
+start1714 is len of _gfx_log
+assert_true of [(_draw_text_clipped of [1, 2, 48, "ab cd ef", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab cd ef", 11, 22, 33, 1]]), "#1714 clipped text that fits (48px in 48px) is drawn whole, with no ellipsis"]
+
+# ---- Buttons: the drawn string is the one centred ----
+# 60px button, label area 56px; "Random" is 72px, "R..." 48px, so the label
+# draws at 10 + (60 - 48) / 2 = 16, y 20 + (24 - 14) / 2 = 25.
+b1714 is button of ["b1714", 0, 0, 60, 24, "Random", null]
+assert_eq of [str of (_texts_1714 of [_render_button, b1714]), str of ([[16, 25, "R...", bt1714[0], bt1714[1], bt1714[2], 2]]), "#1714 a 60px button labelled Random (72px) draws R... centred inside it, not Rand starting left of its edge"]
+bp1714 is button of ["bp1714", 0, 0, 60, 24, "Play", null]
+assert_eq of [str of (_texts_1714 of [_render_button, bp1714]), str of ([[16, 25, "Play", bt1714[0], bt1714[1], bt1714[2], 2]]), "#1714 a button label that fits (48px in 56px) is drawn whole and centred, as before"]
+# 50px toggle button, label area 46px: "Play" (48px) and "P..." (48px)
+# both overflow it, "..." (36px) fits: x 10 + (50 - 36) / 2 = 17.
+tb1714 is toggle_button of ["tb1714", 0, 0, 50, 24, "Play", null]
+assert_eq of [str of (_texts_1714 of [_render_toggle_button, tb1714]), str of ([[17, 25, "...", bt1714[0], bt1714[1], bt1714[2], 2]]), "#1714 a toggle button too narrow for any letter beside the ellipsis draws ..., not Pla"]
+# 30px button, label area 26px: not even "..." (36px) fits, so no text
+# primitive at all, where the unmarked cut drew Pl.
+bn1714 is button of ["bn1714", 0, 0, 30, 24, "Play", null]
+assert_eq of [len of (_texts_1714 of [_render_button, bn1714]), 0, "#1714 a button too narrow for the ellipsis draws no label, not Pl"]
+
+# ---- Other label-bearing widgets inherit the mark ----
+# item_list 80px: item text area 64px at (18, 24). "Snare drum" is 120px;
+# no whole word fits beside "..." (Snare... is 96px), Sn... is 60px.
+il1714 is item_list of ["il1714", 0, 0, 80, 60, ["Snare drum"], null]
+assert_eq of [str of (_texts_1714 of [_render_item_list, il1714]), str of ([[18, 24, "Sn...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a list item wider than its row ends in an ellipsis, not the plausible whole word Snare"]
+# spinbox 80px: value area 28px. "120" (36px) does not fit, nor does "...":
+# no digits are drawn, where the unmarked cut drew the wrong value 12. The
+# two primitives left are the buttons' "-" at 10 + 80 - 36 and "+" at
+# 10 + 80 - 15.
+sp1714 is spinbox of ["sp1714", 0, 0, 80, 60, 200, 120, 1, null]
+assert_eq of [str of (_texts_1714 of [_render_spinbox, sp1714]), str of ([[54, 25, "-", tc1714[0], tc1714[1], tc1714[2], 2], [75, 25, "+", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a spinbox too narrow for its value 120 draws no digits, not the wrong value 12"]
+# combobox 72px: text area 48px. Closed, it shows the selected item like a
+# label (a...); open, its text is the edited filter and keeps the unmarked
+# cut its caret positions rely on (abcd).
+cb1714 is combobox of ["cb1714", 0, 0, 72, ["abcdefgh"], null]
+cb1714.selected is 0
+assert_eq of [str of (_texts_1714 of [_render_combobox, cb1714]), str of ([[16, 25, "a...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a closed combobox's selected item ends in an ellipsis"]
+cb1714.open is true
+cb1714.filter_text is "abcdefgh"
+assert_eq of [str of (_texts_1714 of [_render_combobox, cb1714]), str of ([[16, 25, "abcd", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 an open combobox's filter text keeps the unmarked cut (it is being edited)"]
+cb1714.open is false
+# text_input 60px: text area 48px. An editable field keeps the unmarked cut.
+ti1714 is text_input of ["ti1714", 0, 0, 60, "abcdefgh", null]
+assert_eq of [str of (_texts_1714 of [_render_text_input, ti1714]), str of ([[16, 25, "abcd", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a text input keeps the unmarked cut: its caret is placed by character index"]
+# code_view 90px, no gutter: text area 82px at scale 1 (13 glyphs). Its
+# overflow is #2668's; this change leaves its cut as it was.
+cv1714 is code_view of ["cv1714", 0, 0, 90, 40, "AF=01B0 BC=0013 DE=00D8 HL=014D"]
+cv1714.line_numbers is false
+cvt1714 is _texts_1714 of [_render_code_view, cv1714]
+assert_eq of [cvt1714[0][2], "AF=01B0 BC=00", "#1714 code_view keeps its unmarked cut (horizontal overflow is #2668)"]
+
+# ---- Slider thumbs stay whole, inside the track ----
+# Horizontal 80px track at x 10..90; the thumb is 10px wide.
+s0_1714 is slider of ["s0_1714", 0, 0, 80, 0, 100, 0, null]
+assert_eq of [str of (_thumb_1714 of [_render_slider, s0_1714]), str of [10, 22, 10, 12], "#1714 a slider thumb at its minimum is whole, starting at the track's left edge (x 10), not 5px left of it"]
+s1_1714 is slider of ["s1_1714", 0, 0, 80, 0, 100, 100, null]
+th1714 is _thumb_1714 of [_render_slider, s1_1714]
+assert_true of [th1714[2] == 10 and th1714[0] >= 10 and th1714[0] + th1714[2] <= 90, "#1714 a slider thumb at its maximum is whole and inside the track (x 10..90)"]
+sl1714 is slider of ["sl1714", 0, 0, 80, 0, 100, -50, null]
+th1714 is _thumb_1714 of [_render_slider, sl1714]
+assert_true of [th1714[2] == 10 and th1714[0] >= 10 and th1714[0] + th1714[2] <= 90, "#1714 a value below the range draws the thumb at the track's start, inside it"]
+sh1714 is slider of ["sh1714", 0, 0, 80, 0, 100, 150, null]
+th1714 is _thumb_1714 of [_render_slider, sh1714]
+assert_true of [th1714[2] == 10 and th1714[0] >= 10 and th1714[0] + th1714[2] <= 90, "#1714 a value above the range draws the thumb at the track's end, inside it"]
+# The fill is drawn from the same held fraction: 1 * (80 - 8) = 72px, the
+# fill's in-range maximum, where 1.5 * 72 = 108px ran past the track.
+assert_eq of [str of (_fill_1714 of [_render_slider, sh1714]), str of [10, 26, 72, 4], "#1714 a value above the range fills the track to its in-range maximum (72px), not 108px past its end"]
+# Vertical 80px track at y 20..100; the thumb is 10px tall; the minimum is
+# at the bottom.
+v0_1714 is vslider of ["v0_1714", 0, 0, 80, 0, 100, 0, null]
+assert_eq of [str of (_thumb_1714 of [_render_vslider, v0_1714]), str of [12, 90, 12, 10], "#1714 a vertical slider thumb at its minimum is whole, ending at the track's bottom edge (y 100), not 5px below it"]
+v1_1714 is vslider of ["v1_1714", 0, 0, 80, 0, 100, 100, null]
+th1714 is _thumb_1714 of [_render_vslider, v1_1714]
+assert_true of [th1714[3] == 10 and th1714[1] >= 20 and th1714[1] + th1714[3] <= 100, "#1714 a vertical slider thumb at its maximum is whole and inside the track (y 20..100)"]
+# Value 150: the fill is held to 72px from the bottom (y 28..100), where
+# 108px reached y -8, above the track.
+vh1714 is vslider of ["vh1714", 0, 0, 80, 0, 100, 150, null]
+assert_eq of [str of (_fill_1714 of [_render_vslider, vh1714]), str of [16, 28, 4, 72], "#1714 a vertical slider's value above the range fills the track to its in-range maximum (72px), not 108px past its top"]
+# A track shorter than the thumb: the thumb shrinks to the track.
+st1714 is slider of ["st1714", 0, 0, 6, 0, 100, 50, null]
+th1714 is _thumb_1714 of [_render_slider, st1714]
+assert_true of [th1714[0] >= 10 and th1714[0] + th1714[2] <= 16, "#1714 a 6px slider draws its thumb inside the track"]
+
+# ---- Pressing the drawn thumb leaves the value where it is ----
+# A press maps over the thumb's travel, the track less its own 10px, as the
+# thumb is drawn (#2698 review). Mapping over the whole track read a press on
+# the centre of an 80px slider's thumb at the minimum (x 15) as 5 / 80 = 6.25
+# and at the maximum (x 85) as 75 / 80 = 93.75.
+# On a 90px track the travel is 80px, so the thumb at 0, 25, 50, 75 and 100
+# is drawn on a whole pixel and a press on its centre maps back exactly.
+saved_drag_1714 is {"w": _ui.drag_widget, "ox": _ui.drag_ox, "oy": _ui.drag_oy}
+define _press_1714(press_fn, widget, x, y) as:
+    widget._ax is 10
+    widget._ay is 20
+    press_fn of [widget, widget, x, y, {"type": "mousedown", "x": x, "y": y, "button": 1}]
+    widget.dragging is false
+    return widget.value
+define _press_thumb_1714(render_fn, press_fn, widget) as:
+    local t is _thumb_1714 of [render_fn, widget]
+    return _press_1714 of [press_fn, widget, t[0] + t[2] / 2, t[1] + t[3] / 2]
+for v1714 in [0, 25, 50, 75, 100]:
+    ph1714 is slider of ["ph1714", 0, 0, 90, 0, 100, v1714, null]
+    assert_eq of [_press_thumb_1714 of [_render_slider, _mousedown_slider, ph1714], v1714, f"#1714 pressing the centre of a 90px slider's thumb at {v1714} leaves the value {v1714}"]
+    pv1714 is vslider of ["pv1714", 0, 0, 90, 0, 100, v1714, null]
+    assert_eq of [_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pv1714], v1714, f"#1714 pressing the centre of a 90px vertical slider's thumb at {v1714} leaves the value {v1714}"]
+# The renderer places the thumb on a whole pixel, so where the travel times
+# the fraction is not whole the drawn centre is up to a pixel short of it and
+# a press there lands within one pixel's share of the range: on the 80px
+# track (travel 70) the thumb at 25 is drawn at 17px, not 17.5, and a press
+# on its centre reads 100 * 17 / 70 = 24.29.
+for v1714 in [0, 25, 50, 75, 100]:
+    pn1714 is slider of ["pn1714", 0, 0, 80, 0, 100, v1714, null]
+    d1714 is abs of ((_press_thumb_1714 of [_render_slider, _mousedown_slider, pn1714]) - v1714)
+    assert_true of [d1714 < 100 / 70, f"#1714 pressing the centre of an 80px slider's thumb at {v1714} moves the value by less than one pixel's share (moved {d1714})"]
+    pm1714 is vslider of ["pm1714", 0, 0, 80, 0, 100, v1714, null]
+    d1714 is abs of ((_press_thumb_1714 of [_render_vslider, _mousedown_vslider, pm1714]) - v1714)
+    assert_true of [d1714 < 100 / 70, f"#1714 pressing the centre of an 80px vertical slider's thumb at {v1714} moves the value by less than one pixel's share (moved {d1714})"]
+# The track's ends still reach the minimum and the maximum: the slider's
+# first and last pixel columns, the vertical slider's last and first rows.
+pe1714 is slider of ["pe1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_slider, pe1714, 10, 31], 0, "#1714 pressing a slider track's left end sets the minimum"]
+pe1714 is slider of ["pe1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_slider, pe1714, 99, 31], 100, "#1714 pressing a slider track's right end sets the maximum"]
+pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 109], 0, "#1714 pressing a vertical slider track's bottom end sets the minimum"]
+pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
+assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 20], 100, "#1714 pressing a vertical slider track's top end sets the maximum"]
+_ui.drag_widget is saved_drag_1714.w
+_ui.drag_ox is saved_drag_1714.ox
+_ui.drag_oy is saved_drag_1714.oy
+
+# ---- Trailing spaces draw no ink: the ink is what is centred ----
+# "Play  " is 72px with its two trailing spaces and 48px without them; it
+# fits the 56px label area. Its ink is centred: x 10 + (60 - 48) / 2 = 16.
+# Centring the 72px string put it at 10 + (60 - 72) / 2 = 4, left of the
+# button at x 10, where the clip cropped the P.
+bs1714 is button of ["bs1714", 0, 0, 60, 24, "Play  ", null]
+assert_eq of [str of (_texts_1714 of [_render_button, bs1714]), str of ([[16, 25, "Play  ", bt1714[0], bt1714[1], bt1714[2], 2]]), "#1714 a button label with trailing spaces centres its ink (x 16), not the spaces too (x 4, left of the button at x 10)"]
+
+# ---- Every other label-bearing widget: fits its box or ends in ... ----
+td1714 is _theme.text_dim
+# checkbox: the label has the room right of the box, w - 20. A checkbox
+# a layout stamped 70px wide has 50px: "Enable" (72px) draws E... (48px).
+cx1714 is checkbox of ["cx1714", 0, 0, "Enable", false, null]
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "Enable", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox at its constructed width (94px) draws its label whole, as before"]
+cx1714.w is 70
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "E...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox narrower than its label ends the label in an ellipsis, not a cut at its edge"]
+# section 90px at scale 1: the text has 80px from x 20. "Settings Panel"
+# (84px) draws Settings... (66px); the second line runs from
+# 10 + 14 + 66 = 90 to the edge at 100.
+se1714 is section of ["se1714", 0, 0, 90, "Settings Panel"]
+assert_eq of [str of (_texts_1714 of [_render_section, se1714]), str of ([[20, 26, "Settings...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a section title wider than its widget ends in an ellipsis, not a cut at its edge"]
+start1714 is len of _gfx_log
+_render_section of [se1714, 10, 20]
+last1714 is _gfx_log[(len of _gfx_log) - 1]
+assert_eq of [str of last1714, str of ["line", [90, 30, 100, 30, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]], "#1714 a section's second line starts after the title drawn"]
+# badge "3" is built 24px wide (text area 12px, x 16..28). A count set to
+# "12" (24px) fits neither whole nor as "..." (36px): no digits are drawn,
+# where the pill's clip at x 34 cut 12 6px into the 2.
+bd1714 is badge of ["bd1714", 0, 0, "3", [200, 0, 0]]
+assert_eq of [str of (_texts_1714 of [_render_badge, bd1714]), str of ([[16, 23, "3", 255, 255, 255, 2]]), "#1714 a badge draws its own text whole, as before"]
+bd1714.text is "12"
+assert_eq of [len of (_texts_1714 of [_render_badge, bd1714]), 0, "#1714 a badge whose count grew past its pill draws no digits, not 12 cut inside the 2"]
+# tabs 140px at x 10..150. Alpha (60px) has its tab, 84px, from x 10;
+# Beta's tab starts at 94, so its name has 150 - 94 - 12 = 44px: Beta
+# (48px) and B... (48px) do not fit, ... (36px) does. Gamma's tab starts
+# at 166, past the edge: no name drawn.
+tt1714 is tabs of ["tt1714", 0, 0, 140, 60, ["Alpha", "Beta", "Gamma"], null]
+tta1714 is _theme.tab_text_active
+ttn1714 is _theme.tab_text
+assert_eq of [str of (_texts_1714 of [_render_tabs, tt1714]), str of ([[22, 27, "Alpha", tta1714[0], tta1714[1], tta1714[2], 2], [106, 27, "...", ttn1714[0], ttn1714[1], ttn1714[2], 2]]), "#1714 tab names past the widget's edge end in an ellipsis or are not drawn, not cut mid-glyph"]
+# menu_bar 120px at x 10..130: title slots are 72px. File draws at 22;
+# Edit at 94 has 130 - 94 = 36px, room for ... only (the clip cut Edit
+# to Edi, unmarked).
+mb1714 is menu_bar of ["mb1714", 0, 0, 120, [{"title": "File", "items": ["Open"], "on_select": null}, {"title": "Edit", "items": ["Undo"], "on_select": null}]]
+assert_eq of [str of (_texts_1714 of [_render_menu_bar, mb1714]), str of ([[22, 24, "File", tc1714[0], tc1714[1], tc1714[2], 2], [94, 24, "...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a menu bar title past the bar's edge ends in an ellipsis, not the unmarked cut Edi"]
+# radio_group given 100px (x 10..110): Saw's segment is 52px from 10;
+# Square's starts at 62, its label at 70 with 110 - 70 = 40px: ... only.
+rg1714 is radio_group of ["rg1714", 0, 0, ["Saw", "Square"], 0, null]
+rg1714.w is 100
+assert_eq of [str of (_texts_1714 of [_render_radio_group, rg1714]), str of ([[18, 25, "Saw", 255, 255, 255, 2], [70, 25, "...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a radio item past the group's edge ends in an ellipsis, not cut mid-glyph"]
+# grid with an 80px box (60px gutter + 2 cells of 10px): a row label of
+# 126px at scale 1 draws A very... (54px), not a cut at the edge.
+gr1714 is grid of ["gr1714", 0, 0, 2, 1, 10, 10, null]
+gr1714.row_labels is ["A very long row label"]
+_grid_measure of gr1714
+assert_eq of [str of (_texts_1714 of [_render_grid, gr1714]), str of ([[10, 21, "A very...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a grid row label wider than the grid ends in an ellipsis"]
+# color_picker stamped 120px: the RGB readout has 120 - 48 = 72px at
+# scale 1; "R:255 G:0 B:0" (78px) draws R:255 G:0... (72px), where the
+# clip at x 130 dropped the final 0 and left R:255 G:0 B:.
+cp1714 is color_picker of ["cp1714", 0, 0, null]
+cp1714.w is 120
+assert_eq of [str of (_texts_1714 of [_render_color_picker, cp1714]), str of ([[58, 152, "R:255 G:0...", tc1714[0], tc1714[1], tc1714[2], 1]]), "#1714 a color picker's RGB readout ends in an ellipsis where it does not fit, not R:255 G:0 B: with its value cut off"]
+# editable_label "Name" is measured 56px; text set to "Name of pattern"
+# (180px) without a commit draws N... (48px) until the next commit
+# re-measures it.
+el1714 is editable_label of ["el1714", 0, 0, "Name", null]
+el1714.text is "Name of pattern"
+assert_eq of [str of (_texts_1714 of [_render_editable_label, el1714]), str of ([[10, 20, "N...", el1714.color[0], el1714.color[1], el1714.color[2], 2]]), "#1714 an editable label not being edited ends text wider than its box in an ellipsis"]
+# bar_chart 80px x 60px at x 10..90, bars 28px at x 18 and 50, gap 4.
+# Text centred on a bar is drawn from bx + floor((28 - width) / 2), so it
+# may start 8px left of bar 0 (28 + 2 * 8 = 44px) and, for bar 1, end its
+# ink 12px right of it: 28 + 2 * 12, plus 1px the floor puts on the left,
+# plus the bitmap font's blank last column on each half, 55px. January
+# (42px) fits at 18 + (28 - 42) / 2 = 11. Septembers (60px) draws
+# Septem... (54px) at 50 + (28 - 54) / 2 = 37, its ink ending at x 90.
+bc1714 is bar_chart of ["bc1714", 0, 0, 80, 60, ["January", "Septembers"], [1, 2], null]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [11, 68, "January", td1714[0], td1714[1], td1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "Septem...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose ink would cross the widget's edge ends in an ellipsis, centred on its bar"]
+# September (54px) at 37 has its advance end at x 91 and its ink at x 90,
+# the edge: it is drawn whole, as it was before #1714.
+bc1714.labels is ["January", "September"]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [11, 68, "January", td1714[0], td1714[1], td1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "September", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose ink ends at the widget's edge is drawn whole, not in an ellipsis"]
+# gauge 30px: the value 100 (36px at scale 2) does not fit, nor does
+# "..." (36px): no value is drawn, where the cut showed 10 and part of 0.
+# Volume (36px at scale 1) draws Vo... (30px) at 25 - 15 = 10.
+ga1714 is gauge of ["ga1714", 0, 0, 30, 0, 1000, 100, "Volume"]
+assert_eq of [str of (_texts_1714 of [_render_gauge, ga1714]), str of ([[10, 40, "Vo...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a gauge too narrow for its value draws none, and its label ends in an ellipsis"]
+# Centred text is placed by the string drawn, less its trailing spaces
+# (#2698 review). The bitmap font draws a tab as "?", so a tab the string
+# keeps is centred with it: a button 80px at x 10 has 76px for its label,
+# and Play followed by two tabs (72px) is drawn whole from 10 + 4 = 14.
+# Centred on Play alone (48px) it was drawn from 26 and its last glyph
+# crossed the button's edge at x 90.
+bw1714 is button of ["bw1714", 0, 0, 80, 24, "Play\t\t", null]
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[14, 25, "Play\t\t", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a button label's trailing tabs, drawn, are centred with it and end inside the button"]
+bw1714.label is "Play\t"
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[20, 25, "Play\t", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a button label's trailing tab, drawn, is centred with it"]
+# Controls: trailing spaces draw no ink and are not centred; three tabs
+# (84px) do not fit 76px, so the run is not drawn and Play is centred.
+bw1714.label is "Play  "
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play  ", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a button label's trailing spaces are not centred"]
+bw1714.label is "Play\t\t\t"
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 trailing tabs that do not fit are not drawn, and the label is centred without them"]
+# A toggle button draws its label through the same helper: an 80px one
+# labelled Play and two tabs draws it whole from 14 as well.
+tw2698 is toggle_button of ["tw2698", 0, 0, 80, 24, "Play\t\t", null]
+assert_eq of [str of (_texts_1714 of [_render_toggle_button, tw2698]), str of ([[14, 25, "Play\t\t", bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 a toggle button label's trailing tabs, drawn, are centred with it and end inside the button"]
+# A no-break space (2 bytes, 24px here) after Play is 72px and fits 76px.
+# The bitmap font draws its bytes as "??", so it is centred with the
+# label, from 14; centred on Play alone it was drawn from 26 and crossed
+# the button's edge. Under other metrics (6px a byte, W, M and @ 9px:
+# not the bitmap font's) it draws no ink, so Play is centred, from 26.
+nbsp2698 is (chr of 194) + (chr of 160)
+bw1714.label is "Play" + nbsp2698
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[14, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under the bitmap font a trailing no-break space, drawn as ?, is centred with the label"]
+_proportional_metrics is 1
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under other metrics a trailing no-break space, which draws no ink, is not centred"]
+_proportional_metrics is 0
+# gauge 30px at x 10, centre 25: Load and a tab (30px at scale 1) fits
+# the width and is drawn from 25 - 15 = 10, ending at the edge, x 40.
+# Centred on Load alone (24px) it was drawn from 13 and crossed it.
+gt1714 is gauge of ["gt1714", 0, 0, 30, 0, 1000, 100, "Load\t"]
+assert_eq of [str of (_texts_1714 of [_render_gauge, gt1714]), str of ([[10, 40, "Load\t", td1714[0], td1714[1], td1714[2], 1]]), "#2698 a gauge label's trailing tab, drawn, is centred with it and ends inside the gauge"]
+# bar 1 of bc1714 (28px at x 50) has 53px centred room: Sept and three
+# tabs (42px) fit and are drawn from 50 + floor((28 - 42) / 2) = 43.
+# Centred on Sept alone (24px) it was drawn from 52, its ink ending at
+# x 93, past the widget's edge at 90.
+bc1714.labels is ["", "Sept\t\t\t"]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[29, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [61, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [43, 68, "Sept\t\t\t", td1714[0], td1714[1], td1714[2], 1]]), "#2698 a bar chart label's trailing tabs, drawn, are centred with it and end inside the chart"]
+bc1714.labels is ["January", "September"]
+# code_view 12px with line numbers, scrolled so line 10 is the first in
+# view (line 9 ends at the view's top edge): each number has the room to
+# the view's inner edge, 12 - 5 = 7px. 10, 11 and 12 (12px each) do not
+# fit, nor does "..." (18px): no number is drawn, where the clip cut each
+# at 7px of its 12px. (The code text has no room right of the 30px gutter.)
+cn1714 is code_view of ["cn1714", 0, 0, 12, 40, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12"]
+cn1714.scroll_y is 9 * (_theme.char_h + 4) + 2
+assert_eq of [str of (_texts_1714 of [_render_code_view, cn1714]), str of ([]), "#1714 a code view too narrow for a line number draws none, not a cut"]
+# Widgets whose columns or sections are not fitted to widget.w: text in a
+# column that runs past the widget's edge has only the room left before
+# it. table 150px at x 10..160, its right border at x 159: columns of 80
+# and 120px, the second from x 90. Its header and cell text start at 96
+# with 159 - 96 = 63px: Description (132px) draws De... (60px) and Long
+# text here (168px) draws Lo... (60px); Long... is 84px. The column's own
+# 108px gave Descri... and Long..., which the edge cut (main's unmarked
+# cut gave Descripti and Long text, which the edge cut too).
+tb1714 is table of ["tb1714", 0, 0, 150, 80, [{"name": "Name", "width": 80}, {"name": "Description", "width": 120}], null]
+tb1714.rows is [["a", "Long text here"]]
+assert_eq of [str of (_texts_1714 of [_render_table, tb1714]), str of ([[16, 25, "Name", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "De...", tta1714[0], tta1714[1], tta1714[2], 2], [16, 48, "a", tc1714[0], tc1714[1], tc1714[2], 2], [96, 48, "Lo...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 table header and cell text in a column past the widget's edge ends in an ellipsis before the border, not cut there"]
+# Columns of 80 + 80px: the second column's sort mark sits at
+# 90 + 80 - 14 = 156 and is 6px wide, ending at 162, past the border at
+# 159: it is not drawn. The first column's mark at 10 + 80 - 14 = 76 fits.
+ts1714 is table of ["ts1714", 0, 0, 150, 80, [{"name": "A", "width": 80}, {"name": "B", "width": 80}], null]
+ts1714.sort_col is 1
+assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25, "A", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "B", tta1714[0], tta1714[1], tta1714[2], 2]]), "#1714 a table's sort mark that would cross the border is not drawn, not cut by it"]
+ts1714.sort_col is 0
+assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25, "A", tta1714[0], tta1714[1], tta1714[2], 2], [76, 25, "^", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1], [96, 25, "B", tta1714[0], tta1714[1], tta1714[2], 2]]), "#1714 a table's sort mark that fits is drawn, as before"]
+# statusbar 140px at x 10..150, sections of 80 and 90px. Line 12 starts at
+# 96 with 150 - 96 = 54px: L... (48px). The section's own 78px gave
+# Lin..., which the edge cut (main's unmarked cut gave Line 1, which the
+# edge cut too).
+sb1714 is statusbar of ["sb1714", 0, 0, 140]
+sb1714.sections is [{"text": "Ready", "width": 80}, {"text": "Line 12", "width": 90}]
+assert_eq of [str of (_texts_1714 of [_render_statusbar, sb1714]), str of ([[16, 25, "Ready", td1714[0], td1714[1], td1714[2], 2], [96, 25, "L...", td1714[0], td1714[1], td1714[2], 2]]), "#1714 statusbar text in a section past the bar's edge ends in an ellipsis before the edge, not cut there"]
+# hex_view: the stub gives a 34px gutter, 16px hex cells and 6px ASCII
+# cells that start 304px into the view. Bytes AB 41 42 in a 70px view at
+# x 10: the clip's right edge is x 79. 0000 (24px) fits the gutter; AB at
+# 44 and 41 at 60 have their 16px; 42 at 76 has 3px and is not drawn; every
+# ASCII cell, from x 314, starts past the edge and is not drawn either.
+hc1714a is theme_color of ["hex_addr", _theme.text_dim]
+hc1714t is theme_color of ["hex_text", _theme.text_color]
+hc1714s is theme_color of ["hex_ascii", _theme.text_dim]
+hx1714 is hex_view of ["hx1714", 0, 0, 70, 40, (x) => [171, 65, 66][x], 3]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "AB", hc1714t[0], hc1714t[1], hc1714t[2], 1], [60, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 a hex byte the view's right edge would cut is not drawn, nor are ASCII cells past it"]
+# One byte 41 at ASCII x 314. The stub's metrics are the bitmap font's,
+# which draws a glyph as 5px of ink in its 6px advance (ink_trail 1): the
+# glyph's ink is x 314..318. In a 309px view the clip's right edge is
+# x 318, which would cut it: not drawn. At 310px (edge 319) only the
+# advance's blank last column is past the edge, so it is drawn, as it is
+# at 311px (edge 320).
+hy1714 is hex_view of ["hy1714", 0, 0, 309, 40, (x) => 65, 1]
+assert_eq of [(hex_view_metrics of hy1714).ink_trail, 1, "#1714 under the bitmap font's metrics a glyph's advance ends in one blank column"]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 an ASCII cell whose ink the view's right edge would cut is not drawn"]
+hy1714.w is 310
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell whose ink fits is drawn though its advance's blank last column is past the edge"]
+hy1714.w is 311
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell that fits the view is drawn, as before"]
+# A 16-byte view sized to its row's measured width, ascii_x + 16 * cw =
+# 304 + 96 = 400px: the last ASCII cell (byte 80, P) is at x 404, the
+# clip's right edge at x 409. Its ink, 404..408, fits: it is drawn, with
+# the address, 16 hex bytes and the other 15 ASCII cells.
+hz1714 is hex_view of ["hz1714", 0, 0, 400, 40, (x) => 65 + x, 16]
+hz1714m is hex_view_metrics of hz1714
+hz1714.w is hz1714m.ascii_x + 16 * hz1714m.cw
+hz1714t is _texts_1714 of [_render_hex_view, hz1714]
+assert_eq of [str of [hz1714.w, len of hz1714t, hz1714t[(len of hz1714t) - 1]], str of [400, 33, [404, 22, "P", hc1714s[0], hc1714s[1], hc1714s[2], 1]], "#1714 a view sized to its row's measured width draws its last ASCII cell"]
+# Under metrics that are not the bitmap font's (ink_trail 0) a glyph is
+# drawn where its own advance fits, not the widest glyph's: with W, M and @
+# 9px and the rest 6px, cw is 9 and the geometry is unchanged (gutter 34,
+# hex cells 16px, ASCII from 304px in). A (6px) at 314 fits a 311px view
+# (edge 320) though cw does not; at 310px (edge 319) it does not fit, and
+# no blank column is assumed.
+_proportional_metrics is 1
+hy1714.w is 311
+assert_eq of [str of [(hex_view_metrics of hy1714).ink_trail, (hex_view_metrics of hy1714).cw], str of [0, 9], "#1714 under other metrics no blank column is assumed"]
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [314, 22, "A", hc1714s[0], hc1714s[1], hc1714s[2], 1]]), "#1714 an ASCII cell is drawn where its own glyph's advance fits, not the widest glyph's"]
+hy1714.w is 310
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hy1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 under other metrics an ASCII cell whose advance the edge would cross is not drawn"]
+_proportional_metrics is 0
+
+# ---- Text whose ink ends at a clip edge is drawn whole ----
+# The stub's metrics are the bitmap font's, which draws a glyph as 5 * scale
+# columns of ink in its 6 * scale advance: the advance ends in a blank
+# column 2px wide at scale 2 and 1px at scale 1. Text whose advance crosses
+# a clip edge by that column alone has its ink inside the edge, and the
+# clip drew it whole before #1714; each row below sizes its widget so that
+# is the case, and expects the text whole.
+# table 109px at x 10..119, its right border at x 118: the second column's
+# header and cell start at 96, and Do and Lo (24px) end their advance at
+# 120 and their ink at 118. One pixel narrower, the ink would cross the
+# border, and neither fits beside "..." (36px): neither is drawn.
+te1714 is table of ["te1714", 0, 0, 109, 80, [{"name": "N", "width": 80}, {"name": "Do", "width": 120}], null]
+te1714.rows is [["a", "Lo"]]
+assert_eq of [str of (_texts_1714 of [_render_table, te1714]), str of ([[16, 25, "N", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "Do", tta1714[0], tta1714[1], tta1714[2], 2], [16, 48, "a", tc1714[0], tc1714[1], tc1714[2], 2], [96, 48, "Lo", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 table text whose ink ends at the right border is drawn whole"]
+te1714.w is 108
+assert_eq of [str of (_texts_1714 of [_render_table, te1714]), str of ([[16, 25, "N", tta1714[0], tta1714[1], tta1714[2], 2], [16, 48, "a", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 table text whose ink would cross the right border by 1px is not drawn"]
+# Sort mark: columns of 80 + 80px in a 152px table, border at x 160; the
+# second column's ^ at 156 (6px at scale 1) ends its ink at 160.
+ts1714.w is 152
+ts1714.sort_col is 1
+assert_eq of [str of (_texts_1714 of [_render_table, ts1714]), str of ([[16, 25, "A", tta1714[0], tta1714[1], tta1714[2], 2], [96, 25, "B", tta1714[0], tta1714[1], tta1714[2], 2], [156, 25, "^", _theme.accent[0], _theme.accent[1], _theme.accent[2], 1]]), "#1714 a table's sort mark whose ink ends at the border is drawn"]
+ts1714.w is 150
+# statusbar 108px at x 10..118: the second section's Li (24px) at 96 ends
+# its ink at 118.
+se2_1714 is statusbar of ["se2_1714", 0, 0, 108]
+se2_1714.sections is [{"text": "Ready", "width": 80}, {"text": "Li", "width": 90}]
+assert_eq of [str of (_texts_1714 of [_render_statusbar, se2_1714]), str of ([[16, 25, "Ready", td1714[0], td1714[1], td1714[2], 2], [96, 25, "Li", td1714[0], td1714[1], td1714[2], 2]]), "#1714 statusbar text whose ink ends at the bar's edge is drawn whole"]
+# tabs 70px at x 10..80: A's tab is 36px, so Do (24px) starts at 58 and
+# ends its ink at 80.
+tq1714 is tabs of ["tq1714", 0, 0, 70, 60, ["A", "Do"], null]
+assert_eq of [str of (_texts_1714 of [_render_tabs, tq1714]), str of ([[22, 27, "A", tta1714[0], tta1714[1], tta1714[2], 2], [58, 27, "Do", ttn1714[0], ttn1714[1], ttn1714[2], 2]]), "#1714 a tab name whose ink ends at the widget's edge is drawn whole"]
+# menu_bar 130px at x 10..140: Edit (48px) at 94 ends its ink at 140.
+mb1714.w is 130
+assert_eq of [str of (_texts_1714 of [_render_menu_bar, mb1714]), str of ([[22, 24, "File", tc1714[0], tc1714[1], tc1714[2], 2], [94, 24, "Edit", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a menu bar title whose ink ends at the bar's edge is drawn whole"]
+# radio_group 130px at x 10..140: Square (72px) at 70 ends its ink at 140.
+rg1714.w is 130
+assert_eq of [str of (_texts_1714 of [_render_radio_group, rg1714]), str of ([[18, 25, "Saw", 255, 255, 255, 2], [70, 25, "Square", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a radio item whose ink ends at the group's edge is drawn whole"]
+# hex_view 78px at x 10, its clip's right edge at x 87: 42 (12px at scale
+# 1) at 76 ends its ink at 87. A 28px view's edge is x 37: the address
+# 0000 (24px) at 14 ends its ink there.
+hx1714.w is 78
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1], [44, 22, "AB", hc1714t[0], hc1714t[1], hc1714t[2], 1], [60, 22, "41", hc1714t[0], hc1714t[1], hc1714t[2], 1], [76, 22, "42", hc1714t[0], hc1714t[1], hc1714t[2], 1]]), "#1714 a hex byte whose ink ends at the view's right edge is drawn whole"]
+hx1714.w is 28
+assert_eq of [str of (_texts_1714 of [_render_hex_view, hx1714]), str of ([[14, 22, "0000", hc1714a[0], hc1714a[1], hc1714a[2], 1]]), "#1714 a hex address whose ink ends at the view's right edge is drawn whole"]
+hx1714.w is 70
+# section 93px at scale 1: Settings Panel (84px) at 20 ends its ink at
+# 103, the edge; no second line fits after it.
+se1714.w is 93
+assert_eq of [str of (_texts_1714 of [_render_section, se1714]), str of ([[20, 26, "Settings Panel", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a section title whose ink ends at the widget's edge is drawn whole"]
+se1714.w is 90
+# checkbox 90px: Enable (72px) at 30 ends its ink at 100, the edge.
+cx1714.w is 90
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "Enable", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox label whose ink ends at the widget's edge is drawn whole"]
+# grid 83px: Kick drum loop (84px at scale 1) at 10 ends its ink at 93.
+gr1714.row_labels is ["Kick drum loop"]
+gr1714.w is 83
+assert_eq of [str of (_texts_1714 of [_render_grid, gr1714]), str of ([[10, 21, "Kick drum loop", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a grid row label whose ink ends at the widget's edge is drawn whole"]
+# color_picker 125px: R:255 G:0 B:0 (78px) at 58 ends its ink at 135.
+cp1714.w is 125
+assert_eq of [str of (_texts_1714 of [_render_color_picker, cp1714]), str of ([[58, 152, "R:255 G:0 B:0", tc1714[0], tc1714[1], tc1714[2], 1]]), "#1714 a color picker's RGB readout whose ink ends at the widget's edge is drawn whole"]
+# editable_label 46px, not being edited: Name (48px) ends its ink at 56.
+el1714.text is "Name"
+el1714.w is 46
+assert_eq of [str of (_texts_1714 of [_render_editable_label, el1714]), str of ([[10, 20, "Name", el1714.color[0], el1714.color[1], el1714.color[2], 2]]), "#1714 an editable label whose ink ends at its box's edge is drawn whole"]
+# code_view 16px: the inner edge is x 25, and 10, 11 and 12 (12px) at 14
+# end their ink there.
+cn1714.w is 16
+assert_eq of [str of (_texts_1714 of [_render_code_view, cn1714]), str of ([[14, 20, "10", td1714[0], td1714[1], td1714[2], 1], [14, 38, "11", td1714[0], td1714[1], td1714[2], 1], [14, 56, "12", td1714[0], td1714[1], td1714[2], 1]]), "#1714 code view line numbers whose ink ends at the inner edge are drawn whole"]
+# Under metrics that are not the bitmap font's no blank column is assumed:
+# 7px glyphs, W 11px. Webcams (53px) centred on bar 1 is drawn from
+# 50 + floor((28 - 53) / 2) = 37, its advance ending at the edge, x 90:
+# the floor's extra pixel on the left leaves it room.
+_proportional_metrics is 2
+bc1714.labels is ["", "Webcams"]
+assert_eq of [str of (_texts_1714 of [_render_bar_chart, bc1714]), str of ([[28, 35, "1", tc1714[0], tc1714[1], tc1714[2], 1], [60, 20, "2", tc1714[0], tc1714[1], tc1714[2], 1], [37, 68, "Webcams", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a bar chart label whose advance ends at the widget's edge is drawn whole"]
+# Under those metrics a blank column past the advance is not assumed
+# either, so text whose advance crosses the edge by 1px ends in "...": a
+# section 107px has 97px from x 20 for "Settings Panel" (98px), and a
+# checkbox 103px has 83px right of its box for "Enable" at scale 2 (84px).
+# Assuming the bitmap font's blank column here drew both whole, their last
+# advance column past the edge.
+se1714.w is 107
+assert_eq of [str of (_texts_1714 of [_render_section, se1714]), str of ([[20, 26, "Settings...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 under other metrics a section title whose advance crosses the edge by 1px ends in an ellipsis"]
+cx1714.w is 103
+assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "En...", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 under other metrics a checkbox label whose advance crosses the edge by 1px ends in an ellipsis"]
+_proportional_metrics is 0
+
+# ---- The helpers #1714 adds ----
+start1714 is len of _gfx_log
+assert_true of [(_draw_text_cut of [1, 2, 12, "abcd", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "#1714 cut text truncates by measured width, unmarked"]
+start1714 is len of _gfx_log
+assert_true of [(_draw_button_label of [b1714, 10, 20, c1714]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [16, 25, "R...", 11, 22, 33, 2]]), "#1714 the button label helper centres the string it draws"]
+assert_eq of [_slider_draw_frac of -0.5, 0, "#1714 a fraction below 0 draws at 0"]
+assert_eq of [_slider_draw_frac of 1.5, 1, "#1714 a fraction above 1 draws at 1"]
+assert_eq of [_slider_draw_frac of 0.25, 0.25, "#1714 a fraction in range draws as it is"]
+assert_eq of [_slider_thumb_len of 80, 10, "#1714 a thumb is 10px on a longer track"]
+assert_eq of [_slider_thumb_len of 6, 6, "#1714 a thumb shrinks to a track shorter than 10px"]
+assert_eq of [_slider_thumb_len of -3, 0, "#1714 a thumb is empty on a negative-length track"]
+assert_eq of [str of [(_text_glyphs of 2).cw, (_text_glyphs of 2).trail, (_text_glyphs of 2).line_h], str of [12, 2, 14], "#1714 the glyph scan under the bitmap font's metrics: 12px glyphs, a 2px trail, a 14px line at scale 2"]
+assert_eq of [_text_ink_trail of 1, 1, "#1714 the bitmap font's trail is 1px at scale 1"]
+_proportional_metrics is 1
+assert_eq of [_text_ink_trail of 2, 0, "#1714 under other metrics the trail is 0"]
+_proportional_metrics is 0
+assert_eq of [_text_edge_room of [96, 108, 118, "Do", 2], 24, "#1714 the edge room counts the trail when the text does not fit without it"]
+assert_eq of [_text_edge_room of [96, 108, 140, "Do", 2], 44, "#1714 the edge room is the room to the edge when the text fits it"]
+assert_eq of [_text_edge_room of [96, 20, 118, "Do", 2], 20, "#1714 the slot's own room limits the edge room, with no trail"]
+assert_eq of [_text_edge_room of [96, null, 117, "Do", 2], 23, "#1714 with no slot room the edge alone limits it"]
+assert_eq of [_text_centred_room of [28, 40, 12, "September", 1], 55, "#1714 centred room with the right side nearer: 2 * 12 + 1, plus the trail on each half"]
+assert_eq of [_text_centred_room of [28, 40, 12, "Sept", 1], 53, "#1714 centred room measures no trail for text that fits without it"]
+assert_eq of [_text_centred_room of [28, 8, 44, "January", 1], 44, "#1714 centred room with the left side nearer is twice its room"]
+assert_eq of [_text_clipped_display of ["Play\t\t", 76, 2], "Play\t\t", "#2698 the clipped display keeps trailing tabs that fit"]
+assert_eq of [_text_clipped_display of ["Play\t\t\t", 76, 2], "Play", "#2698 the clipped display drops a trailing tab run that does not fit"]
+assert_eq of [_text_clipped_display of ["abcdef", 24, 1], "a...", "#2698 the clipped display ellipsizes text that does not fit"]
+assert_eq of [_text_clipped_display of ["abcd", 12, 1], null, "#2698 the clipped display is null when not even the ellipsis fits"]
+assert_eq of [_text_centre_width of ["Play\t\t", 76, 2], 72, "#2698 the centre width counts trailing tabs the display keeps"]
+assert_eq of [_text_centre_width of ["Play  ", 76, 2], 48, "#2698 the centre width leaves out trailing spaces"]
+assert_eq of [_text_centre_width of ["Play\t\t\t", 76, 2], 48, "#2698 the centre width leaves out a tab run the display drops"]
+assert_eq of [_text_centre_width of ["abcdef", 24, 1], 24, "#2698 the centre width of text that does not fit is its ellipsized string's"]
+assert_eq of [_text_centre_width of ["abcd", 12, 1], 0, "#2698 the centre width of text that draws nothing is 0"]
+assert_eq of [_text_centre_width of ["Play" + nbsp2698, 76, 1], 36, "#2698 under the bitmap font the centre width counts a trailing no-break space"]
+_proportional_metrics is 1
+ideo2698 is (chr of 227) + (chr of 128) + (chr of 128)
+ogham2698 is (chr of 225) + (chr of 154) + (chr of 128)
+assert_eq of [_text_centre_width of ["Play" + nbsp2698 + ideo2698 + "  ", 76, 1], 24, "#2698 under other metrics the centre width leaves out a trailing run of spaces, no-break and ideographic spaces"]
+assert_eq of [_text_centre_width of ["Play" + ogham2698, 76, 1], 42, "#2698 under other metrics the centre width counts U+1680, which draws a mark"]
+assert_eq of [_text_centre_width of ["Play\t" + nbsp2698, 76, 1], 30, "#2698 under other metrics the centre width counts a tab before a trailing no-break space"]
+_proportional_metrics is 0
+
+_gfx_rec is saved_rec_1714
+set_theme of saved_theme_1714
 
 
 # A spy on the clipper proves the hex ASCII column bypasses it.  Keep this at

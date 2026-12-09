@@ -1558,6 +1558,7 @@ current state behind several rows:
 | `dispatch` | int-requiring | - | - | integer table key, already exactness-checked |
 | `divide` | float-producing | - | - | mirrors `/` (Lua §3.4.1: always float) |
 | `dot` | float-producing | - | - | buffer dot product |
+| `eprint` | other | - | - | N6 printing via value_to_string, to stderr (#1636) |
 | `exec_capture` | other | - | magnitude | the timeout is a continuous duration in seconds: a poll interval the C int cannot hold raises (Q7 magnitude); returns exit status ints |
 | `exit` | int-requiring | - | - | exit code: N5, then the C int range (Q1) |
 | `exp` | float-producing | - | - | Lua math.exp |

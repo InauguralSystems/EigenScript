@@ -592,6 +592,23 @@ read_text, read_bytes, and read_bytes_buf use Python-style failure semantics:
 missing, unreadable, and directory paths raise catchable io errors containing
 the path and OS reason. Empty files successfully return empty values.
 
+For a line on stderr use `eprint of x`: the same rendering, newline and `null`
+result as `print`, written and flushed to the stderr the process already has.
+Never write `/dev/stderr` by path: `write_text` truncates what it opens, so it
+empties a log that stdout shares through `> log 2>&1`. A failed `eprint` write
+raises `io`. Like `print`, it is not on the trace tape; replay runs it again.
+The output block shows stdout only.
+
+```eigenscript
+print of "to stdout"
+r is eprint of "to stderr"
+print of (r == null)
+```
+```output
+to stdout
+true
+```
+
 ## Threads: VALUES copy through a channel, HANDLES share
 
 - `spawn of [fn, arg]` / `channel of n` / `send` / `recv` / `thread_join`.
@@ -789,6 +806,7 @@ Each left-hand form below is a parse error or a runtime error. Use the right sid
 - `f"{x:.2f}"` -> no format specs in f-strings; `import format` then
   `format.fmt_num of [x, 2]`
 - `True`, `False`, `None` -> `true`, `false`, `null`
+- `print(x, file=sys.stderr)`, `console.error(x)` -> `eprint of x`
 - `"ab" * 3` -> raises; strings do not repeat with `*`
 - `sorted(xs)` -> `sort of xs` sorts IN PLACE and returns the same list;
   `sort_by of [xs, key_fn]` returns a new list and leaves `xs` alone
@@ -1021,6 +1039,10 @@ exact integers in 0..255; fractions and out-of-range bytes raise `value`.
 `buf_len`, `f64_to_bytes` and `inflate` return integer counts or bytes;
 buffer storage and scalar buffer reads are floats. `buf_get`, `buf_peak`,
 `buf_dot` and the byte/PCM codecs refuse non-finite input cells with `value`.
+
+`buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
+count raises `type_mismatch` in every `EIGS_STRICT` state; see
+[`buf_deinterleave`](BUILTINS.md) (#2467).
 
 Audio playback (`audio_play`, `audio_play_loop`, `audio_stream_push`) refuses
 stored non-finite buffer samples at the scalar boundary in every `EIGS_STRICT` state

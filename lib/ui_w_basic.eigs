@@ -129,12 +129,21 @@ define _render_separator(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, widget.color[0], widget.color[1], widget.color[2]]
 
 define _render_section(widget, ax, ay) as:
-    # Line — label — line
-    lw is text_width of [widget.text, 1]
+    # Line — label — line. The label has the room from ax + 10 to the
+    # widget's edge (_text_edge_room); a label whose ink would cross the
+    # edge ends in an ellipsis (#1714). The second line starts after the
+    # string drawn, and is drawn only where that leaves it some length
+    # inside the widget.
+    local room is _text_edge_room of [ax + 10, null, ax + widget.w, widget.text, 1]
+    local shown is _text_ellipsize of [widget.text, room, 1]
+    local lw is 0
     line_y is ay + 10
     gfx_line of [ax, line_y, ax + 6, line_y, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
-    gfx_text of [ax + 10, ay + 6, widget.text, _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], 1]
-    gfx_line of [ax + 14 + lw, line_y, ax + widget.w, line_y, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
+    if shown != "":
+        lw is text_width of [shown, 1]
+        _draw_text_clipped of [ax + 10, ay + 6, room, shown, _theme.text_dim, 1]
+    if 14 + lw < widget.w:
+        gfx_line of [ax + 14 + lw, line_y, ax + widget.w, line_y, _theme.panel_border[0], _theme.panel_border[1], _theme.panel_border[2]]
 
 define _render_color_dot(widget, ax, ay) as:
     gfx_circle of [ax + floor of (widget.w / 2), ay + floor of (widget.h / 2), floor of (widget.w / 2), widget.color[0], widget.color[1], widget.color[2]]
@@ -142,7 +151,9 @@ define _render_color_dot(widget, ax, ay) as:
 define _render_badge(widget, ax, ay) as:
     c is widget.color
     gfx_rrect of [ax, ay, widget.w, widget.h, floor of (widget.h / 2), c[0], c[1], c[2]]
-    gfx_text of [ax + 6, ay + 3, widget.text, 255, 255, 255, _theme.font_scale]
+    # Text inset 6px each side, as the constructor sized the pill; text
+    # set wider than that later ends in an ellipsis (#1714).
+    _draw_text_clipped of [ax + 6, ay + 3, widget.w - 12, widget.text, [255, 255, 255], _theme.font_scale]
 
 define _render_progress_bar(widget, ax, ay) as:
     gfx_rrect of [ax, ay, widget.w, widget.h, 3, _theme.slider_track[0], _theme.slider_track[1], _theme.slider_track[2]]

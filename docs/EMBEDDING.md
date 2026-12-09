@@ -770,6 +770,26 @@ CLI installs no handler either; it runs under the disposition it inherited.
   `print: stdout write failed: <reason>`. Under the default disposition the
   write delivers SIGPIPE and the process ends, as a C program writing to a
   closed pipe does.
+- **`eprint`** (#1636) flushes stdio's stderr buffer, then writes its line and
+  newline together with `writev` on a duplicate of the stderr descriptor,
+  continuing after a partial write. While another thread has fd 2 muted for a
+  parse (`try_parse`, `sandbox_run`'s source compile, a `--json` parse), the
+  duplicate is of the saved real stderr descriptor instead. The mute's lock is
+  held only while the duplicate is taken, so an `eprint` blocked on a full
+  pipe does not hold up a parse on another thread. A second lock, `eprint`'s
+  own, is held across the whole write, so lines from `eprint` on different
+  threads do not interleave even when one is longer than `PIPE_BUF`, and an
+  `eprint` blocked on a full pipe holds up only other `eprint` calls. One
+  exception: when no descriptor is free for the duplicate (the process is at
+  its open-file limit), `eprint` writes to the target while still holding the
+  mute's lock, so if that write blocks on a full pipe, a parse on any thread
+  waits until it completes. That
+  lock does not cover the runtime's own stderr writes or `print`, so with
+  `2>&1` a `print` line and an `eprint` line from different threads can still
+  interleave past `PIPE_BUF`. Either way, when the host
+  ignores or handles SIGPIPE, a failed write raises an `io` error,
+  `eprint: stderr write failed: <reason>`; under the default disposition the
+  write delivers SIGPIPE.
 - **`exec_capture`** resets SIGPIPE to `SIG_DFL` in the forked child only,
   before `execvp` (`src/builtins_host.c`), so the captured command keeps the
   conventional broken-pipe behavior when the host ignores SIGPIPE. The parent

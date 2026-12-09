@@ -770,6 +770,29 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_eprint",
+    "file": "src/builtins.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Transitive helper consumes whole value/list/tensor/byte or sample data; no fixed tuple maximum. Same shape as print (#1636): the whole argument is rendered.",
+    "public_names": [
+      "eprint"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "be9d841225a9dd74f271e80309ac62343095fa1e34181d3d4e1eb16bc802db67"
+    ],
+    "source_sha256": {
+      "builtin_eprint": [
+        "be9d841225a9dd74f271e80309ac62343095fa1e34181d3d4e1eb16bc802db67"
+      ],
+      "value_to_string": [
+        "541c34dfd1dbe93f2ca39b800321afb116be9c74d7d8e35b297502a157a2e1fd"
+      ]
+    }
+  },
+  {
     "function": "builtin_exec_capture",
     "file": "src/builtins_host.c",
     "category": "variadic",
