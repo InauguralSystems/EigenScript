@@ -194,7 +194,8 @@ fi
 # points at docs/CI.md, the merge queue's only warns, and a local run only
 # prints the line, as does a run with GITHUB_EVENT_NAME set but not
 # GITHUB_ACTIONS; exactly at the budget (2,850 s) it passes. nightly.yml's
-# `--all`, scheduled or dispatched, only prints. The clock edit leaves tools/selftests.sh changed,
+# `--all`, scheduled or dispatched, only prints. Rows of 2,850.4 s print as 2850s and are within: the
+# budget is judged on the whole seconds it prints. The clock edit leaves tools/selftests.sh changed,
 # so `--changed` selects every row: four timed rows sum to 4*STEP.
 # budget_fixture makes the clone, budget_args are the driver's arguments and
 # budget_passed is the passed count its summary must show.
@@ -242,8 +243,9 @@ if budget_case 713 1 'FAIL: job budget: the rows took 2852s; with 750s of overhe
    budget_case 713 0 '::warning::gate self-tests (changed rows): the rows took 2852s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
    budget_case 713 0 'selftests: job budget: rows 2852s + overhead 750s = 3602s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&
    budget_case 713 0 'budget 67% (3600s): OVER' 'FAIL: job budget' GITHUB_EVENT_NAME=pull_request &&
-   budget_case 712.5 0 'rows 2850s + overhead 750s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
-    echo '  PASS: job-budget: a worker'"'"'s run (--changed on Actions) fails over two thirds of the queue limit on a PR or dispatch, warns in the queue, prints locally and without GITHUB_ACTIONS, passes at the budget'
+   budget_case 712.5 0 'rows 2850s + overhead 750s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 712.6 0 'rows 2850s + overhead 750s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
+    echo '  PASS: job-budget: a worker'"'"'s run (--changed on Actions) fails over two thirds of the queue limit on a PR or dispatch, warns in the queue, prints locally and without GITHUB_ACTIONS, passes at the budget, judged on the seconds it prints'
     passed=$((passed + 1))
 else
     echo '  FAIL: job-budget'
@@ -358,8 +360,8 @@ shard_plant_case() {   # shard_plant_case NAME OLD NEW ROW
         failed=$((failed + 1))
     fi
 }
-shard_plant_case shard-plant-dropped "    return SHARDS.get(target, 'rows')" \
-    "    return SHARDS.get(target, 'rows') if target != 'tools/unrelated.sh' else None" \
+shard_plant_case shard-plant-dropped "    return SHARDS.get(target, DEFAULT_SHARD)" \
+    "    return SHARDS.get(target, DEFAULT_SHARD) if target != 'tools/unrelated.sh' else None" \
     '< timeout 5 bash tools/unrelated.sh --selftest'
 shard_plant_case shard-plant-both "if shard_of(r[2]) == shard]" \
     "if shard_of(r[2]) == shard or r[2] == 'tools/phase2_plants.sh']" \
@@ -374,5 +376,29 @@ else
     echo "  FAIL: shard-unknown rc=$rc"; sed 's/^/    /' "$tmp/shard-unknown.log"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 20 declared"
+# A shard renamed in SHARD_NAMES but not in DEFAULT_SHARD would leave every row outside SHARDS in a
+# shard no worker runs, with every worker green. The driver refuses it on every call, --list included.
+# The site is read from the file: the default shard's name is renamed in the SHARD_NAMES line only.
+dir="$tmp/shard-default-renamed"
+plants_fixture "$dir"
+python3 - "$dir/tools/selftests.sh" <<'PY' >"$dir.log" 2>&1 || :
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+d = re.findall(r"^DEFAULT_SHARD = '([\w-]+)'$", s, re.M)
+line = re.findall(r"^SHARD_NAMES = \(.*\)$", s, re.M)
+if len(d) != 1 or len(line) != 1 or line[0].count(f"'{d[0]}'") != 1:
+    sys.exit("plant site moved: DEFAULT_SHARD or SHARD_NAMES")
+open(p, "w").write(s.replace(line[0], line[0].replace(f"'{d[0]}'", f"'{d[0]}-renamed'")))
+PY
+set +e; timeout 20 bash "$dir/tools/selftests.sh" --all --list >>"$dir.log" 2>&1; rc=$?; set -e
+if [ "$rc" -eq 2 ] && grep -Eq "^selftests: INSTRUMENT ERROR: DEFAULT_SHARD '[a-z-]+' is not in SHARD_NAMES" "$dir.log" &&
+   [ "$(grep -c '^timeout ' "$dir.log")" -eq 0 ]; then
+    echo '  PASS: shard-default-renamed: a DEFAULT_SHARD that is not in SHARD_NAMES is an instrument error, even for --list'
+    passed=$((passed + 1))
+else
+    echo "  FAIL: shard-default-renamed rc=$rc"; sed 's/^/    /' "$dir.log"
+    failed=$((failed + 1))
+fi
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 21 declared"
 [ "$failed" -eq 0 ]
