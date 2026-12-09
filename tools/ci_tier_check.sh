@@ -430,8 +430,9 @@ for jid, j in ci.items():
 #     either and does not tokenize, or quotes or escapes an operator character (shlex gives `';'` and
 #     `\;` the operator's token), is refused as unreadable. What is not read, review holds: a name built
 #     from a variable or a substitution, a script file that runs the driver or precheck, a row's own
-#     command run directly, and another step that changes what the run step runs (an edit to the tree,
-#     a BASH_ENV through $GITHUB_ENV or a job- or workflow-level env:). No rule refuses a GITHUB_* name in an env::
+#     command run directly, the run step's environment (a BASH_ENV in the workflow's, the job's or its
+#     container's env:, or written to $GITHUB_ENV, and a $GITHUB_PATH entry: #2770), and another step's
+#     edit to the tree. No rule refuses a GITHUB_* name in an env::
 #     the runner sets GITHUB_ACTIONS=true for every process it starts, the docker client included,
 #     passes it into a container step as a bare `-e KEY`, and rewrites GITHUB_EVENT_NAME from the github
 #     context before each run step (actions/runner 34c96b71: ProcessInvoker.cs:282, StepHost.cs:211-216,

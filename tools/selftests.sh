@@ -30,15 +30,16 @@ TIME_BOUND_REPORT_SHARE = 0.5
 # The job budget (#2580). A CI worker of `gate self-tests (changed rows)` runs its shard's selected
 # rows one after another, so their sum is most of its time, and the merge queue removes a PR whose
 # checks have not all reported within check_response_timeout_minutes (ruleset 17713865: 90
-# minutes). JOB_OVERHEAD_S is the time from a queue run's creation to its self-test verdict, less
-# the rows: 578 s to 715 s over the ten successful merge_group runs from 47896832020 to 48227535442,
-# before the workers were split (jobs API, each run's created_at to the self-test job's completed_at, less its `total`; it holds
-# the isolated http build, about 45 s, which no row's time includes), plus the aggregator's 5 s
-# to 6 s after its workers, rounded up from 721 s. The rows leave a third of the limit spare, and
-# that is a margin, not a guarantee: a PR's rows pass at up to 2,850 s, and the same rows stay
-# inside the queue's limit only on a runner at most (5,400 - 721) / 2,850 = 1.64 times slower,
-# while the plant row alone took 1,285 s to 2,310 s (1.80 times) over nine hosted runs of the same
-# code. docs/CI.md#when-the-job-budget-fails says what to do when it trips, and why the share and
+# minutes). Where those minutes start is not established (docs/CI.md): they are counted here from
+# the queue run's creation. JOB_OVERHEAD_S is the time from a queue run's creation to its self-test
+# verdict, less the rows: 578 s to 715 s over the ten successful merge_group runs from 47896832020 to
+# 48227535442, before the workers were split (jobs API, each run's created_at to the self-test job's
+# completed_at, less its `total`; it holds the isolated http build, about 45 s, which no row's time
+# includes), plus the aggregator's 5 s to 7 s after its workers, rounded up from 722 s. The rows
+# leave a third of the limit spare, and that is a margin, not a guarantee: a PR's rows pass at up to
+# 2,850 s, and the same rows stay inside 5,400 s of the queue run's creation only on a runner at most
+# (5,400 - 722) / 2,850 = 1.64 times slower, while the plant row alone took 1,285 s to 2,310 s (1.80
+# times) over nine hosted runs of the same code. docs/CI.md#when-the-job-budget-fails says what to do when it trips, and why the share and
 # the fail on a pull request stay. Only a worker's run is judged: `--changed`
 # on Actions, which is what both ci.yml workers run (tools/ci_tier_check.sh [selftest-shards] holds
 # their step to it). There a run over the share fails on a pull request or a dispatch, and in the

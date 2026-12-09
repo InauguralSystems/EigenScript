@@ -52,7 +52,7 @@
 # (taskset -c 0,1) of a 4-core 2.1 GHz Xeon cloud container, not on the 2-core
 # 4 GB reference box. That container ran tools/enrolment_check.sh --selftest on
 # the same tree 2.3 to 2.6 times faster than the box, so the box's time is not
-# yet measured. On hosted runners the row took 1,285 s to 2,310 s over nine runs
+# yet measured (#2768). On hosted runners the row took 1,285 s to 2,310 s over nine runs
 # of this code (docs/CI.md, "Gate self-tests on change"). CI runs it in a
 # self-test worker of its own (#2580).
 set -u

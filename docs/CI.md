@@ -911,10 +911,15 @@ missing PyYAML is exit 2, never a pass.
   - a row's own command run directly by another step, such as `bash
     tools/phase2_plants.sh --selftest` in the rows worker: its time is in no
     budget line;
-  - another step of a worker that changes what the run step runs: an edit to
-    the checked-out tree, or a `BASH_ENV` set through `$GITHUB_ENV` or through a
-    job- or workflow-level `env:`. The driver's Python runs isolated
-    (`python3 -I`), so `PYTHONPATH` and user site cannot load code into it.
+  - the environment a worker's run step runs in, tracked by #2770: a
+    `BASH_ENV` (or another shell, loader or path variable) in the workflow's
+    `env:`, in a worker job's `env:`, or in its `container:`'s `env:` or
+    `options:`; one that another step writes to `$GITHUB_ENV`; and a
+    directory written to `$GITHUB_PATH`. A workflow-level `BASH_ENV` is
+    refused today only because it also reaches the tag step `[ci-main]`
+    checks. The driver's Python runs isolated (`python3 -I`), so `PYTHONPATH`
+    and user site cannot load code into the driver itself;
+  - another step's edit to the checked-out tree.
 
   It does not refuse a `GITHUB_*` name in an `env:`: the runner sets
   `GITHUB_ACTIONS=true` for every process it starts and rewrites
@@ -959,8 +964,11 @@ missing PyYAML is exit 2, never a pass.
   - The check refuses what its matrix cannot model:
     - a custom shell or directory (`defaults:`, `shell:`,
       `working-directory:`);
-    - env in any scope that redirects bash or git (`PATH`, `BASH_ENV`, `ENV`,
-      `SHELLOPTS`, `BASHOPTS`, `GITHUB_*`, `GIT_*`, `BASH_FUNC_*`, `LD_*`);
+    - env that reaches that step, from the workflow, its job or the step
+      itself, and redirects bash or git (`PATH`, `BASH_ENV`, `ENV`,
+      `SHELLOPTS`, `BASHOPTS`, `GITHUB_*`, `GIT_*`, `BASH_FUNC_*`, `LD_*`).
+      This holds the tag step alone: another job's `env:`, a self-test
+      worker's included, is not refused (`[selftest-shards]`, #2770);
     - an expression it cannot evaluate;
     - a multi-line `tags<<` output.
 - `[writer-actions]` — a `ci.yml` job that can write uses only the allowlisted
@@ -1076,8 +1084,8 @@ The suite runs each gate's live check; `tools/selftests.sh --changed origin/main
 runs checker self-tests whose scripts, fixtures or helpers changed, including
 uncommitted and untracked files, and `make precheck` includes that selection.
 The workers of the required `gate self-tests (changed rows)` check use the
-PR base SHA or merge-group base SHA, the pushed range on `main`, or
-`origin/main` on a `workflow_dispatch` (which carries no base SHA), while
+pull request's base SHA, the merge group's base SHA, or `origin/main` on a
+`workflow_dispatch` (which carries no base SHA), while
 nightly runs `tools/selftests.sh --all`
 and reports failures through its tracking issue.
 `tools/selftests.txt` owns the trigger globs, bounded commands and existing
@@ -1085,13 +1093,17 @@ result pins; changing it or the driver selects every row.
 
 **Two workers, one required check, and their budget (#2580).** The merge
 queue waits at most 90 minutes for a required check
-(`check_response_timeout_minutes` of ruleset 17713865). This page counts those
-minutes from the queue run's creation, and that is an assumption the queue does
-not hold to exactly: merge_group run 48160140501 was created at 21:00:05Z, its
-self-test verdict came at 22:31:21Z, 91 min 16 s later, and its pull request
-(#2691) still merged, at 22:31:54Z. So the queue's clock starts after the
-run's creation, or is enforced with slack: 5,400 s from creation is the
-deadline this page assumes, not the moment the queue removes a pull request. `gate self-tests
+(`check_response_timeout_minutes` of ruleset 17713865). Where those 90 minutes
+start is not established. They do not run from the queue run's creation, or
+are enforced with slack: merge_group run 48160140501 was created at
+21:00:05Z, its self-test verdict came at 22:31:21Z, 5,476 s later, and its pull
+request (#2691) still merged, at 22:31:54Z. If they start when the required
+check's own job is created, they barely bound the aggregator, which is created
+when its workers finish and runs for seconds. This page counts them from the
+queue run's creation all the same, the earliest start a run's own times show:
+the budget below and the margins in [When the job budget fails](#when-the-job-budget-fails)
+are figures on that assumption, not a measured point at which the queue
+removes a pull request. `gate self-tests
 (changed rows)` is an aggregator. It needs two workers, which run at the same
 time in the dev image, and requires each one's success, and spec Lean's for
 the `ci-step` row; a worker that was skipped, cancelled or failed fails it,
@@ -1112,7 +1124,9 @@ over the ten successful merge_group runs from 47896832020 to 48227535442,
 before the workers were split (jobs API: each run's `created_at` to the
 self-test job's `completed_at`, less its `total` line). That includes the
 isolated http build, about 45 s, which no row's time includes. The aggregator
-adds 5 s to 6 s after its workers, so the basis is 721 s, rounded up to 750 s.
+concluded 5 s to 7 s after the later of its workers in the nine runs of the
+two-worker design (7 s in pull-request run 48333418454), so the basis is
+715 s + 7 s = 722 s, rounded up to 750 s.
 The plants worker builds only when its shard has a row; the rows worker also
 builds when the code changed, for its contributor checks.
 
@@ -1178,11 +1192,12 @@ run still concluded 17 minutes inside the 60.
 
 Three of the dispatches re-ran `9248dba3`, whose dev image was already built:
 their `build dev/ci image` job took 23 s to 32 s, against 2 min 43 s to
-4 min 41 s on the first run of a commit here and 2 min 30 s and 3 min 24 s in
-merge_group runs 48227535442 and 48160140501. Every queue run builds its image,
-so those three are about 2 to 4 minutes shorter than a queue run of the same
-rows would be. The lanes=all dispatch, 48333526240, is the main lane, and built
-its image (4 min 41 s).
+4 min 41 s in the four runs here that started before their commit's image
+existed (48250845769, 48250900017, 48333418454 and 48333526240) and 2 min 30 s
+and 3 min 24 s in merge_group runs 48227535442 and 48160140501. Every queue run
+builds its image, so those three are about 2 to 4 minutes shorter than a queue
+run of the same rows would be. The lanes=all dispatch, 48333526240, is the main
+lane, and built its image (4 min 41 s).
 
 The four dispatches at `9248dba3` ran `lanes=linux` (each scope log reads
 `SELECTED_LANE: linux`; 17 jobs ran and 15 were skipped). The two workers and the aggregator
@@ -1220,11 +1235,12 @@ names the shard, and the job's log gives each row's time.
 
 The budget is a margin for the queue, not a guarantee, in either direction:
 
-- A pull request whose rows pass on its own runner can still be removed from
-  the queue. At the threshold, its rows stay inside 5,400 s only on a queue
-  runner at most (5,400 - 721) / 2,850 = 1.64 times slower than its own
-  (5,400 s from the run's creation, the deadline this page assumes: see "Two
-  workers, one required check, and their budget" above). The
+- A pull request whose rows pass on its own runner can still take its queue
+  run past 5,400 s of that run's creation. At the threshold, its rows stay
+  inside it only on a queue runner at most (5,400 - 722) / 2,850 = 1.64 times
+  slower than its own. Whether the queue would then remove the pull request
+  depends on where its 90-minute clock starts, which is not established (see
+  "Two workers, one required check, and their budget" above). The
   plant row alone took 1,285 s to 2,310 s, 1.80 times, over nine hosted runs
   of the same plant code (1,338.93 s to 2,309.80 s, 1.73 times, over the seven
   of the two-worker design).
@@ -1282,7 +1298,7 @@ own target: every row within 60 minutes of queueing. The pull request is the
 one place where a selection that is too long can be stopped before it takes a
 queue slot; in the queue a fail would remove the pull request, so there the
 budget only warns. And moving the threshold trades one failure for the other.
-Covering the whole 1.80 times spread would need rows under (5,400 - 721) /
+Covering the whole 1.80 times spread would need rows under (5,400 - 722) /
 1.80 = 2,599 s, about 1.1 times above the slowest plant row measured, so a
 slow runner would fail pull requests whose rows are their usual size. A higher
 threshold leaves the queue less than the 1.64 times it has now. A false fail
