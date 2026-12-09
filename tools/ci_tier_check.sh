@@ -46,10 +46,15 @@ def cond(x):
     s = str(x).strip(); m = re.fullmatch(r"\$\{\{(.*)\}\}", s, re.S); return (m.group(1) if m else s).strip()
 def needs(j): n = j.get("needs") or []; return [n] if isinstance(n, str) else list(n)
 def after_failure(j):
-    """The job still runs when a dependency failed or was skipped: its `if:` holds a
-    status function. ci.yml's is `!cancelled()`; [always] rejects `always()` there (#2713)."""
+    """True when the job's `if:`, with its `github.event_name` push comparisons
+    blanked, contains the text `always()` (not as the end of a longer name) or
+    `!cancelled()`, in any letter case and with any whitespace between the
+    tokens. This is a substring test, not a parse: it does not check that the
+    call is evaluated, nor what the rest of the condition does, so it does not
+    show that the job runs after a failed or skipped dependency. [always]
+    rejects `always()` itself (#2713)."""
     c = PUSH_ATOM.sub("_", cond(j.get("if", "")))
-    return "always()" in c or re.search(r"!\s*cancelled\(\s*\)", c) is not None
+    return re.search(r"\balways\s*\(\s*\)|!\s*cancelled\s*\(\s*\)", c, re.I) is not None
 G = r"github\s*(?:\.\s*{0}\b|\[\s*['\"]{0}['\"]\s*\])"
 PR_ATOM = re.compile(G.format("event_name") + r"\s*[=!]=\s*['\"]pull_request['\"]|['\"]pull_request['\"]\s*[=!]=\s*" + G.format("event_name"), re.I)
 PR_BODY = re.compile(G.format("event") + r"\s*(?:\.\s*pull_request\b|\[\s*['\"]pull_request['\"]\s*\])", re.I)
@@ -199,14 +204,84 @@ for jid, j in ci.items():
 # [always]  #2713: `always()` also survives a cancel, so a superseded PR run's
 #   90-minute self-test job kept running and held the concurrency group the new
 #   head's run waited on. ci.yml uses `!cancelled()`, which runs after a failed
-#   dependency and stops on a cancel. A job or step that truly must outlive a
-#   cancel needs an exception here, with its reason; none does today.
+#   dependency and stops on a cancel. Each job and step `if:` in ci.yml that
+#   names a status function is evaluated for a cancelled run with no failure:
+#   always() and cancelled() are true there, failure() and success() false.
+#   The literals true, false, null and strings have their values; contexts,
+#   numbers, comparisons and other functions are unknown, and `!`, `&&` and
+#   `||` combine true, false and unknown the way they combine truthiness. A
+#   condition that is true or unknown fails, so always(), a non-negated
+#   cancelled(), !failure() and !success() each fail, in any letter case (the
+#   runner matches function names case-insensitively, its true/false/null
+#   keywords case-sensitively) and however parenthesised; !cancelled() and
+#   failure() pass. An `if:` with no status function gets GitHub's implicit
+#   `success() && (...)`, which a cancel makes false, so it is not evaluated.
+#   One that names a status function but does not parse here fails. A job or
+#   step that truly must outlive a cancel needs an exception here, with its
+#   reason; none does today.
+ON_CANCEL = {"always": True, "cancelled": True, "failure": False, "success": False}
+EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
+def on_cancel(text):
+    """(whether `text` calls a status function, its truth on a cancelled run with no
+    failure: True, False, or None for unknown). Raises ValueError if it does not parse."""
+    toks, pos, i, calls = [], 0, 0, []
+    while text[pos:].strip():
+        m = EXPR_TOKEN.match(text, pos)
+        if not m: raise ValueError(f"unexpected {text[pos:].strip()[:12]!r}")
+        toks.append(next(g for g in m.groups() if g is not None)); pos = m.end()
+    def peek(): return toks[i] if i < len(toks) else None
+    def take(t=None):
+        nonlocal i
+        if i >= len(toks) or t not in (None, toks[i]): raise ValueError(f"expected {t or 'an operand'} at token {i}")
+        i += 1; return toks[i - 1]
+    def name(t): return t[0].isalpha() or t[0] == "_"
+    def primary():
+        t = take()
+        if t == "(": v = expr(); take(")"); return v
+        if t.startswith("'"): return len(t) > 2         # a non-empty string is truthy
+        if t[0] in "-0123456789": return None
+        if not name(t): raise ValueError(f"unexpected {t!r}")
+        if peek() != "(": return {"true": True, "false": False, "null": False}.get(t)  # keywords are case-sensitive; a context is unknown
+        take("(")
+        if peek() != ")":
+            expr()
+            while peek() == ",": take(","); expr()
+        take(")")
+        if t.lower() not in ON_CANCEL: return None
+        calls.append(t); return ON_CANCEL[t.lower()]
+    def postfix():
+        v = primary()
+        while peek() in (".", "["):
+            if take() == "[": expr(); take("]")
+            elif not (peek() == "*" or (peek() and name(peek()))): raise ValueError(f"bad property at token {i}")
+            else: take()
+            v = None
+        return v
+    def unary():
+        if peek() != "!": return postfix()
+        take(); v = unary(); return None if v is None else not v
+    def level(ops, sub, f):
+        v = sub()
+        while peek() in ops: take(); v = f(v, sub())
+        return v
+    def compare(): return level(("==", "!=", "<", "<=", ">", ">="), unary, lambda a, b: None)
+    def conj(): return level(("&&",), compare, lambda a, b: False if False in (a, b) else None if None in (a, b) else True)
+    def expr(): return level(("||",), conj, lambda a, b: True if True in (a, b) else None if None in (a, b) else False)
+    v = expr()
+    if i != len(toks): raise ValueError(f"unexpected {toks[i]!r} at token {i}")
+    return bool(calls), v
 for jid, j in ci.items():
     conds = [("job", j.get("if", ""))] + [(f"step {i} ({st.get('name', st.get('uses', '?'))})", st.get("if", ""))
                                           for i, st in enumerate(j.get("steps") or []) if isinstance(st, dict)]
     for where, c in conds:
-        if re.search(r"\balways\s*\(", str(c)):
-            V("always", f"ci.yml:{jid} {where}: `if:` uses always(), which survives a cancel (#2713); use `!cancelled()`")
+        if not re.search(r"\b(always|cancelled|failure|success)\s*\(", str(c), re.I): continue
+        try: calls, v = on_cancel(cond(c))
+        except ValueError as e:
+            V("always", f"ci.yml:{jid} {where}: `if:` does not parse ({e}), so it cannot be shown to stop on a cancel"); continue
+        if calls and v is not False:
+            V("always", f"ci.yml:{jid} {where}: `if:` can be true on a cancelled run with no failure (it evaluates to "
+                        f"{'true' if v else 'unknown'}; always(), a non-negated cancelled(), !failure() and !success() are true there, "
+                        f"in any letter case), so it survives a cancel (#2713); use `!cancelled()`")
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
     jc = cond(j.get("if", ""))
@@ -589,25 +664,56 @@ plant_always_selftests() {
     tmp=$(mktemp -d); out="$tmp/out"
     trap 'rm -rf "$tmp"' RETURN
     cp -R "$WF_DIR" "$tmp/workflows"
-    # #2713's incumbent: the self-test job's always(), which a cancel cannot stop.
-    python3 - "$tmp/workflows/ci.yml" <<'PY'
-import sys
+    # #2713: status clauses that hold on a cancelled run with no failure, planted
+    # in one ci.yml: always() at job level (lower and mixed case) and at step
+    # level (upper case), and at step level cancelled(), !failure(),
+    # !(Failure()), !success(), ! ( SUCCESS ( ) ) and !(!cancelled()). Each must
+    # produce its own [always] line, for its job and level. The negative
+    # controls must produce no FAIL line of any kind: !cancelled() spelled
+    # !CANCELLED() (on the tsan aggregator, which must still cover tsan-core),
+    # !(Cancelled()) and ! cancelled ( ), and failure(). The Always() on the
+    # extensions aggregator must likewise still cover its workers.
+    python3 - "$tmp/workflows/ci.yml" "$tmp/want" <<'PY'
+import re, sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-a = s.index("  gate-selftests:\n")
-b = s.index("\n  build-and-test-linux:\n", a)
-job = s[a:b].replace("((!cancelled()) && ", "((always()) && ", 1)
-assert job != s[a:b], "plant site moved"
-open(p, "w", encoding="utf-8").write(s[:a] + job + s[b:])
+SITES = [  # (job, text, planted text, the [always] line it must produce or None)
+    ("gate-selftests", "((!cancelled()) && ", "((always()) && ", "job"),
+    ("gate-selftests", "if: (!cancelled()) && (steps.build", "if: ALWAYS() && (steps.build", "step"),
+    ("extensions", "((!cancelled()) && ", "((Always()) && ", "job"),
+    ("build-and-test-linux", "if: (!cancelled())\n", "if: (!failure())\n", "step"),
+    ("jit-differential", "if: (!cancelled())\n", "if: (!(Failure()))\n", "step"),
+    ("replay-differential", "if: (!cancelled())\n", "if: (! ( SUCCESS ( ) ))\n", "step"),
+    ("freestanding", "if: (!cancelled()) && needs", "if: (Cancelled()) && needs", "step"),
+    ("extensions-zlib", "if: (!cancelled()) && needs", "if: (!success()) && needs", "step"),
+    ("install-smoke", "if: (!cancelled()) && needs", "if: (!(!cancelled())) && needs", "step"),
+    ("tsan", "((!cancelled()) && ", "((!CANCELLED()) && ", None),
+    ("database-worker", "if: (!cancelled()) && needs", "if: (!(Cancelled())) && needs", None),
+    ("build-and-test-macos-worker", "if: (!cancelled()) && needs", "if: (! cancelled ( )) && needs", None),
+    ("tsan-core", "if: (!cancelled()) && needs", "if: (failure()) && needs", None),
+]
+want = []
+for job, old, planted, line in SITES:
+    a = s.index(f"\n  {job}:\n") + 1
+    m = re.compile(r"\n  [A-Za-z0-9_-]+:\n").search(s, a)
+    b = m.start() + 1 if m else len(s)
+    assert s.count(old, a, b) == 1, f"plant site moved: {job} {old!r}"
+    s = s[:a] + s[a:b].replace(old, planted, 1) + s[b:]
+    if line: want.append(f"{job} {line}")
+open(p, "w", encoding="utf-8").write(s)
+open(sys.argv[2], "w", encoding="utf-8").write("".join(w + "\n" for w in sorted(want)))
 PY
     rc=0
     CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
-    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[always\] ci.yml:gate-selftests job' "$out"; then
+    sed -nE 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step)[ :].*`if:` can be true on a cancelled run.*/\1 \2/p' "$out" \
+        | LC_ALL=C sort > "$tmp/got"
+    if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" \
+        || [ "$(grep -c '^FAIL ' "$out")" -ne "$(wc -l < "$tmp/want")" ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — a job-level always() was not rejected as always"
+        echo "ci-tier: SELFTEST FAIL — the 9 planted status clauses were not each rejected as always, or a negative control failed"
         return 1
     fi
-    echo "ci-tier: SELFTEST OK — planted job-level always() on the self-test job is rejected"
+    echo "ci-tier: SELFTEST OK — 9 planted clauses that survive a cancel (always() at job and step level in three letter cases, cancelled(), !failure(), !(Failure()), !success(), ! ( SUCCESS ( ) ), !(!cancelled())) are each rejected as always; !CANCELLED(), !(Cancelled()), ! cancelled ( ) and failure() fail nothing"
 }
 plant_pull_proof() {
     local tmp out rc

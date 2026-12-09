@@ -58,10 +58,12 @@ env:
 # third replaces the waiting one before it starts any job. Nothing else stops
 # a running dispatch either, a later push to its branch included: cancel it
 # with `gh run cancel <run-id>`.
-# Status conditions here are `!cancelled()`, never `always()` (#2713): an
-# aggregator or a report step still runs after a failed dependency, and a
-# cancel stops it. `always()` kept a superseded PR run's 90-minute self-test
-# job alive, holding this group so the new head's run waited behind it.
+# Status conditions here are `!cancelled()` (#2713): an aggregator or a report
+# step still runs after a failed dependency, and a cancel stops it. Never one
+# that can hold on a cancelled run, such as `always()` or `!failure()`
+# (tools/ci_tier_check.sh, [always]): `always()` kept a superseded PR run's
+# 90-minute self-test job alive, holding this group so the new head's run
+# waited behind it.
 concurrency:
   group: ci-${{ github.event_name == 'push' && format('main-push-{0}', github.sha) || github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -703,17 +705,20 @@ jobs:
       - if: github.event_name == 'pull_request' && needs.scope.outputs.code == 'true'
         name: embed smoke (release, PR-time; #1935)
         run: make embed-smoke
-      # The dev image provides these (.devcontainer/Dockerfile); nothing is
-      # fetched here (#2341). A missing one is the image's fault, named loudly.
+      # The dev image provides these; nothing is fetched here (#2341). A missing
+      # one is the image's fault, named loudly with the file that installs it.
       - if: steps.select.outputs.n != '0'
         name: Self-test prerequisites (PyYAML and Cachegrind)
         run: |
           missing=
-          python3 -c 'import yaml; print("yaml", yaml.__version__)' || missing="$missing python3-yaml"
-          command -v valgrind >/dev/null && valgrind --version || missing="$missing valgrind"
-          [ -x /usr/bin/time ] || missing="$missing time"
+          python3 -c 'import yaml; print("yaml", yaml.__version__)' \
+            || missing="$missing python3-yaml (apt list in .devcontainer/Dockerfile);"
+          command -v valgrind >/dev/null && valgrind --version \
+            || missing="$missing valgrind (apt list in .devcontainer/Dockerfile);"
+          [ -x /usr/bin/time ] \
+            || missing="$missing time (tools/install_release_test_dependencies.sh, which .devcontainer/Dockerfile runs);"
           if [ -n "$missing" ]; then
-            echo "::error::the dev image lacks:$missing; install it in .devcontainer/Dockerfile, not at job start"
+            echo "::error::the dev image lacks:$missing install each where named, not at job start"
             exit 1
           fi
       # Platform tiers (#1264): every name in .github/required-checks.txt is

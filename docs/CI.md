@@ -299,8 +299,9 @@ dispatch API and the workflow validates the value again before doing work.
     ref waits, and a third replaces the waiting one before it starts any job.
   - A later push to the branch does not stop a dispatch either. To drop an
     outdated one, run `gh run cancel <run-id>` and dispatch again. The cancel
-    stops every job: status conditions in `ci.yml` are `!cancelled()`, never
-    `always()` (#2713), so no job outlives the cancel.
+    stops every job: no `if:` in `ci.yml` can be true on a cancelled run with
+    no failure (`[always]`, below, checks it; #2713), so no job outlives the
+    cancel.
 - **Where the results show.** In the dispatch run itself: `gh run view
   <run-id>`, or `gh run list --commit <sha>`. GitHub's status rollup for a
   commit, which pull requests and the queue read, leaves out `workflow_dispatch`
@@ -406,14 +407,18 @@ The scanned inventory must cover the recorded inventory floor, and every
 consumer needs a command. The commands returned by `plan` are compared
 byte for byte with the pre-change oracle when this gate changes.
 
-EigenLua is a public inventory member like the others (#2602). Before a
-release wave, place a checkout at `$CA_ECO/EigenLua` (for example, with
-`gh repo clone InauguralSystems/EigenLua "$CA_ECO/EigenLua"`) and include its
-selected commit in `CA_SOURCE_REFS` as described below. Nothing is skipped: a
-missing EigenLua checkout is an inventory gap and makes both `plan` and `run`
-fail. As for any consumer, a `runCmd` extracted from its CI workflow is its
-command. The declared command, which runs both `bash tests/run.sh` and
-`bash tools/grade.sh`, applies only when none is extracted.
+Every inventory member needs a checkout at `$CA_ECO/<name>` before a release
+wave (for example, `gh repo clone InauguralSystems/EigenLua
+"$CA_ECO/EigenLua"`), and its selected commit in `CA_SOURCE_REFS` as described
+below. EigenLua is public (#2602). DeslanStudio is private: a clone needs
+credentials that can read it, and without them GitHub answers `Repository not
+found` and no checkout is made. Nothing is skipped: a missing checkout of any
+inventory member is an inventory gap (`declared consumer absent`) and makes
+both `plan` and `run` fail. As for any consumer, a `runCmd` extracted from its
+CI workflow is its command; EigenLua's CI has one. EigenLua's declared
+command, `bash tests/run.sh`, applies only to a checkout whose CI yields none;
+that script runs the grader itself (`tools/grade.sh --candidate bin/eigenlua
+--tier all --ledger`).
 
 Before `plan` or `run`, real consumer checkouts require an explicit local
 source-selection manifest. Set `CA_SOURCE_REFS` to a file containing one
@@ -866,14 +871,25 @@ self-tests` job. A missing PyYAML is exit 2, never a pass.
 - `[uncovered]` — a `ci.yml` job is neither required nor the worker of exactly
   one required `if: (!cancelled())` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
-- `[always]` — a job or step `if:` in `ci.yml` uses `always()` (#2713).
-  `!cancelled()` still runs after a failed or skipped dependency, which is
-  what an aggregator or a report step needs, and it stops on a cancel.
+- `[always]` — a job or step `if:` in `ci.yml` can be true on a cancelled run
+  with no failure (#2713). The checker evaluates each `if:` that names a
+  status function with `always()` and `cancelled()` true, `failure()` and
+  `success()` false, and contexts and comparisons unknown; true or unknown is
+  red. So `always()`, a non-negated `cancelled()`, `!failure()` and
+  `!success()` are red in any letter case and however parenthesised (GitHub
+  matches status-function names case-insensitively), and an `if:` that names a
+  status function but does not parse is red; `!cancelled()` and `failure()`
+  pass. `!cancelled()` still runs after a failed or skipped dependency, which
+  is what an aggregator or a report step needs, and it stops on a cancel.
   `always()` survives the cancel too: a superseded PR run's 90-minute
   self-test job kept running and held the concurrency group the new head's run
   waited on. A job that must outlive a cancel needs an exception in the
-  checker, with its reason. The check's own run plants an `always()` on the
-  self-test job and requires it red.
+  checker, with its reason. Only `ci.yml` is checked; `nightly.yml`'s report
+  job and one `observer-reveal.yml` upload step keep `always()`, each with its
+  reason beside it. The check's own run plants nine clauses that survive a
+  cancel, at job and step level and in several letter cases, and requires one
+  `[always]` line for each; it also plants `!CANCELLED()`, `!(Cancelled())`,
+  `! cancelled ( )` and `failure()` and requires no failure from them.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
   matrix and requires that it never emits `ci-main`. It then requires the sole
