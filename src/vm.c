@@ -5194,7 +5194,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     slot_decref(tgt_s);
                     vm_push_slot(r);
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
                                            "list length", target->data.list.count);
                     slot_decref(tgt_s);
@@ -5208,7 +5208,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     slot_decref(tgt_s);
                     vm_push_slot(slot_from_f64(v));
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
                                            "length", target->data.buffer.count);
                     slot_decref(tgt_s);
@@ -5237,7 +5237,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
                     buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
                                            "length", target->data.buffer.count);
                 }
@@ -5251,7 +5251,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 if (_ok && vm_index_resolve(&i, target->data.list.count)) {
                     list_set_f64(target, i, SLOT_F64_RAW(val_s));
                 } else {
-                    if (!_ok) raise_index_not_int(current_line, SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
                     else raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
                                            "list length", target->data.list.count);
                 }
@@ -5266,7 +5266,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         if (target->type == VAL_LIST && val_is_number(idx)) {
             int i;
             if (!vm_subscript_index_is_int(idx, &i)) {
-                raise_index_not_int(current_line, VAL_F64_RAW(idx));
+                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
             } else if (vm_index_resolve(&i, target->data.list.count)) {
                 val_incref(val);
                 list_set_slot_owned(target, i, slot_from_heap(val));
@@ -5277,7 +5277,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
             int i;
             if (!vm_subscript_index_is_int(idx, &i)) {
-                raise_index_not_int(current_line, VAL_F64_RAW(idx));
+                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
             } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
                 raise_index_range(current_line, "buffer index", eigs_number_arg(idx, __func__),
                                   "length", target->data.buffer.count);

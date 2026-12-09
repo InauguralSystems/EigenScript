@@ -30,7 +30,7 @@ files=65 tokens=124 role_rules=8 derived_accessors=24 wrappers=8
 # Retired (required absent): num_guard_named -- R2.2: clamp retired; named result checks never substitute a value
 ## Per category
 (a) type tests                           487   CASE=61 DATA=4 TEST=419 YIELD=3
-(b) payload reads                        628   RAW=128 READ=500
+(b) payload reads                        628   RAW=126 READ=502
 (c) producers                            526   GUARD=91 PARSE=2 PRODUCE=416 TAGSET=6 WRITE=11
 (d) JIT emitters and guards              144   EMIT=93 PRODUCE=18 RAW=28 TAGSET=2 TEST=2 WRITE=1
 (e) number formatting                     31   CASE=2 FORMAT=12 PARSE=1 RAW=8 READ=3 TEST=5
@@ -48,18 +48,18 @@ VAL_FLOAT                  152
 VAL_INT                    148
 SLOT_F64_RAW                74
 slot_from_f64               69
-VAL_F64_RAW                 59
 eigs_math_result            58
+VAL_F64_RAW                 57
 number                      57
 eigs_value_as_num           56
 AST_NUM                     51
 eigs_list_float             46
 VAL_I64_RAW                 45
 slot_is_f64                 41
+eigs_float_arg              36
 eigs_int_arg                36
 eigs_int_arg_range          36
 slot_from_int               35
-eigs_float_arg              34
 eigs_math_result_named      33
 slot_is_smi                 30
 buffer_read_f64             27
@@ -2859,10 +2859,10 @@ vm.c:5252 vm_run_ex/CASE(INDEX_SET) list_set_f64 PRODUCE c
 vm.c:5254 vm_run_ex/CASE(INDEX_SET) SLOT_F64_RAW RAW b
 vm.c:5255 vm_run_ex/CASE(INDEX_SET) eigs_slot_number READ b
 vm.c:5266 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
-vm.c:5269 vm_run_ex/CASE(INDEX_SET) VAL_F64_RAW RAW b
+vm.c:5269 vm_run_ex/CASE(INDEX_SET) eigs_float_arg READ b
 vm.c:5274 vm_run_ex/CASE(INDEX_SET) eigs_number_arg READ b
 vm.c:5277 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
-vm.c:5280 vm_run_ex/CASE(INDEX_SET) VAL_F64_RAW RAW b
+vm.c:5280 vm_run_ex/CASE(INDEX_SET) eigs_float_arg READ b
 vm.c:5282 vm_run_ex/CASE(INDEX_SET) eigs_number_arg READ b
 vm.c:5284 vm_run_ex/CASE(INDEX_SET) val_is_number TEST a
 vm.c:5345 vm_run_ex/CASE(DOT_SET) slot_is_f64 TEST a
