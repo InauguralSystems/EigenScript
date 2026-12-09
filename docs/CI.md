@@ -1271,8 +1271,10 @@ What to do:
    - in `.github/workflows/ci.yml`, copy the `gate-selftests-plants` job, from
      its key up to the next job's comment or key, to a place between two jobs
      (after one job's last line, before the next job's comment or key), with
-     JOB as its key, a `name:` of its own, and NAME for `plants` in both
-     `--shard` arguments, the `select` step's and the run step's;
+     JOB as its key, a `name:` of its own, NAME for `plants` in both
+     `--shard` arguments, the `select` step's and the run step's, and its
+     comment on the plant row (`# The plant row (tools/phase2_plants.sh)
+     only: …`) reworded for the moved row;
    - in the same file, add JOB to the `needs:` of `gate-selftests`, and to its
      `Require self-test worker success` step an `env:` line `VAR: ${{
      needs.JOB.result }}` and a `run:` line `test "$VAR" = success || { echo
