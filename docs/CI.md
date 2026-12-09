@@ -1060,19 +1060,24 @@ with an `::error::` naming the worker and its result.
 
 Each worker selects its own shard (`tools/selftests.sh --changed BASE --shard
 plants` or `--shard rows`), runs it only if it has a row, and prints its own
-`job budget:` line before its summary: its rows' time plus 600 s of fixed
-overhead, as a share of the 90-minute limit. The overhead is rounded up from
-#2559's queue run (45847499574): by the jobs API the job started 5 min 29 s
-after the run was created, and its steps other than the rows took 105 s. The
-plants worker builds only when its shard has a row; the rows worker also
+`job budget:` line before its summary: its rows' time plus 750 s of fixed
+overhead, as a share of the 90-minute limit. The overhead is the time from a
+queue run's creation to its self-test verdict, less the rows: 578 s to 715 s
+over the ten successful merge_group runs from 47896832020 to 48227535442,
+before the workers were split (jobs API: each run's `created_at` to the
+self-test job's `completed_at`, less its `total` line). That includes the
+isolated http build, about 45 s, which no row's time includes. The aggregator
+adds 5 s to 6 s after its workers, so the basis is 721 s, rounded up to 750 s.
+The plants worker builds only when its shard has a row; the rows worker also
 builds when the code changed, for its contributor checks.
 
 Only a worker's run is judged: `--changed` on Actions, which is the step
 `[selftest-shards]` pins in both workers.
 
 - On a pull request or a dispatch, a worker whose total passes two thirds of
-  the limit (3,600 s) fails, so a pull request that would make the queue's run
-  too long is stopped before it is queued.
+  the limit (3,600 s; its rows pass 2,850 s) fails, and its `FAIL: job budget`
+  line points at [When the job budget fails](#when-the-job-budget-fails). That
+  is a margin for the queue, not a guarantee, as that section says.
 - In the merge queue it only warns, so the queue never ejects a pull request
   over its own budget.
 - Every other run only prints the line: `make precheck`, and the nightly
@@ -1080,40 +1085,57 @@ Only a worker's run is judged: `--changed` on Actions, which is the step
 
 `tools/ci_tier_check.sh` checks the wiring (`[selftest-shards]`, above): each
 shard is run by exactly one `ci.yml` job, from one exact step with nothing
-appended, and the aggregator needs that job and tests its result, by name.
-`tools/selftests_selection_selftest.sh`
-checks that the two shards' listings partition the unsharded listing, in a
-fixture and in this tree, and that a planted driver which drops a row from
-both shards, or runs one in both, turns that check red.
+appended, after that job's `select` step, and the aggregator needs that job,
+tests its result by name, and has an `if:` that reads no worker's result.
+`tools/selftests_selection_selftest.sh` checks that the shards' listings
+partition the unsharded listing, in a fixture and in this tree, and that a
+planted driver which drops a row from every shard, or runs one in two, turns
+that check red. Both read the shard list from `tools/selftests.sh`.
 
 Why two workers: with every row selected, the plant row was half of the one
 job. The same head (PR #2712 at `393cab4`) ran every row twice. The rows
 summed to 2,668 s on a dispatch, which concluded 54 minutes after queueing,
 and to 3,818 s on the pull request's runner, 70 minutes, which failed its own
-budget check: every row there was about 1.43 times slower. The plant row was
-1,285 s and 1,886 s of those. On the slower runner the two workers' expected
-worst case is the longer shard plus the overhead, max(1,886 s, 1,932 s) +
-600 s = 2,532 s, about 42 minutes of the 90. The plant row itself builds the
-pristine tree once and seeds every plant from a copy, so a plant recompiles
-only what its edit touches (#2378).
+budget check. The summed rows were 1.43 times longer on the pull request's
+runner, but not every row was slower: over the 30 rows above 5 s the ratio ran
+from 0.57 (`tests/test_eprint_1636.py`, faster there) to 1.69, with a median
+of 1.38, and about 1.0 for `tools/jit_diff.sh`, `tests/test_gfx_signal_cleanup.py`
+and `tests/test_http_slowloris.sh`. The plant row was 1,285 s and 1,886 s of
+those (1.47 times). On the slower runner the two workers' expected worst case
+is the longer shard plus the overhead, max(1,886 s, 1,932 s) + 750 s =
+2,682 s, about 45 minutes of the 90. The plant row itself builds the pristine
+tree once and seeds every plant from a copy, so a plant recompiles only what
+its edit touches (#2378).
 
 **Measured share (#2580 item 1).** Five runs of this design at `9248dba3`, each
 with every row selected (the PR changes the driver). Minutes run from the run's
 creation to the aggregator's conclusion. Each worker's share is its `job budget:`
-line: its rows plus the 600 s overhead, as a share of the queue's 5,400 s.
+line as it then read: its rows plus the 600 s overhead then declared, as a
+share of the queue's 5,400 s.
 
 | run | event | queued to verdict | plants worker | rows worker |
 |---|---|---|---|---|
 | 48250845769 | pull_request | 42 min 44 s | 2,310 s, 54% | 1,919 s, 47% |
-| 48250900017 | workflow_dispatch | 33 min 42 s | 1,488 s, 39% | 1,695 s, 42% |
-| 48262420491 | workflow_dispatch | 35 min 21 s | 1,983 s, 48% | 1,922 s, 47% |
-| 48270967356 | workflow_dispatch | 32 min 26 s | 1,834 s, 45% | 1,290 s, 35% |
-| 48279107786 | workflow_dispatch | 26 min 13 s | 1,371 s, 37% | 1,420 s, 37% |
+| 48250900017 | workflow_dispatch (lanes=linux) | 33 min 42 s | 1,488 s, 39% | 1,695 s, 42% |
+| 48262420491 | workflow_dispatch (lanes=linux) | 35 min 21 s | 1,983 s, 48% | 1,922 s, 47% |
+| 48270967356 | workflow_dispatch (lanes=linux) | 32 min 26 s | 1,834 s, 45% | 1,290 s, 35% |
+| 48279107786 | workflow_dispatch (lanes=linux) | 26 min 13 s | 1,371 s, 37% | 1,420 s, 37% |
 
 All five concluded within the 60 minutes item 1 asks for, and no worker passed
 two thirds of the limit. The pull request's run was the slowest: its plants
 worker took 2,310 s, more than the 1,886 s the estimate above assumed, and the
 run still concluded 17 minutes inside the 60.
+
+The four dispatches ran `lanes=linux` (each scope log reads `SELECTED_LANE:
+linux`; 17 jobs ran and 15 were skipped). The two workers and the aggregator
+are the same jobs under `linux` and `all`: the only lane condition on them is
+their job-level `if:`, which admits both, their `needs:` and runners are the
+same, and none of their steps depends on the lane. What `linux` skips (ASan,
+TSan, macOS, the database, the release dry run and the extensions) is not on
+the aggregator's path. No merge_group run of this design has been measured
+yet. Two later runs of the same plant code at `7aef7c8e` gave the plant row
+1,338.93 s (pull request, job 148242511687) and 1,956.42 s (dispatch, job
+148242737710).
 
 The formatter suite uses `eigenscript --dump-tokens FILE` as its safe-mode
 oracle.  The command performs no execution and writes one tab-separated row
@@ -1130,6 +1152,63 @@ The slower incumbent formatter comparison is a changed-gate self-test rather
 than part of timed suite section `[80]`.  Its incumbent is always
 `git merge-base HEAD origin/main`; consequently it requires repository history
 and fails with a fetch-history instruction when that commit is unavailable.
+
+### When the job budget fails
+
+A worker's `FAIL: job budget` line on a pull request or a dispatch means that
+its shard's rows took more than 2,850 s: with the 750 s of overhead the job
+would pass two thirds of the merge queue's 90-minute limit (#2580). The line
+names the shard, and the job's log gives each row's time.
+
+The budget is a margin for the queue, not a guarantee, in either direction:
+
+- A pull request whose rows pass on its own runner can still be removed from
+  the queue. At the threshold, its rows stay inside 5,400 s only on a queue
+  runner at most (5,400 - 721) / 2,850 = 1.64 times slower than its own. The
+  plant row alone took 1,285 s to 2,310 s, 1.80 times, over nine hosted runs
+  of the same plant code (1,338.93 s to 2,309.80 s, 1.73 times, over the seven
+  of the two-worker design).
+- A pull request whose rows are their usual size can fail on a slow runner:
+  the slowest plant row measured, 2,310 s, is 1.23 times below the threshold.
+
+What to do:
+
+1. Compare each row's time in the failed job with the same row in a recent
+   run (the plant row: 1,285 s to 2,310 s, above). If the rows are their
+   usual size and the runner was slow, rerun the failed jobs (`gh run rerun
+   RUN_ID --failed`, or "Re-run failed jobs"): that reruns the worker, on
+   another runner, and then the aggregator.
+2. If the rows themselves grew past the budget (a new row, or a row that got
+   slower), make the row faster, or give it a shard of its own:
+   - in `tools/selftests.sh`, map the row's script to a new name in `SHARDS`
+     and add that name to `SHARD_NAMES`;
+   - in `.github/workflows/ci.yml`, copy the `gate-selftests-plants` job under
+     a new id and `name:`, with the new name in both `--shard` arguments, the
+     `select` step's and the run step's;
+   - in the same file, add the new job to the `needs:` of `gate-selftests`,
+     and to its `Require self-test worker success` step an `env:` line
+     `NAME_RESULT: ${{ needs.<job>.result }}` and a `run:` line `test
+     "$NAME_RESULT" = success || { echo "::error::<name>: result
+     $NAME_RESULT, not success"; exit 1; }`.
+
+   `tools/ci_tier_check.sh` and `tools/selftests_selection_selftest.sh` read
+   the shards from `tools/selftests.sh` and need no edit; the first fails
+   until the worker and the aggregator's lines exist. As for any job, the
+   worker also gets its row in `docs/INSTRUMENTS.md`.
+
+The 3,600 s threshold and the fail on a pull request stay. 3,600 s is #2580's
+own target: every row within 60 minutes of queueing. The pull request is the
+one place where a selection that is too long can be stopped before it takes a
+queue slot; in the queue a fail would remove the pull request, so there the
+budget only warns. And moving the threshold trades one failure for the other.
+Covering the whole 1.80 times spread would need rows under (5,400 - 721) /
+1.80 = 2,599 s, about 1.1 times above the slowest plant row measured, so a
+slow runner would fail pull requests whose rows are their usual size. A higher
+threshold leaves the queue less than the 1.64 times it has now. A false fail
+costs one worker's rerun; a removal from the queue costs that pull request its
+place, and the merge groups queued behind it their runs. No merge_group run of
+the two-worker design has been measured yet; when one is, compare its time
+outside the rows with the 750 s above.
 
 ## Re-pinning a reviewed exempt builtin (#1877)
 

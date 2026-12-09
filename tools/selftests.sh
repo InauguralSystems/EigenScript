@@ -28,11 +28,16 @@ TIME_BOUND_REPORT_SHARE = 0.5
 # The job budget (#2580). A CI worker of `gate self-tests (changed rows)` runs its shard's selected
 # rows one after another, so their sum is most of its time, and the merge queue removes a PR whose
 # checks have not all reported within check_response_timeout_minutes (ruleset 17713865: 90
-# minutes). JOB_OVERHEAD_S is a job's time outside the rows, rounded up from #2559's queue run
-# (45847499574, jobs API): the job started 5 min 29 s after the run was created, and its steps
-# other than the rows took 105 s. The rows must leave a third of the limit spare: one queue runner
-# measured 18% slower than the PR run of the same rows, and one PR runner 43% slower than a
-# dispatch of the same head (48219564281 vs 48219568314). Only a worker's run is judged: `--changed`
+# minutes). JOB_OVERHEAD_S is the time from a queue run's creation to its self-test verdict, less
+# the rows: 578 s to 715 s over the ten successful merge_group runs from 47896832020 to 48227535442,
+# before the workers were split (jobs API, each run's created_at to the self-test job's completed_at, less its `total`; it holds
+# the isolated http build, about 45 s, which no row's time includes), plus the aggregator's 5 s
+# to 6 s after its workers, rounded up from 721 s. The rows leave a third of the limit spare, and
+# that is a margin, not a guarantee: a PR's rows pass at up to 2,850 s, and the same rows stay
+# inside the queue's limit only on a runner at most (5,400 - 721) / 2,850 = 1.64 times slower,
+# while the plant row alone took 1,285 s to 2,310 s (1.80 times) over nine hosted runs of the same
+# code. docs/CI.md#when-the-job-budget-fails says what to do when it trips, and why the share and
+# the fail on a pull request stay. Only a worker's run is judged: `--changed`
 # on Actions, which is what both ci.yml workers run (tools/ci_tier_check.sh [selftest-shards] holds
 # their step to it). There a run over the share fails on a pull request or a dispatch, and in the
 # merge queue only names the job, which a fail there would remove. Every other run prints the line:
@@ -40,14 +45,15 @@ TIME_BOUND_REPORT_SHARE = 0.5
 # wait on. The mode decides, not GITHUB_WORKFLOW_REF: ci_tier_check pins the workers' mode in the
 # tree, while the ref's value exists only on a hosted runner, so no local case could check it.
 QUEUE_LIMIT_S = 90 * 60
-JOB_OVERHEAD_S = 600
+JOB_OVERHEAD_S = 750
 JOB_BUDGET_SHARE = 2 / 3
 # The shards (#2580). CI runs the selected rows in two workers at once, so the required check waits
 # for the longer shard, not the sum: the plant row alone was about half of every all-rows run (1,886
 # of 3,818 s in PR run 48219564281). A row's shard is SHARDS[its script], else 'rows', so each row
 # is in exactly one shard. An entry whose script is not in the tree does nothing (the fixture trees
-# of selftests_selection_selftest.sh), as for BODIES. tools/ci_tier_check.sh [selftest-shards] checks
-# that ci.yml runs each shard in exactly one worker whose success gate-selftests requires;
+# of selftests_selection_selftest.sh), as for BODIES. Both checks read SHARD_NAMES from here, so a new
+# shard needs no edit in either: tools/ci_tier_check.sh [selftest-shards] checks that ci.yml runs each
+# shard in exactly one worker whose success gate-selftests requires, and
 # selftests_selection_selftest.sh checks that the shards' listings partition the unsharded one, here
 # and in planted copies.
 SHARDS = {'tools/phase2_plants.sh': 'plants'}
@@ -100,7 +106,8 @@ def main():
         args.remove('--list')
         args = args or ['--all']
     if args not in (['--all'],) and not (len(args) == 2 and args[0] == '--changed'):
-        error('usage: tools/selftests.sh --all | --changed <base-ref> | --list [--shard ' + '|'.join(SHARD_NAMES) + ']')
+        error('usage: tools/selftests.sh --all | --changed <base-ref> | --list [--all | --changed <base-ref>], '
+              'each with an optional --shard ' + '|'.join(SHARD_NAMES))
     pending_merge = args[0] == '--changed' and git_ref_exists('MERGE_HEAD')
     if pending_merge:
         unresolved = set(git('diff', '--diff-filter=U', '--no-renames', '--name-only', '-z')) - {''}
@@ -320,7 +327,8 @@ def main():
     elif job > budget and event in ('pull_request', 'workflow_dispatch'):
         over_budget = True
         print(f'FAIL: job budget{label}: the rows took {total:.0f}s; with {JOB_OVERHEAD_S}s of overhead the job '
-              f'passes {JOB_BUDGET_SHARE:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit (#2580)', flush=True)
+              f'passes {JOB_BUDGET_SHARE:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit (#2580); what to do: '
+              'docs/CI.md#when-the-job-budget-fails', flush=True)
     print(f'selftests: {len(selected)-failed} passed, {failed} failed; total {total:.2f}s', flush=True)
     print(f'selftests: time-bound report (>{TIME_BOUND_REPORT_SHARE:.0%} of bound; advisory only): '
           f'{len(near_bound)} passing rows', flush=True)

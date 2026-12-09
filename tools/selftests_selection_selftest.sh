@@ -188,12 +188,13 @@ else
     failed=$((failed + 1))
 fi
 # The job budget (#2580). A supplied clock again: every row takes STEP
-# seconds. Only a CI worker's run is judged, `--changed` on Actions: over the
-# budget (3,100 s of rows plus 600 s of overhead, past two thirds of 5,400 s)
-# a pull request's or a dispatch's run fails and names the job budget, the
-# merge queue's only warns, and a local run only prints the line; exactly at
-# the budget (3,000 s) it passes. nightly.yml's `--all`, scheduled or
-# dispatched, only prints. The clock edit leaves tools/selftests.sh changed,
+# seconds. Only a CI worker's run is judged, `--changed` on Actions: just over
+# the budget (2,852 s of rows plus 750 s of overhead, past two thirds of
+# 5,400 s) a pull request's or a dispatch's run fails, names the job budget and
+# points at docs/CI.md, the merge queue's only warns, and a local run only
+# prints the line, as does a run with GITHUB_EVENT_NAME set but not
+# GITHUB_ACTIONS; exactly at the budget (2,850 s) it passes. nightly.yml's
+# `--all`, scheduled or dispatched, only prints. The clock edit leaves tools/selftests.sh changed,
 # so `--changed` selects every row: four timed rows sum to 4*STEP.
 # budget_fixture makes the clone, budget_args are the driver's arguments and
 # budget_passed is the passed count its summary must show.
@@ -236,12 +237,13 @@ PY
     sed 's/^/      /' "$dir/actual.out"
     return 1
 }
-if budget_case 775 1 'FAIL: job budget: the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
-   budget_case 775 1 'FAIL: job budget: the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
-   budget_case 775 0 '::warning::gate self-tests (changed rows): the rows took 3100s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
-   budget_case 775 0 'selftests: job budget: rows 3100s + overhead 600s = 3700s, 69% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&
-   budget_case 750 0 'rows 3000s + overhead 600s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
-    echo '  PASS: job-budget: a worker'"'"'s run (--changed on Actions) fails over two thirds of the queue limit on a PR or dispatch, warns in the queue, prints locally, passes at the budget'
+if budget_case 713 1 'FAIL: job budget: the rows took 2852s; with 750s of overhead the job passes 67% of the merge queue'"'"'s 5400s limit (#2580); what to do: docs/CI.md#when-the-job-budget-fails' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 713 1 'FAIL: job budget: the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
+   budget_case 713 0 '::warning::gate self-tests (changed rows): the rows took 2852s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
+   budget_case 713 0 'selftests: job budget: rows 2852s + overhead 750s = 3602s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&
+   budget_case 713 0 'budget 67% (3600s): OVER' 'FAIL: job budget' GITHUB_EVENT_NAME=pull_request &&
+   budget_case 712.5 0 'rows 2850s + overhead 750s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
+    echo '  PASS: job-budget: a worker'"'"'s run (--changed on Actions) fails over two thirds of the queue limit on a PR or dispatch, warns in the queue, prints locally and without GITHUB_ACTIONS, passes at the budget'
     passed=$((passed + 1))
 else
     echo '  FAIL: job-budget'
@@ -261,12 +263,12 @@ fi
 # Each CI worker states its own shard's budget: the same rule, on the shard's
 # rows only, so neither worker loses the check the unsharded run keeps.
 budget_args="--changed $base --shard rows"
-if budget_case 775 1 'FAIL: job budget (shard rows): the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
-   budget_case 775 0 '::warning::gate self-tests (changed rows) (shard rows): the rows took 3100s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
+if budget_case 713 1 'FAIL: job budget (shard rows): the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 713 0 '::warning::gate self-tests (changed rows) (shard rows): the rows took 2852s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
    budget_fixture=plants_fixture budget_args="--changed $base --shard plants" budget_passed=1 &&
-   budget_case 3100 1 'FAIL: job budget (shard plants): the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 2852 1 'FAIL: job budget (shard plants): the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
    budget_fixture=seed_clone budget_passed=0 &&
-   budget_case 775 0 'selftests: job budget (shard plants): rows 0s + overhead 600s = 600s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
+   budget_case 713 0 'selftests: job budget (shard plants): rows 0s + overhead 750s = 750s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
     echo '  PASS: job-budget-shard: each worker fails its own shard over budget on a PR, the rows worker warns in the queue, and an empty shard is within'
     passed=$((passed + 1))
 else
