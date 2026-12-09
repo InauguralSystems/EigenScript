@@ -66,6 +66,7 @@ db_query_value	ext_db.c	other	LOSS	-	b	-	db	-	-	yes	yes
 dispatch	builtins.c	int-requiring	-	-	c	main	release	-	-	no	no
 divide	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 dot	builtins.c	float-producing	-	-	c	-	release	-	-	yes	yes
+eprint	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 exec_capture	builtins_host.c	other	-	magnitude	c	-	release	-	-	yes	yes
 exit	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 exp	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes

@@ -89,6 +89,7 @@ static const char *builtin_docs[][2] = {
     {"dot", "dot — builtin; see docs/BUILTINS.md"},
     {"ends_with", "ends_with — builtin; see docs/BUILTINS.md"},
     {"env_get", "env_get — builtin; see docs/BUILTINS.md"},
+    {"eprint", "eprint of value — print's line, written and flushed to stderr (#1636)."},
     {"eval", "eval of code_string — execute EigenScript code and return result"},
     {"exe_path", "exe_path of null → absolute path of the running interpreter binary."},
     {"exec_capture", "exec_capture of [\"cmd\", \"arg1\", ...]               → [exit_code, stdout_text]"},
