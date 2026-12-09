@@ -2826,7 +2826,6 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
  * finite-number error and returns 0 for a non-finite value: they said "got 0"
  * (or, under sandbox_run's first-error latch, "index: expected a finite
  * number"). Only a float reaches here: an int index never fails the test. */
-__attribute__((noinline, cold))
 static void raise_index_not_int(int line, double d) {
     if (isfinite(d)) {
         rt_error(EK_VALUE, line, "index must be an integer, got %g", d);
