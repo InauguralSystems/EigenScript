@@ -301,7 +301,9 @@ dispatch API and the workflow validates the value again before doing work.
     outdated one, run `gh run cancel <run-id>` and dispatch again. The cancel
     stops every job: no `if:` in `ci.yml` can be true on a cancelled run with
     no failure (`[always]`, below, checks it; #2713), so no job outlives the
-    cancel.
+    cancel. The check scores `failure()` false, so a `failure()` condition
+    would pass it and could still run after a cancel that follows a failure;
+    `ci.yml` has none.
 - **Where the results show.** In the dispatch run itself: `gh run view
   <run-id>`, or `gh run list --commit <sha>`. GitHub's status rollup for a
   commit, which pull requests and the queue read, leaves out `workflow_dispatch`
