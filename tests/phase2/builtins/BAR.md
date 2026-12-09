@@ -1237,3 +1237,19 @@ was run. The new additions overlay pins both source and expected bytes at
 base `c372215fd444bcdaaf36aa7730771c43770d9b97`. No prior transcript changes.
 The `.pre` observations use this PR's base, and `.tag` uses the existing
 v0.46.0 anchor; both print five caught `undefined_name` values and `rc=0`.
+
+
+## OUT1636: `eprint`, print's line on stderr
+
+`eprint` (#1636) adds one `other` row in round c (`builtins.c`): it renders
+through `value_to_string`, as `print` does, so the inventory counts it as
+numeric. The probe records `eprint`'s result on stdout, because the runner
+keeps stderr aside; its `.branch` (four `["null", true]` lines and `rc=0`)
+follows the #1636 decision that `eprint` returns what `print` returns, and
+was written before the candidate ran. The addition overlay pins source and
+expected bytes at base `83c3fb3ddde2c692f238102841cc27473e0a51cd`. No prior
+transcript changes. `.pre` was observed on that base and `.tag` on the
+v0.46.0 anchor; both print four caught `undefined_name` values and `rc=0`.
+After the addition the table checker reports `examined=312 section6=312
+inventory=312 rowmeta=312 cases=313`, round c 76 rows, 218 guarded and zero
+vacuous.

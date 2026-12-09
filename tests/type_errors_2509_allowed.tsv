@@ -51,6 +51,10 @@ dict_set	pos	2	string	dict_set of [d, "k", "zz_census_2509"]	ANY: `dict_set of [
 divide	pos	0	number	divide of [0, [3, 4]]	KIND: `divide of [a, b]`
 divide	pos	1	number	divide of [[1, 2], 0]	KIND: `divide of [a, b]`
 env_get	whole	-	string	env_get of "zz_census_2509"	KIND: `env_get of "VAR_NAME"`
+eprint	whole	-	dict	eprint of {"a": 1}	ANY: `eprint of value`
+eprint	whole	-	list	eprint of []	ANY: `eprint of value`
+eprint	whole	-	number	eprint of 0	ANY: `eprint of value`
+eprint	whole	-	string	eprint of "zz_census_2509"	ANY: `eprint of value`
 exe_path	whole	-	dict	exe_path of {"a": 1}	IGNORED: exe_path of null
 exe_path	whole	-	list	exe_path of []	IGNORED: exe_path of null
 exe_path	whole	-	number	exe_path of 0	IGNORED: exe_path of null

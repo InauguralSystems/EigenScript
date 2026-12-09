@@ -322,7 +322,8 @@ static int strict_numeric_byte_list(Value *arg, const char *who, int nul_ends) {
     for (int i = 0; i < arg->data.list.count; i++) {
         EIGS_VIEW(item_view);
         Value *item = list_get_view(arg, i, &item_view);
-        /* #1637: a bool byte is refused in every strict mode. */
+        /* #1637/#2502: a non-number byte the conversion reads, a bool
+         * included, is refused in every EIGS_STRICT state. */
         if (!item || !val_is_number(item)) {
             rt_error(EK_TYPE, 0, "%s: expected numeric byte values", who);
             return 0;
@@ -439,8 +440,8 @@ Value* builtin_f64_from_bytes(Value *arg) {
  *
  * Byte representation mirrors read_bytes/write_bytes exactly: input is
  * a list of exact bytes 0-255 or a VAL_BUFFER with exact byte cells; output is
- * always a fresh list of ints 0-255. Strict mode rejects nonnumeric list
- * elements; compatibility mode retains their numeric-zero conversion.
+ * always a fresh list of ints 0-255. A nonnumeric list element raises
+ * type_mismatch in every EIGS_STRICT state (#2502).
  *
  * The raw codec uses windowBits -15 — the ZIP member format, so
  * .xlsx/.ods entries are readable.
@@ -944,7 +945,11 @@ Value* builtin_buf_to_pcm16le(Value *arg) {
 /* buf_deinterleave of [src, channel, nch, count?] — every nch-th sample
  * starting at index `channel` into a NEW buffer (frame-interleaved
  * channel split; wavio addresses sample (i, c) at i*nch + c). count
- * defaults to the full available tail. Pure copy — no arithmetic. */
+ * defaults to the full available tail when it is omitted. Pure copy — no
+ * arithmetic. #2467: a count that is given must be a number, as
+ * sandbox_run's limits, read_bytes_buf's cap and hex's width must; an
+ * explicit null used to be read as "omitted" and copied the whole
+ * tail. */
 Value* builtin_buf_deinterleave(Value *arg) {
     STRICT_LIST_MAX(arg, 4, "buf_deinterleave");
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
@@ -980,7 +985,7 @@ Value* builtin_buf_deinterleave(Value *arg) {
     long long n = src->data.buffer.count;
     long long avail = channel < n ? 1 + (n - 1 - channel) / nch : 0;
     long long count = avail;
-    if (arg->data.list.count >= 4 && list_elem_type(arg, 3) != VAL_NULL) {
+    if (arg->data.list.count >= 4) {
         if (!buf_count_arg("buf_deinterleave", list_slot(arg, 3), &count))
             return make_null();
         if (count > avail) {

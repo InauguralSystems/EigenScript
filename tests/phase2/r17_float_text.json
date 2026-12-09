@@ -4207,7 +4207,7 @@
       ]
     }
   },
-  "population_sha256_scope": "Original four-profile R1.7-D6 derivation before explicit retirements; active population excludes exactly the two S10-D2 paths and six SYNC11-model-retirement paths. The original derivation digest is unchanged. The four R2.4-N12 additions are validated separately and never enter this historic derivation. The HTTP2351 request-only addition is also validated separately at its accepted start. The HTTP2375 exchange addition is validated separately at its accepted start. The two MATH2652 numeric builtins are validated separately at their accepted start.",
+  "population_sha256_scope": "Original four-profile R1.7-D6 derivation before explicit retirements; active population excludes exactly the two S10-D2 paths and six SYNC11-model-retirement paths. The original derivation digest is unchanged. The four R2.4-N12 additions are validated separately and never enter this historic derivation. The HTTP2351 request-only addition is also validated separately at its accepted start. The HTTP2375 exchange addition is validated separately at its accepted start. The two MATH2652 numeric builtins are validated separately at their accepted start. The OUT1636 output builtin is validated separately at its accepted start.",
   "retirements": {
     "tests/phase2/builtins/builtins/proc_read_buf.branch": {
       "ruling": "S10-D2",
@@ -4306,6 +4306,12 @@
       "anchor": "c372215fd444bcdaaf36aa7730771c43770d9b97",
       "branch_sha256": "6c9333cbc0c24c0dbb80830c939ea686868b5cda6f9b2e6a2d01bd2297c040d2",
       "source_sha256": "6daae739c7475b256e6d065283ef5ba28dec0d957ffe3a58751e77a274cfbecd"
+    },
+    "tests/phase2/builtins/builtins/eprint.branch": {
+      "ruling": "OUT1636",
+      "anchor": "83c3fb3ddde2c692f238102841cc27473e0a51cd",
+      "branch_sha256": "60b60ebd3643766a41b71804030735fa4e1596ce17de6dca5d4cfab722457b9d",
+      "source_sha256": "0ac1f4a2bd4cc4fee37f146f027885001f2e5fd68d3894635670fe5c2601a9b1"
     }
   },
   "sign_extend_amendment": {
