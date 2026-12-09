@@ -2929,6 +2929,10 @@ void jit_helper_index_set(void) {
     vm_push(val);
 }
 
+/* #2600 / #2686: vm_run_ex calls this on its INDEX_GET slow path. Kept out
+ * of line so the interpreter loop is compiled the same whatever this
+ * helper's refusal paths cost. */
+__attribute__((noinline))
 int jit_helper_index_get(void) {
     EigsSlot idx_s = g_vm.stack[g_vm.sp - 1];
     EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
