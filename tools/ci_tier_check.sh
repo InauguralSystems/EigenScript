@@ -427,10 +427,11 @@ for jid, j in ci.items():
 #     contains precheck.sh or it runs make or gmake with a precheck target; it sets PRECHECK_SELFTESTS=0
 #     in its own prefix and holds no other PRECHECK_SELFTESTS word (a make command-line variable
 #     overrides the environment), else precheck runs every selected row, unsharded. A script that names
-#     either and does not tokenize is refused as unreadable. What is not read, review holds: a name
-#     built from a variable or a substitution, a script that calls the driver, a row's own command run
-#     directly, and another step that changes what the run step runs (an edit to the tree, a BASH_ENV
-#     through $GITHUB_ENV or a job- or workflow-level env:). No rule refuses a GITHUB_* name in an env::
+#     either and does not tokenize, or quotes or escapes an operator character (shlex gives `';'` and
+#     `\;` the operator's token), is refused as unreadable. What is not read, review holds: a name built
+#     from a variable or a substitution, a script file that runs the driver or precheck, a row's own
+#     command run directly, and another step that changes what the run step runs (an edit to the tree,
+#     a BASH_ENV through $GITHUB_ENV or a job- or workflow-level env:). No rule refuses a GITHUB_* name in an env::
 #     the runner sets GITHUB_ACTIONS=true for every process it starts, the docker client included,
 #     passes it into a container step as a bare `-e KEY`, and rewrites GITHUB_EVENT_NAME from the github
 #     context before each run step (actions/runner 34c96b71: ProcessInvoker.cs:282, StepHost.cs:211-216,
@@ -466,15 +467,21 @@ MAKE_PRECHECK = re.compile(r"(?<![\w.-])g?make(?![\w.-]).*(?<![\w.-])precheck(?!
 RESERVED = {"!", "{", "}", "if", "then", "elif", "else", "do", "while", "until", "time"}
 def names_driver(t): return "selftests.sh" in t
 def names_precheck(t): return "precheck.sh" in t or MAKE_PRECHECK.search(t) is not None
+# A quoted or escaped operator character (`';'`, `\;`) comes out of shlex as the same token as the
+# operator, so a script that has one cannot be split as the shell splits it.
+QUOTED_OPERATOR = re.compile(r"(['\"])[();<>|&\n]+\1|\\[();<>|&]")
 def commands(script):
-    """A run script's commands, each a list of words, as far as the shell reads them; None if it does
-    not tokenize. A punctuation token is a separator unless it is a redirection."""
+    """A run script's commands, each a list of words, as far as the shell reads them; a string, why it
+    cannot be read, if it does not tokenize or quotes or escapes an operator character. A punctuation
+    token is a separator unless it is a redirection."""
     s = re.sub(r"\$(?:\(MAKE\)|\{MAKE\}|MAKE\b)", "make", script.replace("\\\n", ""))
-    lex = shlex.shlex("\n".join(l for l in s.split("\n") if not l.lstrip().startswith("#")),
-                      posix=True, punctuation_chars="();<>|&\n")
+    s = "\n".join(l for l in s.split("\n") if not l.lstrip().startswith("#"))
+    quoted = QUOTED_OPERATOR.search(s)
+    if quoted: return f"it quotes or escapes an operator character ({quoted.group(0)!r}), which its words cannot tell from an operator"
+    lex = shlex.shlex(s, posix=True, punctuation_chars="();<>|&\n")
     lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     try: tokens = list(lex)
-    except ValueError: return None
+    except ValueError: return "it does not tokenize (an unclosed quote?)"
     out = [[]]
     for t in tokens:
         if OPERATOR.fullmatch(t) and not REDIRECT.fullmatch(t): out.append([])
@@ -509,10 +516,10 @@ for jid, j in ci.items():
                                                  st.get("id") == "select" and select_pin(st) == (SELECT_PIN, mine[0])): continue
         script = str(st.get("run", ""))
         cmds = commands(script)
-        if cmds is None:
+        if isinstance(cmds, str):
             if names_driver(script) or names_precheck(script):
                 V("selftest-shards", f"ci.yml:{jid} step {st.get('name', '?')!r}: its run script names the driver or precheck and "
-                                     "does not tokenize (an unclosed quote?), so it cannot be read")
+                                     f"cannot be read: {cmds}")
             continue
         for words in cmds:
             text = " ".join(words)
@@ -783,7 +790,9 @@ PLANTS = [  # name, old, new, the FAIL text it must produce
      "`bash tools/selftests.sh --all --list` runs the driver outside"),
     ("respelled-path", section, "        run: bash tools//selftests.sh --all\n", "`bash tools//selftests.sh --all` runs the driver outside"),
     ("tools-basename", section, "        run: cd tools && bash selftests.sh --all\n", "`bash selftests.sh --all` runs the driver outside"),
-    ("unreadable", section, "        run: bash tools/selftests.sh --all 'x\n", "names the driver or precheck and does not tokenize"),
+    ("unreadable", section, "        run: bash tools/selftests.sh --all 'x\n", "names the driver or precheck and cannot be read: it does not tokenize"),
+    ("quoted-operator", section, "        run: PRECHECK_SELFTESTS=0 make precheck ';' PRECHECK_SELFTESTS=1\n",
+     "names the driver or precheck and cannot be read: it quotes or escapes an operator character"),
     ("precheck-selftests-dropped", precheck, "PRECHECK_BASE=$base bash tools/precheck.sh",
      "`PRECHECK_BASE=$base bash tools/precheck.sh` runs precheck without PRECHECK_SELFTESTS=0"),
     ("precheck-selftests-on", precheck, "PRECHECK_BASE=$base PRECHECK_SELFTESTS=1 bash tools/precheck.sh",

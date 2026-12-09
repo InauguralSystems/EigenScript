@@ -892,7 +892,9 @@ missing PyYAML is exit 2, never a pass.
     `PRECHECK_SELFTESTS` word: a `make` command-line variable overrides the
     environment. Otherwise precheck runs every selected row, unsharded; only
     the rows worker runs precheck.
-  - A script that names either and does not tokenize is refused as unreadable.
+  - A script that names either and does not tokenize, or that quotes or escapes
+    an operator character (`';'`, `\;`), is refused as unreadable: the
+    tokenizer gives a quoted `;` the operator's token.
 
   No `defaults:` can swap the shell of a worker or of the aggregator. The
   aggregator needs each worker, and its job-level `if:` is exactly one reviewed
@@ -927,7 +929,8 @@ missing PyYAML is exit 2, never a pass.
     backslash-newline continuation, a doubled slash in the driver's path,
     `cd tools && bash selftests.sh`, and a script that does not tokenize;
   - precheck without `PRECHECK_SELFTESTS=0`, with it set to 1, with the `0`
-    before a single `&`, and with a second `PRECHECK_SELFTESTS` word on `make`;
+    before a single `&`, with a second `PRECHECK_SELFTESTS` word on `make`, and
+    with a quoted `;` before that word;
   - an aggregator `if:` that reads a worker's result, or is
     `(!(!cancelled()))`;
   - an aggregator that passes a skipped worker, or tests only one.
