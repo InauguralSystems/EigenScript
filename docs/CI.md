@@ -988,6 +988,19 @@ and reports failures through its tracking issue.
 `tools/selftests.txt` owns the trigger globs, bounded commands and existing
 result pins; changing it or the driver selects every row.
 
+**The job's budget (#2580).** The merge queue waits at most 90 minutes for a
+required check (`check_response_timeout_minutes` of ruleset 17713865), and
+with every row selected this job is the longest one it waits on. Before its
+summary, `tools/selftests.sh` prints a `job budget:` line: the selected rows'
+time plus 600 s of fixed overhead (the runner's start and the job's other
+steps, measured on #2559's queue run), as a share of that limit. A run outside
+the merge queue fails when the total passes two thirds of the limit (3,600 s),
+so a pull request that would make the queue's run too long is stopped before
+it is queued; a merge-group run only warns, so the queue never ejects a pull
+request over its own budget. The plant row (`tools/phase2_plants.sh`) was most
+of the job: it now builds the pristine tree once and seeds every plant from a
+copy, so a plant recompiles only what its edit touches (#2378).
+
 The formatter suite uses `eigenscript --dump-tokens FILE` as its safe-mode
 oracle.  The command performs no execution and writes one tab-separated row
 per lexer token: numeric token type, value, and one-based source line.

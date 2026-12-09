@@ -187,5 +187,51 @@ else
     sed 's/^/    /' actual.out
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 12 declared"
+# The job budget (#2580). A supplied clock again: every row takes STEP
+# seconds, so four timed rows sum to 4*STEP. Over the budget (3,100 s of rows
+# plus 600 s of overhead, past two thirds of 5,400 s) a pull request's run
+# fails and names the job budget, the merge queue's only warns, and a local
+# run only prints the line; exactly at the budget (3,000 s) it passes.
+budget_case() {   # budget_case STEP RC GREP-FIXED [ABSENT-FIXED] -- env...
+    local step="$1" want_rc="$2" want="$3" absent="$4" dir rc
+    shift 4
+    dir="$tmp/job-budget-$step-$want_rc-$(printf '%s' "$*" | tr -c 'a-z' '-')"
+    git clone -q "$seed" "$dir"
+    ( cd "$dir"
+      python3 - "$step" <<'PY'
+import sys
+from pathlib import Path
+p = Path('tools/selftests.sh')
+s = p.read_text()
+s = s.replace('from pathlib import Path\n',
+              'from pathlib import Path\n'
+              'import itertools\n'
+              'time.monotonic = itertools.count(0, %s).__next__\n' % sys.argv[1], 1)
+p.write_text(s)
+PY
+      set +e
+      env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME "$@" timeout 20 bash tools/selftests.sh --all > actual.out 2>&1
+      echo "$?" > rc.out )
+    rc=$(cat "$dir/rc.out")
+    if [ "$rc" -eq "$want_rc" ] && grep -Fq -- "$want" "$dir/actual.out" &&
+       grep -Fq 'selftests: 5 passed, 0 failed;' "$dir/actual.out" &&
+       { [ -z "$absent" ] || ! grep -Fq -- "$absent" "$dir/actual.out"; }; then
+        return 0
+    fi
+    echo "    job-budget STEP=$step env=[$*] expected_rc=$want_rc observed_rc=$rc want=[$want] absent=[$absent]"
+    sed 's/^/      /' "$dir/actual.out"
+    return 1
+}
+if budget_case 775 1 'FAIL: job budget: the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 775 1 'FAIL: job budget: the rows took 3100s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
+   budget_case 775 0 '::warning::gate self-tests (changed rows): the rows took 3100s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
+   budget_case 775 0 'selftests: job budget: rows 3100s + overhead 600s = 3700s, 69% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&
+   budget_case 750 0 'rows 3000s + overhead 600s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
+    echo '  PASS: job-budget fails a PR or dispatch run over two thirds of the queue limit, warns in the queue, prints locally, passes at the budget'
+    passed=$((passed + 1))
+else
+    echo '  FAIL: job-budget'
+    failed=$((failed + 1))
+fi
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 13 declared"
 [ "$failed" -eq 0 ]

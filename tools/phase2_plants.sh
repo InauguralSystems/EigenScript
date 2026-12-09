@@ -5,10 +5,12 @@
 # tools/selftests.txt row keyed on the checks the plants name, never on every
 # suite or CI run; `--selftest` is that row's spelling of the same run. Each
 # plant:
-#   1. `git archive REF` (default HEAD) into a scratch tree with no .git;
+#   1. copies one built pristine tree (`git archive REF`, default HEAD, no
+#      .git, built once) into a scratch tree;
 #   2. applies one replacement, refusing unless the original text occurs
 #      exactly once before and the planted text after (else BROKEN);
-#   3. builds what its named check needs (plain make, one at a time);
+#   3. builds what its named check needs (plain make, one at a time; only
+#      what the edit changed is recompiled);
 #   4. runs the named check and requires the check's OWN failure line naming
 #      the row (keyed on the message, not on a nonzero exit) -> KILLED.
 # Then, once per plant, the transverse run (9.3, "deleting its named check's
@@ -150,6 +152,34 @@ ocfg_plants=0; ocfg_killed=0; ocfg_survived=0; ocfg_broken=0; ocfg_green=0; ocfg
 EXPECTED_OCFG=37
 PRISTINE="$WORK/observer-pristine"
 EXPECTED_PLANTS=19
+# Every plant tree starts as a copy of one built pristine tree (#2378, #2580).
+# Before, each plant archived REF and built it from nothing, one at a time:
+# about thirty serial full builds, most of the row's time (7,205 s on a cold
+# two-core box; 3,123 s of the hosted all-rows job's 4,634). A copy keeps the
+# objects and their mtimes, the plant's edit is newer than its object, and the
+# Makefile's dependency files name sources relatively, so make rebuilds the
+# edited file and what includes it, and nothing else. A plant whose edit did
+# not reach its product would read as SURVIVED, which the pinned counts fail.
+PRISTINE_BUILT=0
+pristine_tree() {   # archive REF into $PRISTINE and build it, once
+    [ "$PRISTINE_BUILT" -eq 0 ] || return 0
+    if [ ! -d "$PRISTINE" ]; then
+        mkdir -p "$PRISTINE"
+        if ! git -C "$ROOT" archive "$REF" | tar -x -C "$PRISTINE"; then echo "  archive of $REF failed"; return 1; fi
+    fi
+    local log="$WORK/pristine-build.log" rc
+    (cd "$PRISTINE" && env -u MAKEFLAGS -u MFLAGS $TMO make) > "$log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ] || grep -q 'warning:' "$log"; then
+        echo "  the pristine build did not finish warning-free (rc=$rc):"; tail -20 "$log" | sed 's/^/    | /'
+        return 1
+    fi
+    PRISTINE_BUILT=1
+}
+seed_tree() {   # seed_tree DIR: DIR becomes a copy of the built pristine tree
+    pristine_tree || return 1
+    mkdir -p "$1" && cp -a "$PRISTINE/." "$1/" || { echo "  copying the pristine tree to $1 failed"; return 1; }
+}
 EXPECTED_OBSERVER=8
 
 # One registered concept has two production sites. The second edit
@@ -264,8 +294,8 @@ run_plant() {
             fi
         fi
         if [ "$fresh" -eq 1 ]; then
-            mkdir -p "$dir"
-            if ! git -C "$ROOT" archive "$REF" | tar -x -C "$dir"; then verdict=BROKEN; echo "  $id: archive of $REF failed"; break; fi
+            if [ "$dir" = "$PRISTINE" ]; then pristine_tree || { verdict=BROKEN; echo "  $id: no pristine tree"; break; }
+            elif ! seed_tree "$dir"; then verdict=BROKEN; echo "  $id: no plant tree"; break; fi
             if [ "$mode" != green ]; then
                 if ! replace "$dir/$file" "$old" "$new"; then verdict=BROKEN; break; fi
                 if ! observer_second_edit "$id" "$dir"; then verdict=BROKEN; break; fi
@@ -610,12 +640,8 @@ run_stall_plant() {
     fi
     for mode in green plant; do
         if [ "$mode" = green ]; then dir="$PRISTINE"; else dir="$WORK/$id-plant"; fi
-        if [ ! -d "$dir" ]; then
-            mkdir -p "$dir"
-            if ! git -C "$ROOT" archive "$REF" | tar -x -C "$dir"; then
-                verdict=BROKEN; echo "  $id: archive of $REF failed"; break
-            fi
-        fi
+        if [ "$dir" = "$PRISTINE" ]; then pristine_tree || { verdict=BROKEN; echo "  $id: no pristine tree"; break; }
+        elif [ ! -d "$dir" ] && ! seed_tree "$dir"; then verdict=BROKEN; echo "  $id: no plant tree"; break; fi
         if [ "$mode" = plant ] && ! replace "$dir/src/vm.c" "$old" "$new"; then verdict=BROKEN; break; fi
         build="$WORK/$id-$mode-build.log"
         (cd "$dir" && $TMO make) > "$build" 2>&1
@@ -894,12 +920,8 @@ run_ocfg_plant() {
     fi
     for mode in green plant transverse; do
         if [ "$mode" = green ]; then dir="$PRISTINE"; else dir="$OCFG_TREE"; fi
-        if [ ! -d "$dir" ]; then
-            mkdir -p "$dir"
-            if ! git -C "$ROOT" archive "$REF" | tar -x -C "$dir"; then
-                verdict=BROKEN; echo "  $id: archive of $REF failed"; break
-            fi
-        fi
+        if [ "$dir" = "$PRISTINE" ]; then pristine_tree || { verdict=BROKEN; echo "  $id: no pristine tree"; break; }
+        elif [ ! -d "$dir" ] && ! seed_tree "$dir"; then verdict=BROKEN; echo "  $id: no plant tree"; break; fi
         if [ "$mode" = plant ]; then
             if ! ocfg_restore; then verdict=BROKEN; echo "  $id: restore of the shared tree failed"; break; fi
             if ! mutate_ocfg "$id" "$dir"; then verdict=BROKEN; break; fi

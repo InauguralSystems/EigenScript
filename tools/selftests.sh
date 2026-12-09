@@ -25,6 +25,18 @@ PRODUCT_TRIGGER_MAX_S = 60
 # #1980 calls for at least 2x timeout headroom. This is an advisory report,
 # not a red gate: no same-commit CI timing spread/noise floor has been measured.
 TIME_BOUND_REPORT_SHARE = 0.5
+# The job budget (#2580). CI's `gate self-tests (changed rows)` job runs the selected rows one
+# after another, so their sum is most of its time, and the merge queue removes a PR whose checks
+# have not all reported within check_response_timeout_minutes (ruleset 17713865: 90 minutes).
+# JOB_OVERHEAD_S is the job's time outside the rows, from #2559's queue run (45847499574): 5 min
+# 49 s from queueing to the job's start and 2 min 17 s of its other steps, rounded up. The rows
+# must leave a third of the limit spare: one queue runner measured 18% slower than the PR run of
+# the same rows. In CI the job fails on a pull request or a dispatch whose rows go over the
+# share, and in the merge queue it only names the job, which a fail there would remove; a local
+# run (make precheck) prints the line, since its times are not the hosted runner's.
+QUEUE_LIMIT_S = 90 * 60
+JOB_OVERHEAD_S = 600
+JOB_BUDGET_SHARE = 2 / 3
 
 # A self-test whose body is a Python module of its own (#2330): body -> the script that dispatches
 # to it. The dispatch pattern matches the body's own calls of the mode, but the body has no command;
@@ -263,12 +275,24 @@ def main():
             print(f'{"FAIL" if reasons else "PASS"}: {target} {seconds:.2f}s' + (': ' + '; '.join(reasons) if reasons else ''), flush=True)
             if reasons or 'SKIP' in result.stdout:
                 print(result.stdout, end='', flush=True)
+    job, budget, over_budget = total + JOB_OVERHEAD_S, QUEUE_LIMIT_S * JOB_BUDGET_SHARE, False
+    print(f'selftests: job budget: rows {total:.0f}s + overhead {JOB_OVERHEAD_S}s = {job:.0f}s, '
+          f'{job / QUEUE_LIMIT_S:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit; '
+          f'budget {JOB_BUDGET_SHARE:.0%} ({budget:.0f}s): {"OVER" if job > budget else "within"}', flush=True)
+    if job > budget and os.environ.get('GITHUB_ACTIONS') == 'true':
+        if os.environ.get('GITHUB_EVENT_NAME') == 'merge_group':
+            print(f'::warning::gate self-tests (changed rows): the rows took {total:.0f}s, over the job budget '
+                  f'of {budget:.0f}s less {JOB_OVERHEAD_S}s overhead (#2580)', flush=True)
+        else:
+            over_budget = True
+            print(f'FAIL: job budget: the rows took {total:.0f}s; with {JOB_OVERHEAD_S}s of overhead the job '
+                  f'passes {JOB_BUDGET_SHARE:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit (#2580)', flush=True)
     print(f'selftests: {len(selected)-failed} passed, {failed} failed; total {total:.2f}s', flush=True)
     print(f'selftests: time-bound report (>{TIME_BOUND_REPORT_SHARE:.0%} of bound; advisory only): '
           f'{len(near_bound)} passing rows', flush=True)
     for target, seconds, bound in near_bound:
         print(f'  HEADROOM: {target} {seconds:.2f}s / {bound}s ({seconds / bound:.1%})', flush=True)
-    return 2 if instrument else int(bool(failed))
+    return 2 if instrument else int(bool(failed) or over_budget)
 
 try:
     sys.exit(main())
