@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/phase2_plants.sh [--ref REF] [--selftest] [--only ID] -- #1758: Phase 2's planted
+# tools/phase2_plants.sh [--ref REF] [--selftest] [--only ID[,ID...]] -- #1758: Phase 2's planted
 # faults (docs/design/phase2-numbers.md 9.3). A check proves it fires when it
 # is written or changed (docs/PRINCIPLES.md 5), so this runs as a
 # tools/selftests.txt row keyed on the checks the plants name, never on every
@@ -43,13 +43,18 @@
 # assertion deletion; only the check changes, so a second product build is
 # neither needed nor allowed to change the artifact under measurement.
 # Prints one line per plant and `plants=N killed=N survived=0 broken=0
-# transverse=N`; exit 0 only for exactly that, with N > 0. --only ID runs
-# one named plant and its transverse control; a successful restricted run
-# prints RESTRICTED and exits 3, never PASS for the full population.
+# transverse=N`; exit 0 only for exactly that, with N > 0. --only ID[,ID...]
+# runs the named plants and their controls; a restricted run in which every
+# named plant is KILLED prints RESTRICTED and exits 3, never PASS for the full
+# population.
 # Measured with the shared pristine build (#2378): the whole row took 1,700 s
-# cold and serial on two cores (taskset -c 0,1; PR #2712), against its 7,200 s
-# bound, and 1,285 s to 1,886 s on hosted runners (dispatch 48219568314, PR run
-# 48219564281). CI runs it in a self-test worker of its own (#2580).
+# cold and serial against its 7,200 s bound (PR #2712), on two cores
+# (taskset -c 0,1) of a 4-core 2.1 GHz Xeon cloud container, not on the 2-core
+# 4 GB reference box. That container ran tools/enrolment_check.sh --selftest on
+# the same tree 2.3 to 2.6 times faster than the box, so the box's time is not
+# yet measured. On hosted runners the row took 1,285 s to 2,310 s over nine runs
+# of this code (docs/CI.md, "Gate self-tests on change"). CI runs it in a
+# self-test worker of its own (#2580).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REF=HEAD
@@ -66,35 +71,46 @@ while [ $# -gt 0 ]; do
             [ $# -gt 1 ] || { echo "phase2-plants: FAIL: --only needs a plant id"; exit 2; }
             [ -z "$ONLY" ] || { echo "phase2-plants: FAIL: --only may be given once"; exit 2; }
             case "$2" in
-                1|2|3-json|3-store|5|6|7|overflow-wrap|stderr-noise|stdout-noise|return-type|\
-                r31-zero-floor|r31-jit-inline-double|\
-                r31-nan-diverging|r31-inf-sign|r31-improving-incumbent|\
-                r31-nan-report|r31-where-entropy|r31-how-infinite|\
-                r312-stall-quiet|r312-stall-nonfinite|r312-stall-diverging|\
-                r314-stall-oscillating|r314-stall-nonfinite-order|\
-                r317-stall-window-current|r317-stall-window-extent|r317-stall-step-overflow|\
-                r318-stall-window-index|r319-stall-window-newest|\
-                r32-cfg-legacy-five|r32-cfg-at-least-four|r32-cfg-at-most-four|\
-                r32-cfg-binding|r32-cfg-window-base|r32-cfg-drop-dh-zero|\
-                r32-cfg-drop-dh-small|r32-cfg-drop-window|r32-cfg-drop-scale|\
-                r323-start-dh-zero|r323-start-dh-small|r323-start-scale|\
-                r323-positive-dh-zero|r323-window-max|r323-window-narrow|\
-                r323-scale-token|r323-entropy-converged-low|r323-entropy-converged-high|\
-                r323-entropy-stable-low|r323-entropy-stable-high|\
-                r324-guard-dh-zero|r324-keyword-blank|r324-count-blank|\
-                r324-entropy-converged-tight|r324-entropy-stable-tight|\
-                r324-report-partial|\
-                r325-entropy-converged-float|r325-entropy-stable-float|\
-                r326-entropy-converged-strict|r326-entropy-stable-strict|\
-                r326-entropy-field|r326-record-position|r326-record-stream|\
-                r327-refuse-count-table|r327-refuse-parse-table|\
-                r327-refuse-range-table|r327-record-next) ONLY="$2" ;;
-                *) echo "phase2-plants: FAIL: unknown plant id $2"; exit 2 ;;
+                ""|,*|*,|*,,*|*[!A-Za-z0-9,-]*)
+                    echo "phase2-plants: FAIL: --only takes plant ids separated by single commas"; exit 2 ;;
             esac
+            ONLY_N=0 only_seen=" "
+            for only_id in $(printf '%s' "$2" | tr ',' ' '); do
+                case "$only_seen" in *" $only_id "*) echo "phase2-plants: FAIL: --only names $only_id twice"; exit 2 ;; esac
+                only_seen="$only_seen$only_id "
+                case "$only_id" in
+                    1|2|3-json|3-store|5|6|7|overflow-wrap|stderr-noise|stdout-noise|return-type|\
+                    r31-zero-floor|r31-jit-inline-double|\
+                    r31-nan-diverging|r31-inf-sign|r31-improving-incumbent|\
+                    r31-nan-report|r31-where-entropy|r31-how-infinite|\
+                    r312-stall-quiet|r312-stall-nonfinite|r312-stall-diverging|\
+                    r314-stall-oscillating|r314-stall-nonfinite-order|\
+                    r317-stall-window-current|r317-stall-window-extent|r317-stall-step-overflow|\
+                    r318-stall-window-index|r319-stall-window-newest|\
+                    r32-cfg-legacy-five|r32-cfg-at-least-four|r32-cfg-at-most-four|\
+                    r32-cfg-binding|r32-cfg-window-base|r32-cfg-drop-dh-zero|\
+                    r32-cfg-drop-dh-small|r32-cfg-drop-window|r32-cfg-drop-scale|\
+                    r323-start-dh-zero|r323-start-dh-small|r323-start-scale|\
+                    r323-positive-dh-zero|r323-window-max|r323-window-narrow|\
+                    r323-scale-token|r323-entropy-converged-low|r323-entropy-converged-high|\
+                    r323-entropy-stable-low|r323-entropy-stable-high|\
+                    r324-guard-dh-zero|r324-keyword-blank|r324-count-blank|\
+                    r324-entropy-converged-tight|r324-entropy-stable-tight|\
+                    r324-report-partial|\
+                    r325-entropy-converged-float|r325-entropy-stable-float|\
+                    r326-entropy-converged-strict|r326-entropy-stable-strict|\
+                    r326-entropy-field|r326-record-position|r326-record-stream|\
+                    r327-refuse-count-table|r327-refuse-parse-table|\
+                    r327-refuse-range-table|r327-record-next) ONLY_N=$((ONLY_N + 1)) ;;
+                    *) echo "phase2-plants: FAIL: unknown plant id $only_id"; exit 2 ;;
+                esac
+            done
+            ONLY="$2"
             shift 2 ;;
         *) echo "phase2-plants: FAIL: unknown argument $1"; exit 2 ;;
     esac
 done
+only() { [ -z "$ONLY" ] || case ",$ONLY," in *",$1,"*) true ;; *) false ;; esac; }
 TMO=""
 if command -v timeout >/dev/null 2>&1; then TMO="timeout 1500"
 elif command -v gtimeout >/dev/null 2>&1; then TMO="gtimeout 1500"; fi
@@ -155,16 +171,29 @@ EXPECTED_OCFG=37
 PRISTINE="$WORK/observer-pristine"
 EXPECTED_PLANTS=19
 # Every plant tree starts as a copy of one built pristine tree (#2378, #2580).
-# Before, each plant archived REF and built it from nothing, one at a time:
-# about thirty serial full builds, most of the row's time (7,205 s on a cold
-# two-core box; 3,123 s of the hosted all-rows job's 4,634). A copy keeps the
-# objects and their mtimes, the plant's edit is newer than its object, and the
-# Makefile's dependency files name sources relatively, so make rebuilds the
+# Before, the core and stall plants each archived REF into a tree of their own
+# and built it from nothing, one at a time; the observer greens shared one
+# archived tree, each observer transverse reused its plant's tree, and the 37
+# ocfg plants shared one tree whose first plant paid the full build. That was
+# about thirty serial full release builds, plus the slot-test amalgamation
+# compiles and plant 2's ASan builds, which every tree still compiles for its
+# check (#2378 measured the whole row at 7,205 s, cut off, on the cold 2-core
+# 4 GB box; #2580 at 3,123 s of the hosted all-rows job's 4,634). A copy keeps
+# the objects and their mtimes, the plant's edit is newer than its object, and
+# the Makefile's dependency files name sources relatively, so make rebuilds the
 # edited file and what includes it, and nothing else. A plant whose edit did
 # not reach its product would read as SURVIVED, which the pinned counts fail.
-PRISTINE_BUILT=0
+# The pristine build's verdict is kept: once it fails or warns, every later
+# call fails too without building again, so every plant that needs the tree is
+# BROKEN; a second make would find nothing to rebuild, print no warning and
+# pass a tree that was refused.
+PRISTINE_STATE=unbuilt
 pristine_tree() {   # archive REF into $PRISTINE and build it, once
-    [ "$PRISTINE_BUILT" -eq 0 ] || return 0
+    case "$PRISTINE_STATE" in
+        built) return 0 ;;
+        failed) echo "  the pristine build failed earlier (above)"; return 1 ;;
+    esac
+    PRISTINE_STATE=failed
     if [ ! -d "$PRISTINE" ]; then
         mkdir -p "$PRISTINE"
         if ! git -C "$ROOT" archive "$REF" | tar -x -C "$PRISTINE"; then echo "  archive of $REF failed"; return 1; fi
@@ -176,7 +205,7 @@ pristine_tree() {   # archive REF into $PRISTINE and build it, once
         echo "  the pristine build did not finish warning-free (rc=$rc):"; tail -20 "$log" | sed 's/^/    | /'
         return 1
     fi
-    PRISTINE_BUILT=1
+    PRISTINE_STATE=built
 }
 seed_tree() {   # seed_tree DIR: DIR becomes a copy of the built pristine tree
     pristine_tree || return 1
@@ -270,7 +299,7 @@ run_plant() {
     local id="$1" file="$2" old="$3" new="$4" cfile="$5" cold="$6" cnew="$7" re="$8"
     shift 8
     available=$((available + 1))
-    [ -z "$ONLY" ] || [ "$ONLY" = "$id" ] || return 0
+    only "$id" || return 0
     plants=$((plants + 1))
     if [ "$ANCHORS" -eq 1 ]; then
         if ! anchor_one "$id" "$ROOT/$file" "$old"; then broken=$((broken + 1)); fi
@@ -285,12 +314,13 @@ run_plant() {
     esac
     for mode in $modes; do
         local dir="$WORK/$id-$mode" fresh=1
-        # Observer greens share one untouched archive. A transverse check
-        # reuses its already measured mutant: only the assertion is removed.
+        # Observer greens share the pristine tree, and ask pristine_tree for it
+        # every time, so a refused pristine build fails each of them. A
+        # transverse check reuses its already measured mutant: only the
+        # assertion is removed.
         if [ "$observer" -eq 1 ]; then
             if [ "$mode" = green ]; then
                 dir="$PRISTINE"
-                [ ! -d "$dir" ] || fresh=0
             elif [ "$mode" = transverse ]; then
                 dir="$WORK/$id-plant"; fresh=0
             fi
@@ -634,7 +664,7 @@ run_observer_plant r31-how-infinite src/eigenscript.c \
 run_stall_plant() {
     local id="$1" case_name="$2" old="$3" new="$4" mode dir log build rc verdict="" pattern
     stall_available=$((stall_available + 1))
-    [ -z "$ONLY" ] || [ "$ONLY" = "$id" ] || return 0
+    only "$id" || return 0
     stall_plants=$((stall_plants + 1))
     if [ "$ANCHORS" -eq 1 ]; then
         ANCHOR_ID="$id" replace "$ROOT/src/vm.c" "$old" "$new"
@@ -899,10 +929,11 @@ mutate_ocfg() {
         *) echo "unknown ocfg mutation: $id"; return 1 ;;
     esac
 }
-# One tree serves every O-configuration plant, so only the first plant pays
-# for a full build (33 full builds, one per plant, took the hosted self-test job to its time
-# limit). Each plant first restores the files a plant may edit from the
-# pristine archive: a fresh copy, so make sees it as newer than its object.
+# One tree serves every O-configuration plant: it is seeded once from the built
+# pristine tree, so no ocfg plant pays for a full build (33 full builds, one per
+# plant, once took the hosted self-test job to its time limit). Each plant first
+# restores the files a plant may edit from the pristine tree: a fresh copy, so
+# make sees it as newer than its object.
 OCFG_TREE="$WORK/ocfg-plant"
 OCFG_SEEN=""; OCFG_GREEN_SUM=""
 ocfg_restore() {
@@ -914,7 +945,7 @@ ocfg_restore() {
 run_ocfg_plant() {
     local id="$1" case_name="$2" mode dir log build rc verdict="" trans="" pattern sum
     ocfg_available=$((ocfg_available + 1))
-    [ -z "$ONLY" ] || [ "$ONLY" = "$id" ] || return 0
+    only "$id" || return 0
     ocfg_plants=$((ocfg_plants + 1))
     if [ "$ANCHORS" -eq 1 ]; then
         ANCHOR_ID="$id" mutate_ocfg "$id" "$ROOT"
@@ -1085,13 +1116,14 @@ echo "ocfg-plants=$ocfg_plants killed=$ocfg_killed survived=$ocfg_survived broke
 echo "ocfg-unplanted=$ocfg_green expected=$EXPECTED_OCFG"
 VERDICT_DONE=1
 if [ -n "$ONLY" ]; then
-    if { [ "$plants" -eq 1 ] && [ "$killed" -eq 1 ] && [ "$transverse" -eq 1 ]; } ||
-       { [ "$stall_plants" -eq 1 ] && [ "$stall_killed" -eq 1 ] && [ "$stall_green" -eq 1 ]; } ||
-       { [ "$ocfg_plants" -eq 1 ] && [ "$ocfg_killed" -eq 1 ] && [ "$ocfg_green" -eq 1 ] && [ "$ocfg_transverse" -eq 1 ]; }; then
+    if [ $((plants + stall_plants + ocfg_plants)) -eq "$ONLY_N" ] &&
+       [ "$killed" -eq "$plants" ] && [ "$transverse" -eq "$plants" ] &&
+       [ "$stall_killed" -eq "$stall_plants" ] && [ "$stall_green" -eq "$stall_plants" ] &&
+       [ "$ocfg_killed" -eq "$ocfg_plants" ] && [ "$ocfg_green" -eq "$ocfg_plants" ] && [ "$ocfg_transverse" -eq "$ocfg_plants" ]; then
         echo "phase2-plants: RESTRICTED selected=$ONLY examined=$plants stall-examined=$stall_plants ocfg-examined=$ocfg_plants available=$available stall-available=$stall_available ocfg-available=$ocfg_available; full population not checked"
         exit 3
     fi
-    echo "phase2-plants: FAIL: restricted plant $ONLY did not complete its named check and transverse control"
+    echo "phase2-plants: FAIL: restricted plants $ONLY did not all complete their named checks and transverse controls"
     exit 1
 fi
 if [ "$available" -eq "$EXPECTED_PLANTS" ] && [ "$plants" -eq "$EXPECTED_PLANTS" ] && \
