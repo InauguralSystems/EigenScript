@@ -622,11 +622,12 @@ jobs:
   # budget; the plants worker builds only then, the rows worker also when the
   # code changed, for its contributor checks. tools/ci_tier_check.sh [selftest-shards] checks
   # that each shard in tools/selftests.sh runs in exactly one worker, after that worker's select
-  # step, that no other line runs rows outside a shard, and that the aggregator requires each
-  # worker's success and its if: reads no worker's result. A third shard needs its SHARDS and
-  # SHARD_NAMES entries in tools/selftests.sh, a worker job copied from these with its name in
-  # both --shard arguments, and the aggregator's needs: and Require lines (docs/CI.md,
-  # "When the job budget fails").
+  # step; that no other command it can read runs the driver, or precheck without
+  # PRECHECK_SELFTESTS=0; that the aggregator requires each worker's success; and that its if:
+  # is exactly one reviewed string. A third shard needs its SHARDS and SHARD_NAMES entries in
+  # tools/selftests.sh, the gate-selftests-plants job copied with its name in both --shard
+  # arguments, the aggregator's needs: and Require lines, and its docs rows; the aggregator's
+  # if: stays (docs/CI.md, "When the job budget fails").
   # Full history (fetch-depth: 0) serves the selection's base and the
   # formatter incumbent self-test, which resolves `git merge-base HEAD origin/main`.
   gate-selftests-plants:
