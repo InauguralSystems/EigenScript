@@ -505,7 +505,7 @@ for jid, j in ci.items():
 #   at once; selftests_selection_selftest.sh proves that the shards partition every row. The shards are
 #   read from SHARD_NAMES in tools/selftests.sh, so a new shard needs its entries there, its worker job,
 #   gate-selftests' needs: and Require lines and its docs rows (docs/CI.md, "When the job budget
-#   fails"), and no edit here. For each shard:
+#   fails"). For each shard:
 #   - one job runs it, from a step that is exactly SHARD_RUN, after that job's one `select` step, which
 #     is the reviewed selection (SELECT_PIN) of that shard: above it, steps.select.outputs.n is null, so
 #     the run step is skipped and the job succeeds without its rows;

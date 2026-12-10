@@ -1339,16 +1339,21 @@ What to do:
    - in this file, add the worker's `name:` to the workers' row of the table
      under "Every `ci.yml` job, classified".
 
-   Nothing else changes. `tools/ci_tier_check.sh`, its `--selftest` plants and
-   `tools/selftests_selection_selftest.sh` read the shards from
-   `tools/selftests.sh` and their sites from `ci.yml`, and need no edit; the
-   checker fails until the worker and the aggregator's lines exist. The
-   aggregator's job-level `if:` names no worker and stays as it is. PR #2712
-   applied exactly these edits to copies of its tree, for shards `heavy` and
-   `extra`, with the new job after each of the three self-test jobs in turn, and
-   every check passed: the checker's default call and `--selftest`, the
-   selection self-test, the new shard's listing, the `docs/INSTRUMENTS.md`
-   table-shape audit, and actionlint.
+   Then run, on the edited tree, the checks that hold a new shard: `bash
+   tools/ci_tier_check.sh`, `bash tools/ci_tier_check.sh --selftest`, `bash
+   tools/selftests_selection_selftest.sh --selftest`, `bash tools/selftests.sh
+   --all --list --shard NAME` (it lists the moved row) and actionlint on
+   `ci.yml`. The checker fails until the worker and the aggregator's lines
+   exist. The aggregator's job-level `if:` names no worker, and
+   `[selftest-shards]` holds it to one reviewed string, so it stays as it is.
+   These edits, with those checks passing, were applied to copies of this
+   pull request's tree for the shard names `heavy`, `extra`, `enrol` and
+   `oracle`. They are not shown to be enough for every name. The names
+   `phase2`, `big2`, `oracle-2`, `oracle_x` and `plant` each turn the
+   selection self-test's `shard-unknown` case red, so name a shard with
+   lower-case letters and hyphens, and not `plant`. If a check is red after
+   these edits, that check needs an edit for the new shard in the same pull
+   request.
 
 The 3,600 s threshold and the fail on a pull request stay. 3,600 s is #2580's
 own target: every row within 60 minutes of queueing. The pull request is the

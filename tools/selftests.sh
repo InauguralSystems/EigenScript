@@ -56,11 +56,11 @@ JOB_BUDGET_SHARE = 2 / 3
 # row is in exactly one shard; main() refuses a DEFAULT_SHARD that is not in SHARD_NAMES, on every
 # call, so a renamed shard cannot leave the other rows in a shard no worker runs. An entry whose
 # script is not in the tree does nothing (the fixture trees of selftests_selection_selftest.sh), as
-# for BODIES. Both checks read SHARD_NAMES from here, so a new shard needs no edit in either:
+# for BODIES. Both checks read SHARD_NAMES from here:
 # tools/ci_tier_check.sh [selftest-shards] checks that ci.yml runs each shard in exactly one worker
 # whose success gate-selftests requires, and selftests_selection_selftest.sh checks that the shards'
 # listings partition the unsharded one, here and in planted copies. docs/CI.md, "When the job budget
-# fails", lists the edits a new shard needs.
+# fails", lists the edits a new shard needs and the checks to run after them.
 SHARDS = {'tools/phase2_plants.sh': 'plants'}
 SHARD_NAMES = ('plants', 'rows')
 DEFAULT_SHARD = 'rows'

@@ -309,8 +309,8 @@ fi
 
 # The shards partition the rows (#2580). CI runs each shard in a worker of
 # its own; every selected row must run in exactly one of them. The shard list
-# is the driver's own (the names its --shard refusal offers), so a new shard
-# is partitioned with no edit here. partition DIR OUT PLANTS-ERE lists DIR's
+# is the driver's own (the names its --shard refusal offers). partition DIR OUT
+# PLANTS-ERE lists DIR's
 # rows unsharded and per shard into OUT. It passes when the shards' lines
 # together are exactly the unsharded lines (a row in none is missing, one in
 # two is doubled) and the plants shard is one row, matching PLANTS-ERE.
