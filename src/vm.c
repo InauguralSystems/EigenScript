@@ -2830,8 +2830,9 @@ static inline void buffer_store_number(Value *buf, int i, const Value *val) {
 
 /* Consume the owned target, index and value slots, leaving the assigned
  * value on the stack on success or error. The interpreter dispatch and the
- * emitted helper-call fence each handle the error latch on return. */
-static inline void vm_index_set(int line) {
+ * emitted helper-call fence each handle the error latch on return. Keep
+ * this inline: outlining regressed the DMG-shaped workload (#2801). */
+static inline __attribute__((always_inline)) void vm_index_set(int line) {
     EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
     EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
     EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
