@@ -63,6 +63,11 @@ route and threads spawned by a route. Called functions, cooperative tasks
 and route auth source on the answering thread share its request.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
+Before routes, auth or static files, the HTTP server answers `400` to missing
+HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
+bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](docs/BUILTINS.md#optional-http-extension).
+
 Spawned threads inherit their parent's HTTP shared store, before serving
 starts as well as from code routes. Joined and detached workers use the same
 store, with atomic individual `shared_*` operations. A listening server is

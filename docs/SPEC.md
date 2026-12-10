@@ -3108,6 +3108,11 @@ is not answering a request, including the main program outside a route and
 threads spawned by a route. Called functions, cooperative tasks and route
 auth source on the answering thread see the same request.
 
+Before routes, auth or static files, the HTTP server answers `400` to missing
+HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
+bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](BUILTINS.md#optional-http-extension).
+
 `shared_set` and `shared_incr` raise `value` when a write would exceed
 `EIGS_HTTP_SHARED_MAX_BYTES` or that variable breaks the numeric HTTP limit
 rule. Every `shared_*` call checks the variable and raises while it is invalid.

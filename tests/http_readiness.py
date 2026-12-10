@@ -652,7 +652,7 @@ def sigpipe_init_case(directory):
         require('usleep of' in script, 'SIGPIPE case did not use usleep')
         for _ in range(64):
             sock = socket.create_connection(('127.0.0.1', port), 2)
-            sock.sendall(b'GET / HTTP/1.1\r\n\r\n')
+            sock.sendall(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
             sock.close()
         require(proc.poll() is None, 'init responder died (SIGPIPE?)')
         got = curl(port, 'GET', '/livez', directory)

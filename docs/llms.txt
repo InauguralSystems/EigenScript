@@ -863,6 +863,11 @@ All request readers (`http_request_body`, `http_session_id`,
 errors when the calling thread is not answering a request, including the
 main program outside a route and threads spawned by a route.
 
+Before routes, auth or static files, the HTTP server answers `400` to missing
+HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
+bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](BUILTINS.md#optional-http-extension).
+
 `http_static` adds a folder at an absolute path-segment prefix, drops trailing
 slashes, and refuses empty, root-only, relative or duplicate prefixes, and a
 prefix that holds `?`, `#`, a byte at or below 0x20, or 0x7F. A prefix is

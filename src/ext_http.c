@@ -2467,6 +2467,7 @@ typedef struct {
      * joined by commas, cut at the commas, trimmed of SP and HTAB. */
     int field_is_te, te_seen, te_elements, te_bad;
     unsigned te_match; int te_trail, te_elem_bad;
+    int field_is_host, host_count, host_bad, host_value_seen, host_trail;
     int ev_head, ev_chunk, ev_data_end, over_body, over_budget, complete;
     const char *why;                /* the body of a refusal */
     int bytes_after;                /* the read held bytes after a complete request */
@@ -2545,6 +2546,11 @@ static int door_on_header_field_complete(llhttp_t *p) {
     Door *d = p->data;
     if (d->ev_head || d->phase != DOOR_HEAD) return 0;
     d->field_is_te = d->name_len == 17 && memcmp(d->name, "transfer-encoding", 17) == 0;
+    d->field_is_host = d->name_len == 4 && memcmp(d->name, "host", 4) == 0;
+    if (d->field_is_host) {
+        d->host_count++;
+        d->host_value_seen = d->host_trail = 0;
+    }
     d->name_len = 0;
     if (d->field_is_te) d->te_seen = 1;
     return 0;
@@ -2552,7 +2558,24 @@ static int door_on_header_field_complete(llhttp_t *p) {
 
 static int door_on_header_value(llhttp_t *p, const char *at, size_t n) {
     Door *d = p->data;
-    if (!d->field_is_te || d->ev_head || d->phase != DOOR_HEAD) return 0;
+    if (d->ev_head || d->phase != DOOR_HEAD) return 0;
+    if (d->field_is_host) {
+        /* Go's httpguts.ValidHostHeader byte set, after trimming field OWS.
+         * A pending space becomes internal only when another value byte
+         * follows, even across parser callbacks. No structural host parse. */
+        for (size_t i = 0; i < n; i++) {
+            unsigned char c = (unsigned char)at[i];
+            if (c == ' ' || c == '\t') {
+                if (d->host_value_seen) d->host_trail = 1;
+            } else {
+                int allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                              (c >= '0' && c <= '9') || (c && strchr("!$%&'()*+,-.:;=[]_~", c));
+                if (!allowed || d->host_trail) d->host_bad = 1;
+                d->host_value_seen = 1;
+            }
+        }
+    }
+    if (!d->field_is_te) return 0;
     for (size_t i = 0; i < n; i++) {
         int c = (unsigned char)at[i];
         if (c == ',') { door_te_element_end(d); continue; }
@@ -2570,6 +2593,7 @@ static int door_on_header_value_complete(llhttp_t *p) {
     Door *d = p->data;
     if (d->field_is_te && !d->ev_head && d->phase == DOOR_HEAD) door_te_element_end(d);
     d->field_is_te = 0;
+    d->field_is_host = 0;
     return 0;
 }
 
@@ -2673,6 +2697,18 @@ static int door_head_rules(Door *d) {
     if (!(d->parser.http_major == 1 && (d->parser.http_minor == 0 || d->parser.http_minor == 1))) {
         d->why = "HTTP version not supported";
         return 505;
+    }
+    if (d->host_count > 1) {
+        d->why = "too many Host headers";
+        return 400;
+    }
+    if (d->host_bad) {
+        d->why = "malformed Host header";
+        return 400;
+    }
+    if (d->parser.http_minor == 1 && d->parser.method != HTTP_CONNECT && d->host_count == 0) {
+        d->why = "missing required Host header";
+        return 400;
     }
     if (d->te_seen && (d->te_elements != 1 || d->te_bad)) {
         d->why = "Transfer-Encoding not implemented";

@@ -804,6 +804,9 @@ the headers `http_response_header` registered, and the connection closed:
 | `400` | the parser reports an error: a malformed request line, method, target or version; a line with no colon, whitespace before a colon, a folded line, a lone CR or LF inside a line, a control byte, LF alone as a line end; two `Content-Length` lines, or one that is not a plain number; `Content-Length` with `Transfer-Encoding`; a `Transfer-Encoding` whose last coding is not `chunked`; a malformed chunked body |
 | `505` | the opening bytes of HTTP/2; a head the parser accepts whose version is not 1.0 or 1.1 |
 | `400` | a head the parser accepts whose protocol's name is not `HTTP` |
+| `400` | more than one `Host` field, names ignoring ASCII case: `too many Host headers` |
+| `400` | a `Host` value containing a byte outside ASCII letters, digits and `!$%&'()*+,-.:;=[]_~`, after trimming spaces and tabs at its ends: `malformed Host header` |
+| `400` | HTTP/1.1 with no `Host` field, except `CONNECT`: `missing required Host header` |
 | `501` | a head the parser accepts whose `Transfer-Encoding` lines, joined by commas, cut at the commas and trimmed, are not the one element `chunked` (`gzip, chunked`) |
 | `413` | an announced `Content-Length` over `EIGS_HTTP_MAX_BODY`, or chunk sizes announced so far adding up to more than it |
 | `400` | the client stops sending before the request is complete |
@@ -812,6 +815,12 @@ the headers `http_response_header` registered, and the connection closed:
 When more than one applies, the one whose byte comes first; a refusal is sent
 when its byte has been read, without waiting for the rest of the request. A
 connection on which nothing is sent gets no answer.
+
+The three `Host` refusals have the reason above as their `text/plain` body.
+They follow Go's `net/http`: an empty `Host:` and an HTTP/1.0 request with no
+`Host` are accepted. A host value is checked by bytes, not structure, so
+`h:99999x` is accepted too. The checks run at the end of the head before any
+body is awaited; `Host` fields in trailers do not count as head fields.
 
 **The head's limit** is 65,536 bytes by default; `EIGS_HTTP_MAX_HEAD` sets
 another using the numeric HTTP limit rule below: one to ten ASCII decimal
