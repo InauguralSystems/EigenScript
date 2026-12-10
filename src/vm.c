@@ -2828,49 +2828,34 @@ static inline void buffer_store_number(Value *buf, int i, const Value *val) {
     else buffer_store_f64(buf, i, VAL_F64_RAW(val));   /* the caller tested val_is_number */
 }
 
-/* Stage 4v: out-of-line helper for OP_INDEX_SET. Pops 3 (val, idx,
- * target), pushes val back (net sp -2). Full opcode semantics including
- * the slot fast paths, so the emitter never bails; errors go through
- * runtime_error and are picked up by CHECK_ERROR after the thunk. The
- * EIGS_JIT_STOPS histogram on the DMG-shaped workload showed INDEX_SET
- * as the only remaining bailout opcode. */
-void jit_helper_index_set(void) {
+/* Consume the owned target, index and value slots, leaving the assigned
+ * value on the stack on success or error. The interpreter dispatch and the
+ * emitted helper-call fence each handle the error latch on return. */
+static inline void vm_index_set(int line) {
     EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
     EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
     EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
-    if (slot_is_f64(idx_s) && slot_is_ptr(tgt_s)) {
+    if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
         Value *target = slot_as_ptr(tgt_s);
-        /* #1775: `i` is read only when _ok, but GCC at -O1 cannot see that
-         * through vm_index_resolve; this is one of the three sites it flags,
-         * and the only initialisations kept (callgrind: none costs Ir). */
-        int i = 0, _ok = vm_index_is_int(SLOT_F64_RAW(idx_s), &i);
-        if (target->type == VAL_BUFFER && slot_is_f64(val_s)) {
-            if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
+        if (target->type == VAL_BUFFER || target->type == VAL_LIST) {
+            int buffer = target->type == VAL_BUFFER;
+            int count = buffer ? target->data.buffer.count : target->data.list.count;
+            double index = SLOT_F64_RAW(idx_s);
+            int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
+            if (!vm_index_is_int(index, &i)) {
+                rt_error(EK_VALUE, line, "index must be an integer, got %g", index);
+            } else if (!vm_index_resolve(&i, count)) {
+                raise_index_range(line, buffer ? "buffer index" : "index",
+                                  eigs_slot_number(idx_s, __func__),
+                                  buffer ? "length" : "list length", count);
+            } else if (buffer) {
                 buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
             } else {
-                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                else raise_index_range(g_vm.current_line, "buffer index",
-                        eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
-            }
-            g_vm.sp -= 2;  /* keep val on TOS */
-            g_vm.stack[g_vm.sp - 1] = val_s;
-            slot_decref(idx_s);
-            slot_decref(tgt_s);
-            return;
-        }
-        if (target->type == VAL_LIST && slot_is_f64(val_s)) {
-            if (_ok && vm_index_resolve(&i, target->data.list.count)) {
-                double n = SLOT_F64_RAW(val_s); /* already guarded in a slot */
-                list_rewrite_f64(target, i, n);
-            } else {
-                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                else raise_index_range(g_vm.current_line, "index",
-                        eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
+                list_set_f64(target, i, SLOT_F64_RAW(val_s));
             }
             g_vm.sp -= 2;
             g_vm.stack[g_vm.sp - 1] = val_s;
-            slot_decref(idx_s);
-            slot_decref(tgt_s);
+            slot_decref(tgt_s);   /* index and value are immediate */
             return;
         }
     }
@@ -2878,36 +2863,39 @@ void jit_helper_index_set(void) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
+            rt_error(EK_VALUE, line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             val_incref(val);
             list_set_slot_owned(target, i, slot_from_heap(val));
         } else {
-            raise_index_range(g_vm.current_line, "index", eigs_number_arg(idx, __func__),
+            raise_index_range(line, "index", eigs_number_arg(idx, __func__),
                               "list length", target->data.list.count);
         }
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
+            rt_error(EK_VALUE, line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
-            raise_index_range(g_vm.current_line, "buffer index", eigs_number_arg(idx, __func__),
+            raise_index_range(line, "buffer index", eigs_number_arg(idx, __func__),
                               "length", target->data.buffer.count);
         } else if (val_is_number(val)) {
             buffer_store_number(target, i, val);
         } else {
-            /* #1061 -- mirror of CASE(INDEX_SET)'s buffer arm. */
-            rt_error(EK_TYPE, g_vm.current_line, "cannot store %s in a buffer (buffers hold numbers)",
+            rt_error(EK_TYPE, line, "cannot store %s in a buffer (buffers hold numbers)",
                      val_type_name(val->type));
         }
     } else if (target->type == VAL_DICT) {
-        const char *key = dict_assignment_key(target, idx, g_vm.current_line);
+        const char *key = dict_assignment_key(target, idx, line);
         if (key) dict_set(target, key, val);
     } else {
-        rt_error(EK_TYPE, g_vm.current_line, "cannot index %s for assignment", val_type_name(target->type));
+        rt_error(EK_TYPE, line, "cannot index %s for assignment", val_type_name(target->type));
     }
     val_decref(target); val_decref(idx);
     vm_push(val);
+}
+
+void jit_helper_index_set(void) {
+    vm_index_set(g_vm.current_line);
 }
 
 int jit_helper_index_get(void) {
@@ -5206,83 +5194,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     }
 
     CASE(INDEX_SET): {
-        /* Slot-aware fast paths: a buffer or list write of an immediate-num
-         * value to an immediate-num index never materializes either side. */
-        EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
-        EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
-        EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
-        if (slot_is_f64(idx_s) && slot_is_ptr(tgt_s)) {
-            Value *target = slot_as_ptr(tgt_s);
-            int i = 0, _ok = vm_index_is_int(SLOT_F64_RAW(idx_s), &i);   /* #1775, as in jit_helper_index_set */
-            if (target->type == VAL_BUFFER && slot_is_f64(val_s)) {
-                if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
-                    buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
-                } else {
-                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                    else raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
-                                           "length", target->data.buffer.count);
-                }
-                g_vm.sp -= 2;  /* keep val on TOS */
-                g_vm.stack[g_vm.sp - 1] = val_s;
-                slot_decref(idx_s);
-                slot_decref(tgt_s);
-                DISPATCH();
-            }
-            if (target->type == VAL_LIST && slot_is_f64(val_s)) {
-                if (_ok && vm_index_resolve(&i, target->data.list.count)) {
-                    list_set_f64(target, i, SLOT_F64_RAW(val_s));
-                } else {
-                    if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                    else raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
-                                           "list length", target->data.list.count);
-                }
-                g_vm.sp -= 2;
-                g_vm.stack[g_vm.sp - 1] = val_s;
-                slot_decref(idx_s);
-                slot_decref(tgt_s);
-                DISPATCH();
-            }
-        }
-        Value *val = vm_pop(); Value *idx = vm_pop(); Value *target = vm_pop();
-        if (target->type == VAL_LIST && val_is_number(idx)) {
-            int i;
-            if (!vm_subscript_index_is_int(idx, &i)) {
-                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-            } else if (vm_index_resolve(&i, target->data.list.count)) {
-                val_incref(val);
-                list_set_slot_owned(target, i, slot_from_heap(val));
-            } else {
-                raise_index_range(current_line, "index", eigs_number_arg(idx, __func__),
-                                  "list length", target->data.list.count);
-            }
-        } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
-            int i;
-            if (!vm_subscript_index_is_int(idx, &i)) {
-                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-            } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
-                raise_index_range(current_line, "buffer index", eigs_number_arg(idx, __func__),
-                                  "length", target->data.buffer.count);
-            } else if (val_is_number(val)) {
-                buffer_store_number(target, i, val);
-            } else {
-                /* #1061: the last fail-soft numeric context. A non-number
-                 * store was silently DROPPED (the old element stayed), so
-                 * `b[0] is "hello"` left 0 in place at rc 0 while `s * 2`
-                 * one line later died. Loud, like every other numeric
-                 * context. (Mirrored in jit_helper_index_set.) */
-                rt_error(EK_TYPE, current_line, "cannot store %s in a buffer (buffers hold numbers)",
-                         val_type_name(val->type));
-            }
-        } else if (target->type == VAL_DICT) {
-            const char *key = dict_assignment_key(target, idx, current_line);
-            if (key) dict_set(target, key, val);
-        } else {
-            rt_error(EK_TYPE, current_line, "cannot index %s for assignment", val_type_name(target->type));
-        }
-        val_decref(target); val_decref(idx);
-        val_incref(val);
-        vm_push(val);
-        val_decref(val);
+        vm_index_set(current_line);
         DISPATCH();
     }
 
