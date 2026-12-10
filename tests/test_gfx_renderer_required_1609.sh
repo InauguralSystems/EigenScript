@@ -144,8 +144,8 @@ for label in 132 133 137; do
     block "$label" > "$W/block$label.sh" || ierr "cannot find exactly one [$label] block in tests/run_all_tests.sh"
     grep -q "^echo \"\\[$label\\] " "$W/block$label.sh" || ierr "the [$label] block has no header line"
 done
-for f in section_skip rc_ok derive_count check; do
-    fn "$f" > "$W/fn_$f.sh" || ierr "cannot find exactly one $f() in tests/run_all_tests.sh"
+for f in section_skip rc_ok derive_count check check_program_status; do
+    fn "$f" >> "$W/helpers.sh" || ierr "cannot find exactly one $f() in tests/run_all_tests.sh"
 done
 # [132]'s declared population, read from the block itself so the number lives
 # in one place. A block that declares none fails the restored case below.
@@ -184,7 +184,7 @@ export EIGS_TEST_DIR="$REAL_TESTS"
 eigs_timeout_select 180
 TOTAL=0; PASS=0; FAIL=0; SKIPPED=0; LEAKED=0
 TOLERATED_LSAN_REPORTS=$(mktemp "${TMPDIR:-/tmp}/eigs_1609_lsan.XXXXXX") || exit 2
-for f in section_skip rc_ok derive_count check; do . "$FNS/fn_$f.sh" || exit 2; done
+. "$FNS/helpers.sh" || exit 2
 unset EIGS_GFX137_DEFER GOLDEN_VARIANT EIGS_GOLDEN_BLESS_DIR EIGS_GOLDEN_BLESS_LABEL
 # The runner's echo seam records the section label; golden_begin keys on it.
 __EIGS_SEC_LABEL="[$LABEL]"

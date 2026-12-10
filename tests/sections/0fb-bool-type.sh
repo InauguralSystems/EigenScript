@@ -9,7 +9,7 @@ for BOOL_MODE in default interpreter strict; do
     check_binary_fingerprint
     "${BOOL_ENV[@]}" $EIGS_TMO ./eigenscript ../tests/test_bool.eigs </dev/null > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; BOOL_RC=$?
     golden_add "test_bool.eigs $BOOL_MODE"
-    check "$BOOL_MODE bool exit status" "$(rc_ok "$BOOL_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+    check_program_status "$BOOL_MODE bool exit status" "$BOOL_RC" "$GOLDEN_STEP_TEXT"
 done
 # true and false in every argument slot of every builtin `--api --json` lists,
 # and in the VM operand positions, raise in both strict modes unless the slot
@@ -71,7 +71,7 @@ printf 'x is file_exists of "%s"\nprint of [x, type of x, is_dir of "%s"]\n' \
 EIGS_TRACE="$BOOL_TP_DIR/p.tape" $EIGS_TMO ./eigenscript "$BOOL_TP_DIR/p.eigs" </dev/null > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; BOOL_TP_RC=$?
 golden_add "bool tape capture"
 BOOL_TP_REC=$GOLDEN_STEP_TEXT
-check "bool tape capture exit status" "$(rc_ok "$BOOL_TP_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+check_program_status "bool tape capture exit status" "$BOOL_TP_RC" "$GOLDEN_STEP_TEXT"
 rm -f "$BOOL_TP_DIR/probe.txt"
 EIGS_REPLAY="$BOOL_TP_DIR/p.tape" $EIGS_TMO ./eigenscript "$BOOL_TP_DIR/p.eigs" </dev/null > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; BOOL_TP_RC=$?
 golden_add "bool tape replay"
@@ -105,7 +105,7 @@ printf 'x is file_exists of "%s"\nr is random of null\nn is random_normal of [2,
     "$BOOL_TP_DIR/p.eigs" > "$BOOL_TP_DIR/t.eigs"
 BOOL_TP_SEED=$(EIGS_TRACE="$BOOL_TP_DIR/t.tape" $EIGS_TMO ./eigenscript "$BOOL_TP_DIR/t.eigs" </dev/null 2>&1); BOOL_TP_SEED_RC=$?
 golden_check_markers "tamper fixture capture" "$BOOL_TP_SEED"
-check "tamper fixture capture exit status" "$(rc_ok "$BOOL_TP_SEED_RC" "$BOOL_TP_SEED" && echo ok)" "ok"
+check_program_status "tamper fixture capture exit status" "$BOOL_TP_SEED_RC" "$BOOL_TP_SEED"
 sed 's/^\(N [0-9]* file_exists=\)true$/\11/' "$BOOL_TP_DIR/t.tape" > "$BOOL_TP_DIR/t1.tape"
 sed 's/^\(N [0-9]* random=\).*$/\1true/' "$BOOL_TP_DIR/t.tape" > "$BOOL_TP_DIR/t2.tape"
 sed 's/^\(N [0-9]* random_normal=\).*$/\1true/' "$BOOL_TP_DIR/t.tape" > "$BOOL_TP_DIR/t3.tape"
