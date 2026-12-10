@@ -1082,6 +1082,11 @@ samples clamp to [-1,1], then round PCM16 half away from zero (Q7/Q4).
 Channel indices and loop counts follow N5; continuous mixer gain stays
 fractional after clamping to [0,4].
 
+Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`
+for additive drawing, `"none"` to overwrite pixels, or `"alpha"` to restore
+alpha blending. The mode applies to primitives and textures. Lines and points
+accept an optional trailing alpha, which defaults to 255.
+
 Q7 magnitude validation also applies before SDL is loaded:
 
 ```eigenscript

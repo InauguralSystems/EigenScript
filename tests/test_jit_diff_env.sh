@@ -9,6 +9,7 @@ export EIGS_TEST_DIR="$TESTS_DIR"
 expected='test_audio.eigs
 test_drums_demo_fit_gfx.eigs
 test_gfx_argtypes.eigs
+test_gfx_blending.eigs
 test_gfx_text.eigs
 test_line_after_return.eigs
 test_phase2_gfx_q7.eigs
@@ -31,4 +32,4 @@ grep -q 'suite-env completed=\$n_suite_env' "$TESTS_DIR/../tools/jit_diff.sh" ||
     echo "FAIL: jit_diff does not report the suite-environment completion population"
     exit 1
 }
-echo "PASS: jit_diff and the suite share 19 per-program environments; fail-soft program reached its final marker"
+echo "PASS: jit_diff and the suite share the per-program environments; fail-soft program reached its final marker"

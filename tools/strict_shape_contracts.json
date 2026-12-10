@@ -933,10 +933,10 @@
   {
     "function": "builtin_gfx_line",
     "file": "src/ext_gfx.c",
-    "category": "fixed",
+    "category": "optional",
     "minimum": 7,
-    "maximum": 7,
-    "reason": "Consumes the first seven tuple operands; trailing operands have no role.",
+    "maximum": 8,
+    "reason": "Seven required draw operands plus alpha.",
     "public_names": [
       "gfx_line"
     ],
@@ -957,10 +957,10 @@
   {
     "function": "builtin_gfx_point",
     "file": "src/ext_gfx.c",
-    "category": "fixed",
+    "category": "optional",
     "minimum": 5,
-    "maximum": 5,
-    "reason": "Consumes the first five tuple operands; trailing operands have no role.",
+    "maximum": 6,
+    "reason": "Five required draw operands plus alpha.",
     "public_names": [
       "gfx_point"
     ],

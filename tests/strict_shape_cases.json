@@ -1252,14 +1252,25 @@
       "1",
       "10",
       "20",
-      "30"
+      "30",
+      "128"
     ],
     "valid_assert": "shape_result == null",
     "setup": "shape_window is gfx_open of [16, 16, \"shape\"]\nassert of [shape_window == true, \"shape control\"]",
     "observe": "print of shape_result",
     "cleanup": "gfx_close of null",
     "unchanged": "# No observable mutable argument; entry-guard ordering is independently checked from source.",
-    "optional_args": [],
+    "optional_args": [
+      [
+        "0",
+        "0",
+        "1",
+        "1",
+        "10",
+        "20",
+        "30"
+      ]
+    ],
     "requirements": [
       "gfx_compiled",
       "sdl_dummy_video",
@@ -1271,7 +1282,7 @@
       "line": 564,
       "function": "builtin_gfx_line"
     },
-    "maximum": 7,
+    "maximum": 8,
     "execution": "UNRUN",
     "name": "gfx_line",
     "claim": "Typed finite operands, valid accepted result and ordinary owned resources; no full raster-equivalence claim.",
@@ -1334,14 +1345,23 @@
       "0",
       "10",
       "20",
-      "30"
+      "30",
+      "128"
     ],
     "valid_assert": "shape_result == null",
     "setup": "shape_window is gfx_open of [16, 16, \"shape\"]\nassert of [shape_window == true, \"shape control\"]",
     "observe": "print of shape_result",
     "cleanup": "gfx_close of null",
     "unchanged": "# No observable mutable argument; entry-guard ordering is independently checked from source.",
-    "optional_args": [],
+    "optional_args": [
+      [
+        "0",
+        "0",
+        "10",
+        "20",
+        "30"
+      ]
+    ],
     "requirements": [
       "gfx_compiled",
       "sdl_dummy_video",
@@ -1353,7 +1373,7 @@
       "line": 585,
       "function": "builtin_gfx_point"
     },
-    "maximum": 5,
+    "maximum": 6,
     "execution": "UNRUN",
     "name": "gfx_point",
     "claim": "Typed finite operands, valid accepted result and ordinary owned resources; no full raster-equivalence claim.",

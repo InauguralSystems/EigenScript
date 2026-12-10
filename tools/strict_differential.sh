@@ -950,6 +950,7 @@ guard|expm1|print of (expm1 of "x")
 guard|log1p|print of (log1p of "x")
 arithmetic|expm1|print of (expm1 of 1000)|expm1: non-finite arithmetic result
 arithmetic|log1p|print of (log1p of -1.5)|log1p: argument out of domain
+guard|gfx_blend_mode|print of (gfx_blend_mode of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
@@ -1808,7 +1809,7 @@ REQUIRED_NAMES="audio_capture_open audio_envelope audio_gain audio_mix audio_mus
 audio_music_volume audio_noise audio_open audio_pause audio_play
 audio_play_loop audio_saw audio_sine audio_square audio_stop
 audio_stream_open audio_stream_push audio_sweep audio_volume gfx_circle
-gfx_clear gfx_clip gfx_delay gfx_fb gfx_line
+gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_line
 gfx_open gfx_point gfx_read gfx_rect gfx_rrect
 gfx_text gfx_text_height gfx_text_width gfx_title ppu_render_frame"
 POP="$(tr '\n' ' ' < src/ext_gfx.c \
@@ -1985,6 +1986,7 @@ valid-rect|gfx_rect|-|ignore is gfx_rect of [4, 4, 10, 10, 255, 0, 0]
 valid-rect-alpha|gfx_rect|-|ignore is gfx_rect of [4, 4, 10, 10, 255, 0, 0, 128]
 valid-rrect|gfx_rrect|-|ignore is gfx_rrect of [4, 4, 12, 12, 3, 0, 255, 0]
 valid-circle|gfx_circle|-|ignore is gfx_circle of [16, 16, 7, 0, 0, 255]
+valid-blend-mode|gfx_blend_mode|-|ignore is gfx_blend_mode of "add"\nignore is gfx_rect of [0, 0, 4, 4, 100, 0, 0]\nignore is gfx_rect of [2, 2, 4, 4, 100, 0, 0]
 valid-line|gfx_line|-|ignore is gfx_line of [0, 0, 30, 30, 255, 255, 0]
 valid-point|gfx_point|-|ignore is gfx_point of [5, 5, 255, 0, 255]
 valid-clear|gfx_clear|-|ignore is gfx_clear of [10, 20, 30]
@@ -2003,8 +2005,10 @@ wrong-circle-slot0|gfx_circle|0|ignore is gfx_circle of ["16", 16, 7, 0, 0, 255]
 wrong-circle-slot6|gfx_circle|6|ignore is gfx_circle of [16, 16, 7, 0, 0, 255, "128"]
 wrong-line-slot0|gfx_line|0|ignore is gfx_line of ["0", 0, 30, 30, 255, 255, 0]
 wrong-line-slot6|gfx_line|6|ignore is gfx_line of [0, 0, 30, 30, 255, 255, "0"]
+wrong-line-slot7|gfx_line|7|ignore is gfx_line of [0, 0, 30, 30, 255, 255, 0, "128"]
 wrong-point-slot0|gfx_point|0|ignore is gfx_point of ["5", 5, 255, 0, 255]
 wrong-point-slot4|gfx_point|4|ignore is gfx_point of [5, 5, 255, 0, "255"]
+wrong-point-slot5|gfx_point|5|ignore is gfx_point of [5, 5, 255, 0, 255, "128"]
 wrong-clear-slot0|gfx_clear|0|ignore is gfx_clear of ["10", 20, 30]
 wrong-clear-slot2|gfx_clear|2|ignore is gfx_clear of [10, 20, "30"]
 wrong-clip-slot0|gfx_clip|0|ignore is gfx_clip of ["2", 2, 8, 8]\nignore is gfx_rect of [0, 0, 32, 32, 255, 0, 0]

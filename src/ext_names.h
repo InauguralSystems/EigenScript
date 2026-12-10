@@ -27,6 +27,7 @@
 #define EIGS_GFX_BUILTINS(X) \
     X(gfx_open, builtin_gfx_open) \
     X(gfx_close, builtin_gfx_close) \
+    X(gfx_blend_mode, builtin_gfx_blend_mode) \
     X(gfx_clear, builtin_gfx_clear) \
     X(gfx_rect, builtin_gfx_rect) \
     X(gfx_line, builtin_gfx_line) \
