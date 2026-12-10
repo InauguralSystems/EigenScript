@@ -1,0 +1,1 @@
+- Share indexed assignment and its stack ownership between the interpreter and JIT helper (#2801).
