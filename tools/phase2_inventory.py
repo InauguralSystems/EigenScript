@@ -45,6 +45,8 @@ if any site or builtin is unclassified, a table row is stale, a rule or
 token never fires, or nothing was examined.
 """
 import argparse
+from bisect import bisect_right
+from collections import Counter
 import difflib
 import glob
 import os
@@ -319,9 +321,25 @@ def strip_c(text, keep_strings=False):
     return ''.join(out)
 
 
-def scopes_for(stripped, fname, sigs=None):
+def aggregate_name(header, stripped, close):
+    """The tag or declarator of an outer aggregate, including an anonymous
+    typedef whose name follows the closing brace."""
+    aggregate = re.search(r'\b(struct|union|enum)(?:\s+([A-Za-z_]\w*))?\s*$', header)
+    if aggregate:
+        name = aggregate[2]
+        if not name:
+            alias = re.match(r'\s*([A-Za-z_]\w*)', stripped[close + 1:])
+            name = alias[1] if alias else None
+        if name:
+            return '<%s %s>' % (aggregate[1], name)
+    array = re.search(r'\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)+=\s*$', header)
+    return '<array %s>' % array[1] if array else '<file scope>'
+
+
+def scopes_for(stripped, fname, sigs=None, definitions=None):
     """Return a list: scope name per line (1-based index; [0] unused).
-    `sigs`, if given, collects each function's signature text."""
+    `sigs` collects function signatures. `definitions` collects outer brace
+    spans (start, end, owner) for attributing sites at their exact columns."""
     lines = stripped.split('\n')
     scope = ['<file scope>'] * (len(lines) + 1)
     depth = 0
@@ -331,7 +349,11 @@ def scopes_for(stripped, fname, sigs=None):
     arm_depth = None      # brace depth of a LABEL dispatcher's arms
     prev_label = False
     in_macro = None
+    declaration_start = None
+    offset = 0
     for ln, line in enumerate(lines, 1):
+        start = offset
+        offset += len(line) + 1
         # #define bodies (with continuations) are their own scope
         if in_macro is not None:
             scope[ln] = in_macro
@@ -371,9 +393,11 @@ def scopes_for(stripped, fname, sigs=None):
         line_scope = cur if depth > 0 else '<file scope>'
         if depth > 0 and sub and cur in DISPATCHERS:
             line_scope = cur + '/' + sub
-        for ch in line:
+        for col, ch in enumerate(line):
             if ch == '{':
                 if depth == 0:
+                    if declaration_start is None:
+                        declaration_start = start + col
                     cur = function_name(sig)
                     if sigs is not None and not cur.startswith('<'):
                         sigs.setdefault(cur, sig)
@@ -384,12 +408,20 @@ def scopes_for(stripped, fname, sigs=None):
             elif ch == '}':
                 depth -= 1
                 if depth == 0:
+                    if definitions is not None:
+                        close = start + col
+                        owner = aggregate_name(sig, stripped, close) if cur == '<file scope>' else cur
+                        definitions.append((declaration_start, close, owner))
+                    declaration_start = None
                     sig = ''
                     cur = '<file scope>'
                     sub = None
             elif ch == ';' and depth == 0:
+                declaration_start = None
                 sig = ''
             elif depth == 0:
+                if declaration_start is None and not ch.isspace():
+                    declaration_start = start + col
                 sig += ch
         if depth == 0 and line.strip() and not line.strip().startswith('}'):
             sig += '\n'
@@ -401,7 +433,7 @@ def function_name(sig):
     """The identifier before the last top-level parenthesized group of a
     definition's signature; '<file scope>' for struct/enum/array bodies."""
     s = re.sub(r'__attribute__\s*\(\(.*?\)\)', ' ', sig, flags=re.S)
-    if '(' not in s or '=' in s.split('(')[0]:
+    if '(' not in s or '=' in s.split('(')[0] or s.rstrip().endswith('='):
         return '<file scope>'
     # find the last balanced (...) group at nesting level 0
     depth, last_open = 0, -1
@@ -464,9 +496,41 @@ def scan_file(path, rel):
         text = f.read()
     stripped = strip_c(text)
     sigs = {}
-    scope = scopes_for(stripped, rel, sigs)
+    definitions = []
+    scope = scopes_for(stripped, rel, sigs, definitions)
+    starts = [start for start, _, _ in definitions]
+    owner_counts = Counter(owner for _, _, owner in definitions)
+    unresolved = set()
     sites = []
+
+    def add_site(column, token, kind):
+        name = scope[ln]
+        if not name.startswith('#define'):
+            pos = line_start + column
+            index = bisect_right(starts, pos) - 1
+            if index >= 0 and pos <= definitions[index][1]:
+                owner = definitions[index][2]
+                if owner != '<file scope>' and owner_counts[owner] > 1:
+                    raise SystemExit('phase2-inventory: FAIL: %s:%d: ambiguous site %s in '
+                                     'multiple definitions of %s' % (rel, ln, token, owner))
+                if name.split('/')[0] != owner:
+                    name = owner
+            else:
+                name = '<file scope>'
+            if name == '<file scope>':
+                # No declaration identity was recovered (e.g. prototypes).
+                # Keep a single site, but never coalesce unknown owners.
+                key = (token, kind)
+                if key in unresolved:
+                    raise SystemExit('phase2-inventory: FAIL: %s:%d: ambiguous file-scope '
+                                     'sites for %s (%s)' % (rel, ln, token, kind))
+                unresolved.add(key)
+        sites.append((rel, ln, name, token, kind))
+
+    offset = 0
     for ln, line in enumerate(stripped.split('\n'), 1):
+        line_start = offset
+        offset += len(line) + 1
         for m in TOKEN_RE.finditer(line):
             tok = m.group(1)
             kind = VOCAB[tok]
@@ -474,19 +538,19 @@ def scan_file(path, rel):
                 kind = val_num_kind(line, m.start(), m.end(), tok)
             elif tok in ('VAL_F64_RAW', 'VAL_I64_RAW', 'SLOT_F64_RAW'):
                 kind = raw_kind(line, m.end())
-            sites.append((rel, ln, scope[ln], tok, kind))
+            add_site(m.start(), tok, kind)
         if JIT_FILES.match(rel):
             for m in JIT_TOKEN_RE.finditer(line):
                 tok = m.group(1)
                 tok = 'TAG-IMM ' + tok[:6] if tok.lower().startswith('0xfff') else tok
-                sites.append((rel, ln, scope[ln], tok, 'EMIT'))
+                add_site(m.start(), tok, 'EMIT')
         for m in RAW_MEMBER.finditer(line):
             kind = 'RAW' if scope[ln] in RAW_MEMBER_HOMES else 'BYPASS'
-            sites.append((rel, ln, scope[ln], m.group(1), kind))
+            add_site(m.start(), m.group(1), kind)
         for m in AST_NUM_FIELD.finditer(line):
             rest = line[m.end():].lstrip()
             kind = 'WRITE' if re.match(r'=(?!=)', rest) else 'RAW'
-            sites.append((rel, ln, scope[ln], 'data.number', kind))
+            add_site(m.start(), 'data.number', kind)
     return sites, stripped, scope, sigs
 
 
@@ -863,7 +927,8 @@ def main():
     ap.add_argument('--no-write', action='store_true')
     ap.add_argument('--check', action='store_true',
                     help='write nothing, and FAIL when --out differs from the generated text (#1804)')
-    ap.add_argument('--sites', action='store_true', help='print the site rows (one per file, scope, token, kind and category, with xN counts)')
+    ap.add_argument('--sites', action='store_true',
+                    help='print the builtin table and site rows (file, scope, token, kind and category, with xN counts)')
     ap.add_argument('--slot-population', action='store_true',
                     help='print the C slot test population (design 2.5) and exit')
     args = ap.parse_args()
@@ -878,7 +943,6 @@ def main():
         scope_by_file[rel] = scope
         sigs_by_file[rel] = sigs
 
-    examined = len(sites)
     classified, unclassified = [], []
     rule_hits = [0] * len(ROLE_RULES)
     token_hits = {t: 0 for t in VOCAB}
@@ -899,6 +963,7 @@ def main():
     # derived: numeric accessors must be reviewed
     acc = derived_accessors(stripped_by_file, scope_by_file, sigs_by_file)
     unreviewed = sorted(fn for fn in acc if fn not in VOCAB and fn not in WRAPPERS)
+    examined = len(sites) + len(unreviewed)
     for fn in unreviewed:
         unclassified.append(((acc[fn], 0, fn, fn, 'ACCESSOR'),
                              'reads a payload and returns/writes a double; not in VOCAB or WRAPPERS'))
@@ -973,7 +1038,7 @@ def main():
     out = []
     out.append('# docs/design/phase2-inventory.txt -- generated by tools/phase2_inventory.py; do not edit.')
     out.append('# Population: VOCAB token occurrences in src/*.c src/*.h, comments and literals stripped.')
-    out.append('examined=%d classified=%d unclassified=%d' % (examined + len(unreviewed),
+    out.append('examined=%d classified=%d unclassified=%d' % (examined,
                len(classified), len(unclassified)))
     out.append('files=%d tokens=%d role_rules=%d derived_accessors=%d wrappers=%d' % (
         len(files), len(VOCAB), len(ROLE_RULES), len(acc), len(WRAPPERS)))
@@ -1035,7 +1100,8 @@ def main():
     # Rows carry no line number (#2660): a site is keyed by file, scope,
     # token, kind and category, and N identical sites in one scope are one
     # row ending xN. A scope is the enclosing function, a #define body, a
-    # dispatcher arm (vm_run_ex/CASE(X)) or <file scope>. An edit that only
+    # dispatcher arm (vm_run_ex/CASE(X)) or a named aggregate. Unresolved
+    # file-scope sites are kept only if their row is unique. An edit that only
     # moves lines leaves this file unchanged. An edit that changes the count
     # of any (file, scope, token, kind, category) row changes it; one that
     # moves a site within its scope, or swaps two categories there so every
@@ -1045,9 +1111,15 @@ def main():
     for (rel, _ln, scope, tok, kind), cat in classified:
         row = (rel, scope, tok, kind, cat)
         site_rows[row] = site_rows.get(row, 0) + 1
+    first_site_row = len(out)
     for row in sorted(site_rows):
         n = site_rows[row]
         out.append(' '.join(row) + (' x%d' % n if n > 1 else ''))
+    # Count what readers will see, including the implicit 1 on a bare row.
+    row_total = 0
+    for line in out[first_site_row:]:
+        last = line.rsplit(' ', 1)[-1]
+        row_total += int(last[1:]) if last.startswith('x') else 1
     text = '\n'.join(out) + '\n'
 
     stale = None
@@ -1061,7 +1133,7 @@ def main():
         if committed != text:
             stale = sum(1 for l in difflib.unified_diff(committed.split('\n'), text.split('\n'), n=0, lineterm='')
                         if l[:1] in '+-' and not l.startswith(('+++', '---')))
-    elif not args.no_write:
+    elif not args.no_write and row_total == examined:
         os.makedirs(os.path.dirname(args.out), exist_ok=True)
         with open(args.out, 'w', encoding='utf-8') as f:
             f.write(text)
@@ -1072,6 +1144,8 @@ def main():
     if args.sites:
         sys.stdout.write(text[summary_end:])
     fail = []
+    if row_total != examined:
+        fail.append('site row counts sum to %d; examined=%d' % (row_total, examined))
     for (site, why) in unclassified:
         rel, ln, scope, tok, kind = site
         print('UNCLASSIFIED: %s:%d %s %s (%s)' % (rel, ln, scope, tok, why))
@@ -1110,7 +1184,7 @@ def main():
         len(srows), len(slot_missing), len(slot_stale)))
     print('executors: leaf_scan=%d leaf_exec=%d mismatches=%d' % (
         len(leaf_scan), len(leaf_exec), len(exec_bad)))
-    print('examined=%d classified=%d unclassified=%d' % (examined + len(unreviewed),
+    print('examined=%d classified=%d unclassified=%d' % (examined,
           len(classified), len(unclassified)))
     if examined <= 0 or not regs or unclassified or fail:
         print('phase2-inventory: FAIL')

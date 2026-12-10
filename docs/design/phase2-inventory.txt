@@ -948,12 +948,12 @@ builtins.c task_handle_resolve val_is_number TEST a
 builtins.c vm_build_chunk_desc_body eigs_byte_arg READ b
 builtins.c vm_build_chunk_desc_body val_is_number TEST a x2
 builtins.c vm_desc_abi_error val_is_number TEST a
-builtins_buf.c <file scope> buf_float_arg READ b
 builtins_buf.c buf_count_arg VAL_FLOAT TEST a
 builtins_buf.c buf_count_arg VAL_INT TEST a
 builtins_buf.c buf_count_arg eigs_slot_int READ b
 builtins_buf.c buf_float_arg VAL_FLOAT TEST a
 builtins_buf.c buf_float_arg VAL_INT TEST a
+builtins_buf.c buf_float_arg buf_float_arg READ b
 builtins_buf.c buf_float_arg eigs_slot_float READ b
 builtins_buf.c buf_window_arg VAL_FLOAT TEST a
 builtins_buf.c buf_window_arg VAL_INT TEST a
@@ -1364,9 +1364,6 @@ container.h slot_view slot_smi_val RAW b
 eigenlsp.c collect_references AST_NUM CASE a
 eigenlsp.c handle_hover number RAW b
 eigenlsp.c walk_ast_symbols AST_NUM CASE a
-eigenscript.c <file scope> eigs_geom_shape READ b
-eigenscript.c <file scope> eigs_int_arg_range READ b
-eigenscript.c <file scope> eigs_magnitude_arg READ b
 eigenscript.c buffer_byte_at buffer_byte_at READ b
 eigenscript.c buffer_byte_at buffer_index_at READ b
 eigenscript.c buffer_index_at VAL_F64_RAW WRITE c
@@ -1407,11 +1404,13 @@ eigenscript.c eigs_elem_number eigs_elem_number READ b
 eigenscript.c eigs_elem_number eigs_number_arg READ b
 eigenscript.c eigs_float_arg eigs_float_arg READ b
 eigenscript.c eigs_float_arg eigs_number_arg READ b
+eigenscript.c eigs_geom_shape eigs_geom_shape READ b
 eigenscript.c eigs_geom_shape eigs_list_float READ b
 eigenscript.c eigs_int_arg eigs_int_arg READ b
 eigenscript.c eigs_int_arg eigs_number_read READ b
 eigenscript.c eigs_int_arg num_to_i64_exact READ b
 eigenscript.c eigs_int_arg_range eigs_int_arg READ b
+eigenscript.c eigs_int_arg_range eigs_int_arg_range READ b
 eigenscript.c eigs_list_bounded eigs_bounded_arg READ b
 eigenscript.c eigs_list_bounded eigs_list_bounded READ b
 eigenscript.c eigs_list_byte eigs_byte_arg READ b
@@ -1426,6 +1425,7 @@ eigenscript.c eigs_list_magnitude eigs_list_magnitude READ b
 eigenscript.c eigs_list_magnitude eigs_magnitude_arg READ b
 eigenscript.c eigs_list_number eigs_list_number READ b
 eigenscript.c eigs_list_number eigs_number_arg READ b
+eigenscript.c eigs_magnitude_arg eigs_magnitude_arg READ b
 eigenscript.c eigs_magnitude_arg eigs_number_arg READ b
 eigenscript.c eigs_magnitude_arg num_to_i64_exact READ b
 eigenscript.c eigs_math_nonfinite SLOT_F64_RAW RAW b
@@ -1552,9 +1552,9 @@ eigenscript.h #define VAL_I64_RAW i64_ RAW b
 eigenscript.h #define val_is_number VAL_FLOAT TEST a
 eigenscript.h #define val_is_number VAL_INT TEST a
 eigenscript.h #define val_is_number val_is_number TEST a
-eigenscript.h <file scope> AST_NUM DATA a
-eigenscript.h <file scope> VAL_FLOAT DATA a
-eigenscript.h <file scope> VAL_INT DATA a
+eigenscript.h <enum ASTType> AST_NUM DATA a
+eigenscript.h <enum ValType> VAL_FLOAT DATA a
+eigenscript.h <enum ValType> VAL_INT DATA a
 eigenscript.h <file scope> buffer_byte_at READ b
 eigenscript.h <file scope> buffer_index_at READ b
 eigenscript.h <file scope> buffer_read_f64 READ b
@@ -1593,7 +1593,8 @@ eigenscript.h <file scope> eigs_opt_number READ b
 eigenscript.h <file scope> make_float PRODUCE c
 eigenscript.h <file scope> make_float_permanent PRODUCE c
 eigenscript.h <file scope> make_int PRODUCE c
-eigenscript.h <file scope> number RAW b x2
+eigenscript.h <struct ASTNode> number RAW b
+eigenscript.h <struct Token> number RAW b
 eigenscript.h eigs_math_result eigs_math_result GUARD c
 eigenscript.h eigs_math_result eigs_math_result_named GUARD c
 eigenscript.h eigs_math_result_named eigs_math_result_named GUARD c
@@ -1837,8 +1838,6 @@ ext_store.c store_load_catalog val_is_number TEST h x2
 ext_store.c store_locate eigs_int_arg_range READ h
 ext_store.c store_put_encoded eigs_int_arg_range READ h x2
 ext_store.c store_put_encoded make_int PRODUCE h x3
-jit.c <file scope> emit_load_numeric_operand EMIT d
-jit.c <file scope> emit_overflow_check_rax EMIT d
 jit.c emit_addsd_xmm0_xmm1 emit_addsd_xmm0_xmm1 EMIT d
 jit.c emit_btr_63_rax emit_btr_63_rax EMIT d
 jit.c emit_btr_63_rdx emit_btr_63_rdx EMIT d
@@ -1867,8 +1866,10 @@ jit.c emit_load_numeric_operand TAG-IMM 0xFFFB EMIT d
 jit.c emit_load_numeric_operand TAG-IMM 0xFFFD EMIT d
 jit.c emit_load_numeric_operand VAL_F64_OFFSET RAW d x2
 jit.c emit_load_numeric_operand VAL_FLOAT EMIT d
+jit.c emit_load_numeric_operand emit_load_numeric_operand EMIT d
 jit.c emit_mulsd_xmm0_xmm1 emit_mulsd_xmm0_xmm1 EMIT d
 jit.c emit_overflow_check_rax emit_btr_63_rdx EMIT d
+jit.c emit_overflow_check_rax emit_overflow_check_rax EMIT d
 jit.c emit_subsd_xmm0_xmm1 emit_subsd_xmm0_xmm1 EMIT d
 jit.c emit_ucomisd_xmm0_xmm1 emit_ucomisd_xmm0_xmm1 EMIT d
 jit.c emit_ucomisd_xmm0_xmm2 emit_ucomisd_xmm0_xmm2 EMIT d
