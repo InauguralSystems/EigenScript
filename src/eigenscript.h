@@ -2090,7 +2090,6 @@ static inline void eigs_obs_count_call(void) {
 void eigs_obs_gate_stats_report(void);   /* prints `obs-gate: observe-calls N` */
 
 Env* env_new(Env *parent);
-Env* env_new_builtin_layer(const Env *global);
 /* #1674 round 2 test seam: raise the process-wide env-version counter to at
  * least `v` (atomic max; never lowers it). Called once at thread attach when
  * EIGS_ENV_VERSION_SEED is set, so a test can start births near 2^32 and show

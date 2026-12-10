@@ -5046,8 +5046,7 @@ void env_intern_release_all_values(EigsState *st) {
     }
 }
 
-char *env_intern_name(const char *name) {
-    uint32_t h = env_hash_name(name);
+static char *env_intern_name_hashed(const char *name, uint32_t h) {
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
         /* A nested sandbox must not borrow an outer run's temporary node:
@@ -5068,6 +5067,10 @@ char *env_intern_name(const char *name) {
     it->next = g_env_name_interns[bucket];
     g_env_name_interns[bucket] = it;
     return it->name;
+}
+
+char *env_intern_name(const char *name) {
+    return env_intern_name_hashed(name, env_hash_name(name));
 }
 
 /* #1674 round 2: ONE process-wide monotonic env-birth counter. Every fresh
@@ -5096,13 +5099,13 @@ void env_version_seed_floor(uint64_t v) {
     }
 }
 
-static Env* env_new_sized(Env *parent, int capacity, int hash_capacity) {
+Env* env_new(Env *parent) {
     Env *e = xcalloc(1, sizeof(Env));
-    e->capacity = capacity;
-    e->names  = xcalloc(capacity, sizeof(char *));
-    e->values = xcalloc(capacity, sizeof(EigsSlot));
-    e->assign_counts = xcalloc(capacity, sizeof(int));
-    env_hash_init(&e->hash, hash_capacity);
+    e->capacity = ENV_INIT_CAP;
+    e->names  = xcalloc(ENV_INIT_CAP, sizeof(char *));
+    e->values = xcalloc(ENV_INIT_CAP, sizeof(EigsSlot));
+    e->assign_counts = xcalloc(ENV_INIT_CAP, sizeof(int));
+    env_hash_init(&e->hash, ENV_HASH_INIT_CAP);
     /* #1674: a fresh xcalloc may land on a just-free()d env's address.
      * calloc zeroes binding_version to 0, so without this it would climb
      * 0,1,2,… through exactly the small values an inline cache (and
@@ -5141,16 +5144,6 @@ static Env* env_new_sized(Env *parent, int capacity, int hash_capacity) {
     e->mt_shared = (parent == NULL);
     e->env_refcount = 1;              /* creator's ref (frame or C caller) */
     return e;
-}
-
-Env* env_new(Env *parent) {
-    return env_new_sized(parent, ENV_INIT_CAP, ENV_HASH_INIT_CAP);
-}
-
-/* The pristine builtin layer receives the same bindings as the freshly
- * registered global. Allocate its final backing arrays before copying. */
-Env* env_new_builtin_layer(const Env *global) {
-    return env_new_sized(NULL, global->capacity, global->hash.mask + 1);
 }
 
 void env_incref(Env *env) {
@@ -5241,7 +5234,7 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
      * cannot cycle — the trap the #1035 deadlock came from. */
     env->names[env->count] = __builtin_expect(g_vm_multithreaded, 0)
                              ? (char *)shared_intern_key(name)
-                             : env_intern_name(name);
+                             : env_intern_name_hashed(name, h);
     if (!g_vm_multithreaded)
         env_retain_intern_table(env, eigs_current->intern_tbl);
     val_incref(val);

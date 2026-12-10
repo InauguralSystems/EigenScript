@@ -7201,7 +7201,7 @@ void register_builtins(Env *env) {
 Env *eigs_global_env_create(void) {
     Env *global = env_new(NULL);
     register_builtins(global);   /* one seam: store/gfx ride inside (#742) */
-    Env *layer = env_new_builtin_layer(global);
+    Env *layer = env_new(NULL);
     for (int i = 0; i < global->count; i++) {
         if (!global->names[i]) continue;
         Value *v = slot_to_value(global->values[i]);
