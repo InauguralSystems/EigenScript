@@ -2081,7 +2081,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `menu(id, items, on_select)` | Creates a hidden popup with item rows and selection callback. |
 | `_menu_content_w(items)` | Internal: Returns at least 120px and accommodates labels plus shortcuts. |
 | `menu_bar(id, x, y, w, menus)` | Measures title widths and owns hidden pull-down menus. |
-| `radio_group(id, x, y, items, selected, on_change)` | Creates a segmented single-selection control. |
+| `_radio_segment_width(label)` | Internal helper shared by layout, rendering and hit-testing. |
+| `radio_group(id, x, y, items, selected, on_change)` | Creates a segmented single-selection control. Its initial width is the sum of the label widths at the active theme font scale plus 16px per segment. |
 | `tabs(id, x, y, w, h, tab_names, on_tab)` | Creates an active-zero tab strip with optional panels. |
 | `_render_dropdown(widget, ax, ay)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
 | `_dropdown_popup_rect(widget)` | Internal: Returns cached absolute popup bounds, below the 2px gap. |

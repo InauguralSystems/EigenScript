@@ -91,11 +91,17 @@ define menu_bar(id, x, y, w, menus) as:
         "enabled": true
     }
 
+define _radio_segment_width(label) as:
+    return (text_width of [label, _theme.font_scale]) + 16
+
 define radio_group(id, x, y, items, selected, on_change) as:
+    local width is 0
+    for item in items:
+        width is width + (_radio_segment_width of item)
     return {
         "type": "radio_group",
         "id": id,
-        "x": x, "y": y, "w": 0, "h": 24,
+        "x": x, "y": y, "w": width, "h": 24,
         "items": items,
         "selected": selected,
         "on_change": on_change,
@@ -324,7 +330,7 @@ define _menu_bar_close(widget) as:
 define _render_radio_group(widget, ax, ay) as:
     rx is ax
     for i in range of (len of widget.items):
-        rw is (text_width of [widget.items[i], _theme.font_scale]) + 16
+        rw is _radio_segment_width of widget.items[i]
         if i == widget.selected:
             rbg is _theme.accent
             rtc is [255, 255, 255]
@@ -522,7 +528,7 @@ define _tab_index_at(widget, rel_x) as:
 define _radio_index_at(widget, rel_x) as:
     rx is 0
     for i in range of (len of widget.items):
-        rw is (text_width of [widget.items[i], _theme.font_scale]) + 16
+        rw is _radio_segment_width of widget.items[i]
         if rel_x >= rx and rel_x < rx + rw:
             return i
         rx is rx + rw

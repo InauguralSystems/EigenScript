@@ -94,9 +94,9 @@ UBSAN_LINE='src/vm.c:3:36: runtime error: signed integer overflow: 2147483647 + 
 suite_program_run() {
     echo 'gfx_open: SDL_CreateRenderer failed (planted)'
     case "$PLANT" in
-      pass)        printf '%s\n' 'Tests: 19 | Pass: 19 | Fail: 0' 'All tests passed.'; return 0 ;;
-      pass-ubsan0) printf '%s\n' 'Tests: 19 | Pass: 19 | Fail: 0' 'All tests passed.' "$UBSAN_LINE"; return 0 ;;
-      pass-leak)   printf '%s\n' 'Tests: 19 | Pass: 19 | Fail: 0' 'All tests passed.' '' '==7==ERROR: LeakSanitizer: detected memory leaks' '' \
+      pass)        printf '%s\n' 'Tests: 23 | Pass: 23 | Fail: 0' 'All tests passed.'; return 0 ;;
+      pass-ubsan0) printf '%s\n' 'Tests: 23 | Pass: 23 | Fail: 0' 'All tests passed.' "$UBSAN_LINE"; return 0 ;;
+      pass-leak)   printf '%s\n' 'Tests: 23 | Pass: 23 | Fail: 0' 'All tests passed.' '' '==7==ERROR: LeakSanitizer: detected memory leaks' '' \
                        'Direct leak of 8 byte(s) in 1 object(s) allocated from:' '    #0 0x4 in malloc' '' \
                        'SUMMARY: AddressSanitizer: 8 byte(s) leaked in 1 allocation(s).'; return 23 ;;
       skip)        printf '%s\n' "$SKIP_LINE"; return 0 ;;
@@ -109,8 +109,8 @@ suite_program_run() {
                        'Direct leak of 8 byte(s) in 1 object(s) allocated from:' '    #0 0x4 in malloc' '' \
                        'SUMMARY: AddressSanitizer: 8 byte(s) leaked in 1 allocation(s).'; return 23 ;;
       skip-timeout) printf '%s\n' "$SKIP_LINE"; return 124 ;;
-      fail-rc1)    printf '%s\n' 'Tests: 19 | Pass: 18 | Fail: 1'; return 1 ;;
-      fail-rc0)    printf '%s\n' 'Tests: 19 | Pass: 18 | Fail: 1'; return 0 ;;
+      fail-rc1)    printf '%s\n' 'Tests: 23 | Pass: 22 | Fail: 1'; return 1 ;;
+      fail-rc0)    printf '%s\n' 'Tests: 23 | Pass: 22 | Fail: 1'; return 0 ;;
     esac
     echo "harness: unknown plant $PLANT"; return 99
 }
@@ -162,9 +162,9 @@ DEC='^  FAIL: (default|bitmap) font: drums_demo label/thumb render-decode [(]rc=
 NEEDS='^  FAIL: [[]132a[]] needs a real SDL renderer here'
 CAP='^  SKIP: (default|bitmap) font: SKIP: gfx_open failed'
 for req in 0 1; do
-    rcase pass         $req "2 2 0 0 0" "$P" 2 0 0 "a clean 19/19 run passes"
-    rcase pass-ubsan0  $req "2 0 2 0 0" "${SAN}0[)]$" 2 2 0 "a UBSan report beside a 19/19 run at exit 0 is a FAIL"
-    rcase pass-leak    $req "2 2 0 0 2" "$P" 2 0 0 "a leak-only report beside a 19/19 run passes, tallied once per pass"
+    rcase pass         $req "2 2 0 0 0" "$P" 2 0 0 "a clean 23/23 run passes"
+    rcase pass-ubsan0  $req "2 0 2 0 0" "${SAN}0[)]$" 2 2 0 "a UBSan report beside a 23/23 run at exit 0 is a FAIL"
+    rcase pass-leak    $req "2 2 0 0 2" "$P" 2 0 0 "a leak-only report beside a 23/23 run passes, tallied once per pass"
     rcase skip-ubsan0  $req "2 0 2 0 0" "${SAN}0[)]$" 2 2 0 "a UBSan report beside a skip line at exit 0 is a FAIL"
     rcase skip-ubsan1  $req "2 0 2 0 0" "${SAN}1[)]$" 2 2 0 "a UBSan report beside a skip line at exit 1 is a FAIL"
     rcase skip-asan    $req "2 0 2 0 0" "${SAN}1[)]$" 2 2 0 "an ASan report beside a skip line is a FAIL"

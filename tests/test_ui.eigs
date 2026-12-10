@@ -3741,6 +3741,26 @@ assert_ui_fields of [dropdown of ["cov-dd-new", 1, 2, 100, ["A", "B"], 0, null],
 assert_ui_fields of [menu of ["cov-menu-new", ["A"], null], {"type": "menu", "w": 140, "visible": false}, "menu starts hidden"]
 assert_ui_fields of [menu_bar of ["cov-bar-new", 0, 0, 200, [{"title": "F", "items": ["A"], "on_select": null}]], {"type": "menu_bar", "open_index": -1, "h": (7 * _theme.font_scale) + 8}, "menu bar measured height"]
 assert_ui_fields of [radio_group of ["cov-radio-new", 0, 0, ["A", "B"], 0, null], {"type": "radio_group", "h": 24, "selected": 0}, "radio constructor"]
+# Use the public event path so the group's bounding box and the segment
+# lookup both have to accept the first and last pixel of each segment.
+radio_root2696 is panel of ["radio-root", 0, 0, 300, 60]
+radio2696 is radio_group of ["radio", 12, 5, ["A", "BC", ""], -1, null]
+add_child of [radio_root2696, radio2696]
+_layout of [radio_root2696, 0, 0]
+radio_advance2696 is 6 * _theme.font_scale
+radio_widths2696 is [16 + radio_advance2696, 16 + 2 * radio_advance2696, 16]
+assert_eq of [radio2696.w, sum of radio_widths2696, "#2696 radio width includes each label and both insets"]
+radio_x2696 is radio2696.x
+for i in range of (len of radio_widths2696):
+    for x in [radio_x2696, radio_x2696 + radio_widths2696[i] - 1]:
+        radio2696.selected is -1
+        radio2696.hover_index is -1
+        ui_dispatch of [radio_root2696, {"type": "mousemove", "x": x, "y": 10}]
+        assert_eq of [radio2696.hover_index, i, f"#2696 hover at x={x} finds segment {i}"]
+        ui_dispatch of [radio_root2696, {"type": "mousedown", "x": x, "y": 10, "button": 1}]
+        assert_eq of [radio2696.selected, i, f"#2696 click at x={x} selects segment {i}"]
+        ui_dispatch of [radio_root2696, {"type": "mouseup", "x": x, "y": 10, "button": 1}]
+    radio_x2696 is radio_x2696 + radio_widths2696[i]
 assert_ui_fields of [tabs of ["cov-tabs-new", 0, 0, 120, 80, ["A", "B"], null], {"type": "tabs", "active": 0, "hover_tab": -1}, "tabs constructor"]
 coverage_dd is dropdown of ["cov-dd", 0, 0, 100, ["A", "B"], 0, coverage_menu_changed]
 coverage_menu is menu of ["cov-menu", ["A", "-"], coverage_menu_selected]
@@ -3754,10 +3774,6 @@ assert_ui_render of [_render_dropdown, coverage_dd, "line", [94, 28, 98, 34, _th
 coverage_menu.visible is true
 assert_ui_render of [_render_menu, coverage_menu, "rrect", [12, 22, 140, 48, _theme.radius_sm, 10, 10, 15, 120], "menu shadow"]
 assert_ui_render of [_render_menu_bar, coverage_bar, "rect", [10, 20, 200, coverage_bar.h, _theme.menu_bg[0], _theme.menu_bg[1], _theme.menu_bg[2]], "menu bar strip"]
-# radio_group builds itself 0px wide and nothing sizes it, so render's clip
-# shows none of it. Its labels keep inside its box since #1714, so this row
-# gives it the width of its two segments, the box its labels need.
-coverage_radio.w is 2 * ((6 * _theme.font_scale) + 16)
 assert_ui_render of [_render_radio_group, coverage_radio, "text", [18, 25, "A", 255, 255, 255, _theme.font_scale], "selected radio label"]
 assert_ui_render of [_render_tabs, coverage_tabs, "rect", [10, 20, 120, 28, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]], "tabs bar"]
 coverage_menu._ax is 10

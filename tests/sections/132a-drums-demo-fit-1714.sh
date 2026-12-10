@@ -1,6 +1,6 @@
 # [132a] #1714: examples/drums_demo.eigs, run unchanged under the real SDL
 # renderer (dummy video driver), decoded by gfx_read. Check the demo
-# buttons and BPM value at their shipped widths, W and @ at either side
+# buttons, pattern selector and BPM value at their shipped widths, W and @ at either side
 # of the minimum-width threshold, and the 60px Random regression. Its
 # label pixels must be those of the whole label or a prefix of it ending in
 # "...", and the Swing slider's thumb must be whole and inside its track at
@@ -42,11 +42,11 @@ elif ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
         # it is asked. Both the pass and the skip need it, so a crash or a
         # hard sanitizer report beside a SKIP: line is a FAIL (#2698 review).
         if rc_ok "$DF_RC" "$DF_OUT"; then DF_CLEAN=1; else DF_CLEAN=0; fi
-        if [ "$DF_CLEAN" = 1 ] && grep -qxF "Tests: 19 | Pass: 19 | Fail: 0" <<< "$DF_OUT" \
+        if [ "$DF_CLEAN" = 1 ] && grep -qxF "Tests: 23 | Pass: 23 | Fail: 0" <<< "$DF_OUT" \
            && grep -qxF "All tests passed." <<< "$DF_OUT"; then
             TOTAL=$((TOTAL + 1))
             PASS=$((PASS + 1))
-            echo "  PASS: $DF_FONT font: whole toolbar labels and BPM, one-glyph minimum widths, and whole Swing thumb"
+            echo "  PASS: $DF_FONT font: whole toolbar labels, pattern selector and BPM, one-glyph minimum widths, and whole Swing thumb"
             grep -E '^(font:|Random button label (drawn|pin):|Swing thumb at)' <<< "$DF_OUT" | sed 's/^/      /'
         elif [ "$DF_CLEAN" = 1 ] && grep -q "^SKIP:" <<< "$DF_OUT"; then
             df_skip_line=$(grep "^SKIP:" <<< "$DF_OUT" | head -1)
