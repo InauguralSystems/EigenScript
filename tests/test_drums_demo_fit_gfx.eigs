@@ -141,6 +141,24 @@ define _toolbar_2704(root, tb, fg, bg, scale, rad) as:
         local whole is _ref_ink_1714 of [row[1], color, field_bg, scale]
         assert_true of [(len of whole) > 0 and (str of actual) == (str of whole), f"#2704 the demo draws the whole {row[1]} in {row[0]}"]
 
+# Decode the pattern selector on the same frame as the other toolbar
+# controls. Read the interior of each segment, clear of its rounded corners.
+define _pattern_2696(root, tb, scale) as:
+    local group is ui.find_by_id of [root, "pattern"]
+    local x is tb.x + group.x
+    local y is tb.y + group.y
+    for label in ["1", "2", "3", "4"]:
+        local width is (gfx_text_width of [label, scale]) + 16
+        local bg is ui.theme_color of ["btn_bg", null]
+        local fg is ui.theme_color of ["text_color", null]
+        if label == "1":
+            bg is ui.theme_color of ["accent", null]
+            fg is [255, 255, 255]
+        local actual is (_ink_1714 of [x + 6, y, x + width - 6, y + group.h, bg, 0])[0]
+        local whole is _ref_ink_1714 of [label, fg, bg, scale]
+        assert_true of [(len of whole) > 0 and (str of actual) == (str of whole), f"#2696 the demo draws the complete pattern label {label}"]
+        x is x + width
+
 define _glyphs_2704(fg, bg, scale, rad) as:
     if ui.button_min_width == null:
         assert_true of [false, "#2704 a button reports its minimum width"]
@@ -185,6 +203,7 @@ define _check_1714(root, on_key, on_tick) as:
     local rad is ui.theme_color of ["radius_sm", null]
     local tb is ui.find_by_id of [root, "toolbar"]
     _toolbar_2704 of [root, tb, fg, bg, scale, rad]
+    _pattern_2696 of [root, tb, scale]
     local rb is ui.find_by_id of [root, "random"]
     local demo_width is rb.w
     rb.w is 60

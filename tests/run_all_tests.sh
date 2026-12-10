@@ -4006,7 +4006,7 @@ elif ! echo "$UC_PROBE_OUT" | grep -q "undefined variable"; then
     # #1609: the declared population. The file's one gate is gfx_open; once
     # the window opens every assertion runs, so a run that renders reports
     # exactly this many, and fewer means rows went missing.
-    UC_WANT=25
+    UC_WANT=27
     # #2705: rc_ok decides ONCE and both the PASS and the SKIP branch require
     # it. A `SKIP:` line printed beside a crash or a sanitizer report is not a
     # skip; it used to be counted as one (the [132a] pattern).

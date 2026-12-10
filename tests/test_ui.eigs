@@ -3741,6 +3741,27 @@ assert_ui_fields of [dropdown of ["cov-dd-new", 1, 2, 100, ["A", "B"], 0, null],
 assert_ui_fields of [menu of ["cov-menu-new", ["A"], null], {"type": "menu", "w": 140, "visible": false}, "menu starts hidden"]
 assert_ui_fields of [menu_bar of ["cov-bar-new", 0, 0, 200, [{"title": "F", "items": ["A"], "on_select": null}]], {"type": "menu_bar", "open_index": -1, "h": (7 * _theme.font_scale) + 8}, "menu bar measured height"]
 assert_ui_fields of [radio_group of ["cov-radio-new", 0, 0, ["A", "B"], 0, null], {"type": "radio_group", "h": 24, "selected": 0}, "radio constructor"]
+# Use the public event path so the group's bounding box and the segment
+# lookup both have to accept the first and last pixel of each segment.
+radio_root2696 is panel of ["radio-root", 0, 0, 300, 60]
+radio2696 is radio_group of ["radio", 12, 5, ["A", "BC", ""], -1, null]
+add_child of [radio_root2696, radio2696]
+_layout of [radio_root2696, 0, 0]
+radio_advance2696 is 6 * _theme.font_scale
+radio_widths2696 is [16 + radio_advance2696, 16 + 2 * radio_advance2696, 16]
+assert_eq of [_radio_segment_width of "", 16, "#2696 an empty label keeps both 8px segment insets"]
+assert_eq of [radio2696.w, sum of radio_widths2696, "#2696 radio width includes each label and both insets"]
+radio_x2696 is radio2696.x
+for i in range of (len of radio_widths2696):
+    for x in [radio_x2696, radio_x2696 + radio_widths2696[i] - 1]:
+        radio2696.selected is -1
+        radio2696.hover_index is -1
+        ui_dispatch of [radio_root2696, {"type": "mousemove", "x": x, "y": 10}]
+        assert_eq of [radio2696.hover_index, i, f"#2696 hover at x={x} finds segment {i}"]
+        ui_dispatch of [radio_root2696, {"type": "mousedown", "x": x, "y": 10, "button": 1}]
+        assert_eq of [radio2696.selected, i, f"#2696 click at x={x} selects segment {i}"]
+        ui_dispatch of [radio_root2696, {"type": "mouseup", "x": x, "y": 10, "button": 1}]
+    radio_x2696 is radio_x2696 + radio_widths2696[i]
 assert_ui_fields of [tabs of ["cov-tabs-new", 0, 0, 120, 80, ["A", "B"], null], {"type": "tabs", "active": 0, "hover_tab": -1}, "tabs constructor"]
 coverage_dd is dropdown of ["cov-dd", 0, 0, 100, ["A", "B"], 0, coverage_menu_changed]
 coverage_menu is menu of ["cov-menu", ["A", "-"], coverage_menu_selected]
@@ -3754,10 +3775,6 @@ assert_ui_render of [_render_dropdown, coverage_dd, "line", [94, 28, 98, 34, _th
 coverage_menu.visible is true
 assert_ui_render of [_render_menu, coverage_menu, "rrect", [12, 22, 140, 48, _theme.radius_sm, 10, 10, 15, 120], "menu shadow"]
 assert_ui_render of [_render_menu_bar, coverage_bar, "rect", [10, 20, 200, coverage_bar.h, _theme.menu_bg[0], _theme.menu_bg[1], _theme.menu_bg[2]], "menu bar strip"]
-# radio_group builds itself 0px wide and nothing sizes it, so render's clip
-# shows none of it. Its labels keep inside its box since #1714, so this row
-# gives it the width of its two segments, the box its labels need.
-coverage_radio.w is 2 * ((6 * _theme.font_scale) + 16)
 assert_ui_render of [_render_radio_group, coverage_radio, "text", [18, 25, "A", 255, 255, 255, _theme.font_scale], "selected radio label"]
 assert_ui_render of [_render_tabs, coverage_tabs, "rect", [10, 20, 120, 28, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]], "tabs bar"]
 coverage_menu._ax is 10
@@ -4097,7 +4114,7 @@ coverage_flat is []
 assert_true of [(_flatten_tree of [coverage_tree.nodes, 0, coverage_flat]) == null and (len of coverage_flat) == 2 and coverage_flat[1].depth == 1, "flatten includes expanded child with depth"]
 _gfx_rec is 1
 assert_ui_render of [_render_table, coverage_table, "rect", [10, 20, 100, 24, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]], "table actual primitive"]
-assert_ui_render of [_render_tree, coverage_tree, "text", [18, 24, "R", _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale], "tree actual primitive"]
+assert_ui_render of [_render_tree, coverage_tree, "text", [28, 24, "R", _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale], "tree actual primitive"]
 assert_ui_render of [_render_item_list, coverage_item_list, "text", [18, 24, "A", _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale], "item_list actual primitive"]
 assert_ui_render of [_render_grid, coverage_grid, "rrect", [11, 21, 18, 20, 2, 40, 40, 55], "grid actual primitive"]
 assert_ui_render of [_render_hex_view, coverage_hex_view, "text", [50, 22, "41", (theme_color of ["hex_text", _theme.text_color])[0], (theme_color of ["hex_text", _theme.text_color])[1], (theme_color of ["hex_text", _theme.text_color])[2], 1], "hex_view actual primitive"]
@@ -5228,6 +5245,25 @@ define _texts_1714(fn, widget) as:
             append of [out, _gfx_log[i][1]]
     return out
 
+# With a 12px glyph at scale 2, each branch reserves a 14px arrow column.
+assert_eq of [_tree_arrow_column of 2, 14, "#2697 the arrow column leaves a gap before the label"]
+root2697 is {"id": "root", "text": "R", "expanded": true, "children": [{"id": "child", "text": "C", "expanded": true, "children": [{"id": "deep", "text": "D", "children": [{"id": "leaf", "text": "L"}]}]}]}
+tree2697 is tree of ["t2697", 10, 20, 100, 90, [root2697], null]
+tree2697._ax is 10
+tree2697._ay is 20
+define _tree_text_positions_2697(widget) as:
+    return [[p[0], p[1], p[2]] for p in (_texts_1714 of [_render_tree, widget])]
+assert_eq of [_tree_text_positions_2697 of tree2697, [[14, 24, "v"], [28, 24, "R"], [30, 46, "v"], [44, 46, "C"], [46, 68, ">"], [60, 68, "D"]], "#2697 open and closed arrows and their labels align at each depth"]
+tree2697.w is 43
+assert_eq of [_tree_text_positions_2697 of tree2697, [[14, 24, "v"], [28, 24, "R"], [30, 46, "v"]], "#2697 the right edge leaves no room for the child label or the deep arrow and label"]
+tree2697.scroll_y is 8
+assert_eq of [_tree_text_positions_2697 of tree2697, [[28, 16, "R"], [30, 38, "v"]], "#2697 scrolling crops the top row and suppresses its partial arrow"]
+tree2697.scroll_y is 0
+_mousedown_tree of [tree2697, tree2697, 23, 28, {"type": "mousedown"}]
+assert_true of [not root2697.expanded and tree2697.selected_id == null, "#2697 a press inside the relocated arrow collapses the node"]
+_mousedown_tree of [tree2697, tree2697, 28, 28, {"type": "mousedown"}]
+assert_true of [not root2697.expanded and tree2697.selected_id == "root", "#2697 a press at the start of the label selects the node"]
+
 # The thumb fn draws for widget at (10, 20): the last rrect in the theme's
 # thumb colour, as [x, y, w, h].
 define _thumb_1714(fn, widget) as:
@@ -5390,6 +5426,47 @@ pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
 assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 109], 0, "#1714 pressing a vertical slider track's bottom end sets the minimum"]
 pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
 assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 20], 100, "#1714 pressing a vertical slider track's top end sets the maximum"]
+# #2707: a valid range can be wider than the largest float. Compare the
+# recorded thumb at both ends and at the middle, then sweep the whole track.
+for row2707 in [[slider, _render_slider, _mousedown_slider, _drag_slider], [vslider, _render_vslider, _mousedown_vslider, _drag_vslider]]:
+    ctor2707 is row2707[0]
+    paint2707 is row2707[1]
+    down2707 is row2707[2]
+    drag2707 is row2707[3]
+    wide2707 is ctor2707 of ["wide", 10, 20, 80, -1e308, 1e308, 0, null]
+    for sample2707 in [[-1e308, 0], [0, 35], [1e308, 70], [1e400, 70]]:
+        wide2707.value is sample2707[0]
+        thumb2707 is _thumb_1714 of [paint2707, wide2707]
+        if wide2707.type == "slider":
+            expected2707 is [10 + sample2707[1], 22, 10, 12]
+        else:
+            expected2707 is [12, 90 - sample2707[1], 12, 10]
+        assert_eq of [str of thumb2707, str of expected2707, f"#2707 {wide2707.type} thumb at {wide2707.value}"]
+    good2707 is 0
+    for pixel2707 in range of 80:
+        # Drag to the opposite pixel after each press (travel from 5 to 75).
+        pressed2707 is _press_1714 of [down2707, wide2707, 10 + pixel2707, 20 + pixel2707]
+        drag2707 of [wide2707, {"x": 89 - pixel2707, "y": 99 - pixel2707}]
+        press_frac2707 is max of [0, min of [1, (pixel2707 - 5) / 70]]
+        drag_frac2707 is max of [0, min of [1, (74 - pixel2707) / 70]]
+        sign2707 is 1
+        if wide2707.type == "vslider":
+            sign2707 is -1
+        if pressed2707 >= -1e308 and pressed2707 <= 1e308 and wide2707.value >= -1e308 and wide2707.value <= 1e308:
+            if (abs of (pressed2707 / 1e308 - sign2707 * (2 * press_frac2707 - 1))) < 1e-14 and (abs of (wide2707.value / 1e308 - sign2707 * (2 * drag_frac2707 - 1))) < 1e-14:
+                good2707 += 1
+    assert_eq of [good2707, 80, f"#2707 {wide2707.type} press and drag interpolate across the wide range"]
+    for endpoint2707 in [[f64_from_bits of 0xfff0000000000000, 1, "min_val"], [0, 1e400, "max_val"], [0, f64_from_bits of 0x7ff8000000000000, "max_val"]]:
+        error2707 is ""
+        try:
+            ctor2707 of ["bad", 0, 0, 80, endpoint2707[0], endpoint2707[1], 0, null]
+        catch caught2707:
+            error2707 is caught2707
+        assert_eq of [error2707, f"{wide2707.type}: {endpoint2707[2]} must be finite", "#2707 constructor names the invalid bound"]
+
+large2707 is slider of ["narrow", 0, 0, 90, 1152921504606846979, 1152921504606846983, 0, null]
+for step2707 in range of 5:
+    assert_eq of [_press_1714 of [_mousedown_slider, large2707, 15 + step2707 * 20, 20], 1152921504606846979 + step2707, "#2707 each whole number in a four-unit int64 range is reachable"]
 _ui.drag_widget is saved_drag_1714.w
 _ui.drag_ox is saved_drag_1714.ox
 _ui.drag_oy is saved_drag_1714.oy
@@ -5711,9 +5788,19 @@ start1714 is len of _gfx_log
 assert_true of [(_draw_text_cut of [1, 2, 12, "abcd", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "#1714 cut text truncates by measured width, unmarked"]
 start1714 is len of _gfx_log
 assert_true of [(_draw_button_label of [b1714, 10, 20, c1714]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [16, 25, "R...", 11, 22, 33, 2]]), "#1714 the button label helper centres the string it draws"]
-assert_eq of [_slider_draw_frac of -0.5, 0, "#1714 a fraction below 0 draws at 0"]
-assert_eq of [_slider_draw_frac of 1.5, 1, "#1714 a fraction above 1 draws at 1"]
-assert_eq of [_slider_draw_frac of 0.25, 0.25, "#1714 a fraction in range draws as it is"]
+assert_eq of [_slider_draw_frac of [-0.5, 0, 1], 0, "#1714 a value below the range draws at 0"]
+assert_eq of [_slider_draw_frac of [1.5, 0, 1], 1, "#1714 a value above the range draws at 1"]
+assert_eq of [_slider_draw_frac of [0.25, 0, 1], 0.25, "#1714 a value a quarter through the range draws at 0.25"]
+assert_eq of [_slider_draw_frac of [9007199254740995, 9007199254740994.0, 9007199254740996], 0.5, "#2707 mixed bounds near 2^53 keep the middle integer distinct"]
+# Adjacent floats start skipping integers at 2^53. Check the signed
+# boundaries from both directions and the transition out of int64 at 2^63.
+for mixed2707 in [[9007199254740991.0, 9007199254740992, 9007199254740993], [-9007199254740993, -9007199254740992, -9007199254740991.0], [9223372036854775806, 9223372036854775807, 9223372036854775808.0], [9223372036854775808.0, 9223372036854777856.0, 9223372036854779904.0]]:
+    assert_eq of [_slider_draw_frac of [mixed2707[1], mixed2707[0], mixed2707[2]], 0.5, "#2707 the middle value draws halfway across mixed and float-only ranges"]
+    assert_eq of [_slider_value_at of [0.5, mixed2707[0], mixed2707[2]], mixed2707[1], "#2707 the middle pixel reaches the middle value across numeric kinds"]
+assert_eq of [_slider_integer_origin of [1152921504606846979, 1152921504606846983], 1152921504606846976, "#2707 narrow large-int ranges use an origin exact in both kinds"]
+assert_eq of [_slider_draw_frac of [0, -5e-324, 5e-324], 0.5, "#2707 the smallest opposite-sign floats keep a nonzero width"]
+assert_eq of [_slider_bound of [1.7976931348623157e308, "slider", "max_val"], 1.7976931348623157e308, "#2707 the largest finite bound is accepted"]
+assert_eq of [_slider_value_at of [1, -3.0, 0.1], 0.1, "#2707 the last pixel reaches the exact maximum"]
 assert_eq of [_slider_thumb_len of 80, 10, "#1714 a thumb is 10px on a longer track"]
 assert_eq of [_slider_thumb_len of 6, 6, "#1714 a thumb shrinks to a track shorter than 10px"]
 assert_eq of [_slider_thumb_len of -3, 0, "#1714 a thumb is empty on a negative-length track"]

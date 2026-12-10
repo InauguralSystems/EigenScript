@@ -3,7 +3,16 @@
 # UI Widgets — Sliders: slider, vslider, knob, scrollbar + drag math
 # ============================================================
 
+# Use comparisons so even a stored infinity can be diagnosed in strict mode.
+define _slider_bound(value, widget_type, field) as:
+    local largest is 1.7976931348623157e308
+    if not (value >= 0 - largest and value <= largest):
+        throw of f"{widget_type}: {field} must be finite"
+    return value
+
 define slider(id, x, y, w, min_val, max_val, value, on_change) as:
+    _slider_bound of [min_val, "slider", "min_val"]
+    _slider_bound of [max_val, "slider", "max_val"]
     return {
         "type": "slider",
         "id": id,
@@ -17,6 +26,8 @@ define slider(id, x, y, w, min_val, max_val, value, on_change) as:
     }
 
 define vslider(id, x, y, h, min_val, max_val, value, on_change) as:
+    _slider_bound of [min_val, "vslider", "min_val"]
+    _slider_bound of [max_val, "vslider", "max_val"]
     return {
         "type": "vslider",
         "id": id,
@@ -68,15 +79,53 @@ define scrollbar(id, x, y, length, vertical, on_change) as:
 
 # ---- Render functions ----
 
-# The fraction a slider draws (#1714): its value's place in [min, max], held
-# to [0, 1] so a value set outside the range draws the thumb at the nearer
-# end of the track instead of past it. A NaN fraction is returned as is.
-define _slider_draw_frac(frac) as:
-    if frac < 0:
+# At magnitudes of 2^52 and above every binary64 is a whole number.
+# Where int64 overlaps that region, translate the interval before mixing
+# kinds: neighboring ints may already round to the same float.
+define _slider_integer_origin(lo, hi) as:
+    if (lo >= 4503599627370496 and lo <= 0x7fffffffffffffff) or (hi <= -4503599627370496 and hi >= 0x8000000000000000):
+        # The largest binary64 below 2^63 is 2^63 - 1024.
+        return floor of (max of [0x8000000000000000, min of [lo * 1.0, 9223372036854774784.0]])
+    return null
+
+# Compare before subtracting: even infinite values draw at the nearest end.
+define _slider_draw_frac(value, lo, hi) as:
+    if hi <= lo or value <= lo:
         return 0
-    if frac > 1:
+    if value >= hi:
         return 1
-    return frac
+    if lo <= 0 and hi >= 0 and (lo < -1 or hi > 1):
+        # Halving before subtraction keeps both a float and an int64 span
+        # representable. Leave tiny spans alone to keep subnormal endpoints.
+        return (value * 0.5 - lo * 0.5) / (hi * 0.5 - lo * 0.5)
+    local origin is _slider_integer_origin of [lo, hi]
+    if origin != null:
+        return ((value - origin) - (lo - origin)) / ((hi - origin) - (lo - origin))
+    return (value - lo) / (hi - lo)
+
+# Interpolate opposite signs with weighted endpoints. For same-sign bounds
+# their difference is safe. Clamp the rounded result back to the exact bounds.
+define _slider_value_at(frac, lo, hi) as:
+    if frac <= 0:
+        return lo
+    if frac >= 1:
+        return hi
+    local origin is _slider_integer_origin of [lo, hi]
+    if origin != null:
+        local low is lo - origin
+        local high is hi - origin
+        local offset is round of (low + frac * (high - low))
+        # Outside int64 only a float can hold the result. Inside, add as
+        # integers to keep values between adjacent representable floats.
+        if (origin > 0 and offset > 0x7fffffffffffffff - origin) or (origin < 0 and offset < 0x8000000000000000 - origin):
+            local result is origin * 1.0 + offset
+        else:
+            local result is origin + offset
+    elif lo <= 0 and hi >= 0:
+        local result is (1.0 - frac) * lo + frac * hi
+    else:
+        local result is lo + frac * (hi - lo)
+    return max of [lo, min of [result, hi]]
 
 # A slider thumb's length along its track: 10px, or the track's own length
 # when that is shorter, and never negative (#1714).
@@ -90,17 +139,12 @@ define _render_slider(widget, ax, ay) as:
     # Track background
     gfx_rrect of [ax, track_y, widget.w, 4, 2, _theme.slider_track[0], _theme.slider_track[1], _theme.slider_track[2]]
     # Fill
-    range_val is widget.max_val - widget.min_val
-    if range_val > 0:
-        frac is (widget.value - widget.min_val) / range_val
-    else:
-        frac is 0
-    frac is _slider_draw_frac of frac
+    frac is _slider_draw_frac of [widget.value, widget.min_val, widget.max_val]
     fill_w is floor of (frac * (widget.w - 8))
     if fill_w > 0:
         gfx_rrect of [ax, track_y, fill_w, 4, 2, _theme.slider_fill[0], _theme.slider_fill[1], _theme.slider_fill[2]]
     # Thumb: it travels the track minus its own width, so on a range whose
-    # width max_val - min_val is finite and above 0 it is drawn whole
+    # finite endpoints are in increasing order it is drawn whole
     # between the track's ends at every value but NaN (#1714). The fill ends
     # under it, or where it starts.
     thumb_w is _slider_thumb_len of widget.w
@@ -110,12 +154,7 @@ define _render_slider(widget, ax, ay) as:
 define _render_vslider(widget, ax, ay) as:
     track_x is ax + floor of (widget.w / 2) - 2
     gfx_rrect of [track_x, ay, 4, widget.h, 2, _theme.slider_track[0], _theme.slider_track[1], _theme.slider_track[2]]
-    range_val is widget.max_val - widget.min_val
-    if range_val > 0:
-        frac is (widget.value - widget.min_val) / range_val
-    else:
-        frac is 0
-    frac is _slider_draw_frac of frac
+    frac is _slider_draw_frac of [widget.value, widget.min_val, widget.max_val]
     # Fill from bottom up
     fill_h is floor of (frac * (widget.h - 8))
     if fill_h > 0:
@@ -209,34 +248,27 @@ define _mousedown_scrollbar(hit, root, mx, my, ev) as:
 
 # The pointer maps over the thumb's travel, as the renderer draws it: the
 # thumb's centre runs from half a thumb in from one end of the track to half
-# a thumb in from the other (#1714). So on a range whose width
-# max_val - min_val is finite and above 0 and a track longer than the thumb,
+# a thumb in from the other (#1714). So on an increasing finite range
+# and a track longer than the thumb,
 # a whole number of pixels long and placed at a whole pixel, a press 5px in
 # from the drawn thumb's left or top edge at the minimum or the maximum sets
-# the value to min_val, or to min_val + (max_val - min_val), which
-# floating-point rounding can make differ from max_val. The scrollbar's
+# the value to min_val or max_val respectively. The scrollbar's
 # press maps over its own thumb's travel the same way. A slider track no
 # longer than its thumb has no travel, and keeps the whole-track mapping.
 define _update_drag(widget, mx) as:
-    range_val is widget.max_val - widget.min_val
-    if range_val <= 0:
+    if widget.max_val <= widget.min_val:
         return null
     thumb_w is _slider_thumb_len of widget.w
     if widget.w > thumb_w:
         frac is (mx - _ui.drag_ox - thumb_w / 2) / (widget.w - thumb_w)
     else:
         frac is (mx - _ui.drag_ox) / widget.w
-    if frac < 0:
-        frac is 0
-    if frac > 1:
-        frac is 1
-    widget.value is widget.min_val + frac * range_val
+    widget.value is _slider_value_at of [frac, widget.min_val, widget.max_val]
     if widget.on_change != null:
         widget.on_change of widget
 
 define _update_vdrag(widget, my) as:
-    range_val is widget.max_val - widget.min_val
-    if range_val <= 0:
+    if widget.max_val <= widget.min_val:
         return null
     # Inverted: top = max, bottom = min. Over the thumb's travel, as the
     # horizontal slider's.
@@ -245,11 +277,7 @@ define _update_vdrag(widget, my) as:
         frac is 1.0 - (my - _ui.drag_oy - thumb_h / 2) / (widget.h - thumb_h)
     else:
         frac is 1.0 - (my - _ui.drag_oy) / widget.h
-    if frac < 0:
-        frac is 0
-    if frac > 1:
-        frac is 1
-    widget.value is widget.min_val + frac * range_val
+    widget.value is _slider_value_at of [frac, widget.min_val, widget.max_val]
     if widget.on_change != null:
         widget.on_change of widget
 

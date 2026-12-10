@@ -51,6 +51,28 @@ define _count_yellow(x0, y0, x1, y1) as:
         yy is yy + 2
     return n
 
+# Compare each pixel of the top-level arrow with the same glyph drawn
+# on an unclipped copy of the panel background, displaced by 200px.
+tree2697 is tree of ["pixels", 10, 20, 100, 60, [{"id": "r", "text": "R", "expanded": true, "children": [{"id": "c", "text": "C"}]}], null]
+bg2697 is _theme.panel_bg
+dim2697 is _theme.text_dim
+scale2697 is _theme.font_scale
+for glyph2697 in ["v", ">"]:
+    tree2697.nodes[0].expanded is glyph2697 == "v"
+    gfx_clear of [bg2697[0], bg2697[1], bg2697[2]]
+    render of [tree2697, 0, 0]
+    gfx_text of [214, 24, glyph2697, dim2697[0], dim2697[1], dim2697[2], scale2697]
+    ink2697 is 0
+    mismatches2697 is 0
+    for y2697 in range of [24, 24 + (text_height of scale2697)]:
+        for x2697 in range of [14, 14 + (text_width of [glyph2697, scale2697])]:
+            ref2697 is gfx_read of [x2697 + 200, y2697]
+            if ref2697[0] != bg2697[0] or ref2697[1] != bg2697[1] or ref2697[2] != bg2697[2]:
+                ink2697 += 1
+            if (gfx_read of [x2697, y2697]) != ref2697:
+                mismatches2697 += 1
+    assert_true of [ink2697 > 0 and mismatches2697 == 0, f"#2697 the tree's {glyph2697} matches all {ink2697} ink pixels of the free glyph ({mismatches2697} mismatches)"]
+
 # on_paint deliberately escapes: fills far beyond the widget rect.
 define _rogue_paint(w, ax, ay) as:
     gfx_rect of [ax - 40, ay - 40, 300, 250, 200, 30, 30]
