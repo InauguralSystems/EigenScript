@@ -1943,40 +1943,84 @@ int jit_helper_local_idx_get(int slot, int idx) {
     return g_has_error;
 }
 
-/* JIT Stage 4m: out-of-line helper for OP_LOCAL_DOT_GET.
- *
- * Mirrors CASE(LOCAL_DOT_GET) — looks up local[slot], dict-gets the
- * named field, pushes via immediate-num peephole when possible. Needs
- * chunk for const_interns / const_hashes (same as GET_NAME). */
+/* The interpreter and C JIT helpers share dot-property policy. The caller
+ * owns the stack or local receiver and supplies its tier's source line. */
+static inline uint32_t vm_property_hash(EigsChunk *chunk, int idx, const char *key) {
+    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
+    if (!h) {
+        h = env_hash_name(key);
+        if (chunk->const_hashes) chunk->const_hashes[idx] = h;
+    }
+    return h;
+}
+
+/* Borrow the receiver and return an owned slot, retained before a stack
+ * caller releases the receiver (which may be the field's only owner). */
+static inline EigsSlot vm_property_get_owned(Value *target, EigsChunk *chunk,
+                                            int idx, int line) {
+    const char *key = chunk->const_interns[idx];
+    if (target && target->type == VAL_DICT) {
+        uint32_t h = vm_property_hash(chunk, idx, key);
+        return slot_read_owned(vm_dict_slot_cached(target, key, h));
+    }
+#ifdef EIGS_IC_HITCOUNT
+    eigs_ic_last_dict_hit = 0;  /* No lookup for this receiver. */
+#endif
+    if (target)
+        rt_error(EK_TYPE, line, "cannot access field '%s' on %s",
+                 key, val_type_name(target->type));
+    return slot_null();
+}
+
+static inline EigsSlot vm_local_property_get_owned(Env *e, uint16_t slot,
+                                                  EigsChunk *chunk, int idx, int line) {
+    Value *target = vm_local_lift(e, slot);
+    if (!target && vm_local_is_null(e, slot))
+        target = make_null();  /* Language null raises; an absent local stays silent. */
+    return vm_property_get_owned(target, chunk, idx, line);
+}
+
+/* Borrow target and the top stack slot. A cached float store can leave an
+ * immediate in place; otherwise the stack owns any box the store needs.
+ * A null receiver silently skips assignment. Return whether the immediate
+ * store fired for the caller's tier-specific cache counter. */
+static inline int vm_property_set(Value *target, EigsChunk *chunk, int idx, int line,
+                                  int stack_receiver) {
+    const char *key = chunk->const_interns[idx];
+    if (target && target->type == VAL_DICT) {
+        uint32_t h = vm_property_hash(chunk, idx, key);
+        EigsSlot rhs = g_vm.stack[g_vm.sp - 1];
+        if (slot_is_f64(rhs) && dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(rhs)))
+            return 1;
+        dict_set_cached(target, key, h, vm_slot_lift(g_vm.sp - 1));
+    } else {
+        /* DOT_SET returns a boxed RHS on the fallback, even for a skipped
+         * store; LOCAL_DOT_SET leaves its existing RHS untouched here. */
+        if (stack_receiver) (void)vm_slot_lift(g_vm.sp - 1);
+        if (target && target->type != VAL_NULL)
+            rt_error(EK_TYPE, line, "cannot set field '%s' on %s",
+                     key, val_type_name(target->type));
+    }
+    return 0;
+}
+
+/* DOT_SET consumes the stack receiver, moving the stack's still-owned RHS
+ * into its place. LOCAL_DOT_SET borrows its receiver from the environment
+ * and leaves the RHS in place. */
+static inline void vm_drop_property_receiver(void) {
+    EigsSlot rhs = g_vm.stack[--g_vm.sp];
+    EigsSlot target = g_vm.stack[g_vm.sp - 1];
+    g_vm.stack[g_vm.sp - 1] = rhs;
+    slot_decref(target);
+}
+
 int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, (uint16_t)slot);
-    if (target && target->type == VAL_DICT) {
-        const char *key = chunk->const_interns[name_idx];
-        uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-        if (h == 0) {
-            h = env_hash_name(key);
-            if (chunk->const_hashes) chunk->const_hashes[name_idx] = h;
-        }
-        EigsSlot v = slot_read_owned(vm_dict_slot_cached(target, key, h));
-        vm_push_slot(v);
+    vm_push_slot(vm_local_property_get_owned(frame->fn_env, (uint16_t)slot, chunk,
+                                             name_idx, g_vm.current_line));
 #ifdef EIGS_IC_HITCOUNT
-        EIGS_IC_HIT_IF_LAST(17);
+    EIGS_IC_HIT_IF_LAST(17);
 #endif
-        return g_has_error;
-    }
-    if (target) {
-        const char *key = chunk->const_interns[name_idx];
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot access field '%s' on %s",
-            key, val_type_name(target->type));
-    } else if (vm_local_is_null(e, (uint16_t)slot)) {
-        const char *key = chunk->const_interns[name_idx];
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot access field '%s' on null", key);
-    }
-    vm_push_slot(slot_null());
     return g_has_error;
 }
 
@@ -2038,125 +2082,35 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
     return g_has_error;
 }
 
-/* JIT Stage 4q-f: out-of-line helper for OP_DOT_GET.
- *
- * Mirrors CASE(DOT_GET): pops target from g_vm.stack (sp -= 1),
- * pushes target.name (sp += 1) — net sp change zero. Reads chunk for
- * const_interns / const_hashes (lazy hash fill matches the
- * interpreter). The JIT site must sync %ecx → g_vm.sp before the call
- * and reload after; sp is unchanged on return but reload keeps the
- * cache honest in case the helper internals ever change. */
-/* Stage 5g: out-of-line helper for OP_DOT_SET. Mirrors CASE(DOT_SET):
- * pops value and target, dict-sets the field, pushes the value back
- * (net sp -1). Non-dict targets raise via runtime_error and the
- * dispatch loop's CHECK_ERROR picks it up after the thunk returns.
- * This was the last unsupported op in bench_dmg_shape's main loop
- * (`ctx.cycles is ...` / `ctx.pc is ...` on a GET_NAME'd dict). */
+/* The emitter syncs sp before these helpers and reloads after return.
+ * DOT_GET replaces one slot, DOT_SET consumes one, LOCAL_DOT_SET keeps sp. */
 void jit_helper_dot_set(EigsChunk *chunk, int name_idx) {
-    const char *key = chunk->const_interns[name_idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-    if (h == 0) {
-        h = env_hash_name(key);
-        if (chunk->const_hashes) chunk->const_hashes[name_idx] = h;
-    }
-    /* Slot fast path (mirrors CASE(LOCAL_DOT_SET)): an immediate-num
-     * write into an exclusive untracked num field mutates in place —
-     * no make_float, no refcount churn. Was 2 make_float + 1.5 free_value
-     * per DMG step via the vm_pop materialization below. */
-    EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
-    EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
-    if (slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
-        Value *target = slot_as_ptr(tgt_s);
-        if (target->type == VAL_DICT &&
-            dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(val_s))) {
-            /* Same net stack effect as the slow path: pop val + target,
-             * push val (val is immediate — no refcount sides). */
-            g_vm.sp -= 1;
-            g_vm.stack[g_vm.sp - 1] = val_s;
-            slot_decref(tgt_s);
+    int immediate = vm_property_set(vm_peek(1), chunk, name_idx, g_vm.current_line, 1);
+    vm_drop_property_receiver();
 #ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT_IF_LAST(20);
+    if (immediate) EIGS_IC_HIT_IF_LAST(20);
 #endif
-            return;
-        }
-    }
-    Value *val = vm_pop(); Value *target = vm_pop();
-    if (target->type == VAL_DICT)
-        dict_set_cached(target, key, h, val);
-    else if (target->type != VAL_NULL)
-        rt_error(EK_TYPE, g_vm.current_line, "cannot set field '%s' on %s",
-            key, val_type_name(target->type));
-    val_decref(target);
-    val_incref(val);
-    vm_push(val);
-    val_decref(val);
+    (void)immediate;
 }
 
 void jit_helper_dot_get(EigsChunk *chunk, int name_idx) {
-    const char *key = chunk->const_interns[name_idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-    if (h == 0) {
-        h = env_hash_name(key);
-        if (chunk->const_hashes) chunk->const_hashes[name_idx] = h;
-    }
     Value *target = vm_pop();
-    if (target->type == VAL_DICT) {
-        EigsSlot v = slot_read_value(vm_dict_slot_cached(target, key, h));
-        if (!slot_is_null(v)) {
-            slot_incref(v);
-            val_decref(target);
-            vm_push_slot(v);
-#ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT_IF_LAST(19);
-#endif
-            return;
-        }
-    } else {
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot access field '%s' on %s",
-            key, val_type_name(target->type));
-    }
+    EigsSlot result = vm_property_get_owned(target, chunk, name_idx, g_vm.current_line);
     val_decref(target);
-    vm_push_slot(slot_null());
+    vm_push_slot(result);
+#ifdef EIGS_IC_HITCOUNT
+    if (!slot_is_null(result)) EIGS_IC_HIT_IF_LAST(19);
+#endif
 }
 
-/* JIT Stage 4q-d: out-of-line helper for OP_LOCAL_DOT_SET.
- *
- * Mirrors CASE(LOCAL_DOT_SET): local[slot].name = TOS, with TOS
- * remaining on the stack (the next OP_POP clears it). The immediate-
- * num fast path uses dict_set_cached_immediate to skip materialization.
- *
- * Helper reads g_vm.stack[g_vm.sp - 1] but does NOT change sp — the
- * JIT emitter must sync %ecx → g_vm.sp before the call but does not
- * need to reload after. */
 void jit_helper_local_dot_set(EigsChunk *chunk, int slot, int name_idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, (uint16_t)slot);
-    if (target && target->type == VAL_DICT) {
-        const char *key = chunk->const_interns[name_idx];
-        uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-        if (h == 0) {
-            h = env_hash_name(key);
-            if (chunk->const_hashes) chunk->const_hashes[name_idx] = h;
-        }
-        EigsSlot tos = g_vm.stack[g_vm.sp - 1];
-        if (slot_is_f64(tos) &&
-            dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(tos))) {
+    Value *target = vm_local_lift(frame->fn_env, (uint16_t)slot);
+    int immediate = vm_property_set(target, chunk, name_idx, g_vm.current_line, 0);
 #ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT_IF_LAST(21);
+    if (immediate) EIGS_IC_HIT_IF_LAST(21);
 #endif
-            return;
-        }
-        Value *val = vm_slot_lift(g_vm.sp - 1);
-        dict_set_cached(target, key, h, val);
-        return;
-    }
-    if (target && target->type != VAL_NULL) {
-        const char *key = chunk->const_interns[name_idx];
-        rt_error(EK_TYPE, g_vm.current_line, "cannot set field '%s' on %s",
-            key, val_type_name(target->type));
-    }
+    (void)immediate;
 }
 
 /* JIT Stage 4o: out-of-line helpers for OP_OBSERVE_ASSIGN /
@@ -5288,125 +5242,48 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(DOT_GET): {
         uint16_t idx = read_u16(ip); ip += 2;
-        const char *key = chunk->const_interns[idx];
-        uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-        if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
         Value *target = vm_pop();
-        if (target->type == VAL_DICT) {
-            EigsSlot v = slot_read_value(vm_dict_slot_cached(target, key, h));
-            if (!slot_is_null(v)) {
-                slot_incref(v);
-                val_decref(target);
-                vm_push_slot(v);
-#ifdef EIGS_IC_HITCOUNT
-                EIGS_IC_HIT_IF_LAST(22);
-#endif
-                DISPATCH();
-            }
-        } else {
-            rt_error(EK_TYPE, current_line, "cannot access field '%s' on %s",
-                key, val_type_name(target->type));
-        }
+        EigsSlot result = vm_property_get_owned(target, chunk, idx, current_line);
         val_decref(target);
-        vm_push_slot(slot_null());
+        vm_push_slot(result);
+#ifdef EIGS_IC_HITCOUNT
+        if (!slot_is_null(result)) EIGS_IC_HIT_IF_LAST(22);
+#endif
         DISPATCH();
     }
 
     CASE(DOT_SET): {
         uint16_t idx = read_u16(ip); ip += 2;
-        const char *key = chunk->const_interns[idx];
-        uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-        if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
-        /* Slot fast path — see jit_helper_dot_set (and LOCAL_DOT_SET):
-         * immediate-num write into an exclusive untracked num field
-         * mutates in place, skipping the vm_pop materialization. */
-        {
-            EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
-            EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
-            if (slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
-                Value *t = slot_as_ptr(tgt_s);
-                if (t->type == VAL_DICT &&
-                    dict_set_cached_immediate(t, key, h, SLOT_F64_RAW(val_s))) {
-                    g_vm.sp -= 1;
-                    g_vm.stack[g_vm.sp - 1] = val_s;
-                    slot_decref(tgt_s);
+        int immediate = vm_property_set(vm_peek(1), chunk, idx, current_line, 1);
+        vm_drop_property_receiver();
 #ifdef EIGS_IC_HITCOUNT
-                    EIGS_IC_HIT_IF_LAST(23);
+        if (immediate) EIGS_IC_HIT_IF_LAST(23);
 #endif
-                    DISPATCH();
-                }
-            }
-        }
-        Value *val = vm_pop(); Value *target = vm_pop();
-        if (target->type == VAL_DICT)
-            dict_set_cached(target, key, h, val);
-        else if (target->type != VAL_NULL)
-            rt_error(EK_TYPE, current_line, "cannot set field '%s' on %s",
-                key, val_type_name(target->type));
-        val_decref(target);
-        val_incref(val);
-        vm_push(val);
-        val_decref(val);
+        (void)immediate;
         DISPATCH();
     }
 
     /* ---- Superinstructions ---- */
 
     CASE(LOCAL_DOT_GET): {
-        /* Fused GET_LOCAL + DOT_GET: push local[slot].field */
         uint16_t slot = read_u16(ip); ip += 2;
-        uint16_t name_idx = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        Value *target = vm_local_lift(e, slot);
-        if (target && target->type == VAL_DICT) {
-            const char *key = chunk->const_interns[name_idx];
-            uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-            if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-            EigsSlot v = slot_read_owned(vm_dict_slot_cached(target, key, h));
-            vm_push_slot(v);
+        uint16_t idx = read_u16(ip); ip += 2;
+        vm_push_slot(vm_local_property_get_owned(frame->fn_env, slot, chunk, idx, current_line));
 #ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT_IF_LAST(24);
+        EIGS_IC_HIT_IF_LAST(24);
 #endif
-        } else if (target) {
-            const char *key = chunk->const_interns[name_idx];
-            rt_error(EK_TYPE, current_line, "cannot access field '%s' on %s",
-                key, val_type_name(target->type));
-            vm_push_slot(slot_null());
-        } else {
-            const char *key = chunk->const_interns[name_idx];
-            if (vm_local_is_null(e, slot))
-                rt_error(EK_TYPE, current_line,
-                    "cannot access field '%s' on null", key);
-            vm_push_slot(slot_null());
-        }
         DISPATCH();
     }
 
     CASE(LOCAL_DOT_SET): {
-        /* Fused GET_LOCAL + DOT_SET: local[slot].field = TOS (keep on stack) */
         uint16_t slot = read_u16(ip); ip += 2;
-        uint16_t name_idx = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        Value *target = vm_local_lift(e, slot);
-        if (target && target->type == VAL_DICT) {
-            const char *key = chunk->const_interns[name_idx];
-            uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-            if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-            EigsSlot tos = g_vm.stack[g_vm.sp - 1];
-            if (slot_is_f64(tos) &&
-                dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(tos))) {
+        uint16_t idx = read_u16(ip); ip += 2;
+        Value *target = vm_local_lift(frame->fn_env, slot);
+        int immediate = vm_property_set(target, chunk, idx, current_line, 0);
 #ifdef EIGS_IC_HITCOUNT
-                EIGS_IC_HIT_IF_LAST(25);
+        if (immediate) EIGS_IC_HIT_IF_LAST(25);
 #endif
-                DISPATCH();
-            }
-            Value *val = vm_slot_lift(g_vm.sp - 1);
-            dict_set_cached(target, key, h, val);
-        } else if (target && target->type != VAL_NULL) {
-            const char *key = chunk->const_interns[name_idx];
-            rt_error(EK_TYPE, current_line, "cannot set field '%s' on %s",
-                key, val_type_name(target->type));
-        }
+        (void)immediate;
         DISPATCH();
     }
 
