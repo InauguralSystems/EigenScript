@@ -2153,6 +2153,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width; both are drawn from the fraction `_slider_draw_frac` returns (#1714). |
 | `_slider_bound(value, widget_type, field)` | Internal: return a finite bound or raise an error naming the widget and field. |
 | `_slider_draw_frac(value, lo, hi)` | Internal: compute the fraction for drawing, clipping out-of-range values to the track ends and preserving wide finite ranges. |
+| `_slider_integer_origin(lo, hi)` | Internal: choose an exact integer origin when mixed arithmetic could round neighboring large integers together. |
 | `_slider_value_at(frac, lo, hi)` | Internal: interpolate a press or drag between finite bounds, returning the exact endpoints for fractions at or beyond them. |
 | `_slider_thumb_len(track_len)` | Internal: a slider thumb's length along its track: 10px, or the track's own length when shorter, and never negative (#1714). |
 | `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that travels the track less its own height; both are drawn from the fraction `_slider_draw_frac` returns (#1714). |

@@ -5464,6 +5464,9 @@ for row2707 in [[slider, _render_slider, _mousedown_slider, _drag_slider], [vsli
             error2707 is caught2707
         assert_eq of [error2707, f"{wide2707.type}: {endpoint2707[2]} must be finite", "#2707 constructor names the invalid bound"]
 
+large2707 is slider of ["narrow", 0, 0, 90, 1152921504606846979, 1152921504606846983, 0, null]
+for step2707 in range of 5:
+    assert_eq of [_press_1714 of [_mousedown_slider, large2707, 15 + step2707 * 20, 20], 1152921504606846979 + step2707, "#2707 each whole number in a four-unit int64 range is reachable"]
 _ui.drag_widget is saved_drag_1714.w
 _ui.drag_ox is saved_drag_1714.ox
 _ui.drag_oy is saved_drag_1714.oy
@@ -5789,6 +5792,12 @@ assert_eq of [_slider_draw_frac of [-0.5, 0, 1], 0, "#1714 a value below the ran
 assert_eq of [_slider_draw_frac of [1.5, 0, 1], 1, "#1714 a value above the range draws at 1"]
 assert_eq of [_slider_draw_frac of [0.25, 0, 1], 0.25, "#1714 a value a quarter through the range draws at 0.25"]
 assert_eq of [_slider_draw_frac of [9007199254740995, 9007199254740994.0, 9007199254740996], 0.5, "#2707 mixed bounds near 2^53 keep the middle integer distinct"]
+# Adjacent floats start skipping integers at 2^53. Check the signed
+# boundaries from both directions and the transition out of int64 at 2^63.
+for mixed2707 in [[9007199254740991.0, 9007199254740992, 9007199254740993], [-9007199254740993, -9007199254740992, -9007199254740991.0], [9223372036854775806, 9223372036854775807, 9223372036854775808.0], [9223372036854775808.0, 9223372036854777856.0, 9223372036854779904.0]]:
+    assert_eq of [_slider_draw_frac of [mixed2707[1], mixed2707[0], mixed2707[2]], 0.5, "#2707 the middle value draws halfway across mixed and float-only ranges"]
+    assert_eq of [_slider_value_at of [0.5, mixed2707[0], mixed2707[2]], mixed2707[1], "#2707 the middle pixel reaches the middle value across numeric kinds"]
+assert_eq of [_slider_integer_origin of [1152921504606846979, 1152921504606846983], 1152921504606846976, "#2707 narrow large-int ranges use an origin exact in both kinds"]
 assert_eq of [_slider_draw_frac of [0, -5e-324, 5e-324], 0.5, "#2707 the smallest opposite-sign floats keep a nonzero width"]
 assert_eq of [_slider_bound of [1.7976931348623157e308, "slider", "max_val"], 1.7976931348623157e308, "#2707 the largest finite bound is accepted"]
 assert_eq of [_slider_value_at of [1, -3.0, 0.1], 0.1, "#2707 the last pixel reaches the exact maximum"]

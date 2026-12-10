@@ -79,6 +79,15 @@ define scrollbar(id, x, y, length, vertical, on_change) as:
 
 # ---- Render functions ----
 
+# At magnitudes of 2^52 and above every binary64 is a whole number.
+# Where int64 overlaps that region, translate the interval before mixing
+# kinds: neighboring ints may already round to the same float.
+define _slider_integer_origin(lo, hi) as:
+    if (lo >= 4503599627370496 and lo <= 0x7fffffffffffffff) or (hi <= -4503599627370496 and hi >= 0x8000000000000000):
+        # The largest binary64 below 2^63 is 2^63 - 1024.
+        return floor of (max of [0x8000000000000000, min of [lo * 1.0, 9223372036854774784.0]])
+    return null
+
 # Compare before subtracting: even infinite values draw at the nearest end.
 define _slider_draw_frac(value, lo, hi) as:
     if hi <= lo or value <= lo:
@@ -89,11 +98,8 @@ define _slider_draw_frac(value, lo, hi) as:
         # Halving before subtraction keeps both a float and an int64 span
         # representable. Leave tiny spans alone to keep subnormal endpoints.
         return (value * 0.5 - lo * 0.5) / (hi * 0.5 - lo * 0.5)
-    if (lo >= 9007199254740992 and lo < 9223372036854775808.0) or (hi <= -9007199254740992 and hi >= -9223372036854775808.0):
-        # Adjacent large integers can coincide when a float bound forces a
-        # conversion. Subtract a nearby origin exact in both numeric kinds.
-        # Clamp to the exact int64 endpoints representable in binary64.
-        local origin is floor of (max of [-9223372036854775808, min of [lo * 1.0, 9223372036854774784.0]])
+    local origin is _slider_integer_origin of [lo, hi]
+    if origin != null:
         return ((value - origin) - (lo - origin)) / ((hi - origin) - (lo - origin))
     return (value - lo) / (hi - lo)
 
@@ -104,7 +110,18 @@ define _slider_value_at(frac, lo, hi) as:
         return lo
     if frac >= 1:
         return hi
-    if lo <= 0 and hi >= 0:
+    local origin is _slider_integer_origin of [lo, hi]
+    if origin != null:
+        local low is lo - origin
+        local high is hi - origin
+        local offset is round of (low + frac * (high - low))
+        # Outside int64 only a float can hold the result. Inside, add as
+        # integers to keep values between adjacent representable floats.
+        if (origin > 0 and offset > 0x7fffffffffffffff - origin) or (origin < 0 and offset < 0x8000000000000000 - origin):
+            local result is origin * 1.0 + offset
+        else:
+            local result is origin + offset
+    elif lo <= 0 and hi >= 0:
         local result is (1.0 - frac) * lo + frac * hi
     else:
         local result is lo + frac * (hi - lo)
