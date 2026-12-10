@@ -34,6 +34,10 @@ char *eigs_file_directory(const char *path);
 /* Absolute executable path, captured before user chdir. Caller frees; NULL
  * if neither the platform lookup nor the startup argv/PATH fallback resolves. */
 char *eigs_executable_path(const char *argv0);
+/* Existing library directories in resolver priority order, realpath-deduped.
+ * Uses the same chain as a lib/<module>.eigs request. Caller frees each of
+ * the *count strings and the array (NULL when empty). Hosted only. */
+char **eigs_lib_directories(const char *base, size_t *count);
 /* The EK_IO message naming every root the chain tried. Hosted; caller frees. */
 char *eigs_file_resolve_message(const char *operation, const char *base,
                                 const char *path);

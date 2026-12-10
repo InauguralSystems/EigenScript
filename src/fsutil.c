@@ -256,69 +256,111 @@ static int try_eigs_modules_walk(const char *base, const char *path,
     return 0;
 }
 
-int resolve_eigenscript_file_from_ex(const char *base, const char *path,
-                                      char *resolved, size_t resolved_cap,
-                                      int *origin) {
+/* One candidate chain for file resolution and library discovery (#2822).
+ * A visitor returns nonzero to stop. The lib index visits "lib/", so it sees
+ * exactly the directories used for a lib/<module>.eigs request, including
+ * both forms at installed roots. Bare module requests retain the package
+ * walk between the containing directory and the project root. */
+typedef int (*CandidateVisitor)(const char *path, int origin, void *context);
+
+static int visit_file_candidates(const char *base, const char *path,
+                                 CandidateVisitor visit, void *context) {
     char candidate[8192];
+#define VISIT(step) do { if (visit(candidate, (step), context)) return 1; } while (0)
 
-    /* #904: report which half of the chain answered. The tail steps below
-     * are the *installed stdlib roots* (`<prefix>/lib/eigenscript/`, from
-     * `make install`), and they answer a bare `<name>.eigs` request just as
-     * readily as `lib/<name>.eigs` — so a hit there is the stdlib wearing a
-     * project-shaped request, not a project file. Callers that must tell
-     * the two apart (import's collision diagnostic) pass `origin`. */
-#define RESOLVED(step)                                                       \
-    do { if (origin) *origin = (step); return 1; } while (0)
-
-    if (origin) *origin = EIGS_RESOLVE_PROJECT;
-    if (!path || !resolved || resolved_cap == 0) return 0;
     if (!base || !base[0]) base = eigs_current_file_dir();
-
-    if (path[0] == '/') {
-        return try_resolve_path(path, resolved, resolved_cap);
-    }
+    if (path[0] == '/') return visit(path, EIGS_RESOLVE_PROJECT, context);
 
     snprintf(candidate, sizeof(candidate), "%.4000s/%.4000s", base, path);
-    if (try_resolve_path(candidate, resolved, resolved_cap)) return 1;
+    VISIT(EIGS_RESOLVE_PROJECT);
 
-    if (try_eigs_modules_walk(base, path, resolved, resolved_cap)) return 1;
+    if (try_eigs_modules_walk(base, path, candidate, sizeof(candidate)))
+        VISIT(EIGS_RESOLVE_PROJECT);
 
     char *project = project_directory(base);
     if (project) {
         snprintf(candidate, sizeof(candidate), "%.4000s/%.4000s", project, path);
         free(project);
-        if (try_resolve_path(candidate, resolved, resolved_cap)) return 1;
+        VISIT(EIGS_RESOLVE_PROJECT);
     }
 
     snprintf(candidate, sizeof(candidate), "%.4000s/../%.4000s", g_exe_dir, path);
-    if (try_resolve_path(candidate, resolved, resolved_cap)) return 1;
+    VISIT(EIGS_RESOLVE_PROJECT);
 
     if (executable_is_build_variant()) {
         snprintf(candidate, sizeof(candidate), "%.4000s/../../%.4000s", g_exe_dir, path);
-        if (try_resolve_path(candidate, resolved, resolved_cap)) return 1;
+        VISIT(EIGS_RESOLVE_PROJECT);
     }
 
     snprintf(candidate, sizeof(candidate), "%.4000s/../lib/eigenscript/%.4000s", g_exe_dir, path);
-    if (try_resolve_path(candidate, resolved, resolved_cap)) RESOLVED(EIGS_RESOLVE_STDLIB_ROOT);
+    VISIT(EIGS_RESOLVE_STDLIB_ROOT);
 
     if (strncmp(path, "lib/", 4) == 0) {
         snprintf(candidate, sizeof(candidate), "%.4000s/../lib/eigenscript/%.4000s", g_exe_dir, path + 4);
-        if (try_resolve_path(candidate, resolved, resolved_cap)) RESOLVED(EIGS_RESOLVE_STDLIB_ROOT);
+        VISIT(EIGS_RESOLVE_STDLIB_ROOT);
     }
 
     const char *home = getenv("HOME");
     if (home) {
         snprintf(candidate, sizeof(candidate), "%.2000s/.local/lib/eigenscript/%.4000s", home, path);
-        if (try_resolve_path(candidate, resolved, resolved_cap)) RESOLVED(EIGS_RESOLVE_STDLIB_ROOT);
+        VISIT(EIGS_RESOLVE_STDLIB_ROOT);
 
         if (strncmp(path, "lib/", 4) == 0) {
             snprintf(candidate, sizeof(candidate), "%.2000s/.local/lib/eigenscript/%.4000s", home, path + 4);
-            if (try_resolve_path(candidate, resolved, resolved_cap)) RESOLVED(EIGS_RESOLVE_STDLIB_ROOT);
+            VISIT(EIGS_RESOLVE_STDLIB_ROOT);
         }
     }
-
     return 0;
-#undef RESOLVED
+#undef VISIT
+}
+
+typedef struct {
+    char *resolved;
+    size_t capacity;
+    int *origin;
+} FileResolution;
+
+static int resolve_candidate(const char *path, int origin, void *context) {
+    FileResolution *result = context;
+    if (!try_resolve_path(path, result->resolved, result->capacity)) return 0;
+    if (result->origin) *result->origin = origin;
+    return 1;
+}
+
+int resolve_eigenscript_file_from_ex(const char *base, const char *path,
+                                      char *resolved, size_t resolved_cap,
+                                      int *origin) {
+    if (origin) *origin = EIGS_RESOLVE_PROJECT;
+    if (!path || !resolved || resolved_cap == 0) return 0;
+    FileResolution result = { resolved, resolved_cap, origin };
+    return visit_file_candidates(base, path, resolve_candidate, &result);
+}
+
+typedef struct {
+    char **dirs;
+    size_t count;
+} LibraryDirectories;
+
+static int collect_library_directory(const char *path, int origin, void *context) {
+    (void)origin;
+    LibraryDirectories *result = context;
+    char *dir = realpath(path, NULL);
+    if (!dir) return 0;
+    struct stat st;
+    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) { free(dir); return 0; }
+    for (size_t i = 0; i < result->count; i++) {
+        if (strcmp(result->dirs[i], dir) == 0) { free(dir); return 0; }
+    }
+    result->dirs = xrealloc(result->dirs, (result->count + 1) * sizeof(*result->dirs));
+    result->dirs[result->count++] = dir;
+    return 0;
+}
+
+char **eigs_lib_directories(const char *base, size_t *count) {
+    LibraryDirectories result = { NULL, 0 };
+    visit_file_candidates(base, "lib/", collect_library_directory, &result);
+    *count = result.count;
+    return result.dirs;
 }
 
 int resolve_eigenscript_file_from(const char *base, const char *path,
