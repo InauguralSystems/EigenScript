@@ -4305,7 +4305,11 @@ int values_equal_op(Value *a, Value *b, const char *op) { return values_equal_im
  * appear with a fourth rule. Writes at most 32 bytes. */
 /* #1758 R1.2a: THE int->text rule: exact decimal digits, every int64. */
 void eigs_int_text(char *buf, size_t nbuf, int64_t i) {
-    snprintf(buf, nbuf, "%lld", (long long)i);
+    /* Keep libc's vectorized format scan away from a page boundary. A string
+     * literal can be suffix-merged at a page edge when unrelated code changes;
+     * this distinct, 64-byte-aligned array keeps integer formatting stable. */
+    _Alignas(64) static const char format[] = "%lld";
+    snprintf(buf, nbuf, format, (long long)i);
 }
 
 void eigs_num_text(char *buf, size_t nbuf, double n) {
