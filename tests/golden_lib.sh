@@ -13,7 +13,7 @@
 #     golden_begin
 #     ./eigenscript ../tests/x.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; X_RC=$?
 #     golden_add "x.eigs"
-#     check "x.eigs exit status" "$(rc_ok "$X_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+#     check_program_status "x.eigs exit status" "$X_RC" "$GOLDEN_STEP_TEXT"
 #     golden_end
 #
 # The transcript's identity is the section label the runner's echo seam
@@ -183,7 +183,7 @@ golden_check_markers() {   # TITLE OUTPUT: also for intrinsic gates outside the 
 
 golden_check_run() {   # TITLE RC OUTPUT: live programs outside the transcript
     golden_check_markers "$1" "$3"
-    check "$1 exit status" "$(rc_ok "$2" "$3" && echo ok)" "ok"
+    check_program_status "$1 exit status" "$2" "$3"
 }
 
 golden_add() {

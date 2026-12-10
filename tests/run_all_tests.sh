@@ -92,11 +92,9 @@ SECTION_OUTCOME_VIOLATIONS=0
 # on its other checks. Ten of those remain, by design, and they are pinned by
 # NAME in tools/section_plan.sh --skip-audit (suite section [99w]), which fails
 # when a new bare `SKIP:` line appears in this file without a reviewed reason.
-# ONE deliberate exception: [70d]'s peak-RSS half is a sub-check skip (the
-# section still PASSes its four #868 window checks) that goes through here
-# anyway. Its skip keys are allowlisted with reasons in
-# tests/temporal_memory_skip_allowlist.txt and the skip is COUNTED, not waived
-# by name, because the gate it skips is the only one that sees #827 (hq#58).
+# Individually counted sub-checks also use this helper, including the [99u]
+# fatal-OOM witness and [70d]'s peak-RSS half (skip reasons in
+# tests/temporal_memory_skip_allowlist.txt).
 # A relay hands this helper the child's own line; the prefix is normalised so
 # exactly one `  SKIP: ` is printed however the child spelled it.
 section_skip() {
@@ -329,14 +327,10 @@ check_binary_fingerprint() {
     fi
 }
 
-# Exit-code gate for .eigs test programs. rc=0 passes. A nonzero rc whose
-# output carries a LeakSanitizer report AND NOTHING HARDER is tolerated with a
-# warning tally. The env<->fn closure cycles are reclaimed by the cycle
-# collector now (docs/CLOSURE_CYCLE_GC.md — section [87] gates those shapes
-# strictly); the residual tolerated reports are spawn()-thread programs (the
-# collector is disabled once multithreaded) and a handful of pre-existing
-# non-closure leak shapes. Everything else nonzero — crashes, asserts,
-# UBSan — fails.
+# A leak-only nonzero exit increments the warning tally (currently 0).
+# The cycle collector reclaims closure cycles on worker threads as well.
+# Sections [87] and [101] gate these cases strictly; docs/CLOSURE_CYCLE_GC.md
+# describes the collector's threading behaviour.
 #
 # #969: this used to tolerate ANY output containing the LeakSanitizer marker,
 # so a heap-use-after-free or a UBSan diagnostic riding along in the same
@@ -683,6 +677,18 @@ check() {
     fi
 }
 
+# Run rc_ok in the section's shell so a tolerated exit updates LEAKED.
+# An optional fourth argument requires an exact output line as well.
+check_program_status() {
+    local result=ok
+    if ! rc_ok "$2" "$3"; then
+        result="rc=$2, sanitizer=$(lsan_classify_name "$3")"
+    elif [ "$#" -eq 4 ] && ! grep -qxF -- "$4" <<< "$3"; then
+        result="missing marker: $4"
+    fi
+    check "$1" "$result" "ok"
+}
+
 check_numeric() {
     TOTAL=$((TOTAL + 1))
     local test_name="$1"
@@ -994,7 +1000,7 @@ ALLOC_LIVE=$(printf '%s\n' "$ALLOC_STATS_LINE" | sed -n 's/.*live=\([0-9][0-9]*\
 ALLOC_PEAK=$(printf '%s\n' "$ALLOC_STATS_LINE" | sed -n 's/.*peak=\([0-9][0-9]*\).*/\1/p')
 ALLOC_OFF_OUT=$(EIGS_ALLOC_STATS=0 ./eigenscript -e 'print of 1' 2>&1)
 ALLOC_OFF_OUT_RC=$?
-check "Disabled allocation statistics completed" "$(rc_ok "$ALLOC_OFF_OUT_RC" "$ALLOC_OFF_OUT" && echo ok)" "ok"
+check_program_status "Disabled allocation statistics completed" "$ALLOC_OFF_OUT_RC" "$ALLOC_OFF_OUT"
 TOTAL=$((TOTAL + 1))
 if [ "$ALLOC_STATS_RC" -eq 0 ] && [ -n "$ALLOC_CUM" ] && [ -n "$ALLOC_LIVE" ] && [ -n "$ALLOC_PEAK" ] && \
    [ "$ALLOC_CUM" -ge "$ALLOC_PEAK" ] && [ "$ALLOC_PEAK" -ge "$ALLOC_LIVE" ] && \
@@ -1087,7 +1093,7 @@ golden_begin
 ./eigenscript ../tests/test_gen0_baseline.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 GEN0_RC=$?
 golden_add "test_gen0_baseline.eigs"
-check "GEN0 program exit status" "$(rc_ok "$GEN0_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+check_program_status "GEN0 program exit status" "$GEN0_RC" "$GOLDEN_STEP_TEXT"
 golden_end
 echo ""
 
@@ -1097,7 +1103,7 @@ golden_begin
 ./eigenscript ../tests/test_interrogative_spec.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 INTERROGATIVE_RC=$?
 golden_add "test_interrogative_spec.eigs"
-check "Interrogative program exit status" "$(rc_ok "$INTERROGATIVE_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+check_program_status "Interrogative program exit status" "$INTERROGATIVE_RC" "$GOLDEN_STEP_TEXT"
 golden_end
 echo ""
 
@@ -1106,11 +1112,11 @@ BENCH_FILE="../../attached_assets/bench_interrogative_overhead_1771718100198.eig
 if [ -f "$BENCH_FILE" ]; then
     BENCH=$(./eigenscript "$BENCH_FILE" 2>&1)
     BENCH_RC=$?
-    check "BENCH program completed" "$(rc_ok "$BENCH_RC" "$BENCH" && echo ok)" "ok"
+    check_program_status "BENCH program completed" "$BENCH_RC" "$BENCH"
     check_numeric "Bench result is numeric" "$BENCH" "1" "1000"
     BENCH2=$(./eigenscript "$BENCH_FILE" 2>&1)
     BENCH2_RC=$?
-    check "BENCH2 program completed" "$(rc_ok "$BENCH2_RC" "$BENCH2" && echo ok)" "ok"
+    check_program_status "BENCH2 program completed" "$BENCH2_RC" "$BENCH2"
     check "Bench deterministic" "$BENCH" "$BENCH2"
 else
     # Round 6 counted this skip as two PASSes; the asset is archived, so every
@@ -1122,7 +1128,7 @@ echo ""
 echo "[4/15] Keyword Reservation"
 OUTPUT=$(./eigenscript ../tests/test_keyword_reservation.eigs 2>&1)
 KEYWORD_RC=$?
-check "Keyword program completed (status and final marker)" "$(rc_ok "$KEYWORD_RC" "$OUTPUT" && grep -qxF '=== KEYWORD RESERVATION COMPLETE ===' <<< "$OUTPUT" && echo ok)" "ok"
+check_program_status "Keyword program completed (status and final marker)" "$KEYWORD_RC" "$OUTPUT" '=== KEYWORD RESERVATION COMPLETE ==='
 check "what is keyword" "$(echo "$OUTPUT" | grep -A1 '^what:' | tail -1)" "42"
 check "who is keyword" "$(echo "$OUTPUT" | grep -A1 '^who:' | tail -1)" "x"
 check "when is keyword" "$(echo "$OUTPUT" | grep -A1 '^when:' | tail -1)" "1" # S9-K1 (#1758): published counts are ints.
@@ -1185,14 +1191,16 @@ golden_begin
 ./eigenscript ../tests/test_report_alignment.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 RA_RC=$?
 golden_add "test_report_alignment.eigs"
-check "RA program exit status" "$(rc_ok "$RA_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+check_program_status "RA program exit status" "$RA_RC" "$GOLDEN_STEP_TEXT"
 golden_end
 echo ""
 
 echo "[6/15] Halting: Runaway Loop Contract (#861)"
 HD_OUTPUT=$(./eigenscript ../tests/test_halting_descent.eigs 2>&1)
 HD_RC=$?
-check "HD program completed (exit 0 and final marker)" "$([ "$HD_RC" -eq 0 ] && rc_ok "$HD_RC" "$HD_OUTPUT" && grep -qxF '=== RUNAWAY LOOP CONTRACT COMPLETE ===' <<< "$HD_OUTPUT" && echo ok)" "ok"
+HD_DONE=no
+if [ "$HD_RC" -eq 0 ] && rc_ok "$HD_RC" "$HD_OUTPUT" && grep -qxF '=== RUNAWAY LOOP CONTRACT COMPLETE ===' <<< "$HD_OUTPUT"; then HD_DONE=ok; fi
+check "HD program completed (exit 0 and final marker)" "$HD_DONE" "ok"
 
 # #861: the runaway loop's honest contract — the stall backstop ends it
 # after ~100 quiet, non-finite or diverging iterations (was: exit at ~13 via the entropy
@@ -1227,7 +1235,7 @@ echo ""
 echo "[7/15] Halting: Settled Constant (#861)"
 HS_OUTPUT=$(./eigenscript ../tests/test_halting_stall.eigs 2>&1)
 HS_RC=$?
-check "HS program completed (status and final marker)" "$(rc_ok "$HS_RC" "$HS_OUTPUT" && grep -qxF '=== SETTLED CONSTANT COMPLETE ===' <<< "$HS_OUTPUT" && echo ok)" "ok"
+check_program_status "HS program completed (status and final marker)" "$HS_RC" "$HS_OUTPUT" '=== SETTLED CONSTANT COMPLETE ==='
 
 HS_CONV=$(echo "$HS_OUTPUT" | grep -A1 'HS1:' | tail -1)
 check "HS1 converged=true at moderate H (#861: dead zone gone)" "$HS_CONV" "true"
@@ -1255,7 +1263,7 @@ echo ""
 echo "[8/15] Stable Band"
 SB_OUTPUT=$(./eigenscript ../tests/test_stable_band.eigs 2>&1)
 SB_RC=$?
-check "SB program completed (status and final marker)" "$(rc_ok "$SB_RC" "$SB_OUTPUT" && grep -qxF '=== STABLE BAND COMPLETE ===' <<< "$SB_OUTPUT" && echo ok)" "ok"
+check_program_status "SB program completed (status and final marker)" "$SB_RC" "$SB_OUTPUT" '=== STABLE BAND COMPLETE ==='
 
 SB1_S=$(echo "$SB_OUTPUT" | grep -A1 'SB1:' | tail -1)
 check "SB1 stable=false (#861: linear drift is diverging)" "$SB1_S" "false"
@@ -1273,7 +1281,7 @@ echo ""
 echo "[8b] Windowed Converged"
 WC_OUTPUT=$(./eigenscript ../tests/test_windowed_converged.eigs 2>&1)
 WC_RC=$?
-check "WC program completed (status and final marker)" "$(rc_ok "$WC_RC" "$WC_OUTPUT" && grep -qxF '=== WINDOWED CONVERGED COMPLETE ===' <<< "$WC_OUTPUT" && echo ok)" "ok"
+check_program_status "WC program completed (status and final marker)" "$WC_RC" "$WC_OUTPUT" '=== WINDOWED CONVERGED COMPLETE ==='
 WC1=$(echo "$WC_OUTPUT" | grep -A1 'WC1:' | tail -1)
 check "WC1 short trajectory cannot converge" "$WC1" "false"
 WC2=$(echo "$WC_OUTPUT" | grep -A1 'WC2:' | tail -1)
@@ -1323,7 +1331,7 @@ echo "[9/15] Assert"
 check_binary_fingerprint
 AS_OUTPUT=$(./eigenscript ../tests/test_assert.eigs 2>&1)
 AS_RC=$?
-check "Assert program completed (status and final marker)" "$(rc_ok "$AS_RC" "$AS_OUTPUT" && grep -qxF '=== ASSERT COMPLETE ===' <<< "$AS_OUTPUT" && echo ok)" "ok"
+check_program_status "Assert program completed (status and final marker)" "$AS_RC" "$AS_OUTPUT" '=== ASSERT COMPLETE ==='
 check "AS1 assert true passes" "$(echo "$AS_OUTPUT" | grep 'pass1')" "pass1"
 check "AS2 assert list passes" "$(echo "$AS_OUTPUT" | grep 'pass2')" "pass2"
 
@@ -1342,7 +1350,7 @@ echo ""
 echo "[10/15] Observe Snapshot"
 OB_OUTPUT=$(./eigenscript ../tests/test_observe.eigs 2>&1)
 OB_RC=$?
-check "Observe program completed (status and final marker)" "$(rc_ok "$OB_RC" "$OB_OUTPUT" && grep -qxF '=== OBSERVE COMPLETE ===' <<< "$OB_OUTPUT" && echo ok)" "ok"
+check_program_status "Observe program completed (status and final marker)" "$OB_RC" "$OB_OUTPUT" '=== OBSERVE COMPLETE ==='
 
 OB1_TYPE=$(echo "$OB_OUTPUT" | grep -A1 'OB1:' | tail -1)
 check "OB1 observe type=list" "$OB1_TYPE" "list"
@@ -1371,7 +1379,9 @@ echo ""
 echo "[11/15] Loop Exit Reason"
 LE_OUTPUT=$(./eigenscript ../tests/test_loop_exit.eigs 2>&1)
 LE_RC=$?
-check "LE program completed (exit 0 and final marker)" "$([ "$LE_RC" -eq 0 ] && rc_ok "$LE_RC" "$LE_OUTPUT" && grep -qxF '=== LOOP EXIT COMPLETE ===' <<< "$LE_OUTPUT" && echo ok)" "ok"
+LE_DONE=no
+if [ "$LE_RC" -eq 0 ] && rc_ok "$LE_RC" "$LE_OUTPUT" && grep -qxF '=== LOOP EXIT COMPLETE ===' <<< "$LE_OUTPUT"; then LE_DONE=ok; fi
+check "LE program completed (exit 0 and final marker)" "$LE_DONE" "ok"
 
 LE1_EXIT=$(echo "$LE_OUTPUT" | grep -A1 'LE1:' | tail -1)
 check "LE1 runaway exit=stalled (#861: false-converged exit gone)" "$LE1_EXIT" "stalled"
@@ -1471,7 +1481,7 @@ echo ""
 echo "[12/15] Type Labels"
 TY_OUTPUT=$(./eigenscript ../tests/test_type.eigs 2>&1)
 TY_RC=$?
-check "Type program completed (status and final marker)" "$(rc_ok "$TY_RC" "$TY_OUTPUT" && grep -qxF '=== TYPE COMPLETE ===' <<< "$TY_OUTPUT" && echo ok)" "ok"
+check_program_status "Type program completed (status and final marker)" "$TY_RC" "$TY_OUTPUT" '=== TYPE COMPLETE ==='
 
 TY_NUM=$(echo "$TY_OUTPUT" | grep -A1 'TY1:' | tail -1)
 check "TY1 type of num" "$TY_NUM" "num"
@@ -1489,7 +1499,7 @@ echo ""
 echo "[13/15] JSON Round-Trip"
 JS_OUTPUT=$(./eigenscript ../tests/test_json.eigs 2>&1)
 JS_RC=$?
-check "JSON program completed (status and final marker)" "$(rc_ok "$JS_RC" "$JS_OUTPUT" && grep -qxF '=== JSON COMPLETE ===' <<< "$JS_OUTPUT" && echo ok)" "ok"
+check_program_status "JSON program completed (status and final marker)" "$JS_RC" "$JS_OUTPUT" '=== JSON COMPLETE ==='
 
 JS1_NUM=$(echo "$JS_OUTPUT" | grep -A1 'JS1:' | tail -1)
 check "JS1 encode number" "$JS1_NUM" "42"
@@ -1520,7 +1530,7 @@ golden_begin
 ./eigenscript ../tests/test_try_parse.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"
 TP_RC=$?
 golden_add "test_try_parse.eigs"
-check "try_parse program exit status" "$(rc_ok "$TP_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+check_program_status "try_parse program exit status" "$TP_RC" "$GOLDEN_STEP_TEXT"
 golden_end
 echo ""
 
@@ -2896,7 +2906,7 @@ golden_begin --by-variant
 if [ "${GOLDEN_VARIANT:-}" = server ]; then
     ./eigenscript ../tests/test_http.eigs > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; HTTP_OUTPUT_RC=$?
     golden_add "test_http.eigs"
-    check "test_http.eigs exit status" "$(rc_ok "$HTTP_OUTPUT_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+    check_program_status "test_http.eigs exit status" "$HTTP_OUTPUT_RC" "$GOLDEN_STEP_TEXT"
 else
     http_golden_unavailable
 fi
@@ -3619,7 +3629,7 @@ elif ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
         golden_add "test_gfx_argtypes.eigs $GA_MODE"
         GA_ALL="$GA_ALL$GOLDEN_STEP_TEXT
 "
-        check "$GA_MODE gfx argument-type exit status" "$(rc_ok "$GA_RC" "$GOLDEN_STEP_TEXT" && echo ok)" "ok"
+        check_program_status "$GA_MODE gfx argument-type exit status" "$GA_RC" "$GOLDEN_STEP_TEXT"
     done
     # THIRD PASS: the tape. audio_capture_open is trace-recorded, so a guard
     # placed below TRACE_NONDET_TAKE returns before TRACE_NONDET_RECORD and
@@ -4492,6 +4502,7 @@ OBS_GATE_TMP=$(mktemp -d)
 # CONSUMER counts them: a gate that silently measures LESS still prints OK.
 # Bump this deliberately when adding a check, never to make a run pass.
 OBS_GATE_TOTAL_BEFORE=$TOTAL
+OBS_GATE_SKIPPED_BEFORE=$SKIPPED
 OBS_GATE_EXPECTED_CHECKS=49
 # 1. Sync gate: the rule "which opcodes read observer state" lives in TWO homes
 #    — the /*obs:READS*/ markers in src/vm.h (authoritative, #1024) and the
@@ -5209,15 +5220,13 @@ check "no rc-blind answer capture in [99u] (none waived)" "$OBS_META_N" "0"
 #     SKIPS on sanitizer builds: ASan's allocator aborts inside the window on
 #     BOTH arms (its report goes to the muted fd), so the probe cannot
 #     discriminate there; the release lane carries this witness.
+OBS_G43_LABEL="a fatal OOM inside the muted window still reaches stderr"
+OBS_G43_EXPECTED_SKIPS=0
 if ASAN_OPTIONS=help=1 $EIGS_BIN --version 2>&1 | grep -q 'AddressSanitizer'; then
-    OBS_G43="oom-message-reaches-stderr"   # sanitizer build: witness carried by the release lane
-    OBS_G43_NOTE=" (SKIP: sanitizer build)"
+    OBS_G43_EXPECTED_SKIPS=1
+    section_skip "$OBS_G43_LABEL (sanitizer build)"
 elif ! ( ulimit -v 60000 2>/dev/null; printf 's is "xxxxxxxxxxxxxxxx"\nfor i in range of 23:\n    s is s + s\nprint of "grew"\n' > "$OBS_GATE_TMP/rl_probe.eigs"; obs_tmo 30 $EIGS_BIN "$OBS_GATE_TMP/rl_probe.eigs" >/dev/null 2>&1 ); then
-    # rlimit BITES here (the 128 MB doubling probe died under it): the real
-    # arm below is meaningful. Fall through by doing nothing in this branch —
-    # bash needs a statement, so:
-    OBS_G43_RLIMIT=bites
-    OBS_G43_NOTE=""
+    # The 128 MB doubling probe died under the limit, so run the OOM witness.
     OBS_OOM_DIR="$OBS_GATE_TMP/oom"
     mkdir -p "$OBS_OOM_DIR"
     awk 'BEGIN{for(j=0;j<12000;j++) printf "define oom_%d(a) as:\n    return a + %d\n", j, j}' > "$OBS_OOM_DIR/big.eigs"
@@ -5230,6 +5239,7 @@ elif ! ( ulimit -v 60000 2>/dev/null; printf 's is "xxxxxxxxxxxxxxxx"\nfor i in 
     else
         OBS_G43="died-silently-rc$OBS_OOM_RC"
     fi
+    check "$OBS_G43_LABEL" "$OBS_G43" "oom-message-reaches-stderr"
 else
     # ulimit -v (RLIMIT_AS) is not enforced on this platform — macOS most
     # prominently — so the witness CANNOT discriminate here and a permanent
@@ -5238,10 +5248,9 @@ else
     # this witness. Found by a blind critic (round 14): thirteen all-Linux
     # rounds never ran the four macOS CI legs, two of which are the release
     # workflow (§46).
-    OBS_G43="oom-message-reaches-stderr"
-    OBS_G43_NOTE=" (SKIP: rlimit not enforced on this platform)"
+    OBS_G43_EXPECTED_SKIPS=1
+    section_skip "$OBS_G43_LABEL (rlimit not enforced on this platform)"
 fi
-check "a fatal OOM inside the muted window still reaches stderr$OBS_G43_NOTE" "$OBS_G43" "oom-message-reaches-stderr"
 # 45-50. #972's one measured residual: with the gate CLOSED the observe ops
 #     (OBSERVE_ASSIGN_LOCAL / OBSERVE_NAME_POST) still dispatched into their
 #     helpers — call, TOS decode, slot/name resolution — only to return at the
@@ -5314,11 +5323,13 @@ check "control: EIGS_OBS_FORCE=1 still records the read-free program (interprete
 # checks is not a section that passed.
 TOTAL=$((TOTAL + 1))
 OBS_GATE_RAN=$((TOTAL - 1 - OBS_GATE_TOTAL_BEFORE))
-if [ "$OBS_GATE_RAN" -eq "$OBS_GATE_EXPECTED_CHECKS" ]; then
-    PASS=$((PASS + 1)); echo "  PASS: section [99u] ran all $OBS_GATE_EXPECTED_CHECKS pinned checks"
+OBS_GATE_SKIPPED=$((SKIPPED - OBS_GATE_SKIPPED_BEFORE))
+if [ "$((OBS_GATE_RAN + OBS_GATE_SKIPPED))" -eq "$OBS_GATE_EXPECTED_CHECKS" ] && [ "$OBS_GATE_SKIPPED" -eq "$OBS_G43_EXPECTED_SKIPS" ]; then
+    PASS=$((PASS + 1)); echo "  PASS: section [99u] accounted for $OBS_GATE_EXPECTED_CHECKS pinned checks ($OBS_GATE_RAN ran, $OBS_GATE_SKIPPED skipped)"
 else
     FAIL=$((FAIL + 1))
-    echo "  FAIL: section [99u] ran $OBS_GATE_RAN checks, expected $OBS_GATE_EXPECTED_CHECKS (a check was added or deleted)"
+    printf '  FAIL: section [99u] ran %d checks and skipped %d (expected %d rows, %d skipped)\n' \
+        "$OBS_GATE_RAN" "$OBS_GATE_SKIPPED" "$OBS_GATE_EXPECTED_CHECKS" "$OBS_G43_EXPECTED_SKIPS"
 fi
 rm -rf "$OBS_GATE_TMP"
 echo ""
@@ -5467,10 +5478,10 @@ check_eigs_suite "lib/supervise observer supervision (#409)" test_supervise.eigs
 TOTAL=$((TOTAL + 1))
 DET1=$(./eigenscript ../examples/task_pipeline.eigs </dev/null 2>&1)
 DET1_RC=$?
-check "Task pipeline first run completed" "$(rc_ok "$DET1_RC" "$DET1" && echo ok)" "ok"
+check_program_status "Task pipeline first run completed" "$DET1_RC" "$DET1"
 DET2=$(./eigenscript ../examples/task_pipeline.eigs </dev/null 2>&1)
 DET2_RC=$?
-check "Task pipeline second run completed" "$(rc_ok "$DET2_RC" "$DET2" && echo ok)" "ok"
+check_program_status "Task pipeline second run completed" "$DET2_RC" "$DET2"
 if [ "$DET1" = "$DET2" ] && echo "$DET1" | grep -q "= 120"; then
     echo "  PASS: cooperative tasks replay byte-identically (#408 determinism)"
     PASS=$((PASS + 1))
@@ -5487,14 +5498,14 @@ VT_EX=../examples/task_virtual_time.eigs
 VT_TAPE=$(mktemp -t eigs_vt.XXXXXX)
 VTA=$(./eigenscript "$VT_EX" </dev/null 2>&1)
 VTA_RC=$?
-check "Virtual-time first run completed" "$(rc_ok "$VTA_RC" "$VTA" && echo ok)" "ok"
+check_program_status "Virtual-time first run completed" "$VTA_RC" "$VTA"
 VTB=$(./eigenscript "$VT_EX" </dev/null 2>&1)
 VTB_RC=$?
-check "Virtual-time second run completed" "$(rc_ok "$VTB_RC" "$VTB" && echo ok)" "ok"
+check_program_status "Virtual-time second run completed" "$VTB_RC" "$VTB"
 EIGS_TRACE="$VT_TAPE" ./eigenscript "$VT_EX" </dev/null >/dev/null 2>&1
 VTR=$(EIGS_REPLAY="$VT_TAPE" ./eigenscript "$VT_EX" </dev/null 2>&1)
 VTR_RC=$?
-check "Virtual-time replay completed" "$(rc_ok "$VTR_RC" "$VTR" && echo ok)" "ok"
+check_program_status "Virtual-time replay completed" "$VTR_RC" "$VTR"
 VT_NREC=$(grep -c '^N ' "$VT_TAPE" 2>/dev/null)
 rm -f "$VT_TAPE"
 if [ "$VTA" = "$VTB" ] && [ "$VTA" = "$VTR" ] && [ "$VT_NREC" -eq 0 ] && \
@@ -5515,14 +5526,14 @@ SS_EX=../examples/task_seeded_schedule.eigs
 SS_TAPE=$(mktemp -t eigs_ss.XXXXXX)
 SSA=$(./eigenscript "$SS_EX" </dev/null 2>&1)
 SSA_RC=$?
-check "Seeded-schedule first run completed" "$(rc_ok "$SSA_RC" "$SSA" && echo ok)" "ok"
+check_program_status "Seeded-schedule first run completed" "$SSA_RC" "$SSA"
 SSB=$(./eigenscript "$SS_EX" </dev/null 2>&1)
 SSB_RC=$?
-check "Seeded-schedule second run completed" "$(rc_ok "$SSB_RC" "$SSB" && echo ok)" "ok"
+check_program_status "Seeded-schedule second run completed" "$SSB_RC" "$SSB"
 EIGS_TRACE="$SS_TAPE" ./eigenscript "$SS_EX" </dev/null >/dev/null 2>&1
 SSR=$(EIGS_REPLAY="$SS_TAPE" ./eigenscript "$SS_EX" </dev/null 2>&1)
 SSR_RC=$?
-check "Seeded-schedule replay completed" "$(rc_ok "$SSR_RC" "$SSR" && echo ok)" "ok"
+check_program_status "Seeded-schedule replay completed" "$SSR_RC" "$SSR"
 SS_NREC=$(grep -c '^N ' "$SS_TAPE" 2>/dev/null)
 rm -f "$SS_TAPE"
 if [ "$SSA" = "$SSB" ] && [ "$SSA" = "$SSR" ] && [ "$SS_NREC" -eq 0 ] && \
@@ -6513,10 +6524,10 @@ printf 'print of "frag"\n'              > "$QL_DIR/frag.eigs"
 printf 'load_file of "frag.eigs"\n'     > "$QL_DIR/main.eigs"
 QL_ERR=$( cd "$QL_DIR" && "$BIN_ABS" main.eigs </dev/null 2>&1 >/dev/null )
 QL_ERR_RC=$?
-check "Quiet load_file run completed" "$(rc_ok "$QL_ERR_RC" "$QL_ERR" && echo ok)" "ok"
+check_program_status "Quiet load_file run completed" "$QL_ERR_RC" "$QL_ERR"
 QL_VERB=$( cd "$QL_DIR" && EIGS_VERBOSE_LOAD=1 "$BIN_ABS" main.eigs </dev/null 2>&1 >/dev/null )
 QL_VERB_RC=$?
-check "Verbose load_file run completed" "$(rc_ok "$QL_VERB_RC" "$QL_VERB" && echo ok)" "ok"
+check_program_status "Verbose load_file run completed" "$QL_VERB_RC" "$QL_VERB"
 rm -rf "$QL_DIR"
 TOTAL=$((TOTAL + 1))
 QL_OK=1
@@ -6738,8 +6749,7 @@ echo ""
 #
 # Every gfx run is memory-capped: an unbounded UI run can take the whole box.
 # Each runs from its own directory (so relative paths resolve) with stdin
-# closed. rc_ok tolerates the spawn-thread LeakSanitizer floor; no non-gfx
-# example uses spawn, so this stays leak-clean.
+# closed.
 EX_GFX_PROBE=$(mktemp /tmp/eigs_ex_gfx_XXXXXX.eigs)
 echo 'print of (gfx_text_width of ["m", 1])' > "$EX_GFX_PROBE"
 EX_HAS_GFX=0
@@ -7776,8 +7786,6 @@ echo "============================================"
 echo "  RESULTS: $PASS/$TOTAL passed, $FAIL failed, $SKIPPED skipped"
 if [ "$LEAKED" -gt 0 ]; then
     echo "  NOTE: $LEAKED test program(s) exited nonzero on LeakSanitizer"
-    echo "  reports (spawn-thread programs + known non-closure leak"
-    echo "  shapes; counted as passes — closure cycles are collected)."
 fi
 echo "============================================"
 

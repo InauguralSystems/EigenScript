@@ -72,7 +72,11 @@ done
 cat > "$M/src/eigenscript" <<'WRAP'
 #!/bin/bash
 "$EIGS_PLANT_REAL" "$@"; rc=$?
-case "${EIGS_PLANT:-none}" in
+plant=${EIGS_PLANT:-none}
+if [ "$plant" = alloc-off ] && [ "${EIGS_ALLOC_STATS:-}" = 0 ]; then
+    plant=leak
+fi
+case "$plant" in
   ubsan)
     printf '%s\n' "src/vm.c:123:45: runtime error: signed integer overflow: 9223372036854775807 + 1 cannot be represented in type 'long int'" >&2
     exit "$rc" ;;
@@ -117,12 +121,12 @@ RUNNER="$TESTS_DIR/run_all_tests.sh"
 chunk() { sed -n "/^echo \"\\[$1\\] /,/^echo \"\\[/p" "$RUNNER" | sed '$d'; }
 fn() { sed -n "/^$1() {\$/,/^}\$/p" "$RUNNER"; }
 H="$tmp/slash.sh"
-{ for f in check rc_ok rc_expect; do fn "$f"; done
+{ for f in check rc_ok rc_expect check_program_status; do fn "$f"; done
   echo 'check_binary_fingerprint() { :; }'
   echo 'EIGS_SUITE_SECTION="[9/15]"'; chunk '9\/15'
   echo 'EIGS_SUITE_SECTION="[16/16]"'; chunk '16\/16'
   echo 'echo "HARNESS: PASS=$PASS FAIL=$FAIL TOTAL=$TOTAL LEAKED=$LEAKED"'; } > "$H"
-for f in check rc_ok rc_expect; do
+for f in check rc_ok rc_expect check_program_status; do
     grep -q "^$f() {\$" "$H" || bad "harness: could not cut $f() out of run_all_tests.sh"
 done
 for c in '\[9/15\] Assert' '\[16/16\] Error Messages'; do
@@ -189,6 +193,25 @@ if [ "$rc_leak" -ne 0 ] && grep -q 'FAIL: new tolerated LeakSanitizer report' "$
     fi
 else
     bad "leak plant: the run stayed green or the baseline gate did not fire (rc=$rc_leak)"
+fi
+
+# Run one converted check with a leak in its child. The reviewed baseline
+# rejects that leak independently of the shell counter used by the NOTE.
+if bash "$M/tools/section_plan.sh" --emit-sections '0h' "$tmp/alloc.sh" > "$tmp/alloc-plan.log" 2>&1; then
+    env -u EIGS_SUITE_SHARD -u EIGS_SUITE_CHANGED -u EIGS_SUITE_SECTIONS \
+        EIGS_PLANT=alloc-off bash "$tmp/alloc.sh" > "$tmp/alloc.log" 2>&1
+    rc=$?
+    if [ "$rc" -eq 1 ] && grep -Fxq '  PASS: Disabled allocation statistics completed' "$tmp/alloc.log" &&
+       grep -Fq '[0h] — leak-only nonzero exit' "$tmp/alloc.log" &&
+       grep -Fxq '  NOTE: 1 test program(s) exited nonzero on LeakSanitizer' "$tmp/alloc.log"; then
+        ok "one tolerated leak in [0h] increments the printed suite tally once"
+    else
+        cat "$tmp/alloc.log"
+        bad "[0h] failed to count the single planted leak (rc=$rc)"
+    fi
+else
+    cat "$tmp/alloc-plan.log"
+    bad "could not emit the single-leak plan"
 fi
 
 # ---- ubsan plant: every row fails unless allowlisted --------------------------
