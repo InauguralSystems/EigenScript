@@ -45,7 +45,7 @@
   PASS: HS25 http_route_authed denies with 401 + auth source's message
   PASS: HS26 auth source is re-evaluated per request (allow → deny → allow)
   SKIP: HS29/HS30/HS31 (timeout not available)
-  PASS: HS32 http_post strips CR/LF from header values (no injected header line)
+  PASS: HS32 http_post rejects CR/LF in a header value before sending the request
 
   PASS: HS27 oversized aggregate body shed with 503 (not OOM)
   PASS: HS28 server survives over-budget upload

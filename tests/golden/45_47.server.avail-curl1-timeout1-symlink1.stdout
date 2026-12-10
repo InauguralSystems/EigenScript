@@ -55,7 +55,7 @@
   PASS: HS29 decoy Content-Length (header value / name suffix / target) does not frame the body
   PASS: HS30 conflicting duplicate Content-Length rejected with 400
   PASS: HS31 server still healthy after framing probes
-  PASS: HS32 http_post strips CR/LF from header values (no injected header line)
+  PASS: HS32 http_post rejects CR/LF in a header value before sending the request
 
   PASS: HS27 oversized aggregate body shed with 503 (not OOM)
   PASS: HS28 server survives over-budget upload

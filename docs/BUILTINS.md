@@ -901,7 +901,7 @@ axis. Three controls bound it:
 | `http_request_body` | `http_request_body of null` | Get current request body: the bytes the parser framed as the body (a chunked body decoded to its data; empty for `CONNECT`). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
 | `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
-| `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. `headers` is JSON text: an object or flat alternating array; malformed JSON and `""` mean no headers. CR/LF is stripped from header names and values before validation. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
+| `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
 | `http_request_header` | `http_request_header of name` | Return a list of this request's values for the whole ASCII case-insensitive header name, in field order, or `[]` when absent. `name` must be a string of 1–64 bytes of RFC 7230 token characters; a non-string raises `type_mismatch`, an invalid name raises `value`. No spelling is reserved. Values lose only spaces and tabs at their ends; their other bytes are kept. Only CR LF ends a line. Malformed lines and continuations are ignored, and the request line and body are never fields. A request with no server-framed empty line has no fields. Outside the answering thread, including a thread spawned by a route, raises `value`: `http_request_header: no request is being answered`. Works in called functions, cooperative tasks and route auth source. Each returned list is recorded on the tape (#2373) |
 | `http_request_headers` | `http_request_headers of null` | Return the head the parser framed: the request line and header lines through the empty line, without the body, from the first byte of the request line (CR and LF bytes before it are skipped and are not part of it). A request is served only with a complete head (#2370). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_headers: no request is being answered`. |
 
@@ -1106,10 +1106,13 @@ request configuration or a request-body file.
 
 `http_post of [url, headers, body]` uses this exchange with POST and a
 15-second timeout, returning only the body whatever the status. Its header
-argument must be a JSON string decoding to an object or a flat alternating
-array. `""` and text that does not parse mean no headers. Names and values
-are converted with `str` (keeping exact int64 digits), CR/LF are removed,
-and the same header rules then apply. Duplicate JSON object keys keep the
+argument accepts the empty string `""` for no caller headers. Otherwise it
+must be text that decodes to a JSON object or a flat alternating array.
+Non-empty text that fails to parse as JSON raises `value`, including
+whitespace-only text and trailing junk after a JSON value. Names and values
+are converted with `str` (keeping exact int64 digits) and validated by the
+same rules as `http_fetch`. A CR or LF in either raises `value` before any
+request or tape record. Duplicate JSON object keys keep the
 first place and last value. A flat array with an odd number of items raises
 `value`; another parsed shape or a non-string header/body argument raises
 `type_mismatch`. Absent a caller Content-Type, it adds
@@ -1119,7 +1122,7 @@ For compatibility, a non-list argument or a list shorter than three items
 returns and records `""`. So does a URL that is not a string beginning
 `http://` or `https://`; these checks happen before header/body validation.
 Additional list items raise `type_mismatch` in every `EIGS_STRICT` state.
-are ignored. Other URL/header/type refusals write no record.
+Other URL/header/type refusals write no record.
 Attempt errors use the same kinds and messages with `http_post: ` in place
 of `http_fetch: `, including errors raised while decoding its JSON headers text.
 

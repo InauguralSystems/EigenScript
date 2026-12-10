@@ -1132,10 +1132,7 @@ Value* builtin_http_session_id(Value *arg) {
 }
 
 
-/* Remove CR and LF in place. A CR or LF inside a header name or value ends the
- * header early on the wire, so whatever follows is read by the peer as further
- * headers (or as the start of the body) — header injection. Callers that build
- * a header from script-supplied text must run both halves through this. */
+/* Strip line breaks from the http_cors response header value. */
 static void http_strip_crlf(char *s) {
     if (!s) return;
     char *w = s;
@@ -1782,6 +1779,10 @@ Value *builtin_http_post(Value *arg) {
                  g_error_file, g_error_line, g_error_raw);
         return make_null();
     }
+    if (!parsed && val_str_len(h) != 0) {
+        rt_error(EK_VALUE, 0, "http_post: invalid JSON at position %d", pos);
+        return make_null();
+    }
     if (parsed && parsed->type != VAL_DICT && parsed->type != VAL_LIST) {
         val_decref(parsed);
         fetch_error("http_post", EK_TYPE, "headers must be a JSON object or flat array");
@@ -1806,7 +1807,6 @@ Value *builtin_http_post(Value *arg) {
                 name = value_to_string(list_get_view(parsed, (int)(i * 2), &kv));
                 value = value_to_string(list_get_view(parsed, (int)(i * 2 + 1), &vv));
             }
-            http_strip_crlf(name); http_strip_crlf(value);
             r.headers[r.header_count++] = (FetchHeader){name, value, strlen(name), strlen(value)};
         }
         val_decref(parsed);

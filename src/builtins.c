@@ -1186,10 +1186,9 @@ static void eigs_json_skip_ws(const char *s, int *pos) {
         (*pos)++;
 }
 
-/* A complete JSON document, with the same syntax as json_decode. Lenient
- * callers (http_post's historical invalid-JSON default) distinguish a parse
- * refusal (C NULL) from the successfully parsed JSON null. Numeric refusals
- * already raised by the parser remain raised. */
+/* Parse a complete document with json_decode's syntax. C NULL signals a
+ * refusal, distinct from JSON null. http_post reports the position for
+ * malformed non-empty text and preserves any error raised by the parser. */
 Value *eigs_json_parse_complete(const char *s, int *pos) {
     Value *v = eigs_json_parse_root(s, pos);
     eigs_json_skip_ws(s, pos);
