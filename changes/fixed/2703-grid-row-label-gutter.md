@@ -1,0 +1,1 @@
+- Long grid row labels end in `...` inside their gutter so the first column stays visible (#2703).

@@ -950,6 +950,9 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   for an app whose model is the source of truth (undo history, pattern
   switching, randomize), so both sides don't keep copies that drift.
   `row_label_w` (60) and `row_label_scale` (1) size the row-label gutter.
+  A label has `row_label_w - 2` pixels, leaving a gap before the first cell.
+  A longer label ends in `...`. If even `...` cannot fit, the grid omits
+  the label. Increase `row_label_w` to show more text.
   The gutter is **inside** the widget rect (#859): set `row_labels` and
   the grid's `w` grows by `row_label_w` the next time it is laid out or
   drawn, cell
@@ -2219,7 +2222,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_grid_gutter(widget)` | Internal: Returns zero without labels, otherwise configured gutter width. |
 | `_grid_measure(widget)` | Internal: Restamps width from gutter plus cell columns. |
 | `grid_cell_origin(widget)` | Returns cached absolute cell-zero origin including gutter. |
-| `_render_grid(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; a row label whose ink runs past the grid's edge (`_text_edge_room`) ends in an ellipsis (#1714). |
+| `_render_grid(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; a row label is fitted to its padded gutter and the grid's edge (`_text_edge_room`). |
 | `_mousemove_table(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousemove_tree(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousemove_item_list(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
