@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the [99u] row and the runner's final counters on a release build.
 set -eu
-[ "${1:-}" = --selftest ] || { echo "usage: $0 --selftest" >&2; exit 2; }
+[ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/eigs_2793.XXXXXX")
 trap 'rm -rf "$work"' EXIT
