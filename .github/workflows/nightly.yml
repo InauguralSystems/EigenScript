@@ -82,6 +82,16 @@ jobs:
             || python3 -m pip install --user pyyaml
           python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
 
+      - name: Exercise section plans and unchecked-status controls with macOS Bash
+        shell: bash
+        run: |
+          # The planner runs its generated script with bash from PATH.
+          export PATH="/bin:/usr/bin:$PATH"
+          bash -c 'echo "section-plan shell: $BASH_VERSION"; test "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}" = 3.2'
+          EIGS_SUITE_SECTIONS='42a 131' bash tests/run_all_tests.sh
+          bash tests/test_unchecked_status_2303.sh --selftest | tee "$RUNNER_TEMP/unchecked-status.log"
+          grep -qx 'unchecked-status selftest: 23 passed, 0 failed' "$RUNNER_TEMP/unchecked-status.log"
+
       - name: Run test suite
         run: cd tests && bash run_all_tests.sh
 
