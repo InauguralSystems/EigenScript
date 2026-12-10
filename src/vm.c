@@ -2878,7 +2878,7 @@ void jit_helper_index_set(void) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             val_incref(val);
             list_set_slot_owned(target, i, slot_from_heap(val));
@@ -2889,7 +2889,7 @@ void jit_helper_index_set(void) {
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
             raise_index_range(g_vm.current_line, "buffer index", eigs_number_arg(idx, __func__),
                               "length", target->data.buffer.count);
@@ -2955,7 +2955,7 @@ int jit_helper_index_get(void) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             result = list_get_owned(target, i);
         } else {
@@ -2969,7 +2969,7 @@ int jit_helper_index_get(void) {
     } else if (target->type == VAL_STR && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, (int)val_str_len(target))) {
             char buf[2] = { target->data.str[i], 0 };
             result = make_str_len(buf, 1);
@@ -2980,7 +2980,7 @@ int jit_helper_index_get(void) {
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i))
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
         else if (vm_index_resolve(&i, target->data.buffer.count))
             result = make_float(buffer_read_f64(target, i));
         else
@@ -5247,7 +5247,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         if (target->type == VAL_LIST && val_is_number(idx)) {
             int i;
             if (!vm_subscript_index_is_int(idx, &i)) {
-                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
             } else if (vm_index_resolve(&i, target->data.list.count)) {
                 val_incref(val);
                 list_set_slot_owned(target, i, slot_from_heap(val));
@@ -5258,7 +5258,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
             int i;
             if (!vm_subscript_index_is_int(idx, &i)) {
-                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_arg(idx, "index"));
+                rt_error(EK_VALUE, current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
             } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
                 raise_index_range(current_line, "buffer index", eigs_number_arg(idx, __func__),
                                   "length", target->data.buffer.count);

@@ -295,6 +295,48 @@
       "output": "Error @SCRATCH@/row.eigs:3: exp: result is not a number (NaN has no defined value)\n     3 | r is exp of b\n       |          ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
+      "title": "buffer/expm1/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/expm1/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/expm1/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: expm1: non-finite arithmetic result (infinity)\n     3 | r is expm1 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/expm1/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/expm1/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/expm1/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: expm1: result is not a number (NaN has no defined value)\n     3 | r is expm1 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
       "title": "buffer/log/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log of b\nprint of [buf_get_bits of [r, 0], buf_get_bits of [r, 1]]\n",
       "state": null,
@@ -335,6 +377,48 @@
       "state": "1",
       "rc": 1,
       "output": "Error @SCRATCH@/row.eigs:3: log: argument out of domain (must be > 0)\n     3 | r is log of b\n       |          ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log1p/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/log1p/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/log1p/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log1p: non-finite arithmetic result (infinity)\n     3 | r is log1p of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log1p/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/log1p/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/log1p/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log1p: argument out of domain (must be > -1)\n     3 | r is log1p of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
       "title": "buffer/add/inf",
@@ -1433,126 +1517,126 @@
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": null,
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got inf\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": "0",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got inf\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got inf\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": null,
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got -inf\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": "0",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got -inf\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got -inf\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": null,
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got nan\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": "0",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got nan\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/index/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nxs is [1, 2]\nprint of xs[v]\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got 0\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: index must be an integer, got nan\n     5 | print of xs[v]\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/buffer-index/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": null,
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got inf\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": "0",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got inf\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got inf\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": null,
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got -inf\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": "0",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got -inf\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got -inf\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": null,
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got nan\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": "0",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got nan\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/buffer-index/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of b[v]\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got 0\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "output": "Error @SCRATCH@/row.eigs:4: index must be an integer, got nan\n     4 | print of b[v]\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:4)"
     },
     {
       "title": "conversion/count/inf",
@@ -1994,103 +2078,19 @@
       "state": "1",
       "rc": 1,
       "output": "Error @SCRATCH@/row.eigs:5: store: cannot encode a non-finite number\n     5 | print of (store_put of [st, \"c\", {\"a\": v}])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
-    },
-    {
-      "title": "buffer/expm1/inf",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
-      "state": null,
-      "rc": 0,
-      "output": "[9218868437227405312, true]"
-    },
-    {
-      "title": "buffer/expm1/inf",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
-      "state": "0",
-      "rc": 0,
-      "output": "[9218868437227405312, true]"
-    },
-    {
-      "title": "buffer/expm1/inf",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
-      "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: expm1: non-finite arithmetic result (infinity)\n     3 | r is expm1 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
-    },
-    {
-      "title": "buffer/expm1/nan",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
-      "state": null,
-      "rc": 0,
-      "output": "[9221120237041090560, true]"
-    },
-    {
-      "title": "buffer/expm1/nan",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
-      "state": "0",
-      "rc": 0,
-      "output": "[9221120237041090560, true]"
-    },
-    {
-      "title": "buffer/expm1/nan",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is expm1 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (expm1 of 2.0))]\n",
-      "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: expm1: result is not a number (NaN has no defined value)\n     3 | r is expm1 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
-    },
-    {
-      "title": "buffer/log1p/inf",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
-      "state": null,
-      "rc": 0,
-      "output": "[9218868437227405312, true]"
-    },
-    {
-      "title": "buffer/log1p/inf",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
-      "state": "0",
-      "rc": 0,
-      "output": "[9218868437227405312, true]"
-    },
-    {
-      "title": "buffer/log1p/inf",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
-      "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: log1p: non-finite arithmetic result (infinity)\n     3 | r is log1p of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
-    },
-    {
-      "title": "buffer/log1p/nan",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
-      "state": null,
-      "rc": 0,
-      "output": "[9221120237041090560, true]"
-    },
-    {
-      "title": "buffer/log1p/nan",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
-      "state": "0",
-      "rc": 0,
-      "output": "[9221120237041090560, true]"
-    },
-    {
-      "title": "buffer/log1p/nan",
-      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
-      "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: log1p: argument out of domain (must be > -1)\n     3 | r is log1p of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     }
   ],
   "mapped": [
     "negative",
     "sqrt",
     "exp",
+    "expm1",
     "log",
+    "log1p",
     "pow",
     "add",
     "subtract",
     "multiply",
-    "divide",
-    "expm1",
-    "log1p"
+    "divide"
   ]
 }

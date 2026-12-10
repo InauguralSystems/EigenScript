@@ -1,0 +1,270 @@
+# Regression for #2600: a non-finite subscript is refused with kind `value`,
+# and the message names the subscript the way the language prints it (`nan`,
+# `inf`, `-inf`). The boxed paths used to say "got 0". Every read path
+# (xs[v], s[v], b[v]) and store path (xs[v] is x with an int, a string and a
+# float value; b[v] is x with an int and a float value) runs at module scope,
+# in a function body and in a function the JIT compiles, and inside
+# sandbox_run, whose first-error latch used to keep a different, secondary
+# message.
+load_file of "lib/test.eigs"
+
+# k = 0..3 come from bit patterns (f64_from_bits: a NaN, a NaN with its sign
+# bit set, inf, -inf) and reach the subscript as boxed numbers. k = 4..7 come
+# from runtime division and overflow and reach it as immediate slots. The
+# slot representation canonicalizes NaNs (including f64_from_bits results), so
+# the sign-bit cases k = 1 and k = 5 repeat k = 0 and k = 4. Arithmetic traps
+# under EIGS_STRICT=1, stopping the module-scope loop at k = 4 before
+# test_summary, so section [18g2] runs this file with EIGS_STRICT=0.
+define boxed(k) as:
+    if k == 0:
+        return f64_from_bits of 9221120237041090560
+    if k == 1:
+        return f64_from_bits of -2251799813685248
+    if k == 2:
+        return f64_from_bits of 9218868437227405312
+    return f64_from_bits of -4503599627370496
+
+define nf(k) as:
+    if k < 4:
+        return boxed of k
+    local zero is 0.0
+    local big is 1e308
+    if k == 4:
+        return zero / zero
+    if k == 5:
+        return 0.0 - (zero / zero)
+    if k == 6:
+        return big * 10.0
+    return 0.0 - (big * 10.0)
+
+names is ["nan", "nan", "inf", "-inf", "nan", "nan", "inf", "-inf"]
+
+define want(k) as:
+    return "value: index must be an integer, got " + names[k]
+
+# ---- module scope ----
+xs is [1, 2, 3]
+s is "abc"
+b is buffer of 4
+for k in range of 8:
+    v is nf of k
+    got is "no error"
+    try:
+        q is xs[v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module xs[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        q is s[v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module s[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        q is b[v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module b[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        xs[v] is 9
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module xs[v] is 9, v=" + names[k]]
+    got is "no error"
+    try:
+        xs[v] is 9.5
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module xs[v] is 9.5, v=" + names[k]]
+    got is "no error"
+    try:
+        xs[v] is "s"
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module xs[v] is \"s\", v=" + names[k]]
+    got is "no error"
+    try:
+        b[v] is 4
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module b[v] is 4, v=" + names[k]]
+    got is "no error"
+    try:
+        b[v] is 4.5
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "module b[v] is 4.5, v=" + names[k]]
+assert_eq of [xs, [1, 2, 3], "module: refused list stores left the list unchanged"]
+assert_eq of [[b[0], b[1], b[2], b[3]], [0.0, 0.0, 0.0, 0.0], "module: refused buffer stores left the buffer unchanged"]
+
+# ---- function body (local slots) ----
+define in_function(k) as:
+    local lxs is [1, 2, 3]
+    local ls is "abc"
+    local lb is buffer of 4
+    local lv is nf of k
+    local got is "no error"
+    try:
+        local q is lxs[lv]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function xs[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        local q2 is ls[lv]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function s[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        local q3 is lb[lv]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function b[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        lxs[lv] is 9
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function xs[v] is 9, v=" + names[k]]
+    got is "no error"
+    try:
+        lxs[lv] is 9.5
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function xs[v] is 9.5, v=" + names[k]]
+    got is "no error"
+    try:
+        lxs[lv] is "s"
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function xs[v] is \"s\", v=" + names[k]]
+    got is "no error"
+    try:
+        lb[lv] is 4
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function b[v] is 4, v=" + names[k]]
+    got is "no error"
+    try:
+        lb[lv] is 4.5
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "function b[v] is 4.5, v=" + names[k]]
+
+for k in range of 8:
+    in_function of k
+
+# ---- accessors the JIT compiles: warmed on finite indexes, then refused ----
+define hot_list_get(c, i) as:
+    return c[i]
+define hot_str_get(c, i) as:
+    return c[i]
+define hot_buf_get(c, i) as:
+    return c[i]
+define hot_list_put_int(c, i) as:
+    c[i] is 9
+    return c
+define hot_list_put_float(c, i) as:
+    c[i] is 9.5
+    return c
+define hot_list_put_str(c, i) as:
+    c[i] is "s"
+    return c
+define hot_buf_put_int(c, i) as:
+    c[i] is 4
+    return c
+define hot_buf_put_float(c, i) as:
+    c[i] is 4.5
+    return c
+
+hl is [1, 2, 3]
+hls is [1, 2, 3]
+hs is "abc"
+hb is buffer of 4
+for w in range of 2000:
+    hot_list_get of [hl, w % 3]
+    hot_str_get of [hs, w % 3]
+    hot_buf_get of [hb, w % 3]
+    hot_list_put_int of [hl, w % 3]
+    hot_list_put_float of [hl, w % 3]
+    hot_list_put_str of [hls, w % 3]
+    hot_buf_put_int of [hb, w % 3]
+    hot_buf_put_float of [hb, w % 3]
+
+for k in range of 8:
+    v is nf of k
+    got is "no error"
+    try:
+        hot_list_get of [hl, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot xs[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_str_get of [hs, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot s[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_buf_get of [hb, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot b[v] read, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_list_put_int of [hl, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot xs[v] is 9, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_list_put_float of [hl, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot xs[v] is 9.5, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_list_put_str of [hls, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot xs[v] is \"s\", v=" + names[k]]
+    got is "no error"
+    try:
+        hot_buf_put_int of [hb, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot b[v] is 4, v=" + names[k]]
+    got is "no error"
+    try:
+        hot_buf_put_float of [hb, v]
+    catch e:
+        got is e.kind + ": " + e.message
+    assert_eq of [got, want of k, "hot b[v] is 4.5, v=" + names[k]]
+
+# ---- sandbox_run: the first error is latched, so no secondary raise ----
+sandboxed is [["nan", "xs is [1, 2, 3]\nv is f64_from_bits of -2251799813685248\nxs[v] is 9\n"], ["inf", "b is buffer of 4\nv is f64_from_bits of 9218868437227405312\nb[v] is 4\n"], ["-inf", "s is \"abc\"\nv is f64_from_bits of -4503599627370496\nprint of s[v]\n"]]
+for row in sandboxed:
+    r is sandbox_run of [row[1]]
+    assert_eq of [r.ok, false, "sandbox_run refuses index " + row[0]]
+    assert_eq of [r.error.kind + ": " + r.error.message, "value: index must be an integer, got " + row[0],
+                  "sandbox_run message for index " + row[0]]
+
+# ---- finite controls: a finite non-integer keeps its existing text ----
+got is "no error"
+try:
+    q is xs[1.5]
+catch e:
+    got is e.kind + ": " + e.message
+assert_eq of [got, "value: index must be an integer, got 1.5", "finite control xs[1.5] read"]
+got is "no error"
+try:
+    b[2.5] is 1
+catch e:
+    got is e.kind + ": " + e.message
+assert_eq of [got, "value: index must be an integer, got 2.5", "finite control b[2.5] is 1"]
+
+test_summary of null
