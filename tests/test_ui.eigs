@@ -5425,6 +5425,44 @@ pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
 assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 109], 0, "#1714 pressing a vertical slider track's bottom end sets the minimum"]
 pf1714 is vslider of ["pf1714", 0, 0, 90, 0, 100, 50, null]
 assert_eq of [_press_1714 of [_mousedown_vslider, pf1714, 22, 20], 100, "#1714 pressing a vertical slider track's top end sets the maximum"]
+# #2707: a valid range can be wider than the largest float. Compare the
+# recorded thumb at both ends and at the middle, then sweep the whole track.
+for row2707 in [[slider, _render_slider, _mousedown_slider, _drag_slider], [vslider, _render_vslider, _mousedown_vslider, _drag_vslider]]:
+    ctor2707 is row2707[0]
+    paint2707 is row2707[1]
+    down2707 is row2707[2]
+    drag2707 is row2707[3]
+    wide2707 is ctor2707 of ["wide", 10, 20, 80, -1e308, 1e308, 0, null]
+    for sample2707 in [[-1e308, 0], [0, 35], [1e308, 70], [1e400, 70]]:
+        wide2707.value is sample2707[0]
+        thumb2707 is _thumb_1714 of [paint2707, wide2707]
+        if wide2707.type == "slider":
+            expected2707 is [10 + sample2707[1], 22, 10, 12]
+        else:
+            expected2707 is [12, 90 - sample2707[1], 12, 10]
+        assert_eq of [str of thumb2707, str of expected2707, f"#2707 {wide2707.type} thumb at {wide2707.value}"]
+    good2707 is 0
+    for pixel2707 in range of 80:
+        # Drag to the opposite pixel after each press (travel from 5 to 75).
+        pressed2707 is _press_1714 of [down2707, wide2707, 10 + pixel2707, 20 + pixel2707]
+        drag2707 of [wide2707, {"x": 89 - pixel2707, "y": 99 - pixel2707}]
+        press_frac2707 is max of [0, min of [1, (pixel2707 - 5) / 70]]
+        drag_frac2707 is max of [0, min of [1, (74 - pixel2707) / 70]]
+        sign2707 is 1
+        if wide2707.type == "vslider":
+            sign2707 is -1
+        if pressed2707 >= -1e308 and pressed2707 <= 1e308 and wide2707.value >= -1e308 and wide2707.value <= 1e308:
+            if (abs of (pressed2707 / 1e308 - sign2707 * (2 * press_frac2707 - 1))) < 1e-14 and (abs of (wide2707.value / 1e308 - sign2707 * (2 * drag_frac2707 - 1))) < 1e-14:
+                good2707 += 1
+    assert_eq of [good2707, 80, f"#2707 {wide2707.type} press and drag interpolate across the wide range"]
+    for endpoint2707 in [[f64_from_bits of 0xfff0000000000000, 1, "min_val"], [0, 1e400, "max_val"], [0, f64_from_bits of 0x7ff8000000000000, "max_val"]]:
+        error2707 is ""
+        try:
+            ctor2707 of ["bad", 0, 0, 80, endpoint2707[0], endpoint2707[1], 0, null]
+        catch caught2707:
+            error2707 is caught2707
+        assert_eq of [error2707, f"{wide2707.type}: {endpoint2707[2]} must be finite", "#2707 constructor names the invalid bound"]
+
 _ui.drag_widget is saved_drag_1714.w
 _ui.drag_ox is saved_drag_1714.ox
 _ui.drag_oy is saved_drag_1714.oy
@@ -5746,9 +5784,13 @@ start1714 is len of _gfx_log
 assert_true of [(_draw_text_cut of [1, 2, 12, "abcd", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab", 11, 22, 33, 1]]), "#1714 cut text truncates by measured width, unmarked"]
 start1714 is len of _gfx_log
 assert_true of [(_draw_button_label of [b1714, 10, 20, c1714]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [16, 25, "R...", 11, 22, 33, 2]]), "#1714 the button label helper centres the string it draws"]
-assert_eq of [_slider_draw_frac of -0.5, 0, "#1714 a fraction below 0 draws at 0"]
-assert_eq of [_slider_draw_frac of 1.5, 1, "#1714 a fraction above 1 draws at 1"]
-assert_eq of [_slider_draw_frac of 0.25, 0.25, "#1714 a fraction in range draws as it is"]
+assert_eq of [_slider_draw_frac of [-0.5, 0, 1], 0, "#1714 a value below the range draws at 0"]
+assert_eq of [_slider_draw_frac of [1.5, 0, 1], 1, "#1714 a value above the range draws at 1"]
+assert_eq of [_slider_draw_frac of [0.25, 0, 1], 0.25, "#1714 a value a quarter through the range draws at 0.25"]
+assert_eq of [_slider_draw_frac of [9007199254740995, 9007199254740994.0, 9007199254740996], 0.5, "#2707 mixed bounds near 2^53 keep the middle integer distinct"]
+assert_eq of [_slider_draw_frac of [0, -5e-324, 5e-324], 0.5, "#2707 the smallest opposite-sign floats keep a nonzero width"]
+assert_eq of [_slider_bound of [1.7976931348623157e308, "slider", "max_val"], 1.7976931348623157e308, "#2707 the largest finite bound is accepted"]
+assert_eq of [_slider_value_at of [1, -3.0, 0.1], 0.1, "#2707 the last pixel reaches the exact maximum"]
 assert_eq of [_slider_thumb_len of 80, 10, "#1714 a thumb is 10px on a longer track"]
 assert_eq of [_slider_thumb_len of 6, 6, "#1714 a thumb shrinks to a track shorter than 10px"]
 assert_eq of [_slider_thumb_len of -3, 0, "#1714 a thumb is empty on a negative-length track"]

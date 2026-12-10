@@ -936,20 +936,16 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   theme scale. Pass `null` for the constructor's `w` to use this width once.
   After changing a label, value or theme, assign the newly measured width to
   `.w` if the control should resize.
-- **Slider thumbs stay between the track's ends.** Everything in this bullet
-  is for a range whose width `max_val - min_val` is finite and above 0. A
-  `slider` or `vslider` thumb travels the track less its own 10px, or is as
-  long as the track when that is shorter, so at every value but NaN it is
-  drawn whole between the track's ends (#1714). A value set outside
-  `min_val`..`max_val` is drawn as the nearer end of the range, thumb and fill
-  alike; an in-range fill is drawn as before. On a track longer than the
-  thumb, a press or a drag maps over the same travel, so the track's first and
-  last pixels (a `vslider`'s bottom and top) set the value to `min_val` and to
-  `min_val + (max_val - min_val)`, which floating-point rounding can make
-  differ from `max_val`: for a range from -3.0 to 0.1 it is
-  0.10000000000000009. A track of 10px or less, whose thumb has no travel,
-  maps a press or a drag over its whole length, as before: the value follows
-  the pointer's offset along the track.
+- **Slider thumbs stay between the track's ends.** For finite bounds with
+  `min_val < max_val`, a `slider` or `vslider` thumb travels the length of
+  the track less its own 10px. On a shorter track it fills the track.
+  A value outside the range draws at the nearer end. For every value except
+  NaN the thumb draws whole, even when the range spans `-1e308` to `1e308`.
+  On tracks longer than the thumb, presses and drags map over its travel.
+  The first and last pixels of a whole-pixel track reach the exact bounds
+  (bottom to top for a vertical slider). A track of 10px or less maps
+  input over its whole length. Both constructors raise an error naming
+  `min_val` or `max_val` when the supplied bound is infinite or NaN.
 - **`grid.owns_cells`** (default true) decides who owns the pattern. Leave it
   true and the widget flips `cells[r][c]` itself, then calls `on_cell`. Set
   it false and mouse/keyboard report `(row, col)` without touching `cells` —
@@ -2155,7 +2151,9 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `knob(id, x, y, size, min_val, max_val, value, on_change)` | Create a square rotary control with captured drag-origin fields initially zero. |
 | `scrollbar(id, x, y, length, vertical, on_change)` | Create a horizontal or vertical 12px track with normalized value zero and 0.2 thumb proportion. |
 | `_render_slider(widget, ax, ay)` | Internal: draw track, proportional horizontal fill and a thumb that travels the track less its own width; both are drawn from the fraction `_slider_draw_frac` returns (#1714). |
-| `_slider_draw_frac(frac)` | Internal: hold the fraction a slider draws to 0 through 1, so a value outside the range draws at the nearer end; a NaN fraction is returned as is (#1714). |
+| `_slider_bound(value, widget_type, field)` | Internal: return a finite bound or raise an error naming the widget and field. |
+| `_slider_draw_frac(value, lo, hi)` | Internal: compute the fraction for drawing, clipping out-of-range values to the track ends and preserving wide finite ranges. |
+| `_slider_value_at(frac, lo, hi)` | Internal: interpolate a press or drag between finite bounds, returning the exact endpoints for fractions at or beyond them. |
 | `_slider_thumb_len(track_len)` | Internal: a slider thumb's length along its track: 10px, or the track's own length when shorter, and never negative (#1714). |
 | `_render_vslider(widget, ax, ay)` | Internal: draw vertical track with proportional fill measured upward from the bottom and a thumb that travels the track less its own height; both are drawn from the fraction `_slider_draw_frac` returns (#1714). |
 | `_render_knob(widget, ax, ay)` | Internal: draw knob disk and angle indicator derived from its normalized value. |
