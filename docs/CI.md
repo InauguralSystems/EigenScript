@@ -842,7 +842,12 @@ missing PyYAML is exit 2, never a pass.
   check that never reports blocks every merge until someone overrides it.
 - `[event-condition]` — on a required path (a required job, the jobs it
   transitively needs, and the `ci.yml` workers), a condition could run work in
-  one testing event that another skips. Every `ci.yml` required-path job has
+  one testing event that another skips. For each job and step on these paths
+  and throughout `ci.yml`, write the `if:` as a bare expression or one
+  complete <!-- {% raw %} -->`${{ }}`<!-- {% endraw %} --> template (#2777).
+  Text beside a template, including the newline kept by YAML's `|`, makes
+  GitHub interpolate a string. Even a false expression can then select the
+  job or step. Use `|-` to remove the final newline. Every `ci.yml` required-path job has
   the reviewed common push exclusion; after removing it, job conditions obey
   the same event rules as before. A step `if:`
   may mention the event only as `github.event_name ==/!= 'pull_request'`, or
@@ -955,10 +960,10 @@ missing PyYAML is exit 2, never a pass.
     `(!(!cancelled()))`;
   - an aggregator that passes a skipped worker, or tests only one.
 - `[always]` — a job or step `if:` in `ci.yml` names a status function (the
-  word `always`, `cancelled`, `failure` or `success` followed by `(`, in any
-  letter case and anywhere in its text) but none of its top-level `&&` operands is
-  exactly `!cancelled()` or `success()`, in any letter case and with any
-  whitespace between tokens (#2713). Either operand is false on every
+  word `always`, `cancelled`, `failure` or `success` followed by optional
+  whitespace and `(`, in any letter case and anywhere in its text) but none of
+  its top-level `&&` operands is exactly `!cancelled()` or `success()`, in any
+  letter case and with any whitespace between tokens (#2713). Either operand is false on every
   cancelled run, so the whole condition is; an `if:` that names no status
   function gets GitHub's implicit `success() &&`, which a cancel also makes
   false. A parenthesised operand counts as what it
@@ -969,9 +974,10 @@ missing PyYAML is exit 2, never a pass.
   are red too, and `!cancelled() && failure()` passes: a job that must run
   after a failure writes that, unless it is on the required path, where it
   is skipped on every green run. A required job written so reports a
-  skipped check, which passes; a worker written so is skipped, and its
-  aggregator fails wherever it checks that worker's result (#2766). An
-  `if:` that names a status function and has text outside one
+  skipped check, which passes. A worker written so is skipped, and its
+  aggregator fails when it expects that worker to succeed (#2766). On a
+  `lanes=fuzz` dispatch, for example, `extensions` expects `extensions-zlib`
+  to be skipped. An `if:` that names a status function and has text outside one
   whole <!-- {% raw %} -->`${{ }}`<!-- {% endraw %} --> (a block scalar's
   trailing newline, a space inside quotes)
   is red, because GitHub then evaluates the whole value as a `format()`
@@ -987,7 +993,7 @@ missing PyYAML is exit 2, never a pass.
   the new head's run waited on. A job that must outlive a cancel needs an
   exception in the checker, with its reason. Only `ci.yml` is checked;
   `nightly.yml`'s report job and one `observer-reveal.yml` upload step keep
-  `always()`, each with its reason beside it. The check's own run plants the
+  `always()`, each with its reason beside it. The `--selftest` run plants the
   self-test job's old `always()`, on the plant row's worker
   (`gate-selftests-plants`: the aggregator's `if:` is pinned by
   `[selftest-shards]`, so a plant there would fail twice), and a
