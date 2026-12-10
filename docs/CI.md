@@ -997,8 +997,10 @@ missing PyYAML is exit 2, never a pass.
   line of the right kind for each red plant, and no other failure.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
-  matrix and requires that it never emits `ci-main`. It then requires the sole
-  push job, minimal `contents: read`, `actions: read`, `packages: write`
+  matrix and requires that its `tags` output never includes `ci-main`. A fork
+  PR receives `ci-main` in the separate `image` output and an empty `tags`
+  output. The check then requires the sole push job, minimal
+  `contents: read`, `actions: read`, `packages: write`
   permissions, and an ordered script that verifies an exact-SHA successful
   `merge_group` run of `ci.yml`, checks main's tip, and only then retags
   `ci-<sha>` as `ci-main`. The reviewed writer script is hash-pinned, so other
@@ -1038,13 +1040,23 @@ missing PyYAML is exit 2, never a pass.
   A job can write when it holds a write permission: its own, or the workflow's,
   where a missing block counts as the repository default, which may write.
 - `[image-pull]` — `build dev/ci image` runs exactly one `Prove the pushed
-  image pulls by digest` step, after its image push (#2385). The step pulls
-  `image@digest` and then the `ci-<sha>` tag, up to 8 times over about two
-  minutes, and fails naming the digest. Container jobs that started seconds
-  after the push used to lose a race with the registry in `Initialize
-  containers`; the job that pushed is the one place that knows the digest.
-  Fork PRs push nothing and skip it. The check's own run plants an edit of the
-  pinned script and the step's removal, and requires each red.
+  image pulls by digest` step after its image push (#2385). Before the first
+  pull it rejects a digest unless it is `sha256:` followed by 64 lowercase hex
+  digits. It also requires `image` to match one of the pushed tags in full.
+  Each attempt pulls the image by digest and then by its `image` tag. The two
+  pulls share 60 seconds per attempt, plus up to 5 seconds before a forced
+  kill. Eight attempts and 112 seconds of backoff give a worst-case retry
+  budget of 632 seconds (10 minutes 32 seconds), leaving 88 seconds to report
+  the failed pull before the 12-minute step timeout. Container jobs that
+  started seconds after the push used to lose a race with the registry in
+  `Initialize containers`. Fork PRs push nothing and skip the proof. The
+  check's own run plants an edit of the pinned script and the step's removal,
+  and requires each red.
+- `[image-tie]` — The `dev-image` job must export the same image expression
+  that its pull proof reads in `IMAGE`. Every job in `ci.yml` with a
+  `container:` must list `dev-image` in `needs` and use
+  `needs.dev-image.outputs.image` for its container image. This carries the
+  checked tag from the build to each consumer on runs that push an image.
 - `[secrets]` — `ci.yml` reads no secret but `secrets.GITHUB_TOKEN`, in dot or
   bracket syntax, and passes none to a reusable workflow. So `permissions:`
   alone decide what it can write.
