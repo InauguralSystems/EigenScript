@@ -736,9 +736,17 @@ def row_head_limit(ctx):
     with server(ctx.binary, ctx.folder / 'head-4096', {'EIGS_HTTP_MAX_HEAD': '4096'}) as port:
         checked += edge_check(ctx, port, 4096, problems)
         checked += two_causes(ctx, port, problems)
+    from test_http_numeric_config import refused_server
     for value in ('abc', '0', '-5', '+4096', '4096x', ' 4096', '4096 ', '0000004096', '4096000000', ''):
-        if not head_limit_of(ctx, value, HEAD_DEFAULT):
-            problems.append(f'EIGS_HTTP_MAX_HEAD={value!r}: the limit is not 65536')
+        if value in ('', '0000004096'):
+            limit = HEAD_DEFAULT if value == '' else 4096
+            if not head_limit_of(ctx, value, limit):
+                problems.append(f'EIGS_HTTP_MAX_HEAD={value!r}: the limit is not {limit}')
+        else:
+            try:
+                refused_server(ctx.binary, ctx.folder, 'EIGS_HTTP_MAX_HEAD', value)
+            except (AssertionError, OSError, subprocess.TimeoutExpired) as exc:
+                problems.append(str(exc))
         checked += 1
     if not head_limit_of(ctx, '0004096', 4096):
         problems.append('EIGS_HTTP_MAX_HEAD=0004096: the limit is not 4096')

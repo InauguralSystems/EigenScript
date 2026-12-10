@@ -1344,6 +1344,15 @@ else
 fi
 rm -f "$SRV4" "$SRV5"
 
+# #2761: whole PORT override grammar, both entry points, before binding.
+PORT_CONFIG_OUT=$(python3 "$TESTS_DIR/test_http_numeric_config.py" "$EIGS" --group port 2>&1)
+PORT_CONFIG_RC=$?
+if [ "$PORT_CONFIG_RC" -eq 0 ] && grep -qxF 'HTTP_NUMERIC_CONFIG: 16 passed, 0 failed, 16 checked' <<< "$PORT_CONFIG_OUT"; then
+    ok "HS36 PORT overrides reject malformed values before binding"
+else
+    fail "HS36 PORT override grammar" "rc=$PORT_CONFIG_RC output: $PORT_CONFIG_OUT"
+fi
+
 echo "HTTP_SERVER: $PASS passed, $FAIL failed"
 if [ "$FAIL" -gt 0 ]; then exit 1; fi
 exit 0

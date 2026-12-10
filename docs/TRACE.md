@@ -417,9 +417,12 @@ Notes on the families:
   the live argv; #471)
 - **HTTP extension:** `http_fetch` records one `N` value: its complete
   `{status, headers, body}` dict on success, or `[kind, message]` on an
-  attempted exchange's error (`kind` is `"io"` or `"limit"`). `http_post`
-  records its body string, or the same error-list shape with its own message
-  prefix. Neither successful result can be confused with an error list.
+  attempted exchange's error (`kind` is `"io"`, `"limit"` or `"value"`). A
+  malformed `EIGS_HTTP_FETCH_MAX_BODY` is a recorded `"value"` error: the
+  configuration is checked after the replay seam, so replay raises the recorded
+  error even when the variable is now unset or valid. `http_post` records its
+  body string, or the same error-list shape with its own message prefix. Neither
+  successful result can be confused with an error list.
   Large values use the existing `C` continuations; the format version does
   not change. Argument-only refusals precede the tape seam and write no
   record; replay raises them again from the arguments. `http_post`'s two

@@ -1091,7 +1091,15 @@ in `tests/test_db.eigs` run on the server-db profile with PostgreSQL.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
-`http_early_bind` and `http_serve` require an exact integer port in 0..65535; integral floats convert and port zero requests an ephemeral port. Fractional or out-of-range ports raise `value` before binding. `shared_delete` and `shared_size` return integer counts.
+`http_early_bind` and `http_serve` require an exact integer port in 0..65535;
+integral floats convert and port zero requests an ephemeral port. Fractional or
+out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed
+`PORT` override raise `value` before binding. A nonempty `PORT` must be one to
+five ASCII decimal digits from 1 to 65535; unset or empty keeps the script's
+port. Numeric HTTP limits require one to ten ASCII decimal digits from 1 to
+2147483647, with zero also accepted for `EIGS_HTTP_MAX_CONN_PER_IP` and
+`EIGS_HTTP_HEADER_MIN_RATE`; unset or empty uses each limit's default.
+`shared_delete` and `shared_size` return integer counts.
 
 N6 prints each float with Python's shortest round-trip spelling: integral
 floats retain `.0`, negative zero is `-0.0`, and scientific notation starts
@@ -3101,8 +3109,9 @@ threads spawned by a route. Called functions, cooperative tasks and route
 auth source on the answering thread see the same request.
 
 `shared_set` and `shared_incr` raise `value` when a write would exceed
-`EIGS_HTTP_SHARED_MAX_BYTES`. `shared_incr` on an existing non-numeric value
-raises `type_mismatch`. These refusals leave entries and byte accounting
+`EIGS_HTTP_SHARED_MAX_BYTES` or that variable breaks the numeric HTTP limit
+rule. Every `shared_*` call checks the variable and raises while it is invalid.
+`shared_incr` on an existing non-numeric value raises `type_mismatch`. These refusals leave entries and byte accounting
 unchanged; subsequent operations can proceed. Argument checks run first.
 The internal no-store guard protects HTTP-enabled C hosts registering only
 request builtins without a store context; ordinary scripts cannot reach it.
