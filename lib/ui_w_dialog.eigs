@@ -31,27 +31,45 @@ define dialog(id, w, h, title, message, buttons, on_button) as:
         "visible": false
     }
 
-# Button `i`'s rect as [x, y, w, h] at the dialog's absolute ax/ay — the
-# one place the bottom-right button strip's geometry is defined. Render,
-# hit-test and hover all read it, so they cannot drift apart (they each
-# used to recompute the same right-to-left walk by hand).
+# Keep the action strip right-aligned. When its natural widths do not fit,
+# keep the small buttons whole and share the remaining space among the
+# larger ones. Render, hover and clicks all use these same rectangles.
+define _dialog_btn_rects(widget, ax, ay) as:
+    local widths is [(text_width of [label, _theme.font_scale]) + 24 for label in widget.buttons]
+    local n is len of widths
+    local rects is []
+    if n == 0:
+        return rects
+    local gap is min of [8, floor of (widget.w / (2 * n + 1))]
+    local room is widget.w - n * gap
+    local total is sum of widths
+    if total > room:
+        local ordered is sort of (list_slice of [widths, 0, n])
+        local left is room
+        for i in range of n:
+            local cap is floor of (left / (n - i))
+            if ordered[i] > cap:
+                widths is [(min of [w, cap]) for w in widths]
+                total is sum of widths
+                break
+            left is left - ordered[i]
+    local bx is ax + widget.w - total - n * gap
+    for bw in widths:
+        append of [rects, [bx, ay + (max of [0, widget.h - 40]), bw, (min of [28, widget.h])]]
+        bx is bx + bw + gap
+    return rects
 
 define _dialog_btn_rect(widget, i, ax, ay) as:
-    bx is ax + widget.w
-    j is (len of widget.buttons) - 1
-    loop while j >= 0:
-        bw is (text_width of [widget.buttons[j], _theme.font_scale]) + 24
-        bx is bx - bw - 8
-        if j == i:
-            return [bx, ay + widget.h - 40, bw, 28]
-        j is j - 1
-    return null
+    if (type of i) != "num" or i < 0 or i >= (len of widget.buttons) or i != (floor of i):
+        return null
+    return (_dialog_btn_rects of [widget, ax, ay])[i]
 
 # Which button is under (mx, my)? -1 for none.
 define _dialog_btn_at(widget, ax, ay, mx, my) as:
-    for i in range of (len of widget.buttons):
-        r is _dialog_btn_rect of [widget, i, ax, ay]
-        if r != null and (_point_in_rect of [mx, my, r[0], r[1], r[2], r[3]]):
+    local rects is _dialog_btn_rects of [widget, ax, ay]
+    for i in range of (len of rects):
+        local r is rects[i]
+        if _point_in_rect of [mx, my, r[0], r[1], r[2], r[3]]:
             return i
     return 0 - 1
 
@@ -174,17 +192,31 @@ define _render_dialog(widget, ax, ay) as:
         gfx_rect of [0, 0, 9999, 9999, 0, 0, 0, 140]
         # Dialog background
         gfx_rrect of [ax, ay, widget.w, widget.h, _theme.radius_lg, _theme.panel_bg[0], _theme.panel_bg[1], _theme.panel_bg[2]]
-        # Title bar
-        gfx_rrect of [ax, ay, widget.w, 32, _theme.radius_lg, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]]
-        gfx_text of [ax + 12, ay + 9, widget.title, _theme.tab_text_active[0], _theme.tab_text_active[1], _theme.tab_text_active[2], _theme.font_scale]
-        # Message
-        gfx_text of [ax + 16, ay + 48, widget.message, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale]
+        # Use the original text origins wherever the line fits. When
+        # the panel is short, the message can move up to the title bar
+        # but must not cross the action strip or the panel bottom.
+        local fs is _theme.font_scale
+        local line_h is text_height of fs
+        local title_h is min of [32, widget.h]
+        gfx_rrect of [ax, ay, widget.w, title_h, _theme.radius_lg, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]]
+        if line_h <= title_h:
+            local title_y is ay + (min of [9, title_h - line_h])
+            _draw_text_clipped of [ax + 12, title_y, widget.w - 12, widget.title, _theme.tab_text_active, fs]
+        local rects is _dialog_btn_rects of [widget, ax, ay]
+        local bottom is ay + widget.h
+        if (len of rects) > 0:
+            bottom is rects[0][1]
+        if ay + title_h + line_h <= bottom:
+            local msg_y is min of [ay + 48, bottom - line_h]
+            _draw_text_clipped of [ax + 16, msg_y, widget.w - 16, widget.message, _theme.text_color, fs]
         # Children, positioned relative to the dialog's top-left (#575)
         for ci in range of (len of widget.children):
             render of [widget.children[ci], ax, ay]
         # Buttons
-        for i in range of (len of widget.buttons):
-            r is _dialog_btn_rect of [widget, i, ax, ay]
+        for i in range of (len of rects):
+            local r is rects[i]
+            if r[2] <= 0:
+                continue
             if i == widget.hover_btn:
                 bbg is _theme.btn_hover
             else:
@@ -192,7 +224,9 @@ define _render_dialog(widget, ax, ay) as:
             if i == 0:
                 bbg is _theme.accent
             _draw_rbox of [r[0], r[1], r[2], r[3], _theme.radius_sm, bbg, _theme.panel_border]
-            gfx_text of [r[0] + 12, r[1] + 7, widget.buttons[i], 255, 255, 255, _theme.font_scale]
+            if line_h <= r[3]:
+                local btn_y is r[1] + (min of [7, r[3] - line_h])
+                _draw_text_clipped of [r[0] + 12, btn_y, r[2] - 12, widget.buttons[i], [255, 255, 255], fs]
 
 define _render_color_picker(widget, ax, ay) as:
     # SV square: 150x120 at top-left

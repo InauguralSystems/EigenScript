@@ -5740,6 +5740,79 @@ assert_eq of [_text_centre_width of ["Play" + ogham2698, 76, 1], 42, "#2698 unde
 assert_eq of [_text_centre_width of ["Play\t" + nbsp2698, 76, 1], 30, "#2698 under other metrics the centre width counts a tab before a trailing no-break space"]
 _proportional_metrics is 0
 
+# #2702: these renderers draw after the clip stack is popped, or opt out
+# of it. Test the coordinates of the emitted text with the bitmap metric.
+define _marked_text_2702(args, source, left, right) as:
+    if args == null:
+        return false
+    local shown is args[2]
+    return (ends_with of [shown, "..."]) and (starts_with of [source, (substr of [shown, 0, (len of shown) - 3])]) and args[0] >= left and args[0] + (text_width of [shown, args[6]]) <= right
+
+long2702 is "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+dlg2702 is dialog of ["bounds", 200, 160, long2702, long2702, [long2702, "OK"], null]
+dlg2702.visible is true
+dlg_text2702 is _texts_1714 of [_render_dialog, dlg2702]
+# The stub uses 12px per letter. A 312px unbroken word needs a cut in
+# the title, message and first button. The other button still fits whole.
+assert_true of [(_marked_text_2702 of [dlg_text2702[0], long2702, 10, 210]), "#2702 long dialog title fits its panel and marks the cut"]
+assert_true of [(_marked_text_2702 of [dlg_text2702[1], long2702, 10, 210]), "#2702 long dialog message fits its panel and marks the cut"]
+btn2702 is _dialog_btn_rect of [dlg2702, 0, 10, 20]
+assert_true of [btn2702[0] >= 10 and (_marked_text_2702 of [dlg_text2702[2], long2702, btn2702[0], btn2702[0] + btn2702[2]]), "#2702 oversized dialog button and its marked label stay inside the panel"]
+assert_eq of [dlg_text2702[3][2], "OK", "#2702 a fitting dialog action stays readable beside the long one"]
+
+# A 48px OK button and its 8px right margin already fit this panel.
+narrow2702 is dialog of ["natural", 56, 100, "T", "M", ["OK"], null]
+narrow2702.visible is true
+assert_eq of [str of (_dialog_btn_rect of [narrow2702, 0, 10, 20]), str of [10, 80, 48, 28], "#2702 an action strip that fits keeps its natural bounds"]
+assert_eq of [(_texts_1714 of [_render_dialog, narrow2702])[2][2], "OK", "#2702 a fitting action keeps its complete label"]
+short2702 is dialog of ["short", 80, 50, "Modal", "Body", [], null]
+short2702.visible is true
+short_text2702 is _texts_1714 of [_render_dialog, short2702]
+assert_eq of [short_text2702[0][2], "Modal", "#2702 the title stays whole when it fits between its origin and the panel edge"]
+assert_eq of [str of [short_text2702[1][1], short_text2702[1][2]], str of [56, "Body"], "#2702 the message in a short panel fits above its bottom"]
+
+m2702 is menu of ["shortcuts", [[long2702, "Ctrl+S"]], null]
+m2702.visible is true
+mtexts2702 is _texts_1714 of [_render_menu, m2702]
+# Ctrl+S is 36px wide, right-aligned in the default 140px menu at
+# (10,20), with a 10px margin. The label and shortcut must both appear.
+assert_eq of [str of [mtexts2702[1][0], mtexts2702[1][2]], str of [104, "Ctrl+S"], "#2702 fitting menu shortcut keeps its right alignment"]
+assert_true of [(_marked_text_2702 of [mtexts2702[0], long2702, 20, 104]), "#2702 long menu label stops before the shortcut"]
+
+saved2702 is [_ui.window_w, _ui.window_h, _ui.toasts, _ui.tooltip_widget, _ui.tooltip_start_time, _ui.tooltip_x, _ui.tooltip_y, _ui.dnd_state]
+_ui.window_h is 100
+_ui.toasts is []
+show_toast of [long2702, 2000]
+_ui.tooltip_widget is {"tooltip": long2702}
+_ui.tooltip_start_time is 0
+_ui.tooltip_x is 106
+_ui.tooltip_y is 60
+_ui.dnd_state is {"active": true, "mx": 106, "my": 60, "text": long2702}
+for overlay2702 in [["toast", _render_toasts], ["tooltip", _render_tooltip], ["drag", _render_dnd]]:
+    _ui.window_w is 110
+    _gfx_log is []
+    overlay2702[1] of null
+    drawn2702 is _texts_in_1683 of [0, 0, 110, 100]
+    assert_true of [(len of drawn2702) == 1 and (_marked_text_2702 of [drawn2702[0], long2702, 0, 110]) and (_outside of [0, 0, 110, 100]) == 0, "#2702 long " + overlay2702[0] + " text ends in an ellipsis and its box stays on screen"]
+    _ui.window_w is 12
+    _gfx_log is []
+    overlay2702[1] of null
+    assert_eq of [_count_kind of "text", 0, "#2702 " + overlay2702[0] + " draws no text if even the ellipsis is wider than the window"]
+    _ui.window_w is 800
+    _gfx_log is []
+    overlay2702[1] of null
+    assert_eq of [str of (_strings_1683 of (_texts_in_1683 of [0, 0, 800, 100])), str of ([long2702]), "#2702 a fitting " + overlay2702[0] + " label stays whole"]
+_ui.window_w is saved2702[0]
+_ui.window_h is saved2702[1]
+_ui.toasts is saved2702[2]
+_ui.tooltip_widget is saved2702[3]
+_ui.tooltip_start_time is saved2702[4]
+_ui.tooltip_x is saved2702[5]
+_ui.tooltip_y is saved2702[6]
+_ui.dnd_state is saved2702[7]
+# Keep this direct check of the new layout helper after the behavioral rows.
+assert_eq of [str of (_dialog_btn_rects of [dlg2702, 10, 20])[1], str of [154, 140, 48, 28], "#2702 the second button keeps its natural width and bottom-right position"]
+
 _gfx_rec is saved_rec_1714
 set_theme of saved_theme_1714
 
