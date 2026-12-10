@@ -13,8 +13,10 @@ check() {
     CT_AWK=$(awk '/^jobs:/ {j=1; next} j && /^[^ #]/ {j=0}
                   j && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ {n++} END {print n+0}' "$WF_DIR/ci.yml") \
     CT_GREP=$(grep -cvE '^(#|$)' "$REQ_FILE") CT_WF="$WF_DIR" CT_REQ="$REQ_FILE" \
-    CT_SELFTESTS="${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}" python3 - <<'PY'
+    CT_SELFTESTS="${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}" python3 -B - "$ROOT/tools" <<'PY'
 import ast, hashlib, itertools, os, re, subprocess, sys, tempfile; from fnmatch import fnmatchcase
+sys.path.insert(0, sys.argv[1])
+from ci_tier_conditions import condition_expression
 def instrument(m): print(f"ci-tier: INSTRUMENT ERROR — {m}; nothing was checked"); sys.exit(2)
 try:
     import yaml
@@ -44,7 +46,9 @@ def triggers(on, ev):
     if "branches" in c: return any(fnmatchcase("main", str(p)) for p in c["branches"] or [])
     return not any(fnmatchcase("main", str(p)) for p in c.get("branches-ignore") or [])
 def cond(x):
-    s = str(x).strip(); m = re.fullmatch(r"\$\{\{(.*)\}\}", s, re.S); return (m.group(1) if m else s).strip()
+    # Invalid templates are reported with their job/step below. No other
+    # checker should interpret part of one as an expression.
+    return condition_expression(x) or ""
 def needs(j): n = j.get("needs") or []; return [n] if isinstance(n, str) else list(n)
 def after_failure(j):
     """True when the job's `if:`, with its `github.event_name` push comparisons
@@ -217,8 +221,8 @@ for jid, j in ci.items():
 #   90-minute self-test job kept running and held the concurrency group the new
 #   head's run waited on. The witness rule covers every job of ci.yml: the job's
 #   `if:` and each step's. An `if:` whose text, as YAML loads it, names a status
-#   function (the word always, cancelled, failure or success, then `(`, in any
-#   letter case and anywhere, inside arguments and strings too) passes only if one of
+#   function (the word always, cancelled, failure or success, optional whitespace,
+#   then `(`, in any letter case and anywhere, including strings) passes only if one of
 #   its top-level `&&` operands is exactly `!cancelled()` or `success()`, in any
 #   letter case and with any whitespace between tokens. Each is false on every
 #   cancelled run, so the whole `&&` is false. Only the top-level
@@ -238,7 +242,8 @@ for jid, j in ci.items():
 #   must outlive a cancel needs an exception here, with its reason; none does
 #   today.
 STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
-EXPR_TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(-?[0-9][\w.]*)|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
+EXPR_NUMBER = r"0x[0-9a-fA-F]+|0o[0-7]+|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+EXPR_TOKEN = re.compile(rf"\s*(?:('(?:[^']|'')*')|({EXPR_NUMBER})|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
 WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
 def parse_if(text):
     """The syntax tree of expression `text`; raises ValueError if it does not parse.
@@ -258,7 +263,7 @@ def parse_if(text):
     def primary():
         t = take()
         if t == "(": n = expr(); take(")"); return n
-        if t[0] in "'-0123456789": return ("literal", t)
+        if t.startswith("'") or re.fullmatch(EXPR_NUMBER, t): return ("literal", t)
         if not name(t): raise ValueError(f"unexpected {t!r}")
         if peek() != "(": return ("name", t)
         take("("); args = []
@@ -287,20 +292,20 @@ def parse_if(text):
     if i != len(toks): raise ValueError(f"unexpected {toks[i]!r} at token {i}")
     return n
 def and_operands(n): return and_operands(n[1]) + and_operands(n[2]) if n[0] == "&&" else [n]
-for jid, j in ci.items():
+for wf, jid in sorted(path | {("ci.yml", jid) for jid in ci}):
+    j = W[wf][1][jid]
     conds = [("job", j.get("if", ""))] + [(f"step {i} ({st.get('name', st.get('uses', '?'))})", st.get("if", ""))
                                           for i, st in enumerate(j.get("steps") or []) if isinstance(st, dict)]
     for where, c in conds:
         raw = str(c)
-        if not STATUS.search(raw): continue
-        text = raw
-        if "${{" in raw:
-            m = re.fullmatch(r"\$\{\{(.*)\}\}", raw, re.S)
-            if not m:
-                V("always", f"ci.yml:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}`, so the runner reads the whole value "
-                            f"as a format() string, not as the condition inside, and the rule cannot show that it stops on a cancel (#2713); write the bare expression")
-                continue
-            text = m.group(1)
+        text = condition_expression(c)
+        status_check = wf == "ci.yml" and STATUS.search(raw)
+        if text is None:
+            V("always" if status_check else "event-condition",
+              f"{wf}:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}` or an invalid template; "
+              "write the bare condition or one complete template (#2777)")
+            continue
+        if not status_check: continue
         try: tree = parse_if(text)
         except ValueError as e:
             V("always", f"ci.yml:{jid} {where}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)"); continue
@@ -651,45 +656,7 @@ live() {
 }
 dispatch_table() {
     local file="${1:-$WF_DIR/ci.yml}" label="${2:-current}"
-    python3 - "$file" "$label" <<'PY'
-import sys, yaml
-path, label = sys.argv[1:]
-doc = yaml.safe_load(open(path, encoding="utf-8"))
-jobs = doc.get("jobs") or {}
-if not jobs:
-    raise SystemExit("dispatch-table: workflow has no jobs")
-on = doc.get("on", doc.get(True)) or {}
-dispatch = (on.get("workflow_dispatch") or {}) if isinstance(on, dict) else {}
-inputs = dispatch.get("inputs") or {}
-choices = ((inputs.get("lanes") or {}).get("options") or ["default"])
-def cond(job):
-    value = str(job.get("if", ""))
-    return value[3:-2].strip() if value.startswith("${{") and value.endswith("}}") else value
-def selected(event, lane=None):
-    out = []
-    for jid, job in jobs.items():
-        c = cond(job)
-        if event == "push" and "github.event_name != 'push'" in c:
-            continue
-        if event != "push" and "github.event_name == 'push'" in c:
-            continue
-        if event == "pull_request" and "github.event_name != 'pull_request'" in c:
-            continue
-        if event == "workflow_dispatch" and lane not in (None, "default", "all"):
-            declared = str((job.get("env") or {}).get("CI_DISPATCH_LANES", "")).split(",")
-            if lane not in declared:
-                continue
-        out.append(jid)
-    return out
-print(f"| workflow | event / lane | jobs selected | derived job ids |")
-print("|---|---|---:|---|")
-for event in ("push", "pull_request", "merge_group"):
-    picked = selected(event)
-    print(f"| {label} | {event} | {len(picked)} | {', '.join(picked)} |")
-for lane in choices:
-    picked = selected("workflow_dispatch", lane)
-    print(f"| {label} | workflow_dispatch / {lane} | {len(picked)} | {', '.join(picked)} |")
-PY
+    python3 "$ROOT/tools/ci_tier_conditions.py" "$file" "$label"
 }
 plant_merge_deferral() {
     local tmp out rc
@@ -782,13 +749,33 @@ plant_push_comparison() {
     cp -R "$WF_DIR" "$tmp/workflows"
     # Clean control is the live check above. This required job's positive push
     # comparison is not the reviewed top-level `!= push` exclusion.
-    python3 - "$tmp/workflows/ci.yml" <<'PY'
+    python3 - "$tmp/workflows/ci.yml" <<'PY' || return 1
 import re, sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
 a = s.index("\n  scope:\n") + 1
 b = re.compile(r"\n  [A-Za-z0-9_-]+:").search(s, a).start()   # the next job key
 job = s[a:b].replace("if: (github.event_name != 'push') && (true)", "if: github.event_name == 'push'", 1)
+s = s[:a] + job + s[b:]
+# #2777: the trailing newline of a job or step block scalar is literal
+# text after the expression. Two adjacent templates also produce a string.
+a = s.index("\n  spec-lean:\n") + 1
+b = re.compile(r"\n  [A-Za-z0-9_-]+:").search(s, a).start()
+job, n = re.subn(r"^    if: (.+)$", r"    if: |\n      ${{ \1 }}", s[a:b], flags=re.M)
+assert n == 1 and job.count("    steps:\n") == 1, "spec-lean condition/steps moved"
+job = job.replace("    steps:\n", """    steps:
+      - name: block scalar
+        if: |
+          ${{ github.event_name == 'pull_request' }}
+        run: 'true'
+      - name: two templates
+        if: ${{ true }}${{ false }}
+        run: 'true'
+      - name: whole template
+        if: |-
+          ${{ contains('it''s }} ${{', '}}') }}
+        run: 'true'
+""")
 open(p, "w", encoding="utf-8").write(s[:a] + job + s[b:])
 PY
     rc=0
@@ -799,6 +786,27 @@ PY
         return 1
     fi
     echo "ci-tier: SELFTEST OK — planted required scope push comparison is rejected"
+    local site
+    for site in 'job' 'step 0 (block scalar)' 'step 1 (two templates)'; do
+        if ! grep -qF "FAIL [event-condition] ci.yml:spec-lean $site:" "$out"; then
+            cat "$out"
+            echo "ci-tier: SELFTEST FAIL — spec-lean $site template was accepted"
+            return 1
+        fi
+    done
+    if grep -qF 'ci.yml:spec-lean step 2 (whole template)' "$out"; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — a whole template with quoted delimiters was rejected"
+        return 1
+    fi
+    rc=0
+    bash "$0" --dispatch-table "$tmp/workflows/ci.yml" >"$out" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -qF "ci.yml:spec-lean: job \`if:\`" "$out"; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — dispatch-table did not reject the spec-lean block scalar"
+        return 1
+    fi
+    echo "ci-tier: SELFTEST OK — job and step block scalars and adjacent templates are rejected; quoted delimiters pass"
 }
 plant_mutable_ci_main() {
     local tmp out rc
@@ -956,6 +964,7 @@ STEPS = [  # (the `if:` as YAML loads it, the line it must produce or None)
     ("ALWAYS()", "witness"),
     ("cancelled()", "witness"),
     ("!failure()", "witness"),
+    ("!success() && matrix.x", "witness"),
     ("failure()", "witness"),
     ("success() || failure()", "witness"),
     (f"{X} || !cancelled()", "witness"),
@@ -963,12 +972,15 @@ STEPS = [  # (the `if:` as YAML loads it, the line it must produce or None)
     ("(!cancelled()) == false", "witness"),
     (f"{X} || {Y} && !cancelled()", "witness"),
     ("${{ !cancelled() }} ", "template"),
+    ("!cancelled() && contains(matrix.x, '${{ always() }}')", "template"),
     (f"(!cancelled() && {X}", "unparsed"),
     ("!cancelled()", None),
     (f"({X} && ((!cancelled()) && {Y}))", None),
     (f"success() && {X}", None),
     (f"${{{{ !cancelled() && {X} }}}}", None),
     ("!cancelled() && failure()", None),
+    ("!cancelled() && matrix.ratio > .5", None),
+    ("!cancelled() && matrix.ratio > +1", None),
 ]
 steps = yaml.safe_load(s)["jobs"]["werror-audit"]["steps"]
 first, action = len(steps), next(st["uses"] for st in steps if "uses" in st)
@@ -1038,10 +1050,10 @@ PY
     echo "ci-tier: SELFTEST OK — planted removal of the pull proof is rejected"
 }
 case "${1:-}" in
-    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main && plant_always_selftests && plant_pull_proof; }; } ;;
-    # The [selftest-shards] plants run as a tools/selftests.txt row, when ci.yml, this script or
+    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main && plant_pull_proof; }; } ;;
+    # The [always] and [selftest-shards] plants run as a tools/selftests.txt row, when ci.yml, this script or
     # tools/selftests.sh changes, and nightly (PRINCIPLES 5), not on every call.
-    --selftest) check && plant_selftest_shards ;;
+    --selftest) check && plant_always_selftests && plant_selftest_shards ;;
     --live) live ;;
     --dispatch-table) dispatch_table "${2:-}" "${3:-}" ;;
     *) echo "usage: $0 [--selftest | --live | --dispatch-table [workflow [label]]]" >&2; exit 2 ;;

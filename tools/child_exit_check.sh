@@ -12,7 +12,7 @@ if [ "${1:-}" = "--selftest" ]; then
     # `bash32 tools/child_exit_check.sh --selftest` measures bash 3.2.
     ST=$(mktemp -d "${TMPDIR:-/tmp}/eigs_capture_selftest.XXXXXX") || exit 2
     trap 'rm -rf "$ST"' EXIT
-    mkdir -p "$ST/tests/sections" && cp tests/run_all_tests.sh "$ST/tests/" \
+    mkdir -p "$ST/tests/sections" && cp tests/run_all_tests.sh tests/golden_lib.sh "$ST/tests/" \
         && cp tests/sections/*.sh "$ST/tests/sections/" || { echo "INSTRUMENT ERROR: scratch runner"; exit 2; }
     SELF="$PWD/tools/child_exit_check.sh"; P=0; F=0
     echo "capture-status selftest: inner runs under $BASH ($BASH_VERSION)"
@@ -36,6 +36,13 @@ if [ "${1:-}" = "--selftest" ]; then
          'E=$( (ulimit -v 60000; timeout 30 ./eigenscript x.eigs) 2>&1 ); E_RC=$?'
     run
     want "controls: '; rc=\$?', '|| rc=\$?', the next statement, a continued line and a subshell are reads" 0 "refused=0"
+    frag 'check "status" "$(rc_ok "$rc" "$text" && echo ok)" "ok"' \
+         'echo "$(echo "$(rc_expect 1 "$rc" "$text")")"'
+    printf '%s\n' 'A=$(rc_ok "$rc" "$text")' >> "$ST/tests/golden_lib.sh"
+    run
+    want "plant: tally updates inside substitutions are refused in fragments and golden helpers" 1 \
+         "zz-capture-plant.sh:1: rc_ok" "zz-capture-plant.sh:2: rc_expect" "golden_lib.sh:" "leak tally"
+    cp tests/golden_lib.sh "$ST/tests/" || exit 2
     frag 'echo "[zzcap] refused shapes"' 'MY_BIN="$PWD/eigenscript"' 'D=$(env FOO=1 "$EIGS" x.eigs 2>&1)' \
          'E=$($EIGS_TMO ./eigenscript x.eigs 2>&1)' 'F=$("$MY_BIN" x.eigs 2>&1)' \
          'G=$(./eigenscript x.eigs 2>&1 | grep -c y); G_RC=$?' 'H=$(./eigenscript x.eigs 2>&1)' 'echo "$H"' 'H_RC=$?' \
@@ -166,7 +173,7 @@ fi
 # argument of another command), PIPED (the binary feeds a later pipeline
 # stage, whose status `$?` would read), MASKED (another command follows it in
 # the substitution, `local`/`export` hides it, or it sits in a nested one).
-#   The scan reads the runner and each fragment (file:line in the report)
+#   The scan reads the runner, section fragments and golden_lib.sh
 # with the shared shell tokenizer, tools/_shell_tokens.py, not a new lexer.
 # "The binary" is ./eigenscript, a path ending /eigenscript, $EIGS_BIN, $EIGS,
 # and every NAME assigned one of those (SH821_BIN="$PWD/eigenscript"); it
@@ -238,7 +245,7 @@ def runs_bin(words):
     return (any(ST.unquote(w.text) in LAUNCHERS for w in cmd)
             and any(is_bin(w.text) for w in words if w.role == "argument"))
 
-def scan_body(body, depth):
+def scan_body(body, depth, loc):
     """One kind per run of the binary in a substitution body: LAST when the
     substitution's status is the binary's (depth 1, last command)."""
     try:
@@ -247,8 +254,10 @@ def scan_body(body, depth):
         return ["UNLEXABLE"]
     kinds = []
     for t in toks:
+        if t.role == "command" and ST.unquote(t.text) in ("rc_ok", "rc_expect"):
+            print("LOST_TALLY", loc + ":", ST.unquote(t.text))
         for b in t.subst:
-            kinds += [k if k == "UNLEXABLE" else "MASKED" for k in scan_body(b, depth + 1)]
+            kinds += [k if k == "UNLEXABLE" else "MASKED" for k in scan_body(b, depth + 1, loc)]
     cmds = commands(toks)
     for i, (words, op) in enumerate(cmds):
         if not runs_bin(words):
@@ -281,7 +290,7 @@ for path, lines, toks in files:
         for ci, (words, op) in enumerate(cmds):
             for wi, w in enumerate(words):
                 for b in w.subst:
-                    for k in scan_body(b, 1):
+                    for k in scan_body(b, 1, "%s:%d" % (path, w.line)):
                         examined += 1
                         name = (ST.assignment_split(w.text) or ("-",))[0]
                         if k == "LAST":
@@ -296,12 +305,12 @@ for path, lines, toks in files:
                                       and STATUS.match(groups[gi + 1][0].text)):
                                     k = "READ"
                         print(k, "%s:%d" % (path, w.line), name, lines[w.line - 1].strip()[:160])
-        # A substitution in a redirection (here-string, here-document,
-        # process substitution) has no status to take at all.
+        # Substitutions outside command words (redirection, arithmetic, case
+        # pattern) have no status to take at all.
         for t in g:
-            if t.kind == "redir" or (t.kind == "word" and t.role in ("target", "delimiter")):
+            if t.kind in ("redir", "arith", "pattern") or t.role in ("target", "delimiter"):
                 for b in t.subst:
-                    for k in scan_body(b, 1):
+                    for k in scan_body(b, 1, "%s:%d" % (path, t.line)):
                         examined += 1
                         print("UNLEXABLE" if k == "UNLEXABLE" else "UNREAD", "%s:%d" % (path, t.line), "-",
                               lines[t.line - 1].strip()[:160])
@@ -309,13 +318,21 @@ print("EXAMINED", examined)
 PY
 }
 CAPTURE_CODE=$(capture_status_py)
-CAPTURE_SCAN=$(python3 -I -c "$CAPTURE_CODE" "$RUNNER_SOURCE" "$(dirname "$RUNNER_SOURCE")"/sections/*.sh 2>&1)
+RUNNER_DIR=$(dirname "$RUNNER_SOURCE")
+CAPTURE_SCAN=$(python3 -I -c "$CAPTURE_CODE" "$RUNNER_SOURCE" "$RUNNER_DIR"/sections/*.sh "$RUNNER_DIR/golden_lib.sh" 2>&1)
 CAPTURE_SCAN_RC=$?
 CAPTURE_EXAMINED=$(sed -n 's/^EXAMINED \([0-9][0-9]*\)$/\1/p' <<< "$CAPTURE_SCAN")
 if [ "$CAPTURE_SCAN_RC" -ne 0 ] || [ -z "$CAPTURE_EXAMINED" ]; then
     fail "the capture-status scan did not run (rc=$CAPTURE_SCAN_RC):"
     printf '%s\n' "$CAPTURE_SCAN" | tail -5 | sed 's/^/    /' >&2
     CAPTURE_SCAN=""; CAPTURE_EXAMINED=0
+fi
+# These helpers increment LEAKED in the calling shell. A substitution
+# discards the increment even when its caller checks the return status.
+LOST_TALLY=$(sed -n 's/^LOST_TALLY //p' <<< "$CAPTURE_SCAN")
+if [ -n "$LOST_TALLY" ]; then
+    fail "a command substitution discards the leak tally (#2791); call the helper in the parent shell:"
+    printf '%s\n' "$LOST_TALLY" >&2
 fi
 CAPTURE_READ=$(grep -c '^READ ' <<< "$CAPTURE_SCAN")
 CAPTURE_REFUSED=""; CAPTURE_ALLOWED=0

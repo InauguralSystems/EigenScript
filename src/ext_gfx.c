@@ -2,7 +2,7 @@
  * EigenScript Graphics Extension — SDL2 builtins.
  * Dynamically loads libSDL2 at runtime (no dev headers needed).
  *
- * Builtins: gfx_open, gfx_close, gfx_clear, gfx_rect, gfx_line,
+ * Builtins: gfx_open, gfx_close, gfx_clear, gfx_blend_mode, gfx_rect, gfx_line,
  *           gfx_point, gfx_circle, gfx_present, gfx_poll, gfx_ticks, gfx_delay,
  *           gfx_text, gfx_text_width, gfx_text_height (proportional
  *           antialiased text via SDL2_ttf when available, #593)
@@ -100,7 +100,9 @@ typedef struct {
 #define MY_SDL_WINDOW_RESIZABLE 0x00000020u
 #define MY_SDL_RENDERER_ACCELERATED 0x02u
 #define MY_SDL_RENDERER_PRESENTVSYNC 0x04u
-#define MY_SDL_BLENDMODE_BLEND  0x01u
+#define MY_SDL_BLENDMODE_NONE   0x00
+#define MY_SDL_BLENDMODE_BLEND  0x01
+#define MY_SDL_BLENDMODE_ADD    0x02
 
 /* ---- Function pointers ---- */
 
@@ -126,6 +128,7 @@ static SDL_Renderer* (*p_SDL_CreateRenderer)(SDL_Window*, int, Uint32);
 static void (*p_SDL_DestroyRenderer)(SDL_Renderer*);
 static int (*p_SDL_SetRenderDrawColor)(SDL_Renderer*, Uint8, Uint8, Uint8, Uint8);
 static int (*p_SDL_SetRenderDrawBlendMode)(SDL_Renderer*, int);
+static int (*p_SDL_GetRenderDrawBlendMode)(SDL_Renderer*, int*);
 static int (*p_SDL_RenderClear)(SDL_Renderer*);
 static int (*p_SDL_RenderFillRect)(SDL_Renderer*, const SDL_Rect*);
 static int (*p_SDL_RenderDrawLine)(SDL_Renderer*, int, int, int, int);
@@ -145,6 +148,7 @@ typedef void SDL_Texture;
 #define MY_SDL_TEXTUREACCESS_STREAMING 1
 static SDL_Texture* (*p_SDL_CreateTexture)(SDL_Renderer*, Uint32, int, int, int);
 static void (*p_SDL_DestroyTexture)(SDL_Texture*);
+static int (*p_SDL_SetTextureBlendMode)(SDL_Texture*, int);
 static int (*p_SDL_UpdateTexture)(SDL_Texture*, const SDL_Rect*, const void*, int);
 static int (*p_SDL_RenderCopy)(SDL_Renderer*, SDL_Texture*, const SDL_Rect*, const SDL_Rect*);
 static SDL_Texture* (*p_SDL_CreateTextureFromSurface)(SDL_Renderer*, void*);
@@ -193,6 +197,7 @@ static int load_sdl2(void) {
     LOAD(SDL_CreateWindow); LOAD(SDL_DestroyWindow); LOAD(SDL_SetWindowTitle);
     LOAD(SDL_CreateRenderer); LOAD(SDL_DestroyRenderer);
     LOAD(SDL_SetRenderDrawColor); LOAD(SDL_SetRenderDrawBlendMode);
+    LOAD(SDL_GetRenderDrawBlendMode); LOAD(SDL_SetTextureBlendMode);
     LOAD(SDL_RenderClear); LOAD(SDL_RenderFillRect);
     LOAD(SDL_RenderDrawLine); LOAD(SDL_RenderDrawPoint);
     LOAD(SDL_RenderPresent); LOAD(SDL_PollEvent);
@@ -592,7 +597,14 @@ Value* builtin_gfx_open(Value *arg) {
         g_window = NULL;
         return make_bool(0);  /* fs:ANSWER SDL_CreateRenderer failed on both attempts -- 0 open result; the window is destroyed and g_window NULLed first */
     }
-    p_SDL_SetRenderDrawBlendMode(g_renderer, MY_SDL_BLENDMODE_BLEND);
+    if (p_SDL_SetRenderDrawBlendMode(g_renderer, MY_SDL_BLENDMODE_BLEND) < 0) {
+        fprintf(stderr, "gfx_open: cannot enable alpha blending: %s\n", p_SDL_GetError());
+        p_SDL_DestroyRenderer(g_renderer);
+        g_renderer = NULL;
+        p_SDL_DestroyWindow(g_window);
+        g_window = NULL;
+        return make_bool(0); /* fs:ANSWER renderer setup failed. */
+    }
     gfx_set_window_title(title);
     return make_bool(1);
 }
@@ -704,6 +716,35 @@ Value* builtin_gfx_clear(Value *arg) {
     return make_null(); /* fs:VOID graphics commands return null. */
 }
 
+/* gfx_blend_mode of mode */
+Value* builtin_gfx_blend_mode(Value *arg) {
+    ARG_GUARD(!arg || arg->type != VAL_STR, "gfx_blend_mode", "a string mode", make_null());
+    int mode;
+    if (strcmp(arg->data.str, "alpha") == 0) mode = MY_SDL_BLENDMODE_BLEND;
+    else if (strcmp(arg->data.str, "add") == 0) mode = MY_SDL_BLENDMODE_ADD;
+    else if (strcmp(arg->data.str, "none") == 0) mode = MY_SDL_BLENDMODE_NONE;
+    else {
+        rt_error(EK_VALUE, 0, "gfx_blend_mode: expected alpha, add or none");
+        return make_null();
+    }
+    if (g_renderer && p_SDL_SetRenderDrawBlendMode(g_renderer, mode) < 0)
+        rt_error(EK_IO, 0, "gfx_blend_mode: %s", p_SDL_GetError());
+    return make_null(); /* fs:VOID graphics commands return null. */
+}
+
+/* SDL_RenderCopy reads the texture's blend mode, independently of the
+ * renderer setting used for primitives. Copy that setting on each draw,
+ * including draws that reuse the cached framebuffer texture. */
+static int gfx_texture_blend(SDL_Texture *texture, const char *who) {
+    int mode;
+    if (p_SDL_GetRenderDrawBlendMode(g_renderer, &mode) < 0 ||
+        p_SDL_SetTextureBlendMode(texture, mode) < 0) {
+        rt_error(EK_IO, 0, "%s: cannot set texture blend mode: %s", who, p_SDL_GetError());
+        return 0;
+    }
+    return 1;
+}
+
 /* gfx_rect of [x, y, w, h, r, g, b] or [x, y, w, h, r, g, b, a] */
 Value* builtin_gfx_rect(Value *arg) {
     STRICT_LIST_MAX(arg, 8, "gfx_rect");
@@ -722,42 +763,42 @@ Value* builtin_gfx_rect(Value *arg) {
     return make_null(); /* fs:VOID graphics commands return null. */
 }
 
-/* gfx_line of [x1, y1, x2, y2, r, g, b] */
+/* gfx_line of [x1, y1, x2, y2, r, g, b] or [..., a] */
 Value* builtin_gfx_line(Value *arg) {
-    STRICT_LIST_MAX(arg, 7, "gfx_line");
+    STRICT_LIST_MAX(arg, 8, "gfx_line");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 7
-              || !gfx_nums(arg, 0, 7),
+              || !gfx_nums(arg, 0, 8),
               "gfx_line",
-              "[number x1, number y1, number x2, number y2, number r, number g, number b]",
+              "[number x1, number y1, number x2, number y2, number r, number g, number b] and an optional number alpha",
               make_null());
     int colour[4];
-    if (!gfx_colour(arg, 4, 0, colour, __func__)) return make_null();
+    if (!gfx_colour(arg, 4, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_LINE, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY no visible segment. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
+    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     p_SDL_RenderDrawLine(g_renderer, shape.x, shape.y, shape.x2, shape.y2);
     return make_null(); /* fs:VOID graphics commands return null. */
 }
 
-/* gfx_point of [x, y, r, g, b] */
+/* gfx_point of [x, y, r, g, b] or [..., a] */
 Value* builtin_gfx_point(Value *arg) {
-    STRICT_LIST_MAX(arg, 5, "gfx_point");
+    STRICT_LIST_MAX(arg, 6, "gfx_point");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 5
-              || !gfx_nums(arg, 0, 5),
-              "gfx_point", "[number x, number y, number r, number g, number b]",
+              || !gfx_nums(arg, 0, 6),
+              "gfx_point", "[number x, number y, number r, number g, number b] and an optional number alpha",
               make_null());
     int colour[4];
-    if (!gfx_colour(arg, 2, 0, colour, __func__)) return make_null();
+    if (!gfx_colour(arg, 2, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_POINT, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY an outside point draws nothing. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
+    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     p_SDL_RenderDrawPoint(g_renderer, shape.x, shape.y);
     return make_null(); /* fs:VOID graphics commands return null. */
 }
 
-/* gfx_circle of [cx, cy, radius, r, g, b] — filled circle via midpoint */
+/* gfx_circle of [cx, cy, radius, r, g, b] or [..., a] — filled circle via midpoint */
 Value* builtin_gfx_circle(Value *arg) {
     STRICT_LIST_MAX(arg, 7, "gfx_circle");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 6
@@ -1189,7 +1230,7 @@ Value* builtin_gfx_text(Value *arg) {
                         if (!gfx_rect_ld(x, y, tw, th, &area, &shape, __func__)) {
                             p_SDL_DestroyTexture(tex); return make_null();
                         }
-                        if (!shape.empty) {
+                        if (!shape.empty && gfx_texture_blend(tex, "gfx_text")) {
                             SDL_Rect dst = {shape.x, shape.y, shape.w, shape.h};
                             SDL_Rect src = {0, 0, shape.w, shape.h};
                             /* These computed offsets are integral and C-int sized;
@@ -2642,6 +2683,7 @@ Value* builtin_gfx_fb(Value *arg) {
             if (!g_fb_texture) { free(pixels); return make_null(); } /* fs:ANSWER SDL texture allocation failed. */
             g_fb_w = w; g_fb_h = h;
         }
+        if (!gfx_texture_blend(g_fb_texture, "gfx_fb")) { free(pixels); return make_null(); }
         p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*(int)sizeof *pixels);
         SDL_Rect dst = {0, 0, 0, 0};
         /* Already integral and inside the C-int area: narrowing to double is exact. */

@@ -5046,8 +5046,7 @@ void env_intern_release_all_values(EigsState *st) {
     }
 }
 
-char *env_intern_name(const char *name) {
-    uint32_t h = env_hash_name(name);
+static char *env_intern_name_hashed(const char *name, uint32_t h) {
     int bucket = h & (ENV_NAME_INTERN_BUCKETS - 1);
     for (EnvNameIntern *it = g_env_name_interns[bucket]; it; it = it->next) {
         /* A nested sandbox must not borrow an outer run's temporary node:
@@ -5068,6 +5067,10 @@ char *env_intern_name(const char *name) {
     it->next = g_env_name_interns[bucket];
     g_env_name_interns[bucket] = it;
     return it->name;
+}
+
+char *env_intern_name(const char *name) {
+    return env_intern_name_hashed(name, env_hash_name(name));
 }
 
 /* #1674 round 2: ONE process-wide monotonic env-birth counter. Every fresh
@@ -5231,7 +5234,7 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
      * cannot cycle — the trap the #1035 deadlock came from. */
     env->names[env->count] = __builtin_expect(g_vm_multithreaded, 0)
                              ? (char *)shared_intern_key(name)
-                             : env_intern_name(name);
+                             : env_intern_name_hashed(name, h);
     if (!g_vm_multithreaded)
         env_retain_intern_table(env, eigs_current->intern_tbl);
     val_incref(val);

@@ -4,7 +4,7 @@ sdl-present: false
 pixel-proof: 0
 audio-device: 0
 
-Tests: 84 | Pass: 84 | Fail: 0
+Tests: 90 | Pass: 90 | Fail: 0
 All tests passed.
 ## test_gfx_argtypes.eigs default
 strict-pass: 1
@@ -12,7 +12,7 @@ sdl-present: false
 pixel-proof: 0
 audio-device: 0
 
-Tests: 84 | Pass: 84 | Fail: 0
+Tests: 90 | Pass: 90 | Fail: 0
 All tests passed.
 ## test_gfx_argtypes.eigs strict
 strict-pass: 1
@@ -20,5 +20,5 @@ sdl-present: false
 pixel-proof: 0
 audio-device: 0
 
-Tests: 84 | Pass: 84 | Fail: 0
+Tests: 90 | Pass: 90 | Fail: 0
 All tests passed.
