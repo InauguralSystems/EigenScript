@@ -11,8 +11,8 @@ load_file of "lib/test.eigs"
 # k = 0..3 come from bit patterns (f64_from_bits: a NaN, a NaN with its sign
 # bit set, inf, -inf) and reach the subscript as boxed numbers. k = 4..7 come
 # from runtime division and overflow and reach it as immediate slots. The
-# runtime stores every NaN as one positive quiet NaN, so the sign-bit NaNs
-# (k = 1, and k = 5's negated NaN) repeat k = 0 and k = 4. Arithmetic traps
+# slot representation canonicalizes NaNs (including f64_from_bits results), so
+# the sign-bit cases k = 1 and k = 5 repeat k = 0 and k = 4. Arithmetic traps
 # under EIGS_STRICT=1, stopping the module-scope loop at k = 4 before
 # test_summary, so section [18g2] runs this file with EIGS_STRICT=0.
 define boxed(k) as:
