@@ -1,10 +1,12 @@
 # [132a] #1714: examples/drums_demo.eigs, run unchanged under the real SDL
-# renderer (dummy video driver), decoded by gfx_read. The Random button's
+# renderer (dummy video driver), decoded by gfx_read. Check the demo
+# buttons and BPM value at their shipped widths, W and @ at either side
+# of the minimum-width threshold, and the 60px Random regression. Its
 # label pixels must be those of the whole label or a prefix of it ending in
 # "...", and the Swing slider's thumb must be whole and inside its track at
 # the minimum and the maximum. Two passes: DejaVu Sans where its file is
-# installed (forced, and named to the driver so it pins Rand...), else the
-# lane's default font discovery; and the bitmap font, forced by an
+# installed (required on renderer-owning lanes), else optional lanes use
+# default font discovery; and the bitmap font, forced by an
 # unreadable EIGS_GFX_FONT (pinned R...). A pass that
 # cannot open a renderer is a capability skip, or a FAIL where the lane owns
 # renderer coverage (#1609, gfx_renderer_required). A skip counts only when
@@ -19,7 +21,7 @@ DF_PROBE_FILE=$(mktemp /tmp/eigs_df_probe_XXXXXX.eigs)
 printf 'try:\n    print of (gfx_text_width of ["m", 1])\ncatch problem:\n    print of problem.message\n' > "$DF_PROBE_FILE"
 DF_PROBE_OUT=$(./eigenscript "$DF_PROBE_FILE" 2>&1); DF_PROBE_RC=$?
 rm -f "$DF_PROBE_FILE"
-echo "[132a] drums_demo on real pixels: button label ellipsis, whole slider thumb (#1714)"
+echo "[132a] drums_demo on real pixels: toolbar labels, minimum widths, whole slider thumb (#1714, #2704)"
 if ! rc_ok "$DF_PROBE_RC" "$DF_PROBE_OUT"; then
     TOTAL=$((TOTAL + 1))
     FAIL=$((FAIL + 1))
@@ -28,8 +30,8 @@ if ! rc_ok "$DF_PROBE_RC" "$DF_PROBE_OUT"; then
 elif ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
     for DF_FONT in default bitmap; do
         if [ "$DF_FONT" = bitmap ]; then
-            DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT=/nonexistent-font-1714.ttf ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
-        elif [ -r "$DF_DEJAVU" ]; then
+            DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT=/nonexistent-font-1714.ttf EIGS_1714_FONT=bitmap ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
+        elif [ -r "$DF_DEJAVU" ] || gfx_renderer_required; then
             # Default discovery tries DejaVu Sans first; forcing it names
             # the font, so the driver can pin the label it draws (Rand...).
             DF_OUT=$(suite_program_run test_drums_demo_fit_gfx.eigs gfx_headless_run 30 env EIGS_GFX_FONT="$DF_DEJAVU" EIGS_1714_FONT=dejavu ./eigenscript ../tests/test_drums_demo_fit_gfx.eigs 2>&1); DF_RC=$?
@@ -40,11 +42,11 @@ elif ! grep -q "undefined variable" <<< "$DF_PROBE_OUT"; then
         # it is asked. Both the pass and the skip need it, so a crash or a
         # hard sanitizer report beside a SKIP: line is a FAIL (#2698 review).
         if rc_ok "$DF_RC" "$DF_OUT"; then DF_CLEAN=1; else DF_CLEAN=0; fi
-        if [ "$DF_CLEAN" = 1 ] && grep -qxF "Tests: 12 | Pass: 12 | Fail: 0" <<< "$DF_OUT" \
+        if [ "$DF_CLEAN" = 1 ] && grep -qxF "Tests: 19 | Pass: 19 | Fail: 0" <<< "$DF_OUT" \
            && grep -qxF "All tests passed." <<< "$DF_OUT"; then
             TOTAL=$((TOTAL + 1))
             PASS=$((PASS + 1))
-            echo "  PASS: $DF_FONT font: the Random label is whole or ends in ..., and the Swing thumb is whole inside its track"
+            echo "  PASS: $DF_FONT font: whole toolbar labels and BPM, one-glyph minimum widths, and whole Swing thumb"
             grep -E '^(font:|Random button label (drawn|pin):|Swing thumb at)' <<< "$DF_OUT" | sed 's/^/      /'
         elif [ "$DF_CLEAN" = 1 ] && grep -q "^SKIP:" <<< "$DF_OUT"; then
             df_skip_line=$(grep "^SKIP:" <<< "$DF_OUT" | head -1)
