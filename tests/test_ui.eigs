@@ -3749,6 +3749,7 @@ add_child of [radio_root2696, radio2696]
 _layout of [radio_root2696, 0, 0]
 radio_advance2696 is 6 * _theme.font_scale
 radio_widths2696 is [16 + radio_advance2696, 16 + 2 * radio_advance2696, 16]
+assert_eq of [_radio_segment_width of "", 16, "#2696 an empty label keeps both 8px segment insets"]
 assert_eq of [radio2696.w, sum of radio_widths2696, "#2696 radio width includes each label and both insets"]
 radio_x2696 is radio2696.x
 for i in range of (len of radio_widths2696):
