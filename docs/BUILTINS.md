@@ -133,7 +133,7 @@ tokens, and raises `value` naming any integer token outside int64.
 | `list_contains` | `list_contains of [list, value]` | `true` if any element structurally equals `value`, else `false` — the list counterpart of the string-only `contains`. |
 | `sort_by` | `sort_by of [list, key_fn]` | Stably sort list by numeric keys from key_fn, evaluated once per element; equal keys keep their input order on every platform. Returns a new sorted list |
 | `dispatch` | `dispatch of [table, key, arg]` | Index list `table` by numeric `key` and call the resulting function with `arg` — a jump table (mirrors the `OP_DISPATCH` fast path). `key` must be a number. An ordinary builtin, not a special form: a user binding of the name wins (#459 — the fast path steps aside for any unit that rebinds `dispatch`, references `eval`, or compiles against an env where it is already rebound), and the parenthesized `dispatch of ([t, k, a])` form is one argument per #355/#405 |
-| `fill` | `fill of [count, value]` | Construct a list of repeated values. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
+| `fill` | `fill of [count, value]` | Construct a list of repeated values. The count must be an exact int64 under N5, including integral floats. A negative count raises `value`. A count above 10,000,000 raises `limit` before allocation. |
 
 ### Strings
 
@@ -298,7 +298,7 @@ Compact typed arrays of doubles with O(1) indexed access. Iterable with
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `buffer` | `buffer of count` | Dimensions and size follow N5, then the C int range. Create zero-filled buffer of given size (or `buffer of [rows, cols]` for a shaped one). |
+| `buffer` | `buffer of count` | Create a zero-filled buffer of the given size, or use `buffer of [rows, cols]` for a shaped buffer. The count and dimensions must be exact int64 values under N5. A negative count or dimension raises `value`. A requested total above 10,000,000 elements raises `limit` before allocation. For a zero-element shape, a dimension above the C `int` maximum raises `value` because the buffer stores each dimension as a C `int`. |
 | `buf_get` | `buf_get of [buf, index]` | The index follows N5; the returned element is float. Non-finite cells raise `value` in every `EIGS_STRICT` state (N13). Out-of-range raises `index_range` (#502 — folding to 0 was indistinguishable from a real stored 0), matching the `buf[i]` operator. |
 | `buf_get_bits` | `buf_get_bits of [buf, index]` | Return a cell's raw IEEE bits as signed int64, preserving every NaN payload. Index validation mirrors `buf_get`: N5, then `index_range` for negative/out-of-range indices. Wrong types or missing arguments raise `type_mismatch` in every `EIGS_STRICT` state (N12, R24-1). |
 | `buf_set` | `buf_set of [buf, index, value]` | The index follows N5; stored values convert to float (Q2). Write element and return `null`. |
@@ -709,7 +709,7 @@ Buffer arithmetic stops at its first raised kernel result and releases its parti
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `zeros` | `zeros of n` or `zeros of [rows, cols]` | `zeros of n` returns a **buffer** of `n` zeros (`type of` is `buffer`, `print of` shows `<buffer:n>`); `zeros of [rows, cols]` returns the nested-list 2-D tensor. Breaking change in #1093 — `zeros of n` used to return a list; write `[0 for i in range of n]` if you need that. Both spellings cap at 10,000,000 elements and charge the sandbox budget |
+| `zeros` | `zeros of n` or `zeros of [rows, cols]` | `zeros of n` returns a **buffer** of `n` zeros (`type of` is `buffer`, `print of` shows `<buffer:n>`); `zeros of [rows, cols]` returns the nested-list 2-D tensor. Breaking change in #1093 — `zeros of n` used to return a list; write `[0 for i in range of n]` if you need that. Counts and dimensions accept exact integers, including integral floats (N5). A negative count or dimension raises `value`. A count, dimension or product above 10,000,000 raises `limit` before allocation, including when the other dimension is zero. Successful allocations charge the sandbox budget. |
 | `zeros_like` | `zeros_like of t` | Zero tensor matching `t`'s shape **and container**: a buffer gives a buffer (shape preserved), a list gives a list, a number gives `0.0`. |
 | `random_normal` | `random_normal of [rows, cols, scale]` | Gaussian random float tensor; dimensions follow N5 (integral floats accepted; fractions raise `value`). Dimension refusal precedes the trace-tape boundary |
 | `shape` | `shape of t` | Return dimensions as a list of exact integers |

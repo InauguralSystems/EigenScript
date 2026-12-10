@@ -83,8 +83,7 @@ fb is filler of [4, 9]
 check of ["fill indirect agrees", (fb[0] == fa[0]) and ((len of fb) == (len of fa))]
 fz is fill of [0, 1]
 check of ["fill zero count", (len of fz) == 0]
-fneg is fill of [0 - 3, 1]
-check of ["fill negative count clamps", (len of fneg) == 0]
+guard_kind of [(_) => filler of [-3, 1], "value", "indirect fill rejects a negative count"]
 
 # ----------------------------------------------------------------
 # buf_from_list / buf_get / buf_len

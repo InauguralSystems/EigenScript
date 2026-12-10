@@ -440,6 +440,11 @@ there), so the sentinel is all such a caller gets.
 owns the ref it passed in (release it after the call if it was freshly
 constructed).
 
+`eigs_value_new_buffer(count)` accepts 0 through 10,000,000 elements,
+inclusive. A negative count returns `NULL` with a pending `value` error, and
+a count above the cap returns `NULL` with a pending `limit` error. Inspect the
+error on the attached state with `eigs_last_error_kind()`.
+
 Buffers are the binary carrier across the host boundary: the script-side
 `buffer of n` value (a flat mutable array of nums), NUL-safe end to end —
 strings are C-terminated and cannot carry a 0x00 byte. A host moving raw

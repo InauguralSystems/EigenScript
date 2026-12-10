@@ -1537,8 +1537,7 @@ Value* builtin_tensor_zeros(Value *arg) {
     if (val_is_number(arg)) {
         int64_t n64 = eigs_int_arg(arg, "zeros");
         if (g_has_error) return make_null();
-        if (n64 < 0) n64 = 0;
-        if (n64 > EIGS_TENSOR_MAX_ELEMENTS) n64 = EIGS_TENSOR_MAX_ELEMENTS;  /* #292: cap like fill/buffer (was uncapped → x_oom/abort) */
+        if (!eigs_tensor_count_valid(n64, "zeros")) return make_null();
         Value *out = make_shaped_buffer(0, (int)n64);
         return out ? out : make_null();
     }
@@ -1549,13 +1548,15 @@ Value* builtin_tensor_zeros(Value *arg) {
         int64_t rows64 = eigs_list_int(arg, 0, "zeros");
         int64_t cols64 = eigs_list_int(arg, 1, "zeros");
         if (g_has_error) return make_null();
-        if (rows64 < 0) rows64 = 0;
-        if (cols64 < 0) cols64 = 0;
-        /* #292: bound each dim before multiplying (no int64 overflow), then the
-         * product — a clean make_null (sandbox: {ok:0}) instead of x_oom/abort. */
-        if (rows64 > EIGS_TENSOR_MAX_ELEMENTS || cols64 > EIGS_TENSOR_MAX_ELEMENTS) return make_null();
-        int64_t total = rows64 * cols64;
-        if (total > EIGS_TENSOR_MAX_ELEMENTS) return make_null();
+        int total = builtin_matrix_count(rows64, cols64, "zeros");
+        if (total < 0) return make_null();
+        /* An empty dimension makes the product zero. Keep the independent
+         * dimension bound for the nested-list representation in that case. */
+        if (rows64 > EIGS_TENSOR_MAX_ELEMENTS || cols64 > EIGS_TENSOR_MAX_ELEMENTS) {
+            rt_error(EK_LIMIT, 0, "zeros: dimension %lld is over the %d-element cap",
+                     (long long)(rows64 > cols64 ? rows64 : cols64), EIGS_TENSOR_MAX_ELEMENTS);
+            return make_null();
+        }
         if (!sandbox_charge((size_t)total * TENSOR_LIST_ELEM_BYTES)) return make_null();
         int rows = (int)rows64, cols = (int)cols64;
         Value *outer = make_list(rows);

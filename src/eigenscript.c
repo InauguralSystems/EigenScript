@@ -2613,6 +2613,20 @@ int eigs_int_arg_range(const Value *v, int64_t lo, int64_t hi,
     return 1;
 }
 
+/* The embed constructor can be called on a thread with no attached state.
+ * Reject an invalid size there too; only an attached state can hold an error. */
+int eigs_tensor_count_valid(int64_t count, const char *who) {
+    if (count >= 0 && count <= EIGS_TENSOR_MAX_ELEMENTS) return 1;
+    if (eigs_current) {
+        if (count < 0)
+            rt_error(EK_VALUE, 0, "%s: negative size %lld", who, (long long)count);
+        else
+            rt_error(EK_LIMIT, 0, "%s: requested %lld elements, over the %d-element cap",
+                     who, (long long)count, EIGS_TENSOR_MAX_ELEMENTS);
+    }
+    return 0;
+}
+
 uint8_t eigs_byte_arg(const Value *v, const char *who) {
     int64_t i;
     return eigs_int_arg_range(v, 0, 255, &i, who) ? (uint8_t)i : 0;

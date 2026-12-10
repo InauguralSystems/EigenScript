@@ -522,8 +522,7 @@ void eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val) {
 /* ---- Buffers ------------------------------------------------------- */
 
 EigsValue *eigs_value_new_buffer(int count) {
-    if (count < 0) count = 0;
-    if (count > EIGS_TENSOR_MAX_ELEMENTS) count = EIGS_TENSOR_MAX_ELEMENTS;  /* same cap as `buffer of n` */
+    if (!eigs_tensor_count_valid(count, "eigs_value_new_buffer")) return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.count = count;            /* rows/cols stay 0: unshaped 1-D */

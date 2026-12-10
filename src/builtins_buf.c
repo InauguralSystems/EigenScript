@@ -28,26 +28,45 @@
 
 /* ---- Typed numeric buffers (flat double arrays) ---- */
 
+int builtin_matrix_count(int64_t rows, int64_t cols, const char *who) {
+    if (rows < 0 || cols < 0) {
+        rt_error(EK_VALUE, 0, "%s: negative dimension in shape [%lld, %lld]",
+                 who, (long long)rows, (long long)cols);
+        return -1;
+    }
+    int64_t total;
+    if (__builtin_mul_overflow(rows, cols, &total)) {
+        rt_error(EK_LIMIT, 0, "%s: requested %lld x %lld elements, over the %d-element cap",
+                 who, (long long)rows, (long long)cols, EIGS_TENSOR_MAX_ELEMENTS);
+        return -1;
+    }
+    return eigs_tensor_count_valid(total, who) ? (int)total : -1;
+}
+
 /* buffer of count — create a zero-filled numeric buffer */
 Value* builtin_buffer(Value *arg) {
     /* buffer of [rows, cols] -> shaped 2-D buffer (flat double[rows*cols]) */
     if (arg && arg->type == VAL_LIST && arg->data.list.count == 2 &&
         (list_elem_type(arg, 0) == VAL_FLOAT || list_elem_type(arg, 0) == VAL_INT) &&
         (list_elem_type(arg, 1) == VAL_FLOAT || list_elem_type(arg, 1) == VAL_INT)) {
-        int64_t r64, c64;
-        if (!eigs_list_int_range(arg, 0, INT_MIN, INT_MAX, &r64, "buffer") ||
-            !eigs_list_int_range(arg, 1, INT_MIN, INT_MAX, &c64, "buffer")) return make_null();
-        int r = (int)r64, c = (int)c64;
-        if (r < 0) r = 0;
-        if (c < 0) c = 0;
-        long total = (long)r * (long)c;
-        if (total > EIGS_TENSOR_MAX_ELEMENTS) { r = 0; c = 0; total = 0; }
+        int64_t r64 = eigs_list_int(arg, 0, "buffer");
+        if (g_has_error) return make_null();
+        int64_t c64 = eigs_list_int(arg, 1, "buffer");
+        if (g_has_error) return make_null();
+        int total = builtin_matrix_count(r64, c64, "buffer");
+        if (total < 0) return make_null();
+        /* A zero product can still leave a dimension too wide to store. */
+        if (r64 > INT_MAX || c64 > INT_MAX) {
+            rt_error(EK_VALUE, 0, "buffer: dimension %lld is outside [0, %d]",
+                     (long long)(r64 > c64 ? r64 : c64), INT_MAX);
+            return make_null();
+        }
         if (!sandbox_charge((size_t)total * sizeof(double))) return make_null();  /* #292 */
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
-        v->data.buffer.count = (int)total;
-        v->data.buffer.rows = r;
-        v->data.buffer.cols = c;
+        v->data.buffer.count = total;
+        v->data.buffer.rows = (int)r64;
+        v->data.buffer.cols = (int)c64;
         v->data.buffer.data = xcalloc(total > 0 ? (size_t)total : 1, sizeof(double));
         v->refcount = 1;
         return v;
@@ -57,12 +76,10 @@ Value* builtin_buffer(Value *arg) {
      * EMPTY buffer — a plausible object with nothing in it. */
     STRICT_REQUIRE(!arg || !val_is_number(arg), "buffer", "a size or [rows, cols]");
     if (arg && val_is_number(arg)) {
-        int64_t n;
-        if (!eigs_int_arg_range(arg, INT_MIN, INT_MAX, &n, "buffer")) return make_null();
+        int64_t n = eigs_int_arg(arg, "buffer");
+        if (g_has_error || !eigs_tensor_count_valid(n, "buffer")) return make_null();
         count = (int)n;
     }
-    if (count < 0) count = 0;
-    if (count > EIGS_TENSOR_MAX_ELEMENTS) count = EIGS_TENSOR_MAX_ELEMENTS;
     if (!sandbox_charge((size_t)count * sizeof(double))) return make_null();  /* #292 */
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;

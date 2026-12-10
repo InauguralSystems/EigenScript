@@ -1,0 +1,52 @@
+# #2764: constructors must either honor a requested size or report it.
+load_file of "lib/test.eigs"
+
+define expect_refusal(name, argument, constructor, kind, requested) as:
+    local seen_kind is "no error"
+    local message is ""
+    try:
+        constructor of argument
+    catch e:
+        seen_kind is e.kind
+        message is e.message
+    local label is f"{name} of {argument}"
+    assert_eq of [seen_kind, kind, label + " error kind"]
+    assert_true of [contains of [message, name], label + " names the constructor"]
+    if kind == "limit":
+        assert_true of [contains of [message, requested], label + " names the request"]
+        assert_true of [contains of [message, "10000000-element cap"], label + " names the limit"]
+
+expect_refusal of ["buffer", 10000001, buffer, "limit", "10000001"]
+expect_refusal of ["zeros", 10000001, zeros, "limit", "10000001"]
+expect_refusal of ["fill", [10000001, "x"], fill, "limit", "10000001"]
+expect_refusal of ["buffer", [5000, 5000], buffer, "limit", "25000000"]
+expect_refusal of ["zeros", [5000, 5000], zeros, "limit", "25000000"]
+# Test the element cap before narrowing a size to the buffer's C int fields.
+expect_refusal of ["buffer", 2147483648, buffer, "limit", "2147483648"]
+expect_refusal of ["fill", [2147483648, 1], fill, "limit", "2147483648"]
+expect_refusal of ["buffer", [1, 2147483648], buffer, "limit", "2147483648"]
+expect_refusal of ["buffer", -2147483649, buffer, "value", ""]
+expect_refusal of ["fill", [-2147483649, 1], fill, "value", ""]
+expect_refusal of ["buffer", [-2147483649, 1], buffer, "value", ""]
+# A zero product fits the element cap, but the shape must be representable.
+expect_refusal of ["buffer", [0, 2147483648], buffer, "value", ""]
+# A product that would wrap to zero in 32-bit arithmetic.
+expect_refusal of ["buffer", [65536, 65536], buffer, "limit", "4294967296"]
+expect_refusal of ["zeros", [65536, 65536], zeros, "limit", "4294967296"]
+# Shaped zeros allocates a list for each row even when every row is empty.
+expect_refusal of ["zeros", [10000001, 0], zeros, "limit", "10000001"]
+# A request larger than int64 must still report the supplied dimensions.
+expect_refusal of ["zeros", [9223372036854775807, 3], zeros, "limit", "9223372036854775807"]
+
+expect_refusal of ["buffer", -1, buffer, "value", ""]
+expect_refusal of ["zeros", -1, zeros, "value", ""]
+expect_refusal of ["fill", [-1, "x"], fill, "value", ""]
+expect_refusal of ["buffer", [-1, 0], buffer, "value", ""]
+expect_refusal of ["buffer", [0, -1], buffer, "value", ""]
+expect_refusal of ["zeros", [-1, 0], zeros, "value", ""]
+expect_refusal of ["zeros", [0, -1], zeros, "value", ""]
+assert_eq of [len of (buffer of 0), 0, "empty buffer is valid"]
+assert_eq of [len of (zeros of 0), 0, "empty zeros is valid"]
+assert_eq of [fill of [0, 1], [], "empty fill is valid"]
+assert_eq of [zeros of [2, 0], [[], []], "two zero-width rows are valid"]
+test_summary of null

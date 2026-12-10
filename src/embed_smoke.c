@@ -1423,8 +1423,22 @@ int main(void) {
     CHECK(eigs_value_buffer_get(r, 2) == 42.0, "script buffer element via embed");
     if (r) eigs_value_release(r);
 
-    /* Degenerate constructions stay safe. */
-    EigsValue *zb = eigs_value_new_buffer(-5);
+    EigsValue *invalid = eigs_value_new_buffer(-5);
+    CHECK(invalid == NULL && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "value") == 0 &&
+              strstr(eigs_last_error_message(), "eigs_value_new_buffer") != NULL,
+          "negative buffer size returns NULL and leaves value");
+    eigs_value_release(invalid);
+    eigs_clear_error();
+    invalid = eigs_value_new_buffer(10000001);
+    CHECK(invalid == NULL && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "limit") == 0 &&
+              strstr(eigs_last_error_message(), "10000001") != NULL &&
+              strstr(eigs_last_error_message(), "10000000") != NULL,
+          "over-cap buffer size returns NULL and leaves limit with count and cap");
+    eigs_value_release(invalid);
+    eigs_clear_error();
+    EigsValue *zb = eigs_value_new_buffer(0);
     CHECK(eigs_value_buffer_len(zb) == 0 && !eigs_has_error(),
           "real empty buffer has length 0 without an error");
     CHECK(eigs_value_buffer_get(zb, 0) == 0.0 && eigs_has_error() &&

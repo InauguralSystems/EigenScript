@@ -145,6 +145,8 @@ int file_io_replay(const char *fn, Value **out);
 /* builtins_buf.c (#744) — numeric buffers, the vectorized buf_* kernels,
  * the PCM16LE codecs and the DEFLATE codecs. Registered by builtins.c's
  * register_builtins, which is why the prototypes belong here. */
+/* Return the checked element count, or -1 after raising. */
+int builtin_matrix_count(int64_t rows, int64_t cols, const char *who);
 Value* builtin_buffer(Value *arg);
 Value* builtin_reshape(Value *arg);
 Value* builtin_buf_len(Value *arg);

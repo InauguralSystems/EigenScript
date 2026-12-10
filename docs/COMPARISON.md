@@ -533,6 +533,9 @@ flat-backed matrix. `matmul`, `softmax`, `sum`, `mean`, `norm` and `gather`
 accept either; `matmul`, `softmax`, and `gather` on a shaped-buffer matrix,
 hand back a buffer when every tensor operand was one, and `sum`, `mean`,
 `norm`, and `gather of [vec, i]` on a 1-D tensor, return a number.
+`buffer`, `zeros` and `fill` require nonnegative counts and dimensions. A
+negative size raises `value`, and a request above 10,000,000 elements after
+integer conversion raises `limit`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 `matmul`, `matmul_at`, and `matmul_bt` round each multiplication to binary64

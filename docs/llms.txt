@@ -564,6 +564,9 @@ lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
   fast path for the JIT and the AOT. `str of` a buffer is `<buffer:n>`.
 - `zeros of [rows, cols]` still builds the nested LIST tensor; `buffer of
   [r, c]` / `reshape of [buf, r, c]` build the flat-backed matrix.
+- `buffer`, `zeros` and `fill` raise `value` for negative counts or dimensions.
+  After integer conversion, a request for more than 10,000,000 elements raises
+  `limit` before allocation, including for a rows-by-columns shape.
 - These tensor builtins (`add`/`subtract`/`multiply`/`divide`/`pow`,
   `sqrt`/`exp`/`expm1`/`log`/`log1p`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
   `zeros_like`) take either container and, given a tensor, return a buffer iff

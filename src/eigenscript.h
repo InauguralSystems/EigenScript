@@ -1892,6 +1892,7 @@ void free_value(Value *v);
  * writes before calling free_value. */
 /* Tensor construction and its binary readers share one element ceiling. */
 #define EIGS_TENSOR_MAX_ELEMENTS 10000000
+int eigs_tensor_count_valid(int64_t count, const char *who);
 
 /* Sticky arithmetic status is independent of the IEEE result. R2.2 never
  * substitutes a value: NaN stays NaN and infinities stay infinities. */

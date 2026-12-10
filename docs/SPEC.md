@@ -2731,6 +2731,15 @@ print of s
 5.5
 ```
 
+For `buffer`, `zeros` and `fill`, counts and dimensions must be exact integers
+under N5. Integral floats are accepted. A negative count or dimension raises
+`value`. After conversion, a request for more than 10,000,000 elements raises
+`limit` before allocation. For a matrix the element count is rows times
+columns. The runtime checks this cap before narrowing a size to a C `int`.
+For a zero-element `buffer`, a dimension above the C `int` maximum raises
+`value`. For `zeros` each dimension must be at most 10,000,000, even when the
+other is zero. These checks apply in every `EIGS_STRICT` state.
+
 ### `zeros of n` is a buffer
 
 `zeros of n` is the same flat container under the name numeric code reaches
