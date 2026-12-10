@@ -2227,6 +2227,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `grid(id, x, y, cols, rows, cell_w, cell_h, on_cell)` | Allocates finite zero cells and defaults to widget-owned toggling. |
 | `_flatten_tree(nodes, depth, out)` | Internal: Appends depth-tagged visible nodes, descending only expanded branches. |
 | `_render_table(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; header and cell text in a column whose ink runs past the right border (`_text_edge_room`) ends in an ellipsis or is not drawn, and a sort mark whose ink would cross the border is not drawn (#1714). |
+| `_tree_arrow_column(scale)` | Internal: Reserves room for either expansion glyph and a gap before the node label. |
 | `_render_tree(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
 | `_render_item_list(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment. |
 | `_grid_gutter(widget)` | Internal: Returns zero without labels, otherwise configured gutter width. |

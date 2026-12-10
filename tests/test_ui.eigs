@@ -4113,7 +4113,7 @@ coverage_flat is []
 assert_true of [(_flatten_tree of [coverage_tree.nodes, 0, coverage_flat]) == null and (len of coverage_flat) == 2 and coverage_flat[1].depth == 1, "flatten includes expanded child with depth"]
 _gfx_rec is 1
 assert_ui_render of [_render_table, coverage_table, "rect", [10, 20, 100, 24, _theme.tab_bg[0], _theme.tab_bg[1], _theme.tab_bg[2]], "table actual primitive"]
-assert_ui_render of [_render_tree, coverage_tree, "text", [18, 24, "R", _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale], "tree actual primitive"]
+assert_ui_render of [_render_tree, coverage_tree, "text", [28, 24, "R", _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale], "tree actual primitive"]
 assert_ui_render of [_render_item_list, coverage_item_list, "text", [18, 24, "A", _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], _theme.font_scale], "item_list actual primitive"]
 assert_ui_render of [_render_grid, coverage_grid, "rrect", [11, 21, 18, 20, 2, 40, 40, 55], "grid actual primitive"]
 assert_ui_render of [_render_hex_view, coverage_hex_view, "text", [50, 22, "41", (theme_color of ["hex_text", _theme.text_color])[0], (theme_color of ["hex_text", _theme.text_color])[1], (theme_color of ["hex_text", _theme.text_color])[2], 1], "hex_view actual primitive"]
@@ -5243,6 +5243,25 @@ define _texts_1714(fn, widget) as:
         if _gfx_log[i][0] == "text":
             append of [out, _gfx_log[i][1]]
     return out
+
+# With a 12px glyph at scale 2, each branch reserves a 14px arrow column.
+assert_eq of [_tree_arrow_column of 2, 14, "#2697 the arrow column leaves a gap before the label"]
+root2697 is {"id": "root", "text": "R", "expanded": true, "children": [{"id": "child", "text": "C", "expanded": true, "children": [{"id": "deep", "text": "D", "children": [{"id": "leaf", "text": "L"}]}]}]}
+tree2697 is tree of ["t2697", 10, 20, 100, 90, [root2697], null]
+tree2697._ax is 10
+tree2697._ay is 20
+define _tree_text_positions_2697(widget) as:
+    return [[p[0], p[1], p[2]] for p in (_texts_1714 of [_render_tree, widget])]
+assert_eq of [_tree_text_positions_2697 of tree2697, [[14, 24, "v"], [28, 24, "R"], [30, 46, "v"], [44, 46, "C"], [46, 68, ">"], [60, 68, "D"]], "#2697 open and closed arrows and their labels align at each depth"]
+tree2697.w is 43
+assert_eq of [_tree_text_positions_2697 of tree2697, [[14, 24, "v"], [28, 24, "R"], [30, 46, "v"]], "#2697 the right edge leaves no room for the child label or the deep arrow and label"]
+tree2697.scroll_y is 8
+assert_eq of [_tree_text_positions_2697 of tree2697, [[28, 16, "R"], [30, 38, "v"]], "#2697 scrolling crops the top row and suppresses its partial arrow"]
+tree2697.scroll_y is 0
+_mousedown_tree of [tree2697, tree2697, 23, 28, {"type": "mousedown"}]
+assert_true of [not root2697.expanded and tree2697.selected_id == null, "#2697 a press inside the relocated arrow collapses the node"]
+_mousedown_tree of [tree2697, tree2697, 28, 28, {"type": "mousedown"}]
+assert_true of [not root2697.expanded and tree2697.selected_id == "root", "#2697 a press at the start of the label selects the node"]
 
 # The thumb fn draws for widget at (10, 20): the last rrect in the theme's
 # thumb colour, as [x, y, w, h].

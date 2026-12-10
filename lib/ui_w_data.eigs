@@ -188,17 +188,25 @@ define _render_table(widget, ax, ay) as:
         sb_y is body_y + floor of (widget.scroll_y * (body_h - sb_h) / (total_h - body_h))
         gfx_rrect of [ax + widget.w - 6, sb_y, 4, sb_h, 2, 80, 80, 100]
 
+# Reserve the same space for the open and closed arrow so expanding a
+# node keeps its label and the start of its selection area in place.
+define _tree_arrow_column(scale) as:
+    return (max of [(text_width of ["v", scale]), (text_width of [">", scale])]) + 2
+
 define _render_tree(widget, ax, ay) as:
     # Background
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius_sm, _theme.panel_bg, _theme.panel_border]
     ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
     flat is []
     _flatten_tree of [widget.nodes, 0, flat]
+    local arrow_column is _tree_arrow_column of _theme.font_scale
+    local arrow_h is text_height of _theme.font_scale
     for fi in range of (len of flat):
         fe is flat[fi]
         iy is ay - widget.scroll_y + fi * widget.item_h
         if iy + widget.item_h > ay and iy < ay + widget.h:
-            indent is 16 * fe.depth + 8
+            local arrow_left is 4 + 16 * fe.depth
+            local indent is arrow_left + arrow_column
             # Selection highlight
             if fe.node.id != null and fe.node.id == widget.selected_id:
                 gfx_rrect of [ax + 2, iy + 1, widget.w - 4, widget.item_h - 2, 2, _theme.accent[0], _theme.accent[1], _theme.accent[2]]
@@ -210,10 +218,12 @@ define _render_tree(widget, ax, ay) as:
                 ntc is _theme.text_color
             # Expand arrow
             if fe.has_children:
+                local arrow is ">"
                 if fe.expanded:
-                    gfx_text of [ax + indent - 12, iy + 4, "v", _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], _theme.font_scale]
-                else:
-                    gfx_text of [ax + indent - 12, iy + 4, ">", _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], _theme.font_scale]
+                    arrow is "v"
+                local arrow_w is text_width of [arrow, _theme.font_scale]
+                if arrow_left + arrow_w <= widget.w - 1 and iy + 4 >= ay + 1 and iy + 4 + arrow_h <= ay + widget.h - 1:
+                    gfx_text of [ax + arrow_left, iy + 4, arrow, _theme.text_dim[0], _theme.text_dim[1], _theme.text_dim[2], _theme.font_scale]
             # Node text
             _draw_text_clipped of [ax + indent, iy + 4, widget.w - indent - 8, fe.node.text, ntc, _theme.font_scale]
     ui_clip_pop of null
@@ -393,7 +403,7 @@ define _mousedown_tree(hit, root, mx, my, ev) as:
     if fi >= 0 and fi < (len of flat):
         fe is flat[fi]
         abs_x is hit._ax
-        indent is 16 * fe.depth + 8
+        local indent is 4 + 16 * fe.depth + (_tree_arrow_column of _theme.font_scale)
         rel_x is mx - abs_x
         if fe.has_children and rel_x < indent:
             # Toggle expand
