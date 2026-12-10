@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from http_readiness import pick_port
-from test_http_fetch import clean, lint_program, program, run_calls, expect_error, Peer, Plan, response, expect_answer, answer_reference
+from test_http_fetch import clean, lint_program, run_calls, Peer, Plan, response, expect_answer, answer_reference
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ('EIGS_HTTP_MAX_BODY', 'EIGS_HTTP_MAX_BODY_TOTAL', 'EIGS_HTTP_MAX_HEAD',
