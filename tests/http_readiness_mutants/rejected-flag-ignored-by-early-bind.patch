@@ -1,10 +1,10 @@
 diff --git a/src/ext_http.c b/src/ext_http.c
 --- a/src/ext_http.c
 +++ b/src/ext_http.c
-@@ -545,7 +545,7 @@
-         rt_error(EK_TYPE, 0, "http_early_bind: port must be a number or null");
-         return make_null();
-     }
+@@ -1016,7 +1016,7 @@
+     if (arg && arg->type != VAL_NULL
+         && !eigs_int_arg_range(arg, 0, 65535, &port_value, "http_early_bind")) return make_null();
+     int port = (int)port_value;
 -    if (g_server.early_bind_fd >= 0 || g_server.serving || g_server.response_header_rejected) {
 +    if (g_server.early_bind_fd >= 0 || g_server.serving) {
          rt_error(EK_VALUE, 0, "http_early_bind: server already bound/serving or http_response_header rejected");

@@ -57,4 +57,5 @@
   PASS: HS35 every callable route slot raises; every valid body still registers
   PASS: HS35 no callable slot registers silently
   SKIP: HS35 uncaught callable body startup (timeout not available)
-HTTP_SERVER: 54 passed, 0 failed
+  PASS: HS36 PORT overrides reject malformed values before binding
+HTTP_SERVER: 55 passed, 0 failed

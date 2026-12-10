@@ -1373,7 +1373,11 @@ BODY_ENV_VALUES=('1000','1','2147483647','0000001000','','0','2147483648','00000
 
 def body_environment(binary,folder,version,setting):
     print('BODY_ENV value='+repr(setting),flush=True)
-    parsed=int(setting) if setting in ('1000','1','2147483647','0000001000') else DEFAULT_BODY_LIMIT
+    if setting not in ('1000','1','2147483647','0000001000',''):
+        value=run_calls(binary,folder,[{'url':'http://127.0.0.1:1/'}],{'EIGS_HTTP_FETCH_MAX_BODY':setting})[0]
+        expect_error(value,'value','EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647')
+        return
+    parsed=int(setting) if setting else DEFAULT_BODY_LIMIT
     for n in (1001,16777217):
         wire=response(b'x'*n)
         with Peer([Plan(wire,piece=16384)]) as peer:

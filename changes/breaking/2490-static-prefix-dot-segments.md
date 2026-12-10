@@ -1,0 +1,1 @@
+- `http_static` now rejects empty path segments and complete dot segments, including case-insensitive percent-spelled dots, after dropping trailing slashes. Refusals raise `value` naming the prefix and segment and register nothing. Other dotted names and request matching are unchanged.

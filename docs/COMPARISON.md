@@ -335,7 +335,15 @@ in `tests/test_db.eigs` run on the server-db profile with PostgreSQL.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
-`http_early_bind` and `http_serve` require an exact integer port in 0..65535; integral floats convert and port zero requests an ephemeral port. Fractional or out-of-range ports raise `value` before binding. `shared_delete` and `shared_size` return integer counts.
+`http_early_bind` and `http_serve` require an exact integer port in 0..65535;
+integral floats convert and port zero requests an ephemeral port. Fractional or
+out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed
+`PORT` override raise `value` before binding. A nonempty `PORT` must be one to
+five ASCII decimal digits from 1 to 65535; unset or empty keeps the script's
+port. Numeric HTTP limits require one to ten ASCII decimal digits from 1 to
+2147483647, with zero also accepted for `EIGS_HTTP_MAX_CONN_PER_IP` and
+`EIGS_HTTP_HEADER_MIN_RATE`; unset or empty uses each limit's default.
+`shared_delete` and `shared_size` return integer counts.
 
 N6 prints each float with Python's shortest round-trip spelling: integral
 floats retain `.0`, negative zero is `-0.0`, and scientific notation starts
@@ -1072,9 +1080,11 @@ threads, including before serving starts and for joined or detached workers
 spawned from code routes. Individual operations are atomic, like operations
 on a mutex-protected map; a sequence of calls is not a transaction. A listening
 server is not required. Spawn inherits only the store: valid server configuration
-calls raise catchable `value` errors in spawned OS threads. Over-cap writes
-raise `value`; incrementing a non-numeric stored value raises `type_mismatch`.
-Both refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+calls raise catchable `value` errors in spawned OS threads. `shared_set` and
+`shared_incr` raise `value` for over-cap writes or a malformed
+`EIGS_HTTP_SHARED_MAX_BYTES`; every `shared_*` call raises while that variable
+breaks the numeric HTTP limit rule. Incrementing a non-numeric stored value
+raises `type_mismatch`. These refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 `http_fetch of request` takes a request dict and returns the final status,
 headers and complete body, like fetch, Python requests and Go net/http.
@@ -1098,6 +1108,11 @@ route. Called functions, cooperative tasks and route auth source on the
 answering thread share its request.
 See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
+Before routes, auth or static files, the HTTP server answers `400` to missing
+HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
+bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](BUILTINS.md#optional-http-extension).
+
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
 to set its own status, headers and cookies; its final value is still the body.
 Settings merge within this request, failed calls change nothing, and an
@@ -1119,7 +1134,16 @@ limits and reserved names (#1128, #1129).
 `http_static` adds folders at absolute path-segment prefixes, normalizing
 trailing slashes. The longest matching segment prefix serves the request;
 invalid or duplicate prefixes raise `value`, and exceeding the registration
-limit raises `limit`. See [HTTP builtins](BUILTINS.md#optional-http-extension).
+limit raises `limit`. Invalid prefixes include an empty segment (`//`) or
+a complete dot segment (`.`, `..`, or their case-insensitive `%2e` spellings),
+checked after trailing slashes are dropped. Segments split only at `/`;
+other dotted names remain legal, and a refusal registers nothing. See [HTTP builtins](BUILTINS.md#optional-http-extension).
+`http_route` and `http_route_authed` require a nonempty path beginning with
+`/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
+segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
+`%2e` spellings) raises `value` at registration, naming the path and reason,
+and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
+remain different routes. Request paths are still matched as received.
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`
 route, and an uncaught error in a `code` route's source answers 500 with a

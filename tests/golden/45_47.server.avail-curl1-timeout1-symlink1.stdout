@@ -67,4 +67,5 @@
   PASS: HS35 every callable route slot raises; every valid body still registers
   PASS: HS35 no callable slot registers silently
   PASS: HS35 an uncaught callable body aborts before http_serve (rc=1)
-HTTP_SERVER: 67 passed, 0 failed
+  PASS: HS36 PORT overrides reject malformed values before binding
+HTTP_SERVER: 68 passed, 0 failed

@@ -63,16 +63,35 @@ route and threads spawned by a route. Called functions, cooperative tasks
 and route auth source on the answering thread share its request.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
+Before routes, auth or static files, the HTTP server answers `400` to missing
+HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
+bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](docs/BUILTINS.md#optional-http-extension).
+
 Spawned threads inherit their parent's HTTP shared store, before serving
 starts as well as from code routes. Joined and detached workers use the same
 store, with atomic individual `shared_*` operations. A listening server is
 not required. Spawn inherits only the store; valid server configuration calls raise
-catchable `value` errors there. Over-cap writes raise `value`, and incrementing
-a non-numeric stored value raises `type_mismatch`, leaving the store unchanged. See
+catchable `value` errors there. `shared_set` and `shared_incr` raise `value`
+for over-cap writes or a malformed `EIGS_HTTP_SHARED_MAX_BYTES`; every
+`shared_*` call raises while that variable breaks the numeric HTTP limit rule.
+Incrementing a non-numeric stored value raises `type_mismatch`. These refusals
+leave the store unchanged. See
 [the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching
-path-segment prefix serves each request. PostgreSQL connections accept libpq
+path-segment prefix serves each request. Static prefixes drop trailing
+slashes, then refuse an empty segment (`//`) or a complete dot segment
+(`.`, `..`, or their case-insensitive `%2e` spellings), raising `value`
+and registering nothing. Segments split only at `/`; other dotted names
+remain legal.
+`http_route` and `http_route_authed` require a nonempty path beginning with
+`/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
+segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
+`%2e` spellings) raises `value` at registration, naming the path and reason,
+and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
+remain different routes. Request paths are still matched as received.
+PostgreSQL connections accept libpq
 URIs and keyword/value strings, preserving an explicit connection timeout.
 See [builtins](docs/BUILTINS.md) for registration limits and connection details.
 
@@ -696,7 +715,15 @@ in `tests/test_db.eigs` run on the server-db profile with PostgreSQL.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
-`http_early_bind` and `http_serve` require an exact integer port in 0..65535; integral floats convert and port zero requests an ephemeral port. Fractional or out-of-range ports raise `value` before binding. `shared_delete` and `shared_size` return integer counts.
+`http_early_bind` and `http_serve` require an exact integer port in 0..65535;
+integral floats convert and port zero requests an ephemeral port. Fractional or
+out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed
+`PORT` override raise `value` before binding. A nonempty `PORT` must be one to
+five ASCII decimal digits from 1 to 65535; unset or empty keeps the script's
+port. Numeric HTTP limits require one to ten ASCII decimal digits from 1 to
+2147483647, with zero also accepted for `EIGS_HTTP_MAX_CONN_PER_IP` and
+`EIGS_HTTP_HEADER_MIN_RATE`; unset or empty uses each limit's default.
+`shared_delete` and `shared_size` return integer counts.
 
 N6 prints each float with Python's shortest round-trip spelling: integral
 floats retain `.0`, negative zero is `-0.0`, and scientific notation starts

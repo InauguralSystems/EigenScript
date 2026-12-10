@@ -2070,7 +2070,7 @@ jobs:
           # ended with "Program is run with limited virtual address space,
           # which wouldn't work with ThreadSanitizer": its tool caps the
           # address space of its gfx probe (#2425).
-          EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45g 45h 45i 45j
+          EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n
         run: |
           set -o pipefail
           setarch -R bash tests/run_all_tests.sh 2>&1 | tee "$RUNNER_TEMP/tsan-http.log"

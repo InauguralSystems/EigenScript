@@ -1068,17 +1068,17 @@
     "category": "exact_rejection",
     "minimum": 2,
     "maximum": 2,
-    "reason": "List overload requires exactly port/path; numeric/null scalar form remains. R1.6f: reviewed exact list rejection after numeric-reader migration; tuple arity and scalar/optional forms are unchanged.",
+    "reason": "List overload requires exactly port/path; numeric/null scalar form remains. R1.6f: reviewed exact list rejection after numeric-reader migration. #2389/#2761: environment validation changes follow the unchanged argument-validation prefix; tuple arity, scalar/optional forms and the numeric-reader helper are unchanged.",
     "public_names": [
       "http_early_bind"
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "37b5019c4eeb06cfea3f791b4de2730eecc0a64190367e40a24285df4f1d73d6"
+      "1042f3877bdb491ddd524b7ef6f0bb170f582742a120ceb063c2ad89cd98a10e"
     ],
     "source_sha256": {
       "builtin_http_early_bind": [
-        "37b5019c4eeb06cfea3f791b4de2730eecc0a64190367e40a24285df4f1d73d6"
+        "1042f3877bdb491ddd524b7ef6f0bb170f582742a120ceb063c2ad89cd98a10e"
       ],
       "eigs_int_arg_range": [
         "6c64833ddf01abc9ae34c664470f2f9bdb3d6196a4c240aea29df622cfdeb288"

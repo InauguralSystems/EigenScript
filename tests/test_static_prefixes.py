@@ -148,6 +148,7 @@ with tempfile.TemporaryDirectory(prefix='static-prefixes-') as directory:
     FILES.mkdir()
     OTHER.mkdir()
     (FILES / 'a.txt').write_text('first')
+    (FILES / 'x').write_text('literal-path-control')
     (OTHER / 'a.txt').write_text('second')
     (FILES / 'img').mkdir()
     (FILES / 'img/a.txt').write_text('wrong-parent')
@@ -194,6 +195,46 @@ with tempfile.TemporaryDirectory(prefix='static-prefixes-') as directory:
         for prefix in ['/a%41b', '/a+b', '/a!b', '/a~b', '/caf\u00e9']:
             accepted(f'http_static of [{json.dumps(prefix, ensure_ascii=False)}, "{FILES}"]\n')
     row('SP2363-other-bytes-register', other_bytes_register)
+
+    # #2490: WHATWG dot segments include percent-spelled dots, but only
+    # complete one- or two-dot segments; all other dot-bearing names survive.
+    for prefix, segment in [('/..', '..'), ('/.', '.'), ('/a/../b', '..'),
+                            ('/a/./b', '.'), ('/a/b/..', '..'),
+                            ('/a/%2e%2e/b', '%2e%2e'), ('/a/.%2E/b', '.%2E')]:
+        row('SP2490-dot-' + prefix, lambda p=prefix, s=segment: refusal(
+            registration(p), 'value',
+            f"http_static: prefix '{p}' must not hold a '.' or '..' segment (found '{s}')"))
+    for prefix in ['/a//b', '//a']:
+        row('SP2490-empty-' + prefix, lambda p=prefix: refusal(registration(p), 'value',
+            f"http_static: prefix '{p}' must not hold an empty segment ('//')"))
+
+    def every_dot_spelling():
+        dots = ['.', '%2e', '%2E']
+        for segment in dots + [a + b for a in dots for b in dots]:
+            for prefix in ['/' + segment, '/a/' + segment + '/b', '/a/' + segment + '///']:
+                normalized = prefix.rstrip('/')
+                refusal(registration(prefix), 'value',
+                    f"http_static: prefix '{normalized}' must not hold a '.' or '..' segment (found '{segment}')")
+    row('SP2490-every-dot-spelling', every_dot_spelling)
+
+    for prefix in ['/ok', '/a.b', '/..a', '/a..', '/...', '/a/', '/%2e%2e%2e', '/a%2eb']:
+        row('SP2490-legal-' + prefix, lambda p=prefix: fetch(registration(p),
+            [(p.rstrip('/') + '/a.txt', (200, 'first'))]))
+
+    def refused_segment_is_atomic():
+        source = registration('/good') + 'try:\n' + \
+            '    ' + registration('/a//b').rstrip() + '\ncatch e:\n' + \
+            '    print of e.kind\n' + \
+            ''.join(registration('/fill' + str(i)) for i in range(15))
+        fetch(source, [('/good/a.txt', (200, 'first')),
+                       ('/fill14/a.txt', (200, 'first')),
+                       ('/a//b/a.txt', (404, '{"error": "not_found"}'))])
+    row('SP2490-refusal-is-atomic', refused_segment_is_atomic)
+    # http.client sends this literal path. Registration validation does not
+    # clean requests before matching; #2821 owns any later change to that rule.
+    row('SP2490-request-path-unchanged', lambda: fetch(registration('/b'),
+        [('/b/x', (200, 'literal-path-control')),
+         ('/a/../b/x', (404, '{"error": "not_found"}'))]))
 
     def refused_is_atomic():
         source = registration('/good') + 'try:\n' + \

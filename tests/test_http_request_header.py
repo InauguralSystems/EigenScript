@@ -41,7 +41,7 @@ def route(path, source, method='GET', authed=False):
 
 
 def request(lines=(), body=b'', path=b'/fields', method=b'GET', complete=True):
-    head = method + b' ' + path + b' HTTP/1.1\r\n'
+    head = method + b' ' + path + b' HTTP/1.1\r\nHost: localhost\r\n'
     head += b''.join(line + b'\r\n' for line in lines)
     if method == b'POST':
         head += b'Content-Length: ' + str(len(body)).encode() + b'\r\n'

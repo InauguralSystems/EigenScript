@@ -766,7 +766,15 @@ drain. UDP is not yet exposed.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
-`http_early_bind` and `http_serve` require an exact integer port in 0..65535; integral floats convert and port zero requests an ephemeral port. Fractional or out-of-range ports raise `value` before binding. `shared_delete` and `shared_size` return integer counts.
+`http_early_bind` and `http_serve` require an exact integer port in 0..65535;
+integral floats convert and port zero requests an ephemeral port. Fractional or
+out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed
+`PORT` override raise `value` before binding. A nonempty `PORT` must be one to
+five ASCII decimal digits from 1 to 65535; unset or empty keeps the script's
+port. Numeric HTTP limits require one to ten ASCII decimal digits from 1 to
+2147483647, with zero also accepted for `EIGS_HTTP_MAX_CONN_PER_IP` and
+`EIGS_HTTP_HEADER_MIN_RATE`; unset or empty uses each limit's default.
+`shared_delete` and `shared_size` return integer counts.
 
 ## Optional: HTTP Extension
 
@@ -796,6 +804,9 @@ the headers `http_response_header` registered, and the connection closed:
 | `400` | the parser reports an error: a malformed request line, method, target or version; a line with no colon, whitespace before a colon, a folded line, a lone CR or LF inside a line, a control byte, LF alone as a line end; two `Content-Length` lines, or one that is not a plain number; `Content-Length` with `Transfer-Encoding`; a `Transfer-Encoding` whose last coding is not `chunked`; a malformed chunked body |
 | `505` | the opening bytes of HTTP/2; a head the parser accepts whose version is not 1.0 or 1.1 |
 | `400` | a head the parser accepts whose protocol's name is not `HTTP` |
+| `400` | more than one `Host` field, names ignoring ASCII case: `too many Host headers` |
+| `400` | a `Host` value containing a byte outside ASCII letters, digits and `!$%&'()*+,-.:;=[]_~`, after trimming spaces and tabs at its ends: `malformed Host header` |
+| `400` | HTTP/1.1 with no `Host` field, except `CONNECT`: `missing required Host header` |
 | `501` | a head the parser accepts whose `Transfer-Encoding` lines, joined by commas, cut at the commas and trimmed, are not the one element `chunked` (`gzip, chunked`) |
 | `413` | an announced `Content-Length` over `EIGS_HTTP_MAX_BODY`, or chunk sizes announced so far adding up to more than it |
 | `400` | the client stops sending before the request is complete |
@@ -805,14 +816,37 @@ When more than one applies, the one whose byte comes first; a refusal is sent
 when its byte has been read, without waiting for the rest of the request. A
 connection on which nothing is sent gets no answer.
 
+The three `Host` refusals have the reason above as their `text/plain` body.
+They follow Go's `net/http`: an empty `Host:` and an HTTP/1.0 request with no
+`Host` are accepted. A host value is checked by bytes, not structure, so
+`h:99999x` is accepted too. The checks run at the end of the head before any
+body is awaited; `Host` fields in trailers do not count as head fields.
+
 **The head's limit** is 65,536 bytes by default; `EIGS_HTTP_MAX_HEAD` sets
-another (one to nine decimal digits, not zero; any other value leaves the
-default). One count per request is held against it: every byte of the head from
-the first byte the client sent through the empty line (CR and LF before the
+another using the numeric HTTP limit rule below: one to ten ASCII decimal
+digits from 1 to 2147483647, unset or empty for the default, and `value` for
+any other value. One count per request is held against it: every byte of the
+head from the first byte the client sent through the empty line (CR and LF before the
 request line included), and of a chunked body the chunk extensions whole, the
 trailer fields with their line ends, and the hex digits of a size line past its
 sixteenth. A body announced with `Content-Length` adds nothing to it. A count of
 exactly the limit is served.
+
+**Numeric HTTP limit rule.** `EIGS_HTTP_MAX_BODY`,
+`EIGS_HTTP_MAX_BODY_TOTAL`, `EIGS_HTTP_MAX_HEAD`, `EIGS_HTTP_MAX_CONN_PER_IP`,
+`EIGS_HTTP_HEADER_TIMEOUT`, `EIGS_HTTP_HEADER_MIN_RATE`,
+`EIGS_HTTP_SHARED_MAX_BYTES` and `EIGS_HTTP_FETCH_MAX_BODY` use one rule:
+unset or empty uses the default; otherwise the entire value must be one to
+ten ASCII decimal digits from 1 to 2147483647. `EIGS_HTTP_MAX_CONN_PER_IP`
+and `EIGS_HTTP_HEADER_MIN_RATE` also accept zero to disable their limits.
+Signs, whitespace, fractions, exponents, hexadecimal prefixes, units,
+overlong text and out-of-range numbers raise `value`, naming the variable and
+the rule. `http_early_bind` and `http_serve` check the server limits and shared
+store limit before binding a port. Each `shared_*` call also checks
+`EIGS_HTTP_SHARED_MAX_BYTES`; each `http_fetch` and `http_post` call checks
+`EIGS_HTTP_FETCH_MAX_BODY` after its replay seam, recording an invalid value
+as that call's error. Replay raises the recorded error without reading the
+live environment.
 
 **Request limits (DoS bounds).** Each request body is capped by
 `EIGS_HTTP_MAX_BODY` (default 16 MiB; an over-cap body gets `413`, an over-limit
@@ -852,10 +886,10 @@ axis. Three controls bound it:
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `http_route` | `http_route of [method, path, body]` or `[method, path, "code", source]` | Register a route. `body` is a literal response body, **not** a callback — passing a function raises (#877); use the `code` form for per-request logic. Register before `http_serve`: once serving it raises, including from a `code` route (#1140). The documented operation can report `value`. |
-| `http_route_authed` | `http_route_authed of [method, path, body]` or `[method, path, "code", source]` | Register authenticated route; auth source published via `shared_set of ["require_auth", "<source>"]`. Register before `http_serve`: once serving it raises, including from a `code` route (#1140). The documented operation can report `value`. |
-| `http_static` | `http_static of [prefix, directory]` | Add a static folder, realpath-confined to `directory`. A prefix begins with `/` and names one or more path segments; trailing slashes are dropped. It may not contain `?`, `#`, a byte at or below 0x20, or 0x7F; these and empty, root-only or relative prefixes raise `value`. The prefix is compared with the request path as it arrived, without percent-decoding. At most 16 prefixes; a duplicate after normalization raises `value`, the 17th raises `limit`. The longest prefix matching at a segment boundary serves the path, with no fallback on a missing file. Register before `http_serve`: once serving it raises, including from a `code` route (#1140) |
-| `http_early_bind` | `http_early_bind of port`, `http_early_bind of null`, or `http_early_bind of [port, "/livez"]` | Bind/listen before initialization. `null` defaults to 5000; a positive `PORT` environment override still wins. During init every request receives **503 Service Unavailable** with `Retry-After: 1`; never a fake 200 for arbitrary paths. Only an explicitly supplied liveness path answers GET/HEAD with 200, `text/plain`, body `OK` (HEAD has no body), by exact request-target match, including any query string. The path must start with `/` and contain no whitespace, CR, LF or NUL; invalid paths raise. The two scalar spellings configure no liveness path. Init-window capacity is the same number as the serving connection cap (`HTTP_MAX_CONCURRENT_CONNS`, 256): an idle or slow client cannot delay any other in-flight answer, a newcomer past that cap is accepted and answered a bodyless 503 (Content-Length 0, identical on the wire for every method including HEAD) immediately, and a client that never sends a complete request line is answered 503 at a 1 s per-client deadline. Init-window replies (liveness 200, init 503, capacity shed, handoff/teardown drain) are best-effort to a peer that is not reading: the responder never waits on a client. Once `http_serve` takes over, normal routing applies even to that path (404 unless registered) |
+| `http_route` | `http_route of [method, path, body]` or `[method, path, "code", source]` | Register a route. Paths must be nonempty and begin with `/`, without `?`, `#`, a byte at or below 0x20, or 0x7F. Empty segments (`//`) and complete dot segments (`.`, `..`, or their case-insensitive `%2e` spellings) raise `value`, naming the path and reason; a refused call registers nothing. Segments split only at `/`. `/` and one trailing slash stay legal: `/a` and `/a/` are distinct routes. `body` is a literal response body, **not** a callback — passing a function raises (#877); use the `code` form for per-request logic. Register before `http_serve`: once serving it raises, including from a `code` route (#1140). The documented operation can report `value`. |
+| `http_route_authed` | `http_route_authed of [method, path, body]` or `[method, path, "code", source]` | Register authenticated route. Paths must be nonempty and begin with `/`, without `?`, `#`, a byte at or below 0x20, or 0x7F. Empty segments (`//`) and complete dot segments (`.`, `..`, or their case-insensitive `%2e` spellings) raise `value`, naming the path and reason; a refused call registers nothing. Segments split only at `/`. `/` and one trailing slash stay legal: `/a` and `/a/` are distinct routes. Auth source published via `shared_set of ["require_auth", "<source>"]`. Register before `http_serve`: once serving it raises, including from a `code` route (#1140). The documented operation can report `value`. |
+| `http_static` | `http_static of [prefix, directory]` | Add a static folder, realpath-confined to `directory`. A prefix begins with `/` and names one or more path segments; trailing slashes are dropped. It may not contain `?`, `#`, a byte at or below 0x20, or 0x7F; these and empty, root-only or relative prefixes raise `value`. After trailing slashes are dropped, empty segments (`//`) and complete dot segments (`.`, `..`, or their case-insensitive `%2e` spellings) also raise `value`, naming the prefix and segment; a refused call registers nothing. Segments split only at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal. The prefix is compared with the request path as it arrived, without percent-decoding. At most 16 prefixes; a duplicate after normalization raises `value`, the 17th raises `limit`. The longest prefix matching at a segment boundary serves the path, with no fallback on a missing file. Register before `http_serve`: once serving it raises, including from a `code` route (#1140) |
+| `http_early_bind` | `http_early_bind of port`, `http_early_bind of null`, or `http_early_bind of [port, "/livez"]` | Bind/listen before initialization. `null` defaults to 5000. A nonempty `PORT` environment override wins only when its entire value is one to five ASCII decimal digits from 1 to 65535; unset or empty keeps the script's port, and any other value raises `value` naming `PORT` before binding. During init every request receives **503 Service Unavailable** with `Retry-After: 1`; never a fake 200 for arbitrary paths. Only an explicitly supplied liveness path answers GET/HEAD with 200, `text/plain`, body `OK` (HEAD has no body), by exact request-target match, including any query string. The path must start with `/` and contain no whitespace, CR, LF or NUL; invalid paths raise. The two scalar spellings configure no liveness path. Init-window capacity is the same number as the serving connection cap (`HTTP_MAX_CONCURRENT_CONNS`, 256): an idle or slow client cannot delay any other in-flight answer, a newcomer past that cap is accepted and answered a bodyless 503 (Content-Length 0, identical on the wire for every method including HEAD) immediately, and a client that never sends a complete request line is answered 503 at a 1 s per-client deadline. Init-window replies (liveness 200, init 503, capacity shed, handoff/teardown drain) are best-effort to a peer that is not reading: the responder never waits on a client. Once `http_serve` takes over, normal routing applies even to that path (404 unless registered) |
 | `http_response_header` | `http_response_header of [name, value]` | Register before `http_serve`, including before or after `http_early_bind`; returns `"response header registered"`. Both arguments must be strings. Name: RFC 7230 token, **1–64 bytes**. Value: **0–1024 bytes**, visible ASCII, space or tab only; **no CR/LF/NUL**. Runtime-owned and runtime-emitted names (`Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `Cache-Control`, `Retry-After`, `Allow`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`) are refused case-insensitively. An existing name is **replaced case-insensitively**, including at capacity; at most **16** distinct headers. Every violation raises a loud error naming the builtin and rule; a rejected registration prevents `http_serve` from starting even if caught. Registered headers accompany **every** response: routes (string/file/code/authed), static files, HEAD, OPTIONS, errors, load shedding, init 503s and optional liveness 200s. Registration leaves Content-Type, Content-Length, status and body bytes unchanged. A code route may replace a registered header's value for its own response with `http_respond`; the registered spelling and position stay fixed. Registration is deterministic configuration and adds no tape records |
 | `http_respond` | `http_respond of response` | Set this request's optional status, headers and cookies; returns `null`. The body stays the code route's final value. See [Per-worker code routes](#per-worker-code-routes) for validation, merging and response order (#2351) |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
@@ -949,6 +983,7 @@ begin `http_fetch: ` and name the broken rule. All other messages are exact:
 | Wrong argument/key value type | `type_mismatch` | Names the required type |
 | Unknown key, missing URL, invalid URL/method/header/body/timeout rule | `value` | Names the rule; NaN and infinity are invalid timeouts |
 | Request headers exceed 65,536 bytes | `limit` | Names the request-header limit |
+| Malformed `EIGS_HTTP_FETCH_MAX_BODY` | `value` | `http_fetch: EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647` |
 | Library or a required function cannot be loaded | `io` | `http_fetch: could not load the curl library` |
 | Host lookup failed | `io` | `http_fetch: could not resolve the host (curl error 6)` |
 | Connection failed | `io` | `http_fetch: could not connect (curl error 7)` |
@@ -974,12 +1009,16 @@ The limits are:
   built with a synchronous name resolver cannot interrupt that lookup at
   the limit; major distribution libraries resolve on a separate thread.
 - **Answer body:** 16,777,216 bytes by default, counted after chunk framing
-  is removed. `EIGS_HTTP_FETCH_MAX_BODY` overrides it only when its entire
-  value is one to ten decimal digits representing 1–2,147,483,647. An empty,
-  signed, spaced, overlong or out-of-range value is ignored. The first byte
-  beyond the limit raises immediately, even if the stream never ends.
-  Announced lengths alone do not count, including for HEAD.
-  The variable is read once, safely from any thread.
+  is removed. `EIGS_HTTP_FETCH_MAX_BODY` follows the numeric HTTP limit rule:
+  unset or empty uses the default; otherwise its entire value must be one to
+  ten ASCII decimal digits from 1 to 2147483647. A signed, spaced, overlong
+  or out-of-range value raises `value`, naming the variable and rule, on each
+  `http_fetch` or `http_post` call. This environment error is recorded on the
+  tape and replay raises it without reading the current variable. The first
+  byte beyond the limit raises immediately, even if the stream never ends.
+  Announced lengths alone do not count, including for HEAD. The setting is
+  sampled once safely from any thread; a cached invalid setting raises on
+  every call.
 - **Answer headers:** 65,536 bytes across all responses, including interim
   fields and trailers. Each complete header line counts its CR LF; status
   lines and empty block-ending lines do not count. A never-ended line is
@@ -1176,9 +1215,15 @@ can't be stored (encoded as `null` per `json_encode`). A cyclic or
 over-deep value can't be stored either — `shared_set` rejects it and
 `json_encode` raises, rather than the crash that used to take the whole
 server down with it. Total bytes are bounded by
-`EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB); `shared_set` and `shared_incr`
-raise catchable `value` errors if a write would exceed it. A refused write
-leaves both the entries and byte accounting unchanged.
+`EIGS_HTTP_SHARED_MAX_BYTES` (default 64 MiB). It follows the numeric HTTP
+limit rule: unset or empty uses the default; otherwise its entire value must
+be one to ten ASCII decimal digits from 1 to 2147483647. Every `shared_*`
+call raises `value`, naming the variable and rule, if the setting sampled
+once at first use is invalid. Sampling is safe from any thread, and every
+caller receives its own error.
+`shared_set` and `shared_incr` also raise catchable `value` errors if a write
+would exceed the cap. These refusals leave both the entries and byte accounting
+unchanged.
 
 The server's main thread, request threads, cooperative `task_spawn` tasks,
 and OS threads made by `spawn` all reach the same store. A spawned OS thread

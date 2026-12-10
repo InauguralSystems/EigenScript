@@ -64,6 +64,59 @@ static int http_server_or_raise(const char *who) {
     return 0;
 }
 
+/* One grammar for numeric HTTP environment settings (#2389, #2761).
+ * Return -1 for malformed input; the builtin boundary reports it (or tapes
+ * the fetch refusal). No strtol prefix, locale, errno or overflow ambiguity. */
+static long http_env_decimal(const char *name, long fallback, long minimum,
+                             long maximum, size_t digits) {
+    const char *text = getenv(name);
+    if (!text || !*text) return fallback;
+    long value = 0;
+    size_t n = 0;
+    for (; text[n]; n++) {
+        if (n >= digits || text[n] < '0' || text[n] > '9') return -1;
+        long digit = text[n] - '0';
+        if (value > (maximum - digit) / 10) return -1;
+        value = value * 10 + digit;
+    }
+    return value < minimum ? -1 : value;
+}
+
+static long http_env_limit(const char *name, long fallback, int zero_allowed) {
+    return http_env_decimal(name, fallback, !zero_allowed, 2147483647L, 10);
+}
+
+static void http_limit_error(const char *fn, const char *name, int zero_allowed) {
+    rt_error(EK_VALUE, 0, "%s: %s must be 1 to 10 decimal digits from %d to 2147483647",
+             fn, name, !zero_allowed);
+}
+
+static int http_validate_server_limits(const char *fn) {
+    static const char *names[] = {
+        "EIGS_HTTP_MAX_BODY", "EIGS_HTTP_MAX_BODY_TOTAL", "EIGS_HTTP_MAX_HEAD",
+        "EIGS_HTTP_MAX_CONN_PER_IP", "EIGS_HTTP_HEADER_TIMEOUT",
+        "EIGS_HTTP_HEADER_MIN_RATE", "EIGS_HTTP_SHARED_MAX_BYTES"
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        int zero_allowed = i == 3 || i == 5;
+        if (http_env_limit(names[i], 1, zero_allowed) < 0) {
+            http_limit_error(fn, names[i], zero_allowed);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int http_port_override(const char *fn, int *port) {
+    long value = http_env_decimal("PORT", *port, 1, 65535, 5);
+    if (value < 0) {
+        rt_error(EK_VALUE, 0, "%s: PORT must be 1 to 5 decimal digits from 1 to 65535", fn);
+        return 0;
+    }
+    *port = (int)value;
+    return 1;
+}
+
 /* Per-request state. Lives in TLS so concurrent connection threads do not
  * trample each other; each handler thread sets these once at the top of
  * handle_request and reads them via the http_request_* builtins. */
@@ -335,13 +388,8 @@ static long g_http_max_conn_per_ip = -1;   /* -1 = uninitialised */
 
 static long http_max_conn_per_ip(void) {
     if (g_http_max_conn_per_ip >= 0) return g_http_max_conn_per_ip;
-    const char *env = getenv("EIGS_HTTP_MAX_CONN_PER_IP");
-    if (env && *env) {
-        char *end = NULL;
-        long v = strtol(env, &end, 10);
-        if (end != env && v >= 0) { g_http_max_conn_per_ip = v; return v; }
-    }
-    g_http_max_conn_per_ip = HTTP_DEFAULT_MAX_CONN_PER_IP;
+    g_http_max_conn_per_ip = http_env_limit("EIGS_HTTP_MAX_CONN_PER_IP",
+                                          HTTP_DEFAULT_MAX_CONN_PER_IP, 1);
     return g_http_max_conn_per_ip;
 }
 
@@ -405,13 +453,7 @@ static long g_http_max_body = 0;
 
 static long http_max_body(void) {
     if (g_http_max_body != 0) return g_http_max_body;
-    const char *env = getenv("EIGS_HTTP_MAX_BODY");
-    if (env && *env) {
-        char *end = NULL;
-        long v = strtol(env, &end, 10);
-        if (end != env && v > 0) { g_http_max_body = v; return v; }
-    }
-    g_http_max_body = EIGS_HTTP_DEFAULT_MAX_BODY;
+    g_http_max_body = http_env_limit("EIGS_HTTP_MAX_BODY", EIGS_HTTP_DEFAULT_MAX_BODY, 0);
     return g_http_max_body;
 }
 
@@ -430,13 +472,7 @@ static long g_http_body_in_flight = 0;   /* atomic; sum of accounted buffers */
 
 static long http_max_body_total(void) {
     if (g_http_max_body_total != 0) return g_http_max_body_total;
-    const char *env = getenv("EIGS_HTTP_MAX_BODY_TOTAL");
-    if (env && *env) {
-        char *end = NULL;
-        long v = strtol(env, &end, 10);
-        if (end != env && v > 0) { g_http_max_body_total = v; return v; }
-    }
-    g_http_max_body_total = EIGS_HTTP_DEFAULT_MAX_BODY_TOTAL;
+    g_http_max_body_total = http_env_limit("EIGS_HTTP_MAX_BODY_TOTAL", EIGS_HTTP_DEFAULT_MAX_BODY_TOTAL, 0);
     return g_http_max_body_total;
 }
 
@@ -651,6 +687,41 @@ static int http_config_frozen(const char *who) {
     return serving;
 }
 
+/* Registration paths are compared byte-for-byte, so reject complete WHATWG
+ * dot segments rather than silently rewriting them. Only '/' splits segments;
+ * percent spellings are recognized only when they spell one or two dots.
+ * The caller has checked the leading slash. One final slash is legal (routes
+ * retain it; static prefixes have already dropped all trailing slashes). */
+static int http_path_segments_valid(const char *path, size_t len,
+                                    const char *who, const char *noun) {
+    for (size_t start = 1; start < len;) {
+        size_t end = start;
+        while (end < len && path[end] != '/') end++;
+        if (end == start) {
+            rt_error(EK_VALUE, 0, "%s: %s '%s' must not hold an empty segment ('//')",
+                     who, noun, path);
+            return 0;
+        }
+        size_t p = start;
+        int dots = 0;
+        while (p < end && dots < 3) {
+            if (path[p] == '.') p++;
+            else if (end - p >= 3 && path[p] == '%' && path[p + 1] == '2' &&
+                     (path[p + 2] == 'e' || path[p + 2] == 'E')) p += 3;
+            else break;
+            dots++;
+        }
+        if (p == end && (dots == 1 || dots == 2)) {
+            rt_error(EK_VALUE, 0,
+                     "%s: %s '%s' must not hold a '.' or '..' segment (found '%.*s')",
+                     who, noun, path, (int)(end - start), path + start);
+            return 0;
+        }
+        start = end + 1;
+    }
+    return 1;
+}
+
 static Value *http_route_register(Value *arg, int requires_auth) {
     /* #356: registration failures must raise — the return value is never
      * checked, so a silent make_null() means the route just never exists. */
@@ -717,6 +788,22 @@ static Value *http_route_register(Value *arg, int requires_auth) {
             }
         }
     }
+
+    const char *who = requires_auth ? "http_route_authed" : "http_route";
+    const char *path = list_get_view(arg, 1, &(EigsView){{0}})->data.str;
+    if (!path[0] || path[0] != '/') {
+        rt_error(EK_VALUE, 0, "%s: path '%s' must be nonempty and begin with '/'", who, path);
+        return make_null();
+    }
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++) {
+        if (*p == '?' || *p == '#' || *p <= 0x20 || *p == 0x7f) {
+            rt_error(EK_VALUE, 0,
+                     "%s: path '%s' must not contain '?', '#', bytes at or below 0x20, or 0x7F",
+                     who, path);
+            return make_null();
+        }
+    }
+    if (!http_path_segments_valid(path, strlen(path), who, "path")) return make_null();
 
     Route *r = &g_server.routes[g_server.route_count];
     char *method_s = value_to_string(list_get_view(arg, 0, &(EigsView){{0}}));
@@ -791,6 +878,10 @@ Value* builtin_http_static(Value *arg) {
     if (prefix_len == 0) {
         free(prefix);
         rt_error(EK_VALUE, 0, "http_static: prefix must name a path segment (not only slashes)");
+        return make_null();
+    }
+    if (!http_path_segments_valid(prefix, prefix_len, "http_static", "prefix")) {
+        free(prefix);
         return make_null();
     }
     for (int i = 0; i < g_server.static_count; i++) {
@@ -930,16 +1021,10 @@ Value* builtin_http_early_bind(Value *arg) {
         return make_null();
     }
 
+    if (!http_validate_server_limits("http_early_bind") ||
+        !http_port_override("http_early_bind", &port)) return make_null();
     const char *env_port = getenv("PORT");
-    char *port_end = NULL;
-    errno = 0;
-    long override = env_port ? strtol(env_port, &port_end, 10) : 0;
-    if (env_port && port_end != env_port && override > 0) {
-        if (errno == ERANGE || override > 65535) {
-            rt_error(EK_VALUE, 0, "http_early_bind: PORT outside [0, 65535]");
-            return make_null();
-        }
-        port = (int)override;
+    if (env_port && *env_port) {
         printf("[deploy] PORT env=%s, binding port %d\n", env_port, port);
     } else {
         printf("[deploy] No PORT env, using default %d\n", port);
@@ -999,17 +1084,8 @@ Value* builtin_http_serve(Value *arg) {
     if (arg && arg->type != VAL_NULL
         && !eigs_int_arg_range(arg, 0, 65535, &port_value, "http_serve")) return make_null();
     int port = (int)port_value;
-    const char *env_port = getenv("PORT");
-    char *port_end = NULL;
-    errno = 0;
-    long override = env_port ? strtol(env_port, &port_end, 10) : 0;
-    if (env_port && port_end != env_port && override > 0) {
-        if (errno == ERANGE || override > 65535) {
-            rt_error(EK_VALUE, 0, "http_serve: PORT outside [0, 65535]");
-            return make_null();
-        }
-        port = (int)override;
-    }
+    if (!http_validate_server_limits("http_serve") ||
+        !http_port_override("http_serve", &port)) return make_null();
     if (port < 0 || port > 65535) {
         rt_error(EK_VALUE, 0, "http_serve: port outside [0, 65535]");
         return make_null();
@@ -1093,23 +1169,14 @@ static struct {
 static pthread_once_t fetch_curl_once = PTHREAD_ONCE_INIT;
 static pthread_once_t fetch_config_once = PTHREAD_ONCE_INIT;
 static size_t fetch_body_limit = 16777216;
+static int fetch_body_limit_valid;
 static char *fetch_ca_file, *fetch_ca_dir;
 
 static void fetch_read_config(void) {
-    const char *s = getenv("EIGS_HTTP_FETCH_MAX_BODY");
-    if (s) {
-        size_t n = strlen(s), v = 0;
-        int ok = n >= 1 && n <= 10;
-        for (size_t i = 0; ok && i < n; i++) {
-            if (s[i] < '0' || s[i] > '9') ok = 0;
-            else {
-                unsigned digit = (unsigned)(s[i] - '0');
-                if (v > (2147483647u - digit) / 10) ok = 0;
-                else v = v * 10 + digit;
-            }
-        }
-        if (ok && v) fetch_body_limit = v;
-    }
+    long limit = http_env_limit("EIGS_HTTP_FETCH_MAX_BODY", 16777216, 0);
+    fetch_body_limit_valid = limit >= 0;
+    if (fetch_body_limit_valid) fetch_body_limit = (size_t)limit;
+    const char *s;
     s = getenv("CURL_CA_BUNDLE");
     if (s && *s) fetch_ca_file = xstrdup(s);
     else {
@@ -1352,8 +1419,8 @@ static int fetch_replay(const char *fn, Value **out) {
     if (v->type == VAL_LIST) {
         if (v->data.list.count == 2 && list_elem_type(v, 0) == VAL_STR && list_elem_type(v, 1) == VAL_STR) {
             const char *kind = list_get_ref(v, 0)->data.str;
-            if (!strcmp(kind, "io") || !strcmp(kind, "limit")) {
-                rt_error(!strcmp(kind, "io") ? EK_IO : EK_LIMIT, 0, "%s", list_get_ref(v, 1)->data.str);
+            if (!strcmp(kind, "io") || !strcmp(kind, "limit") || !strcmp(kind, "value")) {
+                rt_error(!strcmp(kind, "io") ? EK_IO : !strcmp(kind, "limit") ? EK_LIMIT : EK_VALUE, 0, "%s", list_get_ref(v, 1)->data.str);
                 goto refused;
             }
         }
@@ -1571,10 +1638,13 @@ static int fetch_header_line(FetchSlist **head, FetchSlist **tail, const FetchHe
 static Value *fetch_exchange(FetchRequest *r, const char *fn) {
     Value *replayed;
     if (fetch_replay(fn, &replayed)) return replayed;
+    pthread_once(&fetch_config_once, fetch_read_config);
+    if (!fetch_body_limit_valid)
+        return fetch_attempt_error(fn, EK_VALUE,
+            "EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647");
     pthread_once(&fetch_curl_once, fetch_load_curl);
     if (!fetch_curl.lib) return fetch_attempt_error(fn, EK_IO, "could not load the curl library");
     if (fetch_curl.init_error) return fetch_curl_error(fn, fetch_curl.init_error);
-    pthread_once(&fetch_config_once, fetch_read_config);
     void *easy = fetch_curl.easy_init();
     if (!easy) return fetch_curl_error(fn, 2); /* CURLE_FAILED_INIT */
     FetchAnswer a = {0};
@@ -1841,13 +1911,8 @@ static long g_shared_max_bytes = 0;
 static pthread_once_t shared_config_once = PTHREAD_ONCE_INIT;
 
 static void shared_read_config(void) {
-    const char *env = getenv("EIGS_HTTP_SHARED_MAX_BYTES");
-    if (env && *env) {
-        char *end = NULL;
-        long v = strtol(env, &end, 10);
-        if (end != env && v > 0) { g_shared_max_bytes = v; return; }
-    }
-    g_shared_max_bytes = EIGS_HTTP_SHARED_DEFAULT_MAX_BYTES;
+    g_shared_max_bytes = http_env_limit("EIGS_HTTP_SHARED_MAX_BYTES",
+                                       EIGS_HTTP_SHARED_DEFAULT_MAX_BYTES, 0);
 }
 
 static long shared_max_bytes(void) {
@@ -1865,6 +1930,10 @@ static int shared_find(SharedStore *s, const char *key) {
 }
 
 static SharedStore *shared_store_or_raise(const char *name) {
+    if (shared_max_bytes() < 0) {
+        http_limit_error(name, "EIGS_HTTP_SHARED_MAX_BYTES", 0);
+        return NULL;
+    }
     /* Defensive boundary for HTTP-enabled C hosts that register only
      * register_http_request_builtins on an attached thread without wiring
      * its store. Ordinary scripts always get a store at full registration,
@@ -2417,24 +2486,11 @@ static void generate_session_id(char *buf, int len) {
 #define HTTP_DEFAULT_MAX_HEAD 65536L
 static long g_http_max_head = 0;
 
-/* EIGS_HTTP_MAX_HEAD: one to nine decimal digits, not zero; any other value
- * leaves the default. */
+/* The server boundary validates this setting before any worker starts. */
 static long http_max_head(void) {
     if (g_http_max_head != 0) return g_http_max_head;
-    long v = HTTP_DEFAULT_MAX_HEAD;
-    const char *env = getenv("EIGS_HTTP_MAX_HEAD");
-    if (env) {
-        size_t n = strlen(env);
-        int digits = n >= 1 && n <= 9;
-        for (size_t i = 0; digits && i < n; i++)
-            digits = env[i] >= '0' && env[i] <= '9';
-        if (digits) {
-            long parsed = strtol(env, NULL, 10);
-            if (parsed > 0) v = parsed;
-        }
-    }
-    g_http_max_head = v;
-    return v;
+    g_http_max_head = http_env_limit("EIGS_HTTP_MAX_HEAD", HTTP_DEFAULT_MAX_HEAD, 0);
+    return g_http_max_head;
 }
 
 /* Where the next byte stands; this decides whether the count holds it. */
@@ -2466,6 +2522,7 @@ typedef struct {
      * joined by commas, cut at the commas, trimmed of SP and HTAB. */
     int field_is_te, te_seen, te_elements, te_bad;
     unsigned te_match; int te_trail, te_elem_bad;
+    int field_is_host, host_count, host_bad, host_value_seen, host_trail;
     int ev_head, ev_chunk, ev_data_end, over_body, over_budget, complete;
     const char *why;                /* the body of a refusal */
     int bytes_after;                /* the read held bytes after a complete request */
@@ -2544,6 +2601,11 @@ static int door_on_header_field_complete(llhttp_t *p) {
     Door *d = p->data;
     if (d->ev_head || d->phase != DOOR_HEAD) return 0;
     d->field_is_te = d->name_len == 17 && memcmp(d->name, "transfer-encoding", 17) == 0;
+    d->field_is_host = d->name_len == 4 && memcmp(d->name, "host", 4) == 0;
+    if (d->field_is_host) {
+        d->host_count++;
+        d->host_value_seen = d->host_trail = 0;
+    }
     d->name_len = 0;
     if (d->field_is_te) d->te_seen = 1;
     return 0;
@@ -2551,7 +2613,24 @@ static int door_on_header_field_complete(llhttp_t *p) {
 
 static int door_on_header_value(llhttp_t *p, const char *at, size_t n) {
     Door *d = p->data;
-    if (!d->field_is_te || d->ev_head || d->phase != DOOR_HEAD) return 0;
+    if (d->ev_head || d->phase != DOOR_HEAD) return 0;
+    if (d->field_is_host) {
+        /* Go's httpguts.ValidHostHeader byte set, after trimming field OWS.
+         * A pending space becomes internal only when another value byte
+         * follows, even across parser callbacks. No structural host parse. */
+        for (size_t i = 0; i < n; i++) {
+            unsigned char c = (unsigned char)at[i];
+            if (c == ' ' || c == '\t') {
+                if (d->host_value_seen) d->host_trail = 1;
+            } else {
+                int allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                              (c >= '0' && c <= '9') || (c && strchr("!$%&'()*+,-.:;=[]_~", c));
+                if (!allowed || d->host_trail) d->host_bad = 1;
+                d->host_value_seen = 1;
+            }
+        }
+    }
+    if (!d->field_is_te) return 0;
     for (size_t i = 0; i < n; i++) {
         int c = (unsigned char)at[i];
         if (c == ',') { door_te_element_end(d); continue; }
@@ -2569,6 +2648,7 @@ static int door_on_header_value_complete(llhttp_t *p) {
     Door *d = p->data;
     if (d->field_is_te && !d->ev_head && d->phase == DOOR_HEAD) door_te_element_end(d);
     d->field_is_te = 0;
+    d->field_is_host = 0;
     return 0;
 }
 
@@ -2672,6 +2752,18 @@ static int door_head_rules(Door *d) {
     if (!(d->parser.http_major == 1 && (d->parser.http_minor == 0 || d->parser.http_minor == 1))) {
         d->why = "HTTP version not supported";
         return 505;
+    }
+    if (d->host_count > 1) {
+        d->why = "too many Host headers";
+        return 400;
+    }
+    if (d->host_bad) {
+        d->why = "malformed Host header";
+        return 400;
+    }
+    if (d->parser.http_minor == 1 && d->parser.method != HTTP_CONNECT && d->host_count == 0) {
+        d->why = "missing required Host header";
+        return 400;
     }
     if (d->te_seen && (d->te_elements != 1 || d->te_bad)) {
         d->why = "Transfer-Encoding not implemented";
@@ -2836,23 +2928,11 @@ static const char *door_status_text(int status) {
 #define HTTP_READ_ROOM 16384
 
 static long http_header_deadline(void) {
-    const char *env = getenv("EIGS_HTTP_HEADER_TIMEOUT");
-    if (env && *env) {
-        char *end = NULL;
-        long v = strtol(env, &end, 10);
-        if (end != env && v > 0) return v;
-    }
-    return HTTP_HEADER_DEADLINE_SEC;
+    return http_env_limit("EIGS_HTTP_HEADER_TIMEOUT", HTTP_HEADER_DEADLINE_SEC, 0);
 }
 
 static long http_header_min_rate(void) {
-    const char *env = getenv("EIGS_HTTP_HEADER_MIN_RATE");
-    if (env && *env) {
-        char *end = NULL;
-        long v = strtol(env, &end, 10);
-        if (end != env && v >= 0) return v;
-    }
-    return HTTP_HEADER_MIN_RATE;
+    return http_env_limit("EIGS_HTTP_HEADER_MIN_RATE", HTTP_HEADER_MIN_RATE, 1);
 }
 
 static double monotonic_now(void) {

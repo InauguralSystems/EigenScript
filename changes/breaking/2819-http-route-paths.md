@@ -1,0 +1,1 @@
+- `http_route` and `http_route_authed` now reject empty or relative paths, query/fragment delimiters, control or space bytes, and empty or dot path segments (including percent-spelled dots). Refusals raise `value` before registration. Root paths and a single trailing slash remain legal, with `/a` and `/a/` distinct.

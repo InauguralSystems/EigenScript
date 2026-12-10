@@ -170,8 +170,9 @@ def route(method, path, source, authed=False):
 
 
 def door_routes(authed=False):
-    text = ''.join(route(m, '/v', ROUTE, authed) for m in ROUTE_METHODS)
-    return text + route('CONNECT', 'h:443', ROUTE, authed)
+    # #2819: routes require absolute paths. CONNECT's authority-form target
+    # still passes the parser oracle, but has no registerable matching route.
+    return ''.join(route(m, '/v', ROUTE, authed) for m in ROUTE_METHODS)
 
 
 def expected_answer(data, d):
@@ -187,7 +188,7 @@ def expected_answer(data, d):
 def has_route(d):
     path = d.target.split(b'?', 1)[0]
     if d.method == 'CONNECT':
-        return d.target == b'h:443'
+        return False
     return d.method in ROUTE_METHODS + ('HEAD',) and path == b'/v'
 
 
@@ -736,9 +737,17 @@ def row_head_limit(ctx):
     with server(ctx.binary, ctx.folder / 'head-4096', {'EIGS_HTTP_MAX_HEAD': '4096'}) as port:
         checked += edge_check(ctx, port, 4096, problems)
         checked += two_causes(ctx, port, problems)
+    from test_http_numeric_config import refused_server
     for value in ('abc', '0', '-5', '+4096', '4096x', ' 4096', '4096 ', '0000004096', '4096000000', ''):
-        if not head_limit_of(ctx, value, HEAD_DEFAULT):
-            problems.append(f'EIGS_HTTP_MAX_HEAD={value!r}: the limit is not 65536')
+        if value in ('', '0000004096'):
+            limit = HEAD_DEFAULT if value == '' else 4096
+            if not head_limit_of(ctx, value, limit):
+                problems.append(f'EIGS_HTTP_MAX_HEAD={value!r}: the limit is not {limit}')
+        else:
+            try:
+                refused_server(ctx.binary, ctx.folder, 'EIGS_HTTP_MAX_HEAD', value)
+            except (AssertionError, OSError, subprocess.TimeoutExpired) as exc:
+                problems.append(str(exc))
         checked += 1
     if not head_limit_of(ctx, '0004096', 4096):
         problems.append('EIGS_HTTP_MAX_HEAD=0004096: the limit is not 4096')
@@ -1223,7 +1232,7 @@ def row_leak(ctx):
 def row_record(ctx):
     """Not a check: what a server answers for each named row (the base table)."""
     show = 'h is http_request_headers of null\nb is http_request_body of null\njson_encode of [len of h, len of b, b]'
-    routes = ''.join(route(m, '/v', show) for m in ROUTE_METHODS) + route('CONNECT', 'h:443', show)
+    routes = ''.join(route(m, '/v', show) for m in ROUTE_METHODS)
     with server(ctx.binary, ctx.folder / 'record', routes=routes) as port:
         for name, text, data, _ in named_rows():
             start = time.monotonic()
