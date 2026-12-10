@@ -207,7 +207,7 @@ run|tools/changelog_fragments.sh check $BASE
 portability|tools/portability_parse_check.sh
 selftest|tools/selftests.sh --changed $BASE
 run|tools/make381_number_sign_check.py
-run|tools/phase2_inventory.py --check"
+run|tools/phase2_check.sh --inventory-only"
 
 if [ "${1:-}" = "--list" ]; then printf '%s\n' "$GATES" | tr '|' ' '; exit 0; fi
 [ -z "${1:-}" ] || { echo "usage: tools/precheck.sh [--list|--selftest]" >&2; exit 2; }

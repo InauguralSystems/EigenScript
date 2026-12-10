@@ -935,7 +935,36 @@ def inventory_gate(out, extra=()):
     ok, text = tool([sys.executable, '-W', 'error', os.path.join(ROOT, 'tools/phase2_inventory.py'), '--check']
                     + list(extra), out, INVENTORY_TAIL)
     lines = [l for l in text.split('\n') if l]
-    return ok and lines[-1:] == ['phase2-inventory: PASS']
+    if ok and lines[-1:] != ['phase2-inventory: PASS']:
+        out('  inventory: FAIL: missing final phase2-inventory: PASS')
+        return False
+    return ok
+
+
+def inventory_scope_calibration(case):
+    """Moving a site between declarations must change its inventory row (#2715)."""
+    with tempfile.TemporaryDirectory(prefix='eigs-p2-scopes-') as directory:
+        path = os.path.join(directory, 'scope.c')
+        write_text(path, 'typedef struct {\n    int number;\n} Token;\n'
+                         'struct ASTNode {\n    union { int number; } data;\n};\n')
+        sites, _, _, _ = inv.scan_file(path, 'scope.c')
+        owners = [site[2] for site in sites if site[3] == 'number']
+        case('file-scope fields with the same name identify their declarations',
+             owners, ['<struct Token>', '<struct ASTNode>'])
+
+        write_text(path, '#ifdef WITH_ZLIB\n'
+                         'Value *inflate_impl(void) { return make_int(1); }\n'
+                         '#else\n'
+                         'Value *inflate_impl(void) { return make_int(2); }\n'
+                         '#endif\n')
+        try:
+            sites, _, _, _ = inv.scan_file(path, 'scope.c')
+            owners = [site[2] for site in sites if site[3] == 'make_int']
+            distinct = len(owners) == len(set(owners)) == 2
+        except SystemExit as error:
+            owners = [str(error)]
+            distinct = bool(error.code) and 'inflate_impl' in str(error)
+        case('conditional definitions cannot merge same-token sites', distinct, True, detail=owners)
 
 
 DIFF_TAIL = (r'^(corpus-diff: (seed pin|baseline|branch|files|examined|RESTRICTED|PASS|FAIL)|DIFF|DELETED|NEW|NONDET|'
@@ -1311,6 +1340,7 @@ def calibrate(args, out):
         case('token plant (slot_is_num reintroduced): the gate fails',
              (token_gate(d, 'R1.1', lines.append), any('slot_is_num' in l for l in lines)), (False, True), detail=lines)
     token_doc_calibration(case)
+    inventory_scope_calibration(case)
     # the int-source plants of the R1.1 critic, static half on the historical source
     for name, edits in INTSRC_PLANTS:
         with tempfile.TemporaryDirectory(prefix='eigs-p2cal-') as d:
@@ -1664,6 +1694,8 @@ def selftest(out):
 
 
 def main():
+    if sys.argv[1:] == ['--inventory-only']:
+        return 0 if inventory_gate(print) else 1
     if sys.argv[1:] == ['--selftest']:
         try:
             return selftest(lambda s: print(s, flush=True))
@@ -1673,7 +1705,8 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--row':
         return named_row(sys.argv[2], os.path.abspath(sys.argv[3]),
                          lambda s: print(s, flush=True))
-    ap = argparse.ArgumentParser(prog='tools/phase2_check.sh')
+    ap = argparse.ArgumentParser(prog='tools/phase2_check.sh',
+                                 epilog='Use --inventory-only alone to run just the inventory gate.')
     ap.add_argument('--selftest', action='store_true',
                     help='the calibration with every plant built (alone: a tools/selftests.txt row)')
     ap.add_argument('tag', help='the v0.46.0 tag binary')

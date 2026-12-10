@@ -81,16 +81,18 @@ Contents:
 
 ## 1. The inventory
 
-`python3 tools/phase2_inventory.py` prints `examined=1798 classified=1798
-unclassified=0` on this tree and writes every site to
-`docs/design/phase2-inventory.txt` (file, enclosing function, token,
-syntactic kind, category; identical sites in one scope are one row
-ending `xN`, where a scope is the enclosing function, a `#define` body, a
-dispatcher arm or `<file scope>`). The rows carry no line numbers (#2660),
-so an edit that only moves lines leaves the file unchanged, and so does
-one that moves a site within its scope or swaps two categories there with
-every count unchanged. A site that fails to classify is still reported as
-`UNCLASSIFIED: file:line ...`.
+Running `python3 tools/phase2_inventory.py` writes the classified sites to
+`docs/design/phase2-inventory.txt`. Each row records a file, scope, token,
+syntactic kind and category. Repeated sites in one scope share a row ending
+in `xN`. A row without a suffix counts as one. The counts must sum to
+`examined` for the tool to write or accept the inventory.
+
+Scopes include functions, dispatcher arms, macro bodies and outermost
+file-scope aggregates such as `<struct Token>`. The checker refuses ambiguous rows
+when it cannot distinguish their owners. Rows carry no line numbers (#2660),
+so moving lines or moving a site within its scope preserves the inventory
+when all row counts stay the same. Classification errors still include the
+source location (`UNCLASSIFIED: file:line ...`).
 
 **Population.** A site is one occurrence, outside comments and string
 literals, of a token of the value model's numeric vocabulary in `src/*.c` and
