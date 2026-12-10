@@ -1855,7 +1855,7 @@ Value* make_builtin(BuiltinFn fn);
 Value* make_native_fn(BuiltinFn fn, const char *name);
 const char* eigs_native_fn_name(BuiltinFn fn);   /* NULL for a plain builtin */
 Value* make_dict(int capacity);
-void dict_set(Value *dict, const char *key, Value *val);
+int dict_set(Value *dict, const char *key, Value *val);
 void dict_set_owned(Value *dict, const char *key, Value *val);
 /* Shared by indexed assignment and builtins which accept dictionary keys. */
 const char *dict_assignment_key(Value *dict, Value *key, int line);
@@ -1863,7 +1863,7 @@ const char *dict_assignment_key(Value *dict, Value *key, int line);
  * keys into a process-global intern table so they survive the sender thread's
  * detach. Returns a heap value (refcount 1). */
 Value *val_clone_for_send(Value *v);
-void list_append(Value *list, Value *item);
+int list_append(Value *list, Value *item);
 void list_append_owned(Value *list, Value *item);
 
 /* Bytecode chunk refcounting (full type + API in vm.h). free_val drops a
@@ -2158,7 +2158,7 @@ Env *env_resolve_chain_ref(Env *start, const char *name, uint32_t h,
 /* #1171: on the 0->1 multithreaded transition, invalidate every inline-cache
  * entry aimed at one of the state's shared envs (see eigenscript.c). */
 void env_mt_invalidate_shared_caches(EigsState *st);
-void dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val);
+int dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val);
 /* #1057 module namespaces. `import M` binds a dict that is a LIVE VIEW of the
  * module's top-level Env: `M.x` reads the module's CURRENT binding and
  * `M.x is v` writes it. attach flags the dict and takes an OWNING ref on the
@@ -2173,7 +2173,7 @@ Env *eigs_module_ns_detach(Value *dict);
 void eigs_module_ns_sync(Value *dict);
 /* Raw (non-routed) dict store — writes the dict's own slot without going
  * through a module namespace's env. The namespace projection uses it. */
-void dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val);
+int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val);
 /* Env lifetime is a real refcount: env_new returns with refcount 1 (the
  * creator's ref — adopted by the call frame or the C caller) and an owned
  * ref on its parent. env_decref destroys at 0: drops every binding, drops

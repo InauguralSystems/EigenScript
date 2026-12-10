@@ -725,7 +725,19 @@ int main(void) {
         CHECK(strict != NULL, "#1394 create staged strict state");
         eigs_state_set_strict(strict, -1); /* every nonzero value enables */
         CHECK(eigs_thread_switch(strict) != NULL, "#1394 switch to strict state");
+        EigsValue *early = eigs_value_new_num(1);
+        CHECK(eigs_set_global("early_global", early) == -1 && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "value") == 0,
+              "set_global before runtime initialization fails");
+        eigs_value_release(early);
+        eigs_clear_error();
+        CHECK(eigs_register_function("early_fn", host_add) == -1 && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "value") == 0,
+              "register_function before runtime initialization fails");
+        eigs_clear_error();
         CHECK(eigs_state_init_runtime(strict) == 0, "#1394 init staged strict state");
+        CHECK(eigs_get_global("early_global") == NULL && eigs_get_global("early_fn") == NULL,
+              "early binding attempts left no bindings");
         EigsValue *strict_result = eigs_eval_string("abs of \"x\"");
         CHECK(strict_result == NULL && eigs_has_error(),
               "#1394 strict state rejects abs(string)");

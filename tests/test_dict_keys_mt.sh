@@ -282,7 +282,7 @@ else
              "n=$n_uses (declaration + lookup + push->next + push->head)"
     fi
 
-    dsr_body=$(awk '/^void dict_set_hashed_raw\(Value \*dict, const char \*key, uint32_t h, Value \*val\) \{/ {f=1}
+    dsr_body=$(awk '/^int dict_set_hashed_raw\(Value \*dict, const char \*key, uint32_t h, Value \*val\) \{/ {f=1}
                     f {print}
                     f && /^\}$/ {exit}' "$SRC")
     dsr_lines=$(printf '%s\n' "$dsr_body" | grep -c .)

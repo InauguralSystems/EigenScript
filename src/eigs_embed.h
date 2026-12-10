@@ -142,7 +142,8 @@ int         eigs_last_error_line(void);
  * the value was freshly constructed).
  * Both set_global and register_function return 0 on success or -1 on
  * failure. A NULL argument leaves a type_mismatch error naming the
- * function and argument. Without an attached state they return -1 alone.
+ * function and argument. Valid arguments before runtime initialization
+ * leave a "value" error. Without an attached state they return -1 alone.
  * A reserved runtime name (one containing `#`, e.g. the f-string conversion
  * `_#fstr`, #1322) is refused by eigs_set_global, eigs_get_global and
  * eigs_register_function: nothing is bound, get returns NULL, and a "value"

@@ -3697,14 +3697,14 @@ static const char *shared_intern_key(const char *name) {
     return it->name;
 }
 
-void dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
-    if (!dict || dict->type != VAL_DICT) return;
+int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
+    if (!dict || dict->type != VAL_DICT) return 0;
     if (h == 0) h = env_hash_name(key);
     if (dict->data.dict.capacity == 0) {
         const int initial_cap = 8;
         if (!sandbox_charge((size_t)initial_cap *
                             (sizeof(char *) + sizeof(EigsSlot) + sizeof(Value))))
-            return;
+            return 0;
         dict->data.dict.keys = xcalloc(initial_cap, sizeof(char *));
         *dict_values_storage_ref(dict) = xcalloc(initial_cap, sizeof(EigsSlot));
         dict->data.dict.capacity = initial_cap;
@@ -3719,7 +3719,7 @@ void dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
         val_incref(val);
         dict_value_set_owned(dict, idx, val);
         slot_decref(old);
-        return;
+        return 1;
     }
     /* Reclaim deleted order slots before growing.  This is CPython's compact
      * dict arrangement: deletion is O(1), while occasional compaction is
@@ -3733,7 +3733,7 @@ void dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
         /* Sandbox chokepoint, dict half (JSON objects): see list_append. */
         if (!sandbox_charge((size_t)(new_cap - dict->data.dict.capacity) *
                             (sizeof(char *) + sizeof(EigsSlot) + sizeof(Value))))
-            return;
+            return 0;
         dict->data.dict.keys = xrealloc_array(dict->data.dict.keys, new_cap, sizeof(char*));
         *dict_values_storage_ref(dict) = xrealloc_array(dict_values_storage(dict), new_cap, sizeof(EigsSlot));
         dict->data.dict.capacity = new_cap;
@@ -3776,13 +3776,14 @@ void dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
         env_hash_rebuild(&dict->data.dict.hash, dict->data.dict.keys, dict->data.dict.used);
     else
         env_hash_insert(&dict->data.dict.hash, h, insert_at);
+    return 1;
 }
 
 /* Routed store: a module namespace (#1057) writes THROUGH to the module's
  * binding, then mirrors into its own slot so whole-dict readers stay
  * consistent. Everything else is the raw store. */
-void dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val) {
-    if (!dict || dict->type != VAL_DICT) return;
+int dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val) {
+    if (!dict || dict->type != VAL_DICT) return 0;
     if (h == 0) h = env_hash_name(key);
     if (__builtin_expect(dict->module_ns != 0, 0)) {
         Env *me = eigs_module_ns_env(dict);
@@ -3803,16 +3804,16 @@ void dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val) {
              * env_set_local_hashed above took and released the same
              * non-recursive mutex, so this cannot be folded into one hold. */
             env_shared_lock(me);
-            dict_set_hashed_raw(dict, key, h, val);
+            int stored = dict_set_hashed_raw(dict, key, h, val);
             env_shared_unlock(me);
-            return;
+            return stored;
         }
     }
-    dict_set_hashed_raw(dict, key, h, val);
+    return dict_set_hashed_raw(dict, key, h, val);
 }
 
-void dict_set(Value *dict, const char *key, Value *val) {
-    dict_set_hashed(dict, key, env_hash_name(key), val);
+int dict_set(Value *dict, const char *key, Value *val) {
+    return dict_set_hashed(dict, key, env_hash_name(key), val);
 }
 
 /* Adopting setter: dict_set increfs internally, so passing a freshly
@@ -4042,8 +4043,8 @@ int list_reserve_one(Value *list) {
     return 1;
 }
 
-void list_append(Value *list, Value *item) {
-    list_append_slot(list, eigs_container_slot(item));
+int list_append(Value *list, Value *item) {
+    return list_append_slot(list, eigs_container_slot(item));
 }
 
 /* Adopting append: list_append increfs internally, so appending a

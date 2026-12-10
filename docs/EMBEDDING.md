@@ -336,7 +336,9 @@ EigsValue *eigs_get_global(const char *name);  /* counted ref or NULL */
 is left untouched. Both `eigs_set_global` and `eigs_register_function`
 return 0 on success or -1 on failure. A NULL name, value or function pointer
 leaves bindings unchanged and sets a pending `type_mismatch` naming the
-function and argument. Without an attached state both return -1 alone.
+function and argument. On an attached state awaiting runtime initialization,
+a binding attempt with valid arguments leaves a pending `value` error.
+Without an attached state both return -1 alone.
 A common pattern:
 
 ```c

@@ -527,9 +527,7 @@ int eigs_value_list_append(EigsValue *v, EigsValue *item) {
         embed_value_error(EK_TYPE, "eigs_value_list_append: expected a non-NULL item");
         return -1;
     }
-    int count = v->data.list.count;
-    list_append(v, item);
-    return v->data.list.count == count ? -1 : 0;
+    return list_append(v, item) ? 0 : -1;
 }
 
 EigsValue *eigs_value_dict_get(EigsValue *v, const char *k) {
@@ -549,13 +547,7 @@ int eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val) {
                           !k ? "key" : "value");
         return -1;
     }
-    /* Only insertion can be refused, when growth hits a sandbox budget.
-     * Measure the write itself so a prior pending error cannot mask success. */
-    int count = v->data.dict.count;
-    uint32_t hash = env_hash_name(k);
-    int inserting = g_sandbox_active && env_hash_find_dict(v, k, hash) < 0;
-    dict_set_hashed(v, k, hash, val);
-    return inserting && v->data.dict.count == count ? -1 : 0;
+    return dict_set(v, k, val) ? 0 : -1;
 }
 
 /* ---- Buffers ------------------------------------------------------- */
