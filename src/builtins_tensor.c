@@ -1685,12 +1685,8 @@ static int validate_list_columns_snapshot(const int *indices, int count,
  * matmul's shape refusal is: it reports an argument that has no answer, not
  * a documented soft answer.
  *
- * What did NOT move, so the two containers still agree: a tensor that is not
- * a matrix in the per-row form (a 1-D buffer, or a list row that is not a
- * list) still answers 0.0 for that row, as it always has — that is the
- * wrong-SHAPE reading, a separate class from the index, and converting it is
- * its own change (recorded as a residual on the integration commit). A short
- * index vector still truncates to the row count. */
+ * Per-row selection raises type_mismatch at the first selected position
+ * without a row (#2799). Only positions paired with an index are read. */
 Value* builtin_tensor_gather(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "gather");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
@@ -1715,13 +1711,16 @@ Value* builtin_tensor_gather(Value *arg) {
         } else if (flat_is_vector(indices)) {
             int shaped = tensor->data.buffer.rows > 0;
             int rows = shaped ? tensor->data.buffer.rows : tensor->data.buffer.count;
-            int cols = shaped ? tensor->data.buffer.cols : 0;
+            int cols = tensor->data.buffer.cols;
             int icount = flat_count(indices);
             int n = rows < icount ? rows : icount;
+            if (!shaped && n > 0) {
+                rt_error(EK_TYPE, 0, "gather: row 0 requires a matrix (got a 1-D buffer)");
+                return make_null();
+            }
             Value *out = make_shaped_buffer(0, n);
             if (!out) return make_null();
             for (int i = 0; i < n; i++) {
-                if (!shaped) { out->data.buffer.data[i] = 0.0; continue; }
                 if (!flat_index_is_num(indices, i)) {
                     val_decref(out);
                     rt_error(EK_TYPE, 0, "gather: index %d is %s (expected a number)",
@@ -1751,15 +1750,11 @@ Value* builtin_tensor_gather(Value *arg) {
         for (int i = 0; i < n; i++) {
             /* list_get_ref is NULL for an immediate number (a double or a small int), not for a boxed int: test the type first. */
             ValType row_t = list_elem_type(tensor, i);
-            if (row_t != VAL_LIST) {   /* not a matrix row — shape, not index */
-                /* #1637: a bool where a row belongs raises, in every mode. */
-                if (row_t == VAL_BOOL) {
-                    val_decref(out);
-                    eigs_float_arg(list_get_ref(tensor, i), "gather");
-                    return make_null();
-                }
-                list_append_owned(out, make_float(0.0));
-                continue;
+            if (row_t != VAL_LIST) {
+                val_decref(out);
+                rt_error(EK_TYPE, 0, "gather: row %d is %s (expected a list)",
+                         i, val_type_name(row_t));
+                return make_null();
             }
             Value *row = list_get_ref(tensor, i);
             if (!flat_index_is_num(indices, i)) {

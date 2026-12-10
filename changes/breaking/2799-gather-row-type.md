@@ -1,0 +1,1 @@
+- Per-row `gather` now raises `type_mismatch` with the row index when asked to select from a non-list row or a 1-D buffer (#2799).

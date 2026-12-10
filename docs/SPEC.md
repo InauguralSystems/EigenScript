@@ -2926,11 +2926,10 @@ index_range
 gather: column index 3 out of range for row 1 (cols 3)
 ```
 
-Changed in this release (#973/#1093): the list form used to answer `0.0` for
-an out-of-range index and the buffer form was added folding the same way. A
-tensor that is not a matrix in the per-row form still answers `0.0` for that
-row — that is the shape reading, not the index one — and a wrong-typed
-argument raises `type_mismatch` in every `EIGS_STRICT` state.
+Per-row selection raises `type_mismatch` if a selected list element is not a
+list or a selected row belongs to a 1-D buffer. The error names `gather`
+and the zero-based row index in every `EIGS_STRICT` state. A scalar index
+still selects one element from a 1-D list or buffer.
 
 These tensor builtins accept a buffer wherever they accept a flat numeric
 list as a tensor operand, and return a buffer when **every** tensor operand

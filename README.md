@@ -1126,7 +1126,8 @@ Codespace and a green CI run can't drift.
 > open this org repo from a personal account without org Codespaces billing.
 
 Tensor sizes and indices follow N5: an integral float is accepted and a
-fraction raises `value`. `gather` keeps the selected list cell's int/float
+fraction raises `value`. With an index vector, `gather` raises `type_mismatch` at
+the first selected position that has no matrix row. `gather` keeps the selected list cell's int/float
 kind, and `add`, `subtract`, `multiply`, `negative` and all-int `sum` keep ints on all-int lists; buffer elements and other numeric tensor calculations are floats. `shape`
 returns integer dimension counts. `mean` and `norm` refuse non-finite buffer
 cells with `value` in every `EIGS_STRICT` state.

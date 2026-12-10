@@ -569,7 +569,8 @@ lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
   `zeros_like`) take either container and, given a tensor, return a buffer iff
   every tensor operand was one (`gather`'s index vector is not one);
   `sum`/`mean`/`norm` take either and return a number, as does
-  `gather of [vec, i]` on a 1-D tensor.
+  `gather of [vec, i]` on a 1-D tensor. With an index vector, `gather` raises
+  `type_mismatch` at the first selected position that has no matrix row.
 - `tensor_save` answers `true` once the file is written; a path it cannot
   open, a short write or a failed close raises a catchable `io` error naming
   the path and the reason (the partial file is left, as `write_text` leaves it).

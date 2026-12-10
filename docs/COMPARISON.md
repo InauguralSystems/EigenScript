@@ -575,6 +575,8 @@ One place EigenScript is louder than NumPy: an out-of-range index in `gather`
 `np.take` raises too, while a fancy-indexed read with an out-of-range entry is
 an `IndexError` there as well, so this matches. It is `gather`'s own history
 that changed: the list form used to answer `0.0` (#973/#1093).
+With an index vector, `gather` raises `type_mismatch` at the first selected
+position that has no matrix row.
 
 Fixed- or optional-shape builtin argument lists reject surplus outer elements with a catchable `type_mismatch` error naming the builtin and maximum width, in every `EIGS_STRICT` state. Every argument guard raises before the call's mutation, I/O and tape effects. Scalar overloads, lists used as data and genuinely variadic arguments keep their documented meaning.
 
