@@ -510,7 +510,8 @@ jobs:
       # legs run in; `tags` is what this job pushes: empty on fork PRs, this
       # commit's immutable ci-<sha> on every other run. The push-only job
       # above owns the rolling ci-main tag. tools/ci_tier_check.sh runs this
-      # step across its event/ref/tip matrix and requires no ci-main output.
+      # step across its event/ref/tip matrix and requires that tags never
+      # includes ci-main.
       - name: Compute image ref
         id: ref
         env:
@@ -548,29 +549,40 @@ jobs:
       # whose own pull gives up after about 20 s. This job pushed the image
       # and is the one place that knows its digest, so it proves the image
       # pulls (by digest, then by the tag the consumers use) before any of
-      # them starts. Bounded: 8 attempts, about 2 minutes of waiting. A fork
-      # PR pushes nothing and its jobs run in ci-main, so it skips this.
+      # them starts. Both pulls share 60 s per attempt, plus 5 s to kill a
+      # stalled process. Eight attempts and 112 s of backoff budget 632 s.
+      # A fork PR pushes nothing and its jobs run in ci-main, so it skips this.
       # tools/ci_tier_check.sh pins this script ([writer-actions]).
       - name: Prove the pushed image pulls by digest
         if: github.event.pull_request.head.repo.fork != true
-        timeout-minutes: 10
+        timeout-minutes: 12
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
+          TAGS: ${{ steps.ref.outputs.tags }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          case "$DIGEST" in
-            sha256:*) ;;
-            *) echo "::error::the push reported no image digest ('$DIGEST'), so there is nothing to pull"; exit 1 ;;
-          esac
+          if [[ ! "$DIGEST" =~ ^sha256:[0123456789abcdef]{64}$ ]]; then
+            echo "::error::invalid image digest '$DIGEST' (expected sha256 followed by a colon and 64 lowercase hex digits)"
+            exit 1
+          fi
+          if [[ -z "$IMAGE" || "$IMAGE" == *,* || ",$TAGS," != *",$IMAGE,"* ]]; then
+            echo "::error::image '$IMAGE' is absent from the pushed tags '$TAGS'"
+            exit 1
+          fi
           ref="${IMAGE%:*}@$DIGEST"
           for attempt in 1 2 3 4 5 6 7 8; do
-            if docker pull --quiet "$ref" && docker pull --quiet "$IMAGE"; then
+            if timeout --kill-after=5s 60s bash -c '
+              # Keep the shell waiting for the first pull if it ignores TERM,
+              # so timeout can send KILL to the entire attempt after the grace period.
+              trap "exit 124" TERM
+              docker pull --quiet "$1" && exec docker pull --quiet "$2"
+            ' bash "$ref" "$IMAGE"; then
               echo "pulled $ref and $IMAGE on attempt $attempt of 8"
               exit 0
             fi
             if [ "$attempt" -lt 8 ]; then sleep $((attempt * 4)); fi
           done
-          echo "::error::the dev image $ref did not pull in 8 attempts (about 2 minutes); every container job would fail in Initialize containers"
+          echo "::error::the dev image $ref did not pull in 8 attempts (632 s budget including backoff); every container job would fail in Initialize containers"
           exit 1
 
       # The push workflow retrieves this artifact from the exact successful

@@ -369,6 +369,8 @@ for jid in sorted(HEAVY_WORKERS):
 #   reviewed scripts below.
 # [image-pull]  #2385: dev-image proves its push pulls, by digest, after the push and
 #   before any container job starts; the reviewed step is pinned by PULL_PIN.
+# [image-tie]  the pull proof reads the pushed tags and the image exported by
+#   dev-image. Every ci.yml container job needs dev-image and runs that image.
 # [secrets]  ci.yml reads no secret but GITHUB_TOKEN, so only permissions: can write.
 def writes(p): return p == "write-all" or (isinstance(p, dict) and "write" in p.values())
 INPUTS = {"actions/checkout": set(), "actions/upload-artifact": {"name", "path", "if-no-files-found", "retention-days"}, "docker/setup-buildx-action": set(), "docker/login-action": {"registry", "username", "password"},
@@ -454,10 +456,20 @@ else:
     positions = [ps.find(x) for x in required]
     if missing or positions != sorted(positions):
         V("ci-main", f"ci.yml:promote-main-image must verify exact-SHA merge_group success, then main tip, then read that run's digest artifact and promote base@digest; missing/out-of-order {missing or positions}")
-PULL_STEP, PULL_PIN = "Prove the pushed image pulls by digest", "2215c4278747d56b"
+PULL_STEP, PULL_PIN = "Prove the pushed image pulls by digest", "bad9f38abb0795d8"
 def step_pin(st): return hashlib.sha256(yaml.safe_dump(st, sort_keys=True).encode()).hexdigest()[:16]
+def step_output(value):
+    m = re.fullmatch(r"\s*\$\{\{\s*steps\s*\.\s*([\w-]+)\s*\.\s*outputs\s*\.\s*([\w-]+)\s*\}\}\s*", str(value))
+    return m.groups() if m else None
 writers, judged = [], 0
 for jid, j in ci.items():
+    if "container" in j:
+        container = j["container"]
+        image = container.get("image") if isinstance(container, dict) else container
+        if not re.fullmatch(r"\s*\$\{\{\s*needs\.dev-image\.outputs\.image\s*\}\}\s*", str(image)):
+            V("image-tie", f"ci.yml:{jid} container image {image!r} must use needs.dev-image.outputs.image")
+        if "dev-image" not in needs(j):
+            V("image-tie", f"ci.yml:{jid} container job must include dev-image in needs")
     if not writes(j["permissions"] if "permissions" in j else PERMS["ci.yml"]): continue
     writers.append(jid)
     if "uses" in j: V("writer-actions", f"ci.yml:{jid} can write and calls a reusable workflow ({j['uses']}) this check cannot vet")
@@ -472,6 +484,14 @@ for jid, j in ci.items():
         pushed = [i for i, st in enumerate(steps) if st in push]
         if len(pulls) != 1 or len(pushed) != 1 or pulls[0] < pushed[0]:
             V("image-pull", f"ci.yml:dev-image must run one {PULL_STEP!r} step after its one image push; found it at step(s) {pulls}, the push at {pushed} (#2385)")
+        else:
+            proof_env = steps[pulls[0]].get("env") or {}
+            image = step_output(proof_env.get("IMAGE"))
+            if not image or step_output((j.get("outputs") or {}).get("image")) != image:
+                V("image-tie", "ci.yml:dev-image outputs.image must match the pull proof's IMAGE expression")
+            tags = step_output(proof_env.get("TAGS"))
+            if not tags or step_output((steps[pushed[0]].get("with") or {}).get("tags")) != tags:
+                V("image-tie", "ci.yml:dev-image push tags must match the pull proof's TAGS expression")
     for i, st in enumerate(steps):
         u = str(st.get("uses", "")).strip(); ident = re.sub(r"@[^@]*$", "", u).lower(); w = st.get("with") or {}
         if u and (u.startswith(("./", "docker://")) or ident not in INPUTS):
