@@ -1956,7 +1956,7 @@ static inline uint32_t vm_property_hash(EigsChunk *chunk, int idx, const char *k
 
 /* Borrow the receiver and return an owned slot, retained before a stack
  * caller releases the receiver (which may be the field's only owner). */
-static inline EigsSlot vm_property_get_owned(Value *target, EigsChunk *chunk,
+static inline __attribute__((always_inline)) EigsSlot vm_property_get_owned(Value *target, EigsChunk *chunk,
                                             int idx, int line) {
     const char *key = chunk->const_interns[idx];
     if (target && target->type == VAL_DICT) {
@@ -1972,7 +1972,7 @@ static inline EigsSlot vm_property_get_owned(Value *target, EigsChunk *chunk,
     return slot_null();
 }
 
-static inline EigsSlot vm_local_property_get_owned(Env *e, uint16_t slot,
+static inline __attribute__((always_inline)) EigsSlot vm_local_property_get_owned(Env *e, uint16_t slot,
                                                   EigsChunk *chunk, int idx, int line) {
     Value *target = vm_local_lift(e, slot);
     if (!target && vm_local_is_null(e, slot))
@@ -1984,7 +1984,7 @@ static inline EigsSlot vm_local_property_get_owned(Env *e, uint16_t slot,
  * immediate in place; otherwise the stack owns any box the store needs.
  * A null receiver silently skips assignment. Return whether the immediate
  * store fired for the caller's tier-specific cache counter. */
-static inline int vm_property_set(Value *target, EigsChunk *chunk, int idx, int line,
+static inline __attribute__((always_inline)) int vm_property_set(Value *target, EigsChunk *chunk, int idx, int line,
                                   int stack_receiver) {
     const char *key = chunk->const_interns[idx];
     if (target && target->type == VAL_DICT) {
@@ -2007,11 +2007,10 @@ static inline int vm_property_set(Value *target, EigsChunk *chunk, int idx, int 
 /* DOT_SET consumes the stack receiver, moving the stack's still-owned RHS
  * into its place. LOCAL_DOT_SET borrows its receiver from the environment
  * and leaves the RHS in place. */
-static inline void vm_drop_property_receiver(void) {
+static inline void vm_drop_property_receiver(Value *target) {
     EigsSlot rhs = g_vm.stack[--g_vm.sp];
-    EigsSlot target = g_vm.stack[g_vm.sp - 1];
     g_vm.stack[g_vm.sp - 1] = rhs;
-    slot_decref(target);
+    val_decref(target);
 }
 
 int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
@@ -2085,8 +2084,9 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
 /* The emitter syncs sp before these helpers and reloads after return.
  * DOT_GET replaces one slot, DOT_SET consumes one, LOCAL_DOT_SET keeps sp. */
 void jit_helper_dot_set(EigsChunk *chunk, int name_idx) {
-    int immediate = vm_property_set(vm_peek(1), chunk, name_idx, g_vm.current_line, 1);
-    vm_drop_property_receiver();
+    Value *target = vm_peek(1);
+    int immediate = vm_property_set(target, chunk, name_idx, g_vm.current_line, 1);
+    vm_drop_property_receiver(target);
 #ifdef EIGS_IC_HITCOUNT
     if (immediate) EIGS_IC_HIT_IF_LAST(20);
 #endif
@@ -5254,8 +5254,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(DOT_SET): {
         uint16_t idx = read_u16(ip); ip += 2;
-        int immediate = vm_property_set(vm_peek(1), chunk, idx, current_line, 1);
-        vm_drop_property_receiver();
+        Value *target = vm_peek(1);
+        int immediate = vm_property_set(target, chunk, idx, current_line, 1);
+        vm_drop_property_receiver(target);
 #ifdef EIGS_IC_HITCOUNT
         if (immediate) EIGS_IC_HIT_IF_LAST(23);
 #endif
