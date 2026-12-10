@@ -4027,9 +4027,14 @@ answered. A grep cannot find the second kind, so this is a differential.
 - **Calls, the stated range:** every int n in [-3, 110]; arity 1 calls f(n),
   arity k >= 2 the diagonal and, per position, n there with 1 elsewhere.
 - **Verdict:** a call is listed when main completes it and the branch raises
-  or never reaches it. A listed function must be integer-domain and declared
-  in `tests/phase2/lib_int_domain.txt` with its reason (decision (A)); a
-  declaration no call needs is stale. Both fail.
+  or never reaches it. For #2764, the sweep pins 18 calls where
+  `int_vector_new` or `int_vector_filled` forwards a negative count to
+  `buffer`, or `tensor.ones` forwards a negative dimension to `zeros`.
+  Each must succeed on the named reference and raise `value` on the branch
+  with the constructor and offending size or shape in the message. Every
+  other listed function must be integer-domain and declared in
+  `tests/phase2/lib_int_domain.txt` with its reason (decision (A)). An
+  undeclared function or a declaration no call needs fails the check.
 - At R1.3: 889 functions, 281,331 calls; `probability.factorial` is the one
   declaration. `rest_energy`, `poisson_pmf`/`poisson_cdf` and
   `fmt_num`/`fmt_percent` were fixed (a float constant, a float `k!`
