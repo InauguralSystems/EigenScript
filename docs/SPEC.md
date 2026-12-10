@@ -2887,7 +2887,9 @@ Shaped buffers are the substrate the reverse-mode autograd tape in
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` treat infinity and NaN elements as arithmetic in list, scalar
-(where supported) and buffer forms. With `EIGS_STRICT` unset or `0`, each
+(where supported) and buffer forms. For a 2-D numeric list,
+these builtins raise `value` if row lengths differ.
+With `EIGS_STRICT` unset or `0`, each
 result retains its IEEE value and the arithmetic flags derived from it;
 `EIGS_STRICT=1` raises on a non-finite result, while a finite result still
 answers (for example, `relu` of `-inf` is `0.0`). A raise returns no result

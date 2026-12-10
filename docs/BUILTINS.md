@@ -627,6 +627,11 @@ buffer (`buffer of [r, c]`, `reshape of [buf, r, c]`) as its `r x c` 2-D
 tensor. Buffers store floats; integer list elements stay exact through
 `add`, `subtract`, `multiply`, `negative` and all-int `sum`.
 
+For `matmul`, `matmul_at`, `matmul_bt`, `softmax`, `log_softmax`,
+`relu` and `leaky_relu`, a 2-D numeric list must have equal row lengths.
+A ragged matrix raises `value` in every `EIGS_STRICT` state, including
+when the first row is empty and a later row has elements.
+
 **Container of the result**: a builtin that returns a tensor returns a
 *buffer* when **every** tensor operand was a buffer, and a *list* otherwise
 (so mixing a buffer with a list yields a list). Reductions (`sum`, `mean`,

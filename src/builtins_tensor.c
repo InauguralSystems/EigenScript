@@ -286,6 +286,17 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
             rt_error(EK_TYPE, 0, "%s: expected a tensor containing only numbers", who);
             return NULL;
         }
+        if (ndim == 2 && mode == TENSOR_ARITHMETIC) {
+            /* Report invalid cells first, even when their row is ragged. */
+            for (int r = 1; r < *rows; r++) {
+                int width = list_get_ref(v, r)->data.list.count;
+                if (width != *cols) {
+                    rt_error(EK_VALUE, 0, "%s: ragged tensor: row %d has %d columns, expected %d",
+                             who, r, width, *cols);
+                    return NULL;
+                }
+            }
+        }
     }
     if (ndim == 0 || *rows <= 0 || *cols <= 0) return NULL;
     size_t total = safe_size_mul((size_t)*rows, (size_t)*cols);

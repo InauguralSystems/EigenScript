@@ -557,7 +557,9 @@ wants the flat container, and that is the name it reaches for.
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` accept infinity and NaN elements as IEEE arithmetic in all their
-container forms. With `EIGS_STRICT` unset or `0`, IEEE results and their
+container forms. For a 2-D numeric list,
+these builtins raise `value` if row lengths differ.
+With `EIGS_STRICT` unset or `0`, IEEE results and their
 arithmetic flags are retained; `EIGS_STRICT=1` raises only when a result is
 non-finite. `relu` of `-inf` still answers `0.0`. `softmax` uses
 `exp(x[j] - m) / s`; `log_softmax` uses `(x[j] - m) - log(s)`, with the
