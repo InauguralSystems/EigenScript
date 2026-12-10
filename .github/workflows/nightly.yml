@@ -127,7 +127,10 @@ jobs:
       # dummy window, and stops with an instrument error without one. The PR
       # gate self-test job gets SDL2 from the dev image instead.
       - name: Self-test prerequisites
-        run: sudo apt-get update && sudo apt-get install -y valgrind python3-yaml time libsdl2-2.0-0
+        run: |
+          sudo apt-get update && sudo apt-get install -y valgrind python3-yaml time libsdl2-2.0-0
+          bash tools/install_ci_actionlint.sh "$RUNNER_TEMP/actionlint-bin"
+          echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
       - name: Build
         run: make
       - name: Calibrate all gates

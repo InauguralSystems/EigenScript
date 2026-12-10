@@ -87,4 +87,7 @@ COPY tools/install_release_test_dependencies.sh /usr/local/bin/
 RUN bash /usr/local/bin/install_release_test_dependencies.sh linux \
  && rm -rf /var/lib/apt/lists/*
 
+COPY tools/install_ci_actionlint.sh /tmp/install_ci_actionlint.sh
+RUN bash /tmp/install_ci_actionlint.sh /usr/local/bin && rm /tmp/install_ci_actionlint.sh
+
 WORKDIR /workspaces/EigenScript

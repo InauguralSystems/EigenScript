@@ -63,6 +63,7 @@ JOB_BUDGET_SHARE = 2 / 3
 # fails", lists the edits a new shard needs and the checks to run after them.
 SHARDS = {'tools/phase2_plants.sh': 'plants'}
 SHARD_NAMES = ('plants', 'rows')
+SHARD_NAME_PATTERN = r'[a-z][a-z0-9_-]*'
 DEFAULT_SHARD = 'rows'
 
 def shard_of(target):
@@ -90,6 +91,9 @@ def child_plan_verdict(output, rc, pass_re, fail_re):
 
 def main():
     args = sys.argv[1:]
+    for name in SHARD_NAMES:
+        if not isinstance(name, str) or not re.fullmatch(SHARD_NAME_PATTERN, name):
+            error(f'invalid shard name {name!r} in SHARD_NAMES: expected {SHARD_NAME_PATTERN}')
     if DEFAULT_SHARD not in SHARD_NAMES:
         error(f'DEFAULT_SHARD {DEFAULT_SHARD!r} is not in SHARD_NAMES {SHARD_NAMES!r}: every row outside SHARDS '
               'would be in a shard no worker runs')
