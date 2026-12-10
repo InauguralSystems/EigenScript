@@ -5328,7 +5328,8 @@ if [ "$((OBS_GATE_RAN + OBS_GATE_SKIPPED))" -eq "$OBS_GATE_EXPECTED_CHECKS" ] &&
     PASS=$((PASS + 1)); echo "  PASS: section [99u] accounted for $OBS_GATE_EXPECTED_CHECKS pinned checks ($OBS_GATE_RAN ran, $OBS_GATE_SKIPPED skipped)"
 else
     FAIL=$((FAIL + 1))
-    echo "  FAIL: section [99u] ran $OBS_GATE_RAN checks and skipped $OBS_GATE_SKIPPED (expected $OBS_GATE_EXPECTED_CHECKS rows, only the fatal OOM row may skip)"
+    printf '  FAIL: section [99u] ran %d checks and skipped %d (expected %d rows, %d skipped)\n' \
+        "$OBS_GATE_RAN" "$OBS_GATE_SKIPPED" "$OBS_GATE_EXPECTED_CHECKS" "$OBS_G43_EXPECTED_SKIPS"
 fi
 rm -rf "$OBS_GATE_TMP"
 echo ""
