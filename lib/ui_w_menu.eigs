@@ -194,10 +194,7 @@ define _render_menu(widget, ax, ay) as:
                 # [label, shortcut]
                 local room is max of [0, widget.w - 20]
                 local sw is min of [room, text_width of [item[1], 1]]
-                local label_room is room
-                if sw > 0:
-                    label_room is room - sw - 8
-                _draw_text_clipped of [ax + 10, iy + 5, label_room, item[0], _theme.text_color, _theme.font_scale]
+                _draw_text_clipped of [ax + 10, iy + 5, room - sw, item[0], _theme.text_color, _theme.font_scale]
                 _draw_text_clipped of [ax + widget.w - sw - 10, iy + 8, sw, item[1], _theme.text_dim, 1]
             else:
                 _draw_text_clipped of [ax + 10, iy + 5, widget.w - 20, item, _theme.text_color, _theme.font_scale]
