@@ -1,0 +1,1 @@
+- Dialog labels and menu items now fit beside neighboring actions and shortcuts. Toasts, tooltips and drag labels stay inside the window. Text that exceeds its available width ends in `...` when the marker fits (#2702).

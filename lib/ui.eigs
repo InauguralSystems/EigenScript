@@ -195,16 +195,18 @@ define _render_toasts() as:
             alpha is floor of (220 * remaining / 500)
             if alpha < 0:
                 alpha is 0
-        tw is (text_width of [t.text, _theme.font_scale]) + 16
+        tw is min of [_ui.window_w, (text_width of [t.text, _theme.font_scale]) + 16]
         th is (text_height of _theme.font_scale) + 12
-        tx is _ui.window_w - tw - 12
+        if ty + th > _ui.window_h:
+            break
+        tx is max of [0, _ui.window_w - tw - 12]
         # Background
         gfx_rrect of [tx, ty, tw, th, 4, 40, 40, 55, alpha]
         # Text
-        if alpha > 100:
-            gfx_text of [tx + 8, ty + 6, t.text, 220, 220, 230, _theme.font_scale]
-        else:
-            gfx_text of [tx + 8, ty + 6, t.text, 120, 120, 140, _theme.font_scale]
+        local color is [220, 220, 230]
+        if alpha <= 100:
+            color is [120, 120, 140]
+        _draw_text_clipped of [tx + 8, ty + 6, tw - 16, t.text, color, _theme.font_scale]
         ty is ty + th + 4
 
 # Rendering — registry-driven ui_dispatch
@@ -266,19 +268,21 @@ define _render_tooltip() as:
         return null
     if (gfx_ticks of null) - _ui.tooltip_start_time < 500:
         return null
-    tw is (text_width of [_ui.tooltip_widget.tooltip, 1]) + 8
-    th is 18
+    # Leave one pixel for the drop shadow.
+    tw is min of [_ui.window_w - 1, (text_width of [_ui.tooltip_widget.tooltip, 1]) + 8]
+    th is max of [18, (text_height of 1) + 8]
+    if tw <= 0 or th + 1 > _ui.window_h:
+        return null
     tx is _ui.tooltip_x + 12
     ty is _ui.tooltip_y - 20
     if ty < 0:
         ty is _ui.tooltip_y + 20
-    # Clamp to window bounds
-    if tx + tw > _ui.window_w:
+    if tx + tw + 1 > _ui.window_w:
         tx is _ui.window_w - tw - 4
-    if tx < 0:
-        tx is 4
-    if ty + th > _ui.window_h:
+    tx is max of [0, tx]
+    if ty + th + 1 > _ui.window_h:
         ty is _ui.window_h - th - 4
+    ty is max of [0, ty]
     # Shadow
     tbg is _theme.tooltip_bg
     ttc is _theme.tooltip_text
@@ -286,7 +290,7 @@ define _render_tooltip() as:
     # Background
     gfx_rrect of [tx, ty, tw, th, 3, tbg[0], tbg[1], tbg[2]]
     # Text
-    gfx_text of [tx + 4, ty + 4, _ui.tooltip_widget.tooltip, ttc[0], ttc[1], ttc[2], 1]
+    _draw_text_clipped of [tx + 4, ty + 4, tw - 8, _ui.tooltip_widget.tooltip, ttc, 1]
 
 # Hit testing — registry-driven ui_dispatch
 
@@ -418,11 +422,14 @@ define _find_scrollable_at(widget, ox, oy, mx, my) as:
 define _render_dnd() as:
     if _ui.dnd_state.active != null and not _ui.dnd_state.active:
         return null
-    tx is _ui.dnd_state.mx + 10
-    ty is _ui.dnd_state.my - 10
-    tw is (text_width of [_ui.dnd_state.text, _theme.font_scale]) + 12
-    gfx_rrect of [tx, ty, tw, 22, _theme.radius_sm, _theme.accent[0], _theme.accent[1], _theme.accent[2], 180]
-    gfx_text of [tx + 6, ty + 4, _ui.dnd_state.text, 255, 255, 255, _theme.font_scale]
+    tw is min of [_ui.window_w, (text_width of [_ui.dnd_state.text, _theme.font_scale]) + 12]
+    local th is max of [22, (text_height of _theme.font_scale) + 8]
+    if tw <= 0 or th > _ui.window_h:
+        return null
+    tx is _clampi of [_ui.dnd_state.mx + 10, 0, _ui.window_w - tw]
+    ty is _clampi of [_ui.dnd_state.my - 10, 0, _ui.window_h - th]
+    gfx_rrect of [tx, ty, tw, th, _theme.radius_sm, _theme.accent[0], _theme.accent[1], _theme.accent[2], 180]
+    _draw_text_clipped of [tx + 6, ty + 4, tw - 12, _ui.dnd_state.text, [255, 255, 255], _theme.font_scale]
 
 # Tree walk helpers
 

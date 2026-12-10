@@ -2115,7 +2115,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_render_popups(widget)` | Internal: Emits widget-specific primitive geometry and colors; popup renderers honor open/visible state. |
 | `_close_menus(widget)` | Internal: Recursively hides popup menu leaves. |
 
-| `dialog(id, w, h, title, message, buttons, on_button)` | Creates a hidden modal container with title, message and button callbacks. |
+| `dialog(id, w, h, title, message, buttons, on_button)` | Creates a hidden modal container with title, message and button callbacks. A title, message or action label that exceeds its slot ends in `...` when the marker fits. |
+| `_dialog_btn_rects(widget, ax, ay)` | Internal: Measures the right-aligned action strip. When the buttons exceed the panel width, smaller actions keep their natural width and larger ones share the remaining space. |
 | `_dialog_btn_rect(widget, i, ax, ay)` | Internal: Returns right-aligned button bounds or null for an invalid index. |
 | `_dialog_btn_at(widget, ax, ay, mx, my)` | Internal: Returns the button at an absolute point or -1. |
 | `color_picker(id, x, y, on_change)` | Creates a red HSV picker with 180x150 geometry. |
