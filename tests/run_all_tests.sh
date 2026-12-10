@@ -536,7 +536,9 @@ __eigs_undefined_commands_tally() {
 # bash (3.2 and 5, measured) neither runs it inside a function or a subshell
 # nor lets it change `$?`. Residual: a pipeline stage before the last is not
 # seen (no pipefail); bash 3.2 does not run ERR for a `( ... )` compound at
-# all; a statement run through `eval` reports twice; the read is judged on the
+# all; a statement run through `eval` reports twice; bash 3.2 also fires ERR
+# twice for `command X` exiting 126 or 127, so it prints and counts two FAILs
+# for that statement (the run still fails); the read is judged on the
 # next command's TEXT, so a `$?` anywhere in it counts, while a `( ... )`
 # subshell or a function that reads `$?` only in its body does not; and a
 # missing command named through a variable that the hook also recorded is
