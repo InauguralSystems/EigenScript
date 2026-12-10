@@ -6282,16 +6282,16 @@ echo "[131] --api Surface Index (#734)"
 API_OUT=$(./eigenscript --api 2>&1); API_RC=$?
 TOTAL=$((TOTAL + 1))
 if [ "$API_RC" = "0" ] \
-   && echo "$API_OUT" | grep -q "^builtin sort_by$" \
-   && echo "$API_OUT" | grep -q "^extension net net_dial$" \
-   && echo "$API_OUT" | grep -q "^lib list.filter(items, fn)$" \
-   && ! echo "$API_OUT" | grep -q "^builtin filter$"; then
+   && grep -q "^builtin sort_by$" <<< "$API_OUT" \
+   && grep -q "^extension net net_dial$" <<< "$API_OUT" \
+   && grep -q "^lib list.filter(items, fn)$" <<< "$API_OUT" \
+   && ! grep -q "^builtin filter$" <<< "$API_OUT"; then
     PASS=$((PASS + 1))
     echo "  PASS: builtin/extension/lib kinds + params + the filter/sort_by split"
 else
     FAIL=$((FAIL + 1))
     echo "  FAIL: --api text surface (rc=$API_RC)"
-    echo "$API_OUT" | head -3
+    head -3 <<< "$API_OUT"
 fi
 TOTAL=$((TOTAL + 1))
 if command -v python3 >/dev/null 2>&1; then

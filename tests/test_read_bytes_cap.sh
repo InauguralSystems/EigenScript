@@ -33,7 +33,7 @@ run_case() {
     if [ $rc -eq 139 ] || [ $rc -eq 134 ]; then
         echo "  FAIL: $name (crash rc=$rc)"; FAILURES=$((FAILURES + 1))
         echo "$out" | tail -2
-    elif echo "$out" | grep -qF "$want"; then
+    elif grep -qF "$want" <<< "$out"; then
         echo "  PASS: $name (rc=$rc)"
     else
         echo "  FAIL: $name (missing '$want', rc=$rc)"; FAILURES=$((FAILURES + 1))
@@ -131,7 +131,7 @@ TAPE="$TMPDIR/cap.tape"
 REC=$(EIGS_TRACE="$TAPE" "$BIN" "$PROG" 2>&1)
 rm -f "$BIG"
 REP=$(EIGS_REPLAY="$TAPE" "$BIN" "$PROG" 2>&1)
-if [ "$REC" = "$REP" ] && echo "$REC" | grep -q "^io|"; then
+if [ "$REC" = "$REP" ] && grep -q "^io|" <<< "$REC"; then
     echo "  PASS: over-cap raise replays byte-identical from the tape"
 else
     echo "  FAIL: over-cap replay diverged"; FAILURES=$((FAILURES + 1))

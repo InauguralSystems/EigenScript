@@ -42,7 +42,7 @@ catch e:
     print of f"{e.kind}|{e.message}"
 EOF
 out=$(head -c 10485761 /dev/zero | "$BIN" "$TMP/cap.eigs" 2>&1)
-if echo "$out" | grep -q "^io|read_text: '/dev/stdin' is 10485761 bytes, over the 10485760-byte cap — pass read_text of \[path, max_bytes\] (hard ceiling 536870912) to raise it$"; then
+if grep -q "^io|read_text: '/dev/stdin' is 10485761 bytes, over the 10485760-byte cap — pass read_text of \[path, max_bytes\] (hard ceiling 536870912) to raise it$" <<< "$out"; then
     pass 'an over-cap stream stops at cap+1 and raises io'
 else
     fail "stream cap: $out"
@@ -84,7 +84,7 @@ valid=1
 for bad in 1.5 -1 1e100; do
     sed -E "s/(N [0-9]+ read_text=)[^[:space:]]+/\\1$bad/" "$TMP/size.tape" >"$TMP/bad.tape"
     out=$(EIGS_REPLAY="$TMP/bad.tape" "$BIN" "$TMP/cap.eigs" </dev/null 2>&1)
-    echo "$out" | grep -q '^io|read_text: replay record size is not an exact integer in range; refusing to replay$' || valid=0
+    grep -q '^io|read_text: replay record size is not an exact integer in range; refusing to replay$' <<< "$out" || valid=0
 done
 [ "$valid" = 1 ] && pass 'fractional, negative, and out-of-range taped sizes are refused by the reader' || fail 'invalid taped size verdict was converted'
 

@@ -21,7 +21,7 @@ check() {
     fi
     if [ -n "$want_msg" ]; then
         n=$(printf '%s\n' "$out" | grep -c "Parse error")
-        if ! printf '%s' "$out" | grep -q "$want_msg"; then
+        if ! grep -q "$want_msg" <<< "$out"; then
             echo "  FAIL: $name (missing '$want_msg')"; fails=1; return
         fi
         if [ "$n" -ne "$want_count" ]; then
