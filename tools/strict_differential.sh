@@ -970,7 +970,7 @@ join of an empty list is ""|print of (join of [[], ","])
 try_parse of invalid syntax is 0|print of (try_parse of "!!!")
 sum of an empty list is 0 (the identity, not a type mistake)|print of (sum of ([]))
 mean of an empty list is 0|print of (mean of ([]))
-gather of a 1-D tensor in the per-row form is 0 per row (shape, not index)|print of (gather of [[1, 2], [0, 0]])
+gather of a 1-D tensor with a scalar index selects its element|assert of [(gather of [[1, 2], 1]) == 2, "gather scalar index"]
 norm of a real vector still computes|print of (norm of [3, 4])
 index_of that finds nothing is -1, not an error|print of (index_of of ["abc", "z"])
 list_index_of that finds nothing is -1|print of (list_index_of of [([1, 2]), 9])

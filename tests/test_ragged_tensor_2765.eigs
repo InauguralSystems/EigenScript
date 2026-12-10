@@ -1,0 +1,32 @@
+load_file of "lib/test.eigs"
+
+# Ragged rows must fail before flattening, including when row zero is empty.
+define check_ragged(op, name, args, shape_tag) as:
+    local verdict is "no raise"
+    try:
+        op of args
+    catch e:
+        verdict is e.kind + " " + e.message
+    assert_true of [starts_with of [verdict, "value " + name + ": ragged"], name + " " + shape_tag + ": " + verdict]
+
+rect is [[1, 0], [0, 1]]
+for example in [["short", [[1, 2], [3]]], ["long", [[1], [2, 3]]], ["empty first", [[], [1]]]]:
+    for operation in [["softmax", softmax], ["log_softmax", log_softmax], ["relu", relu], ["leaky_relu", leaky_relu]]:
+        check_ragged of [operation[1], operation[0], example[1], example[0]]
+    for operation in [["matmul", matmul], ["matmul_at", matmul_at], ["matmul_bt", matmul_bt]]:
+        check_ragged of [operation[1], operation[0], [example[1], rect], example[0] + " left"]
+        check_ragged of [operation[1], operation[0], [rect, example[1]], example[0] + " right"]
+
+# Rectangular lists still reach each kernel.
+matrix is [[1, -1], [2, -2]]
+assert_eq of [matmul of [matrix, rect], matrix, "matmul rectangular"]
+assert_eq of [matmul_at of [rect, matrix], matrix, "matmul_at rectangular"]
+assert_eq of [matmul_bt of [matrix, rect], matrix, "matmul_bt rectangular"]
+assert_eq of [relu of matrix, [[1, 0], [2, 0]], "relu rectangular"]
+assert_eq of [leaky_relu of matrix, [[1, -0.01], [2, -0.02]], "leaky_relu rectangular"]
+pairs is [[0, 0], [1, 1]]
+assert_eq of [softmax of pairs, [[0.5, 0.5], [0.5, 0.5]], "softmax rectangular"]
+half_log is log of 0.5
+assert_eq of [log_softmax of pairs, [[half_log, half_log], [half_log, half_log]], "log_softmax rectangular"]
+
+test_summary of null

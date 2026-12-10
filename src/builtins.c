@@ -4384,11 +4384,10 @@ Value* builtin_fill(Value *arg) {
         return make_list(0);
     }
     BOOL_REFUSE(BUILTIN_LIST_VIEW(arg, 0), "fill");   /* the count; the value may be anything */
-    int count = builtin_c_int(BUILTIN_LIST_VIEW(arg, 0), "fill");
-    if (g_has_error) return make_null();   /* #1637: a non-number slot raised */
+    int64_t n = eigs_list_int(arg, 0, "fill");
+    if (g_has_error || !eigs_tensor_count_valid(n, "fill")) return make_null();
+    int count = (int)n;
     EigsSlot val = list_slot(arg, 1);
-    if (count < 0) count = 0;
-    if (count > EIGS_TENSOR_MAX_ELEMENTS) count = EIGS_TENSOR_MAX_ELEMENTS; /* shared tensor/list cap */
     /* #292: charge the sandbox budget — fill stores `count` slots pointing at the
      * shared value (the per-iteration aggregate that defeats the loop cap). */
     if (!sandbox_charge((size_t)count * sizeof(Value *))) return make_null();

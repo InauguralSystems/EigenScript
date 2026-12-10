@@ -10,7 +10,8 @@
 # called. The population is the module's import namespace (its `fn` keys),
 # checked against the module's column-0 `define` lines in both directions.
 # A call LISTED is one named reference completes and the branch raises or never reaches.
-# Each listed function must be an integer-domain function declared in
+# Except for the exact constructor refusals pinned under #2764 below,
+# each listed function must be an integer-domain function declared in
 # tests/phase2/lib_int_domain.txt (decision (A): int overflow raises), and each
 # declaration must be listed (a stale one fails). Every other listing fails.
 # N4 also compares successful JSON values (numeric kinds compare equal) for
@@ -247,9 +248,25 @@ counts = dict(modules=len(mods), importable=len(ns), functions=len(plan),
               via_reexport=sum(via not in own or fn not in own[via] for _, via, fn, _ in plan),
               no_params=0, calls=0, examined=0, unexamined=0, both_ok=0, both_raise=0, improved=0)
 listed, unexamined, floor_changed = {}, {}, {}
+# #2764: these wrappers forward a negative size to buffer or zeros. Pin each
+# affected input and its error, so a new refusal on a valid input still fails.
+negative_sizes = {
+    'int_vector.int_vector_new': {},
+    'int_vector.int_vector_filled': {},
+    'tensor.ones': {},
+}
+for n in (-3, -2, -1):
+    message = 'buffer: negative size %d' % n
+    negative_sizes['int_vector.int_vector_new'][(n,)] = message
+    for args in ((n, n), (n, 1)):
+        negative_sizes['int_vector.int_vector_filled'][args] = message
+    for args in ((n, n), (n, 1), (1, n)):
+        negative_sizes['tensor.ones'][args] = 'zeros: negative dimension in shape [%d, %d]' % args
+size_checks = 0
 floor_functions, floor_calls, floor_both_ok = 0, 0, 0
 for source, via, fn, arity in plan:
     mod = Path(via).stem
+    size_pins = negative_sizes.get('%s.%s' % (mod, fn))
     if arity == 0:
         counts['no_params'] += 1
         continue
@@ -298,6 +315,15 @@ for source, via, fn, arity in plan:
         floor_calls += len(calls)
     for i, t in enumerate(calls):
         a, b = res['main'][1].get(i), res['branch'][1].get(i)
+        if size_pins and isinstance(t, tuple) and t in size_pins:
+            expected = size_pins.pop(t)
+            error = json.loads(b[1]) if b and b[0] == 'RAISE' else {}
+            if not a or a[0] != 'OK' or (error.get('kind'), error.get('message')) != ('value', expected):
+                fail('%s expected named reference success and branch value %r; got %r / %r' %
+                     (call_text(mod, fn, t)[5:], expected, a, b))
+            size_checks += 1
+            counts['examined'] += 1
+            continue
         if a is None or (a[0] == 'RAISE' and b is None):
             counts['unexamined'] += 1
             unexamined.setdefault('%s.%s' % (mod, fn), [0, res['main'][0], res['branch'][0]])[0] += 1
@@ -327,6 +353,10 @@ for m in sorted(NOT_LIBRARY):
 for fn, (n, rca, rcb) in sorted(unexamined.items()):
     print('  UNEXAMINED %s: %d call(s) main never completed (rc main=%d branch=%d)' % (fn, n, rca, rcb))
 bad = 0
+for fn, pending in negative_sizes.items():
+    if pending:
+        fail('missing negative-size probes for %s: %s' % (fn, sorted(pending)))
+print('phase2-lib-diff: #2764 negative-size refusals verified=%d' % size_checks)
 for fn in sorted(listed):
     tag = 'INT-DOMAIN' if fn in declared else 'UNDECLARED'
     bad += fn not in declared
@@ -351,7 +381,7 @@ if floor_functions == 0 or floor_both_ok == 0:
 if counts['examined'] == 0 or counts['examined'] + counts['unexamined'] != counts['calls']:
     fail('examined=%d unexamined=%d calls=%d' % (counts['examined'], counts['unexamined'], counts['calls']))
 print('phase2-lib-diff: listed_functions=%d undeclared=%d stale=%d %s' % (
-    len(set(listed) | set(floor_changed)),
+    len(set(listed) | set(floor_changed) | set(negative_sizes)),
     sum(f not in declared for f in listed) + sum(f not in floor_declared for f in floor_changed),
     len(set(declared) - set(listed)) + len(set(floor_declared) - set(floor_changed)),
     'FAIL' if bad else 'PASS'))

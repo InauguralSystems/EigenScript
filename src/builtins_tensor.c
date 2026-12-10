@@ -286,6 +286,17 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
             rt_error(EK_TYPE, 0, "%s: expected a tensor containing only numbers", who);
             return NULL;
         }
+        if (ndim == 2 && mode == TENSOR_ARITHMETIC) {
+            /* Report invalid cells first, even when their row is ragged. */
+            for (int r = 1; r < *rows; r++) {
+                int width = list_get_ref(v, r)->data.list.count;
+                if (width != *cols) {
+                    rt_error(EK_VALUE, 0, "%s: ragged tensor: row %d has %d columns, expected %d",
+                             who, r, width, *cols);
+                    return NULL;
+                }
+            }
+        }
     }
     if (ndim == 0 || *rows <= 0 || *cols <= 0) return NULL;
     size_t total = safe_size_mul((size_t)*rows, (size_t)*cols);
@@ -1526,8 +1537,7 @@ Value* builtin_tensor_zeros(Value *arg) {
     if (val_is_number(arg)) {
         int64_t n64 = eigs_int_arg(arg, "zeros");
         if (g_has_error) return make_null();
-        if (n64 < 0) n64 = 0;
-        if (n64 > EIGS_TENSOR_MAX_ELEMENTS) n64 = EIGS_TENSOR_MAX_ELEMENTS;  /* #292: cap like fill/buffer (was uncapped → x_oom/abort) */
+        if (!eigs_tensor_count_valid(n64, "zeros")) return make_null();
         Value *out = make_shaped_buffer(0, (int)n64);
         return out ? out : make_null();
     }
@@ -1538,13 +1548,15 @@ Value* builtin_tensor_zeros(Value *arg) {
         int64_t rows64 = eigs_list_int(arg, 0, "zeros");
         int64_t cols64 = eigs_list_int(arg, 1, "zeros");
         if (g_has_error) return make_null();
-        if (rows64 < 0) rows64 = 0;
-        if (cols64 < 0) cols64 = 0;
-        /* #292: bound each dim before multiplying (no int64 overflow), then the
-         * product — a clean make_null (sandbox: {ok:0}) instead of x_oom/abort. */
-        if (rows64 > EIGS_TENSOR_MAX_ELEMENTS || cols64 > EIGS_TENSOR_MAX_ELEMENTS) return make_null();
-        int64_t total = rows64 * cols64;
-        if (total > EIGS_TENSOR_MAX_ELEMENTS) return make_null();
+        int total = builtin_matrix_count(rows64, cols64, "zeros");
+        if (total < 0) return make_null();
+        /* An empty dimension makes the product zero. Keep the independent
+         * dimension bound for the nested-list representation in that case. */
+        if (rows64 > EIGS_TENSOR_MAX_ELEMENTS || cols64 > EIGS_TENSOR_MAX_ELEMENTS) {
+            rt_error(EK_LIMIT, 0, "zeros: dimension %lld is over the %d-element cap",
+                     (long long)(rows64 > cols64 ? rows64 : cols64), EIGS_TENSOR_MAX_ELEMENTS);
+            return make_null();
+        }
         if (!sandbox_charge((size_t)total * TENSOR_LIST_ELEM_BYTES)) return make_null();
         int rows = (int)rows64, cols = (int)cols64;
         Value *outer = make_list(rows);
@@ -1685,12 +1697,8 @@ static int validate_list_columns_snapshot(const int *indices, int count,
  * matmul's shape refusal is: it reports an argument that has no answer, not
  * a documented soft answer.
  *
- * What did NOT move, so the two containers still agree: a tensor that is not
- * a matrix in the per-row form (a 1-D buffer, or a list row that is not a
- * list) still answers 0.0 for that row, as it always has — that is the
- * wrong-SHAPE reading, a separate class from the index, and converting it is
- * its own change (recorded as a residual on the integration commit). A short
- * index vector still truncates to the row count. */
+ * Per-row selection raises type_mismatch at the first selected position
+ * without a row (#2799). Only positions paired with an index are read. */
 Value* builtin_tensor_gather(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "gather");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
@@ -1715,13 +1723,16 @@ Value* builtin_tensor_gather(Value *arg) {
         } else if (flat_is_vector(indices)) {
             int shaped = tensor->data.buffer.rows > 0;
             int rows = shaped ? tensor->data.buffer.rows : tensor->data.buffer.count;
-            int cols = shaped ? tensor->data.buffer.cols : 0;
+            int cols = tensor->data.buffer.cols;
             int icount = flat_count(indices);
             int n = rows < icount ? rows : icount;
+            if (!shaped && n > 0) {
+                rt_error(EK_TYPE, 0, "gather: row 0 requires a matrix (got a 1-D buffer)");
+                return make_null();
+            }
             Value *out = make_shaped_buffer(0, n);
             if (!out) return make_null();
             for (int i = 0; i < n; i++) {
-                if (!shaped) { out->data.buffer.data[i] = 0.0; continue; }
                 if (!flat_index_is_num(indices, i)) {
                     val_decref(out);
                     rt_error(EK_TYPE, 0, "gather: index %d is %s (expected a number)",
@@ -1751,15 +1762,11 @@ Value* builtin_tensor_gather(Value *arg) {
         for (int i = 0; i < n; i++) {
             /* list_get_ref is NULL for an immediate number (a double or a small int), not for a boxed int: test the type first. */
             ValType row_t = list_elem_type(tensor, i);
-            if (row_t != VAL_LIST) {   /* not a matrix row — shape, not index */
-                /* #1637: a bool where a row belongs raises, in every mode. */
-                if (row_t == VAL_BOOL) {
-                    val_decref(out);
-                    eigs_float_arg(list_get_ref(tensor, i), "gather");
-                    return make_null();
-                }
-                list_append_owned(out, make_float(0.0));
-                continue;
+            if (row_t != VAL_LIST) {
+                val_decref(out);
+                rt_error(EK_TYPE, 0, "gather: row %d is %s (expected a list)",
+                         i, val_type_name(row_t));
+                return make_null();
             }
             Value *row = list_get_ref(tensor, i);
             if (!flat_index_is_num(indices, i)) {

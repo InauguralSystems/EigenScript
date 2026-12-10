@@ -2731,6 +2731,15 @@ print of s
 5.5
 ```
 
+For `buffer`, `zeros` and `fill`, counts and dimensions must be exact integers
+under N5. Integral floats are accepted. A negative count or dimension raises
+`value`. After conversion, a request for more than 10,000,000 elements raises
+`limit` before allocation. For a matrix the element count is rows times
+columns. The runtime checks this cap before narrowing a size to a C `int`.
+For a zero-element `buffer`, a dimension above the C `int` maximum raises
+`value`. For `zeros` each dimension must be at most 10,000,000, even when the
+other is zero. These checks apply in every `EIGS_STRICT` state.
+
 ### `zeros of n` is a buffer
 
 `zeros of n` is the same flat container under the name numeric code reaches
@@ -2887,7 +2896,9 @@ Shaped buffers are the substrate the reverse-mode autograd tape in
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` treat infinity and NaN elements as arithmetic in list, scalar
-(where supported) and buffer forms. With `EIGS_STRICT` unset or `0`, each
+(where supported) and buffer forms. For a 2-D numeric list,
+these builtins raise `value` if row lengths differ.
+With `EIGS_STRICT` unset or `0`, each
 result retains its IEEE value and the arithmetic flags derived from it;
 `EIGS_STRICT=1` raises on a non-finite result, while a finite result still
 answers (for example, `relu` of `-inf` is `0.0`). A raise returns no result
@@ -2926,11 +2937,10 @@ index_range
 gather: column index 3 out of range for row 1 (cols 3)
 ```
 
-Changed in this release (#973/#1093): the list form used to answer `0.0` for
-an out-of-range index and the buffer form was added folding the same way. A
-tensor that is not a matrix in the per-row form still answers `0.0` for that
-row — that is the shape reading, not the index one — and a wrong-typed
-argument raises `type_mismatch` in every `EIGS_STRICT` state.
+Per-row selection raises `type_mismatch` if a selected list element is not a
+list or a selected row belongs to a 1-D buffer. The error names `gather`
+and the zero-based row index in every `EIGS_STRICT` state. A scalar index
+still selects one element from a 1-D list or buffer.
 
 These tensor builtins accept a buffer wherever they accept a flat numeric
 list as a tensor operand, and return a buffer when **every** tensor operand

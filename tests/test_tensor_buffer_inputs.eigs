@@ -119,6 +119,21 @@ pair of ["gather 2-D buffer indices", (gather of [l2, [2, 0]]),
          (gather of [b2, (buf_from_list of [2, 0])]), 1]
 # 1-D tensor + scalar index -> the element
 assert_eq of [(gather of [ba, 2]), (gather of [la, 2]), "gather 1-D scalar index"]
+# Per-row selection needs an actual row at each selected position (#2799).
+define check_gather_row(matrix, indices, expected) as:
+    local diagnostic is "no error"
+    try:
+        gather of [matrix, indices]
+    catch e:
+        diagnostic is e.kind + " " + e.message
+    assert_eq of [diagnostic, "type_mismatch gather: " + expected, "invalid gather row"]
+
+check_gather_row of [[5, 7], [1, 0], "row 0 is num (expected a list)"]
+check_gather_row of [[[1, 2], 5], [0, 0], "row 1 is num (expected a list)"]
+check_gather_row of [["ab", [1, 2]], [0, 0], "row 0 is str (expected a list)"]
+check_gather_row of [[null, [1, 2]], [0, 1], "row 0 is null (expected a list)"]
+check_gather_row of [[true, [1, 2]], [0, 0], "row 0 is bool (expected a list)"]
+check_gather_row of [ba, [1], "row 0 requires a matrix (got a 1-D buffer)"]
 # Out-of-range: this fixture's original claim was that the buffer path FOLDS to
 # 0.0 "to mirror the list branches". It was never asserted, and #973 arrived
 # raising `index_range` on the same input. Settled at integration on the raise,

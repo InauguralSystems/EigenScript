@@ -554,10 +554,14 @@ numeric **`buffer`**. `matmul`, `add`, `subtract`, `multiply`, `divide`,
 returns a list. `zeros of n` returns a
 buffer (`zeros of [rows, cols]` still returns the nested list) — numeric work
 wants the flat container, and that is the name it reaches for.
+`buffer`, `zeros` and `fill` raise `value` for negative counts or dimensions
+and `limit` when the converted sizes request more than 10,000,000 elements.
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` accept infinity and NaN elements as IEEE arithmetic in all their
-container forms. With `EIGS_STRICT` unset or `0`, IEEE results and their
+container forms. For a 2-D numeric list,
+these builtins raise `value` if row lengths differ.
+With `EIGS_STRICT` unset or `0`, IEEE results and their
 arithmetic flags are retained; `EIGS_STRICT=1` raises only when a result is
 non-finite. `relu` of `-inf` still answers `0.0`. `softmax` uses
 `exp(x[j] - m) / s`; `log_softmax` uses `(x[j] - m) - log(s)`, with the
@@ -1126,7 +1130,8 @@ Codespace and a green CI run can't drift.
 > open this org repo from a personal account without org Codespaces billing.
 
 Tensor sizes and indices follow N5: an integral float is accepted and a
-fraction raises `value`. `gather` keeps the selected list cell's int/float
+fraction raises `value`. With an index vector, `gather` raises `type_mismatch` at
+the first selected position that has no matrix row. `gather` keeps the selected list cell's int/float
 kind, and `add`, `subtract`, `multiply`, `negative` and all-int `sum` keep ints on all-int lists; buffer elements and other numeric tensor calculations are floats. `shape`
 returns integer dimension counts. `mean` and `norm` refuse non-finite buffer
 cells with `value` in every `EIGS_STRICT` state.

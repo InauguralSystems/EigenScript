@@ -564,19 +564,25 @@ lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
   fast path for the JIT and the AOT. `str of` a buffer is `<buffer:n>`.
 - `zeros of [rows, cols]` still builds the nested LIST tensor; `buffer of
   [r, c]` / `reshape of [buf, r, c]` build the flat-backed matrix.
+- `buffer`, `zeros` and `fill` raise `value` for negative counts or dimensions.
+  After integer conversion, a request for more than 10,000,000 elements raises
+  `limit` before allocation, including for a rows-by-columns shape.
 - These tensor builtins (`add`/`subtract`/`multiply`/`divide`/`pow`,
   `sqrt`/`exp`/`expm1`/`log`/`log1p`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
   `zeros_like`) take either container and, given a tensor, return a buffer iff
   every tensor operand was one (`gather`'s index vector is not one);
   `sum`/`mean`/`norm` take either and return a number, as does
-  `gather of [vec, i]` on a 1-D tensor.
+  `gather of [vec, i]` on a 1-D tensor. With an index vector, `gather` raises
+  `type_mismatch` at the first selected position that has no matrix row.
 - `tensor_save` answers `true` once the file is written; a path it cannot
   open, a short write or a failed close raises a catchable `io` error naming
   the path and the reason (the partial file is left, as `write_text` leaves it).
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` accept infinity and NaN elements as IEEE arithmetic in all their
-container forms. With `EIGS_STRICT` unset or `0`, IEEE results and their
+container forms. For a 2-D numeric list,
+these builtins raise `value` if row lengths differ.
+With `EIGS_STRICT` unset or `0`, IEEE results and their
 arithmetic flags are retained; `EIGS_STRICT=1` raises only when a result is
 non-finite. `relu` of `-inf` still answers `0.0`. `softmax` uses
 `exp(x[j] - m) / s`; `log_softmax` uses `(x[j] - m) - log(s)`, with the

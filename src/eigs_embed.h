@@ -204,7 +204,10 @@ void           eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val);
  * C-terminated). Elements are doubles, same as in-language; a host
  * moving raw bytes stores 0..255 per element. Script sees the same
  * object through buf_get/buf_set/len — no copy at the boundary. */
-EigsValue     *eigs_value_new_buffer(int count);   /* zeroed, 1-D (unshaped) */
+/* Zeroed 1-D buffer, 0 through 10,000,000 elements inclusive. Returns NULL
+ * for an invalid count. An attached state receives value for a negative
+ * count, or limit for a count above the cap. */
+EigsValue     *eigs_value_new_buffer(int count);
 /* Wrong-type inputs (including NULL) leave a pending type_mismatch error.
  * Out-of-range get/set leave index_range. Sentinels and no-op behavior remain
  * unchanged; inspect/clear the error through the error API above. A thread

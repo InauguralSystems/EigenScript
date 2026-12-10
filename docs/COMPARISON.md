@@ -533,6 +533,9 @@ flat-backed matrix. `matmul`, `softmax`, `sum`, `mean`, `norm` and `gather`
 accept either; `matmul`, `softmax`, and `gather` on a shaped-buffer matrix,
 hand back a buffer when every tensor operand was one, and `sum`, `mean`,
 `norm`, and `gather of [vec, i]` on a 1-D tensor, return a number.
+`buffer`, `zeros` and `fill` require nonnegative counts and dimensions. A
+negative size raises `value`, and a request above 10,000,000 elements after
+integer conversion raises `limit`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 `matmul`, `matmul_at`, and `matmul_bt` round each multiplication to binary64
@@ -540,7 +543,9 @@ before adding it to the accumulator, in ascending inner-index order, on both
 containers. They do not fuse the multiplication and addition.
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` treat infinity and NaN elements as arithmetic in list, scalar
-(where supported) and buffer forms. With `EIGS_STRICT` unset or `0`, each
+(where supported) and buffer forms. For a 2-D numeric list,
+these builtins raise `value` if row lengths differ.
+With `EIGS_STRICT` unset or `0`, each
 result retains its IEEE value and the arithmetic flags derived from it;
 `EIGS_STRICT=1` raises on a non-finite result, while a finite result still
 answers (for example, `relu` of `-inf` is `0.0`). A raise returns no result
@@ -575,6 +580,8 @@ One place EigenScript is louder than NumPy: an out-of-range index in `gather`
 `np.take` raises too, while a fancy-indexed read with an out-of-range entry is
 an `IndexError` there as well, so this matches. It is `gather`'s own history
 that changed: the list form used to answer `0.0` (#973/#1093).
+With an index vector, `gather` raises `type_mismatch` at the first selected
+position that has no matrix row.
 
 Fixed- or optional-shape builtin argument lists reject surplus outer elements with a catchable `type_mismatch` error naming the builtin and maximum width, in every `EIGS_STRICT` state. Every argument guard raises before the call's mutation, I/O and tape effects. Scalar overloads, lists used as data and genuinely variadic arguments keep their documented meaning.
 
