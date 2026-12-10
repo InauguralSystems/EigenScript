@@ -5260,6 +5260,13 @@ assert_true of [(_draw_text_clipped of [1, 2, 48, "ab cd efgh", c1714, 1]) == nu
 start1714 is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 48, "ab cd ef", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab cd ef", 11, 22, 33, 1]]), "#1714 clipped text that fits (48px in 48px) is drawn whole, with no ellipsis"]
 
+# Minimum widths at scale 2 include 4px of padding on a button and 52px
+# for a spinbox's padding and steppers. Tabs draw ink in the bitmap font.
+assert_eq of [button_min_width of "Play   ", 52, "#2704 trailing spaces need no additional label width"]
+assert_eq of [button_min_width of "Play\t ", 76, "#2704 a trailing tab stays visible at the reported width"]
+assert_eq of [_spinbox_value_text of -9.1, "-10", "#2704 spinbox floors a fractional value before measuring or drawing"]
+assert_eq of [spinbox_min_width of -9.1, 88, "#2704 include the sign and both digits beside the steppers"]
+
 # ---- Buttons: the drawn string is the one centred ----
 # 60px button, label area 56px; "Random" is 72px, "R..." 48px, so the label
 # draws at 10 + (60 - 48) / 2 = 16, y 20 + (24 - 14) / 2 = 25.

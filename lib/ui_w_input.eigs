@@ -36,7 +36,19 @@ define editable_label(id, x, y, text, on_commit) as:
         "visible": true
     }
 
+# The value area reserves 40 pixels for the steppers and 6 on each side.
+_spinbox_value_padding is 52
+
+define _spinbox_value_text(value) as:
+    return f"{floor of value}"
+
+# spinbox_min_width of value -> pixel width
+define spinbox_min_width(value) as:
+    return (text_width of [(_spinbox_value_text of value), _theme.font_scale]) + _spinbox_value_padding
+
 define spinbox(id, x, y, w, min_val, max_val, value, step, on_change) as:
+    if w == null:
+        w is spinbox_min_width of value
     return {
         "type": "spinbox",
         "id": id,
@@ -117,8 +129,8 @@ define _render_spinbox(widget, ax, ay) as:
     # Main box
     _draw_rbox of [ax, ay, widget.w - 40, widget.h, _theme.radius_sm, _theme.dropdown_bg, _theme.panel_border]
     # Value text
-    val_text is f"{floor of widget.value}"
-    _draw_text_clipped of [ax + 6, ay + 5, widget.w - 52, val_text, _theme.text_color, _theme.font_scale]
+    val_text is _spinbox_value_text of widget.value
+    _draw_text_clipped of [ax + 6, ay + 5, widget.w - _spinbox_value_padding, val_text, _theme.text_color, _theme.font_scale]
     # Minus button
     btn_w is 18
     mbg is _theme.btn_bg

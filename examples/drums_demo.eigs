@@ -67,23 +67,29 @@ toolbar is ui.panel of ["toolbar", 0, 0, WINDOW_W, 44]
 toolbar.bg is [28, 28, 38]
 toolbar.border is null
 
-play_btn is ui.toggle_button of ["play", 8, 10, 50, 24, "Play", on_play]
+# The toolbar positions each control after its measured predecessor.
+controls is ui.toolbar of ["toolbar_controls", 0, 0, 514]
+controls.h is 44
+controls.bg is null
+ui.add_child of [toolbar, controls]
+
+play_btn is ui.toggle_button of ["play", 0, 0, null, 24, "Play", on_play]
 play_btn.tooltip is "Play pattern (Space)"
-ui.add_child of [toolbar, play_btn]
-ui.add_child of [toolbar, ui.button of ["clear", 66, 10, 50, 24, "Clear", on_clear]]
-ui.add_child of [toolbar, ui.button of ["random", 124, 10, 60, 24, "Random", on_random]]
+ui.add_child of [controls, play_btn]
+ui.add_child of [controls, ui.button of ["clear", 0, 0, null, 24, "Clear", on_clear]]
+ui.add_child of [controls, ui.button of ["random", 0, 0, null, 24, "Random", on_random]]
 
-ui.add_child of [toolbar, ui.separator of ["sep1", 196, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["sep1", 0, 0, 32, 1]]
 
-ui.add_child of [toolbar, ui.label of ["bpm_lbl", 208, 15, "BPM"]]
-ui.add_child of [toolbar, ui.spinbox of ["bpm", 250, 12, 80, 60, 200, 120, 1, on_bpm]]
+ui.add_child of [controls, ui.label of ["bpm_lbl", 0, 0, "BPM"]]
+ui.add_child of [controls, ui.spinbox of ["bpm", 0, 0, null, 60, 200, 120, 1, on_bpm]]
 
-ui.add_child of [toolbar, ui.separator of ["sep2", 342, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["sep2", 0, 0, 32, 1]]
 
-ui.add_child of [toolbar, ui.label of ["swing_lbl", 354, 15, "Swing"]]
-ui.add_child of [toolbar, ui.slider of ["swing", 410, 18, 80, 0, 100, 0, on_swing]]
+ui.add_child of [controls, ui.label of ["swing_lbl", 0, 0, "Swing"]]
+ui.add_child of [controls, ui.slider of ["swing", 0, 0, 80, 0, 100, 0, on_swing]]
 
-ui.add_child of [toolbar, ui.separator of ["sep3", 502, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["sep3", 0, 0, 32, 1]]
 
 ui.add_child of [toolbar, ui.radio_group of ["pattern", 514, 12, ["1", "2", "3", "4"], 0, on_pattern]]
 
