@@ -1291,10 +1291,11 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_open` | `gfx_open of [number width, number height, string title]` | Open window and renderer. Continuous sizes round half away from zero; a rounded size outside the C int range raises `value`. Returns `true` on success or `false` when libSDL2 is unavailable. A non-numeric size raises in every `EIGS_STRICT` state.|
 | `gfx_close` | `gfx_close of null` | Destroy window and quit SDL |
 | `gfx_clear` | `gfx_clear of [r, g, b]` / `gfx_clear of null` | Clear backbuffer to color; channels clamp to 0..255, then round half away from zero. `null` clears to black |
+| `gfx_blend_mode` | `gfx_blend_mode of "add"` | Set the mode for subsequent primitive and texture draws. Each window opens in `"alpha"` mode (source-over). `"add"` adds the source colour scaled by alpha to the destination, clamping at 255. `"none"` copies the source. An unknown mode raises `value`. |
 | `gfx_rect` | `gfx_rect of [x, y, w, h, r, g, b]` or `[..., a]` | Filled rectangle; intersect the whole rectangle with the drawable area in float space, then round |
-| `gfx_line` | `gfx_line of [x1, y1, x2, y2, r, g, b]` | Line segment; clip with Liang-Barsky in float space, then round |
-| `gfx_point` | `gfx_point of [x, y, r, g, b]` | Single pixel; an outside point draws nothing, and a surviving coordinate rounds half away from zero |
-| `gfx_circle` | `gfx_circle of [cx, cy, radius, r, g, b]` | Filled circle; clip continuous spans to visible rows and columns before rounding, so a huge radius does work bounded by the drawable area |
+| `gfx_line` | `gfx_line of [x1, y1, x2, y2, r, g, b]` or `[..., a]` | Line segment; clip with Liang-Barsky in float space, then round |
+| `gfx_point` | `gfx_point of [x, y, r, g, b]` or `[..., a]` | Single pixel; an outside point draws nothing, and a surviving coordinate rounds half away from zero |
+| `gfx_circle` | `gfx_circle of [cx, cy, radius, r, g, b]` or `[..., a]` | Filled circle; clip continuous spans to visible rows and columns before rounding, so a huge radius does work bounded by the drawable area |
 | `gfx_rrect` | `gfx_rrect of [x, y, w, h, radius, r, g, b]` or `[..., a]` | Filled rounded rectangle; clip continuous spans to the drawable area, then round. Radius clamps to half the smaller dimension; `radius 0` = plain rect |
 | `gfx_clip` | `gfx_clip of [x, y, w, h]` / `gfx_clip of null` | Intersect the continuous clip rectangle with the drawable area, then round; `null` clears it |
 | `gfx_read` | `gfx_read of [x, y]` | Read back one rendered pixel as integer channels `[r, g, b]`; coordinates round half away from zero and an outside point returns null — the render-decode oracle primitive (#823). Reads the current back buffer: call after drawing, **before** `gfx_present`. Null with no window or a failed read. Nondeterministic input (font raster, driver), so it records/replays on the trace tape |
@@ -1313,9 +1314,9 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 scale and colour channels accept ints or floats. Shapes are clipped as a whole
 against the drawable area in float space before half-away-from-zero rounding;
 an empty intersection draws nothing. Colour channels clamp to 0..255 before
-rounding. Nonfinite numeric inputs raise `value` in every `EIGS_STRICT` state. Bitmap
-text clips each glyph cell, including scales too large for the TTF integer size
-API. Fractional drawing scales also use this continuous bitmap-cell path.
+rounding. The optional alpha channel follows the same rule and defaults to 255.
+Nonfinite numeric inputs raise `value` in every `EIGS_STRICT` state. Bitmap text
+clips each glyph cell, including scales too large for the TTF integer size API. Fractional drawing scales also use this continuous bitmap-cell path.
 
 **Wrong-typed and wrong-arity arguments (#1007).** Argument guards raise
 `type_mismatch` with `EIGS_STRICT` unset, `EIGS_STRICT=0` or

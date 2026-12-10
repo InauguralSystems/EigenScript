@@ -5,6 +5,7 @@
 # A program listed here must run to completion (rc 0) under its conditions.
 test_audio.eigs SDL_AUDIODRIVER=dummy
 test_gfx_text.eigs SDL_VIDEODRIVER=dummy
+test_gfx_blending.eigs SDL_VIDEODRIVER=dummy
 test_gfx_argtypes.eigs SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 test_ui_containment_gfx.eigs SDL_VIDEODRIVER=dummy
 test_drums_demo_fit_gfx.eigs SDL_VIDEODRIVER=dummy

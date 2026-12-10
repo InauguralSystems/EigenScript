@@ -1191,6 +1191,11 @@ buffer storage and scalar buffer reads are floats. `buf_get`, `buf_peak`,
 count raises `type_mismatch` in every `EIGS_STRICT` state; see
 [`buf_deinterleave`](BUILTINS.md) (#2467).
 
+Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`
+for additive drawing, `"none"` to overwrite pixels, or `"alpha"` to restore
+alpha blending. The mode applies to primitives and textures. Lines and points
+accept an optional trailing alpha, which defaults to 255.
+
 Graphics and audio magnitudes round half away from zero and raise `value`
 when the result exceeds the C call's range. This refusal happens even before
 SDL is loaded:
