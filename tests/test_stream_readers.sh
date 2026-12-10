@@ -62,7 +62,8 @@ fi
 
 TAPE="$TMP/read.tape"
 recorded=$(EIGS_TRACE="$TAPE" sh -c "printf 'recorded input' | '$BIN' '$TMP/text.eigs'" 2>&1)
-different=$(printf 'different live input' | EIGS_REPLAY="$TAPE" "$BIN" "$TMP/text.eigs" 2>&1)
+printf 'different live input' >"$TMP/different"
+different=$(EIGS_REPLAY="$TAPE" "$BIN" "$TMP/text.eigs" <"$TMP/different" 2>&1)
 none=$(EIGS_REPLAY="$TAPE" "$BIN" "$TMP/text.eigs" </dev/null 2>&1)
 if [ "$recorded" = "$different" ] && [ "$recorded" = "$none" ] && [ "$recorded" = '14|recorded input' ]; then
     pass 'pipe bytes replay without consulting changed or empty stdin'
