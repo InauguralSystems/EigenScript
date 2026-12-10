@@ -687,6 +687,41 @@ static int http_config_frozen(const char *who) {
     return serving;
 }
 
+/* Registration paths are compared byte-for-byte, so reject complete WHATWG
+ * dot segments rather than silently rewriting them. Only '/' splits segments;
+ * percent spellings are recognized only when they spell one or two dots.
+ * The caller has checked the leading slash. One final slash is legal (routes
+ * retain it; static prefixes have already dropped all trailing slashes). */
+static int http_path_segments_valid(const char *path, size_t len,
+                                    const char *who, const char *noun) {
+    for (size_t start = 1; start < len;) {
+        size_t end = start;
+        while (end < len && path[end] != '/') end++;
+        if (end == start) {
+            rt_error(EK_VALUE, 0, "%s: %s '%s' must not hold an empty segment ('//')",
+                     who, noun, path);
+            return 0;
+        }
+        size_t p = start;
+        int dots = 0;
+        while (p < end && dots < 3) {
+            if (path[p] == '.') p++;
+            else if (end - p >= 3 && path[p] == '%' && path[p + 1] == '2' &&
+                     (path[p + 2] == 'e' || path[p + 2] == 'E')) p += 3;
+            else break;
+            dots++;
+        }
+        if (p == end && (dots == 1 || dots == 2)) {
+            rt_error(EK_VALUE, 0,
+                     "%s: %s '%s' must not hold a '.' or '..' segment (found '%.*s')",
+                     who, noun, path, (int)(end - start), path + start);
+            return 0;
+        }
+        start = end + 1;
+    }
+    return 1;
+}
+
 static Value *http_route_register(Value *arg, int requires_auth) {
     /* #356: registration failures must raise — the return value is never
      * checked, so a silent make_null() means the route just never exists. */
@@ -753,6 +788,22 @@ static Value *http_route_register(Value *arg, int requires_auth) {
             }
         }
     }
+
+    const char *who = requires_auth ? "http_route_authed" : "http_route";
+    const char *path = list_get_view(arg, 1, &(EigsView){{0}})->data.str;
+    if (!path[0] || path[0] != '/') {
+        rt_error(EK_VALUE, 0, "%s: path '%s' must be nonempty and begin with '/'", who, path);
+        return make_null();
+    }
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++) {
+        if (*p == '?' || *p == '#' || *p <= 0x20 || *p == 0x7f) {
+            rt_error(EK_VALUE, 0,
+                     "%s: path '%s' must not contain '?', '#', bytes at or below 0x20, or 0x7F",
+                     who, path);
+            return make_null();
+        }
+    }
+    if (!http_path_segments_valid(path, strlen(path), who, "path")) return make_null();
 
     Route *r = &g_server.routes[g_server.route_count];
     char *method_s = value_to_string(list_get_view(arg, 0, &(EigsView){{0}}));
@@ -827,6 +878,10 @@ Value* builtin_http_static(Value *arg) {
     if (prefix_len == 0) {
         free(prefix);
         rt_error(EK_VALUE, 0, "http_static: prefix must name a path segment (not only slashes)");
+        return make_null();
+    }
+    if (!http_path_segments_valid(prefix, prefix_len, "http_static", "prefix")) {
+        free(prefix);
         return make_null();
     }
     for (int i = 0; i < g_server.static_count; i++) {

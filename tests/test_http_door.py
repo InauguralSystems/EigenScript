@@ -170,8 +170,9 @@ def route(method, path, source, authed=False):
 
 
 def door_routes(authed=False):
-    text = ''.join(route(m, '/v', ROUTE, authed) for m in ROUTE_METHODS)
-    return text + route('CONNECT', 'h:443', ROUTE, authed)
+    # #2819: routes require absolute paths. CONNECT's authority-form target
+    # still passes the parser oracle, but has no registerable matching route.
+    return ''.join(route(m, '/v', ROUTE, authed) for m in ROUTE_METHODS)
 
 
 def expected_answer(data, d):
@@ -187,7 +188,7 @@ def expected_answer(data, d):
 def has_route(d):
     path = d.target.split(b'?', 1)[0]
     if d.method == 'CONNECT':
-        return d.target == b'h:443'
+        return False
     return d.method in ROUTE_METHODS + ('HEAD',) and path == b'/v'
 
 
@@ -1231,7 +1232,7 @@ def row_leak(ctx):
 def row_record(ctx):
     """Not a check: what a server answers for each named row (the base table)."""
     show = 'h is http_request_headers of null\nb is http_request_body of null\njson_encode of [len of h, len of b, b]'
-    routes = ''.join(route(m, '/v', show) for m in ROUTE_METHODS) + route('CONNECT', 'h:443', show)
+    routes = ''.join(route(m, '/v', show) for m in ROUTE_METHODS)
     with server(ctx.binary, ctx.folder / 'record', routes=routes) as port:
         for name, text, data, _ in named_rows():
             start = time.monotonic()

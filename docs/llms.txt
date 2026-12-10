@@ -870,10 +870,20 @@ bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
 
 `http_static` adds a folder at an absolute path-segment prefix, drops trailing
 slashes, and refuses empty, root-only, relative or duplicate prefixes, and a
-prefix that holds `?`, `#`, a byte at or below 0x20, or 0x7F. A prefix is
+prefix that holds `?`, `#`, a byte at or below 0x20, or 0x7F. After trailing
+slashes are dropped, an empty segment (`//`) or a complete dot segment
+(`.`, `..`, or their case-insensitive `%2e` spellings) raises `value`, naming
+the prefix and segment, and registers nothing. Segments split only at `/`;
+other dotted names remain legal. A prefix is
 compared with the request's path as it arrived, without percent-decoding. The
 longest matching segment prefix serves a request; registration freezes when
 serving starts. See [HTTP builtins](BUILTINS.md#optional-http-extension).
+`http_route` and `http_route_authed` require a nonempty path beginning with
+`/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
+segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
+`%2e` spellings) raises `value` at registration, naming the path and reason,
+and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
+remain different routes. Request paths are still matched as received.
 `db_connect` accepts libpq URIs and keyword/value `DATABASE_URL` strings,
 supplies `connect_timeout=3` only when absent, and returns libpq parser errors
 in its `error` status. Connection strings have no fixed-length copy.

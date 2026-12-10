@@ -80,7 +80,18 @@ leave the store unchanged. See
 [the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching
-path-segment prefix serves each request. PostgreSQL connections accept libpq
+path-segment prefix serves each request. Static prefixes drop trailing
+slashes, then refuse an empty segment (`//`) or a complete dot segment
+(`.`, `..`, or their case-insensitive `%2e` spellings), raising `value`
+and registering nothing. Segments split only at `/`; other dotted names
+remain legal.
+`http_route` and `http_route_authed` require a nonempty path beginning with
+`/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
+segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
+`%2e` spellings) raises `value` at registration, naming the path and reason,
+and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
+remain different routes. Request paths are still matched as received.
+PostgreSQL connections accept libpq
 URIs and keyword/value strings, preserving an explicit connection timeout.
 See [builtins](docs/BUILTINS.md) for registration limits and connection details.
 

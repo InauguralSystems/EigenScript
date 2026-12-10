@@ -3179,9 +3179,19 @@ path segments. Trailing slashes are dropped; empty, root-only, relative and
 duplicate normalized prefixes raise `value`, and the 17th raises `limit`.
 A prefix that holds `?`, `#`, a byte at or below 0x20, or 0x7F raises `value`
 too, and a prefix is compared with the request's path as it arrived, without
-percent-decoding (#2363).
+percent-decoding (#2363). After trailing slashes are dropped, an empty
+segment (`//`) or a complete dot segment (`.`, `..`, or their
+case-insensitive `%2e` spellings) also raises `value`, naming the prefix
+and segment; a refused call registers nothing (#2490). Segments split only
+at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal.
 The longest prefix matching at a segment boundary serves the request, retaining
 folder confinement and returning 404 for a missing file without fallback.
+`http_route` and `http_route_authed` require a nonempty path beginning with
+`/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
+segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
+`%2e` spellings) raises `value` at registration, naming the path and reason,
+and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
+remain different routes. Request paths are still matched as received.
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`
 route, and an uncaught error in a `code` route's source answers 500 with a
