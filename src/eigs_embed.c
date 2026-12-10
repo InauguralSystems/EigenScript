@@ -527,7 +527,7 @@ int eigs_value_list_append(EigsValue *v, EigsValue *item) {
         embed_value_error(EK_TYPE, "eigs_value_list_append: expected a non-NULL item");
         return -1;
     }
-    return list_append(v, item) ? 0 : -1;
+    return list_append_slot(v, eigs_container_slot(item)) ? 0 : -1;
 }
 
 EigsValue *eigs_value_dict_get(EigsValue *v, const char *k) {

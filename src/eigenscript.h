@@ -1863,7 +1863,7 @@ const char *dict_assignment_key(Value *dict, Value *key, int line);
  * keys into a process-global intern table so they survive the sender thread's
  * detach. Returns a heap value (refcount 1). */
 Value *val_clone_for_send(Value *v);
-int list_append(Value *list, Value *item);
+void list_append(Value *list, Value *item);
 void list_append_owned(Value *list, Value *item);
 
 /* Bytecode chunk refcounting (full type + API in vm.h). free_val drops a

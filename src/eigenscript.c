@@ -4043,8 +4043,8 @@ int list_reserve_one(Value *list) {
     return 1;
 }
 
-int list_append(Value *list, Value *item) {
-    return list_append_slot(list, eigs_container_slot(item));
+void list_append(Value *list, Value *item) {
+    list_append_slot(list, eigs_container_slot(item));
 }
 
 /* Adopting append: list_append increfs internally, so appending a
