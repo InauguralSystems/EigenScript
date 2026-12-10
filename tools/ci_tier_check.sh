@@ -656,50 +656,7 @@ live() {
 }
 dispatch_table() {
     local file="${1:-$WF_DIR/ci.yml}" label="${2:-current}"
-    python3 -B - "$file" "$label" "$ROOT/tools" <<'PY'
-import sys, yaml
-path, label, tools = sys.argv[1:]
-sys.path.insert(0, tools)
-from ci_tier_conditions import condition_expression
-doc = yaml.safe_load(open(path, encoding="utf-8"))
-jobs = doc.get("jobs") or {}
-if not jobs:
-    raise SystemExit("dispatch-table: workflow has no jobs")
-on = doc.get("on", doc.get(True)) or {}
-dispatch = (on.get("workflow_dispatch") or {}) if isinstance(on, dict) else {}
-inputs = dispatch.get("inputs") or {}
-choices = ((inputs.get("lanes") or {}).get("options") or ["default"])
-conditions = {}
-for jid, job in jobs.items():
-    c = condition_expression(job.get("if", ""))
-    if c is None:
-        raise SystemExit(f"dispatch-table: {path}:{jid}: job `if:` must be a bare condition or one complete template")
-    conditions[jid] = c
-def selected(event, lane=None):
-    out = []
-    for jid, job in jobs.items():
-        c = conditions[jid]
-        if event == "push" and "github.event_name != 'push'" in c:
-            continue
-        if event != "push" and "github.event_name == 'push'" in c:
-            continue
-        if event == "pull_request" and "github.event_name != 'pull_request'" in c:
-            continue
-        if event == "workflow_dispatch" and lane not in (None, "default", "all"):
-            declared = str((job.get("env") or {}).get("CI_DISPATCH_LANES", "")).split(",")
-            if lane not in declared:
-                continue
-        out.append(jid)
-    return out
-print(f"| workflow | event / lane | jobs selected | derived job ids |")
-print("|---|---|---:|---|")
-for event in ("push", "pull_request", "merge_group"):
-    picked = selected(event)
-    print(f"| {label} | {event} | {len(picked)} | {', '.join(picked)} |")
-for lane in choices:
-    picked = selected("workflow_dispatch", lane)
-    print(f"| {label} | workflow_dispatch / {lane} | {len(picked)} | {', '.join(picked)} |")
-PY
+    python3 "$ROOT/tools/ci_tier_conditions.py" "$file" "$label"
 }
 plant_merge_deferral() {
     local tmp out rc
