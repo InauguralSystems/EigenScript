@@ -318,7 +318,9 @@ rebase or merge `main` into a long-lived branch before its first dispatch.
 ## Nightly (`.github/workflows/nightly.yml`)
 
 - `macos-15-intel`, the full suite — the 35-minute job that used to set the PR
-  wall clock. Intel-mac-only shapes are real; they can lag a day.
+  wall clock. The job also runs sections `[42a]` and `[131]` through the section
+  planner under macOS Bash 3.2 and checks the unchecked-status controls on
+  both the sourced and planned paths.
 - **valgrind over the whole runnable corpus**, not the fixed smoke spread
   (`tests/valgrind_smoke.sh --full`). This is the ONLY lane that runs the full
   corpus: both the PR lane and `main` run the smoke spread. The spread's size

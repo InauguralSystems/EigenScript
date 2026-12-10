@@ -63,11 +63,11 @@ run() {
     # An expected error is a runtime error: exit 1. A crash (134, 139) or a
     # hard sanitizer report after the expected text is not a pass (#2509 review).
     if [ "$xexit" = "1" ] && [ "$rc" = "1" ]; then exit_ok=1; fi
-    if echo "$out" | grep -qE 'UndefinedBehaviorSanitizer|runtime error:|ThreadSanitizer|MemorySanitizer|AddressSanitizer: (heap|stack|global|dynamic)|AddressSanitizer: (SEGV|attempting|use-after)'; then
-        fail "$name" "hard sanitizer report: $(echo "$out" | grep -m1 -E 'Sanitizer|runtime error:')"
+    if grep -qE 'UndefinedBehaviorSanitizer|runtime error:|ThreadSanitizer|MemorySanitizer|AddressSanitizer: (heap|stack|global|dynamic)|AddressSanitizer: (SEGV|attempting|use-after)' <<< "$out"; then
+        fail "$name" "hard sanitizer report: $(grep -m1 -E 'Sanitizer|runtime error:' <<< "$out")"
     elif ! leak_clean "$out"; then
         fail "$name" "LEAKED on this path: $(echo "$out" | grep -F 'SUMMARY: AddressSanitizer')"
-    elif [ "$exit_ok" = "1" ] && echo "$out" | grep -qF -- "$substr"; then
+    elif [ "$exit_ok" = "1" ] && grep -qF -- "$substr" <<< "$out"; then
         ok "$name"
     else
         fail "$name" "rc=$rc out='$out'"
@@ -90,11 +90,11 @@ run_jitoff() {
     # An expected error is a runtime error: exit 1. A crash (134, 139) or a
     # hard sanitizer report after the expected text is not a pass (#2509 review).
     if [ "$xexit" = "1" ] && [ "$rc" = "1" ]; then exit_ok=1; fi
-    if echo "$out" | grep -qE 'UndefinedBehaviorSanitizer|runtime error:|ThreadSanitizer|MemorySanitizer|AddressSanitizer: (heap|stack|global|dynamic)|AddressSanitizer: (SEGV|attempting|use-after)'; then
-        fail "$name" "hard sanitizer report: $(echo "$out" | grep -m1 -E 'Sanitizer|runtime error:')"
+    if grep -qE 'UndefinedBehaviorSanitizer|runtime error:|ThreadSanitizer|MemorySanitizer|AddressSanitizer: (heap|stack|global|dynamic)|AddressSanitizer: (SEGV|attempting|use-after)' <<< "$out"; then
+        fail "$name" "hard sanitizer report: $(grep -m1 -E 'Sanitizer|runtime error:' <<< "$out")"
     elif ! leak_clean "$out"; then
         fail "$name" "LEAKED on this path: $(echo "$out" | grep -F 'SUMMARY: AddressSanitizer')"
-    elif [ "$exit_ok" = "1" ] && echo "$out" | grep -qF -- "$substr"; then
+    elif [ "$exit_ok" = "1" ] && grep -qF -- "$substr" <<< "$out"; then
         ok "$name"
     else
         fail "$name" "rc=$rc out='$out'"

@@ -21,7 +21,7 @@ run_case() {
     if [ $rc -eq 139 ] || [ $rc -eq 134 ]; then
         echo "  FAIL: $name (crash rc=$rc)"; FAILURES=$((FAILURES + 1))
         echo "$out" | tail -2
-    elif echo "$out" | grep -qF "$want"; then
+    elif grep -qF "$want" <<< "$out"; then
         echo "  PASS: $name (rc=$rc)"
     else
         echo "  FAIL: $name (missing '$want', rc=$rc)"; FAILURES=$((FAILURES + 1))

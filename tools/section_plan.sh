@@ -211,8 +211,7 @@ derive_chunk_weights() {
     local table="$1" out="$2" missing="$3"
     local wf="${WEIGHTS_FILE:-$WEIGHTS_FILE_DEFAULT}"
     # `: ;;` not `;;` — bash 3.2 cannot parse an empty inline arm (see
-    # tools/docs_claims_check.sh and .claude/rules/test-suite.md). Pre-existing
-    # here and never hit, because this tool runs on the linux lane only.
+    # tools/docs_claims_check.sh and .claude/rules/test-suite.md).
     case "$wf" in /*) : ;; *) wf="$SP_ROOT/$wf" ;; esac
     : > "$missing"
     if [ ! -f "$wf" ]; then
