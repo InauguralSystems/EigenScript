@@ -1925,12 +1925,14 @@ def check_post_header_refusals(binary, folder, cases):
         source = ''.join(call_source([peer.url+'/', headers, 'b'], legacy=True) for headers, _ in cases)
         # A taped call after the refusals witnesses alignment during strict replay.
         source += 'print of (type of (env_get of "PATH"))\n'
-        recorded = program(binary, folder, source, {'EIGS_TRACE': str(tape)})
-        lines = recorded.splitlines()
+        live = program(binary, folder, source)
+        lines = live.splitlines()
         equal(len(lines), len(cases) + 1, 'post header refusal output count')
         for line, (_, message) in zip(lines, cases):
             expect_error(json.loads(line), 'value', message, 'http_post')
         equal(lines[-1], b'str', 'post header refusal alignment control')
+        recorded = program(binary, folder, source, {'EIGS_TRACE': str(tape)})
+        equal(recorded, live, 'post header refusals with tracing enabled')
         equal(peer.accepted, 0, 'post header refusal connection count')
     records = tape.read_bytes().splitlines()
     require(all(b' http_post=' not in line for line in records), 'post header refusal wrote an HTTP outcome')
@@ -1975,8 +1977,10 @@ def post_integer_header(binary,folder,version):
     name_message = 'header name must contain only token bytes'
     check_post_header_refusals(binary, folder, [
         (r'{"X-A": "1\n"}', value_message),
+        (r'{"X-A": "1\r"}', value_message),
         (r'{"X-A": "1\r\nX-Injected: 2"}', value_message),
         (r'{"X\nA": "1"}', name_message),
+        (r'{"X\rA": "1"}', name_message),
         (r'{"X\r\nA":"v\r\nv"}', name_message),
     ])
 
