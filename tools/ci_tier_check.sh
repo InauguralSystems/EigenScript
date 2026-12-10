@@ -506,7 +506,7 @@ for jid, j in ci.items():
 #   read from SHARD_NAMES in tools/selftests.sh, so a new shard needs its entries there, its worker job,
 #   gate-selftests' needs: and Require lines and its docs rows (docs/CI.md, "When the job budget
 #   fails"). For each shard:
-#   - one job runs it, from a step that is exactly SHARD_RUN, after that job's one `select` step, which
+#   - one job runs it, from exactly one SHARD_RUN step, after that job's one `select` step, which
 #     is the reviewed selection (SELECT_PIN) of that shard: above it, steps.select.outputs.n is null, so
 #     the run step is skipped and the job succeeds without its rows;
 #   - a step that names the driver or precheck is a worker's pinned select or run step, or the reviewed
@@ -576,6 +576,9 @@ for shard in shard_names(os.environ["CT_SELFTESTS"]):
         V("selftest-shards", f"ci.yml: shard {shard} is run by {len(found)} jobs {found}, not 1, from a step that is exactly {want}"); continue
     workers[shard] = w = found[0]
     steps = ci[w].get("steps") or []
+    run_count = steps.count(want)
+    if run_count != 1:
+        V("selftest-shards", f"ci.yml:{w}: shard {shard} has {run_count} run steps in its worker, expected 1")
     select = [i for i, st in enumerate(steps) if isinstance(st, dict) and st.get("id") == "select"]
     if len(select) != 1 or select[0] > steps.index(want) or select_pin(steps[select[0]]) != (SELECT_PIN, shard):
         V("selftest-shards", f"ci.yml:{w}: shard {shard}'s run step does not follow one `select` step that is the reviewed "
@@ -799,8 +802,7 @@ plant_selftest_shards() {
     # #2580: each wiring fault the [selftest-shards] rule exists for, planted alone in a copy;
     # each must fail as [selftest-shards] with its own text (NAME.want). A plant of the shard
     # list edits a copy of tools/selftests.sh (NAME.selftests) and leaves ci.yml as it is.
-    # Every site is found in the file, never by a neighbour's name, so a new shard (its worker
-    # job anywhere, its SHARDS and SHARD_NAMES entries) moves none of them.
+    # Each plant requires its site to occur exactly once in the source workflow.
     python3 - "$WF_DIR" "$tmp" "${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}" <<'PY' || return 1
 import os, re, shutil, sys
 src, tmp, selftests = sys.argv[1:]
@@ -837,6 +839,7 @@ def run_above_select(shard):
 PLANTS = [  # name, old, new, the FAIL text it must produce
     ("unrun", run % "plants", run % "rows", "shard plants is run by 0 jobs"),
     ("budget-off", run % "rows", run.replace("\n", " || true\n") % "rows", "shard rows is run by 0 jobs"),
+    ("duplicate-run", step % "rows", (step % "rows") * 2, "shard rows has 2 run steps in its worker, expected 1"),
     ("skipped-passes", plants_test, plants_test.replace(" || {", f' || test "${plants_var}" = skipped || {{', 1),
      "step 'Require self-test worker success' reads a self-test worker's result but is not only"),
     ("failed-passes", rows_test, "", f"has no step that tests shard rows's worker '{rows_key}' succeeded"),
@@ -855,6 +858,8 @@ PLANTS = [  # name, old, new, the FAIL text it must produce
      "(`# section accounting first bash tools/selftests.sh --all`)"),
     ("make-precheck", section, "        run: PRECHECK_SELFTESTS=0 make precheck PRECHECK_SELFTESTS=1\n",
      "(`PRECHECK_SELFTESTS=0 make precheck PRECHECK_SELFTESTS=1`)"),
+    ("make-variable-precheck", section, "        env:\n          MAKE: make\n        run: $MAKE precheck\n",
+     "(`make precheck`)"),
     # An edit of the reviewed precheck step: each no longer hashes to PRECHECK_PIN.
     ("precheck-selftests-dropped", precheck, "PRECHECK_BASE=$base bash tools/precheck.sh", "(`PRECHECK_BASE=$base bash tools/precheck.sh`)"),
     ("precheck-comment", precheck, f"# PRECHECK_SELFTESTS=0 \\{ind}PRECHECK_BASE=$base bash tools/precheck.sh",

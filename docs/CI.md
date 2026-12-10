@@ -875,8 +875,8 @@ missing PyYAML is exit 2, never a pass.
   one required `if: (!cancelled())` aggregator. A failing non-required job does not
   stop the queue, yet it colours the badge: the `macos-15-intel` shape.
 - `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
-  The shards are read from `SHARD_NAMES` in `tools/selftests.sh`. Each is run
-  by exactly one job, from a step that is exactly `if:
+  The shards are read from `SHARD_NAMES` in `tools/selftests.sh`. Each runs
+  in exactly one job. That job must contain exactly one step with `if:
   steps.select.outputs.n != '0'`, `name: Self-tests for changed gates` and <!-- {% raw %} -->
   `run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}'
   --shard S`<!-- {% endraw %} -->, after that job's one `select` step, which is the
@@ -891,7 +891,7 @@ missing PyYAML is exit 2, never a pass.
   refusal prints the edited step's pin.
   - A step's text is every key and value but its `name:`. It names the driver
     if it holds `selftests.sh`, and precheck if it holds `precheck.sh`, or
-    `make`, `gmake` or `$(MAKE)` and then `precheck` on one line, once
+    `make`, `gmake`, `$MAKE`, `${MAKE}` or `$(MAKE)` and then `precheck` on one line, once
     backslash-newlines are joined and every quote, `$` before a quote and
     backslash is deleted.
   - The shell is not read. Deleting only brings characters together, so a name
@@ -938,15 +938,16 @@ missing PyYAML is exit 2, never a pass.
   `GITHUB_ACTIONS=true` for every process it starts and rewrites
   `GITHUB_EVENT_NAME` before each run step, so such a name cannot reach the
   budget. Its plants, `tools/ci_tier_check.sh --selftest`, run when `ci.yml`,
-  the checker or the driver changes, not on the default call. Each takes its
-  site from the files, so a new shard moves none of them:
+  the checker or the driver changes, not on the default call. The plants
+  exercise the following edits:
   - a shard no job runs, a third shard in `SHARD_NAMES` with no worker, and
     `|| true` on a worker's run step;
-  - a run step above `select`, in each worker;
+  - a run step above `select` in each worker, and a worker with its run step
+    duplicated;
   - a step outside the reviewed ones that names the driver: in a `;`
     compound, split by a backslash-newline continuation, by quotes, or by an
-    escape, and on the line after a comment that ends in a backslash; and one
-    that runs `make precheck`;
+    escape, and on the line after a comment that ends in a backslash; steps
+    that run `make precheck` or `$MAKE precheck` with `MAKE` set to `make`;
   - an edit of the reviewed precheck step: `PRECHECK_SELFTESTS=0` dropped,
     commented out before a continuation, and set on an `echo` that an escaped
     backslash or a trailing comment ends;
@@ -1312,7 +1313,10 @@ What to do:
    slower), make the row faster, or give it a shard of its own. A new shard
    NAME, run by a new job JOB, takes these edits:
    - in `tools/selftests.sh`, map the row's script to NAME in `SHARDS`, and add
-     NAME to `SHARD_NAMES`;
+     NAME to `SHARD_NAMES`. Use a distinct name matching `[a-z][a-z0-9_-]*`
+     in full. It starts with a lowercase ASCII letter, followed by any number
+     of lowercase ASCII letters, digits, underscores or hyphens. The driver
+     checks every entry on every call and exits 2 for an invalid name;
    - in `.github/workflows/ci.yml`, copy the `gate-selftests-plants` job, from
      its key up to the next job's comment or key, to a place between two jobs
      (after one job's last line, before the next job's comment or key), with
@@ -1342,18 +1346,13 @@ What to do:
    Then run, on the edited tree, the checks that hold a new shard: `bash
    tools/ci_tier_check.sh`, `bash tools/ci_tier_check.sh --selftest`, `bash
    tools/selftests_selection_selftest.sh --selftest`, `bash tools/selftests.sh
-   --all --list --shard NAME` (it lists the moved row) and actionlint on
-   `ci.yml`. The checker fails until the worker and the aggregator's lines
+   --all --list --shard NAME` (it lists the moved row) and
+   `actionlint -shellcheck= -pyflakes= .github/workflows/ci.yml`.
+   The dev image includes actionlint. On a native checkout, install actionlint
+   on PATH before running `python3 tools/selftests_new_shard.py --selftest`,
+   which exercises this recipe on a disposable copy. The checker fails until the worker and the aggregator's lines
    exist. The aggregator's job-level `if:` names no worker, and
    `[selftest-shards]` holds it to one reviewed string, so it stays as it is.
-   These edits, with those checks passing, were applied to copies of this
-   pull request's tree for the shard names `heavy`, `extra`, `enrol` and
-   `oracle`. They are not shown to be enough for every name. The names
-   `phase2`, `big2`, `oracle-2`, `oracle_x` and `plant` each turn the
-   selection self-test's `shard-unknown` case red, so name a shard with
-   lower-case letters and hyphens, and not `plant`. If a check is red after
-   these edits, that check needs an edit for the new shard in the same pull
-   request.
 
 The 3,600 s threshold and the fail on a pull request stay. 3,600 s is #2580's
 own target: every row within 60 minutes of queueing. The pull request is the

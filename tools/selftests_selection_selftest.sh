@@ -325,9 +325,10 @@ partition() {
     [ -n "$shards" ] || { echo "    the driver names no shard list with plants and rows:"; sed 's/^/      /' "$out/names"; return 2; }
     : >"$out/sharded"
     for shard in $shards; do
-        timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard "$shard" >"$out/shard.$shard" 2>&1 ||
-            { sed 's/^/    /' "$out/shard.$shard"; return 2; }
-        grep -v '^selftests: ' "$out/shard.$shard" >>"$out/sharded" || true
+        timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard "$shard" >"$out/shard" 2>&1 ||
+            { sed 's/^/    /' "$out/shard"; return 2; }
+        grep -v '^selftests: ' "$out/shard" >>"$out/sharded" || true
+        if [ "$shard" = plants ]; then cp "$out/shard" "$out/shard.plants"; fi
     done
     grep -v '^selftests: ' "$out/all" | LC_ALL=C sort >"$out/want"
     LC_ALL=C sort "$out/sharded" >"$out/got"
@@ -395,11 +396,22 @@ shard_plant_case shard-plant-dropped "    return SHARDS.get(target, DEFAULT_SHAR
 shard_plant_case shard-plant-both "if shard_of(r[2]) == shard]" \
     "if shard_of(r[2]) == shard or r[2] == 'tools/phase2_plants.sh']" \
     "> $fixture_row"
-# A shard that does not exist is refused, not read as an empty shard. The
-# refusal lists the shards (partition reads it), whatever their number.
-set +e; timeout 20 bash "$tmp/shard-partition/tools/selftests.sh" --all --list --shard plant >"$tmp/shard-unknown.log" 2>&1; rc=$?; set -e
-if [ "$rc" -eq 2 ] && grep -Eq '^selftests: INSTRUMENT ERROR: --shard takes one of: ([a-z-]+ )*plants( [a-z-]+)*$' "$tmp/shard-unknown.log"; then
-    echo '  PASS: shard-unknown: --shard plant is an instrument error'
+# A shard that does not exist is refused. Compare the list in the diagnostic
+# with the declaration itself, including names a future worker introduces.
+driver="$tmp/shard-partition/tools/selftests.sh"
+shards=$(python3 - "$driver" <<'PY'
+import ast, sys
+with open(sys.argv[1]) as src:
+    declaration, = (line for line in src if line.startswith('SHARD_NAMES = '))
+print(*ast.literal_eval(declaration.split('=', 1)[1].strip()))
+PY
+)
+unknown=plant
+while [[ " $shards " == *" $unknown "* ]]; do unknown=$unknown-x; done
+rc=0
+timeout 20 bash "$driver" --all --list --shard "$unknown" >"$tmp/shard-unknown.log" 2>&1 || rc=$?
+if [ "$rc" -eq 2 ] && grep -Fxq "selftests: INSTRUMENT ERROR: --shard takes one of: $shards" "$tmp/shard-unknown.log"; then
+    echo "  PASS: shard-unknown: --shard $unknown is an instrument error"
     passed=$((passed + 1))
 else
     echo "  FAIL: shard-unknown rc=$rc"; sed 's/^/    /' "$tmp/shard-unknown.log"
@@ -421,7 +433,7 @@ if len(d) != 1 or len(line) != 1 or line[0].count(f"'{d[0]}'") != 1:
 open(p, "w").write(s.replace(line[0], line[0].replace(f"'{d[0]}'", f"'{d[0]}-renamed'")))
 PY
 set +e; timeout 20 bash "$dir/tools/selftests.sh" --all --list >>"$dir.log" 2>&1; rc=$?; set -e
-if [ "$rc" -eq 2 ] && grep -Eq "^selftests: INSTRUMENT ERROR: DEFAULT_SHARD '[a-z-]+' is not in SHARD_NAMES" "$dir.log" &&
+if [ "$rc" -eq 2 ] && grep -Eq "^selftests: INSTRUMENT ERROR: DEFAULT_SHARD '[^']+' is not in SHARD_NAMES" "$dir.log" &&
    [ "$(grep -c '^timeout ' "$dir.log")" -eq 0 ]; then
     echo '  PASS: shard-default-renamed: a DEFAULT_SHARD that is not in SHARD_NAMES is an instrument error, even for --list'
     passed=$((passed + 1))
@@ -429,5 +441,27 @@ else
     echo "  FAIL: shard-default-renamed rc=$rc"; sed 's/^/    /' "$dir.log"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 23 declared"
+# A bad name anywhere in the declaration must fail before even an unsharded
+# listing. Start each case with the real declaration so existing shards stay valid.
+dir="$tmp/shard-name-invalid"
+plants_fixture "$dir"
+bad_names=0
+for bad in '' 2phase -extra _extra Phase 'two words' 'row/2' 'row.2' 'rowé'; do
+    cp "$driver" "$dir/tools/selftests.sh"
+    edit_file "$dir/tools/selftests.sh" 'SHARD_NAMES = (' "SHARD_NAMES = ('$bad', "
+    rc=0
+    timeout 20 bash "$dir/tools/selftests.sh" --all --list >"$dir.log" 2>&1 || rc=$?
+    if [ "$rc" -ne 2 ] || ! grep -Fq "invalid shard name '$bad' in SHARD_NAMES" "$dir.log"; then
+        echo "    invalid name '$bad': rc=$rc"; sed 's/^/      /' "$dir.log"
+        bad_names=$((bad_names + 1))
+    fi
+done
+if [ "$bad_names" -eq 0 ]; then
+    echo '  PASS: shard-name-invalid: invalid SHARD_NAMES entries are instrument errors on --list'
+    passed=$((passed + 1))
+else
+    echo "  FAIL: shard-name-invalid: $bad_names cases"
+    failed=$((failed + 1))
+fi
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 24 declared"
 [ "$failed" -eq 0 ]
