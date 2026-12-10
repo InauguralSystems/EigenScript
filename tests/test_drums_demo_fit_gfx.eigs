@@ -15,7 +15,13 @@
 # drives it once with the bitmap font and once with the default font
 # discovery, which is DejaVu Sans under SDL2_ttf where both are installed.
 #
-# Label: the button's label pixels must be exactly the pixels of one string
+# Size to content (#2704): compare the Play, Clear, Random and BPM pixels
+# with independent, unclipped drawings of the complete labels and digits.
+# Repeat for W and @ on buttons sized at their reported minimum and one
+# pixel narrower. Restore the 60px Random width for the original #1714
+# overflow regression after checking the unmodified toolbar.
+#
+# Narrow label: the button's label pixels must be exactly the pixels of one string
 # drawn alone by the same gfx_text path, in the same colours: the whole
 # label, or a nonempty prefix of it followed by "...". "Rando" (a cut with
 # no mark) and a label whose first glyph the button's clip crops match
@@ -67,9 +73,9 @@ define _ink_1714(x0, y0, x1, y1, bg, skip) as:
 
 # The ink of `text` drawn alone by gfx_text over a bg-filled scratch strip.
 define _ref_ink_1714(text, color, bg, scale) as:
-    gfx_rect of [0, 300, 400, 60, bg[0], bg[1], bg[2]]
+    gfx_rect of [0, 300, 160, 40, bg[0], bg[1], bg[2]]
     gfx_text of [20, 310, text, color[0], color[1], color[2], scale]
-    return (_ink_1714 of [0, 300, 400, 360, bg, 0])[0]
+    return (_ink_1714 of [0, 300, 160, 340, bg, 0])[0]
 
 # Every string the rule allows for `label`: the label itself, and each
 # nonempty prefix of it followed by "...".
@@ -116,11 +122,56 @@ define _redraw_1714(root) as:
     gfx_clear of [0, 0, 0]
     ui.render of [root, 0, 0]
 
+# Use the live toolbar positions so the readback includes neighbouring
+# controls if a demo widens a button without moving its neighbours.
+define _toolbar_2704(root, tb, fg, bg, scale, rad) as:
+    for row in [["play", "Play"], ["clear", "Clear"], ["random", "Random"], ["bpm", "120"]]:
+        local w is ui.find_by_id of [root, row[0]]
+        local x is tb.x + w.x
+        local y is tb.y + w.y
+        local right is x + w.w
+        local color is fg
+        local field_bg is bg
+        if row[0] == "bpm":
+            # The spinbox's value field ends before its stepper buttons.
+            right is right - 40
+            color is ui.theme_color of ["text_color", null]
+            field_bg is ui.theme_color of ["dropdown_bg", null]
+        local actual is (_ink_1714 of [x + 1, y + 1, right - 1, y + w.h - 1, field_bg, rad + 1])[0]
+        local whole is _ref_ink_1714 of [row[1], color, field_bg, scale]
+        assert_true of [(len of whole) > 0 and (str of actual) == (str of whole), f"#2704 the demo draws the whole {row[1]} in {row[0]}"]
+
+define _glyphs_2704(fg, bg, scale, rad) as:
+    if ui.button_min_width == null:
+        assert_true of [false, "#2704 a button reports its minimum width"]
+        return null
+    local dots is _ref_ink_1714 of ["...", fg, bg, scale]
+    for label in ["W", "@"]:
+        local btn is ui.button of ["glyph", 100, 100, (ui.button_min_width of label), 32, label, null]
+        local full is _ref_ink_1714 of [label, fg, bg, scale]
+        local minimum is btn.w
+        for delta in [0, 1]:
+            btn.w is minimum - delta
+            _redraw_1714 of btn
+            local actual is (_ink_1714 of [btn.x + 1, btn.y + 1, btn.x + btn.w - 1, btn.y + btn.h - 1, bg, rad + 1])[0]
+            if delta == 0:
+                assert_true of [(len of full) > 0 and (str of actual) == (str of full), f"#2704 {label} draws whole at the reported minimum ({btn.w}px)"]
+            else:
+                assert_true of [(len of actual) == 0 or (str of actual) == (str of dots), f"#2704 {label} at one pixel below its minimum ({btn.w}px) draws just the ellipsis or no ink"]
+
 define _check_1714(root, on_key, on_tick) as:
     _d1714.ran is 1
     if (gfx_read of [0, 0]) == null:
         print of "SKIP: gfx_open failed (no SDL2 renderer)"
         return null
+    # A font file may exist on a host without SDL2_ttf. A bitmap fallback
+    # there cannot exercise the DejaVu glyphs' proportional widths.
+    local target_font is env_get of "EIGS_1714_FONT"
+    if target_font == "dejavu" and (gfx_text_width of ["W", 2]) <= (gfx_text_width of ["i", 2]):
+        print of "SKIP: requested DejaVu Sans did not activate proportional metrics"
+        return null
+    if target_font == "bitmap" and ((gfx_text_width of ["W", 2]) != 12 or (gfx_text_height of 2) != 14):
+        throw of "forced bitmap font did not activate bitmap metrics"
     # One frame of the demo's real loop.
     define _once_1714(r) as:
         on_tick of r
@@ -133,9 +184,12 @@ define _check_1714(root, on_key, on_tick) as:
     local fg is ui.theme_color of ["btn_text", null]
     local rad is ui.theme_color of ["radius_sm", null]
     local tb is ui.find_by_id of [root, "toolbar"]
+    _toolbar_2704 of [root, tb, fg, bg, scale, rad]
     local rb is ui.find_by_id of [root, "random"]
-    assert_eq of [rb.label, "Random", "#1714 the demo's 60px button is the Random button"]
-    assert_eq of [rb.w, 60, "#1714 the demo's Random button is 60px wide"]
+    local demo_width is rb.w
+    rb.w is 60
+    _redraw_1714 of root
+    assert_eq of [rb.label, "Random", "#1714 exercise the 60px regression on the Random button"]
     local ax is tb.x + rb.x
     local ay is tb.y + rb.y
     print of f"font: text_width of Random at scale {scale} is {ui.text_width of [rb.label, scale]}px; the button's label area is {rb.w - 4}px"
@@ -158,7 +212,7 @@ define _check_1714(root, on_key, on_tick) as:
     local want is null
     if bitmap:
         want is "R..."
-    elif (env_get of "EIGS_1714_FONT") == "dejavu":
+    elif target_font == "dejavu":
         want is "Rand..."
     if want == null:
         print of "Random button label pin: none (the font is neither the bitmap font nor DejaVu Sans)"
@@ -171,6 +225,7 @@ define _check_1714(root, on_key, on_tick) as:
     local cut is _ref_ink_1714 of ["Rando", fg, bg, scale]
     assert_eq of [_match_1714 of [cut, rb.label, fg, bg, scale], null, "#1714 the matcher rejects an unmarked cut: Rando's pixels match no allowed string"]
 
+    rb.w is demo_width
     local thumb is ui.theme_color of ["slider_thumb", null]
     local sw is ui.find_by_id of [root, "swing"]
     local sx is tb.x + sw.x
@@ -185,6 +240,7 @@ define _check_1714(root, on_key, on_tick) as:
         assert_true of [box != null and box[1] - box[0] + 1 == 10 and box[3] - box[2] + 1 == sw.h - 4, f"#1714 the Swing thumb at its {ends[ei][1]} is whole: 10px wide and {sw.h - 4}px tall"]
         assert_true of [box != null and box[0] >= sx and box[1] <= sx + sw.w - 1, f"#1714 the Swing thumb at its {ends[ei][1]} lies inside the track"]
     sw.value is 0
+    _glyphs_2704 of [fg, bg, scale, rad]
     test_summary of null
 
 _d1714.loop is ui.app_loop

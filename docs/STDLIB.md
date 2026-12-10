@@ -928,8 +928,14 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   spinbox never shows `120` as `12`. Editable text (`text_input`, an
   `editable_label` being edited, an open `combobox`'s filter) and
   `code_view` lines are the exception: their caret and span colours are
-  placed by character position, so they keep an unmarked cut. To see the
-  whole label, size the widget from `text_width`.
+  placed by character position, so they keep an unmarked cut.
+- **Measuring buttons and spinboxes.** `ui.button_min_width of text` gives
+  the width that displays a button or toggle button's whole label, including
+  the inset. `ui.spinbox_min_width of value` includes the displayed (floored)
+  value, its padding and both step buttons. Both use the current font and
+  theme scale. Pass `null` for the constructor's `w` to use this width once.
+  After changing a label, value or theme, assign the newly measured width to
+  `.w` if the control should resize.
 - **Slider thumbs stay between the track's ends.** Everything in this bullet
   is for a range whose width `max_val - min_val` is finite and above 0. A
   `slider` or `vslider` thumb travels the track less its own 10px, or is as
@@ -2041,6 +2047,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 |---|---|
 | `text_input(id, x, y, w, text, on_change)` | Create a 24px text input with cursor at text end, empty selection and disabled focus. |
 | `editable_label(id, x, y, text, on_commit)` | Create a nonediting label sized from text metrics; retains commit callback and scale. |
+| `_spinbox_value_text(value)` | Format the floored numeric value for measuring and drawing. |
+| `spinbox_min_width(value)` | Measure the width that fits the displayed value and step buttons. |
 | `spinbox(id, x, y, w, min_val, max_val, value, step, on_change)` | Create a 24px stepped numeric control carrying min/max/value and change callback. |
 | `combobox(id, x, y, w, items, on_change)` | Create a closed, unselected filter control; filtered rows initially match supplied items. |
 | `_render_text_input(widget, ax, ay)` | Internal: paint input frame, text cut without an ellipsis by `_draw_text_cut`, selection and focused blinking caret at supplied absolute origin. |
@@ -2398,6 +2406,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_update_tweens()` | Internal: interpolate pending fields at the current clock and complete expired animations. |
 | `add_child(parent, child)` | Append the child widget to the parent's children and return the parent. |
 | `app_loop(root, on_key, on_tick)` | Poll events, route input, update layout and animation, and render until quit or callback termination. |
+| `button_min_width(text)` | Measure the width that fits a button or toggle button label. |
 | `button(id, x, y, w, h, text, on_click)` | Create an enabled button with label, callback and initially clear hover and pressed state. |
 | `cancel_tweens(widget)` | Cancel every active animation targeting the supplied widget id. |
 | `checkbox(id, x, y, text, value, on_change)` | Create a checkbox whose width includes its measured label and whose value is supplied by the caller. |

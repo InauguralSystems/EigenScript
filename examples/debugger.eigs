@@ -229,12 +229,12 @@ define _on_forward(w) as:
             else:
                 _dbg_view_cursor is -1
 
-_btn_run is ui.button of ["btn_run", 0, 0, 60, 28, "Run F5", _on_run]
-_btn_step is ui.button of ["btn_step", 0, 0, 72, 28, "Step F10", _on_step]
-_btn_cont is ui.button of ["btn_cont", 0, 0, 68, 28, "Cont F9", _on_continue]
-_btn_back is ui.button of ["btn_back", 0, 0, 68, 28, "Back F8", _on_back]
-_btn_fwd is ui.button of ["btn_fwd", 0, 0, 68, 28, "Fwd F11", _on_forward]
-_btn_stop is ui.button of ["btn_stop", 0, 0, 60, 28, "Stop", _on_stop]
+_btn_run is ui.button of ["btn_run", 0, 0, null, 28, "Run F5", _on_run]
+_btn_step is ui.button of ["btn_step", 0, 0, null, 28, "Step F10", _on_step]
+_btn_cont is ui.button of ["btn_cont", 0, 0, null, 28, "Cont F9", _on_continue]
+_btn_back is ui.button of ["btn_back", 0, 0, null, 28, "Back F8", _on_back]
+_btn_fwd is ui.button of ["btn_fwd", 0, 0, null, 28, "Fwd F11", _on_forward]
+_btn_stop is ui.button of ["btn_stop", 0, 0, null, 28, "Stop", _on_stop]
 
 ui.add_child of [_toolbar, _btn_run]
 ui.add_child of [_toolbar, _btn_step]
@@ -242,6 +242,8 @@ ui.add_child of [_toolbar, _btn_cont]
 ui.add_child of [_toolbar, _btn_back]
 ui.add_child of [_toolbar, _btn_fwd]
 ui.add_child of [_toolbar, _btn_stop]
+# This debugger owns its render loop, so place the toolbar children here.
+ui.stack_horizontal of [_toolbar.children, _toolbar.padding, floor of ((_toolbar.h - _btn_run.h) / 2), _toolbar.gap]
 
 # ---- Main split: source (left) + inspector (right) -----------------------
 TOOLBAR_H is 40

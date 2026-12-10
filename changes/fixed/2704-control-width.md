@@ -1,0 +1,1 @@
+- Buttons, toggle buttons and spinboxes can measure their minimum width. The demo transport bars and debugger toolbar use it to show their labels and BPM values under both the bitmap and TrueType fonts.

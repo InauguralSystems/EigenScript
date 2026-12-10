@@ -3,11 +3,28 @@
 # UI Widgets — Buttons: button, toggle_button, checkbox, toggle
 # ============================================================
 
+# Both renderers inset the label by two pixels on each side.
+_button_label_padding is 4
+
+# button_min_width of text -> pixel width
+define button_min_width(text) as:
+    local fs is _theme.font_scale
+    local width is text_width of [text, fs]
+    # Trailing whitespace is ignored for fitting. If any of it draws ink
+    # (a tab under the bitmap font, for example), the full advance is
+    # required: _text_fit_draw drops that entire run at smaller widths.
+    local fit is _text_fit_width of [text, fs]
+    if fit < width and (_text_centre_width of [text, width, fs]) <= fit:
+        width is fit
+    return width + _button_label_padding
+
 # Optional per-widget color overrides (#566): set `bg` / `text_color`
 # on the returned dict ([r, g, b]) for semantic coloring (record-red,
 # play-green, ...). Absent fields fall back to the theme, matching the
 # toggle_button (color_on/color_off) and label (color) pattern.
 define button(id, x, y, w, h, text, on_click) as:
+    if w == null:
+        w is button_min_width of text
     return {
         "type": "button",
         "id": id,
@@ -21,6 +38,8 @@ define button(id, x, y, w, h, text, on_click) as:
     }
 
 define toggle_button(id, x, y, w, h, text, on_click) as:
+    if w == null:
+        w is button_min_width of text
     return {
         "type": "toggle_button",
         "id": id,
@@ -120,7 +139,7 @@ define _render_button(widget, ax, ay) as:
 # button too narrow for even "..." draws no label.
 define _draw_button_label(widget, ax, ay, tc) as:
     local fs is _theme.font_scale
-    local avail is widget.w - 4
+    local avail is widget.w - _button_label_padding
     local shown is _text_ellipsize of [widget.label, avail, fs]
     if shown == "":
         return null

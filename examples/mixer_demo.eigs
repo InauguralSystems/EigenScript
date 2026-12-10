@@ -58,23 +58,29 @@ transport is ui.panel of ["transport", 0, 0, WINDOW_W, 48]
 transport.bg is [28, 28, 38]
 transport.border is null
 
-stop_btn is ui.toggle_button of ["tb_stop", 8, 12, 40, 24, "Stop", null]
+# The toolbar positions each control after its measured predecessor.
+controls is ui.toolbar of ["transport_controls", 0, 0, 314]
+controls.h is 48
+controls.bg is null
+ui.add_child of [transport, controls]
+
+stop_btn is ui.toggle_button of ["tb_stop", 0, 0, null, 24, "Stop", null]
 stop_btn.tooltip is "Stop playback"
-ui.add_child of [transport, stop_btn]
-play_btn is ui.toggle_button of ["tb_play", 52, 12, 40, 24, "Play", null]
+ui.add_child of [controls, stop_btn]
+play_btn is ui.toggle_button of ["tb_play", 0, 0, null, 24, "Play", null]
 play_btn.tooltip is "Play / Space"
-ui.add_child of [transport, play_btn]
-rec_btn is ui.toggle_button of ["tb_rec", 96, 12, 40, 24, "Rec", null]
+ui.add_child of [controls, play_btn]
+rec_btn is ui.toggle_button of ["tb_rec", 0, 0, null, 24, "Rec", null]
 rec_btn.color_on is [200, 50, 50]
 rec_btn.tooltip is "Record audio"
-ui.add_child of [transport, rec_btn]
+ui.add_child of [controls, rec_btn]
 
-ui.add_child of [transport, ui.separator of ["sep1", 148, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["sep1", 0, 0, 32, 1]]
 
-ui.add_child of [transport, ui.label of ["bpm_lbl", 160, 15, "BPM"]]
-ui.add_child of [transport, ui.spinbox of ["bpm", 210, 12, 80, 40, 300, 120, 1, on_bpm]]
+ui.add_child of [controls, ui.label of ["bpm_lbl", 0, 0, "BPM"]]
+ui.add_child of [controls, ui.spinbox of ["bpm", 0, 0, null, 40, 300, 120, 1, on_bpm]]
 
-ui.add_child of [transport, ui.separator of ["sep2", 302, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["sep2", 0, 0, 32, 1]]
 
 snap_items is ["Off", "1/4", "1/8", "1/16", "Bar"]
 ui.add_child of [transport, ui.dropdown of ["snap", 314, 12, 80, snap_items, 3, on_snap]]

@@ -154,26 +154,32 @@ transport is ui.panel of ["transport", 0, 0, WINDOW_W, 48]
 transport.bg is [28, 28, 38]
 transport.border is null
 
-stop_btn is ui.button of ["stop", 8, 12, 44, 24, "Stop", on_stop]
+# The toolbar positions each control after its measured predecessor.
+controls is ui.toolbar of ["transport_controls", 0, 0, 364]
+controls.h is 48
+controls.bg is null
+ui.add_child of [transport, controls]
+
+stop_btn is ui.button of ["stop", 0, 0, null, 24, "Stop", on_stop]
 stop_btn.tooltip is "Stop"
-ui.add_child of [transport, stop_btn]
-play_btn is ui.toggle_button of ["play", 56, 12, 44, 24, "Play", on_play]
+ui.add_child of [controls, stop_btn]
+play_btn is ui.toggle_button of ["play", 0, 0, null, 24, "Play", on_play]
 play_btn.tooltip is "Play (Space)"
-ui.add_child of [transport, play_btn]
-rec_btn is ui.toggle_button of ["rec", 104, 12, 40, 24, "Rec", on_rec]
+ui.add_child of [controls, play_btn]
+rec_btn is ui.toggle_button of ["rec", 0, 0, null, 24, "Rec", on_rec]
 rec_btn.color_on is [200, 50, 50]
 rec_btn.tooltip is "Record"
-ui.add_child of [transport, rec_btn]
-loop_btn is ui.toggle_button of ["loop", 148, 12, 44, 24, "Loop", on_loop]
+ui.add_child of [controls, rec_btn]
+loop_btn is ui.toggle_button of ["loop", 0, 0, null, 24, "Loop", on_loop]
 loop_btn.tooltip is "Toggle loop"
-ui.add_child of [transport, loop_btn]
+ui.add_child of [controls, loop_btn]
 
-ui.add_child of [transport, ui.separator of ["ts1", 204, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["ts1", 0, 0, 32, 1]]
 
-ui.add_child of [transport, ui.label of ["bpm_lbl", 216, 15, "BPM"]]
-ui.add_child of [transport, ui.spinbox of ["bpm", 260, 12, 80, 40, 300, 120, 1, on_bpm]]
+ui.add_child of [controls, ui.label of ["bpm_lbl", 0, 0, "BPM"]]
+ui.add_child of [controls, ui.spinbox of ["bpm", 0, 0, null, 40, 300, 120, 1, on_bpm]]
 
-ui.add_child of [transport, ui.separator of ["ts2", 352, 8, 32, 1]]
+ui.add_child of [controls, ui.separator of ["ts2", 0, 0, 32, 1]]
 
 snap_items is ["Off", "1/32", "1/16", "1/8", "1/4", "Beat", "Bar"]
 ui.add_child of [transport, ui.dropdown of ["snap", 364, 12, 80, snap_items, 4, on_snap]]
