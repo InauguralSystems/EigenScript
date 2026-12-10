@@ -328,12 +328,16 @@ required. One caveat: the error is catchable like any runtime error (a
 ## Globals
 
 ```c
-void       eigs_set_global(const char *name, EigsValue *val);
+int        eigs_set_global(const char *name, EigsValue *val);
 EigsValue *eigs_get_global(const char *name);  /* counted ref or NULL */
 ```
 
 `eigs_set_global` retains its own reference to `val`; the caller's ref
-is left untouched. A common pattern:
+is left untouched. Both `eigs_set_global` and `eigs_register_function`
+return 0 on success or -1 on failure. A NULL name, value or function pointer
+leaves bindings unchanged and sets a pending `type_mismatch` naming the
+function and argument. Without an attached state both return -1 alone.
+A common pattern:
 
 ```c
 EigsValue *forty = eigs_value_new_num(40.0);
@@ -390,12 +394,12 @@ int           eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
 const char   *eigs_value_as_string(EigsValue *v);  /* NULL if wrong type; borrowed pointer */
 int           eigs_value_list_len(EigsValue *v);   /* wrong type: 0 + error */
 EigsValue    *eigs_value_list_get(EigsValue *v, int i);    /* counted ref */
-void          eigs_value_list_append(EigsValue *v, EigsValue *item);
+int           eigs_value_list_append(EigsValue *v, EigsValue *item);
 EigsValue    *eigs_value_dict_get(EigsValue *v, const char *k);
-void          eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val);
+int           eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val);
 int           eigs_value_buffer_len(EigsValue *v);          /* wrong type: 0 + error */
 double        eigs_value_buffer_get(EigsValue *v, int i);   /* OOB: 0.0 + error */
-void          eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: no-op + error */
+int           eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 + index_range */
 ```
 
 `EIGS_TYPE_NUM` covers signed int64 and float, like Lua's `LUA_TNUMBER`.
@@ -428,12 +432,17 @@ operations leave ownership unchanged; each constructed value still needs
 The numeric, boolean, list-length, and buffer accessors leave a pending
 `type_mismatch` error when `v` has the wrong type (including `NULL`); buffer
 `get` and `set` leave `index_range` for a negative or past-the-end index. Their
-return sentinel/no-op behavior is unchanged, including NaN when a bool is read
-as a number. Use
+read sentinels include NaN when a bool is read as a number. Use
 `eigs_has_error`, `eigs_last_error_kind`, and `eigs_last_error_message` to
 inspect the error, then `eigs_clear_error` when it has been handled. On a thread
 with no attached state there is no error channel (`eigs_has_error` answers 0
 there), so the sentinel is all such a caller gets.
+
+`eigs_value_list_append`, `eigs_value_dict_set`, and `eigs_value_buffer_set`
+return 0 on success or -1 on failure. A wrong-type target or a NULL target,
+item, key, or value leaves a pending `type_mismatch` naming the function
+and what it expected. A failed setter leaves the container unchanged. With
+no attached state the setters return -1 alone.
 
 `_list_get` / `_dict_get` return counted refs (caller releases). `_list_append`
 / `_dict_set` retain their own ref on `item`/`val`, so the caller still
@@ -641,8 +650,10 @@ the runtime; `eigs_trace_declare_kind` refuses their names, an empty name,
 
 ```c
 typedef EigsValue *(*EigsHostFn)(EigsValue *arg);
-void eigs_register_function(const char *name, EigsHostFn fn);
+int eigs_register_function(const char *name, EigsHostFn fn);
 ```
+
+Registration follows the status and error rules for `eigs_set_global` above.
 
 The argument shape mirrors EigenScript's built-in calling convention:
 

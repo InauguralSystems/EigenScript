@@ -360,9 +360,22 @@ static int embed_refuse_reserved(const char *api, const char *name) {
     return 1;
 }
 
-void eigs_set_global(const char *name, EigsValue *val) {
-    if (!name || !val || !eigs_current || !g_global_env) return;
-    if (embed_refuse_reserved("eigs_set_global", name)) return;
+static int embed_binding_valid(const char *api, const char *name,
+                               const char *missing_arg) {
+    if (!eigs_current) return 0;
+    if (!name || missing_arg) {
+        rt_error(EK_TYPE, 0, "%s: expected a non-NULL %s", api, !name ? "name" : missing_arg);
+        return 0;
+    }
+    if (!g_global_env) {
+        rt_error(EK_VALUE, 0, "%s: runtime is not initialized", api);
+        return 0;
+    }
+    return !embed_refuse_reserved(api, name);
+}
+
+int eigs_set_global(const char *name, EigsValue *val) {
+    if (!embed_binding_valid("eigs_set_global", name, val ? NULL : "value")) return -1;
     /* env_set_local incref's its argument — caller's ref is undisturbed,
      * matching the documented contract. */
     env_set_local(g_global_env, name, val);
@@ -371,6 +384,7 @@ void eigs_set_global(const char *name, EigsValue *val) {
      * builtin-name assignments change the host view only. */
     if (g_builtin_env && !eigs_is_registered_builtin(name))
         env_set_local(g_builtin_env, name, val);
+    return 0;
 }
 
 EigsValue *eigs_get_global(const char *name) {
@@ -503,9 +517,19 @@ EigsValue *eigs_value_list_get(EigsValue *v, int i) {
     return list_get_owned(v, i);
 }
 
-void eigs_value_list_append(EigsValue *v, EigsValue *item) {
-    if (!v || v->type != VAL_LIST || !item) return;
+int eigs_value_list_append(EigsValue *v, EigsValue *item) {
+    if (!eigs_current) return -1;
+    if (!v || v->type != VAL_LIST) {
+        embed_value_error(EK_TYPE, "eigs_value_list_append: expected a list");
+        return -1;
+    }
+    if (!item) {
+        embed_value_error(EK_TYPE, "eigs_value_list_append: expected a non-NULL item");
+        return -1;
+    }
+    int count = v->data.list.count;
     list_append(v, item);
+    return v->data.list.count == count ? -1 : 0;
 }
 
 EigsValue *eigs_value_dict_get(EigsValue *v, const char *k) {
@@ -514,9 +538,24 @@ EigsValue *eigs_value_dict_get(EigsValue *v, const char *k) {
     return i >= 0 ? dict_value_get_owned(v, i) : NULL;
 }
 
-void eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val) {
-    if (!v || v->type != VAL_DICT || !k || !val) return;
-    dict_set(v, k, val);
+int eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val) {
+    if (!eigs_current) return -1;
+    if (!v || v->type != VAL_DICT) {
+        embed_value_error(EK_TYPE, "eigs_value_dict_set: expected a dict");
+        return -1;
+    }
+    if (!k || !val) {
+        embed_value_error(EK_TYPE, "eigs_value_dict_set: expected a non-NULL %s",
+                          !k ? "key" : "value");
+        return -1;
+    }
+    /* Only insertion can be refused, when growth hits a sandbox budget.
+     * Measure the write itself so a prior pending error cannot mask success. */
+    int count = v->data.dict.count;
+    uint32_t hash = env_hash_name(k);
+    int inserting = g_sandbox_active && env_hash_find_dict(v, k, hash) < 0;
+    dict_set_hashed(v, k, hash, val);
+    return inserting && v->data.dict.count == count ? -1 : 0;
 }
 
 /* ---- Buffers ------------------------------------------------------- */
@@ -555,18 +594,20 @@ double eigs_value_buffer_get(EigsValue *v, int i) {
     return embed_f64(v->data.buffer.data[i]);
 }
 
-void eigs_value_buffer_set(EigsValue *v, int i, double x) {
+int eigs_value_buffer_set(EigsValue *v, int i, double x) {
+    if (!eigs_current) return -1;
     if (!v || v->type != VAL_BUFFER) {
         embed_value_error(EK_TYPE, "eigs_value_buffer_set: expected a buffer");
-        return;
+        return -1;
     }
     if (i < 0 || i >= v->data.buffer.count) {
         embed_value_error(EK_INDEX,
                            "eigs_value_buffer_set: buffer index %d out of range (length %d)",
                            i, v->data.buffer.count);
-        return;
+        return -1;
     }
     v->data.buffer.data[i] = embed_f64(x);
+    return 0;
 }
 
 /* ---- Trace tape (record + replay) ---------------------------------- */
@@ -705,9 +746,8 @@ void eigs_set_abort_flag(volatile int *flag) {
 
 /* ---- FFI ---------------------------------------------------------- */
 
-void eigs_register_function(const char *name, EigsHostFn fn) {
-    if (!name || !fn || !eigs_current || !g_global_env) return;
-    if (embed_refuse_reserved("eigs_register_function", name)) return;
+int eigs_register_function(const char *name, EigsHostFn fn) {
+    if (!embed_binding_valid("eigs_register_function", name, fn ? NULL : "function")) return -1;
     /* #1028: a C callback can observe its own assignments, but has no source
      * the compile verdict can inspect. This pin survives enabling isolation
      * after registration. Late registration records the gap; eval's guard
@@ -722,6 +762,7 @@ void eigs_register_function(const char *name, EigsHostFn fn) {
      * host values into this layer as well, without replacing builtins. */
     if (g_builtin_env) env_set_local(g_builtin_env, name, bv);
     env_set_local_owned(g_global_env, name, bv);
+    return 0;
 }
 
 /* ---- Source provider (the module seam; see eigs_embed.h) ---------- */
