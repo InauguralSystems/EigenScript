@@ -11,6 +11,31 @@ paths:
   tolerated nonzero exit is a LeakSanitizer report (see the leak tally in
   CLAUDE.md; section **[87]** deliberately opts out of that tolerance and is
   gated strictly leak-clean).
+- **A capture of the binary under test takes its exit status on the spot
+  (#2322).** `X=$(./eigenscript ...)` keeps the text and drops the status, so
+  a sanitizer report after the right answer passed. Write
+  `X=$(...); X_RC=$?` (or `|| X_RC=$?`, or `X_RC=$?` as the next statement),
+  filter the text afterwards rather than in a pipe inside the capture, and
+  decide with `rc_ok`/`rc_expect` in the section's own shell: inside `$(...)`
+  a tolerated leak never reaches the LEAKED tally. `tools/child_exit_check.sh`
+  refuses the other shapes; an exemption is a `CAPTURE_STATUS_ALLOW` entry
+  there, by variable name, with a reason.
+- **An unchecked exit status of 126 or 127 fails its section (#2303/#2304).**
+  The runner's ERR trap counts a statement-level command that could not run: a
+  missing path, a launcher whose target is missing, a file that is not
+  executable, or (bash 3.2, where `command_not_found_handle` never runs) a bare
+  undefined name. A checked status is the row's own business: an if/while
+  condition, `||`/`&&`, `!`, and, for an assignment (a capture), `$?` read
+  by the very next command (`X=$(cmd); rc=$?`, or `rc=$?` as the next
+  statement), which is judged by a one-shot DEBUG trap before that command
+  runs. Any other next command, or the end of the fragment, fails it once. A
+  command that is not an assignment is judged at once, so a row that expects
+  126 or 127 from one takes it with `|| rc=$?`. The read is judged on the
+  next command's TEXT: a `$?` read only inside a `( ... )` subshell or a
+  called function's body is not seen. On bash >= 4 a bare undefined name
+  fails through the hook even inside a capture whose status is read. On bash
+  3.2, `command X` exiting 126 or 127 fires ERR twice and is printed and
+  counted as two FAILs; the run still fails. This is a known limit of the tally.
 - **Never re-implement the sanitizer-tolerance decision — source
   `tests/lsan_classify.sh`.** "Is this nonzero exit only a leak report?" was
   open-coded at three sites and drifted at all three: #945/#953

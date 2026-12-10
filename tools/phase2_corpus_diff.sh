@@ -36,8 +36,13 @@
 # that loses its run conditions, or a new test that dies early, is red here.
 # Every declared file is listed with its code.
 #
-# THE SEED PIN. The runtime has no seed flag or variable. An LD_PRELOAD shim,
-# built here, pins what the runtime seeds from the clock:
+# THE SEED PIN. An LD_PRELOAD shim, built here, pins what the runtime seeds
+# from the clock. EIGS_SEED_RANDOM=<integer> (#2120, src/main.c) seeds the
+# same stream on a binary that has it, but the baseline is whatever binary
+# predates the round, and one older than the variable ignores it without a
+# word: run twice under EIGS_SEED_RANDOM=7, the v0.46.0 anchor drew two
+# different numbers; under this shim it drew one number twice, the number
+# this tree draws (#2605). So the shim stays; it also marks /dev/urandom.
 # - drand48 (random, random_int, random_normal, the samplers): the self-seed
 #   is srand48(ts.tv_sec ^ ts.tv_nsec ^ getpid()) from a CLOCK_MONOTONIC
 #   reading taken just before (src/builtins.c, random_seed_once). The shim
@@ -46,8 +51,9 @@
 #   `seed_random of N` with N from 0 to 2^32-1 reaches srand48 unchanged (an
 #   explicit seed equal to the formula by chance would be pinned too); any
 #   other N is mixed into seed48 (#1886), which the shim does not touch.
-# - libc rand() (audio_noise): main() seeds it with srand(time(NULL)); every
-#   srand call is pinned (main's are its only callers).
+# - libc rand(): every srand call is pinned. Only an old baseline needs it:
+#   the v0.46.0 anchor imports srand and rand (main() seeded rand() from
+#   time(NULL) for audio_noise), and this tree imports neither.
 # random_hex reads /dev/urandom by design (cryptographic) and stays unpinned:
 # the shim marks each run that opens /dev/urandom, and those files are listed
 # as UNPINNED with their verdict. The run checks its precondition first: two

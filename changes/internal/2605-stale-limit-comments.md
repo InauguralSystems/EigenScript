@@ -1,0 +1,1 @@
+- No entry: `src/lint.c` loses an empty branch whose comment deferred an empty-`else` warning; the parser already refuses an `else:` with no block, so no program reached it (#2605).

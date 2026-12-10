@@ -19,8 +19,12 @@ for __pp_c in "$__pp_root"/build/*/eigenscript; do
         __pp_variant=$(basename "$(dirname "$__pp_c")"); break
     fi
 done
-__pp_probe=$(ASAN_OPTIONS=help=1 ./eigenscript --version 2>&1)
-if ! grep -q 'AddressSanitizer' <<< "$__pp_probe"; then
+__pp_probe=$(ASAN_OPTIONS=help=1 ./eigenscript --version 2>&1); __pp_probe_rc=$?
+if [ "$__pp_probe_rc" -ne 0 ]; then
+    # The build-kind probe must itself run clean (#2322), or it decides nothing.
+    TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+    echo "  FAIL: [0fg] the build-kind probe (--version) exited $__pp_probe_rc"
+elif ! grep -q 'AddressSanitizer' <<< "$__pp_probe"; then
     section_skip "[0fg] not an ASan build -- pool poisoning is compiled only under AddressSanitizer"
 else
     case "$__pp_variant" in
@@ -73,5 +77,5 @@ else
         fi ;;
     esac
 fi
-unset __pp_root __pp_variant __pp_c __pp_probe __pp_build __pp_rc __pp_bin __pp_mode __pp_out __pp_addr
+unset __pp_root __pp_variant __pp_c __pp_probe __pp_probe_rc __pp_build __pp_rc __pp_bin __pp_mode __pp_out __pp_addr
 echo ""

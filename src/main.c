@@ -535,6 +535,10 @@ int main(int argc, char **argv) {
          * bottom of main already captures it first, for the same reason. */
         int repl_exit_code = eigs_state_graceful_exit_code(eigs_st);
         (void)eigs_state_exit_requested(eigs_st, &repl_exit_code);
+        /* An uncaught `throw` on the session's last failing line leaves its
+         * value stashed, as on the script path below; release it so exit
+         * is leak-clean (found by [0fj] once it read its exit status, #2322). */
+        eigs_clear_error_value();
         trace_shutdown();
         /* Drop the global scope's bindings (closures defined at top level
          * die here), then collect the env<->fn cycles those closures left

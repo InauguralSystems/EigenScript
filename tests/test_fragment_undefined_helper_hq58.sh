@@ -143,16 +143,20 @@ plant 'if undefined_probe_hq58; then echo "  PASS: never"; fi'
 run_full
 expect_red "runner plant: an undefined command in condition position fails its section too" undefined_probe_hq58
 
-# Gutted: the same [1a7] plant under a runner whose hook was deleted must be
-# green again, or the plant is not measuring the hook.
-plant "$RUN_1A7"
+# Gutted: the condition-position plant under a runner whose hook was deleted
+# must be green again, or the plant is not measuring the hook. (A plant in
+# statement position, like [1a7]'s, is also caught by the runner's ERR trap
+# since #2303, so it stays red without the hook; the condition position is
+# the one only the hook sees. tests/test_unchecked_status_2303.sh guts the
+# trap.)
+plant 'if undefined_probe_hq58; then echo "  PASS: never"; fi'
 sed -i.bak '/^command_not_found_handle() {$/,/^}$/d' "$T/tests/run_full.sh" && rm "$T/tests/run_full.sh.bak"
 if grep -q '^command_not_found_handle()' "$T/tests/run_full.sh"; then
     bad "runner gutted: could not remove the hook from the scratch runner -- harness bug" ""
 else
     run_full
-    if [ "$RC" -eq 0 ] && grep -q 'run_test: command not found' <<< "$OUT"; then
-        ok "runner gutted: without the hook the same plant is green (the hook is the witness)"
+    if [ "$RC" -eq 0 ] && grep -q 'undefined_probe_hq58: command not found' <<< "$OUT"; then
+        ok "runner gutted: without the hook the condition-position plant is green (the hook is the witness)"
     else
         bad "runner gutted: without the hook the plant was not green (rc=$RC) -- the plant is not measuring the hook" "$OUT"
     fi
