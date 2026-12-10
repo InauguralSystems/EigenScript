@@ -5096,13 +5096,13 @@ void env_version_seed_floor(uint64_t v) {
     }
 }
 
-Env* env_new(Env *parent) {
+static Env* env_new_sized(Env *parent, int capacity, int hash_capacity) {
     Env *e = xcalloc(1, sizeof(Env));
-    e->capacity = ENV_INIT_CAP;
-    e->names  = xcalloc(ENV_INIT_CAP, sizeof(char *));
-    e->values = xcalloc(ENV_INIT_CAP, sizeof(EigsSlot));
-    e->assign_counts = xcalloc(ENV_INIT_CAP, sizeof(int));
-    env_hash_init(&e->hash, ENV_HASH_INIT_CAP);
+    e->capacity = capacity;
+    e->names  = xcalloc(capacity, sizeof(char *));
+    e->values = xcalloc(capacity, sizeof(EigsSlot));
+    e->assign_counts = xcalloc(capacity, sizeof(int));
+    env_hash_init(&e->hash, hash_capacity);
     /* #1674: a fresh xcalloc may land on a just-free()d env's address.
      * calloc zeroes binding_version to 0, so without this it would climb
      * 0,1,2,… through exactly the small values an inline cache (and
@@ -5141,6 +5141,16 @@ Env* env_new(Env *parent) {
     e->mt_shared = (parent == NULL);
     e->env_refcount = 1;              /* creator's ref (frame or C caller) */
     return e;
+}
+
+Env* env_new(Env *parent) {
+    return env_new_sized(parent, ENV_INIT_CAP, ENV_HASH_INIT_CAP);
+}
+
+/* The pristine builtin layer receives the same bindings as the freshly
+ * registered global. Allocate its final backing arrays before copying. */
+Env* env_new_builtin_layer(const Env *global) {
+    return env_new_sized(NULL, global->capacity, global->hash.mask + 1);
 }
 
 void env_incref(Env *env) {
