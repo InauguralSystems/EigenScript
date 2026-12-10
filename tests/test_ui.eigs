@@ -5443,6 +5443,20 @@ gr1714 is grid of ["gr1714", 0, 0, 2, 1, 10, 10, null]
 gr1714.row_labels is ["A very long row label"]
 _grid_measure of gr1714
 assert_eq of [str of (_texts_1714 of [_render_grid, gr1714]), str of ([[10, 21, "A very...", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a grid row label wider than the grid ends in an ellipsis"]
+# #2703: the 96px row label fits the 100px grid but not its 60px gutter.
+gr2703 is grid of ["gr2703", 0, 0, 2, 1, 20, 10, null]
+gr2703.row_labels is ["A long row label"]
+_grid_measure of gr2703
+assert_eq of [str of (_texts_1714 of [_render_grid, gr2703]), str of ([[10, 21, "A long...", td1714[0], td1714[1], td1714[2], 1]]), "#2703 a long label ends in its gutter before the cells begin"]
+gr2703.row_label_w is 98
+_grid_measure of gr2703
+assert_eq of [str of (_texts_1714 of [_render_grid, gr2703]), str of ([[10, 21, "A long row label", td1714[0], td1714[1], td1714[2], 1]]), "#2703 a label fitting the padded gutter keeps its draw call"]
+gr2703.row_label_w is 97
+_grid_measure of gr2703
+assert_eq of [str of (_texts_1714 of [_render_grid, gr2703]), str of ([[10, 21, "A long row...", td1714[0], td1714[1], td1714[2], 1]]), "#2703 the last two pixels of the gutter stay clear"]
+gr2703.row_label_w is 19
+_grid_measure of gr2703
+assert_eq of [str of (_texts_1714 of [_render_grid, gr2703]), str of ([]), "#2703 a gutter too narrow for the ellipsis draws no text"]
 # color_picker stamped 120px: the RGB readout has 120 - 48 = 72px at
 # scale 1; "R:255 G:0 B:0" (78px) draws R:255 G:0... (72px), where the
 # clip at x 130 dropped the final 0 and left R:255 G:0 B:.
@@ -5649,7 +5663,9 @@ se1714.w is 90
 # checkbox 90px: Enable (72px) at 30 ends its ink at 100, the edge.
 cx1714.w is 90
 assert_eq of [str of (_texts_1714 of [_render_checkbox, cx1714]), str of ([[30, 21, "Enable", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a checkbox label whose ink ends at the widget's edge is drawn whole"]
-# grid 83px: Kick drum loop (84px at scale 1) at 10 ends its ink at 93.
+# Layout narrowed the grid below its gutter width. The 84px label at 10
+# still fits the 83px widget because the bitmap advance ends in a blank column.
+gr1714.row_label_w is 90
 gr1714.row_labels is ["Kick drum loop"]
 gr1714.w is 83
 assert_eq of [str of (_texts_1714 of [_render_grid, gr1714]), str of ([[10, 21, "Kick drum loop", td1714[0], td1714[1], td1714[2], 1]]), "#1714 a grid row label whose ink ends at the widget's edge is drawn whole"]
