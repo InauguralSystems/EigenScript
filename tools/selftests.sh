@@ -6,7 +6,9 @@ cd "$(dirname "$0")/.."
 . tools/child_plan.sh
 export EIGS_CHILD_PLAN_HELPER="$PWD/tools/child_plan.sh"
 command -v python3 >/dev/null 2>&1 || { echo 'selftests: INSTRUMENT ERROR: python3 missing'; exit 2; }
-exec python3 - "$@" <<'PY'
+# -I: PYTHONPATH, user site and the working directory load no code into the driver, which imports
+# the standard library only (#2580).
+exec python3 -I - "$@" <<'PY'
 import ast, fnmatch, json, os, re, resource, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -25,6 +27,46 @@ PRODUCT_TRIGGER_MAX_S = 60
 # #1980 calls for at least 2x timeout headroom. This is an advisory report,
 # not a red gate: no same-commit CI timing spread/noise floor has been measured.
 TIME_BOUND_REPORT_SHARE = 0.5
+# The job budget (#2580). A CI worker of `gate self-tests (changed rows)` runs its shard's selected
+# rows one after another, so their sum is most of its time, and the merge queue removes a PR whose
+# checks have not all reported within check_response_timeout_minutes (ruleset 17713865: 90
+# minutes). Where those minutes start is not established (docs/CI.md): they are counted here from
+# the queue run's creation. JOB_OVERHEAD_S is the time from a queue run's creation to its self-test
+# verdict, less the rows: 578 s to 715 s over the ten successful merge_group runs from 47896832020 to
+# 48227535442, before the workers were split (jobs API, each run's created_at to the self-test job's
+# completed_at, less its `total`; it holds the isolated http build, about 45 s, which no row's time
+# includes), plus the aggregator's 5 s to 7 s after its workers, rounded up from 722 s. The rows
+# leave a third of the limit spare, and that is a margin, not a guarantee: a PR's rows pass at up to
+# 2,850 s, and the same rows stay inside 5,400 s of the queue run's creation only on a runner at most
+# (5,400 - 722) / 2,850 = 1.64 times slower, while the plant row alone took 1,285 s to 2,310 s (1.80
+# times) over nine hosted runs of the same code. docs/CI.md#when-the-job-budget-fails says what to do when it trips, and why the share and
+# the fail on a pull request stay. Only a worker's run is judged: `--changed`
+# on Actions, which is what both ci.yml workers run (tools/ci_tier_check.sh [selftest-shards] holds
+# their step to it). There a run over the share fails on a pull request or a dispatch, and in the
+# merge queue only names the job, which a fail there would remove. Every other run prints the line:
+# make precheck, and nightly.yml's `--all` job, scheduled or dispatched, which the queue does not
+# wait on. The mode decides, not GITHUB_WORKFLOW_REF: ci_tier_check pins the workers' mode in the
+# tree, while the ref's value exists only on a hosted runner, so no local case could check it.
+QUEUE_LIMIT_S = 90 * 60
+JOB_OVERHEAD_S = 750
+JOB_BUDGET_SHARE = 2 / 3
+# The shards (#2580). CI runs the selected rows in two workers at once, so the required check waits
+# for the longer shard, not the sum: the plant row alone was about half of every all-rows run (1,886
+# of 3,818 s in PR run 48219564281). A row's shard is SHARDS[its script], else DEFAULT_SHARD, so each
+# row is in exactly one shard; main() refuses a DEFAULT_SHARD that is not in SHARD_NAMES, on every
+# call, so a renamed shard cannot leave the other rows in a shard no worker runs. An entry whose
+# script is not in the tree does nothing (the fixture trees of selftests_selection_selftest.sh), as
+# for BODIES. Both checks read SHARD_NAMES from here:
+# tools/ci_tier_check.sh [selftest-shards] checks that ci.yml runs each shard in exactly one worker
+# whose success gate-selftests requires, and selftests_selection_selftest.sh checks that the shards'
+# listings partition the unsharded one, here and in planted copies. docs/CI.md, "When the job budget
+# fails", lists the edits a new shard needs and the checks to run after them.
+SHARDS = {'tools/phase2_plants.sh': 'plants'}
+SHARD_NAMES = ('plants', 'rows')
+DEFAULT_SHARD = 'rows'
+
+def shard_of(target):
+    return SHARDS.get(target, DEFAULT_SHARD)
 
 # A self-test whose body is a Python module of its own (#2330): body -> the script that dispatches
 # to it. The dispatch pattern matches the body's own calls of the mode, but the body has no command;
@@ -48,6 +90,9 @@ def child_plan_verdict(output, rc, pass_re, fail_re):
 
 def main():
     args = sys.argv[1:]
+    if DEFAULT_SHARD not in SHARD_NAMES:
+        error(f'DEFAULT_SHARD {DEFAULT_SHARD!r} is not in SHARD_NAMES {SHARD_NAMES!r}: every row outside SHARDS '
+              'would be in a shard no worker runs')
     if args == ['--calibrate-plan']:
         plants = [('short', 'PLAN: 3\n  PASS: one\n  PASS: two\n'),
                   ('plan-only', 'PLAN: 49\n')]
@@ -58,12 +103,20 @@ def main():
             print(f'  PASS: {name} plant failed selftests child-plan verdict')
         print('PLAN: 2')
         return 0
+    shard = None
+    if '--shard' in args:
+        at = args.index('--shard')
+        if at + 1 >= len(args) or args[at + 1] not in SHARD_NAMES:
+            error('--shard takes one of: ' + ' '.join(SHARD_NAMES))
+        shard = args.pop(at + 1)
+        args.pop(at)
     listing = '--list' in args
     if listing:
         args.remove('--list')
         args = args or ['--all']
     if args not in (['--all'],) and not (len(args) == 2 and args[0] == '--changed'):
-        error('usage: tools/selftests.sh --all | --changed <base-ref> | --list')
+        error('usage: tools/selftests.sh --all | --changed <base-ref> | --list [--all | --changed <base-ref>], '
+              'each with an optional --shard ' + '|'.join(SHARD_NAMES))
     pending_merge = args[0] == '--changed' and git_ref_exists('MERGE_HEAD')
     if pending_merge:
         unresolved = set(git('diff', '--diff-filter=U', '--no-renames', '--name-only', '-z')) - {''}
@@ -134,7 +187,10 @@ def main():
             needs = re.search(r'^\s{4}needs:\s*\[([^]]*)\]', gate, re.M)
             if not needs or ci_job not in [s.strip() for s in needs.group(1).split(',')]:
                 error(f'selftests.txt:{n}: gate-selftests does not need CI job {ci_job!r}')
-            require_steps = re.findall(r'^\s{6}- name: Require .*? success\n(.*?)(?=^\s{6}- |\Z)', gate, re.M | re.S)
+            # A step's text runs to the next step, so it holds any comment between the two; a line
+            # that starts with `#`, a YAML or a shell comment, runs no test and binds nothing (#2580).
+            require_steps = ['\n'.join(l for l in step.split('\n') if not l.lstrip().startswith('#'))
+                             for step in re.findall(r'^\s{6}- name: Require .*? success\n(.*?)(?=^\s{6}- |\Z)', gate, re.M | re.S)]
             if not any(f'needs.{ci_job}.result' in step and re.search(r'test\s+"\$[A-Z0-9_]+"\s*=\s*success', step) for step in require_steps):
                 error(f'selftests.txt:{n}: gate-selftests has no Require success check for CI job {ci_job!r}')
             argv = []
@@ -181,6 +237,9 @@ def main():
             error(f'self-test body {body} is not imported by {owner}')
     if not rows or enrolled != implemented:
         error('enrolment mismatch: missing=' + repr(sorted(implemented - enrolled)) + ' stale=' + repr(sorted(enrolled - implemented)))
+    for script, name in SHARDS.items():
+        if name not in SHARD_NAMES or Path(script).is_file() and script not in enrolled:
+            error(f'SHARDS entry {script}: {name!r} is not a shard, or no row runs the script')
     changed = set()
     if args[0] == '--changed':
         if pending_merge:
@@ -196,7 +255,11 @@ def main():
         changed.update(git('ls-files', '--others', '--exclude-standard', '-z'))
     all_rows = args[0] != '--changed' or bool(changed & {'tools/selftests.sh', 'tools/selftests.txt'})
     selected = [r for r in rows if all_rows or any(fnmatch.fnmatchcase(f, p) for f in changed for p in r[0])]
-    print(f'selftests: enrolment {len(enrolled)}/{len(implemented)}; product-triggered rows {product_rows} (bound <= {PRODUCT_TRIGGER_MAX_S}s each); {len(selected)} self-tests selected', flush=True)
+    sharding = ''
+    if shard:
+        sharding = f'shard {shard} of {len(selected)} selected rows; '
+        selected = [r for r in selected if shard_of(r[2]) == shard]
+    print(f'selftests: enrolment {len(enrolled)}/{len(implemented)}; product-triggered rows {product_rows} (bound <= {PRODUCT_TRIGGER_MAX_S}s each); {sharding}{len(selected)} self-tests selected', flush=True)
     if listing:
         for _, cmd, _, _, ci_job in selected:
             print(f'{cmd} (covered by CI job {ci_job})' if ci_job else cmd)
@@ -263,12 +326,29 @@ def main():
             print(f'{"FAIL" if reasons else "PASS"}: {target} {seconds:.2f}s' + (': ' + '; '.join(reasons) if reasons else ''), flush=True)
             if reasons or 'SKIP' in result.stdout:
                 print(result.stdout, end='', flush=True)
+    # The budget is judged on the whole seconds it prints, so a printed 2850s is within (#2580).
+    rows_s = round(total)
+    job, budget, over_budget = rows_s + JOB_OVERHEAD_S, QUEUE_LIMIT_S * JOB_BUDGET_SHARE, False
+    label = f' (shard {shard})' if shard else ''
+    print(f'selftests: job budget{label}: rows {rows_s}s + overhead {JOB_OVERHEAD_S}s = {job}s, '
+          f'{job / QUEUE_LIMIT_S:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit; '
+          f'budget {JOB_BUDGET_SHARE:.0%} ({budget:.0f}s): {"OVER" if job > budget else "within"}', flush=True)
+    worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
+    event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
+    if job > budget and event == 'merge_group':
+        print(f'::warning::gate self-tests (changed rows){label}: the rows took {rows_s}s, over the job budget '
+              f'of {budget:.0f}s less {JOB_OVERHEAD_S}s overhead (#2580)', flush=True)
+    elif job > budget and event in ('pull_request', 'workflow_dispatch'):
+        over_budget = True
+        print(f'FAIL: job budget{label}: the rows took {rows_s}s; with {JOB_OVERHEAD_S}s of overhead the job '
+              f'passes {JOB_BUDGET_SHARE:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit (#2580); what to do: '
+              'docs/CI.md#when-the-job-budget-fails', flush=True)
     print(f'selftests: {len(selected)-failed} passed, {failed} failed; total {total:.2f}s', flush=True)
     print(f'selftests: time-bound report (>{TIME_BOUND_REPORT_SHARE:.0%} of bound; advisory only): '
           f'{len(near_bound)} passing rows', flush=True)
     for target, seconds, bound in near_bound:
         print(f'  HEADROOM: {target} {seconds:.2f}s / {bound}s ({seconds / bound:.1%})', flush=True)
-    return 2 if instrument else int(bool(failed))
+    return 2 if instrument else int(bool(failed) or over_budget)
 
 try:
     sys.exit(main())

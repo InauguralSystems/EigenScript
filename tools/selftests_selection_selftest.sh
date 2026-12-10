@@ -136,6 +136,33 @@ ci_step_wrong_command() {
 ci_step_not_needed() {
     python3 -c "p='.github/workflows/ci.yml'; s=open(p).read(); open(p,'w').write(s.replace('needs: [spec-lean]', 'needs: [scope]'))"
 }
+# The tree's own aggregator in place of the fixture's (#2580): its spec Lean step, and the comment
+# between its two Require steps, which names `test "$VAR" = success`. With `untested`, the spec Lean
+# step loses its `if ! test "$VAR" = success; then ... fi` block; a comment that names the test does
+# not stand in for it. The sites are read from the tree's ci.yml.
+ci_step_tree_gate() {
+    printf '# select all rows\n' >>tools/selftests.txt
+    python3 - "$root/.github/workflows/ci.yml" "${1-}" <<'PY'
+import re, sys
+src, mode = sys.argv[1:]
+s = open(src).read()
+keys = list(re.finditer(r"^  [A-Za-z0-9_-]+:", s, re.M))
+at = [k for k, m in enumerate(keys) if s[m.start():m.end() + 1] == "  gate-selftests:\n"]
+if len(at) != 1:
+    sys.exit("plant site moved: no one gate-selftests job")
+block = s[keys[at[0]].start():keys[at[0] + 1].start() if at[0] + 1 < len(keys) else len(s)]
+if mode == "untested":
+    var = re.findall(r"^ +(\w+): \$\{\{ needs\.spec-lean\.result \}\}$", block, re.M)
+    test = list(re.finditer(r'^( +)if ! test "\$%s" = success; then\n(?:.*\n)*?\1fi\n' % (var[0] if len(var) == 1 else "-"), block, re.M))
+    if len(test) != 1:
+        sys.exit("plant site moved: no one spec Lean success test")
+    block = block[:test[0].start()] + block[test[0].end():]
+p = ".github/workflows/ci.yml"
+f = open(p).read()
+open(p, "w").write(f[:f.index("  gate-selftests:\n")] + block)
+PY
+}
+ci_step_tree_gate_untested() { ci_step_tree_gate untested; }
 
 run_case pending-resolved 0 1 '1 self-tests selected' pending_resolved
 run_case pending-unresolved 2 0 'unresolved merge' pending_unresolved
@@ -148,6 +175,8 @@ run_case ci-step-real 0 4 'covered by CI job spec-lean' ci_step_real
 run_case ci-step-unknown-job 2 0 "CI job 'absent-job' is missing" ci_step_unknown_job
 run_case ci-step-wrong-command 2 0 "command is missing from CI job 'spec-lean'" ci_step_wrong_command
 run_case ci-step-not-needed 2 0 "does not need CI job 'spec-lean'" ci_step_not_needed
+run_case ci-step-tree-gate 0 4 'covered by CI job spec-lean' ci_step_tree_gate
+run_case ci-step-tree-gate-untested 2 0 "gate-selftests has no Require success check for CI job 'spec-lean'" ci_step_tree_gate_untested
 
 # Run passing fixture rows through the real command path, but supply a clock
 # with exact durations: two above half their bound, one below, one exactly at
@@ -187,5 +216,218 @@ else
     sed 's/^/    /' actual.out
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 12 declared"
+# The job budget (#2580). A supplied clock again: every row takes STEP
+# seconds. Only a CI worker's run is judged, `--changed` on Actions: just over
+# the budget (2,852 s of rows plus 750 s of overhead, past two thirds of
+# 5,400 s) a pull request's or a dispatch's run fails, names the job budget and
+# points at docs/CI.md, the merge queue's only warns, and a local run only
+# prints the line, as does a run with GITHUB_EVENT_NAME set but not
+# GITHUB_ACTIONS; exactly at the budget (2,850 s) it passes. nightly.yml's
+# `--all`, scheduled or dispatched, only prints. Rows of 2,850.4 s print as 2850s and are within: the
+# budget is judged on the whole seconds it prints. The clock edit leaves tools/selftests.sh changed,
+# so `--changed` selects every row: four timed rows sum to 4*STEP.
+# budget_fixture makes the clone, budget_args are the driver's arguments and
+# budget_passed is the passed count its summary must show.
+seed_clone() { git clone -q "$seed" "$1"; }
+# A fixture clone with a plant row of its own.
+plants_fixture() {
+    git clone -q "$seed" "$1"
+    printf '#!/usr/bin/env bash\nif [ "${1-}" = "--selftest" ]; then exit 0; fi\nexit 2\n' >"$1/tools/phase2_plants.sh"
+    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest\n' >>"$1/tools/selftests.txt"
+}
+budget_fixture=seed_clone budget_args="--changed $base" budget_passed=5
+budget_case() {   # budget_case STEP RC GREP-FIXED [ABSENT-FIXED] -- env...
+    local step="$1" want_rc="$2" want="$3" absent="$4" dir rc
+    shift 4
+    dir="$tmp/job-budget-$step-$want_rc-$(printf '%s' "$budget_fixture $budget_args $*" | tr -c 'a-z' '-')"
+    "$budget_fixture" "$dir"
+    ( cd "$dir"
+      python3 - "$step" <<'PY'
+import sys
+from pathlib import Path
+p = Path('tools/selftests.sh')
+s = p.read_text()
+s = s.replace('from pathlib import Path\n',
+              'from pathlib import Path\n'
+              'import itertools\n'
+              'time.monotonic = itertools.count(0, %s).__next__\n' % sys.argv[1], 1)
+p.write_text(s)
+PY
+      set +e
+      # shellcheck disable=SC2086 # budget_args is a word list
+      env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME "$@" timeout 20 bash tools/selftests.sh $budget_args > actual.out 2>&1
+      echo "$?" > rc.out )
+    rc=$(cat "$dir/rc.out")
+    if [ "$rc" -eq "$want_rc" ] && grep -Fq -- "$want" "$dir/actual.out" &&
+       grep -Fq "selftests: $budget_passed passed, 0 failed;" "$dir/actual.out" &&
+       { [ -z "$absent" ] || ! grep -Fq -- "$absent" "$dir/actual.out"; }; then
+        return 0
+    fi
+    echo "    job-budget STEP=$step fixture=$budget_fixture args=[$budget_args] env=[$*] expected_rc=$want_rc observed_rc=$rc want=[$want] absent=[$absent]"
+    sed 's/^/      /' "$dir/actual.out"
+    return 1
+}
+if budget_case 713 1 'FAIL: job budget: the rows took 2852s; with 750s of overhead the job passes 67% of the merge queue'"'"'s 5400s limit (#2580); what to do: docs/CI.md#when-the-job-budget-fails' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 713 1 'FAIL: job budget: the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
+   budget_case 713 0 '::warning::gate self-tests (changed rows): the rows took 2852s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
+   budget_case 713 0 'selftests: job budget: rows 2852s + overhead 750s = 3602s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&
+   budget_case 713 0 'budget 67% (3600s): OVER' 'FAIL: job budget' GITHUB_EVENT_NAME=pull_request &&
+   budget_case 712.5 0 'rows 2850s + overhead 750s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 712.6 0 'rows 2850s + overhead 750s = 3600s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): within' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
+    echo '  PASS: job-budget: a worker'"'"'s run (--changed on Actions) fails over two thirds of the queue limit on a PR or dispatch, warns in the queue, prints locally and without GITHUB_ACTIONS, passes at the budget, judged on the seconds it prints'
+    passed=$((passed + 1))
+else
+    echo '  FAIL: job-budget'
+    failed=$((failed + 1))
+fi
+# nightly.yml runs `--all` on a schedule and on workflow_dispatch: never a
+# worker's run, so over the budget it prints OVER and neither fails nor warns.
+budget_args='--all'
+if budget_case 775 0 'budget 67% (3600s): OVER' 'the rows took' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
+   budget_case 775 0 'budget 67% (3600s): OVER' 'the rows took' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=schedule; then
+    echo '  PASS: job-budget-nightly: --all over the budget, dispatched or scheduled, only prints'
+    passed=$((passed + 1))
+else
+    echo '  FAIL: job-budget-nightly'
+    failed=$((failed + 1))
+fi
+# Each CI worker states its own shard's budget: the same rule, on the shard's
+# rows only, so neither worker loses the check the unsharded run keeps.
+budget_args="--changed $base --shard rows"
+if budget_case 713 1 'FAIL: job budget (shard rows): the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_case 713 0 '::warning::gate self-tests (changed rows) (shard rows): the rows took 2852s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
+   budget_fixture=plants_fixture budget_args="--changed $base --shard plants" budget_passed=1 &&
+   budget_case 2852 1 'FAIL: job budget (shard plants): the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+   budget_fixture=seed_clone budget_passed=0 &&
+   budget_case 713 0 'selftests: job budget (shard plants): rows 0s + overhead 750s = 750s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request; then
+    echo '  PASS: job-budget-shard: each worker fails its own shard over budget on a PR, the rows worker warns in the queue, and an empty shard is within'
+    passed=$((passed + 1))
+else
+    echo '  FAIL: job-budget-shard'
+    failed=$((failed + 1))
+fi
+
+# The shards partition the rows (#2580). CI runs each shard in a worker of
+# its own; every selected row must run in exactly one of them. The shard list
+# is the driver's own (the names its --shard refusal offers). partition DIR OUT
+# PLANTS-ERE lists DIR's
+# rows unsharded and per shard into OUT. It passes when the shards' lines
+# together are exactly the unsharded lines (a row in none is missing, one in
+# two is doubled) and the plants shard is one row, matching PLANTS-ERE.
+partition() {
+    local dir="$1" out="$2" plants_re="$3" shard shards
+    mkdir -p "$out"
+    timeout 20 bash "$dir/tools/selftests.sh" --all --list >"$out/all" 2>&1 || { sed 's/^/    /' "$out/all"; return 2; }
+    timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard '' >"$out/names" 2>&1
+    shards=$(sed -n 's/^selftests: INSTRUMENT ERROR: --shard takes one of: //p' "$out/names")
+    case " $shards " in *" plants "*) ;; *) shards="" ;; esac
+    case " $shards " in *" rows "*) ;; *) shards="" ;; esac
+    [ -n "$shards" ] || { echo "    the driver names no shard list with plants and rows:"; sed 's/^/      /' "$out/names"; return 2; }
+    : >"$out/sharded"
+    for shard in $shards; do
+        timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard "$shard" >"$out/shard.$shard" 2>&1 ||
+            { sed 's/^/    /' "$out/shard.$shard"; return 2; }
+        grep -v '^selftests: ' "$out/shard.$shard" >>"$out/sharded" || true
+    done
+    grep -v '^selftests: ' "$out/all" | LC_ALL=C sort >"$out/want"
+    LC_ALL=C sort "$out/sharded" >"$out/got"
+    if ! cmp -s "$out/want" "$out/got"; then
+        echo "    the shards ($shards) do not partition the rows (< in no shard, > in two):"
+        diff "$out/want" "$out/got" | grep '^[<>]' | sed 's/^/      /'
+        return 1
+    fi
+    if [ "$(grep -vc '^selftests: ' "$out/shard.plants")" -ne 1 ] || ! grep -Eq "$plants_re" "$out/shard.plants"; then
+        echo "    the plants shard is not one row matching $plants_re:"
+        sed 's/^/      /' "$out/shard.plants"
+        return 1
+    fi
+}
+fixture_row='timeout 5 bash tools/phase2_plants.sh --selftest'
+plants_fixture "$tmp/shard-partition"
+set +e; partition "$tmp/shard-partition" "$tmp/shard-partition.out" "^$fixture_row\$" >"$tmp/shard-partition.log" 2>&1; rc=$?; set -e
+if [ "$rc" -eq 0 ] && [ "$(grep -c . "$tmp/shard-partition.out/want")" -eq 6 ]; then
+    echo '  PASS: shard-partition: the fixture'"'"'s 6 rows are each in exactly one shard, and plants holds the plant row'
+    passed=$((passed + 1))
+else
+    echo "  FAIL: shard-partition rc=$rc"; sed 's/^/    /' "$tmp/shard-partition.log"
+    failed=$((failed + 1))
+fi
+# The real registry: run from the tree under test, read-only.
+set +e; partition "$root" "$tmp/shard-tree.out" '^timeout [0-9]+ bash tools/phase2_plants[.]sh --selftest$' >"$tmp/shard-tree.log" 2>&1; rc=$?; set -e
+if [ "$rc" -eq 0 ]; then
+    echo "  PASS: shard-partition-tree: this tree's $(grep -c . "$tmp/shard-tree.out/want") rows are each in exactly one shard, and plants holds tools/phase2_plants.sh"
+    passed=$((passed + 1))
+else
+    echo "  FAIL: shard-partition-tree rc=$rc"; sed 's/^/    /' "$tmp/shard-tree.log"
+    failed=$((failed + 1))
+fi
+# Planted drivers: each must turn the partition red, naming the row it moved.
+# edit_file FILE OLD NEW replaces OLD, which must occur exactly once: a plant
+# whose site moved fails its case.
+edit_file() {
+    python3 -c '
+import sys
+p, old, new = sys.argv[1:]
+s = open(p).read()
+if s.count(old) != 1:
+    sys.exit("plant site moved: %r occurs %d times in %s" % (old, s.count(old), p))
+open(p, "w").write(s.replace(old, new))' "$@"
+}
+shard_plant_case() {   # shard_plant_case NAME OLD NEW ROW
+    local name="$1" old="$2" new="$3" row="$4" dir="$tmp/$1" rc
+    plants_fixture "$dir"
+    if ! edit_file "$dir/tools/selftests.sh" "$old" "$new" >"$dir.log" 2>&1; then
+        echo "  FAIL: $name: the plant did not apply"; sed 's/^/    /' "$dir.log"
+        failed=$((failed + 1)); return 0
+    fi
+    set +e; partition "$dir" "$dir.out" "^$fixture_row\$" >"$dir.log" 2>&1; rc=$?; set -e
+    if [ "$rc" -eq 1 ] && grep -Fq -- "$row" "$dir.log"; then
+        echo "  PASS: $name: the planted driver fails the partition, naming the row: $(grep -F -- "$row" "$dir.log" | head -1 | sed 's/^ *//')"
+        passed=$((passed + 1))
+    else
+        echo "  FAIL: $name: the planted driver was not caught (rc=$rc)"; sed 's/^/    /' "$dir.log"
+        failed=$((failed + 1))
+    fi
+}
+shard_plant_case shard-plant-dropped "    return SHARDS.get(target, DEFAULT_SHARD)" \
+    "    return SHARDS.get(target, DEFAULT_SHARD) if target != 'tools/unrelated.sh' else None" \
+    '< timeout 5 bash tools/unrelated.sh --selftest'
+shard_plant_case shard-plant-both "if shard_of(r[2]) == shard]" \
+    "if shard_of(r[2]) == shard or r[2] == 'tools/phase2_plants.sh']" \
+    "> $fixture_row"
+# A shard that does not exist is refused, not read as an empty shard. The
+# refusal lists the shards (partition reads it), whatever their number.
+set +e; timeout 20 bash "$tmp/shard-partition/tools/selftests.sh" --all --list --shard plant >"$tmp/shard-unknown.log" 2>&1; rc=$?; set -e
+if [ "$rc" -eq 2 ] && grep -Eq '^selftests: INSTRUMENT ERROR: --shard takes one of: ([a-z-]+ )*plants( [a-z-]+)*$' "$tmp/shard-unknown.log"; then
+    echo '  PASS: shard-unknown: --shard plant is an instrument error'
+    passed=$((passed + 1))
+else
+    echo "  FAIL: shard-unknown rc=$rc"; sed 's/^/    /' "$tmp/shard-unknown.log"
+    failed=$((failed + 1))
+fi
+# A shard renamed in SHARD_NAMES but not in DEFAULT_SHARD would leave every row outside SHARDS in a
+# shard no worker runs, with every worker green. The driver refuses it on every call, --list included.
+# The site is read from the file: the default shard's name is renamed in the SHARD_NAMES line only.
+dir="$tmp/shard-default-renamed"
+plants_fixture "$dir"
+python3 - "$dir/tools/selftests.sh" <<'PY' >"$dir.log" 2>&1 || :
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+d = re.findall(r"^DEFAULT_SHARD = '([\w-]+)'$", s, re.M)
+line = re.findall(r"^SHARD_NAMES = \(.*\)$", s, re.M)
+if len(d) != 1 or len(line) != 1 or line[0].count(f"'{d[0]}'") != 1:
+    sys.exit("plant site moved: DEFAULT_SHARD or SHARD_NAMES")
+open(p, "w").write(s.replace(line[0], line[0].replace(f"'{d[0]}'", f"'{d[0]}-renamed'")))
+PY
+set +e; timeout 20 bash "$dir/tools/selftests.sh" --all --list >>"$dir.log" 2>&1; rc=$?; set -e
+if [ "$rc" -eq 2 ] && grep -Eq "^selftests: INSTRUMENT ERROR: DEFAULT_SHARD '[a-z-]+' is not in SHARD_NAMES" "$dir.log" &&
+   [ "$(grep -c '^timeout ' "$dir.log")" -eq 0 ]; then
+    echo '  PASS: shard-default-renamed: a DEFAULT_SHARD that is not in SHARD_NAMES is an instrument error, even for --list'
+    passed=$((passed + 1))
+else
+    echo "  FAIL: shard-default-renamed rc=$rc"; sed 's/^/    /' "$dir.log"
+    failed=$((failed + 1))
+fi
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 23 declared"
 [ "$failed" -eq 0 ]

@@ -5,8 +5,9 @@
 # after a ~45-minute CI run, though every one is decidable from the tree.
 #
 # ONE LIST. The GATES table below is the only copy: CI runs this script itself
-# (.github/workflows/ci.yml, job gate-selftests), so the precheck cannot drift
-# from what CI runs — a gate listed here is a gate CI runs.
+# (.github/workflows/ci.yml, job gate-selftests-rows, a worker of the required
+# gate-selftests), so the precheck cannot drift from what CI runs — a gate
+# listed here is a gate CI runs.
 # `bin` rows need a built eigenscript and SKIP (named) without one; `make` first.
 #
 # The diff base of the base-relative rows is PRECHECK_BASE (default origin/main, for local use). CI sets it to the

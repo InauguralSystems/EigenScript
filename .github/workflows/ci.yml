@@ -615,13 +615,28 @@ jobs:
         run: bash tools/werror_switch_check.sh
 
   # Calibrate changed gates here; calibrate every gate nightly (#1275).
-  gate-selftests:
-    # Full history below is required by the formatter incumbent self-test,
-    # which resolves `git merge-base HEAD origin/main`.
-    name: gate self-tests (changed rows)
+  # The selected rows run in two workers at once, and the required
+  # `gate self-tests (changed rows)` aggregator below needs both (#2580): with
+  # every row selected the plant row was about half of the one job's time
+  # (1,886 of 3,818 s on the slowest runner measured), which left a slow
+  # runner over the queue's limit. Each worker selects its own shard with
+  # tools/selftests.sh, runs it only if it has a row, and states its own job
+  # budget; the plants worker builds only then, the rows worker also when the
+  # code changed, for its contributor checks. tools/ci_tier_check.sh [selftest-shards] checks
+  # that each shard in tools/selftests.sh runs in exactly one worker, after that worker's select
+  # step; that no other step names the driver or precheck but the rows worker's reviewed
+  # precheck step, which sets PRECHECK_SELFTESTS=0; that the aggregator requires each worker's
+  # success; and that its if: is exactly one reviewed string. A third shard needs its SHARDS
+  # and SHARD_NAMES entries in tools/selftests.sh, the gate-selftests-plants job copied with its
+  # name in both --shard arguments, the aggregator's needs: and Require lines, and its docs
+  # rows; the aggregator's if: stays (docs/CI.md, "When the job budget fails").
+  # Full history (fetch-depth: 0) serves the selection's base and the
+  # formatter incumbent self-test, which resolves `git merge-base HEAD origin/main`.
+  gate-selftests-plants:
+    name: gate self-tests worker (phase2 plants)
     env:
       CI_DISPATCH_LANES: linux
-    needs: [dev-image, scope, spec-lean]
+    needs: [dev-image, scope]
     if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -634,20 +649,60 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Require spec Lean worker success
-        env:
-          SPEC_LEAN_RESULT: ${{ needs.spec-lean.result }}
-          SPEC_LEAN_INFRASTRUCTURE_FAILURE: ${{ needs.spec-lean.outputs.infrastructure-failure }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install compiler guard
         run: |
-          if [ "$SPEC_LEAN_RESULT" = cancelled ] || [ "$SPEC_LEAN_INFRASTRUCTURE_FAILURE" = true ]; then
-            echo '::error::spec Lean did not run (infrastructure, or cancelled upstream); no specification verdict is available'
-            exit 1
-          fi
-          if ! test "$SPEC_LEAN_RESULT" = success; then
-            echo '::error::spec Lean failed'
-            exit 1
-          fi
-          echo 'spec Lean passed or was legitimately skipped by scope'
+          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
+          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+      # The plant row (tools/phase2_plants.sh) only: it builds its own trees
+      # and needs none of the other worker's prerequisites or contributor checks.
+      - name: Select self-tests for changed gates
+        id: select
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          base='${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'
+          # A workflow_dispatch carries no base: select what the dispatched ref
+          # changes against main, as its PR would. An empty base selects nothing.
+          [ -n "$base" ] || base=origin/main
+          bash tools/selftests.sh --changed "$base" --list --shard plants > selection.txt || { rc=$?; cat selection.txt; exit $rc; }
+          cat selection.txt
+          n=$(sed -n 's/^selftests: enrolment .*; \([0-9][0-9]*\) self-tests selected$/\1/p' selection.txt)
+          [ -n "$n" ] || { echo "selftests: no selection line"; exit 2; }
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.n != '0'
+        name: Build
+        id: build
+        run: ./build.sh
+      - if: steps.select.outputs.n != '0'
+        name: Self-tests for changed gates
+        run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard plants
+
+      - name: Require compiler guard activity
+        if: (!cancelled()) && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
+        run: bash tools/cc_guard.sh --report
+
+  # Every selected row but the plant row, and the contributor checks.
+  gate-selftests-rows:
+    name: gate self-tests worker (other rows)
+    env:
+      CI_DISPATCH_LANES: linux
+    needs: [dev-image, scope]
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
@@ -666,7 +721,7 @@ jobs:
           # A workflow_dispatch carries no base: select what the dispatched ref
           # changes against main, as its PR would. An empty base selects nothing.
           [ -n "$base" ] || base=origin/main
-          bash tools/selftests.sh --changed "$base" --list > selection.txt || { rc=$?; cat selection.txt; exit $rc; }
+          bash tools/selftests.sh --changed "$base" --list --shard rows > selection.txt || { rc=$?; cat selection.txt; exit $rc; }
           cat selection.txt
           n=$(sed -n 's/^selftests: enrolment .*; \([0-9][0-9]*\) self-tests selected$/\1/p' selection.txt)
           [ -n "$n" ] || { echo "selftests: no selection line"; exit 2; }
@@ -683,7 +738,9 @@ jobs:
         # The base-relative rows diff against the candidate's base: in the merge queue that is
         # merge_group.base_sha (main + the PRs queued ahead), not main's tip. Read from the event
         # payload inside the script, never via ${{ }} (tier gate rule). python3, not jq: this job
-        # runs in the dev image, which has no jq.
+        # runs in the dev image, which has no jq. tools/ci_tier_check.sh [selftest-shards] pins this
+        # whole step (PRECHECK_PIN): it keeps PRECHECK_SELFTESTS=0, so precheck runs no self-test
+        # row, and an edit is red until reviewed and re-pinned.
         run: |
           base=origin/main
           ev() { python3 -c 'import json,os,sys; d=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
@@ -732,7 +789,7 @@ jobs:
           bash tools/ci_tier_check.sh
       - if: steps.select.outputs.n != '0'
         name: Self-tests for changed gates
-        run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}'
+        run: bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard rows
       - if: needs.scope.outputs.code == 'true'
         name: Consumer-acceptance plan against fixture inventory
         run: |
@@ -754,6 +811,42 @@ jobs:
       - name: Require compiler guard activity
         if: (!cancelled()) && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')
         run: bash tools/cc_guard.sh --report
+
+  gate-selftests:
+    name: gate self-tests (changed rows)
+    env:
+      CI_DISPATCH_LANES: linux
+    needs: [spec-lean, gate-selftests-plants, gate-selftests-rows]
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require spec Lean worker success
+        env:
+          SPEC_LEAN_RESULT: ${{ needs.spec-lean.result }}
+          SPEC_LEAN_INFRASTRUCTURE_FAILURE: ${{ needs.spec-lean.outputs.infrastructure-failure }}
+        run: |
+          if [ "$SPEC_LEAN_RESULT" = cancelled ] || [ "$SPEC_LEAN_INFRASTRUCTURE_FAILURE" = true ]; then
+            echo '::error::spec Lean did not run (infrastructure, or cancelled upstream); no specification verdict is available'
+            exit 1
+          fi
+          if ! test "$SPEC_LEAN_RESULT" = success; then
+            echo '::error::spec Lean failed'
+            exit 1
+          fi
+          echo 'spec Lean passed or was legitimately skipped by scope'
+      # tools/ci_tier_check.sh [selftest-shards] holds this step to one line per
+      # worker, `test "$VAR" = success || { echo "::error::TEXT"; exit 1; }`:
+      # skipped, cancelled and failed all fail the required check, by name.
+      - name: Require self-test worker success
+        env:
+          PLANTS_RESULT: ${{ needs.gate-selftests-plants.result }}
+          ROWS_RESULT: ${{ needs.gate-selftests-rows.result }}
+        run: |
+          test "$PLANTS_RESULT" = success || { echo "::error::gate self-tests worker (phase2 plants): result $PLANTS_RESULT, not success"; exit 1; }
+          test "$ROWS_RESULT" = success || { echo "::error::gate self-tests worker (other rows): result $ROWS_RESULT, not success"; exit 1; }
 
   # Linux build + full suite, inside the shared image, for gcc and clang.
   # gcc and clang shake out different warnings and codegen.
