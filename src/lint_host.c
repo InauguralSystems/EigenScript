@@ -208,41 +208,6 @@ static void w021_scan_dir(const char *dirpath) {
     free(ents);
 }
 
-/* Candidate lib dirs, mirroring the import resolver's priority order for
- * "lib/<mod>.eigs" (resolve_eigenscript_file_from): CWD first, then the
- * base file's dir and its parent, the exe's install root, the user
- * install. Realpath-deduplicated; first module found wins, as at runtime.
- * Shared by W021 and the --api index (#734). Returns the number of
- * resolved dirs written into `out` (each 4096 bytes). */
-static int lib_candidate_dirs(const char *base, char (*out)[4096], int max) {
-    char cand[6][4096];
-    int nc = 0;
-    snprintf(cand[nc++], 4096, "lib");
-    if (base && base[0]) {
-        snprintf(cand[nc++], 4096, "%.4000s/lib", base);
-        snprintf(cand[nc++], 4096, "%.4000s/../lib", base);
-    }
-    if (g_exe_dir[0]) {
-        snprintf(cand[nc++], 4096, "%.4000s/../lib", g_exe_dir);
-        snprintf(cand[nc++], 4096, "%.4000s/../lib/eigenscript", g_exe_dir);
-    }
-    const char *home = getenv("HOME");
-    if (home)
-        snprintf(cand[nc++], 4096, "%.2000s/.local/lib/eigenscript", home);
-
-    int ns = 0;
-    for (int i = 0; i < nc && ns < max; i++) {
-        char real[4096];
-        if (!realpath(cand[i], real)) continue;
-        int dup = 0;
-        for (int j = 0; j < ns; j++)
-            if (strcmp(out[j], real) == 0) { dup = 1; break; }
-        if (dup) continue;
-        snprintf(out[ns++], 4096, "%s", real);
-    }
-    return ns;
-}
-
 /* Build (or reuse) the name table for the linted file's base dir. */
 static void w021_build(const char *base) {
     if (g_w021_built && strcmp(g_w021_base, base) == 0) return;
@@ -250,10 +215,13 @@ static void w021_build(const char *base) {
     snprintf(g_w021_base, sizeof(g_w021_base), "%s", base);
     g_w021_built = 1;
 
-    char dirs[6][4096];
-    int nd = lib_candidate_dirs(base, dirs, 6);
-    for (int i = 0; i < nd; i++)
+    size_t nd;
+    char **dirs = eigs_lib_directories(base, &nd);
+    for (size_t i = 0; i < nd; i++) {
         w021_scan_dir(dirs[i]);
+        free(dirs[i]);
+    }
+    free(dirs);
 }
 
 /* ---- #734: --api — the machine-readable surface index ---- */
@@ -395,12 +363,12 @@ int eigs_api_dump(FILE *out, int json) {
     int fc = 0, fcap = 0;
     char **mods = NULL;
     int mc = 0, mcap = 0;
-    char dirs[6][4096];
-    int nd = lib_candidate_dirs(".", dirs, 6);
-    for (int d = 0; d < nd; d++) {
+    size_t nd;
+    char **dirs = eigs_lib_directories(".", &nd);
+    for (size_t d = 0; d < nd; d++) {
         struct dirent **ents = NULL;
         int n = scandir(dirs[d], &ents, NULL, alphasort);
-        if (n < 0) continue;
+        if (n < 0) { free(dirs[d]); continue; }
         for (int i = 0; i < n; i++) {
             const char *nm = ents[i]->d_name;
             size_t l = strlen(nm);
@@ -410,7 +378,9 @@ int eigs_api_dump(FILE *out, int json) {
             free(ents[i]);
         }
         free(ents);
+        free(dirs[d]);
     }
+    free(dirs);
 
     if (json) {
         fprintf(out, "{\"version\": \"%s\",\n \"type_labels\": {\"null\": \"null\"},\n \"builtins\": [",
@@ -661,19 +631,11 @@ static void w021_walk(ASTNode *node, LintContext *ctx, const W021Imports *im,
 
 void eigs_lint_check_stdlib_shadow(ASTNode *ast, const char *path,
                                    LintContext *ctx) {
-    /* Anchor the lib-dir search at the linted file's directory — the same
-     * base E003 gives load_file resolution. */
-    char base[4096] = ".";
-    if (path) {
-        const char *slash = strrchr(path, '/');
-        if (slash && slash != path) {
-            size_t d = (size_t)(slash - path);
-            if (d >= sizeof(base)) d = sizeof(base) - 1;
-            memcpy(base, path, d);
-            base[d] = '\0';
-        }
-    }
+    /* Match import's canonical containing directory, including symlinked
+     * entry points and files directly under /. */
+    char *base = path ? eigs_file_directory(path) : xstrdup(".");
     w021_build(base);
+    free(base);
     if (g_w021_func_count == 0) return;   /* no stdlib found — fail open */
     W021Imports im;
     im.count = 0;
