@@ -659,6 +659,10 @@ print	whole	-	string	print of "zz_census_2509"
 print	whole	-	number	print of 0
 print	whole	-	dict	print of {"a": 1}
 print	whole	-	list	print of []
+raise_value	whole	-	string	raise_value of "zz_census_2509"
+raise_value	whole	-	number	raise_value of 0
+raise_value	whole	-	dict	raise_value of {"a": 1}
+raise_value	whole	-	list	raise_value of []
 random	whole	-	string	random of "zz_census_2509"
 random	whole	-	number	random of 0
 random	whole	-	dict	random of {"a": 1}

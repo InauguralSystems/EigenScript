@@ -413,7 +413,7 @@ D3 vm.c:vm_run_ex/CASE(INT_CONST)             not-a-classifier SLOT_SMI_MAX=1 SL
 D3 vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_GET)     guarded          slot_is_null=1
 
 ## Builtins
-registered=390 numeric=312 classified=312 unclassified=0 stale=0
+registered=391 numeric=312 classified=312 unclassified=0 stale=0
 classes: float-producing=59 int-preserving=38 int-requiring=162 other=53
 LOSS (37): abs add ceil db_execute db_query_json db_query_value floor hex http_post json_build json_decode json_encode json_path max min monotonic_ns multiply negative num num_copy random_int round scan_int_tokens scan_ints seed_random shared_incr sign_extend sort sort_by store_delete store_get store_put store_query store_update subtract sum task_sched_seed
 Q7: geometry=9 bounded=13 magnitude=14

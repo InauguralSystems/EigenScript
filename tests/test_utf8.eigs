@@ -25,6 +25,9 @@ check of ["out-of-range cp is -1", utf8_at of [s, 5], 0 - 1]
 check of ["char_at returns the whole character", utf8_char_at of [s, 2], "€"]
 check of ["char_at 4-byte", utf8_char_at of [s, 4], "𐍈"]
 
+check of ["ASCII lower preserves UTF-8", str_lower of "HÉLLO", "hÉllo"]
+check of ["ASCII upper preserves UTF-8", str_upper of "héllo", "HéLLO"]
+
 # validation — invalid sequences built by slicing a real multi-byte char
 check of ["valid ascii", utf8_validate of "hello", true]
 check of ["valid mixed", utf8_validate of s, true]

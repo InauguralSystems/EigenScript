@@ -1632,7 +1632,8 @@ Value* builtin_json_build(Value *arg) {
 Value* builtin_str_lower(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "str_lower", "a string", make_str(""));
     char *s = xstrdup(arg->data.str);
-    for (int i = 0; s[i]; i++) s[i] = tolower((unsigned char)s[i]);
+    for (char *c = s; *c; c++)
+        if (*c >= 'A' && *c <= 'Z') *c += 'a' - 'A';
     Value *r = make_str(s);
     free(s);
     return r;
@@ -1971,7 +1972,8 @@ Value* builtin_str_replace(Value *arg) {
 Value* builtin_str_upper(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "str_upper", "a string", make_str(""));
     char *s = xstrdup(arg->data.str);
-    for (int i = 0; s[i]; i++) s[i] = toupper((unsigned char)s[i]);
+    for (char *c = s; *c; c++)
+        if (*c >= 'a' && *c <= 'z') *c -= 'a' - 'A';
     Value *r = make_str(s);
     free(s);
     return r;
