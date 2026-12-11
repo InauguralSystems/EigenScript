@@ -1,0 +1,1 @@
+- Tensor streams now raise `io` on file errors and `value` on a write or close without an open stream. A failed write is remembered until close. Replacing a failed stream reports the old path and leaves no stream open. A failed automatic close at thread end prints the path and reason to stderr and sets CLI status 1 unless the program requested an exit code.

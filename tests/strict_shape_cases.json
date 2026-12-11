@@ -2954,6 +2954,7 @@
     "setup": "",
     "observe": "print of shape_result",
     "cleanup": "stream_close of null",
+    "strict_cleanup": "",
     "unchanged": "assert of [(not (file_exists of \"@TMP@/stream\")), \"shape control\"]",
     "optional_args": [],
     "requirements": [

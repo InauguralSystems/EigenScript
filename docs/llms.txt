@@ -590,6 +590,7 @@ lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
 - `tensor_save` answers `true` once the file is written; a path it cannot
   open, a short write or a failed close raises a catchable `io` error naming
   the path and the reason (the partial file is left, as `write_text` leaves it).
+- The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 
 `softmax`, `log_softmax`, `relu`, `leaky_relu`, `matmul`, `matmul_at` and
 `matmul_bt` accept infinity and NaN elements as IEEE arithmetic in all their

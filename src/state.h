@@ -45,6 +45,12 @@ EigsThread *eigs_thread_attach(EigsState *st);
  * not attached. */
 void eigs_thread_detach(void);
 
+#if !EIGENSCRIPT_FREESTANDING
+/* Close any stream on this attachment. A builtin supplies its name to raise
+ * an I/O error. Detach passes NULL to report failure after execution ends. */
+int eigs_stream_finish(const char *operation);
+#endif
+
 /* Return the state the calling thread is attached to, or NULL. Used
  * by spawn() to inherit the parent's state into the worker thread. */
 EigsState *eigs_current_state(void);
