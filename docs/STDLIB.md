@@ -791,6 +791,11 @@ overflowing. Colors come from the theme keys `plot_bg`, `plot_grid`,
 `wave_border` (#820). A theme dict predating those keys falls back to the
 built-in defaults instead of failing.
 
+**Scrolling a `code_view`.** Horizontal wheel input and the focused left
+and right arrow keys move `cv.scroll_x` in pixels. It starts at zero and
+stops when the widest line reaches the right edge. A horizontal thumb
+shows the visible fraction. Line numbers stay fixed while the text scrolls.
+
 **`code_view` takes styled spans** (#838): set `cv.spans` to a list of
 `{"start", "end", "bg", "fg"}` dicts — absolute half-open byte offsets
 into `cv.text` — and the range gets a background rect behind its glyphs
@@ -2296,13 +2301,16 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `meter(id, x, y, w, h)` | Creates an empty level/peak meter. |
 | `canvas(id, x, y, w, h, on_paint, on_mouse)` | Creates callback-driven custom paint and input surface. |
 | `waveform_view(id, x, y, w, h)` | Creates an unselected waveform view with identity sample transform. |
-| `code_view(id, x, y, w, h, text)` | Creates a scrolling code view with optional styled spans. |
+| `code_view(id, x, y, w, h, text)` | Creates a code view with pixel offsets `scroll_x` and `scroll_y` initially zero and optional styled spans. |
 | `_render_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_bar_chart(widget, ax, ay)` | Internal renderer for bars, values and labels. It centres text on the bar and uses `_text_centred_room` to decide when the clip requires an ellipsis. |
 | `_render_gauge(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; the value and label wider than the widget end in an ellipsis, or are not drawn, centred (#1714). |
 | `_render_meter(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_canvas(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_waveform_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
+| `_code_view_layout(widget)` | Measures the lines, text area and horizontal scroll limit using the current font and gutter. |
+| `_code_view_boundary(text, byte, forward)` | Rounds a byte offset within the text to the next or previous whole UTF-8 character boundary. |
+| `_code_view_fit(text, width, from_end)` | Returns the byte offset ending the longest prefix or starting the longest suffix whose measured advance fits. |
 | `_render_code_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; a line number whose ink runs past the inner edge (`_text_edge_room`) ends in an ellipsis, or is not drawn (#1714). |
 | `_mousemove_chart(hit, root, mx, my)` | Internal: Computes observable nearest sample/bar/item hover from actual pointer coordinates. |
 | `_mousedown_chart(hit, root, mx, my, ev)` | Internal: Applies the widget's pointer gesture and invokes its configured callback or claims drag. |
@@ -2315,7 +2323,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousedown_bar_chart(hit, root, mx, my, ev)` | Internal: Applies the widget's pointer gesture and invokes its configured callback or claims drag. |
 | `_clear_hover_chart(widget)` | Internal: Clears the widget's hover sentinel fields. |
 | `_clear_hover_bar_chart(widget)` | Internal: Clears the widget's hover sentinel fields. |
-| `_scroll_code_view(widget, dx, dy)` | Internal: Clamps vertical scroll to actual line count and measured row height. |
+| `_scroll_code_view(widget, dx, dy)` | Clamps both scroll axes using the measured width of the widest line, the text area, the line count and the row height. |
 | `timeline(id, x, y, w, h)` | Creates a lane timeline with identity view and hidden cursor. |
 | `timeline_lane(id, label)` | Creates an id/label lane record. |
 | `timeline_add_lane(tl, lane)` | Appends a lane and returns its index. |
@@ -2364,7 +2372,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width, the string `_text_clipped_display` returns: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, cut at a UTF-8 character boundary before `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
 | `_text_centre_width(text, w, scale)` | Internal: the width text centred in `w` is placed by: the advance of the string `_text_clipped_display` returns, less its trailing characters that draw no ink (0 when it draws nothing). Under the bitmap font, which draws every other whitespace byte as `?`, that is trailing spaces; under any other font, the trailing run of `_blank_space` members. A tab draws ink under the bitmap font and every TTF font measured, and is counted (#2698 review). |
 | `_blank_space` | Internal: the Unicode space separators (category Zs, less U+1680) that draw no ink under a TTF font, measured with `gfx_read`; `_text_centre_width` leaves a trailing run of them out under any font but the bitmap one (#2698 review). |
-| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for text placed by character position (editable fields and `code_view` lines): fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to the longest prefix of whole UTF-8 characters that fits, with no ellipsis, and nothing is drawn when the first character is too wide (#1714). |
+| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for editable text placed by character position: fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to the longest prefix of whole UTF-8 characters that fits, with no ellipsis, and nothing is drawn when the first character is too wide (#1714). |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
 | `_text_next_offset(text, start)` | Internal: return the byte offset just after the UTF-8 character starting at `start`. An invalid byte advances by one, and the end of the string stays at the end. |

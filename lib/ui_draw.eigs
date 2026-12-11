@@ -391,10 +391,7 @@ define _text_centre_width(text, w, scale) as:
 
 # The unmarked cut (#1714): text wider than w is cut to its longest
 # whole-character prefix that fits, with no ellipsis. Only for text whose
-# characters must stay where they are drawn: an editable field with its
-# caret, and code_view lines, whose span colours overdraw the
-# base text by position (their horizontal overflow is #2668). Every other
-# widget draws its text through _draw_text_clipped.
+# characters must stay aligned with an editable field's caret.
 define _draw_text_cut(x, y, w, text, color, scale) as:
     local display is text
     if (_text_fit_width of [display, scale]) <= w:
