@@ -9,12 +9,21 @@ mkdir -p "$WORK/.github/workflows" "$WORK/tests/sections" "$WORK/tests/phase2" "
 cat >"$WORK/.github/workflows/ci.yml" <<'EOF'
 jobs:
   gate:
+    env:
+      NOTE: |
+        gfx_headless_run() { shift; "$@"; }
     steps:
       - run: make freestanding-check
       - run: make lsp
       - run: bash bench/check_regression.sh
       - run: |
           make indented-check
+      - run: |
+          run_bounded() { shift; "$@"; }
+          run_bounded 30 $EIGS tests/does_run.eigs
+      - run: |
+          run_bounded 30 $EIGS tests/never_run.eigs
+          gfx_headless_run 30 $EIGS tests/never_run.eigs
 EOF
 cat >"$WORK/Makefile" <<'EOF'
 LSP := src/eigenlsp
@@ -66,6 +75,26 @@ run_bounded()
 subprocess.run("run_bounded 30 $EIGS tests/never_run.eigs", shell=True)
 subprocess.run("$EIGS tests/does_run.eigs", shell=True)
 EOF
+cat >"$WORK/tests/test_strings.py" <<'EOF'
+import os
+import subprocess
+subprocess.run('run_bounded() { shift; "$@"; }; run_bounded 30 $EIGS tests/t.eigs', shell=True)
+subprocess.run(". tests/helpers.sh; run_bounded 30 $EIGS tests/u.eigs", shell=True)
+subprocess.run("run_bounded 30 $EIGS tests/never_run.eigs", shell=True)
+subprocess.run(". tests/helpers.sh; gfx_headless_run 30 $EIGS tests/never_run.eigs", shell=True)
+subprocess.run(". tests/helpers.sh; run_bounded 30 $EIGS tests/never_run.eigs")
+subprocess.run(': "$(. tests/helpers.sh; run_bounded 30 $EIGS tests/subst.eigs)"; run_bounded 30 $EIGS tests/never_run.eigs', shell=True)
+os.system(". tests/helpers.sh; run_bounded 30 $EIGS tests/system.eigs")
+EOF
+# The embedded shell sources helpers.sh and its library. A different caller
+# of that same library keeps its own launcher private.
+printf '. tests/library.sh\n' >"$WORK/tests/helpers.sh"
+printf 'run_bounded() { shift; "$@"; }\n' >"$WORK/tests/library.sh"
+printf '. tests/library.sh\ngfx_headless_run() { shift; "$@"; }\n' >"$WORK/tests/other.sh"
+: >"$WORK/tests/t.eigs"
+: >"$WORK/tests/u.eigs"
+: >"$WORK/tests/system.eigs"
+: >"$WORK/tests/subst.eigs"
 printf 'print of 1\n' >"$WORK/tests/never_run.eigs"
 printf 'print of 1\n' >"$WORK/tests/does_run.eigs"
 cat >"$WORK/tests/phase2/slot_layer.sh" <<'EOF'
@@ -128,6 +157,22 @@ if grep -Fq $'tests/test_helper_name.py\ttests/never_run.eigs' "$WORK/edges"; th
     echo "  FAIL: a Python call statement defined a shell launcher and falsely enrolled tests/never_run.eigs"; bad=1
 else
     echo "  PASS: a Python call statement does not define a shell launcher"
+fi
+# #2579: each shell string and each workflow run block starts a fresh shell.
+row "Python shell string uses its own launcher" $'tests/test_strings.py\ttests/t.eigs'
+row "Python shell string uses a transitively sourced launcher" $'tests/test_strings.py\ttests/u.eigs'
+row "a command substitution uses its own launcher" $'tests/test_strings.py\ttests/subst.eigs'
+row "os.system uses the sourced launcher" $'tests/test_strings.py\ttests/system.eigs'
+if grep -Fxq $'tests/test_strings.py\ttests/never_run.eigs' "$WORK/edges"; then
+    echo "  FAIL: a launcher was read outside the shell string that defines or sources it"; bad=1
+else
+    echo "  PASS: only the string that runs a shell with the launcher can use it"
+fi
+row "workflow block uses its own launcher" $'.github/workflows/ci.yml\ttests/does_run.eigs'
+if grep -Fxq $'.github/workflows/ci.yml\ttests/never_run.eigs' "$WORK/edges"; then
+    echo "  FAIL: a workflow block inherited a launcher from another YAML value"; bad=1
+else
+    echo "  PASS: workflow blocks use only their own definitions and sources"
 fi
 # A whole shell file the tokenizer stops on while `bash -n` accepts it must
 # fail the gate, naming file and line -- never pass on the prefix (#2559).
