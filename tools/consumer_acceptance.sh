@@ -59,7 +59,8 @@ pin_of() {
   f="$ECO/$1/.devcontainer/Dockerfile"
   [ ! -f "$f" ] || p="$(sed -n 's/^ARG EIGS_REF=\([^ ]*\).*/\1/p' "$f" | head -1)"
   if [ -z "$p" ] && [ -d "$ECO/$1/.github/workflows" ]; then
-    p="$(grep -rho -- '--branch v[0-9][0-9.]*' "$ECO/$1/.github/workflows" 2>/dev/null | head -1 | awk '{print $2}')"
+    python3 "$HERE/tools/_consumer_workflow_pin.py" "$ECO/$1/.github/workflows"
+    return $?
   fi
   printf '%s' "$p"
 }
@@ -176,8 +177,12 @@ scan_inventory() {
     [ -d "$d" ] || continue
     r="${d%/}"; r="${r##*/}"
     [ "$r" != EigenScript ] || continue
-    pin="$(pin_of "$r")"
-    [ -n "$pin" ] || continue
+    if ! pin="$(pin_of "$r")"; then
+      echo "inventory floor: workflow pin scan failed: $r"
+      GAPS=$((GAPS+1))
+      pin=""
+    fi
+    [ -n "$pin" ] || contains "$r" "${WANT[@]}" || continue
     if contains "$r" "${EXCLUDED[@]}"; then continue; fi
     kind=derived; wf=""; cmd=""; why=""; head=none; dirty=unknown; intended=none; selector=none
     if [ -f "$ECO/.ca_fixture" ] && ! git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -197,6 +202,12 @@ scan_inventory() {
       elif [ "$head" != "$intended" ]; then kind=UNRUNNABLE; why=source-mismatch
       fi
     fi
+    if [ -z "$pin" ]; then
+      echo "inventory floor: pin not read for declared consumer: $r"
+      kind=UNRUNNABLE; why=pin-not-read; pin=unknown
+    else
+      SCANNED=$((SCANNED+1))
+    fi
     if [ "$kind" != UNRUNNABLE ]; then
       if accept_cmd_of "$r"; then cmd="$ACCEPT_CMD"; wf="$ACCEPT_WF"
       elif [ -n "$ACCEPT_WHY" ]; then kind=UNRUNNABLE; why="$ACCEPT_WHY"
@@ -209,7 +220,6 @@ scan_inventory() {
     if [ "$kind" = UNRUNNABLE ]; then GAPS=$((GAPS+1)); fi
     NAMES+=("$r"); PINS+=("$pin"); CMDS+=("$cmd"); KINDS+=("$kind${why:+:$why}"); WFS+=("$wf")
     SOURCE_COMMITS+=("$head"); SOURCE_DIRTY+=("$dirty"); SOURCE_INTENDED+=("$intended"); SOURCE_SELECTORS+=("$selector")
-    SCANNED=$((SCANNED+1))
   done
   for e in "${WANT[@]}"; do
     if ! contains "$e" "${NAMES[@]}"; then
@@ -794,6 +804,30 @@ selftest() {
   printf 'one\ntwo\n' > "$st_eco/.ca_expected"
   st_rc=0; st_run || st_rc=$?
   st_check a inventory-floor 'declared consumer absent: two' "$st_record"
+  # A workflow-only branch pin follows the repository operand of git clone.
+  st_reset; st_consumer workflow_pin 'eigenscript work.eigs'
+  rm "$st_eco/workflow_pin/.devcontainer/Dockerfile"
+  printf 'workflow_pin\n' > "$st_eco/.ca_expected"
+  st_workflow workflow_pin <<'YAML'
+jobs:
+  build:
+    steps:
+      - run: |
+          git clone --branch v9.9.9 https://github.com/example/tool.git
+          git clone --branch "$pin" https://github.com/InauguralSystems/EigenScript.git
+          GIT_TERMINAL_PROMPT=0 git clone --single-branch --quiet --depth 1 https://github.com/InauguralSystems/EigenScript --branch phase2-consumers-3
+YAML
+  if CA_ECO="$st_eco" bash "$HERE/tools/consumer_acceptance.sh" plan > "$st_out" \
+      && grep -Fxq '  gate   workflow_pin  (phase2-consumers-3)' "$st_out"; then
+    echo 'plant a1 check=workflow-clone-pin GREEN workflow_pin=phase2-consumers-3'
+  else echo 'plant a1 check=workflow-clone-pin SILENT'; st_bad=1; fi
+  # The checkout still exists after its only literal EigenScript pin disappears.
+  rm "$st_eco/workflow_pin/.github/workflows/tests.yml"
+  st_rc=0; CA_ECO="$st_eco" bash "$HERE/tools/consumer_acceptance.sh" plan > "$st_out" || st_rc=$?
+  if [ "$st_rc" -eq 1 ] && grep -Fqx 'inventory floor: pin not read for declared consumer: workflow_pin' "$st_out" \
+      && ! grep -Fq 'declared consumer absent' "$st_out"; then
+    echo 'plant a2 check=unread-pin RED workflow_pin=pin-not-read'
+  else echo 'plant a2 check=unread-pin SILENT'; st_bad=1; fi
   # (b) A pinned checkout with no runCmd or declaration is UNRUNNABLE.
   st_reset; st_consumer no_command
   printf 'no_command\n' > "$st_eco/.ca_expected"
@@ -985,7 +1019,7 @@ YAML
   st_consumer first 'eigenscript smoke.eigs'; st_consumer second 'eigenscript smoke.eigs'
   printf 'first\nsecond\n' > "$st_eco/.ca_expected"
   mkdir -p "$st_root/runner/tools" "$st_root/runner/reports/consumer_acceptance"
-  cp "$HERE/tools/consumer_acceptance.sh" "$HERE/tools/read_werror_flags.sh" "$HERE/tools/werror_flags.txt" "$HERE/tools/_derive_variants.py" "$HERE/tools/_shell_tokens.py" "$HERE/tools/_python_execution.py" "$HERE/tools/_extract_runcmd.py" "$st_root/runner/tools/"
+  cp "$HERE/tools/consumer_acceptance.sh" "$HERE/tools/read_werror_flags.sh" "$HERE/tools/werror_flags.txt" "$HERE/tools/_derive_variants.py" "$HERE/tools/_shell_tokens.py" "$HERE/tools/_python_execution.py" "$HERE/tools/_extract_runcmd.py" "$HERE/tools/_consumer_workflow_pin.py" "$st_root/runner/tools/"
   printf 'status=COMPLETE\ninventory=3\nexamined=3\nVERDICT: PASS\n' > "$st_record"
   st_rc=0
   CA_ECO="$st_eco" CA_TREE="$st_root" CA_RECORD="$st_record" CA_TIMEOUT=2 timeout 60 bash "$st_root/runner/tools/consumer_acceptance.sh" run "$st_candidate" > "$st_out" 2>&1 || st_rc=$?
@@ -1076,7 +1110,7 @@ YAML
   # (L) Git's common directory finds the ecosystem from a nested worktree.
   local wt_main="$st_root/eco-root/EigenScript" wt="$st_root/eco-root/EigenScript/.worktrees/topic" wt_out="$st_root/worktree.out"
   mkdir -p "$wt_main/tools" "$st_root/eco-root/one/.devcontainer"
-  cp "$HERE/tools/consumer_acceptance.sh" "$HERE/tools/read_werror_flags.sh" "$HERE/tools/werror_flags.txt" "$HERE/tools/_derive_variants.py" "$HERE/tools/_shell_tokens.py" "$HERE/tools/_python_execution.py" "$HERE/tools/_extract_runcmd.py" "$wt_main/tools/"
+  cp "$HERE/tools/consumer_acceptance.sh" "$HERE/tools/read_werror_flags.sh" "$HERE/tools/werror_flags.txt" "$HERE/tools/_derive_variants.py" "$HERE/tools/_shell_tokens.py" "$HERE/tools/_python_execution.py" "$HERE/tools/_extract_runcmd.py" "$HERE/tools/_consumer_workflow_pin.py" "$wt_main/tools/"
   : > "$st_root/eco-root/.ca_fixture"
   printf 'ARG EIGS_REF=v0.43.0\n' > "$st_root/eco-root/one/.devcontainer/Dockerfile"
   printf 'eigenscript smoke.eigs\n' > "$st_root/eco-root/one/.ca_declared"
@@ -1270,7 +1304,7 @@ CANDIDATE
     echo 'plant AC check=consumer-commit-provenance GREEN commits=distinct receipts=distinct'
   else echo 'plant AC check=consumer-commit-provenance SILENT'; st_bad=1; fi
   rm -rf "$st_root"
-  if [ "$st_bad" -eq 0 ]; then echo 'SELF-TEST: PASS -- 39/39 plants'; return 0; fi
+  if [ "$st_bad" -eq 0 ]; then echo 'SELF-TEST: PASS -- 41/41 plants'; return 0; fi
   echo 'SELF-TEST: FAIL'; return 1
 }
 
