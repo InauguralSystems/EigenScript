@@ -469,6 +469,14 @@ static inline int dict_iter_next(const Value *dict, int index) {
          index = dict_iter_next((dict), index + 1))
 
 /* Raw storage is confined to bulk allocation/movement/destruction code. */
+static inline void list_alloc_storage(Value *list, int initialize_spare_slots) {
+    size_t capacity = (size_t)list->data.list.capacity;
+    size_t slot_size = sizeof *list->data.list.items;
+    list->data.list.items = initialize_spare_slots
+        ? xcalloc(capacity, slot_size)
+        : xmalloc_array(capacity, slot_size);
+}
+
 __attribute__((unused))
 static inline EigsSlot *list_values_storage(Value *list) { return list->data.list.items; }
 static inline EigsSlot **list_values_storage_ref(Value *list) { return &list->data.list.items; }

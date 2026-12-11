@@ -95,6 +95,7 @@ gfx_rect	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_rrect	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_text	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_text_height	ext_gfx.c	int-preserving	-	magnitude	e	-	release	-	-	yes	yes
+gfx_text_ink	ext_gfx.c	other	-	magnitude	e	-	release	-	-	yes	yes
 gfx_text_width	ext_gfx.c	int-preserving	-	magnitude	e	-	release	-	-	yes	yes
 gfx_ticks	ext_gfx.c	int-preserving	-	-	e	-	release	-	-	yes	yes
 hex	builtins.c	int-requiring	LOSS	-	b	-	release	-	-	yes	yes

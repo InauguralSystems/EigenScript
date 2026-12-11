@@ -42,6 +42,7 @@
     X(gfx_delay, builtin_gfx_delay) \
     X(gfx_title, builtin_gfx_title) \
     X(gfx_text, builtin_gfx_text) \
+    X(gfx_text_ink, builtin_gfx_text_ink) \
     X(gfx_text_width, builtin_gfx_text_width) \
     X(gfx_text_height, builtin_gfx_text_height) \
     X(gfx_fb, builtin_gfx_fb) \
