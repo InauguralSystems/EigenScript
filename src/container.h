@@ -323,9 +323,10 @@ static inline void dict_value_set_slot_owned(Value *dict, int i, EigsSlot s) {
 /* Grow a list by one slot (sandbox-charged).  0 = refused: the catchable
  * EK_SANDBOX is already raised and the append must be dropped. */
 int list_reserve_one(Value *list);
-static inline void list_append_slot(Value *list, EigsSlot s) {
-    if (!list_reserve_one(list)) return;
+static inline int list_append_slot(Value *list, EigsSlot s) {
+    if (!list_reserve_one(list)) return 0;
     list->data.list.items[list->data.list.count++] = eigs_slot_store_borrow(s);
+    return 1;
 }
 /* Typed container writers own exactly one stored reference. All double
  * stores pass through slot_from_f64 to canonicalize NaN payloads. An int

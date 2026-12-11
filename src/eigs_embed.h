@@ -140,11 +140,15 @@ int         eigs_last_error_line(void);
 /* Bind `val` into the global env under `name`. The store retains its own
  * reference; the caller's ref on `val` is left untouched (release it if
  * the value was freshly constructed).
+ * Both set_global and register_function return 0 on success or -1 on
+ * failure. A NULL argument leaves a type_mismatch error naming the
+ * function and argument. Valid arguments before runtime initialization
+ * leave a "value" error. Without an attached state they return -1 alone.
  * A reserved runtime name (one containing `#`, e.g. the f-string conversion
  * `_#fstr`, #1322) is refused by eigs_set_global, eigs_get_global and
  * eigs_register_function: nothing is bound, get returns NULL, and a "value"
  * error is left pending (eigs_has_error / eigs_last_error_message). */
-void        eigs_set_global(const char *name, EigsValue *val);
+int         eigs_set_global(const char *name, EigsValue *val);
 /* Look up `name` in the global env. Returns a counted ref (caller releases)
  * or NULL if not bound. */
 EigsValue  *eigs_get_global(const char *name);
@@ -189,13 +193,16 @@ const char    *eigs_value_as_string(EigsValue *v);  /* NULL if not str; borrowed
 int            eigs_value_list_len(EigsValue *v);   /* wrong type: 0 + error */
 EigsValue     *eigs_value_list_get(EigsValue *v, int i);   /* counted ref */
 /* Appends `item` to `v`. The list retains its own ref; the caller's ref on
- * `item` is left untouched. */
-void           eigs_value_list_append(EigsValue *v, EigsValue *item);
+ * `item` is left untouched. list_append, dict_set and buffer_set return 0
+ * on success or -1 on failure. A wrong target type or NULL argument leaves
+ * a type_mismatch error. Failure leaves the container unchanged. Without
+ * an attached state these setters return -1 alone. */
+int            eigs_value_list_append(EigsValue *v, EigsValue *item);
 
 /* Counted ref on hit; NULL on miss or wrong type. */
 EigsValue     *eigs_value_dict_get(EigsValue *v, const char *k);
-/* Same ownership semantics as list_append. */
-void           eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val);
+/* Same status, error and ownership rules as list_append. */
+int            eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val);
 
 /* ---- Buffers -------------------------------------------------------
  * The script-side `buffer of n` value: a flat mutable array of nums,
@@ -209,8 +216,8 @@ void           eigs_value_dict_set(EigsValue *v, const char *k, EigsValue *val);
  * count, or limit for a count above the cap. */
 EigsValue     *eigs_value_new_buffer(int count);
 /* Wrong-type inputs (including NULL) leave a pending type_mismatch error.
- * Out-of-range get/set leave index_range. Sentinels and no-op behavior remain
- * unchanged; inspect/clear the error through the error API above. A thread
+ * Out-of-range get/set leave index_range. buffer_set returns 0 on success
+ * or -1 on failure and only writes on success. A thread
  * with no attached state has no error channel and gets the sentinel alone. */
 int            eigs_value_buffer_len(EigsValue *v);          /* wrong type: 0 + error */
 /* R2.4: valid reads return a canonical NaN or preserve all non-NaN bits,
@@ -219,7 +226,7 @@ int            eigs_value_buffer_len(EigsValue *v);          /* wrong type: 0 + 
  * Neither writes math flags or raises for a valid element. Raw payload access
  * in programs uses buf_get_bits/buf_set_bits, whose values are signed ints. */
 double         eigs_value_buffer_get(EigsValue *v, int i);   /* OOB: 0.0 + error */
-void           eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: no-op + error */
+int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 + index_range */
 
 /* ---- Trace tape (record + replay) ----------------------------------
  * The runtime's replay tape (hosted: EIGS_TRACE / EIGS_REPLAY files),
@@ -356,7 +363,8 @@ void eigs_set_abort_flag(volatile int *flag);
  * value's ref is adopted by the runtime — return a fresh make_*-style
  * EigsValue and don't release it yourself. */
 typedef EigsValue *(*EigsHostFn)(EigsValue *arg);
-void eigs_register_function(const char *name, EigsHostFn fn);
+/* Same status and NULL or reserved-name errors as eigs_set_global. */
+int eigs_register_function(const char *name, EigsHostFn fn);
 
 /* ---- Source provider (the module seam) ------------------------------
  *

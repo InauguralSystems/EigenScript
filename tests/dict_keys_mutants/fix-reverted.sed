@@ -4,4 +4,4 @@
 # key written by a worker dies with the worker. The gate itself is left in
 # place, which is what makes this mutant distinct from mt-flag-ignored: the
 # branch is still taken, it just no longer re-homes.
-/^void dict_set_hashed_raw/,/^}$/ s|interned = (char \*)shared_intern_key(key);|interned = env_intern_name(key);|
+/^int dict_set_hashed_raw/,/^}$/ s|interned = (char \*)shared_intern_key(key);|interned = env_intern_name(key);|

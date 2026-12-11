@@ -625,9 +625,20 @@ static EigsValue *host_swallow(EigsValue *arg) {
     return eigs_value_new_null();
 }
 
+/* The diagnostic identifies the setter and the argument it refused. Clear it
+ * between calls so a previous failure cannot satisfy the next check. */
+static void check_setter_type_error(int status, const char *message) {
+    CHECK(status == -1 && eigs_has_error() &&
+          strcmp(eigs_last_error_kind(), "type_mismatch") == 0 &&
+          strstr(eigs_last_error_message(), message) != NULL, message);
+    eigs_clear_error();
+}
+
 /* #1925: runs on a thread that never attaches to a state. */
 typedef struct {
     EigsValue *buf;
+    EigsValue *list;
+    EigsValue *dict;
     double got;
     int len;
     double num;
@@ -639,7 +650,12 @@ typedef struct {
 static void *unattached_buffer_probe(void *arg) {
     UnattachedBufferProbe *p = arg;
     p->got = eigs_value_buffer_get(p->buf, 5);
-    eigs_value_buffer_set(p->buf, 5, 9.0);
+    /* Even otherwise valid setters must refuse to write without a state. */
+    CHECK(eigs_value_buffer_set(p->buf, 1, 9.0) == -1, "unattached buffer_set");
+    CHECK(eigs_value_list_append(p->list, p->buf) == -1, "unattached list_append");
+    CHECK(eigs_value_dict_set(p->dict, "k", p->buf) == -1, "unattached dict_set");
+    CHECK(eigs_set_global("unattached_global", p->buf) == -1, "unattached set_global");
+    CHECK(eigs_register_function("unattached_fn", host_add) == -1, "unattached register_function");
     p->len = eigs_value_buffer_len(NULL);
     p->num = eigs_value_as_num(NULL);
     p->boolean = eigs_value_as_bool(p->buf);
@@ -709,7 +725,19 @@ int main(void) {
         CHECK(strict != NULL, "#1394 create staged strict state");
         eigs_state_set_strict(strict, -1); /* every nonzero value enables */
         CHECK(eigs_thread_switch(strict) != NULL, "#1394 switch to strict state");
+        EigsValue *early = eigs_value_new_num(1);
+        CHECK(eigs_set_global("early_global", early) == -1 && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "value") == 0,
+              "set_global before runtime initialization fails");
+        eigs_value_release(early);
+        eigs_clear_error();
+        CHECK(eigs_register_function("early_fn", host_add) == -1 && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "value") == 0,
+              "register_function before runtime initialization fails");
+        eigs_clear_error();
         CHECK(eigs_state_init_runtime(strict) == 0, "#1394 init staged strict state");
+        CHECK(eigs_get_global("early_global") == NULL && eigs_get_global("early_fn") == NULL,
+              "early binding attempts left no bindings");
         EigsValue *strict_result = eigs_eval_string("abs of \"x\"");
         CHECK(strict_result == NULL && eigs_has_error(),
               "#1394 strict state rejects abs(string)");
@@ -767,7 +795,13 @@ int main(void) {
 
     /* --- Write a global from C, read it from the script. ------------- */
     EigsValue *forty = eigs_value_new_num(40.0);
-    eigs_set_global("z", forty);
+    check_setter_type_error(eigs_set_global(NULL, forty),
+                            "eigs_set_global: expected a non-NULL name");
+    check_setter_type_error(eigs_set_global("z", NULL),
+                            "eigs_set_global: expected a non-NULL value");
+    CHECK(eigs_get_global("z") == NULL, "set_global with NULL value binds nothing");
+    CHECK(eigs_set_global("z", forty) == 0 && !eigs_has_error(),
+          "set_global returns success");
     eigs_value_release(forty);   /* set_global retained its own ref */
     r = eigs_eval_string("z + 2");
     CHECK(r != NULL && eigs_value_as_num(r) == 42.0, "host-set global visible to script");
@@ -827,7 +861,13 @@ int main(void) {
     }
 
     /* --- FFI: register a C function, call from script. --------------- */
-    eigs_register_function("host_add", host_add);
+    check_setter_type_error(eigs_register_function(NULL, host_add),
+                            "eigs_register_function: expected a non-NULL name");
+    check_setter_type_error(eigs_register_function("host_add", NULL),
+                            "eigs_register_function: expected a non-NULL function");
+    CHECK(eigs_get_global("host_add") == NULL, "registering a NULL function binds nothing");
+    CHECK(eigs_register_function("host_add", host_add) == 0 && !eigs_has_error(),
+          "register_function returns success");
     r = eigs_eval_string("host_add of [3, 4]");
     CHECK(r != NULL, "FFI eval returns value");
     CHECK(r && eigs_value_type(r) == EIGS_TYPE_NUM, "FFI result is num");
@@ -873,14 +913,15 @@ int main(void) {
     {
         EigsValue *seven = eigs_value_new_num(7.0);
         eigs_clear_error();
-        eigs_set_global("_#fstr", seven);
-        CHECK(eigs_has_error() && eigs_last_error_kind() &&
+        CHECK(eigs_set_global("_#fstr", seven) == -1 && eigs_has_error() &&
+              eigs_last_error_kind() &&
               strcmp(eigs_last_error_kind(), "value") == 0,
               "#1322 set_global of a reserved name is refused with a value error");
         eigs_value_release(seven);
         eigs_clear_error();
-        eigs_register_function("_#fstr", host_add);
-        CHECK(eigs_has_error(), "#1322 register_function of a reserved name is refused");
+        CHECK(eigs_register_function("_#fstr", host_add) == -1 && eigs_has_error() &&
+              strcmp(eigs_last_error_kind(), "value") == 0,
+              "#1322 register_function of a reserved name is refused with a value error");
         eigs_clear_error();
         EigsValue *g = eigs_get_global("_#fstr");
         CHECK(g == NULL && eigs_has_error(), "#1322 get_global of a reserved name is refused");
@@ -925,7 +966,16 @@ int main(void) {
     EigsValue *lst = eigs_value_new_list(3);
     EigsValue *e0 = eigs_value_new_num(10.0);
     EigsValue *e1 = eigs_value_new_num(20.0);
-    eigs_value_list_append(lst, e0);
+    check_setter_type_error(eigs_value_buffer_set(e0, 0, 5.0),
+                            "eigs_value_buffer_set: expected a buffer");
+    check_setter_type_error(eigs_value_list_append(e0, e1),
+                            "eigs_value_list_append: expected a list");
+    check_setter_type_error(eigs_value_list_append(NULL, e1),
+                            "eigs_value_list_append: expected a list");
+    check_setter_type_error(eigs_value_list_append(lst, NULL),
+                            "eigs_value_list_append: expected a non-NULL item");
+    CHECK(eigs_value_list_append(lst, e0) == 0 && !eigs_has_error(),
+          "list_append returns success");
     eigs_value_list_append(lst, e1);
     eigs_value_release(e0);
     eigs_value_release(e1);
@@ -937,7 +987,16 @@ int main(void) {
 
     EigsValue *d = eigs_value_new_dict(2);
     EigsValue *v = eigs_value_new_num(99.0);
-    eigs_value_dict_set(d, "answer", v);
+    check_setter_type_error(eigs_value_dict_set(v, "answer", v),
+                            "eigs_value_dict_set: expected a dict");
+    check_setter_type_error(eigs_value_dict_set(NULL, "answer", v),
+                            "eigs_value_dict_set: expected a dict");
+    check_setter_type_error(eigs_value_dict_set(d, NULL, v),
+                            "eigs_value_dict_set: expected a non-NULL key");
+    CHECK(eigs_value_dict_set(d, "answer", v) == 0 && !eigs_has_error(),
+          "dict_set returns success");
+    check_setter_type_error(eigs_value_dict_set(d, "answer", NULL),
+                            "eigs_value_dict_set: expected a non-NULL value");
     eigs_value_release(v);
     EigsValue *got = eigs_value_dict_get(d, "answer");
     CHECK(got && eigs_value_as_num(got) == 99.0, "dict get hit");
@@ -949,14 +1008,14 @@ int main(void) {
     EigsValue *buf = eigs_value_new_buffer(4);
     CHECK(eigs_value_type(buf) == EIGS_TYPE_BUFFER, "new buffer type");
     CHECK(eigs_value_buffer_len(buf) == 4, "buffer len");
-    eigs_value_buffer_set(buf, 0, 7.0);
+    CHECK(eigs_value_buffer_set(buf, 0, 7.0) == 0 && !eigs_has_error(),
+          "buffer_set returns success");
     eigs_value_buffer_set(buf, 3, 255.0);
     CHECK(eigs_value_buffer_get(buf, 0) == 7.0,   "buffer get [0]");
     CHECK(eigs_value_buffer_get(buf, 1) == 0.0,   "buffer zero-filled");
     CHECK(eigs_value_buffer_get(buf, 3) == 255.0, "buffer get [3]");
 
-    eigs_value_buffer_set(buf, 4, 999.0);
-    CHECK(eigs_has_error() &&
+    CHECK(eigs_value_buffer_set(buf, 4, 999.0) == -1 && eigs_has_error() &&
               strcmp(eigs_last_error_kind(), "index_range") == 0 &&
               strstr(eigs_last_error_message(),
                      "eigs_value_buffer_set: buffer index 4 out of range (length 4)") != NULL &&
@@ -978,8 +1037,8 @@ int main(void) {
                      "eigs_value_buffer_get: buffer index -1 out of range (length 4)") != NULL,
           "negative buffer get returns 0 and leaves index_range");
     eigs_clear_error();
-    eigs_value_buffer_set(buf, -1, 999.0);
-    CHECK(eigs_has_error() && strcmp(eigs_last_error_kind(), "index_range") == 0,
+    CHECK(eigs_value_buffer_set(buf, -1, 999.0) == -1 && eigs_has_error() &&
+          strcmp(eigs_last_error_kind(), "index_range") == 0,
           "negative buffer set leaves index_range");
     eigs_clear_error();
     /* R2.4 amends R1.6z-D1 point 2 for NaN payloads at the C boundary.
@@ -1450,11 +1509,8 @@ int main(void) {
               strcmp(eigs_last_error_kind(), "type_mismatch") == 0,
           "NULL buffer len returns 0 and leaves type_mismatch");
     eigs_clear_error();
-    eigs_value_buffer_set(NULL, 0, 5.0);
-    CHECK(eigs_has_error() &&
-              strcmp(eigs_last_error_kind(), "type_mismatch") == 0,
-          "NULL buffer set leaves type_mismatch");
-    eigs_clear_error();
+    check_setter_type_error(eigs_value_buffer_set(NULL, 0, 5.0),
+                            "eigs_value_buffer_set: expected a buffer");
     EigsValue *notbuf = eigs_value_new_list(0);
     CHECK(eigs_value_buffer_len(notbuf) == 0 && eigs_has_error() &&
               strcmp(eigs_last_error_kind(), "type_mismatch") == 0,
@@ -1464,11 +1520,9 @@ int main(void) {
               strcmp(eigs_last_error_kind(), "type_mismatch") == 0,
           "non-buffer get returns 0 and leaves type_mismatch");
     eigs_clear_error();
-    eigs_value_buffer_set(notbuf, 0, 5.0);
-    CHECK(eigs_value_list_len(notbuf) == 0 && eigs_has_error() &&
-              strcmp(eigs_last_error_kind(), "type_mismatch") == 0,
-          "non-buffer set is a no-op and leaves type_mismatch");
-    eigs_clear_error();
+    check_setter_type_error(eigs_value_buffer_set(notbuf, 0, 5.0),
+                            "eigs_value_buffer_set: expected a buffer");
+    CHECK(eigs_value_list_len(notbuf) == 0, "failed buffer_set preserves target");
     eigs_value_release(notbuf);
 
     /* #1925: a thread with no attached state has no error channel, so a bad
@@ -1478,7 +1532,8 @@ int main(void) {
         pthread_t tid;
         EigsValue *ub = eigs_value_new_buffer(2);
         UnattachedBufferProbe probe = {
-            .buf = ub, .got = 1.0, .len = -1, .num = 1.0,
+            .buf = ub, .list = eigs_value_new_list(1), .dict = eigs_value_new_dict(1),
+            .got = 1.0, .len = -1, .num = 1.0,
             .boolean = -1, .list_len = -1, .had_error = -1
         };
         CHECK(pthread_create(&tid, NULL, unattached_buffer_probe, &probe) == 0 &&
@@ -1489,6 +1544,13 @@ int main(void) {
                   probe.had_error == 0 &&
                   eigs_value_buffer_get(ub, 1) == 0.0 && !eigs_has_error(),
               "unattached accessor misuse keeps sentinels and records no error");
+        CHECK(eigs_value_list_len(probe.list) == 0 &&
+              eigs_value_dict_get(probe.dict, "k") == NULL &&
+              eigs_get_global("unattached_global") == NULL &&
+              eigs_get_global("unattached_fn") == NULL,
+              "unattached setters leave containers and bindings unchanged");
+        eigs_value_release(probe.list);
+        eigs_value_release(probe.dict);
         eigs_value_release(ub);
     }
 
