@@ -3551,36 +3551,12 @@ fi
 # answered 1 for a 0x0 window, audio_open and audio_capture_open answered
 # real device ids and took the audio device with them.
 #
-# TWO PASSES, and the strict one is the load-bearing half. The non-strict
-# stand-in for these guards is 0 — which is ALSO what all three answer when
-# libSDL2 is simply absent, as it is on the CI runners. So the plain pass
-# passes on an unfixed binary in that environment and proves nothing there;
-# the strict pass demands a RAISE, and before #1007 `ext_gfx.c` contained no
-# rt_error call at any line, so it cannot pass on unfixed code anywhere.
-# Measured on this repo with libSDL2 present: unfixed fails 3 rows in each
-# pass (got 1 / 2 / 3, and "none" for each expected raise).
-#
-# COUNTS ARE PINNED, because both the strict block and the sample-coercion
-# block sit behind conditions inside the .eigs file and a skipped block still
-# prints "All tests passed". The expected numbers depend only on whether an
-# audio device came up, which the file reports, so the pin is exact in both
-# environments rather than a floor.
-#
-# WHAT THIS SECTION COVERS, since the answer changed: the whole ext_gfx.c
-# argument surface, not just the three *_open type-pun guards it started as.
-# The drawing half — the ~52 `make_null()` sites where gfx_rect/gfx_line/
-# gfx_text answered a wrong-typed argument by silently drawing nothing — is
-# in it since #1007's second pass, and so are the COERCION shapes
-# (gfx_text_width's scale, audio_pause's flag, audio_mix's sample elements),
-# which have no stand-in return. The strict differential's pins are what
-# say a quiet answer is the documented one.
-#
-# The load-bearing row is the PIXEL PROOF in the non-strict pass, gated on a
-# real renderer: pre-fix, a wrong-typed colour painted BLACK over the cleared
-# pixel — a wrong drawing, not a missing one — and gfx_read reads it back.
-# That is the only row here that can see the defect on real pixels; every
-# other non-strict row asserts the answer is UNCHANGED, which is the
-# byte-identity half of the claim. The strict pass discriminates without SDL.
+# With EIGS_STRICT unset, 0 or 1, the guards must raise type_mismatch
+# before loading SDL. A missing library therefore still exercises argument
+# validation. With a renderer, each pass also reads back pixels after a
+# rejected draw to prove the framebuffer was preserved. The matching golden
+# transcript pins the assertion counts for the available renderer and audio
+# device, including the device-dependent sample checks.
 #
 # Still NOT covered: leaks on those paths ([137]). The container-shape and
 # readback halves live in [99s].
@@ -3631,13 +3607,13 @@ elif ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
 "
         check_program_status "$GA_MODE gfx argument-type exit status" "$GA_RC" "$GOLDEN_STEP_TEXT"
     done
-    # THIRD PASS: the tape. audio_capture_open is trace-recorded, so a guard
+    # Tape check for audio_capture_open. audio_capture_open is trace-recorded, so a guard
     # placed below TRACE_NONDET_TAKE returns before TRACE_NONDET_RECORD and
     # writes no record on capture — while replay's TAKE still consumes one,
     # shifting every later record for that name and replaying the REJECTED
     # call as a real device id, silently, even under EIGS_STRICT=1. That is
-    # exactly what the first version of #1007's fix did, and neither pass
-    # above could see it because neither runs under EIGS_TRACE/EIGS_REPLAY.
+    # exactly what the first version of #1007's fix did, and the argument checks
+    # above run without EIGS_TRACE/EIGS_REPLAY.
     # docs/TRACE.md's headline contract is the oracle: capture and replay of
     # the same program must produce identical output.
     GA_TDIR=$(mktemp -d /tmp/eigs_ga_tape_XXXXXX)
@@ -3663,7 +3639,7 @@ TAPEPROG
     GA_TAPE_N=$(grep -c '^N ' "$GA_TDIR/r.tape" 2>/dev/null); GA_TAPE_N=${GA_TAPE_N:-0}
     rm -rf "$GA_TDIR"
 
-    # FOURTH PASS: the same tape contract for gfx_read, whose #1007 guard had
+    # The same tape contract applies to gfx_read, whose #1007 guard had
     # to be placed above TRACE_NONDET_TAKE for the identical reason. Its own
     # program, because the record count is pinned BY NAME (`N gfx_read=`) and
     # a shared program would let one builtin's record satisfy the other's pin.
@@ -3690,10 +3666,9 @@ READPROG
     GA_READ_N=$(grep -c '^N [0-9][0-9]* gfx_read=' "$GA_RDIR/r.tape" 2>/dev/null); GA_READ_N=${GA_READ_N:-0}
     rm -rf "$GA_RDIR"
 
-    # FIFTH PASS (#1361): the passes above run under EIGS_STRICT=0, but the
-    # explicit strict path makes the rejected call RAISE, inside try/catch here.
-    # The tape contract must hold on that path too: the rejection consumes no
-    # record, and capture == replay. One program per builtin (pinned BY NAME).
+    # Repeat both tape checks with EIGS_STRICT=1 (#1361). As with 0 above,
+    # the argument guard raises type_mismatch before recording or consuming
+    # an entry. Each program catches the error and makes one valid call.
     GA_DDIR=$(mktemp -d /tmp/eigs_ga_dflt_XXXXXX)
     cat > "$GA_DDIR/cap.eigs" <<'DFLTCAP'
 try:

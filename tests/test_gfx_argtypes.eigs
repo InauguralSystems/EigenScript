@@ -16,13 +16,8 @@ load_file of "lib/audio.eigs"
 # and the bogus audio opens took the real device with them, so the NEXT
 # well-typed audio_open answered 0.
 #
-# WHY STRICT MODE IS THE LOAD-BEARING HALF. The non-strict stand-in for these
-# guards is 0 — which is also what every one of them answers when libSDL2 is
-# simply absent. So on a machine without SDL (CI is one) a "wrong types give
-# 0" assertion passes on the UNFIXED binary too, and would be pure theatre.
-# Under EIGS_STRICT=1 the guard RAISES and names the builtin, which the old
-# code could not do from any state, so that half discriminates everywhere.
-# The guards are placed ahead of the SDL load for exactly this reason.
+# The argument guards raise type_mismatch before loading SDL in every
+# EIGS_STRICT state. Even a host without SDL can verify the error kind.
 
 define strict_kind(thunk) as:
     k is "none"
@@ -37,13 +32,8 @@ define strict_kind(thunk) as:
         k is e.kind
     return k
 
-# The runner runs this file three times: off, unset, and EIGS_STRICT=1;
-# Every mode now asserts the same typed refusal; the environment controls
-# arithmetic traps only.
-# The half that discriminates with or without SDL. The old code could not
-# raise from ext_gfx.c at all — `grep -c rt_error src/ext_gfx.c` was 0 —
-# so these rows are impossible to pass on an unfixed binary in any
-# environment, which is exactly what the non-strict rows cannot claim.
+# Section [133] runs these assertions with EIGS_STRICT set to 0, unset and
+# set to 1. Each pass expects the same error for a wrong-typed argument.
 assert_eq of [strict_kind of ((_) => gfx_open of ["800", "600", "t"]), "type_mismatch", "#1007 strict: gfx_open raises on string w/h"]
 assert_eq of [strict_kind of ((_) => audio_open of ["44100", "1"]), "type_mismatch", "#1007 strict: audio_open raises on string freq/channels"]
 assert_eq of [strict_kind of ((_) => audio_capture_open of ["44100", "1"]), "type_mismatch", "#1007 strict: audio_capture_open raises on string freq/channels"]
@@ -95,7 +85,7 @@ assert_eq of [strict_kind of ((_) => gfx_circle of ["1", 2, 3, 4, 5, 6]), "type_
 assert_eq of [strict_kind of ((_) => gfx_rrect of ["1", 2, 3, 4, 5, 6, 7, 8]), "type_mismatch", "#1007 strict: gfx_rrect raises on a string x"]
 assert_eq of [strict_kind of ((_) => gfx_clip of ["1", 2, 3, 4]), "type_mismatch", "#1007 strict: gfx_clip raises on a string x"]
 assert_eq of [strict_kind of ((_) => gfx_clear of ["1", 2, 3]), "type_mismatch", "#1007 strict: gfx_clear raises on a string r"]
-assert_eq of [strict_kind of ((_) => gfx_clear of "not a colour"), "type_mismatch", "#1007 strict: gfx_clear raises on an unusable shape (soft with the flag off -- it still clears to black)"]
+assert_eq of [strict_kind of ((_) => gfx_clear of "not a colour"), "type_mismatch", "#1007: gfx_clear raises type_mismatch on an unusable shape in every mode"]
 assert_eq of [strict_kind of ((_) => gfx_text of [1, 2, "hi", "255", 0, 0]), "type_mismatch", "#1007 strict: gfx_text raises on a string r"]
 assert_eq of [strict_kind of ((_) => gfx_text of [1, 2, 42, 255, 0, 0]), "type_mismatch", "#1007 strict: gfx_text raises on a non-string text (it used to draw \"\")"]
 assert_eq of [strict_kind of ((_) => gfx_read of ["1", 1]), "type_mismatch", "#1007 strict: gfx_read raises on a string x"]
