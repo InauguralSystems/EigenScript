@@ -228,6 +228,7 @@ try:
     shared_set of ["k", "this value is longer than the cap"]
 catch e:
     print of e.kind
+    print of e.message
 print of [shared_get of "k", shared_size of null]
 shared_set of ["n", "four"]
 print of [shared_get of "n", shared_size of null]
@@ -242,7 +243,7 @@ print of [shared_get of "absent", shared_size of null]
 EIGS
 SET_CAP_OUT=$(env EIGS_HTTP_SHARED_MAX_BYTES=12 "$EIGS" "$SET_CAP_CASE" 2>&1); SET_CAP_RC=$?
 rm -f "$SET_CAP_CASE"
-if [ "$SET_CAP_RC" = 0 ] && [ "$SET_CAP_OUT" = $'value\n["ok", 1]\n["four", 2]\nvalue\n[false, 0]\n["abcd", 1]' ]; then
+if [ "$SET_CAP_RC" = 0 ] && [ "$SET_CAP_OUT" = $'value\nshared_set: shared store byte cap is 12 bytes, write would use 36 bytes\n["ok", 1]\n["four", 2]\nvalue\n[false, 0]\n["abcd", 1]' ]; then
     ok "HS00e over-cap shared_set raises value without insertion or replacement"
 else
     fail "HS00e over-cap shared_set raises value without insertion or replacement" "rc=$SET_CAP_RC output: $SET_CAP_OUT"
@@ -274,12 +275,13 @@ try:
     shared_incr of ["n", 1]
 catch e:
     print of e.kind
+    print of e.message
 print of (shared_get of "n")
 print of (shared_incr of ["n", -1])
 EIGS
 INCR_CAP_OUT=$(env EIGS_HTTP_SHARED_MAX_BYTES=12 "$EIGS" "$INCR_CAP_CASE" 2>&1); INCR_CAP_RC=$?
 rm -f "$INCR_CAP_CASE"
-if [ "$INCR_CAP_RC" = 0 ] && [ "$INCR_CAP_OUT" = $'value\n99999999999\n99999999998' ]; then
+if [ "$INCR_CAP_RC" = 0 ] && [ "$INCR_CAP_OUT" = $'value\nshared_incr: shared store byte cap is 12 bytes, write would use 13 bytes\n99999999999\n99999999998' ]; then
     ok "HS00g over-cap shared_incr raises value without mutation"
 else
     fail "HS00g over-cap shared_incr raises value without mutation" "rc=$INCR_CAP_RC output: $INCR_CAP_OUT"
@@ -474,7 +476,11 @@ r_sdel  is http_route of ["GET", "/sdel",  "code", "shared_set of [\"x\", 42]\ns
 r_sclr  is http_route of ["GET", "/sclr",  "code", "shared_clear of null\nshared_set of [\"a\", 1]\nshared_set of [\"b\", 2]\nshared_size of null"]
 # Bounds: clear, build an 8 KiB string, attempt the set — should be
 # rejected (cap=4096 via env var); shared_has confirms nothing landed.
-r_sbig  is http_route of ["GET", "/sbig",  "code", "shared_clear of null\ns is \"x\"\ni is 0\nloop while i < 13:\n  s is s + s\n  i is i + 1\ntry:\n  shared_set of [\"big\", s]\ncatch e:\n  assert of [e.kind == \"value\", \"cap error kind\"]\nshared_has of \"big\""]
+r_sbig  is http_route of ["GET", "/sbig",  "code", "shared_clear of null\ns is \"x\"\ni is 0\nloop while i < 13:\n  s is s + s\n  i is i + 1\nkind is null\ntry:\n  shared_set of [\"big\", s]\ncatch e:\n  kind is e.kind\njson_encode of [kind, shared_has of \"big\"]"]
+# Uncaught refusals in request threads; a later request reads both keys.
+r_cap_set is http_route of ["GET", "/cap-set", "code", "shared_set of [\"limit-key\", 7]\nshared_set of [\"limit-key\", fill of [4096, 0]]"]
+r_type_incr is http_route of ["GET", "/type-incr", "code", "shared_set of [\"text-key\", \"word\"]\nshared_incr of [\"text-key\", 1]"]
+r_after_refusal is http_route of ["GET", "/after-refusal", "code", "json_encode of [shared_get of \"limit-key\", shared_get of \"text-key\"]"]
 # Atomic increment: single-lock RMW. Returns the new value.
 r_sinc  is http_route of ["GET", "/sinc",  "code", "shared_incr of [\"counter\", 1]"]
 # A joined spawn reads its route's value and publishes another one.
@@ -970,10 +976,25 @@ fi
 # /sbig writes an 8 KiB string under a 4 KiB cap; shared_set must
 # reject the write and leave the store unchanged.
 RESP=$(curl -s --max-time 2 "http://127.0.0.1:$PORT/sbig")
-if [ "$RESP" = "false" ]; then
+if [ "$RESP" = '["value",false]' ]; then
     ok "HS22 shared_set rejects writes past EIGS_HTTP_SHARED_MAX_BYTES"
 else
-    fail "HS22 shared store bounds" "got '$RESP' (expected false)"
+    fail "HS22 shared store bounds" "got '$RESP' (expected caught value and absent key)"
+fi
+
+for route in cap-set type-incr; do
+    if RESP=$(curl -s --max-time 2 -w '\n%{http_code}' "http://127.0.0.1:$PORT/$route") &&
+       [ "$RESP" = $'{"error": "internal error"}\n500' ]; then
+        ok "HS22a uncaught $route refusal answers the generic 500"
+    else
+        fail "HS22a uncaught $route refusal" "got '$RESP'"
+    fi
+done
+if RESP=$(curl -s --max-time 2 "http://127.0.0.1:$PORT/after-refusal") &&
+   [ "$RESP" = '[7,"word"]' ]; then
+    ok "HS22b refused route writes preserve both stored values"
+else
+    fail "HS22b refused route writes" "got '$RESP'"
 fi
 
 # ---- Shared-store: atomic increment (single-lock RMW) ----
