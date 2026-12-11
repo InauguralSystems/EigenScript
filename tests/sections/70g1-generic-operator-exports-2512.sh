@@ -65,8 +65,10 @@ else
                 osr) tier_env="EIGS_JIT_HOT=1 EIGS_JIT_OSR_THRESHOLD=1" ;;
             esac
             TOTAL=$((TOTAL + 1))
-            out=$(env $tier_env python3 ../tests/generic_ops_gen.py --check "$EIGS" 2>&1); rc=$?
-            if rc_ok "$rc" "$out" && [ "$(grep -c '^PASS: generic operator cross-product' <<< "$out")" -eq 9 ]; then
+            # Let the generator report its worker budget before the tier runs.
+            # It classifies each child's combined output and exits nonzero on failure.
+            out=$(env $tier_env python3 ../tests/generic_ops_gen.py --check "$EIGS"); rc=$?
+            if [ "$rc" -eq 0 ] && rc_ok "$rc" "$out" && [ "$(grep -c '^PASS: generic operator cross-product' <<< "$out")" -eq 9 ]; then
                 PASS=$((PASS + 1)); echo "  PASS: program tier=$tier $(printf '%s\n' "$out" | tail -1)"
             else
                 FAIL=$((FAIL + 1)); echo "  FAIL: tier=$tier generic operator program oracle (rc=$rc)"; printf '    %s\n' "$out"
