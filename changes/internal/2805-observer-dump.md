@@ -1,0 +1,1 @@
+- Move SIGUSR1 dump formatting and scope traversal into a dedicated runtime source file.

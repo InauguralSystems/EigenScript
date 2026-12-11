@@ -65,7 +65,7 @@ vm.c|jit_helper_index_get|3|JIT helper: index read after slot_is_f64 / VAL_FLOAT
 vm.c|buffer_store_number|2|buffer store of a value the caller proved with val_is_number: VAL_INT payload behind its kind test, else VAL_FLOAT payload, finite-checked by buffer_store_f64 (#2528)
 vm.c|vm_index_set|3|indexed store: index and value slots both passed slot_is_f64
 vm.c|vm_property_set|1|interpreter and JIT dictionary property store after slot_is_f64
-vm.c|obs_dump_value|3|SIGUSR1 observer dump after slot_is_f64 / case VAL_FLOAT / case VAL_INT (exact digits)
+observer_dump.c|obs_dump_value|3|SIGUSR1 observer dump after slot_is_f64 / case VAL_FLOAT / case VAL_INT (exact digits)
 vm.c|slot_bridge_unwrap|1|NaN-boxing boundary after slot_is_f64
 vm.c|slot_truthy|1|truthiness after slot_is_f64
 vm.c|vm_leaf_accessor_exec|1|leaf-accessor fast path: constants the scanner admitted only as VAL_FLOAT (chunk_scan_leaf_accessor) and values behind VAL_FLOAT tests

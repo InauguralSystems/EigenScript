@@ -544,6 +544,11 @@ typedef struct {
                                   * one. Not an owned field (POD). */
 } CallFrame;
 
+/* SIGUSR1 safepoint renderer. Borrows the dumping thread's current scope and
+ * innermost frame (NULL when frameless) for this call. Walks the module scope
+ * under its shared lock; the frame and loop scopes belong to this thread. */
+void eigs_observer_dump(Env *leaf, const CallFrame *frame);
+
 /* #743: drop a saved frame's owned refs — env iff owns_env, then chunk. The
  * single release definition (see the CallFrame comment above for the owned-set
  * invariant); non-static so builtins.c's task_free reaches the same helper as
