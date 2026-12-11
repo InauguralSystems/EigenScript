@@ -1,10 +1,13 @@
 # Freestanding dependency ledger
 
-What the EigenScript runtime borrows from the host OS, and what it must do
-instead to run **freestanding** — no libc, no kernel underneath — as the userland
-of [EigenOS](https://github.com/InauguralSystems/EigenOS). This is a planning
-ledger (like EigenGauntlet's `GAPS.md`), not a build that exists yet: it turns
-"port EigenScript to bare metal" from a vibe into a finite checklist.
+[EigenOS](https://github.com/InauguralSystems/EigenOS) runs the freestanding
+EigenScript runtime. CI runs `make freestanding-check` to check which symbols
+the runtime imports and, after linking its mini-libc and mini-libm, which
+roots the kernel must provide.
+
+This ledger records how the build handles each host dependency. It also tracks
+what to leave out of the profile (DROP), what still needs hardening (HARDEN),
+and which arithmetic helpers each target needs from its compiler (CRT).
 
 The guiding idea: freestanding doesn't *add features*, it forces the runtime to
 **own its substrate** (heap, math, the I/O seam) instead of inheriting it from
