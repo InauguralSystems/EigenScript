@@ -3416,7 +3416,7 @@ Value* builtin_sandbox_blocked(Value *arg) {
 static const char *SANDBOX_ALLOW[] = {
     /* scalar + tensor math (pure numeric) */
     "abs", "acos", "add", "asin", "atan", "ceil", "cos", "divide", "dot",
-    "exp", "expm1", "floor", "log", "log1p", "max", "mean", "min", "multiply", "negative",
+    "exp", "expm1", "floor", "log", "log1p", "log2", "log10", "max", "mean", "min", "multiply", "negative",
     "norm", "num", "pi", "pow", "round", "sign_extend", "sin", "sqrt",
     "subtract", "sum", "tan", "gather", "matmul", "reshape", "shape", "zeros",
     "matmul_at", "matmul_bt", "scatter_add",
@@ -7028,6 +7028,8 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "log", make_builtin(builtin_tensor_log));
     env_set_local_owned(env, "expm1", make_builtin(builtin_tensor_expm1));
     env_set_local_owned(env, "log1p", make_builtin(builtin_tensor_log1p));
+    env_set_local_owned(env, "log2", make_builtin(builtin_tensor_log2));
+    env_set_local_owned(env, "log10", make_builtin(builtin_tensor_log10));
     env_set_local_owned(env, "negative", make_builtin(builtin_tensor_negative));
     env_set_local_owned(env, "softmax", make_builtin(builtin_tensor_softmax));
     env_set_local_owned(env, "log_softmax", make_builtin(builtin_tensor_log_softmax));

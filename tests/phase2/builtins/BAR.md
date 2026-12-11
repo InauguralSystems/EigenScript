@@ -1262,3 +1262,11 @@ At scale 1.5 its exclusive bounds round to [3, 0, 5, 11]. At the draw
 origin [-3.25, -4.25], those edges round to [0, -4, 1, 6]. A space has
 empty bounds and an extent beyond int64 raises. Three and five operands
 raise type_mismatch. The base and v0.46.0 report undefined_name on every call.
+
+## Base-specific logarithms (#2624)
+
+The two new round-d probes exercise float and integer arguments of `log2`
+and `log10`. Each prints the result, its subtype and its binary64 bits.
+Their expected results come from the host C libm. The MATH2624 overlay
+pins the new sources and transcripts at the pre-addition commit
+`6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b`.

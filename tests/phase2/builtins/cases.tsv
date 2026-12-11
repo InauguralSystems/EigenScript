@@ -71,6 +71,8 @@ exec_capture	exec_capture	-	-
 exit	exit	-	-
 exp	exp	-	-
 log1p	log1p	-	-
+log10	log10	-	-
+log2	log2	-	-
 expm1	expm1	-	-
 f64_bits	f64_bits	-	-
 f64_from_bits	f64_from_bits	-	-

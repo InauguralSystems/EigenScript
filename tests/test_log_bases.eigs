@@ -1,0 +1,26 @@
+# #2624: dividing natural logarithms changes the low bit of log2(3).
+load_file of "lib/test.eigs"
+assert_eq of [f64_bits of (log2 of 3.0), 4609816855700290920, "log2(3) libm bits"]
+assert_eq of [log10 of 1000.0, 3.0, "log10(1000) exact"]
+nested is log2 of ([[3.0], [4.0]])
+assert_eq of [f64_bits of nested[0][0], 4609816855700290920, "nested log2"]
+buf is reshape of [buf_from_list of [1.0, 1000.0], 1, 2]
+logs is log10 of buf
+assert_eq of [shape of logs, [1, 2], "log10 buffer shape"]
+assert_eq of [logs[1], 3.0, "log10 buffer element"]
+assert_eq of [buf[1], 1000.0, "source buffer untouched"]
+
+import math
+assert_eq of [f64_bits of (math.log2 of 3.0), 4609816855700290920, "import math.log2"]
+assert_eq of [math.log10 of 1000.0, 3.0, "import math.log10"]
+
+sandbox is sandbox_run of ["return [log2 of 3.0, log10 of 1000.0]", 100, 2097152]
+assert_true of [sandbox.ok, "base logarithms in sandbox"]
+if sandbox.ok:
+    assert_eq of [f64_bits of sandbox.result[0], 4609816855700290920, "sandbox log2"]
+    assert_eq of [sandbox.result[1], 3.0, "sandbox log10"]
+
+load_file of "lib/eigen.eigs"
+assert_eq of [f64_bits of (eigen_run of "log2 of 3.0"), 4609816855700290920, "meta log2"]
+assert_eq of [eigen_run of "log10 of 1000.0", 3.0, "meta log10"]
+test_summary of null

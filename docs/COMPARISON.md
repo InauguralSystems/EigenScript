@@ -223,6 +223,9 @@ wrong-typed builtin arguments already raise when the variable is unset. NaN comp
 unequal to everything, including itself and through container structure,
 without raising or changing math flags.
 
+`log2` and `log10` compute base-2 and base-10 logarithms with the platform
+math library. Like `log`, both map over lists and buffers and return floats.
+
 `log1p of x` and `expm1 of x` use the C library’s accurate near-zero forms of
 ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
 lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and

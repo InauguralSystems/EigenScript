@@ -81,7 +81,7 @@ They already ship — reach for them first:
 | `_pr_median` / your own mean | `stats.median`, `stats.stats_mean` (`lib/stats.eigs`) |
 | `hex4` / `pad2` (fixed-width hex) | `hex of [n, nibbles]` (**builtin** — zero-padded, never truncates) |
 | a byte-to-int / char-code helper | `ord` (read), `chr` / `str_from_bytes` (write) — **builtins** |
-| `_log10` / a log-base helper | `math.log2`, `math.log10` (`lib/math.eigs`) — `load_file of "lib/math.eigs"`, then `log2 of x` / `log10 of x` instead of a hand-rolled `(log of x) / (log of base)`. Element-wise, like the `log` builtin they wrap. |
+| `_log10` / a log-base helper | Use the `log2` or `log10` builtin. Both are also available through `import math`. |
 | a clamp / lerp | `math.clamp of [v, lo, hi]`, `math.lerp of [a, b, t]` (`lib/math.eigs`) |
 | a CSV reader/writer | `io.read_csv` / `write_csv`, or `data.df_from_csv` for typed columns |
 | a "wait until ready" poll loop | `functional.wait_until of [pred, tries, sleep_fn]` |
@@ -160,8 +160,8 @@ signature comment above each function (e.g., `# clamp of [value, lo, hi]`).
 | `lcm` | `lcm of [a, b]` | Least common multiple |
 | `argmax` | `argmax of list` | Index of the largest element (first on ties, -1 if empty) |
 | `argmin` | `argmin of list` | Index of the smallest element (first on ties, -1 if empty) |
-| `log2` | `log2 of value` | Base-2 logarithm; exact powers of two return their integer exponent exactly; element-wise over a list (zero gives `-inf` and negative input gives NaN by default; `EIGS_STRICT=1` traps, like `log`) |
-| `log10` | `log10 of value` | Base-10 logarithm; exact powers of ten return their integer exponent exactly; element-wise over a list (zero gives `-inf` and negative input gives NaN by default; `EIGS_STRICT=1` traps, like `log`) |
+| `log2` | `log2 of value` | Base-2 logarithm; exact powers of two return their integer exponent exactly; element-wise over lists and buffers (zero gives `-inf` and negative input gives NaN by default; `EIGS_STRICT=1` traps, like `log`) |
+| `log10` | `log10 of value` | Base-10 logarithm; exact powers of ten return their integer exponent exactly; element-wise over lists and buffers (zero gives `-inf` and negative input gives NaN by default; `EIGS_STRICT=1` traps, like `log`) |
 
 ### lib/list.eigs — Functional List Operations
 

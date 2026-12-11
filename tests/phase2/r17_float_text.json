@@ -4207,7 +4207,7 @@
       ]
     }
   },
-  "population_sha256_scope": "Original four-profile R1.7-D6 derivation before explicit retirements; active population excludes exactly the two S10-D2 paths and six SYNC11-model-retirement paths. The original derivation digest is unchanged. The four R2.4-N12 additions are validated separately and never enter this historic derivation. The HTTP2351 request-only addition is also validated separately at its accepted start. The HTTP2375 exchange addition is validated separately at its accepted start. The two MATH2652 numeric builtins are validated separately at their accepted start. The OUT1636 output builtin is validated separately at its accepted start.",
+  "population_sha256_scope": "Original four-profile R1.7-D6 derivation before explicit retirements; active population excludes exactly the two S10-D2 paths and six SYNC11-model-retirement paths. The original derivation digest is unchanged. The four R2.4-N12 additions are validated separately and never enter this historic derivation. The HTTP2351 request-only addition is also validated separately at its accepted start. The HTTP2375 exchange addition is validated separately at its accepted start. The two MATH2652 numeric builtins are validated separately at their accepted start. The OUT1636 output builtin is validated separately at its accepted start. The two MATH2624 logarithms are validated separately at their accepted start.",
   "retirements": {
     "tests/phase2/builtins/builtins/proc_read_buf.branch": {
       "ruling": "S10-D2",
@@ -4318,6 +4318,18 @@
       "anchor": "9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4",
       "branch_sha256": "165ca7f6a5a0c153b55f2e7579fb49da839d2b590fe12cf0c4ee53379c362bbe",
       "source_sha256": "510f16cfe5be39d28b2d7d67fd13fb4bab8eafcd2fa325693eef2deefdb8d1d4"
+    },
+    "tests/phase2/builtins/builtins/log2.branch": {
+      "ruling": "MATH2624",
+      "anchor": "6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b",
+      "branch_sha256": "3247ca02b4ba3c3e6dde92bfaaf4972b2a5e6656b1cb04587456e16def2485c2",
+      "source_sha256": "66f149cf22991b8d29c4ed03b209d752e3fd15a85d54780e29dc3e4354f4438d"
+    },
+    "tests/phase2/builtins/builtins/log10.branch": {
+      "ruling": "MATH2624",
+      "anchor": "6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b",
+      "branch_sha256": "5126144cf66910452d6f61a7942560438480e6d466d2707f3aecdd88fe833450",
+      "source_sha256": "55e984a405e2aa2167f8b8b844b11875c748dcf957024c52f35fd24e6130caea"
     }
   },
   "sign_extend_amendment": {

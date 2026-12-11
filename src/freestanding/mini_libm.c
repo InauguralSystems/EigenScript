@@ -5,7 +5,7 @@
  * on deeply-reduced arguments (no borrowed minimax coefficient tables),
  * with two-part constants for the range reductions. Exactness classes:
  *   exact:        fabs floor ceil round fmod sqrt (hardware sqrtsd)
- *   few-ulp:      exp expm1 log log1p log2 sin cos atan atan2 asin acos (harness
+ *   few-ulp:      exp expm1 log log1p log2 log10 sin cos atan atan2 asin acos (harness
  *                 asserts per-function ulp bounds vs glibc)
  *   composed:     tan (sin/cos), pow (exp2(y*log2 x) with double-word
  *                 product splitting)
@@ -189,23 +189,10 @@ double eigs_log1p(double x) {
     return eigs_log(u) + (x - (u - 1.0)) / u;
 }
 
-double eigs_log2(double x) {
-    if (is_nan(x) || x < 0.0) return mk_nan();
-    if (x == 0.0) return -mk_inf();
-    if (is_inf(x)) return x;
-    int e;
-    double m = log_reduce(x, &e);
-    double s = (m - 1.0) / (m + 1.0);
-    double lm = log_kernel_2atanh(s);                  /* ln m */
-    return (double)e + lm * INV_LN2;
+double eigs_log10(double x) {
+    /* Multiplying by log10(e) preserves the log kernel's IEEE edge cases. */
+    return eigs_log(x) * 0x1.bcb7b1526e50ep-2;
 }
-
-/* ---- pow ----
- * Small integer exponents go through exact repeated squaring (covers
- * x^2, x^-1, x^10 ... bit-exactly). The general path is
- * 2^(y*log2 x) with the product split double-word (Dekker two-prod,
- * no FMA requirement) so the integer part of the exponent is applied
- * exactly and only the fractional residue rides the exp kernel. */
 
 static void two_prod(double a, double b, double *hi, double *lo) {
     const double SPLIT = 134217729.0;                  /* 2^27 + 1 */
@@ -217,6 +204,58 @@ static void two_prod(double a, double b, double *hi, double *lo) {
     *lo = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
 }
 
+/* Retain the low word for both the final log2 rounding and the
+ * y-scaled exponent in pow. The caller has handled exceptional inputs. */
+static void log2_positive_split(double x, double *hi, double *lo) {
+    int e;
+    double m = log_reduce(x, &e);
+    double d1 = m - 1.0;                               /* exact (Sterbenz) */
+    double d2 = m + 1.0;
+    double d2lo = (1.0 - d2) + m;                      /* Fast2Sum residue */
+    double sq = d1 / d2;
+    double ph, pl;
+    two_prod(sq, d2, &ph, &pl);
+    double slo = (((d1 - ph) - pl) - sq * d2lo) / d2;  /* s correction word */
+    /* ln m = 2s + tail, tail = 2*s^3*P(s^2) + 2*slo (both tiny) */
+    double z = sq * sq;
+    double p = 1.0 / 21.0;
+    p = p * z + 1.0 / 19.0;
+    p = p * z + 1.0 / 17.0;
+    p = p * z + 1.0 / 15.0;
+    p = p * z + 1.0 / 13.0;
+    p = p * z + 1.0 / 11.0;
+    p = p * z + 1.0 / 9.0;
+    p = p * z + 1.0 / 7.0;
+    p = p * z + 1.0 / 5.0;
+    p = p * z + 1.0 / 3.0;
+    double tail = 2.0 * sq * z * p + 2.0 * slo;
+    double lmh = 2.0 * sq + tail;                      /* Fast2Sum */
+    double lml = (2.0 * sq - lmh) + tail;
+    /* (lmh + lml) * (1/ln2) as double-double */
+    static const double IL2_HI = 1.44269504088896338700e+00;
+    static const double IL2_LO = 2.03552737407310267271e-17;
+    double lh, ll;
+    two_prod(lmh, IL2_HI, &lh, &ll);
+    ll += lmh * IL2_LO + lml * IL2_HI;
+    /* add the integer exponent exactly (Fast2Sum: |e| >= |lh| or e==0) */
+    double eh = (double)e + lh;
+    double el = ((double)e - eh) + lh;
+    *hi = eh;
+    *lo = ll + el;
+}
+
+double eigs_log2(double x) {
+    if (is_nan(x) || x < 0.0) return mk_nan();
+    if (x == 0.0) return -mk_inf();
+    if (is_inf(x)) return x;
+    double hi, lo;
+    log2_positive_split(x, &hi, &lo);
+    return hi + lo;
+}
+
+/* Small integer exponents use repeated squaring. The general path uses
+ * 2^(y*log2 x) with a double-word product so the integer part of the
+ * exponent is applied exactly and only the residue rides the exp kernel. */
 double eigs_pow(double x, double y) {
     if (y == 0.0) return 1.0;
     if (x == 1.0) return 1.0;
@@ -268,43 +307,8 @@ double eigs_pow(double x, double y) {
         double r = eigs_pow(-x, y);                    /* magnitude via general path */
         return y_odd ? -r : r;
     }
-    /* log2(x) in double-double so the y-scaled exponent keeps ~2^-90
-     * of precision — the single-double version's error grows linearly
-     * with |y| (measured ~34 ulp at y=300 before this). */
-    int e;
-    double m = log_reduce(x, &e);
-    double d1 = m - 1.0;                               /* exact (Sterbenz) */
-    double d2 = m + 1.0;
-    double d2lo = (1.0 - d2) + m;                      /* Fast2Sum residue */
-    double sq = d1 / d2;
-    double ph, pl;
-    two_prod(sq, d2, &ph, &pl);
-    double slo = (((d1 - ph) - pl) - sq * d2lo) / d2;  /* s correction word */
-    /* ln m = 2s + tail, tail = 2*s^3*P(s^2) + 2*slo (both tiny) */
-    double z = sq * sq;
-    double p = 1.0 / 21.0;
-    p = p * z + 1.0 / 19.0;
-    p = p * z + 1.0 / 17.0;
-    p = p * z + 1.0 / 15.0;
-    p = p * z + 1.0 / 13.0;
-    p = p * z + 1.0 / 11.0;
-    p = p * z + 1.0 / 9.0;
-    p = p * z + 1.0 / 7.0;
-    p = p * z + 1.0 / 5.0;
-    p = p * z + 1.0 / 3.0;
-    double tail = 2.0 * sq * z * p + 2.0 * slo;
-    double lmh = 2.0 * sq + tail;                      /* Fast2Sum */
-    double lml = (2.0 * sq - lmh) + tail;
-    /* (lmh + lml) * (1/ln2) as double-double */
-    static const double IL2_HI = 1.44269504088896338700e+00;
-    static const double IL2_LO = 2.03552737407310267271e-17;
-    double lh, ll;
-    two_prod(lmh, IL2_HI, &lh, &ll);
-    ll += lmh * IL2_LO + lml * IL2_HI;
-    /* add the integer exponent exactly (Fast2Sum: |e| >= |lh| or e==0) */
-    double eh = (double)e + lh;
-    double el = ((double)e - eh) + lh;
-    ll += el;
+    double eh, ll;
+    log2_positive_split(x, &eh, &ll);
     /* t = y * log2(x) as hi+lo */
     double th, tl;
     two_prod(y, eh, &th, &tl);
@@ -507,6 +511,7 @@ double expm1(double) __attribute__((alias("eigs_expm1")));
 double log(double) __attribute__((alias("eigs_log")));
 double log1p(double) __attribute__((alias("eigs_log1p")));
 double log2(double) __attribute__((alias("eigs_log2")));
+double log10(double) __attribute__((alias("eigs_log10")));
 double pow(double, double) __attribute__((alias("eigs_pow")));
 double sin(double) __attribute__((alias("eigs_sin")));
 double cos(double) __attribute__((alias("eigs_cos")));

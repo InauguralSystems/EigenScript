@@ -71,6 +71,8 @@ exec_capture	-	release
 exit	-	release
 exp	-	release
 log1p	-	release
+log10	-	release
+log2	-	release
 expm1	-	release
 f64_bits	-	release
 f64_from_bits	-	release

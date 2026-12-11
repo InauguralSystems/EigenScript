@@ -789,6 +789,8 @@ typedef double (*UnaryOpFn)(double);
 static double op_neg(double x);
 static double op_expm1(double x);
 static double op_log1p(double x);
+static double op_log2(double x);
+static double op_log10(double x);
 static Value* tensor_unary(Value *v, UnaryOpFn fn) {
     if (val_is_number(v)) {
         EigsNum n = eigs_arithmetic_number(v, fn == op_neg ? "negative" : "sqrt/exp/log");
@@ -836,6 +838,12 @@ static Value* tensor_unary(Value *v, UnaryOpFn fn) {
     if (fn == op_log1p) {
         ARG_GUARD(1, "log1p", "a number, a list or a buffer", make_float(0.0));
     }
+    if (fn == op_log2) {
+        ARG_GUARD(1, "log2", "a number, a list or a buffer", make_float(0.0));
+    }
+    if (fn == op_log10) {
+        ARG_GUARD(1, "log10", "a number, a list or a buffer", make_float(0.0));
+    }
     ARG_GUARD(1, "sqrt/exp/log/negative", "a number, a list or a buffer",
               make_float(0.0));
 }
@@ -849,6 +857,14 @@ static double op_expm1(double x) { return eigs_math_result_named(expm1(x), "expm
 static double op_log_safe(double x) {
     STRICT_DOMAIN(!(x > 0.0), "log", "argument out of domain (must be > 0)");
     return eigs_math_result_named(log(x), "log");
+}
+static double op_log2(double x) {
+    STRICT_DOMAIN(!(x > 0.0), "log2", "argument out of domain (must be > 0)");
+    return eigs_math_result_named(log2(x), "log2");
+}
+static double op_log10(double x) {
+    STRICT_DOMAIN(!(x > 0.0), "log10", "argument out of domain (must be > 0)");
+    return eigs_math_result_named(log10(x), "log10");
 }
 static double op_log1p(double x) {
     /* Match log(0): -1 returns -inf by default and is a domain error in strict mode. */
@@ -871,6 +887,12 @@ Value* builtin_tensor_log1p(Value *arg) { return tensor_unary(arg, op_log1p); }
 
 /* ==== BUILTIN: log ==== */
 Value* builtin_tensor_log(Value *arg) { return tensor_unary(arg, op_log_safe); }
+
+/* ==== BUILTIN: log2 ==== */
+Value* builtin_tensor_log2(Value *arg) { return tensor_unary(arg, op_log2); }
+
+/* ==== BUILTIN: log10 ==== */
+Value* builtin_tensor_log10(Value *arg) { return tensor_unary(arg, op_log10); }
 
 /* ==== BUILTIN: negative ==== */
 Value* builtin_tensor_negative(Value *arg) { return tensor_unary(arg, op_neg); }

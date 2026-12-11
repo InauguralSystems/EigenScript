@@ -142,6 +142,8 @@ def main():
  # under EIGS_STRICT=1 only, and must give exactly that pattern. Any other
  # difference between states, of any result (answer, kind, stub, crash), is red.
  TRAP={('log','whole','-','number','log of 0'):('ANSWER','ANSWER','ERR:value'),
+       ('log2','whole','-','number','log2 of 0'):('ANSWER','ANSWER','ERR:value'),
+       ('log10','whole','-','number','log10 of 0'):('ANSWER','ANSWER','ERR:value'),
        ('divide','pos','1','number','divide of [[1, 2], 0]'):('ANSWER','ANSWER','ERR:value')}
  mixed=[]
  for j,v in rr:

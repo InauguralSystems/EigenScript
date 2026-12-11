@@ -1,0 +1,7 @@
+# #2624: base-specific logarithms produce a float for both float and integer arguments.
+for input_value in [1000.0, 1]:
+    try:
+        answer is log10 of input_value
+        print of [answer, num_type of answer, f64_bits of answer]
+    catch e:
+        print of e.kind

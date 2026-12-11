@@ -159,7 +159,9 @@ list_remove_at	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 list_slice	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 list_truncate	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 log	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
+log10	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 log1p	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
+log2	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 log_softmax	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	no	yes
 matmul	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 matmul_at	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
