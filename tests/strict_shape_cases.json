@@ -1622,7 +1622,9 @@
   {
     "args": [
       "\"a\"",
-      "1"
+      "1",
+      "2.25",
+      "-3.5"
     ],
     "valid_assert": "(len of shape_result) == 4 and shape_result[0] < shape_result[2] and shape_result[1] < shape_result[3]",
     "setup": "",
@@ -1632,6 +1634,10 @@
     "optional_args": [
       [
         "\"a\""
+      ],
+      [
+        "\"a\"",
+        "1"
       ]
     ],
     "requirements": [],
@@ -1643,7 +1649,7 @@
       "line": 1403,
       "function": "builtin_gfx_text_ink"
     },
-    "maximum": 2,
+    "maximum": 4,
     "execution": "UNRUN",
     "name": "gfx_text_ink",
     "claim": "The letter a has nonempty ink in the active font."

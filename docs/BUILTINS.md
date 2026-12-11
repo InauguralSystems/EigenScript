@@ -1305,7 +1305,7 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
 | `gfx_text_width` | `gfx_text_width of [text, scale?]` or `of "text"` | Integer pixel width under the active text renderer: TTF metrics when active, `len * 6 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. Works before `gfx_open`. |
 | `gfx_text_height` | `gfx_text_height of scale?` | Integer pixel line height under the active text renderer: TTF font height when active, `7 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. |
-| `gfx_text_ink` | `gfx_text_ink of [text, scale?]` or `of "text"` | Bounding box of pixels with nonzero glyph coverage before colour blending, as `[left, top, right, bottom]`, relative to the `gfx_text` drawing origin. The right and bottom edges are exclusive. The scale defaults to 1 and smaller values use 1. Bounds exceeding the int64 range raise `value`. Empty text and text with no ink return `[0, 0, 0, 0]`. |
+| `gfx_text_ink` | `gfx_text_ink of "text"`, `gfx_text_ink of [text, scale]`, or `gfx_text_ink of [text, scale, x, y]` | Pixel bounds `[left, top, right, bottom]` for nonzero glyph coverage before colour blending, at drawing origin `(x, y)`. The right and bottom edges are exclusive. The default origin is `(0, 0)`. Scale defaults to 1 and values below 1 use 1. Text with no ink, including an empty string, returns `[0, 0, 0, 0]` at any origin. An edge outside the int64 range raises `value`. |
 | `gfx_present` | `gfx_present of null` | Flip backbuffer to screen |
 | `gfx_poll` | `gfx_poll of null` | Return next event as dict (`quit`, `keydown`, `keyup`, `mousemove`, `mousedown`, `mouseup`, `wheel`, `resize`), or null. Key, mouse, and wheel events carry `shift`/`ctrl`/`alt` (bools); event coordinates, dimensions, scancodes and button codes are ints. Wheel `x`/`y` are scroll deltas |
 | `gfx_ticks` | `gfx_ticks of null` | Milliseconds since `SDL_Init`, as an int; int `0` before SDL is loaded |
@@ -1347,12 +1347,15 @@ fonts is probed (DejaVu Sans, Liberation Sans, Noto Sans under
 renders through the built-in 5x7 bitmap font exactly as before — the
 fallback is load-bearing (CI containers may have neither). Layout code
 uses `gfx_text_width` for the advance and `gfx_text_height` for line spacing.
-Use `gfx_text_ink` to decide whether a clip would cut the painted text.
-For example, a line's ink fits above a lower clip edge at `y + h` when
-the line is drawn at `y` and its reported `bottom` is at most `h`.
-The ink measurement uses the same scale as drawing at an integer origin,
-including the bitmap rendering path for fractional scales. Like the other
-font metrics, it raises `io` during replay because font selection reads host files.
+Use `gfx_text_ink of [text, scale, x, y]` to test a clip at the drawing
+position. For example, if the returned `bottom` is 14, the last painted row
+is 13 and a clip ending at pixel edge 14 preserves that row. Supplying
+the numeric origin coordinates together lets the runtime round each edge
+as it does when drawing, including for a fractional bitmap scale or
+position. Measurement works before `gfx_open` and includes ink outside the
+window and current clip. Like the other font
+metrics, this call raises `io` during replay because font selection reads
+host files.
 Text rendering writes no trace-tape records in either mode.
 
 ## EigenStore

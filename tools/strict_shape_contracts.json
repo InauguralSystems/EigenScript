@@ -1031,8 +1031,8 @@
     "file": "src/ext_gfx.c",
     "category": "optional_or_scalar",
     "minimum": 1,
-    "maximum": 2,
-    "reason": "String scalar or [text, optional scale].",
+    "maximum": 4,
+    "reason": "String scalar or text with optional scale. The four-argument form supplies both origin coordinates.",
     "public_names": [
       "gfx_text_ink"
     ],

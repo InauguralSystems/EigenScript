@@ -133,7 +133,11 @@ define gfx_text_height(scale) as:
     return 7 * scale
 
 # The stub bounds describe the same synthetic fonts as gfx_text_width.
-define gfx_text_ink(text, scale) as:
+define gfx_text_ink(text, scale, x, y) as:
+    if x == null:
+        x is 0
+    if y == null:
+        y is 0
     local end is len of text
     loop while end > 0 and (substr of [text, end - 1, 1]) == " ":
         end is end - 1
@@ -145,7 +149,8 @@ define gfx_text_ink(text, scale) as:
     local start is 0
     loop while start < end and (substr of [text, start, 1]) == " ":
         start is start + 1
-    return [gfx_text_width of [(substr of [text, 0, start]), scale], 0, right, 7 * scale]
+    local left is gfx_text_width of [(substr of [text, 0, start]), scale]
+    return [round of (x + left), round of y, round of (x + right), round of (y + 7 * scale)]
 
 # ---- Load UI toolkit ----
 
@@ -5909,7 +5914,7 @@ _proportional_metrics is 1
 assert_eq of [_text_ink_trail of 2, 0, "#1714 under other metrics the trail is 0"]
 _proportional_metrics is 0
 assert_eq of [_text_edge_room of [-0.5, null, 4, "A", 1], 4, "#2695 a glyph crossing screen zero must still fit its positive right edge"]
-assert_eq of [_text_ink_edge of [10.45, 8, 1.65], 19, "#2695 translate a fractional bitmap cell before rounding its screen edge"]
+assert_eq of [_text_ink of ["A", 1, 10.25, 3], [10, 3, 15, 10], "#2695 ink bounds use the renderer's supplied origin"]
 assert_eq of [_text_fractional_edge_room of [10, 4, 30, "AB", 1.4], 4, "#2695 a fractional-scale clip still honours the layout slot"]
 assert_eq of [str of (_text_ink of [" AB  ", 1]), str of [6, 0, 17, 7], "#2695 ink bounds exclude empty columns at either end of a string"]
 assert_eq of [_text_centred_room of [6, 2, 20, "  AB", 1], 24, "#2695 centred leading spaces may cross the left edge when all the ink fits"]

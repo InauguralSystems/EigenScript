@@ -2020,6 +2020,8 @@ wrong-text-slot1|gfx_text|1|ignore is gfx_text of [0, "0", "H", 255, 255, 255]
 wrong-text-slot3|gfx_text|3|ignore is gfx_text of [0, 0, "H", "255", 255, 255]
 wrong-text-slot6|gfx_text|6|ignore is gfx_text of [0, 0, "H", 255, 255, 255, "2"]
 wrong-text-ink-slot1|gfx_text_ink|1|ignore is gfx_text_ink of ["H", "2"]
+wrong-text-ink-slot2|gfx_text_ink|2|ignore is gfx_text_ink of ["H", 2, "0", 0]
+wrong-text-ink-slot3|gfx_text_ink|3|ignore is gfx_text_ink of ["H", 2, 0, "0"]
 wrong-read-slot0|gfx_read|0|ignore is gfx_rect of [0, 0, 4, 4, 200, 100, 50]\nprint of (gfx_read of ["1", 1])
 wrong-read-slot1|gfx_read|1|ignore is gfx_rect of [0, 0, 4, 4, 200, 100, 50]\nprint of (gfx_read of [1, "1"])
 wrong-fb-slot1|gfx_fb|1|fb is buffer of 16\nignore is buf_fill of [fb, 0, 16, 0]\nignore is gfx_fb of [fb, "4", 4, 0, 0, 2]

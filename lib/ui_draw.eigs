@@ -177,23 +177,19 @@ define _text_glyphs(scale) as:
 define _text_ink_trail(scale) as:
     return (_text_glyphs of scale).trail
 
-# Half-open bounds relative to the draw origin. Older or headless hosts
-# without an ink provider keep their previous conservative measurements.
-define _text_ink(text, scale) as:
+# Half-open pixel bounds at the supplied draw origin (zero by default).
+# Older or headless hosts use their layout metrics as a conservative box.
+define _text_ink(text, scale, x, y) as:
+    if x == null:
+        x is 0
+    if y == null:
+        y is 0
     if _has_text_ink:
-        return gfx_text_ink of [text, scale]
+        return gfx_text_ink of [text, scale, x, y]
     if text == "":
         return [0, 0, 0, 0]
-    return [0, 0, (text_width of [text, scale]) - (_text_ink_trail of scale), (text_height of scale)]
-
-# Translate an edge measured at integer origin to a renderer pixel. A
-# fractional scale selects the bitmap renderer: each measured edge was a
-# whole cell boundary before scaling. Scales >= 1 keep these boundaries
-# distinguishable even after rounding, so translation can round only once.
-define _text_ink_edge(origin, edge, scale) as:
-    if scale > 1 and scale != (floor of scale):
-        return round of (origin + (round of (edge / scale)) * scale)
-    return round of (origin + edge)
+    local right is x + (text_width of [text, scale]) - (_text_ink_trail of scale)
+    return [round of x, round of y, round of right, round of (y + (text_height of scale))]
 
 # At fractional bitmap scales gfx_text_width still measures at a rounded
 # font size. Select the largest layout budget whose displayed string fits
@@ -207,7 +203,7 @@ define _text_fractional_edge_room(x, own, edge, text, scale) as:
     local budget is high
     loop while low < high:
         local drawn is _text_clipped_display of [text, budget, scale]
-        if drawn == null or (_text_ink_edge of [x, (_text_ink of [drawn, scale])[2], scale]) <= limit:
+        if drawn == null or (_text_ink of [drawn, scale, x, 0])[2] <= limit:
             low is budget
         else:
             high is budget - 1
@@ -233,7 +229,7 @@ define _text_edge_room(x, own, edge, text, scale) as:
         return room
     if own == null or width <= own:
         local whole is _text_fit_draw of [text, width, scale]
-        if (_text_ink of [whole, scale])[2] <= room:
+        if (_text_ink of [whole, scale, x, 0])[2] <= (round of edge):
             return width
     # A shortened string ends with the marker. Try its right side bearing
     # and check the actual shaped result before granting that extra room.
@@ -243,7 +239,7 @@ define _text_edge_room(x, own, edge, text, scale) as:
         marked_room is min of [own, marked_room]
     if marked_room > room:
         local shown is _text_clipped_display of [text, marked_room, scale]
-        if shown != null and (_text_ink of [shown, scale])[2] <= room:
+        if shown != null and (_text_ink of [shown, scale, x, 0])[2] <= (round of edge):
             return marked_room
     return room
 

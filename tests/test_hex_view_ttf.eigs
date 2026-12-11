@@ -70,6 +70,24 @@ _test_horizontal_widgets of null
 load_file of "fixtures/text_ink/short_label.eigs"
 _test_short_label of null
 
+# A TTF surface is blitted at one rounded origin. Cropping it at a
+# screen edge must preserve every retained glyph pixel at one-to-one scale.
+# The second copy, displaced into the window, is the uncropped reference.
+for origin in [[-3.5, 2], [3, -4.5], [-3.5, -4.5]]:
+    gfx_clear of [0, 0, 0]
+    gfx_text of [origin[0], origin[1], "Agj", 255, 255, 255, 2]
+    gfx_text of [80 + (round of origin[0]), 80 + (round of origin[1]), "Agj", 255, 255, 255, 2]
+    local mismatches is 0
+    local painted is 0
+    for y in range of 24:
+        for x in range of 45:
+            local expected is gfx_read of [80 + x, 80 + y]
+            if expected != [0, 0, 0]:
+                painted += 1
+            if (gfx_read of [x, y]) != expected:
+                mismatches += 1
+    assert_true of [painted > 0 and mismatches == 0, f"clipped TTF surface at {origin} retains all {painted} visible pixels ({mismatches} mismatches)"]
+
 gfx_present of null
 gfx_close of null
 test_summary of null

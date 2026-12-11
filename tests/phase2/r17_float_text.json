@@ -4316,8 +4316,8 @@
     "tests/phase2/builtins/builtins/gfx_text_ink.branch": {
       "ruling": "GFX2695",
       "anchor": "9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4",
-      "branch_sha256": "140763524026c0c5ad87b4ded068ea1f3ae577d8bbea0fafd6b43e33c2a11e07",
-      "source_sha256": "1bf0fdff31aba082a07b4bf7256ba4db44c8d077d3289649c2a22715a78a8948"
+      "branch_sha256": "165ca7f6a5a0c153b55f2e7579fb49da839d2b590fe12cf0c4ee53379c362bbe",
+      "source_sha256": "510f16cfe5be39d28b2d7d67fd13fb4bab8eafcd2fa325693eef2deefdb8d1d4"
     }
   },
   "sign_extend_amendment": {

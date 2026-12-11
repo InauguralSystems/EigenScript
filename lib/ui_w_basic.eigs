@@ -131,8 +131,7 @@ define _render_label(widget, ax, ay) as:
         # the actual displayed line, including an ellipsis after wrapping.
         local y is ay + i * lh
         if i * lh + max_ink_h > widget.h:
-            local bottom is (_text_ink of [shown, sc])[3]
-            if (_text_ink_edge of [y, bottom, sc]) > (round of (ay + widget.h)):
+            if (_text_ink of [shown, sc, ax, y])[3] > (round of (ay + widget.h)):
                 continue
         gfx_text of [ax, y, shown, c[0], c[1], c[2], sc]
 

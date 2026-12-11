@@ -773,7 +773,7 @@ define _render_hex_view(widget, ax, ay) as:
                     local cell_x is floor of (axx + 0.5)
                     local ascii_fits is cell_x + m.cw <= hedge
                     if (not ascii_fits) and cell_x < hedge:
-                        ascii_fits is cell_x + (_text_ink of [ch, 1])[2] <= hedge
+                        ascii_fits is (_text_ink of [ch, 1, axx, ry])[2] <= hedge
                     if ascii_fits:
                         gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
     ui_clip_pop of null

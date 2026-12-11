@@ -3,25 +3,35 @@ import ui
 
 # Compare the public metric with the pixels drawn by gfx_text. Scan past
 # both the origin and the advance so an offset error on any side is visible.
-define _read_ink_box(text, scale) as:
-    local x0 is 8
-    local y0 is 8
+define _read_ink_box_at(text, scale, x0, y0) as:
     local white is [255, 255, 255]
     gfx_clear of white
     gfx_text of [x0, y0, text, 0, 0, 0, scale]
-    local width is (gfx_text_width of [text, scale]) + 4
-    local height is (gfx_text_height of scale) + 4
-    local box is [width, height, 0, 0]
-    for y in range of [-3, height]:
-        for x in range of [-3, width]:
-            if (gfx_read of [x0 + x, y0 + y]) != white:
+    # Fractional drawing uses 6x7 bitmap cells even with TTF installed.
+    # The advance query selects an integer font size, so scan both extents.
+    local width is max of [gfx_text_width of [text, scale], ceil of ((len of text) * 6 * scale)]
+    local height is max of [gfx_text_height of scale, ceil of (7 * scale)]
+    local right is (ceil of x0) + width + 4
+    local bottom is (ceil of y0) + height + 4
+    local left is max of [0, (floor of x0) - 3]
+    local top is max of [0, (floor of y0) - 3]
+    local box is [right, bottom, 0, 0]
+    for y in range of [top, bottom]:
+        for x in range of [left, right]:
+            if (gfx_read of [x, y]) != white:
                 box[0] is min of [box[0], x]
                 box[1] is min of [box[1], y]
                 box[2] is max of [box[2], x + 1]
                 box[3] is max of [box[3], y + 1]
-    if box[1] == height:
+    if box[1] == bottom:
         return [0, 0, 0, 0]
     return box
+
+define _read_ink_box(text, scale) as:
+    local box is _read_ink_box_at of [text, scale, 8, 8]
+    if box == [0, 0, 0, 0]:
+        return box
+    return [box[0] - 8, box[1] - 8, box[2] - 8, box[3] - 8]
 
 define _test_ink_boxes() as:
     for b in range of [32, 127]:
@@ -29,6 +39,16 @@ define _test_ink_boxes() as:
         assert_eq of [gfx_text_ink of [glyph, 1], _read_ink_box of [glyph, 1], f"ink of ASCII {b}"]
     for text in ["", "   ", " AVj ", "é", "AF=01E0"]:
         assert_eq of [gfx_text_ink of [text, 2], _read_ink_box of [text, 2], f"ink of '{text}' at scale 2"]
+    # The right edge of the i in Ai is ten bitmap columns from the
+    # origin. At scale 1.45 the product is just below a half-pixel;
+    # rounding it in a different precision from the draw adds a column.
+    # The integral scale also exercises translated TTF bounds.
+    for sc in [1.45, 1.4499999999999997, 1.4500000000000002, 1.55, 2]:
+        assert_eq of [gfx_text_ink of ["Ai", sc], _read_ink_box_at of ["Ai", sc, 0, 0], f"ink of Ai from zero at scale {sc}"]
+        for origin in [[1, 1], [8, 8], [10.45, 6.75]]:
+            local x is origin[0]
+            local y is origin[1]
+            assert_eq of [gfx_text_ink of ["Ai", sc, x, y], _read_ink_box_at of ["Ai", sc, x, y], f"ink of Ai at {x},{y} scale {sc}"]
 
 # Check a whole string drawn at the widget's actual text origin against an
 # unclipped reference in the same colours. This catches a missing final
@@ -65,31 +85,40 @@ define _test_horizontal_widgets() as:
     label.x is 10.25
     label.w is width - 0.5
     _check_edge_widget of [label, text, scale, 10, 10, width, fg, bg, true]
-    # A fractional scale selects bitmap cells. Compare the whole 'A' with
-    # a draw at the same subpixel origin. Moving the right clip edge back
-    # by one pixel must hide the glyph when the marker cannot fit.
-    label.text is "A"
-    label.x is 10.45
-    label.scale is 1.65
+    # Compare with an actual draw at the same origin. For "Ai" at scale
+    # 1.45, cell quantization puts its right edge at 14 from zero and 25
+    # from x=10. A translated zero-origin metric misses that pixel.
     for wide in [true, false]:
-        label.w is 7.95
-        if wide:
-            label.w is 8.15
-        gfx_clear of bg
-        ui.render of [label, 0, 0]
-        gfx_text of [36.45, 10, "A", fg[0], fg[1], fg[2], label.scale]
-        local ink is 0
         local mismatch is 0
-        for yy in range of 14:
-            for xx in range of 10:
-                local ref is gfx_read of [36 + xx, 10 + yy]
-                if ref != bg:
-                    ink += 1
-                if not wide:
-                    ref is bg
-                if (gfx_read of [10 + xx, 10 + yy]) != ref:
-                    mismatch += 1
-        assert_true of [ink > 0 and mismatch == 0, f"fractional glyph and clip, whole glyph fits: {wide}"]
+        for sample in [["A", 1.65, 10.45], ["Ai", 1.45, 0], ["Ai", 1.45, 0.125], ["Ai", 1.45, 10]]:
+            label.text is sample[0]
+            label.scale is sample[1]
+            label.x is sample[2]
+            gfx_clear of bg
+            gfx_text of [label.x, 10, label.text, fg[0], fg[1], fg[2], label.scale]
+            local pixels is []
+            local right is 0
+            for yy in range of 14:
+                for xx in range of 28:
+                    local ref is gfx_read of [xx, 10 + yy]
+                    append of [pixels, ref]
+                    if ref != bg:
+                        right is max of [right, xx + 1]
+            if right == 0:
+                mismatch += 1
+            label.w is right - label.x
+            if not wide:
+                label.w -= 1
+            gfx_clear of bg
+            ui.render of [label, 0, 0]
+            for yy in range of 14:
+                for xx in range of 28:
+                    local expected is bg
+                    if wide:
+                        expected is pixels[yy * 28 + xx]
+                    if (gfx_read of [xx, 10 + yy]) != expected:
+                        mismatch += 1
+        assert_true of [mismatch == 0, f"fractional glyph and clip, whole glyph fits: {wide}"]
     local num_w is (_read_ink_box of ["1", 1])[2]
     local view is ui.code_view of ["code", 10, 10, 4 + num_w + 1, 40, "a"]
     _check_edge_widget of [view, "1", 1, 14, 12, num_w, dim, [20, 20, 30], true]
