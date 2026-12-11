@@ -18,7 +18,7 @@ class GeneratorClassifierTest(unittest.TestCase):
 
     def test_broken_classifier(self):
         with tempfile.TemporaryDirectory() as temp:
-            tests = Path(temp) / "tests"
+            tests = Path(temp).resolve() / "tests"
             tests.mkdir()
             origin = Path(__file__).resolve().parent
             binary = tests / "child"
