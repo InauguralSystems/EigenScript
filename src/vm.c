@@ -2649,10 +2649,10 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
         EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
         EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
         if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
-            Value *target = slot_as_ptr(tgt_s);
-            if (target->type == VAL_BUFFER || target->type == VAL_LIST) {
-                int buffer = target->type == VAL_BUFFER;
-                int count = buffer ? target->data.buffer.count : target->data.list.count;
+            Value *container = slot_as_ptr(tgt_s);
+            if (container->type == VAL_BUFFER || container->type == VAL_LIST) {
+                int buffer = container->type == VAL_BUFFER;
+                int count = buffer ? container->data.buffer.count : container->data.list.count;
                 double index = SLOT_F64_RAW(idx_s);
                 int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
                 if (!vm_index_is_int(index, &i)) {
@@ -2662,9 +2662,9 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
                                       eigs_slot_number(idx_s, __func__),
                                       buffer ? "length" : "list length", count);
                 } else if (buffer) {
-                    buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
+                    buffer_store_f64(container, i, SLOT_F64_RAW(val_s));
                 } else {
-                    list_set_f64(target, i, SLOT_F64_RAW(val_s));
+                    list_set_f64(container, i, SLOT_F64_RAW(val_s));
                 }
                 g_vm.sp -= 2;
                 g_vm.stack[g_vm.sp - 1] = val_s;
