@@ -1,0 +1,1 @@
+- Share parameter binding and call-environment preparation across interpreter calls, dispatch and the JIT call helper (#2800).
