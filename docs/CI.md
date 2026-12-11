@@ -533,11 +533,13 @@ section registered with `golden_temp_root` is written as `<tmp>`. PASS, FAIL
 and SKIP text in a command's own output is kept. A section whose output
 differs between the hosted variants uses `golden_begin --by-variant`, which
 keys its files `<key>.release` or `<key>.server`.
-Availability-dependent output adds a declared suffix: `.gfx00` through
-`.gfx11` for the renderer/audio bits, `.gfx-nosdl` where the runtime
-cannot load libSDL2 at all and says so on stderr, or `.avail-<token>` for
-an HTTP child's optional tools. A suffix needs no variant when the output is the
-same on both: `[133]`'s files are `133.gfx10`, `133.gfx11` and `133.gfx-nosdl`.
+Graphics transcripts use `.gfx10` when a renderer opens and `.gfx11` when
+an audio device opens as well. A libSDL2 load failure reported on stderr
+uses `.gfx-nosdl`. If libSDL2 loads but the renderer fails (bits `00` or
+`01`), the diagnostic can vary by host. The section reports the reason and
+`--bless` refuses the transcript. Section `[133]` shares its graphics
+goldens across both builds. For an HTTP child's optional tools, `--bless`
+accepts `.avail-<token>` only after `.release` or `.server`.
 These select separate expectations; they do not
 normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
 without counting matching transcript streams as passing test coverage.
@@ -554,6 +556,16 @@ its exit status. A command that declares its population with a `PLAN: N`
 line is held to it by `child_plan_ok` (`tools/child_plan.sh`), as an
 unconverted section's plan row is: a planned check that never ran is a
 counted FAIL, and `--bless` writes no candidate for it.
+
+The server HTTP group requires curl and python3. In the merge queue,
+the server lanes compare the `44_47.server` pair and the ordinary Linux
+pairs for [45], [45a] and [45b] (`curl1-timeout1-symlink1`, `cc1-linux1`
+and `python1`). On every pull request, `gate-selftests-rows` runs
+`tests/test_server_goldens.py` on Linux for the three remaining combinations
+of timeout and symlink availability in [45], and for [45a] without cc.
+It checks both streams and accounts for every `45*_47.server.avail-*`
+file. A non-Linux server build has no [45a] expectation until a real host
+supplies one.
 
 The HTTP children send
 variable timing and port measurements to `EIGS_HTTP_TELEMETRY_FILE`
@@ -665,8 +677,9 @@ row added beside the transcript's own rows: a matching `.gfx-nosdl`
 transcript does not satisfy the switch. The release lane runs `[132]` and `[133]` under
 `tests/gfx_headless.sh`: the SDL dummy video driver, no display, and the
 address-space cap. The shards run them under ASan+LSan, and their summed leak
-tally of zero covers those renders. Other lanes keep their capability skips
-and NOTEs. Each section prints its renderer evidence on its own line, apart
+tally of zero covers those renders. Other lanes allow SDL to be absent.
+Section `[133]` still fails if SDL loads and renderer initialization fails.
+Each section prints its renderer evidence on its own line, apart
 from its argument and fallback checks.
 `tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.txt`
 row) hides libSDL2 behind empty files on `LD_LIBRARY_PATH` and requires each
@@ -674,7 +687,8 @@ section to go red with the switch, green with SDL restored, and unchanged
 without the switch. It also runs `[133]` with SDL loaded and its audio device
 refused (`SDL_AUDIO_DEVICE_NAME` names a device the dummy driver lacks), which
 no lane does, and fails unless its runs together compared every
-`tests/golden/133.*` file. That row needs a Linux host whose SDL2 opens a dummy
+`tests/golden/133.*` file. With an unavailable video driver, it checks that
+the failure includes SDL's diagnostic and offers no bless command. That row needs a Linux host whose SDL2 opens a dummy
 window, and stops with an instrument error anywhere else rather than passing.
 The PR self-test job has SDL2 from the dev image; the nightly self-test job,
 on a bare runner, installs `libsdl2-2.0-0` for it.
@@ -1089,7 +1103,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `observer oracle (floor)` | 1 | gate: the observer oracle's per-verdict floor (#1778), gated on `code` like the differentials |
 | `valgrind (memcheck smoke, JIT off)` | 1 | the smoke spread (the full corpus is tier 2); runs in the dev image, which carries Valgrind, so no package server is needed to start (#2341) |
 | `tsan (concurrency race gate)` | 1 | gate |
-| `tsan-http (race gate over ext_http)` | 1 | gate: the HTTP sections ([44], [45a], [45b]) under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
+| `tsan-http (race gate over ext_http)` | 1 | gate: sections `0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n` under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
 | `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it, because `EIGS_STR_LEN_CHECK` makes that read O(n) on purpose |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |
@@ -1142,7 +1156,9 @@ pull request's base SHA, the merge group's base SHA, or `origin/main` on a
 nightly runs `tools/selftests.sh --all`
 and reports default-branch failures through its tracking issue.
 `tools/selftests.txt` owns the trigger globs, bounded commands and existing
-result pins; changing it or the driver selects every row.
+result pins. Changing it or the driver selects every row. Rows marked
+`@pull_request` also run on every hosted pull request. Local prechecks and
+merge-group runs select those rows by their path globs.
 
 **Two workers, one required check, and their budget (#2580).** The merge
 queue waits at most 90 minutes for a required check

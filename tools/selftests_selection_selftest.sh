@@ -32,7 +32,7 @@ cat >tools/selftests.txt <<'EOF'
 feature.txt | timeout 5 bash tools/candidate.sh --selftest
 staged.txt | timeout 5 bash tools/staged.sh --selftest
 untracked.txt | timeout 5 bash tools/untracked.sh --selftest
-unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest
+@pull_request unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest
 tools/ci.py | ci-step spec-lean python3 tools/ci.py --selftest | -
 EOF
 cat >.github/workflows/ci.yml <<'EOF'
@@ -78,7 +78,8 @@ run_case() {
     set +e
     "$@" >setup.out 2>&1
     setup_rc=$?
-    timeout 20 bash tools/selftests.sh --changed "$base" --list >actual.out 2>&1
+    GITHUB_ACTIONS=${fixture_actions-} GITHUB_EVENT_NAME=${fixture_event-} \
+        timeout 20 bash tools/selftests.sh --changed "$base" --list >actual.out 2>&1
     actual_rc=$?
     set -e
     observed_count=$(grep -Ec '^timeout [0-9]+ ' actual.out || :)
@@ -164,6 +165,11 @@ PY
 }
 ci_step_tree_gate_untested() { ci_step_tree_gate untested; }
 
+# The unrelated row is selected on every hosted PR, including a change that
+# matches none of its paths. A local precheck and the merge queue use paths.
+fixture_actions=true fixture_event=pull_request run_case hosted-pr 0 2 'tools/unrelated.sh --selftest' :
+fixture_actions=true fixture_event=merge_group run_case hosted-queue 0 1 'tools/candidate.sh --selftest' :
+fixture_event=pull_request run_case local-precheck 0 1 'tools/candidate.sh --selftest' :
 run_case pending-resolved 0 1 '1 self-tests selected' pending_resolved
 run_case pending-unresolved 2 0 'unresolved merge' pending_unresolved
 run_case registry-conflict 2 0 'unresolved merge' registry_conflict
@@ -464,5 +470,5 @@ else
     echo "  FAIL: shard-name-invalid: $bad_names cases"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 25 declared"
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 28 declared"
 [ "$failed" -eq 0 ]

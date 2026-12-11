@@ -214,8 +214,10 @@ def main():
         if ci_job is None and not any(re.fullmatch(mode, a) for a in argv):
             error(f'selftests.txt:{n}: command lacks a self-test mode')
         hit = next((f for g in triggers.split() for f in product if f not in scripts and fnmatch.fnmatchcase(f, g)), None)
-        if hit and ci_job is None and int(argv[1]) > PRODUCT_TRIGGER_MAX_S:
-            error(f'selftests.txt:{n}: trigger matches product file {hit} but the row\'s bound is {argv[1]}s '
+        frequent = hit is not None or '@pull_request' in triggers.split()
+        if frequent and ci_job is None and int(argv[1]) > PRODUCT_TRIGGER_MAX_S:
+            reason = f'matches product file {hit}' if hit else 'requests every pull request'
+            error(f'selftests.txt:{n}: trigger {reason} but the row\'s bound is {argv[1]}s '
                   f'(> {PRODUCT_TRIGGER_MAX_S}s): it would run on most PRs; key it on the checker and its helpers (#1352)')
         product_rows += bool(hit)
         target = scripts[0]
@@ -264,7 +266,10 @@ def main():
             changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z'))
         changed.update(git('ls-files', '--others', '--exclude-standard', '-z'))
     all_rows = args[0] != '--changed' or bool(changed & {'tools/selftests.sh', 'tools/selftests.txt'})
-    selected = [r for r in rows if all_rows or any(fnmatch.fnmatchcase(f, p) for f in changed for p in r[0])]
+    worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
+    event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
+    selected = [r for r in rows if all_rows or (event == 'pull_request' and '@pull_request' in r[0])
+                or any(fnmatch.fnmatchcase(f, p) for p in r[0] if p != '@pull_request' for f in changed)]
     sharding = ''
     if shard:
         sharding = f'shard {shard} of {len(selected)} selected rows; '
@@ -277,21 +282,21 @@ def main():
     failed, total, instrument = 0, 0.0, False
     near_bound = []
     with tempfile.TemporaryDirectory(prefix='eigs-selftests-') as scratch:
+        binaries = {}
         for _, command, target, pins, ci_job in selected:
             if ci_job:
                 print(f'PASS: {target} covered by CI job {ci_job}', flush=True)
                 continue
             env = dict(os.environ)
             timeout = shutil.which('timeout') or shutil.which('gtimeout') or error('timeout/gtimeout missing')
-            variant = {'tests/test_http_slowloris.sh': 'http'}.get(target)
+            variant = {'tests/test_http_slowloris.sh': 'http', 'tests/test_server_goldens.py': 'http'}.get(target)
             cap = (lambda: resource.setrlimit(resource.RLIMIT_AS, (1536000000, 1536000000))) if variant == 'gfx' else None
             try:
                 if variant:
-                    binary = env.get('SELFTEST_' + variant.upper())
+                    binary = env.get('SELFTEST_' + variant.upper()) or binaries.get(variant)
                     if not binary:
                         print(f'selftests: preparing isolated {variant} binary', flush=True)
-                        tree = Path(scratch) / variant
-                        tree.mkdir()
+                        tree = Path(tempfile.mkdtemp(prefix=variant + '-', dir=scratch))
                         for name in ('src', 'lib', 'tools'):
                             shutil.copytree(name, tree / name, ignore=shutil.ignore_patterns('eigenscript*', '*.o'))
                         for name in ('Makefile', 'VERSION'):
@@ -301,6 +306,7 @@ def main():
                             shutil.copy(path, tree / path)
                         subprocess.run([timeout, '-k', '5', '600', 'make', '-C', str(tree), variant], check=True, stdout=subprocess.DEVNULL, preexec_fn=cap)
                         binary = str(tree / 'src/eigenscript')
+                        binaries[variant] = binary
                     env['EIGS' if variant == 'http' else 'EIGS_SWEEP_BIN'] = str(Path(binary).resolve())
             except (OSError, subprocess.SubprocessError) as exc:  # this row's setup failed: its FAIL, not the run's
                 failed += 1
@@ -343,8 +349,6 @@ def main():
     print(f'selftests: job budget{label}: rows {rows_s}s + overhead {JOB_OVERHEAD_S}s = {job}s, '
           f'{job / QUEUE_LIMIT_S:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit; '
           f'budget {JOB_BUDGET_SHARE:.0%} ({budget:.0f}s): {"OVER" if job > budget else "within"}', flush=True)
-    worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
-    event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
     if job > budget and event == 'merge_group':
         print(f'::warning::gate self-tests (changed rows){label}: the rows took {rows_s}s, over the job budget '
               f'of {budget:.0f}s less {JOB_OVERHEAD_S}s overhead (#2580)', flush=True)

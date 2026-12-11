@@ -2893,8 +2893,16 @@ echo ""
 # Keep the planner's original HTTP group atomic: the sibling labels share
 # this established capability probe and the availability helper.
 echo "[44/47] HTTP Builtins"
-if :; then
 golden_variant; HTTP_VARIANT_RC=$?
+HTTP_MISSING_TOOLS=
+if [ "${GOLDEN_VARIANT:-}" = server ]; then
+    for tool in curl python3; do
+        command -v "$tool" >/dev/null 2>&1 || HTTP_MISSING_TOOLS="${HTTP_MISSING_TOOLS:+$HTTP_MISSING_TOOLS }$tool"
+    done
+fi
+if [ -n "$HTTP_MISSING_TOOLS" ]; then
+    check "HTTP group requires $HTTP_MISSING_TOOLS on PATH" missing available
+else
 http_golden_unavailable() {
     golden_skip "binary built without EIGENSCRIPT_EXT_HTTP" > "$GOLDEN_STEP_OUT"
     cat "$GOLDEN_STEP_OUT"
@@ -2918,15 +2926,14 @@ echo ""
 echo "[45/47] HTTP Server Integration"
 golden_begin --by-variant
 if [ "${GOLDEN_VARIANT:-}" = server ]; then
-    HTTP_CURL=0; command -v curl >/dev/null 2>&1 && HTTP_CURL=1
     HTTP_TIMEOUT=0; command -v timeout >/dev/null 2>&1 && HTTP_TIMEOUT=1
     HTTP_TELEMETRY="$GOLDEN_WORK/http-telemetry.log"; : > "$HTTP_TELEMETRY"
     EIGS_HTTP_TELEMETRY_FILE="$HTTP_TELEMETRY" bash "$TESTS_DIR/test_http_server.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; HS_RC=$?
     HTTP_SYMLINK=1
     # This reports the outcome of the child's filesystem capability attempt,
     # not a second probe with a different directory or permissions.
-    if [ "$HTTP_CURL" -eq 0 ] || grep -qF 'SKIP: HS06b (could not create symlink)' "$GOLDEN_STEP_OUT"; then HTTP_SYMLINK=0; fi
-    golden_availability_key "curl$HTTP_CURL-timeout$HTTP_TIMEOUT-symlink$HTTP_SYMLINK"
+    if grep -qF 'SKIP: HS06b (could not create symlink)' "$GOLDEN_STEP_OUT"; then HTTP_SYMLINK=0; fi
+    golden_availability_key "curl1-timeout$HTTP_TIMEOUT-symlink$HTTP_SYMLINK"
     golden_add "test_http_server.sh"
     cat "$HTTP_TELEMETRY"
     check "test_http_server.sh exit status" "$HS_RC" "0"
@@ -2960,18 +2967,12 @@ echo ""
 echo "[45b/47] HTTP slow-loris hardening"
 golden_begin --by-variant
 if [ "${GOLDEN_VARIANT:-}" = server ]; then
-    HTTP_PYTHON=0; command -v python3 >/dev/null 2>&1 && HTTP_PYTHON=1
-    golden_availability_key "python$HTTP_PYTHON"
+    golden_availability_key python1
     HTTP_TELEMETRY="$GOLDEN_WORK/http-telemetry.log"; : > "$HTTP_TELEMETRY"
     EIGS_HTTP_TELEMETRY_FILE="$HTTP_TELEMETRY" bash "$TESTS_DIR/test_http_slowloris.sh" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; SL_RC=$?
     golden_add "test_http_slowloris.sh"
     cat "$HTTP_TELEMETRY"
-    if [ "$HTTP_PYTHON" -eq 0 ]; then
-        if [ "$SL_RC" -ne 0 ]; then check "test_http_slowloris.sh exit status" "$SL_RC" "0"; fi
-        golden_skip "python3 not available for HTTP slowloris checks"
-    else
-        check "test_http_slowloris.sh exit status" "$SL_RC" "0"
-    fi
+    check "test_http_slowloris.sh exit status" "$SL_RC" "0"
 else
     http_golden_unavailable
 fi
@@ -3598,9 +3599,13 @@ elif ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
         # contradictory; golden_gfx_key refuses the combined value. Bits 00 and
         # 01 without it have no golden files: gfx_open answers 0 only after a
         # stderr diagnostic (src/ext_gfx.c), and past a successful load that
-        # names a failing SDL on the host, not an expectation.
+        # names a failing SDL on the host, not an expectation. golden_gfx_key
+        # FAILs them quoting that diagnostic, and --bless refuses them.
         if grep -qxF 'gfx_open: cannot load libSDL2' "$GOLDEN_STEP_ERR"; then GA_BITS="nosdl${GA_BITS#00}"; fi
-        if [ "$GA_MODE" = plain ]; then GA_FIRST_BITS=$GA_BITS; golden_gfx_key "$GA_BITS"; fi
+        if [ "$GA_MODE" = plain ]; then
+            GA_FIRST_BITS=$GA_BITS
+            golden_gfx_key "$GA_BITS" "$(gfx_open_reason "$(<"$GOLDEN_STEP_ERR")")"
+        fi
         check "$GA_MODE gfx availability stable across modes" "$GA_BITS" "$GA_FIRST_BITS"
         golden_add "test_gfx_argtypes.eigs $GA_MODE"
         GA_ALL="$GA_ALL$GOLDEN_STEP_TEXT
