@@ -328,9 +328,9 @@ rebase or merge `main` into a long-lived branch before its first dispatch.
   `${#PROGS[@]}`, because the last three documents that hard-coded it said 28
   when the list held 27.
 - All gate self-tests, including those unchanged since the previous night.
-- A failure opens — or appends to — a single tracking issue, so a nightly that
-  nobody is watching still reaches someone. A green run after a red one
-  comments on the same thread, which is what makes the thread closable.
+- On the default branch, a failure opens or reopens one tracking issue, and
+  later runs post their verdicts there. A dispatch on another branch or a tag
+  prints its lane results in the run log and leaves the tracking issue alone.
 
 ## Observer oracle (#1764, #1778)
 
@@ -818,7 +818,7 @@ The fix copies Rust (tiers plus a merge queue), CPython and Go:
   a queue candidate that may still be rejected.
 - **Tier 2** — slow and port lanes, in `.github/workflows/nightly.yml`
   (today `macos-15-intel` and the full valgrind corpus). They never colour
-  `main`; a failure opens or appends to one tracking issue.
+  `main`; a nightly failure on the default branch opens or appends to one tracking issue.
 
 ### The source of truth: `.github/required-checks.txt`
 
@@ -1157,7 +1157,7 @@ The workers of the required `gate self-tests (changed rows)` check use the
 pull request's base SHA, the merge group's base SHA, or `origin/main` on a
 `workflow_dispatch` (which carries no base SHA), while
 nightly runs `tools/selftests.sh --all`
-and reports failures through its tracking issue.
+and reports default-branch failures through its tracking issue.
 `tools/selftests.txt` owns the trigger globs, bounded commands and existing
 result pins; changing it or the driver selects every row.
 
