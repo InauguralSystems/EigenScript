@@ -480,10 +480,8 @@ jobs:
         id: ref
         run: python3 tools/dev_image_lock.py check --github-output "$GITHUB_OUTPUT"
 
-      # Exercise the outage in #2717 on the queue runner before using the pin.
-      # The queue only pulls from GHCR and never starts a Dockerfile build.
-      - name: Block the Debian package mirror for the queue image job
-        if: github.event_name == 'merge_group'
+      # Exercise the outage in #2717 on every run, including the merge queue.
+      - name: Block the Debian package mirror for the image job
         run: |
           printf '%s\n' '127.0.0.2 deb.debian.org' '::1 deb.debian.org' | sudo tee -a /etc/hosts
           for scheme in http https; do

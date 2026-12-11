@@ -3,9 +3,7 @@
 # reproducible in-container — the same shape as ci.yml's `database` leg.
 services:
   app:
-    build:
-      context: ..
-      dockerfile: .devcontainer/Dockerfile
+    # image.yml supplies the committed image digest for this service.
     # amd64 so the JIT is exercised even on an arm64 host machine type.
     platform: linux/amd64
     volumes:
