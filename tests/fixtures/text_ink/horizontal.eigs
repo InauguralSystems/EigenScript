@@ -33,7 +33,7 @@ define _test_ink_boxes() as:
 # Check a whole string drawn at the widget's actual text origin against an
 # unclipped reference in the same colours. This catches a missing final
 # column just as it catches a replacement ellipsis or a missing line number.
-define _check_edge_widget(widget, text, scale, tx, ty, room, fg, bg) as:
+define _check_edge_widget(widget, text, scale, tx, ty, room, fg, bg, whole) as:
     gfx_clear of bg
     ui.render of [widget, 0, 0]
     gfx_text of [16, 150, text, fg[0], fg[1], fg[2], scale]
@@ -44,9 +44,11 @@ define _check_edge_widget(widget, text, scale, tx, ty, room, fg, bg) as:
             local ref is gfx_read of [16 + x, 150 + y]
             if ref != bg:
                 ink += 1
+            if not whole:
+                ref is bg
             if (gfx_read of [tx + x, ty + y]) != ref:
                 mismatch += 1
-    assert_true of [ink > 0 and mismatch == 0, f"{widget.type} draws all {ink} ink pixels of '{text}' ({mismatch} mismatches)"]
+    assert_true of [ink > 0 and mismatch == 0, f"{widget.type} draws '{text}' whole={whole} ({mismatch} pixel mismatches)"]
 
 define _test_horizontal_widgets() as:
     local fg is ui.theme_color of ["text_color", null]
@@ -59,10 +61,48 @@ define _test_horizontal_widgets() as:
     local width is (_read_ink_box of [text, scale])[2]
     local label is ui.editable_label of ["edit", 10, 10, text, null]
     label.w is width
-    _check_edge_widget of [label, text, scale, 10, 10, width, fg, bg]
+    _check_edge_widget of [label, text, scale, 10, 10, width, fg, bg, true]
+    label.x is 10.25
+    label.w is width - 0.5
+    _check_edge_widget of [label, text, scale, 10, 10, width, fg, bg, true]
+    # A fractional scale selects bitmap cells. Compare the whole 'A' with
+    # a draw at the same subpixel origin. Moving the right clip edge back
+    # by one pixel must hide the glyph when the marker cannot fit.
+    label.text is "A"
+    label.x is 10.45
+    label.scale is 1.65
+    for wide in [true, false]:
+        label.w is 7.95
+        if wide:
+            label.w is 8.15
+        gfx_clear of bg
+        ui.render of [label, 0, 0]
+        gfx_text of [36.45, 10, "A", fg[0], fg[1], fg[2], label.scale]
+        local ink is 0
+        local mismatch is 0
+        for yy in range of 14:
+            for xx in range of 10:
+                local ref is gfx_read of [36 + xx, 10 + yy]
+                if ref != bg:
+                    ink += 1
+                if not wide:
+                    ref is bg
+                if (gfx_read of [10 + xx, 10 + yy]) != ref:
+                    mismatch += 1
+        assert_true of [ink > 0 and mismatch == 0, f"fractional glyph and clip, whole glyph fits: {wide}"]
     local num_w is (_read_ink_box of ["1", 1])[2]
     local view is ui.code_view of ["code", 10, 10, 4 + num_w + 1, 40, "a"]
-    _check_edge_widget of [view, "1", 1, 14, 12, num_w, dim, [20, 20, 30]]
+    _check_edge_widget of [view, "1", 1, 14, 12, num_w, dim, [20, 20, 30], true]
+
+    # At the reported 9px width, 4px remain beside the gutter origin.
+    # Bitmap line 1 fits. Line 2 would be cut, as would both DejaVu numbers.
+    view.w is 9
+    view.text is "a\nb"
+    local line_h is (ui.theme_color of ["char_h", null]) + 4
+    for row in [0, 1]:
+        local number is str of (row + 1)
+        local fits is (_read_ink_box of [number, 1])[2] <= 4
+        _check_edge_widget of [view, number, 1, 14, 12 + row * line_h, 4, dim, [20, 20, 30], fits]
 
     # The last hex ASCII cell has no ellipsis. Exactly enough ink room must
     # draw the complete glyph; one pixel less must leave the cell blank.
@@ -77,7 +117,7 @@ define _test_horizontal_widgets() as:
         bytes.last is ord of glyph
         local right is (_read_ink_box of [glyph, 1])[2]
         hexw.w is origin - 10 + right + 1
-        _check_edge_widget of [hexw, glyph, 1, origin, 12, right, hex_fg, hex_bg]
+        _check_edge_widget of [hexw, glyph, 1, origin, 12, right, hex_fg, hex_bg, true]
         hexw.w -= 1
         gfx_clear of hex_bg
         ui.render of [hexw, 0, 0]

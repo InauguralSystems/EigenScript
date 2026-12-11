@@ -46,8 +46,8 @@ fi
 if printf '%s\n' "$OUTPUT" | grep -q '^SKIP:'; then
     fail_or_skip "EigenScript TTF fixture skipped"
 fi
-printf '%s\n' "$OUTPUT" | grep -q 'Tests: 208 | Pass: 208 | Fail: 0' || {
-    echo "FAIL: TTF render-decode did not report all 208 checks"
+printf '%s\n' "$OUTPUT" | grep -q 'Tests: 213 | Pass: 213 | Fail: 0' || {
+    echo "FAIL: TTF render-decode did not report all 213 checks"
     exit 1
 }
 echo "PASS: TTF render-decode found in-cell ink for bytes 33..126"

@@ -128,7 +128,7 @@ def added_paths(root, data):
     """Admit only the named NEW builtin groups at their own accepted starts."""
     additions = data.get('additions', {})
     require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS,
-            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652 one OUT1636 and one GFX2695 paths')
+            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, one OUT1636 and one GFX2695 paths')
     amendments = amendments_for(root, additions)
     for paths, ruling, anchor in ((R24_ADDITIONS, 'R2.4-N12', R24_ADDITION_ANCHOR),
                                   (HTTP2351_ADDITIONS, 'HTTP2351', HTTP2351_ANCHOR),

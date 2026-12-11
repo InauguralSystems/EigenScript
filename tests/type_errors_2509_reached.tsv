@@ -1643,6 +1643,12 @@ gfx_open	pos	2	list	gfx_open of [16, 16, []]
 gfx_text_height	pos	0	string	gfx_text_height of "zz_census_2509"
 gfx_text_height	pos	0	dict	gfx_text_height of {"a": 1}
 gfx_text_height	pos	0	list	gfx_text_height of []
+gfx_text_ink	pos	0	number	gfx_text_ink of [0, 1]
+gfx_text_ink	pos	0	dict	gfx_text_ink of [{"a": 1}, 1]
+gfx_text_ink	pos	0	list	gfx_text_ink of [[], 1]
+gfx_text_ink	pos	1	string	gfx_text_ink of ["a", "zz_census_2509"]
+gfx_text_ink	pos	1	dict	gfx_text_ink of ["a", {"a": 1}]
+gfx_text_ink	pos	1	list	gfx_text_ink of ["a", []]
 gfx_text_width	pos	0	number	gfx_text_width of [0, 1]
 gfx_text_width	pos	0	dict	gfx_text_width of [{"a": 1}, 1]
 gfx_text_width	pos	0	list	gfx_text_width of [[], 1]

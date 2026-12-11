@@ -5908,6 +5908,9 @@ assert_eq of [_text_ink_trail of 1, 1, "#1714 the bitmap font's trail is 1px at 
 _proportional_metrics is 1
 assert_eq of [_text_ink_trail of 2, 0, "#1714 under other metrics the trail is 0"]
 _proportional_metrics is 0
+assert_eq of [_text_edge_room of [-0.5, null, 4, "A", 1], 4, "#2695 a glyph crossing screen zero must still fit its positive right edge"]
+assert_eq of [_text_ink_edge of [10.45, 8, 1.65], 19, "#2695 translate a fractional bitmap cell before rounding its screen edge"]
+assert_eq of [_text_fractional_edge_room of [10, 4, 30, "AB", 1.4], 4, "#2695 a fractional-scale clip still honours the layout slot"]
 assert_eq of [str of (_text_ink of [" AB  ", 1]), str of [6, 0, 17, 7], "#2695 ink bounds exclude empty columns at either end of a string"]
 assert_eq of [_text_centred_room of [6, 2, 20, "  AB", 1], 24, "#2695 centred leading spaces may cross the left edge when all the ink fits"]
 assert_eq of [_text_edge_room of [96, 108, 118, "Do", 2], 24, "#1714 the edge room counts the trail when the text does not fit without it"]

@@ -18,7 +18,8 @@ ignore is gfx_text of [2, 12, "hello", 255, 255, 255, 2]
 ignore is gfx_clip of null
 tw is gfx_text_width of ["hello", 2]
 th is gfx_text_height of 2
-print of f"w: {tw} h: {th}"
+bounds is gfx_text_ink of ["hello", 2]
+print of f"w: {tw} h: {th} ink: {bounds}"
 print of f"pixel: {gfx_read of [1, 1]}"
 ignore is gfx_title of "renamed"
 ignore is gfx_present of null

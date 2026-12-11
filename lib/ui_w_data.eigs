@@ -701,7 +701,7 @@ define _render_hex_view(widget, ax, ay) as:
     local m is hex_view_metrics of widget
     # bytes_per_row can place a column across the clip. A whole address
     # or byte is visible there if its ink fits before the right border.
-    local hedge is ax + widget.w - 1
+    local hedge is round of (ax + widget.w - 1)
     local bpr is m.bpr
     local half is floor of (bpr / 2)
     local nrows is ceil of (widget.size / bpr)
@@ -770,9 +770,10 @@ define _render_hex_view(widget, ax, ay) as:
                     # its ink ends before the clip's right edge (#2695).
                     # cw bounds every glyph surface, so only an edge cell
                     # needs its individual ink measured.
-                    local ascii_fits is axx + m.cw <= hedge
-                    if (not ascii_fits) and axx < hedge:
-                        ascii_fits is axx + (_text_ink of [ch, 1])[2] <= hedge
+                    local cell_x is floor of (axx + 0.5)
+                    local ascii_fits is cell_x + m.cw <= hedge
+                    if (not ascii_fits) and cell_x < hedge:
+                        ascii_fits is cell_x + (_text_ink of [ch, 1])[2] <= hedge
                     if ascii_fits:
                         gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
     ui_clip_pop of null

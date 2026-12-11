@@ -39,4 +39,29 @@ define _test_short_label() as:
                     expected is pixels[y][x]
                 if (gfx_read of [x, y]) != expected:
                     mismatches += 1
+    # Fractional scales use bitmap cells even on the TTF host. At y=2.45
+    # the bottom row of A at scale 1.6 ends at pixel edge 14. A 10.4px
+    # box ends at edge 13, while an 11.1px box rounds up to 14. At
+    # scale 1.4, the full-height layout metric can round down to scale 1.
+    widget.text is "A"
+    widget.y is 2.45
+    for sample in [[1.6, 10.4, false], [1.6, 11.1, true], [1.4, 8, false]]:
+        widget.scale is sample[0]
+        widget.h is sample[1]
+        gfx_clear of black
+        gfx_text of [32, widget.y, widget.text, 255, 255, 255, widget.scale]
+        ui.render of [widget, 0, 0]
+        local ref_ink is 0
+        for y in range of 20:
+            for x in range of 12:
+                local reference is gfx_read of [32 + x, y]
+                if reference != black:
+                    ref_ink += 1
+                local expected is black
+                if sample[2]:
+                    expected is reference
+                if (gfx_read of [x, y]) != expected:
+                    mismatches += 1
+        if ref_ink == 0:
+            mismatches += 1
     assert_true of [bottom > 1 and mismatches == 0, f"#2677 a label with ink ending at row {bottom} matches the full-height draw or is entirely blank ({mismatches} pixel mismatches)"]

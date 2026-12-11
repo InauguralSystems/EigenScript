@@ -186,11 +186,44 @@ define _text_ink(text, scale) as:
         return [0, 0, 0, 0]
     return [0, 0, (text_width of [text, scale]) - (_text_ink_trail of scale), (text_height of scale)]
 
+# Translate an edge measured at integer origin to a renderer pixel. A
+# fractional scale selects the bitmap renderer: each measured edge was a
+# whole cell boundary before scaling. Scales >= 1 keep these boundaries
+# distinguishable even after rounding, so translation can round only once.
+define _text_ink_edge(origin, edge, scale) as:
+    if scale > 1 and scale != (floor of scale):
+        return round of (origin + (round of (edge / scale)) * scale)
+    return round of (origin + edge)
+
+# At fractional bitmap scales gfx_text_width still measures at a rounded
+# font size. Select the largest layout budget whose displayed string fits
+# the rasterized edge, including the marker when the string is shortened.
+define _text_fractional_edge_room(x, own, edge, text, scale) as:
+    local high is ceil of (text_width of [text, scale])
+    if own != null:
+        high is min of [high, floor of own]
+    local limit is round of edge
+    local low is -1
+    local budget is high
+    loop while low < high:
+        local drawn is _text_clipped_display of [text, budget, scale]
+        if drawn == null or (_text_ink_edge of [x, (_text_ink of [drawn, scale])[2], scale]) <= limit:
+            low is budget
+        else:
+            high is budget - 1
+        budget is low + (ceil of ((high - low) / 2))
+    return high
+
 # The ordinary width budget keeps the entire text surface inside the
 # clip. If only transparent pixels cross its edge, admit the whole text.
 # A slot inset still constrains layout by advance.
 define _text_edge_room(x, own, edge, text, scale) as:
-    local room is edge - x
+    if scale > 1 and scale != (floor of scale):
+        return _text_fractional_edge_room of [x, own, edge, text, scale]
+    # Ink visible on screen ends at a positive coordinate. For an integer
+    # offset n there, round(x + n) = floor(x + 0.5) + n, including when
+    # x is a negative half-pixel and its last glyph crosses screen zero.
+    local room is (round of edge) - (floor of (x + 0.5))
     if own != null and own <= room:
         return own
     if room <= 0:
