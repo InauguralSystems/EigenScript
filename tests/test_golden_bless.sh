@@ -30,13 +30,12 @@
 #          bless must refuse even though that output is outside the transcript.
 #   [zzge] a plain hosted-variant transcript, without an availability suffix:
 #          bless and normal comparison must retain that key shape too.
-#   [zzgf] a gfx availability key for a host with no libSDL2: bless and
-#          normal comparison must accept <key>.<variant>.gfx-nosdl.
-#   [zzgg] a gfx availability value that contradicts itself (no libSDL2
-#          beside a pixel proof): bless must refuse it.
-#   [zzgh] a gfx availability key on a transcript that is not keyed by
-#          hosted variant (its output is the same on both): bless and normal
-#          comparison must accept <key>.gfx10, as [133] uses.
+#   [zzgg] an inconsistent gfx key (a load failure beside a pixel proof).
+#   [zzgh] every accepted gfx suffix, with and without a hosted variant.
+#   [zzgi] 00/01, when SDL loads but the renderer fails. Report the host
+#          diagnostic and refuse to create a golden.
+#   [zzgk] .gfx00 set by hand. Check the driver's own refusal on both key
+#          shapes, independently of golden_gfx_key.
 # Three cases use the real [42a] instead of a plant: one failed check planted
 # in one of its children, and one check of test_report_reserved.sh that
 # silently does not run, must each make --bless 42a refuse; and every
@@ -239,23 +238,23 @@ golden_end
 echo ""
 FRAG
 
-cat > "$T/tests/sections/zzgf-golden-nosdl.sh" <<'FRAG'
-echo "[zzgf] golden plant keyed by a host with no libSDL2 (#1298)"
-golden_begin --by-variant
-golden_gfx_key nosdl
-echo "no renderer plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGF_RC=$?
-golden_add "no renderer plant"
-check "no renderer plant exit status" "$ZZGF_RC" "0"
+cat > "$T/tests/sections/zzgh-golden-gfx.sh" <<'FRAG'
+echo "[zzgh] golden plant with a gfx availability key (#2679)"
+golden_begin "${ZZ_GFX_VARIANT:-}"
+golden_gfx_key "$ZZ_GFX_BITS"
+echo "gfx availability $ZZ_GFX_BITS" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGH_RC=$?
+golden_add "gfx availability plant"
+check "gfx availability plant exit status" "$ZZGH_RC" "0"
 golden_end
 echo ""
 FRAG
-cat > "$T/tests/sections/zzgh-golden-gfx-plain.sh" <<'FRAG'
-echo "[zzgh] golden plant with a gfx availability and no hosted variant (#1298)"
-golden_begin
-golden_gfx_key 10
-echo "renderer without audio plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGH_RC=$?
-golden_add "renderer without audio plant"
-check "renderer without audio plant exit status" "$ZZGH_RC" "0"
+cat > "$T/tests/sections/zzgk-golden-gfx00-by-hand.sh" <<'FRAG'
+echo "[zzgk] golden plant with a key set without golden_gfx_key (#2679)"
+golden_begin "${ZZ_GFX_VARIANT:-}"
+GOLDEN_KEY="$GOLDEN_KEY.gfx00"
+echo "no renderer" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGK_RC=$?
+golden_add "hand-keyed plant"
+check "hand-keyed plant exit status" "$ZZGK_RC" "0"
 golden_end
 echo ""
 FRAG
@@ -266,6 +265,16 @@ golden_gfx_key nosdl10
 echo "contradiction plant" > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGG_RC=$?
 golden_add "contradiction plant"
 check "contradiction plant exit status" "$ZZGG_RC" "0"
+golden_end
+echo ""
+FRAG
+cat > "$T/tests/sections/zzgi-golden-gfx-no-renderer.sh" <<'FRAG'
+echo "[zzgi] golden plant: libSDL2 loads and no renderer opens (#1298)"
+golden_begin
+golden_gfx_key "${ZZGI_GFX:-00}" "gfx_open: SDL_Init failed: planted host error"
+{ echo "pixel-proof: 0"; echo "gfx_open: SDL_Init failed: planted host error" >&2; } > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; ZZGI_RC=$?
+golden_add "no renderer plant"
+check "no renderer plant exit status" "$ZZGI_RC" "0"
 golden_end
 echo ""
 FRAG
@@ -362,50 +371,60 @@ else
 $out2"
 fi
 
-# A host that cannot load libSDL2 has its own gfx key, beside the four bits.
-out=$(runner --bless zzgf); rc=$?
-out2=$(EIGS_SUITE_SECTIONS=zzgf runner); rc2=$?
-if [ "$rc" -eq 0 ] && [ -f "$G/zzgf.$variant.gfx-nosdl.stdout" ] && [ -f "$G/zzgf.$variant.gfx-nosdl.stderr" ] && [ ! -e "$G/zzgf.stdout" ] \
-   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzgf] stdout matches tests/golden/zzgf.$variant.gfx-nosdl.stdout" <<< "$out2"; then
-    ok "a no-libSDL2 transcript is blessed and compared as zzgf.$variant.gfx-nosdl.{stdout,stderr}"
-else
-    bad "the no-libSDL2 transcript (bless rc=$rc, run rc=$rc2, variant=$variant)" "$out
+# [133] shares its keys across builds. Also exercise each form after the
+# build's own variant, checking that the normal comparison selects the same
+# files the driver wrote.
+for variant_arg in '' --by-variant; do
+    for bits in 10 11 nosdl; do
+        case "$bits" in nosdl) suffix=gfx-nosdl ;; *) suffix=gfx$bits ;; esac
+        key="zzgh${variant_arg:+.$variant}.$suffix"
+        out=$(ZZ_GFX_BITS=$bits ZZ_GFX_VARIANT=$variant_arg runner --bless zzgh); rc=$?
+        out2=$(ZZ_GFX_BITS=$bits ZZ_GFX_VARIANT=$variant_arg EIGS_SUITE_SECTIONS=zzgh runner); rc2=$?
+        if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] \
+           && grep -qxF "  PASS: [zzgh] stdout matches tests/golden/$key.stdout" <<< "$out2" \
+           && grep -qxF "  PASS: [zzgh] stderr matches tests/golden/$key.stderr" <<< "$out2"; then
+            ok "gfx transcript is blessed and compared as $key.{stdout,stderr}"
+        else
+            bad "$key (bless rc=$rc, run rc=$rc2)" "$out
 $out2"
-fi
+        fi
+    done
+done
 
-# A section whose output is the same on both hosted variants keys its gfx
-# availability without a variant ([133] does).
-out=$(runner --bless zzgh); rc=$?
-out2=$(EIGS_SUITE_SECTIONS=zzgh runner); rc2=$?
-if [ "$rc" -eq 0 ] && [ -f "$G/zzgh.gfx10.stdout" ] && [ -f "$G/zzgh.gfx10.stderr" ] && [ ! -e "$G/zzgh.$variant.gfx10.stdout" ] \
-   && [ "$rc2" -eq 0 ] && grep -qxF "  PASS: [zzgh] stdout matches tests/golden/zzgh.gfx10.stdout" <<< "$out2"; then
-    ok "a gfx transcript with no hosted variant is blessed and compared as zzgh.gfx10.{stdout,stderr}"
+# libSDL2 loaded and gfx_open opened no window: the stderr is the host SDL's
+# error text, so there is no golden to create, and the hint must not offer one.
+out=$(ZZGI_GFX=01 EIGS_SUITE_SECTIONS=zzgi runner); rc=$?
+if [ "$rc" -eq 1 ] && grep -qF '  FAIL: golden transcript: [zzgi] gfx availability 01 has no golden' <<< "$out" \
+   && grep -qF '(gfx_open: SDL_Init failed: planted host error)' <<< "$out" \
+   && ! grep -qF -- '--bless zzgi' <<< "$out" && ! ls "$G" | grep -q '^zzgi\.'; then
+    ok "gfx availability 01 FAILs naming gfx_open's reason, and offers no --bless"
 else
-    bad "the gfx transcript with no hosted variant (bless rc=$rc, run rc=$rc2)" "$out
-$out2"
+    bad "gfx availability 01 (rc=$rc)" "$out"
 fi
 
 # Bless refuses after a run it cannot trust, and writes nothing.
 before=$(snapshot)
-refused() {   # refused <label> <what> <reason text>
+refused() {   # refused <label> <what> <reason text> [<text the refusal must not print>]
     out=$(runner --bless "$1"); rc=$?
-    if [ "$rc" -eq 1 ] && grep -qF "$3" <<< "$out" && ! ls "$G" | grep -q "^$1\." && [ -z "$(leftovers)" ]; then
+    if [ "$rc" -eq 1 ] && grep -qF "$3" <<< "$out" && ! ls "$G" | grep -q "^$1\." && [ -z "$(leftovers)" ] \
+       && { [ -z "${4:-}" ] || ! grep -qF "$4" <<< "$out"; }; then
         ok "--bless $1 is refused: $2"
     else
-        bad "--bless $1 was not refused as '$3' (rc=$rc)" "$out"
+        bad "--bless $1 was not refused as '$3'${4:+ without '$4'} (rc=$rc)" "$out"
     fi
 }
 refused zzg3 "the section's command exited nonzero" "the section run exited 1"
-refused zzg4 "the section executed no assertion of its own" "executed no assertion"
+refused zzg4 "the section executed no assertion of its own" "executed no assertion of its own before its transcript closed (assertions=0 skipped=0)"
 refused zzg5 "the section skipped and wrote no transcript" "wrote no golden transcript"
 refused zzg6 "the binary changed during the run" "binary-fingerprint guard"
 refused zzg8 "the normalizer died part-way; no truncated candidate" "could not be normalized"
 refused zzgb "a child reported a failed check and exited 0" "[zzgb] stdout records 1 failed check(s)"
 refused zzgc "a child ran short of its PLAN and exited 0" "[zzgc] test_golden_zzgc_1298.sh does not meet its plan: 1/2 passed"
 refused zzgg "a gfx availability that says no libSDL2 and a pixel proof" "[zzgg] invalid gfx availability 'nosdl10'"
+refused zzgi "gfx availability 00, a host SDL that loads and opens no renderer" "[zzgi] gfx availability 00 has no golden"
 after=$(snapshot)
 if [ "$before" = "$after" ]; then
-    ok "the eight refusals left every golden file byte-identical"
+    ok "the nine refusals left every golden file byte-identical"
 else
     bad "a refused bless changed the golden directory" "$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
 fi
@@ -546,6 +565,11 @@ golden_end
 echo ""
 FRAG
 refused zzgd "an intrinsic gate failed before its success summary" "reported a FAIL: marker"
+for variant_arg in '' --by-variant; do
+    key="zzgk${variant_arg:+.$variant}.gfx00"
+    ZZ_GFX_VARIANT=$variant_arg refused zzgk "the driver rejected $key" \
+        "wrote a transcript under a key that is not its own: $key" "executed no assertion"
+done
 
 printf 'different output\n' > "$T/tests/golden_plant_1298.txt"
 out=$(EIGS_GOLDEN_BLESS_DIR="$WORK/nonexistent" EIGS_GOLDEN_BLESS_LABEL=zzg1 EIGS_SUITE_SECTIONS=zzg1 runner); rc=$?

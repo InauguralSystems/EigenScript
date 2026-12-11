@@ -36,9 +36,11 @@
 # differential against that last run: the switch adds exactly one row, the
 # FAIL, and every other row keeps its verdict. [133] also runs a fourth way,
 # with SDL loaded and its audio device refused (SDL_AUDIO_DEVICE_NAME names a
-# device the dummy driver does not have), which is the gfx10 expectation. Its
-# runs together must compare every tests/golden/133.* file: a golden that no
-# case compares fails here, so none is kept on trust. Two static cases read
+# device the dummy driver does not have), which is the gfx10 expectation.
+# A fifth run makes the loaded SDL fail video initialization (#2679).
+# Its FAIL must quote the driver's diagnostic and offer no bless.
+# The successful runs must compare every tests/golden/133.* file. A golden
+# that no case compares fails here. Two static cases read
 # ci.yml: the owner suite steps carry the switch, and a copy with one owner's
 # switch removed is caught.
 #
@@ -280,6 +282,24 @@ if green_ok gfx10 && has '^  PASS: the pixel proof ran on a real SDL renderer in
    && has 'NOTE: no audio device' && ! has 'NOTE: dummy SDL unavailable'; then
     ok "[133] not required, audio device refused: green on the gfx10 goldens, with its no-audio NOTE"
 else bad "[133] not required, audio device refused: want every row passing on the gfx10 goldens + the pixel proof + the no-audio NOTE" "$OUT"; fi
+# gfx_headless_run sets SDL_VIDEODRIVER=dummy before invoking timeout.
+# Select a nonexistent driver at that final boundary so the real SDL_Init
+# fails with a recognizable diagnostic. Keep the real timeout and runtime.
+mkdir "$W/refuse-video" || ierr "cannot create the driver-plant directory"
+timeout_path=$(command -v "${EIGS_TMO%% *}") || ierr "cannot locate the timeout launcher"
+cat > "$W/refuse-video/timeout" <<'PLANT'
+#!/usr/bin/env bash
+export SDL_VIDEODRIVER=eigs-2679-missing-driver
+exec "$REAL_TIMEOUT" "$@"
+PLANT
+chmod +x "$W/refuse-video/timeout" || ierr "cannot make the driver plant executable"
+run_block 133 "" "" "PATH=$W/refuse-video:$PATH" "REAL_TIMEOUT=$timeout_path" "TMPDIR=$W"
+if has '^COUNTS .* fail=[1-9][0-9]* skipped=0$' \
+   && has '^  FAIL: .*\[133\] gfx availability 0[01] .*gfx_open: SDL_Init failed: .*eigs-2679-missing-driver' \
+   && ! has '--bless 133'; then
+    ok "[133] SDL_Init failure names the availability bits and the driver's diagnostic, without offering a bless"
+else bad "[133] SDL_Init failure: want the gfx FAIL to quote the planted driver and no --bless 133 hint" "$OUT"; fi
+
 # Every golden file of [133] was compared by one of the runs above.
 declared=$(cd "$ROOT/tests/golden" && for f in 133.*; do [ -f "$f" ] && echo "$f"; done | LC_ALL=C sort)
 compared=$(LC_ALL=C sort -u "$W/compared133")
@@ -314,7 +334,7 @@ case "$res" in
     *) bad "ci.yml plant: the asan shards' switch removed is NOT caught" "$res" ;;
 esac
 
-[ "$n" -eq 13 ] || { echo "renderer-required selftest: ran $n cases, want 13"; exit 1; }
+[ "$n" -eq 14 ] || { echo "renderer-required selftest: ran $n cases, want 14"; exit 1; }
 echo "PLAN: $n"
 echo "renderer-required selftest: $((n - fail)) of $n passed"
 [ "$fail" -eq 0 ]

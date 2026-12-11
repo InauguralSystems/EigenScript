@@ -533,11 +533,13 @@ section registered with `golden_temp_root` is written as `<tmp>`. PASS, FAIL
 and SKIP text in a command's own output is kept. A section whose output
 differs between the hosted variants uses `golden_begin --by-variant`, which
 keys its files `<key>.release` or `<key>.server`.
-Availability-dependent output adds a declared suffix: `.gfx00` through
-`.gfx11` for the renderer/audio bits, `.gfx-nosdl` where the runtime
-cannot load libSDL2 at all and says so on stderr, or `.avail-<token>` for
-an HTTP child's optional tools. A suffix needs no variant when the output is the
-same on both: `[133]`'s files are `133.gfx10`, `133.gfx11` and `133.gfx-nosdl`.
+Graphics transcripts use `.gfx10` when a renderer opens and `.gfx11` when
+an audio device opens as well. A libSDL2 load failure reported on stderr
+uses `.gfx-nosdl`. If libSDL2 loads but the renderer fails (bits `00` or
+`01`), the diagnostic can vary by host. The section reports the reason and
+`--bless` refuses the transcript. Section `[133]` shares its graphics
+goldens across both builds. For an HTTP child's optional tools, `--bless`
+accepts `.avail-<token>` only after `.release` or `.server`.
 These select separate expectations; they do not
 normalize away PASS/SKIP lines. `golden_skip` records unavailable evidence
 without counting matching transcript streams as passing test coverage.
@@ -665,8 +667,9 @@ row added beside the transcript's own rows: a matching `.gfx-nosdl`
 transcript does not satisfy the switch. The release lane runs `[132]` and `[133]` under
 `tests/gfx_headless.sh`: the SDL dummy video driver, no display, and the
 address-space cap. The shards run them under ASan+LSan, and their summed leak
-tally of zero covers those renders. Other lanes keep their capability skips
-and NOTEs. Each section prints its renderer evidence on its own line, apart
+tally of zero covers those renders. Other lanes allow SDL to be absent.
+Section `[133]` still fails if SDL loads and renderer initialization fails.
+Each section prints its renderer evidence on its own line, apart
 from its argument and fallback checks.
 `tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.txt`
 row) hides libSDL2 behind empty files on `LD_LIBRARY_PATH` and requires each
@@ -674,7 +677,8 @@ section to go red with the switch, green with SDL restored, and unchanged
 without the switch. It also runs `[133]` with SDL loaded and its audio device
 refused (`SDL_AUDIO_DEVICE_NAME` names a device the dummy driver lacks), which
 no lane does, and fails unless its runs together compared every
-`tests/golden/133.*` file. That row needs a Linux host whose SDL2 opens a dummy
+`tests/golden/133.*` file. With an unavailable video driver, it checks that
+the failure includes SDL's diagnostic and offers no bless command. That row needs a Linux host whose SDL2 opens a dummy
 window, and stops with an instrument error anywhere else rather than passing.
 The PR self-test job has SDL2 from the dev image; the nightly self-test job,
 on a bare runner, installs `libsdl2-2.0-0` for it.

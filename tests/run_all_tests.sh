@@ -3598,9 +3598,13 @@ elif ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
         # contradictory; golden_gfx_key refuses the combined value. Bits 00 and
         # 01 without it have no golden files: gfx_open answers 0 only after a
         # stderr diagnostic (src/ext_gfx.c), and past a successful load that
-        # names a failing SDL on the host, not an expectation.
+        # names a failing SDL on the host, not an expectation. golden_gfx_key
+        # FAILs them quoting that diagnostic, and --bless refuses them.
         if grep -qxF 'gfx_open: cannot load libSDL2' "$GOLDEN_STEP_ERR"; then GA_BITS="nosdl${GA_BITS#00}"; fi
-        if [ "$GA_MODE" = plain ]; then GA_FIRST_BITS=$GA_BITS; golden_gfx_key "$GA_BITS"; fi
+        if [ "$GA_MODE" = plain ]; then
+            GA_FIRST_BITS=$GA_BITS
+            golden_gfx_key "$GA_BITS" "$(gfx_open_reason "$(<"$GOLDEN_STEP_ERR")")"
+        fi
         check "$GA_MODE gfx availability stable across modes" "$GA_BITS" "$GA_FIRST_BITS"
         golden_add "test_gfx_argtypes.eigs $GA_MODE"
         GA_ALL="$GA_ALL$GOLDEN_STEP_TEXT
