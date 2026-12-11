@@ -63,6 +63,13 @@ for addr in range of [0, 95]:
 
 assert_eq of [examined, 95, "#1646 render-decode examined every printable byte"]
 
+# Require the ink bounds and widget edge checks on the X11/TTF lane.
+load_file of "fixtures/text_ink/horizontal.eigs"
+_test_ink_boxes of null
+_test_horizontal_widgets of null
+load_file of "fixtures/text_ink/short_label.eigs"
+_test_short_label of null
+
 gfx_present of null
 gfx_close of null
 test_summary of null

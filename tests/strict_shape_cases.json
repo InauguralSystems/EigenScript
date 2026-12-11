@@ -1624,6 +1624,35 @@
       "\"a\"",
       "1"
     ],
+    "valid_assert": "(len of shape_result) == 4 and shape_result[0] < shape_result[2] and shape_result[1] < shape_result[3]",
+    "setup": "",
+    "observe": "print of shape_result",
+    "cleanup": "",
+    "unchanged": "# No observable mutable argument; entry-guard ordering is independently checked from source.",
+    "optional_args": [
+      [
+        "\"a\""
+      ]
+    ],
+    "requirements": [],
+    "scalar_forms": [
+      "\"a\""
+    ],
+    "source": {
+      "file": "src/ext_gfx.c",
+      "line": 1403,
+      "function": "builtin_gfx_text_ink"
+    },
+    "maximum": 2,
+    "execution": "UNRUN",
+    "name": "gfx_text_ink",
+    "claim": "The letter a has nonempty ink in the active font."
+  },
+  {
+    "args": [
+      "\"a\"",
+      "1"
+    ],
     "valid_assert": "shape_result > 0",
     "setup": "",
     "observe": "print of shape_result",

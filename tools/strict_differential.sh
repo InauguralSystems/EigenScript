@@ -951,6 +951,7 @@ guard|log1p|print of (log1p of "x")
 arithmetic|expm1|print of (expm1 of 1000)|expm1: non-finite arithmetic result
 arithmetic|log1p|print of (log1p of -1.5)|log1p: argument out of domain
 guard|gfx_blend_mode|print of (gfx_blend_mode of 42)
+guard|gfx_text_ink|print of (gfx_text_ink of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
@@ -1795,6 +1796,7 @@ if [ "$gfx_on" = 1 ]; then
 # name|shape-id|reason. A pair that raises is stale; a pair nothing probes is dead.
 ALLOW=$(cat <<'EOF'
 gfx_text_height|scalar|the scale slot is documented as `gfx_text_height of 2`, a bare number
+gfx_text_ink|string|`gfx_text_ink of "hello"` measures ink at the default scale
 gfx_text_width|string|`gfx_text_width of "hello"` is the documented one-argument form
 audio_pause|scalar|`audio_pause of 1` is the documented flag form
 audio_stop|scalar|`audio_stop of 1` is the documented channel form
@@ -1811,7 +1813,7 @@ audio_play_loop audio_saw audio_sine audio_square audio_stop
 audio_stream_open audio_stream_push audio_sweep audio_volume gfx_circle
 gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_line
 gfx_open gfx_point gfx_read gfx_rect gfx_rrect
-gfx_text gfx_text_height gfx_text_width gfx_title ppu_render_frame"
+gfx_text gfx_text_height gfx_text_ink gfx_text_width gfx_title ppu_render_frame"
 POP="$(tr '\n' ' ' < src/ext_gfx.c \
   | grep -oE '(ARG_GUARD|STRICT_REQUIRE)\([^;]*;' \
   | grep -oE '"(gfx|audio|ppu)_[a-z_]+", *"[^"]*"' \

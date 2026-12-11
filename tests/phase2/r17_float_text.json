@@ -4312,6 +4312,12 @@
       "anchor": "83c3fb3ddde2c692f238102841cc27473e0a51cd",
       "branch_sha256": "60b60ebd3643766a41b71804030735fa4e1596ce17de6dca5d4cfab722457b9d",
       "source_sha256": "0ac1f4a2bd4cc4fee37f146f027885001f2e5fd68d3894635670fe5c2601a9b1"
+    },
+    "tests/phase2/builtins/builtins/gfx_text_ink.branch": {
+      "ruling": "GFX2695",
+      "anchor": "9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4",
+      "branch_sha256": "140763524026c0c5ad87b4ded068ea1f3ae577d8bbea0fafd6b43e33c2a11e07",
+      "source_sha256": "1bf0fdff31aba082a07b4bf7256ba4db44c8d077d3289649c2a22715a78a8948"
     }
   },
   "sign_extend_amendment": {

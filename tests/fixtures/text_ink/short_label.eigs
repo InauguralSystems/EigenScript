@@ -1,0 +1,42 @@
+# lint: loaded-by ../../test_gfx_text.eigs
+import ui
+
+# The reference comes from the unclipped draw. Its last painted row decides
+# whether each test box should be pixel-identical to it or completely blank.
+define _test_short_label() as:
+    local text is "AF=01E0"
+    local sc is 2
+    local th is ui.text_height of sc
+    local width is (ui.text_width of [text, sc]) + 2
+    local black is [0, 0, 0]
+    local pixels is []
+    local bottom is 0
+    gfx_clear of black
+    gfx_text of [0, 0, text, 255, 255, 255, sc]
+    for y in range of th:
+        local row is []
+        for x in range of width:
+            local px is gfx_read of [x, y]
+            append of [row, px]
+            if px != black:
+                bottom is y + 1
+        append of [pixels, row]
+
+    local widget is ui.label of ["short-label", 0, 0, text]
+    widget.color is [255, 255, 255]
+    widget.auto_size is false
+    widget.scale is sc
+    widget.w is 250
+    local mismatches is 0
+    for h in [th - 4, th - 3, th - 2, th - 1, th, bottom - 1, bottom]:
+        widget.h is h
+        gfx_clear of black
+        ui.render of [widget, 0, 0]
+        for y in range of th:
+            for x in range of width:
+                local expected is black
+                if h >= bottom:
+                    expected is pixels[y][x]
+                if (gfx_read of [x, y]) != expected:
+                    mismatches += 1
+    assert_true of [bottom > 1 and mismatches == 0, f"#2677 a label with ink ending at row {bottom} matches the full-height draw or is entirely blank ({mismatches} pixel mismatches)"]

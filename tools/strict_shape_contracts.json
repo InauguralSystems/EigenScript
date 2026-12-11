@@ -1027,6 +1027,18 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_gfx_text_ink",
+    "file": "src/ext_gfx.c",
+    "category": "optional_or_scalar",
+    "minimum": 1,
+    "maximum": 2,
+    "reason": "String scalar or [text, optional scale].",
+    "public_names": [
+      "gfx_text_ink"
+    ],
+    "disposition": "guarded"
+  },
+  {
     "function": "builtin_gfx_text_width",
     "file": "src/ext_gfx.c",
     "category": "optional_or_scalar",

@@ -1,0 +1,89 @@
+# lint: loaded-by ../../test_gfx_text.eigs
+import ui
+
+# Compare the public metric with the pixels drawn by gfx_text. Scan past
+# both the origin and the advance so an offset error on any side is visible.
+define _read_ink_box(text, scale) as:
+    local x0 is 8
+    local y0 is 8
+    local white is [255, 255, 255]
+    gfx_clear of white
+    gfx_text of [x0, y0, text, 0, 0, 0, scale]
+    local width is (gfx_text_width of [text, scale]) + 4
+    local height is (gfx_text_height of scale) + 4
+    local box is [width, height, 0, 0]
+    for y in range of [-3, height]:
+        for x in range of [-3, width]:
+            if (gfx_read of [x0 + x, y0 + y]) != white:
+                box[0] is min of [box[0], x]
+                box[1] is min of [box[1], y]
+                box[2] is max of [box[2], x + 1]
+                box[3] is max of [box[3], y + 1]
+    if box[1] == height:
+        return [0, 0, 0, 0]
+    return box
+
+define _test_ink_boxes() as:
+    for b in range of [32, 127]:
+        local glyph is chr of b
+        assert_eq of [gfx_text_ink of [glyph, 1], _read_ink_box of [glyph, 1], f"ink of ASCII {b}"]
+    for text in ["", "   ", " AVj ", "é", "AF=01E0"]:
+        assert_eq of [gfx_text_ink of [text, 2], _read_ink_box of [text, 2], f"ink of '{text}' at scale 2"]
+
+# Check a whole string drawn at the widget's actual text origin against an
+# unclipped reference in the same colours. This catches a missing final
+# column just as it catches a replacement ellipsis or a missing line number.
+define _check_edge_widget(widget, text, scale, tx, ty, room, fg, bg) as:
+    gfx_clear of bg
+    ui.render of [widget, 0, 0]
+    gfx_text of [16, 150, text, fg[0], fg[1], fg[2], scale]
+    local ink is 0
+    local mismatch is 0
+    for y in range of (gfx_text_height of scale):
+        for x in range of room:
+            local ref is gfx_read of [16 + x, 150 + y]
+            if ref != bg:
+                ink += 1
+            if (gfx_read of [tx + x, ty + y]) != ref:
+                mismatch += 1
+    assert_true of [ink > 0 and mismatch == 0, f"{widget.type} draws all {ink} ink pixels of '{text}' ({mismatch} mismatches)"]
+
+define _test_horizontal_widgets() as:
+    local fg is ui.theme_color of ["text_color", null]
+    local dim is ui.theme_color of ["text_dim", null]
+    local scale is ui.theme_color of ["font_scale", null]
+    local bg is [0, 0, 0]
+    # Position the edge exactly at the independently observed ink boundary.
+    # With DejaVu this includes the reported 115px editable label.
+    local text is "Name of pattern"
+    local width is (_read_ink_box of [text, scale])[2]
+    local label is ui.editable_label of ["edit", 10, 10, text, null]
+    label.w is width
+    _check_edge_widget of [label, text, scale, 10, 10, width, fg, bg]
+    local num_w is (_read_ink_box of ["1", 1])[2]
+    local view is ui.code_view of ["code", 10, 10, 4 + num_w + 1, 40, "a"]
+    _check_edge_widget of [view, "1", 1, 14, 12, num_w, dim, [20, 20, 30]]
+
+    # The last hex ASCII cell has no ellipsis. Exactly enough ink room must
+    # draw the complete glyph; one pixel less must leave the cell blank.
+    local bytes is {"last": 0}
+    local reader is (i) => bytes.last
+    local hexw is ui.hex_view of ["hex", 10, 10, 400, 40, reader, 16]
+    local m is ui.hex_view_metrics of hexw
+    local origin is 10 + m.ascii_x + 15 * m.cw
+    local hex_bg is ui.theme_color of ["hex_bg", ui.theme_color of ["plot_bg", [22, 22, 32]]]
+    local hex_fg is ui.theme_color of ["hex_ascii", dim]
+    for glyph in ["+", "~", "i", "|"]:
+        bytes.last is ord of glyph
+        local right is (_read_ink_box of [glyph, 1])[2]
+        hexw.w is origin - 10 + right + 1
+        _check_edge_widget of [hexw, glyph, 1, origin, 12, right, hex_fg, hex_bg]
+        hexw.w -= 1
+        gfx_clear of hex_bg
+        ui.render of [hexw, 0, 0]
+        local stray is 0
+        for y in range of (gfx_text_height of 1):
+            for x in range of (right - 1):
+                if (gfx_read of [origin + x, 12 + y]) != hex_bg:
+                    stray += 1
+        assert_eq of [stray, 0, f"hex_view omits '{glyph}' when its ink would be cut"]

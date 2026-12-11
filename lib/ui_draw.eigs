@@ -27,6 +27,12 @@ try:
 catch _e:
     _has_text_metrics is 0
 
+_has_text_ink is false
+try:
+    _has_text_ink is (gfx_text_ink of ["m", 1]) != null
+catch _e:
+    _has_text_ink is false
+
 define text_width(text, scale) as:
     if _has_text_metrics == 1:
         return gfx_text_width of [text, scale]
@@ -137,21 +143,9 @@ define text_height(scale) as:
         return gfx_text_height of scale
     return 7 * scale
 
-# ---- Glyph ink at a clip edge (#1714) ----
-# The runtime reports text's advance, not its ink, and a clip cuts ink.
-# The 5x7 bitmap font draws a glyph as 5 * scale columns of ink in a
-# 6 * scale advance (builtin_gfx_text), so every advance ends in a blank
-# column scale pixels wide: the trail. The metrics are that font's when
-# every printable ASCII glyph is 6 * scale wide and a line is 7 * scale;
-# under any other font no reported metric bounds the ink more tightly than
-# the advance (a TTF glyph's right side bearing is not reported), so the
-# trail is 0. Text whose room ends at a clip edge counts the trail: ink
-# that ends before the edge is drawn whole, as it was when the clip alone
-# bounded it. The printable glyphs are scanned once per scale and font
-# signature (the probe string's width and the line height); a changed
-# signature rescans, the seam #1646 gave hex_view for metric providers
-# used by embedders and tests.
-
+# The widest advance sizes hex_view's cells. The font signature also
+# identifies the bitmap metrics used by older metric providers and by
+# text centring for trailing whitespace (#1646, #1714).
 _text_glyph_probe is " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 _text_glyph_scans is {}
 
@@ -183,32 +177,64 @@ define _text_glyphs(scale) as:
 define _text_ink_trail(scale) as:
     return (_text_glyphs of scale).trail
 
-# The room text drawn from x has when it must keep its ink left of edge,
-# the first column a clip hides, and within own, its slot's room (null
-# when the edge is its only limit). The slot's room is a layout inset and
-# is compared with the advance, as before; the edge's room counts the
-# trail, which is measured only when the text does not fit without it.
+# Half-open bounds relative to the draw origin. Older or headless hosts
+# without an ink provider keep their previous conservative measurements.
+define _text_ink(text, scale) as:
+    if _has_text_ink:
+        return gfx_text_ink of [text, scale]
+    if text == "":
+        return [0, 0, 0, 0]
+    return [0, 0, (text_width of [text, scale]) - (_text_ink_trail of scale), (text_height of scale)]
+
+# The ordinary width budget keeps the entire text surface inside the
+# clip. If only transparent pixels cross its edge, admit the whole text.
+# A slot inset still constrains layout by advance.
 define _text_edge_room(x, own, edge, text, scale) as:
     local room is edge - x
     if own != null and own <= room:
         return own
-    if (_text_fit_width of [text, scale]) > room:
-        room is room + (_text_ink_trail of scale)
-        if own != null and own < room:
-            room is own
+    if room <= 0:
+        return room
+    local width is _text_fit_width of [text, scale]
+    if width <= room:
+        return room
+    if own == null or width <= own:
+        local whole is _text_fit_draw of [text, width, scale]
+        if (_text_ink of [whole, scale])[2] <= room:
+            return width
+    # A shortened string ends with the marker. Try its right side bearing
+    # and check the actual shaped result before granting that extra room.
+    local marker_trail is (text_width of ["...", scale]) - (_text_ink of ["...", scale])[2]
+    local marked_room is min of [width - 1, room + marker_trail]
+    if own != null:
+        marked_room is min of [own, marked_room]
+    if marked_room > room:
+        local shown is _text_clipped_display of [text, marked_room, scale]
+        if shown != null and (_text_ink of [shown, scale])[2] <= room:
+            return marked_room
     return room
 
-# The width text may take centred on a span cw wide, drawn from the span's
-# x plus floor((cw - width) / 2): its advance starts no more than left
-# pixels before the span, and its ink ends no more than right pixels after
-# it, the room to the clip on each side. The floor puts an odd overflow's
-# extra pixel on the left, so the right allows one pixel more, plus the
-# trail on each half; the trail is measured only when the right side is
-# the nearer limit and the text does not fit without it.
+# Centred text uses the same floor-rounded origin for fitting and drawing.
+# An inset on either side of its ink may rescue a whole string.
 define _text_centred_room(cw, left, right, text, scale) as:
     local room is cw + (min of [2 * left, 2 * right + 1])
-    if 2 * left > 2 * right + 1 and (_text_fit_width of [text, scale]) > room:
-        room is cw + (min of [2 * left, 2 * right + 1 + 2 * (_text_ink_trail of scale)])
+    local width is _text_fit_width of [text, scale]
+    if width <= room:
+        return room
+    local whole is _text_fit_draw of [text, width, scale]
+    local ink is _text_ink of [whole, scale]
+    local x is floor of ((cw - (_text_centre_width of [text, width, scale])) / 2)
+    if x + ink[0] >= 0 - left and x + ink[2] <= cw + right:
+        return width
+    local marker_trail is (text_width of ["...", scale]) - (_text_ink of ["...", scale])[2]
+    local marked_room is min of [width - 1, cw + (min of [2 * left, 2 * (right + marker_trail) + 1])]
+    if marked_room > room:
+        local shown is _text_clipped_display of [text, marked_room, scale]
+        if shown != null:
+            ink is _text_ink of [shown, scale]
+            x is floor of ((cw - (_text_centre_width of [shown, marked_room, scale])) / 2)
+            if x + ink[0] >= 0 - left and x + ink[2] <= cw + right:
+                return marked_room
     return room
 
 # ---- Clip stack (#823) ----

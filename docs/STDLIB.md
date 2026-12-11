@@ -868,12 +868,10 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   ends in `...` when non-whitespace text remains and the ellipsis fits.
   A box too narrow for `...` where a line needs it draws none of the
   text, rather than the words around the part it cannot show.
-  A box shorter than its line height draws what a one-line box draws,
-  and the box's clip cuts that line vertically (#2677 tracks hiding text
-  only where the clip would cut ink). Dock title bars now grow with the
-  theme label scale, so a short region can leave a panel body shorter
-  than its label's line height where the old scale-1 bars did not; the
-  label is cut the same way.
+  A box shorter than the line height can still show a whole line. The label
+  measures the ink of the text it would draw, including any ellipsis, and
+  draws the line only when all of its ink fits vertically. This also applies
+  to a label in a short dock panel body.
   Trailing whitespace does not count toward fit, so it never cuts a
   value. Whitespace here is Unicode White_Space (25 code points: U+0009
   to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
@@ -913,15 +911,11 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   are not drawn, and so does text in a table column, a status-bar section or
   a `hex_view` column that runs past it (a table's sort mark and a
   `hex_view` ASCII cell, one glyph each, are drawn only where they fit).
-  Where the room ends at the widget's edge, the fit test allows the
-  advance one blank column past the edge under the bitmap font, whose
-  every glyph's advance ends in one (`scale` px wide). No other blank
-  column counts, a glyph's own included, and under any other font the
-  runtime reports no ink bound tighter than the advance, so none does.
-  Text whose advance crosses the edge by more ends in `...` even when its
-  ink would have fitted (#2695): under the bitmap font a 92px `section` titled
-  `Settings Panel` shows `Settings...`, although its last ink column is the
-  widget's last.
+  Text can have blank pixels at the end of its advance. At a widget's clip
+  edge, a line whose advance crosses the edge can still be drawn whole if
+  its visible ink fits. The check uses the active bitmap or TrueType font.
+  A widget's own padding and the width reserved for adjacent content still
+  limit the space available to the text.
   Centred text (a button label, a gauge, a bar's value and
   label) centres the string it draws, less the trailing spaces that draw
   no ink (under a TTF font, the no-break and other Unicode spaces too),
@@ -2028,7 +2022,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `badge(id, x, y, text, color)` | Creates a colored badge padded around measured text. |
 | `progress_bar(id, x, y, w, value)` | Creates a 12-pixel-high bar with fill width equal to the floored fraction times width. |
 | `_label_measure(widget)` | Internal measurement hook updates width and height from current text and scale. |
-| `_render_label(widget, ax, ay)` | Internal renderer emits fitting text at the absolute origin with widget color and scale; text wider than the box wraps at spaces into the lines its height holds, the last ending in an ellipsis when non-whitespace text remains and the ellipsis fits, and none of it is drawn when a line needs the ellipsis and the box is too narrow for it; a box shorter than its line height draws what a one-line box draws, cut vertically by its clip (#2677); fit ignores trailing Unicode White_Space, and a fitting line is drawn through `_text_fit_draw` (unchanged, but for a trailing run with non-space whitespace that would cross the box) (#1683). |
+| `_render_label(widget, ax, ay)` | Internal renderer. Draws at the absolute origin with the widget's color and scale. Text wider than the box wraps at spaces. If text remains after the last line, the label draws that line with an ellipsis when it fits and omits the text when the ellipsis cannot fit. A box shorter than one line draws it only if its ink fits vertically. Fit ignores trailing Unicode White_Space. `_text_fit_draw` removes a trailing run with non-space whitespace when it would cross the box (#1683). |
 | `_render_separator(widget, ax, ay)` | Internal renderer emits the widget's line bounds and color. |
 | `_render_section(widget, ax, ay)` | Internal renderer places a caption between decorative horizontal lines; a caption whose ink runs past the widget's edge (`_text_edge_room`) ends in an ellipsis, and the second line starts after the caption drawn (#1714). |
 | `_render_color_dot(widget, ax, ay)` | Internal renderer centers a circle using half the widget dimensions. |
@@ -2257,7 +2251,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `hex_view_addr_at(hv, mx, my)` | Maps screen coordinates to byte address or -1 for a miss. |
 | `_hex_style_color(st)` | Internal: Resolves a theme-key color or preserves literal RGB. |
 | `_hex_contrast_text(fill)` | Internal: Returns black or white, whichever contrasts more with the RGB fill. |
-| `_render_hex_view(widget, ax, ay)` | Internal: Renders visible data rows/cells with measured geometry, palette and containment; an address or hex byte whose advance, less `ink_trail`, runs past the clip's right edge ends in an ellipsis or is not drawn, and an ASCII cell is drawn only when its glyph's advance, less `ink_trail`, ends before that edge (#1714). |
+| `_render_hex_view(widget, ax, ay)` | Internal renderer for visible data rows and cells. At the clip edge, addresses and hex bytes may end in an ellipsis. An ASCII cell draws its whole glyph if its ink fits. |
 | `_mousemove_hex_view(hit, root, mx, my)` | Internal: Updates data-specific hover position from absolute pointer and scroll offsets. |
 | `_mousedown_hex_view(hit, root, mx, my, ev)` | Internal: Selects or toggles a valid data target and reports its configured callback. |
 | `_clear_hover_hex_view(widget)` | Internal: Resets all data-specific hover sentinels. |
@@ -2302,7 +2296,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `waveform_view(id, x, y, w, h)` | Creates an unselected waveform view with identity sample transform. |
 | `code_view(id, x, y, w, h, text)` | Creates a scrolling code view with optional styled spans. |
 | `_render_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
-| `_render_bar_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; a value or label has its bar's width plus twice the nearer side's room to the edge, counting the ink trail on the right (`_text_centred_room`), and wider ends in an ellipsis, centred on the bar (#1714). |
+| `_render_bar_chart(widget, ax, ay)` | Internal renderer for bars, values and labels. It centres text on the bar and uses `_text_centred_room` to decide when the clip requires an ellipsis. |
 | `_render_gauge(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; the value and label wider than the widget end in an ellipsis, or are not drawn, centred (#1714). |
 | `_render_meter(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_canvas(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
@@ -2377,9 +2371,10 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing whitespace and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then after whole characters: only prefixes ending on a UTF-8 character boundary are measured and kept, never one inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |
 | `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing whitespace fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when non-whitespace text remains; a too-wide word gets its own ellipsized line; when a line needs the ellipsis and `w` is narrower than `...`, it returns no lines, so no part of the text is drawn as the whole (#1683). |
 | `_text_glyphs(scale)` | Internal: scan the printable ASCII glyphs at a scale once per font signature (the probe string's width plus the line height) and return the signature, the widest advance `cw`, the ink `trail` and the line height `line_h`; the trail is `scale` when every glyph is `6 * scale` wide and a line `7 * scale` tall (the bitmap font, whose advance ends in a blank column), else 0 (#1714). |
-| `_text_ink_trail(scale)` | Internal: the blank pixels that end each glyph's advance at a scale: `scale` under the bitmap font's metrics, 0 under any other font, where no reported metric bounds the ink more tightly than the advance (#1714). |
-| `_text_edge_room(x, own, edge, text, scale)` | Internal: the room for text drawn from `x` whose ink must end left of `edge`, a clip edge, and within `own`, its slot's room (null for none): `own` when that is the nearer limit, else `edge - x` plus `_text_ink_trail` when the text does not fit without it, capped at `own`; so text whose ink ends at the edge is drawn whole (#1714). |
-| `_text_centred_room(cw, left, right, text, scale)` | Internal: the width text centred on a `cw`-wide span may take when the clip is `left` and `right` pixels beyond the span: `cw + min(2 * left, 2 * right + 1)`, since the centring's floor puts an odd overflow's extra pixel on the left, with twice `_text_ink_trail` added to the right side's term when it is the nearer limit and the text does not fit without it (#1714). |
+| `_text_ink(text, scale)` | Internal. Returns `gfx_text_ink` bounds, or uses the host's width and line-height metrics to estimate the bounds when the builtin is unavailable. |
+| `_text_ink_trail(scale)` | Internal. Returns the bitmap font's one-column gap in pixels when the font has bitmap metrics, or zero otherwise. |
+| `_text_edge_room(x, own, edge, text, scale)` | Internal. Returns the room for text drawn at `x`, using its ink to test the clip edge and its advance to respect the slot width `own` when supplied. |
+| `_text_centred_room(cw, left, right, text, scale)` | Internal. Computes the room for text centred on a span of width `cw`, allowing the full string when its ink fits between the left and right clip edges at its drawing position. |
 | `_find_scrollable_at(widget, ox, oy, mx, my)` | Internal: find the deepest visible registered scroll target containing the pointer. |
 | `_find_visible_dialog(widget)` | Internal: recursively locate the first visible dialog in a widget tree. |
 | `_focus_next(root, reverse)` | Internal: rebuild the visible focus order and move forward or backward with wraparound. |

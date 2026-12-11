@@ -122,10 +122,8 @@ define _render_table(widget, ax, ay) as:
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius_sm, _theme.panel_bg, _theme.panel_border]
     # The table has no horizontal scroll, and its columns are not fitted to
     # widget.w. Text in a column that runs past the widget's edge has only
-    # the room left before the right border (x < tedge), where the bitmap
-    # font's blank last column counts (_text_edge_room): its ink ends
-    # before the border, or it ends in an ellipsis or is not drawn, rather
-    # than being cut there (#1714).
+    # the room left before the right border (x < tedge). The text may
+    # extend its advance across that edge when all of its ink fits.
     local tedge is ax + widget.w - 1
     # Column headers
     hx is ax
@@ -603,10 +601,8 @@ define hex_view(id, x, y, w, h, reader, size) as:
 define hex_set_cursor(hv, addr) as:
     hv.cursor is addr
 
-# The printable glyph scan (cw, the line height and the bitmap font's
-# trail) is ui_draw's _text_glyphs, shared with every widget that fits text
-# at a clip edge (#1714). The hex digits and the zero are measured here,
-# again only when that scan's font signature changes.
+# _text_glyphs provides the widest printable advance and line height.
+# Measure hex digits and zero when that scan's font signature changes.
 _hex_glyph_metrics is {"scale": null, "signature": null, "hex_cw": 0, "zero_cw": 0}
 
 # Geometry shared by render, hit-testing and the tests: cell/gutter metrics
@@ -703,12 +699,8 @@ define _render_hex_view(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, bg[0], bg[1], bg[2]]
     ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
     local m is hex_view_metrics of widget
-    # bytes_per_row is not fitted to widget.w. The text of a column that
-    # runs past the clip's right edge (x < hedge) has only the room left
-    # before it, plus the bitmap font's blank last column (m.ink_trail), as
-    # _text_edge_room gives: an address or hex byte whose ink ends before
-    # the edge is drawn whole, and one whose ink would cross it ends in an
-    # ellipsis or is not drawn, rather than being cut there (#1714).
+    # bytes_per_row can place a column across the clip. A whole address
+    # or byte is visible there if its ink fits before the right border.
     local hedge is ax + widget.w - 1
     local bpr is m.bpr
     local half is floor of (bpr / 2)
@@ -728,7 +720,8 @@ define _render_hex_view(widget, ax, ay) as:
         # never leave its rect even in a renderer without clipping.
         if ry < ay + 1 or ry + m.row_h > ay + widget.h - 1:
             continue
-        _draw_text_clipped of [ax + 4, ry, min of [m.gutter - 6, hedge - ax - 4 + m.ink_trail], (hex of [widget.base + addr0, widget.addr_nibbles]), acol, 1]
+        local address is hex of [widget.base + addr0, widget.addr_nibbles]
+        _draw_text_clipped of [ax + 4, ry, (_text_edge_room of [ax + 4, m.gutter - 6, hedge, address, 1]), address, acol, 1]
         for ci in range of bpr:
             local addr is addr0 + ci
             if addr < widget.size:
@@ -758,12 +751,13 @@ define _render_hex_view(widget, ax, ay) as:
                     local cellcol is acol
                     if text_fill != null:
                         cellcol is _hex_contrast_text of text_fill
-                    _draw_text_clipped of [cx, ry, min of [m.cell_w, hedge - cx + m.ink_trail], "..", cellcol, 1]
+                    _draw_text_clipped of [cx, ry, (_text_edge_room of [cx, m.cell_w, hedge, "..", 1]), "..", cellcol, 1]
                 else:
                     local cellcol is tcol
                     if text_fill != null:
                         cellcol is _hex_contrast_text of text_fill
-                    _draw_text_clipped of [cx, ry, min of [m.cell_w, hedge - cx + m.ink_trail], (hex of [b, 2]), cellcol, 1]
+                    local digits is hex of [b, 2]
+                    _draw_text_clipped of [cx, ry, (_text_edge_room of [cx, m.cell_w, hedge, digits, 1]), digits, cellcol, 1]
                     local ch is "."
                     if b >= 32 and b <= 126:
                         ch is chr of b
@@ -773,13 +767,12 @@ define _render_hex_view(widget, ax, ay) as:
                     # A cell promises exactly one character, so gfx_text
                     # draws it directly: the multi-character clipper must
                     # not discard the glyph (#1646). It is drawn only where
-                    # its ink ends before the clip's right edge (#1714): the
-                    # glyph's own advance, less the bitmap font's blank last
-                    # column (m.ink_trail). cw is the widest advance, so a
-                    # cell it fits is drawn without measuring its glyph.
-                    local ascii_fits is axx + m.cw - m.ink_trail <= hedge
+                    # its ink ends before the clip's right edge (#2695).
+                    # cw bounds every glyph surface, so only an edge cell
+                    # needs its individual ink measured.
+                    local ascii_fits is axx + m.cw <= hedge
                     if (not ascii_fits) and axx < hedge:
-                        ascii_fits is axx + (text_width of [ch, 1]) - m.ink_trail <= hedge
+                        ascii_fits is axx + (_text_ink of [ch, 1])[2] <= hedge
                     if ascii_fits:
                         gfx_text of [axx, ry, ch, cellcol[0], cellcol[1], cellcol[2], 1]
     ui_clip_pop of null

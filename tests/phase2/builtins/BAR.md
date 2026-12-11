@@ -1253,3 +1253,12 @@ v0.46.0 anchor; both print four caught `undefined_name` values and `rc=0`.
 After the addition the table checker reports `examined=312 section6=312
 inventory=312 rowmeta=312 cases=313`, round c 76 rows, 218 guarded and zero
 vacuous.
+
+## GFX2695: measuring text ink
+
+The fractional-scale probe uses the bitmap path on every graphics build.
+The five-by-seven exclamation mark occupies column 2 and rows 0 through 6.
+At scale 1.5 its exclusive bounds round to [3, 0, 5, 11]. A space has
+empty bounds and an extent beyond int64 raises. The probe compares all
+four coordinates and reports the numeric subtype. Both the base and
+v0.46.0 report undefined_name for all three calls.

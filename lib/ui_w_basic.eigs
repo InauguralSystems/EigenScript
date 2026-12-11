@@ -114,16 +114,19 @@ define _render_label(widget, ax, ay) as:
     local c is widget.color
     local sc is widget.scale
     local th is text_height of sc
-    if (_text_fit_width of [widget.text, sc]) <= widget.w:
-        gfx_text of [ax, ay, (_text_fit_draw of [widget.text, widget.w, sc]), c[0], c[1], c[2], sc]
-        return null
     local lh is th + 4
-    local nl is 1
-    if widget.h > th:
-        nl is 1 + (floor of ((widget.h - th) / lh))
-    local lines is _text_wrap of [widget.text, widget.w, sc, nl]
+    local lines is [widget.text]
+    if (_text_fit_width of [widget.text, sc]) > widget.w:
+        local nl is 1
+        if widget.h > th:
+            nl is 1 + (floor of ((widget.h - th) / lh))
+        lines is _text_wrap of [widget.text, widget.w, sc, nl]
     for i in range of (len of lines):
-        gfx_text of [ax, ay + i * lh, (_text_fit_draw of [lines[i], widget.w, sc]), c[0], c[1], c[2], sc]
+        local shown is _text_fit_draw of [lines[i], widget.w, sc]
+        # A box shorter than one line can still contain all the ink. Test
+        # the actual displayed line, including an ellipsis after wrapping.
+        if widget.h >= th or (_text_ink of [shown, sc])[3] <= (round of (ay + widget.h)) - (round of ay):
+            gfx_text of [ax, ay + i * lh, shown, c[0], c[1], c[2], sc]
 
 define _render_separator(widget, ax, ay) as:
     gfx_rect of [ax, ay, widget.w, widget.h, widget.color[0], widget.color[1], widget.color[2]]

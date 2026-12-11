@@ -1305,6 +1305,7 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
 | `gfx_text_width` | `gfx_text_width of [text, scale?]` or `of "text"` | Integer pixel width under the active text renderer: TTF metrics when active, `len * 6 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. Works before `gfx_open`. |
 | `gfx_text_height` | `gfx_text_height of scale?` | Integer pixel line height under the active text renderer: TTF font height when active, `7 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. |
+| `gfx_text_ink` | `gfx_text_ink of [text, scale?]` or `of "text"` | Bounding box of the text's painted pixels as `[left, top, right, bottom]`, relative to the `gfx_text` drawing origin. The right and bottom edges are exclusive. The scale defaults to 1 and smaller values use 1. Bounds exceeding the int64 range raise `value`. Empty text and text with no ink return `[0, 0, 0, 0]`. |
 | `gfx_present` | `gfx_present of null` | Flip backbuffer to screen |
 | `gfx_poll` | `gfx_poll of null` | Return next event as dict (`quit`, `keydown`, `keyup`, `mousemove`, `mousedown`, `mouseup`, `wheel`, `resize`), or null. Key, mouse, and wheel events carry `shift`/`ctrl`/`alt` (bools); event coordinates, dimensions, scancodes and button codes are ints. Wheel `x`/`y` are scroll deltas |
 | `gfx_ticks` | `gfx_ticks of null` | Milliseconds since `SDL_Init`, as an int; int `0` before SDL is loaded |
@@ -1345,9 +1346,14 @@ fonts is probed (DejaVu Sans, Liberation Sans, Noto Sans under
 `/usr/share/fonts/truetype/`). Without SDL2_ttf or a font, `gfx_text`
 renders through the built-in 5x7 bitmap font exactly as before — the
 fallback is load-bearing (CI containers may have neither). Layout code
-should measure through `gfx_text_width`/`gfx_text_height` (as `lib/ui.eigs`
-does) rather than assuming the `6 * scale` monospace advance. Text
-rendering is output-only: no trace-tape records in either mode.
+uses `gfx_text_width` for the advance and `gfx_text_height` for line spacing.
+Use `gfx_text_ink` to decide whether a clip would cut the painted text.
+For example, a line's ink fits above a lower clip edge at `y + h` when
+the line is drawn at `y` and its reported `bottom` is at most `h`.
+The ink measurement uses the same scale as drawing at an integer origin,
+including the bitmap rendering path for fractional scales. Like the other
+font metrics, it raises `io` during replay because font selection reads host files.
+Text rendering writes no trace-tape records in either mode.
 
 ## EigenStore
 

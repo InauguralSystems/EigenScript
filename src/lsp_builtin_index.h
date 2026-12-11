@@ -127,6 +127,7 @@ static const char *builtin_docs[][2] = {
     {"gfx_rrect", "gfx_rrect of [x, y, w, h, radius, r, g, b] or [..., a]"},
     {"gfx_text", "gfx_text of [x, y, text, r, g, b] or [x, y, text, r, g, b, scale]"},
     {"gfx_text_height", "gfx_text_height of scale? (number, [scale], or null → 1) — pixel line"},
+    {"gfx_text_ink", "gfx_text_ink of [text, scale?] (or of \"text\") — pixel ink bounds"},
     {"gfx_text_width", "gfx_text_width of [text, scale?] (or of \"text\") — pixel width of `text`"},
     {"gfx_ticks", "gfx_ticks of null — milliseconds since SDL_Init"},
     {"gfx_title", "gfx_title of \"new title\""},
