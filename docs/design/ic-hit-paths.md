@@ -32,7 +32,7 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-13 | src/vm.c: loop_iter_store — `env->values[c->slot] = slot_from_int(n);` | loop | interpreter/helper | shared-env early locked return; bump is defense in depth | same shared-env early locked return | `IC-13` | `tools/ic_hitcount_check.sh` (all_paths both tiers) | none |
 | IC-30 | src/vm_internal.h: dict_cache_probe — `ce[0].dict == dict && ce[0].hash == h` | dot | helper primitive | per-thread cache | same | `IC-30` | `tools/ic_hitcount_check.sh` (`EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs` (both ways)) | IC-14 IC-16 — nested cached helper hit |
 | IC-14 | src/vm_internal.h: vm_dict_slot_cached — `return dict_value_slot(dict, ce->index);` | dot | helper | TLS cache; container publication policy | same | `IC-14` | `tools/ic_hitcount_check.sh` (test_jit_paths dict reads) | IC-30 — nested cached helper hit |
-| IC-15 | src/vm_internal.h: dict_set_cached — `dict_value_set_slot_owned(dict, ce->index, ...)` | dot | helper | TLS cache; container publication policy | same | `IC-15` | `tools/ic_hitcount_check.sh` (test_jit_paths heap field write) | IC-30 — nested cached helper hit |
+| IC-15 | src/vm_internal.h: dict_set_cached — `dict_value_set_owned(dict, ce->index, val)` | dot | helper | TLS cache; container publication policy | same | `IC-15` | `tools/ic_hitcount_check.sh` (test_jit_paths heap field write) | IC-30 — nested cached helper hit |
 | IC-16 | src/vm_internal.h: dict_set_cached_immediate — `dict_value_rewrite_f64(dict, ce->index, num);` | dot | helper | TLS cache; container publication policy | same | `IC-16` | `tools/ic_hitcount_check.sh` (all_paths numeric dot write) | IC-30 — nested cached helper hit |
 | IC-17 | src/vm_jit.c: jit_helper_local_dot_get — `vm_local_property_get_owned` | dot | helper | JIT entry excluded after MT; TLS cache | same | `IC-17` | `tools/ic_hitcount_check.sh` (all_paths/native local dot) | IC-14 IC-30 — nested cached helper hit |
 | IC-18 | src/vm_jit.c: jit_helper_local_idx_dot_get — `vm_dict_slot_cached(dict, key, h)` | dot | helper | JIT entry excluded after MT; TLS cache | same | `IC-18` | `tools/ic_hitcount_check.sh` (all_paths/native fused dot) | IC-14 IC-30 — nested cached helper hit |
@@ -136,7 +136,8 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_internal.h:        return dict_value_slot(dict, ce->index); | IC-14,IC-17,IC-18,IC-19,IC-22,IC-24,IC-26,IC-30
     src/vm_internal.h:    if (ce && ce->index < dict->data.dict.used && | IC-15,IC-20
     src/vm_internal.h:        dict_cached_key_is(dict, ce->index, key)) { | IC-15,IC-20
-    src/vm_internal.h:        dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val)); | IC-15,IC-20
+    src/vm_internal.h:        EigsSlot old = dict_value_slot(dict, ce->index); | IC-15,IC-20
+    src/vm_internal.h:        dict_value_set_owned(dict, ce->index, val); | IC-15,IC-20
     src/vm_internal.h:    if (ce && ce->index < dict->data.dict.used && | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm_internal.h:        dict_cached_key_is(dict, ce->index, key)) { | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm_internal.h:        int result = dict_value_rewrite_f64(dict, ce->index, num); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
