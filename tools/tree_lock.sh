@@ -19,7 +19,20 @@ if [ "${1:-}" = hold ]; then
         flock 9 || { : >"$3.fail"; exit 1; }
     fi
     : >"$3"
-    while kill -0 "$4" 2>/dev/null; do sleep 0.05; done
+    # kill -0 also succeeds after exit until the owner's parent reaps it.
+    while kill -0 "$4" 2>/dev/null; do
+        if [ -r "/proc/$4/status" ]; then
+            # On Linux avoid spawning ps for every poll of every build.
+            while read -r field state rest; do
+                [ "$field" = State: ] || continue
+                [ "$state" = Z ] && exit 0
+                break
+            done < "/proc/$4/status"
+        else
+            case $(ps -o stat= -p "$4" 2>/dev/null) in *Z*) break ;; esac
+        fi
+        sleep 0.05
+    done
     exit 0
 fi
 try=

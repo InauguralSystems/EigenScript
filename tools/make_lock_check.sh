@@ -241,5 +241,28 @@ kill "$probe_owner" 2>/dev/null; wait "$probe_owner" 2>/dev/null
 [ "$try_rc" -eq 0 ] || fail "--try answered $try_rc after suite exit (want free=0)"
 rm -rf "$SUITE_TREE"
 echo "  PASS: suite lock was busy across section seams and free after exit"
-echo "PLAN: 9"
+# 10. Bash may reap a background process before wait. Keep the owner unreaped
+# with waitid(WNOWAIT) until the second contender has checked the lock (#2846).
+mkdir "$WORK/zombie" || fail "could not create the zombie-owner fixture"
+python3 - "$ROOT/tools/tree_lock.sh" "$WORK/zombie" <<'PY' || fail "zombie-owner lock lifetime"
+import os
+import subprocess
+import sys
+
+lock = ["sh", sys.argv[1]]
+tree = sys.argv[2]
+probe = lock + ["--try", tree, str(os.getpid())]
+with subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as owner:
+    subprocess.run(lock + [tree, str(owner.pid)], check=True, timeout=5)
+    live = subprocess.run(probe, timeout=5).returncode
+    if live != 75:
+        sys.exit(f"live owner: contender returned {live}, expected busy (75)")
+    owner.stdin.close()
+    os.waitid(os.P_PID, owner.pid, os.WEXITED | os.WNOWAIT)
+    exited = subprocess.run(probe, timeout=5).returncode
+    if exited != 0:
+        sys.exit(f"unreaped owner: contender returned {exited}, expected success (0)")
+PY
+echo "  PASS: a live owner holds the lock and its unreaped exit releases it"
+echo "PLAN: 10"
 echo "make-lock selftest: all declared checks passed"
