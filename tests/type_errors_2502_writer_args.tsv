@@ -22,6 +22,7 @@ buf_set	arg3:number->string
 buf_set_bits	arg3:number->string
 buf_to_pcm16le	arg3:number->string
 char_at	arg2:number->string
+chr	arg2:string->number
 classify	NO_WRONG_TYPE
 coalesce	NO_WRONG_TYPE
 concat	NO_WRONG_TYPE
