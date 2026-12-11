@@ -20,6 +20,7 @@
 #               directory changes, and it is deleted on exit.
 #   [132]/[133] the runner's own blocks, cut out of tests/run_all_tests.sh and
 #               run with the runner's own helpers against the real binary.
+#               A required-renderer run also invokes the real suite entry point.
 #               [133] is a golden transcript (#1298): its block runs with
 #               tests/golden_lib.sh and compares with the checked-in goldens.
 #   [137]       the runner's own block; its child is tests/test_asan_gfx.sh's
@@ -229,6 +230,21 @@ red_ok() {
         && grep -E '^  FAIL: ' <<< "$OUT" | grep -F 'EIGS_REQUIRE_GFX_RENDERER=1' | grep -qF 'cannot load libSDL2'
 }
 
+# Exercise the owner lane from its entry point, including the runner preamble.
+# The section planner also selects [137]; use the linux / clang lane's normal
+# deferral of that duplicate ASan corpus to linux / gcc.
+OUT=$(env -u EIGS_SUITE_SHARD -u EIGS_SUITE_CHANGED -u EIGS_PLAN_ACTIVE -u EIGS_PLAN_TESTS_DIR \
+      EIGS_SUITE_SECTIONS='132 133' EIGS_REQUIRE_GFX_RENDERER=1 EIGS_GFX137_DEFER=linux-clang \
+      LD_LIBRARY_PATH="$HIDE" "$BASH_BIN" "$RUNNER" 2>&1)
+runner_rc=$?
+if [ "$runner_rc" -eq 1 ] \
+   && has '^  FAIL: \[132\] .*EIGS_REQUIRE_GFX_RENDERER=1.*cannot load libSDL2' \
+   && has '^  FAIL: \[133\] .*EIGS_REQUIRE_GFX_RENDERER=1.*cannot load libSDL2'; then
+    ok "real runner: [132] and [133] fail when the lane requires the hidden renderer"
+else
+    bad "real runner: want exit 1 and a required-renderer failure in both [132] and [133], got exit $runner_rc" "$OUT"
+fi
+
 # [132]
 run_block 132 1 1
 if red_ok; then ok "[132] required, SDL hidden: FAIL names the switch and 'cannot load libSDL2'"
@@ -334,7 +350,7 @@ case "$res" in
     *) bad "ci.yml plant: the asan shards' switch removed is NOT caught" "$res" ;;
 esac
 
-[ "$n" -eq 14 ] || { echo "renderer-required selftest: ran $n cases, want 14"; exit 1; }
+[ "$n" -eq 15 ] || { echo "renderer-required selftest: ran $n cases, want 15"; exit 1; }
 echo "PLAN: $n"
 echo "renderer-required selftest: $((n - fail)) of $n passed"
 [ "$fail" -eq 0 ]
