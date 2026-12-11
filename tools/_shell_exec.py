@@ -37,11 +37,13 @@ names the wrapper -- need not.  `...-ambN` carries no claim at all -- is
 `$((a); b)` arithmetic? does `"${x:-'$(a)'}"` run a? -- bash's log decides
 and the tokenizer must agree.
 
-Wrappers.  `command` is the builtin.  `env`, `sudo`, `nohup` and `exec` are
-shell FUNCTIONS the harness defines, which skip their options the way the
-readers assume and run their operand: a model of the readers' contract, not
-the real programs.  Wrappers one reader knows and another does not
-(`timeout`, `xvfb-run`, `nice`) are not generated.
+In the random programs, `command` is the builtin. The harness defines `env`,
+`sudo`, `nohup` and `exec` as shell functions that skip their options the way
+the readers assume and run their operand: a model of the readers' contract, not
+the real programs. A separate fixed corpus invokes installed wrappers and
+bash builtins with option operands, including timeout's signal and duration.
+A stub executable prints its name only when reached. All three readers must
+report it. The summary names missing wrappers and unavailable host facilities.
 
 INSTRUMENT findings are about the generator, not the tokenizer: a program
 `bash -n` rejects, a name the generator meant to run that did not, a `dat`/
@@ -55,11 +57,11 @@ run.  Nothing is known about a mutant beforehand, so only what needs no
 label is judged: a name bash RAN must be a command word, and every reader
 must report it; the tokenizer must not stop on a program bash accepts.
 
-What is executed: only programs this file generates or edits -- builtins,
+What is executed by the random generator and mutator: builtins,
 reserved words and names that do not exist -- in an empty temporary
 directory, with PATH pointing at an empty directory, no environment, stdin
 /dev/null, and a time limit.  Nothing read from a file or the network is
-ever run.
+ever run. The fixed wrapper inputs run separately from the mutator.
 
 BLIND SPOTS: what the vocabulary does not hold (aliases, `eval`, traps,
 `select`, extglob, a command named by an expansion's VALUE -- `$cmd x` with
@@ -1198,7 +1200,7 @@ def judge(prog, ran, mod=ST, role=True, derived=None, edges=None, flags=None):
         except Exception as e:                # noqa: BLE001 -- a mutant may crash; that is a finding
             return F + [f"{name}: O7 role: the tokenizer raised {type(e).__name__}: {e}"]
         for x in sorted(ran_leaves - ours):
-            if "-wrp" not in x:     # run by the `command` builtin: a consumer's wrapper rule
+            if "-wrp" not in x:     # run behind a wrapper: a consumer rule
                 F.append(f"{name}: O7 role: bash ran {x}; the tokenizer has no command word {x}")
         for x in sorted(ours - ran_leaves - prog.par):
             F.append(f"{name}: O7 role: the tokenizer has command word {x}; bash never ran it")
@@ -1215,6 +1217,84 @@ def judge(prog, ran, mod=ST, role=True, derived=None, edges=None, flags=None):
         for x in sorted(ran_leaves - got):
             F.append(f"{name}: O7 {label}: bash ran {x}; {what}")
     return F
+
+
+# Fixed shell inputs, independent of the readers' option table. Unlike the
+# random programs these use the host tools' actual option and exec behavior.
+# Run sudo only as our own uid, noninteractively. Restore PATH inside sudo
+# because a host's secure_path need not include the stub directory.
+_REAL_WRAPPER_CASES = (
+    "command --",
+    "builtin command",
+    "exec -a name",
+    "time -p",
+    "env -u V",
+    "env -i PATH=.",
+    "nohup",
+    "nice -n 5",
+    "timeout -s KILL 30",
+    "timeout -k 5 30",
+    "ionice -c 3",
+    "stdbuf -o L",
+    "setsid",
+    "xargs -n 1",
+    f"sudo -n -u '#{os.getuid()}' env PATH=.",
+    "xvfb-run -a",
+)
+_BASH_WRAPPERS = {"builtin", "command", "exec", "time"}
+
+
+def real_wrappers(derived, edges, flags, cache):
+    findings, skipped, tested = [], [], []
+    with tempfile.TemporaryDirectory(prefix="shell_exec_wrappers.") as tmp:
+        root = Path(tmp)
+        stub = root / "stub"
+        stub.write_text('#!/bin/sh\nprintf "%s\\n" "${0##*/}"\n')
+        stub.chmod(0o755)
+        env = {"PATH": tmp + os.pathsep + os.environ.get("PATH", os.defpath),
+               "HOME": tmp, "LC_ALL": "C"}
+        for i, prefix in enumerate(_REAL_WRAPPER_CASES):
+            wrapper = prefix.split()[0]
+            if wrapper not in _BASH_WRAPPERS and not shutil.which(wrapper):
+                skipped.append(wrapper + "(absent)")
+                continue
+            if wrapper == "xvfb-run" and not all(shutil.which(x) for x in ("xauth", "Xvfb")):
+                skipped.append("xvfb-run(missing-xauth-or-Xvfb)")
+                continue
+            name = f"eigenscript-wrp{i}"
+            text = f"{prefix} {name}"
+            key = "real-wrapper: " + text
+            if cache is not None and key in cache:
+                ran = cache[key]
+            else:
+                if wrapper == "sudo":
+                    probe = subprocess.run(
+                        ["sudo", "-n", "-u", f"#{os.getuid()}", "env", "PATH=.", "/bin/sh", "-c", ":"],
+                        cwd=tmp, env=env, capture_output=True, timeout=10)
+                    if probe.returncode:
+                        skipped.append("sudo(same-user-command-unavailable)")
+                        continue
+                (root / name).symlink_to(stub)
+                try:
+                    p = subprocess.run([BASH, "--norc", "--noprofile", "-c", text],
+                                       input="arg\n", text=True, capture_output=True,
+                                       cwd=tmp, env=env, timeout=15)
+                except subprocess.TimeoutExpired:
+                    findings.append(f"{key}: O7 INSTRUMENT timed out")
+                    continue
+                if p.returncode or p.stdout.splitlines() != [name]:
+                    findings.append(f"{key}: O7 INSTRUMENT stub did not complete: "
+                                    f"status={p.returncode} stdout={p.stdout!r} stderr={p.stderr!r}")
+                    continue
+                ran = p.stdout.strip()
+                if cache is not None:
+                    cache[key] = ran
+            tested.append(wrapper)
+            for label, reader in (("deriver", derived), ("edges", edges), ("flags", flags)):
+                if reader and ran not in reader(text):
+                    findings.append(f"{key}: O7 {label}: {wrapper} ran {ran}; the reader missed it")
+    return findings, {"wrapper_cases": len(tested), "wrappers_run": ",".join(sorted(set(tested))),
+                      "wrappers_skipped": ",".join(sorted(set(skipped))) or "none"}
 
 
 def run(seeds, n, mod=ST, role=True, derived=None, edges=None, flags=None, cache=None):
@@ -1254,7 +1334,8 @@ def run(seeds, n, mod=ST, role=True, derived=None, edges=None, flags=None, cache
     finally:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
-    return F, C
+    wrapped, counts = real_wrappers(derived, edges, flags, cache)
+    return F + wrapped, {**C, **counts}
 
 
 # ------------------------------------------------------------------ mutants

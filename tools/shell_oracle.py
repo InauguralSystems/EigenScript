@@ -97,10 +97,10 @@ BLIND SPOTS (what no oracle here can see):
     `select`, extglob, or a command named by an expansion's VALUE (`$cmd x`
     with cmd set, `${x:-cmd} y`); the wrappers `env`, `sudo`, `nohup` and
     `exec` are shell functions that run their operand -- the consumers'
-    contract, not the real programs -- and the wrappers one consumer knows
-    and another does not (`timeout`, `xvfb-run`, `nice`) are not generated,
-    so those rules have no oracle here; no dead code (every command is live
-    by construction, so O7 says nothing about an `else` arm not taken --
+    contract in the random corpus. Fixed cases also execute installed wrappers
+    against stub executables, with the same three readers checked on each.
+    Missing programs are listed in the execution summary. No dead code (every
+    command is live by construction, so O7 says nothing about an `else` arm not taken --
     O1-O6 read those).  A substitution bash parses but this program never
     expands (`a[1]=$(c) cmd`: bash rejects the assignment first; the unused
     side of `${set:-$(c)}`) may be reported; running one is a finding.  bash
@@ -1444,16 +1444,12 @@ CONSUMER_PLANTS = [
     ("edges-without-the-empty-expansion-reading", "enrolment_edges",
      [("            for bare in (False, True):", "            for bare in (False,):")], "edges"),
     ("edges-wrappers-in-one-order-only", "enrolment_edges",
-     [('        elif word in ("env", "timeout"):\n'
-       '            wrapped, operands = wrapped or word == "env", word\n            drop()',
-       '        elif word in ("env", "timeout"):\n'
-       '            wrapped, operands = wrapped or word == "env", word\n            drop()\n'
-       "            while words and (words[0].startswith(\"-\") or re.match(_ASSIGNMENT, words[0])):\n"
-       "                drop()\n"
-       "            readings.append(tuple(words))\n            return readings")], "edges"),
+     [('            prefix = WrapperArguments(word.rsplit("/", 1)[-1])',
+       '            if prefix:\n                break\n'
+       '            prefix = WrapperArguments(word.rsplit("/", 1)[-1])')], "edges"),
     ("edges-env-operands-not-skipped", "enrolment_edges",
-     [('        if operands == "env" and (word.startswith("-")',
-       '        if False and (word.startswith("-")')], "edges"),
+     [('        elif prefix and prefix.consume(word):',
+       '        elif prefix and prefix.name != "env" and prefix.consume(word):')], "edges"),
     ("flags-quotes-removed-its-own-way", "portability_flags",
      [("    seg = [unquote(x) for x in raw]",
        "    seg = [x[1:-1] if len(x) >= 2 and x[0] == x[-1] and x[0] in \"'\\\"\" else x for x in raw]")],
