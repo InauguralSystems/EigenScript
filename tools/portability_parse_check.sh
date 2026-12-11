@@ -89,7 +89,7 @@ def _argv(raw):
         # a variable. Elsewhere an expansion can vanish before the options:
         # env $(quiet) -i A=1 sed -i x f still runs sed.
         if (prefix and (prefix.needs_value or prefix.duration or reading != "")
-                and prefix.consume(word)):
+                and prefix.consume(word, expansion=reading == "")):
             commands[-1].append(word)
             seg.pop(0)
             raw.pop(0)
@@ -327,6 +327,8 @@ if [ "${1:-}" = "--selftest" ]; then
     fi
     cat > "$work/plant.sh" <<'WRAPPER_PLANTS'
 env $(quiet) -i A=1 sed -i x f
+timeout ${EXTRA:-} 3 sed -i x f
+timeout "$BUDGET" sed -i x f
 timeout -s KILL 30 sed -i x f
 xargs -I{} sed -i x {}
 setsid sed -i x f
