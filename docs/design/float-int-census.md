@@ -52,7 +52,7 @@ are reviewed as such; the boundary test checks helper semantics.
 | `src/freestanding/mini_libm.c:117` | `eigs_exp` | `double` | `int` | **truncate-after-own-test** | **round-after-range-test** — `src/freestanding/mini_libm.c:114-117` returns outside `[-745.2, 709.79]`; multiplication by `INV_LN2` and rounding therefore bounds `k` within about `[-1076, 1025]`, safely inside `int`; conversion is `int k = (int)eigs_round(x * INV_LN2);`. |
 | `src/freestanding/mini_libm.c:254` | `eigs_pow` | `double` | `long` | **truncate-after-own-test** | **exact-after-range-test** — `src/freestanding/mini_libm.c:237-254` establishes that `y` is integral and `abs(y) <= 4.0`, so the result is in `[-4,4]`; conversion is `long n = (long)y;`. |
 | `src/freestanding/mini_libm.c:321` | `eigs_pow` | `double` | `int` | **truncate-after-own-test** | **round-after-range-test** — `src/freestanding/mini_libm.c:311-321` returns infinity above `1025` and zero below `-1075`, then rounds `th`; `n` is consequently bounded near `[-1075,1025]`, safely inside `int`; conversion is `scale_2k(..., (int)n);`. |
-| `src/vm.c:1197` | `vm_iter_index` | `double` | `int` | **truncate-after-own-test** | **truncate-after-range-test** — `src/vm.c:1196-1197`: the preceding test establishes C-int range; fractional values are deliberately truncated; conversion is `*out = (int)f;`. |
+| `src/vm.c:1273` | `vm_iter_index` | `double` | `int` | **truncate-after-own-test** | **truncate-after-range-test** — `src/vm.c:1272-1273`: the preceding test establishes C-int range; fractional values are deliberately truncated; conversion is `*out = (int)f;`. |
 
 ## Rule summary
 
