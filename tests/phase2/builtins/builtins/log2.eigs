@@ -1,0 +1,7 @@
+# #2624: base-specific logarithms produce a float for both float and integer arguments.
+for input_value in [3.0, 8]:
+    try:
+        answer is log2 of input_value
+        print of [answer, num_type of answer, f64_bits of answer]
+    catch e:
+        print of e.kind

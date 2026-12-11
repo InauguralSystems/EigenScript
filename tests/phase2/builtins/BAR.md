@@ -1270,3 +1270,11 @@ checks an integral float, the zero word, all bits set, the sign bit alone,
 and a fractional operand. The expected counts follow #2734's int64 rule.
 Both the v0.46.0 tag and the pre-change runtime at 6d35cb25 report
 `undefined_name` for all five calls.
+
+## Base-specific logarithms (#2624)
+
+The two new round-d probes exercise float and integer arguments of `log2`
+and `log10`. Each prints the result, its subtype and its binary64 bits.
+Their expected results come from the host C libm. The MATH2624 overlay
+pins the new sources and transcripts at the pre-addition commit
+`6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b`.

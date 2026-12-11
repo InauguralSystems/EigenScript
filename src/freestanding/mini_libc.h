@@ -21,7 +21,7 @@
  *   - snprintf/vsnprintf %d/%u/%x/%s/%c/%e/%f/%g: byte-equal to glibc
  *     (float conversions ride an exact big-decimal digit engine)
  *   - floor/ceil/round/fabs/sqrt/fmod: exact
- *   - exp/expm1/log/log1p/log2/pow/sin/cos/tan/asin/acos/atan/atan2: within a few
+ *   - exp/expm1/log/log1p/log2/log10/pow/sin/cos/tan/asin/acos/atan/atan2: within a few
  *     ulp of glibc (per-function bounds asserted by the harness)
  */
 #ifndef EIGS_MINI_LIBC_H
@@ -101,6 +101,7 @@ double eigs_expm1(double x);
 double eigs_log(double x);
 double eigs_log1p(double x);
 double eigs_log2(double x);
+double eigs_log10(double x);
 double eigs_pow(double x, double y);
 double eigs_sin(double x);
 double eigs_cos(double x);

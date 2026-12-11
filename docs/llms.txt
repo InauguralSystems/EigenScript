@@ -562,6 +562,9 @@ value
 value
 ```
 
+`log2` and `log10` compute base-2 and base-10 logarithms with the platform
+math library. Like `log`, both map over lists and buffers and return floats.
+
 `log1p of x` and `expm1 of x` use the C library’s accurate near-zero forms of
 ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
 lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
@@ -578,7 +581,7 @@ lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
   After integer conversion, a request for more than 10,000,000 elements raises
   `limit` before allocation, including for a rows-by-columns shape.
 - These tensor builtins (`add`/`subtract`/`multiply`/`divide`/`pow`,
-  `sqrt`/`exp`/`expm1`/`log`/`log1p`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
+  `sqrt`/`exp`/`expm1`/`log`/`log1p`/`log2`/`log10`/`negative`, `matmul`, `softmax`, `relu`, `gather`,
   `zeros_like`) take either container and, given a tensor, return a buffer iff
   every tensor operand was one (`gather`'s index vector is not one);
   `sum`/`mean`/`norm` take either and return a number, as does

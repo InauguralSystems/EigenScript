@@ -379,6 +379,90 @@
       "output": "Error @SCRATCH@/row.eigs:3: log: argument out of domain (must be > 0)\n     3 | r is log of b\n       |          ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
+      "title": "buffer/log2/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log2 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log2 of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/log2/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log2 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log2 of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/log2/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log2 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log2 of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log2: non-finite arithmetic result (infinity)\n     3 | r is log2 of b\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log2/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log2 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log2 of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/log2/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log2 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log2 of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/log2/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log2 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log2 of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log2: argument out of domain (must be > 0)\n     3 | r is log2 of b\n       |           ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log10/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log10 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log10 of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/log10/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log10 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log10 of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9218868437227405312, true]"
+    },
+    {
+      "title": "buffer/log10/inf",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log10 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log10 of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log10: non-finite arithmetic result (infinity)\n     3 | r is log10 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
+      "title": "buffer/log10/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log10 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log10 of 2.0))]\n",
+      "state": null,
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/log10/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log10 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log10 of 2.0))]\n",
+      "state": "0",
+      "rc": 0,
+      "output": "[9221120237041090560, true]"
+    },
+    {
+      "title": "buffer/log10/nan",
+      "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nr is log10 of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log10 of 2.0))]\n",
+      "state": "1",
+      "rc": 1,
+      "output": "Error @SCRATCH@/row.eigs:3: log10: argument out of domain (must be > 0)\n     3 | r is log10 of b\n       |            ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+    },
+    {
       "title": "buffer/log1p/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nr is log1p of b\nprint of [buf_get_bits of [r, 0], (buf_get_bits of [r, 1]) == (f64_bits of (log1p of 2.0))]\n",
       "state": null,
@@ -2086,6 +2170,8 @@
     "exp",
     "expm1",
     "log",
+    "log2",
+    "log10",
     "log1p",
     "pow",
     "add",

@@ -78,7 +78,7 @@ predicted-not-taken load + branch.
 ## Math-library boundary (#1853)
 
 Trace does not record pure math results. The transcendental builtins `sin`,
-`cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `expm1`, `log`, `log1p`,
+`cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`,
 and `pow` call the platform libm in hosted builds (including glibc and macOS), while the
 freestanding build calls `src/freestanding/mini_libm.c`. These libms need not
 round identically in the last bit; see [FREESTANDING.md](FREESTANDING.md#mini-libclibm-exists-since-2026-07-02)
