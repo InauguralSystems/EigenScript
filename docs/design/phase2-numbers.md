@@ -774,8 +774,8 @@ result).**
 | `vm.c:loop_counter_load` | smi-arm | private stack counters use slot_int_value: an SMI or a boxed int is exact; any non-int is an internal error (sync 10 #1906) (D1) |
 | `vm.c:loop_counter_store` | smi-arm | exact int64 counter updates use slot_from_int; SMI writes need no ownership work, otherwise the prior slot is released and the new SMI or int box is owned (sync 10 #1906) (D1) |
 | `vm.c:loop_iter_store` | smi-arm | public loop counts are exact ints; a same-kind in-range SMI update avoids boxing, while other counts publish make_int through the environment setter, with shared writes locked (S9-K1/sync 10 #1906) (D1) |
-| `vm.c:obs_dump_scope` | smi-arm | an int's entropy, as its double (D1) |
-| `vm.c:obs_dump_value` | smi-arm | an int prints as its exact digits (D1) |
+| `observer_dump.c:obs_dump_scope` | smi-arm | an int's entropy, as its double (D1) |
+| `observer_dump.c:obs_dump_value` | smi-arm | an int prints as its exact digits (D1) |
 | `value_slot.h:observer_slot_is_numeric` | smi-arm | R3.1 tests the numeric kind without converting the original slot (D1) |
 | `eigenscript.c:observer_number` | smi-arm | R3.1 copies an int64 payload exactly and keeps its kind alongside the floating arithmetic view (D1) |
 | `eigenscript.c:observer_slot_from_trajectory` | guarded | R3.1 exact flags are bools after a slot_is_bool guard; numeric samples retain their original slot kind (D3) |

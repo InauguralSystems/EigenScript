@@ -3,6 +3,7 @@ src/eigenscript.h
 src/eigenscript.c
 src/trace.c
 src/vm.c
+src/observer_dump.c
 src/builtins.c
 src/builtins_tensor.c
 src/builtins_buf.c
