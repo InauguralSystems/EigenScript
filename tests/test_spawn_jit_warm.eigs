@@ -1,22 +1,22 @@
-# Regression for #728: a chunk JIT-compiled on main BEFORE the first spawn is
-# reachable from workers — jit.c's #296 gate only blocks COMPILING under MT
-# (main-compiled code is memory-safe to run from a worker). But INVOKING it is
-# not: every thunk epilogue writes the shared chunk->jit_advance (vm_run reads
-# it back), and helper calls inside the thunk (jit_helper_get_name /
-# jit_helper_set_name*) fill the shared chunk->env_ic inline caches ungated —
-# the same fields the interpreter only touches under !g_vm_multithreaded
-# (#297). Two workers running one warm thunk raced write/write on both. Thunk
-# invocation is now gated on !g_vm_multithreaded (matching the OSR site at
-# CASE(JUMP_BACK)), so workers interpret shared chunks instead.
+# Regression for #728. The main thread warms a function before the first
+# spawn, so the shared chunk already has a native entry point. Blocking
+# compilation on workers (#296) alone would leave them able to enter
+# that warm thunk.
 #
-# Shape: warm `helper` past the JIT entry threshold single-threaded (so it
-# compiles), then run it from parallel workers (spawn all, join all). The
-# GET_NAME of `gmul` is what makes the race TSan-visible: emitted code is
-# uninstrumented, but the IC fill in jit_helper_get_name is C. Values are
-# pinned here; race-freedom is gated by tests/test_tsan.sh.
-# helper, warm and worker compute in FLOATS so helper's thunk runs natively to
-# its return: the JIT refuses int code until R5 (docs/design/phase2-numbers.md
-# section 3). Its int twin returns at R5 (round plan, Round 5 obligations).
+# A thunk that can bail writes its resume offset into the shared chunk.
+# To keep workers from racing on that offset, native entry is gated on
+# g_vm_multithreaded. Workers execute the same bytecode in the interpreter.
+# Name helpers also guard env IC fills (#1171).
+#
+# helper reads the module-level gmul on each call. warm crosses the entry
+# threshold on the main thread. The workers then call that same helper
+# repeatedly, and joining their results checks the work of each thread.
+#
+# The floating-point inputs exercise the native arithmetic path while
+# warming the chunk. tests/test_tsan.sh runs this fixture as part of the
+# sanitizer suite. Its instrumented code includes the C name helpers;
+# the native instructions emitted by the JIT are outside TSan's
+# instrumentation.
 
 gmul is 3.0
 
