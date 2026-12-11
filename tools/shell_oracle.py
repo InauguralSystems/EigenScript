@@ -999,6 +999,10 @@ ROLE_INCIDENTS = [
     ("coproc QZV \\\n{ c1; }\nc3\n",
      [("coproc", "reserved"), ("QZV", "name"), ("{", "reserved"), ("c1", "command"),
       ("}", "reserved"), ("c3", "command")]),
+    # #2589: Bash runs time in a simple coprocess; its flags are ordinary arguments.
+    ("coproc time -p c1\nc3\n",
+     [("coproc", "reserved"), ("time", "command"), ("-p", "argument"), ("c1", "argument"),
+      ("c3", "command")]),
     # #2586 critic r3: `time` is no reserved word after `coproc`; bash makes
     # the array `time` and reprints `coproc time while` (bash ran c1, c3 / c2, c3).
     ("coproc time while :; do c1; break; done\nc3\n",
@@ -1764,7 +1768,8 @@ def selftest():
     derived, edges, flags = EX.deriver_reader(), EX.edges_reader(), EX.flags_reader()
     o7, o7_counts = EX.run(O7_SEEDS, O7_N, derived=derived, edges=edges, flags=flags, cache=ran)
     coprocs = run_coproc_programs()
-    print(f"coproc execution: rows={len(coprocs)}")
+    print(f"coproc execution: rows={len(coprocs)} "
+          f"names_run={sum(len(ran) for _, ran, _, _ in coprocs if ran is not None)}")
     o7 += coproc_execution(coprocs)
     print(f"execution: bash={EX.bash_version()} "
           + " ".join(f"{k}={v}" for k, v in sorted(o7_counts.items())))
