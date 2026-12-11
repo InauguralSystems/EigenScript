@@ -170,7 +170,8 @@ grep -q 'ok "SDL2 real renderer opened under ASan"' "$W/probe_tail.sh" || ierr "
     printf 'bad() { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }\n'
     printf 'TMO="timeout -k 5 60"\n'
     printf 'BIN=%q\n' "$BIN"
-    printf 'export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-dummy}" SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}"\n'
+    printf 'unset DISPLAY WAYLAND_DISPLAY\n'
+    printf 'export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy\n'
     cat "$W/probe_tail.sh"
 } > "$W/t137/test_asan_gfx.sh"
 

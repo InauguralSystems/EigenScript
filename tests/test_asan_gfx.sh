@@ -2,6 +2,9 @@
 WERROR_FLAGS_FILE="$(dirname "$0")/../tools/werror_flags.txt"
 . "$(dirname "$0")/../tools/read_werror_flags.sh" || exit 1
 # ext_gfx.c under AddressSanitizer + LeakSanitizer, over a gfx corpus (#1007).
+# The corpus measures ext_gfx.c under SDL's dummy drivers. Clear the desktop
+# display variables too: even with dummy video, SDL can initialise libdbus
+# when DISPLAY is set and report its allocation as a leak (#2678).
 #
 # WHY THIS EXISTS. Before #1415, `make asan` compiled ext_gfx.c out entirely,
 # so until `make asan-gfx` landed (#1018) NO sanitizer build anywhere -- local or CI --
@@ -39,6 +42,8 @@ WERROR_FLAGS_FILE="$(dirname "$0")/../tools/werror_flags.txt"
 #
 # Run by hand:  cd src && bash ../tests/test_asan_gfx.sh
 set -u
+unset DISPLAY WAYLAND_DISPLAY
+export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 TOOLCHAIN_ONLY=0
 if [ "$#" -eq 0 ]; then
     :
@@ -101,8 +106,6 @@ fi
 rm -f /tmp/eigs_asan_gfx_probe
 
 export ASAN_OPTIONS="detect_leaks=1:abort_on_error=0"
-export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-dummy}"
-export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}"
 
 # ---------------------------------------------------------------- predicate
 # ONE predicate, used by the corpus rows AND by the controls. Two copies of
