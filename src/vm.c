@@ -411,23 +411,6 @@ int observer_predicate_at(Env *e, int idx, int kind, int require_used) {
  * helpers are static inline in the header.
  * Do not add a new extern here; give the symbol a header. */
 
-/* Inline fast-path for binding a single param into a fresh call env.
- * Caller guarantees `env->count == slot_idx` and `env->capacity > slot_idx`
- * (true for fresh envs from env_new — capacity is ENV_INIT_CAP = 16).
- * Skips capacity check, env_hash_find, env_hash_rebuild. */
-static inline void vm_bind_fresh_param(Env *env, int slot_idx,
-                                       const char *interned, EnvInternTable *owner,
-                                       uint32_t h, EigsSlot s) {
-    env_retain_intern_table(env, owner);
-    env->names[slot_idx] = (char *)interned;
-    slot_incref(s);
-    env->values[slot_idx] = s;
-    if (env->assign_counts) env->assign_counts[slot_idx] = 1;
-    env->count = slot_idx + 1;
-    env->binding_version++;
-    env_hash_insert(&env->hash, h, slot_idx);
-}
-
 /* ---- Stage 5i: per-chunk call-env recycling ----
  *
  * Post-5h profile: with everything else native or cached, the top
@@ -531,6 +514,44 @@ static inline Env *vm_take_call_env(EigsChunk *fn_chunk, Env *closure,
     return NULL;
 }
 
+/* Pack builtin arguments or re-collect them for a single parameter.
+ * The list escapes into the callee and needs heap storage (#873). */
+static Value *vm_collect_call_args(const EigsSlot *args, int argc) {
+    Value *list = make_list_heap(argc);
+    for (int i = 0; i < argc; i++)
+        list_append_slot(list, args[i]);
+    return list;
+}
+
+static Env *vm_prepare_fresh_call_env(const Value *fn, EigsChunk *chunk,
+                                      const EigsSlot *args, int argc) {
+    int param_count = fn->data.fn.param_count;
+    Env *env = env_new(fn->data.fn.closure);
+    Value *collected = NULL;
+    EigsSlot packed;
+    /* An omitted default in a fresh env starts at null until OP_DEFAULT_PARAM. */
+    if (param_count == 1 && argc != 1 &&
+        (argc != 0 || chunk->first_default != 0)) {
+        collected = vm_collect_call_args(args, argc);
+        packed = slot_from_heap(collected);
+        args = &packed;
+        argc = 1;
+    }
+    /* #1661: bind unsent params by name before reserving anonymous
+     * local slots. A closure must see this null, not an outer binding. */
+    for (int i = 0; i < param_count; i++) {
+        const char *name = fn->data.fn.params[i];
+        uint32_t hash = fn->data.fn.param_hashes ? fn->data.fn.param_hashes[i]
+                                                 : env_hash_name(name);
+        env_bind_fresh_param_slot(env, name, fn->data.fn.param_intern_tbl, hash,
+                                  i < argc ? args[i] : slot_null());
+    }
+    if (collected) val_decref(collected);
+    if (chunk->local_count > param_count)
+        env_reserve_slots(env, chunk->local_count);
+    return env;
+}
+
 /* Prepare an owned call env from a borrowed callee and argc borrowed slots.
  * CALL and its JIT helper check over-arity and handle errors at their own
  * resume points; DISPATCH always supplies one argument. Callers consume
@@ -538,56 +559,27 @@ static inline Env *vm_take_call_env(EigsChunk *fn_chunk, Env *closure,
  * (for OP_DEFAULT_PARAM), and keep the function or table live until the
  * frame owns its chunk. CALL and the JIT reset loop counters; DISPATCH
  * inherits them. */
-static Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
-                                const EigsSlot *args, int argc) {
+static inline __attribute__((always_inline))
+Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
+                         const EigsSlot *args, int argc) {
     int param_count = fn->data.fn.param_count;
     Env *env = vm_take_call_env(chunk, fn->data.fn.closure, param_count, argc);
-    int recycled = env != NULL;
-    if (!recycled)
-        env = env_new(fn->data.fn.closure);
+    if (!env)
+        return vm_prepare_fresh_call_env(fn, chunk, args, argc);
 
     if (param_count == 1) {
-        EigsSlot arg;
-        Value *collected = NULL;
         if (argc == 1) {
-            arg = args[0];
-        } else if (argc == 0 && !recycled && chunk->first_default == 0) {
-            /* Fresh defaulted slot; the prologue evaluates the default. */
-            arg = slot_null();
+            env_rebind_param_slot(env, 0, args[0]);
         } else {
-            /* The arity-one carve-out collects zero or multiple arguments.
-             * The env retains this list, so it needs heap storage (#873). */
-            collected = make_list_heap(argc);
-            for (int i = 0; i < argc; i++)
-                list_append_slot(collected, args[i]);
-            arg = slot_from_heap(collected);
+            Value *collected = vm_collect_call_args(args, argc);
+            env_rebind_param_slot(env, 0, slot_from_heap(collected));
+            val_decref(collected);
         }
-        if (recycled) {
-            env_rebind_param_slot(env, 0, arg);
-        } else {
-            const char *name = fn->data.fn.params[0];
-            uint32_t hash = fn->data.fn.param_hashes ? fn->data.fn.param_hashes[0]
-                                                     : env_hash_name(name);
-            vm_bind_fresh_param(env, 0, name, fn->data.fn.param_intern_tbl, hash, arg);
-        }
-        if (collected) val_decref(collected);
-    } else if (recycled) {
+    } else {
         /* vm_take_call_env admits only fully supplied multi-param calls. */
         for (int i = 0; i < param_count; i++)
             env_rebind_param_slot(env, i, args[i]);
-    } else {
-        /* #1661: bind unsent params by name before reserving anonymous
-         * local slots. A closure must see this null, not an outer binding. */
-        for (int i = 0; i < param_count; i++) {
-            const char *name = fn->data.fn.params[i];
-            uint32_t hash = fn->data.fn.param_hashes ? fn->data.fn.param_hashes[i]
-                                                     : env_hash_name(name);
-            env_bind_fresh_param_slot(env, name, fn->data.fn.param_intern_tbl, hash,
-                                      i < argc ? args[i] : slot_null());
-        }
     }
-    if (!recycled && chunk->local_count > param_count)
-        env_reserve_slots(env, chunk->local_count);
     return env;
 }
 
@@ -3050,10 +3042,7 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     } else {
         /* Uncharged VM-internal wrapper (see make_list_heap); val_decref(arg)
          * below releases the list_append increfs on its items. */
-        arg = make_list_heap(argc);
-        for (int i = 0; i < argc; i++) {
-            list_append_slot(arg, g_vm.stack[g_vm.sp - argc + i]);
-        }
+        arg = vm_collect_call_args(&g_vm.stack[g_vm.sp - argc], argc);
     }
     for (int i = 0; i < argc; i++)
         slot_decref(g_vm.stack[--g_vm.sp]);
@@ -4476,10 +4465,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 val_incref(arg);
             } else {
                 /* Heap-forced: see jit_helper_call wrapper rationale. */
-                arg = make_list_heap(argc);
-                for (int i = 0; i < argc; i++) {
-                    list_append_slot(arg, g_vm.stack[g_vm.sp - argc + i]);
-                }
+                arg = vm_collect_call_args(&g_vm.stack[g_vm.sp - argc], argc);
             }
             /* Pop args + fn from stack (slot-direct). */
             for (int i = 0; i < argc; i++)
