@@ -32,7 +32,7 @@
 #      unlisted one is a FAIL; a clean run prints the `GFX137: ran` receipt; a
 #      skipped or failed corpus prints no receipt.
 #   C10 `scope`: an ext_gfx.c edit, a corpus file, a rename away from
-#      ext_gfx.c, a Makefile edit, a dev-image Dockerfile edit, a compiler
+#      ext_gfx.c, a Makefile edit, a dev-image recipe or digest edit, a compiler
 #      guard edit and a tests/gfx_headless.sh edit (its renderer requirement,
 #      #1609) must run [137]. Only that direction is
 #      asserted: counting an extra file as an input can never make a PR read
@@ -310,12 +310,13 @@ scope_checks() {
     sc true  'git mv src/ext_gfx.c src/gfx_moved.c'
     sc true  'echo "x:" >> Makefile'
     sc true  'mkdir -p .devcontainer && echo "FROM x" > .devcontainer/Dockerfile'
+    sc true  'mkdir -p .devcontainer && echo "services: {}" > .devcontainer/image.yml'
     sc true  'mkdir -p tools/cc-guard-bin && echo "#!/bin/sh" > tools/cc-guard-bin/gcc'
     sc true  'mkdir -p tests && echo "# x" > tests/gfx_headless.sh'
     sc info 'echo more >> docs/x.md'
     sc info 'echo "int w;" >> src/vm.c'
     sc info 'echo "y is 2" >> lib/ui_w_basic.eigs'
-    if [ -z "$why" ]; then echo "ok C10 (7 must-run diffs run [137]; info:$info)"; else echo "bad C10:$why"; fi
+    if [ -z "$why" ]; then echo "ok C10 (8 must-run diffs run [137]; info:$info)"; else echo "bad C10:$why"; fi
 }
 
 # receipt_checks TOOL -> C11
