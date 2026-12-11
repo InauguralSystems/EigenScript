@@ -58,8 +58,10 @@ char_at	-	release
 chr	main	release
 clock_unix	-	release
 close_channel	-	release
+clz	-	release
 copy_into	-	release
 cos	-	release
+ctz	-	release
 db_execute	-	db
 db_query_json	-	db
 db_query_value	-	db
@@ -190,6 +192,7 @@ numerical_grad_rows	-	release
 observe	-	release
 ord	-	release
 pi	-	release
+popcount	-	release
 pow	-	release
 ppu_render_frame	-	release
 print	-	release

@@ -403,6 +403,9 @@ Historical import records above are already included in the pin.
 | `tests/phase2/builtins/builtins/log1p.branch` | `3ef6306fecefe01b8aa6675c32d85aeecb609abcd982816d1a0d7c4fac3a6bb2` | MATH2652 | New float-producing builtin; expected bits and text from C libm log1p/expm1 with strtod inputs, preserving signed zero and tiny arguments. |
 | `tests/phase2/builtins/builtins/eprint.branch` | `60b60ebd3643766a41b71804030735fa4e1596ce17de6dca5d4cfab722457b9d` | OUT1636 | NEW output builtin (#1636 decision, 2026-10-18): print's rendering to stderr and print's null result; the probe records that result on stdout, preregistered before candidate observation. |
 | `tests/phase2/builtins/builtins/gfx_text_ink.branch` | `165ca7f6a5a0c153b55f2e7579fb49da839d2b590fe12cf0c4ee53379c362bbe` | GFX2695 | NEW glyph ink measurement (#2695). The bitmap ! and space masks determine the fractional-scale bounds. An extent outside int64 raises. |
+| `tests/phase2/builtins/builtins/popcount.branch` | `15946ed61d9d054453d7ca2b43e7d2db0e7a9794d721d822d7d3f36ab9e9fc48` | BITS2734 | Exact 64-bit popcount results and fractional refusal from #2734. |
+| `tests/phase2/builtins/builtins/ctz.branch` | `3f333c7aefea3b9a6c8c04234469c69b4a078166a33c979f3695bd32df9fc1c4` | BITS2734 | Exact 64-bit ctz results and fractional refusal from #2734. |
+| `tests/phase2/builtins/builtins/clz.branch` | `eaae995a00779f917692e21092be858e9605e5f4d84456d8b9bcbea26619219e` | BITS2734 | Exact 64-bit clz results and fractional refusal from #2734. |
 
 ## R1.6b bar amendments
 
