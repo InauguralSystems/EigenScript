@@ -1,7 +1,7 @@
 #!/bin/bash
 # HTTP server integration tests: start a real server, issue requests, kill it.
 # Runs only when the binary exposes http_route (gated by run_all_tests.sh).
-# Requires curl on PATH.
+# Requires curl and python3 on PATH.
 
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -334,13 +334,7 @@ fi
 #    like ~33s but is ~3.6s measured: a refused connection returns instantly, so
 #    --max-time only ever bounded the case where something WAS listening.
 pick_port() {
-    local lo hi
-    lo=$(awk '{print $1}' /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null)
-    case "$lo" in ''|*[!0-9]*) lo=32768 ;; esac
-    hi=$((lo - 1))
-    lo=$((hi - 11999))
-    [ "$lo" -lt 1024 ] && lo=1024
-    echo $(( (RANDOM % (hi - lo + 1)) + lo ))
+    python3 "$TESTS_DIR/http_readiness.py" --pick-port
 }
 
 # wait_ready <url> [deadline_seconds] -> 0 ready, 1 timed out
@@ -366,7 +360,7 @@ if [ "${1:-}" = --strict-shape ]; then
     SH_CASE="$SH_DIR/$(basename "$SH_CASE")"
     SH_KIND=$(cat "$SH_DIR/http-context")
     case "$SH_KIND" in client|handler) ;; *) echo 'FAIL: unknown HTTP shape context'; exit 2 ;; esac
-    SH_PORT=$(pick_port)
+    SH_PORT=$(pick_port) || exit 1
     SH_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(16))') || exit 1
     SH_READY="http://127.0.0.1:$SH_PORT/ready/$SH_TOKEN"
     SH_IDENTITY=$(cksum "$SH_BIN") || exit 1
@@ -451,7 +445,7 @@ fi
 # Pick a listen port below the kernel's ephemeral range (#760) — the old
 # 40000-49999 window sits inside it, so this suite's own curl clients could
 # hold the port the server then failed to bind.
-PORT=$(pick_port)
+PORT=$(pick_port) || exit 1
 
 # Static directory for static-file serving.
 STATIC_DIR=$(mktemp -d /tmp/eigs_http_static_XXXXXX)
@@ -1177,7 +1171,7 @@ echo ""
 # tests (HS12's 17 MiB header probe needs the default 128 MiB budget). A single
 # upload larger than the budget must be shed with 503 DURING the read (before
 # routing), and the server must stay alive for the next request.
-PORT2=$(pick_port)
+PORT2=$(pick_port) || exit 1
 SRV2=$(mktemp /tmp/eigs_http_srv2_XXXXXX.eigs)
 cat > "$SRV2" <<EIGS2
 rp is http_route of ["GET", "/ping", "pong"]
@@ -1264,7 +1258,7 @@ fi
 # marker from the shared store FIRST, then writes ~400 padding assignments that
 # push the marker out of the buffer — so a marker on disk means that request's
 # records really reached the tape.
-PORT3=$(pick_port)
+PORT3=$(pick_port) || exit 1
 SRV3=$(mktemp /tmp/eigs_http_srv3_XXXXXX.eigs)
 TAPE3=$(mktemp /tmp/eigs_http_tape3_XXXXXX.tape)
 cat > "$SRV3" <<EIGS3
@@ -1346,7 +1340,7 @@ fi
 
 # The error must land at registration, before the socket is listening — so an
 # uncaught one aborts the program and http_serve is never reached.
-PORT4=$(pick_port)
+PORT4=$(pick_port) || exit 1
 SRV5=$(mktemp /tmp/eigs_http_srv5_XXXXXX.eigs)
 cat > "$SRV5" <<EIGS
 define hello as:
