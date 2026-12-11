@@ -962,31 +962,6 @@ EigsSlot eigs_op_unary(EigsOperator op, EigsSlot a) {
     return slot_from_f64(0.0);
 }
 
-/* Iterator state is exact int metadata made by make_iter_state (S9-K1).
- * Raw bytecode may supply floats too. Check the C range BEFORE conversion. */
-int vm_iter_index(EigsSlot s, int *out) {
-    int64_t i;
-    if (slot_int_value(s, &i)) {
-        if (i < INT_MIN || i > INT_MAX) return 0;
-        *out = (int)i;
-        return 1;
-    }
-    double f;
-    if (slot_f64_value(s, &f)) {
-        if (!(f >= INT_MIN && f <= INT_MAX)) return 0;
-        *out = (int)f;
-        return 1;
-    }
-    return 0;
-}
-int vm_iter_limit(EigsSlot s, int len) {
-    int i;
-    if (vm_iter_index(s, &i)) return i < len ? (i < 0 ? 0 : i) : len;
-    int64_t big;
-    if (slot_int_value(s, &big) && big < 0) return 0;
-    return len;
-}
-
 static inline uint16_t read_u16(uint8_t *ip) {
     return ip[0] | (ip[1] << 8);
 }

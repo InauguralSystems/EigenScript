@@ -28,12 +28,35 @@ Value *vm_slot_report(Env *env, int slot);  /* owned report, NULL if unrecorded 
 
 void vm_raise_index_range(int line, const char *kind, EigsNum index,
                           const char *length_kind, int length);
-int vm_iter_index(EigsSlot s, int *out);
-int vm_iter_limit(EigsSlot s, int len);
 void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth);
 void eigs_loop_exit_named(CallFrame *frame, uint16_t counter_depth);
 int eigs_loop_stall_step_named(Env *e, CallFrame *frame, uint16_t counter_depth);
 int eigs_loop_cap_step_named(Env *e, CallFrame *frame, uint16_t counter_depth);
+
+/* Iterator state is exact int metadata made by make_iter_state (S9-K1).
+ * Raw bytecode may supply floats too. Check the C range BEFORE conversion. */
+static inline int vm_iter_index(EigsSlot s, int *out) {
+    int64_t i;
+    if (slot_int_value(s, &i)) {
+        if (i < INT_MIN || i > INT_MAX) return 0;
+        *out = (int)i;
+        return 1;
+    }
+    double f;
+    if (slot_f64_value(s, &f)) {
+        if (!(f >= INT_MIN && f <= INT_MAX)) return 0;
+        *out = (int)f;
+        return 1;
+    }
+    return 0;
+}
+static inline int vm_iter_limit(EigsSlot s, int len) {
+    int i;
+    if (vm_iter_index(s, &i)) return i < len ? (i < 0 ? 0 : i) : len;
+    int64_t big;
+    if (slot_int_value(s, &big) && big < 0) return 0;
+    return len;
+}
 
 /* #830: route an assignment to the history through the entry point the
  * running chunk's provenance warrants. A compiler-produced chunk was scanned
@@ -277,8 +300,10 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
     if (ce && ce->index < dict->data.dict.used &&
         dict_cached_key_is(dict, ce->index, key)) {
         /* Cache hit — update in place */
+        EigsSlot old = dict_value_slot(dict, ce->index);
         val_incref(val);
-        dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val));
+        dict_value_set_owned(dict, ce->index, val);
+        slot_decref(old);
 #ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(30);
         EIGS_IC_HIT(15);
