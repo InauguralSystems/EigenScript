@@ -1698,8 +1698,8 @@ with code 1:
 ## Modules
 
 `import name` loads a module into a **namespace**: it executes
-`name.eigs` resolved relative to the script (the project) or, failing
-that, `lib/name.eigs` (the standard library) — and binds the module's
+`<name>.eigs` resolved relative to the script (the project) or, failing
+that, `lib/<name>.eigs` (the standard library) — and binds the module's
 top-level definitions as a dict named `name`. Nothing leaks into the
 global scope; names starting with `_` stay private to the module.
 The module resolves names only in its own bindings, modules it imports, and
@@ -1718,7 +1718,7 @@ name matches **both**, the runtime prints a one-line warning to stderr
 
 The *project* arm means a file you wrote. An **installed** stdlib
 (`<prefix>/lib/eigenscript/`, what `make install` writes) answers the bare
-`name.eigs` shape as readily as `lib/name.eigs`, but it is the stdlib arm
+`<name>.eigs` shape as readily as `lib/<name>.eigs`, but it is the stdlib arm
 either way: it never counts as a project file, so it neither warns nor
 displaces the stdlib shipped alongside the running binary or extracted
 from a bundle (#904).
@@ -1754,7 +1754,7 @@ if file_exists of "spec_shapes.eigs":
 sitting next to `app.eigs`.)
 
 `import` and `load_file` use one resolution chain. `import name` first
-requests `name.eigs`, then `lib/name.eigs`; a project/stdlib collision warns
+requests `<name>.eigs`, then `lib/<name>.eigs`; a project/stdlib collision warns
 and uses the project file. For each request, the order is:
 
 1. An absolute path is used as-is.
