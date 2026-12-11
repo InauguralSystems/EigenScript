@@ -59,7 +59,8 @@ pin_of() {
   f="$ECO/$1/.devcontainer/Dockerfile"
   [ ! -f "$f" ] || p="$(sed -n 's/^ARG EIGS_REF=\([^ ]*\).*/\1/p' "$f" | head -1)"
   if [ -z "$p" ] && [ -d "$ECO/$1/.github/workflows" ]; then
-    p="$(python3 "$HERE/tools/_consumer_workflow_pin.py" "$ECO/$1/.github/workflows")"
+    python3 "$HERE/tools/_consumer_workflow_pin.py" "$ECO/$1/.github/workflows"
+    return $?
   fi
   printf '%s' "$p"
 }
@@ -176,7 +177,11 @@ scan_inventory() {
     [ -d "$d" ] || continue
     r="${d%/}"; r="${r##*/}"
     [ "$r" != EigenScript ] || continue
-    pin="$(pin_of "$r")"
+    if ! pin="$(pin_of "$r")"; then
+      echo "inventory floor: workflow pin scan failed: $r"
+      GAPS=$((GAPS+1))
+      pin=""
+    fi
     [ -n "$pin" ] || contains "$r" "${WANT[@]}" || continue
     if contains "$r" "${EXCLUDED[@]}"; then continue; fi
     kind=derived; wf=""; cmd=""; why=""; head=none; dirty=unknown; intended=none; selector=none
