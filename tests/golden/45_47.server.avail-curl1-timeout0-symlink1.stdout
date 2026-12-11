@@ -31,8 +31,12 @@
   PASS: HS07b OPTIONS advertises Allow: GET, HEAD, OPTIONS
   SKIP: HS08/HS09 (timeout not available)
   PASS: HS10 HEAD /ping returns 200 with Content-Length:4 and no body
+  PASS: HS11 malformed HTTP version returns 400
+  PASS: HS12 oversized headers return 431
+  PASS: HS13 GET served within threshold during 16 slow conns
   PASS: HS14 code route evaluates and returns final-expression value
   PASS: HS15 code routes isolated across 10 sequential requests
+  PASS: HS16 16 concurrent code-route calls all returned isolated state
   PASS: HS17 shared_set/get round-trips a string across worker states
   PASS: HS17a a route's joined spawn reads and writes the same shared store
   PASS: HS17b a later request reads a detached spawn's shared-store write
@@ -40,7 +44,12 @@
   PASS: HS18 shared store round-trips nested dict
   PASS: HS19 shared_delete removes the key
   PASS: HS20 shared_clear + two sets => size 2
+  PASS: HS21 32 concurrent shared_get reads all returned intact value
   PASS: HS22 shared_set rejects writes past EIGS_HTTP_SHARED_MAX_BYTES
+  PASS: HS22a uncaught cap-set refusal answers the generic 500
+  PASS: HS22a uncaught type-incr refusal answers the generic 500
+  PASS: HS22b refused route writes preserve both stored values
+  PASS: HS23 32 concurrent shared_incr: final=33, all 32 slots distinct
   PASS: HS24 http_route_authed allows when auth source returns empty string
   PASS: HS25 http_route_authed denies with 401 + auth source's message
   PASS: HS26 auth source is re-evaluated per request (allow → deny → allow)
@@ -58,4 +67,4 @@
   PASS: HS35 no callable slot registers silently
   SKIP: HS35 uncaught callable body startup (timeout not available)
   PASS: HS36 PORT overrides reject malformed values before binding
-HTTP_SERVER: 55 passed, 0 failed
+HTTP_SERVER: 64 passed, 0 failed

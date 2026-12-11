@@ -47,6 +47,9 @@
   PASS: HS20 shared_clear + two sets => size 2
   PASS: HS21 32 concurrent shared_get reads all returned intact value
   PASS: HS22 shared_set rejects writes past EIGS_HTTP_SHARED_MAX_BYTES
+  PASS: HS22a uncaught cap-set refusal answers the generic 500
+  PASS: HS22a uncaught type-incr refusal answers the generic 500
+  PASS: HS22b refused route writes preserve both stored values
   PASS: HS23 32 concurrent shared_incr: final=33, all 32 slots distinct
   PASS: HS24 http_route_authed allows when auth source returns empty string
   PASS: HS25 http_route_authed denies with 401 + auth source's message
@@ -68,4 +71,4 @@
   PASS: HS35 no callable slot registers silently
   PASS: HS35 an uncaught callable body aborts before http_serve (rc=1)
   PASS: HS36 PORT overrides reject malformed values before binding
-HTTP_SERVER: 68 passed, 0 failed
+HTTP_SERVER: 71 passed, 0 failed
