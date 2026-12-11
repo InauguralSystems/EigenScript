@@ -767,7 +767,7 @@ void eigs_set_source_provider(EigsSourceProvider fn, void *userdata) {
     g_source_provider_ud = userdata;
 }
 
-/* Internal: vm.c's IMPORT calls this before (hosted) or instead of
+/* Internal: the module loader calls this before (hosted) or instead of
  * (freestanding) the filesystem resolution chain. */
 const char *eigs_source_lookup(const char *name) {
     if (!g_source_provider || !name) return 0;

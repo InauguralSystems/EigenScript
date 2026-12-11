@@ -202,6 +202,7 @@ fi
 ES_C="$SRC_DIR/eigenscript.c"
 ES_H="$SRC_DIR/eigenscript.h"
 VM_C="$SRC_DIR/vm.c"
+LOADER_C="$SRC_DIR/module_loader.c"
 
 # A shared helper: the body of function $2 in file $1, from its opening line
 # to the first column-0 `}`. Every function checked below is written that way.
@@ -404,8 +405,8 @@ fi
 #    (loader_mt_same_import) reds on the defect every run today, but nothing
 #    guarantees the scheduler keeps obliging, and the property is a two-line
 #    control-flow shape that a refactor can drop silently.
-put_rc=$(grep -c 'if (!eigs_module_cache_put(abs_path, mod_dict, mod_env))' "$VM_C" || true)
-put_adopt=$(grep -c 'eigs_module_cache_get(abs_path, &winner)' "$VM_C" || true)
+put_rc=$(grep -c 'if (!eigs_module_cache_put(abs_path, mod_dict, mod_env))' "$LOADER_C" || true)
+put_adopt=$(grep -c 'eigs_module_cache_get(abs_path, &winner)' "$LOADER_C" || true)
 put_sig=$(grep -c '^int  eigs_module_cache_put' "$ES_H" || true)
 if [ "$put_rc" -eq 1 ] && [ "$put_adopt" -eq 1 ] && [ "$put_sig" -eq 1 ]; then
     ok "construction_lostput: a lost cache put adopts the winner's module instance"

@@ -7191,7 +7191,7 @@ void register_builtins(Env *env) {
  * never the importer's globals. The global env keeps its own copy of every builtin (so
  * a host `define len`, top-level `len is 5` or `local len` rebinds the host's
  * copy and only the host's code sees it); the layer holds the same values,
- * and each module namespace env is created under it (vm.c, IMPORT). The
+ * and each module namespace env is created under it (module_loader.c). The
  * layer is a sealed root: a name that is neither a module binding/import nor
  * a builtin is undefined instead of falling through to the importer. */
 Env *eigs_global_env_create(void) {
