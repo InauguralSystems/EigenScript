@@ -1,0 +1,1 @@
+- Fix Git diagnostic handling in the guard-comment checker and exercise checkout ownership and Git tracing in its self-test.
