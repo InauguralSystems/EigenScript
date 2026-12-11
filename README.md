@@ -87,12 +87,23 @@ slashes, then refuse an empty segment (`//`) or a complete dot segment
 (`.`, `..`, or their case-insensitive `%2e` spellings), raising `value`
 and registering nothing. Segments split only at `/`; other dotted names
 remain legal.
+`http_static` raises `value` for any prefix containing a byte outside printable ASCII,
+a space, `?`, `#`, a backslash, a double quote, an angle bracket, a caret,
+a backtick or a brace. Use the spelling the client sends, such as
+`/caf%C3%A9` for `/café`.
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
 `%2e` spellings) raises `value` at registration, naming the path and reason,
 and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
-remain different routes. Request paths are still matched as received.
+remain different routes.
+
+The server removes the query and matches routes and static prefixes against
+the path bytes as received, including dot and empty segments. It does not
+percent-decode, clean the path or redirect to a cleaned spelling. With only
+`/b` registered, a literal request for `/a/../b/x` gets 404. Once a
+static prefix matches, file lookup resolves the suffix under its directory.
+
 PostgreSQL connections accept libpq
 URIs and keyword/value strings, preserving an explicit connection timeout.
 See [builtins](docs/BUILTINS.md) for registration limits and connection details.

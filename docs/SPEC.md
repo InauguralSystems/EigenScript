@@ -3217,9 +3217,10 @@ limits and reserved names (#1128, #1129).
 `http_static` adds up to 16 folders at prefixes that begin with `/` and name
 path segments. Trailing slashes are dropped; empty, root-only, relative and
 duplicate normalized prefixes raise `value`, and the 17th raises `limit`.
-A prefix that holds `?`, `#`, a byte at or below 0x20, or 0x7F raises `value`
-too, and a prefix is compared with the request's path as it arrived, without
-percent-decoding (#2363). After trailing slashes are dropped, an empty
+`http_static` raises `value` for any prefix containing a byte outside printable ASCII,
+a space, `?`, `#`, a backslash, a double quote, an angle bracket, a caret,
+a backtick or a brace. Use the spelling the client sends, such as
+`/caf%C3%A9` for `/café`. After trailing slashes are dropped, an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their
 case-insensitive `%2e` spellings) also raises `value`, naming the prefix
 and segment; a refused call registers nothing (#2490). Segments split only
@@ -3231,7 +3232,14 @@ folder confinement and returning 404 for a missing file without fallback.
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
 `%2e` spellings) raises `value` at registration, naming the path and reason,
 and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
-remain different routes. Request paths are still matched as received.
+remain different routes.
+
+The server removes the query and matches routes and static prefixes against
+the path bytes as received, including dot and empty segments. It does not
+percent-decode, clean the path or redirect to a cleaned spelling. With only
+`/b` registered, a literal request for `/a/../b/x` gets 404. Once a
+static prefix matches, file lookup resolves the suffix under its directory.
+
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`
 route, and an uncaught error in a `code` route's source answers 500 with a

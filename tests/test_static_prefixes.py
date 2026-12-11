@@ -54,7 +54,7 @@ def program(folder, source):
 
 
 def registration(prefix):
-    literal = json.dumps(prefix)
+    literal = json.dumps(prefix, ensure_ascii=False)
     # EigenScript string literals preserve raw non-newline control bytes; JSON's
     # \u spelling is deliberately not part of the language.
     literal = literal.replace('\\u001f', '\x1f').replace('\\u007f', '\x7f')
@@ -188,12 +188,31 @@ with tempfile.TemporaryDirectory(prefix='static-prefixes-') as directory:
             refusal(source, 'value', f"http_static: prefix '/s{chr(byte)}x' {forbidden_reason}")
     row('SP2363-every-control-byte', every_control_byte)
 
+    for prefix, name, byte in [
+        ('/a\\b', 'backslash', 0x5c), ('/a"b', 'quote', 0x22),
+        ('/a<b', 'less-than', 0x3c), ('/a>b', 'greater-than', 0x3e),
+        ('/a^b', 'caret', 0x5e), ('/a`b', 'backtick', 0x60),
+        ('/a{b', 'left-brace', 0x7b), ('/a}b', 'right-brace', 0x7d),
+        ('/café', 'utf8', 0xc3),
+    ]:
+        row('SP2820-' + name, lambda p=prefix, b=byte: refusal(registration(p), 'value',
+            f'http_static: prefix contains byte 0x{b:02X}, which a URL client rewrites'))
+
+    def non_ascii_boundaries():
+        for byte in [0x80, 0xff]:
+            source = f'http_static of ["/a/" + (chr of {byte}), "{FILES}"]\n'
+            refusal(source, 'value',
+                    f'http_static: prefix contains byte 0x{byte:02X}, which a URL client rewrites')
+    row('SP2820-non-ascii-boundaries', non_ascii_boundaries)
+
+    row('SP2820-encoded-utf8', lambda: fetch(registration('/caf%C3%A9'),
+        [('/caf%C3%A9/a.txt', (200, 'first'))]))
+
     def other_bytes_register():
         # Bytes the rule does not name are still accepted: a percent sign, a
-        # plus, the byte after the space (0x21), the byte before DEL (0x7E), and
-        # bytes of 0x80 and above (the UTF-8 of a non-ASCII letter).
-        for prefix in ['/a%41b', '/a+b', '/a!b', '/a~b', '/caf\u00e9']:
-            accepted(f'http_static of [{json.dumps(prefix, ensure_ascii=False)}, "{FILES}"]\n')
+        # plus, the byte after the space (0x21), and the byte before DEL (0x7E).
+        for prefix in ['/a%41b', '/a+b', '/a!b', '/a~b']:
+            accepted(registration(prefix))
     row('SP2363-other-bytes-register', other_bytes_register)
 
     # #2490: WHATWG dot segments include percent-spelled dots, but only
