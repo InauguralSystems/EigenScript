@@ -792,10 +792,7 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     } else {
         /* Uncharged VM-internal wrapper (see make_list_heap); val_decref(arg)
          * below releases the list_append increfs on its items. */
-        arg = make_list_heap(argc);
-        for (int i = 0; i < argc; i++) {
-            list_append_slot(arg, g_vm.stack[g_vm.sp - argc + i]);
-        }
+        arg = vm_collect_call_args(&g_vm.stack[g_vm.sp - argc], argc);
     }
     for (int i = 0; i < argc; i++)
         slot_decref(g_vm.stack[--g_vm.sp]);

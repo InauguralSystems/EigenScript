@@ -14,8 +14,9 @@
 /* Call entry borrows the argument slots and returns an owned environment.
  * An owning frame adopts it and takes a chunk reference. On native return
  * the frame's chunk must survive until the thunk writes its advance. */
-Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
-                         const EigsSlot *args, int argc);
+Env *vm_prepare_fresh_call_env(const Value *fn, EigsChunk *chunk,
+                               const EigsSlot *args, int argc);
+Value *vm_collect_call_args(const EigsSlot *args, int argc);
 void vm_callframe_init(CallFrame *f, EigsChunk *chunk, Env *env,
                        Value *closure_val, int owns_env, int call_argc);
 int vm_park_call_env(EigsChunk *chunk, Env *env);
@@ -32,6 +33,65 @@ void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth);
 void eigs_loop_exit_named(CallFrame *frame, uint16_t counter_depth);
 int eigs_loop_stall_step_named(Env *e, CallFrame *frame, uint16_t counter_depth);
 int eigs_loop_cap_step_named(Env *e, CallFrame *frame, uint16_t counter_depth);
+
+static inline void env_rebind_param_slot(Env *env, int slot, EigsSlot s) {
+    /* Parked slot holds slot_null — no decref of the old value. Same
+     * incref contract as env_bind_fresh_param_slot. */
+    slot_incref(s);
+    env->values[slot] = s;
+    if (env->assign_counts) env->assign_counts[slot] = 1;
+}
+
+/* Take side, shared by CASE(CALL), jit_helper_call, and CASE(DISPATCH).
+ * Returns the recycled env (param slots null, ready for
+ * env_rebind_param_slot) or NULL → caller runs the fresh env_new path. */
+static inline Env *vm_take_call_env(EigsChunk *fn_chunk, Env *closure,
+                                    int param_count, int argc) {
+#ifndef EIGS_POOL_OFF_CALLENV
+    Env *e = fn_chunk->env_cache;
+    if (e && !g_vm_multithreaded && e->parent == closure &&
+        (param_count <= 1 || argc >= param_count)) {
+        fn_chunk->env_cache = NULL;
+        eigs_env_park_unpoison(e);
+        return e;
+    }
+#else  /* EIGS_POOL_OFF_CALLENV */
+    /* #1665: never recycle a call env (nothing is ever parked). */
+    (void)fn_chunk; (void)closure; (void)param_count; (void)argc;
+#endif
+    return NULL;
+}
+
+/* Prepare an owned call env from a borrowed callee and argc borrowed slots.
+ * CALL and its JIT helper check over-arity and handle errors at their own
+ * resume points; DISPATCH always supplies one argument. Callers consume
+ * their stack refs, transfer the env into the frame with the original argc
+ * (for OP_DEFAULT_PARAM), and keep the function or table live until the
+ * frame owns its chunk. CALL and the JIT reset loop counters; DISPATCH
+ * inherits them. */
+static inline __attribute__((always_inline))
+Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
+                         const EigsSlot *args, int argc) {
+    int param_count = fn->data.fn.param_count;
+    Env *env = vm_take_call_env(chunk, fn->data.fn.closure, param_count, argc);
+    if (!env)
+        return vm_prepare_fresh_call_env(fn, chunk, args, argc);
+
+    if (param_count == 1) {
+        if (argc == 1) {
+            env_rebind_param_slot(env, 0, args[0]);
+        } else {
+            Value *collected = vm_collect_call_args(args, argc);
+            env_rebind_param_slot(env, 0, slot_from_heap(collected));
+            val_decref(collected);
+        }
+    } else {
+        /* vm_take_call_env admits only fully supplied multi-param calls. */
+        for (int i = 0; i < param_count; i++)
+            env_rebind_param_slot(env, i, args[i]);
+    }
+    return env;
+}
 
 /* Iterator state is exact int metadata made by make_iter_state (S9-K1).
  * Raw bytecode may supply floats too. Check the C range BEFORE conversion. */
