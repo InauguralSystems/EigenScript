@@ -11,20 +11,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from sanitizer_diagnostic import hard_diagnostic
 
 ROOT = Path(__file__).resolve().parents[1]
 EIGS = Path(os.environ.get("EIGS", ROOT / "src/eigenscript"))
-CLASSIFIER = ROOT / "tests/lsan_classify.sh"
 STATES = (None, "0", "1")
 MARK = "CASE_DONE"
-
-
-def hard_diagnostic(output):
-    """Use the suite's shared classifier even when the child exits zero."""
-    classified = subprocess.run(
-        ["sh", "-c", '. "$1"; lsan_classify "$(cat)"; [ "$?" -eq 1 ]',
-         "classify", str(CLASSIFIER)], input=output, text=True)
-    return classified.returncode == 0
 
 
 def run(source, strict):

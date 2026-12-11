@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Regression rows for #2518/#2521/#2522/#2523; every row is its own program."""
 import json, os, pathlib, resource, struct, subprocess, sys, tempfile
+from sanitizer_diagnostic import hard_diagnostic
 EIGS = pathlib.Path(sys.argv[1] if len(sys.argv)>1 else os.environ.get("EIGS","src/eigenscript")).resolve()
-CLASSIFIER = pathlib.Path(__file__).with_name("lsan_classify.sh")
-def hard_diagnostic(output):
- return subprocess.run(["sh","-c",'. "$1"; lsan_classify "$(cat)"; [ "$?" -eq 1 ]',"classify",str(CLASSIFIER)],input=output).returncode==0
 def caught(expr): return f"try:\n    {expr}\ncatch e:\n    print of [e.kind, e.message]\n"
 with tempfile.TemporaryDirectory() as tmp:
  root=pathlib.Path(tmp); failures=0; serial=0
