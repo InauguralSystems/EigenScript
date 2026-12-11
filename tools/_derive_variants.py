@@ -409,7 +409,7 @@ def _scan_positions(toks, hits, path, lineno, depth):
             continue  # assignment prefix: still a command position
         if prefix and prefix.duration and expansion_only(tok):
             # A variable can supply timeout's required duration.
-            prefix.consume(word)
+            prefix.consume(word, expansion=True)
             continue
         if expansion_only(tok):
             # `$TIMEOUT cmd`, `${WRAP:+nice} cmd`, `$(maybe) cmd`,
@@ -971,11 +971,16 @@ def selftest():
             "env -u \"$VAR\" timeout --signal=KILL 30 nice -n5 eigenscript-nested x\n"
             "sudo -uV --list eigenscript-unexecuted\n"
             "ionice -p eigenscript-pid\n"
+            "timeout ${EXTRA:-} -k 1 3 eigenscript-optional x\n"
+            "env --split-string='A=x B=y' eigenscript-split x\n"
+            "env -S 'echo already-running' eigenscript-arg\n"
+            "xargs --max-lines eigenscript-lines x\n"
             "timeout --help eigenscript-help\n"
             "bash -c 'exec -a name eigenscript-in-string x'\n"
         )}, {"eigenscript-nice", "eigenscript-timeout", "eigenscript-env",
              "eigenscript-stdbuf", "eigenscript-ionice", "eigenscript-sudo",
-             "eigenscript-exec", "eigenscript-nested"}),
+             "eigenscript-exec", "eigenscript-nested", "eigenscript-optional",
+             "eigenscript-split", "eigenscript-lines"}),
         ("shell-assignment-and-default", {"run.sh": (
             "#!/bin/sh\n"
             "EIGS=eigenscript-g\n"

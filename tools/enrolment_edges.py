@@ -137,7 +137,7 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
             drop()
         elif prefix and prefix.duration and emptied(raws[0]) == "":
             # timeout's duration can be supplied by an expansion.
-            prefix.consume(word)
+            prefix.consume(word, expansion=True)
             drop()
         elif emptied(raws[0]) == "":
             # The operands before an empty expansion go on after it.

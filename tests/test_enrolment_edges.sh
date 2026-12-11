@@ -44,6 +44,8 @@ timeout -s KILL 30 bash tools/timeout.sh
 env -u V bash tools/env.sh
 stdbuf -o L bash tools/stdbuf.sh
 ionice -c 3 bash tools/ionice.sh
+timeout "$@" 5 bash tools/variable_prefix.sh
+env -S 'X=x' bash tools/split_prefix.sh
 sudo -u nobody bash tools/sudo.sh
 exec -a alias bash tools/exec.sh
 /usr/bin/sudo --help bash tools/argument_only.sh
@@ -73,7 +75,7 @@ cat >"$WORK/bench/check_regression.sh" <<'EOF'
 bash tools/phase2_cost.sh
 EOF
 for f in freestanding_check.sh gen_lsp_stdlib_index.sh gen_lsp_builtin_index.sh phase2_cost.sh indented_check.sh subst_tool.sh bare_subst.sh quoted_subst.sh \
-         after_quoted_expansion.sh glued_expansion.sh wrapper_chain.sh nice.sh timeout.sh env.sh stdbuf.sh ionice.sh sudo.sh exec.sh argument_only.sh; do
+         after_quoted_expansion.sh glued_expansion.sh wrapper_chain.sh nice.sh timeout.sh env.sh stdbuf.sh ionice.sh sudo.sh exec.sh variable_prefix.sh split_prefix.sh argument_only.sh; do
     printf '#!/bin/sh\n' >"$WORK/tools/$f"
 done
 for f in ai_benchmark.py phase2_inventory.py orphan.py after_expansion.py; do printf '# fixture\n' >"$WORK/tools/$f"; done
@@ -103,7 +105,7 @@ row "command after a word that is only an expansion" $'tests/sections/fixture.sh
 row "interpreter held in a quoted variable" $'tests/sections/fixture.sh\ttools/after_quoted_expansion.sh'
 row "expansion written against the command word" $'tests/sections/fixture.sh\ttools/glued_expansion.sh'
 row "wrappers in either order" $'tests/sections/fixture.sh\ttools/wrapper_chain.sh'
-for wrapper in nice timeout env stdbuf ionice sudo exec; do
+for wrapper in nice timeout env stdbuf ionice sudo exec variable_prefix split_prefix; do
     row "$wrapper options preserve the invoked script" "tests/sections/fixture.sh"$'\t'"tools/$wrapper.sh"
 done
 if grep -Fq $'tests/sections/fixture.sh\ttools/argument_only.sh' "$WORK/edges"; then

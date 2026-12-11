@@ -4,10 +4,16 @@ This describes option arity, not a CLI validator. Short options may be
 clustered, and a required value can be attached or in the following word.
 Optional GNU option values must be attached. Expansion and shell syntax
 belong to the calling shell reader. An env -S string is a separate command
-language and is left unread. Unknown options are treated as flags: an
-operand-taking option outside this table can hide a command.
+language. Only empty strings and simple literal assignments are read.
+Unknown options are treated as flags, so an operand-taking option outside
+this table can hide a command.
 """
+import re
 from typing import NamedTuple
+
+
+_DURATION = re.compile(r"\+?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|inf(?:inity)?)[smhd]?",
+                       re.IGNORECASE)
 
 
 class Options(NamedTuple):
@@ -21,8 +27,7 @@ class Options(NamedTuple):
 WRAPPERS = {
     "builtin": Options(),
     "command": Options(short_stop="vV"),
-    "env": Options("uCa", ("--unset", "--chdir", "--argv0"), short_stop="S",
-                   long_stop=("--help", "--version", "--split-string")),
+    "env": Options("uCaS", ("--unset", "--chdir", "--argv0", "--split-string")),
     "exec": Options("a"),
     "ionice": Options("cn", ("--class", "--classdata"), short_stop="pPuVh",
                       long_stop=("--pid", "--pgid", "--uid", "--help", "--version")),
@@ -39,7 +44,7 @@ WRAPPERS = {
     "time": Options("fo", ("--format", "--output")),
     "timeout": Options("ks", ("--kill-after", "--signal")),
     "xargs": Options("adEILnPs", ("--arg-file", "--delimiter", "--max-args",
-                                 "--max-chars", "--max-lines", "--max-procs",
+                                 "--max-chars", "--max-procs",
                                  "--process-slot-var"), short_optional="eil"),
     "xvfb-run": Options("efnpsw", ("--error-file", "--auth-file", "--server-num",
                                   "--xauth-protocol", "--server-args", "--wait"),
@@ -54,24 +59,45 @@ class WrapperArguments:
         self.name = name
         self.spec = WRAPPERS[name]
         self.options = True
-        self.needs_value = False
+        self.needs_value = ""
         self.no_command = False
         self.duration = name == "timeout"
+        self.possible_duration = False
         self.include_lookup = include_lookup
 
-    def consume(self, word):
+    def _value(self, flag, value):
+        if self.name == "env" and flag in ("S", "--split-string"):
+            # A literal prefix of assignments leaves the following command in
+            # argv. Anything else can supply the command itself.
+            fields = value.split()
+            self.no_command = not all(re.fullmatch(r"[A-Za-z_]\w*=[\w./+-]*", field)
+                                      for field in fields)
+            if fields:
+                self.options = False
+
+    def consume(self, word, *, expansion=False):
         if self.no_command:
             return True
         if self.needs_value:
-            self.needs_value = False
+            self._value(self.needs_value, word)
+            self.needs_value = ""
+            return True
+        if self.duration and expansion:
+            # An expansion may supply the duration, or vanish before real
+            # options and a literal duration. Keep both readings possible.
+            self.possible_duration = True
             return True
         if self.options and word == "--":
             self.options = False
             return True
         if self.options and word.startswith("--"):
-            name, equals, _ = word.partition("=")
+            name, equals, value = word.partition("=")
             self.no_command = name in self.spec.long_stop
-            self.needs_value = name in self.spec.long_values and not equals
+            if name in self.spec.long_values:
+                if equals:
+                    self._value(name, value)
+                else:
+                    self.needs_value = name
             return True
         if self.options and word.startswith("-") and word != "-":
             for i, flag in enumerate(word[1:], 1):
@@ -80,7 +106,10 @@ class WrapperArguments:
                         self.no_command = True
                     break
                 if flag in self.spec.short_values:
-                    self.needs_value = i == len(word) - 1
+                    if i == len(word) - 1:
+                        self.needs_value = flag
+                    else:
+                        self._value(flag, word[i + 1:])
                     break
                 if flag in self.spec.short_optional:
                     break
@@ -91,6 +120,10 @@ class WrapperArguments:
             self.options = False
             return True
         if self.duration:
+            if self.possible_duration:
+                # A non-duration here is the command after a variable budget.
+                if not _DURATION.fullmatch(word):
+                    return False
             self.duration = self.options = False
             return True
         return False
