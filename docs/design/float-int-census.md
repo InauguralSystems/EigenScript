@@ -65,7 +65,7 @@ are reviewed as such; the boundary test checks helper semantics.
 
 Every site has a target rule: `--check` fails on a census row whose RULE is `?`. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on. The per-rule counts in this summary are written by hand; `--check` does not check them.
 
-Total: **16** sites in **46** translation units (42 hosted units plus the 4
+Total: **16** sites in **47** translation units (43 hosted units plus the 4
 tracked freestanding units derived by `git ls-files 'src/freestanding/*.c'`).
 The tool asserts that the census table's 16 rows match the 16 sites the
 compiler finds; it reads only rows written in the canonical form (a line

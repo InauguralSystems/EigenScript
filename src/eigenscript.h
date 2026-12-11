@@ -2425,7 +2425,7 @@ void parser_set_caret_source(const char *src);
  * is NULL and the caller must execute + put. Keyed on the *absolute*
  * resolved path. */
 /* Embedder source provider (eigs_embed.h seam): returns module source
- * for `name` or NULL. Consulted by vm.c's IMPORT before the filesystem
+ * for `name` or NULL. Consulted by the module loader before the filesystem
  * (hosted) / as the only source (freestanding). */
 const char *eigs_source_lookup(const char *name);
 
@@ -2435,7 +2435,7 @@ int  eigs_module_cache_get(const char *abs_path, Value **out_dict);
  * module would be a bug anyway. */
 /* 1 if this call stored the entry, 0 if the path was already cached (another
  * thread won the same import). #1144: the loser must adopt the cached
- * instance, not push its own — see the import opcode in vm.c. */
+ * instance, not push its own — see module_loader.c. */
 int  eigs_module_cache_put(const char *abs_path, Value *dict, Env *env);
 /* Releases all cached refs. Called from gc_collect_at_exit before the
  * global env's container snapshot, so cached module dicts/envs are

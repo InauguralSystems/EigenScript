@@ -1,0 +1,1 @@
+- Move module loading behind a private VM interface while preserving import behavior.

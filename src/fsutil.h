@@ -64,7 +64,7 @@ int resolve_eigenscript_file_from_ex(const char *base, const char *path,
                                       char *resolved, size_t resolved_cap,
                                       int *origin);
 /* #1046: the ONE `import NAME` resolver -- project-first, then stdlib --
- * shared by OP_IMPORT (vm.c) and the observer gate's compile-time pass
+ * shared by the module loader and the observer gate's compile-time pass
  * (compiler.c). `shadowed` (optional) receives the stdlib path a distinct
  * project file shadows, else "". Hosted; the freestanding stub resolves
  * nothing. */
