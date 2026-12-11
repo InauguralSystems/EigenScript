@@ -245,6 +245,117 @@ static int run_case(int64_t expected) {
     return rc;
 }
 
+#if EIGS_JIT_ENABLED
+/* Each tiny thunk ends in x86 RET and is emitted into a fresh, zero-filled
+ * part of the mapping. Read its extent independently of the allocation
+ * cursor. The 1 KiB window fits within this fixture's private arena. */
+static size_t fresh_thunk_bytes(const uint8_t *code) {
+    size_t n = 1024;
+    while (n && code[n - 1] == 0) n--;
+    return n && code[n - 1] == 0xc3 ? n : 0;
+}
+#endif
+
+static int run_cache_tail_cases(void) {
+#if EIGS_JIT_ENABLED
+    EigsState *state = calloc(1, sizeof *state);
+    EigsThread *thread = calloc(1, sizeof *thread);
+    VM *vm = calloc(1, sizeof *vm);
+    if (!state || !thread || !vm) {
+        free(vm); free(thread); free(state);
+        fprintf(stderr, "FAIL: cache-tail fixture allocation\n");
+        return 1;
+    }
+    thread->state = state;
+    thread->vm = vm;
+    vm->owner = thread;
+    eigs_current = thread;
+    state->jit_entry_threshold = 1;
+    thread->jit_cache = jit_cache_new(256);
+
+    uint8_t code[] = {OP_NUM_ZERO, OP_NUM_ONE, OP_NULL, OP_POP};
+    EigsChunk live = {.code = code, .code_len = sizeof code, .exec_count = 1};
+    uint8_t *base = jit_cache_alloc(thread->jit_cache, 0);
+    int rc = 1;
+    jit_try_compile_chunk(&live);
+    if (!base || live.jit_state != 2 || live.jit_code != base) {
+        fprintf(stderr, "FAIL: cache-tail entry did not compile at base\n");
+        goto done;
+    }
+    size_t entry = fresh_thunk_bytes(base);
+    size_t used = jit_cache_used(thread->jit_cache);
+    if (!entry || used != entry) {
+        fprintf(stderr, "FAIL: cache-tail entry emitted=%zu used=%zu\n", entry, used);
+        goto done;
+    }
+    jit_try_compile_chunk_osr(&live, 1, 0);
+    if (live.jit_osr[0].state != 2 || live.jit_osr[0].code != base + entry) {
+        fprintf(stderr, "FAIL: cache-tail OSR did not reuse the entry tail\n");
+        goto done;
+    }
+    size_t osr = fresh_thunk_bytes(base + entry);
+    used = jit_cache_used(thread->jit_cache);
+    if (!osr || used != entry + osr) {
+        fprintf(stderr, "FAIL: cache-tail entry=%zu OSR=%zu used=%zu\n", entry, osr, used);
+        goto done;
+    }
+
+    /* Each NEG needs two bailout patches. The 129th refuses the
+     * reservation after the preceding body has been written. */
+    uint8_t busy[1 + 129];
+    busy[0] = OP_NUM_ONE;
+    memset(busy + 1, OP_NEG, sizeof busy - 1);
+    for (int i = 0; i < 3; i++) {
+        EigsChunk refused = {.code = busy, .code_len = sizeof busy, .exec_count = 1};
+        jit_try_compile_chunk(&refused);
+        jit_unregister_chunk(&refused);
+        if (refused.jit_state != 1 || refused.jit_code || !base[used] ||
+            jit_cache_used(thread->jit_cache) != used) {
+            fprintf(stderr, "FAIL: cache-tail abort %d state=%d used=%zu expected=%zu\n",
+                    i + 1, refused.jit_state, jit_cache_used(thread->jit_cache), used);
+            goto done;
+        }
+        vm->sp = 0;
+        jit_call(live.jit_code);
+        if (vm->sp != 2 || vm->stack[0].u != slot_from_f64(0).u ||
+            vm->stack[1].u != slot_from_f64(1).u) {
+            fprintf(stderr, "FAIL: cache-tail entry call after abort %d\n", i + 1);
+            goto done;
+        }
+    }
+    /* The new OSR slot must start at the failed body's address. Both
+     * old thunks and the newly published one still run after resealing. */
+    jit_try_compile_chunk_osr(&live, 1, 1);
+    if (live.jit_osr[1].state != 2 || live.jit_osr[1].code != base + used ||
+        jit_cache_used(thread->jit_cache) != used + osr) {
+        fprintf(stderr, "FAIL: cache-tail OSR did not reuse the aborted reservation\n");
+        goto done;
+    }
+    vm->sp = 0;
+    jit_call(live.jit_code);
+    jit_call(live.jit_osr[0].code);
+    jit_call(live.jit_osr[1].code);
+    if (vm->sp != 4 || vm->stack[0].u != slot_from_f64(0).u ||
+        vm->stack[1].u != slot_from_f64(1).u || vm->stack[2].u != slot_from_f64(1).u ||
+        vm->stack[3].u != slot_from_f64(1).u) {
+        fprintf(stderr, "FAIL: cache-tail entry and OSR calls after reuse\n");
+        goto done;
+    }
+    printf("Cache-tail smoke: entry=%zu OSR=%zu retained_after_three_aborts=%zu "
+           "after_reuse=%zu\n", entry, osr, used, jit_cache_used(thread->jit_cache));
+    rc = 0;
+done:
+    jit_unregister_chunk(&live);
+    jit_thread_destroy(thread);
+    eigs_current = NULL;
+    free(vm); free(thread); free(state);
+    return rc;
+#else
+    printf("Cache-tail smoke: SKIP (native JIT unavailable).\n");
+    return 0;
+#endif
+}
+
 static int store_checks;
 static int store_assert(int ok, const char *mode, const char *row,
                         const char *expr) {
@@ -930,6 +1041,7 @@ int main(int argc, char **argv) {
     rc |= run_case(0x0123456789ABCDEFLL);
     rc |= run_case(INT64_MIN);
     rc |= run_case(INT64_MAX);
+    rc |= run_cache_tail_cases();
     rc |= run_store_cases();
     rc |= run_index_bail_cases();
     rc |= run_reader_bail_cases();

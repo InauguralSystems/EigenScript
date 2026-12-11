@@ -1,0 +1,1 @@
+- The x86-64 JIT retains only emitted bytes for each compiled thunk and releases unused tail reservations after a clean compilation failure.
