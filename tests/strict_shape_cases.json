@@ -852,6 +852,26 @@
     "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
   },
   {
+    "name": "chr",
+    "args": [
+      "8364",
+      "\"utf8\""
+    ],
+    "setup": "",
+    "valid_assert": "shape_result == \"€\"",
+    "observe": "print of shape_result",
+    "unchanged": "# Pure input: no mutable argument or external state.",
+    "cleanup": "",
+    "requirements": [],
+    "claim": "Check the Unicode scalar tuple and raw byte form, including surplus-argument refusal.",
+    "scalar_forms": [
+      "65"
+    ],
+    "form_asserts": {
+      "scalar:0": "shape_result == \"A\""
+    }
+  },
+  {
     "name": "classify",
     "args": [
       "snap",

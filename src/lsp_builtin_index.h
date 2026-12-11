@@ -68,7 +68,7 @@ static const char *builtin_docs[][2] = {
     {"channel", "channel — builtin; see docs/BUILTINS.md"},
     {"channel_closed", "channel_closed — builtin; see docs/BUILTINS.md"},
     {"char_at", "char_at of [string, index] → single character as string, or \"\" if out of range."},
-    {"chr", "chr of n → single-character string from ASCII code"},
+    {"chr", "chr of byte → one raw byte; chr of [codepoint, \"utf8\"] → encoded scalar."},
     {"classify", "classify — builtin; see docs/BUILTINS.md"},
     {"clock_unix", "clock_unix of null — seconds since the Unix epoch from CLOCK_REALTIME"},
     {"close_channel", "close_channel — builtin; see docs/BUILTINS.md"},

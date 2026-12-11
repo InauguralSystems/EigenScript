@@ -955,9 +955,8 @@ Value* builtin_num_type(Value *arg) {
  * by accident. Without a bound the walk recurses until the C stack is gone: a
  * SIGSEGV, which `try`/`catch` cannot catch because it is not a runtime error.
  *
- * The decoder has been bounded at JSON_MAX_DEPTH since #495; the encoder is the
- * asymmetry. Same limit here so the two directions agree: a document that
- * decodes must re-encode.
+ * Match the decoder's JSON_MAX_DEPTH limit (#495) so a round trip preserves the
+ * maximum nesting depth.
  *
  * Depth rides the C stack rather than a thread-local counter — it cannot leak
  * across a bail-out and it is reentrant for free. Returns 0, or -1 once the
@@ -966,6 +965,27 @@ Value* builtin_num_type(Value *arg) {
  * rt_error rather than emitting `null`: a silently truncated document here
  * would be the exact silent-wrong-answer class the 0.33.0 audit was closing. */
 #define JSON_ENCODE_MAX_DEPTH JSON_MAX_DEPTH
+
+/* Data serialization must report malformed bytes, including a truncated final
+ * character. Diagnostic JSON is allowed to repair text for display. */
+static int json_encode_string(strbuf *out, const char *s) {
+    const unsigned char *bytes = (const unsigned char *)s;
+    size_t len = strlen(s);
+    for (size_t i = 0; i < len;) {
+        if (bytes[i] < 0x80) {
+            i++;
+            continue;
+        }
+        int width = eigs_utf8_step(bytes + i, len - i);
+        if (width <= 0) {
+            rt_error(EK_VALUE, 0, "json_encode: invalid UTF-8 at byte %zu", i);
+            return -1;
+        }
+        i += (size_t)width;
+    }
+    eigs_json_escape_string(out, s);
+    return 0;
+}
 
 static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
     if (!v || v->type == VAL_NULL || v->type == VAL_FN || v->type == VAL_BUILTIN) {
@@ -999,30 +1019,10 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             strbuf_append(out, nb);
             break;
         }
-        case VAL_STR: {
-            strbuf_append_char(out, '"');
-            for (const char *c = v->data.str; *c; c++) {
-                switch (*c) {
-                    case '"': strbuf_append_n(out, "\\\"", 2); break;
-                    case '\\': strbuf_append_n(out, "\\\\", 2); break;
-                    case '\n': strbuf_append_n(out, "\\n", 2); break;
-                    case '\r': strbuf_append_n(out, "\\r", 2); break;
-                    case '\t': strbuf_append_n(out, "\\t", 2); break;
-                    default:
-                        if ((unsigned char)*c < 0x20)
-                            strbuf_append_fmt(out, "\\u%04x", (unsigned char)*c);
-                        else
-                            strbuf_append_char(out, *c);
-                        break;
-                }
-            }
-            strbuf_append_char(out, '"');
-            break;
-        }
-        case VAL_TEXT_BUILDER: {
-            eigs_json_escape_string(out, v->data.text_builder.data ? v->data.text_builder.data : "");
-            break;
-        }
+        case VAL_STR:
+            return json_encode_string(out, v->data.str);
+        case VAL_TEXT_BUILDER:
+            return json_encode_string(out, v->data.text_builder.data ? v->data.text_builder.data : "");
         case VAL_BOOL:   /* #1637: JSON's own literals; json_decode gives the bool back */
             strbuf_append(out, v->data.boolean ? "true" : "false");
             break;
@@ -1043,23 +1043,8 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             DICT_FOR_EACH(v, i) {
                 if (!first) strbuf_append_char(out, ',');
                 first = 0;
-                strbuf_append_char(out, '"');
-                for (const char *c = v->data.dict.keys[i]; *c; c++) {
-                    switch (*c) {
-                        case '"': strbuf_append_n(out, "\\\"", 2); break;
-                        case '\\': strbuf_append_n(out, "\\\\", 2); break;
-                        case '\n': strbuf_append_n(out, "\\n", 2); break;
-                        case '\r': strbuf_append_n(out, "\\r", 2); break;
-                        case '\t': strbuf_append_n(out, "\\t", 2); break;
-                        default:
-                            if ((unsigned char)*c < 0x20)
-                                strbuf_append_fmt(out, "\\u%04x", (unsigned char)*c);
-                            else
-                                strbuf_append_char(out, *c);
-                            break;
-                    }
-                }
-                strbuf_append_char(out, '"');
+                if (json_encode_string(out, v->data.dict.keys[i]) != 0)
+                    return -1;
                 strbuf_append_char(out, ':');
                 if (eigs_json_encode_value(BUILTIN_DICT_VALUE_VIEW(v, i), out, depth + 1) != 0)
                     return -1;
@@ -1616,7 +1601,8 @@ Value* builtin_json_build(Value *arg) {
 Value* builtin_str_lower(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "str_lower", "a string", make_str(""));
     char *s = xstrdup(arg->data.str);
-    for (int i = 0; s[i]; i++) s[i] = tolower((unsigned char)s[i]);
+    for (char *c = s; *c; c++)
+        if (*c >= 'A' && *c <= 'Z') *c += 'a' - 'A';
     Value *r = make_str(s);
     free(s);
     return r;
@@ -1955,7 +1941,8 @@ Value* builtin_str_replace(Value *arg) {
 Value* builtin_str_upper(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "str_upper", "a string", make_str(""));
     char *s = xstrdup(arg->data.str);
-    for (int i = 0; s[i]; i++) s[i] = toupper((unsigned char)s[i]);
+    for (char *c = s; *c; c++)
+        if (*c >= 'a' && *c <= 'z') *c -= 'a' - 'A';
     Value *r = make_str(s);
     free(s);
     return r;
@@ -2760,26 +2747,42 @@ Value* builtin_secure_equals(Value *arg) {
  * ASCII case ignored, space/tab trimmed. Requires an answering thread. */
 
 /* ==== BUILTIN: chr ==== */
-/* chr of n → single-character string from ASCII code */
-/* chr of n → one-byte string, the byte-writing inverse of `ord` (which reads
- * bytes 0..255). Strings are bytes (#416): chr writes a BYTE, not a Unicode
- * codepoint — codepoint→UTF-8 encoding is lib/utf8.eigs `utf8_encode`.
- * n must be an integer in 1..255; 0 raises because strings are NUL-terminated
- * and cannot hold a NUL byte (keep NUL-bearing binary in a buffer). Anything
- * else raises too — the old silent empty-string return for >127 hid every
- * high-byte construction bug (#435). */
+/* chr of byte → one raw byte; chr of [codepoint, "utf8"] → encoded scalar.
+ * Strings cannot currently hold a NUL in either form (#2740). */
 Value* builtin_chr(Value *arg) {
+    STRICT_LIST_MAX(arg, 2, "chr");
+    int utf8 = arg && arg->type == VAL_LIST;
+    EIGS_VIEW(scalar_view);
+    if (utf8) {
+        Value *mode = arg->data.list.count == 2 ? BUILTIN_LIST_VIEW(arg, 1) : NULL;
+        if (!mode || mode->type != VAL_STR || strcmp(mode->data.str, "utf8") != 0) {
+            rt_error(EK_TYPE, 0, "chr requires [codepoint, \"utf8\"]");
+            return make_null();
+        }
+        arg = list_get_view(arg, 0, &scalar_view);
+    }
     if (!arg || !val_is_number(arg)) {
         rt_error(EK_TYPE, 0, "chr requires a number");
         return make_null();
     }
     int64_t num = eigs_int_arg(arg, "chr");
     if (g_has_error) return make_null();
+    if (num == 0) {
+        rt_error(EK_VALUE, 0, "chr of 0: strings are NUL-terminated and cannot hold a NUL byte (use a buffer for binary with NULs)");
+        return make_null();
+    }
+    if (utf8) {
+        if (num < 0 || num > 0x10FFFF || (num >= 0xD800 && num <= 0xDFFF)) {
+            rt_error(EK_VALUE, 0, "chr: %lld is outside the Unicode scalar range", (long long)num);
+            return make_null();
+        }
+        strbuf out;
+        strbuf_init(&out);
+        strbuf_append_scalar(&out, (unsigned int)num);
+        return make_str_owned(strbuf_finish(&out));
+    }
     if (num < 1 || num > 255) {
-        if (num == 0)
-            rt_error(EK_VALUE, 0, "chr of 0: strings are NUL-terminated and cannot hold a NUL byte (use a buffer for binary with NULs)");
-        else
-            rt_error(EK_VALUE, 0, "chr requires an integer byte in 1..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
+        rt_error(EK_VALUE, 0, "chr requires an integer byte in 1..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
         return make_null();
     }
     char buf[2] = { (char)(int)num, '\0' };

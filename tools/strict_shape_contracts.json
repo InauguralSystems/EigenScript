@@ -572,6 +572,18 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_chr",
+    "file": "src/builtins.c",
+    "category": "optional_or_scalar",
+    "minimum": 2,
+    "maximum": 2,
+    "reason": "A number writes one byte. The two-element tuple encodes a Unicode scalar in UTF-8.",
+    "public_names": [
+      "chr"
+    ],
+    "disposition": "guarded"
+  },
+  {
     "function": "builtin_classify",
     "file": "src/builtins.c",
     "category": "optional_or_scalar",
@@ -1250,7 +1262,7 @@
         "85168159f829668b1438e36d4e6bbc2a73a2da4f1c134e8139499855a5250eea"
       ],
       "eigs_json_encode_value": [
-        "9a0e8a2b99d21ad73bde9d6b5d7fc26a5e71f881e415c108b09e169abbf2c824"
+        "62cd1289e2d0b237d4ea27ed0ed2e6e5202627e19db3927b556dfaa7f5fa3fed"
       ]
     }
   },

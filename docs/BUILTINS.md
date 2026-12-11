@@ -139,8 +139,8 @@ tokens, and raises `value` naming any integer token outside int64.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `str_lower` | `str_lower of s` | Convert to lowercase. |
-| `str_upper` | `str_upper of s` | Convert to uppercase. |
+| `str_lower` | `str_lower of s` | Convert ASCII A–Z to lowercase. Other bytes pass through. Unicode case mapping belongs in a package. |
+| `str_upper` | `str_upper of s` | Convert ASCII a–z to uppercase. Other bytes pass through. Unicode case mapping belongs in a package. |
 | `char_at` | `char_at of [s, index]` | Single character at index as string ("" if out of range); negative indices count from the end, like `[]`. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
 | `contains` | `contains of [haystack, needle]` | `true` if haystack contains needle, else `false`. |
 | `starts_with` | `starts_with of [s, prefix]` | `true` if s starts with prefix, else `false`. |
@@ -152,7 +152,7 @@ tokens, and raises `value` naming any integer token outside int64.
 | `scan_int_tokens` | `scan_int_tokens of string` or `scan_int_tokens of [string, string comment_marker]` | Token rows `[text, line, col, start, end, is_int, value]`; all numeric fields are ints. Integer text beyond int64 raises `value` naming the token (C3). |
 | `trim` | `trim of s` | Strip leading/trailing whitespace. |
 | `str_replace` | `str_replace of [s, old, new]` | Replace all occurrences of old with new. |
-| `chr` | `chr of byte` | One-byte string from a byte value 1–255 (the writing inverse of `ord`). Raises outside 1–255 — including 0, since strings are NUL-terminated — and on fractions; for a Unicode *codepoint* use `utf8_encode` (lib/utf8.eigs). The documented operation can report `value`. |
+| `chr` | `chr of byte`, `chr of [codepoint, "utf8"]` | The byte form writes one raw byte in 1–255. The UTF-8 form encodes one Unicode scalar. Fractions, out-of-range inputs, UTF-8 surrogates and NUL raise `value`. |
 | `ord` | `ord of s` | First byte of `s` as an int (0–255); an empty string answers int `-1`. |
 | `join` | `join of [list, sep]` | Concatenate list elements with separator (C-backed, O(n)). |
 | `text_builder_new` | `text_builder_new of null` | Create a native growable text builder |
@@ -389,8 +389,8 @@ Requires the `zlib` build (`make zlib`, `-DEIGENSCRIPT_EXT_ZLIB=1
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `json_encode` | `json_encode of value` | Serialize value to JSON string. Raises on a value nested deeper than 200 levels — which includes any **cyclic** value (`dict_set of [d, "self", d]`, `append of [a, a]`), since a cycle has no depth. Catchable. |
-| `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Raises past the same 200-level limit, so a document that decodes always re-encodes. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, an escaped NUL, and malformed `\u` escapes raise. The documented operation can report `value`. |
+| `json_encode` | `json_encode of value` | Serialize value to JSON string. Malformed UTF-8 in a string value or object key raises `value`. Raises on a value nested deeper than 200 levels — which includes any **cyclic** value (`dict_set of [d, "self", d]`, `append of [a, a]`), since a cycle has no depth. Catchable. |
+| `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, an escaped NUL, and malformed `\u` escapes raise. The documented operation can report `value`. |
 | `json_build` | `json_build of [k1, v1, k2, v2, ...]` | Build JSON object from key-value pairs. `json_build of null` is `{}`. |
 | `json_path` | `json_path of [json string, path string]` | Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Valid JSON `false`, `null`, and absent keys keep their documented answers; an absent value returns `""`. |
 

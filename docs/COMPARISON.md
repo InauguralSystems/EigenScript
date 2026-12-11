@@ -120,6 +120,11 @@ Like Python, EigenScript's `read_text`, `read_bytes`, and `read_bytes_buf`
 raise a catchable `io` error carrying the path and operating-system reason for
 missing, unreadable, and directory paths. Empty files return empty values.
 
+EigenScript strings count bytes. As with Python's strict UTF-8 decoder,
+`utf8.utf8_validate` rejects overlong forms and encoded surrogates.
+`utf8.utf8_encode` and `utf8.utf8_from_codepoints` raise `value` on an
+unencodable scalar. JSON encoding requires UTF-8 text for values and keys.
+
 Like Rust's `eprintln!`, EigenScript's `eprint` writes `print`'s line to the
 stderr stream the process already has, and returns what `print` returns,
 `null`. It is flushed per call, as Python's `print(x, file=sys.stderr, flush=True)`

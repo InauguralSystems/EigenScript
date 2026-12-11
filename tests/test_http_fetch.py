@@ -339,13 +339,16 @@ def eigs(value):
     return repr(value)
 
 
-DESCRIBE = '''define fetch_describe_2375(answer) as:
+DESCRIBE = '''define fetch_header_bytes_2375(value) as:
+    return [ord of (char_at of [value, i]) for i in range of (len of value)]
+
+define fetch_describe_2375(answer) as:
     assert of [(type of answer) == "dict", "answer is a dict"]
     assert of [(len of (keys of answer)) == 3, "answer has exactly three keys"]
     assert of [(has_key of [answer, "status"]) and (has_key of [answer, "headers"]) and (has_key of [answer, "body"]), "answer keys"]
     assert of [(type of answer.headers) == "dict" and (type of answer.body) == "str", "answer field types"]
     local names is keys of answer.headers
-    local vals is [answer.headers[k] for k in names]
+    local vals is [fetch_header_bytes_2375 of answer.headers[k] for k in names]
     return ["answer", answer.status, num_type of answer.status, names, vals, len of answer.body, sha256 of answer.body]
 '''
 
@@ -379,10 +382,20 @@ def call_source(argument, legacy=False):
     return 'try:\n    answer is ' + expr + '\n    print of (json_encode of (' + desc + '))\ncatch problem:\n    print of (json_encode of ["error", problem.kind, problem.message])\n'
 
 
+def parse_call_results(output):
+    # HTTP field values permit arbitrary high bytes. Carry them through JSON
+    # as byte arrays, then use the reference reader's Latin-1 byte mapping.
+    rows = [json.loads(line) for line in output.splitlines()]
+    for row in rows:
+        if row[0] == 'answer':
+            row[4] = [bytes(value).decode('latin1') for value in row[4]]
+    return rows
+
+
 def run_calls(binary, folder, arguments, extra=None, legacy=False, timeout=30):
     source = DESCRIBE + ''.join(call_source(arg, legacy) for arg in arguments)
     output = program(binary, folder, source, extra, timeout)
-    lines = [json.loads(line.decode('latin1')) for line in output.splitlines()]
+    lines = parse_call_results(output)
     equal(len(lines), len(arguments), 'number of builtin results')
     return lines
 
@@ -1094,7 +1107,7 @@ def one_connection_each(binary,folder,version):
             except (socket.timeout,OSError): late=b''
             if late: problems.append(f'a second request on one connection: {late[:60]!r}')
         require(not problems,'; '.join(problems))
-        values=[json.loads(line) for line in output.splitlines()]
+        values=parse_call_results(output)
         equal(len(values),3,'one connection each: calls')
         equal(values[2],['body',2,hashlib.sha256(b'ok').hexdigest()],'one connection each: http_post')
         for value in values[:2]: equal(value[:2],['answer',200],'one connection each: http_fetch')
@@ -1841,7 +1854,7 @@ def tape_three(binary,folder,version):
     closed=pick_port()
     source=DESCRIBE+call_source({'url':'PEER_URL/ok'})+call_source({'url':'PEER_URL/not-found'})+call_source({'url':f'http://127.0.0.1:{closed}/'})
     output,_,_=tape_program(binary,folder,source,[Plan(response(b'yes')),Plan(response(b'no',404))],expected_records=3)
-    values=[json.loads(line) for line in output.splitlines()]
+    values=parse_call_results(output)
     expect_answer(values[0],answer_reference(response(b'yes')))
     expect_answer(values[1],answer_reference(response(b'no',404)))
     expect_error(values[2],'io','could not connect (curl error 7)')
@@ -1861,7 +1874,7 @@ def tape_large(binary,folder,version):
         count=128 if n>limit else 1
         source=DESCRIBE+call_source({'url':'PEER_URL/'})*count
         output,_,_=tape_program(binary,own,source,[Plan(response(b'x'*n)) for _ in range(count)],{'EIGS_HTTP_FETCH_MAX_BODY':str(limit)},expected_records=count)
-        values=[json.loads(line) for line in output.splitlines()]
+        values=parse_call_results(output)
         equal(len(values),count,'large/limit tape compared calls')
         for value in values:
             if n>limit: expect_error(value,'limit',f"the answer's body is longer than {limit} bytes (EIGS_HTTP_FETCH_MAX_BODY)")

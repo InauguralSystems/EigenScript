@@ -25,6 +25,9 @@ check of ["out-of-range cp is -1", utf8_at of [s, 5], 0 - 1]
 check of ["char_at returns the whole character", utf8_char_at of [s, 2], "€"]
 check of ["char_at 4-byte", utf8_char_at of [s, 4], "𐍈"]
 
+check of ["ASCII lower preserves UTF-8", str_lower of "HÉLLO", "hÉllo"]
+check of ["ASCII upper preserves UTF-8", str_upper of "héllo", "HéLLO"]
+
 # validation — invalid sequences built by slicing a real multi-byte char
 check of ["valid ascii", utf8_validate of "hello", true]
 check of ["valid mixed", utf8_validate of s, true]
@@ -33,6 +36,11 @@ check of ["lone lead byte (truncated)", utf8_validate of (substr of ["€", 0, 1
 check of ["lone continuation byte", utf8_validate of (substr of ["€", 1, 1]), false]
 check of ["truncated 2-of-3", utf8_validate of (substr of ["€", 0, 2]), false]
 check of ["lead 0xF5 above Unicode ceiling", utf8_validate of (str_from_bytes of ([245, 128, 128, 128])), false]
+# RFC 3629's lead/second-byte bounds, also after an ASCII prefix.
+for bytes in [[0xC0, 0x80], [0xC1, 0xBF], [0xE0, 0x9F, 0xBF], [0xED, 0xA0, 0x80], [0xF0, 0x8F, 0xBF, 0xBF], [0xFF]]:
+    check of [f"refuse {bytes}", utf8_validate of ("a" + (str_from_bytes of bytes)), false]
+for bytes in [[0xC2, 0x80], [0xE0, 0xA0, 0x80], [0xED, 0x9F, 0xBF], [0xEE, 0x80, 0x80]]:
+    check of [f"accept {bytes}", utf8_validate of (str_from_bytes of bytes), true]
 above_unicode is str_from_bytes of ([244, 144, 128, 128])
 check of ["U+110000 is invalid", utf8_validate of above_unicode, false]
 check of ["U+110000 bytes pass through codepoints", utf8_codepoints of above_unicode, [244, 144, 128, 128]]
@@ -56,9 +64,21 @@ check of ["0x800 is 3 bytes", len of (utf8_encode of 2048), 3]
 check of ["0xFFFF is 3 bytes", len of (utf8_encode of 65535), 3]
 check of ["0x10000 is 4 bytes", len of (utf8_encode of 65536), 4]
 check of ["0x10FFFF is 4 bytes", len of (utf8_encode of 1114111), 4]
-check of ["past the ceiling is empty", utf8_encode of 1114112, ""]
-check of ["negative is empty", utf8_encode of (0 - 1), ""]
-check of ["NUL is empty (strings can't hold it)", utf8_encode of 0, ""]
+# Exercise the scalar and list encoders independently; a dropped middle
+# element must not turn an invalid list into a shorter successful string.
+for cp in [0x110000, 0xD800, 0xDFFF, -1, 0, 0x80 + 0.5]:
+    caught is null
+    try:
+        utf8_encode of cp
+    catch err:
+        caught is err.kind
+    check of [f"refuse scalar {cp}", caught, "value"]
+    caught is null
+    try:
+        utf8_from_codepoints of ([72, cp, 105])
+    catch err:
+        caught is err.kind
+    check of [f"refuse list element {cp}", caught, "value"]
 # every encoded boundary is structurally valid and round-trips
 check of ["0x80 validates", utf8_validate of (utf8_encode of 128), true]
 check of ["0x10FFFF validates", utf8_validate of (utf8_encode of 1114111), true]
