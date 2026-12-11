@@ -331,6 +331,14 @@ image pin, package manifest and input hashes together in a pull request.
 That PR runs the observer floor in the proposed image. Its queue candidate
 also runs the instruction-count gate.
 
+To refresh the lock for an edit to `tools/install_release_test_dependencies.sh`,
+dispatch the refresh on `main` with `installer_commit` set to the full SHA
+of the reviewed PR head. The workflow requires an open same-repository PR
+targeting `main`, copies that install script into the trusted build recipe,
+and publishes the image. Download the `installer-lock-<sha>` artifact into
+the PR checkout, commit its files, and run
+`python3 tools/dev_image_lock.py check --base origin/main`.
+
 ## Nightly (`.github/workflows/nightly.yml`)
 
 - `macos-15-intel`, the full suite — the 35-minute job that used to set the PR

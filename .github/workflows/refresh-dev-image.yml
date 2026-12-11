@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '19 5 * * 2'
   workflow_dispatch:
+    inputs:
+      installer_commit:
+        description: Reviewed full commit SHA of an open installer PR (empty for a regular refresh)
+        required: false
+        type: string
 
 permissions: {}
 
@@ -23,6 +28,23 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Read the installer from the specified PR commit
+        if: inputs.installer_commit != ''
+        env:
+          INSTALLER_COMMIT: ${{ inputs.installer_commit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$INSTALLER_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$INSTALLER_COMMIT/pulls" |
+            jq -er --arg sha "$INSTALLER_COMMIT" --arg repo "$GITHUB_REPOSITORY" '
+              map(select(.state == "open" and .head.sha == $sha and
+                         .head.repo.full_name == $repo and .base.ref == "main")) |
+              if length == 1 then .[0].number else error("expected one open same-repository PR targeting main") end')
+          git fetch --no-tags origin "refs/pull/$pr/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$INSTALLER_COMMIT"
+          # Keep the workflow, build recipe and refresh tools from main.
+          git show "$INSTALLER_COMMIT:tools/install_release_test_dependencies.sh" > tools/install_release_test_dependencies.sh
       - name: Set up Docker buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - name: Log in to GitHub Container Registry
@@ -33,7 +55,20 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build the update and record its lock
         run: bash tools/refresh_dev_image.sh "update-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Upload the candidate installer lock for its PR
+        if: inputs.installer_commit != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: installer-lock-${{ inputs.installer_commit }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            .devcontainer/Dockerfile
+            .devcontainer/image.yml
+            tools/dev_image_inputs.json
+            tools/dev_image_packages.txt
       - name: Propose the updated toolchain
+        if: inputs.installer_commit == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
