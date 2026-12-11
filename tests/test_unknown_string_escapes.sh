@@ -74,5 +74,16 @@ check_accept 'f"{f"\u{7B}{1}\u{7D}"}"' '{1}'
 check_reject 'f"outer {f"bad \u{41"}!"' 25 "$unicode"
 check_reject $'"a\\\nb"' 12 "unknown escape '\\x0a'"
 check_reject $'"a\\\rb"' 12 "unknown escape '\\x0d'"
+# The previous release cannot parse these spellings. Check the current
+# formatter's verbatim literal and its normalization of the surrounding code.
+printf '%s\n' 'print of ("a"+f"\x41da paid \u{20AC}{2}")' > "$T/format.eigs"
+out=$("$EIGS" --fmt "$T/format.eigs" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = 'print of ("a" + f"\x41da paid \u{20AC}{2}")' ]; then
+    echo "PASS: formatter preserves byte and scalar escape spellings"
+    pass=$((pass + 1))
+else
+    printf 'FAIL: formatting numeric escapes (rc=%s)\n%s\n' "$rc" "$out"
+    fail=$((fail + 1))
+fi
 printf 'string escape checks: pass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
