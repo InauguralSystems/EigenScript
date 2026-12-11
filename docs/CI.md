@@ -1426,5 +1426,11 @@ joins when a binary exists. Its gate list is the only copy: the
 and when a `tools/` entry point (a top-level `tools/*.sh` or `tools/*.py`, or a
 `tools/<dir>/` package) is reached from no workflow step that way; exceptions
 live in `tests/enrolment_exemptions.txt` with a reason each.
+The shell tokenizer oracle checks changed `*.sh` files and extensionless shell
+scripts against Bash and, for POSIX scripts, Dash. Run
+`python3 tools/shell_oracle.py --changed origin/main` to see each finding.
+Local prechecks include uncommitted edits and untracked scripts. The summary
+reports the number of files examined and elapsed seconds.
+
 Counts that grow with the suite (child-script sites, doc-claim populations)
 are floors: adding a test needs no count edit, a drop is red.
