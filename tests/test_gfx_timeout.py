@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Exercise the gfx gate's actual timeout and probe paths without gfx or a build."""
+"""Exercise the gfx gate's actual timeout and probe paths without gfx or a build.
+
+EIGS_TIMEOUT_CONTROL_START_DELAY sets the delay in seconds before a timeout
+control's child arms. To delay one control independently, set
+EIGS_TIMEOUT_CONTROL_CASE_DELAY="actual startup probe=0.7" (name=seconds).
+"""
 import os
 from pathlib import Path
 import shlex
@@ -18,7 +23,9 @@ def main():
     # Completion controls need enough room for process-start jitter on busy CI
     # hosts. Timeout controls stay short so they still exercise TERM and KILL.
     completion_selector = selector.replace(" -k 5", " -k 0.2").replace(" 120", " 10")
-    timeout_selector = selector.replace(" -k 5", " -k 0.2").replace(" 120", " 0.5")
+    # Allow a busy host time to start Python and install the TERM handler.
+    timeout_selector = selector.replace(" -k 5", " -k 0.2").replace(" 120", " 2")
+    term_selector = selector.replace(" -k 5", " -k 0.2").replace(" 120", " 0.5")
     runner = source.split("leak_reported() {", 1)[1].split("\n}", 1)[0]
     runner = "leak_reported() {" + runner + "\n}\n"
     startup = source.split("ASAN_OPTIONS=detect_leaks=1 $TMO /tmp/eigs_asan_gfx_probe", 1)
@@ -45,6 +52,7 @@ def main():
         child = directory / "child.py"
         pidfile = directory / "child.pid"
         startfile = directory / "child.start"
+        statusfile = directory / "timer.status"
         child_source = (
             "#!" + sys.executable + "\n"
             "import os,signal,time\n"
@@ -69,24 +77,35 @@ def main():
             ". " + shlex.quote(str(classifier)) + "\n"
         )
         completion_walls = []
+        case_delay = os.environ.get("EIGS_TIMEOUT_CONTROL_CASE_DELAY", "")
+        target, _, delay = case_delay.partition("=")
+        remaining_target = target
 
         def run(name, body, mode, expected, *, completion=False,
-                selection=None, hide="", watchdog=False):
-            nonlocal checks
+                selection=None, hide="", watchdog=False, check_output=None,
+                timer_status="LAST_RC"):
+            nonlocal checks, remaining_target
             pidfile.unlink(missing_ok=True)
             startfile.unlink(missing_ok=True)
+            statusfile.unlink(missing_ok=True)
             if selection is None:
                 selection = completion_selector if completion else timeout_selector
             masking = ""
             if hide:
                 # Override only the selector's availability probe.
                 masking = "command() { case \"$*\" in " + hide + ") return 1;; esac; builtin command \"$@\"; }\n"
-            code = declarations + masking + selection + "\n" + body
+            # Probe and positive-control shells can return 1 for several timer
+            # statuses. Keep the timer's own status for the arming diagnostic.
+            capture_status = f"""trap 'echo "${timer_status}" > "$EIGS_TIMEOUT_STATUS_FILE"' EXIT\n"""
+            code = declarations + capture_status + masking + selection + "\n" + body
             environment = dict(os.environ, PATH=str(directory) + os.pathsep + os.environ["PATH"],
-                               EIGS_TIMEOUT_CONTROL_MODE=mode)
+                               EIGS_TIMEOUT_CONTROL_MODE=mode, EIGS_TIMEOUT_STATUS_FILE=str(statusfile))
             if completion:
                 environment["EIGS_TIMEOUT_CONTROL_START_DELAY"] = os.environ.get(
                     "EIGS_GFX_TIMEOUT_COMPLETION_DELAY", "0")
+            elif name == target:
+                environment["EIGS_TIMEOUT_CONTROL_START_DELAY"] = delay
+                remaining_target = ""
             started = time.monotonic()
             proc = subprocess.Popen(["bash", "-c", code], env=environment,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -94,7 +113,7 @@ def main():
             expired = False
             try:
                 try:
-                    out, err = proc.communicate(timeout=30 if completion else 2)
+                    out, err = proc.communicate(timeout=30 if completion else 4)
                 except subprocess.TimeoutExpired:
                     expired = True
                     if pidfile.exists():
@@ -107,9 +126,15 @@ def main():
                 if proc.poll() is None:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
+            diagnostics = "%s: watchdog=%s rc=%s stdout=%r stderr=%r" % (
+                name, expired, proc.returncode, out, err)
+            if (mode in ("ignore", "leak-ignore") and startfile.exists() and not pidfile.exists()
+                    and statusfile.exists() and statusfile.read_text().strip() == "124"):
+                raise AssertionError(diagnostics + " (child started but not armed before TERM)")
             if expired != watchdog or (not expired and proc.returncode != expected):
-                raise AssertionError("%s: watchdog=%s rc=%s stdout=%r stderr=%r"
-                                     % (name, expired, proc.returncode, out, err))
+                raise AssertionError(diagnostics)
+            if check_output is not None and not check_output(out.decode()):
+                raise AssertionError(diagnostics)
             if completion:
                 # Measure from launch, not from the child's first line: the
                 # suspected macOS cost is process start (#1916), which a
@@ -120,37 +145,35 @@ def main():
                 completion_walls.append((ended - started,
                                          None if child_started is None else child_started - started))
             checks += 1
-            return out.decode()
 
         invoke = runner + "leak_reported " + shlex.quote(str(child)) + '\nexit "$LAST_RC"\n'
         run("clean child", invoke, "clean", 0, completion=True)
         run("ordinary failure", invoke, "error", 7, completion=True)
-        run("TERM deadline", invoke, "hang", 124)
+        run("TERM deadline", invoke, "hang", 124, selection=term_selector)
         run("TERM-resistant child", invoke, "ignore", 137)
         run("gtimeout branch", invoke, "ignore", 137, hide='"-v timeout"')
-        out = run("missing timeout dependency", invoke, "clean", 1, completion=True,
-                  hide='"-v timeout"|"-v gtimeout"')
-        if "requires timeout or gtimeout" not in out or pidfile.exists():
-            raise AssertionError("missing dependency executed an unbounded child")
+        run("missing timeout dependency", invoke, "clean", 1, completion=True,
+            hide='"-v timeout"|"-v gtimeout"',
+            check_output=lambda out: "requires timeout or gtimeout" in out and not pidfile.exists())
         run("removed hard-kill mutation", invoke, "ignore", None,
             selection=timeout_selector.replace(" -k 0.2", ""), watchdog=True)
         positive = positive.replace("/tmp/eigs_asan_gfx_leak", str(child))
         positive = runner + "CTRL_OK=1\n" + positive + '\n[ "$CTRL_OK" = 1 ]\n'
         run("completed leak control", positive, "leak-clean", 0, completion=True)
         run("leak then ordinary failure", positive, "leak-error", 1, completion=True)
-        run("leak then timeout", positive, "leak-hang", 1)
-        run("leak then forced kill", positive, "leak-ignore", 1)
+        run("leak then timeout", positive, "leak-hang", 1, check_output=lambda out:
+            "(rc=124)" in out and "ERROR: LeakSanitizer: detected memory leaks" in out)
+        run("leak then forced kill", positive, "leak-ignore", 1, check_output=lambda out:
+            "(rc=137)" in out and "ERROR: LeakSanitizer: detected memory leaks" in out)
         for status in (124, 137, 7):
             verdict = "base=01.eigs; mode=plain; LEAK=0; LAST_OUT=; LAST_RC=%d\n" % status
             verdict += corpus + '\necho CONTINUED\nexit 0\n'
-            out = run("corpus fail-fast status %d" % status, verdict, "clean",
-                      0 if status == 7 else 1, completion=True)
-            if ("CONTINUED" in out) != (status == 7):
-                raise AssertionError("corpus timeout continued to another row")
+            run("corpus fail-fast status %d" % status, verdict, "clean",
+                0 if status == 7 else 1, completion=True,
+                check_output=lambda out: ("CONTINUED" in out) == (status == 7))
         startup = startup.replace("/tmp/eigs_asan_gfx_probe", str(child))
-        out = run("actual startup probe", startup, "ignore", 1)
-        if "rc=137" not in out:
-            raise AssertionError("startup timeout diagnostic lost the forced-kill status")
+        run("actual startup probe", startup, "ignore", 1, timer_status="START_RC",
+            check_output=lambda out: "(rc=137;" in out)
         # The startup failure cleans its executable. Recreate only this tiny
         # generated script for the final probe controls, never a built binary.
         child.write_text(child_source)
@@ -158,9 +181,10 @@ def main():
         sdl = sdl.replace("/tmp/eigs_asan_gfx_sdl.eigs", str(directory / "sdl.eigs"))
         sdl = "BIN=" + shlex.quote(str(child)) + "\n" + sdl
         run("SDL clean absence", sdl, "clean", 0, completion=True)
-        out = run("SDL timeout is a failure", sdl, "ignore", 1)
-        if "SDL availability probe failed (rc=137" not in out:
-            raise AssertionError("SDL timeout was reported as absent library")
+        run("SDL timeout is a failure", sdl, "ignore", 1, timer_status="SDL_RC",
+            check_output=lambda out: "SDL availability probe failed (rc=137 " in out)
+        if remaining_target or (case_delay and not target):
+            raise AssertionError("unknown timeout control in EIGS_TIMEOUT_CONTROL_CASE_DELAY: " + case_delay)
     walls = sorted(w for w, _ in completion_walls)
     starts = sorted(s for _, s in completion_walls if s is not None)
     p50 = walls[(len(walls) - 1) // 2]
