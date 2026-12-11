@@ -804,6 +804,9 @@ later on `PATH`. Each job requires a nonzero `CC_GUARD_LOG` count. This
 compiler boundary covers commands assembled by Make, shell, Python and suite
 children without guessing their source syntax. `make lsp` generates both LSP
 index headers and compiles `eigenlsp.c` with the trio in its flag bundle.
+In `phase2.yml`, CI builds the v0.46.0 anchor, named reference and tag
+profiles before installing the guard. It then guards all builds from the
+current checkout, including the observation shim compiled by the builtin probes.
 
 ## Platform tiers — what blocks a merge, and what decides main's colour (#1264)
 
