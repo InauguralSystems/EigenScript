@@ -3175,7 +3175,7 @@ Value* make_null(void) {
     return &g_null_singleton;
 }
 
-Value* make_list(int capacity) {
+static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
     /* EVERY program-visible container is charged at birth: node + slot
      * array. Charging only >8 pre-sizes and growth doublings left <=8-slot
      * containers free, and nesting turned that into an ~8-57x under-charge —
@@ -3197,11 +3197,23 @@ Value* make_list(int capacity) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
-    *list_values_storage_ref(v) = xcalloc(v->data.list.capacity,
-                                         sizeof **list_values_storage_ref(v));
+    size_t slot_size = sizeof **list_values_storage_ref(v);
+    *list_values_storage_ref(v) = initialize_spare_slots
+        ? xcalloc(v->data.list.capacity, slot_size)
+        : xmalloc_array(v->data.list.capacity, slot_size);
     v->data.list.count = 0;
     v->refcount = 1;
     return v;
+}
+
+Value* make_list(int capacity) {
+    return make_list_with_storage(capacity, 1);
+}
+
+/* Range appends each element before exposing it. Only the prefix below
+ * count is live, so its backing array does not need to be cleared first. */
+Value* make_list_for_overwrite(int capacity) {
+    return make_list_with_storage(capacity, 0);
 }
 
 /* Uncharged list for VM-internal wrappers sized by existing values. */
