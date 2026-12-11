@@ -654,8 +654,8 @@ jobs:
           echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
-      # Select first: a PR that changes no gate selects 0 rows and skips the
-      # self-test build, prerequisites and run below (#1275).
+      # Select before building. The server transcript row runs on every PR;
+      # the other changed rows follow their registered paths (#1275, #2683).
       - name: Select self-tests for changed gates
         id: select
         run: |

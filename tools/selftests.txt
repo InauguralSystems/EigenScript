@@ -1,5 +1,6 @@
 # Gate self-tests (#1275): trigger globs | timeout SECONDS command | optional JSON pins.
 # Globs match repository-relative paths (including /); include fixtures and sourced helpers.
+# @pull_request selects a row on every hosted PR. Other events and local prechecks use its path globs.
 # Bounds are measured locally with margin; command timeout rc 124 is FAIL.
 # Pins come from the former suite/CI callers; floor=true preserves an existing floor.
 # issue-triage.yml keeps its own advisory pins unchanged. Runtime mutation trains
@@ -29,6 +30,7 @@ tests/test_freestanding_rng_2308.sh tools/freestanding_check.sh tools/read_werro
 tests/test_handles_mt.sh tests/handles_mt_fixtures/* | timeout 30 bash tests/test_handles_mt.sh --selftest | [{"pattern":"  PASS:","count":11},{"pattern":"  FAIL:","count":0}]
 tests/test_http_rss_growth.sh | timeout 30 bash tests/test_http_rss_growth.sh --selftest
 tests/test_http_slowloris.sh | timeout 90 bash tests/test_http_slowloris.sh --self-test | [{"pattern":"^  PASS: plant ","count":4},{"pattern":"^  FAIL: plant ","count":0}]
+@pull_request tests/test_server_goldens.py tests/run_all_tests.sh tests/golden_lib.sh tests/golden/45*_47.server.avail-* tests/test_http_server.sh tests/test_http_readiness.sh tests/http_readiness.py tests/test_http_numeric_config.py tests/test_http_fetch.py tests/http_fetch_peer.py tests/timeout_select.sh tests/lsan_classify.sh tools/child_plan.sh | timeout 60 python3 tests/test_server_goldens.py --selftest | [{"pattern":"^SERVER_GOLDENS: (4 cases, 8 streams matched; 14 files covered|non-Linux server rejected unavailable \\[45a\\] transcript)$","count":1},{"pattern":"^FAIL:","count":0}]
 tests/test_observer_oom_skip_2793.sh tests/run_all_tests.sh tests/suite_plan.sh tools/section_plan.sh tools/runner_text.sh | timeout 60 bash tests/test_observer_oom_skip_2793.sh --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"},{"pattern":"^  PASS:","count":2},{"pattern":"^  FAIL:","count":0}]
 tests/test_loader_mt.sh tests/loader_mt_fixtures/* | timeout 30 bash tests/test_loader_mt.sh --selftest | [{"pattern":"  PASS:","count":6},{"pattern":"  FAIL:","count":0}]
 tests/test_fragment_undefined_helper_hq58.sh tests/run_all_tests.sh tests/suite_plan.sh tests/gfx_headless.sh tests/suite_program_env.sh tools/enrolment_edges.py tools/enrolment_check.sh tools/section_plan.sh tools/runner_text.sh tools/_shell_tokens.py | timeout 60 bash tests/test_fragment_undefined_helper_hq58.sh --selftest | [{"pattern":"^  PASS:","count":13},{"pattern":"^  FAIL:","count":0},{"pattern":"^hq58 selftest: 13 passed, 0 failed$","count":1}]
@@ -86,7 +88,7 @@ tools/strict_shape_contract.py tools/strict_shape_contracts.json tests/strict_sh
 tools/strict_differential.sh tests/strict_guard_release_messages.tsv tests/lsan_classify.sh | timeout 30 bash tools/strict_differential.sh --selftest | [{"pattern":"^  PASS:","count":98},{"pattern":"^  FAIL:","count":0},{"pattern":"^SHAPE_CAPTURE_SELFTEST: 98 passed, 0 failed, 98 declared$","count":1}]
 tools/spec_lean_parity.py | ci-step spec-lean python3 tools/spec_lean_parity.py --selftest | -
 # Keep headroom for the selection fixtures; #2768 tracks their timing on the reference box.
-tools/selftests.sh tools/selftests_selection_selftest.sh | timeout 60 bash tools/selftests_selection_selftest.sh --selftest | [{"pattern":"^  PASS:","count":25},{"pattern":"^  FAIL:","count":0},{"pattern":"^SELFTEST_SELECTION: 25 passed, 0 failed, 25 declared$","count":1}]
+tools/selftests.sh tools/selftests_selection_selftest.sh | timeout 60 bash tools/selftests_selection_selftest.sh --selftest | [{"pattern":"^  PASS:","count":28},{"pattern":"^  FAIL:","count":0},{"pattern":"^SELFTEST_SELECTION: 28 passed, 0 failed, 28 declared$","count":1}]
 tools/selftests_new_shard.py tools/selftests.sh tools/selftests_selection_selftest.sh tools/ci_tier_check.sh tools/ci_tier_conditions.py tools/selftests.txt .github/workflows/ci.yml | timeout 180 python3 tools/selftests_new_shard.py --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"},{"pattern":"^  PASS: documented shard additions$","count":1}]
 tools/observer_oracle/* | timeout 600 python3 tools/observer_oracle/plants.py --selftest | [{"pattern":"^RED  floor-each ","count":1},{"pattern":"^plants: 1 examined, 1 red \\(controls included: green is their red\\)$","count":1}]
 # #1758 Phase 2: the row checker's calibration (5 release builds: v0.46.0 and four planted binaries; 662 s on
