@@ -231,8 +231,8 @@ typedef struct {
 static const Entry ENTRIES[] = {
     {"vm.c:vm_bit_operand", r_vm_bit_operand, 0, 0, "exact int64 operand"},
     {"vm.c:vm_number_compare", r_vm_number_compare, 0, 0, "exact numeric comparison"},
-    {"vm.c:vm_iter_index", r_vm_iter_index, 0, 0, "checked C int metadata"},
-    {"vm.c:vm_iter_limit", r_vm_iter_limit, 0, 0, "bounded snapshot"},
+    {"vm_internal.h:vm_iter_index", r_vm_iter_index, 0, 0, "checked C int metadata"},
+    {"vm_internal.h:vm_iter_limit", r_vm_iter_limit, 0, 0, "bounded snapshot"},
     {"container.h:eigs_slot_store_borrow", r_eigs_slot_store_borrow, 0, 0, "canonical storage: unchanged"},
     {"container.h:eigs_slot_store_owned", r_eigs_slot_store_owned, 0, 0, "canonical storage: unchanged"},
     {"eigenscript.c:ent_child_slot", r_ent_child_slot, 0, 0, "the entropy of its double"},
@@ -572,8 +572,8 @@ EXP(vm_iter_limit) { snprintf(b, n, "i:%d", k == K_SMI ? 5 : k == K_NZ ? 0 : k =
 static const MatrixEntry MATRIX[] = {
     {"vm.c:vm_bit_operand", c_vm_bit_operand, e_vm_bit_operand},
     {"vm.c:vm_number_compare", c_vm_number_compare, e_vm_number_compare},
-    {"vm.c:vm_iter_index", c_vm_iter_index, e_vm_iter_index},
-    {"vm.c:vm_iter_limit", c_vm_iter_limit, e_vm_iter_limit},
+    {"vm_internal.h:vm_iter_index", c_vm_iter_index, e_vm_iter_index},
+    {"vm_internal.h:vm_iter_limit", c_vm_iter_limit, e_vm_iter_limit},
     {"container.h:eigs_slot_store_borrow", c_store_borrow, e_store_slot},
     {"container.h:eigs_slot_store_owned", c_store_owned, e_store_slot},
     {"eigenscript.c:ent_child_slot", c_ent_child, e_ent_child},
