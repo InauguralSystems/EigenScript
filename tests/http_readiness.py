@@ -137,13 +137,21 @@ def finish(passed, failed, label='HTTP_READINESS'):
 
 
 def pick_port():
-    # #760: below the ephemeral range; a bind probe also rejects occupied ports.
+    # #760: below the kernel's ephemeral range to avoid curl's client ports.
     try:
         high = int(Path('/proc/sys/net/ipv4/ip_local_port_range').read_text().split()[0]) - 1
     except OSError:
         high = 32767
+    low = max(1024, high - 11999)
+    # Concurrent transcript fixtures each own a slice of the same window.
+    slot = os.environ.get('EIGS_TEST_HTTP_PORT_SLOT')
+    if slot:
+        index, count = map(int, slot.split('/'))
+        size = high - low + 1
+        require(0 <= index < count and size // count >= 2, f'invalid port slot {slot} for {low}..{high}')
+        low, high = low + size * index // count, low + size * (index + 1) // count - 1
     for _ in range(100):
-        port = random.randint(max(1024, high - 11999), high)
+        port = random.randint(low, high)
         with socket.socket() as s:
             try:
                 s.bind(('127.0.0.1', port))
@@ -1410,6 +1418,9 @@ def selftest(directory):
 
 
 def main():
+    if sys.argv[1:] == ['--pick-port']:
+        print(pick_port())
+        return 0
     require(sys.argv[1:] in ([], ['--selftest']), 'usage: test_http_readiness.sh [--selftest]')
     # Children cannot survive interruption; context managers own all PIDs/sockets.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))

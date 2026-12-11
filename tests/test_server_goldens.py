@@ -27,7 +27,7 @@ QUEUE_KEYS = (
 )
 
 
-def run_case(tree, runner, case):
+def run_case(tree, runner, case, slot):
     section, key, hidden, refuse_symlink = case
     work = tree / key
     work.mkdir()
@@ -63,7 +63,7 @@ def run_case(tree, runner, case):
     # The suite truncates and unlinks its child ledger. Do not inherit a
     # parent runner's ledger or its tree-lock test rendezvous directory.
     env = dict(os.environ, PATH=str(path), TMPDIR=str(work), CHILD_LEDGER=str(work / "children"),
-               UNDEFINED_COMMAND_LEDGER="", EIGS_LOCK_TEST_SEAMS="",
+               UNDEFINED_COMMAND_LEDGER="", EIGS_LOCK_TEST_SEAMS="", EIGS_TEST_HTTP_PORT_SLOT=slot,
                EIGS_PLAN_TESTS_DIR=str(tree / "tests"), EIGS_PLAN_ACTIVE="1",
                EIGS_TREE_LOCK_HELD="1")  # private tree with a read-only binary
     result = subprocess.run(["bash", str(script)], env=env, stdout=subprocess.PIPE,
@@ -100,7 +100,8 @@ def main():
         for name in ("tools", "lib"):
             (tree / name).symlink_to(TESTS.parent / name)
         with ThreadPoolExecutor(max_workers=len(cases)) as pool:
-            futures = [pool.submit(run_case, tree, runner, case) for case in cases]
+            futures = [pool.submit(run_case, tree, runner, case, f"{index}/{len(cases)}")
+                       for index, case in enumerate(cases)]
             for future in futures:
                 files = future.result()
                 compared.update(files)
