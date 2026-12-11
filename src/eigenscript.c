@@ -3197,10 +3197,7 @@ static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
-    size_t slot_size = sizeof **list_values_storage_ref(v);
-    *list_values_storage_ref(v) = initialize_spare_slots
-        ? xcalloc(v->data.list.capacity, slot_size)
-        : xmalloc_array(v->data.list.capacity, slot_size);
+    list_alloc_storage(v, initialize_spare_slots);
     v->data.list.count = 0;
     v->refcount = 1;
     return v;
@@ -3223,8 +3220,7 @@ Value* make_list_heap(int capacity) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
-    *list_values_storage_ref(v) = xcalloc(v->data.list.capacity,
-                                         sizeof **list_values_storage_ref(v));
+    list_alloc_storage(v, 1);
     v->data.list.count = 0;
     v->refcount = 1;
     return v;
