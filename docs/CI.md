@@ -257,8 +257,7 @@ workers plus their scope, image, and required aggregator dependencies; all
 macOS jobs are reserved for `all`. Unknown choices are rejected by the
 dispatch API and the workflow validates the value again before doing work.
 
-- **What runs.** With the default `lanes=all`, a dispatch is not a pull request,
-  so every job runs as on a push to `main`. That includes every heavy worker:
+- **What runs.** A dispatch with the default `lanes=all` runs every heavy worker, including
   the ASan shards, both TSan variants, the native macOS suite, valgrind, the
   bench gate, the extension suites and the db lane. A focused lane runs only
   the population declared for that choice; `fuzz` uses the server/extensions

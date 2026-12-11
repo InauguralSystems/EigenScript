@@ -168,6 +168,7 @@ run_case pending-resolved 0 1 '1 self-tests selected' pending_resolved
 run_case pending-unresolved 2 0 'unresolved merge' pending_unresolved
 run_case registry-conflict 2 0 'unresolved merge' registry_conflict
 run_case pending-staged-restored 0 3 'tools/staged.sh --selftest' pending_staged_restored
+base='' run_case empty-base 2 0 "INSTRUMENT ERROR: --changed base '' does not resolve to a commit" :
 run_case ordinary-dirty 0 3 '3 self-tests selected' ordinary_dirty
 run_case candidate-registry-edit 0 4 '5 self-tests selected' registry_edit
 run_case committed-merge 0 1 '1 self-tests selected' committed_merge
@@ -463,5 +464,5 @@ else
     echo "  FAIL: shard-name-invalid: $bad_names cases"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 24 declared"
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 25 declared"
 [ "$failed" -eq 0 ]

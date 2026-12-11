@@ -14,9 +14,9 @@ on:
     types: [checks_requested]
   # The full main lane on demand, for a long-lived branch before it enters the
   # queue: `gh workflow run ci.yml --ref <branch>` (docs/CI.md, #1787). A
-  # default (`lanes=all`) dispatch is not a pull request, so every heavy
-  # worker runs as on a push to main; focused proof lanes select less work. It
-  # runs the DISPATCHED ref's own copy of this file, so what follows
+  # default (`lanes=all`) dispatch runs every heavy worker. A focused
+  # dispatch runs only the workers for its chosen lane and their dependencies.
+  # Each dispatch runs the DISPATCHED ref's own copy of this file, so what follows
   # holds for main's text; a branch that edits it can change it, exactly as its
   # pull request run already could. In this text the one name main owns that is
   # written here, the rolling ci-main tag, moves only on a push to
@@ -210,18 +210,12 @@ jobs:
         name: Detect whether any non-docs file changed
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "merge_group" ] || [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ github.event_name }}" = "merge_group" ]; then
             # Keep the full lane for code/spec, but select the release dry-run
-            # from this candidate's actual diff (#2114). push uses the SAME rule
-            # as merge_group, so no required path does work only on push (#1264).
+            # from the merge candidate's actual diff (#2114).
             verdict=$(bash tools/ci_scope.sh --all)
-            if [ "${{ github.event_name }}" = "merge_group" ]; then
-              base="${{ github.event.merge_group.base_sha }}"
-              head="${{ github.event.merge_group.head_sha }}"
-            else
-              base="${{ github.event.before }}"
-              head="${{ github.sha }}"
-            fi
+            base="${{ github.event.merge_group.base_sha }}"
+            head="${{ github.event.merge_group.head_sha }}"
             case "$base" in
               ""|0000000000000000000000000000000000000000) release=true ;;
               *) release=$(bash tools/ci_scope.sh "$base" "$head" | sed -n 's/^release=//p') ;;
@@ -675,9 +669,9 @@ jobs:
         id: select
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          base='${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'
+          base='${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}'
           # A workflow_dispatch carries no base: select what the dispatched ref
-          # changes against main, as its PR would. An empty base selects nothing.
+          # changes against main, as its PR would.
           [ -n "$base" ] || base=origin/main
           bash tools/selftests.sh --changed "$base" --list --shard plants > selection.txt || { rc=$?; cat selection.txt; exit $rc; }
           cat selection.txt
@@ -729,9 +723,9 @@ jobs:
         id: select
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          base='${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'
+          base='${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}'
           # A workflow_dispatch carries no base: select what the dispatched ref
-          # changes against main, as its PR would. An empty base selects nothing.
+          # changes against main, as its PR would.
           [ -n "$base" ] || base=origin/main
           bash tools/selftests.sh --changed "$base" --list --shard rows > selection.txt || { rc=$?; cat selection.txt; exit $rc; }
           cat selection.txt

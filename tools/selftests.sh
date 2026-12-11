@@ -19,9 +19,10 @@ def error(message):
 def git(*args):
     return subprocess.check_output(['git', '-c', 'safe.directory=*', *args]).decode().split('\0')
 
-def git_ref_exists(ref):
-    return subprocess.run(['git', '-c', 'safe.directory=*', 'rev-parse', '-q', '--verify', ref],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+def resolve_ref(ref):
+    result = subprocess.run(['git', '-c', 'safe.directory=*', 'rev-parse', '-q', '--verify', '--end-of-options', ref],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None
 
 PRODUCT_TRIGGER_MAX_S = 60
 # #1980 calls for at least 2x timeout headroom. This is an advisory report,
@@ -121,7 +122,12 @@ def main():
     if args not in (['--all'],) and not (len(args) == 2 and args[0] == '--changed'):
         error('usage: tools/selftests.sh --all | --changed <base-ref> | --list [--all | --changed <base-ref>], '
               'each with an optional --shard ' + '|'.join(SHARD_NAMES))
-    pending_merge = args[0] == '--changed' and git_ref_exists('MERGE_HEAD')
+    base = None
+    if args[0] == '--changed':
+        base = resolve_ref(args[1] + '^{commit}')
+        if not base:
+            error(f'--changed base {args[1]!r} does not resolve to a commit')
+    pending_merge = base is not None and resolve_ref('MERGE_HEAD')
     if pending_merge:
         unresolved = set(git('diff', '--diff-filter=U', '--no-renames', '--name-only', '-z')) - {''}
         if unresolved:
@@ -245,15 +251,15 @@ def main():
         if name not in SHARD_NAMES or Path(script).is_file() and script not in enrolled:
             error(f'SHARDS entry {script}: {name!r} is not a shard, or no row runs the script')
     changed = set()
-    if args[0] == '--changed':
+    if base is not None:
         if pending_merge:
             # HEAD is the old side during an uncommitted merge. Compare the
             # resolved index/worktree candidate directly with the requested
             # incoming base so incoming-only staged paths do not become changes.
-            changed.update(git('diff', '--no-renames', '--name-only', '-z', args[1]))
-            changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z', args[1]))
+            changed.update(git('diff', '--no-renames', '--name-only', '-z', base))
+            changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z', base))
         else:
-            changed.update(git('diff', '--no-renames', '--name-only', '-z', args[1] + '...HEAD'))
+            changed.update(git('diff', '--no-renames', '--name-only', '-z', base + '...HEAD'))
             changed.update(git('diff', '--no-renames', '--name-only', '-z'))
             changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z'))
         changed.update(git('ls-files', '--others', '--exclude-standard', '-z'))
