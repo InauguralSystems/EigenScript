@@ -211,7 +211,7 @@ define _render_dialog(widget, ax, ay) as:
             _draw_text_clipped of [ax + 16, msg_y, widget.w - 16, widget.message, _theme.text_color, fs]
         # Children, positioned relative to the dialog's top-left (#575)
         for ci in range of (len of widget.children):
-            render of [widget.children[ci], ax, ay]
+            _draw_widget of [widget.children[ci], ax, ay]
         # Buttons
         for i in range of (len of rects):
             local r is rects[i]

@@ -879,6 +879,8 @@ assert_true of [(_hit_test of [lroot, 0, 0, 400, 300]) != null, "the stamped cat
 catcher.text is "now it has text"
 _layout of [lroot, 0, 0]
 assert_eq of [catcher.w, 800, "auto_size 0 survives a text change"]
+render of [catcher, 0, 0]
+assert_eq of [[catcher.w, catcher.h], [800, 600], "#2669 render preserves an app-sized label"]
 
 # Default stays auto: a plain label still tracks its text.
 assert_eq of [lb.auto_size, true, "labels auto-size by default"]
@@ -2511,6 +2513,87 @@ define _record_widget_1683(w) as:
     _gfx_rec is 0
     return len of _gfx_log
 
+# A root drawn directly is laid out before its first clip. A subtree drawn on
+# its own can have a different draw origin from its cached event coordinates.
+for row2669 in [["status: ok", "status: reconnecting", 240], ["", "You perished.", 156]]:
+    cap2669 is label of ["render-only", 0, 0, row2669[0]]
+    cap2669.text is row2669[1]
+    _record_widget_1683 of cap2669
+    assert_true of [_gfx_log[0][0] == "clip" and _gfx_log[0][1][2] >= row2669[2], "#2669 render clips against the new caption's width"]
+    assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 40]), [row2669[1]], "#2669 render draws the complete replacement caption"]
+
+box2669 is hbox of ["row", 0, 0, 400, 40]
+left2669 is label of ["first", 0, 0, "ab"]
+right2669 is label of ["second", 0, 0, "right"]
+add_child of [box2669, left2669]
+add_child of [box2669, right2669]
+_layout of [box2669, 0, 0]
+left2669.text is "a longer caption"
+_record_widget_1683 of box2669
+assert_eq of [_gfx_log[1], ["clip", [0, 0, 192, 14]], "#2669 draw lays out the changed first label"]
+assert_eq of [_strings_1683 of (_texts_in_1683 of [192, 0, 1, 40]), ["right"], "#2669 the second label is drawn after the wider caption"]
+
+bar2669 is toolbar of ["toolbar", 0, 0, 400]
+for i2669 in range of 3:
+    add_child of [bar2669, button of [f"b{i2669}", 0, 0, 60, 24, "B", null]]
+_record_widget_1683 of bar2669
+for i2669 in range of 3:
+    expected_x2669 is 8 + 64 * i2669
+    assert_eq of [bar2669.children[i2669]._ax, expected_x2669, "#2669 render alone places each toolbar button for events"]
+    assert_true of [list_contains of [_gfx_log, ["clip", [expected_x2669, 8, 60, 24]]], "#2669 the toolbar draws each button where it was placed"]
+
+# The second toolbar child moves from its initial x=0 to x=72. Its
+# descendants need that final origin on the very first pass for hit-testing.
+offset_bar2669 is toolbar of ["offset-toolbar", 100, 40, 400]
+add_child of [offset_bar2669, button of ["head", 0, 0, 60, 24, "B", null]]
+row_in_bar2669 is hbox of ["row-in-toolbar", 0, 0, 200, 24]
+add_child of [row_in_bar2669, label of ["prefix", 0, 0, "ab"]]
+tail2669 is button of ["tail", 0, 0, 60, 24, "B", null]
+add_child of [row_in_bar2669, tail2669]
+add_child of [offset_bar2669, row_in_bar2669]
+_layout of [offset_bar2669, 0, 0]
+assert_eq of [[tail2669._ax, tail2669._ay], [196, 48], "#2669 the toolbar places descendants at its second child's final origin"]
+_record_widget_1683 of tail2669
+assert_eq of [[tail2669._ax, tail2669._ay], [196, 48], "#2669 drawing a grandchild directly retains its placed origin"]
+
+parent2669 is panel of ["parent", 0, 0, 800, 500]
+inner2669 is panel of ["inner", 220, 177, 240, 80]
+sub2669 is vbox of ["sub", 0, 0, 200, 60]
+clicks2669 is []
+define _clicked_2669(w) as:
+    append of [clicks2669, w.id]
+btn2669 is button of ["click-target", 0, 0, 60, 24, "B", _clicked_2669]
+add_child of [sub2669, btn2669]
+add_child of [inner2669, sub2669]
+add_child of [parent2669, inner2669]
+_layout of [parent2669, 0, 0]
+_record_widget_1683 of sub2669
+assert_true of [list_contains of [_gfx_log, ["clip", [0, 0, 60, 24]]], "#2669 drawing a subtree at zero draws its button at zero"]
+assert_eq of [[btn2669._ax, btn2669._ay], [220, 177], "#2669 drawing a subtree preserves the button's absolute position"]
+for kind2669 in ["mousedown", "mouseup"]:
+    ui_dispatch of [parent2669, {"type": kind2669, "x": btn2669._ax + 2, "y": btn2669._ay + 2, "button": 1}]
+assert_eq of [clicks2669, ["click-target"], "#2669 the button drawn in a subtree still takes clicks in its parent"]
+_ui.focused_widget is null
+
+# Render an already placed row by itself after the first caption changes.
+host2669 is panel of ["offset", 100, 50, 500, 100]
+box2669.x is 10
+box2669.y is 10
+left2669.text is "ab"
+add_child of [host2669, box2669]
+_layout of [host2669, 0, 0]
+left2669.text is "a longer caption"
+_record_widget_1683 of box2669
+assert_eq of [[right2669.x, right2669._ax], [192, 302], "#2669 a subtree's sibling positions follow the change in local and absolute coordinates"]
+
+left2669.text is "left"
+left2669.flex is 1
+_layout of [host2669, 0, 0]
+_record_widget_1683 of box2669
+assert_eq of [[left2669.w, right2669.x], [340, 340], "#2669 render keeps the flex allocation"]
+_record_widget_1683 of left2669
+assert_eq of [left2669.w, 340, "#2669 drawing a flex label alone keeps its allocated width"]
+
 regs_text_1683 is "AF=01B0 BC=0013 DE=00D8 HL=014D"
 dk1683 is dock of ["dk1683", 10, 10, 880, 510]
 regs1683 is label of ["regs1683", 0, 0, regs_text_1683]
@@ -2683,6 +2766,13 @@ assert_true of [(len of rabt1683) > 0 and (_widest_1683 of rabt1683) <= rab1683[
 assert_eq of [[auto1683.w, auto1683.h], [rab1683[2], rab1683[3]], "#1683 a default auto-sized label hosted in a panel takes the body height as well as its width"]
 assert_eq of [_strings_1683 of rabt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 so it wraps inside the body rather than ending one measured line in an ellipsis"]
 assert_eq of [(label of ["m1683", 0, 0, "AF=01B0  "]).w, 108, "#1683 a label's own width is its exact text width, trailing spaces included"]
+# Draw both the dock and just its hosted label after changing its text.
+auto1683.text is regs_text_1683 + " SP=FFFE PC=0100"
+for root2669 in [dk1683b, auto1683]:
+    _record_widget_1683 of root2669
+    local dock_text2669 is _texts_in_1683 of rab1683
+    assert_true of [(len of dock_text2669) > 0 and (_widest_1683 of dock_text2669) <= rab1683[2], "#2669 dock ownership survives drawing the dock or its label"]
+
 # Title bars stack down a region; one that does not fit whole inside it
 # is not laid out (null rect), so it is neither drawn over the panel
 # below nor hit there. 225 - 120 (south) - 5 (handle) leaves a 100px
@@ -3624,12 +3714,16 @@ probe_label is label of ["probe-measure", 0, 0, "a"]
 probe_label.scale is 2
 probe_label.text is "abc"
 assert_ui_transition1 of [_label_measure, probe_label, {"w": 36, "h": 14}, "label remeasure"]
+probe_label.w is 0
+assert_ui_transition1 of [_measure_widget, probe_label, {"w": 36, "h": 14}, "layout measures an auto-sized label"]
+assert_false of [has_key of [_widget_registry.grid, "measure"], "#2669 grid measurement belongs to the layout pass"]
 
 # Real renderer invocation under recorded primitives; every expected call has
 # exact geometry and operands. Keep supplied colors independent of theme.
 _gfx_rec is 1
 probe_label.color is [11, 22, 33]
 assert_ui_render of [_render_label, probe_label, "text", [10, 20, "abc", 11, 22, 33, 2], "label text primitive"]
+assert_ui_render of [_draw_widget, probe_label, "text", [10, 20, "abc", 11, 22, 33, 2], "drawing a placed label uses the supplied origin"]
 # #1683: text wider than the box wraps; line 2 sits one line pitch
 # (text height 14 + 4) below the origin.
 probe_wrap is label of ["probe-wrap", 0, 0, "AF=01B0 BC=0013 DE=00D8 HL=014D"]

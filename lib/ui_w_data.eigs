@@ -271,11 +271,8 @@ define _grid_gutter(widget) as:
         return 0
     return widget.row_label_w
 
-# The widget's own width follows its gutter. Registered as the grid's
-# `measure` hook, so render() restamps it BEFORE pushing the containment
-# clip, and _layout restamps it for the containers that lay out against
-# it — a grid that gains row labels at runtime widens instead of having
-# its cells clipped away by a rect it has outgrown.
+# Layout measures the grid before placing its siblings and drawing its
+# containment clip. Adding row labels widens its intrinsic box.
 
 define _grid_measure(widget) as:
     widget.w is (_grid_gutter of widget) + widget.cols * widget.cell_w
@@ -545,7 +542,6 @@ _register_widget of ["item_list", {
 }]
 
 _register_widget of ["grid", {
-    "measure": _grid_measure,
     "render": _render_grid,
     "hit_test": null,
     "on_mousedown": _mousedown_grid,

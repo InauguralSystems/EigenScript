@@ -11,7 +11,7 @@
 # and null`.
 #
 # `auto_size` (default true) keeps w/h synced to the text on every _layout
-# pass, because a label's text changes at runtime — a time display
+# pass, including the one render runs before drawing. A time display
 # restamps every frame, and a size measured only at construction goes
 # stale the first time it does.
 #

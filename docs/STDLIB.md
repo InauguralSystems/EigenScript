@@ -855,7 +855,11 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
 - **`label` measures itself.** Its `w`/`h` come from its text and scale,
   at construction and again on every `_layout` pass — so a caption whose
   text changes each frame (a BPM or time display) keeps a box matching
-  what is drawn. A label draws no chrome, so its box is exactly its text;
+  what is drawn. `render` runs this pass over the tree it draws, so a loop
+  drawing its root with `render` alone needs no separate `_layout` call.
+  When drawing a subtree separately, `render` keeps the box its container
+  assigned and lays out its children at their position in the parent tree.
+  A label draws no chrome, so its box is exactly its text;
   space between labels in an `hbox`/`toolbar` comes from the container's
   `gap`. Set **`auto_size`** to false to own the box yourself — a fixed-width
   slot for changing text, a padded caption, or a label used as a plain
@@ -960,10 +964,8 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   historical `cols * cell_w`. A click in the gutter is not a cell click.
   `grid_cell_origin of widget` returns the absolute `[x, y]` of cell
   (0, 0) — use it instead of assuming the cells start at the widget's
-  `_ax` (they do not once row labels are set). The widening runs through
-  the registry's `measure` hook, which `render` calls before pushing the
-  containment clip and `_layout` calls on its own pass, so a box derived
-  from content is never clipped to a rect it has outgrown.
+  `_ax` (they do not once row labels are set). Layout measures the gutter
+  before placing the grid and drawing its containment clip.
 - **`piano_keyboard` is a horizontal trigger strip**, not a piano-roll
   pitch sidebar: a click fires `on_note(w, note, 1)` and the release
   fires `on_note(w, note, 0)` — including when the pointer leaves the key
@@ -2384,7 +2386,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_hit_test(widget, ox, oy, mx, my)` | Internal: resolve the visible widget under a point through the widget registry. |
 | `_is_container(t)` | Internal: read the authoritative registered container flag, including custom widget types. |
 | `_is_focusable(widget)` | Internal: require a registered focusable type and an enabled, visible widget. |
-| `_layout(widget, ox, oy)` | Internal: stamp absolute positions, measure supported widgets and recursively lay out children. |
+| `_measure_widget(widget)` | Internal: measure the intrinsic size of an auto-sized label or grid. |
+| `_layout(widget, ox, oy, placed, keep_size)` | Internal: stamp absolute positions and recursively lay out children. Containers pass `placed` to record the child’s origin and `keep_size` when its box is already assigned. |
 | `_layout_box(widget, horizontal)` | Internal: arrange horizontal or vertical children using padding, gaps, alignment and flex. |
 | `_layout_toolbar(widget)` | Internal: place toolbar children left to right and center them vertically. |
 | `_match_hotkey(ev)` | Internal: invoke the first registered callback matching the event key and exact modifiers. |
@@ -2419,7 +2422,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `push_modal(dlg, parent_w, parent_h)` | Center and show a dialog, append it to the modal stack and scope focus to its children. |
 | `register_hotkey(combo, callback)` | Append a key combination and callback to the ordered hotkey registry. |
 | `release_drag()` | Clear the current pointer-capture owner. |
-| `render(widget, ox, oy)` | Measure and draw a visible widget at its composed origin, preserving clipping and focus feedback. |
+| `_draw_widget(widget, ox, oy)` | Internal: draw a widget and its laid-out descendants at the supplied paint origin. |
+| `render(widget, ox, oy)` | Lay out the visible widget and its descendants, then draw at the supplied origin, preserving clipping and focus feedback. |
 | `request_quit()` | Latch the quit request that ends the current application loop after its frame. |
 | `set_theme(t)` | Select the theme palette used by subsequent toolkit rendering and construction. |
 | `show_dialog(dlg, parent_w, parent_h)` | Show and center a dialog through the same modal-stack operation as push_modal. |

@@ -84,25 +84,25 @@ define scroll_panel(id, x, y, w, h) as:
 define _render_panel(widget, ax, ay) as:
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius, widget.bg, widget.border]
     for i in range of (len of widget.children):
-        render of [widget.children[i], ax, ay]
+        _draw_widget of [widget.children[i], ax, ay]
 
 define _render_hbox(widget, ax, ay) as:
     if widget.bg != null:
         _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius, widget.bg, widget.border]
     for i in range of (len of widget.children):
-        render of [widget.children[i], ax, ay]
+        _draw_widget of [widget.children[i], ax, ay]
 
 define _render_vbox(widget, ax, ay) as:
     if widget.bg != null:
         _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius, widget.bg, widget.border]
     for i in range of (len of widget.children):
-        render of [widget.children[i], ax, ay]
+        _draw_widget of [widget.children[i], ax, ay]
 
 define _render_toolbar(widget, ax, ay) as:
     if widget.bg != null:
         gfx_rect of [ax, ay, widget.w, widget.h, widget.bg[0], widget.bg[1], widget.bg[2]]
     for i in range of (len of widget.children):
-        render of [widget.children[i], ax, ay]
+        _draw_widget of [widget.children[i], ax, ay]
 
 define _render_statusbar(widget, ax, ay) as:
     if widget.bg != null:
@@ -146,7 +146,7 @@ define _render_scroll_panel(widget, ax, ay) as:
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius, widget.bg, widget.border]
     ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
     for i in range of (len of widget.children):
-        render of [widget.children[i], ax - widget.scroll_x, ay - widget.scroll_y]
+        _draw_widget of [widget.children[i], ax - widget.scroll_x, ay - widget.scroll_y]
     ui_clip_pop of null
     # Vertical scrollbar
     if widget.content_h > widget.h:

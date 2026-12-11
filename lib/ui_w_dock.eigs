@@ -227,7 +227,7 @@ define _layout_dock(dk) as:
         c.y is cr[1] - o[1]
         c.w is cr[2]
         c.h is cr[3]
-        _layout of [c, o[0], o[1]]
+        _layout of [c, o[0], o[1], true]
     for reg in ["west", "east", "south"]:
         local pes is v.panels[reg]
         for i in range of (len of pes):
@@ -241,13 +241,7 @@ define _layout_dock(dk) as:
                 hosted.y is pe.body[1] - o[1]
                 hosted.w is pe.body[2]
                 hosted.h is pe.body[3]
-                _layout of [hosted, o[0], o[1]]
-                # The stamp is final: a widget's own layout pass may
-                # remeasure it (an auto-sized label takes its text
-                # width), which would hand back a box wider than the
-                # body for the clip to cut mid-token (#1683).
-                hosted.w is pe.body[2]
-                hosted.h is pe.body[3]
+                _layout of [hosted, o[0], o[1], true, true]
 
 define _render_dock(widget, ax, ay) as:
     widget._ax is ax
@@ -264,8 +258,8 @@ define _render_dock(widget, ax, ay) as:
     if widget.center != null and widget.center.visible:
         local cr is v.center
         ui_clip_push of [cr[0], cr[1], cr[2], cr[3]]
-        # render() adds the child's own x/y — pass the DOCK origin.
-        render of [widget.center, ax, ay]
+        # _draw_widget adds the child's own x/y — pass the DOCK origin.
+        _draw_widget of [widget.center, ax, ay]
         ui_clip_pop of null
     # Panels: title bar (collapse marker + clipped title), then the
     # hosted widget under its body clip.
@@ -298,7 +292,7 @@ define _render_dock(widget, ax, ay) as:
                 if hosted.visible:
                     local br is pe.body
                     ui_clip_push of [br[0], br[1], br[2], br[3]]
-                    render of [hosted, ax, ay]
+                    _draw_widget of [hosted, ax, ay]
                     ui_clip_pop of null
     # Handles (accented while THIS dock holds the pointer), then the
     # border.
