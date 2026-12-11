@@ -842,7 +842,9 @@ default 15). GET/HEAD require an empty body. Invalid arguments raise before
 I/O/tape; exchange failures, limits and NUL in a complete body raise rather
 than returning a partial answer. Statuses 4xx/5xx are answers; redirects are
 not followed. `http_post` shares the exchange and keeps its JSON-header
-input and body-only result. See [outbound HTTP](BUILTINS.md#outbound-http)
+input and body-only result. Pass `""` for no caller headers. Non-empty header
+text that fails to parse as JSON, or a header name or value containing CR or LF,
+raises `value` before sending. See [outbound HTTP](BUILTINS.md#outbound-http)
 for header/URL rules, limits, environment and replay.
 
 

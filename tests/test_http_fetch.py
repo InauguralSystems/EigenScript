@@ -1919,9 +1919,46 @@ def post_arguments_tape(binary,folder,version):
         equal(peer.accepted,0,'surplus sends nothing in every state')
 
 
-def post_json_reader_error(binary,folder,version):
-    value=run_calls(binary,folder,[['http://127.0.0.1:1/','{"X-A": 1e400}','b']],legacy=True)[0]
-    expect_error(value,'value','JSON number is outside the finite float range','http_post')
+def check_post_header_refusals(binary, folder, cases):
+    tape = folder/'post.tape'
+    with Peer(repeat=True) as peer:
+        source = ''.join(call_source([peer.url+'/', headers, 'b'], legacy=True) for headers, _ in cases)
+        # A taped call after the refusals witnesses alignment during strict replay.
+        source += 'print of (type of (env_get of "PATH"))\n'
+        live = program(binary, folder, source)
+        lines = live.splitlines()
+        equal(len(lines), len(cases) + 1, 'post header refusal output count')
+        for line, (_, message) in zip(lines, cases):
+            expect_error(json.loads(line), 'value', message, 'http_post')
+        equal(lines[-1], b'str', 'post header refusal alignment control')
+        recorded = program(binary, folder, source, {'EIGS_TRACE': str(tape)})
+        equal(recorded, live, 'post header refusals with tracing enabled')
+        equal(peer.accepted, 0, 'post header refusal connection count')
+    records = tape.read_bytes().splitlines()
+    require(all(b' http_post=' not in line for line in records), 'post header refusal wrote an HTTP outcome')
+    require(any(b' env_get=' in line for line in records), 'trace missing the alignment control')
+    replayed = program(binary, folder, source, {'EIGS_REPLAY': str(tape), 'EIGS_REPLAY_STRICT': '1'})
+    equal(replayed, recorded, 'post header refusals replay with listener stopped')
+
+
+def post_json_reader_error(binary, folder, version):
+    check_post_header_refusals(binary, folder, [
+        ('{"X-A": "1"} junk', 'invalid JSON at position 13'),
+        ('{"X-A": ', 'invalid JSON at position 8'),
+        ('{,}', 'invalid JSON at position 1'),
+        (' ', 'invalid JSON at position 1'),
+        ('{"X":1e400}', 'JSON number is outside the finite float range'),
+    ])
+    controls = [('{"X-A": "1"}', {'X-A': '1'}), ('', {}), ('{}', {}), ('[]', {})]
+    with Peer(repeat=True) as peer:
+        url = peer.url + '/'
+        values = run_calls(binary, folder, [[url, text, 'b'] for text, _ in controls], legacy=True)
+        equal(len(peer.requests), len(controls), 'valid post header controls received')
+        for result, request, (_, headers) in zip(values, peer.requests, controls):
+            equal(result, ['body', 2, hashlib.sha256(b'ok').hexdigest()], 'valid post header control reply')
+            headers = {**headers, 'Content-Type': 'application/x-www-form-urlencoded'}
+            expected = request_reference({'url': url, 'method': 'POST', 'body': 'b', 'headers': headers}, version)
+            check_wire(request, expected)
 
 
 def post_integer_header(binary,folder,version):
@@ -1930,13 +1967,22 @@ def post_integer_header(binary,folder,version):
         equal([(k,v) for k,v in peer.requests[0]['headers'] if k==b'X-Int'],[(b'X-Int',b'9007199254740993')],'JSON int preserves every digit')
     variants=[('{"X-True":true,"X-Null":null,"X-List":[1,2]}',[(b'X-True',b'true'),(b'X-Null',b'null'),(b'X-List',b'[1, 2]')]),
         ('[123,true,"X-B",null]',[(b'123',b'true'),(b'X-B',b'null')]),
-        ('{"X-First":"old","X-B":"2","X-First":"new"}',[(b'X-First',b'new'),(b'X-B',b'2')]),
-        ('{"X\\r\\nA":"v\\r\\nv"}',[(b'XA',b'vv')])]
+        ('{"X-First":"old","X-B":"2","X-First":"new"}',[(b'X-First',b'new'),(b'X-B',b'2')])]
     for encoded,expected in variants:
         with Peer() as peer:
             run_calls(binary,folder,[[peer.url+'/',encoded,'x']],legacy=True)
             wanted={k.lower() for k,v in expected}
-            equal([(k,v) for k,v in peer.requests[0]['headers'] if k.lower() in wanted],expected,'post JSON conversion/sanitization/order')
+            equal([(k,v) for k,v in peer.requests[0]['headers'] if k.lower() in wanted],expected,'post JSON conversion/order')
+    value_message = 'header value must contain visible ASCII, space or tab'
+    name_message = 'header name must contain only token bytes'
+    check_post_header_refusals(binary, folder, [
+        (r'{"X-A": "1\n"}', value_message),
+        (r'{"X-A": "1\r"}', value_message),
+        (r'{"X-A": "1\r\nX-Injected: 2"}', value_message),
+        (r'{"X\nA": "1"}', name_message),
+        (r'{"X\rA": "1"}', name_message),
+        (r'{"X\r\nA":"v\r\nv"}', name_message),
+    ])
 
 
 def sandbox(binary,folder,version):
@@ -2072,10 +2118,9 @@ def leak_row(binary,folder,version,failure=False):
             odd=json.dumps(['abcdefgh']*1001)
             overflow='{"pad":'+json.dumps('x'*8192)+',"n":1e400}'
             malformed='{"pad":'+json.dumps('x'*8192)+'} trailing-junk'
-            for encoded,kind in ((wrong_shape,'type_mismatch'),(odd,'value'),(overflow,'value')):
+            for encoded,kind in ((wrong_shape,'type_mismatch'),(odd,'value'),(overflow,'value'),(malformed,'value')):
                 arg=[peer.url+'/',encoded,'x']
                 code+='try:\n    http_post of ('+eigs(arg)+')\n    throw of "RSS malformed argument unexpectedly succeeded"\ncatch problem:\n    assert of [problem.kind == '+eigs(kind)+', "RSS malformed argument kind"]\n'
-            code+='reply is http_post of ('+eigs([peer.url+'/',malformed,'x'])+')\nassert of [reply == "x", "RSS malformed JSON no-header fallback"]\n'
         code+='"ok"'
         extra={'EIGS_TRACE':'/dev/null'} if failure else None
         with runtime_server(binary,folder,code,extra) as (proc,port):
@@ -2098,7 +2143,7 @@ def leak_row(binary,folder,version,failure=False):
             growth=after-before
             print(f'RSS fetch-{"error" if failure else "success"} before_kb={before} after_kb={after} growth_kb={growth} requests=2000 threshold_kb=4096',flush=True)
             require(growth<=4096,f'HTTP fetch {"error" if failure else "success"} RSS grew {growth} kB > 4096 kB')
-        equal(peer.record_count,0 if failure else 78*2100,'RSS raw peer recorded call count')
+        equal(peer.record_count,0 if failure else (66+9+2)*2100,'RSS raw peer recorded call count')
         require(not peer.errors,f'RSS peer errors: {peer.errors}')
 
 

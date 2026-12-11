@@ -1100,8 +1100,9 @@ are not followed, a whole-exchange timeout is 15 seconds, and compression
 is neither requested nor undone. URL credentials are refused; duplicate
 response header values join with `", "`, including Set-Cookie. `http_post`
 uses the same exchange with its existing JSON-header input and body-only
-result. See [outbound HTTP](BUILTINS.md#outbound-http) for validation, limits,
-errors and replay.
+result. It raises `value` before sending if non-empty header text is invalid
+JSON or a header name or value contains CR or LF. See [outbound HTTP](BUILTINS.md#outbound-http)
+for validation, limits, errors and replay.
 
 `http_request_header of "origin"` returns a list of all matching request-head
 field values in order, like Go's `Header.Values` and Node's `headersDistinct`.

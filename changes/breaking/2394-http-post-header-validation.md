@@ -1,0 +1,1 @@
+- `http_post` now raises `value` before sending a request if non-empty header text is invalid JSON (#2394) or a header name or value contains CR or LF (#2783). Previously it ignored malformed header text and stripped CR and LF from header names and values. Pass `""`, `"{}"` or `"[]"` to send no caller headers.

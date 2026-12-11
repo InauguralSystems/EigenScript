@@ -499,8 +499,9 @@ secret is http_route_authed of ["GET", "/secret", "code", "\"top secret\""]
 # Echoes the request body back — the framing oracle for HS29/HS30.
 r_echo is http_route of ["POST", "/echo", "code", "http_request_body of null"]
 
-# Echoes the raw request header block — the injection oracle for HS32.
-r_hdrs is http_route of ["POST", "/hdrs", "code", "http_request_headers of null"]
+# HS32 checks whether a POST reached /hdrs; HS34 inspects the echoed headers.
+r_hdrs is http_route of ["POST", "/hdrs", "code", "shared_set of [\"hdrs-seen\", true]\nhttp_request_headers of null"]
+r_hdrs_seen is http_route of ["GET", "/hdrs-seen", "code", "shared_has of \"hdrs-seen\""]
 
 # Serve forever.
 serve is http_serve of $PORT
@@ -1110,32 +1111,23 @@ else
     echo "  SKIP: HS29/HS30/HS31 (timeout not available)"
 fi
 
-# ---- http_post strips CR/LF from outbound header names and values (#716) ----
-# hk/hv reached curl's -H verbatim, so a CR/LF in either injected additional
-# headers into the outbound request. Loopback: post to /hdrs, which echoes the
-# raw header block the server received, and assert the injected name never
-# appears at the START of a line. (Grepping for the name alone would false-pass
-# — after stripping, the text survives inside X-Test's value, on one line,
-# which is exactly the point.)
-# Headers go as a flat JSON ARRAY of alternating name/value — http_post only
-# reads the VAL_LIST shape, and a JSON object silently delivers no headers
-# at all (filed separately).
+# ---- HS32: a CR/LF in a header value raises before the request (#2783) ----
 CLI=$(mktemp /tmp/eigs_http_cli_XXXXXX.eigs)
 cat > "$CLI" <<EIGSCLI
 hdrs is "[\"X-Test\", \"probe\\\\r\\\\nX-Injected: yes\"]"
-resp is http_post of ["http://127.0.0.1:$PORT/hdrs", hdrs, "b"]
-print of resp
+try:
+    http_post of ["http://127.0.0.1:$PORT/hdrs", hdrs, "b"]
+catch e:
+    print of [e.kind, e.message]
 EIGSCLI
-POSTED=$("$EIGS" "$CLI" 2>/dev/null | tr -d '\r')
+POSTED=$("$EIGS" "$CLI" 2>&1); POST_RC=$?
 rm -f "$CLI"
-if [ -z "$POSTED" ]; then
-    fail "HS32 outbound header CRLF injection" "client got no response from /hdrs"
-elif echo "$POSTED" | grep -q '^X-Injected:'; then
-    fail "HS32 outbound header CRLF injection" "injected header reached the wire as its own line"
-elif echo "$POSTED" | grep -q '^X-Test: probeX-Injected: yes$'; then
-    ok "HS32 http_post strips CR/LF from header values (no injected header line)"
+SEEN=$(curl -fsS --max-time 2 "http://127.0.0.1:$PORT/hdrs-seen"); SEEN_RC=$?
+if [ "$POST_RC" = 0 ] && [ "$POSTED" = '["value", "http_post: header value must contain visible ASCII, space or tab"]' ] &&
+   [ "$SEEN_RC" = 0 ] && [ "$SEEN" = false ]; then
+    ok "HS32 http_post rejects CR/LF in a header value before sending the request"
 else
-    fail "HS32 outbound header CRLF injection" "X-Test not delivered as expected: $(echo "$POSTED" | grep -i '^X-' | tr '\n' '|')"
+    fail "HS32 outbound header validation" "client rc=$POST_RC output=$POSTED; /hdrs-seen rc=$SEEN_RC output=$SEEN"
 fi
 
 # ---- Summary ----
