@@ -176,7 +176,7 @@ builtins.c                 330   a=89 b=70 c=123 e=5 f=11 h=22 i=10
 ext_gfx.c                  271   a=100 b=76 c=95
 builtins_tensor.c          218   a=55 b=56 c=107
 eigenscript.c              210   a=30 b=88 c=19 e=7 f=17 i=49
-vm.c                       190   a=30 b=70 c=59 e=6 i=25
+vm.c                       201   a=33 b=77 c=60 e=6 i=25
 builtins_buf.c             116   a=38 b=45 c=31 e=2
 container.h                115   a=25 b=60 c=30
 jit.c                       95   d=95
@@ -190,12 +190,12 @@ builtins_host.c             36   a=15 b=11 c=10
 lint.c                      29   a=29
 value_slot.h                26   a=8 b=11 c=4 i=3
 chunk.c                     25   a=4 e=9 f=12
-vm_jit.c                    25   a=5 b=15 c=5
 compiler.c                  24   a=12 b=8 c=2 i=2
 ext_net.c                   22   a=4 b=11 c=7
 eigs_embed.c                21   j=21
 ext_http.c                  21   a=5 b=7 c=9
 builtins_int.c              14   b=6 c=8
+vm_jit.c                    14   a=2 b=8 c=4
 lexer.c                     11   b=10 c=1
 observer_dump.c             10   i=10
 ext_db.c                     8   h=8
@@ -299,7 +299,7 @@ leaf_exec OP_NUM_ONE               OP_NUM_ONE
 leaf_exec OP_NUM_ZERO              OP_NUM_ZERO
 
 ## Slot classifiers (R1.1 worklist)
-D1=62 D2=23 D3=28 T=74 dispositions=113 missing=0 stale=0
+D1=62 D2=23 D3=29 T=74 dispositions=114 missing=0 stale=0
 D1 container.h:dict_value_get_f64             guarded          slot_f64_value=1
 D1 container.h:dict_value_get_int             smi-arm          slot_int_value=1
 D1 container.h:dict_value_get_ref             smi-arm          eigs_slot_ref=1 slot_is_f64=1 slot_is_smi=1
@@ -360,7 +360,7 @@ D1 vm_internal.h:vm_iter_limit                smi-arm          slot_int_value=1
 D1 vm_internal.h:vm_property_set              guarded          slot_is_f64=1
 D1 vm_internal.h:vm_slot_lift                 smi-arm          slot_as_ptr=1 slot_is_bool=1 slot_is_f64=1 slot_is_null=1 slot_is_ptr=1 slot_is_smi=1
 D1 vm_internal.h:vm_store_local_slot          guarded          slot_as_ptr=1 slot_is_f64=1 slot_is_heap=1
-D1 vm_jit.c:jit_helper_index_get              guarded          slot_as_ptr=1 slot_is_f64=1 slot_is_null=1 slot_is_ptr=1
+D1 vm_jit.c:jit_helper_index_get              guarded          slot_as_ptr=1 slot_is_f64=1 slot_is_ptr=1
 D1 vm_jit.c:jit_helper_iter_next              guarded          slot_as_ptr=1 slot_is_ptr=1 slot_is_smi=1
 D2 builtins.c:bool_gate_name                  guarded          slot_as_ptr=1 slot_is_ptr=1
 D2 builtins.c:sort_cmp_str                    guarded          slot_as_ptr=2
@@ -407,6 +407,7 @@ D3 value_slot.h:slot_is_null                  guarded          SLOT_NULL_BITS=1 
 D3 value_slot.h:slot_is_ptr                   guarded          SLOT_TAG_MASK=1 TAG_HEAP=1 slot_is_ptr=1
 D3 value_slot.h:slot_null                     not-a-classifier SLOT_NULL_BITS=1
 D3 value_slot.h:slot_true                     not-a-classifier SLOT_TRUE_BITS=1
+D3 vm.c:vm_index_get_slow                     guarded          slot_is_null=1
 D3 vm.c:vm_run_ex/CASE(DOT_GET)               guarded          slot_is_null=1
 D3 vm.c:vm_run_ex/CASE(INT_CONST)             not-a-classifier SLOT_SMI_MAX=1 SLOT_SMI_MIN=1
 D3 vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_GET)     guarded          slot_is_null=1
@@ -2125,6 +2126,11 @@ vm.c slot_type_name slot_is_smi TEST e
 vm.c vm_bit_operand num_to_i64_exact READ b
 vm.c vm_bit_operand slot_f64_value READ b
 vm.c vm_bit_operand slot_int_value READ b
+vm.c vm_index_get_slow buffer_read_f64 READ b
+vm.c vm_index_get_slow eigs_float_payload READ b x3
+vm.c vm_index_get_slow eigs_number_arg READ b x3
+vm.c vm_index_get_slow make_float PRODUCE c
+vm.c vm_index_get_slow val_is_number TEST a x3
 vm.c vm_index_is_int num_to_i64_exact READ b
 vm.c vm_int_arith slot_from_int PRODUCE c
 vm.c vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL slot_f64_value READ b x2
@@ -2238,14 +2244,10 @@ vm_internal.h vm_subscript_index_is_int VAL_F64_RAW RAW b
 vm_internal.h vm_subscript_index_is_int VAL_I64_RAW RAW b
 vm_internal.h vm_subscript_index_is_int VAL_INT TEST a
 vm_jit.c jit_helper_index_get SLOT_F64_RAW RAW b x3
-vm_jit.c jit_helper_index_get buffer_read_f64 READ b x2
-vm_jit.c jit_helper_index_get eigs_float_payload READ b x3
-vm_jit.c jit_helper_index_get eigs_number_arg READ b x3
+vm_jit.c jit_helper_index_get buffer_read_f64 READ b
 vm_jit.c jit_helper_index_get eigs_slot_number READ b x2
-vm_jit.c jit_helper_index_get make_float PRODUCE c
 vm_jit.c jit_helper_index_get slot_from_f64 PRODUCE c
 vm_jit.c jit_helper_index_get slot_is_f64 TEST a
-vm_jit.c jit_helper_index_get val_is_number TEST a x3
 vm_jit.c jit_helper_iter_next buffer_read_f64 READ b
 vm_jit.c jit_helper_iter_next list_set_int PRODUCE c
 vm_jit.c jit_helper_iter_next slot_from_f64 PRODUCE c

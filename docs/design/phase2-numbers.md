@@ -768,7 +768,8 @@ result).**
 | `vm.c:ordered_comparison` | smi-arm | the shared ordered slow path handles strings, exact and floating numbers, unordered results, and type errors; pointer payloads are read only after both operands are proved strings (D1) |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
 | `vm_jit.c:jit_helper_index_get` | guarded | an int index skips the fast path: the slow path lifts it through `slot_to_value` (D1) |
-| `vm_internal.h:vm_index_set` | guarded | an int index or value skips the fast path: the slow path pops it through `slot_bridge_unwrap` (D1) |
+| `vm.c:vm_index_get_slow` | guarded | both operands materialize through `slot_to_value`; the dictionary arm boxes every non-null field, including an SMI (D3) |
+| `vm_internal.h:vm_index_set` | guarded | an int index or value skips the float fast path. The boxed path transfers the three owned slots through `slot_bridge_unwrap` (D1) |
 | `vm_jit.c:jit_helper_iter_next` | guarded | state must be a pointer; index and snapshot metadata use the exact checked iterator readers, matching CASE(ITER_NEXT) (R1.3) (D1) |
 | `vm_jit.c:jit_helper_local_idx_dot_get` | guarded | as `jit_helper_dot_get` (D3) |
 | `vm.c:loop_counter_load` | smi-arm | private stack counters use slot_int_value: an SMI or a boxed int is exact; any non-int is an internal error (sync 10 #1906) (D1) |
