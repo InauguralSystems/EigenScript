@@ -1064,11 +1064,12 @@ plant_always_scope() (
     python3 - "$ACTION_ROOT" "$tmp" <<'PY' || { echo "ci-tier: SELFTEST FAIL — could not plant the workflow and local action cases"; exit 1; }
 from pathlib import Path
 import os, shutil, sys, yaml
-root, tmp = map(Path, sys.argv[1:])
+root, tmp = (Path(arg).resolve() for arg in sys.argv[1:])
 actions = tmp / "actions"
 # Keep all repository-local manifests available to callers in the copied workflows.
 for path, dirs, files in os.walk(root):
-    if ".git" in dirs: dirs.remove(".git")
+    # TMPDIR may be in the checkout. Never copy the fixture into itself.
+    dirs[:] = [d for d in dirs if d != ".git" and Path(path) / d != tmp]
     for name in {"action.yml", "action.yaml"}.intersection(files):
         src = Path(path) / name
         dest = actions / src.relative_to(root)
