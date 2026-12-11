@@ -113,13 +113,22 @@ def driver(tree):
     code = [PRELUDE, one(re.findall(r'^#define EIGS_GEOM_WORDS .*$', core, re.M),
                                     'EIGS_GEOM_WORDS')]
     code.extend(function(core, name) for name in names)
-    code.extend(function(gfx, name) for name in ('gfx_edges_ld', 'gfx_rect_ld'))
+    edges = function(gfx, 'gfx_edges_ld')
+    if 'GfxSpan' in edges:  # Older trees assembled the origin and length inline.
+        code.append(one(re.findall(r'^typedef struct \{[^{}]*\} GfxSpan;', gfx, re.M),
+                        'GfxSpan declaration'))
+        code.append(function(gfx, 'gfx_span'))
+    code.extend([edges, function(gfx, 'gfx_rect_ld')])
     text = function(gfx, 'builtin_gfx_text')
     text_site = between(text, 'SDL_Rect dst = {shape.x, shape.y, shape.w, shape.h};',
                         'p_SDL_RenderCopy(g_renderer, tex, &src, &dst);', '1195/1196')
+    origin = ''
+    if re.search(r'\bt[xy]\b', text_site):
+        origin = one(re.findall(r'^\s*long double tx\s*=[^;]+;', text, re.M),
+                     'rounded texture origin')
     code.append('static SDL_Rect text_site(double x,double y,int tw,int th,EigsShape shape) {'
                 '(void)tw; (void)th;'
-                + text_site + '\nreturn src; }')
+                + origin + text_site + '\nreturn src; }')
     fb = function(gfx, 'builtin_gfx_fb')
     fb_site = between(fb, 'p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*(int)sizeof *pixels);',
                       'p_SDL_RenderCopy(g_renderer, g_fb_texture, NULL, &dst);', '2639')
