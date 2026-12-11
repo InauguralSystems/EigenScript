@@ -2,7 +2,10 @@
 """Keep the valgrind and bench jobs on the dev image, without package installs."""
 
 import ast
-from collections import defaultdict
+import os
+import shutil
+import subprocess
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 import re
 import sys
@@ -11,7 +14,7 @@ import yaml
 
 from _shell_tokens import tokenize_file
 from _python_execution import EXECUTION_CALL_NAMES, name_of
-from enrolment_edges import executable_path, make_rules, shell_commands
+from enrolment_edges import executable_path, shell_commands
 
 
 JOBS = ("valgrind", "bench")
@@ -39,13 +42,24 @@ def python_commands(text):
                    for arg in first.elts]
 
 
+def make_plan(directory, goals):
+    """Ask GNU Make which recipes the job would run, including generated/pattern rules.
+
+    -B includes recipes even in a built checkout. -n still executes '+' and
+    recursive-Make lines, so give recipes a no-op shell. Parse-time queries
+    such as $(shell cat VERSION) retain the normal shell. A recursive make
+    printed in the plan enters this same walker at its own working directory.
+    """
+    with NamedTemporaryFile(mode='w', suffix='.mk') as override:
+        override.write(f"%: override SHELL := {shutil.which('true') or '/bin/true'}\n")
+        override.flush()
+        return subprocess.run(
+            ['make', '--no-print-directory', '-Bn', '-f', 'Makefile', '-f', override.name, *goals],
+            cwd=directory, env=dict(os.environ, MAKEFLAGS='', MFLAGS='', EIGS_TREE_LOCK_HELD='1'),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+
+
 def check(root, jobs, load_yaml):
-    rules = defaultdict(list)
-    for target, deps, command in make_rules(root / "Makefile"):
-        rules[target].append((deps, command))
-    default = re.search(r'^\.DEFAULT_GOAL\s*:?=\s*([\w./-]+)', (root / 'Makefile').read_text(), re.M)
-    default_target = default.group(1) if default else next(
-        (target for target in rules if not target.startswith('.') and '%' not in target), None)
     errors = []
 
     def script_path(word, source, cwd):
@@ -118,18 +132,38 @@ def check(root, jobs, load_yaml):
                 errors.append(f"{where}: package install command {program} in {source}")
                 continue
             if program in ('make', 'gmake', '$(MAKE)', '${MAKE}'):
-                goals = [word for word in words[1:] if not word.startswith('-') and '=' not in word]
-                pending = [target for target in goals or [default_target] if target in rules]
-                while pending:
-                    target = pending.pop()
-                    if ('make', target) in seen:
+                # Keep the inspected goal and directory explicit. Unknown Make
+                # flags must not be able to suppress output or replace our Makefile.
+                directory = root / cwd
+                goals = []
+                args = iter(words[1:])
+                for arg in args:
+                    if arg == '-C' or arg.startswith('-C'):
+                        directory /= arg[2:] or next(args, '')
+                    elif arg == '--no-print-directory' or re.fullmatch(r'-j[0-9]*', arg):
                         continue
-                    seen.add(('make', target))
-                    for dependencies, recipe in rules[target]:
-                        pending.extend(dep for dep in dependencies if dep in rules)
-                        if recipe:
-                            walk_commands(shell_commands(recipe.lstrip('@+-')), Path('Makefile'),
-                                          f"{where} > make {target}", seen, Path("."))
+                    elif re.fullmatch(r'[\w./-]+', arg) and not arg.startswith('-'):
+                        goals.append(arg)
+                    else:
+                        errors.append(f"{where}: cannot inspect make argument {arg!r}")
+                        break
+                else:
+                    directory = directory.resolve()
+                    key = ('make', directory, tuple(goals))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    if not directory.is_relative_to(root) or not (directory / 'Makefile').is_file():
+                        errors.append(f"{where}: cannot inspect Makefile in {directory}")
+                        continue
+                    plan = make_plan(directory, goals)
+                    where_make = f"{where} > make {' '.join(goals)}".rstrip()
+                    if plan.returncode:
+                        errors.append(f"{where_make}: cannot resolve recipes: {plan.stderr.strip()}")
+                        continue
+                    relative = directory.relative_to(root)
+                    walk_commands(shell_commands(plan.stdout), relative / 'Makefile',
+                                  where_make, seen, relative)
                 continue
             word = words[0]
             if program in ('bash', 'sh', 'dash', 'python', 'python3', '.', 'source'):

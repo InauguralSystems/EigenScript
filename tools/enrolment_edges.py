@@ -445,8 +445,7 @@ def expand(value: str, variables: dict[str, str]) -> str:
     return value
 
 
-def make_rules(path: Path):
-    """Yield each target with its prerequisites or one command line."""
+def make_edges(path: Path) -> None:
     logical: list[str] = []
     carry = ""
     for line in path.read_text(errors="replace").splitlines():
@@ -465,7 +464,7 @@ def make_rules(path: Path):
     for line in logical:
         if line.startswith("\t") and current:
             for target in current:
-                yield target, [], line[1:]
+                shell_edges(path, line[1:], f"@make:{target}")
             continue
         if line.startswith((" ", "#")) or ":" not in line or re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:?=", line):
             current = []
@@ -474,15 +473,12 @@ def make_rules(path: Path):
         current = expand(lhs.strip(), variables).split()
         prereqs = expand(rhs.split(";", 1)[0], variables).split()
         for target in current:
-            yield target, [dep for dep in prereqs if "%" not in dep], rhs.partition(";")[2]
-
-
-def make_edges(path: Path) -> None:
-    for target, prereqs, command in make_rules(path):
-        for dep in prereqs:
-            emit(f"@make:{target}", f"@make:{dep}")
-        if command:
-            shell_edges(path, command, f"@make:{target}")
+            for dep in prereqs:
+                if "%" not in dep:
+                    emit(f"@make:{target}", f"@make:{dep}")
+        if ";" in rhs:
+            for target in current:
+                shell_edges(path, rhs.split(";", 1)[1], f"@make:{target}")
 
 
 sources: set[Path] = set()

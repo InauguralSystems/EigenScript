@@ -85,6 +85,20 @@ def plant(root, job, shape):
         step["uses"] = action(root, "vg", [{"uses": inner}])
         steps.append(step)
         return ["Install", ".github/actions/inner", REMOTE.split("@")[0]]
+    elif shape in ("make-generated-link", "make-generated-object"):
+        link = "apt-get install valgrind" if shape.endswith("link") else "true"
+        obj = "apt-get install valgrind" if shape.endswith("object") else "true"
+        # The valgrind binary and object recipes in the real Makefile are
+        # emitted by foreach/eval/call. The marked '+' line must stay inert.
+        (root / "Makefile").write_text(
+            "VARIANTS := valgrind other\nvalgrind: build/valgrind/eigenscript\n"
+            "define VARIANT_RULES\n"
+            "build/$(1)/eigenscript: build/$(1)/example.o\n"
+            f"\t+touch executed-in-check\n\t{link}\n"
+            f"build/$(1)/%.o:\n\t{obj}\n"
+            "endef\n$(foreach V,$(VARIANTS),$(eval $(call VARIANT_RULES,$(V))))\n",
+            encoding="utf-8")
+        return ["Build", "apt-get"]
     elif shape == "make":
         with (root / "Makefile").open("a", encoding="utf-8") as target:
             target.write("\tapt install -y valgrind\n")
@@ -112,7 +126,8 @@ def selftest():
     cases = [(job, shape) for job in ("valgrind", "bench") for shape in common]
     cases += [("valgrind", "make"), ("valgrind", "nested"), ("bench", "dpkg"),
               ("bench", "action-path"), ("bench", "action-path-expression"),
-              ("bench", "working-directory"), ("bench", "make-default")]
+              ("bench", "working-directory"), ("bench", "make-default"),
+              ("valgrind", "make-generated-link"), ("valgrind", "make-generated-object")]
     with TemporaryDirectory() as directory:
         root = Path(directory)
         errors = check(root, fixture(root), load_yaml)
@@ -128,5 +143,7 @@ def selftest():
             if not any(all(word in line for word in expected) for line in errors):
                 raise SystemExit(f"FAIL: {name}-{shape}: "
                                  f"expected {expected} together, got {errors}")
+            if (root / "executed-in-check").exists():
+                raise SystemExit(f"FAIL: {name}-{shape}: dry-run executed a recipe")
             print(f"PASS: {name}-{shape}")
     print(f"PLAN: {1 + len(cases)}")
