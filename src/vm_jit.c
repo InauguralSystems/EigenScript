@@ -601,53 +601,7 @@ int jit_helper_index_get(void) {
             return g_has_error;
         }
     }
-    /* Slow path: materialize both via slot_to_value for unified handling. */
-    Value *idx = slot_to_value(idx_s);
-    slot_decref(idx_s);
-    Value *target = slot_to_value(tgt_s);
-    slot_decref(tgt_s);
-    Value *result = make_null();
-    if (target->type == VAL_LIST && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        } else if (vm_index_resolve(&i, target->data.list.count)) {
-            result = list_get_owned(target, i);
-        } else {
-            vm_raise_index_range(g_vm.current_line, "index", eigs_number_arg(idx, __func__),
-                              "list length", target->data.list.count);
-        }
-    } else if (target->type == VAL_DICT && idx->type == VAL_STR) {
-        EigsSlot v = vm_dict_slot_cached(target, idx->data.str,
-                                         env_hash_name(idx->data.str));
-        if (!slot_is_null(v)) result = eigs_slot_box(v);
-    } else if (target->type == VAL_STR && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        } else if (vm_index_resolve(&i, (int)val_str_len(target))) {
-            char buf[2] = { target->data.str[i], 0 };
-            result = make_str_len(buf, 1);
-        } else {
-            vm_raise_index_range(g_vm.current_line, "string index", eigs_number_arg(idx, __func__),
-                              "length", (int)val_str_len(target));
-        }
-    } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i))
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        else if (vm_index_resolve(&i, target->data.buffer.count))
-            result = make_float(buffer_read_f64(target, i));
-        else
-            vm_raise_index_range(g_vm.current_line, "buffer index", eigs_number_arg(idx, __func__),
-                              "length", target->data.buffer.count);
-    } else {
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot index %s", val_type_name(target->type));
-    }
-    val_decref(target); val_decref(idx);
-    vm_push(result);
-    return g_has_error;
+    return vm_index_get_slow(tgt_s, idx_s);
 }
 
 /* JIT Stage 4r/5f: out-of-line helper for OP_CALL.

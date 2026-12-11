@@ -27,6 +27,7 @@ Env *vm_env_binding_home(Env *start);
 Env *vm_fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx);
 Value *vm_slot_report(Env *env, int slot);  /* owned report, NULL if unrecorded */
 
+int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s);
 void vm_raise_index_range(int line, const char *kind, EigsNum index,
                           const char *length_kind, int length);
 void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth);
