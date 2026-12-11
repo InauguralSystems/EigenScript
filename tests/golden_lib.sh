@@ -134,20 +134,27 @@ golden_availability_key() {
     GOLDEN_KEY="$GOLDEN_KEY.avail-$1"
 }
 
-# Two bits the program reports (renderer pixel proof, audio device), or nosdl
-# when the runtime could not load libSDL2 at all and said so on stderr.
-golden_gfx_key() {
-    case "$1" in 00|01|10|11) GOLDEN_KEY="$GOLDEN_KEY.gfx$1" ;;
+# Renderer pixel proof and audio device are the two reported capability bits.
+# nosdl requires a diagnostic from the loader. Other renderer failures carry
+# host-dependent SDL text and cannot be blessed.
+golden_gfx_key() {   # golden_gfx_key BITS [GFX_OPEN_REASON]
+    case "$1" in
+        10|11) GOLDEN_KEY="$GOLDEN_KEY.gfx$1" ;;
         nosdl) GOLDEN_KEY="$GOLDEN_KEY.gfx-nosdl" ;;
+        00|01)
+            golden_row_fail "[$GOLDEN_LABEL] gfx availability $1 has no golden: no renderer opened (${2:-no reason given})"
+            GOLDEN_KEY="$GOLDEN_KEY.gfx$1"
+            GOLDEN_BROKEN=1 ;;
         *) golden_row_fail "[$GOLDEN_LABEL] invalid gfx availability '$1'"; GOLDEN_BROKEN=1 ;;
     esac
 }
 
-# How a failed comparison is put right. Availability evidence (golden_skip)
-# records no assertion, so --bless refuses it; it is updated by copying the
-# kept actual file over the golden.
+# Availability evidence (golden_skip) records no assertion. Only a valid
+# transcript may be updated.
 golden_update_hint() {   # golden_update_hint <lead> <golden> <actual>
-    if [ "${GOLDEN_SKIPPED:-0}" -eq 1 ]; then
+    if [ "${GOLDEN_BROKEN:-0}" -eq 1 ]; then
+        echo "    --bless refuses this transcript"
+    elif [ "${GOLDEN_SKIPPED:-0}" -eq 1 ]; then
         echo "    this is availability evidence, which --bless refuses (the section ran no assertion of its own)"
         echo "    $1: cp '$3' '$2'"
     else
@@ -473,7 +480,7 @@ $f.stderr" ]; then
     section [$label] wrote no golden transcript, or more than one (it is not converted, it skipped, or it closed two)"
     else
         case "$f" in
-            "$key"|"$key".release|"$key".server|"$key".gfx[01][01]|"$key".release.gfx[01][01]|"$key".server.gfx[01][01]|"$key".gfx-nosdl|"$key".release.gfx-nosdl|"$key".server.gfx-nosdl) key=$f ;;
+            "$key"|"$key".release|"$key".server|"$key".gfx1[01]|"$key".release.gfx1[01]|"$key".server.gfx1[01]|"$key".gfx-nosdl|"$key".release.gfx-nosdl|"$key".server.gfx-nosdl) key=$f ;;
             "$key".release.avail-*|"$key".server.avail-*)
                 case "${f#*.avail-}" in
                     ''|*[!A-Za-z0-9_-]*) why="$why
@@ -483,9 +490,10 @@ $f.stderr" ]; then
             *) why="$why
     section [$label] wrote a transcript under a key that is not its own: $f" ;;
         esac
-        if ! grep -qE '^assertions=[1-9][0-9]* ' "$work/$key.outcome" 2>/dev/null; then
+        # golden_end records the outcome beside the candidate, even for a refused key.
+        if [ "$f" = "${f##*/}" ] && ! grep -qE '^assertions=[1-9][0-9]* ' "$work/$f.outcome" 2>/dev/null; then
             why="$why
-    section [$label] executed no assertion of its own before its transcript closed ($(cat "$work/$key.outcome" 2>/dev/null || echo 'no outcome recorded'))"
+    section [$label] executed no assertion of its own before its transcript closed ($(cat "$work/$f.outcome" 2>/dev/null || echo 'no outcome recorded'))"
         fi
     fi
     # Scope, checked before anything is written: the section run itself must
