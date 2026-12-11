@@ -63,6 +63,8 @@ run_gate() {   # run_gate <index> <class> <command...>
     if [ "$class" = portability ]; then
         portability_verdict "$rc" "$(cat "$OUT/$i.log")" "${PRECHECK_KERNEL:-$(uname -s)}"
         echo "$PORT_VERDICT|$(( $(date +%s) - s ))|$PORT_VERDICT_REASON" > "$OUT/$i.st"
+    elif [ "$class" = make381 ] && [ "$rc" -eq 0 ] && grep -q '^make381-db-diff: SKIPPED:' "$OUT/$i.log"; then
+        echo "SKIP|$(( $(date +%s) - s ))|$(tail -1 "$OUT/$i.log")" > "$OUT/$i.st"
     elif [ "$rc" -eq 0 ]; then
         # Only gates with an explicit classifier may announce a whole-gate
         # skip.  A sub-check's `name: SKIPPED` can never mask this row's PASS.
@@ -94,6 +96,10 @@ if [ "${1:-}" = --selftest ]; then
     check both-verdicts 0 FAIL $'portability-parse: oracle-major=3\nportability-parse: SKIPPED\nportability: OK:'
     check wrong-identity 0 FAIL $'portability-parse: oracle-major=5\nportability: OK:'
     check darwin-skip 0 FAIL 'portability-parse: SKIPPED' Darwin
+    run_gate missing-make make381 "$stub" 0 'make381-db-diff: SKIPPED: GNU Make 3.81 unavailable'
+    IFS='|' read -r got _ reason < "$OUT/missing-make.st"
+    if [ "$got" = SKIP ]; then echo 'PASS: missing local GNU Make 3.81 -> SKIP'
+    else echo "FAIL: missing make wanted SKIP, got $got ($reason)"; fail=$((fail + 1)); fi
     run_gate generic-pass run "$stub" 0 'nested-check: SKIPPED'
     IFS='|' read -r got _ _ < "$OUT/generic-pass.st"
     [ "$got" = PASS ] && [ "$(cat "$OUT/generic-pass.log" 2>&1)" = 'nested-check: SKIPPED' ] && echo 'PASS: generic gate -> PASS with log' || { echo "FAIL: generic gate wanted PASS with log, got $got"; fail=$((fail + 1)); }
@@ -169,7 +175,7 @@ if [ "${1:-}" = --selftest ]; then
         echo "FAIL: comment lines crowded the report of a failing row:"; printf '%s\n' "$crowd" | sed 's/^/    | /'
         fail=$((fail + 1))
     fi
-    echo "precheck-selftest: $((12 - fail))/12 passed, $fail failed"
+    echo "precheck-selftest: $((13 - fail))/13 passed, $fail failed"
     [ "$fail" -eq 0 ]; exit
 fi
 
@@ -208,7 +214,7 @@ run|tools/section_fragments_check.sh --no-new-inline $BASE
 run|tools/changelog_fragments.sh check $BASE
 portability|tools/portability_parse_check.sh
 selftest|tools/selftests.sh --changed $BASE
-run|tools/make381_number_sign_check.py
+make381|tools/make381_check.py
 run|tools/phase2_check.sh --inventory-only
 run|tools/shell_oracle.py --changed $BASE"
 

@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
 """Derive tools/make381_cases.json from two real makes (#2448).
 
-The macOS runners' make is GNU Make 3.81.  It reads a number sign inside a
-variable reference or a function call as the start of a comment on some kinds
-of line; GNU Make 4.3 and later do not.  tools/make381_number_sign_check.py
-refuses such lines without running a make.  This tool is where that check's
-expectations come from: it runs every case of the case file through a real
-GNU Make 3.81 and through a second make, and records what each prints and
-whether they agree.
+Each case records GNU Make 3.81 and GNU Make 4.3 running the makefile's
+"all" target. The database gate separately reads the same input with its
+own goal. Its 4.3 result is recorded in "expect". A gate result observed
+with a different release can be recorded under "expect_by_version".
 
---check and --update are run by hand, on a machine that has a GNU Make 3.81,
-when a case is added or changed; no gate runs them, because no runner has both
-makes.  --selftest needs no make: it holds the hand-written fields of every
-case to its recorded results, and the gates run it.  Building a 3.81 (about a
-minute):
-
-    curl -LO https://ftp.gnu.org/gnu/make/make-3.81.tar.gz
-    # sha256 16b77de9f013bcd536b7bc1efbe314223aedfe250f9063e33cbb4dfd347215a2
-    tar -xzf make-3.81.tar.gz && cd make-3.81
-    # A current C library needs this one edit in two files:
-    sed -i 's/_GNU_GLOB_INTERFACE_VERSION == GLOB_INTERFACE_VERSION/_GNU_GLOB_INTERFACE_VERSION >= GLOB_INTERFACE_VERSION/' configure glob/glob.c
-    ./configure && make          # the binary is ./make
+--check and --update need both makes. --selftest checks the hand-written
+fields against the recorded executions without a make binary. See
+tools/install_release_test_dependencies.sh for the pinned GNU Make 3.81 build.
 
 Usage:
     make381_oracle.py --check  MAKE381 [--make4 MAKE]   compare with the file
@@ -34,9 +22,9 @@ defined under another name than the one meant is seen), and by an "all" rule
 true when the two makes' exit codes differ or their standard output differs;
 what they write to standard error is recorded and not compared (the two word
 their messages differently).  The fields "kind", "expect" and "why" are
-written by a person and are never changed here.  "expect" must follow
-"differ" unless "why" says, in its first words, that the check is stricter or
-looser than the makes there, or that the construct is not covered.
+written by a person and are never changed here. A case explains when the
+database comparison observes a difference the "all" run did not print,
+or the "all" recipe exposes a difference absent from the database.
 """
 import argparse
 import json
@@ -47,9 +35,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, 'make381_cases.json')
-STRICTER = 'stricter than the makes: '
-LOOSER = 'looser than the makes: '
-NOT_COVERED = 'not covered: '
+DATABASE_ONLY = 'database difference: '
+RECIPE_ONLY = 'deferred until recipe expansion'
+BOTH_STOP = 'both makes stop reading the makefile'
 
 
 def case_makefile(text):
@@ -81,27 +69,27 @@ def results_differ(r381, r4):
 def expectation_fault(case):
     """Why a case's hand-written fields contradict its results, or None."""
     kind, expect, why = case.get('kind'), case.get('expect'), case.get('why', '')
-    if kind not in ('number-sign', 'other-construct'):
+    if kind not in ('number-sign', 'other-construct', 'assignment-form'):
         return 'kind is %r' % kind
-    if expect not in ('finding', 'clean'):
+    if expect not in ('finding', 'clean', 'both-stop'):
         return 'expect is %r' % expect
     for key in ('make381', 'make4'):
         if not isinstance(case.get(key), dict) or 'rc' not in case[key] or 'out' not in case[key]:
             return 'no recorded result for %s' % key
     if case.get('differ') is not results_differ(case['make381'], case['make4']):
         return '"differ" does not follow from the two recorded results'
-    if kind == 'other-construct':
-        if expect != 'clean' or not why.startswith(NOT_COVERED):
-            return 'an other-construct case must expect clean and say "%s..."' % NOT_COVERED
+    if expect == 'both-stop':
+        if case['make381']['rc'] != 2 or case['make4']['rc'] != 2 or why != BOTH_STOP:
+            return 'both-stop requires two recorded stops and an explanation'
         return None
     if case['differ']:
-        if expect == 'clean' and not why.startswith(LOOSER):
-            return 'the makes differ, the case expects clean, and "why" does not say "%s..."' % LOOSER
+        if expect == 'clean' and why != RECIPE_ONLY:
+            return 'the runs differ and a clean database needs a recipe-only explanation'
         if expect == 'finding' and why != 'the two makes differ':
             return 'the makes differ and "why" says something else'
         return None
-    if expect == 'finding' and not why.startswith(STRICTER):
-        return 'the makes agree, the case expects a finding, and "why" does not say "%s..."' % STRICTER
+    if expect == 'finding' and not (why.startswith(DATABASE_ONLY) and why[len(DATABASE_ONLY):]):
+        return 'the runs agree and a finding needs a database difference'
     if expect == 'clean' and why != 'the two makes agree':
         return 'the makes agree and "why" says something else'
     return None
@@ -118,7 +106,7 @@ def load():
 
 
 def selftest():
-    """The stored file against itself, then four planted contradictions."""
+    """The stored file against itself, then planted contradictions."""
     try:
         _, cases = load()
     except (OSError, ValueError, KeyError) as exc:
@@ -140,9 +128,8 @@ def selftest():
          dict(base, make381=agree, make4=agree, differ=False, expect='finding', why='the two makes differ')),
         ('"differ" contradicts the recorded results',
          dict(base, make381=stop, make4=agree, differ=False, expect='clean', why='the two makes agree')),
-        ('another construct that expects a finding',
-         dict(base, kind='other-construct', make381=stop, make4=agree, differ=True, expect='finding',
-              why=NOT_COVERED + 'x')),
+        ('a both-stop case that ran successfully',
+         dict(base, make381=agree, make4=agree, differ=False, expect='both-stop', why=BOTH_STOP)),
     ]
     caught = 0
     for label, case in plants:
@@ -153,8 +140,10 @@ def selftest():
     controls = [
         dict(base, make381=stop, make4=agree, differ=True, expect='finding', why='the two makes differ'),
         dict(base, make381=agree, make4=agree, differ=False, expect='clean', why='the two makes agree'),
-        dict(base, make381=agree, make4=agree, differ=False, expect='finding', why=STRICTER + 'x'),
-        dict(base, make381=stop, make4=agree, differ=True, expect='clean', why=LOOSER + 'x'),
+        dict(base, kind='other-construct', make381=agree, make4=agree, differ=False,
+             expect='finding', why=DATABASE_ONLY + 'different unused variable'),
+        dict(base, make381=stop, make4=agree, differ=True, expect='clean', why=RECIPE_ONLY),
+        dict(base, make381=stop, make4=stop, differ=False, expect='both-stop', why=BOTH_STOP),
     ]
     accepted = sum(1 for case in controls if expectation_fault(case) is None)
     ok = faults == 0 and caught == len(plants) and accepted == len(controls)

@@ -1438,5 +1438,17 @@ scripts against Bash and, for POSIX scripts, Dash. Run
 Local prechecks include uncommitted edits and untracked scripts. The summary
 reports the number of files examined and elapsed seconds.
 
+The Makefile compatibility check compares the variable databases printed by
+GNU Make 3.81 and the current GNU Make for each tracked makefile. A finding
+names the file, line, variable and values. Run
+`python3 tools/make381_check.py` to see the full comparison.
+The CI image supplies `/usr/local/bin/make-3.81`. Set `MAKE381` to use a
+local build. A missing or wrong-version 3.81 produces a named local skip
+and fails the check in CI. The comparison covers top-level expansions,
+including `eval`. It also reports a parse failure unique to one version
+(for example, `undefine` on 3.81) and differences in the variables created
+by a `private` assignment. Recipe-time expansions and untaken branches are outside
+its scope.
+
 Counts that grow with the suite (child-script sites, doc-claim populations)
 are floors: adding a test needs no count edit, a drop is red.

@@ -148,6 +148,7 @@ jobs:
       - name: Self-test prerequisites
         run: |
           sudo apt-get update && sudo apt-get install -y valgrind python3-yaml time libsdl2-2.0-0
+          sudo bash tools/install_release_test_dependencies.sh make381
           bash tools/install_ci_actionlint.sh "$RUNNER_TEMP/actionlint-bin"
           echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
       - name: Build
