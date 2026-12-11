@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #2473: tensor_save raises `io` when its file cannot be opened, written or closed.
-#   test_tensor_save_2473.sh                 the rows that run everywhere (PLAN: 10)
+#   test_tensor_save_2473.sh                 the rows that run everywhere (PLAN: 12)
 #   test_tensor_save_2473.sh --full-device   the /dev/full row alone (PLAN: 1); its section skips where
 #                                            the platform has no /dev/full
 # Prints PLAN: N, one PASS:/FAIL: line per row, and under each row that ran the runtime what the
@@ -11,7 +11,8 @@
 set -u
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/eigs-ts2473.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-eigs=${EIGS:-"$(cd "$(dirname "$0")/.." && pwd)/src/eigenscript"}
+root=$(cd "$(dirname "$0")/.." && pwd)
+eigs=${EIGS:-"$root/src/eigenscript"}
 failed=0
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failed=1; }
@@ -33,7 +34,7 @@ if [ "${1:-}" = --full-device ]; then
     exit "$failed"
 fi
 
-echo "PLAN: 10"
+echo "PLAN: 12"
 # A 64-byte file-size limit stands in for a full disk on every platform. The child's stderr comes back
 # through a pipe: the limit holds for every regular file the child writes, so a stderr sent straight to
 # a file was cut at 64 bytes too, and the message was whole only where the scratch path was short.
@@ -76,6 +77,36 @@ print of (tensor_save of [p, "big.bin"])
 EOF2
 limited "$tmp/big.eigs" "$tmp/big.out" "$tmp/big.err" "$tmp/big.rc"
 raised "tensor_save raises io when a write itself comes back short" "$tmp/big.eigs" "$tmp/big.rc" "$tmp/big.err" big.bin
+
+# The size-limit file can also fail on close. Here the interposer accepts all
+# but the last double of one write and leaves fclose free to flush that prefix.
+WERROR_FLAGS_FILE="$root/tools/werror_flags.txt"
+. "$root/tools/read_werror_flags.sh" || exit 1
+shim="$tmp/short-write.so"
+if [ "$(uname -s)" = Darwin ]; then
+    link_flags=(-dynamiclib)
+    preload="DYLD_INSERT_LIBRARIES=$shim${DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}"
+else
+    link_flags=(-shared -fPIC -ldl)
+    preload="LD_PRELOAD=$shim${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
+${CC:-cc} $WERROR_FLAGS -Wall -Wextra -Werror "$root/tests/tensor_short_write.c" "${link_flags[@]}" -o "$shim" || exit 1
+short_write() { # NAME DOUBLE-COUNT EXPECTED-BYTES
+    rm -f "$tmp/k.bin"
+    (cd "$tmp" && env "$preload" ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}verify_asan_link_order=0" \
+        TENSOR_SHORT_COUNT="$2" "$eigs" kind.eigs) >"$tmp/short.out" 2>"$tmp/short.err"
+    rc=$?
+    if [ "$rc" = 0 ] && [ "$(cat "$tmp/short.out")" = io ] && [ -f "$tmp/k.bin" ] &&
+       [ "$(wc -c <"$tmp/k.bin")" -eq "$3" ]; then
+        pass "tensor_save catches a short $1 write before close"
+    else
+        fail "tensor_save short $1 write (exit $rc, printed '$(cat "$tmp/short.out")')"
+    fi
+    show "$tmp/short.err"
+}
+# Header (16), then two doubles (16), then five observer doubles per element.
+short_write data 2 24
+short_write observer 5 64
 
 printf 'print of (tensor_save of [[1], "/nonexistent-dir/x"])\n' >"$tmp/open.eigs"
 "$eigs" "$tmp/open.eigs" >"$tmp/open.out" 2>"$tmp/open.err"; echo $? >"$tmp/open.rc"
