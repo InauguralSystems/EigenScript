@@ -45,7 +45,9 @@ SHIM="$SCRATCH/observation-hooks.so"
 CAPTURE_PID=
 cleanup() { [ -z "$CAPTURE_PID" ] || { kill "$CAPTURE_PID" 2>/dev/null || :; wait "$CAPTURE_PID" 2>/dev/null || :; }; rm -rf "$SCRATCH"; }
 trap cleanup EXIT
-gcc -shared -fPIC -O0 -Wall -Wextra -Werror "$HERE/../observation_hooks.c" -ldl -o "$SHIM" \
+WERROR_FLAGS_FILE="$ROOT/tools/werror_flags.txt"
+. "$ROOT/tools/read_werror_flags.sh"
+gcc -shared -fPIC -O0 -Wall -Wextra -Werror $WERROR_FLAGS "$HERE/../observation_hooks.c" -ldl -o "$SHIM" \
     || { echo "FAIL: the observation shim did not build"; exit 2; }
 declare -A HOOK STDIN BUILTIN PROFILE CLOSED ROUND CHECKED
 while IFS=$'\t' read -r c b h s; do BUILTIN[$c]=$b; HOOK[$c]=$h; STDIN[$c]=$s; done < <(tail -n +2 "$HERE/cases.tsv")
