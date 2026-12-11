@@ -2751,26 +2751,15 @@ Value* builtin_secure_equals(Value *arg) {
  * Strings cannot currently hold a NUL in either form (#2740). */
 Value* builtin_chr(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "chr");
-    if (arg && arg->type == VAL_LIST) {
+    int utf8 = arg && arg->type == VAL_LIST;
+    EIGS_VIEW(scalar_view);
+    if (utf8) {
         Value *mode = arg->data.list.count == 2 ? BUILTIN_LIST_VIEW(arg, 1) : NULL;
         if (!mode || mode->type != VAL_STR || strcmp(mode->data.str, "utf8") != 0) {
             rt_error(EK_TYPE, 0, "chr requires [codepoint, \"utf8\"]");
             return make_null();
         }
-        int64_t cp = eigs_list_int(arg, 0, "chr");
-        if (g_has_error) return make_null();
-        if (cp == 0) {
-            rt_error(EK_VALUE, 0, "chr: strings cannot hold the NUL byte for U+0000");
-            return make_null();
-        }
-        if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-            rt_error(EK_VALUE, 0, "chr: %lld is outside the Unicode scalar range", (long long)cp);
-            return make_null();
-        }
-        strbuf out;
-        strbuf_init(&out);
-        strbuf_append_scalar(&out, (unsigned int)cp);
-        return make_str_owned(strbuf_finish(&out));
+        arg = list_get_view(arg, 0, &scalar_view);
     }
     if (!arg || !val_is_number(arg)) {
         rt_error(EK_TYPE, 0, "chr requires a number");
@@ -2778,11 +2767,22 @@ Value* builtin_chr(Value *arg) {
     }
     int64_t num = eigs_int_arg(arg, "chr");
     if (g_has_error) return make_null();
+    if (num == 0) {
+        rt_error(EK_VALUE, 0, "chr of 0: strings are NUL-terminated and cannot hold a NUL byte (use a buffer for binary with NULs)");
+        return make_null();
+    }
+    if (utf8) {
+        if (num < 0 || num > 0x10FFFF || (num >= 0xD800 && num <= 0xDFFF)) {
+            rt_error(EK_VALUE, 0, "chr: %lld is outside the Unicode scalar range", (long long)num);
+            return make_null();
+        }
+        strbuf out;
+        strbuf_init(&out);
+        strbuf_append_scalar(&out, (unsigned int)num);
+        return make_str_owned(strbuf_finish(&out));
+    }
     if (num < 1 || num > 255) {
-        if (num == 0)
-            rt_error(EK_VALUE, 0, "chr of 0: strings are NUL-terminated and cannot hold a NUL byte (use a buffer for binary with NULs)");
-        else
-            rt_error(EK_VALUE, 0, "chr requires an integer byte in 1..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
+        rt_error(EK_VALUE, 0, "chr requires an integer byte in 1..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
         return make_null();
     }
     char buf[2] = { (char)(int)num, '\0' };
