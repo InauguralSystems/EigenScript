@@ -10,8 +10,7 @@ ignore is audio_stream_push of blk
 ignore is audio_stream_queued of null
 ignore is audio_stream_clear of null
 ignore is audio_stream_close of null
-# The music path with no loadable file: exercises the SDL_mixer load-failure
-# branch, which frees on the way out.
+# A missing music file raises an I/O error at the file-open check, before SDL setup.
 try:
     ignore is audio_music_play of ["/nonexistent/eigs-no-such-track.ogg", 0]
 catch music_error:

@@ -17,13 +17,15 @@ naming externally varying text. Its prefix includes our entire fixed text
 before that text: prefixes are limited to file open/directory
 diagnostics, and retain the builtin name, complete path and separator
 plus a nonempty part of the external reason. A prefix ending inside or immediately after `@FILE@` is
-refused (exit 2). A music decode check must declare `"match": "reason"`
+refused (exit 2). Any `audio_music_play` message containing `cannot decode: `
+must declare `"match": "reason"`, regardless of the check's name,
 with a nonempty `why`: its message is our fixed text, the builtin name, path and
 the check's own words (`cannot decode: `), up to and including the separator
-before the library's text; the actual message must start with it and carry a
-nonempty reason after it. SDL_mixer's reason text depends on the backend (libmodplug on
-the dev box, libxmp on the CI image), so no part of it is pinned. A reason
-message that ends anywhere else, or a reason on any other check, is refused
+before the library's text. The runner calls `Mix_LoadMUS` on the same fixture
+in its independent SDL probe and reads `SDL_GetError()` immediately after the
+failed load. The runtime's suffix must equal that entire nonempty reason.
+This lets libmodplug and libxmp each supply their own diagnostic. A reason
+message that ends anywhere else, or a reason on any other diagnostic, is refused
 (exit 2). The runner prints exact/prefix/reason check counts per builtin,
 counting each declared check once, including checks shadowed by earlier ones.
 Every backend answer arm is validated before selection; it may override only
