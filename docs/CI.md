@@ -420,7 +420,12 @@ A zero-assertion suite also fails.
 ### Consumer acceptance wave
 
 `CA_ECO=... bash tools/consumer_acceptance.sh plan` scans pinned sibling
-checkouts. `plan --cmd <consumer>` prints that consumer's complete acceptance
+checkouts. It reads the Dockerfile's `ARG EIGS_REF` first. The fallback reads
+a literal `--branch` or `-b` from a `git clone` of the EigenScript GitHub HTTPS
+URL in a workflow run step. It uses the first matching command in `ci.yml`,
+`tests.yml`, `test.yml`, then the other YAML workflows in filename order.
+A declared checkout without a readable pin is reported as `pin-not-read`.
+`plan --cmd <consumer>` prints that consumer's complete acceptance
 command, taken from its CI workflow `runCmd` or the explicitly declared commands.
 The scanned inventory must cover the recorded inventory floor, and every
 consumer needs a command. The commands returned by `plan` are compared

@@ -47,7 +47,7 @@ tools/_derive_variants.py tools/_extract_runcmd.py tools/_shell_tokens.py | time
 tools/_extract_runcmd.py | timeout 30 python3 tools/_extract_runcmd.py --selftest
 tools/codspeed_targets_check.sh codspeed.yml .github/workflows/codspeed.yml tools/codspeed_unit_guard.py | timeout 30 bash tools/codspeed_targets_check.sh --selftest | [{"pattern":"^  ok: plant ","count":21},{"pattern":"^  SELFTEST FAILED","count":0},{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  ok:","fail":"^  SELFTEST FAILED"}]
 tools/codspeed_unit_guard.py | timeout 30 python3 tools/codspeed_unit_guard.py --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"},{"pattern":"^  FAIL:","count":0}]
-tools/consumer_acceptance.sh tools/_derive_variants.py tools/_extract_runcmd.py reports/consumer_acceptance/* tools/_shell_tokens.py | timeout 60 bash tools/consumer_acceptance.sh --self-test
+tools/consumer_acceptance.sh tools/_consumer_workflow_pin.py tools/_derive_variants.py tools/_extract_runcmd.py reports/consumer_acceptance/* tools/_shell_tokens.py | timeout 60 bash tools/consumer_acceptance.sh --self-test
 tools/core_ext_boundary_check.sh tools/core_ext_boundary_selftest.sh | timeout 120 bash tools/core_ext_boundary_selftest.sh --selftest | [{"pattern":"^PASS: core-ext boundary:","count":1}]
 tools/gfx_guard_order_check.sh | timeout 30 bash tools/gfx_guard_order_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one planted guard caught:","count":1}]
 tools/guard_comment_check.sh | timeout 30 bash tools/guard_comment_check.sh --selftest | [{"pattern":"^  PASS:","count":6},{"pattern":"^  FAIL:","count":0},{"pattern":"^guard-comment selftest: 6 case\\(s\\) run, 6 passed, 0 failed$","count":1}]
