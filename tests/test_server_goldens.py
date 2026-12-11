@@ -60,7 +60,10 @@ def run_case(tree, runner, case):
     epilogue = runner.index('\necho "[99p]')
     script.write_text(runner[:first_section] + '\ngolden_variant || exit 1\n'
                       + block.group() + runner[epilogue:])
-    env = dict(os.environ, PATH=str(path), TMPDIR=str(work),
+    # The suite truncates and unlinks its child ledger. Do not inherit a
+    # parent runner's ledger or its tree-lock test rendezvous directory.
+    env = dict(os.environ, PATH=str(path), TMPDIR=str(work), CHILD_LEDGER=str(work / "children"),
+               UNDEFINED_COMMAND_LEDGER="", EIGS_LOCK_TEST_SEAMS="",
                EIGS_PLAN_TESTS_DIR=str(tree / "tests"), EIGS_PLAN_ACTIVE="1",
                EIGS_TREE_LOCK_HELD="1")  # private tree with a read-only binary
     result = subprocess.run(["bash", str(script)], env=env, stdout=subprocess.PIPE,
