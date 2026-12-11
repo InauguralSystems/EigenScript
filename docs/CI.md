@@ -326,7 +326,9 @@ rebase or merge `main` into a long-lived branch before its first dispatch.
   corpus: both the PR lane and `main` run the smoke spread. The spread's size
   is not written down anywhere — `valgrind_smoke.sh` prints `programs=<n>` from
   `${#PROGS[@]}`, because the last three documents that hard-coded it said 28
-  when the list held 27.
+  when the list held 27. A failed run uploads the full output of every failing
+  or timed-out program in the `valgrind-full-logs` artifact. For local runs,
+  the harness prints the log directory. Set `EIGS_VALGRIND_LOG_DIR` to choose it.
 - All gate self-tests, including those unchanged since the previous night.
 - On the default branch, a failure opens or reopens one tracking issue, and
   later runs post their verdicts there. A dispatch on another branch or a tag
