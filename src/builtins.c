@@ -2316,16 +2316,13 @@ Value* builtin_random(Value *arg) {
 /* random_int of [lo, hi] → integer in [lo, hi] inclusive */
 Value* builtin_random_int(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "random_int");
-    /* #971 Phase D: a malformed range answered 0 — a number in nobody's
-     * range. Since #2502 ARG_GUARD_TAPED is ARG_GUARD: the call raises
-     * type_mismatch in every EIGS_STRICT state, and its 0 is never
-     * evaluated or recorded. */
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
-                    "random_int", "[lo, hi]", make_float(0));
+    /* Reject a malformed range before taking or recording a random value. */
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
+              "random_int", "[lo, hi]", make_float(0));
     Value *lo = BUILTIN_LIST_VIEW(arg, 0);
     Value *hi = BUILTIN_LIST_VIEW(arg, 1);
-    ARG_GUARD_TAPED(!lo || !val_is_number(lo) || !hi || !val_is_number(hi),
-                    "random_int", "numeric bounds", make_float(0));
+    ARG_GUARD(!lo || !val_is_number(lo) || !hi || !val_is_number(hi),
+              "random_int", "numeric bounds", make_float(0));
     int64_t lo_i = eigs_int_arg(lo, "random_int");
     int64_t hi_i = eigs_int_arg(hi, "random_int");
     if (g_has_error) return make_null();
@@ -2638,7 +2635,7 @@ const char *eigs_current_file_dir(void) {
 
 
 Value* builtin_env_get(Value *arg) {
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_STR, "env_get", "a string name", make_str(""));
+    ARG_GUARD(!arg || arg->type != VAL_STR, "env_get", "a string name", make_str(""));
     const char *val = getenv(arg->data.str);
     TRACE_NONDET_RET("env_get", make_str(val ? val : ""));
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #2601: no comment in src/*.c or src/*.h may describe an argument guard as
 # raising only under EIGS_STRICT. Since #2502 (fixed by #2510) ARG_GUARD,
-# ARG_GUARD_TAPED, ARG_GUARD_PRETAKE, STRICT_REQUIRE and STRICT_LIST_MAX raise
+# STRICT_REQUIRE and STRICT_LIST_MAX raise
 # type_mismatch in every EIGS_STRICT state, and EIGS_STRICT is only the opt-in
 # IEEE arithmetic trap. Comments written before that still said "raise under
 # strict, unchanged otherwise", and nothing failed when the behaviour moved.
@@ -228,7 +228,7 @@ function emit(   t, p, off, rest, abs, s, n, k, key) {
     }
 }
 function guards(code,   n) {
-    while (match(code, "(ARG_GUARD|ARG_GUARD_TAPED|ARG_GUARD_PRETAKE|STRICT_REQUIRE|STRICT_LIST_MAX)[(]")) {
+    while (match(code, "(ARG_GUARD|STRICT_REQUIRE|STRICT_LIST_MAX)[(]")) {
         sites++
         code = substr(code, RSTART + RLENGTH)
     }

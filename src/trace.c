@@ -1910,8 +1910,7 @@ static void replay_malformed_value(const char *value) {
 }
 
 /* #1637: THE return-kind table of every taped builtin -- each name that
- * records an N value (TRACE_NONDET_*, ARG_GUARD_TAPED/PRETAKE,
- * trace_nondet_value). A replayed value of a kind its builtin cannot return
+ * records an N value. A replayed value of a kind its builtin cannot return
  * (a hand-edited `file_exists=1`, a `random_normal=true`) would hand the
  * program a value no live run could produce, at exit 0; it is refused
  * instead. tools/tape_kinds_check.sh fails when a taped name is missing here

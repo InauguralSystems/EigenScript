@@ -1551,8 +1551,6 @@ void eigs_bool_gate_exempt(BuiltinFn fn);   /* a host function: never gated */
             return make_null();                                              \
         }                                                                    \
     } while (0)
-#define ARG_GUARD_TAPED(cond, who, want, soft) ARG_GUARD(cond, who, want, soft)
-#define ARG_GUARD_PRETAKE(cond, who, want, soft) ARG_GUARD(cond, who, want, soft)
 
 /* The fixed-shape guard belongs before the call's effects too. */
 #define STRICT_LIST_MAX(arg, max_count, who)                                  \

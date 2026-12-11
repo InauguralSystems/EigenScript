@@ -315,7 +315,7 @@ int file_io_replay(const char *fn, Value **out);
 /* #585/#1885: replay is side-effect-free: TAKE precedes mkdir(2), as it does
  * for every replayable filesystem mutation. */
 Value* builtin_mkdir(Value *arg) {
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_STR, "mkdir", "a string path", make_bool(0));
+    ARG_GUARD(!arg || arg->type != VAL_STR, "mkdir", "a string path", make_bool(0));
     Value *replayed = NULL;
     if (file_io_replay("mkdir", &replayed)) return replayed;
     /* Simple recursive mkdir */
@@ -352,7 +352,7 @@ static int ls_entry_cmp(const void *a, const void *b) {
  * Matches `LC_ALL=C ls -1` default behavior: hidden entries (starting with '.')
  * are excluded and names are sorted bytewise. */
 Value* builtin_ls(Value *arg) {
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_STR, "ls", "a string path", make_list(0));
+    ARG_GUARD(!arg || arg->type != VAL_STR, "ls", "a string path", make_list(0));
     /* #585: builds its return (a list) via readdir, so under EIGS_REPLAY the
      * TAKE short-circuits before opendir — the recorded listing is served and
      * the live directory is never read. */
@@ -622,7 +622,7 @@ Value* builtin_load_file(Value *arg) {
 }
 
 Value* builtin_file_exists(Value *arg) {
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_STR, "file_exists", "a string path", make_bool(0));
+    ARG_GUARD(!arg || arg->type != VAL_STR, "file_exists", "a string path", make_bool(0));
     /* #585: fs-dependent read — taped so replay serves the recorded answer.
      * TAKE short-circuits before the fopen probe under EIGS_REPLAY. */
     TRACE_NONDET_TAKE("file_exists");
@@ -636,14 +636,10 @@ Value* builtin_file_exists(Value *arg) {
     TRACE_NONDET_RECORD("file_exists", make_bool(ex));
 }
 
-/* is_dir of path — true if path names a directory, false for a plain file, a
- * missing path, or a non-string arg. Replaces the consumer-side
- * `file_exists of f"{path}/."` probe (#576). Nondeterministic fs read →
- * trace-recorded per the tape-first rule (NB: the older fs predicates —
- * file_exists, ls, mkdir, getcwd — predate the tape and are untraced;
- * that inconsistency is flagged on the PR, not silently copied here). */
+/* Replaces the consumer-side `file_exists of f"{path}/."` probe (#576).
+ * The directory check is recorded for replay. */
 Value* builtin_is_dir(Value *arg) {
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_STR, "is_dir", "a string path", make_bool(0));
+    ARG_GUARD(!arg || arg->type != VAL_STR, "is_dir", "a string path", make_bool(0));
     struct stat st;
     TRACE_NONDET_RET("is_dir",
         make_bool(stat(arg->data.str, &st) == 0 && S_ISDIR(st.st_mode)));
@@ -656,7 +652,7 @@ Value* builtin_is_dir(Value *arg) {
  * non-regular non-directory class passed both and read as "", so /dev/null
  * compiled to the empty program. Taped like is_dir. */
 Value* builtin_is_file(Value *arg) {
-    ARG_GUARD_TAPED(!arg || arg->type != VAL_STR, "is_file", "a string path", make_bool(0));
+    ARG_GUARD(!arg || arg->type != VAL_STR, "is_file", "a string path", make_bool(0));
     struct stat st;
     TRACE_NONDET_RET("is_file",
         make_bool(stat(arg->data.str, &st) == 0 && S_ISREG(st.st_mode)));
@@ -847,8 +843,8 @@ static int file_is_directory(FILE *f) {
 #define READ_BYTES_BUF_HARD_CAP    (512LL * 1024 * 1024)
 
 /* Parse the cap before the tape boundary so live and replay calls use the
- * same policy. Guard failures are returned to each reader so its historical
- * ARG_GUARD_PRETAKE fallback (and tape entry) remains reader-specific. */
+ * same policy. A nonempty result describes the expected argument for the
+ * reader's type error. NULL means the parser already raised. */
 static const char *reader_cap_parse(const char *fn, Value *arg, Value **path,
                                     long long *cap) {
     *path = arg;
@@ -958,7 +954,7 @@ Value* builtin_read_bytes(Value *arg) {
     long long cap;
     const char *guard = reader_cap_parse("read_bytes", arg, &path, &cap);
     if (!guard) return make_null();
-    ARG_GUARD_PRETAKE(*guard, "read_bytes", guard, make_null());
+    ARG_GUARD(*guard, "read_bytes", guard, make_null());
     Value *replayed = NULL;
     if (file_io_replay("read_bytes", &replayed)) {
         if (replayed->type == VAL_INT || replayed->type == VAL_FLOAT) {
@@ -1043,7 +1039,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
     long long cap;
     const char *guard = reader_cap_parse("read_bytes_buf", arg, &path, &cap);
     if (!guard) return make_null();
-    ARG_GUARD_PRETAKE(*guard, "read_bytes_buf", guard, make_null());
+    ARG_GUARD(*guard, "read_bytes_buf", guard, make_null());
 
     /* Tape boundary. Success records the VAL_BUFFER; unopenable file
      * records an impossible-success error list. A regular-file over-cap
@@ -1124,7 +1120,7 @@ Value* builtin_read_text(Value *arg) {
     long long cap;
     const char *guard = reader_cap_parse("read_text", arg, &path, &cap);
     if (!guard) return make_null();
-    ARG_GUARD_PRETAKE(*guard, "read_text", guard, make_str(""));
+    ARG_GUARD(*guard, "read_text", guard, make_str(""));
     Value *replayed = NULL;
     if (file_io_replay("read_text", &replayed)) {
         if (replayed->type == VAL_INT || replayed->type == VAL_FLOAT) {
@@ -1438,11 +1434,8 @@ Value* builtin_exec_capture(Value *arg) {
 /* random_hex of n → string of n random hex characters from /dev/urandom.
  * Capability builtin: provides randomness so .eigs libraries can generate tokens. */
 Value* builtin_random_hex(Value *arg) {
-    /* #971 Phase D: a non-number length answered "" (as does a length of 0,
-     * which stays the answer). Since #2502 ARG_GUARD_TAPED is ARG_GUARD: a
-     * non-number length raises type_mismatch in every EIGS_STRICT state, and
-     * its "" is never evaluated or recorded. */
-    ARG_GUARD_TAPED(!arg || !val_is_number(arg), "random_hex", "a number of hex digits", make_str(""));
+    /* Only numeric lengths reach the tape, including zero. */
+    ARG_GUARD(!arg || !val_is_number(arg), "random_hex", "a number of hex digits", make_str(""));
     int n = builtin_host_c_int(arg, "random_hex");
     if (g_has_error) return make_null();
     if (n <= 0 || n > 256) TRACE_NONDET_RET("random_hex", make_str(""));
