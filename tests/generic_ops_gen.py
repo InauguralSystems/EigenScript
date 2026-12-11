@@ -5,7 +5,7 @@ Operands P are the 50 below: every ordered pair times 17 binary operators,
 plus three unary operators (42,650 cases).  The four program rows exercise P
 in module, function and loop shape, with strict unset/0/1, in the JIT-off,
 default, hot and hot-forced-OSR tiers.  Printed value, type and ``str of``, or
-error kind, line and message, equal main c35118f9's recorded output.
+error kind, line and message, equal the recorded output described below.
 
 The six C rows exercise P through ``eigs_op_binary`` and ``eigs_op_unary``
 against ``eigs_eval_string``, strict unset/0/1, in default and OSR tiers.
@@ -65,8 +65,9 @@ Not claimed:
   row 23 plants ``+`` alone.
 - Speed (the bench gate holds it).
 
-The compressed answers are executable output from main c35118f9, not a table
-of answers maintained by hand.  ``--write`` is deliberately an explicit
+The compressed answers were recorded from the release binary at 9f2a3f20 with
+EIGS_JIT_OFF=1. Relative to c35118f9, only rejected bitwise operands'
+float spellings changed (#2489). ``--write`` is deliberately an explicit
 review operation; normal suite runs only use ``--check``.
 """
 import argparse
