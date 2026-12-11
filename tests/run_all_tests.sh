@@ -3923,7 +3923,8 @@ if [ -n "${EIGS_GFX137_DEFER:-}" ]; then
         printf '%s\n' "$AG_DEFER" | sed 's/^/    /'
     fi
 else
-    AG_OUTPUT=$(bash "$TESTS_DIR/test_asan_gfx.sh" 2>&1); AG_RC=$?
+    # Exercise the corpus with a caller's DISPLAY even on headless CI (#2678).
+    AG_OUTPUT=$(DISPLAY=:4242 bash "$TESTS_DIR/test_asan_gfx.sh" 2>&1); AG_RC=$?
     AG_PASSED=$(echo "$AG_OUTPUT" | sed -n 's/^ASan gfx: \([0-9]*\) passed.*/\1/p' | tail -1)
     AG_FAILED=$(echo "$AG_OUTPUT" | sed -n 's/^ASan gfx: [0-9]* passed, \([0-9]*\) failed.*/\1/p' | tail -1)
     TOTAL=$((TOTAL + 1))
