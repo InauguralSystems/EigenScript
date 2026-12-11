@@ -154,6 +154,11 @@ EXPECTED=$(printf 'x is 1 + 2\n')
 check "--write mode" "$ACTUAL" "$EXPECTED"
 rm -f "$TMPFILE"
 
+WRITE_OUTPUT=$(python3 "$TESTS_DIR/fmt_write_errors.py" "$EIGS" 2>&1)
+WRITE_RC=$?
+if [ "$WRITE_RC" -ne 0 ]; then printf '%s\n' "$WRITE_OUTPUT"; fi
+check "formatter reports write failures and preserves source files (#2486)" "$WRITE_RC" "0"
+
 # #1758 N4/Q6: formatter inherits the lexer's single operator table.
 ACTUAL=$(fmt_str "$(printf 'x is -7//2\nx//=2\n')")
 check "// and //= spaced whole" "$ACTUAL" "$(printf 'x is -7 // 2\nx //= 2\n')"

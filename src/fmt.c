@@ -358,37 +358,86 @@ char* format_source_string(const char *source) {
     return strbuf_finish(&output);
 }
 
+#if !EIGENSCRIPT_FREESTANDING
+/* Return the first error so that cleanup cannot mask a failed write. */
+static int fmt_replace_file(const char *target, const char *text, size_t len) {
+    struct stat original;
+    if (access(target, W_OK) < 0 || stat(target, &original) < 0) return errno;
+    /* Atomic replacement would detach this name from the other hard links. */
+    if (original.st_nlink > 1) return EMLINK;
+
+    /* Use a fixed leaf name so an existing NAME_MAX-length name also works. */
+    size_t dir_len = (size_t)(strrchr(target, '/') + 1 - target);
+    const char suffix[] = ".eigs-fmt-XXXXXX";
+    char *temp = xmalloc(dir_len + sizeof(suffix));
+    memcpy(temp, target, dir_len);
+    memcpy(temp + dir_len, suffix, sizeof(suffix));
+    int fd = mkstemp(temp);
+    int error = 0;
+    if (fd < 0) {
+        error = errno;
+        free(temp);
+        return error;
+    }
+
+    FILE *fp = fdopen(fd, "wb");
+    if (!fp) {
+        error = errno;
+        close(fd);
+    } else {
+        struct stat staged;
+        if (fwrite(text, 1, len, fp) != len || fflush(fp) == EOF) {
+            error = errno;
+        } else if (fstat(fd, &staged) < 0 ||
+                   ((staged.st_uid != original.st_uid || staged.st_gid != original.st_gid) &&
+                    fchown(fd, original.st_uid, original.st_gid) < 0) ||
+                   fchmod(fd, original.st_mode & 07777) < 0) {
+            error = errno;
+        }
+        if (fclose(fp) == EOF && !error) error = errno;
+    }
+    if (!error && rename(temp, target) < 0) error = errno;
+    if (error) unlink(temp);
+    free(temp);
+    return error;
+}
+#endif
+
 int eigenscript_fmt(const char *path, int write_mode) {
 #if EIGENSCRIPT_FREESTANDING
     (void)path; (void)write_mode;
     return 1;   /* --fmt is a host-CLI tool; no filesystem here */
 #else
     long src_size = 0;
-    char *source = read_file_util(path, &src_size);
+    /* Resolve once so --write reads and replaces the same symlink target. */
+    char *target = write_mode ? realpath(path, NULL) : NULL;
+    const char *input = write_mode ? target : path;
+    char *source = input ? read_file_util(input, &src_size) : NULL;
     if (!source) {
         fprintf(stderr, "Error: cannot read file '%s'\n", path);
+        free(target);
         return 1;
     }
 
     char *formatted = format_source_string(source);
-    free(source);
-    if (!formatted) return 1;
-    size_t flen = strlen(formatted);
-
-    if (write_mode) {
-        FILE *fp = xfopen_write(path, "w");
-        if (!fp) {
-            fprintf(stderr, "Error: cannot write to '%s'\n", path);
-            free(formatted);
-            return 1;
+    int failed = 1;
+    if (formatted) {
+        size_t flen = strlen(formatted);
+        int error = 0;
+        if (write_mode) {
+            if (flen != (size_t)src_size || memcmp(source, formatted, flen) != 0)
+                error = fmt_replace_file(target, formatted, flen);
+        } else if (fwrite(formatted, 1, flen, stdout) != flen || fflush(stdout) == EOF) {
+            error = errno;
         }
-        fwrite(formatted, 1, flen, fp);
-        fclose(fp);
-    } else {
-        fwrite(formatted, 1, flen, stdout);
+        if (error)
+            fprintf(stderr, "Error: cannot write to '%s': %s\n",
+                    write_mode ? path : "stdout", strerror(error));
+        failed = error != 0;
     }
-
     free(formatted);
-    return 0;
+    free(source);
+    free(target);
+    return failed;
 #endif /* !EIGENSCRIPT_FREESTANDING */
 }
