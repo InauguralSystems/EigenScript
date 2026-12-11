@@ -789,7 +789,8 @@ INCIDENTS = [
      [["coproc", "QZV"], ["[[", "-z", "$(c1)", "]]"], ["c2"], ["c3"]], [], ["c1"], {"c1", "c2", "c3"}),
     # #2586: a nonidentifier name parses, but bash refuses to execute its compound.
     ("coproc a-b while :; do c1; break; done\nc3\n",
-     [["coproc", "a-b"], ["while", ":"], ["do", "c1"], ["break"], ["done"], ["c3"]], [], [], {"c3"}),
+     [["coproc", "a-b"], ["while", ":"], ["do", "c1"], ["break"], ["done"], ["c3"]], [], [], {"c3"},
+     "bash refuses the nonidentifier a-b at runtime"),
     # #2586: a reserved word starts an unnamed coproc, even before another compound.
     ("coproc while if :; then :; fi; do c1; break; done\nc3\n",
      [["coproc", "while", "if", ":"], ["then", ":"], ["fi"], ["do", "c1"], ["break"], ["done"], ["c3"]], [], [], {"c1", "c3"}),
@@ -810,7 +811,8 @@ INCIDENTS = [
     ("coproc QZV\nwhile :; do c1; break; done\nc3\n",
      [["coproc", "QZV"], ["while", ":"], ["do", "c1"], ["break"], ["done"], ["c3"]], [], [], {"QZV", "c1", "c3"}),
     # #2586: bash rejects the unmatched fi before it runs either name.
-    ("coproc QZV ifx; fi\nc3\n", [["coproc", "QZV", "ifx"], ["fi"], ["c3"]], [], [], set()),
+    ("coproc QZV ifx; fi\nc3\n", [["coproc", "QZV", "ifx"], ["fi"], ["c3"]], [], [], set(),
+     "bash rejects the unmatched fi after ifx"),
     # DevBox r3: command position after a compound command, `function NAME`
     # and `for (( ))`, with no separator.
     ("for ((i=0;i<8;i++)) do (( m = m << 1 )); done\neigenscript-full w.eigs\n",
@@ -997,6 +999,10 @@ ROLE_INCIDENTS = [
     ("coproc QZV \\\n{ c1; }\nc3\n",
      [("coproc", "reserved"), ("QZV", "name"), ("{", "reserved"), ("c1", "command"),
       ("}", "reserved"), ("c3", "command")]),
+    # #2589: Bash runs time in a simple coprocess; its flags are ordinary arguments.
+    ("coproc time -p c1\nc3\n",
+     [("coproc", "reserved"), ("time", "command"), ("-p", "argument"), ("c1", "argument"),
+      ("c3", "command")]),
     # #2586 critic r3: `time` is no reserved word after `coproc`; bash makes
     # the array `time` and reprints `coproc time while` (bash ran c1, c3 / c2, c3).
     ("coproc time while :; do c1; break; done\nc3\n",
@@ -1335,11 +1341,21 @@ PLANTS = [
      '                        and assignment_split(word) is None)', '                        )', {"H"}),
     # #2586 pass 5: the exclusions held only before a keyword, so `coproc while (c1)` named `while`.
     ("coproc-keyword-before-paren-read-as-name",
-     '            if nameable and (rest[:1] == "(" or (rest[:1] == "{" and rest[1:2] in ("", " ", "\\t", "\\n"))\n',
+     '            if nameable and (rest[:1] == "("\n',
      '            if rest[:1] == "(" or (rest[:1] == "{" and rest[1:2] in ("", " ", "\\t", "\\n")) or nameable and (False\n',
      {"H"}),
     ("coproc-time-read-as-reserved",
      '(RESERVED_OPENERS - {"time"}) | COMPOUND_CLOSERS', 'RESERVED_OPENERS | COMPOUND_CLOSERS', {"H"}),
+    ("coproc-command-crosses-newline",
+     'self.lx.text[self.i:]).lstrip(" \\t")', 'self.lx.text[self.i:]).lstrip()', {"O7"}),
+    ("coproc-redirection-is-not-a-keyword-boundary",
+     r'[ \t\n;&|()]|[<>](?!\()', r'[ \t\n;&|()]', {"O7"}),
+    ("coproc-brace-tab-is-not-a-group",
+     r'|\{)(?=$|', r'|\{(?!\t))(?=$|', {"O7"}),
+    ("coproc-brace-newline-is-not-a-group",
+     r'|\{)(?=$|', r'|\{(?!\n))(?=$|', {"O7"}),
+    ("coproc-simple-time-is-a-keyword",
+     'if word == "time":\n                # Bash runs', 'if False:\n                # Bash runs', {"O7"}),
     # ---- the rules the mutants bought (tools/_shell_exec.py --mutants)
     ("expansion-only-command-word-never-vanishes",
      "        self.vanishing = self.lx.roles and may_vanish(word)\n"
@@ -1651,25 +1667,61 @@ def robustness(mod=ST):
     return bad
 
 
-def coproc_execution():
-    """#2586: execute the fifth-field H rows, including select with real input.
+def coproc_programs():
+    """Pinned execution incidents and a sweep of finite, branch-covering programs."""
+    for row in INCIDENTS:
+        if len(row) >= 5:
+            # Sixth field: Bash rejects the script or refuses its compound.
+            yield row[0], row[4], row[5] if len(row) > 5 else None
+    # Cross the possible name with a compound, or with operands that leave
+    # it the command. Execution distinguishes even an explicit name COPROC,
+    # which Bash reprints exactly like its implicit name. Every accepted
+    # sweep program reaches c3; a timeout or parse refusal fails the oracle.
+    for word in ("QZV", "time", "COPROC", "'while'"):
+        for gap in (" ", "\t", " \\\n"):
+            for tail in (
+                "c1", "-p c1", "-- c1", "c1 ]] in [[ ')' else", "while=1",
+                "'while'", "while<(c1)", "ifx", "(c1)", "(( $(c1) + 1 ))",
+                "{\tc1; }", "{\nc1\n}", "if</dev/null c1; then c2; fi",
+                "if>f c1; then c2; fi", "while :; do c1; break; done",
+                "until false; do c1; break; done", "case x in x) c1;; esac",
+                "for x in a; do c1; done", "select x in a; do c1; break; done <<<1",
+                "[[ -z $(c1) ]] && c2", "{>/dev/null c1; }", "{</dev/null c1; }",
+                "{(c1); }", "{<(c2) c1",
+            ):
+                yield f"coproc {word}{gap}{tail}\nc3\n", None, None
 
-    Unlike O7's generator these cover each named compound and its near misses.
-    Expected sets were collected from bash before the tokenizer rule changed.
-    """
-    findings, rows, names = [], 0, 0
+
+def run_coproc_programs():
+    """Run Bash once. Each tokenizer plant is judged against the same observations."""
     with tempfile.TemporaryDirectory(prefix="shell-coproc-") as work:
         Path(work, "bin").mkdir()
-        for row in INCIDENTS:
-            if len(row) < 5:
-                continue
-            text, want = row[0], row[4]
-            got = EX.execute(text, work)
-            rows += 1
-            names += len(got or ())
-            if got != want:
-                findings.append(f"O7 coproc {text!r}: bash ran {got!r}, want {want!r}")
-    print(f"coproc execution: rows={rows} names_run={names}")
+        return [(text, EX.execute(text, work), pinned, exemption)
+                for text, pinned, exemption in coproc_programs()]
+
+
+def coproc_execution(observations, mod=ST):
+    findings = []
+    for text, ran, pinned, exemption in observations:
+        if ran is None:
+            findings.append(f"O7 coproc {text!r}: bash timed out")
+            continue
+        if pinned is not None and ran != pinned:
+            findings.append(f"O7 coproc {text!r}: bash ran {ran!r}, want {pinned!r}")
+        if pinned is None and "c3" not in ran:
+            findings.append(f"O7 coproc {text!r}: bash did not run the final c3")
+        if exemption:
+            continue
+        # The handler records missing commands. These three real builtins
+        # control the loops/branches in the fixtures and never call it.
+        try:
+            predicted = EX.command_names(text, mod) - {":", "break", "false"}
+        except mod.ShellLexError as exc:
+            findings.append(f"O7 coproc {text!r}: tokenizer refused it: {exc}")
+            continue
+        if predicted != ran:
+            findings.append(f"O7 coproc {text!r}: tokenizer commands {sorted(predicted)!r}, "
+                            f"bash ran {sorted(ran)!r}")
     return findings
 
 
@@ -1715,7 +1767,10 @@ def selftest():
     ran = {}
     derived, edges, flags = EX.deriver_reader(), EX.edges_reader(), EX.flags_reader()
     o7, o7_counts = EX.run(O7_SEEDS, O7_N, derived=derived, edges=edges, flags=flags, cache=ran)
-    o7 += coproc_execution()
+    coprocs = run_coproc_programs()
+    print(f"coproc execution: rows={len(coprocs)} "
+          f"names_run={sum(len(ran) for _, ran, _, _ in coprocs if ran is not None)}")
+    o7 += coproc_execution(coprocs)
     print(f"execution: bash={EX.bash_version()} "
           + " ".join(f"{k}={v}" for k, v in sorted(o7_counts.items())))
     if o7:
@@ -1779,6 +1834,7 @@ def selftest():
         found = check_incidents(mod)
         found += [f"R {t!r}: {e}" for t, e in robustness(mod)]
         found += EX.run(O7_SEEDS, O7_N, mod=mod, cache=ran)[0]
+        found += coproc_execution(coprocs, mod)
         if not expect <= _oracles_of(found):
             # the quick oracles did not show every one named: ask the corpus
             # and the composed programs too (each asks bash thousands of times)
