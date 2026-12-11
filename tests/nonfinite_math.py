@@ -222,18 +222,17 @@ def math_table(runner, table, answers, tiers):
                 if isinstance(messages, str):
                     messages = [messages]
                 path = '<embed>' if runner.mini else str(runner.scratch / 'row.eigs')
-                line_number, _, _ = strict_location(name, args, tier)
+                line_number, hot_excerpt, hot_caret = strict_location(name, args, tier)
                 hot_expected = ['Error ' + path + ':' + str(line_number) + ': ' + m for m in messages]
                 cold_expected = ['Error ' + path + ':1: ' + m for m in messages]
                 matches = (hot.splitlines()[:1] and hot.splitlines()[0] in hot_expected and
                            cold.splitlines()[:1] and cold.splitlines()[0] in cold_expected)
                 if not runner.mini:
                     excerpt, caret = cold_location(name, args)
-                    matches = matches and cold.splitlines()[1:3] == [excerpt, caret]
+                    matches = (matches and hot.splitlines()[1:3] == [hot_excerpt, hot_caret] and
+                               cold.splitlines()[1:3] == [excerpt, caret])
             else:
                 matches = hot == cold == answer + '\n' + flags
-            # Native error excerpts are independently known to be omitted on
-            # the base (OUT issue); test native words/line and cold exact caret.
             runner.check(label(name, args) + '/' + tier + '/strict', hot_ok and cold_ok and matches,
                          'hot ' + hot + '\ncold ' + cold)
         examined += 1
