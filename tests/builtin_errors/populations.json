@@ -1,5 +1,5 @@
 {
-  "tensor_load": 28,
+  "tensor_load": 30,
   "sgd_update": 152,
   "audio_music_play": 21,
   "selftest_variants": [

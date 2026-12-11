@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
   check(name,good,"; ".join(details))
  fixtures={
   "short_header":(b"x","io","short four-word header"), "bad_ndim":(struct.pack("IIII",3,1,1,0),"value","ndim is not 1 or 2"),
-  "zero_rows":(struct.pack("IIII",2,0,1,0),"value","zero rows"), "zero_cols":(struct.pack("IIII",2,1,0,0),"value","zero columns"),
+  "invalid_vector_rows":(struct.pack("IIII",1,0,1,0),"value","1-D rows=0, expected 1"),
   "short_payload":(struct.pack("IIII",2,1,2,0)+struct.pack("d",1.0),"io","short tensor payload")}
  for name,(data,kind,defect) in fixtures.items():
   path=root/name; path.write_bytes(data); source=caught(f'tensor_load of "{path}"'); tape=root/f"{name}.tape"
@@ -46,6 +46,34 @@ with tempfile.TemporaryDirectory() as tmp:
    recorded.returncode==replayed.returncode==0 and recorded.stdout==replayed.stdout and recorded.stderr==replayed.stderr and
    f'["{kind}"' in recorded.stdout.decode(errors="replace") and tape_text.count("tensor_load=")==1,
    f"record={recorded.returncode,recorded.stdout,recorded.stderr} replay={replayed.returncode,replayed.stdout,replayed.stderr} tape={tape_text!r}")
+ # #2583: compare the header too, since [] alone cannot distinguish a 0x3 matrix from an empty vector.
+ empty_shapes = [
+  ("list-2x0", "[[], []]", (2, 2, 0), [[], []]),
+  ("list-1x0", "[[]]", (2, 1, 0), [[]]),
+  ("list-empty", "[]", (1, 1, 0), []),
+  ("buffer-2x0", "buffer of [2, 0]", (2, 2, 0), [[], []]),
+  ("buffer-empty", "buffer of 0", (1, 1, 0), []),
+  ("buffer-0x3", "buffer of [0, 3]", (2, 0, 3), []),
+ ]
+ for name, expression, shape, expected in empty_shapes:
+  path = root / (name + ".tensor")
+  q = execute(name, f'print of (tensor_save of [{expression}, "{path}"])\nprint of (tensor_load of "{path}")\n')
+  data = path.read_bytes() if path.exists() else None
+  answer = ("true\n" + json.dumps(expected) + "\n").encode()
+  check("tensor save/load round-trip " + name,
+        q.returncode == 0 and not q.stderr and q.stdout == answer and data == struct.pack("=4I", *shape, 1),
+        repr((q.returncode, q.stdout, q.stderr, data)))
+ for name, expression, kind in [
+  ("empty-first", "[[], [1]]", "value"),
+  ("long-row", "[[1], [2, 3]]", "value"),
+  ("short-row", "[[1, 2], [3]]", "value"),
+  ("over-cap-rows", "buffer of [10000001, 0]", "limit"),
+ ]:
+  path = root / (name + ".tensor")
+  q = execute(name, f'tensor is {expression}\ntry:\n    tensor_save of [tensor, "{path}"]\ncatch e:\n    print of e.kind\n')
+  check("tensor_save refuses " + name + " before opening the file",
+        q.returncode == 0 and not q.stderr and q.stdout == (kind + "\n").encode() and not path.exists(),
+        repr((q.returncode, q.stdout, q.stderr, path.exists())))
  # R1: a fourth word above 1 is refused before any legacy rewind.
  strict_error("tensor_load flags through a pipe",'tensor_load of "/dev/stdin"',"value","'/dev/stdin': flags word is not 0 or 1; the three-word format is not read",stdin_bytes=struct.pack("IIII",2,1,1,7))
  strict_error("tensor_load directory",f'tensor_load of "{root}"',"io",f"{root}': Is a directory")
@@ -67,6 +95,28 @@ with tempfile.TemporaryDirectory() as tmp:
  if alloc_kwargs is not None:
   alloc_q=subprocess.run([str(EIGS),str(alloc_program)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,**alloc_kwargs)
   check("tensor_load payload allocation raises limit naming path and size",alloc_q.returncode==0 and clean(alloc_q) and b'["limit"' in alloc_q.stdout and str(alloc).encode() in alloc_q.stdout and b"80000000" in alloc_q.stdout,repr((alloc_q.returncode,alloc_q.stdout,alloc_q.stderr)))
+  # #2582: the old observer allocation alone exceeds the 70 MB address-space
+  # limit (or ASan's 16 MiB allocation limit), while the actual result fits.
+  count = 500_001 if is_asan else 2_000_001
+  observed = root / "observed.tensor"
+  with observed.open("wb") as stream:
+   stream.write(struct.pack("=4Id", 1, 1, count, 1, 1.5))
+   stream.seek(16 + (count - 1) * 8)
+   stream.write(struct.pack("=d", -2.5))
+   stream.truncate(16 + count * (8 + 40))
+  read_observed = root / "read_observed.eigs"
+  read_observed.write_text(f't is tensor_load of "{observed}"\nprint of [len of t, t[0], t[{count - 1}]]\n')
+  loaded = subprocess.run([str(EIGS), str(read_observed)], capture_output=True, **alloc_kwargs)
+  check("tensor_load returns the payload under the observer allocation cap",
+        loaded.returncode == 0 and clean(loaded) and loaded.stdout == f"[{count}, 1.5, -2.5]\n".encode(),
+        repr((loaded.returncode, loaded.stdout, loaded.stderr)))
+  # Leave every complete chunk intact and remove only the last observer byte.
+  os.truncate(observed, observed.stat().st_size - 1)
+  truncated = execute("observer-last-byte", caught(f'tensor_load of "{observed}"'))
+  check("tensor_load detects truncation at the last observer byte",
+        truncated.returncode == 0 and clean(truncated) and
+        truncated.stdout == f'["io", "tensor_load: \'{observed}\': short observer block"]\n'.encode(),
+        repr((truncated.returncode, truncated.stdout, truncated.stderr)))
  # Trace and replay of the three cases that had none (a limit error replayed
  # as io stayed green until these rows; #2526 round 4 plant Z6). The replay
  # runs with no cap and no file change, so only the tape can give the kind.

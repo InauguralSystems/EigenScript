@@ -1,0 +1,1 @@
+- `tensor_load` reads the saved observer block in bounded memory, so a valid tensor can load under a memory limit that previously terminated the process.
