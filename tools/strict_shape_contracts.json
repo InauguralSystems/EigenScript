@@ -943,6 +943,18 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_gfx_font_open",
+    "file": "src/ext_gfx.c",
+    "category": "fixed",
+    "minimum": 2,
+    "maximum": 2,
+    "reason": "A path and a pixel size.",
+    "public_names": [
+      "gfx_font_open"
+    ],
+    "disposition": "guarded"
+  },
+  {
     "function": "builtin_gfx_line",
     "file": "src/ext_gfx.c",
     "category": "optional",
@@ -975,6 +987,18 @@
     "reason": "Five required draw operands plus alpha.",
     "public_names": [
       "gfx_point"
+    ],
+    "disposition": "guarded"
+  },
+  {
+    "function": "builtin_gfx_polygon",
+    "file": "src/ext_gfx.c",
+    "category": "optional",
+    "minimum": 4,
+    "maximum": 5,
+    "reason": "Vertices and three colour components plus optional alpha.",
+    "public_names": [
+      "gfx_polygon"
     ],
     "disposition": "guarded"
   },

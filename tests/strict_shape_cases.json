@@ -1266,6 +1266,48 @@
   },
   {
     "args": [
+      "\"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf\"",
+      "12"
+    ],
+    "valid_assert": "(type of shape_result) == \"str\"",
+    "setup": "shape_window is gfx_open of [16, 16, \"shape\"]\nassert of [shape_window == true, \"shape control\"]",
+    "observe": "assert of [(gfx_text_height of shape_result) > 0, \"invalid font height\"]\ngfx_font_close of shape_result\nprint of \"font closed\"",
+    "cleanup": "gfx_close of null",
+    "unchanged": "# No observable mutable argument; entry-guard ordering is independently checked from source.",
+    "optional_args": [],
+    "requirements": [
+      "gfx_compiled",
+      "sdl_dummy_video",
+      "vmem_1500000",
+      "parent_deadline",
+      "sdl_ttf",
+      "dejavu_sans"
+    ],
+    "source": {
+      "file": "src/ext_gfx.c",
+      "line": 624,
+      "function": "builtin_gfx_font_open"
+    },
+    "maximum": 2,
+    "execution": "UNRUN",
+    "name": "gfx_font_open",
+    "claim": "Open a font, measure it and release the handle.",
+    "resource_precondition": "The graphics image provides SDL2_ttf and the DejaVu Sans fixture.",
+    "backend": "sdl",
+    "backend_absent": {
+      "setup": "",
+      "valid_assert": "shape_result.kind == \"io\"",
+      "observe": "print of shape_result.kind",
+      "unchanged": "# Entry rejection is checked before any absent-backend operation.",
+      "outputs": {
+        "absent-sdl": "io\nshape-complete"
+      },
+      "claim": "Without SDL or the font fixture, opening the requested font raises io.",
+      "expect_error": true
+    }
+  },
+  {
+    "args": [
       "0",
       "0",
       "1",
@@ -1397,6 +1439,55 @@
     "execution": "UNRUN",
     "name": "gfx_point",
     "claim": "Typed finite operands, valid accepted result and ordinary owned resources; no full raster-equivalence claim.",
+    "resource_precondition": "Requires actual successful window setup; do not replace with no-window return.",
+    "backend": "sdl",
+    "backend_absent": {
+      "setup": "",
+      "valid_assert": "shape_result == null",
+      "observe": "print of shape_result",
+      "unchanged": "# Entry rejection is checked before any absent-backend operation.",
+      "outputs": {
+        "absent-sdl": "null\nshape-complete"
+      },
+      "claim": "Documented missing-backend or closed-device outcome, not a device-operation positive."
+    }
+  },
+  {
+    "args": [
+      "[[0, 0], [8, 0], [0, 8]]",
+      "10",
+      "20",
+      "30",
+      "128"
+    ],
+    "valid_assert": "shape_result == null",
+    "setup": "shape_window is gfx_open of [16, 16, \"shape\"]\nassert of [shape_window == true, \"shape control\"]\ngfx_clear of [0, 0, 0]",
+    "observe": "assert of [(gfx_read of [1, 1]) != [0, 0, 0], \"polygon pixel missing\"]\nprint of shape_result",
+    "cleanup": "gfx_close of null",
+    "unchanged": "assert of [(gfx_read of [1, 1]) == [0, 0, 0], \"surplus polygon drew a pixel\"]",
+    "optional_args": [
+      [
+        "[[0, 0], [8, 0], [0, 8]]",
+        "10",
+        "20",
+        "30"
+      ]
+    ],
+    "requirements": [
+      "gfx_compiled",
+      "sdl_dummy_video",
+      "vmem_1500000",
+      "parent_deadline"
+    ],
+    "source": {
+      "file": "src/ext_gfx.c",
+      "line": 992,
+      "function": "builtin_gfx_polygon"
+    },
+    "maximum": 5,
+    "execution": "UNRUN",
+    "name": "gfx_polygon",
+    "claim": "The triangle covers a pixel with explicit and default alpha. Surplus arguments leave the pixel black.",
     "resource_precondition": "Requires actual successful window setup; do not replace with no-window return.",
     "backend": "sdl",
     "backend_absent": {

@@ -1278,3 +1278,12 @@ and `log10`. Each prints the result, its subtype and its binary64 bits.
 Their expected results come from the host C libm. The MATH2624 overlay
 pins the new sources and transcripts at the pre-addition commit
 `6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b`.
+
+## Filled polygons and font pixel sizes (#2729 and #2730)
+
+The polygon probe samples the interior and exterior of a triangle with
+fractional coordinates crossing the viewport. Channels 300, -20 and 127.6
+produce opaque RGB [255, 0, 128]. The font probe opens the CI DejaVu Sans
+face at 16.0 pixels, checks that the handle measures a positive height and
+closes it. A fractional size, zero and a size above 65535 each raise
+`value`. Neither builtin exists at the base or at v0.46.0.

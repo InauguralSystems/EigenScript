@@ -72,6 +72,8 @@ eprint	-	release
 exec_capture	-	release
 exit	-	release
 exp	-	release
+gfx_font_open	-	release
+gfx_polygon	-	release
 log1p	-	release
 log10	-	release
 log2	-	release

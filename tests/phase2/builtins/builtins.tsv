@@ -88,10 +88,12 @@ gfx_clear	ext_gfx.c	other	-	bounded	e	-	release	-	-	yes	yes
 gfx_clip	ext_gfx.c	other	-	geometry	e	-	release	-	-	yes	yes
 gfx_delay	ext_gfx.c	other	-	magnitude	e	-	release	-	-	yes	yes
 gfx_fb	ext_gfx.c	int-requiring	-	geometry	e	-	release	-	-	yes	yes
+gfx_font_open	ext_gfx.c	int-requiring	-	-	e	-	release	-	-	yes	yes
 gfx_line	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_open	ext_gfx.c	other	-	magnitude	e	-	release	-	-	yes	yes
 gfx_point	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_poll	ext_gfx.c	int-preserving	-	-	e	-	release	events,-	-	yes	yes
+gfx_polygon	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_read	ext_gfx.c	other	-	geometry	e	-	release	-	-	yes	yes
 gfx_rect	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_rrect	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes

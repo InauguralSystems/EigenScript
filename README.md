@@ -1178,8 +1178,16 @@ count raises `type_mismatch` in every `EIGS_STRICT` state; see
 
 Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`
 for additive drawing, `"none"` to overwrite pixels, or `"alpha"` to restore
-alpha blending. The mode applies to primitives and textures. Lines and points
-accept an optional trailing alpha, which defaults to 255.
+alpha blending. The mode applies to primitives and textures. Lines, points
+and polygons accept an optional trailing alpha, which defaults to 255.
+`gfx_polygon of [vertices, r, g, b, a]` fills a closed path of `[x, y]` pairs
+by the even–odd rule. It needs SDL 2.0.18 or later.
+
+Use `font is gfx_font_open of [path, pixels]` to select a TrueType face
+and size. Pass `font` in the scale slot of `gfx_text`, `gfx_text_width`,
+`gfx_text_height` or `gfx_text_ink`. A trace records the font bytes for
+replay. Release the handle with `gfx_font_close of font` or close the window
+with `gfx_close of null`.
 
 Graphics and audio magnitudes round half away from zero and raise `value`
 when the result exceeds the C call's range. This refusal happens even before

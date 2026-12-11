@@ -1513,6 +1513,9 @@ typedef struct {
 } EigsShape;
 int eigs_geom_shape(const Value *args, int first, EigsShapeKind kind,
                     const EigsRect *drawable, EigsShape *out, const char *who);
+/* Intersect [x0,y0,x1,y1] with x=edge (axis 0) or y=edge (axis 1).
+ * The endpoints must differ on that axis. Request rounding for exact Q4 ties. */
+double eigs_geom_intersection(const double *v, int edge_axis, double edge, int rounded);
 int eigs_bounded_arg(const Value *v, double lo, double hi, int *out, const char *who);
 int eigs_list_bounded(const Value *list, int i, double lo, double hi, int *out, const char *who);
 int eigs_elem_bounded(const Value *v, double lo, double hi, int *out, const char *who);

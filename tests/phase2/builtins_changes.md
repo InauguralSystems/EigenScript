@@ -408,6 +408,8 @@ Historical import records above are already included in the pin.
 | `tests/phase2/builtins/builtins/popcount.branch` | `15946ed61d9d054453d7ca2b43e7d2db0e7a9794d721d822d7d3f36ab9e9fc48` | BITS2734 | Exact 64-bit popcount results and fractional refusal from #2734. |
 | `tests/phase2/builtins/builtins/ctz.branch` | `3f333c7aefea3b9a6c8c04234469c69b4a078166a33c979f3695bd32df9fc1c4` | BITS2734 | Exact 64-bit ctz results and fractional refusal from #2734. |
 | `tests/phase2/builtins/builtins/clz.branch` | `eaae995a00779f917692e21092be858e9605e5f4d84456d8b9bcbea26619219e` | BITS2734 | Exact 64-bit clz results and fractional refusal from #2734. |
+| `tests/phase2/builtins/builtins/gfx_polygon.branch` | `9e8731068b3c065c5a269dbdb8618c5ab374ee32e3063e202547ae9f39ba0048` | GFX2729-2730 | An opaque fractional triangle straddles the viewport edge. Its interior pixels use rounded and clamped RGB. |
+| `tests/phase2/builtins/builtins/gfx_font_open.branch` | `56e5d047fd70eaad029ebdb226fbbf3549394c40c0e38c838d3ea33c3fe58a5b` | GFX2729-2730 | Positive integral pixel sizes open a usable face. Fractional, zero and oversized values raise value. |
 
 ## R1.6b bar amendments
 
