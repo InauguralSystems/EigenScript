@@ -274,21 +274,11 @@ dispatch API and the workflow validates the value again before doing work.
   `tools/ci_tier_check.sh`. What follows holds for `main`'s text. A branch that
   edits `ci.yml` can change it, exactly as its pull-request run already could,
   since a pull request also runs the branch's own workflow file.
-- **What it writes.** In `main`'s `ci.yml`, two jobs have narrowly scoped
-  package write permission:
-  - Every non-fork run pushes the commit's own `ci-<sha>` image tag, a
-    dispatch included.
-  - `build dev/ci image` writes only the immutable `ci-<sha>` tag.
-  - The short push-only `verify queue run and promote ci-main` job owns the
-    rolling `ci-main` tag that fork PRs run in. It first requires a successful
-    completed `merge_group` run of this workflow for the exact pushed SHA,
-    then confirms that SHA is still `main`'s tip, and retags the queue-built
-    `ci-<sha>` image with `docker buildx imagetools create`. It does not rebuild
-    the image. Thus neither a direct/unverified push, a dispatch, nor a rerun
-    of an older push can move `ci-main` (`[ci-main]`, below).
-  - The build cache goes to the run's ref scope. A dispatch on a branch writes
-    the branch's scope; a dispatch on `main` writes `main`'s, as a push does.
-  - Artifacts stay in the run.
+- **What it writes.** A dispatch reads the committed dev image by digest and
+  keeps test artifacts in the run. The only job in `ci.yml` with package
+  write permission runs on a push to `main`. It verifies that the queue
+  passed on the exact SHA and promotes the digest recorded by that run to
+  `ci-main`, provided the SHA is still the tip of `main`.
 
   A dispatch on `main` also adds runs to `main`'s commit, but the README badge
   reads only push runs (`badge.svg?branch=main&event=push`).
@@ -316,6 +306,30 @@ GitHub reads the trigger from the dispatched ref's own copy of `ci.yml`. A
 branch whose copy predates the trigger is refused with HTTP 422, "Workflow
 does not have 'workflow_dispatch' trigger" (measured on a stale branch). So
 rebase or merge `main` into a long-lived branch before its first dispatch.
+
+## The shared dev image
+
+CI container jobs and Codespaces use the GHCR image in
+`.devcontainer/image.yml`. The reference includes its SHA-256 registry
+digest. On pull requests (including forks), merge groups and dispatches that
+need the image, the required `build dev/ci image` job reads the pin and pulls
+the image. It compares the installed packages reported by `dpkg-query -W`
+with `tools/dev_image_packages.txt`. A difference fails the job before its
+consumers start. The check verifies the source hashes in
+`tools/dev_image_inputs.json` for the devcontainer tree (excluding the pin)
+and both installer scripts copied by the Dockerfile.
+
+The queue image job maps `deb.debian.org` to loopback and checks that HTTP
+and HTTPS connections fail before it pulls the image from GHCR. Its log
+records the blocked mirror, the digest used and the package comparison. The
+job requires registry access and does no package installation.
+
+`.github/workflows/refresh-dev-image.yml` refreshes the image weekly and can
+also be dispatched manually. The refresh resolves the Debian base digest,
+builds and publishes the candidate image, and proposes the base change, new
+image pin, package manifest and input hashes together in a pull request.
+That PR runs the observer floor in the proposed image. Its queue candidate
+also runs the instruction-count gate.
 
 ## Nightly (`.github/workflows/nightly.yml`)
 
@@ -352,13 +366,11 @@ rebase or merge `main` into a long-lived branch before its first dispatch.
   with the committed floor directly. Exit 1 is a lost or split verdict (the
   gate working); exit 2 is a harness error. Every floor verdict must have been
   compared.
-- The anchor is built with the image's own compiler, so the image is pinned.
-  `.devcontainer/Dockerfile` names `debian:stable` by digest, and Dependabot
-  proposes each new digest as a pull request. That pull request's floor run
-  shows whether the new toolchain moves a verdict.
+- The anchor and candidate use the compiler and libc in the committed dev
+  image. The image refresh PR exercises the new toolchain against the
+  committed floor. See [The shared dev image](#the-shared-dev-image).
 - The reveal workflow (`observer-reveal.yml`, #2330) does not run in the image.
-  The image's reference is resolved by a job inside `ci.yml`, which another
-  workflow cannot use, so the job runs on the `ubuntu-24.04` runner. Every arm
+  It runs directly on the `ubuntu-24.04` runner. Every arm
   and the anchor are built in that one job by their recipes, with the runner's
   compiler, and `raw.json` records each binary's toolchain. Rule 6 re-measures
   the floor on the anchor built there: a toolchain that moves a floor verdict
@@ -815,7 +827,7 @@ The fix copies Rust (tiers plus a merge queue), CPython and Go:
   The README badge reads this run. It is green only when the exact main SHA has
   a successful completed `merge_group` run of `ci.yml`; a direct push without
   that proof is honestly red and names the SHA. On success it retags the
-  already-built `ci-<sha>` image as `ci-main`, only while the SHA remains
+  image digest recorded by that queue run as `ci-main`, only while the SHA remains
   main's tip. Its per-SHA concurrency group means a later merge cannot cancel
   it. `pages.yml` separately deploys the site only on a push to `main`, a
   `workflow_dispatch`, or a successful Release run (`workflow_run`), never from
@@ -901,7 +913,7 @@ exits 2.
   `Contributor precheck` step, pinned by a hash of the whole step
   (`PRECHECK_PIN`). That step runs precheck with `PRECHECK_SELFTESTS=0`, so
   precheck runs no self-test row; any edit to it is red until reviewed and
-  re-pinned, as the pull proof's script is (`[writer-actions]`), and the
+  re-pinned, as the pull proof's script is (`[image-pull]`), and the
   refusal prints the edited step's pin.
   - A step's text is every key and value but its `name:`. It names the driver
     if it holds `selftests.sh`, and precheck if it holds `precheck.sh`, or
@@ -942,9 +954,7 @@ exits 2.
     `$GITHUB_ENV`; and a directory written to `$GITHUB_PATH`. A `BASH_ENV`
     file runs after the precheck step's `PRECHECK_SELFTESTS=0` prefix and can
     set it back to 1; a `MAKEFLAGS` cannot, since that step runs `bash
-    tools/precheck.sh`, not make. A workflow-level `BASH_ENV` is refused today
-    only because it also reaches the tag step `[ci-main]` checks. The driver's
-    Python runs isolated (`python3 -I`), so `PYTHONPATH` and user site cannot
+    tools/precheck.sh`, not make. The driver's Python runs isolated (`python3 -I`), so `PYTHONPATH` and user site cannot
     load code into the driver itself;
   - another step's edit to the checked-out tree.
 
@@ -1017,68 +1027,26 @@ exits 2.
   Seven further cases check the scope at the Pages build, playground and
   deploy jobs, a release action step, a nested action, a local action under
   `tools/` and a missing manifest.
-- `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
-  The check runs the immutable-image tag computation across its event/ref/tip
-  matrix and requires that its `tags` output never includes `ci-main`. A fork
-  PR receives `ci-main` in the separate `image` output and an empty `tags`
-  output. The check then requires the sole push job, minimal
-  `contents: read`, `actions: read`, `packages: write`
-  permissions, and an ordered script that verifies an exact-SHA successful
-  `merge_group` run of `ci.yml`, checks main's tip, and only then retags
-  `ci-<sha>` as `ci-main`. The reviewed writer script is hash-pinned, so other
-  commands cannot silently join it. Its self-test removes the successful-run condition
-  and requires that unsafe variant to be red.
-  - `on.push` must be exactly `branches: [main]`.
-  - Each image push must take its tags from that one step.
-  - The matrix runs the step with the workflow, job and step env merged as the
-    runner merges them, and reads its `tags` output in any case, quotes
-    stripped.
-  - The check refuses what its matrix cannot model:
-    - a custom shell or directory (`defaults:`, `shell:`,
-      `working-directory:`);
-    - env that reaches that step, from the workflow, its job or the step
-      itself, and redirects bash or git (`PATH`, `BASH_ENV`, `ENV`,
-      `SHELLOPTS`, `BASHOPTS`, `GITHUB_*`, `GIT_*`, `BASH_FUNC_*`, `LD_*`).
-      This holds the tag step alone: another job's `env:`, a self-test
-      worker's included, is not refused (`[selftest-shards]`, #2770);
-    - an expression it cannot evaluate;
-    - a multi-line `tags<<` output.
-- `[writer-actions]` — a `ci.yml` job that can write uses only the allowlisted
-  actions `actions/checkout`, `docker/setup-buildx-action`,
-  `docker/login-action` and `docker/build-push-action`.
-  - The allowlist compares action identities without the `@ref`, so a
-    Dependabot bump stays green.
-  - Each action takes only the inputs vetted for it. So
-    `docker/build-push-action` takes no `outputs:` and only a `type=gha`
-    `cache-to:`: an `outputs:` or a registry cache can push to any name, and a
-    registry cache is shared across refs.
-  - A new input goes red until someone vets it and adds it to `INPUTS`.
-  - No `./` or `docker://` action, and no reusable-workflow call.
-  - No script except the immutable tag step, the promotion script that
-    `[ci-main]` validates, the one-line digest record, and the image pull
-    proof that `[image-pull]` requires; the two longer scripts are
-    hash-pinned, so an edit is red until reviewed and re-pinned.
-
-  A job can write when it holds a write permission: its own, or the workflow's,
-  where a missing block counts as the repository default, which may write.
-- `[image-pull]` — `build dev/ci image` runs exactly one `Prove the pushed
-  image pulls by digest` step after its image push (#2385). Before the first
-  pull it rejects a digest unless it is `sha256:` followed by 64 lowercase hex
-  digits. It also requires `image` to match one of the pushed tags in full.
-  Each attempt pulls the image by digest and then by its `image` tag. The two
-  pulls share 60 seconds per attempt, plus up to 5 seconds before a forced
-  kill. Eight attempts and 112 seconds of backoff give a worst-case retry
-  budget of 632 seconds (10 minutes 32 seconds), leaving 88 seconds to report
-  the failed pull before the 12-minute step timeout. Container jobs that
-  started seconds after the push used to lose a race with the registry in
-  `Initialize containers`. Fork PRs push nothing and skip the proof. The
-  `--selftest` row edits the pinned script and removes the step in separate
-  workflow copies. It requires the checker to reject each copy.
-- `[image-tie]` — The `dev-image` job must export the same image expression
-  that its pull proof reads in `IMAGE`. Every job in `ci.yml` with a
-  `container:` must list `dev-image` in `needs` and use
-  `needs.dev-image.outputs.image` for its container image. This carries the
-  checked tag from the build to each consumer on runs that push an image.
+- `[ci-main]` — Only a push to `main` can promote `ci-main`. The checker
+  requires the promotion job to verify a successful `merge_group` run of
+  `ci.yml` for the exact pushed SHA, check that SHA is still the tip of
+  `main`, and read the digest artifact from that run before retagging the
+  image. The self-tests remove the queue-success check and substitute a
+  mutable tag for the verified source digest. Each change must fail.
+- `[writer-actions]` — Only the promotion job may hold write permission in
+  `ci.yml`. It has `contents: read`, `actions: read` and `packages: write`.
+  Its Docker setup and registry login actions have a reviewed list of inputs.
+  A hash covers the promotion run step, including its environment and script.
+- `[image-pull]` — The required image job must contain the reviewed
+  `Prove the pinned image pulls by digest` step. A fork PR exercises the
+  same pull proof as the queue. Each of eight pull attempts has a 60-second
+  timeout and a five-second grace period before a forced kill. The backoff
+  between attempts totals 112 seconds. The self-test edits the step in one workflow
+  copy and removes it in another. Both copies must fail.
+- `[image-tie]` — The required image job exports the reference that its
+  pull proof uses. Each `ci.yml` job with a `container:` must include
+  `dev-image` in `needs` and use `needs.dev-image.outputs.image` for its
+  container image.
 - `[secrets]` — `ci.yml` reads no secret but `secrets.GITHUB_TOKEN`, in dot or
   bracket syntax, and passes none to a reusable workflow. So `permissions:`
   alone decide what it can write.
@@ -1104,7 +1072,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | Job (check name) | Tier | Why |
 |---|---|---|
 | `scope` | 1 | decides docs-only; the runtime legs read its output |
-| `build dev/ci image` | 1 | the image every `container:` job (the Linux legs, the extension/ASan workers, db, the audits, the differentials, freestanding, valgrind, bench) runs inside; required because required jobs `needs` it, and a failed prerequisite *skips* them — added by #1264. It proves its push pulls by digest before they start (#2385, `[image-pull]`) |
+| `build dev/ci image` | 1 | Pulls the committed image by digest and checks its package manifest. Every container job needs this check and consumes its verified image output. |
 | `werror flags ([99i])` | 1 | gate |
 | `gate self-tests (changed rows)` | 1 | **aggregator** over the self-test workers; also requires spec Lean (#2580) |
 | `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
@@ -1277,9 +1245,9 @@ worker took 2,310 s, more than the 1,886 s the estimate above assumed, and the
 run still concluded 17 minutes inside the 60.
 
 Three of the dispatches re-ran `9248dba3`, whose dev image was already built:
-their `build dev/ci image` job took 23 s to 32 s. That job builds with the
-buildx cache (`cache-from: type=gha`), and its time follows the cache, not
-whether the commit is new: 2 min 43 s and 2 min 44 s in the first two runs at
+their `build dev/ci image` job took 23 s to 32 s. At the time the job built
+with the buildx cache (`cache-from: type=gha`). Its duration was 2 min 43 s
+and 2 min 44 s in the first two runs at
 `9248dba3`, 22 s and 24 s in the two at `7aef7c8e` (a new commit with the same
 Dockerfile), and 3 min 10 s and 4 min 41 s in the two at `70594afa` (the branch
 had merged `main`, where #2716 changed the Dockerfile). It took 2 min 30 s and

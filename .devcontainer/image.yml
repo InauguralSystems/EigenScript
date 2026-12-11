@@ -1,0 +1,3 @@
+services:
+  app:
+    image: ghcr.io/inauguralsystems/eigenscript-dev@sha256:8ecc622a0662aaecc8bf237c371d151f2f84bf29d6db8e3a2aaf369c41501ab7

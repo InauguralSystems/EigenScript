@@ -20,7 +20,7 @@ on:
   # holds for main's text; a branch that edits it can change it, exactly as its
   # pull request run already could. In this text the one name main owns that is
   # written here, the rolling ci-main tag, moves only on a push to
-  # refs/heads/main at main's tip; every non-fork ref pushes its own ci-<sha>.
+  # refs/heads/main at main's tip. CI consumes the committed digest on every ref.
   # tools/ci_tier_check.sh checks those properties ([ci-main], [writer-actions],
   # [secrets]).
   workflow_dispatch:
@@ -459,11 +459,9 @@ jobs:
         if: needs.scope.outputs.spec == 'true'
         run: python3 tests/test_ref_diff.py
 
-  # Build the shared dev/CI image (.devcontainer/Dockerfile) and push it to
-  # GHCR tagged to this commit. Every Linux leg below runs *inside* this image
-  # via `container:`, so the environment Codespaces opens and the environment
-  # CI tests in are byte-for-byte the same toolchain — they cannot drift.
-  # gha-cached, so an unchanged Dockerfile rebuilds in seconds.
+  # The required job name predates the image lock. All refs, including
+  # fork PRs and merge-queue candidates, pull the committed amd64 image.
+  # refresh-dev-image.yml is the only workflow that builds the dev image.
   dev-image:
     name: build dev/ci image
     env:
@@ -473,119 +471,58 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
     outputs:
       image: ${{ steps.ref.outputs.image }}
-      digest: ${{ steps.build.outputs.digest }}
+      digest: ${{ steps.ref.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Set up Docker buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-
-      # Fork PRs run with a read-only GITHUB_TOKEN (no packages:write), so
-      # they cannot push a ci-<sha> image — and with no image, every Linux
-      # leg used to skip, leaving fork PRs with no Linux CI at all. Fork
-      # PRs instead run inside the rolling `ci-main` image that every main
-      # push publishes below: same toolchain, just not rebuilt from the
-      # PR's Dockerfile. (The rare fork PR that EDITS
-      # .devcontainer/Dockerfile still tests with the base image — push
-      # its branch to origin to exercise the Dockerfile change.)
-      - name: Log in to GitHub Container Registry
-        if: github.event.pull_request.head.repo.fork != true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # GHCR requires a lowercase owner; compute the ref once and hand it to
-      # the downstream jobs through a job output. `image` is what the Linux
-      # legs run in; `tags` is what this job pushes: empty on fork PRs, this
-      # commit's immutable ci-<sha> on every other run. The push-only job
-      # above owns the rolling ci-main tag. tools/ci_tier_check.sh runs this
-      # step across its event/ref/tip matrix and requires that tags never
-      # includes ci-main.
-      - name: Compute image ref
+      - name: Read the committed dev image
         id: ref
-        env:
-          OWNER: ${{ github.repository_owner }}
-          IS_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
-        # Keep it bash-3.2 clean (tr, not ${OWNER,,}): precheck runs it, and
-        # macOS ships bash 3.2.
+        run: python3 tools/dev_image_lock.py check --github-output "$GITHUB_OUTPUT"
+
+      # Exercise the outage in #2717 on every run, including the merge queue.
+      - name: Block the Debian package mirror for the image job
         run: |
-          BASE="ghcr.io/$(printf %s "$OWNER" | tr '[:upper:]' '[:lower:]')/eigenscript-dev"
-          SHA="${{ github.sha }}"
-          if [ "$IS_FORK" = "true" ]; then
-            echo "image=$BASE:ci-main" >> "$GITHUB_OUTPUT"
-            echo "tags=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "image=$BASE:ci-$SHA" >> "$GITHUB_OUTPUT"
-          echo "tags=$BASE:ci-$SHA" >> "$GITHUB_OUTPUT"
+          printf '%s\n' '127.0.0.2 deb.debian.org' '::1 deb.debian.org' | sudo tee -a /etc/hosts
+          for scheme in http https; do
+            status=0
+            curl --noproxy '*' --silent --show-error --output /dev/null --connect-timeout 5 \
+              "$scheme://deb.debian.org/debian/" || status=$?
+            if [ "$status" -ne 7 ]; then
+              echo "::error::expected a refused connection to $scheme://deb.debian.org, got curl exit $status"
+              exit 1
+            fi
+          done
+          echo 'Debian mirror blocked for HTTP and HTTPS. Pulling the committed image requires no package installation.'
 
-      - name: Build and push dev image
-        id: build
-        if: github.event.pull_request.head.repo.fork != true
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: .
-          file: .devcontainer/Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.ref.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
-      # #2385: container jobs that started seconds after the push lost a race
-      # with the registry ("failed to resolve reference", then the in-toto
-      # attestation blob "not found") and failed in Initialize containers,
-      # whose own pull gives up after about 20 s. This job pushed the image
-      # and is the one place that knows its digest, so it proves the image
-      # pulls (by digest, then by the tag the consumers use) before any of
-      # them starts. Both pulls share 60 s per attempt, plus 5 s to kill a
-      # stalled process. Eight attempts and 112 s of backoff budget 632 s.
-      # A fork PR pushes nothing and its jobs run in ci-main, so it skips this.
-      # tools/ci_tier_check.sh pins this script ([writer-actions]).
-      - name: Prove the pushed image pulls by digest
-        if: github.event.pull_request.head.repo.fork != true
+      - name: Prove the pinned image pulls by digest
         timeout-minutes: 12
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
-          TAGS: ${{ steps.ref.outputs.tags }}
-          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          if [[ ! "$DIGEST" =~ ^sha256:[0123456789abcdef]{64}$ ]]; then
-            echo "::error::invalid image digest '$DIGEST' (expected sha256 followed by a colon and 64 lowercase hex digits)"
-            exit 1
-          fi
-          if [[ -z "$IMAGE" || "$IMAGE" == *,* || ",$TAGS," != *",$IMAGE,"* ]]; then
-            echo "::error::image '$IMAGE' is absent from the pushed tags '$TAGS'"
-            exit 1
-          fi
-          ref="${IMAGE%:*}@$DIGEST"
           for attempt in 1 2 3 4 5 6 7 8; do
-            if timeout --kill-after=5s 60s bash -c '
-              # Keep the shell waiting for the first pull if it ignores TERM,
-              # so timeout can send KILL to the entire attempt after the grace period.
-              trap "exit 124" TERM
-              docker pull --quiet "$1" && exec docker pull --quiet "$2"
-            ' bash "$ref" "$IMAGE"; then
-              echo "pulled $ref and $IMAGE on attempt $attempt of 8"
+            if timeout --kill-after=5s 60s docker pull --platform linux/amd64 "$IMAGE"; then
               exit 0
             fi
             if [ "$attempt" -lt 8 ]; then sleep $((attempt * 4)); fi
           done
-          echo "::error::the dev image $ref did not pull in 8 attempts (632 s budget including backoff); every container job would fail in Initialize containers"
+          echo "::error::could not pull $IMAGE after eight attempts"
           exit 1
 
-      # The push workflow retrieves this artifact from the exact successful
-      # merge_group run. Unlike ci-<sha>, the recorded registry digest cannot
-      # be replaced by a later dispatch rebuild of the same commit.
+      - name: Verify the installed package manifest
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+        run: |
+          docker run --pull=never --platform linux/amd64 --network=none --rm \
+            -e LC_ALL=C "$IMAGE" dpkg-query -W > "$RUNNER_TEMP/dev-image-packages.txt"
+          python3 tools/dev_image_lock.py manifest "$RUNNER_TEMP/dev-image-packages.txt"
+
+      # The push attestation promotes the digest used in this exact queue run.
       - name: Record dev image digest
         if: github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch'
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.ref.outputs.digest }}
         run: printf '%s\n' "$DIGEST" > dev-image-digest.txt
       - name: Upload dev image digest
         if: github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch'

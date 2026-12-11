@@ -1,0 +1,54 @@
+name: Refresh dev image
+
+on:
+  schedule:
+    - cron: '19 5 * * 2'
+  workflow_dispatch:
+
+permissions: {}
+
+# One complete update at a time, including manual reruns of the weekly job.
+concurrency:
+  group: refresh-dev-image
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Set up Docker buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the update and record its lock
+        run: bash tools/refresh_dev_image.sh "update-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Propose the updated toolchain
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="automation/dev-image-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git add .devcontainer/Dockerfile .devcontainer/image.yml tools/dev_image_inputs.json tools/dev_image_packages.txt
+          if git diff --cached --quiet; then
+            echo 'The published toolchain already matches main.'
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Refresh the pinned EigenScript dev toolchain'
+          git push origin "HEAD:refs/heads/$branch"
+          printf 'Weekly dev image update. The Dockerfile base, built image, build inputs and installed packages were resolved together in [the update run](%s/%s/actions/runs/%s).\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/update.md"
+          gh pr create --base main --head "$branch" --title 'Refresh the pinned EigenScript dev toolchain' \
+            --body-file "$RUNNER_TEMP/update.md"

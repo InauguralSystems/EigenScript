@@ -15,7 +15,7 @@ check() {
                   j && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ {n++} END {print n+0}' "$WF_DIR/ci.yml") \
     CT_GREP=$(grep -cvE '^(#|$)' "$REQ_FILE") CT_WF="$WF_DIR" CT_REQ="$REQ_FILE" CT_ACTION_ROOT="$ACTION_ROOT" \
     CT_SELFTESTS="${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}" python3 -B - "$ROOT/tools" <<'PY'
-import ast, hashlib, itertools, os, re, subprocess, sys, tempfile; from fnmatch import fnmatchcase
+import ast, hashlib, itertools, os, re, sys; from fnmatch import fnmatchcase
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from ci_tier_conditions import condition_expression
@@ -401,76 +401,10 @@ for jid in sorted(HEAVY_WORKERS):
         V("heavy-missing", f"ci.yml:{jid}: declared heavy worker is missing")
     elif "github.event_name != 'pull_request'" not in cond(ci[jid].get("if", "")):
         V("heavy-worker", f"ci.yml:{jid}: worker must skip pull_request and run in merge_group")
-# workflow_dispatch runs every non-PR path of ci.yml from ANY ref (#1787), so the
-# writes are checked by what they do, not pinned by their text:
-# [ci-main]  dev-image may write only immutable ci-<sha> tags. The sole push job
-#   must verify a successful ci.yml merge_group run for the exact SHA, check that
-#   SHA is still main's tip, and only then retag ci-<sha> as ci-main.
-# [writer-actions]  a job that can write uses only allowlisted actions (compared
-#   without @ref) with the inputs vetted for each (no outputs:, cache-to: only type=gha),
-#   no ./ or docker:// actions, and no script but that tag step and the pinned,
-#   reviewed scripts below.
-# [image-pull]  #2385: dev-image proves its push pulls, by digest, after the push and
-#   before any container job starts; the reviewed step is pinned by PULL_PIN.
-# [image-tie]  the pull proof reads the pushed tags and the image exported by
-#   dev-image. Every ci.yml container job needs dev-image and runs that image.
-# [secrets]  ci.yml reads no secret but GITHUB_TOKEN, so only permissions: can write.
+# The only registry writer in ci.yml is the post-merge promotion job.
+# PRs (forks included), dispatches and queue runs consume the committed digest.
 def writes(p): return p == "write-all" or (isinstance(p, dict) and "write" in p.values())
-INPUTS = {"actions/checkout": set(), "actions/upload-artifact": {"name", "path", "if-no-files-found", "retention-days"}, "docker/setup-buildx-action": set(), "docker/login-action": {"registry", "username", "password"},
-          "docker/build-push-action": {"context", "file", "platforms", "push", "tags", "cache-from", "cache-to"}}
-EVENTS = ("push", "pull_request", "merge_group", "workflow_dispatch")
-REFS = ("refs/heads/main", "refs/heads/a-branch", "refs/pull/1/merge", "refs/heads/gh-readonly-queue/main/pr-1-0123abc")
-def env_value(v, fork):
-    """A tag-step env value, or None when the matrix cannot evaluate it."""
-    known = {"github.repository_owner": "Owner", "github.event.pull_request.head.repo.fork==true": "true" if fork else "false"}
-    out = str(v)
-    for x in exprs(out):
-        if re.sub(r"\s+", "", x) not in known: return None
-        out = out.replace("${{" + x + "}}", known[re.sub(r"\s+", "", x)])
-    return out
-def ci_main(jid, j, tag):
-    """Run the tag step across the matrix; returns how many runs it judged."""
-    where = f"ci.yml:{jid} step {tag.get('id')!r}"
-    if DOCS["ci.yml"].get("defaults") or j.get("defaults") or "shell" in tag or "working-directory" in tag:
-        V("ci-main", f"{where}: a custom shell or directory (defaults:, shell:, working-directory:) can change what the step computes; the matrix runs it under bash -e in the checkout"); return 0
-    envs = {}   # workflow < job < step, as the runner merges them
-    for scope, d in (("workflow", W["ci.yml"][2]), ("job", j.get("env") or {}), ("step", tag.get("env") or {})):
-        bad_env = [k for k in d if re.match(r"(PATH|BASH_ENV|ENV|SHELLOPTS|BASHOPTS)$|GITHUB_|GIT_|BASH_FUNC_|LD_", str(k), re.I)]
-        if bad_env: V("ci-main", f"{where}: {scope} env sets {bad_env}, which can change what the step or its git computes"); return 0
-        envs.update(d)
-    script = str(tag.get("run", ""))
-    odd = sorted({x.strip() for x in exprs(script)} - {"github.sha"})
-    if odd or any(env_value(v, False) is None for v in envs.values()):
-        V("ci-main", f"{where}: uses an expression the matrix cannot evaluate ({odd or 'in its workflow, job or step env'})"); return 0
-    runs = 0
-    with tempfile.TemporaryDirectory() as t:
-        with open(os.path.join(t, "git"), "w") as f:   # a git that answers only `ls-remote origin refs/heads/main`
-            f.write('#!/bin/sh\n[ "$*" = "ls-remote origin refs/heads/main" ] || { echo "unexpected git $*" >&2; exit 97; }\n'
-                    '[ -n "$TIP" ] || exit 128\nprintf "%s\\trefs/heads/main\\n" "$TIP"\n')
-        os.chmod(os.path.join(t, "git"), 0o755)
-        cases = [(e, r, tip, False) for e in EVENTS for r in REFS for tip in (True, False, None)]
-        cases += [("pull_request", r, True, True) for r in REFS]                 # fork pull requests
-        for ev, ref, tip, fork in cases:
-            sha, out = "1" * 40, os.path.join(t, "out")
-            open(out, "w").close()
-            env = {"PATH": t + ":" + os.environ["PATH"], "HOME": t, "GITHUB_EVENT_NAME": ev, "GITHUB_REF": ref,
-                   "GITHUB_SHA": sha, "GITHUB_OUTPUT": out, "TIP": {True: sha, False: "2" * 40, None: ""}[tip],
-                   **{str(k): env_value(v, fork) for k, v in envs.items()}}
-            p = subprocess.run(["bash", "-e", "-c", re.sub(r"\$\{\{\s*github\.sha\s*\}\}", sha, script)], env=env,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
-            runs += 1
-            text = open(out).read()   # output names are case-insensitive; build-push-action strips quotes
-            tags = [x.strip().strip("\"'") for line in text.split("\n") if line[:5].lower() == "tags=" for x in line[5:].split(",")]
-            has = any(x.endswith(":ci-main") for x in tags)
-            want = False             # ci-main is moved only by promote-main-image
-            what = f"event={ev} ref={ref} tip={'?' if tip is None else tip}{' fork' if fork else ''}"
-            if re.search(r"^tags<<", text, re.M | re.I):
-                V("ci-main", f"{where} writes tags as a multi-line output for {what}, which the matrix does not read; write one tags=<comma list> line")
-            elif p.returncode != 0 and not (tip is None and ev == "push" and ref == "refs/heads/main"):
-                V("ci-main", f"{where} failed for {what}: {p.stderr.strip()[-200:]}")
-            elif has != want:
-                V("ci-main", f"{where} {'pushes' if has else 'does not push'} ci-main for {what}; ci-main is main's: only a push to refs/heads/main at main's tip may move it")
-    return runs
+INPUTS = {"docker/setup-buildx-action": set(), "docker/login-action": {"registry", "username", "password"}}
 if W["ci.yml"][0].get("push") != {"branches": ["main"]}:
     V("ci-main", f"ci.yml: on.push is {W['ci.yml'][0].get('push')!r}, not exactly branches: [main]")
 
@@ -499,12 +433,40 @@ else:
     positions = [ps.find(x) for x in required]
     if missing or positions != sorted(positions):
         V("ci-main", f"ci.yml:promote-main-image must verify exact-SHA merge_group success, then main tip, then read that run's digest artifact and promote base@digest; missing/out-of-order {missing or positions}")
-PULL_STEP, PULL_PIN = "Prove the pushed image pulls by digest", "bad9f38abb0795d8"
+PULL_STEP = "Prove the pinned image pulls by digest"
+PULL_PIN = "fc59af4027efad67"
 def step_pin(st): return hashlib.sha256(yaml.safe_dump(st, sort_keys=True).encode()).hexdigest()[:16]
-def step_output(value):
-    m = re.fullmatch(r"\s*\$\{\{\s*steps\s*\.\s*([\w-]+)\s*\.\s*outputs\s*\.\s*([\w-]+)\s*\}\}\s*", str(value))
-    return m.groups() if m else None
-writers, judged = [], 0
+dev = ci.get("dev-image") or {}
+dev_steps = dev.get("steps") or []
+proofs = [step for step in dev_steps if step.get("name") == PULL_STEP]
+if len(proofs) != 1 or step_pin(proofs[0]) != PULL_PIN:
+    V("image-pull", f"ci.yml:dev-image requires one reviewed {PULL_STEP!r} step (#2385)")
+# Each of these steps contributes to the proof: adding a build before the
+# manifest check could make the image tested differ from the one exported.
+# Normalize only action revisions so Dependabot can update them independently.
+def image_step_key(st):
+    if "uses" in st:
+        st = dict(st, uses=str(st["uses"]).split("@")[0])
+    return step_pin(st)
+image_steps = [
+    "2058acc667a058c9",  # checkout
+    "ac5134fbeb36ba91",  # resolve the committed image, on forks too
+    "9836c37184c18599",  # deny the Debian mirror on the queue
+    PULL_PIN,
+    "dad6e134a9197a0b",  # compare the installed packages offline
+    "c08ac5c4ebe75ff4",  # record the queue digest
+    "40b11ca8ec148b6e",  # publish the digest for the push attestation
+]
+if [image_step_key(st) for st in dev_steps] != image_steps:
+    V("image-lock", "ci.yml:dev-image must resolve, pull and verify the committed image without rebuilding it (#2776)")
+if dev.get("outputs") != {"image": "${{ steps.ref.outputs.image }}", "digest": "${{ steps.ref.outputs.digest }}"}:
+    V("image-tie", "ci.yml:dev-image must export the committed image and digest used by its pull proof")
+for scope, opts in (("workflow", DOCS["ci.yml"]), ("dev-image", dev), ("promote-main-image", promote)):
+    env = opts.get("env") or {}
+    bad_env = [k for k in env if re.match(r"(PATH|BASH_ENV|ENV|SHELLOPTS|BASHOPTS)$|GITHUB_|GIT_|BASH_FUNC_|LD_|DOCKER_|PYTHON", str(k), re.I)]
+    if opts.get("defaults") or bad_env:
+        V("image-lock", f"ci.yml:{scope}: shell defaults or environment overrides {bad_env} may redirect the image check")
+writers = []
 for jid, j in ci.items():
     if "container" in j:
         container = j["container"]
@@ -515,42 +477,16 @@ for jid, j in ci.items():
             V("image-tie", f"ci.yml:{jid} container job must include dev-image in needs")
     if not writes(j["permissions"] if "permissions" in j else PERMS["ci.yml"]): continue
     writers.append(jid)
-    if "uses" in j: V("writer-actions", f"ci.yml:{jid} can write and calls a reusable workflow ({j['uses']}) this check cannot vet")
-    steps = [st for st in j.get("steps") or [] if isinstance(st, dict)]
-    push = [st for st in steps if re.sub(r"@[^@]*$", "", str(st.get("uses", ""))).lower() == "docker/build-push-action"]
-    tag_ids = {m.group(1) for st in push for m in [re.fullmatch(r"\$\{\{\s*steps\.([\w-]+)\.outputs\.tags\s*\}\}", str((st.get("with") or {}).get("tags", "")).strip())] if m}
-    if len(tag_ids) != len(push) or len(tag_ids) > 1:
-        V("ci-main", f"ci.yml:{jid}: each image push must take its tags from one step (`tags: ${{{{ steps.<id>.outputs.tags }}}}`), the step the matrix runs")
-    tag = next((st for st in steps if st.get("id") in tag_ids), None)
-    if jid == "dev-image":
-        pulls = [i for i, st in enumerate(steps) if st.get("name") == PULL_STEP]
-        pushed = [i for i, st in enumerate(steps) if st in push]
-        if len(pulls) != 1 or len(pushed) != 1 or pulls[0] < pushed[0]:
-            V("image-pull", f"ci.yml:dev-image must run one {PULL_STEP!r} step after its one image push; found it at step(s) {pulls}, the push at {pushed} (#2385)")
-        else:
-            proof_env = steps[pulls[0]].get("env") or {}
-            image = step_output(proof_env.get("IMAGE"))
-            if not image or step_output((j.get("outputs") or {}).get("image")) != image:
-                V("image-tie", "ci.yml:dev-image outputs.image must match the pull proof's IMAGE expression")
-            tags = step_output(proof_env.get("TAGS"))
-            if not tags or step_output((steps[pushed[0]].get("with") or {}).get("tags")) != tags:
-                V("image-tie", "ci.yml:dev-image push tags must match the pull proof's TAGS expression")
-    for i, st in enumerate(steps):
-        u = str(st.get("uses", "")).strip(); ident = re.sub(r"@[^@]*$", "", u).lower(); w = st.get("with") or {}
-        if u and (u.startswith(("./", "docker://")) or ident not in INPUTS):
-            V("writer-actions", f"ci.yml:{jid} step {i} uses {u!r}: a job that can write uses only {sorted(INPUTS)} (any @ref), no ./ or docker:// action")
-        elif u and (set(map(str, w)) - INPUTS[ident] or any(not l.strip().startswith("type=gha") for l in str(w.get("cache-to", "type=gha")).splitlines() if l.strip())):
-            V("writer-actions", f"ci.yml:{jid} step {i} gives {ident} {sorted(map(str, w))}: in a job that can write, an action takes only the inputs vetted for it "
-                                f"({sorted(INPUTS[ident])}, cache-to: only type=gha); outputs: or a registry cache can push any name")
-        elif "run" in st and jid == "dev-image" and st.get("name") == PULL_STEP:
-            if step_pin(st) != PULL_PIN:
-                V("writer-actions", f"ci.yml:dev-image step {i} ({PULL_STEP}) reviewed script changed (now {step_pin(st)}); review it, then re-pin PULL_PIN")
-        elif "run" in st and st is not tag and not (jid == "promote-main-image" and st in promote_runs) and not (
-                jid == "dev-image" and st.get("name") == "Record dev image digest" and
-                str(st.get("run", "")).strip() == "printf '%s\\n' \"$DIGEST\" > dev-image-digest.txt"):
-            V("writer-actions", f"ci.yml:{jid} step {i} ({st.get('name', '?')}) runs a script in a job that can write; only the tag step may, because the matrix runs it")
-    if tag is not None: judged += ci_main(jid, j, tag)
-if judged == 0: V("ci-main", "no immutable image push in ci.yml took its tags from a step the matrix could run")
+    if jid != "promote-main-image":
+        V("writer-actions", f"ci.yml:{jid}: only post-merge promotion may hold write permissions")
+    for i, st in enumerate(j.get("steps") or []):
+        u = str(st.get("uses", "")).strip()
+        if u:
+            ident = u.split("@")[0].lower()
+            if ident not in INPUTS or set(st.get("with") or {}) - INPUTS[ident]:
+                V("writer-actions", f"ci.yml:{jid} step {i}: unreviewed writer action or inputs for {u!r}")
+        elif st not in promote_runs:
+            V("writer-actions", f"ci.yml:{jid} step {i}: unreviewed writer step")
 def strings(x):
     if isinstance(x, str): yield x
     elif isinstance(x, dict):
@@ -679,7 +615,7 @@ if set(WAIVE) - used: V("event-condition", f"waiver(s) {sorted(set(WAIVE) - used
 if bad: print(f"ci-tier: FAIL — {len(bad)} violation(s): {' '.join(sorted(set(bad)))}"); sys.exit(1)
 print(f"ci-tier: OK — ci.yml jobs={len(ci)} (awk={os.environ['CT_AWK']}) required={counts['required']} worker={counts['worker']}; "
       f"{len(req)} required names, each produced once on pull_request+merge_group; {len(path)} jobs on required paths, no push-only condition, no continue-on-error; "
-      f"ci-main only after exact-SHA queue success and a main-tip check ({judged} immutable-tag matrix runs); {len(writers)} writing job(s), allowlisted actions and inputs only; no secret but GITHUB_TOKEN")
+      f"ci-main only after exact-SHA queue success and a main-tip check; {len(writers)} writing job(s), allowlisted actions and inputs only; no secret but GITHUB_TOKEN")
 PY
 }
 live() {
@@ -1122,7 +1058,7 @@ PY
     echo "ci-tier: SELFTEST OK — 7 workflow and local action plants each failed at the expected site"
 )
 plant_pull_proof() {
-    local tmp out rc
+    local tmp out rc fault rule
     tmp=$(mktemp -d); out="$tmp/out"
     trap 'rm -rf "$tmp"' RETURN
     cp -R "$WF_DIR" "$tmp/workflows"
@@ -1130,9 +1066,9 @@ plant_pull_proof() {
     sed 's/for attempt in 1 2 3 4 5 6 7 8; do/for attempt in 1; do/' "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml"
     rc=0
     CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
-    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[writer-actions\] ci.yml:dev-image .*reviewed script changed' "$out"; then
+    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[image-pull\]' "$out"; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — an edited pull proof was not rejected as writer-actions"
+        echo "ci-tier: SELFTEST FAIL — an edited pull proof was not rejected as image-pull"
         return 1
     fi
     echo "ci-tier: SELFTEST OK — planted edit of the pinned pull proof is rejected"
@@ -1140,9 +1076,9 @@ plant_pull_proof() {
     python3 - "$WF_DIR/ci.yml" "$tmp/workflows/ci.yml" <<'PY'
 import sys
 s = open(sys.argv[1], encoding="utf-8").read()
-a = s.index("      - name: Prove the pushed image pulls by digest\n")
-b = s.index("\n\n", a)
-open(sys.argv[2], "w", encoding="utf-8").write(s[:a] + s[b + 2:])
+a = s.index("      - name: Prove the pinned image pulls by digest\n")
+b = s.index("\n      - ", a + 1)
+open(sys.argv[2], "w", encoding="utf-8").write(s[:a] + s[b + 1:])
 PY
     rc=0
     CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
@@ -1152,6 +1088,35 @@ PY
         return 1
     fi
     echo "ci-tier: SELFTEST OK — planted removal of the pull proof is rejected"
+    # #2776: one direct tag consumer, a resolver that rebuilds an image,
+    # and a fork-only skip of the package comparison must each turn red.
+    for fault in tag build fork; do
+        python3 - "$WF_DIR/ci.yml" "$tmp/workflows/ci.yml" "$fault" <<'PLANT' || return 1
+from pathlib import Path
+import sys
+source, dest, fault = sys.argv[1:]
+text = Path(source).read_text()
+old, new = {
+    "tag": ("      image: ${{ needs.dev-image.outputs.image }}",
+            "      image: ghcr.io/inauguralsystems/eigenscript-dev:ci-main"),
+    "build": ("      - name: Read the committed dev image",
+              "      - run: docker build -f .devcontainer/Dockerfile .\n      - name: Read the committed dev image"),
+    "fork": ("      - name: Verify the installed package manifest",
+             "      - name: Verify the installed package manifest\n        if: github.event.pull_request.head.repo.fork != true"),
+}[fault]
+assert old in text
+Path(dest).write_text(text.replace(old, new, 1))
+PLANT
+        rc=0
+        CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+        case "$fault" in tag) rule=image-tie ;; *) rule=image-lock ;; esac
+        if [ "$rc" -ne 1 ] || ! grep -Fq "FAIL [$rule]" "$out"; then
+            cat "$out"
+            echo "ci-tier: SELFTEST FAIL — $fault was not rejected as $rule"
+            return 1
+        fi
+    done
+    echo "ci-tier: SELFTEST OK — tag, fresh build and fork manifest bypass each rejected"
 }
 case "${1:-}" in
     "") check ;;

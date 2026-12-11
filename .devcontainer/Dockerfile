@@ -1,9 +1,8 @@
 # Shared dev + CI image for EigenScript.
 #
-# Single source of truth: this is the image `.devcontainer/devcontainer.json`
-# opens in Codespaces AND the image `ci.yml`'s Linux legs run inside
-# (`container:`). So "builds in my Codespace" and "passes CI" cannot drift —
-# they execute the same toolchain on the same base OS.
+# .github/workflows/refresh-dev-image.yml builds this recipe, resolves the
+# Debian base digest and proposes the built image, input hashes and complete
+# package manifest in one update PR. Codespaces and CI use the resulting digest.
 #
 # NOTE: this is a *dev/build* environment, not a runtime image. The runtime
 # image (a slim, artifact-only release) is the separate top-level `Dockerfile`
@@ -13,13 +12,9 @@
 # the copy-and-patch JIT (src/jit.c is __x86_64__-gated) is actually exercised
 # rather than silently falling back to the interpreter.
 #
-# Pinned by digest (#1777). The required `observer oracle (floor)` check builds
-# the v0.46.0 anchor with this image's gcc and libm and requires the anchor's
-# verdicts to equal tools/observer_oracle/floor.json. A floating tag would let a
-# Debian point release move a verdict under every merge-queue candidate at
-# once. Dependabot (.github/dependabot.yml, docker) proposes each new digest as
-# its own PR, and that PR's floor run shows whether the new toolchain moves a
-# verdict.
+# The base digest fixes the starting layer. The built image digest in image.yml
+# also fixes gcc and libc installed by apt below. CI's observer floor checks
+# the resulting toolchain on the update PR before any unrelated job uses it.
 FROM debian:stable@sha256:a32b8984739287d78c4783b0825bdaaad187d157b16a98e0c0c5e5f2675d81fa
 
 ENV DEBIAN_FRONTEND=noninteractive

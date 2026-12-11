@@ -1,12 +1,10 @@
 {
   "name": "EigenScript",
-  "dockerComposeFile": "docker-compose.yml",
+  "dockerComposeFile": ["docker-compose.yml", "image.yml"],
   "service": "app",
   "workspaceFolder": "/workspaces/EigenScript",
   "remoteUser": "root",
 
-  // Warm the build so the Codespace opens to a working binary, and prove the
-  // db sidecar is wired by running the full (http+net+gfx+db) variant's version.
   "postCreateCommand": "CC=gcc ./build.sh && ./src/eigenscript --version",
 
   "customizations": {
@@ -20,7 +18,6 @@
     }
   },
 
-  // x86-64 machine type so the __x86_64__-gated JIT is the path under test.
   "hostRequirements": {
     "cpus": 4
   }
