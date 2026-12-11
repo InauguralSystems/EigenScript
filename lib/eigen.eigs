@@ -44,6 +44,9 @@
 _eigen_load_file is load_file
 _eigen_load_file of "lib/math.eigs"
 
+import utf8
+_eigen_encode_scalar is utf8.utf8_encode
+_eigen_chr is chr
 _eigen_len is len
 _eigen_abs is abs
 _eigen_append is append
@@ -157,6 +160,15 @@ define _fstr_skip_fstring(source, pos) as:
         c is _eigen_char_at of [source, pos]
         if c == "\\":
             pos is pos + 2
+            # Braces of a scalar escape belong to the literal. Scanning to
+            # the next quote still works if the closing brace is missing;
+            # the tokenizer then diagnoses that escape on its own line.
+            if (_eigen_char_at of [source, pos - 1]) == "u" and (_eigen_char_at of [source, pos]) == "{":
+                pos += 1
+                loop while pos < n and (_eigen_contains of ["0123456789abcdefABCDEF", _eigen_char_at of [source, pos]]):
+                    pos += 1
+                if (_eigen_char_at of [source, pos]) == "}":
+                    pos += 1
         elif c == "{":
             pos is _fstr_interp_end of [source, pos + 1]
             if pos < n:
@@ -234,6 +246,56 @@ define eigen_tokenize(source) as:
 define _eigen_hex_byte(n) as:
     local digits is "0123456789abcdef"
     return (substr of [digits, floor of (n / 16), 1]) + (substr of [digits, n % 16, 1])
+
+# Decode one escape. pos points to its letter, the returned offset is the
+# first unread byte. Both string forms share the numeric escape grammar.
+define _eigen_escape(source, pos, line, fstring) as:
+    local esc is _eigen_char_at of [source, pos]
+    local endpos is pos + 1
+    if esc == "n":
+        return ["\n", endpos]
+    if esc == "r":
+        return ["\r", endpos]
+    if esc == "t":
+        return ["\t", endpos]
+    if esc == "\\" or esc == "\"" or (fstring and (esc == "{" or esc == "}")):
+        return [esc, endpos]
+    if esc == "0":
+        _eigen_throw of f"parse error line {line}: a string cannot hold a NUL byte yet"
+    if esc != "x" and esc != "u":
+        local shown is "\\" + esc
+        if esc != "" and ((ord of esc) < 32 or (ord of esc) > 126):
+            shown is "\\x" + (_eigen_hex_byte of (ord of esc))
+        _eigen_throw of (f"parse error line {line}: unknown escape '" + shown + "'")
+
+    local syntax is "expected two hex digits after '\\x'"
+    if esc == "u":
+        syntax is "expected hex digits in '\\u{...}'"
+        if (_eigen_char_at of [source, endpos]) != "{":
+            _eigen_throw of (f"parse error line {line}: " + syntax)
+        endpos += 1
+
+    local first is endpos
+    local value is 0
+    loop while endpos < (_eigen_len of source):
+        local c is _eigen_char_at of [source, endpos]
+        local digit is _default_index_of of ["0123456789abcdef", _default_str_lower of c]
+        if digit < 0:
+            break
+        if value <= 0x10ffff:
+            value is value * 16 + digit
+        endpos += 1
+        if esc == "x" and endpos - first == 2:
+            break
+    if (esc == "x" and endpos - first != 2) or (esc == "u" and (first == endpos or (_eigen_char_at of [source, endpos]) != "}")):
+        _eigen_throw of (f"parse error line {line}: " + syntax)
+    if value == 0:
+        _eigen_throw of f"parse error line {line}: a string cannot hold a NUL byte yet"
+    if esc == "x":
+        return [_eigen_chr of value, endpos]
+    if value > 0x10ffff or (value >= 0xd800 and value <= 0xdfff):
+        _eigen_throw of (f"parse error line {line}: " + "expected a Unicode scalar value in '\\u{...}'")
+    return [_eigen_encode_scalar of value, endpos + 1]
 
 define _eigen_tokenize_at(source, line, check_layout) as:
     tokens is []
@@ -343,27 +405,9 @@ define _eigen_tokenize_at(source, line, check_layout) as:
                         elif fc == "\\":
                             pos is pos + 1
                             if pos < src_len:
-                                esc is _eigen_char_at of [source, pos]
-                                if esc == "n":
-                                    buf is buf + "\n"
-                                elif esc == "t":
-                                    buf is buf + "\t"
-                                elif esc == "r":
-                                    buf is buf + "\r"
-                                elif esc == "\\":
-                                    buf is buf + "\\"
-                                elif esc == "\"":
-                                    buf is buf + "\""
-                                elif esc == "{":
-                                    buf is buf + "{"
-                                elif esc == "}":
-                                    buf is buf + "}"
-                                else:
-                                    local shown is "\\" + esc
-                                    if (ord of esc) < 32 or (ord of esc) > 126:
-                                        shown is "\\x" + (_eigen_hex_byte of (ord of esc))
-                                    _eigen_throw of (f"parse error line {line}: unknown escape '" + shown + "'")
-                                pos is pos + 1
+                                local decoded is _eigen_escape of [source, pos, line, true]
+                                buf is buf + decoded[0]
+                                pos is decoded[1]
                         elif fc == "{":
                             # Emit accumulated literal
                             if ((_eigen_len of buf) > 0) or (has_segments == 0):
@@ -435,23 +479,9 @@ define _eigen_tokenize_at(source, line, check_layout) as:
                         reading_str is 0
                     elif ch == "\\":
                         pos is pos + 1
-                        esc is _eigen_char_at of [source, pos]
-                        if esc == "n":
-                            buf is buf + "\n"
-                        elif esc == "t":
-                            buf is buf + "\t"
-                        elif esc == "r":
-                            buf is buf + "\r"
-                        elif esc == "\\":
-                            buf is buf + "\\"
-                        elif esc == "\"":
-                            buf is buf + "\""
-                        else:
-                            local shown is "\\" + esc
-                            if (ord of esc) < 32 or (ord of esc) > 126:
-                                shown is "\\x" + (_eigen_hex_byte of (ord of esc))
-                            _eigen_throw of (f"parse error line {line}: unknown escape '" + shown + "'")
-                        pos is pos + 1
+                        local decoded is _eigen_escape of [source, pos, line, false]
+                        buf is buf + decoded[0]
+                        pos is decoded[1]
                     else:
                         buf is buf + ch
                         pos is pos + 1

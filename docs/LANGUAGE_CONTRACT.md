@@ -206,13 +206,13 @@ examples (executed by the suite).
   byte-offset operations — this is the documented consequence of the byte
   model, not a bug.
 - Strings are immutable; comparison (`==`, `<`) is bytewise.
-- String literals recognize the escapes `\n \t \r \\ \"`; f-strings also
-  recognize `\{` and `\}` for literal braces. Any other escape is a
-  compile-time error. There is no `\0`,
-  `\xNN`, or `\u{…}` escape, so a string cannot embed a NUL or an arbitrary
-  byte from source (only the raw bytes present in the source file flow
-  through). An embedded NUL, if one ever arrived from file/buffer input,
-  would truncate the string at that byte.
+- String literals and f-strings recognize `\n`, `\t`, `\r`, `\\` and `\"`.
+  `\xNN` inserts one byte from two hexadecimal digits. `\u{X...}` inserts
+  the UTF-8 encoding of a Unicode scalar value written in hexadecimal.
+  Malformed escapes, surrogates (U+D800 through U+DFFF) and values above
+  U+10FFFF are lex errors. Strings cannot hold a NUL byte, so `\0`, `\x00`
+  and `\u{0}` are lex errors too. F-strings also recognize `\{` and `\}`
+  for literal braces. Unknown escapes are lex errors.
 
 Unicode-correct length, indexing, and iteration are intentionally **out of
 core scope**: they are an O(n) walk or a per-string index cache, a poor trade

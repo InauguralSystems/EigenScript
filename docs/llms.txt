@@ -426,7 +426,13 @@ print of [1.0 // 0.1, 1 // 0.1, 1e-300 // -1e300, y, num_type of y]
 - Precedence: comparisons bind tighter than word-form `not`; `not` binds
   tighter than `and`, which binds tighter than `or`. Thus `not 1 < 2` means
   `not (1 < 2)`. Arithmetic unary `-` and bitwise unary `~` bind more tightly.
-- f-strings interpolate: `f"step {i}: {report of x}"`. Escapes: `\n \t \r \\ \" \{ \}`. Each `{…}` converts with the builtin `str`, even if you rebind `str`.
+- Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. `\xNN`
+  writes one nonzero byte from two hex digits. `\u{X...}` encodes a
+  Unicode scalar value as UTF-8 (`\u{20AC}` gives `€`). The lexer rejects
+  NUL, surrogates and values above U+10FFFF.
+- F-strings interpolate expressions as in `f"step {i}: {report of x}"`.
+  Each `{…}` converts with the builtin `str`, even if you rebind `str`.
+  Use `\{` and `\}` for literal braces.
 
 
 Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty

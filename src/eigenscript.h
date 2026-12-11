@@ -1818,6 +1818,7 @@ typedef struct {
 
 void   strbuf_init(strbuf *b);
 void   strbuf_reserve(strbuf *b, size_t need);
+void   strbuf_append_scalar(strbuf *b, unsigned int cp);
 void   strbuf_append_char(strbuf *b, char c);
 void   strbuf_append(strbuf *b, const char *s);
 void   strbuf_append_n(strbuf *b, const char *s, size_t n);
@@ -2229,6 +2230,7 @@ extern int g_compile_module_slots;
 /* ---- Parser / Evaluator ---- */
 
 TokenList tokenize(const char *source);
+const char *fstr_skip_escape(const char *p);
 const char *fstr_interp_end(const char *p, int nesting, int *too_deep);
 /* Measure leading spaces/tabs using the language's four-column tab stops.
  * byte_count, when non-NULL, receives the number of source bytes consumed. */

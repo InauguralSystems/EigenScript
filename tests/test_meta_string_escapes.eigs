@@ -17,7 +17,7 @@ define rejects_unknown_escape(source) as:
     return 0
 
 check of ["meta plain string rejects unknown escape", rejects_unknown_escape of "print of \"x\\qy\"", true]
-check of ["meta f-string rejects unknown escape", rejects_unknown_escape of "print of f\"a\\0b\"", true]
+check of ["meta f-string rejects unknown escape", rejects_unknown_escape of "print of f\"a\\qb\"", true]
 
 define unknown_escape_message(source) as:
     try:
@@ -28,6 +28,22 @@ define unknown_escape_message(source) as:
 
 check of ["meta renders a raw newline escape visibly",
     contains of [unknown_escape_message of "print of \"a\\\nb\"", "unknown escape '\\x0a'"], true]
+
+for prefix in ["", "f"]:
+    local quote is prefix + "\""
+    local sample is quote + "\\x41\\xff\\u{20AC}\\u{0000010ffff}\""
+    check of ["meta decodes byte and Unicode escapes", eigen.eigen_run of sample,
+        str_from_bytes of ([65, 255, 226, 130, 172, 244, 143, 191, 191])]
+    for bad in ["\\x4", "\\xfg", "\\u{d800}", "\\u{110000}", "\\u{}", "\\u{12", "\\u12"]:
+        check of ["meta rejects " + bad, contains of [unknown_escape_message of (quote + bad + "\""), "parse error line 1"], true]
+    for nul in ["\\0", "\\x00", "\\u{000}"]:
+        check of ["meta rejects " + nul, contains of [unknown_escape_message of (quote + nul + "\""), "cannot hold a NUL byte"], true]
+
+local nested is "f\"{f\"\\u{7b}{2}\\u{7d}\"}\""
+check of ["nested f-string scalar braces", eigen.eigen_run of nested, "{2}"]
+local malformed is "f\"{f\"\\u{12\"}\""
+check of ["nested f-string diagnoses incomplete escape",
+    contains of [unknown_escape_message of malformed, "expected hex digits"], true]
 
 if failed == 0:
     print of "All tests passed"

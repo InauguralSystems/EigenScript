@@ -11,6 +11,25 @@
 
 #define STRBUF_INIT_CAP 64
 
+/* Append a nonzero Unicode scalar as UTF-8. Callers validate the scalar. */
+void strbuf_append_scalar(strbuf *buf, unsigned int cp) {
+    if (cp < 0x80) {
+        strbuf_append_char(buf, (char)cp);
+    } else if (cp < 0x800) {
+        strbuf_append_char(buf, (char)(0xC0 | (cp >> 6)));
+        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        strbuf_append_char(buf, (char)(0xE0 | (cp >> 12)));
+        strbuf_append_char(buf, (char)(0x80 | ((cp >> 6) & 0x3F)));
+        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
+    } else {
+        strbuf_append_char(buf, (char)(0xF0 | (cp >> 18)));
+        strbuf_append_char(buf, (char)(0x80 | ((cp >> 12) & 0x3F)));
+        strbuf_append_char(buf, (char)(0x80 | ((cp >> 6) & 0x3F)));
+        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
+    }
+}
+
 /* Decode one UTF-8 character at `s` (`avail` bytes left). Returns its length
  * (1..4) when the bytes form a WELL-FORMED character; 0 when they cannot start
  * one (a stray continuation byte, an overlong form, a surrogate, > U+10FFFF, a
