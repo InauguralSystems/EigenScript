@@ -1132,7 +1132,10 @@ Value* builtin_http_session_id(Value *arg) {
 }
 
 
-/* Strip line breaks from the http_cors response header value. */
+/* http_cors strips CR and LF from its origin before using it as a response
+ * header value. A line break there would let a script add another header.
+ * Outbound client headers follow fetch_headers_valid instead: the caller
+ * gets an error if the original name or value cannot be sent verbatim. */
 static void http_strip_crlf(char *s) {
     if (!s) return;
     char *w = s;
