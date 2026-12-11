@@ -39,6 +39,12 @@ for prefix in ["", "f"]:
     for nul in ["\\0", "\\x00", "\\u{000}"]:
         check of ["meta rejects " + nul, contains of [unknown_escape_message of (quote + nul + "\""), "cannot hold a NUL byte"], true]
 
+local nested is "f\"{f\"\\u{7b}{2}\\u{7d}\"}\""
+check of ["nested f-string scalar braces", eigen.eigen_run of nested, "{2}"]
+local malformed is "f\"{f\"\\u{12\"}\""
+check of ["nested f-string diagnoses incomplete escape",
+    contains of [unknown_escape_message of malformed, "expected hex digits"], true]
+
 if failed == 0:
     print of "All tests passed"
 else:

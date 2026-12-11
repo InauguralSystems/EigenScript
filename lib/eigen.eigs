@@ -160,6 +160,15 @@ define _fstr_skip_fstring(source, pos) as:
         c is _eigen_char_at of [source, pos]
         if c == "\\":
             pos is pos + 2
+            # Braces of a scalar escape belong to the literal. Scanning to
+            # the next quote still works if the closing brace is missing;
+            # the tokenizer then diagnoses that escape on its own line.
+            if (_eigen_char_at of [source, pos - 1]) == "u" and (_eigen_char_at of [source, pos]) == "{":
+                pos += 1
+                loop while pos < n and (_eigen_contains of ["0123456789abcdefABCDEF", _eigen_char_at of [source, pos]]):
+                    pos += 1
+                if (_eigen_char_at of [source, pos]) == "}":
+                    pos += 1
         elif c == "{":
             pos is _fstr_interp_end of [source, pos + 1]
             if pos < n:
@@ -273,10 +282,9 @@ define _eigen_escape(source, pos, line, fstring) as:
         local digit is _default_index_of of ["0123456789abcdef", _default_str_lower of c]
         if digit < 0:
             break
-        value is value * 16 + digit
+        if value <= 0x10ffff:
+            value is value * 16 + digit
         endpos += 1
-        if value > 0x10ffff:
-            _eigen_throw of (f"parse error line {line}: " + "expected a Unicode scalar value in '\\u{...}'")
         if esc == "x" and endpos - first == 2:
             break
     if (esc == "x" and endpos - first != 2) or (esc == "u" and (first == endpos or (_eigen_char_at of [source, endpos]) != "}")):
@@ -285,7 +293,7 @@ define _eigen_escape(source, pos, line, fstring) as:
         _eigen_throw of f"parse error line {line}: a string cannot hold a NUL byte yet"
     if esc == "x":
         return [_eigen_chr of value, endpos]
-    if value >= 0xd800 and value <= 0xdfff:
+    if value > 0x10ffff or (value >= 0xd800 and value <= 0xdfff):
         _eigen_throw of (f"parse error line {line}: " + "expected a Unicode scalar value in '\\u{...}'")
     return [_eigen_encode_scalar of value, endpos + 1]
 
