@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #2601: no comment in src/*.c or src/*.h may describe an argument guard as
 # raising only under EIGS_STRICT. Since #2502 (fixed by #2510) ARG_GUARD,
-# ARG_GUARD_TAPED, ARG_GUARD_PRETAKE, STRICT_REQUIRE and STRICT_LIST_MAX raise
+# STRICT_REQUIRE and STRICT_LIST_MAX raise
 # type_mismatch in every EIGS_STRICT state, and EIGS_STRICT is only the opt-in
 # IEEE arithmetic trap. Comments written before that still said "raise under
 # strict, unchanged otherwise", and nothing failed when the behaviour moved.
@@ -90,14 +90,28 @@ if [ "${1:-}" = "--selftest" ]; then
         'stale_sentences=0$' "$out" "$rc"
     # 4. In a checkout, a git that refuses leaves the tracked population
     #    unknown: exit 2, never a scan of every file in src/ (#2691 review).
-    out=$(GIT_DIR=/nonexistent-guard-comment-selftest bash "$0" 2>&1); rc=$?
+    out=$(LC_ALL=C GIT_DIR=/nonexistent-guard-comment-selftest bash "$0" 2>&1); rc=$?
     st_case "a git that refuses the checkout fails the scan" 2 \
-        '^guard-comment: ERROR: git ls-files failed in ' "$out" "$rc"
+        '^guard-comment: ERROR: git ls-files failed in .*fatal: .*nonexistent-guard-comment-selftest' "$out" "$rc"
     if grep -q '^guard-comment: population=every' <<< "$out"; then
         st_fail=$((st_fail + 1)); echo "  FAIL: the refused scan widened its population to every file"
     fi
+    # 5. A runner's global safe.directory entry must not mask removal of the
+    #    command's checkout-specific exception.
+    out=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=0 \
+        GIT_TEST_ASSUME_DIFFERENT_OWNER=1 bash "$0" 2>&1); rc=$?
+    st_case "a different checkout owner still gives a tracked scan" 0 \
+        '^guard-comment: population=git-tracked ' "$out" "$rc"
+    # 6. With tracing enabled, the checker must produce the same report.
+    GIT_TRACE=0 bash "$0" > "$st_dir/plain" && \
+        GIT_TRACE=2 bash "$0" > "$st_dir/traced" 2>"$st_dir/trace" && \
+        diff -u "$st_dir/plain" "$st_dir/traced"
+    rc=$?
+    if [ -f "$st_dir/traced" ]; then out=$(cat "$st_dir/traced"); else out=$(cat "$st_dir/plain"); fi
+    st_case "Git trace preserves the tracked population and verdict" 0 \
+        '^guard-comment: OK$' "$out" "$rc"
     echo "guard-comment selftest: $st_run case(s) run, $st_pass passed, $st_fail failed"
-    [ "$st_run" -eq 4 ] && [ "$st_fail" -eq 0 ] && [ "$st_pass" -eq 4 ] || exit 1
+    [ "$st_run" -eq 6 ] && [ "$st_fail" -eq 0 ] && [ "$st_pass" -eq 6 ] || exit 1
     exit 0
 fi
 SRC_DIR="${1:-$ROOT/src}"
@@ -128,8 +142,11 @@ die() { echo "guard-comment: ERROR: $*"; exit 2; }
 [ -d "$SRC_DIR" ] || die "no source directory $SRC_DIR"
 files=()
 if [ $# -eq 0 ] && [ -e "$ROOT/.git" ]; then
-    tracked=$(git -c safe.directory="$ROOT" -C "$ROOT" ls-files -- 'src/*.c' 'src/*.h' 2>&1) \
-        || die "git ls-files failed in $ROOT, so the tracked population is unknown: $tracked"
+    git_err=$(mktemp "${TMPDIR:-/tmp}/guard_comment_git.XXXXXX") || die "could not create Git diagnostic file"
+    trap 'rm -f "$git_err"' EXIT
+    tracked=$(git -c safe.directory="$ROOT" -C "$ROOT" ls-files -- 'src/*.c' 'src/*.h' 2>"$git_err") \
+        || die "git ls-files failed in $ROOT, so the tracked population is unknown: $(<"$git_err")"
+    cat "$git_err" >&2
     tracked_top=""
     while IFS= read -r p; do
         case "$p" in
@@ -228,7 +245,7 @@ function emit(   t, p, off, rest, abs, s, n, k, key) {
     }
 }
 function guards(code,   n) {
-    while (match(code, "(ARG_GUARD|ARG_GUARD_TAPED|ARG_GUARD_PRETAKE|STRICT_REQUIRE|STRICT_LIST_MAX)[(]")) {
+    while (match(code, "(ARG_GUARD|STRICT_REQUIRE|STRICT_LIST_MAX)[(]")) {
         sites++
         code = substr(code, RSTART + RLENGTH)
     }

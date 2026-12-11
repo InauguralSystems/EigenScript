@@ -184,7 +184,7 @@ static const char *builtin_docs[][2] = {
     {"i8_wrapping_sub", "i8_wrapping_sub of [a, b] — i8 wrapping sub; N5 operands, int result"},
     {"index_of", "index_of of [haystack, needle] → first index, or -1. Non-string operands"},
     {"inflate", "inflate — builtin; see docs/BUILTINS.md"},
-    {"is_dir", "is_dir of path — true if path names a directory, false for a plain file, a"},
+    {"is_dir", "is_dir of path — true if the path names a directory, false otherwise."},
     {"is_file", "is_file — builtin; see docs/BUILTINS.md"},
     {"join", "join of [list, separator] — concatenate list elements into a string."},
     {"json_build", "json_build of [key1, val1, key2, val2, ...] — properly escaped JSON object"},

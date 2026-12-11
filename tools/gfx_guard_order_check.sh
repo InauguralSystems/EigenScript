@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # #1007: every ARG_GUARD in ext_gfx.c must precede that function's SDL load.
 #
-# WHY THIS IS A GATE AND NOT A CONVENTION. The non-strict stand-in for these
-# guards is 0 — which is ALSO what every one of them answers when libSDL2 is
-# absent. So on a machine WITH SDL a mis-ordered guard is indistinguishable
-# from a correct one: it is reached, and it raises. On a machine WITHOUT SDL
-# the function returns at `load_sdl2()` and the guard never runs.
+# Argument guards raise type_mismatch in every EIGS_STRICT state. When SDL
+# loads successfully, a misplaced guard can still raise the expected error.
+# If the load fails first, the builtin can return before checking its
+# arguments. Checking source order catches that defect on either host.
 #
 # Bought in CI (2026-08-20, PR #1018). Three guards were deliberately hoisted
 # above the load and the fourth, `audio_stream_open`, was not. Every local

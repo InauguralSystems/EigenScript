@@ -8,8 +8,8 @@
 # Halves, in order:
 #   raises-under-strict     EIGS_STRICT=1, nonzero, and the row's expect
 #                           substring (default "<name>: expected")
-#   guarded-name cross-check  names derived from ARG_GUARD / ARG_GUARD_TAPED /
-#                           ARG_GUARD_PRETAKE / STRICT_REQUIRE / STRICT_DOMAIN /
+#   guarded-name cross-check  names derived from ARG_GUARD / STRICT_REQUIRE /
+#                           STRICT_DOMAIN /
 #                           eigs_math_result_named; a guarded name with no probe fails
 #   pins                    documented answers must not raise under strict
 #   guard-default          every guard probe run with EIGS_STRICT unset must
@@ -1107,7 +1107,7 @@ clip() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-"${2:-80}"; }
 
 extract_guard_names() {
     awk '
-    /(ARG_GUARD(_TAPED|_PRETAKE)?|STRICT_REQUIRE|STRICT_DOMAIN|eigs_math_result_named|numerical_loss)\(/ || /tensor_to_flat\(.*"/ { acc = ""; collecting = 1 }
+    /(ARG_GUARD|STRICT_REQUIRE|STRICT_DOMAIN|eigs_math_result_named|numerical_loss)\(/ || /tensor_to_flat\(.*"/ { acc = ""; collecting = 1 }
     collecting { acc = acc $0; if (acc ~ /\);[ \t]*$/ || $0 ~ /\);/) {
         collecting = 0
         n = split(acc, parts, "\"")
@@ -1813,7 +1813,7 @@ gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_line
 gfx_open gfx_point gfx_read gfx_rect gfx_rrect
 gfx_text gfx_text_height gfx_text_width gfx_title ppu_render_frame"
 POP="$(tr '\n' ' ' < src/ext_gfx.c \
-  | grep -oE '(ARG_GUARD|ARG_GUARD_TAPED|ARG_GUARD_PRETAKE|STRICT_REQUIRE)\([^;]*;' \
+  | grep -oE '(ARG_GUARD|STRICT_REQUIRE)\([^;]*;' \
   | grep -oE '"(gfx|audio|ppu)_[a-z_]+", *"[^"]*"' \
   | sed 's/", *"/|/; s/^"//; s/"$//')"
 NAMES="$(printf '%s\n' "$POP" | cut -d'|' -f1 | sort -u)"

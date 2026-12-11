@@ -6,7 +6,7 @@
 # builtin that starts recording without a row would therefore fail only at
 # replay, on a user's tape. This gate fails first, at build review:
 #   taped    = every name src/*.c records or takes: TRACE_NONDET_TAKE/RET/
-#              RECORD("x"), ARG_GUARD_TAPED/PRETAKE(..., "x", ...),
+#              RECORD("x"),
 #              trace_replay_take("x"), trace_nondet_value("x"),
 #              file_io_error("x", ...) (all filesystem errors are taped), and
 #              trace_source_record/replay("x") (which also emits `x_chunk`)
@@ -79,7 +79,6 @@ trap 'rm -f "$TMP" "$TMP.d" "$TMP.doc"' EXIT
 for f in "$SRC_DIR"/*.c; do
     case "$(basename "$f")" in embed_*.c|jit_smoke.c) continue ;; esac
     awk '
-    # A macro invocation may span lines; join it up to its closing ");".
     function emit(s,    m) {
         while (match(s, /(TRACE_NONDET_(TAKE|RET|RECORD)|trace_replay_take|trace_nondet_value)[(]"[a-z_0-9]+"/)) {
             m = substr(s, RSTART, RLENGTH); sub(/^[^"]*"/, "", m); sub(/"$/, "", m)
@@ -96,13 +95,6 @@ for f in "$SRC_DIR"/*.c; do
             print m; print m "_chunk"
             s = substr(s, RSTART + RLENGTH)
         }
-    }
-    /ARG_GUARD_(TAPED|PRETAKE)[(]/ && !/#define/ { acc = $0; inm = 1 }
-    inm && acc != $0 { acc = acc " " $0 }
-    inm && /[)];/ {
-        # the first string literal in the invocation is `who`
-        if (match(acc, /"[a-z_0-9]+"/)) print substr(acc, RSTART + 1, RLENGTH - 2)
-        inm = 0
     }
     { emit($0) }
     ' "$f"

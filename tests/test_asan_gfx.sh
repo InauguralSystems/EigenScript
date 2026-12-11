@@ -294,9 +294,8 @@ if [ "$N_FILES" -lt 5 ]; then
 fi
 
 # ---------------------------------------------------------------- the corpus
-# Each program runs in BOTH modes. The strict pass is not decoration: it is
-# the only one that walks the RAISE path of every #1007 guard, and a guard
-# that raises after allocating its answer leaks exactly there.
+# Run each program with EIGS_STRICT=0 and 1. In either mode, an invalid
+# argument raises type_mismatch and the rejection path must be leak-clean.
 for f in "$CORPUS"/*.eigs; do
     [ -f "$f" ] || continue
     base="$(basename "$f")"
@@ -304,7 +303,6 @@ for f in "$CORPUS"/*.eigs; do
         if [ "$mode" = strict ]; then
             if EIGS_STRICT=1 leak_reported "$BIN" "$f"; then LEAK=1; else LEAK=0; fi
         else
-            # #1361 EIGS_STRICT=0: the plain pass walks the non-strict stand-in path.
             if EIGS_STRICT=0 leak_reported "$BIN" "$f"; then LEAK=1; else LEAK=0; fi
         fi
         # Startup failures and signals cannot masquerade as clean corpus rows.
