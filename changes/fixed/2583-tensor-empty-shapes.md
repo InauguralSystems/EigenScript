@@ -1,0 +1,1 @@
+- `tensor_save` and `tensor_load` round-trip tensors with a zero dimension. Saving a ragged list raises `value` before opening the destination file.

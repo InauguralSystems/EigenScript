@@ -220,18 +220,24 @@ static Value* make_buffer_like(Value *a) {   /* same count + shape as a */
  * ==================================================================== */
 
 /* --- Tensor helper: detect dimensions --- */
-static int tensor_dims(Value *v, int *rows, int *cols) {
+typedef enum { TENSOR_STORAGE, TENSOR_ARITHMETIC } TensorReadMode;
+static int tensor_dims(Value *v, int *rows, int *cols, TensorReadMode mode) {
     /* #1093: a VAL_BUFFER is a flat numeric tensor — shaped (rows>0) reads as
      * a rows x cols 2-D tensor, unshaped as a 1-D row vector. Same reading
      * buf_dims uses, so the buffer fast paths and this generic path agree. */
     if (v && v->type == VAL_BUFFER) {
-        if (v->data.buffer.count == 0) return 0;
-        if (v->data.buffer.rows > 0) {
+        if (v->data.buffer.count == 0 && mode == TENSOR_ARITHMETIC) return 0;
+        if (v->data.buffer.rows > 0 ||
+            (v->data.buffer.count == 0 && v->data.buffer.cols > 0)) {
             *rows = v->data.buffer.rows; *cols = v->data.buffer.cols; return 2;
         }
         *rows = 1; *cols = v->data.buffer.count; return 1;
     }
-    if (!v || v->type != VAL_LIST || v->data.list.count == 0) return 0;
+    if (!v || v->type != VAL_LIST) return 0;
+    if (v->data.list.count == 0) {
+        if (mode == TENSOR_ARITHMETIC) return 0;
+        *rows = 1; *cols = 0; return 1;
+    }
     if ((list_elem_type(v, 0) == VAL_FLOAT || list_elem_type(v, 0) == VAL_INT)) {
         /* 1D tensor */
         *rows = 1;
@@ -253,11 +259,10 @@ static int tensor_dims(Value *v, int *rows, int *cols) {
  * matmul (two operands), matmul_at (two), matmul_bt (two), softmax,
  * log_softmax, relu, leaky_relu, and tensor_save. The caller selects the
  * numeric reader: arithmetic accepts IEEE values; storage stays finite-only. */
-typedef enum { TENSOR_STORAGE, TENSOR_ARITHMETIC } TensorReadMode;
 static double* tensor_to_flat(Value *v, int *rows, int *cols,
                               const char *who,
                               TensorReadMode mode) {
-    int ndim = tensor_dims(v, rows, cols);
+    int ndim = tensor_dims(v, rows, cols, mode);
     /* Validate every consumed cell before allocating or writing (#2502). */
 #define FLAT_BAD(t) ((t) != VAL_FLOAT && (t) != VAL_INT)
     if (v && v->type == VAL_LIST) {
@@ -286,7 +291,7 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
             rt_error(EK_TYPE, 0, "%s: expected a tensor containing only numbers", who);
             return NULL;
         }
-        if (ndim == 2 && mode == TENSOR_ARITHMETIC) {
+        if (ndim == 2) {
             /* Report invalid cells first, even when their row is ragged. */
             for (int r = 1; r < *rows; r++) {
                 int width = list_get_ref(v, r)->data.list.count;
@@ -335,19 +340,28 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
 /* --- Tensor helper: flat double* to 2D nested list --- */
 static Value* flat_to_tensor_2d(double *data, int rows, int cols) {
     Value *outer = make_list(rows);
+    if (g_has_error) goto fail_outer;
     for (int r = 0; r < rows; r++) {
         Value *row = make_list(cols);
+        if (g_has_error) {
+            val_decref(row);
+            goto fail_outer;
+        }
         for (int c = 0; c < cols; c++) {
             Value *item = make_float(data[r * cols + c]);
             if (g_has_error) {
-                val_decref(item); val_decref(row); val_decref(outer);
-                return make_null();
+                val_decref(item); val_decref(row);
+                goto fail_outer;
             }
             list_append_owned(row, item);
         }
         list_append_owned(outer, row);
     }
     return outer;
+
+fail_outer:
+    val_decref(outer);
+    return make_null();
 }
 
 /* --- Tensor helper: flat double* to 1D list --- */
@@ -2895,12 +2909,15 @@ Value* builtin_tensor_save(Value *arg) {
     }
 
     int rows, cols;
-    int ndim = tensor_dims(tensor, &rows, &cols);
-    /* tensor_dims answers 0 for an empty list or one whose first element is
-     * neither a number nor a list — i.e. the argument is a list but not a 1D
-     * or 2D tensor, which is a shape/type mistake in the tensor argument and
-     * not an I/O failure (no file has been opened yet at this point). */
-    ARG_GUARD(ndim == 0, "tensor_save", "a non-empty 1D or 2D tensor", make_bool(0));
+    int ndim = tensor_dims(tensor, &rows, &cols, TENSOR_STORAGE);
+    ARG_GUARD(ndim == 0, "tensor_save", "a 1D or 2D tensor", make_bool(0));
+    /* The loader materializes one list per row even when there are no cells. */
+    if (cols == 0 && rows > EIGS_TENSOR_MAX_ELEMENTS) {
+        rt_error(EK_LIMIT, 0,
+                 "tensor_save: '%s' has rows=%d, over the %d-element cap",
+                 path_val->data.str, rows, EIGS_TENSOR_MAX_ELEMENTS);
+        return make_bool(0);
+    }
     if ((int64_t)rows * (int64_t)cols > EIGS_TENSOR_MAX_ELEMENTS) {
         rt_error(EK_LIMIT, 0,
                  "tensor_save: '%s' has %lld elements, over the %d-element cap",
@@ -2913,13 +2930,8 @@ Value* builtin_tensor_save(Value *arg) {
      * leave a partial file behind, and a direct C helper raise does not
      * unwind this builtin by itself. */
     double *flat = tensor_to_flat(tensor, &rows, &cols, "tensor_save", TENSOR_STORAGE);
-    /* A 2-D tensor may legitimately have zero columns. tensor_to_flat has
-     * still performed strict element validation above, but has no allocation
-     * to return for that shape. Preserve the historical save format: write
-     * its header and the empty data/observer sections. A NULL for any other
-     * shape remains a conversion failure. */
-    if (!flat && cols != 0) return make_bool(0);
-    if (!flat && g_has_error) return make_bool(0);
+    /* Empty rectangular tensors have a header and no payload. */
+    if (!flat && (g_has_error || (rows != 0 && cols != 0))) return make_bool(0);
 
     FILE *f = xfopen_write(path_val->data.str, "wb");
     if (!f) {
@@ -3061,11 +3073,6 @@ Value* builtin_tensor_load(Value *arg) {
     if (ndim_raw != 1 && ndim_raw != 2) {
         fclose(f); return file_recorded_error(EK_VALUE, "tensor_load", arg->data.str, "ndim is not 1 or 2");
     }
-    if (rows_raw == 0 || cols_raw == 0) {
-        fclose(f); return file_recorded_error(EK_VALUE, "tensor_load", arg->data.str,
-                                               rows_raw == 0 ? "zero rows" : "zero columns");
-    }
-
     /* R2 (#2534): both writers encode a 1-D tensor with rows=1. */
     if (ndim_raw == 1 && rows_raw != 1) {
         char detail[96];
@@ -3075,7 +3082,7 @@ Value* builtin_tensor_load(Value *arg) {
     }
 
     uint64_t total64 = (uint64_t)rows_raw * (uint64_t)cols_raw;
-    if (total64 > EIGS_TENSOR_MAX_ELEMENTS) {
+    if (total64 > EIGS_TENSOR_MAX_ELEMENTS || rows_raw > EIGS_TENSOR_MAX_ELEMENTS) {
         fclose(f);
         tensor_load_record_verdict(rows_raw, cols_raw);
         tensor_load_limit_raise(arg->data.str, rows_raw, cols_raw);
@@ -3084,20 +3091,21 @@ Value* builtin_tensor_load(Value *arg) {
 
     int ndim = (int)ndim_raw;
     int rows = (int)rows_raw;
-    int cols = (int)cols_raw;
+    /* A zero-row header can have any unsigned width; no row consumes it. */
+    int cols = rows ? (int)cols_raw : 0;
     int total = (int)total64;
 
     /* Read numeric data */
     /* The header is untrusted.  Unlike xmalloc_array, malloc lets this
      * boundary turn address-space exhaustion into the documented error. */
-    double *data = malloc((size_t)total * sizeof(double));
-    if (!data) {
+    double *data = total ? malloc((size_t)total * sizeof(double)) : NULL;
+    if (total && !data) {
         char detail[96];
         snprintf(detail, sizeof detail, "payload allocation of %zu bytes failed",
                  (size_t)total * sizeof(double));
         fclose(f); return file_recorded_error(EK_LIMIT, "tensor_load", arg->data.str, detail);
     }
-    if ((int)fread(data, sizeof(double), total, f) != total) {
+    if (total && (int)fread(data, sizeof(double), total, f) != total) {
         free(data); fclose(f); return file_recorded_error(EK_IO, "tensor_load", arg->data.str, "short tensor payload");
     }
     /* #971: the file is untrusted bytes, so a NaN pattern is reachable
@@ -3111,14 +3119,19 @@ Value* builtin_tensor_load(Value *arg) {
         }
     }
 
-    /* R3 (#2529): read and validate the block; seeking past EOF is not a read. */
+    /* R3 (#2529): read the legacy observer bytes to detect truncation. The
+     * values are discarded, so scratch space need not grow with the tensor. */
     if (has_observer) {
-        double *obs_data = xmalloc_array(safe_size_mul((size_t)total, 5), sizeof(double));
-        if ((int)fread(obs_data, sizeof(double), total * 5, f) != total * 5) {
-            free(obs_data); free(data); fclose(f);
-            return file_recorded_error(EK_IO, "tensor_load", arg->data.str, "short observer block");
+        unsigned char scratch[1024];
+        size_t remaining = (size_t)total * 5 * sizeof(double);
+        while (remaining > 0) {
+            size_t chunk = remaining < sizeof(scratch) ? remaining : sizeof(scratch);
+            if (fread(scratch, 1, chunk, f) != chunk) {
+                free(data); fclose(f);
+                return file_recorded_error(EK_IO, "tensor_load", arg->data.str, "short observer block");
+            }
+            remaining -= chunk;
         }
-        free(obs_data);
     }
 
     fclose(f);
