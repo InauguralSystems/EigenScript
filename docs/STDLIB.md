@@ -791,6 +791,11 @@ overflowing. Colors come from the theme keys `plot_bg`, `plot_grid`,
 `wave_border` (#820). A theme dict predating those keys falls back to the
 built-in defaults instead of failing.
 
+**Scrolling a `code_view`.** Horizontal wheel input and the focused left
+and right arrow keys move `cv.scroll_x` in pixels. It starts at zero and
+stops when the widest line reaches the right edge. A horizontal thumb
+shows the visible fraction. Line numbers stay fixed while the text scrolls.
+
 **`code_view` takes styled spans** (#838): set `cv.spans` to a list of
 `{"start", "end", "bg", "fg"}` dicts — absolute half-open byte offsets
 into `cv.text` — and the range gets a background rect behind its glyphs
@@ -855,7 +860,11 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
 - **`label` measures itself.** Its `w`/`h` come from its text and scale,
   at construction and again on every `_layout` pass — so a caption whose
   text changes each frame (a BPM or time display) keeps a box matching
-  what is drawn. A label draws no chrome, so its box is exactly its text;
+  what is drawn. `render` runs this pass over the tree it draws, so a loop
+  drawing its root with `render` alone needs no separate `_layout` call.
+  When drawing a subtree separately, `render` keeps the box its container
+  assigned and lays out its children at their position in the parent tree.
+  A label draws no chrome, so its box is exactly its text;
   space between labels in an `hbox`/`toolbar` comes from the container's
   `gap`. Set **`auto_size`** to false to own the box yourself — a fixed-width
   slot for changing text, a padded caption, or a label used as a plain
@@ -866,6 +875,9 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   than the label's OWN box (an app-owned box, or one a dock stamped)
   wraps at spaces into the lines the box height holds, and the last line
   ends in `...` when non-whitespace text remains and the ellipsis fits.
+  Inside a dock body or its center, nested labels use the intersection
+  with their containers for fitting, so a register stays whole or ends
+  in an ellipsis. Horizontally scrollable content keeps its own width.
   A box too narrow for `...` where a line needs it draws none of the
   text, rather than the words around the part it cannot show.
   A box shorter than the line height can still show a whole line. The label
@@ -951,7 +963,7 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   `row_label_w` (60) and `row_label_scale` (1) size the row-label gutter.
   A label has `row_label_w - 2` pixels, leaving a gap before the first cell.
   A longer label ends in `...`. If even `...` cannot fit, the grid omits
-  the label. Increase `row_label_w` to show more text.
+  the label. Inside a dock, fitting also respects the visible gutter. Increase `row_label_w` to show more text.
   The gutter is **inside** the widget rect (#859): set `row_labels` and
   the grid's `w` grows by `row_label_w` the next time it is laid out or
   drawn, cell
@@ -960,10 +972,8 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   historical `cols * cell_w`. A click in the gutter is not a cell click.
   `grid_cell_origin of widget` returns the absolute `[x, y]` of cell
   (0, 0) — use it instead of assuming the cells start at the widget's
-  `_ax` (they do not once row labels are set). The widening runs through
-  the registry's `measure` hook, which `render` calls before pushing the
-  containment clip and `_layout` calls on its own pass, so a box derived
-  from content is never clipped to a rect it has outgrown.
+  `_ax` (they do not once row labels are set). Layout measures the gutter
+  before placing the grid and drawing its containment clip.
 - **`piano_keyboard` is a horizontal trigger strip**, not a piano-roll
   pitch sidebar: a click fires `on_note(w, note, 1)` and the release
   fires `on_note(w, note, 0)` — including when the pointer leaves the key
@@ -2294,13 +2304,16 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `meter(id, x, y, w, h)` | Creates an empty level/peak meter. |
 | `canvas(id, x, y, w, h, on_paint, on_mouse)` | Creates callback-driven custom paint and input surface. |
 | `waveform_view(id, x, y, w, h)` | Creates an unselected waveform view with identity sample transform. |
-| `code_view(id, x, y, w, h, text)` | Creates a scrolling code view with optional styled spans. |
+| `code_view(id, x, y, w, h, text)` | Creates a code view with pixel offsets `scroll_x` and `scroll_y` initially zero and optional styled spans. |
 | `_render_chart(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_bar_chart(widget, ax, ay)` | Internal renderer for bars, values and labels. It centres text on the bar and uses `_text_centred_room` to decide when the clip requires an ellipsis. |
 | `_render_gauge(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; the value and label wider than the widget end in an ellipsis, or are not drawn, centred (#1714). |
 | `_render_meter(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_canvas(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
 | `_render_waveform_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules. |
+| `_code_view_layout(widget)` | Measures the lines, text area and horizontal scroll limit using the current font and gutter. |
+| `_code_view_boundary(text, byte, forward)` | Rounds a byte offset within the text to the next or previous whole UTF-8 character boundary. |
+| `_code_view_fit(text, width, from_end)` | Returns the byte offset ending the longest prefix or starting the longest suffix whose measured advance fits. |
 | `_render_code_view(widget, ax, ay)` | Internal: Emits the widget's primitive geometry and colors, with visible data and containment rules; a line number whose ink runs past the inner edge (`_text_edge_room`) ends in an ellipsis, or is not drawn (#1714). |
 | `_mousemove_chart(hit, root, mx, my)` | Internal: Computes observable nearest sample/bar/item hover from actual pointer coordinates. |
 | `_mousedown_chart(hit, root, mx, my, ev)` | Internal: Applies the widget's pointer gesture and invokes its configured callback or claims drag. |
@@ -2313,7 +2326,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousedown_bar_chart(hit, root, mx, my, ev)` | Internal: Applies the widget's pointer gesture and invokes its configured callback or claims drag. |
 | `_clear_hover_chart(widget)` | Internal: Clears the widget's hover sentinel fields. |
 | `_clear_hover_bar_chart(widget)` | Internal: Clears the widget's hover sentinel fields. |
-| `_scroll_code_view(widget, dx, dy)` | Internal: Clamps vertical scroll to actual line count and measured row height. |
+| `_scroll_code_view(widget, dx, dy)` | Clamps both scroll axes using the measured width of the widest line, the text area, the line count and the row height. |
 | `timeline(id, x, y, w, h)` | Creates a lane timeline with identity view and hidden cursor. |
 | `timeline_lane(id, label)` | Creates an id/label lane record. |
 | `timeline_add_lane(tl, lane)` | Appends a lane and returns its index. |
@@ -2362,7 +2375,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width, the string `_text_clipped_display` returns: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, cut at a UTF-8 character boundary before `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
 | `_text_centre_width(text, w, scale)` | Internal: the width text centred in `w` is placed by: the advance of the string `_text_clipped_display` returns, less its trailing characters that draw no ink (0 when it draws nothing). Under the bitmap font, which draws every other whitespace byte as `?`, that is trailing spaces; under any other font, the trailing run of `_blank_space` members. A tab draws ink under the bitmap font and every TTF font measured, and is counted (#2698 review). |
 | `_blank_space` | Internal: the Unicode space separators (category Zs, less U+1680) that draw no ink under a TTF font, measured with `gfx_read`; `_text_centre_width` leaves a trailing run of them out under any font but the bitmap one (#2698 review). |
-| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for text placed by character position (editable fields and `code_view` lines): fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to the longest prefix of whole UTF-8 characters that fits, with no ellipsis, and nothing is drawn when the first character is too wide (#1714). |
+| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for editable text placed by character position: fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to the longest prefix of whole UTF-8 characters that fits, with no ellipsis, and nothing is drawn when the first character is too wide (#1714). |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
 | `_text_next_offset(text, start)` | Internal: return the byte offset just after the UTF-8 character starting at `start`. An invalid byte advances by one, and the end of the string stays at the end. |
@@ -2384,7 +2397,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_hit_test(widget, ox, oy, mx, my)` | Internal: resolve the visible widget under a point through the widget registry. |
 | `_is_container(t)` | Internal: read the authoritative registered container flag, including custom widget types. |
 | `_is_focusable(widget)` | Internal: require a registered focusable type and an enabled, visible widget. |
-| `_layout(widget, ox, oy)` | Internal: stamp absolute positions, measure supported widgets and recursively lay out children. |
+| `_measure_widget(widget)` | Internal: measure the intrinsic size of an auto-sized label or grid. |
+| `_layout(widget, ox, oy, placed, keep_size)` | Internal: stamp absolute positions and recursively lay out children. Containers pass `placed` to record the child’s origin and `keep_size` when its box is already assigned. |
 | `_layout_box(widget, horizontal)` | Internal: arrange horizontal or vertical children using padding, gaps, alignment and flex. |
 | `_layout_toolbar(widget)` | Internal: place toolbar children left to right and center them vertically. |
 | `_match_hotkey(ev)` | Internal: invoke the first registered callback matching the event key and exact modifiers. |
@@ -2419,7 +2433,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `push_modal(dlg, parent_w, parent_h)` | Center and show a dialog, append it to the modal stack and scope focus to its children. |
 | `register_hotkey(combo, callback)` | Append a key combination and callback to the ordered hotkey registry. |
 | `release_drag()` | Clear the current pointer-capture owner. |
-| `render(widget, ox, oy)` | Measure and draw a visible widget at its composed origin, preserving clipping and focus feedback. |
+| `_draw_widget(widget, ox, oy)` | Internal: draw a widget and its laid-out descendants at the supplied paint origin. |
+| `render(widget, ox, oy)` | Lay out the visible widget and its descendants, then draw at the supplied origin, preserving clipping and focus feedback. |
 | `request_quit()` | Latch the quit request that ends the current application loop after its frame. |
 | `set_theme(t)` | Select the theme palette used by subsequent toolkit rendering and construction. |
 | `show_dialog(dlg, parent_w, parent_h)` | Show and center a dialog through the same modal-stack operation as push_modal. |
@@ -2437,6 +2452,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `tween(widget, field, target, duration, easing)` | Replace a numeric widget field's prior animation and return its new timed interpolation record. Boolean checkbox/toggle values raise before queue changes; assign them directly. |
 | `ui_clip_pop()` | Remove the top clip and restore its parent rectangle or clear the backend clip. |
 | `ui_clip_push(x, y, w, h)` | Intersect a new rectangle with its parent and push the resulting backend clip. |
+| `_ui_clip_push(x, y, w, h, fit_text)` | Internal. A dock enables label fitting inside the new clip. Nested clips inherit the setting, and a horizontal scroll viewport clears it. |
+| `_dock_text_clip()` | Internal. Returns the current clip frame when dock text fitting is active, or null elsewhere. |
 | `unregister_hotkey(combo)` | Remove registrations whose key combination exactly matches the supplied string. |
 
 <!-- ui-surface-contracts:end -->

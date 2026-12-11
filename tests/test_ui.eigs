@@ -78,6 +78,13 @@ define gfx_ticks(args) as:
 # installed on the machine running the suite.
 define gfx_text_width(text, scale) as:
     _bool_metrics.calls += 1
+    if _proportional_metrics == 4:
+        # A six-pixel font with -2px of kerning between A and V.
+        local width is 6 * (len of text)
+        for i in range of (len of text):
+            if (substr of [text, i, 2]) == "AV":
+                width -= 2
+        return width * scale
     if _proportional_metrics == 3:
         # UTF-8-aware, as a TTF font measures: each whole character is
         # 6px; a byte that does not start a complete sequence is sized as
@@ -879,6 +886,8 @@ assert_true of [(_hit_test of [lroot, 0, 0, 400, 300]) != null, "the stamped cat
 catcher.text is "now it has text"
 _layout of [lroot, 0, 0]
 assert_eq of [catcher.w, 800, "auto_size 0 survives a text change"]
+render of [catcher, 0, 0]
+assert_eq of [[catcher.w, catcher.h], [800, 600], "#2669 render preserves an app-sized label"]
 
 # Default stays auto: a plain label still tracks its text.
 assert_eq of [lb.auto_size, true, "labels auto-size by default"]
@@ -2683,6 +2692,66 @@ assert_true of [(len of rabt1683) > 0 and (_widest_1683 of rabt1683) <= rab1683[
 assert_eq of [[auto1683.w, auto1683.h], [rab1683[2], rab1683[3]], "#1683 a default auto-sized label hosted in a panel takes the body height as well as its width"]
 assert_eq of [_strings_1683 of rabt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 so it wraps inside the body rather than ending one measured line in an ellipsis"]
 assert_eq of [(label of ["m1683", 0, 0, "AF=01B0  "]).w, 108, "#1683 a label's own width is its exact text width, trailing spaces included"]
+# #2673: the dock owns the visible width even when a box between the
+# panel and its text is wider than the panel. Use an offset dock and
+# inner padding so a screen coordinate or the full panel width is wrong.
+define _check_dock_nested_text_2673() as:
+    local host is dock of ["nested", 19, 23, 880, 510]
+    local outer is vbox of ["outer", 0, 0, 400, 100]
+    dock_add of [host, "west", dock_panel of ["cpu", outer]]
+    for box in [vbox, hbox]:
+        local inner is box of ["inner", 0, 0, 400, 100]
+        inner.padding is 16
+        add_child of [inner, label of ["registers", 0, 0, regs_text_1683]]
+        outer.children is [inner]
+        _layout of [host, 0, 0]
+        _record_render_dock of [host, 19, 23]
+        local body is (dock_view of host).panels.west[0].body
+        local draws is _texts_in_1683 of body
+        assert_eq of [_strings_1683 of draws, ["AF=01B0..."], "#2673 nested " + inner.type + " marks the missing registers"]
+        assert_true of [(len of draws) == 1 and draws[0][0] == body[0] + 16 and draws[0][0] + (_widest_1683 of draws) <= body[0] + body[2], "#2673 nested " + inner.type + " draws within the remaining panel width"]
+
+    # The grid draws row labels in its gutter.
+    local register_grid is grid of ["register-grid", 0, 0, 3, 1, 20, 20, null]
+    register_grid.row_labels is [regs_text_1683]
+    register_grid.row_label_scale is 2
+    register_grid.row_label_w is 400
+    inner.children is [register_grid]
+    _layout of [host, 0, 0]
+    _record_render_dock of [host, 19, 23]
+    local gridtexts is _texts_in_1683 of body
+    assert_true of [(len of gridtexts) == 1 and (ends_with of [gridtexts[0][2], "..."]) and gridtexts[0][0] + (_widest_1683 of gridtexts) <= body[0] + body[2], "#2673 a grid row label in a nested dock box ends in a visible ellipsis"]
+
+    # A vertical scroll moves a tall label through the viewport. Its wrapped
+    # lines retain their original baselines. Turning on horizontal scrolling
+    # then reveals the original unwrapped line as the viewport pans.
+    local scroll is scroll_panel of ["scroll", 0, 0, 200, 50]
+    scroll.content_h is 500
+    scroll.scroll_y is 4
+    local scroll_label is label of ["panned", 1, 0, regs_text_1683]
+    scroll_label.auto_size is false
+    scroll_label.w is 400
+    scroll_label.h is 50
+    add_child of [scroll, scroll_label]
+    host.panels.west[0].widget is scroll
+    _layout of [host, 0, 0]
+    _record_render_dock of [host, 19, 23]
+    local scroll_texts is _texts_in_1683 of [body[0], body[1] - 4, 500, 100]
+    assert_eq of [_strings_1683 of scroll_texts, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#2673 a vertical scroll keeps both lines of a sized label"]
+    assert_eq of [scroll_texts[0][1], body[1] - 4, "#2673 a partially visible label keeps its scrolled vertical origin"]
+    scroll.content_w is 400
+    scroll.scroll_x is 24
+    _record_render_dock of [host, 19, 23]
+    scroll_texts is _texts_in_1683 of [body[0] - 24, body[1] - 4, 500, 100]
+    assert_eq of [_strings_1683 of scroll_texts, [regs_text_1683], "#2673 a horizontal scroll retains the full line for panning"]
+    assert_eq of [scroll_texts[0][0], body[0] + 1 - 24, "#2673 a horizontal scroll moves the line through the viewport"]
+
+_check_dock_nested_text_2673 of null
+
+assert_true of [(_ui_clip_push of [10, 20, 40, 80, true]) == null and (_dock_text_clip of null)[2] == 40, "#2673 a dock clip carries the visible width"]
+ui_clip_pop of null
+assert_eq of [_dock_text_clip of null, null, "#2673 finishing the dock draw restores the enclosing text-fit policy"]
+
 # Title bars stack down a region; one that does not fit whole inside it
 # is not laid out (null rect), so it is neither drawn over the panel
 # below nor hit there. 225 - 120 (south) - 5 (handle) leaves a 100px
@@ -3624,12 +3693,16 @@ probe_label is label of ["probe-measure", 0, 0, "a"]
 probe_label.scale is 2
 probe_label.text is "abc"
 assert_ui_transition1 of [_label_measure, probe_label, {"w": 36, "h": 14}, "label remeasure"]
+probe_label.w is 0
+assert_ui_transition1 of [_measure_widget, probe_label, {"w": 36, "h": 14}, "layout measures an auto-sized label"]
+assert_false of [has_key of [_widget_registry.grid, "measure"], "#2669 grid measurement belongs to the layout pass"]
 
 # Real renderer invocation under recorded primitives; every expected call has
 # exact geometry and operands. Keep supplied colors independent of theme.
 _gfx_rec is 1
 probe_label.color is [11, 22, 33]
 assert_ui_render of [_render_label, probe_label, "text", [10, 20, "abc", 11, 22, 33, 2], "label text primitive"]
+assert_ui_render of [_draw_widget, probe_label, "text", [10, 20, "abc", 11, 22, 33, 2], "drawing a placed label uses the supplied origin"]
 # #1683: text wider than the box wraps; line 2 sits one line pitch
 # (text height 14 + 4) below the origin.
 probe_wrap is label of ["probe-wrap", 0, 0, "AF=01B0 BC=0013 DE=00D8 HL=014D"]
@@ -5447,12 +5520,140 @@ cb1714.open is false
 # text_input 60px: text area 48px. An editable field keeps the unmarked cut.
 ti1714 is text_input of ["ti1714", 0, 0, 60, "abcdefgh", null]
 assert_eq of [str of (_texts_1714 of [_render_text_input, ti1714]), str of ([[16, 25, "abcd", tc1714[0], tc1714[1], tc1714[2], 2]]), "#1714 a text input keeps the unmarked cut: its caret is placed by character index"]
-# code_view 90px, no gutter: text area 82px at scale 1 (13 glyphs). Its
-# overflow is #2668's; this change leaves its cut as it was.
+# code_view 90px, no gutter: the 82px text area fits 13 bitmap glyphs.
 cv1714 is code_view of ["cv1714", 0, 0, 90, 40, "AF=01B0 BC=0013 DE=00D8 HL=014D"]
 cv1714.line_numbers is false
 cvt1714 is _texts_1714 of [_render_code_view, cv1714]
-assert_eq of [cvt1714[0][2], "AF=01B0 BC=00", "#1714 code_view keeps its unmarked cut (horizontal overflow is #2668)"]
+assert_eq of [cvt1714[0][2], "AF=01B0 BC=00", "#1714 code_view shows whole glyphs without an ellipsis"]
+
+# Horizontal scrolling of a debugger register line (#2668). Record the
+# submitted primitives so an SDL scissor cannot conceal out-of-bounds text.
+define _code_draw_2668(widget) as:
+    _gfx_log is []
+    _render_code_view of [widget, widget.x, widget.y]
+    local out is {"texts": [], "span": [], "thumb": [], "contained": true}
+    local origin is widget.x + 4
+    if widget.line_numbers:
+        origin += 30
+    local edge is widget.x + widget.w - 4
+    for call in _gfx_log:
+        local a is call[1]
+        if call[0] == "text":
+            append of [out.texts, [a[0], a[2]]]
+            if not widget.line_numbers or a[0] != widget.x + 4:
+                if a[0] < origin or a[0] + (text_width of [a[2], a[6]]) > edge:
+                    out.contained is false
+        elif call[0] == "rect" and a[4] == 11 and a[5] == 22 and a[6] == 33:
+            out.span is [a[0], a[2]]
+            if a[0] < origin or a[0] + a[2] > edge:
+                out.contained is false
+        elif call[0] == "rrect" and a[1] == widget.y + widget.h - 6 and a[3] == 4:
+            out.thumb is [a[0], a[0] + a[2]]
+    return out
+
+line2668 is "AF=01B0 BC=0013 DE=00D8 HL=014D"
+cv2668 is code_view of ["cv2668", 0, 0, 90, 40, line2668]
+cv2668.line_numbers is false
+cv2668.spans is [{"start": 8, "end": 15, "bg": [11, 22, 33], "fg": [44, 55, 66]}]
+assert_eq of [(_code_view_layout of cv2668).text_w, 82, "code viewport subtracts both four-pixel insets"]
+_proportional_metrics is 3
+assert_eq of [_code_view_fit of ["aé z", 12, false], 3, "visible prefix ends after the whole two-byte glyph"]
+assert_eq of [_code_view_fit of ["aé z", 11, false], 1, "visible prefix skips a glyph that would cross the edge"]
+assert_eq of [_code_view_fit of ["aé z", 18, false], 4, "visible prefix counts a space at the edge"]
+assert_eq of [_code_view_boundary of ["aéz", 2, false], 1, "a span end inside é moves to the preceding glyph boundary"]
+assert_eq of [_code_view_boundary of ["aéz", 2, true], 3, "a span start inside é advances to the following glyph boundary"]
+_proportional_metrics is 0
+assert_eq of [cv2668.scroll_x, 0, "code_view starts at the left edge"]
+draw2668 is _code_draw_2668 of cv2668
+assert_true of [draw2668.contained and (len of draw2668.span) == 2, "right-clipped register span and glyphs stay within x 4..86"]
+assert_true of [(len of draw2668.thumb) == 2 and draw2668.thumb[0] == 0 and draw2668.thumb[1] > 0 and draw2668.thumb[1] < 90, "overflow has a horizontal thumb at the left end"]
+
+_scroll_code_view of [cv2668, 48, 0]
+assert_eq of [cv2668.scroll_x, 48, "code_view scrolls by the supplied pixel delta"]
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [draw2668.texts, [[4, "BC=0013 DE=00"], [4, "BC=0013"]], "base line and register recolor start together at column eight"]
+assert_eq of [draw2668.span, [4, 42], "scrolled register background covers all seven cells"]
+assert_true of [draw2668.contained, "all scrolled glyphs and span rects stay inside the text area"]
+
+_scroll_code_view of [cv2668, 5000, 0]
+assert_eq of [cv2668.scroll_x, 104, "right limit is the widest line minus the text area"]
+draw2668 is _code_draw_2668 of cv2668
+assert_true of [(len of draw2668.thumb) == 2 and draw2668.thumb[1] == 90 and draw2668.thumb[0] > 0, "thumb reaches the right edge at maximum scroll"]
+assert_true of [(len of draw2668.texts) == 1 and (ends_with of [draw2668.texts[0][1], "HL=014D"]) and draw2668.contained, "the final glyph is reachable at a non-cell-aligned scroll limit"]
+_scroll_code_view of [cv2668, -500, 0]
+assert_eq of [cv2668.scroll_x, 0, "negative scroll clamps to the left edge"]
+_layout of [cv2668, 0, 0]
+ui_dispatch of [cv2668, {"type": "wheel", "x": -3, "y": 0, "mx": 10, "my": 10}]
+assert_eq of [cv2668.scroll_x, 60, "horizontal wheel advances twenty pixels per unit"]
+_scroll_code_view of [cv2668, -500, 0]
+
+focus2668 is [_ui.focused_widget, _ui.focused_input]
+_ui.focused_widget is cv2668
+_ui.focused_input is null
+left2668 is {"type": "keydown", "key": "left", "shift": 0, "alt": 0, "ctrl": 0}
+right2668 is {"type": "keydown", "key": "right", "shift": 0, "alt": 0, "ctrl": 0}
+ui_dispatch of [cv2668, left2668]
+assert_eq of [cv2668.scroll_x, 0, "focused left arrow clamps at zero"]
+ui_dispatch of [cv2668, right2668]
+assert_true of [cv2668.scroll_x != null and cv2668.scroll_x > 0, "focused right arrow scrolls the code view"]
+for step2668 in range of 110:
+    ui_dispatch of [cv2668, right2668]
+assert_eq of [cv2668.scroll_x, 104, "repeated right arrows stop at the measured limit"]
+ui_dispatch of [cv2668, left2668]
+assert_true of [cv2668.scroll_x != null and cv2668.scroll_x < 104, "focused left arrow scrolls back"]
+_ui.focused_widget is focus2668[0]
+_ui.focused_input is focus2668[1]
+
+cv2668.line_numbers is true
+_scroll_code_view of [cv2668, -500, 0]
+_scroll_code_view of [cv2668, 48, 0]
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [draw2668.texts, [[4, "1"], [34, "BC=0013 "], [34, "BC=0013"]], "horizontal scroll leaves line numbers fixed in the gutter"]
+_scroll_code_view of [cv2668, 5000, 0]
+assert_eq of [cv2668.scroll_x, 134, "gutter width is excluded from the scrollable text area"]
+
+cv2668.line_numbers is false
+cv2668.text is "short\n" + line2668
+_proportional_metrics is 2
+_scroll_code_view of [cv2668, 5000, 0]
+assert_eq of [cv2668.scroll_x, 135, "right limit uses the measured widest line under proportional metrics"]
+_proportional_metrics is 0
+cv2668.w is 200
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [cv2668.scroll_x, 0, "render reclamps after a resize makes the whole line fit"]
+assert_eq of [draw2668.thumb, [], "resize removes the horizontal thumb without another input event"]
+cv2668.w is 90
+cv2668.text is "short\nfits"
+_scroll_code_view of [cv2668, 5000, 0]
+assert_eq of [cv2668.scroll_x, 0, "content shorter than the text area stays at the origin"]
+assert_eq of [(_code_draw_2668 of cv2668).thumb, [], "a view with no horizontal overflow has no horizontal thumb"]
+
+# A non-cell-aligned scroll clips both sides on whole UTF-8 glyphs.
+_proportional_metrics is 3
+cv2668.text is "aé文😀b"
+cv2668.w is 20
+cv2668.spans is []
+_scroll_code_view of [cv2668, 7, 0]
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [draw2668.texts, [[9, "文"]], "partial left glyph is skipped and the complete glyph retains its pixel offset"]
+_scroll_code_view of [cv2668, 5000, 0]
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [draw2668.texts, [[4, "😀b"]], "the four-byte glyph and final glyph fit at the UTF-8 line's right limit"]
+cv2668.w is 90
+cv2668.text is "aéz"
+cv2668.spans is [{"start": 2, "end": 4, "bg": [11, 22, 33], "fg": [44, 55, 66]}]
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [draw2668.texts, [[4, "aéz"], [16, "z"]], "a span starting inside é recolors only the following whole glyph"]
+assert_eq of [draw2668.span, [16, 6], "the background of a partial-byte span matches its visible glyph"]
+_proportional_metrics is 4
+cv2668.text is "AVWX"
+cv2668.w is 26
+cv2668.spans is []
+_scroll_code_view of [cv2668, 5000, 0]
+draw2668 is _code_draw_2668 of cv2668
+assert_eq of [cv2668.scroll_x, 4, "the measured 22-pixel kerned line overflows by four pixels"]
+assert_eq of [draw2668.texts, [[4, "VWX"]], "negative kerning leaves the full trailing run visible at maximum scroll"]
+_proportional_metrics is 0
 
 # ---- Slider thumbs stay whole, inside the track ----
 # Horizontal 80px track at x 10..90; the thumb is 10px wide.
@@ -6072,5 +6273,99 @@ assert_eq of [(_hex_contrast_text of [20, 20, 120])[0], 255, "#1646 _hex_contras
 assert_eq of [_hex_ascii_clipper_calls, 0, "#1646 hex ASCII column never routes through _draw_text_clipped"]
 set_theme of saved_theme
 _proportional_metrics is 0
+
+define _clicked_2669(widget) as:
+    widget.clicks += 1
+
+define _test_render_layout_2669() as:
+    # A root drawn directly is laid out before its first clip. A subtree drawn on
+    # its own can have a different draw origin from its cached event coordinates.
+    for row2669 in [["status: ok", "status: reconnecting", 240], ["", "You perished.", 156]]:
+        cap2669 is label of ["render-only", 0, 0, row2669[0]]
+        cap2669.text is row2669[1]
+        _record_widget_1683 of cap2669
+        assert_true of [_gfx_log[0][0] == "clip" and _gfx_log[0][1][2] >= row2669[2], "#2669 render clips against the new caption's width"]
+        assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 400, 40]), [row2669[1]], "#2669 render draws the complete replacement caption"]
+
+    box2669 is hbox of ["row", 0, 0, 400, 40]
+    left2669 is label of ["first", 0, 0, "ab"]
+    right2669 is label of ["second", 0, 0, "right"]
+    add_child of [box2669, left2669]
+    add_child of [box2669, right2669]
+    _layout of [box2669, 0, 0]
+    left2669.text is "a longer caption"
+    _record_widget_1683 of box2669
+    assert_eq of [_gfx_log[1], ["clip", [0, 0, 192, 14]], "#2669 draw lays out the changed first label"]
+    assert_eq of [_strings_1683 of (_texts_in_1683 of [192, 0, 1, 40]), ["right"], "#2669 the second label is drawn after the wider caption"]
+
+    bar2669 is toolbar of ["toolbar", 0, 0, 400]
+    for i2669 in range of 3:
+        add_child of [bar2669, button of [f"b{i2669}", 0, 0, 60, 24, "B", null]]
+    _record_widget_1683 of bar2669
+    for i2669 in range of 3:
+        expected_x2669 is 8 + 64 * i2669
+        assert_eq of [bar2669.children[i2669]._ax, expected_x2669, "#2669 render alone places each toolbar button for events"]
+        assert_true of [list_contains of [_gfx_log, ["clip", [expected_x2669, 8, 60, 24]]], "#2669 the toolbar draws each button where it was placed"]
+
+    # The second toolbar child moves from its initial x=0 to x=72. Its
+    # descendants need that final origin on the very first pass for hit-testing.
+    offset_bar2669 is toolbar of ["offset-toolbar", 100, 40, 400]
+    add_child of [offset_bar2669, button of ["head", 0, 0, 60, 24, "B", null]]
+    row_in_bar2669 is hbox of ["row-in-toolbar", 0, 0, 200, 24]
+    add_child of [row_in_bar2669, label of ["prefix", 0, 0, "ab"]]
+    tail2669 is button of ["tail", 0, 0, 60, 24, "B", null]
+    add_child of [row_in_bar2669, tail2669]
+    add_child of [offset_bar2669, row_in_bar2669]
+    _layout of [offset_bar2669, 0, 0]
+    assert_eq of [[tail2669._ax, tail2669._ay], [196, 48], "#2669 the toolbar places descendants at its second child's final origin"]
+    _record_widget_1683 of tail2669
+    assert_eq of [[tail2669._ax, tail2669._ay], [196, 48], "#2669 drawing a grandchild directly retains its placed origin"]
+
+    parent2669 is panel of ["parent", 0, 0, 800, 500]
+    inner2669 is panel of ["inner", 220, 177, 240, 80]
+    sub2669 is vbox of ["sub", 0, 0, 200, 60]
+    btn2669 is button of ["click-target", 0, 0, 60, 24, "B", _clicked_2669]
+    btn2669.clicks is 0
+    add_child of [sub2669, btn2669]
+    add_child of [inner2669, sub2669]
+    add_child of [parent2669, inner2669]
+    _layout of [parent2669, 0, 0]
+    _record_widget_1683 of sub2669
+    assert_true of [list_contains of [_gfx_log, ["clip", [0, 0, 60, 24]]], "#2669 drawing a subtree at zero draws its button at zero"]
+    assert_eq of [[btn2669._ax, btn2669._ay], [220, 177], "#2669 drawing a subtree preserves the button's absolute position"]
+    for kind2669 in ["mousedown", "mouseup"]:
+        ui_dispatch of [parent2669, {"type": kind2669, "x": btn2669._ax + 2, "y": btn2669._ay + 2, "button": 1}]
+    assert_eq of [btn2669.clicks, 1, "#2669 the button drawn in a subtree still takes clicks in its parent"]
+    _ui.focused_widget is null
+
+    # Render an already placed row by itself after the first caption changes.
+    host2669 is panel of ["offset", 100, 50, 500, 100]
+    box2669.x is 10
+    box2669.y is 10
+    left2669.text is "ab"
+    add_child of [host2669, box2669]
+    _layout of [host2669, 0, 0]
+    left2669.text is "a longer caption"
+    _record_widget_1683 of box2669
+    assert_eq of [[right2669.x, right2669._ax], [192, 302], "#2669 a subtree's sibling positions follow the change in local and absolute coordinates"]
+
+    left2669.text is "left"
+    left2669.flex is 1
+    _layout of [host2669, 0, 0]
+    _record_widget_1683 of box2669
+    assert_eq of [[left2669.w, right2669.x], [340, 340], "#2669 render keeps the flex allocation"]
+    _record_widget_1683 of left2669
+    assert_eq of [left2669.w, 340, "#2669 drawing a flex label alone keeps its allocated width"]
+
+_test_render_layout_2669 of []
+
+# Draw both the dock and just its hosted label after changing its text.
+auto1683.text is regs_text_1683 + " SP=FFFE PC=0100"
+define _test_dock_render_2669(dk, hosted, body) as:
+    for root in [dk, hosted]:
+        _record_widget_1683 of root
+        local prims is _texts_in_1683 of body
+        assert_true of [(len of prims) > 0 and (_widest_1683 of prims) <= body[2], "#2669 dock ownership survives drawing the dock or its label"]
+_test_dock_render_2669 of [dk1683b, auto1683, rab1683]
 
 test_summary of null

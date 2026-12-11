@@ -1,0 +1,1 @@
+- Code views show a horizontal scrollbar when a line overflows. Use the horizontal wheel or the left and right arrow keys to read the full line. Line numbers stay fixed and styled spans scroll with the text.

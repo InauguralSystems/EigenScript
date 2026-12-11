@@ -1,0 +1,11 @@
+# #2734: count a two's-complement int64; phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":1}}
+for input_value in [4.0, 0, -1, 1 << 63]:
+    try:
+        answer is popcount of input_value
+        print of [answer, num_type of answer]
+    catch e:
+        print of e.kind
+try:
+    print of (popcount of 1.5)
+catch e:
+    print of ["fraction", e.kind]

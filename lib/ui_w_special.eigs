@@ -91,7 +91,7 @@ define _render_splitter(widget, ax, ay) as:
     # Panel A (left)
     if widget.panel_a != null:
         ui_clip_push of [ax, ay, sp, widget.h]
-        render of [widget.panel_a, ax, ay]
+        _draw_widget of [widget.panel_a, ax, ay]
         ui_clip_pop of null
     # Divider bar
     dbg is _theme.panel_border
@@ -101,7 +101,7 @@ define _render_splitter(widget, ax, ay) as:
     # Panel B (right)
     if widget.panel_b != null:
         ui_clip_push of [ax + sp + bw, ay, widget.w - sp - bw, widget.h]
-        render of [widget.panel_b, ax + sp + bw, ay]
+        _draw_widget of [widget.panel_b, ax + sp + bw, ay]
         ui_clip_pop of null
 
 define _render_piano_kb(widget, ax, ay) as:

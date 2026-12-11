@@ -1,0 +1,1 @@
+- Labels nested in dock containers and grid row labels now wrap or show an ellipsis within the visible panel. Horizontal scroll views retain their scrollable text.
