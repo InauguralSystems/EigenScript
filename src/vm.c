@@ -2619,34 +2619,48 @@ static inline void buffer_store_number(Value *buf, int i, const Value *val) {
  * emitted helper-call fence each handle the error latch on return. Keep
  * this inline: outlining regressed the DMG-shaped workload (#2801). */
 static inline __attribute__((always_inline)) void vm_index_set(int line) {
-    EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
-    EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
-    EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
-    if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
-        Value *target = slot_as_ptr(tgt_s);
-        if (target->type == VAL_BUFFER || target->type == VAL_LIST) {
-            int buffer = target->type == VAL_BUFFER;
-            int count = buffer ? target->data.buffer.count : target->data.list.count;
-            double index = SLOT_F64_RAW(idx_s);
-            int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
-            if (!vm_index_is_int(index, &i)) {
-                rt_error(EK_VALUE, line, "index must be an integer, got %g", index);
-            } else if (!vm_index_resolve(&i, count)) {
-                raise_index_range(line, buffer ? "buffer index" : "index",
-                                  eigs_slot_number(idx_s, __func__),
-                                  buffer ? "length" : "list length", count);
-            } else if (buffer) {
-                buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
-            } else {
-                list_set_f64(target, i, SLOT_F64_RAW(val_s));
+    Value *val, *idx, *target;
+    if (__builtin_expect(g_vm.sp >= 3, 1)) {
+        EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
+        EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
+        EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
+        if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
+            Value *target = slot_as_ptr(tgt_s);
+            if (target->type == VAL_BUFFER || target->type == VAL_LIST) {
+                int buffer = target->type == VAL_BUFFER;
+                int count = buffer ? target->data.buffer.count : target->data.list.count;
+                double index = SLOT_F64_RAW(idx_s);
+                int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
+                if (!vm_index_is_int(index, &i)) {
+                    rt_error(EK_VALUE, line, "index must be an integer, got %g", index);
+                } else if (!vm_index_resolve(&i, count)) {
+                    raise_index_range(line, buffer ? "buffer index" : "index",
+                                      eigs_slot_number(idx_s, __func__),
+                                      buffer ? "length" : "list length", count);
+                } else if (buffer) {
+                    buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
+                } else {
+                    list_set_f64(target, i, SLOT_F64_RAW(val_s));
+                }
+                g_vm.sp -= 2;
+                g_vm.stack[g_vm.sp - 1] = val_s;
+                slot_decref(tgt_s);   /* index and value are immediate */
+                return;
             }
-            g_vm.sp -= 2;
-            g_vm.stack[g_vm.sp - 1] = val_s;
-            slot_decref(tgt_s);   /* index and value are immediate */
-            return;
         }
+        /* These are the same three owned stack slots read above. Transfer all
+         * three before boxing their immediate values. */
+        g_vm.sp -= 3;
+        val = slot_bridge_unwrap(val_s);
+        idx = slot_bridge_unwrap(idx_s);
+        target = slot_bridge_unwrap(tgt_s);
+    } else {
+        /* Raw bytecode may underfill the operand stack. Keep vm_pop's
+         * null padding and only consume the slots that actually exist. */
+        val = vm_pop();
+        idx = vm_pop();
+        target = vm_pop();
     }
-    Value *val = vm_pop(); Value *idx = vm_pop(); Value *target = vm_pop();
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
