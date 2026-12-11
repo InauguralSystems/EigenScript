@@ -810,7 +810,7 @@ jobs:
       - run: |
           git clone --branch v9.9.9 https://github.com/example/tool.git
           git clone --branch "$pin" https://github.com/InauguralSystems/EigenScript.git
-          git clone --single-branch --quiet --depth 1 --branch phase2-consumers-3 https://github.com/InauguralSystems/EigenScript
+          GIT_TERMINAL_PROMPT=0 git clone --single-branch --quiet --depth 1 https://github.com/InauguralSystems/EigenScript --branch phase2-consumers-3
 YAML
   if CA_ECO="$st_eco" bash "$HERE/tools/consumer_acceptance.sh" plan > "$st_out" \
       && grep -Fxq '  gate   workflow_pin  (phase2-consumers-3)' "$st_out"; then

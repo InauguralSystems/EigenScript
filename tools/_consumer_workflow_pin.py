@@ -19,35 +19,37 @@ CLONE_OPTIONS = {"--branch", "-b", "--depth", "--filter", "--config", "-c",
 
 
 def clone_pin(command):
-    if command[0].role != "command":
+    start = next((i for i, token in enumerate(command) if token.role == "command"), None)
+    if start is None:
         return None
-    words = [unquote(token.text) for token in command]
+    words = [unquote(token.text) for token in command[start:]]
     if words[:2] != ["git", "clone"]:
         return None
 
-    # Only consume recognised options so a destination or an option operand
-    # can never be mistaken for the repository being cloned.
-    i = 2
+    # git accepts options before and after positional arguments. Consume
+    # known options and their values so only the source operand can match.
+    operands = []
     pin = None
-    while i < len(words):
-        if words[i] == "--":
-            i += 1
+    args = iter(words[2:])
+    for arg in args:
+        if arg == "--":
+            operands.extend(args)
             break
-        if words[i] in CLONE_FLAGS:
-            i += 1
+        if not arg.startswith("-"):
+            operands.append(arg)
             continue
-        option, equals, value = words[i].partition("=")
+        if arg in CLONE_FLAGS:
+            continue
+        option, equals, value = arg.partition("=")
         if option not in CLONE_OPTIONS:
-            break
-        i += 1
+            return None
         if not equals:
-            if i == len(words):
+            value = next(args, None)
+            if value is None:
                 return None
-            value = words[i]
-            i += 1
         if option in ("--branch", "-b"):
             pin = value
-    if len(words[i:]) not in (1, 2) or words[i] not in (REPOSITORY, REPOSITORY + ".git"):
+    if len(operands) not in (1, 2) or operands[0] not in (REPOSITORY, REPOSITORY + ".git"):
         return None
     return pin if pin and LITERAL_REF.fullmatch(pin) else None
 
