@@ -58,8 +58,10 @@ char_at	char_at	-	-
 chr	chr	-	-
 clock_unix	clock_unix	-	-
 close_channel	close_channel	-	-
+clz	clz	-	-
 copy_into	copy_into	-	-
 cos	cos	-	-
+ctz	ctz	-	-
 db_execute	db_execute	-	-
 db_query_json	db_query_json	-	-
 db_query_value	db_query_value	-	-
@@ -193,6 +195,7 @@ numerical_grad_rows	numerical_grad_rows	-	-
 observe	observe	-	-
 ord	ord	-	-
 pi	pi	-	-
+popcount	popcount	-	-
 pow	pow	-	-
 ppu_render_frame	ppu_render_frame	-	-
 print	print	-	-

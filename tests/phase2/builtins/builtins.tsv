@@ -58,8 +58,10 @@ char_at	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 chr	builtins.c	int-requiring	-	-	c	main	release	-	-	no	no
 clock_unix	builtins.c	float-producing	-	-	c	-	release	-	-	no	yes
 close_channel	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
+clz	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 copy_into	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 cos	builtins.c	float-producing	-	-	c	-	release	-	-	yes	yes
+ctz	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 db_execute	ext_db.c	other	LOSS	-	b	-	db	-	-	yes	yes
 db_query_json	ext_db.c	other	LOSS	-	b	-	db	-	-	yes	yes
 db_query_value	ext_db.c	other	LOSS	-	b	-	db	-	-	yes	yes
@@ -192,6 +194,7 @@ numerical_grad_rows	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	ye
 observe	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 ord	builtins.c	int-preserving	-	-	b	-	release	-	-	yes	yes
 pi	builtins.c	float-producing	-	-	c	-	release	-	-	no	yes
+popcount	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 pow	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 ppu_render_frame	ext_gfx.c	int-requiring	-	-	e	-	release	-	-	yes	yes
 print	builtins.c	other	-	-	c	-	release	-	-	yes	yes

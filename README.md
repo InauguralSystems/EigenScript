@@ -345,14 +345,18 @@ operand is an integral float. They use Lua 5.4's 64-bit shift rules: `>>`
 zero-fills; a negative count shifts in the opposite direction; a count of
 64 or more, or -64 or less, gives zero. Each operand must be an exact int64;
 a fractional or out-of-range float raises `value`.
+The same operand rule applies to `popcount`, `ctz` and `clz`. They count set bits,
+trailing zeros and leading zeros in the 64-bit representation and return ints.
 
 ```eigenscript
 print of [1 << 64, 1 << -1, -1 >> 1, 8 >> -1, 1 << 63]
 print of [bit_shr of [-1, 1], bit_shl of [8, -1], num_type of (3.0 & 1)]
+print of [popcount of -1, ctz of 12, clz of 12, ctz of 0, clz of 0]
 ```
 ```output
 [0, 0, 9223372036854775807, 16, -9223372036854775808]
 [9223372036854775807, 4, "int"]
+[64, 2, 60, 64, 64]
 ```
 
 `//` floors the quotient; `%` has the divisor's sign. `//=` applies the same

@@ -214,18 +214,20 @@ define _render_toasts() as:
 define render(widget, ox, oy) as:
     if widget.visible != null and not widget.visible:
         return null
-    ax is ox + widget.x
-    ay is oy + widget.y
-    entry is _widget_registry[widget.type]
-    if entry != null and entry.measure != null:
-        # A widget whose own box is derived from its content restamps it
-        # HERE, before the containment clip is pushed from widget.w
-        # (#859). _layout does the same on its pass, which is what a
-        # container lays out against; this covers the frame in which the
-        # content changed, and a hand-rolled loop that never calls
-        # _layout at all — otherwise the clip would be a rect the render
-        # has already outgrown, and the overflow is silently erased.
-        entry.measure of widget
+    if widget._parent_ox == null:
+        _layout of [widget, ox, oy]
+    else:
+        _layout of [widget, widget._parent_ox, widget._parent_oy, true, true]
+    return _draw_widget of [widget, ox, oy]
+
+# The layout pass has already placed every descendant. Child draws use
+# only the paint origin and never remeasure a box assigned by its parent.
+define _draw_widget(widget, ox, oy) as:
+    if widget.visible != null and not widget.visible:
+        return null
+    local ax is ox + widget.x
+    local ay is oy + widget.y
+    local entry is _widget_registry[widget.type]
     if entry != null and entry.render != null:
         # Containment (#823): every widget draws under a clip of its own
         # rect, intersected with its ancestors' via the ui_draw clip
@@ -954,7 +956,7 @@ define app_loop(root, on_key, on_tick) as:
         _update_toasts of null
         # Render
         gfx_clear of [_theme.bg[0], _theme.bg[1], _theme.bg[2]]
-        render of [root, 0, 0]
+        _draw_widget of [root, 0, 0]
         # Pull-downs sit above whatever their bar overlaps, so they are an
         # overlay pass rather than part of the tree-order walk (#565).
         _render_popups of root
@@ -966,7 +968,7 @@ define app_loop(root, on_key, on_tick) as:
             mdlg is _ui.modal_stack[mi]
             if mdlg.visible:
                 _layout of [mdlg, 0, 0]
-                render of [mdlg, 0, 0]
+                _draw_widget of [mdlg, 0, 0]
                 # A dropdown hosted by a dialog draws its open list in the
                 # overlay pass like any other (#859), so the modal subtree
                 # needs its own pass — root's does not reach it.

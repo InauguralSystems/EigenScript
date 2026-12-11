@@ -30,6 +30,7 @@ clock_unix	whole	-	dict	clock_unix of {"a": 1}	IGNORED: clock_unix of null
 clock_unix	whole	-	list	clock_unix of []	IGNORED: clock_unix of null
 clock_unix	whole	-	number	clock_unix of 0	IGNORED: clock_unix of null
 clock_unix	whole	-	string	clock_unix of "zz_census_2509"	IGNORED: clock_unix of null
+clz	whole	-	number	clz of 0	KIND: `clz of x`
 coalesce	pos	0	dict	coalesce of [{"a": 1}, 4]	ANY: `coalesce of [value, default]`
 coalesce	pos	0	list	coalesce of [[], 4]	ANY: `coalesce of [value, default]`
 coalesce	pos	0	number	coalesce of [0, 4]	ANY: `coalesce of [value, default]`
@@ -43,6 +44,7 @@ coalesce	whole	-	number	coalesce of 0	ANY: `coalesce of [value, default]`
 coalesce	whole	-	string	coalesce of "zz_census_2509"	ANY: `coalesce of [value, default]`
 copy_into	pos	0	list	copy_into of [[], 1, [3]]	ANY: `copy_into of [dest, offset, src]`
 cos	whole	-	number	cos of 0	KIND: `cos of x`
+ctz	whole	-	number	ctz of 0	KIND: `ctz of x`
 dict_remove	pos	0	dict	dict_remove of [{"a": 1}, "k"]	KIND: `dict_remove of [dict, "key"]`
 dict_set	pos	0	dict	dict_set of [{"a": 1}, "k", 3]	ANY: `dict_set of [dict, "key", value]`
 dict_set	pos	2	dict	dict_set of [d, "k", {"a": 1}]	ANY: `dict_set of [dict, "key", value]`
@@ -173,6 +175,7 @@ pi	whole	-	dict	pi of {"a": 1}	IGNORED: pi of null
 pi	whole	-	list	pi of []	IGNORED: pi of null
 pi	whole	-	number	pi of 0	IGNORED: pi of null
 pi	whole	-	string	pi of "zz_census_2509"	IGNORED: pi of null
+popcount	whole	-	number	popcount of 0	KIND: `popcount of x`
 pow	pos	0	number	pow of [0, [3, 4]]	ANY: `pow of [base, exp]`
 pow	pos	1	number	pow of [[1, 2], 0]	ANY: `pow of [base, exp]`
 print	whole	-	dict	print of {"a": 1}	ANY: `print of value`

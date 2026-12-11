@@ -281,10 +281,17 @@ define _text_centred_room(cw, left, right, text, scale) as:
 _clip is {"depth": 0, "stack": []}
 
 define ui_clip_push(x, y, w, h) as:
+    return _ui_clip_push of [x, y, w, h, null]
+
+# Each frame carries its text-fitting policy with its rectangle, so a pop
+# (including render's error unwind) also restores the parent policy.
+define _ui_clip_push(x, y, w, h, fit_text) as:
     local x2 is x + w
     local y2 is y + h
     if _clip.depth > 0:
         local top is _clip.stack[_clip.depth - 1]
+        if fit_text == null:
+            fit_text is top[4]
         if top[0] > x:
             x is top[0]
         if top[1] > y:
@@ -300,11 +307,18 @@ define ui_clip_push(x, y, w, h) as:
     if ch < 0:
         ch is 0
     if _clip.depth < (len of _clip.stack):
-        _clip.stack[_clip.depth] is [x, y, cw, ch]
+        _clip.stack[_clip.depth] is [x, y, cw, ch, fit_text]
     else:
-        append of [_clip.stack, [x, y, cw, ch]]
+        append of [_clip.stack, [x, y, cw, ch, fit_text]]
     _clip.depth is _clip.depth + 1
     gfx_clip of [x, y, cw, ch]
+    return null
+
+define _dock_text_clip() as:
+    if _clip.depth > 0:
+        local top is _clip.stack[_clip.depth - 1]
+        if top[4] == true:
+            return top
     return null
 
 define ui_clip_pop() as:
@@ -391,10 +405,7 @@ define _text_centre_width(text, w, scale) as:
 
 # The unmarked cut (#1714): text wider than w is cut to its longest
 # whole-character prefix that fits, with no ellipsis. Only for text whose
-# characters must stay where they are drawn: an editable field with its
-# caret, and code_view lines, whose span colours overdraw the
-# base text by position (their horizontal overflow is #2668). Every other
-# widget draws its text through _draw_text_clipped.
+# characters must stay aligned with an editable field's caret.
 define _draw_text_cut(x, y, w, text, color, scale) as:
     local display is text
     if (_text_fit_width of [display, scale]) <= w:

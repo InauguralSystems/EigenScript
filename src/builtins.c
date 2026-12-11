@@ -413,6 +413,32 @@ Value* builtin_bit_not(Value *arg) {
     return make_int(~a);
 }
 
+/* popcount of x — number of set bits in the int64 representation */
+static Value* builtin_popcount(Value *arg) {
+    uint64_t bits = (uint64_t)eigs_int_arg(arg, "popcount");
+    if (g_has_error) return make_null();
+    int count = 0;
+    while (bits) {
+        bits &= bits - 1;
+        count++;
+    }
+    return make_int(count);
+}
+
+/* ctz of x — number of trailing zero bits, or 64 for zero */
+static Value* builtin_ctz(Value *arg) {
+    uint64_t bits = (uint64_t)eigs_int_arg(arg, "ctz");
+    if (g_has_error) return make_null();
+    return make_int(bits ? __builtin_ctzll(bits) : 64);
+}
+
+/* clz of x — number of leading zero bits, or 64 for zero */
+static Value* builtin_clz(Value *arg) {
+    uint64_t bits = (uint64_t)eigs_int_arg(arg, "clz");
+    if (g_has_error) return make_null();
+    return make_int(bits ? __builtin_clzll(bits) : 64);
+}
+
 Value* builtin_bit_shift_left(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "bit_shl");
     int64_t a, b;
@@ -3503,6 +3529,7 @@ static const char *SANDBOX_ALLOW[] = {
     "fround", "f64_bits", "f64_from_bits",
     /* bit ops */
     "bit_and", "bit_not", "bit_or", "bit_shl", "bit_shr", "bit_xor",
+    "popcount", "ctz", "clz",
     /* list / sequence (operate on the value handed in) */
     "append", "concat", "contains", "copy_into", "get_at", "index_of", "len",
     "list_contains", "list_index_of", "list_insert_at", "list_remove_at",
@@ -6946,6 +6973,9 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "bit_or", make_builtin(builtin_bit_or));
     env_set_local_owned(env, "bit_xor", make_builtin(builtin_bit_xor));
     env_set_local_owned(env, "bit_not", make_builtin(builtin_bit_not));
+    env_set_local_owned(env, "popcount", make_builtin(builtin_popcount));
+    env_set_local_owned(env, "ctz", make_builtin(builtin_ctz));
+    env_set_local_owned(env, "clz", make_builtin(builtin_clz));
     env_set_local_owned(env, "bit_shl", make_builtin(builtin_bit_shift_left));
     env_set_local_owned(env, "bit_shr", make_builtin(builtin_bit_shift_right));
     env_set_local_owned(env, "len", make_builtin(builtin_len));

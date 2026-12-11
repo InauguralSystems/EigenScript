@@ -183,7 +183,9 @@ non-match still returns `[]`.
 ### Bitwise
 
 Native operators `&`, `|`, `^`, `~`, `<<`, `>>` are preferred. The
-builtin-call forms below are retained for backward compatibility.
+`bit_*` functions provide the same operations in call form. Bit counts
+accept exact int64 operands, including integral floats. A fractional or
+out-of-range number raises `value`, and a non-number raises `type_mismatch`.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
@@ -193,6 +195,9 @@ builtin-call forms below are retained for backward compatibility.
 | `bit_not` | `bit_not of x` | Bitwise NOT (prefer `~x`) |
 | `bit_shl` | `bit_shl of [a, b]` | Left shift (prefer `a << b`) |
 | `bit_shr` | `bit_shr of [a, b]` | Unsigned right shift (prefer `a >> b`) |
+| `popcount` | `popcount of x` | Number of set bits in the 64-bit two's-complement representation. The count for −1 is 64. |
+| `ctz` | `ctz of x` | Number of trailing zero bits. The count for zero is 64. |
+| `clz` | `clz of x` | Number of leading zero bits. The count for zero is 64. |
 | `sign_extend` | `sign_extend of [val, bits]` | Mask `val` to its low `bits` bits, then sign-extend to an exact int64 result. Widths 1..64 are interpreted; widths outside that range return `val` unchanged. Value and width follow N5: integral floats convert, fractions and floats outside int64 raise `value`, and bools, strings, and other non-numbers raise `type_mismatch`. |
 
 ### Width arithmetic (N9)

@@ -1263,6 +1263,14 @@ origin [-3.25, -4.25], those edges round to [0, -4, 1, 6]. A space has
 empty bounds and an extent beyond int64 raises. Three and five operands
 raise type_mismatch. The base and v0.46.0 report undefined_name on every call.
 
+## BITS2734 bit counts
+
+Round c adds int-requiring rows for `popcount`, `ctz` and `clz`. Each probe
+checks an integral float, the zero word, all bits set, the sign bit alone,
+and a fractional operand. The expected counts follow #2734's int64 rule.
+Both the v0.46.0 tag and the pre-change runtime at 6d35cb25 report
+`undefined_name` for all five calls.
+
 ## Base-specific logarithms (#2624)
 
 The two new round-d probes exercise float and integer arguments of `log2`

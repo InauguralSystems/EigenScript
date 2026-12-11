@@ -159,6 +159,10 @@ close_channel	whole	-	string	close_channel of "zz_census_2509"
 close_channel	whole	-	number	close_channel of 0
 close_channel	whole	-	dict	close_channel of {"a": 1}
 close_channel	whole	-	list	close_channel of []
+clz	whole	-	string	clz of "zz_census_2509"
+clz	whole	-	number	clz of 0
+clz	whole	-	dict	clz of {"a": 1}
+clz	whole	-	list	clz of []
 coalesce	whole	-	string	coalesce of "zz_census_2509"
 coalesce	whole	-	number	coalesce of 0
 coalesce	whole	-	dict	coalesce of {"a": 1}
@@ -179,6 +183,10 @@ cos	whole	-	string	cos of "zz_census_2509"
 cos	whole	-	number	cos of 0
 cos	whole	-	dict	cos of {"a": 1}
 cos	whole	-	list	cos of []
+ctz	whole	-	string	ctz of "zz_census_2509"
+ctz	whole	-	number	ctz of 0
+ctz	whole	-	dict	ctz of {"a": 1}
+ctz	whole	-	list	ctz of []
 dict_remove	whole	-	string	dict_remove of "zz_census_2509"
 dict_remove	whole	-	number	dict_remove of 0
 dict_remove	whole	-	dict	dict_remove of {"a": 1}
@@ -651,6 +659,10 @@ pi	whole	-	string	pi of "zz_census_2509"
 pi	whole	-	number	pi of 0
 pi	whole	-	dict	pi of {"a": 1}
 pi	whole	-	list	pi of []
+popcount	whole	-	string	popcount of "zz_census_2509"
+popcount	whole	-	number	popcount of 0
+popcount	whole	-	dict	popcount of {"a": 1}
+popcount	whole	-	list	popcount of []
 pow	whole	-	string	pow of "zz_census_2509"
 pow	whole	-	number	pow of 0
 pow	whole	-	dict	pow of {"a": 1}
