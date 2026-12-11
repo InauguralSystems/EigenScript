@@ -2695,55 +2695,58 @@ assert_eq of [(label of ["m1683", 0, 0, "AF=01B0  "]).w, 108, "#1683 a label's o
 # #2673: the dock owns the visible width even when a box between the
 # panel and its text is wider than the panel. Use an offset dock and
 # inner padding so a screen coordinate or the full panel width is wrong.
-for box2673 in [vbox, hbox]:
-    dock2673 is dock of ["nested", 19, 23, 880, 510]
-    outer2673 is vbox of ["outer", 0, 0, 400, 100]
-    inner2673 is box2673 of ["inner", 0, 0, 400, 100]
-    inner2673.padding is 16
-    add_child of [inner2673, label of ["registers", 0, 0, regs_text_1683]]
-    add_child of [outer2673, inner2673]
-    dock_add of [dock2673, "west", dock_panel of ["cpu", outer2673]]
-    _layout of [dock2673, 0, 0]
-    _record_render_dock of [dock2673, 19, 23]
-    body2673 is (dock_view of dock2673).panels.west[0].body
-    draws2673 is _texts_in_1683 of body2673
-    assert_eq of [_strings_1683 of draws2673, ["AF=01B0..."], "#2673 nested " + inner2673.type + " marks the missing registers"]
-    assert_true of [(len of draws2673) == 1 and draws2673[0][0] == body2673[0] + 16 and draws2673[0][0] + (_widest_1683 of draws2673) <= body2673[0] + body2673[2], "#2673 nested " + inner2673.type + " draws within the remaining panel width"]
+define _check_dock_nested_text_2673() as:
+    local host is dock of ["nested", 19, 23, 880, 510]
+    local outer is vbox of ["outer", 0, 0, 400, 100]
+    dock_add of [host, "west", dock_panel of ["cpu", outer]]
+    for box in [vbox, hbox]:
+        local inner is box of ["inner", 0, 0, 400, 100]
+        inner.padding is 16
+        add_child of [inner, label of ["registers", 0, 0, regs_text_1683]]
+        outer.children is [inner]
+        _layout of [host, 0, 0]
+        _record_render_dock of [host, 19, 23]
+        local body is (dock_view of host).panels.west[0].body
+        local draws is _texts_in_1683 of body
+        assert_eq of [_strings_1683 of draws, ["AF=01B0..."], "#2673 nested " + inner.type + " marks the missing registers"]
+        assert_true of [(len of draws) == 1 and draws[0][0] == body[0] + 16 and draws[0][0] + (_widest_1683 of draws) <= body[0] + body[2], "#2673 nested " + inner.type + " draws within the remaining panel width"]
 
-# A grid has row labels in a gutter rather than child widgets.
-grid2673 is grid of ["register-grid", 0, 0, 3, 1, 20, 20, null]
-grid2673.row_labels is [regs_text_1683]
-grid2673.row_label_scale is 2
-grid2673.row_label_w is 400
-inner2673.children is [grid2673]
-_layout of [dock2673, 0, 0]
-_record_render_dock of [dock2673, 19, 23]
-gridtexts2673 is _texts_in_1683 of body2673
-assert_true of [(len of gridtexts2673) == 1 and (ends_with of [gridtexts2673[0][2], "..."]) and gridtexts2673[0][0] + (_widest_1683 of gridtexts2673) <= body2673[0] + body2673[2], "#2673 a grid row label in a nested dock box ends in a visible ellipsis"]
+    # The grid draws row labels in its gutter.
+    local register_grid is grid of ["register-grid", 0, 0, 3, 1, 20, 20, null]
+    register_grid.row_labels is [regs_text_1683]
+    register_grid.row_label_scale is 2
+    register_grid.row_label_w is 400
+    inner.children is [register_grid]
+    _layout of [host, 0, 0]
+    _record_render_dock of [host, 19, 23]
+    local gridtexts is _texts_in_1683 of body
+    assert_true of [(len of gridtexts) == 1 and (ends_with of [gridtexts[0][2], "..."]) and gridtexts[0][0] + (_widest_1683 of gridtexts) <= body[0] + body[2], "#2673 a grid row label in a nested dock box ends in a visible ellipsis"]
 
-# A vertical scroll moves a tall label through the aperture. Its wrapped
-# lines retain their original baselines. Turning on horizontal scrolling
-# then reveals the original unwrapped line as the viewport pans.
-scroll2673 is scroll_panel of ["scroll", 0, 0, 200, 50]
-scroll2673.content_h is 500
-scroll2673.scroll_y is 4
-scroll_label2673 is label of ["panned", 1, 0, regs_text_1683]
-scroll_label2673.auto_size is false
-scroll_label2673.w is 400
-scroll_label2673.h is 50
-add_child of [scroll2673, scroll_label2673]
-dock2673.panels.west[0].widget is scroll2673
-_layout of [dock2673, 0, 0]
-_record_render_dock of [dock2673, 19, 23]
-scroll_texts2673 is _texts_in_1683 of [body2673[0], body2673[1] - 4, 500, 100]
-assert_eq of [_strings_1683 of scroll_texts2673, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#2673 a vertical scroll keeps both lines of a sized label"]
-assert_eq of [scroll_texts2673[0][1], body2673[1] - 4, "#2673 a partially visible label keeps its scrolled vertical origin"]
-scroll2673.content_w is 400
-scroll2673.scroll_x is 24
-_record_render_dock of [dock2673, 19, 23]
-scroll_texts2673 is _texts_in_1683 of [body2673[0] - 24, body2673[1] - 4, 500, 100]
-assert_eq of [_strings_1683 of scroll_texts2673, [regs_text_1683], "#2673 a horizontal scroll retains the full line for panning"]
-assert_eq of [scroll_texts2673[0][0], body2673[0] + 1 - 24, "#2673 a horizontal scroll moves the line through the viewport"]
+    # A vertical scroll moves a tall label through the viewport. Its wrapped
+    # lines retain their original baselines. Turning on horizontal scrolling
+    # then reveals the original unwrapped line as the viewport pans.
+    local scroll is scroll_panel of ["scroll", 0, 0, 200, 50]
+    scroll.content_h is 500
+    scroll.scroll_y is 4
+    local scroll_label is label of ["panned", 1, 0, regs_text_1683]
+    scroll_label.auto_size is false
+    scroll_label.w is 400
+    scroll_label.h is 50
+    add_child of [scroll, scroll_label]
+    host.panels.west[0].widget is scroll
+    _layout of [host, 0, 0]
+    _record_render_dock of [host, 19, 23]
+    local scroll_texts is _texts_in_1683 of [body[0], body[1] - 4, 500, 100]
+    assert_eq of [_strings_1683 of scroll_texts, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#2673 a vertical scroll keeps both lines of a sized label"]
+    assert_eq of [scroll_texts[0][1], body[1] - 4, "#2673 a partially visible label keeps its scrolled vertical origin"]
+    scroll.content_w is 400
+    scroll.scroll_x is 24
+    _record_render_dock of [host, 19, 23]
+    scroll_texts is _texts_in_1683 of [body[0] - 24, body[1] - 4, 500, 100]
+    assert_eq of [_strings_1683 of scroll_texts, [regs_text_1683], "#2673 a horizontal scroll retains the full line for panning"]
+    assert_eq of [scroll_texts[0][0], body[0] + 1 - 24, "#2673 a horizontal scroll moves the line through the viewport"]
+
+_check_dock_nested_text_2673 of null
 
 assert_true of [(_ui_clip_push of [10, 20, 40, 80, true]) == null and (_dock_text_clip of null)[2] == 40, "#2673 a dock clip carries the visible width"]
 ui_clip_pop of null
