@@ -636,8 +636,8 @@ Value* builtin_file_exists(Value *arg) {
     TRACE_NONDET_RECORD("file_exists", make_bool(ex));
 }
 
-/* Replaces the consumer-side `file_exists of f"{path}/."` probe (#576).
- * The directory check is recorded for replay. */
+/* is_dir of path — true if the path names a directory, false otherwise.
+ * The directory check is recorded for replay (#576). */
 Value* builtin_is_dir(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "is_dir", "a string path", make_bool(0));
     struct stat st;
