@@ -739,17 +739,7 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
         return 2;
     }
 
-    Value *arg;
-    if (argc == 1) {
-        arg = STK_AS_VAL(g_vm.sp - 1);
-        val_incref(arg);
-    } else {
-        /* Uncharged VM-internal wrapper (see make_list_heap); val_decref(arg)
-         * below releases the list_append increfs on its items. */
-        arg = vm_collect_call_args(&g_vm.stack[g_vm.sp - argc], argc);
-    }
-    for (int i = 0; i < argc; i++)
-        slot_decref(g_vm.stack[--g_vm.sp]);
+    Value *arg = vm_pop_builtin_args(argc);
     slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
 
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];

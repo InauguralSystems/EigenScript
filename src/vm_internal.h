@@ -215,6 +215,19 @@ static inline Value *vm_pop(void) {
     return slot_bridge_unwrap(g_vm.stack[--g_vm.sp]);
 }
 
+/* Enter the builtin with an owned argument. A single stack reference
+ * transfers directly; the packed list retains its items before their stack
+ * references are released. */
+static inline Value *vm_pop_builtin_args(int argc) {
+    if (argc == 1) return vm_pop();
+    Value *args = make_list_heap(argc);
+    for (int i = 0; i < argc; i++)
+        list_append_slot(args, g_vm.stack[g_vm.sp - argc + i]);
+    for (int i = 0; i < argc; i++)
+        slot_decref(g_vm.stack[--g_vm.sp]);
+    return args;
+}
+
 /* Lift a stack slot: if it holds an immediate (number / null / bool),
  * materialize a heap Value with refcount=1 AND overwrite the slot so the
  * lifted Value becomes the slot's owned reference. Heap/tracked slots
