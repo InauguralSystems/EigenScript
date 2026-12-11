@@ -6,6 +6,12 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs-enrol-edges.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/.github/workflows" "$WORK/tests/sections" "$WORK/tests/phase2" "$WORK/tools" "$WORK/bench" "$WORK/src"
 
+cat >"$WORK/tests/run_all_tests.sh" <<'EOF'
+: <<'EXAMPLE'
+bash tools/argument_only.sh
+EXAMPLE
+bash tools/phase2_cost.sh
+EOF
 cat >"$WORK/.github/workflows/ci.yml" <<'EOF'
 jobs:
   gate:
@@ -121,6 +127,12 @@ row "make prerequisite: builtin generator" $'@make:src/builtin.h\ttools/gen_lsp_
 row "Python import" $'tests/test_importer.py\ttools/ai_benchmark.py'
 row "Python argv literal from nested tests" $'tests/test_importer.py\ttools/phase2_inventory.py'
 row "bench script" $'bench/check_regression.sh\ttools/phase2_cost.sh'
+row "suite command after a here-document" $'tests/run_all_tests.sh\ttools/phase2_cost.sh'
+if grep -Fxq $'tests/run_all_tests.sh\ttools/argument_only.sh' "$WORK/edges"; then
+    echo "  FAIL: suite here-document text enrolled tools/argument_only.sh"; bad=1
+else
+    echo "  PASS: suite here-document text creates no execution edge"
+fi
 row "indented workflow make" $'.github/workflows/ci.yml\t@make:indented-check'
 row "indented make recipe reaches tool" $'@make:indented-check\ttools/indented_check.sh'
 row "command substitution in an assignment" $'tests/sections/fixture.sh\ttools/subst_tool.sh'

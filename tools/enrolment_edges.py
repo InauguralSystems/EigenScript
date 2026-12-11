@@ -162,9 +162,8 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
 def _commands(text: str) -> tuple[tuple[str, ...], ...]:
     """Cache only pure parsing, never filesystem lookups or mutable generators.
 
-    Suite recovery windows overlap and repeat command text; the same text
-    always parses identically.  Callers receive fresh lists so removing
-    launcher options cannot mutate a later cache hit.
+    Callers receive fresh lists so removing launcher options cannot mutate a
+    later cache hit.
     """
     return _commands_from_tokens(tokenize_prefix(text))
 
@@ -546,14 +545,6 @@ if __name__ == "__main__":
             pass
         else:
             emit_shell_edges(source, _info(source).commands, defined_functions(source))
-            # A malformed/unusual heredoc elsewhere in a large suite driver must
-            # not hide later commands from enrolment extraction.  Re-run the same
-            # command parser on short source windows; this is intentionally the
-            # same matcher, not a filename grep (plain mentions still emit no edge).
-            if source == Path("tests/run_all_tests.sh"):
-                source_lines = text.splitlines()
-                for i in range(len(source_lines)):
-                    shell_edges(source, "\n".join(source_lines[i:i + 3]))
         if source.suffix == ".py":
             python_edges(source, text)
         if source.parts[:1] == ("tools",) and len(source.parts) > 2:
