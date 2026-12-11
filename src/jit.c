@@ -562,7 +562,7 @@ void jit_thread_destroy(EigsThread *th) {
 }
 
 #if EIGS_JIT_ENABLED
-/* Stage 3b: layout descriptor captured once via the vm.c-owned probe. */
+/* Stage 3b: layout descriptor captured once via the VM layout probe. */
 static int g_layout_inited = 0;
 static EigsJitLayout g_layout;
 
@@ -2228,7 +2228,7 @@ static uint8_t *emit_mov_rdx_to_r8_mem(uint8_t *w) {
  * Mirrors vm_local_lift + the dict_get_cached hit test:
  *   slot = fn_env->values[slot]            (%r12 env cache)
  *   slot is heap ptr && target->type == VAL_DICT
- *   ce = &g_dict_cache[(h ^ (u32)target) & mask]
+ *   ce = &vm_dict_cache[(h ^ (u32)target) & mask]
  *   ce->dict == target && ce->hash == h && ce->index < count
  *   keys[ce->index] == key                 (interned pointer equality;
  *                                           strcmp-equal goes to helper)
@@ -2585,7 +2585,7 @@ void jit_state_init_thresholds(EigsState *st) {
 
 #if EIGS_JIT_ENABLED
 /* #2540: the helper, then the pending-error status; the emitted code leaves on
- * nonzero. They live here because changing the helpers' signatures in vm.c
+ * nonzero. They live here because changing the helpers' signatures in vm_jit.c
  * raised the instruction count of vm_run_ex. */
 static int jit_status_get_name(EigsChunk *chunk, int idx) {
     jit_helper_get_name(chunk, idx); return g_has_error;

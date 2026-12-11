@@ -7,7 +7,7 @@
 
 #include "eigenscript.h"
 #include "module_loader.h"
-#include "vm.h"
+#include "vm_internal.h"
 #include "builtins_internal.h"
 #include "task.h"
 #include "jit.h"
@@ -16,25 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-
-/* #830: route an assignment to the history through the entry point the
- * running chunk's provenance warrants. A compiler-produced chunk was scanned
- * for temporal queries and its names armed, so #827's armed-name filter is a
- * sound per-assign CPU saving there; a chunk assembled from a descriptor
- * (vm_run_bytecode / sandbox_run) was never scanned, so filtering it drops
- * assignments the chunk's own `prev of` / `at` reads then miss. Both callers
- * are already behind the `g_trace_hist` branch, so this costs the hot path
- * nothing. */
-static inline void vm_trace_assign(const EigsChunk *chunk, const char *name,
-                                   EigsSlot value) {
-    /* g_vm.current_line is per-thread. The process-wide trace stamp is not
-     * updated while workers are live (#297), so consulting it here filed
-     * main-thread stores under the stale pre-spawn line (#1439). */
-    if (chunk->compiler_scanned)
-        trace_assign_filtered_at_line(name, value, g_vm.current_line);
-    else
-        trace_assign_at_line(name, value, g_vm.current_line);
-}
 
 /* #262 slot-keyed observer shadow. Off unless EIGS_OBS_SHADOW is set;
  * -1 = not yet probed. When on, every observe site records the binding's
@@ -172,8 +153,8 @@ void eigs_sigusr1_handler(int sig) {
 }
 
 /* Render supplied indices with the language's number-to-text contract. */
-static void raise_index_range(int line, const char *kind, EigsNum index,
-                              const char *length_kind, int length) {
+void vm_raise_index_range(int line, const char *kind, EigsNum index,
+                          const char *length_kind, int length) {
     char text[32];
     if (index.is_int) eigs_int_text(text, sizeof(text), index.value.i64);
     else eigs_num_text(text, sizeof(text), index.value.f64);
@@ -395,6 +376,21 @@ int observer_predicate_at(Env *e, int idx, int kind, int require_used) {
     return result;
 }
 
+/* Return the owned report for a recorded or opaque slot. Each caller
+ * handles an unrecorded slot according to its chunk's contract. */
+Value *vm_slot_report(Env *e, int slot) {
+    if (vm_slot_value_opaque(e, slot)) return make_str("opaque");
+    vm_slot_query_lock(e, slot);
+    const ObserverSlot *os = env_obs_slot(e, slot);
+    Value *result = NULL;
+    if (os && os->used) {
+        ObserverSlot q = vm_slot_query_view_locked(e, slot, os);
+        result = make_str(observer_slot_report(&q));
+    }
+    env_dump_unlock(e);
+    return result;
+}
+
 /* Phase 5: VM execution state (g_vm), loop-stall accounting
  * (g_loop_stall_count, g_loop_iterations, g_loop_exit_reason),
  * control-flow / error-state globals (g_return_val, g_returning,
@@ -470,7 +466,7 @@ static inline void env_rebind_param_slot(Env *env, int slot, EigsSlot s) {
     if (env->assign_counts) env->assign_counts[slot] = 1;
 }
 
-static inline int vm_park_call_env(EigsChunk *chunk, Env *env) {
+int vm_park_call_env(EigsChunk *chunk, Env *env) {
 #ifdef EIGS_POOL_OFF_CALLENV
     /* #1665: call-env recycling off — the frame's env is env_decref'd (and
      * really free()d) on every return. This is the code path behind #1661. */
@@ -538,8 +534,8 @@ static inline Env *vm_take_call_env(EigsChunk *fn_chunk, Env *closure,
  * (for OP_DEFAULT_PARAM), and keep the function or table live until the
  * frame owns its chunk. CALL and the JIT reset loop counters; DISPATCH
  * inherits them. */
-static Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
-                                const EigsSlot *args, int argc) {
+Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
+                         const EigsSlot *args, int argc) {
     int param_count = fn->data.fn.param_count;
     Env *env = vm_take_call_env(chunk, fn->data.fn.closure, param_count, argc);
     int recycled = env != NULL;
@@ -600,7 +596,7 @@ static Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
  * loop: a field added to the struct could be missed at one site with no
  * compiler check (saved_stall_count/saved_loop_iter were never stamped
  * at the OP_DISPATCH push, so RETURN restored stale counters there).
- * callframe_init is the single init used by every push site;
+ * vm_callframe_init is the single init used by every push site;
  * callframe_release the single release used by the teardown loops. */
 
 /* Push-time init: stamps every field and takes the frame's chunk ref
@@ -609,8 +605,8 @@ static Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
  * over the call-env ref it made (owns_env=1) or lends a borrowed env it
  * does not own (base frames, owns_env=0). try_handlers stay unstamped on
  * purpose — POD garbage guarded by try_count == 0, as before. */
-static void callframe_init(CallFrame *f, EigsChunk *chunk, Env *env,
-                           Value *closure_val, int owns_env, int call_argc) {
+void vm_callframe_init(CallFrame *f, EigsChunk *chunk, Env *env,
+                       Value *closure_val, int owns_env, int call_argc) {
     f->chunk = chunk;
     f->call_serial = ++g_call_serial_next;   /* #539 v2 */
     chunk_incref(chunk);   /* frame's ref — released when this frame pops */
@@ -647,30 +643,7 @@ void callframe_release(CallFrame *f) {
     if (f->chunk) chunk_decref(f->chunk);
 }
 
-/* ---- Dict field inline cache ----
- *
- * Stage 5h: 2-way set-associative (64 sets × 2 ways = the same 128
- * entries). Direct mapping had a pathological mode the DMG register
- * file hit dead-on: two hot keys on the SAME dict whose hashes collide
- * mod the set count evict each other on every access ("pc"/"cycles"
- * alternated, costing a full hash walk twice per emulated step). Ways
- * are adjacent entries; insertion shifts way0 → way1 and writes the
- * new entry to way... way1 → way0 order below keeps the most recent
- * insert in way1 and its predecessor in way0, so an alternating pair
- * settles with one key per way and both hit. The JIT's inline probe
- * (emit_dict_cache_probe) checks both ways with no swapping, so a
- * settled pair stays settled. */
-#define DICT_CACHE_SETS 64
-#define DICT_CACHE_SET_MASK (DICT_CACHE_SETS - 1)
-#define DICT_CACHE_WAYS 2
-
-typedef struct {
-    Value   *dict;      /* dict identity (pointer) */
-    uint32_t hash;      /* field name hash */
-    int      index;     /* slot index in dict arrays */
-} DictCacheEntry;
-
-static __thread DictCacheEntry g_dict_cache[DICT_CACHE_SETS * DICT_CACHE_WAYS];
+__thread DictCacheEntry vm_dict_cache[DICT_CACHE_SETS * DICT_CACHE_WAYS];
 
 #ifdef EIGS_IC_HITCOUNT
 unsigned long long eigs_ic_hitcount[EIGS_IC_PATH_COUNT];
@@ -682,149 +655,6 @@ void eigs_ic_hitcount_dump(void) {
                 eigs_ic_hitcount[i]);
 }
 #endif
-
-/* Probe both ways of the set for (dict, hash). Returns the matching
- * entry or NULL. No MRU swapping — see the header comment. */
-static inline DictCacheEntry *dict_cache_probe(Value *dict, uint32_t h) {
-    int set = ((int)(h ^ (uint32_t)(uintptr_t)dict) & DICT_CACHE_SET_MASK)
-              * DICT_CACHE_WAYS;
-    DictCacheEntry *ce = &g_dict_cache[set];
-    if (ce[0].dict == dict && ce[0].hash == h) return &ce[0];
-    if (ce[1].dict == dict && ce[1].hash == h) return &ce[1];
-    return NULL;
-}
-
-static inline void dict_cache_insert(Value *dict, uint32_t h, int idx) {
-    int set = ((int)(h ^ (uint32_t)(uintptr_t)dict) & DICT_CACHE_SET_MASK)
-              * DICT_CACHE_WAYS;
-    DictCacheEntry *ce = &g_dict_cache[set];
-    ce[0] = ce[1];               /* previous insert survives in way0 */
-    ce[1].dict = dict; ce[1].hash = h; ce[1].index = idx;
-}
-
-/* #2146: a cached index may now name a removal TOMBSTONE (keys[idx] == NULL,
- * #2020's compact-dict deletion). That is a cache miss, never a strcmp. */
-static inline __attribute__((always_inline)) int
-dict_cached_key_is(const Value *dict, int idx, const char *key) {
-    const char *stored = dict->data.dict.keys[idx];
-    return stored && (stored == key || strcmp(stored, key) == 0);
-}
-
-static inline __attribute__((always_inline)) EigsSlot
-vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
-#ifdef EIGS_IC_HITCOUNT
-    eigs_ic_last_dict_hit = 0;
-#endif
-    /* #1057: a module namespace is a LIVE VIEW of the module env, so its
-     * own slots are only a mirror — the inline cache must not answer from
-     * them. Route to dict_get_hashed, which projects the current binding.
-     * The JIT's inline probe carries the same guard (emit_dict_cache_probe). */
-    if (__builtin_expect(dict->module_ns != 0, 0))
-    {
-        int found;
-        return dict_get_hashed_slot(dict, key, h, &found);  /* null when absent */
-    }
-    DictCacheEntry *ce = dict_cache_probe(dict, h);
-    if (ce && ce->index < dict->data.dict.used &&
-        dict_cached_key_is(dict, ce->index, key))
-#ifdef EIGS_IC_HITCOUNT
-    {
-        EigsSlot result = dict_value_slot(dict, ce->index);
-        EIGS_IC_HIT(30);
-        EIGS_IC_HIT(14);
-        eigs_ic_last_dict_hit = 1;
-        return result;
-    }
-#else
-        return dict_value_slot(dict, ce->index);
-#endif
-    int idx = env_hash_find_dict(dict, key, h);
-    if (idx >= 0) {
-        dict_cache_insert(dict, h, idx);
-        return dict_value_slot(dict, idx);
-    }
-    return slot_null();
-}
-
-static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Value *val) {
-#ifdef EIGS_IC_HITCOUNT
-    eigs_ic_last_dict_hit = 0;
-#endif
-    if (__builtin_expect(dict->module_ns != 0, 0)) {   /* #1057: write through */
-        dict_set_hashed(dict, key, h, val);
-        return;
-    }
-    DictCacheEntry *ce = dict_cache_probe(dict, h);
-    if (ce && ce->index < dict->data.dict.used &&
-        dict_cached_key_is(dict, ce->index, key)) {
-        /* Cache hit — update in place */
-        val_incref(val);
-        dict_value_set_slot_owned(dict, ce->index, slot_from_heap(val));
-#ifdef EIGS_IC_HITCOUNT
-        EIGS_IC_HIT(30);
-        EIGS_IC_HIT(15);
-        eigs_ic_last_dict_hit = 1;
-#endif
-        return;
-    }
-    /* Cache miss — full set (populates hash table, cache stays stale until next get) */
-    dict_set_hashed(dict, key, h, val);
-}
-
-/* Slot-aware dict set: for the DMG register-write hot path. If the dict
- * cache hits and the existing slot is an exclusive untracked VAL_FLOAT,
- * mutate data.num in place — no allocation, no refcount churn. Returns
- * 1 if the in-place fast path fired; 0 means the caller must materialize
- * and call dict_set_cached. */
-static inline __attribute__((always_inline)) int
-dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) {
-#ifdef EIGS_IC_HITCOUNT
-    eigs_ic_last_dict_hit = 0;
-#endif
-    if (__builtin_expect(dict->module_ns != 0, 0))
-        return 0;                     /* #1057: never in-place on a mirror */
-    DictCacheEntry *ce = dict_cache_probe(dict, h);
-    if (ce && ce->index < dict->data.dict.used &&
-        dict_cached_key_is(dict, ce->index, key)) {
-        /* Slot storage (#1665 arm D B10): a cache hit is a plain
-         * slot store of the already-guarded immediate, whatever the
-         * field held before (the old occupant is released). */
-#ifdef EIGS_IC_HITCOUNT
-        int result = dict_value_rewrite_f64(dict, ce->index, num);
-        EIGS_IC_HIT(30);
-        EIGS_IC_HIT(16);
-        eigs_ic_last_dict_hit = 1;
-        return result;
-#else
-        return dict_value_rewrite_f64(dict, ce->index, num);
-#endif
-    }
-    return 0;
-}
-
-/* Local-slot target lift: for LOCAL_DOT and LOCAL_IDX superinstructions
- * whose targets must be heap values (list/dict/etc). If the slot holds
- * an immediate, materialize it into a heap Value and stash it back in
- * the env so the next access sees a stable pointer (and so legacy
- * type-name error reporting works — "cannot index num"). Returns NULL
- * for null / out-of-range, otherwise a Value* the env owns a ref to. */
-static inline Value *vm_local_lift(Env *e, uint16_t slot) {
-    if ((int)slot >= e->count) return NULL;
-    EigsSlot s = e->values[slot];
-    if (slot_is_ptr(s)) return slot_as_ptr(s);
-    if (slot_is_null(s)) return NULL;
-    Value *v = slot_to_value(s);
-    e->values[slot] = slot_from_heap(v);
-    return v;
-}
-
-/* vm_local_lift uses C NULL for both an immediate EigenScript null and an
- * invalid slot.  LOCAL_* reads are compiler-generated with valid slots, but
- * their error paths still need to distinguish the language value from the
- * defensive out-of-range case. */
-static inline int vm_local_is_null(Env *e, uint16_t slot) {
-    return (int)slot < e->count && slot_is_null(e->values[slot]);
-}
 
 /* ---- VM helpers ---- */
 
@@ -845,116 +675,6 @@ void vm_thread_destroy(EigsThread *th) {
 
 /* Phase 9: defined after g_loop_iter_cache below. */
 void vm_thread_reset_caches(void);
-
-/* ---- Bridge helpers (Phase B-1) ----
- *
- * The stack stores EigsSlot, but during the Phase B rollout most
- * opcodes still expect to work with Value*. slot_bridge_wrap takes a
- * Value* and produces a slot that NEVER emits an immediate — the
- * pointer is always preserved. slot_bridge_unwrap is the inverse: it
- * always returns the underlying Value*, materializing a fresh one only
- * if an opcode that's already been migrated pushed a true immediate.
- *
- * These are local to vm.c because they're a transient pattern, not
- * part of the slot encoding contract. As opcodes are rewritten in
- * subsequent Phase B sub-steps, the unwrap helpers shrink toward
- * disuse. */
-static inline EigsSlot slot_bridge_wrap(Value *v) {
-    if (!v) return slot_null();
-    if (v->type == VAL_NULL) {
-        /* Caller passes an owned ref. Slot-encoded null drops the pointer,
-         * so a heap VAL_NULL (rare but possible) must
-         * be decref'd here. Singleton nulls no-op the decref. */
-        val_decref(v);
-        return slot_null();
-    }
-    /* #1637: a bool is always one of the two immortal singletons, so the
-     * pointer can be dropped for the TAG_BOOL immediate with no decref. */
-    if (v->type == VAL_BOOL) return slot_from_bool(v->data.boolean);
-    /* #262 Step E: nums never carry observer state → never TAG_TRACKED. */
-    return slot_from_heap(v);
-}
-
-static inline Value *slot_bridge_unwrap(EigsSlot s) {
-    if (slot_is_f64(s)) {
-        /* Materialize immediate -> fresh Value. Caller owns one ref. */
-        return make_float(SLOT_F64_RAW(s));
-    }
-    if (slot_is_null(s)) {
-        return make_null();
-    }
-    if (slot_is_bool(s)) {
-        return make_bool(slot_as_bool(s));
-    }
-    /* #1758: an int materializes through slot_to_value, the one SMI boxer. */
-    if (slot_is_smi(s)) return slot_to_value(s);
-    /* Heap or tracked: just unwrap the pointer (ref already in slot). */
-    return slot_as_ptr(s);
-}
-
-static inline void vm_push(Value *v) {
-    if (g_vm.sp >= VM_STACK_MAX) {
-        rt_error(EK_LIMIT, 0, "VM stack overflow");
-        return;
-    }
-    g_vm.stack[g_vm.sp++] = slot_bridge_wrap(v);
-}
-
-static inline Value *vm_pop(void) {
-    if (g_vm.sp <= 0) {
-        /* Stack underflow — return null silently.
-         * This can happen from POP between statements where a statement
-         * didn't push a value (e.g., some control flow paths). */
-        return make_null();
-    }
-    return slot_bridge_unwrap(g_vm.stack[--g_vm.sp]);
-}
-
-/* Lift a stack slot: if it holds an immediate (number / null / bool),
- * materialize a heap Value with refcount=1 AND overwrite the slot so the
- * lifted Value becomes the slot's owned reference. Heap/tracked slots
- * are returned as-is.
- *
- * This is the critical primitive that lets immediates flow safely:
- * peek-then-store sequences that previously double-allocated (one fresh
- * Value per peek) now share a single heap Value held by the slot. The
- * slot's eventual pop / decref releases the only reference. */
-static inline Value *vm_slot_lift(int idx) {
-    EigsSlot s = g_vm.stack[idx];
-    if (slot_is_ptr(s)) return slot_as_ptr(s);
-    Value *v;
-    if (slot_is_f64(s))       v = make_float(SLOT_F64_RAW(s));
-    else if (slot_is_null(s)) v = make_null();
-    else if (slot_is_bool(s)) v = make_bool(slot_as_bool(s));
-    /* #1758: an int is boxed on purpose, like a double (design 2.1); a
-     * reserved tag used to become null here, silently. */
-    else if (slot_is_smi(s))  v = slot_to_value(s);
-    else                      eigs_slot_refuse("vm_slot_lift", s);
-    g_vm.stack[idx] = slot_from_heap(v);
-    return v;
-}
-
-static inline Value *vm_peek(int distance) {
-    return vm_slot_lift(g_vm.sp - 1 - distance);
-}
-
-/* Direct-stack-access bridge macros. Most opcodes still touch the
- * stack as if it were a Value*[]; STK_AS_VAL routes through
- * vm_slot_lift so any immediate is materialized into the slot itself
- * (not freshly allocated per access). STK_PUT_VAL overwrites the slot
- * with a freshly wrapped Value*. */
-#define STK_AS_VAL(i)       vm_slot_lift((i))
-#define STK_PUT_VAL(i, v)   (g_vm.stack[i] = slot_bridge_wrap(v))
-
-/* Raw slot push: bypasses slot_bridge_wrap, used by opcodes that emit
- * immediates directly (post-arith, post-cmp, NEG/NOT/BNOT, DUP, etc.). */
-static inline void vm_push_slot(EigsSlot s) {
-    if (g_vm.sp >= VM_STACK_MAX) {
-        rt_error(EK_LIMIT, 0, "VM stack overflow");
-        return;
-    }
-    g_vm.stack[g_vm.sp++] = s;
-}
 
 /* Slot-aware truthiness — covers immediate num, null, bool, and falls
  * back to is_truthy() for heap/tracked. #1758: an int is truthy when it is
@@ -1244,7 +964,7 @@ EigsSlot eigs_op_unary(EigsOperator op, EigsSlot a) {
 
 /* Iterator state is exact int metadata made by make_iter_state (S9-K1).
  * Raw bytecode may supply floats too. Check the C range BEFORE conversion. */
-static int vm_iter_index(EigsSlot s, int *out) {
+int vm_iter_index(EigsSlot s, int *out) {
     int64_t i;
     if (slot_int_value(s, &i)) {
         if (i < INT_MIN || i > INT_MAX) return 0;
@@ -1259,7 +979,7 @@ static int vm_iter_index(EigsSlot s, int *out) {
     }
     return 0;
 }
-static int vm_iter_limit(EigsSlot s, int len) {
+int vm_iter_limit(EigsSlot s, int len) {
     int i;
     if (vm_iter_index(s, &i)) return i < len ? (i < 0 ? 0 : i) : len;
     int64_t big;
@@ -1301,14 +1021,6 @@ static Value *make_iter_state(Value *iterable) {
     val_decref(slen);
     return state;
 }
-
-/* ---- JIT inline-emit layout (Stage 3b) ----
- *
- * vm.c owns g_vm (static __thread), so it is the only TU that can
- * compute the TLS @tpoff for it. The JIT emitter reads this layout
- * once per process and uses it to emit native loads/stores against
- * g_vm fields without indirection through helper functions. */
-#include <stddef.h>
 
 /* Sandbox loop-iteration cap (0 = default 100,000,000) and byte budget live on
  * EigsThread — see eigenscript.h. #739: they were process globals on the
@@ -1423,7 +1135,7 @@ int sandbox_charge(size_t bytes) {
 /* A module environment is the only environment chain rooted at the sealed
  * builtin layer. Nested function/loop environments retain that ancestry, so
  * this one predicate keeps VM, JIT and OSR diagnostics identical (#2180). */
-static const char *vm_missing_module(Env *env, EigsChunk *chunk) {
+const char *vm_missing_module(Env *env, EigsChunk *chunk) {
     for (Env *e = env; e; e = e->parent) {
         if (e == g_builtin_env)
             return chunk->src ? chunk->src->file : chunk->name;
@@ -1431,68 +1143,6 @@ static const char *vm_missing_module(Env *env, EigsChunk *chunk) {
     return NULL;
 }
 
-/* JIT Stage 4k: out-of-line helper for OP_GET_NAME.
- *
- * Mirrors CASE(GET_NAME) below exactly — IC fast path then chain-walk
- * slow path with IC populate. Lives in vm.c so it can reach static
- * `g_vm` and the inline `vm_push_slot`. The JIT emits a 6-instruction
- * call site (sp sync + arg setup + aligned call + sp reload) instead
- * of trying to emit ~80 bytes of IC-walk-and-incref inline. The IC
- * itself still does its job — the helper just front-ends it. */
-void jit_helper_get_name(EigsChunk *chunk, int idx) {
-    EnvIC *ic = &chunk->env_ic[idx];
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *start = frame->env;
-    if (__builtin_expect(ic->starting_env == start &&
-                         ic->starting_ver == start->binding_version, 1)) {
-        Env *target = ic->walk_depth ? start->parent : start;
-        if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
-            EigsSlot s = target->values[ic->slot_idx];
-            slot_incref(s);
-            vm_push_slot(s);
-#ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT(01);
-#endif
-            return;
-        }
-    }
-    const char *name = chunk->const_interns[idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-    if (h == 0) {
-        h = env_hash_name(name);
-        if (chunk->const_hashes) chunk->const_hashes[idx] = h;
-    }
-    int slot_idx, depth;
-    EigsSlot s;
-    /* #1171: counted inside the hold, exactly as CASE(GET_NAME). */
-    Env *target = env_resolve_chain_ref(start, name, h, &slot_idx, &depth, &s);
-    if (!target) {
-        eigs_raise_missing_name(name, g_vm.current_line,
-                                vm_missing_module(frame->env, chunk));
-        vm_push_slot(slot_null());
-        return;
-    }
-    /* #1171: a thunk entered before the first spawn keeps running after it,
-     * so its helpers must not refill a cache under MT any more than the
-     * interpreter does (#297): a filled entry is read with no lock. */
-    if (!g_vm_multithreaded && depth <= 1) {
-        ic->starting_env = start;
-        ic->starting_ver = start->binding_version;
-        ic->target_ver   = target->binding_version;
-        ic->slot_idx     = slot_idx;
-        ic->walk_depth   = (uint8_t)depth;
-    }
-    vm_push_slot(s);
-}
-
-/* JIT Stage 4x: out-of-line helpers for the SET name family. These are
- * the interpreter cases verbatim (trace hook, EnvIC fast path, resolve/
- * create slow path) against g_vm state. None of them touch the value
- * stack — the assigned value stays on TOS for the following OP_POP —
- * and none can raise, so the emitter needs no bail or flag handling.
- * These were the wall between per-fragment thunks and whole-loop
- * native coverage: every `x is ...` statement at module scope or on a
- * captured/interrogated name runs one. */
 /* #959: where a NEW binding is created when `is` finds the name nowhere.
  *
  * `is` is defined as outward-mutable: it updates an enclosing binding if one
@@ -1508,168 +1158,10 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
  * through all of them to the nearest real scope, which matches how nested
  * `if` blocks already behave. `local` is unaffected: it compiles to
  * OP_SET_NAME_LOCAL, a different opcode that never reaches here. */
-static Env *env_binding_home(Env *start) {
+Env *vm_env_binding_home(Env *start) {
     Env *e = start;
     while (e->is_loop_env && e->parent) e = e->parent;
     return e;
-}
-
-/* #1388: the builtin layer is SEALED against outward `is`. A plain store
- * whose name resolves there (module code reaches the layer; the host's own
- * chain never does, its globals hold their own copies) answers "not found",
- * so the caller creates the binding at env_binding_home instead -- a shadow
- * in the writer's scope. Mutating the layer would rebind the builtin for
- * every module in the state. The inline caches are only populated from this
- * function's result, so they can never point into the layer either. */
-static inline Env *env_resolve_store(Env *start, const char *name, uint32_t h,
-                                     int *slot_idx, int *depth) {
-    Env *t = env_resolve_chain(start, name, h, slot_idx, depth);
-    return (t && t == g_builtin_env) ? NULL : t;
-}
-
-/* #1063/#2016: the ONE implementation of "store TOS into fn-local slot", shared by
- * CASE(SET_LOCAL) and the JIT's out-of-line path (jit_helper_set_local), so
- * the two can never disagree. The in-place branch is load-bearing beyond
- * speed: g_last_observer may alias the exclusive VAL_FLOAT being overwritten,
- * and a swap+decref would free it under the observer. A parameter arrives
- * with assign_counts=1; every user SET_LOCAL advances that same counter, just
- * as a name store does. Runtime bookkeeping stores pass count_assignment=0. */
-static inline __attribute__((always_inline)) void vm_store_local_slot(Env *e, int slot, EigsSlot tos,
-                                       int count_assignment) {
-    if (slot_is_f64(tos)) {
-        EigsSlot ex_s = e->values[slot];
-        if (slot_is_heap(ex_s)) {
-            Value *existing = slot_as_ptr(ex_s);
-            if (existing && existing->type == VAL_FLOAT &&
-                existing->refcount == 1) {
-                VAL_F64_RAW(existing) = SLOT_F64_RAW(tos);
-                if (count_assignment && e->assign_counts)
-                    e->assign_counts[slot]++;
-                return;
-            }
-        }
-    }
-    slot_incref(tos);
-    slot_decref(e->values[slot]);
-    e->values[slot] = tos;
-    if (count_assignment && e->assign_counts) e->assign_counts[slot]++;
-}
-
-/* #1063: record a slot write on the prev/history tape. The table is keyed by
- * POINTER identity and a query presents chunk->const_interns[idx]; local_names
- * is interned at chunk build (compiler.c) so the two keys coincide -- a
- * strdup'd copy here recorded history no `prev of` could ever present, and an
- * interrogated parameter rebound twice answered null. */
-static inline void vm_trace_local_slot(const EigsChunk *chunk, uint16_t slot) {
-    if (slot >= (uint16_t)chunk->local_count || !chunk->local_names) return;
-    /* Only a slot whose name THIS chunk interrogates records (local_traced);
-     * a same-named local in another function must not rewrite the caller's
-     * history through the name-keyed table. */
-    if (chunk->local_traced && !chunk->local_traced[slot]) {
-        /* Still an A record on the tape (the DAP stepper and replay consumers
-         * see every assignment, as they did before #1063); just no history. */
-        trace_assign_tape_only(chunk->local_names[slot], g_vm.stack[g_vm.sp - 1]);
-        return;
-    }
-    vm_trace_assign(chunk, chunk->local_names[slot], g_vm.stack[g_vm.sp - 1]);
-}
-
-/* #1063: the JIT's SET_LOCAL slow path, taken when g_trace_hist is armed --
- * the inline fast path cannot record history, and before this helper existed
- * an interrogated parameter's slot writes silently stopped reaching the tape
- * the moment OSR compiled its loop (prev of t == 4999 at the 5000-iteration
- * threshold, 199999 interpreted). Mirrors CASE(SET_LOCAL) through the shared
- * store; the scan already refuses slot >= local_count, so no error arm. */
-void jit_helper_set_local(EigsChunk *chunk, int slot) {
-    vm_trace_local_slot(chunk, (uint16_t)slot);
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    if ((int)slot < e->count)
-        vm_store_local_slot(e, slot, g_vm.stack[g_vm.sp - 1], 1);
-}
-
-void jit_helper_set_name(EigsChunk *chunk, int idx) {
-    if (__builtin_expect(g_trace_hist, 0)) {
-        vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
-    }
-    EnvIC *ic = &chunk->env_ic[idx];
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *start = frame->env;
-    EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == start &&
-                         ic->starting_ver == start->binding_version, 1)) {
-        Env *target = ic->walk_depth ? start->parent : start;
-        /* GET_NAME and SET_NAME share this per-name IC.  A preceding load can
-         * therefore leave a valid cache entry for the sealed builtin layer;
-         * never let a store consume that entry. */
-        if (__builtin_expect(target && target != g_builtin_env &&
-                             target->binding_version == ic->target_ver, 1)) {
-            env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
-#ifdef EIGS_IC_HITCOUNT
-            EIGS_IC_HIT(02);
-#endif
-            return;
-        }
-    }
-    const char *name = chunk->const_interns[idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
-    int slot_idx, depth;
-    Env *target = env_resolve_store(start, name, h, &slot_idx, &depth);
-    if (target) {
-        env_store_slot(target, slot_idx, s);   /* + assign_counts */
-        if (!g_vm_multithreaded && depth <= 1) {   /* #1171: as jit_helper_get_name */
-            ic->starting_env = start;
-            ic->starting_ver = start->binding_version;
-            ic->target_ver   = target->binding_version;
-            ic->slot_idx     = slot_idx;
-            ic->walk_depth   = (uint8_t)depth;
-        }
-        return;
-    }
-    env_set_local_pre_interned_slot(env_binding_home(start), name, chunk->intern_tbl, h, s);
-    /* Resolver outputs are initialized only on a successful lookup. */
-    Env *t2 = env_resolve_chain(start, name, h, &slot_idx, &depth);
-    if (!g_vm_multithreaded && t2 && t2 == start) {   /* #1171 */
-        ic->starting_env = start;
-        ic->starting_ver = start->binding_version;
-        ic->target_ver   = start->binding_version;
-        ic->slot_idx     = slot_idx;
-        ic->walk_depth   = 0;
-    }
-}
-
-void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
-    if (__builtin_expect(g_trace_hist, 0)) {
-        vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
-    }
-    EnvIC *ic = &chunk->env_ic[idx];
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *start = frame->env;
-    EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == start &&
-                         ic->starting_ver == start->binding_version &&
-                         ic->walk_depth == 0 &&
-                         ic->target_ver == start->binding_version, 1)) {
-        env_store_slot(start, ic->slot_idx, s);   /* + assign_counts */
-#ifdef EIGS_IC_HITCOUNT
-        EIGS_IC_HIT(03);
-#endif
-        return;
-    }
-    const char *name = chunk->const_interns[idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
-    env_set_local_pre_interned_slot(start, name, chunk->intern_tbl, h, s);
-    int slot_idx, depth;
-    Env *target = env_resolve_chain(start, name, h, &slot_idx, &depth);
-    if (!g_vm_multithreaded && target && target == start) {   /* #1171 */
-        ic->starting_env = start;
-        ic->starting_ver = start->binding_version;
-        ic->target_ver   = start->binding_version;
-        ic->slot_idx     = slot_idx;
-        ic->walk_depth   = 0;
-    }
 }
 
 /* Imported entry chunks must respect explicit locals in active loop envs,
@@ -1677,7 +1169,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
  * this before consulting the IC: a newly introduced nearer binding must beat
  * a previously cached module target. Function chunks keep their pinned target.
  * Shared by the interpreter and JIT; the borrowed env needs no ownership edge. */
-static Env *fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx) {
+Env *vm_fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx) {
     Env *home = frame->fn_env;
     if (chunk->module_scope_writes && frame->env != home) {
         const char *name = chunk->const_interns[idx];
@@ -1689,485 +1181,6 @@ static Env *fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx) {
             if (e == found) return e;
     }
     return home;
-}
-
-void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
-    if (__builtin_expect(g_trace_hist, 0)) {
-        vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
-    }
-    EnvIC *ic = &chunk->env_ic[idx];
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *target = fn_name_write_target(chunk, frame, idx);
-    EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == target &&
-                         ic->starting_ver == target->binding_version &&
-                         ic->walk_depth == 0 &&
-                         ic->target_ver == target->binding_version, 1)) {
-        env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
-#ifdef EIGS_IC_HITCOUNT
-        EIGS_IC_HIT(04);
-#endif
-        return;
-    }
-    const char *name = chunk->const_interns[idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
-    env_set_local_pre_interned_slot(target, name, chunk->intern_tbl, h, s);
-    int slot_idx, depth;
-    Env *resolved = env_resolve_chain(target, name, h, &slot_idx, &depth);
-    if (!g_vm_multithreaded && resolved && resolved == target) {   /* #1171 */
-        ic->starting_env = target;
-        ic->starting_ver = target->binding_version;
-        ic->target_ver   = target->binding_version;
-        ic->slot_idx     = slot_idx;
-        ic->walk_depth   = 0;
-    }
-}
-
-/* JIT Stage 4l: out-of-line helper for OP_LOCAL_IDX_GET.
- *
- * Mirrors CASE(LOCAL_IDX_GET) below — buffer / list / string indexing
- * with the same error semantics so try/catch behavior is preserved.
- * No chunk pointer required (unlike GET_NAME): the slot is enough to
- * reach fn_env via g_vm.frames[]. */
-int jit_helper_local_idx_get(int slot, int idx) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, (uint16_t)slot);
-    if (target) {
-        int i = idx;
-        if (target->type == VAL_BUFFER) {
-            if (i < target->data.buffer.count) {
-                vm_push_slot(slot_from_f64(buffer_read_f64(target, i)));
-            } else {
-                rt_error(EK_INDEX, g_vm.current_line,
-                    "buffer index %d out of range (length %d)",
-                    i, target->data.buffer.count);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_LIST) {
-            if (i < target->data.list.count) {
-                EigsSlot item = slot_read_owned(list_slot(target, i));
-                vm_push_slot(item);
-            } else {
-                rt_error(EK_INDEX, g_vm.current_line,
-                    "index %d out of range (list length %d)",
-                    i, target->data.list.count);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_STR) {
-            int len = (int)val_str_len(target);
-            if (i < len) {
-                char buf[2] = { target->data.str[i], 0 };
-                vm_push(make_str_len(buf, 1));
-            } else {
-                rt_error(EK_INDEX, g_vm.current_line,
-                    "string index %d out of range (length %d)",
-                    i, len);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        {
-            rt_error(EK_TYPE, g_vm.current_line,
-                "cannot index %s", val_type_name(target->type));
-        }
-    } else if (vm_local_is_null(e, (uint16_t)slot)) {
-        rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
-    }
-    vm_push_slot(slot_null());
-    return g_has_error;
-}
-
-/* The interpreter and C JIT helpers share dot-property policy. The caller
- * owns the stack or local receiver and supplies its tier's source line. */
-static inline uint32_t vm_property_hash(EigsChunk *chunk, int idx, const char *key) {
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
-    if (!h) {
-        h = env_hash_name(key);
-        if (chunk->const_hashes) chunk->const_hashes[idx] = h;
-    }
-    return h;
-}
-
-/* Borrow the receiver and return an owned slot, retained before a stack
- * caller releases the receiver (which may be the field's only owner). */
-static inline __attribute__((always_inline)) EigsSlot vm_property_get_owned(Value *target, EigsChunk *chunk,
-                                            int idx, int line) {
-    const char *key = chunk->const_interns[idx];
-    if (target && target->type == VAL_DICT) {
-        uint32_t h = vm_property_hash(chunk, idx, key);
-        return slot_read_owned(vm_dict_slot_cached(target, key, h));
-    }
-#ifdef EIGS_IC_HITCOUNT
-    eigs_ic_last_dict_hit = 0;  /* No lookup for this receiver. */
-#endif
-    if (target)
-        rt_error(EK_TYPE, line, "cannot access field '%s' on %s",
-                 key, val_type_name(target->type));
-    return slot_null();
-}
-
-static inline __attribute__((always_inline)) EigsSlot vm_local_property_get_owned(Env *e, uint16_t slot,
-                                                  EigsChunk *chunk, int idx, int line) {
-    Value *target = vm_local_lift(e, slot);
-    if (!target && vm_local_is_null(e, slot))
-        target = make_null();  /* Language null raises; an absent local stays silent. */
-    return vm_property_get_owned(target, chunk, idx, line);
-}
-
-/* Borrow target and the top stack slot. A cached float store can leave an
- * immediate in place; otherwise the stack owns any box the store needs.
- * A null receiver silently skips assignment. Return whether the immediate
- * store fired for the caller's tier-specific cache counter. */
-static inline __attribute__((always_inline)) int vm_property_set(Value *target, EigsChunk *chunk, int idx, int line,
-                                  int stack_receiver) {
-    const char *key = chunk->const_interns[idx];
-    if (target && target->type == VAL_DICT) {
-        uint32_t h = vm_property_hash(chunk, idx, key);
-        EigsSlot rhs = g_vm.stack[g_vm.sp - 1];
-        if (slot_is_f64(rhs) && dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(rhs)))
-            return 1;
-        dict_set_cached(target, key, h, vm_slot_lift(g_vm.sp - 1));
-    } else {
-        /* DOT_SET returns a boxed RHS on the fallback, even for a skipped
-         * store; LOCAL_DOT_SET leaves its existing RHS untouched here. */
-        if (stack_receiver) (void)vm_slot_lift(g_vm.sp - 1);
-        if (target && target->type != VAL_NULL)
-            rt_error(EK_TYPE, line, "cannot set field '%s' on %s",
-                     key, val_type_name(target->type));
-    }
-    return 0;
-}
-
-/* DOT_SET consumes the stack receiver, moving the stack's still-owned RHS
- * into its place. LOCAL_DOT_SET borrows its receiver from the environment
- * and leaves the RHS in place. */
-static inline void vm_drop_property_receiver(Value *target) {
-    EigsSlot rhs = g_vm.stack[--g_vm.sp];
-    g_vm.stack[g_vm.sp - 1] = rhs;
-    val_decref(target);
-}
-
-int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    vm_push_slot(vm_local_property_get_owned(frame->fn_env, (uint16_t)slot, chunk,
-                                             name_idx, g_vm.current_line));
-#ifdef EIGS_IC_HITCOUNT
-    EIGS_IC_HIT_IF_LAST(17);
-#endif
-    return g_has_error;
-}
-
-/* JIT Stage 4v: out-of-line helper for OP_LOCAL_IDX_DOT_GET — the #1
- * DMG bailout at 48% of stops, dominating reads of ctx[0].a, ctx[1].pc,
- * etc. on every CPU step. Mirrors CASE(LOCAL_IDX_DOT_GET) in vm.c:
- * push one slot, no sp args needed (helper reads frame from g_vm).
- *
- * On any non-VAL_LIST target or out-of-range index, pushes slot_null()
- * (after runtime_error for the type errors) to match interpreter
- * semantics. The JIT site does not need to sync/reload sp around the
- * call — helper drives g_vm.sp directly via vm_push_*. */
-int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
-                                 int list_idx, int name_idx) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, (uint16_t)slot);
-    int i = list_idx;
-    if (target && target->type == VAL_LIST) {
-        if (i < target->data.list.count) {
-            EIGS_VIEW(dict_view);
-            Value *dict = list_get_view(target, i, &dict_view);
-            if (dict && dict->type == VAL_DICT) {
-                const char *key = chunk->const_interns[name_idx];
-                uint32_t h = chunk->const_hashes
-                                ? chunk->const_hashes[name_idx] : 0;
-                if (h == 0) {
-                    h = env_hash_name(key);
-                    if (chunk->const_hashes)
-                        chunk->const_hashes[name_idx] = h;
-                }
-                EigsSlot v = slot_read_value(vm_dict_slot_cached(dict, key, h));
-                if (!slot_is_null(v)) {
-                    slot_incref(v);
-                    vm_push_slot(v);
-#ifdef EIGS_IC_HITCOUNT
-                    EIGS_IC_HIT_IF_LAST(18);
-#endif
-                    return g_has_error;
-                }
-            } else if (dict) {
-                const char *key = chunk->const_interns[name_idx];
-                rt_error(EK_TYPE, g_vm.current_line,
-                    "cannot access field '%s' on %s",
-                    key, val_type_name(dict->type));
-            }
-        } else {
-            rt_error(EK_INDEX, g_vm.current_line,
-                "index %d out of range (list length %d)",
-                i, target->data.list.count);
-        }
-    } else if (target) {
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot index %s", val_type_name(target->type));
-    } else if (vm_local_is_null(e, (uint16_t)slot)) {
-        rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
-    }
-    vm_push_slot(slot_null());
-    return g_has_error;
-}
-
-/* The emitter syncs sp before these helpers and reloads after return.
- * DOT_GET replaces one slot, DOT_SET consumes one, LOCAL_DOT_SET keeps sp. */
-void jit_helper_dot_set(EigsChunk *chunk, int name_idx) {
-    Value *target = vm_peek(1);
-    int immediate = vm_property_set(target, chunk, name_idx, g_vm.current_line, 1);
-    vm_drop_property_receiver(target);
-#ifdef EIGS_IC_HITCOUNT
-    if (immediate) EIGS_IC_HIT_IF_LAST(20);
-#endif
-    (void)immediate;
-}
-
-void jit_helper_dot_get(EigsChunk *chunk, int name_idx) {
-    Value *target = vm_pop();
-    EigsSlot result = vm_property_get_owned(target, chunk, name_idx, g_vm.current_line);
-    val_decref(target);
-    vm_push_slot(result);
-#ifdef EIGS_IC_HITCOUNT
-    if (!slot_is_null(result)) EIGS_IC_HIT_IF_LAST(19);
-#endif
-}
-
-void jit_helper_local_dot_set(EigsChunk *chunk, int slot, int name_idx) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Value *target = vm_local_lift(frame->fn_env, (uint16_t)slot);
-    int immediate = vm_property_set(target, chunk, name_idx, g_vm.current_line, 0);
-#ifdef EIGS_IC_HITCOUNT
-    if (immediate) EIGS_IC_HIT_IF_LAST(21);
-#endif
-    (void)immediate;
-}
-
-/* JIT Stage 4o: out-of-line helpers for OP_OBSERVE_ASSIGN /
- * OP_OBSERVE_ASSIGN_LOCAL. Both mirror their CASE bodies below: read
- * (and possibly promote) g_vm.stack[g_vm.sp - 1], wire observer history
- * from the prior binding, set g_last_observer.
- *
- * Helpers do not push or pop — sp count is unchanged across the call.
- * They DO mutate the top slot when promoting an immediate-num to a
- * tracked Value, so the JIT emitter must sync %ecx → g_vm.sp before
- * the call (the helper reads g_vm.stack[g_vm.sp - 1]). After return
- * the JIT scanner sets last_push_immediate = 0 to mark the slot as
- * possibly-pointer for subsequent peepholes.
- *
- * No runtime_error paths — these helpers never set g_vm.had_error. */
-void jit_helper_observe_assign(EigsChunk *chunk, int name_idx) {
-    /* #262 Phase-3/E — slot model: a name binding is observed by the
-     * OBSERVE_NAME_POST that runs after its SET (when the slot is live), so this
-     * pre-SET name hook does nothing. Kept as a no-op because the JIT emitter
-     * still emits a call for OP_OBSERVE_ASSIGN. */
-    (void)chunk; (void)name_idx;
-}
-
-/* Numeric `unobserved:` assignments keep their original slot through the
- * shared recorder, including the exact-int step flag. Shared bindings fold
- * through the public helper under #607. */
-/* #1637: the observer sees a bool binding through its immortal singleton
- * (entropy: false 0.0, true 1.0 — compute_entropy's VAL_BOOL band). Callers
- * test obs_slot_observable first: a heap pointer or a bool. Null is the only
- * value still not observed. */
-/* Every caller routes numeric slots to the numeric channel first. An SMI
- * reaching this non-numeric classifier would otherwise be silently lost. */
-static inline int obs_slot_observable(EigsSlot s) {
-    if (slot_is_ptr(s) || slot_is_bool(s)) return 1;
-    if (slot_is_null(s) || slot_is_f64(s)) return 0;
-    eigs_slot_refuse("obs_slot_observable", s);
-}
-static inline Value *obs_slot_value(EigsSlot s) {
-    return slot_is_bool(s) ? make_bool(slot_as_bool(s)) : slot_as_ptr(s);
-}
-
-static inline void jit_sample_num_gated(Env *e, int slot, EigsSlot value) {
-    if (__builtin_expect(g_vm_multithreaded, 0) && e->mt_shared) {
-        observer_slot_sample_numeric_gated(e, slot, value);
-        return;
-    }
-    ObserverSlot *s = env_obs_slot(e, slot);
-    if (!s) {
-        observer_slot_sample_numeric_gated(e, slot, value);
-        return;
-    }
-    observer_slot_record_num(s, value);
-    s->used = 1;
-}
-
-void jit_helper_observe_assign_local(int slot) {
-    eigs_obs_count_call();   /* #972: entered — the emitter's inline gate test
-                              * is what keeps this at 0 for a read-free program */
-    /* #972: the gate first, before the slot is even resolved — mirrors the
-     * CASE body. The emitter inlines the same test ahead of the call, so this
-     * runs only with the gate open (or when the helper is reached some other
-     * way); kept so the helper is correct on its own. */
-    if (!eigs_obs_gate_open()) return;
-    /* #262 Phase-3/E — slot model: observe the persistent (fn_env, slot)
-     * trajectory directly from TOS. No promotion, no Value-side state, no window
-     * migration (the slot persists across assigns). */
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    Env *e = frame->fn_env;
-    if (g_unobserved_depth != 0) {
-        /* #1049: elided — value-window sample only (mirrors the CASE body). */
-        if (observer_slot_is_numeric(s))  jit_sample_num_gated(e, slot, s);
-        else if (obs_slot_observable(s)) observer_slot_sample_gated(e, slot, obs_slot_value(s));
-        return;
-    }
-    if (observer_slot_is_numeric(s)) {
-        observer_slot_update_numeric(e, slot, s);
-        g_last_obs_slot_env = e; g_last_obs_slot_idx = slot;
-    } else if (obs_slot_observable(s)) {
-        observer_slot_update(e, slot, obs_slot_value(s));
-        g_last_obs_slot_env = e; g_last_obs_slot_idx = slot;
-    }
-}
-
-/* #262 Phase-3 C.2: JIT helpers for the slot-keyed observer ops, so observer
- * loops still JIT-compile under the default slot model. Mirror the interpreter
- * CASE bodies. Stack contract matches the OBSERVE_ASSIGN helpers: the emitter
- * syncs %ecx->g_vm.sp before the call and reloads after, so a helper that
- * vm_push()es a result is reflected in the reloaded sp cache. */
-
-/* OP_REPORT_SLOT [slot] — pushes the band string for a local binding. A local
- * slot always exists in the frame, so no chunk and no error path. */
-void jit_helper_report_slot(int slot) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *result;
-    if (vm_slot_value_opaque(e, (int)slot)) {
-        result = make_str("opaque");       /* #708 — mirrors CASE(REPORT_SLOT) */
-    } else {
-        vm_slot_query_lock(e, (int)slot);
-        const ObserverSlot *os_r = env_obs_slot(e, (int)slot);
-        if (os_r && os_r->used) {
-            ObserverSlot q = vm_slot_query_view_locked(e, (int)slot, os_r);
-            result = make_str(observer_slot_report(&q));
-        } else {
-            result = make_str("equilibrium"); /* no recorded trajectory */
-        }
-        env_dump_unlock(e);
-    }
-    vm_push(result);
-}
-
-/* OP_OBSERVE_NAME_POST [name_idx] — observe a name binding's slot from TOS
- * after its SET. Peeks TOS; no stack change. Mirrors CASE(OBSERVE_NAME_POST). */
-void jit_helper_observe_name_post(EigsChunk *chunk, int name_idx) {
-    eigs_obs_count_call();   /* #972 — see jit_helper_observe_assign_local */
-    /* #972: gate closed -> nothing to record, so skip the name resolution and
-     * the slot lookup entirely (they were the measured residual: a read-free
-     * program resolved every assigned name only to return at the helper's
-     * gate test). #1049: inside `unobserved:` the name is still resolved when
-     * the gate IS open, so the elided assignment's sample reaches the value
-     * window; only the non-numeric update and bare alias are skipped. */
-    if (!eigs_obs_gate_open()) return;
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    /* #262 Phase-3 D: TOS may be an immediate num (the default path no longer
-     * promotes observed names to tracked Values) or a heap value — observe the
-     * slot from whichever (#1637: a bool too). Skip null. */
-    int isnum = observer_slot_is_numeric(s);   /* #1758: a float or an int */
-    if (!isnum && !obs_slot_observable(s)) return;
-    const char *name = chunk->const_interns[name_idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-    int oidx = -1, odepth = 0;
-    Env *oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
-    if (oe && oidx >= 0 && g_unobserved_depth != 0) {
-        if (isnum) observer_slot_sample_numeric_gated(oe, oidx, s);
-        else       observer_slot_sample_gated(oe, oidx, obs_slot_value(s));
-        /* Elided samples update numeric state, never trace history (R31-2). */
-        return;
-    }
-    if (oe && oidx >= 0) {
-        if (isnum) observer_slot_update_numeric(oe, oidx, s);
-        else observer_slot_update(oe, oidx, obs_slot_value(s));
-        g_last_obs_slot_env = oe;
-        g_last_obs_slot_idx = oidx;
-        /* #262 Phase-3 D2: slot-source the temporal snapshot — mirror of the
-         * interpreter CASE(OBSERVE_NAME_POST). */
-        if (__builtin_expect(g_trace_obs_hist, 0)) {
-            env_dump_lock(oe);
-            const ObserverSlot *os = env_obs_slot(oe, oidx);
-            if (os) trace_record_obs(name, observer_slot_snapshot(os));
-            env_dump_unlock(oe);
-        }
-    }
-}
-
-/* JIT Stage 4q-a: out-of-line helper for OP_ITER_NEXT.
- *
- * Mirrors CASE(ITER_NEXT) in vm_run, but without ip mutation — returns
- * 1 if the iterator is exhausted (no element pushed), 0 if it pushed
- * the next element, or 2 if that read raised. The raising path completes
- * the same stack/index work as CASE(ITER_NEXT), then the emitted caller
- * exits to CHECK_ERROR before executing the loop body or exit target.
- *
- * NOTE: NUM_REUSE check inlined here (the macro is defined further
- * down in this TU). */
-int jit_helper_iter_next(void) {
-    EigsSlot state_slot = g_vm.stack[g_vm.sp - 1];
-    if (!slot_is_ptr(state_slot)) return 1;
-    Value *state = slot_as_ptr(state_slot);
-    if (!state || state->type != VAL_LIST || state->data.list.count < 2)
-        return 1;
-    /* Iterables are reference values; a numeric facade cannot be iterable. */
-    Value *iterable = list_get_ref(state, 0);
-    int idx;
-    if (!vm_iter_index(list_slot(state, 1), &idx)) return 1;
-    if (!iterable) return 1;
-    int len = 0;
-    if (iterable->type == VAL_LIST)        len = iterable->data.list.count;
-    else if (iterable->type == VAL_BUFFER) len = iterable->data.buffer.count;
-    else                                   return 1;
-    /* #491: cap by the entry-time snapshot (items[2]) — see make_iter_state.
-     * Mirrors CASE(ITER_NEXT). */
-    if (state->data.list.count >= 3) {
-        len = vm_iter_limit(list_slot(state, 2), len);
-    }
-    if ((unsigned)idx >= (unsigned)len) return 1;
-    EigsSlot elem;
-    if (iterable->type == VAL_BUFFER) {
-        elem = slot_from_f64(buffer_read_f64(iterable, idx));
-    } else {
-        elem = slot_read_owned(list_slot(iterable, idx));
-    }
-    /* S9-K1-C: valid C-int positions and idx+1 fit in an SMI. Reuse the
-     * immediate slot in place. The raw-state fallback also stores a
-     * known canonical SMI and releases the replaced slot; it needs no
-     * generic storage normalization (which inhibits unrelated inlining). */
-    if (slot_is_smi(list_slot(state, 1)))
-        list_bump_smi(state, 1);
-    else
-        list_set_int(state, 1, (int64_t)idx + 1);
-    vm_push_slot(elem);
-    return g_has_error ? 2 : 0;
-}
-
-/* 0.13.0: resolve negative index against len, then bounds-check.
- * On success, *i is rewritten to the absolute position; on failure
- * *i is left at the original value so error messages report what
- * the user wrote (a[-5] on len 3 says "-5 out of range", not "-2").
- * Negative resolution happens before the bounds check, matching
- * LANGUAGE_CONTRACT.md. */
-static inline int vm_index_resolve(int *i, int len) {
-    int r = (*i < 0) ? *i + len : *i;
-    if (r < 0 || r >= len) return 0;
-    *i = r;
-    return 1;
 }
 
 /* ---- #366: frameless leaf-accessor calls ----
@@ -2192,7 +1205,7 @@ static inline int vm_index_resolve(int *i, int len) {
  * temporary argument survives (same reason as CASE(CALL)'s direct-
  * borrow heuristic). Mirrors CASE(LOCAL_DOT_GET)/CASE(INDEX_GET)/
  * ARITH_FAST semantics exactly — divergence here is a silent-wrong bug. */
-static int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
+int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
     EigsSlot mini[8];
     int msp = 0;
     unsigned math_flags = 0;
@@ -2328,16 +1341,6 @@ static int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
     }
 }
 
-/* Stage 4q-c: out-of-line helper for OP_INDEX_GET.
- *
- * Mirrors CASE(INDEX_GET) below: pops the index and target slots
- * (both from g_vm.stack[sp-1] / sp-2), decrements g_vm.sp by 2,
- * computes the indexed value, pushes the result (or null on error
- * after calling runtime_error to match the interpreter's behavior).
- *
- * The JIT-emitted call site syncs %ecx → g_vm.sp before the call
- * (helper reads sp), then reloads %ecx ← g_vm.sp after (helper
- * mutates sp net -1). */
 /* Stage 5c: cached writer for the per-iteration __loop_iterations__
  * update. env_set_local resolves the 19-char name (hash + table walk)
  * and round-trips through make_int/val_decref on every uncached iteration.
@@ -2372,14 +1375,14 @@ _Static_assert(sizeof(((EnvIC *)0)->starting_ver) == 8 &&
 _Static_assert(sizeof(((LoopIterCache *)0)->version) == 8,
                "#1674 round 2: loop-iter cache version must stay 64-bit");
 
-/* Phase 9: zero the file-static __thread caches so a state reattach on
+/* Phase 9: zero the per-thread caches so a state reattach on
  * the same OS thread can't witness a prior state's dict/env pointers.
  * Called from eigs_thread_attach. The arrays stay __thread because the
  * JIT inlines dict_cache via %fs:0+tpoff and the interpreter inlines
  * loop_iter_cache on every iteration — moving onto EigsThread would
  * cost an extra deref in both paths. */
 void vm_thread_reset_caches(void) {
-    memset(g_dict_cache, 0, sizeof(g_dict_cache));
+    memset(vm_dict_cache, 0, sizeof(vm_dict_cache));
     memset(&g_loop_iter_cache, 0, sizeof(g_loop_iter_cache));
 }
 
@@ -2452,7 +1455,7 @@ static void loop_counter_store(EigsSlot *slot, int64_t n) {
     *slot = slot_from_int(n);
 }
 
-static void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth) {
+void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth) {
     if (g_vm.sp != frame->bp + (int)counter_depth) {
         rt_error(EK_INTERNAL, g_vm.current_line,
                  "loop counter enter depth %u disagrees with frame depth %d",
@@ -2462,6 +1465,14 @@ static void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_d
     vm_push_slot(slot_from_int(0));
     g_loop_iterations = 0;
     loop_iter_store(env, 0);
+}
+
+void eigs_loop_exit_named(CallFrame *frame, uint16_t counter_depth) {
+    EigsSlot *counter = loop_counter_slot(frame, counter_depth);
+    if (!counter) return;
+    loop_iter_store(frame->env, loop_counter_load(counter));
+    while (g_vm.sp > frame->bp + (int)counter_depth)
+        slot_decref(g_vm.stack[--g_vm.sp]);
 }
 
 void eigs_loop_enter(Env *env) {
@@ -2478,9 +1489,9 @@ void eigs_loop_enter(Env *env) {
 /* Env-explicit cores: the observed-loop stall/cap step on a given env, with no
  * dependency on the VM frame stack — so the AOT (which has no VM frames) can run
  * the exact same observer-loop halting as the interpreter and JIT. Exported via
- * eigenscript.h. The jit_helper_* wrappers below feed them the current frame's
+ * eigenscript.h. The jit_helper_* wrappers in vm_jit.c feed them the current frame's
  * env, so interpreter, JIT, and AOT share one implementation (no drift). */
-static int eigs_loop_stall_step_named(Env *e, CallFrame *frame, uint16_t counter_depth) {
+int eigs_loop_stall_step_named(Env *e, CallFrame *frame, uint16_t counter_depth) {
     EigsSlot *counter = frame ? loop_counter_slot(frame, counter_depth) : NULL;
     if (frame && !counter) return 1;
     eigs_observe_safepoint(e);   /* #660 */
@@ -2525,7 +1536,7 @@ static int eigs_loop_stall_step_named(Env *e, CallFrame *frame, uint16_t counter
     return 0;
 }
 
-static int eigs_loop_cap_step_named(Env *e, CallFrame *frame, uint16_t counter_depth) {
+int eigs_loop_cap_step_named(Env *e, CallFrame *frame, uint16_t counter_depth) {
     EigsSlot *counter = frame ? loop_counter_slot(frame, counter_depth) : NULL;
     if (frame && !counter) return 1;
     eigs_observe_safepoint(e);   /* #660 */
@@ -2561,30 +1572,6 @@ int eigs_loop_cap_step(Env *e) {
     return eigs_loop_cap_step_named(e, NULL, 0);
 }
 
-/* Stage 4w out-of-line helpers for OP_LOOP_STALL_CHECK / OP_LOOP_CAP_CHECK:
- * the current frame's env fed to the shared cores above (the JIT emits a call
- * to one of these per observed-loop iteration). */
-int jit_helper_loop_stall_check(uint16_t counter_depth) {
-    CallFrame *f = &g_vm.frames[g_vm.frame_count - 1];
-    return eigs_loop_stall_step_named(f->env, f, counter_depth);
-}
-int jit_helper_loop_cap_check(uint16_t counter_depth) {
-    CallFrame *f = &g_vm.frames[g_vm.frame_count - 1];
-    return eigs_loop_cap_step_named(f->env, f, counter_depth);
-}
-void jit_helper_loop_enter(uint16_t counter_depth) {
-    CallFrame *f = &g_vm.frames[g_vm.frame_count - 1];
-    eigs_loop_enter_named(f->env, f, counter_depth);
-}
-void jit_helper_loop_exit(uint16_t counter_depth) {
-    CallFrame *f = &g_vm.frames[g_vm.frame_count - 1];
-    EigsSlot *counter = loop_counter_slot(f, counter_depth);
-    if (!counter) return;
-    loop_iter_store(f->env, loop_counter_load(counter));
-    while (g_vm.sp > f->bp + (int)counter_depth)
-        slot_decref(g_vm.stack[--g_vm.sp]);
-}
-
 /* #1758 R1.2: an int subscript is its exact value in the VM's C-index
  * domain. Floats keep the existing integrality test. No int exists yet. */
 static inline int vm_value_index_is_int(const Value *v, int *out) {
@@ -2595,187 +1582,6 @@ static inline int vm_value_index_is_int(const Value *v, int *out) {
         return 1;
     }
     return vm_index_is_int(VAL_F64_RAW(v), out);
-}
-
-/* #1849 / Phase2: an exact int subscript outside the C index domain is a
- * range error, just like an exact float. Clamp only the diagnostic-route
- * endpoint; every container's bounds check refuses it before a read/write.
- * Keep vm_value_index_is_int's separate AT/slice C-domain refusal unchanged. */
-static inline int vm_subscript_index_is_int(const Value *v, int *out) {
-    if (v->type == VAL_INT) {
-        int64_t i = VAL_I64_RAW(v);
-        if (i < INT_MIN) *out = INT_MIN;
-        else if (i > INT_MAX) *out = INT_MAX;
-        else *out = (int)i;
-        return 1;
-    }
-    return vm_index_is_int(VAL_F64_RAW(v), out);
-}
-
-/* A buffer cell takes a finite number; a refused store leaves it (#2528). */
-static inline void buffer_store_f64(Value *buf, int i, double n) {
-    if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;
-    else rt_error(EK_VALUE, 0, "buffer store: expected a finite number");
-}
-static inline void buffer_store_number(Value *buf, int i, const Value *val) {
-    if (val->type == VAL_INT) buf->data.buffer.data[i] = (double)VAL_I64_RAW(val);
-    else buffer_store_f64(buf, i, VAL_F64_RAW(val));   /* the caller tested val_is_number */
-}
-
-/* Consume the owned target, index and value slots, leaving the assigned
- * value on the stack on success or error. The interpreter dispatch and the
- * emitted helper-call fence each handle the error latch on return. Keep
- * this inline: outlining regressed the DMG-shaped workload (#2801). */
-static inline __attribute__((always_inline)) void vm_index_set(int line) {
-    EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
-    EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
-    EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
-    if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
-        Value *target = slot_as_ptr(tgt_s);
-        if (target->type == VAL_BUFFER || target->type == VAL_LIST) {
-            int buffer = target->type == VAL_BUFFER;
-            int count = buffer ? target->data.buffer.count : target->data.list.count;
-            double index = SLOT_F64_RAW(idx_s);
-            int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
-            if (!vm_index_is_int(index, &i)) {
-                rt_error(EK_VALUE, line, "index must be an integer, got %g", index);
-            } else if (!vm_index_resolve(&i, count)) {
-                raise_index_range(line, buffer ? "buffer index" : "index",
-                                  eigs_slot_number(idx_s, __func__),
-                                  buffer ? "length" : "list length", count);
-            } else if (buffer) {
-                buffer_store_f64(target, i, SLOT_F64_RAW(val_s));
-            } else {
-                list_set_f64(target, i, SLOT_F64_RAW(val_s));
-            }
-            g_vm.sp -= 2;
-            g_vm.stack[g_vm.sp - 1] = val_s;
-            slot_decref(tgt_s);   /* index and value are immediate */
-            return;
-        }
-    }
-    Value *val = vm_pop(); Value *idx = vm_pop(); Value *target = vm_pop();
-    if (target->type == VAL_LIST && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        } else if (vm_index_resolve(&i, target->data.list.count)) {
-            val_incref(val);
-            list_set_slot_owned(target, i, slot_from_heap(val));
-        } else {
-            raise_index_range(line, "index", eigs_number_arg(idx, __func__),
-                              "list length", target->data.list.count);
-        }
-    } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
-            raise_index_range(line, "buffer index", eigs_number_arg(idx, __func__),
-                              "length", target->data.buffer.count);
-        } else if (val_is_number(val)) {
-            buffer_store_number(target, i, val);
-        } else {
-            rt_error(EK_TYPE, line, "cannot store %s in a buffer (buffers hold numbers)",
-                     val_type_name(val->type));
-        }
-    } else if (target->type == VAL_DICT) {
-        const char *key = dict_assignment_key(target, idx, line);
-        if (key) dict_set(target, key, val);
-    } else {
-        rt_error(EK_TYPE, line, "cannot index %s for assignment", val_type_name(target->type));
-    }
-    val_decref(target); val_decref(idx);
-    vm_push(val);
-}
-
-void jit_helper_index_set(void) {
-    vm_index_set(g_vm.current_line);
-}
-
-int jit_helper_index_get(void) {
-    EigsSlot idx_s = g_vm.stack[g_vm.sp - 1];
-    EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
-    g_vm.sp -= 2;
-    if (slot_is_f64(idx_s) && slot_is_ptr(tgt_s)) {
-        Value *target = slot_as_ptr(tgt_s);
-        int i, _ok = vm_index_is_int(SLOT_F64_RAW(idx_s), &i);
-        if (target->type == VAL_LIST) {
-            if (_ok && vm_index_resolve(&i, target->data.list.count)) {
-                EigsSlot r = slot_read_owned(list_slot(target, i));
-                slot_decref(tgt_s);
-                vm_push_slot(r);
-            } else {
-                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                else raise_index_range(g_vm.current_line, "index",
-                        eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_BUFFER) {
-            if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
-                double v = buffer_read_f64(target, i);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_from_f64(v));
-            } else {
-                if (!_ok) rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                else raise_index_range(g_vm.current_line, "buffer index",
-                        eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-    }
-    /* Slow path: materialize both via slot_to_value for unified handling. */
-    Value *idx = slot_to_value(idx_s);
-    slot_decref(idx_s);
-    Value *target = slot_to_value(tgt_s);
-    slot_decref(tgt_s);
-    Value *result = make_null();
-    if (target->type == VAL_LIST && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        } else if (vm_index_resolve(&i, target->data.list.count)) {
-            result = list_get_owned(target, i);
-        } else {
-            raise_index_range(g_vm.current_line, "index", eigs_number_arg(idx, __func__),
-                              "list length", target->data.list.count);
-        }
-    } else if (target->type == VAL_DICT && idx->type == VAL_STR) {
-        EigsSlot v = vm_dict_slot_cached(target, idx->data.str,
-                                         env_hash_name(idx->data.str));
-        if (!slot_is_null(v)) result = eigs_slot_box(v);
-    } else if (target->type == VAL_STR && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        } else if (vm_index_resolve(&i, (int)val_str_len(target))) {
-            char buf[2] = { target->data.str[i], 0 };
-            result = make_str_len(buf, 1);
-        } else {
-            raise_index_range(g_vm.current_line, "string index", eigs_number_arg(idx, __func__),
-                              "length", (int)val_str_len(target));
-        }
-    } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
-        int i;
-        if (!vm_subscript_index_is_int(idx, &i))
-            rt_error(EK_VALUE, g_vm.current_line, "index must be an integer, got %g", eigs_float_payload(idx, "index"));
-        else if (vm_index_resolve(&i, target->data.buffer.count))
-            result = make_float(buffer_read_f64(target, i));
-        else
-            raise_index_range(g_vm.current_line, "buffer index", eigs_number_arg(idx, __func__),
-                              "length", target->data.buffer.count);
-    } else {
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot index %s", val_type_name(target->type));
-    }
-    val_decref(target); val_decref(idx);
-    vm_push(result);
-    return g_has_error;
 }
 
 /* Direct-borrow heuristic, shared by the three builtin call sites
@@ -2906,337 +1712,6 @@ void vm_borrow_compensate(Value *arg, Value *result, int caller_owns_arg,
         return;
     }
     vm_borrow_scan(arg, result, fn_val, env);
-}
-
-/* JIT Stage 4r/5f: out-of-line helper for OP_CALL.
- *
- * Mirrors the VAL_BUILTIN branch of CASE(CALL), plus (Stage 5f) a
- * native fast path for bytecode VAL_FN callees that already have a
- * compiled thunk: push the frame here and invoke the callee's thunk
- * directly, so a fully-native callee (RETURN sentinel) lets the
- * CALLER's thunk continue without ever touching the dispatch loop.
- * Returns:
- *   0 — call completed (builtin ran, or VAL_FN callee ran natively to
- *       its RETURN): args+fn consumed, result pushed, frame state
- *       exactly as after an interpreted call. Caller thunk continues.
- *   1 — not eligible (non-callable / uncompiled callee / frame or
- *       native-depth limit / sp underflow). Helper has NOT touched the
- *       stack; caller thunk bails with %r13d at the CALL's own offset
- *       so the interpreter re-executes OP_CALL with full semantics.
- *   2 — deep bail: the callee's thunk exited early (guard bail, or a
- *       nested deep bail, or a pending error). The callee's frame is
- *       still live with a consistent ip, and the CALLER frame's ip has
- *       been set to resume_off (the op after the CALL). The caller
- *       thunk must exit with the -2 advance sentinel so vm_run resyncs
- *       to whatever frame is now current and resumes interpreting.
- *
- * Helper reads and writes g_vm.sp directly; the JIT emitter syncs
- * %ecx → g_vm.sp before the call and reloads after. */
-
-/* Stage 5f: each nested native call recurses the C stack (helper +
- * thunk frames), unlike the interpreter's flat frame array. Cap the
- * native depth; deeper recursion runs interpreted via return code 1. */
-#define JIT_NATIVE_CALL_DEPTH_MAX 64
-/* g_native_call_depth lives on EigsThread (Phase 8); bridge macro from
- * eigenscript.h. */
-
-int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
-    if (g_vm.sp < argc + 1) return 1;
-    Value *fn_val = STK_AS_VAL(g_vm.sp - 1 - argc);
-    if (fn_val->type != VAL_BUILTIN) {
-        /* Stage 5f: bytecode-fn fast path. Only when the callee already
-         * has a from-zero thunk — otherwise the interpreter's
-         * CASE(CALL) runs (and does the exec_count accounting + lazy
-         * compile that eventually unlocks this path). */
-        if (fn_val->type != VAL_FN || fn_val->data.fn.body_count != -1)
-            return 1;
-        EigsChunk *fn_chunk = (EigsChunk *)fn_val->data.fn.body;
-        /* #366: frameless leaf-accessor fast path — same contract as
-         * return 0 (args+fn consumed, result pushed). Bail falls through
-         * to the thunk path / interpreter re-execution. */
-        if (!g_sandbox_active && fn_chunk->leaf_accessor &&
-            argc == fn_val->data.fn.param_count &&
-            !g_trace_hist && vm_leaf_accessor_exec(fn_chunk, argc))
-            return 0;
-        if (fn_chunk->jit_state != 2 || !fn_chunk->jit_code) return 1;
-        if (g_task_sched) return 1;   /* #533: task code runs interpreted */
-        /* #728: a running thunk can flip the flag mid-flight (spawn is a
-         * builtin, reachable via the VAL_BUILTIN path below) — after that,
-         * don't enter NESTED thunks: their epilogues write the shared
-         * chunk->jit_advance and their helpers fill shared ICs, racing
-         * against workers interpreting the same chunks. Mirrors the
-         * vm_run invocation gates. */
-        if (g_vm_multithreaded) return 1;
-        if (g_vm.frame_count >= VM_FRAMES_MAX) return 1;
-        if (g_native_call_depth >= JIT_NATIVE_CALL_DEPTH_MAX) return 1;
-
-        int caller_idx = g_vm.frame_count - 1;
-
-        int param_count = fn_val->data.fn.param_count;
-        /* A rejected call leaves a null result and deep-bails at resume_off
-         * so CHECK_ERROR can unwind from the caller. */
-        if (param_count >= 2 && argc > param_count) {
-            rt_error(EK_VALUE, g_vm.current_line,
-                     "call passes %d arguments but the callee takes %d",
-                     argc, param_count);
-            for (int i = 0; i < argc; i++)
-                slot_decref(g_vm.stack[--g_vm.sp]);
-            slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
-            vm_push(make_null());
-            g_vm.frames[caller_idx].ip = caller_chunk->code + resume_off;
-            return 2;
-        }
-        Env *call_env = vm_prepare_call_env(fn_val, fn_chunk,
-                                            &g_vm.stack[g_vm.sp - argc], argc);
-        for (int i = 0; i < argc; i++)
-            slot_decref(g_vm.stack[--g_vm.sp]);
-        /* #1171: as CASE(CALL), the callee (fn_val, the slot popped here) is
-         * released only after the frame holds its chunk; the stack's
-         * reference can be the last one. */
-        g_vm.sp--;
-
-        /* The caller frame's ip stays at the thunk's entry offset (the
-         * jit_advance-relative contract); it is fixed to resume_off
-         * only on the deep-bail paths, where the interpreter takes
-         * over mid-thunk. */
-        CallFrame *frame = &g_vm.frames[g_vm.frame_count++];
-        callframe_init(frame, fn_chunk, call_env, fn_val, 1, argc);
-        /* slot_decref of a VAL_FN, single-threaded (the multithreaded
-         * refusal above): no atomic, no cycle-root note. Spelled out because
-         * slot_decref re-reads the MT flag after the call, which measured
-         * +3.7% Ir in this helper (+0.31% on bench_dmg_shape). */
-        if (--fn_val->refcount <= 0) free_value(fn_val);
-        g_loop_stall_count = 0;
-        g_loop_iterations  = 0;
-        g_sandbox_loop_iterations = 0;
-        fn_chunk->exec_count++;
-
-        g_native_call_depth++;
-        jit_call(fn_chunk->jit_code);
-        g_native_call_depth--;
-
-        int adv = fn_chunk->jit_advance;
-        if (adv == -1) {
-            /* Callee ran to RETURN: its frame is popped (by
-             * jit_helper_return) and the result is on the caller's
-             * stack. Drop the popped frame's chunk ref — the same duty
-             * vm_run's -1 handler performs when it invoked the thunk. */
-            chunk_decref(fn_chunk);
-            if (__builtin_expect(g_has_error, 0)) {
-                /* Error pending from inside the callee: force a
-                 * dispatch now so CHECK_ERROR unwinds promptly instead
-                 * of after an arbitrary amount of native caller code.
-                 * The call itself completed — resume past it. */
-                g_vm.frames[caller_idx].ip = caller_chunk->code + resume_off;
-                return 2;
-            }
-            return 0;
-        }
-        /* Callee bailed mid-prefix (adv >= 0: callee is the top frame;
-         * advance its ip past the natively-run prefix) or deep-bailed
-         * itself (adv == -2: a nested helper already left every deeper
-         * frame's ip consistent). Either way the interpreter takes
-         * over from the current top frame. */
-        if (adv != -2)
-            g_vm.frames[g_vm.frame_count - 1].ip += adv;
-        g_vm.frames[caller_idx].ip = caller_chunk->code + resume_off;
-        return 2;
-    }
-
-    Value *arg;
-    if (argc == 1) {
-        arg = STK_AS_VAL(g_vm.sp - 1);
-        val_incref(arg);
-    } else {
-        /* Uncharged VM-internal wrapper (see make_list_heap); val_decref(arg)
-         * below releases the list_append increfs on its items. */
-        arg = make_list_heap(argc);
-        for (int i = 0; i < argc; i++) {
-            list_append_slot(arg, g_vm.stack[g_vm.sp - argc + i]);
-        }
-    }
-    for (int i = 0; i < argc; i++)
-        slot_decref(g_vm.stack[--g_vm.sp]);
-    slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
-
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    /* Host-frame line for traces from a chunk the builtin runs, as
-     * CASE(CALL) -- but only for the DURATION of the call. A thunk's
-     * exit adds its relative jit_advance to the frame ip the interpreter
-     * stored at thunk entry (OSR: `frame->ip += advance`); leaving the
-     * call site's ip here moved that base, and the interpreter resumed
-     * misaligned (test_checksum read constants[-1] after an OSR'd loop
-     * called adler32). */
-    uint8_t *thunk_entry_ip = frame->ip;
-    frame->ip = caller_chunk->code + resume_off;
-    Env *saved = g_builtin_call_env;
-    g_builtin_call_env = frame->env;
-    Value *result = eigs_call_builtin(fn_val->data.builtin, arg);
-    g_builtin_call_env = saved;
-    frame->ip = thunk_entry_ip;
-
-    if (!result) {
-        result = make_null();
-    } else {
-        /* Borrow protocol (#546/#720) — see vm_borrow_compensate. */
-        vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
-    }
-    if (result != arg) val_decref(arg);
-    vm_push(result);
-    /* A builtin such as spawn can turn a formerly single-threaded state into
-     * a multithreaded one while this thunk is already executing. Import a
-     * worker's exit before allowing native execution to continue. */
-    if (__builtin_expect(eigs_state_exit_requested(eigs_current->state,
-                                                   &g_exit_code), 0)) {
-        g_exit_requested = 1;
-        g_has_error = 1;
-        g_vm.frames[g_vm.frame_count - 1].ip = caller_chunk->code + resume_off;
-        return 2;
-    }
-    return 0;
-}
-
-/* JIT Stage 4s: out-of-line helper for OP_RETURN.
- *
- * Mirrors CASE(RETURN)'s non-top-level branch: pops result, drains the
- * frame's stack slice, frees env if owned, restores loop-stall globals,
- * decrements frame_count, and pushes the result onto the (now-current)
- * caller's stack. The JIT-emitted call site pre-sets %r13d = -1 so the
- * thunk's epilogue writes -1 into chunk->jit_advance; vm_run's post-thunk
- * code checks for that sentinel and resyncs frame/ip/chunk (or returns
- * the top-of-stack as a Value* when frame_count <= base_frame).
- *
- * The helper always succeeds (no bail return code) because there is no
- * "non-builtin"-style early exit for RETURN: every well-formed function
- * eventually hits one, and the data movement is unconditional. Top-level
- * detection (base_frame comparison) happens in vm_run because the helper
- * doesn't know base_frame.
- *
- * Try-catch state on the popped frame is silently dropped (matching the
- * interpreter — frame->try_count drops with the CallFrame). g_has_error
- * already propagated by any earlier helper is preserved; CHECK_ERROR
- * fires on the next interpreter DISPATCH if try_depth allows. */
-void jit_helper_return(void) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    EigsSlot result_s;
-    if (g_vm.sp > frame->bp) {
-        result_s = g_vm.stack[--g_vm.sp];
-    } else {
-        result_s = slot_null();
-    }
-    while (g_vm.sp > frame->bp)
-        slot_decref(g_vm.stack[--g_vm.sp]);
-    if (frame->owns_env) {
-        /* Stage 5i: park for recycling when eligible. */
-        if (frame->env != frame->fn_env ||
-            !vm_park_call_env(frame->chunk, frame->env))
-            env_decref(frame->env);
-    }
-    g_loop_stall_count = frame->saved_stall_count;
-    g_loop_iterations  = frame->saved_loop_iter;
-    g_sandbox_loop_iterations = frame->saved_sandbox_loop_iter;
-    g_vm.current_line  = frame->ret_line;   /* #1424: as CASE(RETURN) */
-    /* The frame's chunk ref is NOT dropped here: the thunk epilogue still
-     * writes chunk->jit_advance after we return. vm_run's -1 sentinel
-     * handler drops it. */
-    g_vm.frame_count--;
-    /* Push result onto whatever is now the current top frame's slice.
-     * For a top-level return (frame_count became 0 or fell below
-     * vm_run's base_frame), vm_run's post-thunk handler pops this off
-     * and converts to Value*. */
-    g_vm.stack[g_vm.sp++] = result_s;
-}
-
-/* JIT Stage 4t: out-of-line helper for OP_RETURN_NULL. Same shape as
- * jit_helper_return but never reads from the stack — always pushes
- * slot_null() onto the caller. Used by chunks whose final op is the
- * explicit-null return emitted by the compiler when a function falls
- * off the end with no explicit return value. Carries the same
- * jit_advance = -1 sentinel via the emitter's pre-set %r13d. */
-void jit_helper_return_null(void) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    while (g_vm.sp > frame->bp)
-        slot_decref(g_vm.stack[--g_vm.sp]);
-    if (frame->owns_env) {
-        /* Stage 5i: park for recycling when eligible. */
-        if (frame->env != frame->fn_env ||
-            !vm_park_call_env(frame->chunk, frame->env))
-            env_decref(frame->env);
-    }
-    g_loop_stall_count = frame->saved_stall_count;
-    g_loop_iterations  = frame->saved_loop_iter;
-    g_sandbox_loop_iterations = frame->saved_sandbox_loop_iter;
-    g_vm.current_line  = frame->ret_line;   /* #1424: as CASE(RETURN_NULL) */
-    /* Chunk ref deferred to vm_run's -1 handler (see jit_helper_return). */
-    g_vm.frame_count--;
-    g_vm.stack[g_vm.sp++] = slot_null();
-}
-
-/* Helper called by the JIT prologue on platforms where the JIT can't
- * encode TLS access directly — Darwin/Mach-O uses TLV descriptors
- * (per-variable callable thunks), not the fixed-offset %fs:tpoff that
- * Linux ELF uses. Returns the *value* of `eigs_current` (the
- * EigsThread* the calling thread is attached to), matching what the
- * Linux prologue gets from a single `mov %fs:tpoff, %rbx`. The C
- * compiler emits the platform-correct TLS sequence around the load.
- * Used on Darwin x86_64; Linux x86_64 keeps inlining the %fs read. */
-void *eigs_jit_load_eigs_current(void) {
-    return (void *)eigs_current;
-}
-
-void eigs_jit_get_layout(EigsJitLayout *out) {
-#if EIGS_JIT_ENABLED
-    out->off_thread_vm                = (int)offsetof(EigsThread, vm);
-    out->off_thread_unobserved_depth  = (int)offsetof(EigsThread, unobserved_depth);
-    out->off_vm_owner                 = (int)offsetof(VM, owner);
-    out->off_thread_state             = (int)offsetof(EigsThread, state);   /* #972 */
-    out->off_state_obs_needed         = (int)offsetof(EigsState, obs_needed);
-    out->off_thread_exit_scope        = (int)offsetof(EigsThread, exit_scope);
-    out->off_exit_scope_latched       = (int)offsetof(EigsExitScope, latched_storage);
-    out->off_sp              = (int)offsetof(VM, sp);
-    out->off_stack           = (int)offsetof(VM, stack);
-    out->off_frame_count     = (int)offsetof(VM, frame_count);
-    out->off_frames          = (int)offsetof(VM, frames);
-    out->off_current_line    = (int)offsetof(VM, current_line);
-    out->off_binary_prev_line = (int)offsetof(VM, binary_prev_line);
-    out->off_binary_prev_trace_line = (int)offsetof(VM, binary_prev_trace_line);
-    out->off_callframe_ip    = (int)offsetof(CallFrame, ip);
-    out->off_callframe_fn_env= (int)offsetof(CallFrame, fn_env);
-    out->sizeof_callframe    = (int)sizeof(CallFrame);
-    out->off_env_values      = (int)offsetof(Env, values);
-    out->off_env_count       = (int)offsetof(Env, count);
-    out->off_dcache_dict     = (int)offsetof(DictCacheEntry, dict);
-    out->off_dcache_hash     = (int)offsetof(DictCacheEntry, hash);
-    out->off_dcache_index    = (int)offsetof(DictCacheEntry, index);
-    out->dcache_mask         = DICT_CACHE_SET_MASK;
-#if defined(__APPLE__)
-    /* Mach-O __thread access goes through TLV descriptor calls, not a
-     * fixed %fs:tpoff offset. The JIT prologue reaches `eigs_current`
-     * via `eigs_jit_load_eigs_current` instead of inline %fs read,
-     * so the tpoffs aren't needed (and aren't meaningful). The
-     * dict-cache inline probe is keyed on a separate TLS global with
-     * no relationship to eigs_current; zeroing dcache_ways routes
-     * LOCAL_DOT_GET/SET to the slow-path helper, so we don't have to
-     * teach the inline probe how to find &g_dict_cache[0] on Mach-O.
-     * Net: macOS x86_64 keeps the JIT for everything except the
-     * dict-field inline cache. */
-    out->eigs_current_tpoff  = 0;
-    out->g_dict_cache_tpoff  = 0;
-    out->sizeof_dcache_entry = 0;
-    out->dcache_ways         = 0;
-#else
-    {
-        void *tp;
-        __asm__ __volatile__("mov %%fs:0, %0" : "=r"(tp));
-        out->eigs_current_tpoff = (long)((char *)&eigs_current - (char *)tp);
-        out->g_dict_cache_tpoff = (long)((char *)&g_dict_cache[0] - (char *)tp);
-    }
-    out->sizeof_dcache_entry = (int)sizeof(DictCacheEntry);
-    out->dcache_ways         = DICT_CACHE_WAYS;
-#endif
-#else
-    (void)out;
-#endif
 }
 
 /* ---- Main execution loop ---- */
@@ -3511,7 +1986,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
      * as caller-supplied so OP_DEFAULT_PARAM doesn't re-fire defaults
      * over them — and so a stale value left by a prior frame at this
      * depth can't clobber explicit args. */
-    callframe_init(frame, chunk, env, NULL, 0, call_argc);
+    vm_callframe_init(frame, chunk, env, NULL, 0, call_argc);
     /* #297: JIT hotness bookkeeping is shared per-chunk state and feeds JIT
      * compilation, which is gated off under MT (#296). Skip it while
      * multithreaded — pointless work, and the bare ++ / registry write race
@@ -4106,7 +2581,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         }
         /* Not found anywhere — create it in the nearest enclosing NON-loop
          * scope (#959), then populate IC. */
-        env_set_local_pre_interned_slot(env_binding_home(start), name, chunk->intern_tbl, h, s);
+        env_set_local_pre_interned_slot(vm_env_binding_home(start), name, chunk->intern_tbl, h, s);
         Env *t2 = env_resolve_chain(start, name, h, &slot_idx, &depth);
         if (!g_vm_multithreaded && t2 && t2 == start) {   /* #297: see above */
             ic->starting_env = start;
@@ -4180,7 +2655,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
         }
         EnvIC *ic = &chunk->env_ic[idx];
-        Env *target = fn_name_write_target(chunk, frame, idx);
+        Env *target = vm_fn_name_write_target(chunk, frame, idx);
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
         if (__builtin_expect(ic->starting_env == target &&
                              ic->starting_ver == target->binding_version &&
@@ -4561,15 +3036,15 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
             /* Pop args + fn from stack (slot-direct; immediates never
              * round-trip through make_float + free_value). #1171: the
-             * callee's reference is released only AFTER callframe_init has
+             * callee's reference is released only AFTER vm_callframe_init has
              * taken the frame's chunk reference. The stack can hold the
              * function's LAST reference: a rebind of its name (another
              * thread's, or this thread's own argument evaluation reloading
              * the module) drops the binding's. A function from a
              * load_file'd module is the only holder of its chunk, so
-             * dropping it first freed the chunk callframe_init then
+             * dropping it first freed the chunk vm_callframe_init then
              * counted and executed (ASan: heap-use-after-free in
-             * chunk_incref <- callframe_init). Nothing reads the function
+             * chunk_incref <- vm_callframe_init). Nothing reads the function
              * value once the frame holds its chunk and env. */
             for (int i = 0; i < argc; i++)
                 slot_decref(g_vm.stack[--g_vm.sp]);
@@ -4585,7 +3060,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 DISPATCH();
             }
             frame = &g_vm.frames[g_vm.frame_count++];
-            callframe_init(frame, fn_chunk, call_env, fn_val, 1, (int)argc);
+            vm_callframe_init(frame, fn_chunk, call_env, fn_val, 1, (int)argc);
             slot_decref(callee_s);
             g_loop_stall_count = 0;
             g_loop_iterations  = 0;
@@ -4811,7 +3286,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     vm_push_slot(r);
                 } else {
                     if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                    else raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
+                    else vm_raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
                                            "list length", target->data.list.count);
                     slot_decref(tgt_s);
                     vm_push_slot(slot_null());
@@ -4825,7 +3300,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     vm_push_slot(slot_from_f64(v));
                 } else {
                     if (!_ok) rt_error(EK_VALUE, current_line, "index must be an integer, got %g", SLOT_F64_RAW(idx_s));
-                    else raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
+                    else vm_raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
                                            "length", target->data.buffer.count);
                     slot_decref(tgt_s);
                     vm_push_slot(slot_null());
@@ -5115,7 +3590,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * (owns_env == 0 base frames) keeps its caller's ref untouched. */
         Env *parent = frame->env;
         Env *loop_env = env_new(parent);
-        loop_env->is_loop_env = 1;   /* #959: see env_binding_home */
+        loop_env->is_loop_env = 1;   /* #959: see vm_env_binding_home */
         if (frame->owns_env) env_decref(parent);
         frame->env = loop_env;
         frame->owns_env = 1;
@@ -5129,7 +3604,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * a captured loop env survives via its closures' refs).
          *
          * Only pop an env this instruction's own FRESH pushed. fn_env is the
-         * env the frame was entered with (callframe_init) and nothing but
+         * env the frame was entered with (vm_callframe_init) and nothing but
          * LOOP_ENV_FRESH/END moves frame->env off it, so `env == fn_env` means
          * there is no loop env live and this END is unmatched — reachable only
          * from an assembled chunk (vm_run_bytecode / sandbox_run), never from
@@ -5280,21 +3755,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     CASE(REPORT_SLOT): {
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
-        Value *result;
-        if (vm_slot_value_opaque(e, (int)slot)) {
-            result = make_str("opaque");       /* #708: fn/builtin binding */
-        } else {
-            vm_slot_query_lock(e, (int)slot);
-            const ObserverSlot *os_l = env_obs_slot(e, (int)slot);
-            if (os_l && os_l->used) {
-                ObserverSlot q = vm_slot_query_view_locked(e, (int)slot, os_l);
-                result = make_str(observer_slot_report(&q));
-            } else result = NULL;
-            env_dump_unlock(e);
-            if (!result) {
-                if (vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
-                result = make_str("equilibrium");
-            }
+        Value *result = vm_slot_report(e, slot);
+        if (!result) {
+            if (vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
+            result = make_str("equilibrium");
         }
         vm_push(result);
         DISPATCH();
@@ -5316,21 +3780,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
-        Value *result;
-        if (vm_slot_value_opaque(oe, oidx)) {
-            result = make_str("opaque");       /* #708: fn/builtin binding */
-        } else {
-            vm_slot_query_lock(oe, oidx);
-            const ObserverSlot *os_n = env_obs_slot(oe, oidx);
-            if (os_n && os_n->used) {
-                ObserverSlot q = vm_slot_query_view_locked(oe, oidx, os_n);
-                result = make_str(observer_slot_report(&q));
-            } else result = NULL;
-            env_dump_unlock(oe);
-            if (!result) {
-                if (vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
-                result = make_str("equilibrium");
-            }
+        Value *result = vm_slot_report(oe, oidx);
+        if (!result) {
+            if (vm_desc_unrecorded(chunk, current_line, name)) { vm_push_slot(slot_null()); DISPATCH(); }
+            result = make_str("equilibrium");
         }
         vm_push(result);
         DISPATCH();
@@ -6133,12 +4586,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(LOOP_EXIT_NAMED): {
         uint16_t counter_depth = read_u16(ip); ip += 2;
-        EigsSlot *counter = loop_counter_slot(frame, counter_depth);
-        if (counter) {
-            loop_iter_store(frame->env, loop_counter_load(counter));
-            while (g_vm.sp > frame->bp + (int)counter_depth)
-                slot_decref(g_vm.stack[--g_vm.sp]);
-        }
+        eigs_loop_exit_named(frame, counter_depth);
         DISPATCH();
     }
 
@@ -6317,12 +4765,12 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 DISPATCH();
             }
             frame = &g_vm.frames[g_vm.frame_count++];
-            /* callframe_init also stamps saved_stall_count/saved_loop_iter,
+            /* vm_callframe_init also stamps saved_stall_count/saved_loop_iter,
              * which this site used to leave unset — RETURN then restored
              * stale counters from a previous frame at this depth (#743).
              * The globals are deliberately NOT zeroed here (dispatch keeps
              * the caller's budget, matching pre-#743 behavior). */
-            callframe_init(frame, fn_chunk, call_env, fn, 1, 1);
+            vm_callframe_init(frame, fn_chunk, call_env, fn, 1, 1);
             slot_decref(table_s);
             if (!g_vm_multithreaded) fn_chunk->exec_count++;   /* #297: shared, JIT-only */
 
@@ -6446,12 +4894,7 @@ static Value *vm_run(EigsChunk *chunk, Env *env, int call_argc) {
  * not promotions: `vm_run_ex` is the 3131-line dispatch function and
  * `vm_take_error_value` is inlined into CHECK_ERROR, and making either
  * externally visible would cost the compiler its interprocedural view of the
- * hot loop to save three lines here. Both stay `static`.
- *
- * What did NOT move with the scheduler, and why: the `jit_helper_*` runtime
- * ABI. It consumes the `static inline` vm_push / vm_pop / vm_slot_lift, so
- * moving it needs those promoted to a private header first — a different
- * change with a different risk profile (see #744 item 5). */
+ * hot loop to save three lines here. Both stay `static`. */
 Value *vm_task_run_entry(EigsChunk *chunk, Env *env, int call_argc) {
     return vm_run_ex(chunk, env, NULL, call_argc);
 }
