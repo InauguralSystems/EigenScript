@@ -19,24 +19,29 @@ COREUTILS_SHA256=a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e21
 build_gnu_timeout() {
     local root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gnu-timeout"
     local name="coreutils-$COREUTILS_VERSION"
-    local tarball="$root/$name.tar.xz" url got rc
+    local tarball="$root/$name.tar.xz" url got rc failure
     rm -rf "$root"
     mkdir -p "$root/bin"
     for url in "https://ftp.gnu.org/gnu/coreutils/$name.tar.xz" \
                "https://ftpmirror.gnu.org/coreutils/$name.tar.xz"; do
-        # A connection that stalls after it opens must fail, so that the
-        # retries and the second URL get their turn.
-        if curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1024 --speed-time 30 \
-                -o "$tarball" "$url"; then break; fi
+        # curl may start its last 120s attempt just before its 120s retry
+        # deadline (which includes backoff). Both URLs take at most 480s:
+        # 39m26s other work + 8m leaves 12m34s of the 60m dry-run job.
+        # 6,704,996 bytes in 120s needs ~56 kB/s; the runner saw ~9.6 MB/s.
+        if curl -fsSL --retry 3 --max-time 120 --retry-max-time 120 \
+                --connect-timeout 30 --speed-limit 1024 --speed-time 30 \
+                -o "$tarball" "$url"; then
+            got=$(shasum -a 256 "$tarball" | cut -d' ' -f1) || got=
+            if [ "$got" = "$COREUTILS_SHA256" ]; then break; fi
+            echo "$url: sha256 '$got' is not the pinned $COREUTILS_SHA256" >&2
+            failure="$name: no verified tarball; refusing to build it"
+        else
+            failure="$name: download failed from both GNU URLs"
+        fi
         rm -f "$tarball"
     done
     if [ ! -f "$tarball" ]; then
-        echo "$name: download failed from both GNU URLs" >&2
-        exit 1
-    fi
-    got=$(shasum -a 256 "$tarball" | cut -d' ' -f1) || got=
-    if [ "$got" != "$COREUTILS_SHA256" ]; then
-        echo "$name: sha256 '$got' is not the pinned $COREUTILS_SHA256; refusing to build it" >&2
+        echo "$failure" >&2
         exit 1
     fi
     echo "$name: sha256 $got matches the pin"
