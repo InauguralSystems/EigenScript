@@ -71,6 +71,7 @@ for prefix in '' f; do
 done
 
 check_accept 'f"{f"\u{7B}{1}\u{7D}"}"' '{1}'
+check_reject 'f"outer {f"bad \u{41"}!"' 25 "$unicode"
 check_reject $'"a\\\nb"' 12 "unknown escape '\\x0a'"
 check_reject $'"a\\\rb"' 12 "unknown escape '\\x0d'"
 printf 'string escape checks: pass=%d fail=%d\n' "$pass" "$fail"
