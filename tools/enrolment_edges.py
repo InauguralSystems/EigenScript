@@ -34,7 +34,7 @@ def rel(path: Path) -> str:
 # (assignment_split, on the word as written).
 _ASSIGNMENT = r"^[A-Za-z_]\w*="
 _KEYWORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "time", "!", "{"})
-_WRAPPERS = frozenset({"command", "exec", "nohup", "sudo", "xvfb-run"})
+_WRAPPERS = frozenset({"command", "exec", "nohup", "xvfb-run"})
 
 
 def emit(src: str, dst: str) -> None:
@@ -100,6 +100,33 @@ _ENV_OPERAND = re.compile(r'^\$\{?[A-Za-z_]\w*(?:\[@\])?\}?$')
 _DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
 
 
+# sudo(8) accepts short option clusters. An option that takes a value
+# consumes the remainder of its cluster, or the next word if it stands last.
+_SUDO_LONG_VALUES = {
+    "--auth-type", "--chdir", "--chroot", "--close-from", "--command-timeout",
+    "--group", "--host", "--login-class", "--other-user", "--prompt",
+    "--role", "--type", "--user",
+}
+_SUDO_NO_COMMAND = {
+    "--edit", "--help", "--list", "--remove-timestamp", "--validate", "--version",
+}
+
+
+def sudo_option_words(word):
+    """Number of words in this sudo option, or zero for a non-executing mode."""
+    if word.startswith("--"):
+        name, equals, _ = word.partition("=")
+        if name in _SUDO_NO_COMMAND:
+            return 0
+        return 2 if name in _SUDO_LONG_VALUES and not equals else 1
+    for i, flag in enumerate(word[1:], 1):
+        if flag in "elKvV":
+            return 0
+        if flag in "acCDghpRrTtuU":
+            return 2 if i == len(word) - 1 else 1
+    return 1
+
+
 def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
     """The readings of the simple command CMD (tokens): its words from the
     command word on, with reserved words, assignments, wrappers and their
@@ -133,7 +160,7 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
     # command named `A=1`.  After one, the wrapper reads its NAME=value
     # operands unquoted (`sudo "A=1" cmd`), and `--` ends its options.
     wrapped = False
-    operands = ""            # "env" / "timeout": the wrapper whose operands are being read
+    operands = ""            # the wrapper whose operands are being read
     while words:
         word = words[0]
         if operands == "env" and (word.startswith("-") or re.match(_ASSIGNMENT, word)
@@ -142,10 +169,21 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
             drop()
         elif operands == "timeout" and (word.startswith("-") or _DURATION.match(word)):
             drop()
+        elif operands == "sudo" and word.startswith("-") and word != "-":
+            count = sudo_option_words(word)
+            if count == 0 or count > len(words):
+                return readings
+            for _ in range(count):
+                drop()
+            if word == "--":
+                operands = ""
         elif emptied(raws[0]) == "":
             # (the operands of an `env` or `timeout` before it go on after it:
             # `env $(maybe) -i bash t.sh`)
             readings.append(tuple(words))
+            drop()
+        elif word == "sudo" or word.startswith("/") and word.endswith("/sudo"):
+            wrapped, operands = True, "sudo"
             drop()
         elif word in _WRAPPERS:
             wrapped, operands = True, ""

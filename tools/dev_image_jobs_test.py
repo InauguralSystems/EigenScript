@@ -33,6 +33,8 @@ def fixture(root):
         name: {"container": {"image": IMAGE}, "steps": [
             {"uses": "actions/checkout@" + "a" * 40},
             {"name": "Report", "run": "echo 'apt-get install valgrind' # apt install valgrind"},
+            {"name": "Check permission", "run": "sudo -n -l apt-get install valgrind"},
+            {"name": "Echo user", "run": "sudo --user apt-get echo ok"},
         ]}
         for name in ("valgrind", "bench")
     }
@@ -49,6 +51,12 @@ def plant(root, job, shape):
     step = {"name": "Install"}
     if shape == "apt":
         step["run"] = "apt-get update && apt-get install -y valgrind"
+    elif shape == "sudo-direct":
+        step["run"] = "sudo -n apt-get install -y valgrind"
+    elif shape == "sudo-script":
+        step["run"] = "sudo -E " + INSTALL
+    elif shape == "sudo-options":
+        step["run"] = "sudo -nu root --group=root --preserve-env=LANG -- apt-get install -y valgrind"
     elif shape == "off-image":
         del job["container"]
         step["run"] = "sudo apt-get install -y valgrind"
@@ -128,6 +136,7 @@ def selftest():
               ("bench", "action-path"), ("bench", "action-path-expression"),
               ("bench", "working-directory"), ("bench", "make-default"),
               ("valgrind", "make-generated-link"), ("valgrind", "make-generated-object")]
+    cases += [("bench", shape) for shape in ("sudo-direct", "sudo-script", "sudo-options")]
     with TemporaryDirectory() as directory:
         root = Path(directory)
         errors = check(root, fixture(root), load_yaml)
