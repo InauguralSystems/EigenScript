@@ -531,11 +531,22 @@ static int emit_jump(Compiler *c, uint8_t op, int line) {
 }
 
 static void patch_jump(Compiler *c, int offset) {
-    chunk_patch_jump(c->chunk, offset);
+    chunk_patch_jump(c->chunk, offset, 2);
     /* #174: the next emit lands at the jump target — control may arrive
      * from either fall-through or this jump, so the runtime current_line
      * could be anything. Force the next OP_LINE through. */
     c->last_line = -1;
+}
+
+/* Ordinary --json runs report the recorded diagnostic once at the CLI or
+ * VM boundary. Suppress only compiler text in this state, including when a
+ * worker compiles an eval or module. */
+static void compile_error(int line, const char *message) {
+    if (!g_json_diagnostics) {
+        if (line >= 0) fprintf(stderr, "Compile error line %d: %s\n", line, message);
+        else fprintf(stderr, "Compile error: %s\n", message);
+    }
+    eigs_record_first_error(line < 0 ? 0 : line, message);
 }
 
 static void emit_loop(Compiler *c, int loop_start, int line) {
@@ -545,9 +556,7 @@ static void emit_loop(Compiler *c, int loop_start, int line) {
         /* Back-edge too far for a u16 operand. The old code silently
          * truncated it (wrong back-jump → corrupt control flow). Flag the
          * error and clamp to an in-bounds 0 so nothing executes a wild jump. */
-        fprintf(stderr,
-                "Compile error line %d: bytecode loop offset too large\n",
-                line);
+        compile_error(line, "bytecode loop offset too large");
         g_parse_errors++;
         offset = 0;
     }
@@ -624,8 +633,7 @@ static int check_const_index(int idx) {
          * dedup returns only existing indices below it); count every
          * occurrence so the post-compile gate always aborts. */
         if (idx == 0x10000) {
-            fprintf(stderr, "Compile error: constant pool exceeds 65536 entries in one chunk\n");
-            eigs_record_first_error(0, "constant pool exceeds 65536 entries in one chunk");
+            compile_error(-1, "constant pool exceeds 65536 entries in one chunk");
         }
         g_parse_errors++;
         return 0;   /* in-bounds placeholder; the post-compile gate aborts */
@@ -2166,7 +2174,7 @@ static void compile_node(Compiler *c, ASTNode *node) {
          * limit with nothing in the source that looks nested. Report once per
          * compile — the guard trips again at every sibling of the offending
          * node, and repeating one message is not more information. */
-        if (!g_compile_depth_reported) {
+        if (!g_compile_depth_reported && !g_json_diagnostics) {
             g_compile_depth_reported = 1;
             fprintf(stderr,
                     "Compile error line %d: expression nesting too deep to "
@@ -2450,16 +2458,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         }
         /* The counter operand extends the guard two bytes past emit_jump's
          * ordinary shape, so its forward offset is based on five bytes. */
-        {
-            int jump = c->chunk->code_len - stall_jump - 4;
-            if (jump > 0xFFFF) {
-                fprintf(stderr, "Bytecode jump too large at offset %d\n", stall_jump);
-                g_parse_errors++;
-                jump = 0;
-            }
-            c->chunk->code[stall_jump] = (uint8_t)(jump & 0xff);
-            c->chunk->code[stall_jump + 1] = (uint8_t)((jump >> 8) & 0xff);
-        }
+        chunk_patch_jump(c->chunk, stall_jump, 4);
         c->stack_depth = depth_at_loop;
 
         /* Patch break jumps to land BEFORE OP_NULL so the break path also
@@ -2743,9 +2742,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
              * that never exits. Emit OP_NULL so compilation continues with
              * balanced stack accounting; the post-compile g_parse_errors
              * gate aborts before execution. */
-            fprintf(stderr, "Compile error line %d: 'break' outside a loop\n",
-                    node->line);
-            eigs_record_first_error(node->line, "'break' outside a loop");
+            compile_error(node->line, "'break' outside a loop");
             g_parse_errors++;
             emit(c, OP_NULL, node->line);
         }
@@ -2788,9 +2785,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         } else {
             /* Continue outside any loop: a compile error (#337), same
              * rationale as break above. */
-            fprintf(stderr, "Compile error line %d: 'continue' outside a loop\n",
-                    node->line);
-            eigs_record_first_error(node->line, "'continue' outside a loop");
+            compile_error(node->line, "'continue' outside a loop");
             g_parse_errors++;
             emit(c, OP_NULL, node->line);
         }
@@ -2865,7 +2860,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                 emit_op_u16(&fn_compiler, route.set_op, route.set_arg, line);
                 chunk_emit(fn_chunk, OP_POP, line);
                 adjust_stack(&fn_compiler, -1);
-                chunk_patch_jump(fn_chunk, skip_patch);
+                chunk_patch_jump(fn_chunk, skip_patch, 2);
             }
         }
 
@@ -3347,9 +3342,10 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
          * raise took the WRONG catch with no diagnostic (#726). Reject at
          * compile time instead, the way `break` outside a loop is (#337). */
         if (c->try_depth >= MAX_TRY_HANDLERS) {
-            fprintf(stderr, "Compile error line %d: 'try' nested more than %d "
-                            "deep (handler stack limit)\n",
-                    node->line, MAX_TRY_HANDLERS);
+            if (!g_json_diagnostics)
+                fprintf(stderr, "Compile error line %d: 'try' nested more than %d "
+                                "deep (handler stack limit)\n",
+                        node->line, MAX_TRY_HANDLERS);
             eigs_record_first_error(node->line, "'try' nested too deep");
             g_parse_errors++;
             emit(c, OP_NULL, node->line);
@@ -3416,11 +3412,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             if (expr && expr->type == AST_IDENT) {
                 trace_arm_occurrences_name(expr->data.ident.name);
             } else {
-                fprintf(stderr,
-                    "Compile error line %d: 'when <n>' requires a variable name\n",
-                    node->line);
-                eigs_record_first_error(node->line,
-                    "'when <n>' requires a variable name");
+                compile_error(node->line, "'when <n>' requires a variable name");
                 g_parse_errors++;
             }
         }
@@ -3613,8 +3605,7 @@ static void check_discarded_interrogative(ASTNode *stmt) {
         "'%s is ...' is an interrogative, not an assignment — question words "
         "cannot be assigned with 'is', and this statement's result is discarded",
         eigs_interrogative_word(k));
-    fprintf(stderr, "Compile error line %d: %s\n", stmt->line, msg);
-    eigs_record_first_error(stmt->line, msg);
+    compile_error(stmt->line, msg);
     g_parse_errors++;
 }
 

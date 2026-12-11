@@ -77,7 +77,7 @@ Caught errors print nothing; the handler decides.
 Ordinary file and `-e` runs opt into machine-readable errors with `--json`,
 the same flag spelling used by `--lint --json`. Place it before the program:
 `eigenscript --json app.eigs` or `eigenscript --json -e 'source'`. This mode
-changes only an uncaught parse or runtime error: the runtime writes exactly
+covers parse, compile and uncaught runtime errors. The runtime writes exactly
 one JSON object to stderr, followed by a newline, and the process still exits
 with status 1. Lines the program itself writes with `eprint` share stderr with
 it: on one thread they come before the object, which is then the last line of
@@ -90,14 +90,19 @@ same meanings):
 | field | type | meaning |
 |---|---|---|
 | `version` | integer | Schema version; currently `1`. |
-| `code` | string | Stable diagnostic discriminator: a parse `E` code such as `E002`, or the closed runtime-error kind such as `index_range`. |
-| `kind` | string | Diagnostic phase: `parse` or `runtime`. |
+| `code` | string | Stable diagnostic discriminator: a parse `E` code such as `E002`, the compile code `E004`, or the closed runtime-error kind such as `index_range`. |
+| `kind` | string | Diagnostic phase: `parse`, `compile` or `runtime`. |
 | `message` | string | Location-free error message. |
 | `file` | string | Source identity (`<eval>` for `-e`). |
 | `line` | integer | 1-based source line, or 0 when unavailable. |
 | `column` | integer | 1-based byte column, or 0 when unavailable. |
 | `span` | integer | Source span in bytes, or 0 when unavailable. |
-| `frames` | array | Runtime call frames, innermost first; each has `file`, 1-based `line` (or 0), and `function`. Parse errors use an empty array. |
+| `frames` | array | Runtime call frames, innermost first; each has `file`, 1-based `line` (or 0), and `function`. Parse and compile errors use an empty array. |
+
+A top-level compile failure reports the first recorded compiler diagnostic.
+A failed compile within `eval`, `load_file` or `import` raises a catchable
+runtime error at the caller. If uncaught, its object has `kind` equal to
+`runtime` and `code` equal to `parse`.
 
 There is deliberately no cause-chain member; a later schema version can add
 one without reserving a placeholder. Every string is JSON-escaped through the

@@ -1,0 +1,1 @@
+- Ordinary runs with `--json` report top-level compilation failures as a single `E004` diagnostic. Compile failures in `eval`, `load_file` and `import` emit only their runtime diagnostic when uncaught (#2784).

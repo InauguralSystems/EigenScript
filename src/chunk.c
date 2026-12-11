@@ -170,15 +170,18 @@ int chunk_emit_jump(EigsChunk *chunk, uint8_t op, int line) {
 }
 
 /* Patch a previously emitted jump placeholder to jump to the current position. */
-void chunk_patch_jump(EigsChunk *chunk, int offset) {
-    int jump = chunk->code_len - offset - 2;
+void chunk_patch_jump(EigsChunk *chunk, int offset, int operand_bytes) {
+    int jump = chunk->code_len - offset - operand_bytes;
     if (jump > 0xFFFF) {
         /* Operand is u16; a larger forward jump can't be encoded. Flag a
          * parse/compile error so the entry paths abort before executing, and
          * write a safe in-bounds 0 (jump-to-next) rather than leaving the
          * 0xFFFF placeholder — the old code returned with 0xFFFF in place and
          * no error flag, so the VM later jumped 65535 bytes out of bounds. */
-        fprintf(stderr, "Bytecode jump too large at offset %d\n", offset);
+        char message[80];
+        snprintf(message, sizeof(message), "Bytecode jump too large at offset %d", offset);
+        if (!g_json_diagnostics) fprintf(stderr, "%s\n", message);
+        eigs_record_first_error(chunk->lines[offset], message);
         g_parse_errors++;
         jump = 0;
     }

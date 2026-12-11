@@ -120,3 +120,5 @@ cat >"$TMP/worker-builtin.eigs" <<'EIGS'
 spawn of [assert, [false, "builtin worker boom"]]
 EIGS
 check_json "spawned builtin error JSON" "$TMP/worker-builtin.eigs" || exit 1
+
+python3 "$TESTS_DIR/test_compile_json_2784.py" "$EIGS"
