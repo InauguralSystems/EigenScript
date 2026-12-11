@@ -936,8 +936,8 @@ class _Body:
             nameable = (word not in (RESERVED_OPENERS - {"time"}) | COMPOUND_CLOSERS
                         and word not in ("for", "select", "case", "function", "[[", "in", "]]")
                         and assignment_split(word) is None)
-            if nameable and (rest[:1] == "(" or (rest[:1] == "{" and rest[1:2] in ("", " ", "\t", "\n"))
-                             or re.match(r"(?:while|until|for|select|if|case|\[\[)(?=$|[ \t\n;&|()]|[<>](?!\())", rest)):
+            if nameable and (rest[:1] == "("
+                             or re.match(r"(?:while|until|for|select|if|case|\[\[|\{)(?=$|[ \t\n;&|()]|[<>](?!\())", rest)):
                 # #2586: bash takes ANY word but a reserved one (`time` is not, here)
                 # or an assignment before a compound for its name, rejecting
                 # non-identifiers only at runtime; a reserved word starts an
@@ -945,6 +945,10 @@ class _Body:
                 # do not introduce a compound. Backslash-newlines join tokens.
                 self.split_next = True
                 return "name"
+            if word == "time":
+                # Bash runs `time` as the command of a simple coprocess (#2589).
+                self.cmdpos = False
+                return self.word_role(word)
         if word in ("for", "select"):
             self.after_for = True
             self.for_header = 1
