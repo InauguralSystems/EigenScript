@@ -299,7 +299,7 @@ leaf_exec OP_NUM_ONE               OP_NUM_ONE
 leaf_exec OP_NUM_ZERO              OP_NUM_ZERO
 
 ## Slot classifiers (R1.1 worklist)
-D1=62 D2=23 D3=29 T=76 dispositions=114 missing=0 stale=0
+D1=62 D2=23 D3=29 T=75 dispositions=114 missing=0 stale=0
 D1 container.h:dict_value_get_f64             guarded          slot_f64_value=1
 D1 container.h:dict_value_get_int             smi-arm          slot_int_value=1
 D1 container.h:dict_value_get_ref             smi-arm          eigs_slot_ref=1 slot_is_f64=1 slot_is_smi=1

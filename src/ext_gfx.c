@@ -468,7 +468,7 @@ static void* ttf_font_for_scale(int scale) {
 /* A draw or measurement borrows its font through the last SDL call.
  * Keep lookup, use and close mutually exclusive, including gfx_close. */
 static pthread_mutex_t font_mutex = PTHREAD_MUTEX_INITIALIZER;
-static void font_unlock(pthread_mutex_t **lock) { pthread_mutex_unlock(*lock); }
+static inline void font_unlock(pthread_mutex_t **lock) { pthread_mutex_unlock(*lock); }
 #define FONT_LOCK() \
     pthread_mutex_t *font_lock __attribute__((cleanup(font_unlock))) = &font_mutex; \
     pthread_mutex_lock(font_lock)
@@ -937,13 +937,13 @@ static int polygon_submit(SDL_Vertex *vertices, const int *indices, int count) {
 }
 
 static void polygon_fill(const PolygonPoint *points, int count, SDL_Color colour,
-                         EigsRect area, double top, double bottom) {
+                         EigsRect area, int top, int bottom) {
     double *crossings = xmalloc_array(count, sizeof *crossings);
     SDL_Vertex *vertices = xmalloc_array(POLYGON_BATCH_VERTICES, sizeof *vertices);
     int indices[POLYGON_BATCH_VERTICES];
     for (int i = 0; i < POLYGON_BATCH_VERTICES; ++i) indices[i] = i;
     int used = 0;
-    for (double row = top; row < bottom; ++row) {
+    for (int row = top; row < bottom; ++row) {
         /* A half-open y interval counts each shared endpoint once. Sample
          * pixel centres, including a bottom tie, for Q7 half-up edges. */
         double y = row + 0.5;
@@ -968,7 +968,7 @@ static void polygon_fill(const PolygonPoint *points, int count, SDL_Color colour
                 left = right;
                 right = tmp;
             }
-            if (left == right) continue;
+            if (left >= right) continue;
             float y0 = (float)row, y1 = (float)(row + 1);
             vertices[used++] = (SDL_Vertex){{left, y0}, colour, {0, 0}};
             vertices[used++] = (SDL_Vertex){{right, y0}, colour, {0, 0}};
@@ -991,12 +991,12 @@ done:
 /* gfx_polygon of [vertices, r, g, b] or [vertices, r, g, b, a] */
 Value* builtin_gfx_polygon(Value *arg) {
     STRICT_LIST_MAX(arg, 5, "gfx_polygon");
-    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 4
-              || list_elem_type(arg, 0) != VAL_LIST || !gfx_nums(arg, 1, 5),
+    Value *vertices = arg && arg->type == VAL_LIST && arg->data.list.count >= 4
+                    ? list_get_ref(arg, 0) : NULL;
+    ARG_GUARD(!vertices || vertices->type != VAL_LIST || !gfx_nums(arg, 1, 5),
               "gfx_polygon", "[vertices, r, g, b] and an optional alpha", make_null());
     int colour[4];
     if (!gfx_colour(arg, 1, 1, colour, __func__)) return make_null();
-    Value *vertices = list_get_ref(arg, 0);
     int count = vertices->data.list.count;
     for (int i = 0; i < count; ++i) {
         Value *pair = list_get_ref(vertices, i);
@@ -1022,10 +1022,12 @@ Value* builtin_gfx_polygon(Value *arg) {
         goto done;
     }
     EigsRect area = gfx_drawable();
-    top = round(fmax(0, top));
-    bottom = round(fmin(area.h, bottom));
+    if (area.w <= 0 || area.h <= 0) goto done;
+    int first, end;
+    (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(top, int, 0, area.h, &first);
+    (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(bottom, int, 0, area.h, &end);
     SDL_Color rgba = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], (Uint8)colour[3]};
-    if (top < bottom && area.w > 0) polygon_fill(points, count, rgba, area, top, bottom);
+    if (first < end) polygon_fill(points, count, rgba, area, first, end);
 done:
     free(points);
     return make_null(); /* fs:VOID graphics commands return null. */
