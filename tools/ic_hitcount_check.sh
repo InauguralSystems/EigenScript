@@ -11,7 +11,7 @@ mkdir "$TMP"
 TABLE=docs/design/ic-hit-paths.md
 
 # Derive the counter population, tier, and explicit legitimate co-hits from
-# the table. Function membership and direct-call siblings come from a lexical
+# the table. Function membership and siblings reached through inline wrappers come from a lexical
 # parse of the C sources, rather than from prose owner labels.
 awk -F'|' '
   $2 ~ /^ IC-[0-9][0-9] / {

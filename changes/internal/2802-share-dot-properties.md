@@ -1,0 +1,1 @@
+- Share dictionary dot-property reads and writes across the interpreter and JIT runtime helpers.
