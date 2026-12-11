@@ -636,6 +636,12 @@ need those — counting codepoints, indexing by character, validating input —
 UTF-8-by-construction is deliberately **not** adopted: it would ripple through
 the VM, JIT, AOT, and every tool, for a bill this scale doesn't need.
 
+`utf8_validate` checks RFC 3629, including shortest forms and the Unicode scalar
+range. The scalar and list encoders raise `value` for surrogates, out-of-range
+code points and U+0000 while strings cannot hold NUL. JSON encoding raises
+`value` for invalid UTF-8 in a string or dictionary key. Library code can
+raise the same runtime error kind with `raise_value of message`.
+
 ## Booleans, comparison, and logic
 
 `bool` is a type of its own with two values, the keywords `true` and `false`

@@ -14,8 +14,8 @@
 #   utf8_codepoints of s          # list of codepoint numbers
 #   utf8_at of [s, i]             # i-th codepoint (0-indexed), or -1 if out of range
 #   utf8_char_at of [s, i]        # i-th character as a (multi-byte) string, or ""
-#   utf8_validate of s            # true if structurally valid UTF-8, else false
-#   utf8_encode of cp             # codepoint -> UTF-8 byte string ("" if unencodable)
+#   utf8_validate of s            # true for well-formed RFC 3629 UTF-8
+#   utf8_encode of cp             # scalar value -> UTF-8 byte string, or a value error
 #   utf8_from_codepoints of cps   # list of codepoints -> UTF-8 string
 #
 # Byte writing comes from `str_from_bytes` (any byte 0..255 as a list) and
@@ -120,54 +120,55 @@ define utf8_char_at(n) as:
         j is j + 1
     return ""
 
-# ---- utf8_validate: true if structurally valid UTF-8, else false ----
-# Checks lead bytes and that each sequence has its full run of 0x80..0xBF
-# continuation bytes. (Structural: does not reject overlong encodings or
-# surrogate-range codepoints.)
+# ---- utf8_validate: RFC 3629, including shortest forms and scalar range ----
 define utf8_validate(s) as:
     local slen is len of s
     local i is 0
     loop while i < slen:
-        local b0 is ord of (char_at of [s, i])
-        local nb is _u8_lead_len of b0
-        if nb == 0:
+        local lead is ord of (char_at of [s, i])
+        local width is _u8_lead_len of lead
+        if (width == 0) or (i + width > slen):
             return false
-        if (i + nb) > slen:
-            return false
-        if (b0 == 244) and ((ord of (char_at of [s, i + 1])) > 143):
-            return false
-        local k is 1
-        loop while k < nb:
-            local cb is ord of (char_at of [s, i + k])
-            if cb < 128:
+        if width > 1:
+            if lead < 0xC2:
                 return false
-            if cb > 191:
-                return false
-            k is k + 1
-        i is i + nb
+            local low is 0x80
+            local high is 0xBF
+            if lead == 0xE0:
+                low is 0xA0
+            elif lead == 0xED:
+                high is 0x9F
+            elif lead == 0xF0:
+                low is 0x90
+            elif lead == 0xF4:
+                high is 0x8F
+            local k is 1
+            loop while k < width:
+                local b is ord of (char_at of [s, i + k])
+                if (b < low) or (b > high):
+                    return false
+                low is 0x80
+                high is 0xBF
+                k is k + 1
+        i is i + width
     return true
 
 # ---- utf8_encode: codepoint -> UTF-8 bytes as a string ----
-# Structural like the rest of the module: any codepoint in 1..0x10FFFF encodes
-# (surrogates included — utf8_validate is structural and accepts them too).
-# Returns "" for anything unencodable: cp > 0x10FFFF, cp < 0, and cp 0
-# (strings are NUL-terminated; NUL-bearing binary belongs in a buffer).
 define utf8_encode(cp) as:
-    if cp < 1:
-        return ""
-    if cp > 1114111:
-        return ""
-    local bytes is []
     if cp < 128:
-        append of [bytes, cp]
-    if (cp >= 128) and (cp < 2048):
+        # chr enforces an exact byte and reports NUL while strings cannot hold it.
+        return chr of cp
+    if not ((cp <= 0x10FFFF) and ((cp < 0xD800) or (cp > 0xDFFF))):
+        raise_value of f"utf8_encode: {cp} is outside the Unicode scalar range"
+    local bytes is []
+    if cp < 2048:
         append of [bytes, 192 + (bit_shr of [cp, 6])]
         append of [bytes, 128 + (bit_and of [cp, 63])]
-    if (cp >= 2048) and (cp < 65536):
+    elif cp < 65536:
         append of [bytes, 224 + (bit_shr of [cp, 12])]
         append of [bytes, 128 + (bit_and of [(bit_shr of [cp, 6]), 63])]
         append of [bytes, 128 + (bit_and of [cp, 63])]
-    if cp >= 65536:
+    else:
         append of [bytes, 240 + (bit_shr of [cp, 18])]
         append of [bytes, 128 + (bit_and of [(bit_shr of [cp, 12]), 63])]
         append of [bytes, 128 + (bit_and of [(bit_shr of [cp, 6]), 63])]
@@ -175,7 +176,7 @@ define utf8_encode(cp) as:
     return str_from_bytes of bytes
 
 # ---- utf8_from_codepoints: list of codepoints -> UTF-8 string ----
-# Inverse of utf8_codepoints. Unencodable codepoints contribute "" (dropped).
+# The first unencodable element raises, with the same error as utf8_encode.
 define utf8_from_codepoints(cps) as:
     local out is ""
     for c in cps:

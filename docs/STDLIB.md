@@ -1058,9 +1058,9 @@ semantics when you need them, decoding UTF-8 over the byte primitives.
 | `utf8_codepoints` | `utf8_codepoints of s` | List of codepoint numbers |
 | `utf8_at` | `utf8_at of [s, i]` | i-th codepoint (0-indexed), or -1 |
 | `utf8_char_at` | `utf8_char_at of [s, i]` | i-th character as a (multi-byte) string, or "" |
-| `utf8_validate` | `utf8_validate of s` | `true` if structurally valid UTF-8, else `false`; rejects codepoints above U+10FFFF, while remaining structural (overlong encodings and surrogate codepoints are accepted) |
-| `utf8_encode` | `utf8_encode of cp` | Codepoint → UTF-8 byte string ("" if unencodable) |
-| `utf8_from_codepoints` | `utf8_from_codepoints of cps` | List of codepoints → UTF-8 string (inverse of `utf8_codepoints`) |
+| `utf8_validate` | `utf8_validate of s` | `true` for well-formed RFC 3629 UTF-8. Truncated sequences, overlong encodings, surrogates and values above U+10FFFF give `false`. |
+| `utf8_encode` | `utf8_encode of cp` | Encode a Unicode scalar as UTF-8. Surrogates, out-of-range numbers and currently U+0000 raise `value` (strings cannot hold NUL). |
+| `utf8_from_codepoints` | `utf8_from_codepoints of cps` | Encode the list in order. An unencodable element raises the same error as `utf8_encode`. |
 
 ### lib/pkg.eigs — Package Manager Runtime
 

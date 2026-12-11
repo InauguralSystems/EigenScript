@@ -719,6 +719,16 @@ assert_check:
     return make_null();
 }
 
+/* raise_value of message: let a library report a domain error with the same
+ * kind at catch, CLI and embedding boundaries as a native builtin. */
+static Value* builtin_raise_value(Value *arg) {
+    if (!arg || arg->type != VAL_STR)
+        rt_error(EK_TYPE, 0, "raise_value requires a string message");
+    else
+        rt_error(EK_VALUE, 0, "%s", arg->data.str);
+    return make_null();
+}
+
 Value* builtin_throw(Value *arg) {
     /* g_error_msg always carries the stringified form (uncaught
      * printing, traces); g_error_value preserves the thrown value
@@ -955,9 +965,8 @@ Value* builtin_num_type(Value *arg) {
  * by accident. Without a bound the walk recurses until the C stack is gone: a
  * SIGSEGV, which `try`/`catch` cannot catch because it is not a runtime error.
  *
- * The decoder has been bounded at JSON_MAX_DEPTH since #495; the encoder is the
- * asymmetry. Same limit here so the two directions agree: a document that
- * decodes must re-encode.
+ * Match the decoder's JSON_MAX_DEPTH limit (#495) so a round trip preserves the
+ * maximum nesting depth.
  *
  * Depth rides the C stack rather than a thread-local counter — it cannot leak
  * across a bail-out and it is reentrant for free. Returns 0, or -1 once the
@@ -966,6 +975,27 @@ Value* builtin_num_type(Value *arg) {
  * rt_error rather than emitting `null`: a silently truncated document here
  * would be the exact silent-wrong-answer class the 0.33.0 audit was closing. */
 #define JSON_ENCODE_MAX_DEPTH JSON_MAX_DEPTH
+
+/* Data serialization must report malformed bytes, including a truncated final
+ * character. Diagnostic JSON is allowed to repair text for display. */
+static int json_encode_string(strbuf *out, const char *s) {
+    const unsigned char *bytes = (const unsigned char *)s;
+    size_t len = strlen(s);
+    for (size_t i = 0; i < len;) {
+        if (bytes[i] < 0x80) {
+            i++;
+            continue;
+        }
+        int width = eigs_utf8_step(bytes + i, len - i);
+        if (width <= 0) {
+            rt_error(EK_VALUE, 0, "json_encode: invalid UTF-8 at byte %zu", i);
+            return -1;
+        }
+        i += (size_t)width;
+    }
+    eigs_json_escape_string(out, s);
+    return 0;
+}
 
 static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
     if (!v || v->type == VAL_NULL || v->type == VAL_FN || v->type == VAL_BUILTIN) {
@@ -999,30 +1029,10 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             strbuf_append(out, nb);
             break;
         }
-        case VAL_STR: {
-            strbuf_append_char(out, '"');
-            for (const char *c = v->data.str; *c; c++) {
-                switch (*c) {
-                    case '"': strbuf_append_n(out, "\\\"", 2); break;
-                    case '\\': strbuf_append_n(out, "\\\\", 2); break;
-                    case '\n': strbuf_append_n(out, "\\n", 2); break;
-                    case '\r': strbuf_append_n(out, "\\r", 2); break;
-                    case '\t': strbuf_append_n(out, "\\t", 2); break;
-                    default:
-                        if ((unsigned char)*c < 0x20)
-                            strbuf_append_fmt(out, "\\u%04x", (unsigned char)*c);
-                        else
-                            strbuf_append_char(out, *c);
-                        break;
-                }
-            }
-            strbuf_append_char(out, '"');
-            break;
-        }
-        case VAL_TEXT_BUILDER: {
-            eigs_json_escape_string(out, v->data.text_builder.data ? v->data.text_builder.data : "");
-            break;
-        }
+        case VAL_STR:
+            return json_encode_string(out, v->data.str);
+        case VAL_TEXT_BUILDER:
+            return json_encode_string(out, v->data.text_builder.data ? v->data.text_builder.data : "");
         case VAL_BOOL:   /* #1637: JSON's own literals; json_decode gives the bool back */
             strbuf_append(out, v->data.boolean ? "true" : "false");
             break;
@@ -1043,23 +1053,8 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             DICT_FOR_EACH(v, i) {
                 if (!first) strbuf_append_char(out, ',');
                 first = 0;
-                strbuf_append_char(out, '"');
-                for (const char *c = v->data.dict.keys[i]; *c; c++) {
-                    switch (*c) {
-                        case '"': strbuf_append_n(out, "\\\"", 2); break;
-                        case '\\': strbuf_append_n(out, "\\\\", 2); break;
-                        case '\n': strbuf_append_n(out, "\\n", 2); break;
-                        case '\r': strbuf_append_n(out, "\\r", 2); break;
-                        case '\t': strbuf_append_n(out, "\\t", 2); break;
-                        default:
-                            if ((unsigned char)*c < 0x20)
-                                strbuf_append_fmt(out, "\\u%04x", (unsigned char)*c);
-                            else
-                                strbuf_append_char(out, *c);
-                            break;
-                    }
-                }
-                strbuf_append_char(out, '"');
+                if (json_encode_string(out, v->data.dict.keys[i]) != 0)
+                    return -1;
                 strbuf_append_char(out, ':');
                 if (eigs_json_encode_value(BUILTIN_DICT_VALUE_VIEW(v, i), out, depth + 1) != 0)
                     return -1;
@@ -3558,7 +3553,7 @@ static const char *SANDBOX_ALLOW[] = {
     /* spatial queries (pure over lists) */
     "nearest_in_range", "nearest_in_range_all",
     /* control / output */
-    "print", "assert", "throw", "dispatch",
+    "print", "assert", "throw", "raise_value", "dispatch",
     NULL
 };
 
@@ -6977,6 +6972,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "assert", make_builtin(builtin_assert));
     env_set_local_owned(env, "exit", make_builtin(builtin_exit));
     env_set_local_owned(env, "set_exit_code", make_builtin(builtin_set_exit_code));
+    env_set_local_owned(env, "raise_value", make_builtin(builtin_raise_value));
     env_set_local_owned(env, "throw", make_builtin(builtin_throw));
     env_set_local_owned(env, "keys", make_builtin(builtin_keys));
     env_set_local_owned(env, "values", make_builtin(builtin_values));

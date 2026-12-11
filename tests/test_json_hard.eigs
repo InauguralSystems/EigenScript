@@ -424,4 +424,17 @@ assert of [ord of (char_at of [esc_f.s, 1]) == 12, "JH99 backslash-f is FORM FEE
 esc_r2 is json_decode of "{\"s\": \"a\\rc\"}"
 assert of [ord of (char_at of [esc_r2.s, 1]) == 13, "JH100 backslash-r is CR (0x0d)"]
 
+# RFC 8259 requires Unicode strings in both values and object member names.
+invalid_byte is str_from_bytes of ([255])
+guard_kind of [(_) => (json_encode of invalid_byte), "value", "json_encode rejects a raw FF byte"]
+truncated is str_from_bytes of ([0xe2, 0x82])
+guard_kind of [(_) => (json_encode of {"values": [1, truncated]}), "value", "json_encode rejects a truncated nested string"]
+bad_key is {"valid": 1}
+dict_set of [bad_key, str_from_bytes of ([0xed, 0xa0, 0x80]), 2]
+guard_kind of [(_) => (json_encode of bad_key), "value", "json_encode rejects a surrogate in a key"]
+bad_builder is text_builder_new of null
+text_builder_append of [bad_builder, str_from_bytes of ([0xc0, 0x80])]
+guard_kind of [(_) => (json_encode of bad_builder), "value", "json_encode rejects overlong text in a builder"]
+assert of [(json_encode of {"é": "𝄞"}) == "{\"é\":\"𝄞\"}", "json_encode preserves Unicode after a refusal"]
+
 print of "json hard: all passed"

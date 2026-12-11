@@ -824,7 +824,7 @@ Pure EigenScript libraries under `lib/`:
 | `lib/invariant.eigs` | Runtime invariant declarations checked inside a program |
 | `lib/test_runner.eigs` | Multi-file suite runner — per-file and total tallies |
 | `lib/supervise.eigs` | Observer-native supervision: crash-restart plus wedged-worker detection |
-| `lib/utf8.eigs` | UTF-8 codepoint semantics over byte strings |
+| `lib/utf8.eigs` | Codepoints over byte strings, strict RFC 3629 validation, and scalar encoding that raises on unencodable input |
 | `lib/pkg.eigs` | `--pkg` runtime half (eigs.json, SHA-pinned lockfiles) |
 
 The table names importable modules. The `lib/ui_*.eigs` files are
