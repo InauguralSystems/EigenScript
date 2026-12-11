@@ -1295,8 +1295,8 @@ PLANTS = [
      '            if c == "(" and gtlt and lexer:',
      '            if False:', {"H", "O6", "O7"}),
     ("assignment-test-matches-like-the-lexer",
-     "            i = _Lexer(word, roles=False).match_subscript(i, [])",
-     "            i = _Lexer(word, roles=False).match_subscript(i, [], lexer=True)", {"H", "O7"}),
+     "            i = _Lexer(word).match_subscript(i, [])",
+     "            i = _Lexer(word).match_subscript(i, [], lexer=True)", {"H", "O7"}),
     ("subscript-matched-only-before-equals",
      'lx.err("unterminated [ subscript", j)\n                j = close\n',
      'lx.err("unterminated [ subscript", j)\n'
@@ -1358,7 +1358,7 @@ PLANTS = [
      'if word == "time":\n                # Bash runs', 'if False:\n                # Bash runs', {"O7"}),
     # ---- the rules the mutants bought (tools/_shell_exec.py --mutants)
     ("expansion-only-command-word-never-vanishes",
-     "        self.vanishing = self.lx.roles and may_vanish(word)\n"
+     "        self.vanishing = self.closer is None and may_vanish(word)\n"
      "        self.has_command = not self.vanishing",
      "        self.vanishing = False\n        self.has_command = True", {"H", "O7"}),
     ("quoted-scalar-vanishes",
@@ -1387,9 +1387,9 @@ PLANTS = [
     ("assignment-test-not-remembered",
      "@functools.lru_cache(maxsize=8192)\ndef assignment_split(word: str):",
      "def assignment_split(word: str):", {"R"}),
-    ("vanishing-probe-asks-for-roles-again",
-     "    lx = _Lexer(word, roles=False)\n    n, i, group, out = len(word), 0, None, []",
-     "    lx = _Lexer(word)\n    n, i, group, out = len(word), 0, None, []", {"R"}),
+    ("substitution-probes-discarded-word-roles",
+     "        self.vanishing = self.closer is None and may_vanish(word)",
+     "        self.vanishing = may_vanish(word)", {"R"}),
     ("non-arithmetic-double-paren-parsed-as-commands",
      "            end = self.paren_group(j + 2, [], j)\n"
      "            subst.append(self.clean(j + 2, end - 1))\n"
@@ -1622,7 +1622,9 @@ ROBUST_ESCAPES = ["\\U110000", "\\UD800", "\\U41", "\\u", "\\uDFFF", "\\x", "\\x
 def robustness(mod=ST):
     """Seeded random shell-ish text: the tokenizer may reject it, never crash
     (a crash would take a whole gate down instead of reading a prefix), and
-    nesting must not make it exponential."""
+    each fixed nesting input must finish within one second. This catches
+    work that doubles at each level, but does not establish an asymptotic
+    bound or distinguish slower polynomial growth."""
     import random
     import time
     rng = random.Random(20261125)

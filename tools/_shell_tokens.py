@@ -126,14 +126,9 @@ COMPOUND_CLOSERS = frozenset({"fi", "done", "esac", "}"})
 
 
 class _Lexer:
-    def __init__(self, text: str, roles: bool = True):
+    def __init__(self, text: str):
         self.text = text
         self.n = len(text)
-        # False for a lexer that only measures one word (where does this
-        # expansion end?).  Such a lexer must not ask in turn whether the
-        # command words inside it can vanish: that lexes each of them again,
-        # and the work doubles with every level of nesting.
-        self.roles = roles
         self.cuts: set[int] = set()       # positions of removed `\`+newline
         self.breaks: set[int] = set()     # positions a newline is put in front of
         self.comments: list[tuple[int, int]] = []        # [start, end) spans
@@ -1002,7 +997,10 @@ class _Body:
         # runs the NEXT word when they do -- and that word is then the
         # command even if it looks like an assignment (`$empty v=1` runs a
         # command named v=1).  So the next word is a command word too.
-        self.vanishing = self.lx.roles and may_vanish(word)
+        # Only the outer body's tokens are returned. A substitution body
+        # supplies its source text; its roles are computed if a reader later
+        # tokenizes that text. Probing them here re-lexes its nested words.
+        self.vanishing = self.closer is None and may_vanish(word)
         self.has_command = not self.vanishing
         return "command"
 
@@ -1122,7 +1120,7 @@ def assignment_split(word: str):
     name = word[:i]
     if i < n and word[i] == "[":
         try:
-            i = _Lexer(word, roles=False).match_subscript(i, [])
+            i = _Lexer(word).match_subscript(i, [])
         except ShellLexError:
             return None
         if i is None:
@@ -1154,7 +1152,7 @@ def _expansions(word: str):
     group holding the expansions written inside it (none, for `""`)."""
     if word[:1] not in ('"', "$", "`"):      # most words: not an expansion from the start
         return None
-    lx = _Lexer(word, roles=False)
+    lx = _Lexer(word)
     n, i, group, out = len(word), 0, None, []
     try:
         while i < n:
@@ -1525,7 +1523,7 @@ def _expansion_end(word: str, i: int, in_double: bool = False) -> int:
     nxt = word[i + 1:i + 2]
     if word[i] == "`" or nxt in ("(", "{", "["):
         try:
-            return _Lexer(word, roles=False).dollar_or_backtick(i, [], in_double)
+            return _Lexer(word).dollar_or_backtick(i, [], in_double)
         except ShellLexError:
             return n
     if nxt.isascii() and (nxt.isalpha() or nxt == "_"):
@@ -1540,7 +1538,7 @@ def _expansion_end(word: str, i: int, in_double: bool = False) -> int:
 
 def _skip_expansion(word: str, i: int) -> int:
     """End of the expansion at word[i] ($(..), ${..}, `..`), kept literal."""
-    lx = _Lexer(word, roles=False)
+    lx = _Lexer(word)
     try:
         return lx.dollar_or_backtick(i, [], in_double=False) if word[i] == "`" or \
             word[i + 1:i + 2] in ("(", "{") else i + 1
