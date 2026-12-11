@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory() as tmp:
   ("over-cap-rows", "buffer of [10000001, 0]", "limit"),
  ]:
   path = root / (name + ".tensor")
-  q = execute(name, f'try:\n    tensor_save of [{expression}, "{path}"]\ncatch e:\n    print of e.kind\n')
+  q = execute(name, f'tensor is {expression}\ntry:\n    tensor_save of [tensor, "{path}"]\ncatch e:\n    print of e.kind\n')
   check("tensor_save refuses " + name + " before opening the file",
         q.returncode == 0 and not q.stderr and q.stdout == (kind + "\n").encode() and not path.exists(),
         repr((q.returncode, q.stdout, q.stderr, path.exists())))
