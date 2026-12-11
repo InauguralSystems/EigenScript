@@ -721,7 +721,7 @@ void       chunk_emit(EigsChunk *chunk, uint8_t byte, int line);
 void       chunk_emit_u16(EigsChunk *chunk, uint16_t val, int line);
 void       chunk_emit_u32(EigsChunk *chunk, uint32_t val, int line);
 int        chunk_emit_jump(EigsChunk *chunk, uint8_t op, int line);
-void       chunk_patch_jump(EigsChunk *chunk, int offset);
+void       chunk_patch_jump(EigsChunk *chunk, int offset, int operand_bytes);
 int        chunk_add_function(EigsChunk *chunk, EigsChunk *fn);
 void       chunk_scan_leaf_accessor(EigsChunk *chunk);  /* #366 */
 void       chunk_disassemble(EigsChunk *chunk, const char *label);

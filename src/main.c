@@ -623,14 +623,24 @@ int main(int argc, char **argv) {
         }
         if (parse_sink) fclose(parse_sink);
     }
+    int parse_failed = g_parse_errors > 0;
+    EigsChunk *script_chunk = NULL;
+    if (!parse_failed) {
+        g_compile_module_slots = 1;
+        script_chunk = compile_ast(ast, global, source, source_string ? "<eval>" : argv[1]);
+        g_compile_module_slots = 0;
+    }
     if (g_parse_errors > 0) {
+        const char *phase = parse_failed ? "parse" : "compile";
         if (g_json_diagnostics) {
             strbuf js;
             strbuf_init(&js);
             strbuf_append(&js, "{\"version\":1,\"code\":\"");
-            eigs_json_escape_append(&js, g_first_error_code ? g_first_error_code : "E002", SIZE_MAX);
-            strbuf_append(&js, "\",\"kind\":\"parse\",\"message\":\"");
-            eigs_json_escape_append(&js, g_first_error_msg[0] ? g_first_error_msg : "parse error", SIZE_MAX);
+            const char *code = parse_failed ? g_first_error_code : "E004";
+            eigs_json_escape_append(&js, code ? code : "E002", SIZE_MAX);
+            strbuf_append_fmt(&js, "\",\"kind\":\"%s\",\"message\":\"", phase);
+            eigs_json_escape_append(&js, g_first_error_msg[0] ? g_first_error_msg :
+                                    (parse_failed ? "parse error" : "compile error"), SIZE_MAX);
             strbuf_append(&js, "\",\"file\":\"");
             eigs_json_escape_append(&js, source_string ? "<eval>" : argv[1], SIZE_MAX);
             strbuf_append_fmt(&js, "\",\"line\":%d,\"column\":%d,\"span\":%d,\"frames\":[]}\n",
@@ -640,26 +650,8 @@ int main(int argc, char **argv) {
             fputs(js.data, stderr);
             strbuf_free(&js);
         } else {
-            fprintf(stderr, "%d parse error(s) — aborting\n", g_parse_errors);
+            fprintf(stderr, "%d %s error(s) — aborting\n", g_parse_errors, phase);
         }
-        free_ast(ast);  /* parse returns a partial tree on error; free it (cf. #214) */
-        free(source);
-        free_tokenlist(&tl);
-        /* #1121: the success returns below collect before releasing the
-         * global; these error returns did not. Nothing container-shaped is
-         * rooted here today (measured clean under ASan), so this is a no-op
-         * now and the class stays closed if that changes. */
-        gc_collect_at_exit(global);
-        env_decref(global);
-        eigs_thread_detach();
-        eigs_state_destroy(eigs_st);
-        return 1;
-    }
-    g_compile_module_slots = 1;
-    EigsChunk *script_chunk = compile_ast(ast, global, source, source_string ? "<eval>" : argv[1]);
-    g_compile_module_slots = 0;
-    if (g_parse_errors > 0) {   /* compile-stage error, e.g. un-encodable jump */
-        fprintf(stderr, "%d compile error(s) — aborting\n", g_parse_errors);
         chunk_free(script_chunk);
         free_ast(ast);
         free(source);
