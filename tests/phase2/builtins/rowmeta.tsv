@@ -96,6 +96,7 @@ gfx_rect	-	release
 gfx_rrect	-	release
 gfx_text	-	release
 gfx_text_height	-	release
+gfx_text_ink	-	release
 gfx_text_width	-	release
 gfx_ticks	-	release
 hex	-	release

@@ -132,6 +132,26 @@ define gfx_text_height(scale) as:
     _bool_metrics.calls += 1
     return 7 * scale
 
+# The stub bounds describe the same synthetic fonts as gfx_text_width.
+define gfx_text_ink(text, scale, x, y) as:
+    if x == null:
+        x is 0
+    if y == null:
+        y is 0
+    local end is len of text
+    loop while end > 0 and (substr of [text, end - 1, 1]) == " ":
+        end is end - 1
+    if end == 0:
+        return [0, 0, 0, 0]
+    local right is gfx_text_width of [(substr of [text, 0, end]), scale]
+    if _proportional_metrics == 0:
+        right is right - scale
+    local start is 0
+    loop while start < end and (substr of [text, start, 1]) == " ":
+        start is start + 1
+    local left is gfx_text_width of [(substr of [text, 0, start]), scale]
+    return [round of (x + left), round of y, round of (x + right), round of (y + 7 * scale)]
+
 # ---- Load UI toolkit ----
 
 load_file of "lib/ui.eigs"
@@ -2729,11 +2749,9 @@ for pe1683 in voy1683.panels.west:
         oyn1683 is oyn1683 + 1
 assert_eq of [[voy1683.west[1], voy1683.west[3], oyn1683], [50, 100, 5], "#1683 a dock placed lower down lays out the same five bars"]
 
-# A box shorter than one line of text draws what main draws there: the
-# same strings as a box one line tall, which the containment clip then
-# cuts vertically. Hiding such text is #2677: under TTF the ink of
-# capitals and digits ends above text_height, so a short box can show the
-# whole value.
+# Bitmap capitals and digits use the full seven rows. If a one-line
+# label's last row would be cut, neither the fitting text nor its wrapped
+# one-line replacement should draw as a partial value (#2677).
 short1683 is label of ["short1683", 0, 0, "AF=01E0"]
 short1683.auto_size is false
 short1683.w is 150
@@ -2752,14 +2770,14 @@ for dh1683 in [1, 2, 3, 4, 5]:
     short1683.text is "AF=01E0"
     short1683.h is (text_height of short1683.scale) - dh1683
     _record_widget_1683 of short1683
-    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == full_fit1683:
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == []:
         sh_ok1683 is sh_ok1683 + 1
     short1683.text is regs_text_1683
     _record_widget_1683 of short1683
-    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == one_wrap1683:
+    if (_strings_1683 of (_texts_in_1683 of [0, 0, 400, 400])) == []:
         sh_ok1683 is sh_ok1683 + 1
 assert_eq of [[full_fit1683, one_wrap1683], [["AF=01E0"], ["AF=01B0..."]], "#1683 the references: a fitting label at full height, a wrapping one in one line"]
-assert_eq of [sh_ok1683, 10, "#1683 a box 1 to 5px shorter than one line draws the same strings as a full-height box (fitting) and a one-line box (wrapping)"]
+assert_eq of [sh_ok1683, 10, "#2677 a box 1 to 5px shorter than the bitmap ink hides the fitting or wrapped label"]
 dksh1683 is dock of ["dksh1683", 0, 0, 400, 155]
 dksh1683.south_h is 120
 shl1683 is label of ["shl1683", 0, 0, "AF=01E0"]
@@ -2770,7 +2788,7 @@ _layout of [dksh1683, 0, 0]
 shb1683 is (dock_view of dksh1683).panels.west[0].body
 _record_render_dock of [dksh1683, 0, 0]
 assert_true of [shb1683[3] > 0 and shb1683[3] < (text_height of shl1683.scale), "#1683 the repro: a dock body shorter than one line of text"]
-assert_true of [list_contains of [(_strings_1683 of (_texts_in_1683 of [0, 0, 400, 155])), "AF=01E0"], "#1683 a label in a dock body shorter than one line draws AF=01E0, as main does"]
+assert_eq of [_strings_1683 of (_texts_in_1683 of shb1683), [], "#2677 the theme-scale title leaves a short dock body that hides the cut register value"]
 
 # ---- #1683: panel titles at the theme's label scale and contrast ----
 _record_render_dock of [dk1683, 10, 10]
@@ -5895,11 +5913,16 @@ assert_eq of [_text_ink_trail of 1, 1, "#1714 the bitmap font's trail is 1px at 
 _proportional_metrics is 1
 assert_eq of [_text_ink_trail of 2, 0, "#1714 under other metrics the trail is 0"]
 _proportional_metrics is 0
+assert_eq of [_text_edge_room of [-0.5, null, 4, "A", 1], 4, "#2695 a glyph crossing screen zero must still fit its positive right edge"]
+assert_eq of [_text_ink of ["A", 1, 10.25, 3], [10, 3, 15, 10], "#2695 ink bounds use the renderer's supplied origin"]
+assert_eq of [_text_fractional_edge_room of [10, 4, 30, "AB", 1.4], 4, "#2695 a fractional-scale clip still honours the layout slot"]
+assert_eq of [str of (_text_ink of [" AB  ", 1]), str of [6, 0, 17, 7], "#2695 ink bounds exclude empty columns at either end of a string"]
+assert_eq of [_text_centred_room of [6, 2, 20, "  AB", 1], 24, "#2695 centred leading spaces may cross the left edge when all the ink fits"]
 assert_eq of [_text_edge_room of [96, 108, 118, "Do", 2], 24, "#1714 the edge room counts the trail when the text does not fit without it"]
 assert_eq of [_text_edge_room of [96, 108, 140, "Do", 2], 44, "#1714 the edge room is the room to the edge when the text fits it"]
 assert_eq of [_text_edge_room of [96, 20, 118, "Do", 2], 20, "#1714 the slot's own room limits the edge room, with no trail"]
-assert_eq of [_text_edge_room of [96, null, 117, "Do", 2], 23, "#1714 with no slot room the edge alone limits it"]
-assert_eq of [_text_centred_room of [28, 40, 12, "September", 1], 55, "#1714 centred room with the right side nearer: 2 * 12 + 1, plus the trail on each half"]
+assert_eq of [_text_edge_room of [96, null, 117, "Do", 2], 21, "#2695 a tighter edge cuts the ink and cannot fit a marker"]
+assert_eq of [_text_centred_room of [28, 40, 12, "September", 1], 54, "#2695 centred ink fits at the right edge, admitting the whole advance"]
 assert_eq of [_text_centred_room of [28, 40, 12, "Sept", 1], 53, "#1714 centred room measures no trail for text that fits without it"]
 assert_eq of [_text_centred_room of [28, 8, 44, "January", 1], 44, "#1714 centred room with the left side nearer is twice its room"]
 assert_eq of [_text_clipped_display of ["Play\t\t", 76, 2], "Play\t\t", "#2698 the clipped display keeps trailing tabs that fit"]

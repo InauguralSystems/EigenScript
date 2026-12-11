@@ -4340,7 +4340,7 @@ Value* builtin_range(Value *arg) {
      * so a range-in-a-loop can't aggregate past it. */
     if (!sandbox_charge((size_t)count * (sizeof(Value) + sizeof(Value *)))) return make_list(0);
 
-    Value *result = make_list(count);
+    Value *result = make_list_for_overwrite(count);
     /* Keep the induction value in int64: int bounds/step and the 1M cap
      * also keep the final increment in range. Count down without a second
      * increasing index in this allocation loop. */

@@ -824,8 +824,9 @@ define _render_bar_chart(widget, ax, ay) as:
             # ellipsis, or is not drawn, rather than being cut at the edge,
             # and the string drawn is the one centred (#1714), by
             # _text_centre_width in the same room.
-            local side_l is bx - ax
-            local side_r is ax + widget.w - bx - bar_w
+            local bar_x is floor of (bx + 0.5)
+            local side_l is bar_x - (round of ax)
+            local side_r is (round of (ax + widget.w)) - bar_x - bar_w
             local vtext is f"{widget.values[bi]}"
             room is _text_centred_room of [bar_w, side_l, side_r, vtext, 1]
             vt is _text_ellipsize of [vtext, room, 1]

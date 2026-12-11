@@ -4,7 +4,7 @@
  *
  * Builtins: gfx_open, gfx_close, gfx_clear, gfx_blend_mode, gfx_rect, gfx_line,
  *           gfx_point, gfx_circle, gfx_present, gfx_poll, gfx_ticks, gfx_delay,
- *           gfx_text, gfx_text_width, gfx_text_height (proportional
+ *           gfx_text, gfx_text_ink, gfx_text_width, gfx_text_height (proportional
  *           antialiased text via SDL2_ttf when available, #593)
  */
 
@@ -653,6 +653,14 @@ static int gfx_colour(const Value *arg, int first, int alpha, int colour[4],
            eigs_list_bounded(arg, first+3, 0, 255, &colour[3], who);
 }
 
+/* Rect geometry narrows the origin and length independently before adding
+ * them in eigs_geom_shape. Preserve that order in positioned ink metrics. */
+typedef struct { double start, length; } GfxSpan;
+
+static GfxSpan gfx_span(long double first, long double last) {
+    return (GfxSpan){(double)first, (double)(last - first)};
+}
+
 /* Derived edges may overflow outward when long double is binary64.
  * Intersect edges separately, before subtracting to form a width: a huge
  * circle can have left=-inf/right=+inf without ever forming -inf+inf.
@@ -666,8 +674,9 @@ static int gfx_edges_ld(long double x, long double y, long double right, long do
     bottom = fminl((long double)area->y + area->h, bottom);
     x = fmaxl(area->x, x); y = fmaxl(area->y, y);
     if (x >= right || y >= bottom) return 1;
-    EigsSlot slots[4] = { slot_from_f64((double)x), slot_from_f64((double)y),
-                         slot_from_f64((double)(right-x)), slot_from_f64((double)(bottom-y)) };
+    GfxSpan h = gfx_span(x, right), v = gfx_span(y, bottom);
+    EigsSlot slots[4] = { slot_from_f64(h.start), slot_from_f64(v.start),
+                         slot_from_f64(h.length), slot_from_f64(v.length) };
     Value args = { .type = VAL_LIST, .data.list = { .items = slots, .count = 4, .capacity = 4 } };
     return eigs_geom_shape(&args, 0, EIGS_RECT, area, shape, who);
 }
@@ -1162,6 +1171,31 @@ static const unsigned char font5x7[95][7] = {
     {0x00,0x04,0x02,0x1F,0x02,0x04,0x00}, /* '~' */
 };
 
+/* The choice of rasterizer is shared by drawing and ink measurement.
+ * The latter also works before gfx_open. */
+static void *gfx_text_font(double scale) {
+    int size;
+    if (!FLOAT_TO_INT_EXACT_RANGE(scale, int, 1, (INT_MAX - 2) / 6, &size) ||
+        !ttf_available() || !load_sdl2() || !p_SDL_CreateTextureFromSurface ||
+        !p_SDL_FreeSurface || !p_SDL_QueryTexture || !p_SDL_DestroyTexture ||
+        !p_SDL_RenderCopy)
+        return NULL;
+    return ttf_font_for_scale(size);
+}
+
+static const unsigned char *bitmap_glyph(unsigned char ch) {
+    if (ch < 32 || ch > 126) ch = '?';
+    return font5x7[ch - 32];
+}
+
+static long double bitmap_cell_start(long double pen, int cell, double scale) {
+    return pen + (long double)cell * scale;
+}
+
+static long double bitmap_next_pen(long double pen, double scale) {
+    return bitmap_cell_start(pen, 6, scale);
+}
+
 /* gfx_text of [x, y, text, r, g, b] or [x, y, text, r, g, b, scale]
  * Proportional antialiased TTF text when SDL2_ttf + a font are available
  * (#593); the 5x7 bitmap path below is the exact pre-#593 behavior and
@@ -1213,61 +1247,59 @@ Value* builtin_gfx_text(Value *arg) {
     EigsRect area = gfx_drawable();
     /* The integer TTF size API cannot express a fractional or enormous
      * bitmap cell. Retain continuous geometry in the bitmap fallback. */
-    if (*text && scale <= (INT_MAX-2)/6 && scale == floor(scale) &&
-        ttf_available() && p_SDL_CreateTextureFromSurface && p_SDL_FreeSurface &&
-        p_SDL_QueryTexture && p_SDL_DestroyTexture && p_SDL_RenderCopy) {
-        void *font = ttf_font_for_scale((int)scale);
-        if (font) {
-            SDL_Color col = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], 255};
-            void *surf = p_TTF_RenderUTF8_Blended(font, text, col);
-            if (surf) {
-                SDL_Texture *tex = p_SDL_CreateTextureFromSurface(g_renderer, surf);
-                p_SDL_FreeSurface(surf);
-                if (tex) {
-                    int tw = 0, th = 0;
-                    if (p_SDL_QueryTexture(tex, NULL, NULL, &tw, &th) == 0 && tw > 0 && th > 0) {
-                        EigsShape shape;
-                        if (!gfx_rect_ld(x, y, tw, th, &area, &shape, __func__)) {
-                            p_SDL_DestroyTexture(tex); return make_null();
-                        }
-                        if (!shape.empty && gfx_texture_blend(tex, "gfx_text")) {
-                            SDL_Rect dst = {shape.x, shape.y, shape.w, shape.h};
-                            SDL_Rect src = {0, 0, shape.w, shape.h};
-                            /* These computed offsets are integral and C-int sized;
-                             * their narrowing from long double to double is exact. */
-                            (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.x-roundl(x), int, 0, tw, &src.x);
-                            (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.y-roundl(y), int, 0, th, &src.y);
-                            p_SDL_RenderCopy(g_renderer, tex, &src, &dst);
-                        }
-                        p_SDL_DestroyTexture(tex);
-                        return make_null(); /* fs:VOID TTF rendering completed, including an empty intersection. */
+    void *font = *text ? gfx_text_font(scale) : NULL;
+    if (font) {
+        SDL_Color col = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], 255};
+        void *surf = p_TTF_RenderUTF8_Blended(font, text, col);
+        if (surf) {
+            SDL_Texture *tex = p_SDL_CreateTextureFromSurface(g_renderer, surf);
+            p_SDL_FreeSurface(surf);
+            if (tex) {
+                int tw = 0, th = 0;
+                if (p_SDL_QueryTexture(tex, NULL, NULL, &tw, &th) == 0 && tw > 0 && th > 0) {
+                    /* Clip the destination and source from the same integer
+                     * texture origin. Rounding a negative half-pixel again
+                     * after adding its size stretches the last source texel. */
+                    long double tx = roundl(x), ty = roundl(y);
+                    EigsShape shape;
+                    if (!gfx_rect_ld(tx, ty, tw, th, &area, &shape, __func__)) {
+                        p_SDL_DestroyTexture(tex); return make_null();
+                    }
+                    if (!shape.empty && gfx_texture_blend(tex, "gfx_text")) {
+                        SDL_Rect dst = {shape.x, shape.y, shape.w, shape.h};
+                        SDL_Rect src = {0, 0, shape.w, shape.h};
+                        /* These computed offsets are integral and C-int sized;
+                         * their narrowing from long double to double is exact. */
+                        (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.x-tx, int, 0, tw, &src.x);
+                        (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.y-ty, int, 0, th, &src.y);
+                        p_SDL_RenderCopy(g_renderer, tex, &src, &dst);
                     }
                     p_SDL_DestroyTexture(tex);
+                    return make_null(); /* fs:VOID TTF rendering completed, including an empty intersection. */
                 }
-            } else {
-                /* SDL_ttf cannot create a zero-width surface. If measurement
-                 * succeeded with width zero, this draw is already complete. */
-                int w, h;
-                if (p_TTF_SizeUTF8(font, text, &w, &h) == 0 && w == 0)
-                    return make_null(); /* fs:VOID zero-width TTF text. */
+                p_SDL_DestroyTexture(tex);
             }
+        } else {
+            /* SDL_ttf cannot create a zero-width surface. If measurement
+             * succeeded with width zero, this draw is already complete. */
+            int w, h;
+            if (p_TTF_SizeUTF8(font, text, &w, &h) == 0 && w == 0)
+                return make_null(); /* fs:VOID zero-width TTF text. */
         }
     }
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
     long double cx = x;
     for (const char *p = text; *p; ++p) {
-        int ch = (unsigned char)*p;
-        if (ch < 32 || ch > 126) ch = '?';
-        const unsigned char *glyph = font5x7[ch-32];
+        const unsigned char *glyph = bitmap_glyph((unsigned char)*p);
         for (int row = 0; row < 7; ++row)
             for (int col = 0; col < 5; ++col)
                 if (glyph[row] & (0x10 >> col)) {
                     EigsShape cell;
-                    if (!gfx_rect_ld(cx+(long double)col*scale, (long double)y+(long double)row*scale,
+                    if (!gfx_rect_ld(bitmap_cell_start(cx, col, scale), bitmap_cell_start(y, row, scale),
                                      scale, scale, &area, &cell, __func__)) return make_null();
                     gfx_fill_shape(&cell);
                 }
-        cx += 6*(long double)scale;
+        cx = bitmap_next_pen(cx, scale);
         if (cx >= (long double)area.x + area.w) break;
     }
     return make_null(); /* fs:VOID graphics commands return null. */
@@ -1325,6 +1357,137 @@ Value* builtin_gfx_text_width(Value *arg) {
         return make_null();
     }
     return make_int((int64_t)length * 6 * scale);
+}
+
+typedef struct { int64_t left, top, right, bottom; } TextInk;
+
+static void ink_add_pixel(TextInk *ink, int64_t x, int64_t y) {
+    if (ink->right == 0 || x < ink->left) ink->left = x;
+    if (ink->bottom == 0 || y < ink->top) ink->top = y;
+    if (x >= ink->right) ink->right = x + 1;
+    if (y >= ink->bottom) ink->bottom = y + 1;
+}
+
+/* TTF_RenderUTF8_Blended returns a software surface of 32-bit ARGB pixels.
+ * Reading the final alpha mask accounts for kerning, shaping, glyph bearings
+ * and antialiasing as drawn. The SDL2 public surface prefix is stable. */
+static int ttf_text_ink(void *font, const char *text, TextInk *ink) {
+    SDL_Color white = {255, 255, 255, 255};
+    void *surface = p_TTF_RenderUTF8_Blended(font, text, white);
+    if (!surface) {
+        int w, h;
+        return p_TTF_SizeUTF8(font, text, &w, &h) == 0 && w == 0;
+    }
+    struct {
+        Uint32 flags;
+        void *format;
+        int w, h, pitch;
+        void *pixels;
+    } raster;
+    memcpy(&raster, surface, sizeof raster);
+    for (int y = 0; y < raster.h; y++) {
+        const Uint32 *row = (const Uint32 *)((const Uint8 *)raster.pixels +
+                                             (size_t)y * raster.pitch);
+        for (int x = 0; x < raster.w; x++)
+            if (row[x] >> 24) ink_add_pixel(ink, x, y);
+    }
+    p_SDL_FreeSurface(surface);
+    return 1;
+}
+
+/* The final edge is the last cell's rounded origin plus its length, with
+ * rounding to a pixel only after addition (eigs_geom_shape). When a cell
+ * straddles screen zero, gfx_edges_ld clips its near edge before narrowing. */
+static int bitmap_ink_span(long double first, long double last_cell, double scale,
+                           int64_t *near_edge, int64_t *far_edge) {
+    long double end = last_cell + scale;
+    GfxSpan span = gfx_span(last_cell < 0 && end > 0 ? 0 : last_cell, end);
+    return FLOAT_TO_INT_EXACT(round((double)first), int64_t, near_edge) &&
+           FLOAT_TO_INT_EXACT(round(span.start + span.length), int64_t, far_edge);
+}
+
+static int bitmap_text_ink(const char *text, double scale, double x, double y, TextInk *ink) {
+    if (strlen(text) > (uint64_t)INT64_MAX / 6) return 0;
+    int64_t pen = 0;
+    long double screen_pen = x, first_pen = x, last_pen = x;
+    for (const char *p = text; *p; ++p, pen += 6) {
+        const unsigned char *glyph = bitmap_glyph((unsigned char)*p);
+        int64_t old_right = ink->right;
+        for (int row = 0; row < 7; row++)
+            for (int col = 0; col < 5; col++)
+                if (glyph[row] & (0x10 >> col))
+                    ink_add_pixel(ink, pen + col, row);
+        if (ink->right != old_right) {
+            if (!old_right) first_pen = screen_pen;
+            last_pen = screen_pen;
+        }
+        screen_pen = bitmap_next_pen(screen_pen, scale);
+    }
+    if (!ink->right) return 1;
+    int64_t integer_scale;
+    if (x == 0 && y == 0 && FLOAT_TO_INT_EXACT(scale, int64_t, &integer_scale)) {
+        /* Exact integer bounds remain useful outside renderer coordinate range. */
+        int64_t *edges[] = {&ink->left, &ink->top, &ink->right, &ink->bottom};
+        for (int i = 0; i < 4; i++)
+            if (__builtin_mul_overflow(*edges[i], integer_scale, edges[i])) return 0;
+        return 1;
+    }
+    return bitmap_ink_span(bitmap_cell_start(first_pen, ink->left % 6, scale),
+                           bitmap_cell_start(last_pen, (ink->right - 1) % 6, scale),
+                           scale, &ink->left, &ink->right) &&
+           bitmap_ink_span(bitmap_cell_start(y, (int)ink->top, scale),
+                           bitmap_cell_start(y, (int)(ink->bottom - 1), scale),
+                           scale, &ink->top, &ink->bottom);
+}
+
+static int position_ttf_ink(TextInk *ink, double x, double y) {
+    if (!ink->right) return 1;
+    int64_t px, py;
+    return FLOAT_TO_INT_EXACT(round(x), int64_t, &px) &&
+           FLOAT_TO_INT_EXACT(round(y), int64_t, &py) &&
+           !__builtin_add_overflow(ink->left, px, &ink->left) &&
+           !__builtin_add_overflow(ink->right, px, &ink->right) &&
+           !__builtin_add_overflow(ink->top, py, &ink->top) &&
+           !__builtin_add_overflow(ink->bottom, py, &ink->bottom);
+}
+
+/* gfx_text_ink of [text, scale, x, y], [text, scale?] or a string — pixel ink bounds
+ * [left, top, right, bottom] at the given origin (default 0, 0), exclusive
+ * on the right and bottom. A string with no ink has four zero edges. */
+Value* builtin_gfx_text_ink(Value *arg) {
+    STRICT_LIST_MAX(arg, 4, "gfx_text_ink");
+    int n = arg && arg->type == VAL_LIST ? arg->data.list.count : 0;
+    int packed = n >= 1 && n != 3 && list_elem_type(arg, 0) == VAL_STR && gfx_nums(arg, 1, n);
+    ARG_GUARD(!packed && !(arg && arg->type == VAL_STR), "gfx_text_ink",
+              "string text, [string text, number scale] or [string text, number scale, number x, number y]", make_null());
+    const char *text = packed ? list_get_ref(arg, 0)->data.str : arg->data.str;
+    double scale = n >= 2 ? eigs_list_float(arg, 1, __func__) : 1;
+    if (g_has_error) return make_null();
+    double x = n == 4 ? eigs_list_float(arg, 2, __func__) : 0;
+    if (g_has_error) return make_null();
+    double y = n == 4 ? eigs_list_float(arg, 3, __func__) : 0;
+    if (g_has_error) return make_null();
+    if (scale < 1) scale = 1;
+    if (__builtin_expect(g_replay_enabled, 0)) {
+        rt_error(EK_IO, 0, "gfx_text_ink: not replayable under EIGS_REPLAY "
+                 "(font file-read boundary; see docs/TRACE.md)");
+        return make_null();
+    }
+    TextInk ink = {0};
+    void *font = *text ? gfx_text_font(scale) : NULL;
+    int fits = font && ttf_text_ink(font, text, &ink)
+             ? position_ttf_ink(&ink, x, y)
+             : bitmap_text_ink(text, scale, x, y, &ink);
+    if (!fits) {
+        rt_error(EK_VALUE, 0, "gfx_text_ink: pixel extent does not fit an int64");
+        return make_null();
+    }
+    Value *out = make_list(4);
+    list_append_owned(out, make_int(ink.left));
+    list_append_owned(out, make_int(ink.top));
+    list_append_owned(out, make_int(ink.right));
+    list_append_owned(out, make_int(ink.bottom));
+    return out;
 }
 
 /* gfx_text_height of scale? (number, [scale], or null → 1) — pixel line

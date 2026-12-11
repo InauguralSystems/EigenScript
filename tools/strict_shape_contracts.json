@@ -1039,6 +1039,18 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_gfx_text_ink",
+    "file": "src/ext_gfx.c",
+    "category": "optional_or_scalar",
+    "minimum": 1,
+    "maximum": 4,
+    "reason": "String scalar or text with optional scale. The four-argument form supplies both origin coordinates.",
+    "public_names": [
+      "gfx_text_ink"
+    ],
+    "disposition": "guarded"
+  },
+  {
     "function": "builtin_gfx_text_width",
     "file": "src/ext_gfx.c",
     "category": "optional_or_scalar",
