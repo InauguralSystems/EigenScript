@@ -952,6 +952,10 @@ arithmetic|expm1|print of (expm1 of 1000)|expm1: non-finite arithmetic result
 arithmetic|log1p|print of (log1p of -1.5)|log1p: argument out of domain
 guard|gfx_blend_mode|print of (gfx_blend_mode of 42)
 guard|gfx_text_ink|print of (gfx_text_ink of 42)
+guard|log2|print of (log2 of "x")
+guard|log10|print of (log10 of "x")
+arithmetic|log2|print of (log2 of 0)|log2: argument out of domain
+arithmetic|log10|print of (log10 of -1)|log10: argument out of domain
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"

@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-A1 = 'abs negative floor ceil round fround sqrt exp expm1 log log1p sin cos tan asin acos atan'.split()
+A1 = 'abs negative floor ceil round fround sqrt exp expm1 log log2 log10 log1p sin cos tan asin acos atan'.split()
 A2 = 'atan2 pow add subtract multiply divide'.split()
 A4 = ['sum', 'mean', 'norm']
 NF = {'inf': '9218868437227405312', '-inf': '-4503599627370496', 'nan': '9221120237041090560'}
@@ -51,8 +51,9 @@ def rows():
             args.insert(pos, value)
             table.append((name, args))
     table.extend([('pow', ['1.0', 'nan']), ('pow', ['nan', '0.0'])])
-    assert len(table) == 17 * 3 + 6 * (2 * 3 * 2 + 9) + 3 * (3 * 3 + 2 * 3) + 2
+    assert len(table) == 19 * 3 + 6 * (2 * 3 * 2 + 9) + 3 * (3 * 3 + 2 * 3) + 2
     table.extend([('log1p', ['-1.0']), ('log1p', ['-1.5']), ('expm1', ['1000.0'])])
+    table.extend((name, [value]) for name in ('log2', 'log10') for value in ('0.0', '-1.0'))
     return table
 
 
@@ -127,8 +128,8 @@ def error_message(name, args, answer):
         return 'sqrt: argument out of domain (negative)'
     if name == 'log1p' and not values[0] > -1:
         return 'log1p: argument out of domain (must be > -1)'
-    if name == 'log' and not values[0] > 0:
-        return 'log: argument out of domain (must be > 0)'
+    if name in ('log', 'log2', 'log10') and not values[0] > 0:
+        return name + ': argument out of domain (must be > 0)'
     if name in ('asin', 'acos') and (values[0] < -1 or values[0] > 1):
         return name + ': argument out of domain [-1, 1]'
     prefix = 'arithmetic' if name in A4 + ['add', 'subtract', 'multiply'] else name
@@ -266,7 +267,7 @@ def mixed_reductions(runner, tiers):
 def boundary_sources():
     table = []
     for name, value in itertools.product(A4 + ['dot'] +
-            'negative sqrt exp expm1 log log1p add subtract multiply divide pow'.split(), ['inf', 'nan']):
+            'negative sqrt exp expm1 log log2 log10 log1p add subtract multiply divide pow'.split(), ['inf', 'nan']):
         setup = 'b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, ' + NF[value] + ']\n'
         if name == 'dot':
             operation = 'print of (dot of [b, b])\n'
@@ -279,7 +280,7 @@ def boundary_sources():
             # rounds log1p(2.0) one ulp from glibc), and the element must be
             # computed, neither left zero nor copied from the input.
             second = ('(buf_get_bits of [r, 1]) == (f64_bits of (' + name + ' of 2.0))'
-                      if name in ('expm1', 'log1p') else 'buf_get_bits of [r, 1]')
+                      if name in ('expm1', 'log1p', 'log2', 'log10') else 'buf_get_bits of [r, 1]')
             operation = ('r is ' + name + ' of ' + arg + '\n'
                          'print of [buf_get_bits of [r, 0], ' + second + ']\n')
         table.append(('buffer/' + name + '/' + value, setup + operation))
@@ -346,7 +347,7 @@ def base_records(runner):
             mapped.append(name)
         map_examined += 1
     assert map_examined == len(A1 + A2) > 0
-    assert set(mapped) == set('negative sqrt exp expm1 log log1p add subtract multiply divide pow'.split())
+    assert set(mapped) == set('negative sqrt exp expm1 log log2 log10 log1p add subtract multiply divide pow'.split())
     DATA.write_text(json.dumps(dict(records=records, mapped=mapped), indent=2) + '\n')
     print(f'base-records: sources={examined} states=3 records={len(records)} maps={len(mapped)}')
 

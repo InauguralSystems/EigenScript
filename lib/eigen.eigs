@@ -87,10 +87,14 @@ try:
 catch _eigen_missing_phase2_builtin:
     _eigen_num_type is null
 
-# math.log2 calls public log/divide at invocation time. Capturing its function
-# would leave those transitive dependencies mutable. Preserve its formula
-# locally using captured dependencies; lib/math's public helpers stay intact.
-_eigen_log2 is (x) => _eigen_divide of [_eigen_log of x, 0.6931471805599453]
+# Capture the native log2 used by the observer. Older reference runtimes
+# used by the stdlib differential only have natural log.
+_default_log10 is null
+try:
+    _eigen_log2 is log2
+    _default_log10 is log10
+catch _eigen_missing_log_base_builtin:
+    _eigen_log2 is (x) => _eigen_divide of [_eigen_log of x, 0.6931471805599453]
 
 # ============================================================
 # Tokenizer
@@ -2279,6 +2283,9 @@ define _make_default_env as:
     _default_env_set_local of [env, "atan2", _default_atan2]
     _default_env_set_local of [env, "log", _default_log]
     _default_env_set_local of [env, "exp", _default_exp]
+    if _default_log10 != null:
+        _default_env_set_local of [env, "log2", _eigen_log2]
+        _default_env_set_local of [env, "log10", _default_log10]
     if _default_expm1 != null:
         _default_env_set_local of [env, "expm1", _default_expm1]
         _default_env_set_local of [env, "log1p", _default_log1p]

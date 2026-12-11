@@ -54,12 +54,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libpq-dev zlib1g-dev libsdl2-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0
-      - name: Build tag, named reference and branch profiles serially; run the phase2 lane
+      - name: Build the historical reference profiles
         run: |
           set -euo pipefail
           export XDG_CACHE_HOME="$RUNNER_TEMP/cache"
           make --no-print-directory observer-anchor
           anchor="$XDG_CACHE_HOME/eigs-oracle-anchor/$(sha256sum tools/observer_oracle/build_anchor.sh | cut -d' ' -f1)/src/eigenscript"
+          echo "PHASE2_ANCHOR=$anchor" >> "$GITHUB_ENV"
           named=$(bash tools/phase2_cost_reference.sh --fetch-name)
           git fetch --no-tags --depth=1 origin "$named"
           bash tools/phase2_cost_reference.sh >/dev/null
@@ -76,29 +77,33 @@ jobs:
             [ "$profile" != db ] || target=server-db
             make -C "$RUNNER_TEMP/tag-profiles" "$target" > "$RUNNER_TEMP/tag-$profile-build.log" 2>&1 \
               || { tail -n 50 "$RUNNER_TEMP/tag-$profile-build.log"; echo "::error::the tag $profile build failed"; exit 1; }
-            printf -v "TAG_BIN_${profile^^}" '%s' "$RUNNER_TEMP/tag-profiles/build/$target/eigenscript"
-            export "TAG_BIN_${profile^^}"
+            echo "TAG_BIN_${profile^^}=$RUNNER_TEMP/tag-profiles/build/$target/eigenscript" >> "$GITHUB_ENV"
           done
-          export CC_GUARD_LOG="$RUNNER_TEMP/cc-guard.log"
-          : > "$CC_GUARD_LOG"
+      - name: Install compiler guard for this checkout
+        run: |
+          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
+          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard.log" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/cc-guard.log"
+      - name: Build branch profiles serially and run the phase2 lane
+        run: |
+          set -euo pipefail
           # R2.2 remote-default build proof: compile each optimization level
           # serially; the ordinary build below restores the release -O2 flags.
           for optimization in 0 1; do
-            PATH="$PWD/tools/cc-guard-bin:$PATH" make build \
+            make build \
               CFLAGS="-Wall -Wextra -Werror \$(WERROR_FLAGS) -O$optimization -fstack-protector-strong -fPIE"
           done
           for profile in server zlib db; do
             target="$profile"
             [ "$profile" != db ] || target=server-db
-            PATH="$PWD/tools/cc-guard-bin:$PATH" make "$target"
+            make "$target"
             printf -v "BRANCH_BIN_${profile^^}" '%s' "$PWD/build/$target/eigenscript"
             export "BRANCH_BIN_${profile^^}"
           done
           # Restore the release alias before the MAP and library checks.
-          PATH="$PWD/tools/cc-guard-bin:$PATH" make build
-          bash tools/cc_guard.sh --report
+          make build
           bash tools/phase2_ci.sh --through R3.2 \
-            "$anchor" "$RUNNER_TEMP/named-reference/src/eigenscript" src/eigenscript
+            "$PHASE2_ANCHOR" "$RUNNER_TEMP/named-reference/src/eigenscript" src/eigenscript
 
       - name: R2.3 encoder failure and no-mutation proofs
         run: |
@@ -106,9 +111,8 @@ jobs:
       - name: R2.4 canonical embed doubles on the release profile
         run: |
           set -euo pipefail
-          export CC_GUARD_LOG="$RUNNER_TEMP/cc-guard.log"
           proof_rc=0
-          PATH="$PWD/tools/cc-guard-bin:$PATH" make --no-print-directory EMBED_NAN_VARIANT=release embed-nan-test \
+          make --no-print-directory EMBED_NAN_VARIANT=release embed-nan-test \
             > "$RUNNER_TEMP/r24-embed-release.log" 2>&1 || proof_rc=$?
           cat "$RUNNER_TEMP/r24-embed-release.log"
           . tests/lsan_classify.sh
@@ -123,7 +127,6 @@ jobs:
             exit 1
           fi
           grep -qx 'embed-nan: PASS inputs=20 modes=2 cases=40 callbacks=20 arithmetic=4 constructors=2 checks=1021 failures=0' "$RUNNER_TEMP/r24-embed-release.log"
-          bash tools/cc_guard.sh --report
       - name: R2.3 writer proofs under ASan and UBSan
         run: |
           make asan
@@ -132,10 +135,8 @@ jobs:
       - name: R2.4 canonical embed doubles under ASan and UBSan
         run: |
           set -euo pipefail
-          export CC_GUARD_LOG="$RUNNER_TEMP/cc-guard.log"
           proof_rc=0
-          ASAN_OPTIONS=detect_leaks=1 PATH="$PWD/tools/cc-guard-bin:$PATH" \
-            make --no-print-directory EMBED_NAN_VARIANT=asan embed-nan-test \
+          ASAN_OPTIONS=detect_leaks=1 make --no-print-directory EMBED_NAN_VARIANT=asan embed-nan-test \
             > "$RUNNER_TEMP/r24-embed-asan.log" 2>&1 || proof_rc=$?
           cat "$RUNNER_TEMP/r24-embed-asan.log"
           . tests/lsan_classify.sh
@@ -150,7 +151,8 @@ jobs:
             exit 1
           fi
           grep -qx 'embed-nan: PASS inputs=20 modes=2 cases=40 callbacks=20 arithmetic=4 constructors=2 checks=1021 failures=0' "$RUNNER_TEMP/r24-embed-asan.log"
-          bash tools/cc_guard.sh --report
       - name: R2.4 named payload row under ASan and UBSan
         run: |
           python3 -W error tests/phase2/nan_payload_map_check.py
+      - name: Report guarded compiles
+        run: bash tools/cc_guard.sh --report

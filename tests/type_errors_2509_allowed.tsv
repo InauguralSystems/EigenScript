@@ -120,8 +120,12 @@ list_remove_at	pos	0	list	list_remove_at of [[], 0]	ANY: `list_remove_at of [lis
 list_truncate	pos	0	list	list_truncate of [[], 1]	ANY: `list_truncate of [list, new_len]`
 log	whole	-	list	log of []	KIND: `log of t`
 log	whole	-	number	log of 0	KIND: `log of t`
+log10	whole	-	list	log10 of []	KIND: `log10 of t`
+log10	whole	-	number	log10 of 0	KIND: `log10 of t`
 log1p	whole	-	list	log1p of []	KIND: `log1p of t`
 log1p	whole	-	number	log1p of 0	KIND: `log1p of t`
+log2	whole	-	list	log2 of []	KIND: `log2 of t`
+log2	whole	-	number	log2 of 0	KIND: `log2 of t`
 log_softmax	whole	-	list	log_softmax of []	KIND: `log_softmax of t`
 log_softmax	whole	-	number	log_softmax of 0	KIND: `log_softmax of t`
 math_flags	whole	-	dict	math_flags of {"a": 1}	IGNORED: math_flags of null

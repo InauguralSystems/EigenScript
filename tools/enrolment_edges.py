@@ -11,8 +11,9 @@ from __future__ import annotations
 import ast
 import re
 import sys
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import yaml
 
@@ -202,14 +203,6 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
     return readings
 
 
-@lru_cache(maxsize=2)
-def _tokens(text: str) -> tuple:
-    """TEXT's tokens, kept for the next reader: _info() asks for a file's
-    function definitions and then for its commands, and the file was being
-    tokenized once for each."""
-    return tuple(tokenize_prefix(text))
-
-
 @lru_cache(maxsize=8192)
 def _commands(text: str) -> tuple[tuple[str, ...], ...]:
     """Cache only pure parsing, never filesystem lookups or mutable generators.
@@ -218,8 +211,11 @@ def _commands(text: str) -> tuple[tuple[str, ...], ...]:
     always parses identically.  Callers receive fresh lists so removing
     launcher options cannot mutate a later cache hit.
     """
+    return _commands_from_tokens(tokenize_prefix(text))
+
+
+def _commands_from_tokens(tokens) -> tuple[tuple[str, ...], ...]:
     commands = []
-    tokens = _tokens(text)
     # A substitution body is shell wherever it sits, quoted or not.
     for tok in tokens:
         for body in tok.subst:
@@ -287,38 +283,48 @@ def normalized_command_index(words: list[str], defined: frozenset[str]) -> int:
     return i
 
 
-_file_info: dict[Path, tuple[frozenset[str], tuple[Path, ...]]] = {}
+class FileInfo(NamedTuple):
+    definitions: frozenset[str]
+    sourced: tuple[Path, ...]
+    commands: tuple[tuple[str, ...], ...]
+
+
+_file_gaps: dict[Path, str] = {}
 _sourced_by: dict[Path, set[Path]] | None = None
 _scope: dict[Path, frozenset[str]] = {}
 
 
-def _info(path: Path) -> tuple[frozenset[str], tuple[Path, ...]]:
-    """(functions PATH defines, files PATH sources), each file parsed once."""
-    if path not in _file_info:
-        defs: set[str] = set()
-        sourced: list[Path] = []
-        # A Python file defines no shell function and sources no shell file.
-        # Read as shell, its call statement `run_bounded()` is a definition,
-        # and the string it then hands to a shell (`run_bounded 30 $EIGS
-        # t.eigs`) reads as a launch -- where sh answers "run_bounded: not
-        # found" and the program never runs.  (.py files are read only through
-        # the AST, as the driver below says; tokenizing each one as shell was
-        # also half of this file's run time.)
-        if (ROOT / path).is_file() and path.suffix != ".py":
-            text = (ROOT / path).read_text(errors="replace")
-            # Definitions the shell executes: not ones inside a here-document,
-            # a string or a comment (the line regex this replaced read those).
-            defs.update(function_definitions(_tokens(text)))
-            for words in shell_commands(text):
-                if len(words) > 1 and words[0] in {".", "source"}:
-                    target = executable_path(words[1], path)
-                    if target:
-                        sourced.append(Path(target))
-        # tests/run_all_tests.sh sources every section fragment by glob.
-        if path == Path("tests/run_all_tests.sh"):
-            sourced.extend(p.relative_to(ROOT) for p in sorted((ROOT / "tests/sections").glob("*.sh")))
-        _file_info[path] = (frozenset(defs), tuple(sourced))
-    return _file_info[path]
+@cache
+def _info(path: Path) -> FileInfo:
+    """Read a file once for its scope and its executable edges."""
+    defs: set[str] = set()
+    sourced: list[Path] = []
+    commands = ()
+    # A Python file's calls and strings are read through its AST. A call
+    # like run_bounded() would look like a shell definition here.
+    if (ROOT / path).is_file() and path.suffix != ".py":
+        text = (ROOT / path).read_text(errors="replace")
+        if path.suffix == ".sh" and path in sources:
+            try:
+                tokens = tokenize_file(text, path.as_posix())
+            except TokenizerGap as gap:
+                _file_gaps[path] = str(gap)
+                tokens = tokenize_prefix(text)
+        else:
+            tokens = tokenize_prefix(text)
+        defs.update(function_definitions(tokens))
+        commands = _commands_from_tokens(tokens)
+        for words in commands:
+            if len(words) > 1 and words[0] in {".", "source"}:
+                target = executable_path(words[1], path)
+                if target:
+                    sourced.append(Path(target))
+        if path == Path("tools/precheck.sh"):
+            commands += tuple(precheck_table_commands(tokens))
+    # tests/run_all_tests.sh sources every section fragment by glob.
+    if path == Path("tests/run_all_tests.sh"):
+        sourced.extend(p.relative_to(ROOT) for p in sorted((ROOT / "tests/sections").glob("*.sh")))
+    return FileInfo(frozenset(defs), tuple(sourced), commands)
 
 
 def defined_functions(source: Path) -> frozenset[str]:
@@ -333,7 +339,7 @@ def defined_functions(source: Path) -> frozenset[str]:
         _sourced_by = {}
         shells = [p for p in sources if p.suffix == ".sh"] + [Path("tests/run_all_tests.sh")]
         for parent in shells:
-            for child in _info(parent)[1]:
+            for child in _info(parent).sourced:
                 _sourced_by.setdefault(child, set()).add(parent)
     names: set[str] = set()
     up, seen_up, seen_down = [source], set(), set()
@@ -349,20 +355,24 @@ def defined_functions(source: Path) -> frozenset[str]:
             if path in seen_down:
                 continue
             seen_down.add(path)
-            defs, sourced = _info(path)
-            names.update(defs)
-            down.extend(sourced)
+            info = _info(path)
+            names.update(info.definitions)
+            down.extend(info.sourced)
     _scope[source] = frozenset(names)
     return _scope[source]
 
 
 def shell_edges(source: Path, text: str, src_name: str | None = None) -> None:
+    emit_shell_edges(source, _commands(text), src_name)
+
+
+def emit_shell_edges(source: Path, commands, src_name: str | None = None) -> None:
     src = src_name or source.as_posix()
     defined = defined_functions(source)
     # Newlines and shell control operators delimit commands.  This is a
     # conservative command-word parser, not a claim that comments mentioning a
     # script execute it.
-    for words in shell_commands(text):
+    for words in commands:
         # An asserting fixture is invoked only when it is the program operand
         # of EigenScript.  Globs and text passed to a differential are not
         # expanded here, deliberately.
@@ -383,7 +393,7 @@ def shell_edges(source: Path, text: str, src_name: str | None = None) -> None:
                     emit(src, dst)
                     break
         if words[0] in {"bash", "sh", "dash", "python", "python3", "source", "."}:
-            words = words[1:]
+            words = list(words[1:])
             while words and words[0].startswith("-"):
                 option = words.pop(0)
                 if option in {"-W", "-X"} and words:
@@ -394,20 +404,20 @@ def shell_edges(source: Path, text: str, src_name: str | None = None) -> None:
                 emit(src, dst)
 
 
-def precheck_table_edges(source: Path, text: str) -> None:
+def precheck_table_commands(tokens):
     """tools/precheck.sh runs every row of its GATES table ("class|command",
     one row per line) through a loop: the table is a quoted string the shell
     executes indirectly, so its commands are read from the value of the
     top-level GATES assignment.  (The line scanner this replaced read each
     row as a pipeline `class | command` -- the right edges by accident.)"""
-    for cmd in simple_commands(tokenize_prefix(text)):
+    for cmd in simple_commands(tokens):
         for tok in cmd:
             if not tok.text.startswith("GATES="):
                 continue
             for row in unquote(tok.text[len("GATES="):]).splitlines():
                 _cls, sep, command = row.partition("|")
                 if sep:
-                    shell_edges(source, command)
+                    yield from _commands(command)
 
 
 def python_edges(source: Path, text: str) -> None:
@@ -535,16 +545,8 @@ if __name__ == "__main__":
         sources.update(p.relative_to(ROOT) for p in github.rglob("*.yml"))
         sources.update(p.relative_to(ROOT) for p in github.rglob("*.yaml"))
 
-    GAPS: list[str] = []
     for source in sorted(sources):
         text = (ROOT / source).read_text(errors="replace")
-        if source.suffix == ".sh":
-            # A whole shell file the tokenizer stops on while bash accepts it
-            # would be read only up to that line: refuse instead of passing.
-            try:
-                tokenize_file(text, source.as_posix())
-            except TokenizerGap as gap:
-                GAPS.append(str(gap))
         if source.parts and source.parts[0] == ".github":
             for command in yaml_run_commands(source):
                 shell_edges(source, command)
@@ -557,13 +559,11 @@ if __name__ == "__main__":
             # .py files are read only through the AST.
             pass
         else:
-            shell_edges(source, text)
+            emit_shell_edges(source, _info(source).commands)
             # A malformed/unusual heredoc elsewhere in a large suite driver must
             # not hide later commands from enrolment extraction.  Re-run the same
             # command parser on short source windows; this is intentionally the
             # same matcher, not a filename grep (plain mentions still emit no edge).
-            if source == Path("tools/precheck.sh"):
-                precheck_table_edges(source, text)
             if source == Path("tests/run_all_tests.sh"):
                 source_lines = text.splitlines()
                 for i in range(len(source_lines)):
@@ -616,7 +616,7 @@ if __name__ == "__main__":
                     if "=" not in word and not word.startswith("-"):
                         emit(workflow.as_posix(), f"@make:{word}")
 
-    if GAPS:
-        for gap in GAPS:
-            print(f"enrolment-edges: INSTRUMENT ERROR: {gap}", file=sys.stderr)
+    if _file_gaps:
+        for path in sorted(_file_gaps):
+            print(f"enrolment-edges: INSTRUMENT ERROR: {_file_gaps[path]}", file=sys.stderr)
         sys.exit(2)

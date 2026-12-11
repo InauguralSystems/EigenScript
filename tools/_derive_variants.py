@@ -105,10 +105,11 @@ always a candidate.
 import os
 import re
 import sys
+from functools import lru_cache
 
 from _python_execution import EXECUTION_CALL_NAMES, name_of
 from _shell_tokens import (ShellLexError, TokenizerGap, assignment_split,
-                           emptied, expansion_only, parsed_prefix, tokenize,
+                           emptied, expansion_only, group_lines, parsed_prefix, tokenize,
                            tokenize_file, tokenize_prefix, unquote)
 
 NAME_RE = re.compile(r"eigenscript(?:-[a-z0-9]+)*")
@@ -144,6 +145,7 @@ EIGS_CALL_RE = re.compile(
 )
 
 
+@lru_cache(maxsize=8192)
 def _unquote(word):
     out = []
     i = 0
@@ -185,18 +187,7 @@ def _unquote(word):
 # stops, as bash executes what it parsed before a syntax error.
 
 
-def _require_tokenizable(text, name):
-    """A whole shell file bash accepts but the tokenizer stops on would be
-    derived from a prefix only: stop the derivation (consumer_acceptance
-    then marks the row variant-derivation) instead of passing on less."""
-    try:
-        tokenize_file(text, name)
-    except TokenizerGap as gap:
-        print(f"derive-variants: INSTRUMENT ERROR: {gap}", file=sys.stderr)
-        sys.exit(2)
-
-
-def shell_token_lines(text):
+def shell_token_lines(text, filename=None):
     """Yield (lineno, tokens) per logical command line: comments, line
     continuations and here-document BODIES removed (a body is data; the
     substitutions an unquoted body expands hang off its `<<` token), a quoted
@@ -208,7 +199,10 @@ def shell_token_lines(text):
     on what came before it: a case pattern `x[*)` is a pattern in its `case`
     and an unterminated subscript alone -- the second reading stopped, and
     the line's commands went unread."""
-    return parsed_prefix(text)
+    if filename is None:
+        return parsed_prefix(text)
+    # Whole files get the gap check and use its tokens for the reading.
+    return group_lines(tokenize_file(text, filename))
 
 
 def _raw_words(fragment):
@@ -225,6 +219,7 @@ SEPARATORS = {";", ";;", ";&", ";;&", "|", "|&", "||", "&&", "&", "(", ")",
               "$(", "`", "{", "}"}
 
 
+@lru_cache(maxsize=8192)
 def _runtime_name(raw):
     """RAW (a word as written) if it spells a runtime name once its quotes
     are removed -- by this file's own reading, or by the shell's
@@ -236,6 +231,7 @@ def _runtime_name(raw):
     return None
 
 
+@lru_cache(maxsize=8192)
 def _command_name(raw):
     """RAW -- a command word, or a value a later `$VAR` runs -- if it is a
     runtime name: it spells one (_runtime_name), or does once its expansions
@@ -253,18 +249,23 @@ def _command_name(raw):
     return bare if FULL_NAME_RE.match(bare) else None
 
 
+_APPEND_SUFFIX = re.compile(r"(?:\[.*?\])?\+=")
+_EXPANDED_NAME = re.compile(r"\$\{?[#!]?([A-Za-z_][A-Za-z0-9_]*)")
+
+
 def _appends_to_itself(tok, name, value):
     """Whether the assignment TOK (NAME=VALUE as written) builds on NAME's
     own value: `NAME+=...`, or a value that expands NAME.  Such a value is a
     list or a message being put together -- `mutated="${mutated:+$mutated,}
     eigenscript-full"` in tools/consumer_acceptance.sh -- and is a runtime
     name only where it is literally one."""
-    if re.match(re.escape(name) + r"(\[.*?\])?\+=", tok):
+    if tok.startswith(name) and _APPEND_SUFFIX.match(tok, len(name)):
         return True
+    if name not in value:
+        return False
     found = []
     unquote(value, found)
-    own = re.compile(r"\$\{?[#!]?" + re.escape(name) + r"(?![A-Za-z0-9_])")
-    return any(own.search(x) for x in found)
+    return any(match[1] == name for expr in found for match in _EXPANDED_NAME.finditer(expr))
 
 
 def _array_elements(value):
@@ -287,13 +288,28 @@ def _array_elements(value):
     return out
 
 
-def scan_shell(text, hits, path, line_offset=0):
+def scan_shell(text, hits, path, line_offset=0, *, whole_file=False):
     """Record (name, lineno) for every invocation position in shell text."""
-    for lineno, toks in shell_token_lines(text):
+    try:
+        lines = shell_token_lines(text, path if whole_file else None)
+    except TokenizerGap as gap:
+        print(f"derive-variants: INSTRUMENT ERROR: {gap}", file=sys.stderr)
+        sys.exit(2)
+    for lineno, toks in lines:
         scan_shell_tokens(toks, hits, path, lineno + line_offset)
 
 
+def _could_spell_runtime(text):
+    # Every runtime name has a g and a p. Quote removal and empty expansions
+    # can join pieces; only backslash escapes can supply a missing letter.
+    return ("g" in text and "p" in text) or "\\" in text
+
+
 def scan_shell_tokens(toks, hits, path, lineno, depth=0):
+    # A substitution in a here-document body need not occur in its token text.
+    if not any(_could_spell_runtime(t.text) or any(map(_could_spell_runtime, t.subst))
+               for t in toks):
+        return
     first = len(hits)
     _scan_positions(toks, hits, path, lineno, depth)
     # The tokenizer says which word each simple command RUNS (role 'command';
@@ -344,7 +360,6 @@ def _scan_positions(toks, hits, path, lineno, depth):
         if t.kind == "redir":
             skip_target = True
             continue
-        word = _runtime_name(tok) or _unquote(tok)
         # ${VAR:-eigenscript-x} defaults are invocation-shaped wherever
         # they appear: the value is what a later `$VAR` runs.
         for dflt in DEFAULT_EXPANSION.findall(tok):
@@ -354,6 +369,9 @@ def _scan_positions(toks, hits, path, lineno, depth):
         if skip_target:
             skip_target = False
             continue
+        if not cmdpos and not for_state:
+            continue
+        word = _runtime_name(tok) or _unquote(tok)
         if for_state:
             if for_state == 1:            # the loop variable
                 for_state = 2
@@ -368,8 +386,6 @@ def _scan_positions(toks, hits, path, lineno, depth):
             listed = _command_name(tok)   # what `"$v" x` runs in the body
             if listed:
                 hits.append((listed, path, lineno))
-            continue
-        if not cmdpos:
             continue
         if word in KEYWORDS or word in ASSIGN_KEYWORD:
             # a keyword, or `export`/`local`/..., keeps the command
@@ -792,8 +808,7 @@ def derive(root):
                     for m in NAME_RE.finditer(line):
                         occurrences.append((m.group(0), rel, i + 1))
                 if kind == "shell":
-                    _require_tokenizable(text, rel)
-                    scan_shell(text, hits, rel)
+                    scan_shell(text, hits, rel, whole_file=True)
                 elif kind == "python":
                     scan_python(text, hits, rel)
                 elif kind == "eigs":
@@ -879,6 +894,7 @@ def selftest():
             "x=1 <f y=2 eigenscript-se x\n"
             "coproc eigenscript-sf x\n"
             "$'eigenscript-sg' x\n"
+            "$'ei\\x67enscri\\x70t-sn' x\n"
             "cat <<E\n"
             "$(eigenscript-sh x)\n"
             "E\n"
@@ -895,7 +911,7 @@ def selftest():
         )}, {"eigenscript-sa", "eigenscript-sb", "eigenscript-sc", "eigenscript-sd",
              "eigenscript-se", "eigenscript-sf", "eigenscript-sg", "eigenscript-sh",
              "eigenscript-si", "eigenscript-sj", "eigenscript-sk", "eigenscript-sl",
-             "eigenscript-sm"}),
+             "eigenscript-sm", "eigenscript-sn"}),
         # #2559 (the mutants and the line-shape differential): expansions
         # around the command word.  A word that is nothing but expansions
         # holds a wrapper or nothing, so the word after it is read; an
@@ -1223,8 +1239,7 @@ def main(argv):
         except OSError:
             return 1
         base = os.path.basename(argv[2])
-        _require_tokenizable(text, base)
-        scan_shell(text, hits, base)
+        scan_shell(text, hits, base, whole_file=True)
         scan_path_edits(text, edits, base)
         seen = set()
         out = []

@@ -46,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd() / "tools"))
 from _derive_variants import SEPARATORS, shell_token_lines
-from _shell_tokens import (TokenizerGap, assignment_split, emptied, tokenize_file,
+from _shell_tokens import (TokenizerGap, assignment_split, emptied,
                            tokenize_prefix, unquote)
 
 ALLOW = {
@@ -234,12 +234,12 @@ for name in sys.argv[1:]:
     try:
         # A file bash accepts but the tokenizer stops on would be checked
         # only up to that line: refuse instead of passing on less.
-        tokenize_file(text, name)
+        lines = shell_token_lines(text, name)
     except TokenizerGap as gap:
         gaps += 1
         print(f"gnu-flags: FAIL: INSTRUMENT ERROR: {gap}")
         continue
-    for lineno, toks in shell_token_lines(text):
+    for lineno, toks in lines:
         for readings in commands(toks):
             # one hit per command, whichever reading shows the flag first
             kind = next(filter(None, map(violation, readings)), None)

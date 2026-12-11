@@ -2345,7 +2345,7 @@
         "55f0129b970addd257aa61f5c0f87c0604d2534ad5cbf5404b2f0504678bdaf5"
       ],
       "tensor_unary": [
-        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
       ]
     }
   },
@@ -2368,7 +2368,7 @@
         "af8bfff6cdf9472e67fcfb9c149b415e76af41e58a42dc16c34afa89a22aeed8"
       ],
       "tensor_unary": [
-        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
       ]
     }
   },
@@ -2452,7 +2452,30 @@
         "b4a539220becdecfac11ef2593b2da1b485db0397c1790217a22bde526ff7290"
       ],
       "tensor_unary": [
-        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
+      ]
+    }
+  },
+  {
+    "function": "builtin_tensor_log10",
+    "file": "src/builtins_tensor.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Whole scalar, list or buffer data passed through tensor_unary, like log (#2624).",
+    "public_names": [
+      "log10"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "1f76169f4f4f70ac79cf3127124e6afb98eee887b15e8380ea208484bdb3532f"
+    ],
+    "source_sha256": {
+      "builtin_tensor_log10": [
+        "1f76169f4f4f70ac79cf3127124e6afb98eee887b15e8380ea208484bdb3532f"
+      ],
+      "tensor_unary": [
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
       ]
     }
   },
@@ -2475,7 +2498,30 @@
         "70cf69622665a8648bda2b3999f74f0d28512e21c5228d166a9019022af70ae6"
       ],
       "tensor_unary": [
-        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
+      ]
+    }
+  },
+  {
+    "function": "builtin_tensor_log2",
+    "file": "src/builtins_tensor.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Whole scalar, list or buffer data passed through tensor_unary, like log (#2624).",
+    "public_names": [
+      "log2"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "5da41bce8de2876625d8e6653490012d9d5d2b274f7de740e8c89f200c11f0a3"
+    ],
+    "source_sha256": {
+      "builtin_tensor_log2": [
+        "5da41bce8de2876625d8e6653490012d9d5d2b274f7de740e8c89f200c11f0a3"
+      ],
+      "tensor_unary": [
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
       ]
     }
   },
@@ -2595,7 +2641,7 @@
         "1197e210c14cfbfda2e6cb1316245d316693dadce0aee086ebd830c96c10be4b"
       ],
       "tensor_unary": [
-        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
       ]
     }
   },
@@ -2761,7 +2807,7 @@
         "62a668ee5f0d2e59177d0bcc41818a1a2c07dca2862e9dbeca2366f3d6f37f06"
       ],
       "tensor_unary": [
-        "862e2b67ac29ebead21c5885a65e71c29a66777fd38e6f656bbdb40d30ead4f0"
+        "c168d3bd6a020e780e81f5fdfc06492ede6df43436ae88dda4964b4581e8e81e"
       ]
     }
   },

@@ -1620,7 +1620,9 @@ current state behind several rows:
 | `list_slice` | int-requiring | - | - | start and end indices |
 | `list_truncate` | int-requiring | - | - | new length |
 | `log` | float-producing | - | - | Lua math.log; log of 0 is -inf (N11) |
+| `log10` | float-producing | - | - | C libm base-10 logarithm (#2624) |
 | `log1p` | float-producing | - | - | C libm log1p; accurate near zero (#2652) |
+| `log2` | float-producing | - | - | C libm base-2 logarithm (#2624) |
 | `log_softmax` | float-producing | - | - | ML (float) |
 | `matmul` | float-producing | - | - | float tensors |
 | `matmul_at` | float-producing | - | - | float tensors |

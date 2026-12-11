@@ -597,6 +597,9 @@ ints to floats. Float overflow gives infinity, without a `1e308` clamp.
 raise `value`. Argument guards raise in every state. Set `EIGS_STRICT=1` to opt into
 non-finite arithmetic traps; unset and `0` retain IEEE arithmetic values.
 
+`log2` and `log10` compute base-2 and base-10 logarithms with the platform
+math library. Like `log`, both map over lists and buffers and return floats.
+
 `log1p of x` and `expm1 of x` use the C library’s accurate near-zero forms of
 ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
 lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and

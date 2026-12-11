@@ -1,0 +1,1 @@
+- Add element-wise `log2` and `log10` builtins and expose them through `math`. Hosted builds use the platform libm, eliminating the rounding error from dividing natural logarithms.

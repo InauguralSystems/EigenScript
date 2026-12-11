@@ -24,6 +24,8 @@ int main(void) {
         NEXT("expm1", expm1(a));
         NEXT("log1p", log1p(a));
         NEXT("log", log(a));
+        NEXT("log2", log2(a));
+        NEXT("log10", log10(a));
         NEXT("sin", sin(a));
         NEXT("cos", cos(a));
         NEXT("tan", tan(a));

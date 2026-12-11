@@ -331,6 +331,14 @@ image pin, package manifest and input hashes together in a pull request.
 That PR runs the observer floor in the proposed image. Its queue candidate
 also runs the instruction-count gate.
 
+To refresh the lock for an edit to `tools/install_release_test_dependencies.sh`,
+dispatch the refresh on `main` with `installer_commit` set to the full SHA
+of the reviewed PR head. The workflow requires an open same-repository PR
+targeting `main`, copies that install script into the trusted build recipe,
+and publishes the image. Download the `installer-lock-<sha>` artifact into
+the PR checkout, commit its files, and run
+`python3 tools/dev_image_lock.py check --base origin/main`.
+
 ## Nightly (`.github/workflows/nightly.yml`)
 
 - `macos-15-intel`, the full suite — the 35-minute job that used to set the PR
@@ -420,7 +428,12 @@ A zero-assertion suite also fails.
 ### Consumer acceptance wave
 
 `CA_ECO=... bash tools/consumer_acceptance.sh plan` scans pinned sibling
-checkouts. `plan --cmd <consumer>` prints that consumer's complete acceptance
+checkouts. It reads the Dockerfile's `ARG EIGS_REF` first. The fallback reads
+a literal `--branch` or `-b` from a `git clone` of the EigenScript GitHub HTTPS
+URL in a workflow run step. It uses the first matching command in `ci.yml`,
+`tests.yml`, `test.yml`, then the other YAML workflows in filename order.
+A declared checkout without a readable pin is reported as `pin-not-read`.
+`plan --cmd <consumer>` prints that consumer's complete acceptance
 command, taken from its CI workflow `runCmd` or the explicitly declared commands.
 The scanned inventory must cover the recorded inventory floor, and every
 consumer needs a command. The commands returned by `plan` are compared
@@ -804,6 +817,9 @@ later on `PATH`. Each job requires a nonzero `CC_GUARD_LOG` count. This
 compiler boundary covers commands assembled by Make, shell, Python and suite
 children without guessing their source syntax. `make lsp` generates both LSP
 index headers and compiles `eigenlsp.c` with the trio in its flag bundle.
+In `phase2.yml`, CI builds the v0.46.0 anchor, named reference and tag
+profiles before installing the guard. It then guards all builds from the
+current checkout, including the observation shim compiled by the builtin probes.
 
 ## Platform tiers — what blocks a merge, and what decides main's colour (#1264)
 
@@ -1415,5 +1431,11 @@ joins when a binary exists. Its gate list is the only copy: the
 and when a `tools/` entry point (a top-level `tools/*.sh` or `tools/*.py`, or a
 `tools/<dir>/` package) is reached from no workflow step that way; exceptions
 live in `tests/enrolment_exemptions.txt` with a reason each.
+The shell tokenizer oracle checks changed `*.sh` files and extensionless shell
+scripts against Bash and, for POSIX scripts, Dash. Run
+`python3 tools/shell_oracle.py --changed origin/main` to see each finding.
+Local prechecks include uncommitted edits and untracked scripts. The summary
+reports the number of files examined and elapsed seconds.
+
 Counts that grow with the suite (child-script sites, doc-claim populations)
 are floors: adding a test needs no count edit, a drop is red.

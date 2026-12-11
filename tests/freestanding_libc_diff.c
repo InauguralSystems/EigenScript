@@ -5,7 +5,7 @@
  *   bit/byte-exact: mem/str, ctype tables, strtol/strtoul, strtod,
  *                   rand48 sequence, snprintf corpus, fabs/floor/ceil/
  *                   round/sqrt/fmod
- *   ulp-bounded:    exp/log (<=2), expm1/log1p/log2 (<=4), sin/cos/atan/atan2/asin/acos
+ *   ulp-bounded:    exp/log (<=2), expm1/log1p/log2/log10 (<=4), sin/cos/atan/atan2/asin/acos
  *                   (<=4, |x|<=1e6 for trig), tan (<=8), pow (<=8)
  */
 #include <stdio.h>
@@ -552,6 +552,7 @@ static void t_libm_ulp(void) {
         {"atan", atan, eigs_atan, -1e308, 1e308, 8},
         {"asin", asin, eigs_asin, -1.0,   1.0,   8},
         {"acos", acos, eigs_acos, -1.0,   1.0,   8},
+        {"log10", log10, eigs_log10, 0.0, 1e308, 4},
     };
     for (size_t f = 0; f < sizeof(F)/sizeof(*F); f++) {
         uint64_t maxu = 0;
@@ -569,6 +570,17 @@ static void t_libm_ulp(void) {
         }
         printf("  %-5s max ulp %" PRIu64 " (worst x=%a)\n", F[f].name, maxu, worst);
         CHECK(maxu <= F[f].bound, "%s exceeds %" PRIu64 " ulp", F[f].name, F[f].bound);
+    }
+    CHECK(bits_of(eigs_log2(3.0)) == UINT64_C(4609816855700290920), "log2(3) bits");
+    CHECK(eigs_log10(1000.0) == 3.0, "log10(1000) exactly");
+    /* SF109 covers both the hosted and freestanding sources of powers. */
+    for (int k = -300; k <= 300; k++) {
+        CHECK(eigs_log10(pow(10.0, k)) == k, "log10(host pow(10,%d))", k);
+        CHECK(eigs_log10(eigs_pow(10.0, k)) == k, "log10(mini pow(10,%d))", k);
+    }
+    const double log_edges[] = {-INFINITY, -1.0, -0.0, 0.0, 1.0, INFINITY, NAN};
+    for (size_t i = 0; i < sizeof(log_edges)/sizeof(*log_edges); i++) {
+        CHECK(ulp_dist(log10(log_edges[i]), eigs_log10(log_edges[i])) == 0, "log10 edge");
     }
     /* #2652: exact tiny/zero edges and IEEE classifications, outside random sweeps. */
     const double precise[] = {0.0, -0.0, 1e-300, -1e-300, 0x1p-1074, -0x1p-1074};
