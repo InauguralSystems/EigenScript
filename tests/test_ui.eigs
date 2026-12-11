@@ -4,6 +4,7 @@
 # Runs without SDL2 by stubbing gfx_* functions.
 
 load_file of "lib/test.eigs"
+import utf8
 
 # ---- Stub gfx functions (no-ops for headless testing) ----
 #
@@ -4825,6 +4826,53 @@ for kc in key_cases:
     _handle_text_key of [key_widget, {"type": "keydown", "key": kc[0], "shift": kc[1], "ctrl": 0}]
     assert_eq of [key_widget.text, kc[2], "widget uses shared US key mapping"]
 
+# Editing counts whole UTF-8 characters; cursor and selection positions are byte offsets.
+edit2675 is text_input of ["edit2675", 0, 0, 120, "aé", null]
+left2675 is {"key": "left"}
+right2675 is {"key": "right"}
+back2675 is {"key": "backspace"}
+_handle_text_key of [edit2675, back2675]
+assert_eq of [[edit2675.text, edit2675.cursor], ["a", 1], "#2675 backspace removes a whole character"]
+
+edit2675.text is "éa"
+edit2675.cursor is 0
+_handle_text_key of [edit2675, {"key": "delete"}]
+assert_eq of [edit2675.text, "a", "#2675 delete removes the character after the cursor"]
+
+edit2675.text is "é"
+edit2675.cursor is 2
+_handle_text_key of [edit2675, left2675]
+assert_eq of [edit2675.cursor, 0, "#2675 left crosses both bytes of é"]
+edit2675.cursor is 0
+_handle_text_key of [edit2675, right2675]
+assert_eq of [edit2675.cursor, 2, "#2675 right crosses both bytes of é"]
+
+edit2675.text is "aé"
+edit2675.cursor is 3
+_handle_text_key of [edit2675, {"key": "left", "shift": true}]
+_handle_text_key of [edit2675, back2675]
+assert_eq of [[edit2675.text, edit2675.cursor], ["a", 1], "#2675 shift-left selects the entire last character"]
+
+combo2675 is combobox of ["combo2675", 0, 0, 120, ["aé"], null]
+combo2675.filter_text is "aé"
+_handle_combobox_key of [combo2675, back2675]
+assert_eq of [[combo2675.filter_text, combo2675.cursor], ["a", 1], "#2675 backspace removes a whole character from the combobox filter"]
+
+edit2675.text is "aé€😀b"
+edit2675.cursor is len of edit2675.text
+offsets2675 is []
+for step2675 in range of 5:
+    _handle_text_key of [edit2675, left2675]
+    append of [offsets2675, edit2675.cursor]
+assert_eq of [offsets2675, [10, 6, 3, 1, 0], "#2675 left visits each code point's byte offset"]
+
+edit2675.cursor is len of edit2675.text
+states2675 is []
+for step2675 in range of 5:
+    _handle_text_key of [edit2675, back2675]
+    append of [states2675, [edit2675.cursor, len of edit2675.text, utf8.utf8_validate of edit2675.text]]
+assert_eq of [states2675, [[10, 10, true], [6, 6, true], [3, 3, true], [1, 1, true], [0, 0, true]], "#2675 backspace visits five valid prefixes with the cursor at the end"]
+
 # #1653: public boolean inputs reject numbers before any widget is returned
 # or panel state is changed.
 reject_checkbox_num is false
@@ -5295,6 +5343,44 @@ start1714 is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 48, "ab cd efgh", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab cd...", 11, 22, 33, 1]]), "#1714 clipped text cuts between words and marks it: ab cd efgh in 48px draws ab cd..., not the plausible ab cd ef"]
 start1714 is len of _gfx_log
 assert_true of [(_draw_text_clipped of [1, 2, 48, "ab cd ef", c1714, 1]) == null and (len of _gfx_log) == start1714 + 1 and (str of _gfx_log[start1714]) == (str of ["text", [1, 2, "ab cd ef", 11, 22, 33, 1]]), "#1714 clipped text that fits (48px in 48px) is drawn whole, with no ellipsis"]
+
+# #2674: capture the string actually sent to gfx_text, including the case
+# where there was no draw. #1714 keeps the unmarked cut for editable text.
+define _drawn_2674(fn, text, w, scale) as:
+    local start is len of _gfx_log
+    fn of [0, 0, w, text, c1714, scale]
+    if (len of _gfx_log) == start:
+        return null
+    return _gfx_log[start][1][2]
+
+assert_eq of [_drawn_2674 of [_draw_text_cut, "éééé", 18, 1], "é", "#2674 18 bitmap pixels hold one whole é"]
+assert_eq of [_drawn_2674 of [_draw_text_cut, "éééé", 30, 1], "éé", "#2674 30 bitmap pixels hold two whole é characters"]
+assert_eq of [_drawn_2674 of [_draw_text_cut, "éé", 6, 1], null, "#2674 draw nothing when the first character cannot fit"]
+assert_eq of [_drawn_2674 of [_draw_text_cut, "abcdef", 18, 1], "abc", "#2674 the unmarked cut still fits three ASCII characters in 18px"]
+ti2674 is text_input of ["ti2674", 0, 0, 48, "éééé", null]
+assert_eq of [(_texts_1714 of [_render_text_input, ti2674])[0][2], "é", "#2674 an editable field draws its longest whole-character prefix"]
+btn2674 is button of ["btn2674", 0, 0, 22, 24, "éééé", null]
+assert_eq of [_texts_1714 of [_render_button, btn2674], [], "#2674 a narrow label draws nothing when even the ellipsis does not fit"]
+
+# Bitmap, proportional and UTF-8-aware metrics. Report the first width at
+# which each combination sends invalid text to the drawing backend.
+bad_clips2674 is []
+for metric2674 in range of 4:
+    _proportional_metrics is metric2674
+    for sample2674 in ["éééé", "aé€😀b", "€€"]:
+        for scale2674 in [1, 2]:
+            for clip2674 in [_draw_text_cut, _draw_text_clipped]:
+                for width2674 in range of 61:
+                    drawn2674 is _drawn_2674 of [clip2674, sample2674, width2674, scale2674]
+                    if drawn2674 != null and not (utf8.utf8_validate of drawn2674):
+                        append of [bad_clips2674, [metric2674, sample2674, scale2674, width2674]]
+                        break
+assert_eq of [bad_clips2674, [], "#2674 every cut draws only complete UTF-8 across widths 0..60, scales and metrics"]
+_proportional_metrics is 0
+
+assert_eq of [_text_next_offset of ["x😀z", 1], 5, "the next byte offset steps over a four-byte character"]
+assert_eq of [_text_next_offset of ["x😀z", 6], 6, "the next byte offset stays at the end"]
+assert_eq of [_text_next_offset of [(chr of 224) + "ab", 0], 1, "a malformed UTF-8 lead consumes only itself"]
 
 # Minimum widths at scale 2 include 4px of padding on a button and 52px
 # for a spinbox's padding and steppers. Tabs draw ink in the bitmap font.

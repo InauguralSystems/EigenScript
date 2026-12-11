@@ -928,7 +928,8 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   spinbox never shows `120` as `12`. Editable text (`text_input`, an
   `editable_label` being edited, an open `combobox`'s filter) and
   `code_view` lines are the exception: their caret and span colours are
-  placed by character position, so they keep an unmarked cut.
+  placed by character position, so they keep an unmarked cut at a UTF-8
+  character boundary.
 - **Measuring buttons and spinboxes.** `ui.button_min_width of text` gives
   the width that displays a button or toggle button's whole label, including
   the inset. `ui.spinbox_min_width of value` includes the displayed (floored)
@@ -2063,7 +2064,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_mousedown_combobox(hit, root, mx, my, ev)` | Internal: enabled press opens/reset filter or selects actual clicked row, closes and invokes callback. |
 | `_clear_hover_spinbox(widget)` | Internal: clear outer hover and minus/plus hover. |
 | `_clear_hover_combobox(widget)` | Internal: clear outer hover and row hover. |
-| `_handle_text_key(widget, ev)` | Internal: apply typed keyboard editing/selection/clipboard/navigation events and change/commit behavior. |
+| `_handle_text_key(widget, ev)` | Internal: apply keyboard editing, selection and clipboard events. Left and right move by one UTF-8 code point, including during selection. Backspace and delete remove a selection or one adjacent code point. Cursor and selection positions are byte offsets. |
 | `_insert_char(widget, ch)` | Internal: replace selection if present, insert character at caret and notify change callback. |
 | `_get_selected_text(widget)` | Internal: return selected substring with normalized endpoints, or empty string when no valid selection. |
 | `_delete_selection(widget)` | Internal: remove normalized selected interval and reset caret/selection. |
@@ -2071,7 +2072,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_start_editing(widget)` | Internal: commit other editable controls under edit root, focus this label and move caret to end. |
 | `_commit_editing(widget)` | Internal: stop editing, resize from text/scale, clear UI focus and invoke commit callback. |
 | `_unfocus_all_editable(widget)` | Internal: recursively commit editing labels in containers, tabs and splitter panels. |
-| `_handle_combobox_key(widget, ev)` | Internal: handle row navigation/select/escape or update text filter and reset hovered result row. |
+| `_handle_combobox_key(widget, ev)` | Internal: handle row navigation/select/escape or update the text filter and reset the hovered result row. Backspace removes the last UTF-8 code point from the filter. |
 
 | `dropdown(id, x, y, w, items, selected, on_change)` | Creates a 24px closed selectable list with enabled/visible defaults. |
 | `menu(id, items, on_select)` | Creates a hidden popup with item rows and selection callback. |
@@ -2362,12 +2363,13 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_draw_hover_shade(widget, ax, ay, w, h, radius)` | Internal: overlay the enabled widget's pressed or hover theme shade without replacing its fill. |
 | `_draw_rbox(x, y, w, h, rad, bg, border)` | Internal: draw an optional border and inset fill using the supplied corner radius. |
 | `_text_clipped_display(text, w, scale)` | Internal: the string `_draw_text_clipped` draws for text in `w`: `_text_fit_draw`'s string when the text fits without its trailing whitespace, else `_text_ellipsize`'s, or null when that is empty because not even `...` fits (#1714). |
-| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width, the string `_text_clipped_display` returns: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, ending in `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
+| `_draw_text_clipped(x, y, w, text, color, scale)` | Internal: emit one line of text in measured available width, the string `_text_clipped_display` returns: text that fits without its trailing whitespace is drawn through `_text_fit_draw`, wider text is drawn as `_text_ellipsize` returns it, cut at a UTF-8 character boundary before `...`, and nothing is drawn when the ellipsis itself does not fit (#1714). |
 | `_text_centre_width(text, w, scale)` | Internal: the width text centred in `w` is placed by: the advance of the string `_text_clipped_display` returns, less its trailing characters that draw no ink (0 when it draws nothing). Under the bitmap font, which draws every other whitespace byte as `?`, that is trailing spaces; under any other font, the trailing run of `_blank_space` members. A tab draws ink under the bitmap font and every TTF font measured, and is counted (#2698 review). |
 | `_blank_space` | Internal: the Unicode space separators (category Zs, less U+1680) that draw no ink under a TTF font, measured with `gfx_read`; `_text_centre_width` leaves a trailing run of them out under any font but the bitmap one (#2698 review). |
-| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for text placed by character position (editable fields and `code_view` lines): fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to its longest measured byte prefix with no ellipsis, and nothing is drawn when no byte fits (#1714). |
+| `_draw_text_cut(x, y, w, text, color, scale)` | Internal: the unmarked cut kept for text placed by character position (editable fields and `code_view` lines): fitting text is drawn as `_draw_text_clipped` draws it, wider text is cut to the longest prefix of whole UTF-8 characters that fits, with no ellipsis, and nothing is drawn when the first character is too wide (#1714). |
 | `_text_fit_width(text, scale)` | Internal: measured width with trailing whitespace excluded: Unicode White_Space (25 code points), tested on each last whole UTF-8 character, so a member is excluded whole; every other character counts as text, including a byte that is not part of a whole character and a character that merely ends in a member's last byte. Leading and interior whitespace still count. Layout and alignment continue to use exact `text_width`. |
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
+| `_text_next_offset(text, start)` | Internal: return the byte offset just after the UTF-8 character starting at `start`. An invalid byte advances by one, and the end of the string stays at the end. |
 | `_text_last_char(text, end)` | Internal: the start offset and code point of the whole UTF-8 character that ends at byte offset `end`; `[end - 1, -1]` when those bytes are not one well-formed character (a lone or extra continuation byte, a truncated sequence, an overlong form) (#1683). |
 | `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since any member but a space can draw ink (the bitmap font draws each of its bytes as `?`); a multi-byte member is dropped whole, never cut (#1683). |
 | `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing whitespace and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then after whole characters: only prefixes ending on a UTF-8 character boundary are measured and kept, never one inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |

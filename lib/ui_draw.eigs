@@ -84,6 +84,24 @@ define _text_last_char(text, end) as:
         return [end - 1, -1]
     return [start, cp]
 
+# Advance from a byte offset by one whole character. Match _text_last_char
+# on malformed input: each undecodable byte remains individually reachable.
+define _text_next_offset(text, start) as:
+    local size is len of text
+    if start >= size:
+        return size
+    local lead is ord of (substr of [text, start, 1])
+    if lead < 194 or lead > 244:
+        return start + 1
+    local end is start + 2
+    if lead >= 240:
+        end is start + 4
+    elif lead >= 224:
+        end is start + 3
+    if end <= size and (_text_last_char of [text, end])[0] == start:
+        return end
+    return start + 1
+
 # _text_fit_end is the byte offset where that trailing run starts.
 define _text_fit_end(text) as:
     local end is len of text
@@ -316,10 +334,10 @@ define _text_centre_width(text, w, scale) as:
             end is lc[0]
     return text_width of [(substr of [drawn, 0, end]), scale]
 
-# The unmarked cut (#1714): text wider than w is cut to its longest byte
-# prefix that fits, with no ellipsis. Only for text whose characters must
-# stay where they are drawn: an editable field, whose caret is placed by
-# character index, and code_view lines, whose span colours overdraw the
+# The unmarked cut (#1714): text wider than w is cut to its longest
+# whole-character prefix that fits, with no ellipsis. Only for text whose
+# characters must stay where they are drawn: an editable field with its
+# caret, and code_view lines, whose span colours overdraw the
 # base text by position (their horizontal overflow is #2668). Every other
 # widget draws its text through _draw_text_clipped.
 define _draw_text_cut(x, y, w, text, color, scale) as:
@@ -329,7 +347,7 @@ define _draw_text_cut(x, y, w, text, color, scale) as:
     else:
         local n is len of display
         loop while n > 0 and (text_width of [(substr of [display, 0, n]), scale]) > w:
-            n is n - 1
+            n is (_text_last_char of [display, n])[0]
         if n < 1:
             return null
         display is substr of [display, 0, n]
@@ -377,9 +395,7 @@ define _text_ellipsize(text, w, scale) as:
         local tl is len of text
         local n is 0
         loop while n < tl:
-            local m is n + 1
-            loop while m < tl and (ord of (substr of [text, m, 1])) >= 128 and (ord of (substr of [text, m, 1])) < 192:
-                m is m + 1
+            local m is _text_next_offset of [text, n]
             if (text_width of [(substr of [text, 0, m]) + "...", scale]) > w:
                 break
             n is m

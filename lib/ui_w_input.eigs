@@ -347,20 +347,22 @@ define _handle_text_key(widget, ev) as:
                 if widget.on_change != null:
                     widget.on_change of widget
             return null
-    # Shift+arrow extends selection
-    if shift and (k == "left" or k == "right" or k == "home" or k == "end"):
-        if widget.sel_start == null or widget.sel_start < 0:
-            widget.sel_start is widget.cursor
-            widget.sel_end is widget.cursor
+    if k == "left" or k == "right" or k == "home" or k == "end":
+        if shift:
+            if widget.sel_start == null or widget.sel_start < 0:
+                widget.sel_start is widget.cursor
+        else:
+            _clear_selection of widget
         if k == "left" and widget.cursor > 0:
-            widget.cursor is widget.cursor - 1
+            widget.cursor is (_text_last_char of [widget.text, widget.cursor])[0]
         elif k == "right" and widget.cursor < (len of widget.text):
-            widget.cursor is widget.cursor + 1
+            widget.cursor is _text_next_offset of [widget.text, widget.cursor]
         elif k == "home":
             widget.cursor is 0
         elif k == "end":
             widget.cursor is len of widget.text
-        widget.sel_end is widget.cursor
+        if shift:
+            widget.sel_end is widget.cursor
         return null
     if k == "backspace":
         if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
@@ -368,10 +370,11 @@ define _handle_text_key(widget, ev) as:
             if widget.on_change != null:
                 widget.on_change of widget
         elif widget.cursor > 0:
-            before is substr of [widget.text, 0, widget.cursor - 1]
-            after is substr of [widget.text, widget.cursor, (len of widget.text) - widget.cursor]
+            local start is (_text_last_char of [widget.text, widget.cursor])[0]
+            local before is substr of [widget.text, 0, start]
+            local after is substr of [widget.text, widget.cursor, (len of widget.text) - widget.cursor]
             widget.text is before + after
-            widget.cursor is widget.cursor - 1
+            widget.cursor is start
             if widget.on_change != null:
                 widget.on_change of widget
     elif k == "delete":
@@ -380,25 +383,12 @@ define _handle_text_key(widget, ev) as:
             if widget.on_change != null:
                 widget.on_change of widget
         elif widget.cursor < (len of widget.text):
-            before is substr of [widget.text, 0, widget.cursor]
-            after is substr of [widget.text, widget.cursor + 1, (len of widget.text) - widget.cursor - 1]
+            local end is _text_next_offset of [widget.text, widget.cursor]
+            local before is substr of [widget.text, 0, widget.cursor]
+            local after is substr of [widget.text, end, (len of widget.text) - end]
             widget.text is before + after
             if widget.on_change != null:
                 widget.on_change of widget
-    elif k == "left":
-        _clear_selection of widget
-        if widget.cursor > 0:
-            widget.cursor is widget.cursor - 1
-    elif k == "right":
-        _clear_selection of widget
-        if widget.cursor < (len of widget.text):
-            widget.cursor is widget.cursor + 1
-    elif k == "home":
-        _clear_selection of widget
-        widget.cursor is 0
-    elif k == "end":
-        _clear_selection of widget
-        widget.cursor is len of widget.text
     elif k == "return":
         if widget.type == "editable_label":
             _commit_editing of widget
@@ -524,8 +514,8 @@ define _handle_combobox_key(widget, ev) as:
         return null
     if k == "backspace":
         if (len of widget.filter_text) > 0:
-            widget.filter_text is substr of [widget.filter_text, 0, (len of widget.filter_text) - 1]
-            widget.cursor is len of widget.filter_text
+            widget.cursor is (_text_last_char of [widget.filter_text, len of widget.filter_text])[0]
+            widget.filter_text is substr of [widget.filter_text, 0, widget.cursor]
     elif k == "space":
         widget.filter_text is widget.filter_text + " "
         widget.cursor is len of widget.filter_text
