@@ -143,7 +143,7 @@ Value* builtin_buf_get(Value *arg) {
     int64_t idx;
     if (idx_n.is_int) idx = idx_n.value.i64;
     else if (!num_to_i64_exact(idx_n.value.f64, &idx)) {
-        rt_error(EK_VALUE, 0, EIGS_NO_INT_REP_FMT, "buf_get", idx_n.value.f64);
+        rt_error_no_int_rep(0, "buf_get", idx_n.value.f64);
         return make_float(0);
     }
     if (idx < 0 || idx >= buf->data.buffer.count) {
@@ -215,7 +215,7 @@ Value* builtin_buf_get_bits(Value *arg) {
     int64_t idx;
     if (idx_n.is_int) idx = idx_n.value.i64;
     else if (!num_to_i64_exact(idx_n.value.f64, &idx)) {
-        rt_error(EK_VALUE, 0, EIGS_NO_INT_REP_FMT, "buf_get_bits", idx_n.value.f64);
+        rt_error_no_int_rep(0, "buf_get_bits", idx_n.value.f64);
         return make_null();
     }
     if (idx < 0 || idx >= buf->data.buffer.count) {

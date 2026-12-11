@@ -579,8 +579,7 @@ Value* builtin_fround(Value *arg) {
 /* #2600: a number's value for a message that names it (eigenscript.h).
  * vm.c's subscript refusals call this where they called eigs_float_arg,
  * which refuses a non-finite float and returns 0. A NaN comes back with its
- * sign bit clear, so their "%g" spells every NaN "nan", as `print of` does
- * (eigs_num_text), and not only the one positive quiet NaN slots store:
+ * sign bit clear even when it is not the positive quiet NaN slots store:
  * make_float keeps a NaN's bits as given. Out of line, with eigs_float_arg's
  * signature, and kept out of eigenscript.c: neither vm.c nor eigenscript.c
  * changes an inlining decision, and gcc 15 spilled vm_run_ex's ip when

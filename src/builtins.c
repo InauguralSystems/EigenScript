@@ -6595,7 +6595,7 @@ Value* builtin_dispatch(Value *arg) {
     int64_t key_i;
     if (key_n.is_int) key_i = key_n.value.i64;
     else if (!num_to_i64_exact(key_n.value.f64, &key_i)) {
-        rt_error(EK_VALUE, 0, "dispatch key must be an integer, got %g",
+        rt_error_got_float(0, "dispatch key must be an integer",
                  key_n.value.f64);
         return make_null();
     }

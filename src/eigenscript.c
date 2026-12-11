@@ -304,6 +304,18 @@ int err_kind_from_name(const char *name, ErrKind *out) {
     return 0;
 }
 
+void rt_error_no_int_rep(int line, const char *who, double value) {
+    char text[32];
+    eigs_num_text(text, sizeof text, value);
+    rt_error(EK_VALUE, line, "'%s': number %s has no integer representation", who, text);
+}
+
+void rt_error_got_float(int line, const char *expected, double value) {
+    char text[32];
+    eigs_num_text(text, sizeof text, value);
+    rt_error(EK_VALUE, line, "%s, got %s", expected, text);
+}
+
 void rt_error(ErrKind kind, int line, const char *fmt, ...) {
     char tmp[3900];
     va_list args;
@@ -2596,7 +2608,7 @@ int64_t eigs_int_arg(const Value *v, const char *who) {
     int64_t i;
     if (num_to_i64_exact(n.value.f64, &i)) return i;
     if (!g_has_error)
-        rt_error(EK_VALUE, 0, EIGS_NO_INT_REP_FMT, num_who(who), n.value.f64);
+        rt_error_no_int_rep(0, num_who(who), n.value.f64);
     return 0;
 }
 

@@ -590,7 +590,7 @@ static void boundaries(void) {
     VAL_F64_RAW(&v) = 1.5;
     reset_error(); (void)eigs_int_arg(&v, "builtin_reader");
     check(g_has_error && strcmp(g_error_raw, "'reader': number 1.5 has no integer representation") == 0,
-          "N5 reuses EIGS_NO_INT_REP_FMT");
+          "N5 names the refused float");
     VAL_F64_RAW(&v) = 3e12;
     reset_error();
     check(!eigs_magnitude_arg(&v, INT_MIN, INT_MAX, &out, "reader") && g_error_kind == EK_VALUE,

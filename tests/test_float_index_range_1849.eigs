@@ -51,10 +51,10 @@ expect_error of ["fractional list index", "value", "index must be an integer, go
 expect_error of ["fractional dispatch key", "value", "dispatch key must be an integer, got 1.5", (_) => dispatch of [table, 1.5, null]]
 # #1849 review: a fractional key outside int range is still a VALUE error, as
 # ordinary indexing reports it, through native OP_DISPATCH and the builtin.
-expect_error of ["fractional dispatch key above int range", "value", "dispatch key must be an integer, got 2.14748e+09", (_) => dispatch of [table, 2147483647.5, null]]
-expect_error of ["fractional dispatch key below int range", "value", "dispatch key must be an integer, got -2.14748e+09", (_) => dispatch of [table, -2147483648.5, null]]
+expect_error of ["fractional dispatch key above int range", "value", "dispatch key must be an integer, got 2147483647.5", (_) => dispatch of [table, 2147483647.5, null]]
+expect_error of ["fractional dispatch key below int range", "value", "dispatch key must be an integer, got -2147483648.5", (_) => dispatch of [table, -2147483648.5, null]]
 frac_args is [table, 2147483647.5, null]
-expect_error of ["fractional builtin dispatch key above int range", "value", "dispatch key must be an integer, got 2.14748e+09", (_) => dispatch of frac_args]
+expect_error of ["fractional builtin dispatch key above int range", "value", "dispatch key must be an integer, got 2147483647.5", (_) => dispatch of frac_args]
 expect_error of ["fractional slice bound", "value", "slice bound must be an integer, got 1.5", (_) => xs[1.5:]]
 
 # Sync #10: main's range diagnostic also applies to exact Phase2 integers.
@@ -84,11 +84,33 @@ expect_error of ["negative int buffer store", "index_range", "buffer index -1099
 # N5 refuses a float without a signed-int64 representation before the C-int
 # range path. This Phase2 boundary precedes main's old double-only clamp.
 outside_i64 is 9223372036854775808.0
-expect_error of ["outside int64 list index", "value", "index must be an integer, got 9.22337e+18", (_) => xs[outside_i64]]
-expect_error of ["outside int64 buffer index", "value", "index must be an integer, got 9.22337e+18", (_) => buf[outside_i64]]
-expect_error of ["outside int64 string index", "value", "index must be an integer, got 9.22337e+18", (_) => text[outside_i64]]
-expect_error of ["outside int64 list store", "value", "index must be an integer, got 9.22337e+18", (_) => write_list of outside_i64]
-expect_error of ["outside int64 buffer store", "value", "index must be an integer, got 9.22337e+18", (_) => write_buffer of outside_i64]
+expect_error of ["outside int64 list index", "value", "index must be an integer, got 9.223372036854776e+18", (_) => xs[outside_i64]]
+expect_error of ["outside int64 buffer index", "value", "index must be an integer, got 9.223372036854776e+18", (_) => buf[outside_i64]]
+expect_error of ["outside int64 string index", "value", "index must be an integer, got 9.223372036854776e+18", (_) => text[outside_i64]]
+expect_error of ["outside int64 list store", "value", "index must be an integer, got 9.223372036854776e+18", (_) => write_list of outside_i64]
+expect_error of ["outside int64 buffer store", "value", "index must be an integer, got 9.223372036854776e+18", (_) => write_buffer of outside_i64]
+
+# #2489: invalid operands retain the same digits as their printed float.
+# Warm each call site with valid operands before triggering the error there.
+define read_char_at(index) as:
+    return char_at of ["abc", index]
+define make_range(count) as:
+    return range of count
+define combine_bits(value, mask) as:
+    return bit_or of [value, mask]
+for warm in range of 80:
+    read_char_at of 1
+    make_range of 1
+    combine_bits of [1, 0]
+
+expect_error of ["fractional char_at", "value", "'char_at': number 1.9 has no integer representation", (_) => read_char_at of 1.9]
+expect_error of ["fractional range", "value", "'range': number 0.1 has no integer representation", (_) => make_range of 0.1]
+expect_error of ["overflowing bit_or", "value", "'bit_or': number 1e+300 has no integer representation", (_) => combine_bits of [1e300, 0]]
+expect_error of ["fractional buffer read", "value", "'buf_get': number 1.9 has no integer representation", (_) => buf_get of [buf, 1.9]]
+expect_error of ["fractional buffer bits", "value", "'buf_get_bits': number 1.9 has no integer representation", (_) => buf_get_bits of [buf, 1.9]]
+expect_error of ["fractional binary operator", "value", "'&': number 0.1 has no integer representation", (_) => 0.1 & 1]
+expect_error of ["fractional unary operator", "value", "'~': number 1.9 has no integer representation", (_) => ~1.9]
+expect_error of ["precise fractional slice", "value", "slice bound must be an integer, got 1.23456789", (_) => xs[1.23456789:]]
 
 # A boxed int above 2^53 must retain its supplied digits in every tier.
 boxed_index is 9007199254740993

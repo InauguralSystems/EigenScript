@@ -66,7 +66,7 @@ ok "failed tensor_load leaves the following nondeterministic record aligned"
 echo 'print of "x"' >"$T/unit.eigs"
 echo "load_file of \"$T/unit.eigs\"" >"$T/load.eigs"
 EIGS_TRACE="$T/source.base" "$EIGS" "$T/load.eigs" >/dev/null
-for bad in 1.9 1e300; do
+for bad in 1.9 1e+300 1.0 9007199254740993; do
   cp "$T/source.base" "$T/source.tape"
   python3 - "$T/source.tape" "$bad" <<'PY'
 import pathlib,re,sys
@@ -75,7 +75,7 @@ s,n=re.subn(r'(load_file_source=\[true, .*?, )\d+(\])',r'\g<1>'+sys.argv[2]+r'\2
 assert n==1; p.write_text(s)
 PY
   if EIGS_REPLAY="$T/source.tape" "$EIGS" "$T/load.eigs" >/dev/null 2>"$T/e"; then fail "source size $bad succeeded"; fi
-  grep -F 'invalid source size' "$T/e" >/dev/null || fail "source size $bad lacked diagnostic"
+  grep -F "invalid source size $bad (maximum 10485760)" "$T/e" >/dev/null || fail "source size $bad lacked diagnostic"
 done
 ok "fractional and overflowing taped source sizes are refused before cast"
 
