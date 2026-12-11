@@ -1,0 +1,7 @@
+# Bitmap ! occupies column 2 and rows 0 through 6. Fractional scale uses bitmap cells. phase2-exercises: {"q7":["magnitude"]}
+for sample in [["!", 1.5], ["!", 1.5, -3.25, -4.25], [" ", 1.5], ["!", 1e300], ["!", 1.5, 1], ["!", 1.5, 1, 2, 3]]:
+    try:
+        bounds is gfx_text_ink of sample
+        print of [bounds, num_type of bounds[0]]
+    catch e:
+        print of e.kind

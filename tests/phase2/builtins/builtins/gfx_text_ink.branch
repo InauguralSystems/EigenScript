@@ -1,0 +1,7 @@
+[[3, 0, 5, 11], "int"]
+[[0, -4, 1, 6], "int"]
+[[0, 0, 0, 0], "int"]
+value
+type_mismatch
+type_mismatch
+rc=0

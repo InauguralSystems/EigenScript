@@ -68,8 +68,13 @@ else:
 
 # ---- Windowed render smoke (SDL dummy driver in the runner) ----
 # gfx_text must not crash in either mode; skipped when no video driver.
-opened is gfx_open of [64, 48, "ttf-smoke"]
+opened is gfx_open of [640, 250, "text metrics"]
 if opened:
+    load_file of "fixtures/text_ink/horizontal.eigs"
+    load_file of "fixtures/text_ink/short_label.eigs"
+    _test_ink_boxes of null
+    _test_horizontal_widgets of null
+    _test_short_label of null
     gfx_clear of [0, 0, 0]
     gfx_text of [2, 2, "Smoke", 255, 255, 255, 2]
     gfx_text of [2, 20, "", 255, 255, 255, 1]
@@ -77,6 +82,10 @@ if opened:
     gfx_close of null
     print of "smoke: drew text"
 else:
-    print of "smoke: no video driver (render skipped)"
+    required is env_get of "EIGS_REQUIRE_GFX_RENDERER"
+    if required != null and required != "" and required != "0":
+        assert_true of [false, "renderer-required lane must draw the text metric fixtures"]
+    else:
+        print of "smoke: no video driver (render skipped)"
 
 test_summary of null

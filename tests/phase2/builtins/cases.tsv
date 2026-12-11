@@ -97,6 +97,7 @@ gfx_rect	gfx_rect	-	-
 gfx_rrect	gfx_rrect	-	-
 gfx_text	gfx_text	-	-
 gfx_text_height	gfx_text_height	-	-
+gfx_text_ink	gfx_text_ink	-	-
 gfx_text_width	gfx_text_width	-	-
 gfx_ticks	gfx_ticks	-	-
 hex	hex	-	-

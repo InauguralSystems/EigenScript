@@ -206,3 +206,4 @@
 250|expm1|core|plain|raises|rc=1 Error <file>:1: undefined variable 'expm1'\n     1 | print of (expm1 of "x")\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 251|log1p|core|plain|raises|rc=1 Error <file>:1: undefined variable 'log1p'\n     1 | print of (log1p of "x")\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 254|gfx_blend_mode|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_blend_mode'\n     1 | print of (gfx_blend_mode of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+255|gfx_text_ink|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_text_ink'\n     1 | print of (gfx_text_ink of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]

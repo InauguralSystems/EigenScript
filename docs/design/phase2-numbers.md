@@ -1588,6 +1588,7 @@ current state behind several rows:
 | `gfx_rrect` | other | - | geometry,bounded | the rect and radius are continuous geometry: clipped in float space, then rounded; the colour is bounded (Q7) |
 | `gfx_text` | other | - | geometry,bounded | the position and scale are continuous geometry: each glyph cell is clipped in float space, then rounded; the colour is bounded (Q7) |
 | `gfx_text_height` | int-preserving | - | magnitude | pixel height, an int; the scale is continuous, and a measurement has no drawable area to clip against: rounded, and a scale the C int cannot hold raises (Q7 magnitude) |
+| `gfx_text_ink` | other | - | magnitude | four integer pixel edges; the continuous scale and optional draw origin determine the bitmap cell boundaries before rounding, and an extent outside int64 raises |
 | `gfx_text_width` | int-preserving | - | magnitude | pixel width, an int; the scale is continuous, and a measurement has no drawable area to clip against: rounded, and a scale the C int cannot hold raises (Q7 magnitude) |
 | `gfx_ticks` | int-preserving | - | - | SDL ticks (Uint32 ms) |
 | `hex` | int-requiring | LOSS | - | refuses above 2^53 by a double compare, so int 2^53+1 reads as 2^53 and passes silently |

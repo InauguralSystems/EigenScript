@@ -27,6 +27,7 @@ SRC="$ROOT/src"
 SELF="$TESTS_DIR/$(basename "$0")"
 MAKE_CMD=${EIGS_LEAK_GUARD_MAKE:-make}
 CC_CMD=${EIGS_LEAK_GUARD_CC:-gcc}
+RANGE_FRAMES='make_list|make_list_for_overwrite|make_list_with_storage|builtin_range'
 
 PASS=0
 FAIL=0
@@ -134,13 +135,17 @@ EOF
     CLEAN_REPORT='ordinary program output
     #1 0x1 in make_list src/value.c:10
     #2 0x2 in make_str src/value.c:20
-    #3 0x3 in builtin_keys src/builtins.c:30'
-    for SPEC in 'make_list,range' 'make_str,make_str' 'make_list|builtin_keys,keys'; do
+    #3 0x3 in builtin_keys src/builtins.c:30
+    #4 0x4 in make_list_for_overwrite src/eigenscript.c:40
+
+Direct leak of 80 byte(s) in 1 object(s) allocated from:
+    #0 0x0 in make_list_heap src/eigenscript.c:50'
+    for SPEC in "$RANGE_FRAMES,range" 'make_str,make_str' 'make_list|builtin_keys,keys'; do
         FRAME_RE=${SPEC%%,*}
         LABEL=${SPEC##*,}
-        PLANT_FRAME=$LABEL
-        [ "$LABEL" = range ] && PLANT_FRAME=make_list
-        [ "$LABEL" = keys ] && PLANT_FRAME=builtin_keys
+        PLANT_FRAMES=$LABEL
+        [ "$LABEL" = range ] && PLANT_FRAMES='make_list make_list_for_overwrite make_list_with_storage builtin_range'
+        [ "$LABEL" = keys ] && PLANT_FRAMES=builtin_keys
         CLEAN_COUNT=$(lsan_count_leak_blocks "$CLEAN_REPORT" "$FRAME_RE")
         if [ "$CLEAN_COUNT" -eq 0 ]; then
             ok "control: $LABEL frame without a leak header stays clean"
@@ -148,18 +153,21 @@ EOF
             fail "control: $LABEL false leak" "$CLEAN_COUNT leak block(s)"
         fi
 
-        PLANTED_REPORT="ERROR: LeakSanitizer: detected memory leaks
+        PLANTED_REPORT='ERROR: LeakSanitizer: detected memory leaks'
+        EXPECTED_COUNT=0
+        for PLANT_FRAME in $PLANT_FRAMES; do
+            PLANTED_REPORT="$PLANTED_REPORT
 
 Direct leak of 80 byte(s) in 1 object(s) allocated from:
     #0 0x0 in calloc sanitizer_common_interceptors.inc:1
-    #1 0x1 in $PLANT_FRAME src/builtins.c:10
-
-SUMMARY: AddressSanitizer: 80 byte(s) leaked in 1 allocation(s)."
+    #1 0x1 in $PLANT_FRAME src/builtins.c:10"
+            EXPECTED_COUNT=$((EXPECTED_COUNT + 1))
+        done
         PLANTED_COUNT=$(lsan_count_leak_blocks "$PLANTED_REPORT" "$FRAME_RE")
-        if [ "$PLANTED_COUNT" -gt 0 ]; then
+        if [ "$PLANTED_COUNT" -eq "$EXPECTED_COUNT" ]; then
             ok "plant: $LABEL leak makes its guard fail"
         else
-            fail "plant: $LABEL leak passed its guard" "matcher reported 0 leak blocks"
+            fail "plant: $LABEL leak passed its guard" "matcher reported $PLANTED_COUNT of $EXPECTED_COUNT leak blocks"
         fi
     done
 
@@ -216,12 +224,12 @@ for i in range of 10000:
 EOF
 if [ "$LSAN_AVAILABLE" -eq 1 ]; then
     OUT=$(ASAN_OPTIONS="detect_leaks=1:print_summary=1" $ASAN_BIN $TMP 2>&1 || true)
-    LEAKED=$(lsan_count_leak_blocks "$OUT" 'make_list')
+    LEAKED=$(lsan_count_leak_blocks "$OUT" "$RANGE_FRAMES")
     if [ "$LEAKED" -eq 0 ]; then
-        ok "range of 10000 — no make_list leaks"
+        ok "range of 10000 — no range allocation leaks"
     else
         fail "range of 10000 leaked" "$LEAKED leak frame(s)"
-        echo "$OUT" | grep -E "leak|make_list" | head -10
+        echo "$OUT" | grep -E "leak|$RANGE_FRAMES" | head -10
     fi
 else
     echo "  SKIP: LeakSanitizer unavailable — leak assertions skipped; ASan checks continue"
