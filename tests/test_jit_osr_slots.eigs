@@ -6,6 +6,8 @@ j is 0
 loop while j < 12000:
     j is j + 1
 k is 0
-loop while k < 12000:
+# The float limit compiles a longer prefix than the integer limits above,
+# so its reservation still exceeds the remaining space in the one-page probe.
+loop while k < 12000.0:
     k is k + 1
 print of "done"
