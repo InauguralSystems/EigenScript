@@ -46,6 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd() / "tools"))
 from _derive_variants import SEPARATORS, shell_token_lines
+from _shell_wrappers import WRAPPERS, WrapperArguments
 from _shell_tokens import (TokenizerGap, assignment_split, emptied,
                            tokenize_prefix, unquote)
 
@@ -60,18 +61,16 @@ ALLOW = {
         "GNU probe is guarded; failure immediately selects BSD stat -f"),
 }
 CONTROL = {"if", "then", "elif", "else", "do", "while", "until", "!", "time"}
-WRAPPERS = {"command", "builtin", "exec", "env", "sudo", "nohup"}
 
 
 def _argv(raw):
-    """One command's argv from its words as written: leading reserved
-    words, assignments and wrappers (with their options), in whatever order
-    they come, are not the command."""
+    """Read the command and any command it launches through a known wrapper."""
     raw = list(raw)
     # Quote removal is the shell's (the tokenizer's): `'sed' -i`, `s\ed -i`
     # and `$'sed' -i` all run sed.
     seg = [unquote(x) for x in raw]
-    wrapped = False
+    commands = []
+    prefix = None
     while seg:
         # The word in front, with its expansions taken as empty when that
         # leaves a word: `${TMO:+$TMO }sed -i` and `$(Q)sed -i` run `sed`
@@ -86,26 +85,47 @@ def _argv(raw):
         # one.  A word that is nothing but expansions (`$TMO sed -i`,
         # `${WRAP:+nice} sed -i`, `"${run[@]}" sed -i`) holds a wrapper or
         # nothing, and the word after it is what runs.
-        if word in WRAPPERS:
-            wrapped = True
-        elif not (word in CONTROL or reading == "" or assignment_split(raw[0]) is not None
-                  or ("=" in word and word.split("=", 1)[0].replace("_", "a").isalnum())
-                  or (wrapped and (word.startswith("-") or "=" in word))):
-            break
-        seg.pop(0)
-        raw.pop(0)
-    return seg
+        # A wrapper option's operand (or timeout's budget) may be held in
+        # a variable. Elsewhere an expansion can vanish before the options:
+        # env $(quiet) -i A=1 sed -i x f still runs sed.
+        if (prefix and (prefix.needs_value or prefix.duration or reading != "")
+                and prefix.consume(word, expansion=reading == "")):
+            commands[-1].append(word)
+            seg.pop(0)
+            raw.pop(0)
+            continue
+        if word in CONTROL or reading == "" or assignment_split(raw[0]) is not None or (
+                "=" in word and word.split("=", 1)[0].replace("_", "a").isalnum()):
+            seg.pop(0)
+            raw.pop(0)
+            continue
+        name = os.path.basename(word)
+        if name in WRAPPERS:
+            prefix = WrapperArguments(name)
+            # Keep the wrapper's own options too (xargs -r), bounded at its
+            # payload so `xargs echo -r` does not acquire an xargs option.
+            commands.append([word])
+            seg.pop(0)
+            raw.pop(0)
+            continue
+        commands.append(seg)
+        if name == "find":
+            for action, begin, end in find_actions(seg):
+                if action in FIND_EXEC:
+                    commands.extend(_argv(raw[begin:end]))
+        break
+    return commands
 
 
 def commands(toks):
-    """Yield, per command at a shell command position (substitutions
-    included), the readings of its argv: a list, the usual reading first.
+    """Yield the argv readings of each command and its launched commands,
+    including those in substitutions.
 
     TOKS are tokens the shell tokenizer read in context (shell_token_lines);
     a substitution's body is a command list of its own.  A redirection and
     its target are not words of the command (`env -i < f sed -i x`).  The
-    second reading, present only when it differs, starts at the word the
-    tokenizer says the command RUNS (role 'command'): `time -p sed -i x` and
+    additional reading starts at the word the tokenizer says the command
+    RUNS (role 'command'): `time -p sed -i x` and
     `coproc sed -i x` run `sed`, and the first reading takes `-p` and
     `coproc` for it."""
     for tok in toks:
@@ -119,13 +139,11 @@ def commands(toks):
         kept = [i for i in range(start, end)
                 if toks[i].kind == "word" and toks[i].role not in ("target", "delimiter")]
         start = end + 1
-        readings = [_argv([texts[i] for i in kept])]
+        readings = _argv([texts[i] for i in kept])
         runs = next((n for n, i in enumerate(kept) if toks[i].role == "command"), 0)
         if runs:
             second = _argv([texts[i] for i in kept[runs:]])
-            if second != readings[0]:
-                readings.append(second)
-        readings = [r for r in readings if r]
+            readings.extend(argv for argv in second if argv not in readings)
         if readings:
             yield readings
 
@@ -174,27 +192,36 @@ def grep_has_perl(args):
     return False
 
 
-def find_has_printf(args):
-    i = 0
-    one_operand = {"-name", "-path", "-regex", "-iname", "-ipath",
-                   "-iregex", "-type", "-user", "-group", "-perm",
-                   "-links", "-inum", "-size", "-mtime", "-mmin",
-                   "-atime", "-amin", "-ctime", "-cmin", "-newer"}
-    while i < len(args):
-        word = args[i]
-        if word == "--":
-            break
-        if word == "-printf":
-            return True
-        if word in one_operand:
-            i += 2
-            continue
-        if word in ("-exec", "-execdir", "-ok", "-okdir"):
-            i += 1
-            while i < len(args) and args[i] not in (";", "+"):
-                i += 1
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+
+
+def find_actions(argv):
+    """Yield each action and its operand span. A pattern or format equal
+    to '-exec' is data. A '+' ends a batch only following '{}'."""
+    one_operand = {"-name", "-path", "-regex", "-iname", "-ipath", "-iregex",
+                   "-type", "-xtype", "-user", "-group", "-perm", "-links",
+                   "-inum", "-size", "-mtime", "-mmin", "-atime", "-amin",
+                   "-ctime", "-cmin", "-newer", "-lname", "-ilname", "-printf",
+                   "-fprint", "-fprint0", "-fls", "-maxdepth", "-mindepth",
+                   "-uid", "-gid", "-samefile", "-regextype", "-files0-from",
+                   "-fstype", "-used", "-wholename", "-iwholename", "-context"}
+    i = 1
+    while i < len(argv):
+        action = argv[i]
         i += 1
-    return False
+        begin = i
+        if action in FIND_EXEC:
+            while i < len(argv) and argv[i] != ";":
+                if argv[i] == "+" and i > begin and argv[i - 1] == "{}":
+                    break
+                i += 1
+            yield action, begin, i
+            i += 1
+        elif action == "-fprintf":
+            i += 2
+        elif action in one_operand or action.startswith("-newer"):
+            i += 1
+            yield action, begin, i
 
 
 def violation(argv):
@@ -204,17 +231,19 @@ def violation(argv):
         "date": ("-f", "--file", "-r", "--reference"),
         "realpath": ("--relative-to", "--relative-base"),
         "stat": ("--format", "--printf"),
-        "xargs": ("-a", "--arg-file", "-E", "--eof", "-I", "--replace",
-                  "-L", "--max-lines", "-n", "--max-args", "-P",
-                  "--max-procs", "-s", "--max-chars"),
     }.get(cmd, ())
-    options = list(option_words(args, operand_options))
+    if cmd == "xargs":
+        rule = WRAPPERS["xargs"]
+        operand_options = {"-" + c for c in rule.short_values} | set(rule.long_values)
+        options = list(option_words(args, operand_options, rule.short_values))
+    else:
+        options = list(option_words(args, operand_options))
     if cmd == "realpath" and any(x in ("-m", "-e") for x in options): return "realpath -m/-e"
     if cmd == "readlink" and "-f" in options: return "readlink -f"
     if cmd == "grep" and grep_has_perl(args): return "grep -P"
     if cmd == "date" and "-d" in options: return "date -d"
     if cmd == "stat" and "-c" in options: return "stat -c"
-    if cmd == "find" and find_has_printf(args): return "find -printf"
+    if cmd == "find" and any(a == "-printf" for a, _, _ in find_actions(argv)): return "find -printf"
     if cmd == "xargs" and "-r" in options: return "xargs -r"
     sed_options = list(option_words(args, ("-e", "-f"), ("e", "f"))) if cmd == "sed" else []
     if cmd == "sed" and "-i" in sed_options:
@@ -241,9 +270,8 @@ for name in sys.argv[1:]:
         continue
     for lineno, toks in lines:
         for readings in commands(toks):
-            # one hit per command, whichever reading shows the flag first
-            kind = next(filter(None, map(violation, readings)), None)
-            if kind:
+            # A wrapper and its payload can each carry a different violation.
+            for kind in dict.fromkeys(filter(None, map(violation, readings))):
                 hits.append((name, lineno, kind))
 
 used = set()
@@ -296,6 +324,42 @@ if [ "${1:-}" = "--selftest" ]; then
         echo "SELFTEST FAILED: continued find plant was not reported at its first line"; printf '%s\n' "$out"; exit 1
     elif [ "$(printf '%s\n' "$out" | grep -cF 'GNU-only grep -P')" -ne 2 ]; then
         echo "SELFTEST FAILED: separate and bundled grep -P plants were not both caught"; printf '%s\n' "$out"; exit 1
+    fi
+    cat > "$work/plant.sh" <<'WRAPPER_PLANTS'
+env $(quiet) -i A=1 sed -i x f
+timeout ${EXTRA:-} 3 sed -i x f
+timeout "$BUDGET" sed -i x f
+timeout -s KILL 30 sed -i x f
+xargs -I{} sed -i x {}
+setsid sed -i x f
+nice -n 5 sed -i x f
+stdbuf -o L sed -i x f
+sudo -u nobody sed -i x f
+find . -name '*.c' -exec sed -i x {} +
+ionice -c 3 sed -i x f
+xvfb-run -a sed -i x f
+exec -a name sed -i x f
+xargs -r timeout 5 sed -i x f
+WRAPPER_PLANTS
+    lines=$(wc -l < "$work/plant.sh")
+    # These spellings are data for a command or an option, never GNU flags.
+    cat >> "$work/plant.sh" <<'WRAPPER_CONTROLS'
+xargs echo -r
+xargs -I '-r' echo hello
+find . -name '-exec' -o -name '-printf'
+find . -exec printf '%s' '-printf' \;
+WRAPPER_CONTROLS
+    if out=$(PORTABILITY_BASH=/bin/bash PORTABILITY_MAX_MAJOR=99 PORTABILITY_FILES="$work/plant.sh" PORTABILITY_FILE_FLOOR=1 PORTABILITY_RUN_TARGETS= PORTABILITY_RUN_N=0 bash "$0" 2>&1); then
+        echo "SELFTEST FAILED: wrapped GNU-only flags were accepted"; exit 1
+    fi
+    for ((line=1; line<=lines; line++)); do
+        if ! printf '%s\n' "$out" | grep -Fxq "gnu-flags: FAIL: $work/plant.sh:$line: GNU-only sed -i"; then
+            echo "SELFTEST FAILED: wrapper plant on line $line was missed"; printf '%s\n' "$out"; exit 1
+        fi
+    done
+    if ! printf '%s\n' "$out" | grep -Fxq "gnu-flags: FAIL: $work/plant.sh:$lines: GNU-only xargs -r" ||
+       ! printf '%s\n' "$out" | grep -Fxq "gnu-flags: FAIL: files=1 allowlisted-hits=0 failures=$((lines + 1))"; then
+        echo "SELFTEST FAILED: xargs flag missed or wrapper data reported"; printf '%s\n' "$out"; exit 1
     fi
     printf '%s\n' '#!/bin/bash' 'if then' > "$work/plant.sh"
     if out=$(PORTABILITY_BASH=/bin/bash PORTABILITY_MAX_MAJOR=99 PORTABILITY_FILES="$work/plant.sh" PORTABILITY_FILE_FLOOR=1 PORTABILITY_RUN_TARGETS= PORTABILITY_RUN_N=0 bash "$0" 2>&1); then

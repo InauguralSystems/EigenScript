@@ -20,7 +20,7 @@ A name enters the set only from an INVOCATION POSITION:
   (a) shell text -- `*.sh`, an extensionless file with a `#!` shell line,
       Makefile recipe lines, and the `runCmd` of a workflow -- the first
       word of a simple command, or the word after exec / env / nohup /
-      setsid / stdbuf / time / `timeout N` / `xvfb-run ...` / `command -v`,
+      other launchers in tools/_shell_wrappers.py (including `command -v`),
       or the value of a variable assignment (`EIGS=eigenscript-full`,
       `export EIGENSCRIPT_BIN=eigenscript-full`) or of a `${VAR:-default}`
       expansion, or a literal word in the LIST of a `for`/`select` (the
@@ -45,6 +45,9 @@ A name enters the set only from an INVOCATION POSITION:
       quotes and not part of `<<<` -- round 7 read a here-string
       (`tr a-z A-Z <<< hello`) and a quoted `"see <<EOF above"` as openers
       and swallowed the rest of the file as a heredoc body.
+      The shell passed to `bash -c` is an argument of another interpreter.
+      Its expansion environment and positional arguments are not evaluated:
+      write `exec -a name eigenscript-full x` directly for a visible invocation.
   (b) Python -- a string literal that is the first element of a
       `subprocess.*` / `os.system` / `os.exec*` / `shutil.which` argument,
       or the default of `os.environ.get("X", "eigenscript-y")`. A
@@ -107,6 +110,7 @@ import re
 import sys
 from functools import lru_cache
 
+from _shell_wrappers import WRAPPERS, WrapperArguments
 from _python_execution import EXECUTION_CALL_NAMES, name_of
 from _shell_tokens import (ShellLexError, TokenizerGap, assignment_split,
                            emptied, expansion_only, group_lines, parsed_prefix, tokenize,
@@ -115,22 +119,6 @@ from _shell_tokens import (ShellLexError, TokenizerGap, assignment_split,
 NAME_RE = re.compile(r"eigenscript(?:-[a-z0-9]+)*")
 FULL_NAME_RE = re.compile(r"^eigenscript(?:-[a-z0-9]+)*$")
 
-# Command prefixes that pass the command position through to the next word.
-PASSTHROUGH = {
-    "exec": 0,
-    "nohup": 0,
-    "setsid": 0,
-    "builtin": 0,
-    "time": 0,
-    "sudo": 0,
-    "stdbuf": 0,
-    "nice": 0,
-    "ionice": 0,
-}
-# Prefixes whose own flags (and, for timeout, whose budget) come before
-# the command word: `timeout -k 5 30 eigenscript-full x`.
-OPERAND_PREFIX = ("timeout", "xvfb-run", "env", "command")
-DURATION_RE = re.compile(r"^[0-9]+(\.[0-9]+)?[smhd]?$")
 ASSIGN_KEYWORD = {"export", "declare", "typeset", "readonly", "local"}
 KEYWORDS = {
     "if", "then", "else", "elif", "fi", "while", "until", "do", "done",
@@ -326,7 +314,7 @@ def scan_shell_tokens(toks, hits, path, lineno, depth=0):
 
 def _scan_positions(toks, hits, path, lineno, depth):
     cmdpos = True
-    pending_prefix = ""
+    prefix = None
     # CA-GUARD:for-list
     # ROUND 8, finding 5b (measured): `for b in eigenscript-full
     # eigenscript-gfx; do "$b" x; done` derived []. The words of a `for`
@@ -353,7 +341,7 @@ def _scan_positions(toks, hits, path, lineno, depth):
         # CA-GUARD:end-subst-body
         if tok in SEPARATORS:
             cmdpos = True
-            pending_prefix = ""
+            prefix = None
             for_state = 0
             after_expansion = False
             continue
@@ -387,6 +375,10 @@ def _scan_positions(toks, hits, path, lineno, depth):
             if listed:
                 hits.append((listed, path, lineno))
             continue
+        if prefix and (prefix.no_command or prefix.needs_value):
+            # An option value can itself look like a command or an assignment.
+            prefix.consume(word)
+            continue
         if word in KEYWORDS or word in ASSIGN_KEYWORD:
             # a keyword, or `export`/`local`/..., keeps the command
             # position open for the word or assignment that follows
@@ -415,6 +407,10 @@ def _scan_positions(toks, hits, path, lineno, depth):
                 if val:
                     hits.append((val, path, lineno))
             continue  # assignment prefix: still a command position
+        if prefix and prefix.duration and expansion_only(tok):
+            # A variable can supply timeout's required duration.
+            prefix.consume(word, expansion=True)
+            continue
         if expansion_only(tok):
             # `$TIMEOUT cmd`, `${WRAP:+nice} cmd`, `$(maybe) cmd`,
             # `"${wrap[@]}" cmd`: a word that is nothing but expansions holds
@@ -427,7 +423,7 @@ def _scan_positions(toks, hits, path, lineno, depth):
             continue
         if after_expansion:
             after_expansion = False
-            if word.startswith("-") and not pending_prefix:
+            if word.startswith("-") and not prefix:
                 # `$CC -Wall -o eigenscript x.c`: a flag right after it says
                 # the expansion holds a program and these are its operands.
                 # (With the expansion empty bash would run `-Wall`.)
@@ -438,18 +434,15 @@ def _scan_positions(toks, hits, path, lineno, depth):
             # the word bash runs when the expansion written against it is
             # empty -- the name, or a wrapper.
             word = emptied(tok)
-        if pending_prefix:
-            if word.startswith("-"):
-                continue  # a flag of the prefix
-            if pending_prefix == "timeout" and DURATION_RE.match(word):
-                continue  # the budget, not the command
-            pending_prefix = ""
+        if prefix:
+            if prefix.consume(word):
+                continue
+            prefix = None
         elif word.startswith("-"):
             continue
-        if word in PASSTHROUGH:
-            continue
-        if word in OPERAND_PREFIX:
-            pending_prefix = word
+        if word in WRAPPERS:
+            # This reader also counts a command -v lookup as a prerequisite.
+            prefix = WrapperArguments(word, include_lookup=True)
             continue
         if FULL_NAME_RE.match(word):
             hits.append((word, path, lineno))
@@ -966,6 +959,28 @@ def selftest():
             "command -v eigenscript-f\n"
         )}, {"eigenscript-a", "eigenscript-b", "eigenscript-c", "eigenscript-d",
              "eigenscript-e", "eigenscript-f"}),
+        ("wrapper-option-operands", {"run.sh": (
+            "#!/bin/sh\n"
+            "nice -n 5 eigenscript-nice x\n"
+            "timeout -s KILL 30 eigenscript-timeout x\n"
+            "env -u V eigenscript-env x\n"
+            "stdbuf -o L eigenscript-stdbuf x\n"
+            "ionice -c 3 eigenscript-ionice x\n"
+            "sudo -u nobody eigenscript-sudo x\n"
+            "exec -a eigenscript-operand eigenscript-exec x\n"
+            "env -u \"$VAR\" timeout --signal=KILL 30 nice -n5 eigenscript-nested x\n"
+            "sudo -uV --list eigenscript-unexecuted\n"
+            "ionice -p eigenscript-pid\n"
+            "timeout ${EXTRA:-} -k 1 3 eigenscript-optional x\n"
+            "env --split-string='A=x B=y' eigenscript-split x\n"
+            "env -S 'echo already-running' eigenscript-arg\n"
+            "xargs --max-lines eigenscript-lines x\n"
+            "timeout --help eigenscript-help\n"
+            "bash -c 'exec -a name eigenscript-in-string x'\n"
+        )}, {"eigenscript-nice", "eigenscript-timeout", "eigenscript-env",
+             "eigenscript-stdbuf", "eigenscript-ionice", "eigenscript-sudo",
+             "eigenscript-exec", "eigenscript-nested", "eigenscript-optional",
+             "eigenscript-split", "eigenscript-lines"}),
         ("shell-assignment-and-default", {"run.sh": (
             "#!/bin/sh\n"
             "EIGS=eigenscript-g\n"

@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 import yaml
 
+from _shell_wrappers import WRAPPERS, WrapperArguments
 from _python_execution import EXECUTION_CALL_NAMES, name_of
 from _shell_tokens import (TokenizerGap, assignment_split, emptied, function_definitions,
                            simple_commands, tokenize_file, tokenize_prefix, unquote)
@@ -34,8 +35,7 @@ def rel(path: Path) -> str:
 # command -- is not matched by a regex: bash's own test decides it
 # (assignment_split, on the word as written).
 _ASSIGNMENT = r"^[A-Za-z_]\w*="
-_KEYWORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "time", "!", "{"})
-_WRAPPERS = frozenset({"command", "exec", "nohup", "xvfb-run"})
+_KEYWORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "{"})
 
 
 def emit(src: str, dst: str) -> None:
@@ -97,37 +97,6 @@ def shell_commands(text: str):
         yield list(words)
 
 
-_ENV_OPERAND = re.compile(r'^\$\{?[A-Za-z_]\w*(?:\[@\])?\}?$')
-_DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
-
-
-# sudo(8) accepts short option clusters. An option that takes a value
-# consumes the remainder of its cluster, or the next word if it stands last.
-_SUDO_LONG_VALUES = {
-    "--auth-type", "--chdir", "--chroot", "--close-from", "--command-timeout",
-    "--group", "--host", "--login-class", "--other-user", "--prompt",
-    "--role", "--type", "--user",
-}
-_SUDO_NO_COMMAND = {
-    "--edit", "--help", "--list", "--remove-timestamp", "--validate", "--version",
-}
-
-
-def sudo_option_words(word):
-    """Number of words in this sudo option, or zero for a non-executing mode."""
-    if word.startswith("--"):
-        name, equals, _ = word.partition("=")
-        if name in _SUDO_NO_COMMAND:
-            return 0
-        return 2 if name in _SUDO_LONG_VALUES and not equals else 1
-    for i, flag in enumerate(word[1:], 1):
-        if flag in "elKvV":
-            return 0
-        if flag in "acCDghpRrTtuU":
-            return 2 if i == len(word) - 1 else 1
-    return 1
-
-
 def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
     """The readings of the simple command CMD (tokens): its words from the
     command word on, with reserved words, assignments, wrappers and their
@@ -160,41 +129,27 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
     # `m[${k[1]}]=<(c) bash t.sh` runs `bash`, and `"A=1" bash t.sh` runs a
     # command named `A=1`.  After one, the wrapper reads its NAME=value
     # operands unquoted (`sudo "A=1" cmd`), and `--` ends its options.
-    wrapped = False
-    operands = ""            # the wrapper whose operands are being read
+    prefix = None
     while words:
         word = words[0]
-        if operands == "env" and (word.startswith("-") or re.match(_ASSIGNMENT, word)
-                                  or (_ENV_OPERAND.match(word)
-                                      and word not in {"$EIGS", "${EIGS}"})):
+        if prefix and (prefix.needs_value or prefix.no_command):
+            prefix.consume(word)
             drop()
-        elif operands == "timeout" and (word.startswith("-") or _DURATION.match(word)):
+        elif prefix and prefix.duration and emptied(raws[0]) == "":
+            # timeout's duration can be supplied by an expansion.
+            prefix.consume(word, expansion=True)
             drop()
-        elif operands == "sudo" and word.startswith("-") and word != "-":
-            count = sudo_option_words(word)
-            if count == 0 or count > len(words):
-                return readings
-            for _ in range(count):
-                drop()
-            if word == "--":
-                operands = ""
         elif emptied(raws[0]) == "":
-            # (the operands of an `env` or `timeout` before it go on after it:
-            # `env $(maybe) -i bash t.sh`)
+            # The operands before an empty expansion go on after it.
             readings.append(tuple(words))
             drop()
-        elif word == "sudo" or word.startswith("/") and word.endswith("/sudo"):
-            wrapped, operands = True, "sudo"
+        elif prefix and prefix.consume(word):
             drop()
-        elif word in _WRAPPERS:
-            wrapped, operands = True, ""
+        elif word in WRAPPERS or word.startswith("/") and word.endswith("/sudo"):
+            prefix = WrapperArguments(word.rsplit("/", 1)[-1])
             drop()
-        elif (word in _KEYWORDS or assignment_split(raws[0]) is not None
-              or (wrapped and (re.match(_ASSIGNMENT, word) or word == "--"))):
-            operands = ""
-            drop()
-        elif word in ("env", "timeout"):
-            wrapped, operands = wrapped or word == "env", word
+        elif (word in _KEYWORDS or assignment_split(raws[0]) is not None):
+            prefix = None
             drop()
         else:
             break
