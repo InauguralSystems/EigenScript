@@ -21,6 +21,30 @@ http_telemetry() {
     fi
 }
 
+# Bound the raw socket probes even on hosts without GNU coreutils. Use a
+# process group in the shell fallback so a blocked reader or writer cannot
+# outlive the probe shell and keep a captured output pipe open.
+. "$TESTS_DIR/timeout_select.sh"
+run_http_probe() (
+    local seconds="$1" pid timer rc
+    shift
+    eigs_timeout_select "$seconds"
+    if [ -n "$EIGS_TMO" ]; then
+        exec $EIGS_TMO "$@"
+    fi
+    set -m
+    "$@" &
+    pid=$!
+    ( set +m; sleep "$seconds"; kill -KILL -- "-$pid" ) >/dev/null 2>&1 &
+    timer=$!
+    set +m
+    wait "$pid" 2>/dev/null
+    rc=$?
+    kill -KILL -- "-$timer" 2>/dev/null
+    wait "$timer" 2>/dev/null
+    return "$rc"
+)
+
 # #1947: a wrong-typed shared-store argument must not be indistinguishable
 # from a real miss. Opt into strict before starting a server; the
 # type guard precedes the inactive-server fallback in all five builtins.
@@ -769,70 +793,68 @@ else
 fi
 
 # ---- Invalid HTTP version rejected ----
-if command -v timeout >/dev/null 2>&1; then
-    BAD_VER=$(timeout 2 bash -c "
-        exec 3<>/dev/tcp/127.0.0.1/$PORT
-        printf 'GET /ping HTTP/junk\r\nHost: x\r\nConnection: close\r\n\r\n' >&3
-        cat <&3
-        exec 3<&-
-    " 2>/dev/null || true)
-    if echo "$BAD_VER" | head -1 | grep -q "400"; then
-        ok "HS11 malformed HTTP version returns 400"
-    else
-        fail "HS11 malformed HTTP version" "got '$(echo "$BAD_VER" | head -1)'"
-    fi
+BAD_VER=$(run_http_probe 2 bash -c "
+    exec 3<>/dev/tcp/127.0.0.1/$PORT
+    printf 'GET /ping HTTP/junk\r\nHost: x\r\nConnection: close\r\n\r\n' >&3
+    cat <&3
+    exec 3<&-
+" 2>/dev/null)
+BAD_VER_RC=$?
+if [ "$BAD_VER_RC" -eq 0 ] && echo "$BAD_VER" | head -1 | grep -q "400"; then
+    ok "HS11 malformed HTTP version returns 400"
+else
+    fail "HS11 malformed HTTP version" "got '$(echo "$BAD_VER" | head -1)'"
 fi
 
 # ---- Oversized headers -> 431 ----
 # Send a single header value of 17 MiB; with default max_body=16 MiB the
 # header budget caps at ~16 MiB and the server should answer 431, not 200.
-if command -v timeout >/dev/null 2>&1; then
-    BIG_HDR=$(timeout 8 bash -c "
-        exec 3<>/dev/tcp/127.0.0.1/$PORT
-        printf 'GET /ping HTTP/1.1\r\nHost: x\r\nX-Big: ' >&3
-        head -c 17000000 /dev/zero | tr '\0' 'A' >&3
-        printf '\r\n\r\n' >&3
-        cat <&3
-        exec 3<&-
-    " 2>/dev/null || true)
-    if echo "$BIG_HDR" | head -1 | grep -q "431"; then
-        ok "HS12 oversized headers return 431"
-    else
-        fail "HS12 oversized headers" "got '$(echo "$BIG_HDR" | head -1)'"
-    fi
+BIG_HDR=$(run_http_probe 8 bash -c "
+    exec 3<>/dev/tcp/127.0.0.1/$PORT
+    printf 'GET /ping HTTP/1.1\r\nHost: x\r\nX-Big: ' >&3
+    head -c 17000000 /dev/zero | tr '\0' 'A' >&3
+    printf '\r\n\r\n' >&3
+    cat <&3
+    exec 3<&-
+" 2>/dev/null)
+BIG_HDR_RC=$?
+if [ "$BIG_HDR_RC" -eq 0 ] && echo "$BIG_HDR" | head -1 | grep -q "431"; then
+    ok "HS12 oversized headers return 431"
+else
+    fail "HS12 oversized headers" "got '$(echo "$BIG_HDR" | head -1)'"
 fi
 
 # ---- Concurrent slow conns must not starve a fresh GET ----
 # Open 16 partial-header connections (no terminator), then issue a GET; if
 # the server is single-threaded the GET hangs until the first slow conn
 # times out (~5s). With per-conn threads the GET returns in well under 1s.
-if command -v timeout >/dev/null 2>&1; then
-    SLOW_PIDS=()
-    for _ in $(seq 1 16); do
-        ( timeout 8 bash -c "
-            exec 3<>/dev/tcp/127.0.0.1/$PORT
-            printf 'GET /ping HTTP/1.1\r\nHost: x\r\n' >&3
-            sleep 6
-            exec 3<&-
-        " ) > /dev/null 2>&1 &
-        SLOW_PIDS+=($!)
-    done
-    sleep 0.3
-    T0=$(date +%s%N)
-    RESP=$(curl -s --max-time 3 "http://127.0.0.1:$PORT/ping")
-    T1=$(date +%s%N)
-    ELAPSED_MS=$(( (T1 - T0) / 1000000 ))
-    if [ "$RESP" = "pong" ] && [ "$ELAPSED_MS" -lt 1500 ]; then
-        http_telemetry "HS13 GET served in ${ELAPSED_MS}ms during 16 slow conns"
-        ok "HS13 GET served within threshold during 16 slow conns"
-    else
-        fail "HS13 GET starved by slow conns" "resp='$RESP' elapsed=${ELAPSED_MS}ms"
-    fi
-    # Reap only the slow-conn subshells — bare `wait` would also block on
-    # the server PID, which never exits on its own.
-    for p in "${SLOW_PIDS[@]}"; do
-        wait "$p" 2>/dev/null || true
-    done
+SLOW_PIDS=()
+for _ in $(seq 1 16); do
+    ( run_http_probe 8 bash -ec "
+        exec 3<>/dev/tcp/127.0.0.1/$PORT
+        printf 'GET /ping HTTP/1.1\r\nHost: x\r\n' >&3
+        sleep 6
+        exec 3<&-
+    " ) > /dev/null 2>&1 &
+    SLOW_PIDS+=($!)
+done
+sleep 0.3
+TIMED_RESP=$(curl -s --max-time 3 -w '\n%{time_total}' "http://127.0.0.1:$PORT/ping")
+GET_RC=$?
+RESP=${TIMED_RESP%$'\n'*}
+ELAPSED_MS=$(LC_ALL=C awk -v secs="${TIMED_RESP##*$'\n'}" 'BEGIN { print int(secs * 1000) }')
+# Reap only the slow-conn subshells — bare `wait` would also block on
+# the server PID, which never exits on its own.
+SLOW_FAILURES=0
+for p in "${SLOW_PIDS[@]}"; do
+    wait "$p" 2>/dev/null || SLOW_FAILURES=$((SLOW_FAILURES+1))
+done
+
+if [ "$SLOW_FAILURES" -eq 0 ] && [ "$GET_RC" -eq 0 ] && [ "$RESP" = "pong" ] && [ "$ELAPSED_MS" -lt 1500 ]; then
+    http_telemetry "HS13 GET served in ${ELAPSED_MS}ms during 16 slow conns"
+    ok "HS13 GET served within threshold during 16 slow conns"
+else
+    fail "HS13 GET starved by slow conns" "resp='$RESP' elapsed=${ELAPSED_MS}ms slow client failures=$SLOW_FAILURES"
 fi
 
 # ---- Code routes evaluate in per-worker EigsState ----
@@ -864,25 +886,23 @@ fi
 # Fire 16 concurrent code-route calls. They must all 200 with "100" —
 # proves per-worker states don't trample each other's globals when running
 # in parallel. Each curl writes to its own file to avoid output interleave.
-if command -v timeout >/dev/null 2>&1; then
-    CONC_DIR=$(mktemp -d /tmp/eigs_conc_XXXXXX)
-    PIDS=()
-    for i in $(seq 1 16); do
-        ( curl -s --max-time 3 "http://127.0.0.1:$PORT/iso" > "$CONC_DIR/r$i" 2>/dev/null ) &
-        PIDS+=($!)
-    done
-    for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
-    GOOD=0
-    for i in $(seq 1 16); do
-        [ "$(cat "$CONC_DIR/r$i" 2>/dev/null)" = "100" ] && GOOD=$((GOOD+1))
-    done
-    if [ "$GOOD" -eq 16 ]; then
-        ok "HS16 16 concurrent code-route calls all returned isolated state"
-    else
-        fail "HS16 concurrent code routes" "only $GOOD/16 returned '100'"
-    fi
-    rm -rf "$CONC_DIR"
+CONC_DIR=$(mktemp -d /tmp/eigs_conc_XXXXXX)
+PIDS=()
+for i in $(seq 1 16); do
+    ( curl -s --max-time 3 "http://127.0.0.1:$PORT/iso" > "$CONC_DIR/r$i" 2>/dev/null ) &
+    PIDS+=($!)
+done
+for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
+GOOD=0
+for i in $(seq 1 16); do
+    [ "$(cat "$CONC_DIR/r$i" 2>/dev/null)" = "100" ] && GOOD=$((GOOD+1))
+done
+if [ "$GOOD" -eq 16 ]; then
+    ok "HS16 16 concurrent code-route calls all returned isolated state"
+else
+    fail "HS16 concurrent code routes" "only $GOOD/16 returned '100'"
 fi
+rm -rf "$CONC_DIR"
 
 # ---- Shared-store: set then get across two requests ----
 # Each request runs in a fresh worker EigsState, so the only way /sset's
@@ -952,25 +972,23 @@ fi
 # Every response must be the intact value — proves the mutex serializes
 # the get against any concurrent set so readers never see torn state.
 curl -s --max-time 2 "http://127.0.0.1:$PORT/sset" > /dev/null
-if command -v timeout >/dev/null 2>&1; then
-    CONC_DIR=$(mktemp -d /tmp/eigs_sread_XXXXXX)
-    PIDS=()
-    for i in $(seq 1 32); do
-        ( curl -s --max-time 5 "http://127.0.0.1:$PORT/sget" > "$CONC_DIR/r$i" 2>/dev/null ) &
-        PIDS+=($!)
-    done
-    for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
-    GOOD=0
-    for i in $(seq 1 32); do
-        [ "$(cat "$CONC_DIR/r$i" 2>/dev/null)" = "hello" ] && GOOD=$((GOOD+1))
-    done
-    if [ "$GOOD" -eq 32 ]; then
-        ok "HS21 32 concurrent shared_get reads all returned intact value"
-    else
-        fail "HS21 concurrent reads" "only $GOOD/32 returned 'hello'"
-    fi
-    rm -rf "$CONC_DIR"
+CONC_DIR=$(mktemp -d /tmp/eigs_sread_XXXXXX)
+PIDS=()
+for i in $(seq 1 32); do
+    ( curl -s --max-time 5 "http://127.0.0.1:$PORT/sget" > "$CONC_DIR/r$i" 2>/dev/null ) &
+    PIDS+=($!)
+done
+for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
+GOOD=0
+for i in $(seq 1 32); do
+    [ "$(cat "$CONC_DIR/r$i" 2>/dev/null)" = "hello" ] && GOOD=$((GOOD+1))
+done
+if [ "$GOOD" -eq 32 ]; then
+    ok "HS21 32 concurrent shared_get reads all returned intact value"
+else
+    fail "HS21 concurrent reads" "only $GOOD/32 returned 'hello'"
 fi
+rm -rf "$CONC_DIR"
 
 # ---- Shared-store: bounds (EIGS_HTTP_SHARED_MAX_BYTES) ----
 # /sbig writes an 8 KiB string under a 4 KiB cap; shared_set must
@@ -1002,23 +1020,21 @@ fi
 # modify-write under the mutex; no update should be lost. The 32
 # responses must contain every integer in 1..32, and the next call
 # must return 33.
-if command -v timeout >/dev/null 2>&1; then
-    CONC_DIR=$(mktemp -d /tmp/eigs_sinc_XXXXXX)
-    PIDS=()
-    for i in $(seq 1 32); do
-        ( curl -s --max-time 5 "http://127.0.0.1:$PORT/sinc" > "$CONC_DIR/r$i" 2>/dev/null ) &
-        PIDS+=($!)
-    done
-    for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
-    FINAL=$(curl -s --max-time 2 "http://127.0.0.1:$PORT/sinc")
-    DISTINCT=$(sort -un "$CONC_DIR"/r* 2>/dev/null | wc -l)
-    if [ "$FINAL" = "33" ] && [ "$DISTINCT" = "32" ]; then
-        ok "HS23 32 concurrent shared_incr: final=33, all 32 slots distinct"
-    else
-        fail "HS23 shared_incr RMW" "final=$FINAL distinct=$DISTINCT/32"
-    fi
-    rm -rf "$CONC_DIR"
+CONC_DIR=$(mktemp -d /tmp/eigs_sinc_XXXXXX)
+PIDS=()
+for i in $(seq 1 32); do
+    ( curl -s --max-time 5 "http://127.0.0.1:$PORT/sinc" > "$CONC_DIR/r$i" 2>/dev/null ) &
+    PIDS+=($!)
+done
+for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null || true; done
+FINAL=$(curl -s --max-time 2 "http://127.0.0.1:$PORT/sinc")
+DISTINCT=$(sort -un "$CONC_DIR"/r* 2>/dev/null | wc -l)
+if [ "$FINAL" = "33" ] && [ "$DISTINCT" -eq 32 ]; then
+    ok "HS23 32 concurrent shared_incr: final=33, all 32 slots distinct"
+else
+    fail "HS23 shared_incr RMW" "final=$FINAL distinct=$DISTINCT/32"
 fi
+rm -rf "$CONC_DIR"
 
 # ---- Source-based auth via shared_set("require_auth", "<source>") ----
 # The auth source crosses worker boundaries as a string, not a function:
