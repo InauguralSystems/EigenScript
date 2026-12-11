@@ -1,0 +1,1 @@
+- HTTP shared-store errors from `shared_set` and `shared_incr` now report the configured byte cap and the total bytes the write would require.

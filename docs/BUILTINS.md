@@ -1230,8 +1230,9 @@ call raises `value`, naming the variable and rule, if the setting sampled
 once at first use is invalid. Sampling is safe from any thread, and every
 caller receives its own error.
 `shared_set` and `shared_incr` also raise catchable `value` errors if a write
-would exceed the cap. These refusals leave both the entries and byte accounting
-unchanged.
+would exceed the cap. The error names the builtin, the cap in bytes, and the
+total bytes the store would hold after the write. These refusals leave both
+the entries and byte accounting unchanged.
 
 The server's main thread, request threads, cooperative `task_spawn` tasks,
 and OS threads made by `spawn` all reach the same store. A spawned OS thread

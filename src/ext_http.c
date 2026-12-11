@@ -1932,6 +1932,17 @@ static int shared_find(SharedStore *s, const char *key) {
     return -1;
 }
 
+/* Caller holds shared_mu. Replacing a value keeps the existing key. */
+static size_t shared_bytes_after_write(const SharedStore *s, int idx,
+                                       size_t key_len, size_t json_len) {
+    size_t retained = (size_t)s->shared_bytes;
+    if (idx >= 0)
+        retained -= strlen(s->shared[idx].json);
+    else
+        retained += key_len;
+    return retained + json_len;
+}
+
 static SharedStore *shared_store_or_raise(const char *name) {
     if (shared_max_bytes() < 0) {
         http_limit_error(name, "EIGS_HTTP_SHARED_MAX_BYTES", 0);
@@ -1964,19 +1975,18 @@ Value* builtin_shared_set(Value *arg) {
      * the route sees a catchable error rather than a silent no-op. */
     char *json = eigs_json_encode(val);
     if (!json) return make_null();
-    long new_json_len = (long)strlen(json);
-    long key_len = (long)val_str_len(key_v);
+    size_t json_len = strlen(json);
+    size_t key_len = val_str_len(key_v);
     long cap = shared_max_bytes();
 
     pthread_mutex_lock(&s->shared_mu);
     int idx = shared_find(s, key_v->data.str);
-    long old_bytes = (idx >= 0) ? (long)strlen(s->shared[idx].json) : 0;
-    long delta = (idx >= 0) ? (new_json_len - old_bytes)
-                            : (key_len + new_json_len);
-    if (s->shared_bytes + delta > cap) {
+    size_t total = shared_bytes_after_write(s, idx, key_len, json_len);
+    if (total > (size_t)cap) {
         pthread_mutex_unlock(&s->shared_mu);
         free(json);
-        rt_error(EK_VALUE, 0, "shared_set: shared store byte cap exceeded");
+        rt_error(EK_VALUE, 0, "shared_set: shared store byte cap is %ld bytes, write would use %zu bytes",
+                 cap, total);
         return make_null();
     }
     if (idx >= 0) {
@@ -1992,7 +2002,7 @@ Value* builtin_shared_set(Value *arg) {
         s->shared[s->shared_count].json = json;
         s->shared_count++;
     }
-    s->shared_bytes += delta;
+    s->shared_bytes = (long)total;
     pthread_mutex_unlock(&s->shared_mu);
     return make_null();
 }
@@ -2066,16 +2076,13 @@ Value* builtin_shared_incr(Value *arg) {
         pthread_mutex_unlock(&s->shared_mu);
         return make_null();
     }
-    long new_json_len = (long)strlen(new_json);
-    long key_len = (long)val_str_len(key_v);
-    long old_bytes = (idx >= 0) ? (long)strlen(s->shared[idx].json) : 0;
-    long delta_bytes = (idx >= 0) ? (new_json_len - old_bytes)
-                                  : (key_len + new_json_len);
-    if (s->shared_bytes + delta_bytes > cap) {
+    size_t total = shared_bytes_after_write(s, idx, val_str_len(key_v), strlen(new_json));
+    if (total > (size_t)cap) {
         pthread_mutex_unlock(&s->shared_mu);
         free(new_json);
         val_decref(new_v);
-        rt_error(EK_VALUE, 0, "shared_incr: shared store byte cap exceeded");
+        rt_error(EK_VALUE, 0, "shared_incr: shared store byte cap is %ld bytes, write would use %zu bytes",
+                 cap, total);
         return make_null();
     }
     if (idx >= 0) {
@@ -2091,7 +2098,7 @@ Value* builtin_shared_incr(Value *arg) {
         s->shared[s->shared_count].json = new_json;
         s->shared_count++;
     }
-    s->shared_bytes += delta_bytes;
+    s->shared_bytes = (long)total;
     pthread_mutex_unlock(&s->shared_mu);
     return new_v;
 }
