@@ -259,11 +259,11 @@ static const Entry ENTRIES[] = {
     {"container.h:slot_view", r_slot_view, 0, 0, "exact VAL_INT facade"},
     {"eigenscript.c:slot_to_value", r_slot_to_value, 0, 0, "exact owned VAL_INT"},
     {"trace.c:write_slot", r_write_slot, 0, 0, "v8 exact int digits"},
-    {"vm.c:obs_slot_observable", 0, a_obs_slot_observable, "obs_slot_observable", "refuse"},
-    {"vm.c:slot_bridge_unwrap", r_slot_bridge_unwrap, 0, 0, "exact owned VAL_INT"},
+    {"vm_internal.h:obs_slot_observable", 0, a_obs_slot_observable, "obs_slot_observable", "refuse"},
+    {"vm_internal.h:slot_bridge_unwrap", r_slot_bridge_unwrap, 0, 0, "exact owned VAL_INT"},
     {"container.h:eigs_slot_ref", 0, a_eigs_slot_ref, "eigs_slot_ref", "refuse"},
     {"value_slot.h:slot_as_ptr", 0, a_slot_as_ptr, "slot_as_ptr", "refuse (checked builds)"},
-    {"vm.c:obs_slot_value", 0, a_obs_slot_value, "slot_as_ptr", "precondition: pointer or bool only"},
+    {"vm_internal.h:obs_slot_value", 0, a_obs_slot_value, "slot_as_ptr", "precondition: pointer or bool only"},
 };
 #define N_ENTRIES ((int)(sizeof ENTRIES / sizeof ENTRIES[0]))
 
@@ -600,11 +600,11 @@ static const MatrixEntry MATRIX[] = {
     {"container.h:slot_type", c_slot_type, e_slot_type},
     {"container.h:slot_view", c_slot_view, e_slot_view},
     {"eigenscript.c:slot_to_value", c_to_value, e_to_value},
-    {"vm.c:obs_slot_observable", c_observable, e_observable},
-    {"vm.c:slot_bridge_unwrap", c_unwrap, e_unwrap},
+    {"vm_internal.h:obs_slot_observable", c_observable, e_observable},
+    {"vm_internal.h:slot_bridge_unwrap", c_unwrap, e_unwrap},
     {"container.h:eigs_slot_ref", c_slot_ref, e_slot_ref},
     {"value_slot.h:slot_as_ptr", c_as_ptr, e_as_ptr},
-    {"vm.c:obs_slot_value", c_obs_value, e_obs_value},
+    {"vm_internal.h:obs_slot_value", c_obs_value, e_obs_value},
 };
 #define N_MATRIX ((int)(sizeof MATRIX / sizeof MATRIX[0]))
 
