@@ -112,10 +112,15 @@ static inline int vm_iter_index(EigsSlot s, int *out) {
     return 0;
 }
 static inline int vm_iter_limit(EigsSlot s, int len) {
+    /* Snapshot lengths are integers. Compare in their original width;
+     * only a nonnegative bound below the live C length needs narrowing. */
+    int64_t bound;
+    if (slot_int_value(s, &bound)) {
+        if (bound < 0) return 0;
+        return bound < len ? (int)bound : len;
+    }
     int i;
-    if (vm_iter_index(s, &i)) return i < len ? (i < 0 ? 0 : i) : len;
-    int64_t big;
-    if (slot_int_value(s, &big) && big < 0) return 0;
+    if (vm_iter_index(s, &i) && i < len) return i < 0 ? 0 : i;
     return len;
 }
 
