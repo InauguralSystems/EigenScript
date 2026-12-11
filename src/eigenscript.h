@@ -1818,6 +1818,7 @@ typedef struct {
 
 void   strbuf_init(strbuf *b);
 void   strbuf_reserve(strbuf *b, size_t need);
+void   strbuf_append_scalar(strbuf *b, unsigned int cp);
 void   strbuf_append_char(strbuf *b, char c);
 void   strbuf_append(strbuf *b, const char *s);
 void   strbuf_append_n(strbuf *b, const char *s, size_t n);
