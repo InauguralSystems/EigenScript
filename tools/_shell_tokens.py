@@ -1310,7 +1310,7 @@ def _bash_accepts(text: str) -> bool:
 
 def parsed_prefix(text: str):
     """logical_lines() over tokenize_prefix(text)."""
-    return _group_lines(tokenize_prefix(text))
+    return group_lines(tokenize_prefix(text))
 
 
 def logical_lines(text: str):
@@ -1319,10 +1319,11 @@ def logical_lines(text: str):
     Comments, line continuations and here-document bodies are gone; a quoted
     string or substitution spanning several physical lines stays in the
     line it started on."""
-    return _group_lines(tokenize(text))
+    return group_lines(tokenize(text))
 
 
-def _group_lines(tokens):
+def group_lines(tokens):
+    """Group already-tokenized input into the lines logical_lines() yields."""
     group: list[Token] = []
     for tok in tokens:
         if tok.kind == "newline":
