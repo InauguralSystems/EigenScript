@@ -3,6 +3,7 @@
 expected answers, never the tokenizer itself.
 
     python3 tools/shell_oracle.py [--json] [FILE...]   # default: tracked *.sh
+    python3 tools/shell_oracle.py --changed BASE       # PR and local edits
     python3 tools/shell_oracle.py --selftest           # plants + A/A + corpus
     python3 tools/shell_oracle.py --execution 4,5,6 2000   # O7 on more programs
 
@@ -134,6 +135,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -647,27 +649,36 @@ def _first_diff(a, b):
 
 # ------------------------------------------------------------------ corpus
 
-def tracked_shell_files():
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"],
-                         capture_output=True, check=True).stdout.decode().split("\0")
+def shell_files(paths):
     files = []
-    for rel in out:
-        if not rel:
-            continue
+    for rel in sorted(set(paths)):
         p = ROOT / rel
-        if not p.is_file():
+        if not p.is_file() or not p.resolve().is_relative_to(ROOT):
             continue
         if rel.endswith(".sh"):
             files.append(rel)
-            continue
-        if "." not in Path(rel).name:
-            try:
-                head = p.open("rb").readline(200)
-            except OSError:
-                continue
-            if re.match(rb"^#!.*\b(ba|da)?sh\b", head):
-                files.append(rel)
-    return sorted(files)
+        elif "." not in p.name:
+            with p.open("rb") as src:
+                if re.match(rb"^#!.*\b(ba|da)?sh\b", src.readline(200)):
+                    files.append(rel)
+    return files
+
+
+def git_paths(*args):
+    raw = subprocess.check_output(["git", *args], cwd=ROOT)
+    return os.fsdecode(raw).split("\0")[:-1]
+
+
+def tracked_shell_files():
+    return shell_files(git_paths("ls-files", "-z"))
+
+
+def changed_shell_files(base):
+    # Compare the PR plus local edits to the branch point. With renames off,
+    # git reports the destination as an addition and drops the deleted source.
+    branch_point = subprocess.check_output(["git", "merge-base", base, "HEAD"], cwd=ROOT).strip()
+    changed = git_paths("diff", "-z", "--no-renames", "--name-only", "--diff-filter=d", branch_point, "--")
+    return shell_files(changed + git_paths("ls-files", "-z", "--others", "--exclude-standard"))
 
 
 def is_posix(text):
@@ -1727,6 +1738,61 @@ def coproc_execution(observations, mod=ST):
     return findings
 
 
+def changed_gate_test():
+    """Run the precheck row against a real Git diff with a broken tokenizer."""
+    rows = subprocess.check_output(
+        ["bash", "tools/precheck.sh", "--list"], cwd=ROOT, text=True,
+        env={**os.environ, "PRECHECK_BASE": "HEAD^"}).splitlines()
+    row = "run tools/shell_oracle.py --changed HEAD^"
+    if rows.count(row) != 1:
+        return "precheck does not run the changed-file oracle with its diff base"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        tool_dir = repo / "tools"
+        tool_dir.mkdir()
+        for name in ("shell_oracle.py", "_shell_exec.py"):
+            shutil.copy(HERE / name, tool_dir / name)
+        _, old, new, _ = next(p for p in PLANTS if p[0] == "heredoc-body-read-as-code")
+        (tool_dir / "_shell_tokens.py").write_text(mutated_source("_shell_tokens", [(old, new)]))
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=repo, check=True,
+                           stdout=subprocess.DEVNULL)
+
+        # This here-document is valid shell. Reading its body as code gives
+        # an unclosed quote. An unchanged file with that text must stay out.
+        witness = "#!/bin/sh\ncat <<EOF\n'\nEOF\n"
+        (repo / "unchanged.sh").write_text(witness)
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        changed = repo / "--new script"
+        changed.write_text(witness)
+        git("add", "--", changed.name)
+        git("commit", "-qm", "add extensionless shell script")
+        (repo / "local edit.sh").write_text("echo local\n")
+
+        def run():
+            return subprocess.run([sys.executable, *row.split()[1:]], cwd=repo,
+                                  text=True, capture_output=True)
+
+        bad = run()
+        if bad.returncode != 1 or f"FAIL: {changed.name}: O1" not in bad.stdout:
+            return f"planted change returned {bad.returncode}: {bad.stdout}{bad.stderr}"
+        changed.write_text("#!/bin/sh\necho ok\n")
+        good = run()
+        if good.returncode or "files=2 " not in good.stdout:
+            return f"clean change returned {good.returncode}: {good.stdout}{good.stderr}"
+        changed.unlink()
+        (repo / "local edit.sh").unlink()
+        empty = run()
+        if empty.returncode or "files=0 " not in empty.stdout:
+            return f"empty change returned {empty.returncode}: {empty.stdout}{empty.stderr}"
+    return None
+
+
 def selftest():
     sys.stdout.reconfigure(line_buffering=True)   # a timed-out run still shows its progress
     if not BASH or not DASH:
@@ -1741,7 +1807,14 @@ def selftest():
     tree = load_items(tracked_shell_files())
     items = tree + incident_items() + composed_items()
     rc = 0
-    print(f"PLAN: {7 + len(PLANTS) + len(CONSUMER_PLANTS)}")
+    print(f"PLAN: {8 + len(PLANTS) + len(CONSUMER_PLANTS)}")
+
+    changed_error = changed_gate_test()
+    if changed_error:
+        print(f"  FAIL: changed shell files: {changed_error}")
+        rc = 1
+    else:
+        print("  PASS: precheck catches a tokenizer disagreement in a changed shell file")
 
     o5, o5_kept = composed_findings()
     if o5:
@@ -1886,6 +1959,21 @@ def main(argv):
               + f" findings={len(findings)}")
         return 1 if findings else 0
     want_json = "--json" in argv
+    if "--changed" in argv:
+        if len(argv) != 2 or argv[0] != "--changed":
+            print("usage: shell_oracle.py --changed BASE", file=sys.stderr)
+            return 2
+        started = time.monotonic()
+        items = load_items(changed_shell_files(argv[1]))
+        if not DASH and any(is_posix(text) for _, text in items):
+            print("INSTRUMENT ERROR: dash is required to check changed POSIX shell files")
+            return 2
+        findings, _ = run_corpus(items)
+        for finding in findings:
+            print(f"FAIL: {finding}")
+        print(f"shell-oracle: files={len(items)} findings={len(findings)} "
+              f"elapsed={time.monotonic() - started:.3f}s")
+        return 1 if findings else 0
     paths = [a for a in argv if not a.startswith("--")] or tracked_shell_files()
     items = load_items(paths)
     findings, counts = run_corpus(items)
