@@ -58,7 +58,7 @@ for cp in members:
     # Some members have zero advance and draw no ink. Their pixels alone cannot
     # distinguish a missing table entry from correctly preserving the run.
     assert_eq of [(_text_fit_end of candidate), len of value_text, f"{code} belongs to the trailing run"]
-    if cp != 0x20 and (_text_fit_draw of [candidate, value_w, scale]) == candidate:
+    if (_text_fit_draw of [candidate, value_w, scale]) == candidate:
         append of [kept, code]
 
     caption.text is candidate
@@ -81,6 +81,6 @@ for cp in members:
     assert_true of [(matches_reference of line_step), f"{code} wrapped label's second line"]
 
 print of f"Kept at exact width: {kept}"
-assert_true of [(len of kept) > 0, "DejaVu keeps a non-space White_Space member at the exact width"]
+assert_true of [(len of kept) > 1, "Alongside U+0020, DejaVu keeps a non-space White_Space member at the exact width"]
 gfx_close of null
 test_summary of null

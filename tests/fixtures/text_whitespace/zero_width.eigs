@@ -24,14 +24,13 @@ else:
     print of "Renderer: bitmap"
 assert_eq of [renderer, requested[0], "the requested renderer is active"]
 
-# All draws use white on black. Capture the red channel of every pixel,
-# including antialiasing and the area outside the expected glyph bounds.
+# Capture the whole canvas, including antialiasing and the area outside
+# the expected glyph bounds.
 define canvas_pixels as:
     local pixels is []
     for y in range of canvas_h:
         for x in range of canvas_w:
-            local rgb is gfx_read of [x, y]
-            append of [pixels, rgb[0]]
+            append of [pixels, gfx_read of [x, y]]
     return pixels
 
 define draw_sample(s, y) as:
