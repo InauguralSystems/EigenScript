@@ -6,6 +6,8 @@ states listed for its value (unset, 0 and 1 where none is listed). A refused
 non-finite store raises `value` and leaves the old cell.
 """
 import os, pathlib, subprocess, sys, tempfile
+from buffer_store_programs import HOT, OSR, hot_store, loop_store
+
 EIGS = pathlib.Path(sys.argv[1]).resolve()
 REFUSED = '["value", "buffer store: expected a finite number"]'
 # Arithmetic traps under EIGS_STRICT=1, so -1e999 and 1e999 - 1e999 are not run in
@@ -17,13 +19,6 @@ VALUES = [("inf", "1e999", ALL), ("-inf", "-1e999", NOT_STRICT), ("nan", "1e999 
           ("nan", "f64_from_bits of 9221120237041090560", ALL)]
 INDEXES = ["0", "0.0", "-2.0"]
 FINITE = ["1.5", "-0.25", "3", "0.0", "1.7976931348623157e308", "-1.7976931348623157e308", "5e-324"]
-# 400 stores of 7.5 by a function; the store under test is call 401.
-HOT = "define put(b, x) as:\n    b[{index}] is x\n    return 0\nb is buf_from_list of ([5.0, 6.0])\nfor k in range of 400:\n    put of [b, 7.5]\n"
-# The store inside a loop, run with EIGS_JIT_OSR_THRESHOLD=1; the store under test
-# is iteration 401.
-LOOP = ("define fill(b, xs, n) as:\n    k is 0.0\n    loop while k < n:\n        b[{index}] is xs[k]\n        k is k + 1.0\n    return 0\n"
-        "b is buf_from_list of ([5.0, 6.0])\nxs is []\nfor k in range of 400:\n    append of [xs, 7.5]\n")
-OSR = {"EIGS_JIT_OSR_THRESHOLD": "1"}
 failures = rows = 0
 
 def run(root, source, strict, jit, extra=None):
@@ -59,8 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
                   f"catch e:\n    print of [e.kind, e.message]\nprint of [b[0], b[1]]\n",
                   REFUSED + "\n[5.0, 6.0]\n", states)
             check(root, f"hot b[{index}] is {value}",
-                  HOT.format(index=index) + f"try:\n    put of [b, {value}]\n    print of \"stored\"\n"
-                  f"catch e:\n    print of [e.kind, e.message]\nprint of [b[0], b[1]]\n",
+                  hot_store(index, value),
                   REFUSED + "\n[7.5, 6.0]\n", states)
     # The message names the bad index (0.5, 1e999, 2.0) for the values 1.5 and 1e999.
     for value in ("1.5", "1e999"):
@@ -73,8 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for shown, value, states in VALUES:
         for index in INDEXES:
             check(root, f"loop b[{index}] is {value}",
-                  LOOP.format(index=index) + f"append of [xs, {value}]\ntry:\n    fill of [b, xs, 401.0]\n    print of \"stored\"\n"
-                  f"catch e:\n    print of [e.kind, e.message]\nprint of [b[0], b[1]]\n",
+                  loop_store(index, value),
                   REFUSED + "\n[7.5, 6.0]\n", states, OSR)
     for value in FINITE:
         for index in INDEXES:
