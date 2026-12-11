@@ -152,7 +152,7 @@ void jit_cache_free(EigsJitCache *jc) {
 
 void *jit_cache_alloc(EigsJitCache *jc, size_t bytes) {
     if (!jc || jc->sealed) return NULL;
-    if (jc->used + bytes > jc->capacity) return NULL;
+    if (bytes > jc->capacity - jc->used) return NULL;
     void *p = jc->base + jc->used;
     jc->used += bytes;
     return p;
@@ -577,6 +577,40 @@ void jit_thread_destroy(EigsThread *th) {
 }
 
 #if EIGS_JIT_ENABLED
+/* A failed RX transition can fall back to the interpreter if nothing callable
+ * lives here yet. Otherwise even returning to a native caller could execute
+ * the RW mapping before the VM got a chance to observe an error. */
+static int jit_reseal_cache(EigsJitCache *jc, int has_live_code) {
+    if (jit_cache_seal(jc) == 0) return 1;
+    if (has_live_code) {
+        fputs("JIT: cannot restore execute permission on live code\n", stderr);
+        abort();
+    }
+    return 0;
+}
+
+/* Finish one compiler reservation. x86-64 needs no padding between thunks.
+ * Only the tail may shrink: a later allocation must keep its original address. */
+static int jit_finish_reservation(EigsJitCache *jc, uint8_t *code,
+                                  size_t reserved, size_t written, int publish) {
+    size_t start = (size_t)(code - jc->base);
+    int is_tail = start + reserved == jc->used;
+    if (written > reserved) {
+        /* If the excess is confined to unused arena space, preserve fallback
+         * but quarantine the remainder. Outside it we cannot bound the damage. */
+        if (!is_tail || written > jc->capacity - start) {
+            fputs("JIT: emitter overran the code cache\n", stderr);
+            abort();
+        }
+        jc->used = jc->capacity;
+        jit_reseal_cache(jc, start != 0);
+        return 0;
+    }
+    int sealed = jit_reseal_cache(jc, start != 0 || !is_tail);
+    if (is_tail) jc->used = start + (publish && sealed ? written : 0);
+    return publish && sealed;
+}
+
 /* Stage 3b: layout descriptor captured once via the VM layout probe. */
 static int g_layout_inited = 0;
 static EigsJitLayout g_layout;
@@ -2729,10 +2763,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         g_jit_stop_counts[stop_op]--;
         *out_state = 3;
         *out_code = NULL;
-        jit_cache_seal(g_jit_cache);
+        jit_reseal_cache(g_jit_cache, g_jit_cache->used != 0);
         return;
     }
 
+    int publish = 0;
     uint8_t *w = code;
 
     /* R21-1: raise the bound with R2.2's clamp retirement. Infinity and
@@ -2763,19 +2798,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
     JitReservation pending_table = {.name = "pending", .capacity = JIT_PATCH_CAPACITY};
     if (prefix > 0) {
         byte_to_native = malloc((size_t)prefix * sizeof(int));
-        if (!byte_to_native) {
-            *out_state = 1; *out_code = NULL;
-            jit_cache_seal(g_jit_cache); return;
-        }
+        if (!byte_to_native) goto finish_emission;
         for (int k = 0; k < prefix; k++) byte_to_native[k] = -1;
     }
-    /* Bail-out helper for the compile path so all the seal/free dance
-     * stays in one place. */
-    #define JIT_BAIL_AND_RETURN() do { \
-        free(byte_to_native); \
-        *out_state = 1; *out_code = NULL; \
-        jit_cache_seal(g_jit_cache); return; \
-    } while (0)
 
     /* Prologue: preserve %rbx + %r12 (+ %r13/%r14 when has_bail_op),
      * point %rbx at &g_vm, cache sp.
@@ -2963,14 +2988,14 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int bail = 0;
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
             i += 3;
         } else if (op == OP_GET_NAME) {
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* Stage 5b: inline EnvIC fast path; helper only on IC miss.
              *
@@ -3031,7 +3056,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int bail = 0;
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
@@ -3189,7 +3214,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             {
                 int imm_rel = (int)(w - imm_after);
                 if (imm_rel > 127) {
-                    JIT_BAIL_AND_RETURN();
+                    goto finish_emission;
                 }
                 *imm_p = (uint8_t)imm_rel;
             }
@@ -3217,7 +3242,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int set_bail = 0;
             w = emit_conditional_decref_rsi_hook(w, &set_bail, 1);
             if (set_bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
 #ifdef EIGS_IC_HITCOUNT
             {
@@ -3252,7 +3277,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t idx = (uint16_t)(chunk->code[i + 3] |
                                       ((uint16_t)chunk->code[i + 4] << 8));
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_mov_imm32_edi(w, (uint32_t)slot);
@@ -3284,7 +3309,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t name_idx = (uint16_t)(chunk->code[i + 3] |
                                            ((uint16_t)chunk->code[i + 4] << 8));
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             const char *key = chunk->const_interns[name_idx];
             uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
@@ -3353,7 +3378,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t name_idx = (uint16_t)(chunk->code[i + 5] |
                                            ((uint16_t)chunk->code[i + 6] << 8));
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
@@ -3381,7 +3406,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
                                            ((uint16_t)chunk->code[i + 2] << 8));
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_mov_r14_rdi(w);
@@ -3407,7 +3432,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
                                            ((uint16_t)chunk->code[i + 2] << 8));
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_mov_r14_rdi(w);
@@ -3438,7 +3463,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             uint16_t name_idx = (uint16_t)(chunk->code[i + 3] |
                                            ((uint16_t)chunk->code[i + 4] << 8));
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             const char *key = chunk->const_interns[name_idx];
             uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
@@ -3577,7 +3602,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int bail = 0;
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
@@ -3590,7 +3615,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_load_stack_to_rax(w, g_layout.off_stack - 16);
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
@@ -3599,7 +3624,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_load_stack_to_rax(w, g_layout.off_stack - 16);
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
@@ -3677,14 +3702,14 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int bail = 0;
             w = emit_conditional_incref_rax(w, &bail);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* Decref old (%rsi). Note: bounds check on slot < e->count
              * is omitted — compiler-emitted bytecode never overruns.
              * with_hook: the displaced local can be any type (#728). */
             w = emit_conditional_decref_rsi_hook(w, &bail, 1);
             if (bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* .done: */
             for (int k = 0; k < done_n; k++) patch_rel32(done_p[k], w);
@@ -3713,7 +3738,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * %rsp to 16. Four bail slots: two type checks, one zero
              * check, one overflow check on the result. */
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *lp[12];
             int lp_n = 0, ab = 0;
@@ -3725,11 +3750,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
             w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* Divisor zero check. The VM compares `VAL_F64_RAW(b) != 0.0`,
              * which under IEEE-754 treats +0.0 and -0.0 as equal — so
@@ -3767,7 +3792,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_dec_ecx(w);
             w = emit_decref_binop_operands(w, g_layout.off_stack, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             {
                 uint8_t *skip;
@@ -3793,7 +3818,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * memory sits just above the new TOS, reloaded by
              * emit_decref_binop_operands. */
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *lp[12];
             int lp_n = 0, ab = 0;
@@ -3806,11 +3831,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             /* xmm0 = b, xmm1 = a (immediate or via data.num). */
             w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* xmm1 = xmm1 OP xmm0 (a OP b). divsd by-zero produces
              * ±Inf or NaN — the overflow check below catches both, so
@@ -3830,7 +3855,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             lp_n++;
             w = emit_commit_binop(w, g_layout.off_stack, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* Per-op bail trampoline: local guards land here, one
              * rel32 hop to the shared epilogue. */
@@ -3852,7 +3877,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * slot. An unordered comparison must bail with its operands
              * untouched so the interpreter decides the IEEE result. */
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *lp[10];
             int lp_n = 0, ab = 0;
@@ -3864,11 +3889,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             /* xmm0 = b, xmm1 = a (immediate or via data.num). */
             w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             /* Materialize the cmov operands (%rax=false, %rdx=true)
              * BEFORE ucomisd, so ucomisd is the only flag-affecting op
@@ -3894,7 +3919,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmovcc_rdx_rax(w, cc_byte);
             w = emit_commit_binop(w, g_layout.off_stack, &ab);
             if (ab) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             {
                 uint8_t *skip;
@@ -3914,7 +3939,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * operand that is not an exact int64 bails, and the VM
              * re-executes the op and raises `value`. */
             if (!jit_reserve(&bail_table, 6)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *p_b, *p_a;
             w = emit_load_stack_to_rax(w, g_layout.off_stack - 8);
@@ -3964,7 +3989,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * back at TOS. One bail slot (NEG: two; BNOT: three), sp
              * unchanged. */
             if (!jit_reserve(&bail_table, op == OP_BNOT ? 3 : op == OP_NEG ? 2 : 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *p_t;
             uint8_t *not_num = NULL, *not_done = NULL;
@@ -3980,7 +4005,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 {
                     int ab8 = 0;
                     patch_rel8_to(not_num, w, &ab8);
-                    if (ab8) { JIT_BAIL_AND_RETURN(); }
+                    if (ab8) { goto finish_emission; }
                 }
             }
             w = emit_immediate_num_check_rax(w, &p_t);
@@ -4010,7 +4035,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 {
                     int ab8 = 0;
                     patch_rel8_to(not_done, w, &ab8);
-                    if (ab8) { JIT_BAIL_AND_RETURN(); }
+                    if (ab8) { goto finish_emission; }
                 }
             } else { /* OP_BNOT */
                 /* (double)(~(int64_t)d): cvttsd2si, exactness check
@@ -4036,7 +4061,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * end of body emission. */
             if (!jit_reserve(&pending_table, 1) ||
                 !jit_reserve(&bail_table, op == OP_JUMP_BACK ? 2 : 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint16_t off = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
@@ -4108,7 +4133,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * op (r13d still holds the op's own bytecode offset). */
             if (!jit_reserve(&pending_table, 1) ||
                 !jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             int is_peek = (op == OP_JUMP_IF_FALSE_PEEK ||
                            op == OP_JUMP_IF_TRUE_PEEK);
@@ -4133,7 +4158,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             {
                 int ab8 = 0;
                 patch_rel8_to(jif_num, w, &ab8);
-                if (ab8) { JIT_BAIL_AND_RETURN(); }
+                if (ab8) { goto finish_emission; }
             }
             w = emit_immediate_num_check_rax(w, &p_t);
             *jit_bail_slot(&bail_table, &bail_patches) = p_t;
@@ -4143,7 +4168,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             {
                 int ab8 = 0;
                 patch_rel8_to(jif_decide, w, &ab8);
-                if (ab8) { JIT_BAIL_AND_RETURN(); }
+                if (ab8) { goto finish_emission; }
             }
 
             uint8_t *skip_patch;
@@ -4186,7 +4211,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * Same pending-patch bookkeeping as OP_JUMP_IF_FALSE. */
             if (!jit_reserve(&pending_table, 1) ||
                 !jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint16_t off = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
@@ -4238,7 +4263,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * effect. Exit at i+1, preserving its current line and live
              * frame for CHECK_ERROR instead of executing another opcode. */
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
@@ -4271,7 +4296,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * %rdi tgt Value*, %r8d index int, %rax val slot, %rsi
              * tag-check scratch then buffer base. */
             if (!jit_reserve(&bail_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *slow_p[8];
             int slow_n = 0;
@@ -4329,7 +4354,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             int ixs_bail = 0;
             w = emit_decref_value_rdi(w, &ixs_bail);
             if (ixs_bail) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint8_t *done_p;
             w = emit_jmp_rel32(w, &done_p);
@@ -4357,7 +4382,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * The helper is chosen by opcode (the compiler's classification),
              * so JIT and interpreter agree by construction. */
             if (!jit_reserve(&pending_table, 1)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint16_t off = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
@@ -4445,7 +4470,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * r13 is callee-saved in SysV, so the pre-set survives the
              * helper call. */
             if (!jit_reserve(&bail_table, 3)) {
-                JIT_BAIL_AND_RETURN();
+                goto finish_emission;
             }
             uint16_t argc = (uint16_t)(chunk->code[i + 1] |
                                        ((uint16_t)chunk->code[i + 2] << 8));
@@ -4553,7 +4578,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 /* with_hook: a popped TOS can be any type (#728). */
                 w = emit_conditional_decref_rsi_hook(w, &bail, 1);
                 if (bail) {
-                    JIT_BAIL_AND_RETURN();
+                    goto finish_emission;
                 }
             }
             i += 1;
@@ -4717,24 +4742,14 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         patch_rel32(entry.patch, target_native);
     }
 
-    /* Sanity: did we stay within the allocation? */
-    if ((size_t)(w - code) > size) {
-        /* Catastrophic — we wrote past `used`. Abandon. */
-        free(byte_to_native);
-        *out_state = 1;
-        *out_code = NULL;
-        jit_cache_seal(g_jit_cache);
-        return;
-    }
-
-    if (jit_cache_seal(g_jit_cache) != 0) {
-        free(byte_to_native);
-        *out_state = 1;
-        *out_code = NULL;
-        return;
-    }
-
+    publish = 1;
+finish_emission:
     free(byte_to_native);
+    if (!jit_finish_reservation(g_jit_cache, code, size, (size_t)(w - code), publish)) {
+        *out_state = 1;
+        *out_code = NULL;
+        return;
+    }
     *out_state = 2;
     *out_code = code;
     /* Default advance — number of bytes to advance frame->ip from its
