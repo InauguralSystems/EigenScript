@@ -885,10 +885,12 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   member's last byte. Fitting text is drawn unchanged,
   including padding of spaces, except that a trailing whitespace run
   holding anything but spaces is not drawn when it would cross the box:
-  those characters can draw ink (the bitmap font draws each of their bytes
-  as `?`). Fit measurements still count
-  leading and interior whitespace; wrapping drops spaces before each line,
-  including the first.
+  the bitmap font draws one `?` per byte of non-space whitespace. With
+  TrueType, the advance and ink depend on the font. For example, U+2028
+  and U+2029 have zero advance in DejaVu Sans. A font missing either
+  glyph draws its missing-glyph box inside the label when the run fits.
+  Fit measurements still count leading and interior whitespace. Wrapping
+  drops spaces before each line, including the first.
   Breaks fall between words, so a cut
   never shows a partial value as if it were whole; a word is cut only
   when no whole word fits beside the ellipsis, and it still ends in
@@ -2371,7 +2373,7 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `_text_fit_end(text)` | Internal: the byte offset where the trailing whitespace run that `_text_fit_width` excludes begins (the length of the text when it has none) (#1683). |
 | `_text_next_offset(text, start)` | Internal: return the byte offset just after the UTF-8 character starting at `start`. An invalid byte advances by one, and the end of the string stays at the end. |
 | `_text_last_char(text, end)` | Internal: the start offset and code point of the whole UTF-8 character that ends at byte offset `end`; `[end - 1, -1]` when those bytes are not one well-formed character (a lone or extra continuation byte, a truncated sequence, an overlong form) (#1683). |
-| `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since any member but a space can draw ink (the bitmap font draws each of its bytes as `?`); a multi-byte member is dropped whole, never cut (#1683). |
+| `_text_fit_draw(text, w, scale)` | Internal: the string to draw for text that fits `w` without its trailing whitespace: the text unchanged when it fits whole or its trailing whitespace run is spaces only (a space draws no ink, so padding is kept), else the text without that whole run, even a part inside `w`, since non-space whitespace can draw ink (one `?` per byte in the bitmap font, or a missing-glyph box in a TrueType font that lacks the glyph); a multi-byte member is dropped whole, never cut (#1683). |
 | `_text_ellipsize(text, w, scale)` | Internal: judge fit without trailing whitespace and return fitting text unchanged (including padding), else its longest measured whole-word prefix plus `...`; a word is cut only when no whole word fits beside the ellipsis, and then after whole characters: only prefixes ending on a UTF-8 character boundary are measured and kept, never one inside a multi-byte sequence; nothing is returned when the ellipsis itself does not fit (#1683). |
 | `_text_wrap(text, w, scale, max_lines)` | Internal: greedily wrap text into lines whose width without trailing whitespace fits w, breaking only at spaces; spaces before each line and at ordinary line ends are dropped; on the last allowed line, a fitting remainder keeps its padding and is ellipsized only when non-whitespace text remains; a too-wide word gets its own ellipsized line; when a line needs the ellipsis and `w` is narrower than `...`, it returns no lines, so no part of the text is drawn as the whole (#1683). |
 | `_text_glyphs(scale)` | Internal: scan the printable ASCII glyphs at a scale once per font signature (the probe string's width plus the line height) and return the signature, the widest advance `cw`, the ink `trail` and the line height `line_h`; the trail is `scale` when every glyph is `6 * scale` wide and a line `7 * scale` tall (the bitmap font, whose advance ends in a blank column), else 0 (#1714). |
