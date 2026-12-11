@@ -578,7 +578,7 @@ int jit_helper_index_get(void) {
                 slot_decref(tgt_s);
                 vm_push_slot(r);
             } else {
-                if (!_ok) rt_error_got_float(g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
+                if (!_ok) rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
                 else vm_raise_index_range(g_vm.current_line, "index",
                         eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
                 slot_decref(tgt_s);
@@ -592,7 +592,7 @@ int jit_helper_index_get(void) {
                 slot_decref(tgt_s);
                 vm_push_slot(slot_from_f64(v));
             } else {
-                if (!_ok) rt_error_got_float(g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
+                if (!_ok) rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
                 else vm_raise_index_range(g_vm.current_line, "buffer index",
                         eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
                 slot_decref(tgt_s);

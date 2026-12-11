@@ -304,18 +304,6 @@ int err_kind_from_name(const char *name, ErrKind *out) {
     return 0;
 }
 
-void rt_error_no_int_rep(int line, const char *who, double value) {
-    char text[32];
-    eigs_num_text(text, sizeof text, value);
-    rt_error(EK_VALUE, line, "'%s': number %s has no integer representation", who, text);
-}
-
-void rt_error_got_float(int line, const char *expected, double value) {
-    char text[32];
-    eigs_num_text(text, sizeof text, value);
-    rt_error(EK_VALUE, line, "%s, got %s", expected, text);
-}
-
 void rt_error(ErrKind kind, int line, const char *fmt, ...) {
     char tmp[3900];
     va_list args;

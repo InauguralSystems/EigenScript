@@ -1527,7 +1527,7 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error_got_float(g_vm.current_line, "index must be an integer", eigs_float_payload(idx, "index"));
+            rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             result = list_get_owned(target, i);
         } else {
@@ -1541,7 +1541,7 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
     } else if (target->type == VAL_STR && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error_got_float(g_vm.current_line, "index must be an integer", eigs_float_payload(idx, "index"));
+            rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, (int)val_str_len(target))) {
             char buf[2] = { target->data.str[i], 0 };
             result = make_str_len(buf, 1);
@@ -1552,7 +1552,7 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i))
-            rt_error_got_float(g_vm.current_line, "index must be an integer", eigs_float_payload(idx, "index"));
+            rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", eigs_float_payload(idx, "index"));
         else if (vm_index_resolve(&i, target->data.buffer.count))
             result = make_float(buffer_read_f64(target, i));
         else
@@ -3252,7 +3252,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     slot_decref(tgt_s);
                     vm_push_slot(r);
                 } else {
-                    if (!_ok) rt_error_got_float(current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error_got_float(EK_VALUE, current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
                     else vm_raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
                                            "list length", target->data.list.count);
                     slot_decref(tgt_s);
@@ -3266,7 +3266,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     slot_decref(tgt_s);
                     vm_push_slot(slot_from_f64(v));
                 } else {
-                    if (!_ok) rt_error_got_float(current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
+                    if (!_ok) rt_error_got_float(EK_VALUE, current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
                     else vm_raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
                                            "length", target->data.buffer.count);
                     slot_decref(tgt_s);
@@ -4109,7 +4109,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             double line_d = VAL_F64_RAW(line_v);
             int64_t line_i;
             if (!num_to_i64_exact(line_d, &line_i)) {
-                rt_error_got_float(current_line, "'at' line must be a whole number", line_d);
+                rt_error_got_float(EK_VALUE, current_line, "'at' line must be a whole number", line_d);
                 val_decref(line_v);
                 vm_push(make_null());
                 DISPATCH();
@@ -4161,7 +4161,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * an infinity or a value outside int64 is undefined. */
         int64_t ord_x = 0;
         if (!ord_is_int && !num_to_i64_exact(ord_d, &ord_x)) {
-            rt_error_got_float(current_line, "'when' ordinal must be a whole number", ord_d);
+            rt_error_got_float(EK_VALUE, current_line, "'when' ordinal must be a whole number", ord_d);
             vm_push(make_null());
             DISPATCH();
         }
@@ -4296,7 +4296,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             do {                                                              \
                 if (slot_is_f64(slot)) {                                      \
                     if (!vm_index_is_int(SLOT_F64_RAW(slot), &(outvar))) {                \
-                        rt_error_got_float(g_vm.current_line,                      \
+                        rt_error_got_float(EK_VALUE, g_vm.current_line,                      \
                             "slice bound must be an integer", SLOT_F64_RAW(slot));\
                         bound_err = 1;                                        \
                     }                                                         \
@@ -4313,7 +4313,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                         }                                                    \
                     } else if (bv->type == VAL_FLOAT) {                         \
                         if (!vm_index_is_int(VAL_F64_RAW(bv), &(outvar))) {      \
-                            rt_error_got_float(g_vm.current_line,                  \
+                            rt_error_got_float(EK_VALUE, g_vm.current_line,                  \
                                 "slice bound must be an integer",     \
                                 VAL_F64_RAW(bv));                                \
                             bound_err = 1;                                    \
@@ -4645,7 +4645,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             key_i = key_n.value.i64;
         } else if (!num_to_i64_exact(key_n.value.f64, &key_i)) {
             slot_decref(arg_s); slot_decref(table_s);
-            rt_error_got_float(current_line, "dispatch key must be an integer", key_n.value.f64);
+            rt_error_got_float(EK_VALUE, current_line, "dispatch key must be an integer", key_n.value.f64);
             vm_push_slot(slot_null());
             DISPATCH();
         }

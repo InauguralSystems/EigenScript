@@ -2349,7 +2349,7 @@ const char* eigs_predicate_name(unsigned kind);
 void rt_error(ErrKind kind, int line, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
 void rt_error_no_int_rep(int line, const char *who, double value);
-void rt_error_got_float(int line, const char *expected, double value);
+void rt_error_got_float(ErrKind kind, int line, const char *expected, double value);
 /* File provenance is retained by the executing chunk, including closures. */
 const char *eigs_current_file_dir(void);
 /* Reading a file and resolving a module request are declared in fsutil.h

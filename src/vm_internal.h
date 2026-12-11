@@ -629,7 +629,7 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
                 double index = SLOT_F64_RAW(idx_s);
                 int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
                 if (!vm_index_is_int(index, &i)) {
-                    rt_error_got_float(line, "index must be an integer", index);
+                    rt_error_got_float(EK_VALUE, line, "index must be an integer", index);
                 } else if (!vm_index_resolve(&i, count)) {
                     vm_raise_index_range(line, buffer ? "buffer index" : "index",
                                       eigs_slot_number(idx_s, __func__),
@@ -661,7 +661,7 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
     if (target->type == VAL_LIST && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error_got_float(line, "index must be an integer", eigs_float_payload(idx, "index"));
+            rt_error_got_float(EK_VALUE, line, "index must be an integer", eigs_float_payload(idx, "index"));
         } else if (vm_index_resolve(&i, target->data.list.count)) {
             val_incref(val);
             list_set_slot_owned(target, i, slot_from_heap(val));
@@ -672,7 +672,7 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
-            rt_error_got_float(line, "index must be an integer", eigs_float_payload(idx, "index"));
+            rt_error_got_float(EK_VALUE, line, "index must be an integer", eigs_float_payload(idx, "index"));
         } else if (!vm_index_resolve(&i, target->data.buffer.count)) {
             vm_raise_index_range(line, "buffer index", eigs_number_arg(idx, __func__),
                               "length", target->data.buffer.count);

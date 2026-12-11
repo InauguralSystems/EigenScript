@@ -590,3 +590,17 @@ double eigs_float_payload(const Value *v, const char *who) {
     if (n.is_int) return (double)n.value.i64;
     return isnan(n.value.f64) ? fabs(n.value.f64) : n.value.f64;
 }
+
+/* Share the number writer on error without inlining diagnostic construction
+ * into the VM or the integer argument reader. */
+void rt_error_no_int_rep(int line, const char *who, double value) {
+    char text[32];
+    eigs_num_text(text, sizeof text, value);
+    rt_error(EK_VALUE, line, "'%s': number %s has no integer representation", who, text);
+}
+
+void rt_error_got_float(ErrKind kind, int line, const char *expected, double value) {
+    char text[32];
+    eigs_num_text(text, sizeof text, value);
+    rt_error(kind, line, "%s, got %s", expected, text);
+}
