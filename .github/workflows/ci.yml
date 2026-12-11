@@ -483,15 +483,21 @@ jobs:
       # Exercise the outage in #2717 on every run, including the merge queue.
       - name: Block the Debian package mirror for the image job
         run: |
-          printf '%s\n' '127.0.0.2 deb.debian.org' '::1 deb.debian.org' | sudo tee -a /etc/hosts
-          for scheme in http https; do
-            status=0
-            curl --noproxy '*' --silent --show-error --output /dev/null --connect-timeout 5 \
-              "$scheme://deb.debian.org/debian/" || status=$?
-            if [ "$status" -ne 7 ]; then
-              echo "::error::expected a refused connection to $scheme://deb.debian.org, got curl exit $status"
-              exit 1
-            fi
+          # Loopback can have a listener on the runner. Block only the two
+          # documentation addresses assigned to the mirror (#2876).
+          sudo ip -4 route add unreachable 192.0.2.1/32
+          sudo ip -6 route add unreachable 2001:db8::1/128
+          printf '%s\n' '192.0.2.1 deb.debian.org' '2001:db8::1 deb.debian.org' | sudo tee -a /etc/hosts
+          for family in 4 6; do
+            for scheme in http https; do
+              status=0
+              curl "-$family" --noproxy '*' --silent --show-error --output /dev/null --connect-timeout 5 \
+                "$scheme://deb.debian.org/debian/" || status=$?
+              if [ "$status" -ne 7 ]; then
+                echo "::error::expected $scheme://deb.debian.org to be unreachable over IPv$family, got curl exit $status"
+                exit 1
+              fi
+            done
           done
           echo 'Debian mirror blocked for HTTP and HTTPS. Pulling the committed image requires no package installation.'
 

@@ -319,8 +319,9 @@ consumers start. The check verifies the source hashes in
 `tools/dev_image_inputs.json` for the devcontainer tree (excluding the pin)
 and both installer scripts copied by the Dockerfile.
 
-The queue image job maps `deb.debian.org` to loopback and checks that HTTP
-and HTTPS connections fail before it pulls the image from GHCR. Its log
+The queue image job maps `deb.debian.org` to dedicated IPv4 and IPv6 addresses,
+installs unreachable routes for both, and checks that HTTP and HTTPS connections
+fail before it pulls the image from GHCR. Its log
 records the blocked mirror, the digest used and the package comparison. The
 job requires registry access and does no package installation.
 

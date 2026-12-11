@@ -451,7 +451,7 @@ def image_step_key(st):
 image_steps = [
     "2058acc667a058c9",  # checkout
     "ac5134fbeb36ba91",  # resolve the committed image, on forks too
-    "9836c37184c18599",  # deny the Debian mirror on the queue
+    "c39b93780909a0d5",  # deny the Debian mirror on the queue
     PULL_PIN,
     "dad6e134a9197a0b",  # compare the installed packages offline
     "c08ac5c4ebe75ff4",  # record the queue digest
