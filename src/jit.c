@@ -13,14 +13,8 @@
 #include <unistd.h>
 
 #if defined(__APPLE__)
-/* macOS 11+ requires JIT memory to be created with MAP_JIT and toggled
- * between writable/executable via pthread_jit_write_protect_np —
- * plain mprotect(PROT_READ|PROT_EXEC) on a region that was previously
- * writable in the same mapping is rejected under hardened runtime
- * (SIGSEGV on first thunk entry on macos-15-intel, latent before the
- * 0.14.0 release run that first exercised that runner). On Intel Mac
- * pthread_jit_write_protect_np is a no-op, but MAP_JIT is still
- * required for the mapping to be exec-eligible. */
+/* Darwin uses MAP_JIT mappings. Sealing and unsealing switch the
+ * thread's JIT write protection with pthread_jit_write_protect_np. */
 #include <pthread.h>
 #endif
 
@@ -705,14 +699,9 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * Subsequent OP_POP cannot use the immediate peephole. */
         } else if (op == OP_SET_NAME || op == OP_SET_NAME_LOCAL ||
                    op == OP_SET_FN_NAME_LOCAL) {
-            /* Stage 4x: 3-byte ops [op][name_idx:16]. Helpers run the
-             * interpreter case verbatim (trace hook, EnvIC, resolve/
-             * create). Stack untouched — the value stays on TOS — and
-             * no error paths. Same chunk-pointer guards as GET_NAME;
-             * has_bail_op so %r14=chunk is loaded in the prologue.
-             * last_imm defaults to 0 after these, which is correct:
-             * a preceding OBSERVE_ASSIGN may have promoted the TOS to
-             * a tracked pointer. */
+            /* The name stores need the frame cache and a chunk pointer
+             * for their helper paths. Validate the name index as for
+             * GET_NAME. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             uint16_t sidx = (uint16_t)(chunk->code[i + 1] |
                                        ((uint16_t)chunk->code[i + 2] << 8));
@@ -944,12 +933,9 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             *has_bail_op = 1;
             *extra_size += 5;
         } else if (op == OP_CALL) {
-            /* Stage 4r: 3-byte op [op][argc:16]. Helper handles the
-             * VAL_BUILTIN case inline; for VAL_FN / VAL_CLOSURE / non-
-             * callable, the helper returns 1 without touching the stack
-             * and the emitter bails via the standard pre-set %r13d =
-             * op_start pattern so the interpreter re-executes the call.
-             * has_bail_op=1 because we need the bail-back-to-CALL path. */
+            /* CALL carries a 16-bit argc. A completed helper call continues
+             * here. A refused call resumes at CALL, and a deep bailout
+             * resumes in the frame left current by jit_helper_call. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
@@ -994,20 +980,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * Neither path bails, so no has_bail_op tax. */
             i += 1; ops++; non_line_ops++;
         } else if (op == OP_OBSERVE_ASSIGN) {
-            /* Stage 4o: 3-byte op [op][name_idx:16]. Helper needs
-             * chunk->const_interns (const_hashes may be NULL — helper
-             * fills lazily). Forces has_bail_op=1 so %r14=chunk is set
-             * in the prologue, same as OP_GET_NAME. The helper may
-             * mutate stack[sp-1] (immediate-num → tracked ptr), so any
-             * subsequent OP_POP cannot use the immediate peephole. */
-            /* #211/#231: OSR-compiled observed-assign loops used to leak one
-             * Value per taken-branch iteration. #211 root-caused it to the
-             * OSR thunk and fixed it conservatively by bailing here when
-             * entry_offset > 0 (forfeiting JIT acceleration for the canonical
-             * `loop while improving: x is refine(x)` shape). #231 found the
-             * real cause — the OP_POP last_imm peephole was unsound at a
-             * forward-jump merge (see the emit loop) — and fixed it there, so
-             * this bail is removed and observed-assign loops OSR-compile again. */
+            /* The named form is a pre-SET marker. Check its operand
+             * even though the emitter generates no instructions for it. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
                                            ((uint16_t)chunk->code[i + 2] << 8));
@@ -1017,10 +991,7 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
         } else if (op == OP_OBSERVE_ASSIGN_LOCAL) {
-            /* Stage 4o: 3-byte op [op][slot:16]. Helper reads prior
-             * value directly from frame->fn_env->values[slot] — no
-             * chunk pointer needed, so no has_bail_op tax. */
-            /* #211/#231: OSR bail removed — see OP_OBSERVE_ASSIGN above. */
+            /* The local helper samples TOS for the specified slot. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;
         } else if (op == OP_REPORT_SLOT) {
@@ -2206,7 +2177,7 @@ static uint8_t *emit_mov_rax_rdx8_to_rax(uint8_t *w) {
 static uint8_t *emit_cmp_rsi_rax(uint8_t *w) {
     *w++ = 0x48; *w++ = 0x39; *w++ = 0xF0; return w;
 }
-/* cmpl $imm32, disp32(%rax)  (10 bytes) — Value type/refcount/obs_age. */
+/* cmpl $imm32, disp32(%rax)  (10 bytes). */
 static uint8_t *emit_cmpl_imm32_disp32_rax(uint8_t *w, int32_t disp,
                                            uint32_t imm) {
     *w++ = 0x81; *w++ = 0xB8;
@@ -2752,9 +2723,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
      *                       Resolved after the body to point either into
      *                       compiled code or to the common epilogue.
      *
-     * One entry per intra-prefix jump op. 256 is sufficient: each jump
-     * is at least 3 bytecode bytes, so a 256-op prefix caps out before
-     * we run out of slots. */
+     * Before emitting an op, reserve the slots it can need. If either
+     * patch table lacks room, abandon compilation (#2546). */
     /* Allocated `prefix` long (absolute indexing). For OSR the
      * [0, entry_offset) entries are never written or read but the
      * over-allocation is small (a few hundred bytes typical). */
@@ -2802,13 +2772,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         w = emit_push_r14(w);
     }
     if (needs_frame_cache) {
-        /* Stage 5b: %r15 = &g_vm.frames[frame_count-1], live for the
-         * whole thunk (frame identity is stable: no supported op pushes
-         * a frame — jit_helper_call's builtin path restores frame_count
-         * before returning, and RETURN terminates the scan). Pushed
-         * TWICE so the saved-register area stays a multiple of 16 and
-         * the body keeps the %rsp ≡ 8 (mod 16) invariant that every
-         * `push %rcx` call-alignment site depends on. */
+        /* %r15 caches the caller frame. A compiled callee can push a frame,
+         * but the caller thunk continues only after the caller is current
+         * again. A deep bailout exits directly to the epilogue, as does
+         * RETURN. Push twice to preserve the alignment for helper calls. */
         w = emit_push_r15(w);
         w = emit_push_r15(w);
     }
@@ -2820,7 +2787,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
      * %fs:tpoff read yields); on Linux/ELF the inline read is cheapest. */
 #if defined(__APPLE__)
     /* push %rcx aligns %rsp to ≡ 0 (mod 16) for the CALL — %rcx isn't
-     * loaded with its sp-cache value until line 2261, so its prior
+     * loaded with its sp-cache value until after this call, so its prior
      * contents are throwaway. */
     w = emit_push_rcx(w);
     w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_jit_load_eigs_current);
@@ -2862,11 +2829,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
 
     /* Body: inline native code per opcode. */
     int i = entry_offset;
-    /* Emit-time mirror of the scanner's last_push_immediate tracker.
-     * Required for OP_POP, which has two emission paths:
-     *   - imm=1: `dec %ecx` peephole (slot_decref of immediate is no-op)
-     *   - imm=0: load+dec+conditional_decref_rsi
-     * Must transition the same way the scanner does — see jit_supported_prefix. */
+    /* OP_POP can skip the decref when the emitter knows the top slot
+     * holds an immediate. Forward jumps can invalidate this fact (#231). */
     int last_imm = 0;
     while (i < prefix) {
         uint8_t op = chunk->code[i];
@@ -2877,23 +2841,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
          * the start of the body (after env-cache setup), not at the
          * thunk prologue — re-running the prologue would clobber %rcx. */
         if (byte_to_native) byte_to_native[i] = (int)(w - code);
-        /* #231: the OP_POP `last_imm` peephole (`dec %ecx`, skipping the
-         * slot_decref) is only valid for straight-line code, where the
-         * textually-preceding op is the unique dynamic predecessor. At a
-         * forward-jump target that invariant breaks: a different control-
-         * flow edge can deliver a heap pointer to the merged slot even
-         * though the byte just before pushed an immediate. The canonical
-         * shape is an if-expression whose false arm pushes NULL and whose
-         * true arm leaves a heap value (`if c: x is heap_val`), both
-         * merging at a shared POP — the NULL sets last_imm=1, so the POP
-         * `dec %ecx`'s away the true arm's pointer ref without decref'ing
-         * (one leak per taken iteration; #211 saw this in OSR'd
-         * genetic_optimize). Reset last_imm at every forward-jump target
-         * so the merged POP uses the load+conditional_decref path. All
-         * forward jumps that target this offset were emitted earlier and
-         * are still resolvable in `pending` (resolved only after the loop),
-         * so a scan here sees them. Over-resetting is always safe:
-         * conditional_decref of an immediate slot is a no-op. */
+        /* At a forward-jump target a different predecessor can leave a
+         * heap reference. Clear the fall-through ownership information
+         * so a merged POP releases that reference (#231). */
         for (int pj = 0; pj < pending_table.count; pj++) {
             if (jit_pending_at(&pending, pj).target == i) { last_imm = 0; break; }
         }
@@ -3605,23 +3555,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_inc_ecx(w);
             i += 1;
         } else if (op == OP_SET_LOCAL) {
-            /* Stage 5e: mirror CASE(SET_LOCAL) exactly, including its
-             * in-place branch — writing an immediate into a slot whose
-             * existing Value is an exclusive non-observed VAL_FLOAT
-             * rewrites data.num instead of swapping pointers. This is
-             * load-bearing beyond speed: the observer's g_last_observer
-             * can point at that Value, and the swap path would free it
-             * (the interpreter never does in this situation, because
-             * its in-place branch keeps it alive). Layout:
-             *   tos imm?         no  → .swap
-             *   old slot ptr?    no  → .plain   (imm/sentinel old:
-             *                                    incref+decref both no-op)
-             *   old is VAL_FLOAT && rc==1 && obs_age==0?
-             *                    no  → .swap
-             *   in-place: VAL_F64_RAW(old) = tos bits; → .done
-             *   .plain: values[slot] = tos; → .done
-             *   .swap:  values[slot] = tos; incref tos; decref old
-             *   .done:                                            */
+            /* An immediate double overwrites a uniquely owned boxed float
+             * in place, as in vm_store_local_slot. If the old slot also
+             * holds an immediate, simply store. Other replacements take
+             * the full incref/decref path. */
             uint16_t slot = (uint16_t)(chunk->code[i + 1] |
                                        ((uint16_t)chunk->code[i + 2] << 8));
             int32_t off = (int32_t)slot * 8;
@@ -3663,7 +3600,6 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_jne_rel32(w, &swap_p[swap_n]); swap_n++;
             w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, refcount), 1);
             w = emit_jne_rel32(w, &swap_p[swap_n]); swap_n++;
-            /* #262 Step E: obs_age guard removed — nums are never tracked. */
             /* in-place: VAL_F64_RAW(existing) = tos bits. */
             w = emit_mov_rax_to_disp32_rdi(w, (int32_t)VAL_F64_OFFSET);
             w = emit_jmp_rel32(w, &done_p[done_n]); done_n++;
@@ -4628,10 +4564,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             patch_rel32(no_tape, w);
             i += 1 + opcode_operand_bytes(op);
         }
-        /* Update last_imm in lockstep with the scanner's last_push_immediate.
-         * Consumed by OP_POP to decide between the `dec %ecx` peephole and
-         * the load+conditional_decref path. Any new op added to the scanner
-         * must also be handled here. */
+        /* Track the stack top for the next POP. Unclassified ops clear
+         * the fact so POP takes the conditional decref path. */
         switch (op) {
         case OP_NULL: case OP_NUM_ZERO: case OP_NUM_ONE:
         case OP_TRUE: case OP_FALSE:
@@ -4768,26 +4702,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
 void jit_try_compile_chunk(struct EigsChunk *chunk) {
     if (!chunk) return;
     if (chunk->jit_state != 0) return;
-    /* #296: never JIT-compile while multithreaded. The native code is emitted
-     * into the COMPILING thread's per-thread JIT arena (freed by
-     * jit_thread_destroy at detach), but chunk->jit_code is a single pointer on
-     * the SHARED chunk. A worker that compiles a hot shared chunk and then exits
-     * leaves chunk->jit_code dangling into munmap'd memory; the next caller
-     * jumps into it → SEGV. Leave jit_state at 0 so compilation resumes once the
-     * program is single-threaded again. (Code main compiled before/after the MT
-     * window lives in main's arena, alive until exit, and is MEMORY-safe to run
-     * from a worker — but running it is gated off too, see #728: every thunk
-     * epilogue writes the shared chunk->jit_advance, and the in-thunk name
-     * helpers fill the shared env_ic/const_hashes caches ungated. vm_run's
-     * invocation sites and jit_helper_call check g_vm_multithreaded, matching
-     * the OSR gate.) */
+    /* #296: a shared chunk would outlive code in a detached worker's
+     * JIT arena. Leave it eligible for compilation after the MT window.
+     * Thunk entry is also gated (#728): bail-capable thunks write their
+     * progress into the shared chunk or its OSR slot. */
     if (g_vm_multithreaded) return;
 #if defined(EIGENSCRIPT_JIT_FORCE_OFF) && EIGENSCRIPT_JIT_FORCE_OFF
-    /* Build-time JIT disable. macos-x86_64 binaries ship with this set
-     * — JIT thunks SIGSEGV on first entry under macOS 15's hardened
-     * runtime even with MAP_JIT (see CHANGELOG [0.14.2]). Interpreter
-     * fallback is correct and ~3-5× slower; revisit when the runtime
-     * issue is diagnosed. */
     chunk->jit_state = 1;
     chunk->jit_code = NULL;
     return;

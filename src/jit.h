@@ -218,12 +218,8 @@ void jit_helper_dot_set(struct EigsChunk *chunk, int name_idx);
  * unchanged on return so no reload is required. */
 void jit_helper_local_dot_set(struct EigsChunk *chunk, int slot, int name_idx);
 
-/* Stage 4o: out-of-line helpers for OP_OBSERVE_ASSIGN /
- * OP_OBSERVE_ASSIGN_LOCAL. Both update observer history on the value
- * at g_vm.stack[sp-1] (possibly promoting an immediate-num). They do
- * not change sp. The OBSERVE_ASSIGN variant needs chunk for const_interns
- * / const_hashes; OBSERVE_ASSIGN_LOCAL reads the prior value from
- * frame->fn_env->values[slot] directly. */
+/* The pre-SET name hook is a no-op. The local hook samples the top
+ * stack value for the binding identified by its frame-local slot. */
 void jit_helper_observe_assign(struct EigsChunk *chunk, int name_idx);
 void jit_helper_observe_assign_local(int slot);
 /* #262 Phase-3 C.2: slot-keyed observer ops. report_slot pushes a result;
@@ -256,16 +252,14 @@ void jit_helper_set_name_local(struct EigsChunk *chunk, int idx);
 void jit_helper_set_fn_name_local(struct EigsChunk *chunk, int idx);
 void jit_helper_set_local(struct EigsChunk *chunk, int slot);
 
-/* Stage 4r/5f: out-of-line helper for OP_CALL. Returns:
- *   0 — call completed (builtin ran, or a compiled VAL_FN callee ran
- *       natively to its RETURN); caller thunk continues.
- *   1 — not eligible; stack untouched; caller thunk bails with %r13d
- *       at the CALL's offset so the interpreter re-executes it.
- *   2 — deep bail: callee frame(s) live with consistent ips, caller
- *       frame's ip set to resume_off. Caller thunk must exit with the
- *       -2 advance sentinel so vm_run resyncs to the current frame.
- * `chunk` is the CALLER's chunk (for the resume_off → ip fixup);
- * resume_off is the absolute bytecode offset of the op after the CALL. */
+/* OP_CALL helper. resume_off is the bytecode offset after CALL in chunk.
+ *   0: The builtin, leaf accessor, or compiled function produced its
+ *      result. The caller frame is current.
+ *   1: The helper declined the call. The interpreter retries CALL with
+ *      the original operands.
+ *   2: Resume in the VM at the current frame. The caller ip is set to
+ *      resume_off. A callee that bailed can still be live. The emitter
+ *      propagates this exit with the -2 advance sentinel. */
 int jit_helper_call(struct EigsChunk *chunk, int argc, int resume_off);
 
 /* Stage 4s: out-of-line helper for OP_RETURN. Mirrors the non-top-level
