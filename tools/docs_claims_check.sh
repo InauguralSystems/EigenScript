@@ -18,6 +18,7 @@ import tempfile
 
 DOCS = ('README.md docs/llms.txt CLAUDE.md docs/ARCHITECTURE.md '
         'docs/BUILTINS.md docs/CONCURRENCY.md ROADMAP.md docs/CI.md docs/INSTRUMENTS.md').split()
+EXTRA_PATH_DOCS = ['docs/SPEC.md', 'docs/COMPARISON.md']
 POP = Path('tools/docs_claims_populations.txt')
 EXEMPT_FLAGS = {'docs/CI.md', 'docs/INSTRUMENTS.md'}  # This page documents other command-line tools.
 SEGMENTS = ('src lib tests tools docs examples editors bench fuzz web reports changes spec '
@@ -351,6 +352,10 @@ def source_and_products():
     return tracked, products
 
 
+def link_target(file, path):
+    return os.path.normpath(Path(file).parent / path)
+
+
 def paths(docs, tracked, products):
     pat = r'`(?:' + '|'.join(map(re.escape, SEGMENTS)) + r')/[A-Za-z0-9_.*/-]*`'
     inline = r'\]\([A-Za-z0-9_./#-]+\)'
@@ -368,13 +373,13 @@ def paths(docs, tracked, products):
                 if not path or path.startswith(('http://', 'https://', 'mailto:')):
                     continue
                 n += 1
-                resolved = str(Path(file).parent / path) if link else path
-                resolved = resolved.removeprefix('./')
+                resolved = link_target(file, path) if link else path
                 if '*' in resolved:
                     glob = re.compile('^' + re.escape(resolved).replace(r'\*', '[^/]*') + '$')
                     ok = any(glob.match(p) for p in tracked)
                 else:
-                    ok = ((resolved in tracked and Path(resolved).exists()) or
+                    ok = (resolved == '.' or
+                          (resolved in tracked and Path(resolved).exists()) or
                           resolved in products or
                           any(p.startswith(resolved.rstrip('/') + '/') for p in tracked))
                 if not ok:
@@ -594,11 +599,58 @@ def changelog_version():
     print('  VERSION → CHANGELOG: examined 1')
 
 
+def pages_sources():
+    # GitHub Pages renders Markdown even without front matter. Other source
+    # files (including HTML) opt in with a YAML front matter delimiter.
+    for page in sorted(Path('docs').rglob('*')):
+        # Jekyll reads _posts, including posts in a category subdirectory.
+        if any(part.startswith(('.', '_')) and part != '_posts'
+               for part in page.relative_to('docs').parts):
+            continue
+        if page.is_file():
+            if page.suffix.lower() in ('.md', '.markdown', '.mkdown', '.mkdn', '.mkd'):
+                yield page
+            else:
+                with page.open('rb') as src:
+                    if src.readline(256).rstrip() == b'---':
+                        yield page
+
+
+def pages_liquid():
+    # #2782: Jekyll runs Liquid even inside code spans and fences. For literal
+    # markup, put the raw tags inside HTML comments mid-line so GitHub hides
+    # them too: render a <!-- {% raw %} -->`{{template}}`<!-- {% endraw %} --> string.
+    include = '{% include_relative README.md %}'
+    token = re.compile(r'{%-?\s*(raw|endraw)\s*-?%}|' + re.escape(include) + r'|{{|{%')
+    pages = 0
+    for page in pages_sources():
+        pages += 1
+        source = page.read_text(encoding='utf-8')
+        header = re.match(r'\A---[^\S\n]*\n.*?^(?:---|\.\.\.)[^\S\n]*$', source, re.M | re.S)
+        raw_start = None
+        for match in token.finditer(source, header.end() if header else 0):
+            if raw_start is not None:
+                if match[1] == 'endraw':
+                    raw_start = None
+            elif match[1] == 'raw':
+                raw_start = match.start()
+            elif page != Path('docs/index.md') or match[0] != include:
+                line = source.count('\n', 0, match.start()) + 1
+                red(f'{page}:{line}: unprotected Liquid {match[0]!r} (#2782)')
+        if raw_start is not None:
+            line = source.count('\n', 0, raw_start) + 1
+            red(f'{page}:{line}: unclosed Liquid raw block (#2782)')
+    print(f'  LIQUID: examined {pages} page(s)')
+    if not pages:
+        red('LIQUID examined 0 pages')
+
+
 def selftest():
     root = Path.cwd()
     index = run('git', '-c', 'safe.directory=*', 'ls-files', '--stage')
     tracked = {row.split('\t', 1)[1] for row in index.splitlines()}
     content = set(DOCS) | {str(p) for p in Path('docs').glob('*.md')}
+    content.update(str(page) for page in pages_sources())
     content |= {str(p) for p in Path('lib').glob('*.eigs')}
     content |= {'Makefile', 'VERSION', 'CHANGELOG.md',
                 'tools/docs_claims_check.sh', 'tools/docs_claims_populations.txt',
@@ -614,13 +666,13 @@ def selftest():
     # PATHS reads existence, not contents, of referenced tracked paths.
     refs = set()
     pat = r'`(?:' + '|'.join(map(re.escape, SEGMENTS)) + r')/[A-Za-z0-9_.*/-]*`'
-    for file in DOCS:
+    for file in DOCS + EXTRA_PATH_DOCS:
         for line in Path(file).read_text().splitlines():
             refs.update(x[1:-1] for x in matches(pat, line))
             links = [x[2:-1] for x in matches(r'\]\([A-Za-z0-9_./#-]+\)', line)]
             links += [x.split(':', 1)[1].strip() for x in
                       matches(r'^\[[A-Za-z0-9_.-]+\]: +[A-Za-z0-9_./#-]+', line)]
-            refs.update(str(Path(file).parent / x.split('#', 1)[0]) for x in links if x)
+            refs.update(link_target(file, x.split('#', 1)[0]) for x in links if x)
     refs = {x.removeprefix('./') for x in refs} & tracked
     files = content | refs
     previous = signal.getsignal(signal.SIGTERM)
@@ -645,12 +697,29 @@ def selftest():
                                       text=True, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, timeout=90)
             passed = 0
+            with (tree / 'docs/SPEC.md').open('a') as spec:
+                spec.write('\n[Project README](../README.md) in the [repository root](../).\n')
             result = gate()
             ok = result.returncode == 0
             passed += ok
             print(f'SELFTEST: control: {"PASS" if ok else "FAIL"}')
             if not ok:
                 print('\n'.join(x for x in result.stdout.splitlines() if x.startswith(('RED:', 'docs-claims:'))))
+            page = tree / 'docs/design/_posts/2026-12-11-liquid-2782.md'
+            page.parent.mkdir(parents=True, exist_ok=True)
+            page.write_text('Example <!-- {% raw %} -->`{{x}}`<!-- {% endraw %} -->.\n'
+                            '`{{x}}`\n{% include_relative README.md %}\n')
+            result = gate()
+            seen = [line for line in result.stdout.splitlines() if line.startswith('RED:')]
+            ok = result.returncode == 1 and seen == [
+                "RED: docs/design/_posts/2026-12-11-liquid-2782.md:2: unprotected Liquid '{{' (#2782)",
+                "RED: docs/design/_posts/2026-12-11-liquid-2782.md:3: unprotected Liquid '{% include_relative README.md %}' (#2782)",
+            ]
+            passed += ok
+            print(f'SELFTEST: pages-liquid: {"PASS" if ok else "FAIL"}')
+            if not ok:
+                print('\n'.join(seen))
+            page.unlink()
             def removed_case(name, file, plant, should_red):
                 nonlocal passed
                 p = tree / file
@@ -701,6 +770,10 @@ def selftest():
             removed_case('scope-unread-changelog', 'CHANGELOG.md', short, False)
             for label, file, plant, witness in [
                 ('path', 'README.md', '\n`docs/NO_SUCH_1275.md`\n', 'references'),
+                ('spec-link', 'docs/SPEC.md', '\n[Outside the repo](../../README.md)\n',
+                 'references ../README.md, absent from git and make'),
+                ('comparison-link', 'docs/COMPARISON.md', '\n[Missing](NO_SUCH_2701.md)\n',
+                 'references docs/NO_SUCH_2701.md, absent from git and make'),
                 ('flag', 'docs/llms.txt', '\n`eigenscript --no-such-1275`\n', '--no-such-1275'),
                 ('target', 'CLAUDE.md', '\n`make no-such-1275`\n', 'make no-such-1275'),
                 ('name', 'README.md', '\n`no_such_1275 of null`\n', 'no_such_1275'),
@@ -839,8 +912,8 @@ def selftest():
             print(f'SELFTEST: declared-set: {"PASS" if ok else "FAIL"}')
             print('\n'.join(x for x in result.stdout.splitlines()
                             if x.startswith('RED: docs/PREDICATES.md')))
-            print(f'SELFTEST: 40 case(s) run, {passed} passed, {40-passed} failed')
-            return 0 if passed == 40 else 1
+            print(f'SELFTEST: 43 case(s) run, {passed} passed, {43-passed} failed')
+            return 0 if passed == 43 else 1
     finally:
         signal.signal(signal.SIGTERM, previous)
 
@@ -858,7 +931,7 @@ def main():
         red('no eigenscript binary; build with make')
         return 1
     tracked, products = source_and_products()
-    paths(docs, tracked, products)
+    paths(dict.fromkeys(docs + EXTRA_PATH_DOCS), tracked, products)
     flags(docs, run(binary, '--help'))
     targets(docs)
     api = run(binary, '--api')
@@ -872,6 +945,7 @@ def main():
     enrolment()
     stdlib_headings()
     changelog_version()
+    pages_liquid()
     derived_counts()
     strict_opt_in_wording()
     stale_guard_state_wording()

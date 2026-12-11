@@ -48,7 +48,7 @@ mode is re-inventing what already ships (see "Before you hand-roll" below).
 | parse CLI args / flags / options | `args.parse_args`, `get_flag`, `get_opt` | `lib/args.eigs` |
 | structured logging with levels | `log.log_info`, `log_warn`, `log_level` | `lib/log.eigs` |
 | validate input (email, number, range) | `validate.is_email`, `is_number`, `in_range` | `lib/validate.eigs` |
-| render a `{{template}}` string | `template.render`, `render_file`, `template_fill` | `lib/template.eigs` |
+| render a <!-- {% raw %} -->`{{template}}`<!-- {% endraw %} --> string | `template.render`, `render_file`, `template_fill` | `lib/template.eigs` |
 | manipulate JSON (get path, merge, pretty) | `json.json_get_path`, `json_merge`, `json_pretty` | `lib/json.eigs` |
 | an embedded document store / DB | `store.open`, `put`, `find`, `upsert` | `lib/store.eigs` |
 | a lock across cooperative tasks | `sync.lock_new`, `with_lock` | `lib/sync.eigs` |

@@ -2,6 +2,8 @@
 # Re-pin after an intentional prose rewrite; adding references needs no edit.
 PATHS|README.md|100
 PATHS|docs/llms.txt|3
+PATHS|docs/SPEC.md|51
+PATHS|docs/COMPARISON.md|32
 PATHS|CLAUDE.md|17
 PATHS|docs/ARCHITECTURE.md|6
 PATHS|docs/BUILTINS.md|21

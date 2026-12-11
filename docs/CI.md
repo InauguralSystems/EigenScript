@@ -146,9 +146,11 @@ its inputs change or in nightly checks.
 
 **The doc set [99za] walks** is named in `tools/docs_claims_check.sh`:
 README.md, docs/llms.txt, CLAUDE.md, docs/ARCHITECTURE.md,
-docs/BUILTINS.md, docs/CONCURRENCY.md, ROADMAP.md and this page.
-This page is exempt from the FLAGS class because it documents flags for
-other tools; it remains enrolled for the other reference classes.
+docs/BUILTINS.md, docs/CONCURRENCY.md, ROADMAP.md, docs/INSTRUMENTS.md and this
+page. This page and docs/INSTRUMENTS.md document flags for other tools, so
+the checker exempts both from FLAGS. PATHS also checks docs/SPEC.md and
+docs/COMPARISON.md. The checker flags unprotected Liquid syntax in docs pages
+because Jekyll expands it even inside Markdown code spans.
 The gate uses `tests/test_doc_examples.py --count` to find executable fences
 and checks that each document with one has a POPULATION row.
 Direct example-runner calls require file arguments; the suite supplies its
