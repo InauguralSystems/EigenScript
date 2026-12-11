@@ -534,6 +534,30 @@ Bessel's correction (÷N−1).
 
 **Status:** Enforced — `tests/test_stem_accuracy.eigs`, `lib/stats.eigs`.
 
+## Capabilities declined for the core
+
+- **Proper tail calls.** EigenLua programs that rely on unbounded tail
+  recursion can reach EigenScript's call-frame limit. Of Lua, Python, Node.js,
+  Go and Rust, only Lua guarantees proper tail calls. EigenScript keeps
+  ordinary call frames even in tail position. A loop uses constant stack
+  space. [VM frame limit (#1635)](https://github.com/InauguralSystems/EigenScript/issues/1635)
+- **Error handlers on the failing stack.** EigenScript unwinds to `catch`
+  before running the handler, as Python and Node.js do. Lua's `xpcall`
+  message handler and Go's deferred `recover` can inspect the failing stack.
+  A stack overflow can leave too little room to run such a handler. EigenLua
+  can use the caught runtime error's `kind`, `message`, `file` and `line`
+  after unwinding. [Errors](#errors)
+- **Fast Fourier transform (FFT).** For phugoid's spectral analysis, an FFT
+  belongs in a numerical package over the tensor builtins. Python, Go, Rust,
+  Lua and Node.js all leave FFTs to packages. NumPy, Gonum and RustFFT are
+  examples.
+- **ZIP archive reader.** Python and Go ship ZIP readers in their standard
+  libraries. Lua, Rust and Node.js leave them to packages. EigenScript keeps
+  archive parsing in EigenScript to avoid adding a hand-written C parser
+  for untrusted input. For XLSX, eigen-sheet's `_unzip` reads the archive
+  and calls `inflate` for DEFLATE compression (`make zlib`). A reusable
+  ZIP package can follow the [eigs-package-template](https://github.com/InauguralSystems/eigs-package-template).
+
 ---
 
 ## How to use this document

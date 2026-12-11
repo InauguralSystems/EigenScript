@@ -402,9 +402,17 @@ limitations, not acceptance exceptions. The numbers are those of
 - Sublinear tails settle before reaching the limit, because each of ten
   small steps is under the band: the p-series with `p = 2` first reads
   `converged` at `n = 33`, still 1.8% short of its limit; `p = 1.5` at
-  `n = 65`, 9.4% short.
+  `n = 65`, 9.4% short. The power-law loss `0.1 + 2/sqrt(1 + 0.1 n)`
+  first reads `converged` at `n = 382`, when it is still about 0.32
+  above its limit of 0.1.
 - Harmonic sums read `stable` from `n = 34` and `converged` from `n = 183`,
-  and never `diverging`. A finite window cannot decide an infinite limit.
+  and never `diverging`. Two other slowly diverging sequences also read
+  `converged`: `ln(n + 2)` first at `n = 198` and `sqrt(n + 1)` first
+  at `n = 509`. For both sequences and the power-law loss, the release
+  build read `converged` at every subsequent index tested through
+  `n = 2000`, using the rows in `tools/observer_oracle/corpus.json`
+  and reading after each assignment from `x_0` through `x_n`.
+  A finite window cannot decide an infinite limit.
   The incumbent diverging test misses harmonic 60/300/2000, log 300,
   sqrt 300, Hardy XXIV.5 and the upward sawtooth.
 - One zero step in the window hides a same-sign runaway from the raw guard:

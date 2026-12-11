@@ -2563,8 +2563,8 @@ critics).
 - **#1580's scale rule:** R3.3's experiment adopted none. The subject keeps
   the floor that R3.1 routed through `obs_floor_scale`, so in this mechanism
   the subject and R3-STD do not differ.
-- **#1752's conservative `converged`:** not scheduled. It is a candidate-arm
-  mechanism, below (RULING R30-3 item 3).
+- **Conservative `converged`:** #2724 tracks the unscheduled candidate arm
+  described below (RULING R30-3 item 3).
 
 The LOO table below is the model's, on the calibration corpus. The registered
 LOO runs on H1 at the reveal, for every p where |BA_p(R3) − BA_p(INC)| ≥ 0.02.
@@ -3117,15 +3117,13 @@ These ideas are recorded so that a later arm can be built and judged against
 R3-STD on H1, under the amendment's step 3 (+0.05 BA, lower CI bound above 0).
 Nothing in Phase 2's landing depends on them.
 
-**#1752's conservative `converged` is a candidate-arm mechanism** (RULING
-R30-3 item 3). The 2026-10-26 pre-registration supersedes #1752's 2026-10-19
-Done-when under the owner's rule (standard measurement first). The
-pre-registration names "#1752's conservative `converged`" as a LOO mechanism,
-so it is a candidate-arm change judged on H1 against R3-STD. #1752's
-Done-when is re-scoped to that. Until an arm beats R3-STD by the registered
-margin, the harmonic rows' disagreement (`harmonic@2000 converged`) is
-STD_converged's documented limit. The travel bound below was design round 2's
-attempt at that mechanism.
+**Conservative `converged` (#2724).** The 2026-10-26 pre-registration
+proposed judging this mechanism on H1 against R3-STD (RULING R30-3
+item 3). The reveal retained v0.47.0's `converged`. The follow-up
+experiment in #2724 therefore uses that shipped predicate as its baseline
+and requires a fresh sealed set. The harmonic row's disagreement
+(`harmonic@2000 converged`) remains a documented limit. The travel bound
+below was design round 2's attempt at this mechanism.
 
 | idea (design round 2) | what it does | the critic's refuting probe |
 |---|---|---|
@@ -3180,9 +3178,10 @@ Under STD_converged, the model gives (every prefix,
 - **Slow divergence.** The harmonic series reads `converged` from n = 1295
   (706 of 2001 prefixes; today from n = 183), and it is never `diverging`.
   This is STD_converged's documented limit: the windowed Cauchy test cannot
-  see slow divergence, the honesty bound PREDICATES.md states. #1752's
-  conservative `converged` is the candidate-arm mechanism for it, judged on
-  H1 against R3-STD (RULING R30-3 item 3).
+  see slow divergence, the honesty bound PREDICATES.md states. RULING
+  R30-3 item 3 identified conservative `converged` as a candidate
+  mechanism for this case. #2724 tracks the experiment against the
+  shipped predicate.
 - **Noise.** Harmonic plus U(±1e-3) reads `converged` on 1675 of 3000
   prefixes, first at k = 1094 (today: 1750, first at 207). A diameter test
   cannot tell bounded noise around a drift from rest.
