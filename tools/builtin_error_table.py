@@ -58,18 +58,16 @@ def read_tables(directory):
             for check, answer in r['errors'].items():
                 mode = answer.get('match', 'exact')
                 assert mode in ('exact', 'prefix', 'reason'), f"{builtin}/{r['id']}/{check}: unknown match"
-                if (builtin, check) == ('audio_music_play', 'decode'):
-                    # SDL_mixer's decode reason depends on its backend: only reason mode is green on both.
-                    assert mode == 'reason', f"{builtin}/{r['id']}/{check}: a music decode line must use reason"
+                messages = answer['message'] if isinstance(answer['message'], list) else [answer['message']]
+                if builtin == 'audio_music_play' and mode != 'reason':
+                    for message in messages:
+                        assert 'cannot decode: ' not in message, f"{builtin}/{r['id']}/{check}: a music decode line must use reason for {message!r}"
                 if mode == 'reason':
                     # A library's reason text differs by backend (libmodplug vs libxmp): pin ours, not theirs.
                     assert isinstance(answer.get('why'), str) and answer['why'].strip(), f"{builtin}/{r['id']}/{check}: reason requires why"
-                    assert (builtin, check) == ('audio_music_play', 'decode'), f"{builtin}/{r['id']}/{check}: reason has no library diagnostic"
-                    head = f"{builtin}: '{r['path'].strip(chr(34))}': "
-                    for s in range(len(STATES)):
-                        message = per_state(answer['message'], s)
-                        tail = message[len(head):]
-                        assert message.startswith(head) and tail.endswith(': ') and ': ' not in tail[:-2] and tail[:-2].strip(), f"{builtin}/{r['id']}/{check}: reason must be our fixed text after the path, ending at the library's separator"
+                    assert builtin == 'audio_music_play', f"{builtin}/{r['id']}/{check}: reason has no library diagnostic"
+                    head = f"{builtin}: '{r['path'].strip(chr(34))}': cannot decode: "
+                    assert all(message == head for message in messages), f"{builtin}/{r['id']}/{check}: reason must be our fixed text after the path, ending at the library's separator"
                 if mode == 'prefix':
                     assert isinstance(answer.get('why'), str) and answer['why'].strip(), f"{builtin}/{r['id']}/{check}: prefix requires why"
                     assert builtin != 'sgd_update' and check in ('open', 'directory'), f"{builtin}/{r['id']}/{check}: prefix has no external diagnostic (a music decode line uses reason)"
@@ -195,17 +193,17 @@ def run(binary, source, work, strict, driver='dummy', tape=None):
         raise Unrun(str((q.returncode, q.stdout, q.stderr)))
     return q
 
-@functools.lru_cache(maxsize=None)
-def audio_backend(driver):
+def probe_audio(driver, decode_path=None):
     # Probe the real libraries/device independently of the builtin under test.
     code = r'''
-import ctypes, json, sys
+import ctypes, json, os, sys
 
 def load(names):
     for name in names:
         try: return ctypes.CDLL(name)
         except OSError: pass
     raise OSError("SDL library unavailable")
+reason = None
 try:
     sdl = load(["libSDL2-2.0.so.0", "libSDL2.so"])
     mix = load(["libSDL2_mixer-2.0.so.0", "libSDL2_mixer.so"])
@@ -219,12 +217,26 @@ try:
     mix.Mix_Init(0x8)
     mix.Mix_OpenAudioDevice.argtypes = [ctypes.c_int,ctypes.c_uint16,ctypes.c_int,ctypes.c_int,ctypes.c_char_p,ctypes.c_int]
     ready = mix.Mix_OpenAudioDevice(44100,0x8010,2,2048,None,0) >= 0
-    if ready: mix.Mix_CloseAudio()
-    mix.Mix_Quit()
-    sdl.SDL_QuitSubSystem(0x10)
 except (OSError, AttributeError):
     ready = False
-print("ready" if ready else "unavailable")
+else:
+    if ready:
+        if len(sys.argv) == 3:
+            mix.Mix_LoadMUS.argtypes = [ctypes.c_char_p]
+            mix.Mix_LoadMUS.restype = ctypes.c_void_p
+            mix.Mix_FreeMusic.argtypes = [ctypes.c_void_p]
+            sdl.SDL_GetError.restype = ctypes.c_char_p
+            music = mix.Mix_LoadMUS(os.fsencode(sys.argv[2]))
+            if music:
+                mix.Mix_FreeMusic(music)
+                raise RuntimeError("SDL_mixer decoded the expected failure fixture")
+            reason = sdl.SDL_GetError().decode("utf-8")
+            if not reason.strip():
+                raise RuntimeError("SDL_mixer returned an empty decode reason")
+        mix.Mix_CloseAudio()
+    mix.Mix_Quit()
+    sdl.SDL_QuitSubSystem(0x10)
+print(json.dumps([ready, reason]))
 '''
     source = (ROOT/'src/ext_gfx.c').read_text()
     symbols = [re.findall(r'\bLOAD\((SDL_\w+)\)', source), re.findall(r'\bMLOAD\((Mix_\w+)\)', source)]
@@ -232,11 +244,19 @@ print("ready" if ready else "unavailable")
     def cap():
         if sys.platform != 'darwin':
             resource.setrlimit(resource.RLIMIT_AS, (1500000*1024,1500000*1024))
-    q = subprocess.run([sys.executable, '-c', code, json.dumps(symbols)], env=env, text=True,
+    args = [sys.executable, '-c', code, json.dumps(symbols)]
+    if decode_path is not None:
+        args.append(decode_path)
+    q = subprocess.run(args, env=env, text=True,
                        capture_output=True, timeout=15, preexec_fn=cap)
-    if q.returncode or q.stdout.strip() not in ('ready', 'unavailable'):
+    if q.returncode:
         raise Unrun('independent SDL probe failed: '+q.stdout+q.stderr)
-    return q.stdout.strip() == 'ready'
+    return json.loads(q.stdout)
+
+@functools.lru_cache(maxsize=None)
+def audio_backend(driver):
+    ready, _ = probe_audio(driver)
+    return ready
 
 def check_row(binary, builtin, row, state_index, work):
     row = answer_arms(row)[-1] if row.get('device_unavailable') and not audio_backend(row.get('driver', 'dummy')) else row
@@ -275,8 +295,12 @@ def check_row(binary, builtin, row, state_index, work):
     assert expected == per_state(row['expected_kind'], state_index), 'order and expected_kind disagree'
     message = message.replace('@FILE@', path)
     if kind != 'ok':
-        matched = message_matches(answer.get('match', 'exact'), detail, message)
-        assert matched, f'message {detail!r}, want {answer.get("match", "exact")} {message!r}'
+        mode = answer.get('match', 'exact')
+        reason = None
+        if mode == 'reason':
+            ready, reason = probe_audio(row.get('driver', 'dummy'), path)
+            assert ready, 'audio backend unavailable while probing decode reason'
+        assert message_matches(mode, detail, message, reason), f'message {detail!r}, want {mode} {message + (reason or "")!r}'
     if 'result' in row:
         assert detail == row['result'], (detail, row['result'])
     written = filesystem(work) != before_files
@@ -303,9 +327,9 @@ def check_row(binary, builtin, row, state_index, work):
         assert (q.stdout, q.stderr) == (rep.stdout, rep.stderr), (q.stdout, rep.stdout, q.stderr, rep.stderr)
     return (1, int(removed)) if row.get('tape') else (0, 0)
 
-def message_matches(mode, detail, message):
+def message_matches(mode, detail, message, reason=None):
     if mode == 'reason':
-        return detail.startswith(message) and detail[len(message):].strip() != ''
+        return bool(reason and reason.strip()) and detail == message + reason
     return detail.startswith(message) if mode == 'prefix' else detail == message
 
 def execute(tables, binary, quiet=False):
@@ -449,7 +473,7 @@ def selftest(tables, binary):
     assert not execute({'audio_music_play': unavailable}, binary, quiet=True), 'unavailable expectations failed'
     print('PASS: table selftest unavailable device expectations green: decode/valid, 6 state runs')
     variants = json.loads((TABLES/'populations.json').read_text())['selftest_variants']
-    for examined, (name, builtin, line, edit, expected_rc) in enumerate(variants, 1):
+    for examined, (name, builtin, line, edit, expected_rc, *diagnostics) in enumerate(variants, 1):
         variant = copy.deepcopy(tables)
         victim = next(r for r in variant[builtin] if r['id'] == line)
         if not edit:
@@ -477,6 +501,8 @@ def selftest(tables, binary):
             q = subprocess.run(cli+['--table-dir', str(p)], text=True, capture_output=True, timeout=120)
             rc = q.returncode
             output = q.stdout+q.stderr
+            for diagnostic in diagnostics:
+                assert diagnostic in output, (name, diagnostic, output)
             if expected_rc == 2:
                 assert 'population' in output, output
                 assert builtin in output, output
@@ -492,11 +518,11 @@ def selftest(tables, binary):
     assert not execute({'tensor_load': [prefix]}, binary, quiet=True)
     print('PASS: table selftest explicit prefix with why green')
     head = "audio_music_play: '/x.mod': cannot decode: "
-    for detail, want in ((head + 'ModPlug_Load failed', True), (head + 'XMP: Unrecognized file format', True),
-                         (head, False), (head + ' \t', False), ("audio_music_play: '/y.mod': cannot decode: ModPlug_Load failed", False),
-                         ("audio_music_play: '/x.mod': No such file or directory", False)):
-        assert message_matches('reason', detail, head) is want, (detail, want)
-    print('PASS: table selftest reason match: any nonempty library reason after our fixed text, 6 cases')
+    for reason in ('ModPlug_Load failed', 'XMP: Unrecognized file format'):
+        assert message_matches('reason', head + reason, head, reason)
+        for detail in (head, head + 'unknown', head + reason + '!', head.replace('/x.mod', '/y.mod') + reason):
+            assert not message_matches('reason', detail, head, reason), (detail, reason)
+    print('PASS: table selftest reason match: fixed text and complete backend reason')
     with tempfile.TemporaryDirectory(prefix='builtin-error-docs-') as tmp:
         doc = Path(tmp)/'BUILTINS.md'
         page = doc.with_name('builtin-errors.md')

@@ -32,6 +32,8 @@
     ["reason at the path separator", "audio_music_play", "decode", ["reason", "audio_music_play: '@FILE@': ", "SDL_mixer supplies the reason"], 2],
     ["reason on a libc diagnostic", "tensor_load", "missing", ["reason", "tensor_load: '@FILE@': cannot open: ", "libc supplies strerror text"], 2],
     ["decode by prefix", "audio_music_play", "decode", ["prefix", "audio_music_play: '@FILE@': c", "SDL_mixer supplies the reason"], 2],
-    ["decode by exact", "audio_music_play", "decode", ["exact", "audio_music_play: '@FILE@': cannot decode: ModPlug_Load failed"], 2]
+    ["decode by exact", "audio_music_play", "decode", ["exact", "audio_music_play: '@FILE@': cannot decode: ModPlug_Load failed"], 2, "audio_music_play/decode/decode: a music decode line must use reason for \"audio_music_play: '@FILE@': cannot decode: ModPlug_Load failed\""],
+    ["decode exact under play", "audio_music_play", "decode", ["errors", {"play": {"kind": "io", "message": "audio_music_play: '@FILE@': cannot decode: ModPlug_Load failed"}}], 2, "audio_music_play/decode/play: a music decode line must use reason for \"audio_music_play: '@FILE@': cannot decode: ModPlug_Load failed\""],
+    ["decode prefix under open", "audio_music_play", "decode", ["errors", {"open": {"kind": "io", "message": "audio_music_play: '@FILE@': cannot decode: M", "match": "prefix", "why": "SDL_mixer supplies the reason"}}], 2, "audio_music_play/decode/open: a music decode line must use reason for \"audio_music_play: '@FILE@': cannot decode: M\""]
   ]
 }

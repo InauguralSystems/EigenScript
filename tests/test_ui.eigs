@@ -2570,9 +2570,9 @@ _record_widget_1683 of pad1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 96, 32]), ["AF=01B0", "BC=0013   "], "#1683 trailing spaces never cut the last value in a multi-line box"]
 # Trailing whitespace of any kind (a tab, a CRLF line end, a no-break
 # space) never counts toward fit, so it never cuts a value: judging fit on
-# trailing spaces alone cut these to "AF=0...". Unlike spaces, those bytes
-# can draw ink (the bitmap font draws them as "?"), so a run holding one
-# that crosses the box is not drawn; one that fits is drawn unchanged.
+# trailing spaces alone cut these to "AF=0...". The bitmap font draws each
+# non-space whitespace byte as "?". Drop a run containing one when it
+# crosses the box, and draw it unchanged when it fits.
 ws1683 is label of ["ws1683", 0, 0, "AF=01B0\t"]
 ws1683.scale is 1
 ws1683.auto_size is false
@@ -5684,7 +5684,7 @@ assert_eq of [str of (_texts_1714 of [_render_toggle_button, tw2698]), str of ([
 # not the bitmap font's) it draws no ink, so Play is centred, from 26.
 nbsp2698 is (chr of 194) + (chr of 160)
 bw1714.label is "Play" + nbsp2698
-assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[14, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under the bitmap font a trailing no-break space, drawn as ?, is centred with the label"]
+assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[14, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under the bitmap font a trailing no-break space, drawn as ??, is centred with the label"]
 _proportional_metrics is 1
 assert_eq of [str of (_texts_1714 of [_render_button, bw1714]), str of ([[26, 25, "Play" + nbsp2698, bt1714[0], bt1714[1], bt1714[2], 2]]), "#2698 under other metrics a trailing no-break space, which draws no ink, is not centred"]
 _proportional_metrics is 0

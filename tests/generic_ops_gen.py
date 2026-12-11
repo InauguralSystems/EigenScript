@@ -75,8 +75,10 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from sanitizer_diagnostic import hard_diagnostic
 
 HERE = pathlib.Path(__file__).resolve().parent
 ORACLE = HERE / "generic_ops_expected.json.gz"
@@ -141,15 +143,6 @@ def program(shape):
         s += emit("        ", f'["u {op}", i]', expr)
     return s
 
-CLASSIFIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lsan_classify.sh")
-
-def hard_diagnostic(output):
-    """The suite's shared classifier, at any exit code: UBSan prints
-    `runtime error:` and exits 0 under the suite's ASAN_FLAGS."""
-    c = subprocess.run(["sh", "-c", '. "$1"; lsan_classify "$(cat)"; [ "$?" -eq 1 ]',
-                        "classify", CLASSIFIER], input=output, text=True)
-    return c.returncode == 0
-
 def run(binary, shape, state):
     with tempfile.NamedTemporaryFile("w", suffix=".eigs", delete=False) as f:
         f.write(program(shape)); name = f.name
@@ -181,16 +174,8 @@ def mem_available():
                 if line.startswith("MemAvailable:"):
                     return int(line.split()[1]) * 1024
     except OSError:
-        pass
+        pass  # An unreadable meminfo file selects one sanitizer worker.
     return None
-
-def workers(binary):
-    if not sanitizer_build(binary):
-        return 3
-    avail = mem_available()
-    if avail is None:
-        return 1
-    return max(1, min(3, avail // SANITIZER_PROGRAM_BYTES))
 
 def collect(binary):
     keys = [(shape, state) for shape in SHAPES for state in STATES]
@@ -199,7 +184,17 @@ def collect(binary):
     # A sanitizer program needs far more memory (Codex measured over 2.2 GiB
     # RSS for one ASan program), so on a sanitizer build the worker count is
     # what MemAvailable can hold, at least one, at most three (#2512).
-    with ThreadPoolExecutor(max_workers=workers(binary)) as pool:
+    worker_count = 3
+    memory = "unused (non-sanitizer build)"
+    if sanitizer_build(binary):
+        avail = mem_available()
+        if avail is None:
+            worker_count, memory = 1, "unavailable"
+        else:
+            worker_count = max(1, min(3, avail // SANITIZER_PROGRAM_BYTES))
+            memory = f"{avail} bytes"
+    print(f"generic operator workers={worker_count} MemAvailable={memory}", file=sys.stderr, flush=True)
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
         raw = dict(zip(keys, pool.map(lambda key: run(binary, *key), keys)))
     # Alias identical strict-state streams rather than storing them repeatedly.
     streams, refs = [], {}

@@ -1,0 +1,79 @@
+# #2680: a TrueType string with zero width must leave the canvas blank.
+load_file of "lib/test.eigs"
+load_file of "lib/utf8.eigs"
+
+requested is args of null
+assert of [(len of requested) == 1, "pass ttf or bitmap as the renderer"]
+canvas_w is 100
+canvas_h is 52
+try:
+    opened is gfx_open of [canvas_w, canvas_h, "zero-width text"]
+catch problem:
+    if problem.kind == "undefined_name" and (contains of [problem.message, "gfx_open"]):
+        print of "SKIP: binary built without gfx"
+        exit of 0
+    throw of problem.message
+assert of [opened, "gfx_open must succeed for pixel comparisons"]
+load_file of "lib/ui.eigs"
+
+renderer is "bitmap"
+if (gfx_text_width of ["iiii", 2]) < (gfx_text_width of ["WWWW", 2]):
+    renderer is "ttf"
+    print of "Renderer: TrueType"
+else:
+    print of "Renderer: bitmap"
+assert_eq of [renderer, requested[0], "the requested renderer is active"]
+
+# Capture the whole canvas, including antialiasing and the area outside
+# the expected glyph bounds.
+define canvas_pixels as:
+    local pixels is []
+    for y in range of canvas_h:
+        for x in range of canvas_w:
+            local rgb is gfx_read of [x, y]
+            assert of [rgb != null, "Canvas pixel read failed"]
+            append of [pixels, rgb]
+    return pixels
+
+define draw_sample(s, y) as:
+    gfx_clear of [0, 0, 0]
+    gfx_text of [2, y, s, 255, 255, 255, 2]
+    return canvas_pixels of null
+
+gfx_clear of [0, 0, 0]
+blank is canvas_pixels of null
+for pixel in blank:
+    assert of [pixel == [0, 0, 0], "Cleared canvas must be black"]
+if renderer == "bitmap":
+    question_marks is draw_sample of ["???", 2]
+    assert_true of [question_marks != blank, "bitmap question marks draw ink"]
+    sep is utf8_encode of 0x2028
+    assert_eq of [gfx_text_width of [sep, 2], 36, "bitmap measures three bytes at scale 2"]
+    assert_true of [(draw_sample of [sep, 2]) == question_marks, "bitmap draws one question mark per byte"]
+else:
+    for cp in [0x2028, 0x2029, 0x200B]:
+        local s is utf8_encode of cp
+        local name is "U+" + (hex of [cp, 4])
+        assert_eq of [gfx_text_width of [s, 2], 0, name + " measures zero in DejaVu Sans"]
+        assert_true of [(draw_sample of [s, 2]) == blank, name + " leaves every pixel black"]
+
+    value is "AF=01B0"
+    measured is gfx_text_width of [value, 2]
+    assert_true of [measured > 0, "the value measures wider than zero"]
+    line_height is gfx_text_height of 2
+    second_line_y is 2 + line_height + 4
+    reference is draw_sample of [value, second_line_y]
+    assert_true of [reference != blank, "the value on line two draws ink"]
+
+    gfx_clear of [0, 0, 0]
+    wrapped is label of ["register", 2, 2, (utf8_encode of 0x2029) + " " + value]
+    wrapped.auto_size is false
+    wrapped.scale is 2
+    wrapped.color is [255, 255, 255]
+    wrapped.w is measured
+    wrapped.h is 2 * line_height + 4
+    render of [wrapped, 0, 0]
+    assert_true of [(canvas_pixels of null) == reference, "wrapped label has a blank first line and the full value on line two"]
+
+gfx_close of null
+test_summary of null
