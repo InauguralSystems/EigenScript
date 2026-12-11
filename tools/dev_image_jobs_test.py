@@ -38,7 +38,7 @@ def fixture(root):
     }
     jobs["valgrind"]["steps"].extend([
         {"name": "Build", "run": "make valgrind"},
-        {"name": "Smoke", "run": "bash tests/valgrind_smoke.sh"},
+        {"name": "Smoke", "run": "cd tests && bash valgrind_smoke.sh"},
     ])
     jobs["release"] = {"steps": [{"uses": action(root, "release", [{"run": INSTALL}])}]}
     return jobs
@@ -53,7 +53,7 @@ def plant(root, job, shape):
         del job["container"]
         step["run"] = "sudo apt-get install -y valgrind"
         steps.append(step)
-        return ["#2341", "image"]
+        return ["#2341", "container.image", IMAGE]
     elif shape == "script":
         step["run"] = INSTALL
     elif shape == "action":
@@ -61,6 +61,21 @@ def plant(root, job, shape):
         inner = action(root, "inner", [{"run": 'bash "$GITHUB_WORKSPACE/tools/install_release_test_dependencies.sh" linux',
                                        "shell": "bash"}])
         step["uses"] = action(root, "install-valgrind", [{"uses": inner}])
+    elif shape in ("action-path", "action-path-expression"):
+        ref = "$GITHUB_ACTION_PATH" if shape == "action-path" else "${{ github.action_path }}"
+        local = action(root, "install-package", [{"shell": "bash", "run": f'bash "{ref}/install.sh"'}])
+        (root / local / "install.sh").write_text("apt-get install -y valgrind\n", encoding="utf-8")
+        step["uses"] = local
+    elif shape == "working-directory":
+        directory = root / "packaging"
+        directory.mkdir()
+        (directory / "deps.sh").write_text("apt-get install -y valgrind\n", encoding="utf-8")
+        step.update({"working-directory": "packaging", "run": "bash ./deps.sh"})
+    elif shape == "make-default":
+        makefile = root / "Makefile"
+        makefile.write_text("default-target:\n\tapt-get install -y valgrind\n" +
+                            makefile.read_text(encoding="utf-8"), encoding="utf-8")
+        step["run"] = "make"
     elif shape == "remote-action":
         step["uses"] = REMOTE
         steps.append(step)
@@ -95,7 +110,9 @@ def load_yaml(path):
 def selftest():
     common = ("apt", "off-image", "action", "script", "remote-action", "local-remote-action")
     cases = [(job, shape) for job in ("valgrind", "bench") for shape in common]
-    cases += [("valgrind", "make"), ("valgrind", "nested"), ("bench", "dpkg")]
+    cases += [("valgrind", "make"), ("valgrind", "nested"), ("bench", "dpkg"),
+              ("bench", "action-path"), ("bench", "action-path-expression"),
+              ("bench", "working-directory"), ("bench", "make-default")]
     with TemporaryDirectory() as directory:
         root = Path(directory)
         errors = check(root, fixture(root), load_yaml)
@@ -106,7 +123,7 @@ def selftest():
         with TemporaryDirectory() as directory:
             root = Path(directory)
             jobs = fixture(root)
-            expected = ["[dev-image-jobs]", name, *plant(root, jobs[name], shape)]
+            expected = ["[dev-image-jobs]", f"ci.yml:{name}", *plant(root, jobs[name], shape)]
             errors = check(root, jobs, load_yaml)
             if not any(all(word in line for word in expected) for line in errors):
                 raise SystemExit(f"FAIL: {name}-{shape}: "

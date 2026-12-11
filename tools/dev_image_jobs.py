@@ -43,12 +43,19 @@ def check(root, jobs, load_yaml):
     rules = defaultdict(list)
     for target, deps, command in make_rules(root / "Makefile"):
         rules[target].append((deps, command))
+    default = re.search(r'^\.DEFAULT_GOAL\s*:?=\s*([\w./-]+)', (root / 'Makefile').read_text(), re.M)
+    default_target = default.group(1) if default else next(
+        (target for target in rules if not target.startswith('.') and '%' not in target), None)
     errors = []
 
-    def script_path(word, source):
+    def script_path(word, source, cwd):
         # Shell scripts commonly derive ROOT or DIR from their location.
         word = re.sub(r'^\$\{?(?:GITHUB_WORKSPACE|ROOT)\}?/', '', word)
         word = re.sub(r'^\$\{?DIR\}?/', str(source.parent) + '/', word)
+        if Path(word).suffix in ('.sh', '.py'):
+            candidate = (root / cwd / word).resolve()
+            if candidate.is_relative_to(root) and candidate.is_file():
+                return candidate.relative_to(root)
         script = executable_path(word, source, root)
         if script:
             path = (root / script).resolve()
@@ -56,15 +63,20 @@ def check(root, jobs, load_yaml):
                 return path.relative_to(root)
         return None
 
-    def walk_steps(steps, source, parent, seen):
+    def walk_steps(steps, source, parent, seen, directory):
         for index, step in enumerate(steps, 1):
             where = f"{parent} > step {index} {step.get('name', '')}".rstrip()
             # Each job step gets its own walk, so its findings carry that step's name.
             visited = set() if seen is None else seen
             if 'run' in step:
-                shell = re.sub(r'\$\{\{.*?\}\}', 'EXPRESSION', step['run'], flags=re.S)
+                shell = step['run']
+                if source.name in ('action.yml', 'action.yaml'):
+                    shell = re.sub(r'\$\{\{\s*github\.action_path\s*\}\}|\$\{GITHUB_ACTION_PATH\}|\$GITHUB_ACTION_PATH\b',
+                                   source.parent.as_posix(), shell)
+                shell = re.sub(r'\$\{\{.*?\}\}', 'EXPRESSION', shell, flags=re.S)
+                directory_for_step = Path(step.get('working-directory', directory))
                 tokenize_file(shell, where)
-                walk_commands(shell_commands(shell), source, where, visited)
+                walk_commands(shell_commands(shell), source, where, visited, directory_for_step)
             if 'uses' not in step:
                 continue
             action = step['uses']
@@ -89,19 +101,25 @@ def check(root, jobs, load_yaml):
             if runs.get('using') != 'composite':
                 errors.append(f"{where}: cannot inspect non-composite action {action}")
             else:
-                walk_steps(runs['steps'], relative, f"{where} > {relative}", visited)
+                walk_steps(runs['steps'], relative, f"{where} > {relative}", visited, Path("."))
 
-    def walk_commands(commands, source, where, seen):
+    def walk_commands(commands, source, where, seen, cwd):
         for words in commands:
             if not words:
                 continue
             program = Path(words[0]).name
+            if program == 'cd' and len(words) == 2:
+                path = (root / cwd / words[1]).resolve()
+                if path.is_relative_to(root) and path.is_dir():
+                    cwd = path.relative_to(root)
+                continue
             installs_deb = program == 'dpkg' and any(w in ('-i', '--install') for w in words[1:])
             if program in {'apt', 'apt-get'} or installs_deb:
                 errors.append(f"{where}: package install command {program} in {source}")
                 continue
             if program in ('make', 'gmake', '$(MAKE)', '${MAKE}'):
-                pending = [target for target in words[1:] if target in rules]
+                goals = [word for word in words[1:] if not word.startswith('-') and '=' not in word]
+                pending = [target for target in goals or [default_target] if target in rules]
                 while pending:
                     target = pending.pop()
                     if ('make', target) in seen:
@@ -111,7 +129,7 @@ def check(root, jobs, load_yaml):
                         pending.extend(dep for dep in dependencies if dep in rules)
                         if recipe:
                             walk_commands(shell_commands(recipe.lstrip('@+-')), Path('Makefile'),
-                                          f"{where} > make {target}", seen)
+                                          f"{where} > make {target}", seen, Path("."))
                 continue
             word = words[0]
             if program in ('bash', 'sh', 'dash', 'python', 'python3', '.', 'source'):
@@ -120,23 +138,23 @@ def check(root, jobs, load_yaml):
                     if word == '-c':
                         code = next(args, '')
                         nested = python_commands(code) if program.startswith('python') else shell_commands(code)
-                        walk_commands(nested, source, where, seen)
+                        walk_commands(nested, source, where, seen, cwd)
                         break
                     if not word.startswith('-'):
                         break
                 else:
                     continue
-            script = script_path(word, source)
-            if script is None or script in seen:
+            script = script_path(word, source, cwd)
+            if script is None or (script, cwd) in seen:
                 continue
-            seen.add(script)
+            seen.add((script, cwd))
             text = (root / script).read_text(encoding="utf-8")
             if script.suffix == '.py':
                 nested = python_commands(text)
             else:
                 tokenize_file(text, str(script))
                 nested = shell_commands(text)
-            walk_commands(nested, script, where, seen)
+            walk_commands(nested, script, where, seen, cwd)
 
     for name in JOBS:
         job = jobs.get(name) or {}
@@ -144,7 +162,8 @@ def check(root, jobs, load_yaml):
         parent = f"FAIL [dev-image-jobs] #2341 ci.yml:{name}"
         if not isinstance(container, dict) or container.get('image') != IMAGE:
             errors.append(f"{parent}: expected container.image {IMAGE}")
-        walk_steps(job.get('steps', []), Path('.github/workflows/ci.yml'), parent, None)
+        directory = job.get('defaults', {}).get('run', {}).get('working-directory', '.')
+        walk_steps(job.get('steps', []), Path('.github/workflows/ci.yml'), parent, None, Path(directory))
     return errors
 
 
