@@ -1586,7 +1586,7 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
  * RETURNS one of its args is ever added.
  *
  * #548: in sanitizer builds the invariant is machine-checked — see
- * EIGS_BORROW_GUARD in vm.h and the guard block below. A violation
+ * EIGS_BORROW_GUARD in eigenscript.h and the guard block below. A violation
  * aborts naming the builtin instead of surfacing later as a
  * lifetime-dependent use-after-free.
  */
@@ -1626,7 +1626,7 @@ static inline void vm_borrow_scan(Value *arg, Value *result,
 #if EIGS_BORROW_GUARD
         /* #548 planted-fault oracle: test builds can force an ordinary direct
          * borrow beyond the effective cap without exposing a builtin. */
-        if (getenv("EIGS_BORROW_GUARD_PLANT")) n = 0;
+        if (eigs_current->state->borrow_guard_plant) n = 0;
 #endif
         for (int i = 0; i < n; i++) {
             EigsSlot item = list_slot(arg, i);
@@ -2579,7 +2579,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     CASE(SET_NAME_LOCAL): {
         uint16_t idx = read_u16(ip); ip += 2;
 #ifdef EIGS_IC_HITCOUNT
-        if (getenv("EIGS_IC_HELPER_ONLY")) {
+        if (eigs_current->state->ic_helper_only) {
             frame->ip = ip;
             jit_helper_set_name_local(chunk, idx);
             DISPATCH();
@@ -2628,7 +2628,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * their bounded lookup still cannot escape into the importer. */
         uint16_t idx = read_u16(ip); ip += 2;
 #ifdef EIGS_IC_HITCOUNT
-        if (getenv("EIGS_IC_HELPER_ONLY")) {
+        if (eigs_current->state->ic_helper_only) {
             frame->ip = ip;
             jit_helper_set_fn_name_local(chunk, idx);
             DISPATCH();
@@ -3398,7 +3398,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (i < target->data.list.count) {
                 Value *dict = list_get_view(target, i, &dict_view);
 #if EIGS_BORROW_GUARD
-                if (getenv("EIGS_VM_VIEW_GUARD_PLANT")) dict_view.v.refcount++;
+                if (eigs_current->state->vm_view_guard_plant) dict_view.v.refcount++;
 #endif
                 if (dict && dict->type == VAL_DICT) {
                     const char *key = chunk->const_interns[name_idx];

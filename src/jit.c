@@ -2998,7 +2998,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
 #endif
             int slow_n = 0;
 #ifdef EIGS_IC_HITCOUNT
-            if (getenv("EIGS_IC_HELPER_ONLY")) {
+            if (eigs_current->state->ic_helper_only) {
                 w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
             }
 #endif
@@ -3114,7 +3114,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
 #endif
             int slow_n = 0;
 #ifdef EIGS_IC_HITCOUNT
-            if (getenv("EIGS_IC_HELPER_ONLY")) {
+            if (eigs_current->state->ic_helper_only) {
                 w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
             }
 #endif
