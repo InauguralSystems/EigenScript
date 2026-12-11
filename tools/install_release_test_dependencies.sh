@@ -4,6 +4,31 @@
 # acquire different answers. Builds install their link-time dependencies first.
 set -euo pipefail
 
+# The Makefile compatibility gate runs both the system make and GNU Make 3.81.
+install_make381() (
+    local work
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    cd "$work"
+    curl -fsSL --retry 3 --connect-timeout 30 --max-time 120 \
+        -o make-3.81.tar.gz https://ftp.gnu.org/gnu/make/make-3.81.tar.gz
+    echo '16b77de9f013bcd536b7bc1efbe314223aedfe250f9063e33cbb4dfd347215a2  make-3.81.tar.gz' | sha256sum -c -
+    tar -xzf make-3.81.tar.gz
+    cd make-3.81
+    # Current glibc still provides the glob interface, with a newer version.
+    local file
+    for file in configure glob/glob.c; do
+        sed 's/_GNU_GLOB_INTERFACE_VERSION == GLOB_INTERFACE_VERSION/_GNU_GLOB_INTERFACE_VERSION >= GLOB_INTERFACE_VERSION/' "$file" > patched
+        cat patched > "$file"
+    done
+    # glibc exports bsd_signal without its declaration in this build mode.
+    # Select make's own sigaction implementation so current GCC can compile it.
+    ac_cv_func_bsd_signal=no ./configure --disable-nls
+    make -j2
+    install -m 755 make /usr/local/bin/make-3.81
+    /usr/local/bin/make-3.81 --version
+)
+
 # GNU timeout for Intel macOS (#2778). Homebrew ships no Intel macOS bottles
 # (Tier 3; coreutils 9.12_1 has arm64 and Linux bottles only), and
 # --force-bottle refuses rather than compile coreutils and openssl@4 from
@@ -68,6 +93,9 @@ build_gnu_timeout() {
 }
 
 case "${1:-}" in
+    make381)
+        install_make381
+        ;;
     linux)
         # time: GNU time, which suite section [70d] (#827 peak-RSS gate) needs.
         # Without it [70d] fails rather than skipping (hq#58); the dev image
@@ -77,6 +105,7 @@ case "${1:-}" in
             libsdl2-dev libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0 libsdl2-ttf-dev \
             fonts-dejavu-core xvfb xauth x11-utils xdotool \
             python3-pil zlib1g-dev time
+        install_make381
         ;;
     macos)
         runner="${2:-}"
@@ -101,5 +130,5 @@ case "${1:-}" in
         echo "PATH=${timeout_dir:+$timeout_dir:}$brewbin:$PATH" >> "$GITHUB_ENV"
         echo "EIGS_ASAN_GFX_CC=clang" >> "$GITHUB_ENV"
         ;;
-    *) echo "usage: $0 linux | macos <macos-latest|macos-15-intel>" >&2; exit 2 ;;
+    *) echo "usage: $0 make381 | linux | macos <macos-latest|macos-15-intel>" >&2; exit 2 ;;
 esac
