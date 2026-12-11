@@ -7,15 +7,17 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WF_DIR="${CI_TIER_WF_DIR:-$ROOT/.github/workflows}"
 REQ_FILE="${CI_TIER_REQUIRED:-$ROOT/.github/required-checks.txt}"
+ACTION_ROOT="${CI_TIER_ACTION_ROOT:-$ROOT}"
 check() {
     [ -f "$WF_DIR/ci.yml" ] && [ -f "$REQ_FILE" ] \
         || { echo "ci-tier: INSTRUMENT ERROR — ci.yml or required-checks.txt missing"; return 2; }
     CT_AWK=$(awk '/^jobs:/ {j=1; next} j && /^[^ #]/ {j=0}
                   j && /^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ {n++} END {print n+0}' "$WF_DIR/ci.yml") \
-    CT_GREP=$(grep -cvE '^(#|$)' "$REQ_FILE") CT_WF="$WF_DIR" CT_REQ="$REQ_FILE" \
+    CT_GREP=$(grep -cvE '^(#|$)' "$REQ_FILE") CT_WF="$WF_DIR" CT_REQ="$REQ_FILE" CT_ACTION_ROOT="$ACTION_ROOT" \
     CT_SELFTESTS="${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}" python3 -B - "$ROOT/tools" <<'PY'
 import ast, hashlib, itertools, os, re, subprocess, sys, tempfile; from fnmatch import fnmatchcase
 sys.path.insert(0, sys.argv[1])
+from pathlib import Path
 from ci_tier_conditions import condition_expression
 def instrument(m): print(f"ci-tier: INSTRUMENT ERROR — {m}; nothing was checked"); sys.exit(2)
 try:
@@ -218,8 +220,10 @@ for jid, j in ci.items():
     V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required `if: !cancelled()` job — it can colour main without blocking the queue")
 # [always]  #2713: `always()` also survives a cancel, so a superseded PR run's
 #   90-minute self-test job kept running and held the concurrency group the new
-#   head's run waited on. The witness rule covers every job of ci.yml: the job's
-#   `if:` and each step's. An `if:` whose text, as YAML loads it, names a status
+#   head's run waited on. Check every job and step in ci.yml and each other
+#   workflow with a job in path, including sibling jobs outside path. Follow
+#   their local action steps through nested manifests (root: CI_TIER_ACTION_ROOT).
+#   An `if:` whose text, as YAML loads it, names a status
 #   function (the word always, cancelled, failure or success, optional whitespace,
 #   then `(`, in any letter case and anywhere, including strings) passes only if one of
 #   its top-level `&&` operands is exactly `!cancelled()` or `success()`, in any
@@ -291,26 +295,61 @@ def parse_if(text):
     if i != len(toks): raise ValueError(f"unexpected {toks[i]!r} at token {i}")
     return n
 def and_operands(n): return and_operands(n[1]) + and_operands(n[2]) if n[0] == "&&" else [n]
-for wf, jid in sorted(path | {("ci.yml", jid) for jid in ci}):
-    j = W[wf][1][jid]
-    conds = [("job", j.get("if", ""))] + [(f"step {i} ({st.get('name', st.get('uses', '?'))})", st.get("if", ""))
-                                          for i, st in enumerate(j.get("steps") or []) if isinstance(st, dict)]
-    for where, c in conds:
-        raw = str(c)
-        text = condition_expression(c)
-        status_check = wf == "ci.yml" and STATUS.search(raw)
-        if text is None:
-            V("always" if status_check else "event-condition",
-              f"{wf}:{jid} {where}: `if:` {raw!r} has text outside one whole `${{{{ }}}}` or an invalid template; "
-              "write the bare condition or one complete template (#2777)")
+def check_cancel_condition(site, value):
+    raw = str(value)
+    status_check = STATUS.search(raw)
+    text = condition_expression(value)
+    if text is None:
+        V("always" if status_check else "event-condition",
+          f"{site}: `if:` {raw!r} has text outside one whole `${{{{ }}}}` or an invalid template; "
+          "write the bare condition or one complete template (#2777)")
+        return
+    if not status_check: return
+    try: tree = parse_if(text)
+    except ValueError as e:
+        V("always", f"{site}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)")
+        return
+    if not any(o in WITNESSES for o in and_operands(tree)):
+        V("always", f"{site}: `if:` names a status function but no top-level `&&` operand is `!cancelled()` or `success()`, "
+                    "so the rule cannot show that it stops on a cancel (#2713); add `!cancelled() &&` or write an exception here with its reason")
+
+action_root = Path(os.environ["CT_ACTION_ROOT"]).resolve()
+def check_cancel_steps(steps, source, job, seen):
+    for i, step in enumerate(steps):
+        site = f"{source} step {i}"
+        if not isinstance(step, dict):
+            V("always", f"{site}: expected a step mapping")
             continue
-        if not status_check: continue
-        try: tree = parse_if(text)
-        except ValueError as e:
-            V("always", f"ci.yml:{jid} {where}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)"); continue
-        if not any(o in WITNESSES for o in and_operands(tree)):
-            V("always", f"ci.yml:{jid} {where}: `if:` names a status function but no top-level `&&` operand is `!cancelled()` or `success()`, "
-                        f"so the rule cannot show that it stops on a cancel (#2713); add `!cancelled() &&` or write an exception here with its reason")
+        uses = step.get("uses", "")
+        site += f" ({step.get('name', uses or '?')})"
+        check_cancel_condition(site, step.get("if", ""))
+        if not isinstance(uses, str) or not uses.startswith("./"): continue
+        try:
+            directory = action_root / uses
+            manifest = next((directory / name for name in ("action.yml", "action.yaml") if (directory / name).is_file()), None)
+            if manifest is None:
+                raise ValueError("missing action.yml or action.yaml")
+            relative = manifest.resolve().relative_to(action_root)
+            if relative in seen: continue
+            seen.add(relative)
+            with manifest.open(encoding="utf-8") as f:
+                doc = yaml.safe_load(f)
+            runs = doc.get("runs") if isinstance(doc, dict) else None
+            if not isinstance(runs, dict) or not isinstance(runs.get("using"), str):
+                raise ValueError("missing runs.using")
+            if runs["using"].lower() != "composite": continue
+            if not isinstance(runs.get("steps"), list):
+                raise ValueError("missing runs.steps list")
+        except (OSError, ValueError, RuntimeError, yaml.YAMLError) as e:
+            V("always", f"{site}: cannot read local action {uses}: {e}")
+            continue
+        check_cancel_steps(runs["steps"], f"{job} {relative}", job, seen)
+
+for wf in sorted({"ci.yml"} | {wf for wf, _ in path}):
+    for jid, j in W[wf][1].items():
+        job = f"{wf}:{jid}"
+        check_cancel_condition(f"{job} job", j.get("if", ""))
+        check_cancel_steps(j.get("steps") or [], job, job, set())
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
     jc = cond(j.get("if", ""))
@@ -677,7 +716,7 @@ job = job.replace("github.event_name != 'pull_request'", "github.event_name == '
 open(p, "w", encoding="utf-8").write(s[:a] + job + s[b:])
 PY
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'heavy-deferral' "$out" || ! grep -q 'event-condition' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — merge_group deferral plant was not rejected as heavy-deferral + event-condition"
@@ -696,7 +735,7 @@ plant_dispatch_contracts() {
     sed 's/options: \[all, asan, tsan, fuzz, linux\]/options: [all, asna, tsan, fuzz, linux]/' \
         "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml"
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[dispatch-input\]' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — misspelled dispatch lane was not rejected as dispatch-input"
@@ -715,7 +754,7 @@ plant_dispatch_contracts() {
       - run: echo should-not-run
 YAML
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[dispatch-declaration\].*planted-heavy-worker' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — undeclared heavy job was not rejected as dispatch-declaration"
@@ -733,7 +772,7 @@ plant_unverified_ci_main() {
     # conclusion. It must fail specifically as [ci-main].
     sed 's/ and \.conclusion == "success"//' "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml"
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[ci-main\].*verify exact-SHA merge_group success' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — unverified ci-main retag was not rejected as ci-main"
@@ -778,7 +817,7 @@ job = job.replace("    steps:\n", """    steps:
 open(p, "w", encoding="utf-8").write(s[:a] + job + s[b:])
 PY
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[event-condition\].*ci.yml:scope' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — push-only scope plant was not rejected as event-condition"
@@ -814,7 +853,7 @@ plant_mutable_ci_main() {
     cp -R "$WF_DIR" "$tmp/workflows"
     sed 's/"$base@$digest"/"$base:ci-$SHA"/' "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml"
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[ci-main\].*base@digest' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — mutable ci-<sha> promotion was not rejected as ci-main"
@@ -917,7 +956,7 @@ PY
     for name in "$tmp"/*.want; do
         name=$(basename "$name" .want) rc=0 st="${CI_TIER_SELFTESTS:-$ROOT/tools/selftests.sh}"
         [ ! -f "$tmp/$name.selftests" ] || st="$tmp/$name.selftests"
-        CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/$name" CI_TIER_SELFTESTS="$st" bash "$0" >"$out" 2>&1 || rc=$?
+        CI_TIER_WF_DIR="$tmp/$name" CI_TIER_SELFTESTS="$st" bash "$0" >"$out" 2>&1 || rc=$?
         if [ "$rc" -ne 1 ] || ! grep -F 'FAIL [selftest-shards]' "$out" | grep -qF -- "$(cat "$tmp/$name.want")"; then
             cat "$out"
             echo "ci-tier: SELFTEST FAIL — planted self-test wiring fault $name was not rejected as selftest-shards"
@@ -1003,7 +1042,7 @@ open(summary_file, "w", encoding="utf-8").write(
     f"{lines.count(None)} controls ({job_lines.count(None)} at job level) fail nothing")
 PY
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     sed -nE -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*no top-level `&&` operand is .*/\1 \2 witness/p' \
         -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*has text outside one whole .*/\1 \2 template/p' \
         -e 's/^FAIL \[always\] ci\.yml:([A-Za-z0-9_-]+) (job|step [0-9]+)[ :].*does not parse .*/\1 \2 unparsed/p' "$out" \
@@ -1016,6 +1055,71 @@ PY
     fi
     echo "ci-tier: SELFTEST OK — $(cat "$tmp/summary")"
 }
+plant_always_scope() (
+    local tmp out rc=0
+    tmp=$(mktemp -d) || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    out="$tmp/out"
+    cp -R "$WF_DIR" "$tmp/workflows" || exit 1
+    python3 - "$ACTION_ROOT" "$tmp" <<'PY' || { echo "ci-tier: SELFTEST FAIL — could not plant the workflow and local action cases"; exit 1; }
+from pathlib import Path
+import os, shutil, sys, yaml
+root, tmp = map(Path, sys.argv[1:])
+actions = tmp / "actions"
+# Keep all repository-local manifests available to callers in the copied workflows.
+for path, dirs, files in os.walk(root):
+    if ".git" in dirs: dirs.remove(".git")
+    for name in {"action.yml", "action.yaml"}.intersection(files):
+        src = Path(path) / name
+        dest = actions / src.relative_to(root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
+
+pages_path = tmp / "workflows/pages.yml"
+pages = yaml.safe_load(pages_path.read_text())
+jobs = pages["jobs"]
+jobs["playground"]["if"] = "always()"
+jobs["deploy"]["if"] = "(!failure())"
+def plant_step(steps, name):
+    i, step = next((i, s) for i, s in enumerate(steps) if s.get("name") == name)
+    step["if"] = "Always()"
+    return f"step {i} ({name})"
+
+build = jobs["build"]["steps"]
+want = ["pages.yml:playground job", "pages.yml:deploy job",
+        "pages.yml:build " + plant_step(build, "Build WASM playground")]
+build.append({"uses": "./tools/zz_action"})
+pages_path.write_text(yaml.safe_dump(pages))
+release = Path(".github/actions/release-build/action.yml")
+caller = "ci.yml:release-dry-run-worker"
+doc = yaml.safe_load((actions / release).read_text())
+steps = doc["runs"]["steps"]
+want.append(f"{caller} {release} " + plant_step(steps, "Run tests against the release binary"))
+steps.append({"uses": "./.github/actions/zz_nested"})
+(actions / release).write_text(yaml.safe_dump(doc))
+
+for path, job in [(Path(".github/actions/zz_nested/action.yaml"), caller),
+                  (Path("tools/zz_action/action.yml"), "pages.yml:build")]:
+    steps = [{"name": "inner", "if": "(!failure())", "shell": "bash", "run": "true"}]
+    want.append(f"{job} {path} step 0 (inner)")
+    if path.suffix == ".yaml":
+        steps.append({"uses": "./tools/zz_missing"})
+        want.append(f"{job} {path} step 1 (./tools/zz_missing)")
+    (actions / path.parent).mkdir(parents=True)
+    (actions / path).write_text(yaml.safe_dump({"runs": {"using": "composite", "steps": steps}}))
+(tmp / "want").write_text("".join(site + "\n" for site in sorted(want)))
+PY
+    CI_TIER_ACTION_ROOT="$tmp/actions" CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    sed -nE -e 's/^FAIL \[always\] (.*): `if:` names a status function but no top-level .*/\1/p' \
+        -e 's/^FAIL \[always\] (.*): cannot read local action .*: missing action.yml or action.yaml$/\1/p' "$out" \
+        | LC_ALL=C sort > "$tmp/got"
+    if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" || [ "$(grep -c '^FAIL ' "$out")" -ne 7 ]; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — expected a rejection at each of the seven workflow and local action sites"
+        exit 1
+    fi
+    echo "ci-tier: SELFTEST OK — 7 workflow and local action plants each failed at the expected site"
+)
 plant_pull_proof() {
     local tmp out rc
     tmp=$(mktemp -d); out="$tmp/out"
@@ -1024,7 +1128,7 @@ plant_pull_proof() {
     # #2385: an edited proof script (one attempt, no retry) must fail its pin...
     sed 's/for attempt in 1 2 3 4 5 6 7 8; do/for attempt in 1; do/' "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml"
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[writer-actions\] ci.yml:dev-image .*reviewed script changed' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — an edited pull proof was not rejected as writer-actions"
@@ -1040,7 +1144,7 @@ b = s.index("\n\n", a)
 open(sys.argv[2], "w", encoding="utf-8").write(s[:a] + s[b + 2:])
 PY
     rc=0
-    CI_TIER_PLANT=1 CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[image-pull\]' "$out"; then
         cat "$out"
         echo "ci-tier: SELFTEST FAIL — a dev-image job without the pull proof was not rejected as image-pull"
@@ -1049,10 +1153,18 @@ PY
     echo "ci-tier: SELFTEST OK — planted removal of the pull proof is rejected"
 }
 case "${1:-}" in
-    "") check && { [ "${CI_TIER_PLANT:-0}" = 1 ] || { plant_merge_deferral && plant_dispatch_contracts && plant_unverified_ci_main && plant_push_comparison && plant_mutable_ci_main && plant_pull_proof; }; } ;;
-    # The [always] and [selftest-shards] plants run as a tools/selftests.txt row, when ci.yml, this script or
-    # tools/selftests.sh changes, and nightly (PRINCIPLES 5), not on every call.
-    --selftest) check && plant_always_selftests && plant_selftest_shards ;;
+    "") check ;;
+    --selftest)
+        check &&
+            plant_merge_deferral &&
+            plant_dispatch_contracts &&
+            plant_unverified_ci_main &&
+            plant_push_comparison &&
+            plant_mutable_ci_main &&
+            plant_pull_proof &&
+            plant_always_selftests &&
+            plant_always_scope &&
+            plant_selftest_shards ;;
     --live) live ;;
     --dispatch-table) dispatch_table "${2:-}" "${3:-}" ;;
     *) echo "usage: $0 [--selftest | --live | --dispatch-table [workflow [label]]]" >&2; exit 2 ;;

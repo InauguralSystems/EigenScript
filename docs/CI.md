@@ -300,10 +300,11 @@ dispatch API and the workflow validates the value again before doing work.
     ref waits, and a third replaces the waiting one before it starts any job.
   - A later push to the branch does not stop a dispatch either. To drop an
     outdated one, run `gh run cancel <run-id>` and dispatch again. The cancel
-    stops every job: each `if:` in `ci.yml` that names a status function has
-    `!cancelled()` or `success()` as a top-level `&&` operand (`[always]`,
-    below; #2713), and GitHub puts `success() &&` before one that names none,
-    so no job outlives the cancel.
+    stops every job. The `[always]` rule checks job and step conditions in
+    `ci.yml` and the local composite actions its jobs reach (#2713, #2772).
+    Each condition that names a status function has `!cancelled()` or
+    `success()` as a top-level `&&` operand. GitHub supplies an implicit
+    `success() &&` for conditions that name none.
 - **Where the results show.** In the dispatch run itself: `gh run view
   <run-id>`, or `gh run list --commit <sha>`. GitHub's status rollup for a
   commit, which pull requests and the queue read, leaves out `workflow_dispatch`
@@ -834,10 +835,13 @@ and sync it names the drift — expected, which is why CI does not run `--live`.
 
 ### What `tools/ci_tier_check.sh` enforces
 
-Only what the queue cannot guarantee by itself. It runs in `tools/precheck.sh`
-and, when the code changed, in the `gate self-tests worker (other rows)` job;
-`tools/ci_tier_check.sh --selftest` runs as a `tools/selftests.txt` row. A
-missing PyYAML is exit 2, never a pass.
+The default check runs in `tools/precheck.sh` and in the `Platform tiers`
+step of the `gate self-tests worker (other rows)` job when code changes.
+The `tools/ci_tier_check.sh --selftest` row checks the unmodified workflows
+and exercises the rules against planted faults. It runs on changes to the
+inputs listed in `tools/selftests.txt`, including the checker and
+`.github/required-checks.txt`, and nightly with `--all`. Missing PyYAML
+exits 2.
 
 - `[unproduced]` / `[ambiguous]` — a required name is produced by no job, or by
   more than one.
@@ -877,8 +881,8 @@ missing PyYAML is exit 2, never a pass.
 - `[heavy-deferral]` / `[heavy-on-pr]` / `[heavy-no-merge-work]` — every
   enumerated heavy required job has exactly one PR step printing `deferred to
   merge queue`, every other step excludes PRs, and real work remains for the
-  merge queue. The self-test plants a push-only heavy suite which
-  also defers in the queue and requires that mutation to go red.
+  merge queue. The `--selftest` row plants a push-only heavy suite
+  that also defers in the queue and requires the checker to reject it.
 - `[continue-on-error]` — a job or step on a required path sets it, so its
   failure would not fail the check.
 - `[uncovered]` — a `ci.yml` job is neither required nor the worker of exactly
@@ -947,9 +951,7 @@ missing PyYAML is exit 2, never a pass.
   It does not refuse a `GITHUB_*` name in an `env:`: the runner sets
   `GITHUB_ACTIONS=true` for every process it starts and rewrites
   `GITHUB_EVENT_NAME` before each run step, so such a name cannot reach the
-  budget. Its plants, `tools/ci_tier_check.sh --selftest`, run when `ci.yml`,
-  the checker or the driver changes, not on the default call. The plants
-  exercise the following edits:
+  budget. The `--selftest` row exercises the following edits:
   - a shard no job runs, a third shard in `SHARD_NAMES` with no worker, and
     `|| true` on a worker's run step;
   - a run step above `select` in each worker, and a worker with its run step
@@ -964,7 +966,7 @@ missing PyYAML is exit 2, never a pass.
   - an aggregator `if:` that reads a worker's result, or is
     `(!(!cancelled()))`;
   - an aggregator that passes a skipped worker, or tests only one.
-- `[always]` — a job or step `if:` in `ci.yml` names a status function (the
+- `[always]` — a job or step `if:` names a status function (the
   word `always`, `cancelled`, `failure` or `success` followed by optional
   whitespace and `(`, in any letter case and anywhere in its text) but none of
   its top-level `&&` operands is exactly `!cancelled()` or `success()`, in any
@@ -996,9 +998,14 @@ missing PyYAML is exit 2, never a pass.
   `always()` survives the cancel too: a superseded PR
   run's 90-minute self-test job kept running and held the concurrency group
   the new head's run waited on. A job that must outlive a cancel needs an
-  exception in the checker, with its reason. Only `ci.yml` is checked;
-  `nightly.yml`'s report job and one `observer-reveal.yml` upload step keep
-  `always()`, each with its reason beside it. The `--selftest` run plants the
+  exception in the checker, with its reason. The rule covers every job and step in
+  `ci.yml` and each workflow with a job on a required path, including
+  sibling jobs such as the Pages deploy. It follows local action steps
+  recursively from each job, resolving `./` from the repository root
+  (overridable with `CI_TIER_ACTION_ROOT`). A missing action manifest fails
+  the check at its calling step. The nightly and observer-reveal workflows
+  fall outside this scope. The `--selftest` row runs on relevant changes and
+  nightly. It plants the
   self-test job's old `always()`, on the plant row's worker
   (`gate-selftests-plants`: the aggregator's `if:` is pinned by
   `[selftest-shards]`, so a plant there would fail twice), and a
@@ -1007,6 +1014,9 @@ missing PyYAML is exit 2, never a pass.
   be red (no such operand, text outside the template, a condition that does
   not parse) and controls that must pass. It requires exactly one `[always]`
   line of the right kind for each red plant, and no other failure.
+  Seven further cases check the scope at the Pages build, playground and
+  deploy jobs, a release action step, a nested action, a local action under
+  `tools/` and a missing manifest.
 - `[ci-main]` — `ci-main` is the one name `ci.yml` writes that `main` owns.
   The check runs the immutable-image tag computation across its event/ref/tip
   matrix and requires that its `tags` output never includes `ci-main`. A fork
@@ -1062,8 +1072,8 @@ missing PyYAML is exit 2, never a pass.
   the failed pull before the 12-minute step timeout. Container jobs that
   started seconds after the push used to lose a race with the registry in
   `Initialize containers`. Fork PRs push nothing and skip the proof. The
-  check's own run plants an edit of the pinned script and the step's removal,
-  and requires each red.
+  `--selftest` row edits the pinned script and removes the step in separate
+  workflow copies. It requires the checker to reject each copy.
 - `[image-tie]` — The `dev-image` job must export the same image expression
   that its pull proof reads in `IMAGE`. Every job in `ci.yml` with a
   `container:` must list `dev-image` in `needs` and use
@@ -1072,10 +1082,6 @@ missing PyYAML is exit 2, never a pass.
 - `[secrets]` — `ci.yml` reads no secret but `secrets.GITHUB_TOKEN`, in dot or
   bracket syntax, and passes none to a reusable workflow. So `permissions:`
   alone decide what it can write.
-
-These rules were each proven once, when written, against planted copies
-recorded in PR #1785 (`docs/PRINCIPLES.md` §5); none is re-proven on every
-run.
 
 Whether an aggregator's script really fails on every non-success worker
 result remains a code-review question. For `gate self-tests (changed rows)`,
