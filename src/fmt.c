@@ -359,27 +359,47 @@ char* format_source_string(const char *source) {
 }
 
 #if !EIGENSCRIPT_FREESTANDING
-/* Return the first error so that cleanup cannot mask a failed write. */
-static int fmt_replace_file(const char *target, const char *text, size_t len) {
-    struct stat original;
-    if (access(target, W_OK) < 0 || stat(target, &original) < 0) return errno;
-    /* Atomic replacement would detach this name from the other hard links. */
-    if (original.st_nlink > 1) return EMLINK;
-
-    /* Use a fixed leaf name so an existing NAME_MAX-length name also works. */
-    size_t dir_len = (size_t)(strrchr(target, '/') + 1 - target);
-    const char suffix[] = ".eigs-fmt-XXXXXX";
-    char *temp = xmalloc(dir_len + sizeof(suffix));
-    memcpy(temp, target, dir_len);
-    memcpy(temp + dir_len, suffix, sizeof(suffix));
-    int fd = mkstemp(temp);
+/* Verify the current source through a writable descriptor, without truncation.
+ * Recheck the input bytes before staging their replacement. */
+static int fmt_check_source(int dir, const char *name, const char *source, size_t len,
+                            struct stat *st) {
+    int fd = openat(dir, name, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return errno;
     int error = 0;
-    if (fd < 0) {
-        error = errno;
-        free(temp);
-        return error;
+    if (fstat(fd, st) < 0) error = errno;
+    else if (!S_ISREG(st->st_mode) || (uintmax_t)st->st_size != len) error = ESTALE;
+    else if (st->st_nlink > 1) error = EMLINK;
+    while (!error && len) {
+        char buf[8192];
+        ssize_t n = read(fd, buf, len < sizeof(buf) ? len : sizeof(buf));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            error = errno;
+        } else if (!n || memcmp(buf, source, (size_t)n) != 0) {
+            error = ESTALE;
+        } else {
+            source += n;
+            len -= (size_t)n;
+        }
     }
+    close(fd);
+    return error;
+}
 
+/* All names are relative to the same open directory, including cleanup. */
+static int fmt_stage_output(int dir, const char *name, const struct stat *original,
+                            const char *text, size_t len) {
+    char temp[64];
+    int fd = -1;
+    for (unsigned i = 0; i < 1024; i++) {
+        snprintf(temp, sizeof(temp), ".eigs-fmt-%ld-%u", (long)getpid(), i);
+        fd = openat(dir, temp, O_RDWR | O_CREAT | O_EXCL, 0600);
+        if (fd >= 0) break;
+        if (errno != EEXIST) return errno;
+    }
+    if (fd < 0) return EEXIST;
+
+    int error = 0;
     FILE *fp = fdopen(fd, "wb");
     if (!fp) {
         error = errno;
@@ -389,16 +409,28 @@ static int fmt_replace_file(const char *target, const char *text, size_t len) {
         if (fwrite(text, 1, len, fp) != len || fflush(fp) == EOF) {
             error = errno;
         } else if (fstat(fd, &staged) < 0 ||
-                   ((staged.st_uid != original.st_uid || staged.st_gid != original.st_gid) &&
-                    fchown(fd, original.st_uid, original.st_gid) < 0) ||
-                   fchmod(fd, original.st_mode & 07777) < 0) {
+                   ((staged.st_uid != original->st_uid || staged.st_gid != original->st_gid) &&
+                    fchown(fd, original->st_uid, original->st_gid) < 0) ||
+                   fchmod(fd, original->st_mode & 07777) < 0) {
             error = errno;
         }
         if (fclose(fp) == EOF && !error) error = errno;
     }
-    if (!error && rename(temp, target) < 0) error = errno;
-    if (error) unlink(temp);
-    free(temp);
+    if (!error && renameat(dir, temp, dir, name) < 0) error = errno;
+    if (error) unlinkat(dir, temp, 0);
+    return error;
+}
+
+static int fmt_replace_file(char *target, const char *source, size_t src_len,
+                            const char *text, size_t len) {
+    char *slash = strrchr(target, '/');
+    *slash = '\0';
+    int dir = open(*target ? target : "/", O_RDONLY | O_DIRECTORY);
+    if (dir < 0) return errno;
+    struct stat original;
+    int error = fmt_check_source(dir, slash + 1, source, src_len, &original);
+    if (!error) error = fmt_stage_output(dir, slash + 1, &original, text, len);
+    close(dir);
     return error;
 }
 #endif
@@ -409,13 +441,9 @@ int eigenscript_fmt(const char *path, int write_mode) {
     return 1;   /* --fmt is a host-CLI tool; no filesystem here */
 #else
     long src_size = 0;
-    /* Resolve once so --write reads and replaces the same symlink target. */
-    char *target = write_mode ? realpath(path, NULL) : NULL;
-    const char *input = write_mode ? target : path;
-    char *source = input ? read_file_util(input, &src_size) : NULL;
+    char *source = read_file_util(path, &src_size);
     if (!source) {
         fprintf(stderr, "Error: cannot read file '%s'\n", path);
-        free(target);
         return 1;
     }
 
@@ -425,8 +453,12 @@ int eigenscript_fmt(const char *path, int write_mode) {
         size_t flen = strlen(formatted);
         int error = 0;
         if (write_mode) {
-            if (flen != (size_t)src_size || memcmp(source, formatted, flen) != 0)
-                error = fmt_replace_file(target, formatted, flen);
+            if (flen != (size_t)src_size || memcmp(source, formatted, flen) != 0) {
+                char *target = realpath(path, NULL);
+                error = target ? fmt_replace_file(target, source, (size_t)src_size, formatted, flen)
+                               : errno;
+                free(target);
+            }
         } else if (fwrite(formatted, 1, flen, stdout) != flen || fflush(stdout) == EOF) {
             error = errno;
         }
@@ -437,7 +469,6 @@ int eigenscript_fmt(const char *path, int write_mode) {
     }
     free(formatted);
     free(source);
-    free(target);
     return failed;
 #endif /* !EIGENSCRIPT_FREESTANDING */
 }
