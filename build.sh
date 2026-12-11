@@ -48,7 +48,7 @@ llhttp_objects() {
 # macOS Intel JIT: enabled via the Mach-O TLV-aware prologue (the JIT
 # now calls eigs_jit_load_eigs_current instead of inlining %fs:
 # tpoff, which is Linux-ELF-only). The dict-field inline cache stays
-# off on Darwin — see eigs_jit_get_layout in vm.c — so LOCAL_DOT_GET
+# off on Darwin — see eigs_jit_get_layout in vm_jit.c — so LOCAL_DOT_GET
 # falls through to the slow-path helper. EIGENSCRIPT_JIT_FORCE_OFF
 # stays in jit.c as a kill switch for bisection (`./build.sh
 # JIT_FLAGS=-DEIGENSCRIPT_JIT_FORCE_OFF=1`).

@@ -3,6 +3,8 @@ src/eigenscript.h
 src/eigenscript.c
 src/trace.c
 src/vm.c
+src/vm_internal.h
+src/vm_jit.c
 src/observer_dump.c
 src/module_loader.c
 src/builtins.c

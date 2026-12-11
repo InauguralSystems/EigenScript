@@ -65,7 +65,7 @@ Register conventions inside a thunk (see the prologue, ~line 1575):
 | `%r13d` | bail advance for the epilogue writeback (`chunk->jit_advance`); `-1` = RETURN sentinel |
 | `%r12` | `&g_vm.frames[frame_count-1]` — **only when `needs_env_cache`** was set by the scanner; see the prologue block. This is how you reach `frame->env`/`fn_env` without a helper. |
 
-`g_layout` (filled by `eigs_jit_get_layout`, src/vm.c ~1233) provides:
+`g_layout` (filled by `eigs_jit_get_layout`, `src/vm_jit.c`) provides:
 `eigs_current_tpoff`, `off_thread_vm`, `off_thread_unobserved_depth`,
 `off_sp`, `off_frames`,
 `off_current_line`, `off_callframe_ip`, `off_callframe_fn_env`,

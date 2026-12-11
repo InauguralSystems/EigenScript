@@ -34,7 +34,7 @@ def functions(path: str):
 
 
 funcs = {}
-for source in ("src/vm.c", "src/jit.c"):
+for source in ("src/vm.c", "src/vm_internal.h", "src/vm_jit.c", "src/jit.c"):
     funcs.update(functions(source))
 
 known = {name for _, name in funcs}

@@ -14,9 +14,9 @@ cd "$ROOT"
 # Include pointer members, array members of DictCacheEntry, emitted offsetof
 # reads, and every published dict-cache layout value consumed by the emitter.
 vm_rc=0
-git -c safe.directory='*' grep -n -E '(ic|ce|c)->(starting_env|starting_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c >"$VM" || vm_rc=$?
+git -c safe.directory='*' grep -n -E '(ic|ce|c)->(starting_env|starting_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c src/vm_internal.h src/vm_jit.c >"$VM" || vm_rc=$?
 if [ "$vm_rc" -gt 1 ]; then
-  echo 'git grep failed while deriving inline-cache population (src/vm.c)' >&2
+  echo 'git grep failed while deriving inline-cache population (VM sources)' >&2
   exit 1
 fi
 jit_rc=0
