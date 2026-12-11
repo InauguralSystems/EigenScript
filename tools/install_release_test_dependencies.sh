@@ -30,7 +30,7 @@ build_gnu_timeout() {
         # 6,704,996 bytes in 120s needs ~56 kB/s; the runner saw ~9.6 MB/s.
         if curl -fsSL --retry 3 --max-time 120 --retry-max-time 120 \
                 --connect-timeout 30 --speed-limit 1024 --speed-time 30 \
-                -o "$tarball" "$url"; then
+                -o "$tarball" "$url" && [ -f "$tarball" ]; then
             got=$(shasum -a 256 "$tarball" | cut -d' ' -f1) || got=
             if [ "$got" = "$COREUTILS_SHA256" ]; then break; fi
             echo "$url: sha256 '$got' is not the pinned $COREUTILS_SHA256" >&2
