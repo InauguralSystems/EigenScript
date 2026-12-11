@@ -912,7 +912,7 @@ remain different routes.
 The server removes the query and matches routes and static prefixes against
 the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
-`/b` registered, a literal request for `/a/../b/x` gets 404. Once a
+`/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
 
 `db_connect` accepts libpq URIs and keyword/value `DATABASE_URL` strings,
