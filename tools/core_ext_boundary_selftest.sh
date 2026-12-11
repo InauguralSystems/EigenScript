@@ -13,20 +13,19 @@ cp tools/core_ext_boundary_check.sh "$T/tools/core_ext_boundary_check.sh" || exi
 
 cat > "$T/cc-witness" <<'EOF'
 #!/usr/bin/env bash
-state=${CORE_EXT_WITNESS:?}
-if mkdir "$state/active" 2>/dev/null; then
-    sleep 0.10
-    rmdir "$state/active" 2>/dev/null || :
-else
-    : > "$state/overlap"
-fi
-exec gcc "$@"
+# Each append is one short write. Their order records the complete compiler
+# call intervals, even when the two wrappers start far apart.
+events=${CORE_EXT_WITNESS:?}
+echo start >> "$events" || exit 2
+gcc "$@"
+status=$?
+echo end >> "$events" || exit 2
+exit "$status"
 EOF
 chmod +x "$T/cc-witness"
-mkdir "$T/witness"
 
 run_gate() {
-    (cd "$T" && CORE_EXT_JOBS="${SELFTEST_CORE_EXT_JOBS:-2}" CORE_EXT_WITNESS="$T/witness" CC="$T/cc-witness" \
+    (cd "$T" && CORE_EXT_JOBS="${SELFTEST_CORE_EXT_JOBS:-2}" CORE_EXT_WITNESS="$T/$1.events" CC="$T/cc-witness" \
         bash tools/core_ext_boundary_check.sh) > "$T/$1.log" 2>&1
 }
 
@@ -42,7 +41,9 @@ grep -q "leg B: $n_tus core TUs compile" "$T/green.log" &&
 grep -q 'OK: no core -> extension-private include edge' "$T/green.log" || {
     cat "$T/green.log"; echo "core-ext selftest: clean populations/verdict changed"; exit 1;
 }
-[ -f "$T/witness/overlap" ] || {
+awk '/^start$/ { if (++active > 1) overlap = 1 }
+     /^end$/   { --active }
+     END       { exit !overlap }' "$T/green.events" || {
     cat "$T/green.log"; echo "core-ext selftest: RED: compiler invocations never overlapped"; exit 1;
 }
 

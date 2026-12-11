@@ -123,12 +123,20 @@ fi
 # 27 (#1160 round 4). A number in prose is a number that drifts.
 echo "valgrind: programs=${#PROGS[@]} mode=$( [ "$FULL" -eq 1 ] && echo full-corpus || echo smoke-spread )"
 
+if [ -n "${EIGS_VALGRIND_LOG_DIR:-}" ]; then
+  log_dir=$EIGS_VALGRIND_LOG_DIR
+  mkdir -p -- "$log_dir" || exit 1
+else
+  log_dir=$(mktemp -d "${TMPDIR:-/tmp}/eigs-valgrind.XXXXXXXX") || exit 1
+fi
+
 pass=0; fail=0
 for p in "${PROGS[@]}"; do
   f="$p.eigs"
   if [ ! -f "$f" ]; then echo "  SKIP (missing): $p"; continue; fi
-  log="$(mktemp)"
+  log=$(mktemp "$log_dir/$p.XXXXXXXX") || exit 1
   if EIGS_JIT_OFF=1 $VG_TMO "${VG[@]}" "$BIN" "$f" </dev/null >"$log" 2>&1; then
+    rm -f -- "$log" || exit 1
     echo "  PASS: $p"; pass=$((pass+1))
   else
     status=$?
@@ -138,11 +146,12 @@ for p in "${PROGS[@]}"; do
       echo "  FAIL: $p — Valgrind reported errors (status $status):"
       grep -iE 'Invalid (read|write|free)|uninitialised|uninitialized|definitely lost|indirectly lost|Conditional jump|Use of uninitialised|Process terminating' "$log" | head -6
     fi
+    echo "    Full log: $log"
     fail=$((fail+1))
   fi
-  rm -f "$log"
 done
 
+echo "Valgrind failure logs: $log_dir"
 echo "============================================"
 if [ "$FULL" -eq 1 ]; then
   echo "  Valgrind FULL corpus: $pass passed, $fail failed (of $((pass+fail)))"
