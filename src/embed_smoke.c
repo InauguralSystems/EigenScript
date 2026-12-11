@@ -966,6 +966,8 @@ int main(void) {
     EigsValue *lst = eigs_value_new_list(3);
     EigsValue *e0 = eigs_value_new_num(10.0);
     EigsValue *e1 = eigs_value_new_num(20.0);
+    check_setter_type_error(eigs_value_buffer_set(e0, 0, 5.0),
+                            "eigs_value_buffer_set: expected a buffer");
     check_setter_type_error(eigs_value_list_append(e0, e1),
                             "eigs_value_list_append: expected a list");
     check_setter_type_error(eigs_value_list_append(NULL, e1),
@@ -1509,7 +1511,7 @@ int main(void) {
     eigs_clear_error();
     check_setter_type_error(eigs_value_buffer_set(NULL, 0, 5.0),
                             "eigs_value_buffer_set: expected a buffer");
-    EigsValue *notbuf = eigs_value_new_num(42.0);
+    EigsValue *notbuf = eigs_value_new_list(0);
     CHECK(eigs_value_buffer_len(notbuf) == 0 && eigs_has_error() &&
               strcmp(eigs_last_error_kind(), "type_mismatch") == 0,
           "non-buffer len returns 0 and leaves type_mismatch");
@@ -1520,7 +1522,7 @@ int main(void) {
     eigs_clear_error();
     check_setter_type_error(eigs_value_buffer_set(notbuf, 0, 5.0),
                             "eigs_value_buffer_set: expected a buffer");
-    CHECK(eigs_value_as_num(notbuf) == 42.0, "failed buffer_set preserves target");
+    CHECK(eigs_value_list_len(notbuf) == 0, "failed buffer_set preserves target");
     eigs_value_release(notbuf);
 
     /* #1925: a thread with no attached state has no error channel, so a bad
