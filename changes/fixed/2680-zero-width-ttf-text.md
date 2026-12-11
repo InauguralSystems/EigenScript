@@ -1,0 +1,1 @@
+- `gfx_text` now leaves the canvas unchanged when the active TrueType font measures a string at zero width. Such a string could previously draw bitmap question marks, including on an otherwise blank line of a wrapped label (#2680).

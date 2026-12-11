@@ -103,7 +103,7 @@ define progress_bar(id, x, y, w, value) as:
 
 # Text that fits without trailing whitespace draws as one line, unchanged
 # but for a trailing run with non-space whitespace that would cross the box
-# (_text_fit_draw: the bitmap font draws such bytes as "?").
+# (_text_fit_draw: the bitmap font draws each such byte as "?").
 # Text wider than the box (an app-owned box, auto_size false, or one a dock stamped)
 # wraps at spaces into the lines the box height holds, and the last line
 # ends in an ellipsis when non-whitespace text remains and the marker fits (#1683),

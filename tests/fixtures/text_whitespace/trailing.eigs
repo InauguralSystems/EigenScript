@@ -1,0 +1,86 @@
+# #2681/#2682: exercise the real DejaVu Sans glyphs through the UI drawing paths.
+load_file of "lib/test.eigs"
+load_file of "lib/utf8.eigs"
+try:
+    opened is gfx_open of [160, 64, "Trailing whitespace"]
+catch problem:
+    if problem.kind == "undefined_name" and (contains of [problem.message, "gfx_open"]):
+        print of "SKIP: binary built without gfx"
+        exit of 0
+    throw of problem.message
+assert of [opened, "SDL renderer required"]
+if (gfx_text_width of ["iiii", 2]) >= (gfx_text_width of ["WWWW", 2]):
+    print of "Renderer: bitmap"
+    gfx_close of null
+    assert of [false, "Expected proportional DejaVu Sans metrics"]
+print of "Renderer: TrueType"
+load_file of "lib/ui.eigs"
+
+value_text is "AF=01B0"
+scale is 2
+value_w is text_width of [value_text, scale]
+line_h is text_height of scale
+line_step is line_h + 4
+ink_color is [255, 255, 255]
+# Leave room after the box to catch a hard-clip helper drawing extra glyphs.
+sample_w is value_w + 20
+assert of [sample_w <= 160 and line_step + line_h <= 64, "All samples fit on the canvas"]
+gfx_clear of [0, 0, 0]
+gfx_text of [0, 0, value_text, 255, 255, 255, scale]
+reference is []
+ink_pixels is 0
+for yy in range of line_h:
+    for xx in range of sample_w:
+        pixel is gfx_read of [xx, yy]
+        assert of [pixel != null, "Reference pixel read failed"]
+        if pixel != [0, 0, 0]:
+            ink_pixels += 1
+        append of [reference, pixel]
+assert of [ink_pixels > 0, "The reference value must draw visible ink"]
+
+define matches_reference(y0) as:
+    for y in range of line_h:
+        for x in range of sample_w:
+            if (gfx_read of [x, y0 + y]) != reference[y * sample_w + x]:
+                return false
+    return true
+
+caption is label of ["trailing", 0, 0, value_text]
+caption.scale is scale
+caption.color is ink_color
+caption.auto_size is false
+# Unicode PropList White_Space, independent of the UI's membership table.
+members is [0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x0085, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+kept is []
+for cp in members:
+    code is "U+" + (hex of [cp, 4])
+    candidate is value_text + (utf8_encode of cp)
+    # Some members have zero advance and draw no ink. Their pixels alone cannot
+    # distinguish a missing table entry from correctly preserving the run.
+    assert_eq of [(_text_fit_end of candidate), len of value_text, f"{code} belongs to the trailing run"]
+    if (_text_fit_draw of [candidate, value_w, scale]) == candidate:
+        append of [kept, code]
+
+    caption.text is candidate
+    caption.h is line_h
+    for box_w in [value_w, value_w + 2]:
+        caption.w is box_w
+        gfx_clear of [0, 0, 0]
+        render of [caption, 0, 0]
+        assert_true of [(matches_reference of 0), f"{code} one-line label at width {box_w}"]
+
+    gfx_clear of [0, 0, 0]
+    _draw_text_clipped of [0, 0, value_w, candidate, ink_color, scale]
+    assert_true of [(matches_reference of 0), f"{code} hard clip at the value's width"]
+
+    caption.text is value_text + " " + candidate
+    caption.w is value_w
+    caption.h is line_step + line_h
+    gfx_clear of [0, 0, 0]
+    render of [caption, 0, 0]
+    assert_true of [(matches_reference of line_step), f"{code} wrapped label's second line"]
+
+print of f"Kept at exact width: {kept}"
+assert_true of [(len of kept) > 1, "Alongside U+0020, DejaVu keeps a non-space White_Space member at the exact width"]
+gfx_close of null
+test_summary of null

@@ -1244,6 +1244,12 @@ Value* builtin_gfx_text(Value *arg) {
                     }
                     p_SDL_DestroyTexture(tex);
                 }
+            } else {
+                /* SDL_ttf cannot create a zero-width surface. If measurement
+                 * succeeded with width zero, this draw is already complete. */
+                int w, h;
+                if (p_TTF_SizeUTF8(font, text, &w, &h) == 0 && w == 0)
+                    return make_null(); /* fs:VOID zero-width TTF text. */
             }
         }
     }

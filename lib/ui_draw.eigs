@@ -118,9 +118,9 @@ define _text_fit_width(text, scale) as:
 # The string to draw for text that fits w without its trailing whitespace.
 # It is the text unchanged when it fits whole, or when its trailing
 # whitespace run is spaces only: a space draws no ink, so padding is kept.
-# Any other whitespace can draw ink (the bitmap font draws a tab, CR or
-# no-break space as "?"), so when the text does not fit whole and its
-# trailing run holds one, the whole run is not drawn, even a part inside w.
+# Other whitespace can draw ink. The bitmap font draws one "?" per byte:
+# a tab or CR draws "?", and a no-break space draws "??". If the text
+# overflows and its trailing run holds any such character, drop the whole run.
 define _text_fit_draw(text, w, scale) as:
     if (text_width of [text, scale]) <= w:
         return text
@@ -302,7 +302,7 @@ define _draw_text_clipped(x, y, w, text, color, scale) as:
 # White_Space member in category Zs except U+1680, which draws a mark.
 # Measured with gfx_read under DejaVu Sans and Liberation Sans, the
 # runtime's first two font candidates, and five other installed fonts
-# (#2698 review). The bitmap font draws each of them but U+0020 as "?".
+# (#2698 review). The bitmap font draws one "?" per byte for all except U+0020.
 _blank_space is [32, 160, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8239, 8287, 12288]
 
 # The width text centred in w is placed by: the advance of the string
