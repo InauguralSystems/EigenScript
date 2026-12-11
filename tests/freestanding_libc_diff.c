@@ -573,6 +573,11 @@ static void t_libm_ulp(void) {
     }
     CHECK(bits_of(eigs_log2(3.0)) == UINT64_C(4609816855700290920), "log2(3) bits");
     CHECK(eigs_log10(1000.0) == 3.0, "log10(1000) exactly");
+    /* SF109 covers both the hosted and freestanding sources of powers. */
+    for (int k = -300; k <= 300; k++) {
+        CHECK(eigs_log10(pow(10.0, k)) == k, "log10(host pow(10,%d))", k);
+        CHECK(eigs_log10(eigs_pow(10.0, k)) == k, "log10(mini pow(10,%d))", k);
+    }
     const double log_edges[] = {-INFINITY, -1.0, -0.0, 0.0, 1.0, INFINITY, NAN};
     for (size_t i = 0; i < sizeof(log_edges)/sizeof(*log_edges); i++) {
         CHECK(ulp_dist(log10(log_edges[i]), eigs_log10(log_edges[i])) == 0, "log10 edge");

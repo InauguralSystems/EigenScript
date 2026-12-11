@@ -189,11 +189,6 @@ double eigs_log1p(double x) {
     return eigs_log(u) + (x - (u - 1.0)) / u;
 }
 
-double eigs_log10(double x) {
-    /* Multiplying by log10(e) preserves the log kernel's IEEE edge cases. */
-    return eigs_log(x) * 0x1.bcb7b1526e50ep-2;
-}
-
 static void two_prod(double a, double b, double *hi, double *lo) {
     const double SPLIT = 134217729.0;                  /* 2^27 + 1 */
     double p = a * b;
@@ -204,7 +199,7 @@ static void two_prod(double a, double b, double *hi, double *lo) {
     *lo = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
 }
 
-/* Retain the low word for both the final log2 rounding and the
+/* Retain the low word for log2 and log10 rounding and for the
  * y-scaled exponent in pow. The caller has handled exceptional inputs. */
 static void log2_positive_split(double x, double *hi, double *lo) {
     int e;
@@ -251,6 +246,20 @@ double eigs_log2(double x) {
     double hi, lo;
     log2_positive_split(x, &hi, &lo);
     return hi + lo;
+}
+
+double eigs_log10(double x) {
+    if (is_nan(x) || x < 0.0) return mk_nan();
+    if (x == 0.0) return -mk_inf();
+    if (is_inf(x)) return x;
+    /* Keep both words through the change of base, so only the final
+     * sum rounds. These are log10(2) and its rounding residual. */
+    const double log10_2_hi = 0x1.34413509f79ffp-2;
+    const double log10_2_lo = -0x1.9dc1da994fd21p-59;
+    double hi, lo, product, residual;
+    log2_positive_split(x, &hi, &lo);
+    two_prod(hi, log10_2_hi, &product, &residual);
+    return product + (residual + hi * log10_2_lo + lo * log10_2_hi);
 }
 
 /* Small integer exponents use repeated squaring. The general path uses
