@@ -257,7 +257,7 @@ define _render_dock(widget, ax, ay) as:
     # Center
     if widget.center != null and widget.center.visible:
         local cr is v.center
-        ui_clip_push of [cr[0], cr[1], cr[2], cr[3]]
+        _ui_clip_push of [cr[0], cr[1], cr[2], cr[3], true]
         # _draw_widget adds the child's own x/y — pass the DOCK origin.
         _draw_widget of [widget.center, ax, ay]
         ui_clip_pop of null
@@ -291,7 +291,7 @@ define _render_dock(widget, ax, ay) as:
                 local hosted is pe.p.widget
                 if hosted.visible:
                     local br is pe.body
-                    ui_clip_push of [br[0], br[1], br[2], br[3]]
+                    _ui_clip_push of [br[0], br[1], br[2], br[3], true]
                     _draw_widget of [hosted, ax, ay]
                     ui_clip_pop of null
     # Handles (accented while THIS dock holds the pointer), then the

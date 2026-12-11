@@ -313,6 +313,13 @@ define _render_grid(widget, ax, ay) as:
     # Row labels — drawn in the gutter at the LEFT of the widget rect
     # (#572 sized it; #859 folded it inside the rect)
     if widget.row_labels != null:
+        local label_x is ax
+        local edge is ax + widget.w
+        local bounds is _dock_text_clip of null
+        if bounds != null:
+            label_x is max of [ax, bounds[0]]
+            edge is min of [edge, bounds[0] + bounds[2]]
+        local gutter_room is ax + gut - 2 - label_x
         lscale is widget.row_label_scale
         lh is text_height of lscale
         for r in range of widget.rows:
@@ -320,7 +327,7 @@ define _render_grid(widget, ax, ay) as:
                 ly is ay + r * widget.cell_h + floor of ((widget.cell_h - lh) / 2)
                 # Leave two pixels between the label and the first cell.
                 local row_label is widget.row_labels[r]
-                _draw_text_clipped of [ax, ly, (_text_edge_room of [ax, gut - 2, ax + widget.w, row_label, lscale]), row_label, _theme.text_dim, lscale]
+                _draw_text_clipped of [label_x, ly, (_text_edge_room of [label_x, gutter_room, edge, row_label, lscale]), row_label, _theme.text_dim, lscale]
 
 # ---- Mousemove functions ----
 

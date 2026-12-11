@@ -875,6 +875,9 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   than the label's OWN box (an app-owned box, or one a dock stamped)
   wraps at spaces into the lines the box height holds, and the last line
   ends in `...` when non-whitespace text remains and the ellipsis fits.
+  Inside a dock body or its center, nested labels use the intersection
+  with their containers for fitting, so a register stays whole or ends
+  in an ellipsis. Horizontally scrollable content keeps its own width.
   A box too narrow for `...` where a line needs it draws none of the
   text, rather than the words around the part it cannot show.
   A box shorter than the line height can still show a whole line. The label
@@ -960,7 +963,7 @@ Notes on widget state, where the toolkit could otherwise shadow yours:
   `row_label_w` (60) and `row_label_scale` (1) size the row-label gutter.
   A label has `row_label_w - 2` pixels, leaving a gap before the first cell.
   A longer label ends in `...`. If even `...` cannot fit, the grid omits
-  the label. Increase `row_label_w` to show more text.
+  the label. Inside a dock, fitting also respects the visible gutter. Increase `row_label_w` to show more text.
   The gutter is **inside** the widget rect (#859): set `row_labels` and
   the grid's `w` grows by `row_label_w` the next time it is laid out or
   drawn, cell
@@ -2449,6 +2452,8 @@ Internal names below are implementation contracts for maintainers, not a stable 
 | `tween(widget, field, target, duration, easing)` | Replace a numeric widget field's prior animation and return its new timed interpolation record. Boolean checkbox/toggle values raise before queue changes; assign them directly. |
 | `ui_clip_pop()` | Remove the top clip and restore its parent rectangle or clear the backend clip. |
 | `ui_clip_push(x, y, w, h)` | Intersect a new rectangle with its parent and push the resulting backend clip. |
+| `_ui_clip_push(x, y, w, h, fit_text)` | Internal. A dock enables label fitting inside the new clip. Nested clips inherit the setting, and a horizontal scroll viewport clears it. |
+| `_dock_text_clip()` | Internal. Returns the current clip frame when dock text fitting is active, or null elsewhere. |
 | `unregister_hotkey(combo)` | Remove registrations whose key combination exactly matches the supplied string. |
 
 <!-- ui-surface-contracts:end -->

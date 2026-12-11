@@ -2692,6 +2692,63 @@ assert_true of [(len of rabt1683) > 0 and (_widest_1683 of rabt1683) <= rab1683[
 assert_eq of [[auto1683.w, auto1683.h], [rab1683[2], rab1683[3]], "#1683 a default auto-sized label hosted in a panel takes the body height as well as its width"]
 assert_eq of [_strings_1683 of rabt1683, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#1683 so it wraps inside the body rather than ending one measured line in an ellipsis"]
 assert_eq of [(label of ["m1683", 0, 0, "AF=01B0  "]).w, 108, "#1683 a label's own width is its exact text width, trailing spaces included"]
+# #2673: the dock owns the visible width even when a box between the
+# panel and its text is wider than the panel. Use an offset dock and
+# inner padding so a screen coordinate or the full panel width is wrong.
+for box2673 in [vbox, hbox]:
+    dock2673 is dock of ["nested", 19, 23, 880, 510]
+    outer2673 is vbox of ["outer", 0, 0, 400, 100]
+    inner2673 is box2673 of ["inner", 0, 0, 400, 100]
+    inner2673.padding is 16
+    add_child of [inner2673, label of ["registers", 0, 0, regs_text_1683]]
+    add_child of [outer2673, inner2673]
+    dock_add of [dock2673, "west", dock_panel of ["cpu", outer2673]]
+    _layout of [dock2673, 0, 0]
+    _record_render_dock of [dock2673, 19, 23]
+    body2673 is (dock_view of dock2673).panels.west[0].body
+    draws2673 is _texts_in_1683 of body2673
+    assert_eq of [_strings_1683 of draws2673, ["AF=01B0..."], "#2673 nested " + inner2673.type + " marks the missing registers"]
+    assert_true of [(len of draws2673) == 1 and draws2673[0][0] == body2673[0] + 16 and draws2673[0][0] + (_widest_1683 of draws2673) <= body2673[0] + body2673[2], "#2673 nested " + inner2673.type + " draws within the remaining panel width"]
+
+# A grid has row labels in a gutter rather than child widgets.
+grid2673 is grid of ["register-grid", 0, 0, 3, 1, 20, 20, null]
+grid2673.row_labels is [regs_text_1683]
+grid2673.row_label_scale is 2
+grid2673.row_label_w is 400
+inner2673.children is [grid2673]
+_layout of [dock2673, 0, 0]
+_record_render_dock of [dock2673, 19, 23]
+gridtexts2673 is _texts_in_1683 of body2673
+assert_true of [(len of gridtexts2673) == 1 and (ends_with of [gridtexts2673[0][2], "..."]) and gridtexts2673[0][0] + (_widest_1683 of gridtexts2673) <= body2673[0] + body2673[2], "#2673 a grid row label in a nested dock box ends in a visible ellipsis"]
+
+# A vertical scroll moves a tall label through the aperture. Its wrapped
+# lines retain their original baselines. Turning on horizontal scrolling
+# then reveals the original unwrapped line as the viewport pans.
+scroll2673 is scroll_panel of ["scroll", 0, 0, 200, 50]
+scroll2673.content_h is 500
+scroll2673.scroll_y is 4
+scroll_label2673 is label of ["panned", 1, 0, regs_text_1683]
+scroll_label2673.auto_size is false
+scroll_label2673.w is 400
+scroll_label2673.h is 50
+add_child of [scroll2673, scroll_label2673]
+dock2673.panels.west[0].widget is scroll2673
+_layout of [dock2673, 0, 0]
+_record_render_dock of [dock2673, 19, 23]
+scroll_texts2673 is _texts_in_1683 of [body2673[0], body2673[1] - 4, 500, 100]
+assert_eq of [_strings_1683 of scroll_texts2673, ["AF=01B0 BC=0013", "DE=00D8 HL=014D"], "#2673 a vertical scroll keeps both lines of a sized label"]
+assert_eq of [scroll_texts2673[0][1], body2673[1] - 4, "#2673 a partially visible label keeps its scrolled vertical origin"]
+scroll2673.content_w is 400
+scroll2673.scroll_x is 24
+_record_render_dock of [dock2673, 19, 23]
+scroll_texts2673 is _texts_in_1683 of [body2673[0] - 24, body2673[1] - 4, 500, 100]
+assert_eq of [_strings_1683 of scroll_texts2673, [regs_text_1683], "#2673 a horizontal scroll retains the full line for panning"]
+assert_eq of [scroll_texts2673[0][0], body2673[0] + 1 - 24, "#2673 a horizontal scroll moves the line through the viewport"]
+
+assert_true of [(_ui_clip_push of [10, 20, 40, 80, true]) == null and (_dock_text_clip of null)[2] == 40, "#2673 a dock clip carries the visible width"]
+ui_clip_pop of null
+assert_eq of [_dock_text_clip of null, null, "#2673 finishing the dock draw restores the enclosing text-fit policy"]
+
 # Title bars stack down a region; one that does not fit whole inside it
 # is not laid out (null rect), so it is neither drawn over the panel
 # below nor hit there. 225 - 120 (south) - 5 (handle) leaves a 100px

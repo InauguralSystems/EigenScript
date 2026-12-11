@@ -144,7 +144,12 @@ define _render_statusbar(widget, ax, ay) as:
 
 define _render_scroll_panel(widget, ax, ay) as:
     _draw_rbox of [ax, ay, widget.w, widget.h, _theme.radius, widget.bg, widget.border]
-    ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
+    # Under a horizontal scroll, draw the text at its content coordinates.
+    # Panning reveals the rest of that line.
+    local fit_text is null
+    if widget.content_w > widget.w:
+        fit_text is false
+    _ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2, fit_text]
     for i in range of (len of widget.children):
         _draw_widget of [widget.children[i], ax - widget.scroll_x, ay - widget.scroll_y]
     ui_clip_pop of null
