@@ -83,10 +83,9 @@ def reads_event(t):
     return next((m.group(0).strip() for m in GH.finditer(t) if (m.group(1) or m.group(2) or "").lower() not in INVARIANT), None)
 IND = re.compile(r"\b(env|vars)\s*(?:\.\s*|\[\s*['\"])([\w-]+)['\"]?\s*\]?|\b(needs|steps)\s*(?:\.\s*|\[\s*['\"])([\w-]+)['\"]?\s*\]?"
                  r"\s*(?:\.\s*|\[\s*['\"])(outputs|result|outcome|conclusion)['\"]?\s*\]?(?:\s*(?:\.\s*|\[\s*['\"])([\w-]+)['\"]?\s*\]?)?", re.I)
-# scope/detect re-reviewed for #2114 (a218536a): merge_group AND push both take
-# code/spec from --all and `release` from their own candidate diff, so push and
-# merge_group select identical lanes (#1264); an unknown verdict exits 1.
-WAIVE = {("ci.yml", "scope", "detect"): "a218536a4442faff",
+# scope/detect (#2114, #2767): merge_group takes code/spec from --all and
+# release from the candidate diff. An unknown release verdict exits 1.
+WAIVE = {("ci.yml", "scope", "detect"): "bfa049d3229606e8",
          # Reviewed for #2105: outputs only describe whether the exact cache
          # hit or bounded, pinned provisioning made the toolchain available.
          ("ci.yml", "spec-lean", "toolchain"): "653dcf2522f68246",
@@ -101,7 +100,7 @@ WAIVE = {("ci.yml", "scope", "detect"): "a218536a4442faff",
 # #2580: every self-test worker's `select` step is one reviewed step but for its shard's name, so it is
 # pinned once, with the name taken out (select_pin); n only says whether the shard has rows. A new
 # shard's worker needs no pin of its own.
-SELECT_PIN = "638bcecd440b96b6"
+SELECT_PIN = "8085de877eefc7cb"
 def select_pin(st):
     """(hash, shard) of a self-test worker's `select` step with its shard's name taken out, or (None, None)."""
     m = re.search(r" --list --shard ([\w-]+) ", str(st.get("run", "")))
