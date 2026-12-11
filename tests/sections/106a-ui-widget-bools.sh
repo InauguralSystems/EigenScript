@@ -1,2 +1,2 @@
 echo "[106a] UI widget state uses booleans (#1653)"
-check_eigs_suite "all widget boolean state rendering, hit-testing, focus and transitions" test_ui.eigs "Tests: 2164 | Pass: 2164 | Fail: 0"
+check_eigs_suite "all widget boolean state rendering, hit-testing, focus and transitions" test_ui.eigs "Tests: 2182 | Pass: 2182 | Fail: 0"
