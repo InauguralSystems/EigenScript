@@ -551,6 +551,7 @@ Builtins: `matmul`, `add`, `subtract`, `multiply`, `divide`, `softmax`,
 `log_softmax`, `relu`, `leaky_relu`, `zeros`, `random_normal`, `shape`,
 `numerical_grad`, `sgd_update`, `tensor_save`, `tensor_load`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
+The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 For error behaviour, see [`tensor_load`](docs/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/BUILTINS.md#errors-audio_music_play).
 
 File reads follow Python's exception model: `read_text`, `read_bytes`, and

@@ -171,6 +171,17 @@ extern int eigs_bundle_create(const char *argv0, const char *script,
 /* ---- Main ---- */
 /* The REPL (piped loop + the #392 interactive line editor) lives in repl.c. */
 
+/* Workers have joined. Detach also closes the main thread's stream, so only
+ * now can we account for a final flush failure from any attachment. */
+static int finish_cli_run(EigsState *st, int status) {
+    int requested = eigs_state_exit_requested(st, &status);
+    eigs_thread_detach();
+    if (!requested && __atomic_load_n(&st->stream_teardown_failed, __ATOMIC_RELAXED))
+        status = 1;
+    eigs_state_destroy(st);
+    return status;
+}
+
 static void set_exe_dir(const char *argv0) {
     if (!g_exe_path) g_exe_path = eigs_executable_path(argv0);
     if (!g_exe_path) return;
@@ -529,12 +540,7 @@ int main(int argc, char **argv) {
          * execution while the value world is still alive; workers may also
          * publish an exit code before the join completes. */
         handle_table_drain(eigs_st);
-        /* #739: take the exit code BEFORE teardown. It is a bridge macro now
-         * (state latch, reached through eigs_current), so eigs_thread_detach
-         * below leaves nothing to read it through — the script path at the
-         * bottom of main already captures it first, for the same reason. */
         int repl_exit_code = eigs_state_graceful_exit_code(eigs_st);
-        (void)eigs_state_exit_requested(eigs_st, &repl_exit_code);
         /* An uncaught `throw` on the session's last failing line leaves its
          * value stashed, as on the script path below; release it so exit
          * is leak-clean (found by [0fj] once it read its exit status, #2322). */
@@ -548,9 +554,7 @@ int main(int argc, char **argv) {
         gc_collect_at_exit(global);
         env_decref(global);
         g_global_env = NULL;
-        eigs_thread_detach();
-        eigs_state_destroy(eigs_st);
-        return repl_exit_code;
+        return finish_cli_run(eigs_st, repl_exit_code);
     }
 
     /* Source strings use the same parse/compile/execute path as files.
@@ -691,16 +695,9 @@ int main(int argc, char **argv) {
     /* An uncaught runtime error leaves g_has_error set (vm_run unwinds to
      * here rather than continuing with null). Report it as a non-zero exit
      * so scripts fail loudly for callers, Makefiles, and CI. */
-    /* `exit of N` requests a specific code (and unwound via g_has_error); it
-     * takes precedence over the generic uncaught-error code. Clear the unwind
-     * flag so the teardown below sees a clean state. */
-    /* #739/#1149: the CODE comes from the state latch, so `exit of N` inside
-     * a worker stops main and decides the process status. The unwind flag is
-     * cleared only for an exit request observed on THIS thread. */
-    int exit_code = 0;
-    if (!eigs_state_exit_requested(eigs_st, &exit_code))
-        exit_code = (g_has_error || unobserved_task_error || spawn_worker_error)
+    int exit_code = (g_has_error || unobserved_task_error || spawn_worker_error)
                   ? 1 : eigs_state_graceful_exit_code(eigs_st);
+    /* finish_cli_run applies an explicit exit request ahead of all errors. */
     if (g_exit_requested) g_has_error = 0;
     /* An uncaught `throw` leaves its structured payload stashed; release
      * it so exit is leak-clean. */
@@ -724,7 +721,5 @@ int main(int argc, char **argv) {
     gc_collect_at_exit(global);
     env_decref(global);
     g_global_env = NULL;
-    eigs_thread_detach();
-    eigs_state_destroy(eigs_st);
-    return exit_code;
+    return finish_cli_run(eigs_st, exit_code);
 }

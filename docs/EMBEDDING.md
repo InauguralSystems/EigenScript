@@ -529,6 +529,9 @@ cooperative task scheduler are per-**thread** and released at
 `eigs_thread_detach`. Two co-located states therefore do not share a
 sandbox budget, close each other's stream, or freeze each other's JIT
 tuning — all of which they did while those lived in process globals.
+If an unclosed stream has a prior write failure or its final close fails,
+thread detach (including during `eigs_close`) prints its path and the first
+system error to stderr.
 The trace tape and sink remain per-process by design (below).
 Recording identity is attachment-local: `eigs_thread_switch` preserves it
 when parking and restoring a state, while `eigs_thread_detach` releases the

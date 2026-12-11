@@ -531,9 +531,9 @@ has the shared 10,000,000-element limit.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `stream_open` | `stream_open of ["path", count]` | Open file, write header for an integral `count` from 1 through 10,000,000 float64 values. Fractional counts raise `value` (N5); integral floats convert. Integral counts outside the cap raise a catchable `limit` error naming the path and cap, including under `EIGS_STRICT=0`. Returns `true` on success, `false` on an I/O failure. One stream per **thread**: opening a second closes the first, and an unclosed stream is flushed and closed when the thread ends (#739). |
-| `stream_write` | `stream_write of value` | Append one float64 to the open stream. `true` on success, `false` on failure. Numeric inputs convert to float storage (Q2). |
-| `stream_close` | `stream_close of null` | Close the stream. `true` on success, `false` on failure |
+| `stream_open` | `stream_open of ["path", count]` | Open file, write header for an integral `count` from 1 through 10,000,000 float64 values. Fractional counts raise `value` (N5); integral floats convert. Integral counts outside the cap raise a catchable `limit` error naming the path and cap, including under `EIGS_STRICT=0`. Returns `true` on success. Each thread owns one stream. Opening another closes the first before opening the replacement. A file error on the old stream, opening the file, or writing its header raises `io` with the failing path and system reason, leaving no stream open. |
+| `stream_write` | `stream_write of value` | Append one float64 to the open stream. Numeric inputs convert to float storage (Q2). Returns `true` on success and raises `value` if no stream is open. A short write raises `io` with the path and system reason. Further writes raise that first failure without writing. |
+| `stream_close` | `stream_close of null` | Release the stream. Returns `true` on success and raises `value` if no stream is open. A prior write failure or a failed flush or close raises `io` with the path and first system reason. At thread end an unclosed stream closes automatically. A failure prints the path and reason on stderr and gives the CLI status 1 unless the program requested `exit of N`. |
 
 `load_file` and `import` resolve an absolute path as-is; otherwise they try the
 containing file's directory, the `eigs_modules` walk (stopping at `eigs.json`),

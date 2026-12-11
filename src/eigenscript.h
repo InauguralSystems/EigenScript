@@ -1073,6 +1073,7 @@ struct EigsState {
      * (PGconn*) so this header stays independent of libpq; ext_db_internal.h
      * defines the accessor. */
     void                  *ext_db_conn;
+    int             stream_teardown_failed; /* any attachment, read after all detach */
 };
 
 /* One row of the EIGS_JIT_HOT dump. Snapshotted when a chunk leaves the
@@ -1390,6 +1391,8 @@ struct EigsThread {
      * other's file mid-write. Closed at thread detach so an unclosed stream
      * is not leaked. Opaque (FILE*) to keep stdio out of this header. */
     void                *stream_file;
+    char                *stream_path;        /* owned while the stream is open */
+    int                  stream_write_errno; /* first failed write, until close */
     /* Recording identity belongs to this attachment lifetime, not its OS
      * thread or state. The lazy binding owns its session's emitted caches;
      * both survive parking and the binding is freed only at detach. */
@@ -1751,7 +1754,6 @@ void eigs_obs_unmute_for_fatal(void);
 #define g_sandbox_refusal_line (eigs_current->sandbox_refusal_line)
 #define g_sandbox_refusal_file (eigs_current->sandbox_refusal_file)
 #define g_sandbox_refusal_msg  (eigs_current->sandbox_refusal_msg)
-#define g_stream_file         (*(FILE **)&eigs_current->stream_file)
 #define g_entry_threshold     (eigs_current->state->jit_entry_threshold)
 #define g_iter_threshold      (eigs_current->state->jit_iter_threshold)
 #define g_osr_threshold       (eigs_current->state->jit_osr_threshold)

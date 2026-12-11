@@ -241,11 +241,6 @@ str	whole	-	string	str of "zz_census_2509"	ANY: `str of value`
 str_from_bytes	whole	-	list	str_from_bytes of []	ANY: `str_from_bytes of <list\|buffer>`
 str_lower	whole	-	string	str_lower of "zz_census_2509"	KIND: `str_lower of s`
 str_upper	whole	-	string	str_upper of "zz_census_2509"	KIND: `str_upper of s`
-stream_close	whole	-	dict	stream_close of {"a": 1}	KIND: `stream_close of null`
-stream_close	whole	-	list	stream_close of []	KIND: `stream_close of null`
-stream_close	whole	-	number	stream_close of 0	KIND: `stream_close of null`
-stream_close	whole	-	string	stream_close of "zz_census_2509"	KIND: `stream_close of null`
-stream_write	whole	-	number	stream_write of 0	ANY: `stream_write of value`
 subtract	pos	0	number	subtract of [0, [3, 4]]	ANY: `subtract of [a, b]`
 subtract	pos	1	number	subtract of [[1, 2], 0]	ANY: `subtract of [a, b]`
 sum	whole	-	list	sum of []	ANY: `sum of t`

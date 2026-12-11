@@ -404,7 +404,7 @@ void eigs_thread_detach(void) {
      * it is neither leaked nor left for another thread to inherit. Carved out
      * of the freestanding profile with the stream_* builtins themselves —
      * fclose is not in the allowlist and there is no stream to close there. */
-    if (th->stream_file) { fclose((FILE *)th->stream_file); th->stream_file = NULL; }
+    eigs_stream_finish(NULL);
 #endif
 
     /* Phase 8: release freelist + intern memory before the EigsThread

@@ -34,8 +34,9 @@ assert_eq of [get_at of [t, 2], 3.125, "stream value 2"]
 assert_eq of [get_at of [t, 3], 0, "stream value 3"]
 
 # Rejection cases
-assert_eq of [stream_write of 1.0, false, "stream_write fails after close"]
-assert_eq of [stream_close of null, false, "stream_close on closed stream returns 0"]
+guard_kind of [(_) => (stream_write of 1.0), "value", "stream_write fails after close"]
+guard_kind of [(_) => (stream_write of "bad"), "type_mismatch", "stream_write checks its argument even without a stream"]
+guard_kind of [(_) => (stream_close of null), "value", "stream_close reports a closed stream"]
 guard_kind of [(_) => (stream_open of ["nonsense", "not-a-number"]), "type_mismatch", "stream_open rejects wrong argument types"]
 
 if file_exists of path:

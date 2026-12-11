@@ -202,18 +202,36 @@ Value* builtin_regex_replace(Value *arg) {
 /* ================================================================
  * STREAMING BINARY WRITER — write tensor-format data incrementally
  * ================================================================
- * stream_open of ["path", count] — integral count 1..10000000; outside that range raises limit even with EIGS_STRICT=0; returns true on success, false on I/O failure
- * stream_write of value           → writes one float64, returns true on success, false on failure
- * stream_close of null            → closes the stream file, returns true on success, false on failure
+ * stream_open of ["path", count] — integral count 1..10000000; outside that range raises limit even with EIGS_STRICT=0; returns true on success, raises io on file errors
+ * stream_write of value           → writes one float64, returns true on success, raises io on file errors or value if no stream is open
+ * stream_close of null            → closes the stream file, returns true on success, raises io on file errors or value if no stream is open
  *
  * Format: [uint32 ndim=1][uint32 rows=1][uint32 cols=count][uint32 flags=0]
  *         then count × float64 values (written one at a time via stream_write)
  */
 
-/* g_stream_file is a per-thread bridge macro (eigenscript.h, #739): one FILE*
- * per PROCESS meant stream_open's unconditional close tore down another
- * state's in-flight stream. */
-
+/* The close's implicit flush can be the first error. A short write that was
+ * already reported stays the cause even if fclose succeeds or sets errno. */
+int eigs_stream_finish(const char *operation) {
+    EigsThread *th = eigs_current;
+    if (!th->stream_file) return 1;
+    int err = th->stream_write_errno;
+    errno = 0;
+    if (fclose(th->stream_file) != 0 && !err) err = errno ? errno : EIO;
+    th->stream_file = NULL;
+    th->stream_write_errno = 0;
+    if (err) {
+        if (operation)
+            rt_error(EK_IO, 0, "%s: '%s': %s", operation, th->stream_path, strerror(err));
+        else {
+            fprintf(stderr, "stream_close: '%s': %s\n", th->stream_path, strerror(err));
+            __atomic_store_n(&th->state->stream_teardown_failed, 1, __ATOMIC_RELAXED);
+        }
+    }
+    free(th->stream_path);
+    th->stream_path = NULL;
+    return !err;
+}
 
 Value* builtin_stream_open(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "stream_open");
@@ -239,23 +257,24 @@ Value* builtin_stream_open(Value *arg) {
                  "(filesystem boundary; see docs/TRACE.md)");
         return make_bool(0);
     }
-    if (g_stream_file) { fclose(g_stream_file); g_stream_file = NULL; }
-    g_stream_file = xfopen_write(path_val->data.str, "wb");
-    /* fs:ANSWER the arguments were already validated by the two guards above;
-     * reaching here with a NULL FILE* is xfopen_write failing, and the block
-     * comment over this section documents stream_open as answering 1 — so 0
-     * is the "could not open" answer, not a type mistake. */
-    if (!g_stream_file) return make_bool(0);
-    uint32_t count = (uint32_t)requested_count;
-    uint32_t header[4] = { 1, 1, count, 0 }; /* ndim=1, rows=1, cols=count, flags=0 */
-    if (fwrite(header, sizeof(uint32_t), 4, g_stream_file) != 4) {
-        fclose(g_stream_file);
-        g_stream_file = NULL;
-        /* fs:ANSWER a short fwrite(3) of the header — an I/O failure after the
-         * file was already opened; 0 is the failure bit paired with the
-         * make_bool(1) success value below. */
-        return make_bool(0);
+    if (!eigs_stream_finish("stream_open")) return make_null();
+    const char *path = path_val->data.str;
+    FILE *file = xfopen_write(path, "wb");
+    if (!file) {
+        rt_error(EK_IO, 0, "stream_open: '%s': %s", path, strerror(errno));
+        return make_null();
     }
+    uint32_t count = (uint32_t)requested_count;
+    uint32_t header[4] = { 1, 1, count, 0 };
+    errno = 0;
+    if (fwrite(header, sizeof(uint32_t), 4, file) != 4) {
+        int err = errno ? errno : EIO;
+        fclose(file);
+        rt_error(EK_IO, 0, "stream_open: '%s': %s", path, strerror(err));
+        return make_null();
+    }
+    eigs_current->stream_path = xstrdup(path);
+    eigs_current->stream_file = file;
     return make_bool(1);
 }
 
@@ -265,24 +284,23 @@ Value* builtin_stream_write(Value *arg) {
                  "(filesystem boundary; see docs/TRACE.md)");
         return make_bool(0);
     }
-    /* The two halves of the original single condition are separated because
-     * only one of them is about the ARGUMENT: `!g_stream_file` is a stream
-     * state, and must not be reported as a type error. Since #2502 the
-     * argument half raises type_mismatch in every EIGS_STRICT state; only the
-     * stream-state half answers make_bool(0). */
     ARG_GUARD(!arg || !val_is_number(arg), "stream_write", "a number", make_bool(0));
-    /* fs:ANSWER no stream is open — the state, not the argument (which the
-     * guard above already accepted); 0 is the failure bit paired with the
-     * make_bool(1) success value below. */
-    if (!g_stream_file) return make_bool(0);
-    double val = eigs_float_arg(arg, "stream_write");
-    if (g_has_error) return make_bool(0);
-    if (fwrite(&val, sizeof(double), 1, g_stream_file) != 1) {
-        fclose(g_stream_file);
-        g_stream_file = NULL;
-        /* fs:ANSWER a short fwrite(3) of one float64 — an I/O failure, not an
-         * argument mistake; 0 is this builtin's documented failure bit. */
-        return make_bool(0);
+    EigsThread *th = eigs_current;
+    if (!th->stream_file) {
+        rt_error(EK_VALUE, 0, "stream_write: no stream is open");
+        return make_null();
+    }
+    if (!th->stream_write_errno) {
+        double val = eigs_float_arg(arg, "stream_write");
+        if (g_has_error) return make_null();
+        errno = 0;
+        if (fwrite(&val, sizeof(double), 1, th->stream_file) != 1)
+            th->stream_write_errno = errno ? errno : EIO;
+    }
+    if (th->stream_write_errno) {
+        rt_error(EK_IO, 0, "stream_write: '%s': %s",
+                 th->stream_path, strerror(th->stream_write_errno));
+        return make_null();
     }
     return make_bool(1);
 }
@@ -294,13 +312,11 @@ Value* builtin_stream_close(Value *arg) {
                  "(filesystem boundary; see docs/TRACE.md)");
         return make_bool(0);
     }
-    /* fs:ANSWER stream_close ignores `arg` entirely ((void)arg above), so this
-     * cannot be an argument guard: no stream is open, and 0 is the failure bit
-     * paired with the ok?1:0 value below. */
-    if (!g_stream_file) return make_bool(0);
-    int ok = (fclose(g_stream_file) == 0);
-    g_stream_file = NULL;
-    return make_bool(ok);
+    if (!eigs_current->stream_file) {
+        rt_error(EK_VALUE, 0, "stream_close: no stream is open");
+        return make_null();
+    }
+    return make_bool(eigs_stream_finish("stream_close"));
 }
 
 /* ---- Filesystem ---- */
