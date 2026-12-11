@@ -719,16 +719,6 @@ assert_check:
     return make_null();
 }
 
-/* raise_value of message: let a library report a domain error with the same
- * kind at catch, CLI and embedding boundaries as a native builtin. */
-static Value* builtin_raise_value(Value *arg) {
-    if (!arg || arg->type != VAL_STR)
-        rt_error(EK_TYPE, 0, "raise_value requires a string message");
-    else
-        rt_error(EK_VALUE, 0, "%s", arg->data.str);
-    return make_null();
-}
-
 Value* builtin_throw(Value *arg) {
     /* g_error_msg always carries the stringified form (uncaught
      * printing, traces); g_error_value preserves the thrown value
@@ -2778,15 +2768,31 @@ Value* builtin_secure_equals(Value *arg) {
  * ASCII case ignored, space/tab trimmed. Requires an answering thread. */
 
 /* ==== BUILTIN: chr ==== */
-/* chr of n → single-character string from ASCII code */
-/* chr of n → one-byte string, the byte-writing inverse of `ord` (which reads
- * bytes 0..255). Strings are bytes (#416): chr writes a BYTE, not a Unicode
- * codepoint — codepoint→UTF-8 encoding is lib/utf8.eigs `utf8_encode`.
- * n must be an integer in 1..255; 0 raises because strings are NUL-terminated
- * and cannot hold a NUL byte (keep NUL-bearing binary in a buffer). Anything
- * else raises too — the old silent empty-string return for >127 hid every
- * high-byte construction bug (#435). */
+/* chr of byte → one raw byte; chr of [codepoint, "utf8"] → encoded scalar.
+ * Strings cannot currently hold a NUL in either form (#2740). */
 Value* builtin_chr(Value *arg) {
+    STRICT_LIST_MAX(arg, 2, "chr");
+    if (arg && arg->type == VAL_LIST) {
+        Value *mode = arg->data.list.count == 2 ? BUILTIN_LIST_VIEW(arg, 1) : NULL;
+        if (!mode || mode->type != VAL_STR || strcmp(mode->data.str, "utf8") != 0) {
+            rt_error(EK_TYPE, 0, "chr requires [codepoint, \"utf8\"]");
+            return make_null();
+        }
+        int64_t cp = eigs_list_int(arg, 0, "chr");
+        if (g_has_error) return make_null();
+        if (cp == 0) {
+            rt_error(EK_VALUE, 0, "chr: strings cannot hold the NUL byte for U+0000");
+            return make_null();
+        }
+        if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            rt_error(EK_VALUE, 0, "chr: %lld is outside the Unicode scalar range", (long long)cp);
+            return make_null();
+        }
+        strbuf out;
+        strbuf_init(&out);
+        eigs_json_append_cp(&out, (unsigned int)cp);
+        return make_str_owned(strbuf_finish(&out));
+    }
     if (!arg || !val_is_number(arg)) {
         rt_error(EK_TYPE, 0, "chr requires a number");
         return make_null();
@@ -3555,7 +3561,7 @@ static const char *SANDBOX_ALLOW[] = {
     /* spatial queries (pure over lists) */
     "nearest_in_range", "nearest_in_range_all",
     /* control / output */
-    "print", "assert", "throw", "raise_value", "dispatch",
+    "print", "assert", "throw", "dispatch",
     NULL
 };
 
@@ -6974,7 +6980,6 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "assert", make_builtin(builtin_assert));
     env_set_local_owned(env, "exit", make_builtin(builtin_exit));
     env_set_local_owned(env, "set_exit_code", make_builtin(builtin_set_exit_code));
-    env_set_local_owned(env, "raise_value", make_builtin(builtin_raise_value));
     env_set_local_owned(env, "throw", make_builtin(builtin_throw));
     env_set_local_owned(env, "keys", make_builtin(builtin_keys));
     env_set_local_owned(env, "values", make_builtin(builtin_values));

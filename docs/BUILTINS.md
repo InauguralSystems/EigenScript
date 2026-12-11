@@ -91,7 +91,6 @@ examples are `tests/phase2/rows/N6.float-repr.eigs` and
 | `set_exit_code` | `set_exit_code of N` | Set the status (integer 0..255) used when the process ends gracefully, without ending it. The last call wins. Explicit `exit` and runtime failures retain their own status. Integral floats are accepted; fractions raise `value` (N5). |
 | `coalesce` | `coalesce of [value, default]` | Return value unless empty/null, else default |
 | `eval` | `eval of code_string` | Execute EigenScript code, return result. The documented operation can report `undefined_name`. |
-| `raise_value` | `raise_value of message` | Raise a `value` runtime error with the supplied string message. A non-string message raises `type_mismatch`. |
 | `throw` | `throw of message` | Raise catchable error. The documented operation can report `THROWN`. |
 
 Float arithmetic preserves IEEE NaN and infinity by default, without a
@@ -153,7 +152,7 @@ tokens, and raises `value` naming any integer token outside int64.
 | `scan_int_tokens` | `scan_int_tokens of string` or `scan_int_tokens of [string, string comment_marker]` | Token rows `[text, line, col, start, end, is_int, value]`; all numeric fields are ints. Integer text beyond int64 raises `value` naming the token (C3). |
 | `trim` | `trim of s` | Strip leading/trailing whitespace. |
 | `str_replace` | `str_replace of [s, old, new]` | Replace all occurrences of old with new. |
-| `chr` | `chr of byte` | One-byte string from a byte value 1–255 (the writing inverse of `ord`). Raises outside 1–255 — including 0, since strings are NUL-terminated — and on fractions; for a Unicode *codepoint* use `utf8_encode` (lib/utf8.eigs). The documented operation can report `value`. |
+| `chr` | `chr of byte`, `chr of [codepoint, "utf8"]` | The byte form writes one raw byte in 1–255. The UTF-8 form encodes one Unicode scalar. Fractions, out-of-range inputs, UTF-8 surrogates and NUL raise `value`. |
 | `ord` | `ord of s` | First byte of `s` as an int (0–255); an empty string answers int `-1`. |
 | `join` | `join of [list, sep]` | Concatenate list elements with separator (C-backed, O(n)). |
 | `text_builder_new` | `text_builder_new of null` | Create a native growable text builder |

@@ -155,25 +155,7 @@ define utf8_validate(s) as:
 
 # ---- utf8_encode: codepoint -> UTF-8 bytes as a string ----
 define utf8_encode(cp) as:
-    if cp < 128:
-        # chr enforces an exact byte and reports NUL while strings cannot hold it.
-        return chr of cp
-    if not ((cp <= 0x10FFFF) and ((cp < 0xD800) or (cp > 0xDFFF))):
-        raise_value of f"utf8_encode: {cp} is outside the Unicode scalar range"
-    local bytes is []
-    if cp < 2048:
-        append of [bytes, 192 + (bit_shr of [cp, 6])]
-        append of [bytes, 128 + (bit_and of [cp, 63])]
-    elif cp < 65536:
-        append of [bytes, 224 + (bit_shr of [cp, 12])]
-        append of [bytes, 128 + (bit_and of [(bit_shr of [cp, 6]), 63])]
-        append of [bytes, 128 + (bit_and of [cp, 63])]
-    else:
-        append of [bytes, 240 + (bit_shr of [cp, 18])]
-        append of [bytes, 128 + (bit_and of [(bit_shr of [cp, 12]), 63])]
-        append of [bytes, 128 + (bit_and of [(bit_shr of [cp, 6]), 63])]
-        append of [bytes, 128 + (bit_and of [cp, 63])]
-    return str_from_bytes of bytes
+    return chr of [cp, "utf8"]
 
 # ---- utf8_from_codepoints: list of codepoints -> UTF-8 string ----
 # The first unencodable element raises, with the same error as utf8_encode.

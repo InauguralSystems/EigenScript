@@ -234,6 +234,16 @@ catch e:
     c_chr5 is 1
 assert of [c_chr5 == 1, "chr non-number raises"]
 
+assert of [(chr of [233, "utf8"]) == "é", "chr encodes an explicit UTF-8 scalar"]
+assert of [(len of (chr of 233)) == 1, "single-number chr still writes one byte"]
+for args in [[], [65], [65, "utf16"], [65, 2], ["65", "utf8"], [65, "utf8", 0]]:
+    caught is null
+    try:
+        chr of args
+    catch err:
+        caught is err.kind
+    assert of [caught == "type_mismatch", "chr rejects invalid encoding arguments"]
+
 # ---- nearest_in_range: wrong argument shape ----
 c12 is 0
 m12 is ""

@@ -659,10 +659,6 @@ print	whole	-	string	print of "zz_census_2509"
 print	whole	-	number	print of 0
 print	whole	-	dict	print of {"a": 1}
 print	whole	-	list	print of []
-raise_value	whole	-	string	raise_value of "zz_census_2509"
-raise_value	whole	-	number	raise_value of 0
-raise_value	whole	-	dict	raise_value of {"a": 1}
-raise_value	whole	-	list	raise_value of []
 random	whole	-	string	random of "zz_census_2509"
 random	whole	-	number	random of 0
 random	whole	-	dict	random of {"a": 1}
@@ -1539,6 +1535,12 @@ char_at	pos	0	list	char_at of [[], 1]
 char_at	pos	1	string	char_at of ["abc", "zz_census_2509"]
 char_at	pos	1	dict	char_at of ["abc", {"a": 1}]
 char_at	pos	1	list	char_at of ["abc", []]
+chr	pos	0	string	chr of ["zz_census_2509", "utf8"]
+chr	pos	0	dict	chr of [{"a": 1}, "utf8"]
+chr	pos	0	list	chr of [[], "utf8"]
+chr	pos	1	number	chr of [8364, 0]
+chr	pos	1	dict	chr of [8364, {"a": 1}]
+chr	pos	1	list	chr of [8364, []]
 classify	pos	0	string	classify of ["zz_census_2509", "value"]
 classify	pos	0	number	classify of [0, "value"]
 classify	pos	0	dict	classify of [{"a": 1}, "value"]
