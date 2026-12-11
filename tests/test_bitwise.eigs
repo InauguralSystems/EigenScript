@@ -309,4 +309,34 @@ for n8_big in [9007199254740993, 9223372036854775807, (-9223372036854775807 - 1)
 for n8_value in [6 & 3, 6 | 3, 6 ^ 3, ~0, 1 << 63, -1 >> 1, bit_and of [6, 3], bit_or of [6, 3], bit_xor of [6, 3], bit_not of 0, bit_shl of [1, 63], bit_shr of [-1, 1], 3.0 & 1.0]:
     assert_eq of [num_type of n8_value, "int", "N8 every operator and builtin returns int"]
 
+# #2734: count all 64 bits. The boxed integer 2^53 + 1 must keep its low bit.
+for row in [[12, 2, 2, 60], [0, 0, 64, 64], [-1, 64, 0, 0], [1 << 63, 1, 63, 0], [4.0, 1, 2, 61], [9007199254740993, 2, 0, 10]]:
+    counts is [popcount of row[0], ctz of row[0], clz of row[0]]
+    assert_eq of [counts, [row[1], row[2], row[3]], f"popcount, ctz and clz of {row[0]}"]
+    for count in counts:
+        assert_eq of [num_type of count, "int", "bit counts return integers"]
+
+for counter in [popcount, ctz, clz]:
+    for invalid in [[1.5, "value"], [9223372036854775808.0, "value"], ["12", "type_mismatch"]]:
+        error_kind is "no error"
+        try:
+            counter of invalid[0]
+        catch err:
+            error_kind is err.kind
+            if invalid[1] == "value":
+                assert_true of [contains of [err.message, "has no integer representation"], "bit counts report the bitwise domain error"]
+        assert_eq of [error_kind, invalid[1], f"bit count error kind for {invalid[0]}"]
+
+# Exercise each count in a hot loop. A single set bit has one bit set and
+# 63 zero bits split between its two ends.
+define hot_bit_counts(n) as:
+    local i is 0
+    local total is 0
+    loop while i < n:
+        local mask is 1 << (i % 64)
+        total is total + (popcount of mask) + (ctz of mask) + (clz of mask)
+        i is i + 1
+    return total
+assert_eq of [hot_bit_counts of 4096, 4096 * 64, "hot bit counts across all 64 positions"]
+
 test_summary of null

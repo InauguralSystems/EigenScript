@@ -54,6 +54,8 @@ OUT1636_ANCHOR = '83c3fb3ddde2c692f238102841cc27473e0a51cd'
 OUT1636_ADDITIONS = {BAR + 'eprint.branch'}
 GFX2695_ANCHOR = '9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4'
 GFX2695_ADDITIONS = {BAR + 'gfx_text_ink.branch'}
+BITS2734_ANCHOR = '6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b'
+BITS2734_ADDITIONS = {BAR + name + '.branch' for name in ('popcount', 'ctz', 'clz')}
 
 
 def require(ok, message):
@@ -127,15 +129,16 @@ def retired_paths(root, data):
 def added_paths(root, data):
     """Admit only the named NEW builtin groups at their own accepted starts."""
     additions = data.get('additions', {})
-    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS,
-            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, one OUT1636 and one GFX2695 paths')
+    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | BITS2734_ADDITIONS,
+            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, one OUT1636 one GFX2695 and three BITS2734 paths')
     amendments = amendments_for(root, additions)
     for paths, ruling, anchor in ((R24_ADDITIONS, 'R2.4-N12', R24_ADDITION_ANCHOR),
                                   (HTTP2351_ADDITIONS, 'HTTP2351', HTTP2351_ANCHOR),
                                   (HTTP2375_ADDITIONS, 'HTTP2375', HTTP2375_ANCHOR),
                                   (MATH2652_ADDITIONS, 'MATH2652', MATH2652_ANCHOR),
                                   (OUT1636_ADDITIONS, 'OUT1636', OUT1636_ANCHOR),
-                                  (GFX2695_ADDITIONS, 'GFX2695', GFX2695_ANCHOR)):
+                                  (GFX2695_ADDITIONS, 'GFX2695', GFX2695_ANCHOR),
+                                  (BITS2734_ADDITIONS, 'BITS2734', BITS2734_ANCHOR)):
         prior = set(git(root, 'ls-tree', '-r', '--name-only', anchor,
                         '--', BAR).decode().splitlines())
         for path in sorted(paths):

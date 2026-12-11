@@ -1526,6 +1526,9 @@ current state behind several rows:
 | `audio_stream_queued` | int-preserving | - | - | sample count |
 | `audio_sweep` | float-producing | - | magnitude | float samples; frequencies and amplitude stay floats; the duration is continuous: a sample count the C int cannot hold raises (Q7 magnitude); the wave selector is integer-valued: N5 (Q1) |
 | `audio_volume` | int-requiring | - | bounded | channel index: N5 (Q1); the volume is a continuous gain: clamped to the mixer's range (Q7 bounded) |
+| `popcount` | int-requiring | - | - | #2734: count set bits in an exact 64-bit two's-complement word |
+| `ctz` | int-requiring | - | - | #2734: count trailing zeros (64 for zero) in an exact 64-bit two's-complement word |
+| `clz` | int-requiring | - | - | #2734: count leading zeros (64 for zero) in an exact 64-bit two's-complement word |
 | `bit_and` | int-requiring | - | - | Lua `&` (§3.4.2): exact int64 operands, exact int64-pattern result (N8, R1.5) |
 | `bit_not` | int-requiring | - | - | Lua unary `~` |
 | `bit_or` | int-requiring | - | - | Lua `\|` |

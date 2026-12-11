@@ -4318,6 +4318,24 @@
       "anchor": "9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4",
       "branch_sha256": "165ca7f6a5a0c153b55f2e7579fb49da839d2b590fe12cf0c4ee53379c362bbe",
       "source_sha256": "510f16cfe5be39d28b2d7d67fd13fb4bab8eafcd2fa325693eef2deefdb8d1d4"
+    },
+    "tests/phase2/builtins/builtins/popcount.branch": {
+      "ruling": "BITS2734",
+      "anchor": "6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b",
+      "branch_sha256": "15946ed61d9d054453d7ca2b43e7d2db0e7a9794d721d822d7d3f36ab9e9fc48",
+      "source_sha256": "f2529b3c569f30be4f5f6b8232771216d42083340a7cbdbf788358baff62456b"
+    },
+    "tests/phase2/builtins/builtins/ctz.branch": {
+      "ruling": "BITS2734",
+      "anchor": "6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b",
+      "branch_sha256": "3f333c7aefea3b9a6c8c04234469c69b4a078166a33c979f3695bd32df9fc1c4",
+      "source_sha256": "ada2aaad7c5ce0899e2aa54f37d2a6f8e9398857ad394fd104f633aa6e1ae1c7"
+    },
+    "tests/phase2/builtins/builtins/clz.branch": {
+      "ruling": "BITS2734",
+      "anchor": "6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b",
+      "branch_sha256": "eaae995a00779f917692e21092be858e9605e5f4d84456d8b9bcbea26619219e",
+      "source_sha256": "08bbdd5d40549555b0c26610ab0e82964bf9cc596a0782f7ac6f03fa346c94a6"
     }
   },
   "sign_extend_amendment": {
