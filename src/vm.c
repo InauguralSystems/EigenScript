@@ -1467,7 +1467,7 @@ void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth) {
     loop_iter_store(env, 0);
 }
 
-void eigs_loop_exit_named(CallFrame *frame, uint16_t counter_depth) {
+extern inline void eigs_loop_exit_named(CallFrame *frame, uint16_t counter_depth) {
     EigsSlot *counter = loop_counter_slot(frame, counter_depth);
     if (!counter) return;
     loop_iter_store(frame->env, loop_counter_load(counter));
