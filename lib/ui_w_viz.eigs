@@ -627,7 +627,7 @@ define code_view(id, x, y, w, h, text) as:
         "id": id,
         "x": x, "y": y, "w": w, "h": h,
         "text": text,
-        "scroll_y": 0,
+        "scroll_x": 0, "scroll_y": 0,
         "line_numbers": true,
         # #838: styled ranges — [{"start", "end", "bg", "fg"}] with
         # absolute half-open byte offsets into `text`. bg paints a rect
@@ -984,100 +984,137 @@ define _render_waveform_view(widget, ax, ay) as:
     gfx_rrect of [ax, ay, widget.w, 1, 0, wv_border[0], wv_border[1], wv_border[2]]
     gfx_rrect of [ax, ay + widget.h - 1, widget.w, 1, 0, wv_border[0], wv_border[1], wv_border[2]]
 
-define _render_code_view(widget, ax, ay) as:
-    # Background
-    gfx_rect of [ax, ay, widget.w, widget.h, 20, 20, 30]
-    ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
-    # Split text into lines by scanning for newline; line_offs keeps each
-    # line's absolute start offset so span offsets (#838) map to columns.
-    lines is []
-    line_offs is []
-    cur is ""
-    cur_off is 0
-    src is widget.text
-    for ci in range of (len of src):
-        ch is substr of [src, ci, 1]
-        if ch == "\n":
-            append of [lines, cur]
-            append of [line_offs, cur_off]
-            cur is ""
-            cur_off is ci + 1
-        else:
-            cur is cur + ch
-    append of [lines, cur]
-    append of [line_offs, cur_off]
-    line_h is _theme.char_h + 4
-    gutter_w is 0
+# Scrolling and rendering share the current gutter, font and line extents.
+define _code_view_layout(widget) as:
+    local lines is split of [widget.text, "\n"]
+    local gutter_w is 0
     if widget.line_numbers:
         gutter_w is 30
-    for li in range of (len of lines):
-        ly is ay + 2 + li * line_h - widget.scroll_y
+    local text_w is max of [0, widget.w - gutter_w - 8]
+    local widest is 0
+    for line in lines:
+        widest is max of [widest, text_width of [line, 1]]
+    return {"lines": lines, "line_h": _theme.char_h + 4, "gutter_w": gutter_w, "text_w": text_w, "max_x": (max of [0, widest - text_w])}
+
+# Map a byte offset to a whole-character boundary. A UTF-8 character
+# crossing the offset starts at most three bytes earlier.
+define _code_view_boundary(text, byte, forward) as:
+    byte is max of [0, min of [byte, len of text]]
+    local i is max of [0, byte - 3]
+    loop while i < byte:
+        local end is _text_next_offset of [text, i]
+        if end > byte and not forward:
+            return i
+        i is end
+    return i
+
+# Find the longest whole prefix (or suffix) that fits. Measuring a suffix
+# directly includes its internal kerning: at maximum scroll the final glyph
+# then reaches the right edge even when its advance depends on a neighbour.
+define _code_view_fit(text, width, from_end) as:
+    local lo is 0
+    local hi is len of text
+    if (text_width of [text, 1]) <= width:
+        if from_end:
+            return 0
+        return hi
+    loop while lo < hi:
+        local mid is floor of ((lo + hi) / 2)
+        local start is _code_view_boundary of [text, mid, false]
+        local end is _text_next_offset of [text, start]
+        local move_right is false
+        if from_end:
+            local suffix is substr of [text, start, (len of text) - start]
+            move_right is (text_width of [suffix, 1]) > width
+        else:
+            local prefix is substr of [text, 0, end]
+            move_right is (text_width of [prefix, 1]) <= width
+        if move_right:
+            lo is end
+        else:
+            hi is start
+    return lo
+
+define _render_code_view(widget, ax, ay) as:
+    local layout is _code_view_layout of widget
+    # A resize, font change or text replacement can shrink the scroll range
+    # between input events. Older widget dictionaries may omit scroll_x.
+    if widget.scroll_x == null:
+        widget.scroll_x is 0
+    widget.scroll_x is max of [0, min of [widget.scroll_x, layout.max_x]]
+    local tx is ax + layout.gutter_w + 4
+    local right is tx + layout.text_w
+    local origin is tx - widget.scroll_x
+    local line_h is layout.line_h
+    local line_start is 0
+    gfx_rect of [ax, ay, widget.w, widget.h, 20, 20, 30]
+    ui_clip_push of [ax + 1, ay + 1, widget.w - 2, widget.h - 2]
+    for li in range of (len of layout.lines):
+        local line is layout.lines[li]
+        local line_offset is line_start
+        line_start is line_offset + (len of line) + 1
+        local ly is ay + 2 + li * line_h - widget.scroll_y
         if ly + line_h > ay and ly < ay + widget.h:
             if widget.line_numbers:
-                ln_text is f"{li + 1}"
-                # The room to the view's inner edge (its clip ends 1px
-                # inside the border, _text_edge_room): a number whose ink
-                # would cross it ends in an ellipsis, or is not drawn, never
-                # a cut that reads as a smaller number (#1714).
+                local ln_text is f"{li + 1}"
                 _draw_text_clipped of [ax + 4, ly, (_text_edge_room of [ax + 4, null, ax + widget.w - 1, ln_text, 1]), ln_text, _theme.text_dim, 1]
-            # #838 span backgrounds — under the text
-            local tx is ax + gutter_w + 4
-            local tmaxw is widget.w - gutter_w - 8
-            local sps is widget.spans
-            local ls is line_offs[li]
-            local le is ls + (len of lines[li])
-            if sps != null:
-                for si in range of (len of sps):
-                    local s is sps[si]
-                    local a0 is s.start
-                    local a1 is s.end
-                    if a0 < ls:
-                        a0 is ls
-                    if a1 > le:
-                        a1 is le
-                    if a0 < a1:
-                        local bgc is s.bg
-                        if bgc != null:
-                            local pre is substr of [lines[li], 0, a0 - ls]
-                            local seg is substr of [lines[li], a0 - ls, a1 - a0]
-                            local sx is tx + (text_width of [pre, 1])
-                            local sw is text_width of [seg, 1]
-                            if sx < ax + widget.w - 4 and sx + sw > ax:
-                                gfx_rect of [sx, ly - 1, sw, line_h - 1, bgc[0], bgc[1], bgc[2]]
-            # Unmarked cut: the span foregrounds below overdraw this text
-            # by position; horizontal overflow here is #2668's (#1714).
-            _draw_text_cut of [tx, ly, tmaxw, lines[li], _theme.text_color, 1]
-            # #838 span foregrounds — recolor glyphs over the base text
-            # (monospace, so the overdraw is position-exact)
-            if sps != null:
-                for si in range of (len of sps):
-                    local s is sps[si]
-                    local a0 is s.start
-                    local a1 is s.end
-                    if a0 < ls:
-                        a0 is ls
-                    if a1 > le:
-                        a1 is le
-                    if a0 < a1:
-                        local fgc is s.fg
-                        if fgc != null:
-                            local pre is substr of [lines[li], 0, a0 - ls]
-                            local seg is substr of [lines[li], a0 - ls, a1 - a0]
-                            local sx is tx + (text_width of [pre, 1])
-                            local sxw is text_width of [pre, 1]
-                            _draw_text_cut of [sx, ly, tmaxw - sxw, seg, fgc, 1]
+            if layout.text_w <= 0:
+                continue
+            local line_w is text_width of [line, 1]
+            local first is 0
+            local tail is line
+            local x is tx
+            if widget.scroll_x > 0:
+                first is _code_view_fit of [line, line_w - widget.scroll_x, true]
+                tail is substr of [line, first, (len of line) - first]
+                x is origin + line_w - (text_width of [tail, 1])
+            local count is _code_view_fit of [tail, right - x, false]
+            local shown is substr of [tail, 0, count]
+            # Keep #838's painter order: all backgrounds, the base line,
+            # then the foregrounds in declaration order. Span offsets are
+            # absolute bytes; x and the clipping edges are measured pixels.
+            local foregrounds is []
+            if widget.spans != null:
+                for span in widget.spans:
+                    local start is max of [span.start - line_offset, 0]
+                    local end is min of [span.end - line_offset, len of line]
+                    if start >= end:
+                        continue
+                    start is _code_view_boundary of [line, start, true]
+                    end is _code_view_boundary of [line, end, false]
+                    if span.bg != null and start < end:
+                        local from_start is substr of [line, start, (len of line) - start]
+                        local from_end is substr of [line, end, (len of line) - end]
+                        local left is max of [tx, origin + line_w - (text_width of [from_start, 1])]
+                        local edge is min of [right, origin + line_w - (text_width of [from_end, 1])]
+                        if left < edge:
+                            gfx_rect of [left, ly - 1, edge - left, line_h - 1, span.bg[0], span.bg[1], span.bg[2]]
+                    start is max of [start, first]
+                    end is min of [end, first + count]
+                    if span.fg != null and start < end:
+                        local suffix is substr of [shown, start - first, count - (start - first)]
+                        local sx is x + (text_width of [shown, 1]) - (text_width of [suffix, 1])
+                        local segment is substr of [line, start, end - start]
+                        local fit is _code_view_fit of [segment, right - sx, false]
+                        if fit > 0:
+                            append of [foregrounds, [sx, ly, (substr of [segment, 0, fit]), span.fg[0], span.fg[1], span.fg[2], 1]]
+            if count > 0:
+                gfx_text of [x, ly, shown, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], 1]
+            for args in foregrounds:
+                gfx_text of args
     ui_clip_pop of null
-    # Border
     gfx_rrect of [ax, ay, widget.w, 1, 0, 35, 35, 45]
     gfx_rrect of [ax, ay + widget.h - 1, widget.w, 1, 0, 35, 35, 45]
-    # Scrollbar
-    total_h is (len of lines) * line_h
+    local total_h is (len of layout.lines) * line_h
     if total_h > widget.h:
-        sb_h is floor of (widget.h * widget.h / total_h)
-        if sb_h < 16:
-            sb_h is 16
-        sb_y is ay + floor of (widget.scroll_y * (widget.h - sb_h) / (total_h - widget.h))
+        local sb_h is max of [16, floor of (widget.h * widget.h / total_h)]
+        local sb_y is ay + floor of (widget.scroll_y * (widget.h - sb_h) / (total_h - widget.h))
         gfx_rrect of [ax + widget.w - 6, sb_y, 4, sb_h, 2, 80, 80, 100]
+    if layout.max_x > 0 and widget.w > 0 and widget.h >= 6:
+        local sb_w is floor of (widget.w * layout.text_w / (layout.max_x + layout.text_w))
+        sb_w is min of [widget.w, max of [16, sb_w]]
+        local sb_x is ax + floor of (widget.scroll_x * (widget.w - sb_w) / layout.max_x)
+        gfx_rrect of [sb_x, ay + widget.h - 6, sb_w, 4, 2, 80, 80, 100]
 
 # Nearest sample in PIXEL space — with a data-coordinate x the samples
 # are no longer evenly spaced, so an index-from-x formula would point at
@@ -1218,22 +1255,12 @@ define _clear_hover_bar_chart(widget) as:
     widget.hover_index is -1
 
 define _scroll_code_view(widget, dx, dy) as:
-    widget.scroll_y is widget.scroll_y + dy
-    if widget.scroll_y < 0:
-        widget.scroll_y is 0
-    # Estimate total height from text
-    n_lines is 1
-    src is widget.text
-    for ci in range of (len of src):
-        ch is substr of [src, ci, 1]
-        if ch == "\n":
-            n_lines is n_lines + 1
-    line_h is _theme.char_h + 4
-    max_sy is n_lines * line_h - widget.h
-    if max_sy < 0:
-        max_sy is 0
-    if widget.scroll_y > max_sy:
-        widget.scroll_y is max_sy
+    local layout is _code_view_layout of widget
+    if widget.scroll_x == null:
+        widget.scroll_x is 0
+    widget.scroll_x is max of [0, min of [layout.max_x, widget.scroll_x + dx]]
+    local max_y is (len of layout.lines) * layout.line_h - widget.h
+    widget.scroll_y is max of [0, min of [max_y, widget.scroll_y + dy]]
 
 # ---- timeline: lane-based event timeline (#842) ----
 #

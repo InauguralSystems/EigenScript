@@ -234,7 +234,7 @@ define _handle_focus_key(root, ev) as:
         if ev.key == "return":
             _start_editing of w
             return true
-    # Code view: up/down scroll
+    # Code view: arrow keys pan the text viewport
     if w.type == "code_view":
         if ev.key == "up":
             w.scroll_y is w.scroll_y - 18
@@ -243,6 +243,12 @@ define _handle_focus_key(root, ev) as:
             return true
         elif ev.key == "down":
             w.scroll_y is w.scroll_y + 18
+            return true
+        elif ev.key == "left":
+            _scroll_code_view of [w, -18, 0]
+            return true
+        elif ev.key == "right":
+            _scroll_code_view of [w, 18, 0]
             return true
     # Waveform view: left/right adjust offset
     if w.type == "waveform_view":

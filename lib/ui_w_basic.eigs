@@ -11,7 +11,7 @@
 # and null`.
 #
 # `auto_size` (default true) keeps w/h synced to the text on every _layout
-# pass, because a label's text changes at runtime — a time display
+# pass, including the one render runs before drawing. A time display
 # restamps every frame, and a size measured only at construction goes
 # stale the first time it does.
 #
@@ -113,6 +113,15 @@ define progress_bar(id, x, y, w, value) as:
 define _render_label(widget, ax, ay) as:
     local c is widget.color
     local sc is widget.scale
+    local width is widget.w
+    local bounds is _dock_text_clip of null
+    if bounds != null:
+        # render already intersected the label with every enclosing rect.
+        # Fit to what can be drawn, without changing its layout/hit box.
+        ax is bounds[0]
+        width is bounds[2]
+        if width <= 0:
+            return null
     local th is text_height of sc
     local lh is th + 4
     # Fractional scales draw the bitmap font, even on a TTF host.
@@ -120,13 +129,13 @@ define _render_label(widget, ax, ay) as:
     if sc > 1 and sc != (floor of sc):
         max_ink_h is 7 * sc
     local lines is [widget.text]
-    if (_text_fit_width of [widget.text, sc]) > widget.w:
+    if (_text_fit_width of [widget.text, sc]) > width:
         local nl is 1
         if widget.h > th:
             nl is 1 + (floor of ((widget.h - th) / lh))
-        lines is _text_wrap of [widget.text, widget.w, sc, nl]
+        lines is _text_wrap of [widget.text, width, sc, nl]
     for i in range of (len of lines):
-        local shown is _text_fit_draw of [lines[i], widget.w, sc]
+        local shown is _text_fit_draw of [lines[i], width, sc]
         # A box shorter than one line can still contain all the ink. Test
         # the actual displayed line, including an ellipsis after wrapping.
         local y is ay + i * lh

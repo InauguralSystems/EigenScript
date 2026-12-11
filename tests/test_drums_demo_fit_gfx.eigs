@@ -247,13 +247,14 @@ define _check_1714(root, on_key, on_tick) as:
     rb.w is demo_width
     local thumb is ui.theme_color of ["slider_thumb", null]
     local sw is ui.find_by_id of [root, "swing"]
-    local sx is tb.x + sw.x
-    local sy is tb.y + sw.y
     assert_eq of [sw.value, 0, "#1714 the demo's Swing slider starts at its minimum"]
     local ends is [[sw.min_val, "minimum"], [sw.max_val, "maximum"]]
     for ei in range of (len of ends):
         sw.value is ends[ei][0]
         _redraw_1714 of root
+        # The restored Random button width moves the slider on this layout.
+        local sx is tb.x + sw.x
+        local sy is tb.y + sw.y
         local box is _thumb_box_1714 of [sx, sy, sw.w, sw.h, thumb]
         print of f"Swing thumb at its {ends[ei][1]}: {box} (track x {sx}..{sx + sw.w - 1})"
         assert_true of [box != null and box[1] - box[0] + 1 == 10 and box[3] - box[2] + 1 == sw.h - 4, f"#1714 the Swing thumb at its {ends[ei][1]} is whole: 10px wide and {sw.h - 4}px tall"]

@@ -14,9 +14,7 @@
 # _layout caches absolute positions as widget._ax / widget._ay
 # so event dispatch can use them directly instead of tree walks.
 
-define _layout(widget, ox, oy) as:
-    widget._ax is ox + widget.x
-    widget._ay is oy + widget.y
+define _measure_widget(widget) as:
     if widget.type == "label":
         # A label's text changes at runtime (a BPM or time display
         # restamps every frame), so remeasure here — the box a container
@@ -31,6 +29,22 @@ define _layout(widget, ox, oy) as:
         # render() pushes — must include it. Restamped every pass because
         # apps assign row_labels after construction.
         _grid_measure of widget
+
+# A layout of the root starts at the caller's origin. A child remembers the
+# parent origin so rendering that subtree elsewhere can refresh its layout
+# without moving the coordinates used by input dispatch. A parent that has
+# already measured or sized its child passes keep_size to retain that box.
+define _layout(widget, ox, oy, placed, keep_size) as:
+    if placed:
+        widget._parent_ox is ox
+        widget._parent_oy is oy
+    elif widget._parent_ox != null:
+        widget._parent_ox is null
+        widget._parent_oy is null
+    widget._ax is ox + widget.x
+    widget._ay is oy + widget.y
+    if not keep_size:
+        _measure_widget of widget
     if widget.type == "hbox":
         _layout_box of [widget, 1]
     elif widget.type == "vbox":
@@ -57,17 +71,17 @@ define _layout(widget, ox, oy) as:
                 cox is cox - widget.scroll_x
                 coy is coy - widget.scroll_y
             for i in range of (len of widget.children):
-                _layout of [widget.children[i], cox, coy]
+                _layout of [widget.children[i], cox, coy, true]
         if widget.type == "tabs":
             for i in range of (len of widget.tab_panels):
                 if widget.tab_panels[i] != null:
-                    _layout of [widget.tab_panels[i], widget._ax, widget._ay + 28]
+                    _layout of [widget.tab_panels[i], widget._ax, widget._ay + 28, true]
         if widget.type == "splitter":
             if widget.panel_a != null:
-                _layout of [widget.panel_a, widget._ax, widget._ay]
+                _layout of [widget.panel_a, widget._ax, widget._ay, true]
             if widget.panel_b != null:
                 sp is floor of widget.split_pos
-                _layout of [widget.panel_b, widget._ax + sp + widget.bar_width, widget._ay]
+                _layout of [widget.panel_b, widget._ax + sp + widget.bar_width, widget._ay, true]
 
 define _layout_box(widget, horizontal) as:
     pad is 0
@@ -84,7 +98,7 @@ define _layout_box(widget, horizontal) as:
     if n == 0:
         return null
 
-    # First pass: recurse into children, sum fixed sizes and flex weights
+    # First pass: measure children and sum fixed sizes and flex weights
     fixed_total is 0
     flex_total is 0
     gap_total is 0
@@ -93,7 +107,7 @@ define _layout_box(widget, horizontal) as:
 
     for i in range of n:
         child is widget.children[i]
-        _layout of [child, widget._ax, widget._ay]
+        _measure_widget of child
         child_flex is 0
         if child.flex != null:
             child_flex is child.flex
@@ -114,7 +128,7 @@ define _layout_box(widget, horizontal) as:
     if flex_space < 0:
         flex_space is 0
 
-    # Second pass: position children and update cached absolute positions
+    # Second pass: place children and lay out their contents at the final origin
     pos is pad
     for i in range of n:
         child is widget.children[i]
@@ -148,9 +162,7 @@ define _layout_box(widget, horizontal) as:
             if child_flex > 0 and flex_total > 0:
                 child.h is floor of (child_flex / flex_total * flex_space)
             pos is pos + child.h + gap
-        # Update cached absolute position after layout repositioned the child
-        child._ax is widget._ax + child.x
-        child._ay is widget._ay + child.y
+        _layout of [child, widget._ax, widget._ay, true, true]
 
 define _layout_toolbar(widget) as:
     pad is 0
@@ -167,14 +179,12 @@ define _layout_toolbar(widget) as:
     pos is pad
     for i in range of n:
         child is widget.children[i]
-        _layout of [child, widget._ax, widget._ay]
+        _measure_widget of child
         child.x is pos
         # Center vertically in toolbar
         child.y is floor of ((widget.h - child.h) / 2)
         pos is pos + child.w + gap
-        # Update cached absolute position
-        child._ax is widget._ax + child.x
-        child._ay is widget._ay + child.y
+        _layout of [child, widget._ax, widget._ay, true, true]
 
 # Container classification is owned by ui_registry.eigs, loaded by ui.eigs
 # after this fragment. The obsolete hardcoded duplicate is intentionally gone.

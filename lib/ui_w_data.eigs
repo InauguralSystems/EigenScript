@@ -271,11 +271,8 @@ define _grid_gutter(widget) as:
         return 0
     return widget.row_label_w
 
-# The widget's own width follows its gutter. Registered as the grid's
-# `measure` hook, so render() restamps it BEFORE pushing the containment
-# clip, and _layout restamps it for the containers that lay out against
-# it — a grid that gains row labels at runtime widens instead of having
-# its cells clipped away by a rect it has outgrown.
+# Layout measures the grid before placing its siblings and drawing its
+# containment clip. Adding row labels widens its intrinsic box.
 
 define _grid_measure(widget) as:
     widget.w is (_grid_gutter of widget) + widget.cols * widget.cell_w
@@ -316,6 +313,13 @@ define _render_grid(widget, ax, ay) as:
     # Row labels — drawn in the gutter at the LEFT of the widget rect
     # (#572 sized it; #859 folded it inside the rect)
     if widget.row_labels != null:
+        local label_x is ax
+        local edge is ax + widget.w
+        local bounds is _dock_text_clip of null
+        if bounds != null:
+            label_x is max of [ax, bounds[0]]
+            edge is min of [edge, bounds[0] + bounds[2]]
+        local gutter_room is ax + gut - 2 - label_x
         lscale is widget.row_label_scale
         lh is text_height of lscale
         for r in range of widget.rows:
@@ -323,7 +327,7 @@ define _render_grid(widget, ax, ay) as:
                 ly is ay + r * widget.cell_h + floor of ((widget.cell_h - lh) / 2)
                 # Leave two pixels between the label and the first cell.
                 local row_label is widget.row_labels[r]
-                _draw_text_clipped of [ax, ly, (_text_edge_room of [ax, gut - 2, ax + widget.w, row_label, lscale]), row_label, _theme.text_dim, lscale]
+                _draw_text_clipped of [label_x, ly, (_text_edge_room of [label_x, gutter_room, edge, row_label, lscale]), row_label, _theme.text_dim, lscale]
 
 # ---- Mousemove functions ----
 
@@ -545,7 +549,6 @@ _register_widget of ["item_list", {
 }]
 
 _register_widget of ["grid", {
-    "measure": _grid_measure,
     "render": _render_grid,
     "hit_test": null,
     "on_mousedown": _mousedown_grid,

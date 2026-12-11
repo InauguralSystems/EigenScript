@@ -379,7 +379,7 @@ define _render_tabs(widget, ax, ay) as:
     if widget.active < (len of widget.tab_panels):
         tp is widget.tab_panels[widget.active]
         if tp != null:
-            render of [tp, ax, ay + tab_h]
+            _draw_widget of [tp, ax, ay + tab_h]
 
 # ---- Hit test functions ----
 
