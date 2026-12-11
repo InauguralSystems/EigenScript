@@ -1940,8 +1940,6 @@ double buffer_read_f64(const Value *buffer, int64_t index);
 int buffer_byte_at(const Value *buffer, int64_t index, uint8_t *out, const char *who);
 int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char *who);
 
-#define EIGS_NO_INT_REP_FMT "'%s': number %.17g has no integer representation"
-
 /* Named opt-in domain error inside a double-returning helper. The caller
  * still computes its IEEE result; strict changes the error state, not bits.
  * `who` is the source-derived strict-differential probe key. */
@@ -2352,6 +2350,8 @@ int err_kind_from_name(const char *name, ErrKind *out);
 const char* eigs_predicate_name(unsigned kind);
 void rt_error(ErrKind kind, int line, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
+void rt_error_no_int_rep(int line, const char *who, double value);
+void rt_error_got_float(ErrKind kind, int line, const char *expected, double value);
 /* File provenance is retained by the executing chunk, including closures. */
 const char *eigs_current_file_dir(void);
 /* Reading a file and resolving a module request are declared in fsutil.h

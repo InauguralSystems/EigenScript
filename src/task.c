@@ -683,12 +683,15 @@ static void task_error_summary(Value *ev, char *out, size_t cap) {
     Value *msg = (ev && ev->type == VAL_DICT) ? dict_get_view(ev, "message", &mv) : NULL;
     if (msg && msg->type == VAL_STR) {
         Value *line = dict_get_view(ev, "line", &lv);
-        /* The checking accessor (#1637): the type is proven, so it cannot raise. */
-        double ln = (line && val_is_number(line)) ? eigs_float_arg(line, __func__) : 0;
-        if (ln > 0)
-            snprintf(out, cap, "line %.0f: %s", ln, msg->data.str);
-        else
+        /* A user-thrown dict can supply its own numeric line. Keep its
+         * original kind and spelling in the diagnostic. */
+        if (line && val_is_number(line) && eigs_float_arg(line, __func__) > 0) {
+            char *text = value_to_string(line);
+            snprintf(out, cap, "line %s: %s", text, msg->data.str);
+            free(text);
+        } else {
             snprintf(out, cap, "%s", msg->data.str);
+        }
         return;
     }
     char *s = ev ? value_to_string(ev) : NULL;

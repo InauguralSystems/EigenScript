@@ -3,7 +3,8 @@
 # binary operators, plus 3 unary operators, for 42,650 cases.
 # Program rows (4): P in module, function, and loop shape, strict unset/0/1,
 # in four tiers (JIT off, default, hot, hot with forced OSR). Printed value,
-# type, `str of`, or error kind, line, and message equal main c35118f9's output.
+# type, `str of`, or error kind, line, and message equal the recorded output
+# from 9f2a3f20 (updated for the diagnostic float spellings in #2489).
 # C rows (6): P through eigs_op_binary/eigs_op_unary against eigs_eval_string,
 # strict unset/0/1, default and OSR. Value, kind and printed form, or error kind
 # and the message after its first ": ", are equal.

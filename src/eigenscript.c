@@ -2596,7 +2596,7 @@ int64_t eigs_int_arg(const Value *v, const char *who) {
     int64_t i;
     if (num_to_i64_exact(n.value.f64, &i)) return i;
     if (!g_has_error)
-        rt_error(EK_VALUE, 0, EIGS_NO_INT_REP_FMT, num_who(who), n.value.f64);
+        rt_error_no_int_rep(0, num_who(who), n.value.f64);
     return 0;
 }
 

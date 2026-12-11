@@ -2983,8 +2983,10 @@ int trace_source_replay(const char *kind, char **source, long *size,
         double bad_size = 0.0;
         slot_f64_value(list_slot(meta, 2), &bad_size);
         val_decref(meta);
-        rt_error(EK_IO, 0, "%s: invalid source size %.17g (maximum %u)",
-                 kind, bad_size, TRACE_SOURCE_MAX);
+        char text[32];
+        eigs_num_text(text, sizeof text, bad_size);
+        rt_error(EK_IO, 0, "%s: invalid source size %s (maximum %u)",
+                 kind, text, TRACE_SOURCE_MAX);
         return -1;
     }
     int64_t taped_size = 0;
@@ -2996,8 +2998,8 @@ int trace_source_replay(const char *kind, char **source, long *size,
     }
     if (taped_size < 0 || taped_size > TRACE_SOURCE_MAX) {
         val_decref(meta);
-        rt_error(EK_IO, 0, "%s: invalid source size %.17g (maximum %u)",
-                 kind, (double)taped_size, TRACE_SOURCE_MAX);
+        rt_error(EK_IO, 0, "%s: invalid source size %lld (maximum %u)",
+                 kind, (long long)taped_size, TRACE_SOURCE_MAX);
         return -1;
     }
     long n = (long)taped_size;

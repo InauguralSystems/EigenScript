@@ -69,7 +69,7 @@ ff1736_check "row 1: a task that detached itself, then died" \
 # Row 2 — a task dies, THEN is detached: stop at that task_detach call.
 ff1736_check "row 2: task_detach of a dead task stops at the call" \
     task_exit_detach_dead.eigs 1 \
-    "+BEFORE_DETACH" "+task_detach: task" "+detaching it would discard that error" \
+    "+BEFORE_DETACH" "+task_detach: task" "+(line 1.9: stopped here)" "+detaching it would discard that error" \
     "-AFTER_DETACH" "-MARK_END"
 ff1736_check "row 2: the stop is uncatchable from a nested evaluation under two trys" \
     task_exit_detach_dead_nested.eigs 1 \

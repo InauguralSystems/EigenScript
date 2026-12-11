@@ -18,8 +18,8 @@ assert_eq of [what is x at 4.0, 10, "at integral float line"]
 assert_eq of [what is x at 5.0, 20, "at integral float line 5"]
 assert_eq of [what is x at 4, 10, "at int line control"]
 define at_frac(_) as:
-    return what is x at 4.5
-assert_eq of [raised_kind of at_frac, ["value", "'at' line must be a whole number, got 4.5"], "at fractional line raises"]
+    return what is x at 4.50000001
+assert_eq of [raised_kind of at_frac, ["value", "'at' line must be a whole number, got 4.50000001"], "at fractional line raises"]
 define at_nan(_) as:
     return what is x at nan_v
 assert_eq of [raised_kind of at_nan, ["value", "'at' line must be a whole number, got nan"], "at nan line raises"]
@@ -42,8 +42,8 @@ assert_eq of [raised_kind of at_wide_int, ["value", "'at' line 3000000000 is out
 # `when`: the ordinal's conversion is checked before the cast.
 assert_eq of [what is x when 2.0, 20, "when integral float ordinal"]
 define when_frac(_) as:
-    return what is x when 1.5
-assert_eq of [raised_kind of when_frac, ["value", "'when' ordinal must be a whole number, got 1.5"], "when fraction raises"]
+    return what is x when 1.50000001
+assert_eq of [raised_kind of when_frac, ["value", "'when' ordinal must be a whole number, got 1.50000001"], "when fraction raises"]
 define when_nan(_) as:
     return what is x when nan_v
 assert_eq of [raised_kind of when_nan, ["value", "'when' ordinal must be a whole number, got nan"], "when nan raises"]

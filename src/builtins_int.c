@@ -579,8 +579,7 @@ Value* builtin_fround(Value *arg) {
 /* #2600: a number's value for a message that names it (eigenscript.h).
  * vm.c's subscript refusals call this where they called eigs_float_arg,
  * which refuses a non-finite float and returns 0. A NaN comes back with its
- * sign bit clear, so their "%g" spells every NaN "nan", as `print of` does
- * (eigs_num_text), and not only the one positive quiet NaN slots store:
+ * sign bit clear even when it is not the positive quiet NaN slots store:
  * make_float keeps a NaN's bits as given. Out of line, with eigs_float_arg's
  * signature, and kept out of eigenscript.c: neither vm.c nor eigenscript.c
  * changes an inlining decision, and gcc 15 spilled vm_run_ex's ip when
@@ -590,4 +589,18 @@ double eigs_float_payload(const Value *v, const char *who) {
     (void)eigs_number_read(v, &n, who);
     if (n.is_int) return (double)n.value.i64;
     return isnan(n.value.f64) ? fabs(n.value.f64) : n.value.f64;
+}
+
+/* Share the number writer on error without inlining diagnostic construction
+ * into the VM or the integer argument reader. */
+void rt_error_no_int_rep(int line, const char *who, double value) {
+    char text[32];
+    eigs_num_text(text, sizeof text, value);
+    rt_error(EK_VALUE, line, "'%s': number %s has no integer representation", who, text);
+}
+
+void rt_error_got_float(ErrKind kind, int line, const char *expected, double value) {
+    char text[32];
+    eigs_num_text(text, sizeof text, value);
+    rt_error(kind, line, "%s, got %s", expected, text);
 }
