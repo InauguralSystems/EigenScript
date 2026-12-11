@@ -488,7 +488,7 @@ typedef struct EigsChunk {
 typedef struct {
     /* #743: the OWNED fields of a frame are exactly {env (iff owns_env),
      * chunk}; their init and release have a single definition in vm.c —
-     * callframe_init (every frame push) and callframe_release (declared
+     * vm_callframe_init (every frame push) and callframe_release (declared
      * below, non-static for cross-TU use). callframe_release covers ALL
      * THREE saved-frame teardown loops: task_sched_thread_free and
      * task_do_kill (vm.c) and task_free (builtins.c). Add an owned field to
@@ -537,7 +537,7 @@ typedef struct {
                                   * tell two invocations of the same function apart
                                   * (POD — rides the task save/restore memcpy). */
     int        ret_line;         /* #1424: the CALLER's current line when this frame was
-                                  * pushed (g_vm.current_line, stamped by callframe_init).
+                                  * pushed (g_vm.current_line, stamped by vm_callframe_init).
                                   * The OP_RETURN family and the JIT return helpers put it
                                   * back, so a raise in the caller's expression after the
                                   * call reports the caller's line, not the callee's last

@@ -61,24 +61,24 @@ value_slot.h|slot_f64_value|2|float reader (#1758: was vm.c slot_as_double): an 
 value_slot.h|slot_from_f64|1|constructor: writes a double into a fresh slot (#1758: was slot_from_num)
 value_slot.h|slot_truthy_immediate|1|truthiness after slot_is_f64
 vm.c|#define ARITH_FAST|2|arithmetic fast path after both operands tested VAL_FLOAT; NUM_REUSE writes
-vm.c|jit_helper_index_get|3|JIT helper: index read after slot_is_f64 / VAL_FLOAT tests on index and element
-vm.c|buffer_store_number|2|buffer store of a value the caller proved with val_is_number: VAL_INT payload behind its kind test, else VAL_FLOAT payload, finite-checked by buffer_store_f64 (#2528)
-vm.c|vm_index_set|3|indexed store: index and value slots both passed slot_is_f64
-vm.c|vm_property_set|1|interpreter and JIT dictionary property store after slot_is_f64
+vm_jit.c|jit_helper_index_get|3|JIT helper: index read after slot_is_f64 / VAL_FLOAT tests on index and element
+vm_internal.h|buffer_store_number|2|buffer store of a value the caller proved with val_is_number: VAL_INT payload behind its kind test, else VAL_FLOAT payload, finite-checked by buffer_store_f64 (#2528)
+vm_internal.h|vm_index_set|3|indexed store: index and value slots both passed slot_is_f64
+vm_internal.h|vm_property_set|1|interpreter and JIT dictionary property store after slot_is_f64
 observer_dump.c|obs_dump_value|3|SIGUSR1 observer dump after slot_is_f64 / case VAL_FLOAT / case VAL_INT (exact digits)
-vm.c|slot_bridge_unwrap|1|NaN-boxing boundary after slot_is_f64
+vm_internal.h|slot_bridge_unwrap|1|NaN-boxing boundary after slot_is_f64
 vm.c|slot_truthy|1|truthiness after slot_is_f64
 vm.c|vm_leaf_accessor_exec|1|leaf-accessor fast path: constants the scanner admitted only as VAL_FLOAT (chunk_scan_leaf_accessor) and values behind VAL_FLOAT tests
 vm.c|vm_run_ex|17|typed interpreter payload accesses: float slots/boxes behind slot_is_f64, VAL_FLOAT or NUM_REUSE; INT_CONST is verifier-typed, other int reads behind VAL_INT guards including both IDIV/MOD operands (#1758 N4) and temporal/slice/dispatch diagnostics; iterator state is VM-built
-vm.c|vm_slot_lift|1|NaN-boxing boundary after slot_is_f64
-vm.c|vm_store_local_slot|2|in-place local number store after slot_is_f64
+vm_internal.h|vm_slot_lift|1|NaN-boxing boundary after slot_is_f64
+vm_internal.h|vm_store_local_slot|2|in-place local number store after slot_is_f64
 builtins.c|builtin_json_build|1|VAL_INT text is exact digits; float text retains the bridge (#1758 R1.2d)
 builtins.c|builtin_json_path|1|VAL_INT scalar text is exact digits before releasing root (#1758 R1.2d)
 value_slot.h|slot_int_value|1|boxed VAL_INT payload after its type test (#1758 R1.2i)
 container.h|slot_view|2|typed float or int facade, preserving exact payload and kind (#1758 R1.2i)
 ext_db.c|db_build_query|1|VAL_INT parameters encode as exact digits after the kind test (#1758 R1.2)
 vm.c|vm_value_index_is_int|2|Guarded exact VAL_INT-to-C-index conversion; the other numeric kind keeps the float integrality test (#1758 R1.2)
-vm.c|vm_subscript_index_is_int|2|subscript-only exact VAL_INT read after its kind test; all callers prove val_is_number so the other arm is VAL_FLOAT; int64 values outside C int clamp only to a necessarily out-of-bounds diagnostic endpoint (#1849, N5)
+vm_internal.h|vm_subscript_index_is_int|2|subscript-only exact VAL_INT read after its kind test; all callers prove val_is_number so the other arm is VAL_FLOAT; int64 values outside C int clamp only to a necessarily out-of-bounds diagnostic endpoint (#1849, N5)
 eigenscript.c|eigs_math_nonfinite|1|R2.4 cold arithmetic result: slot_from_f64 produces a canonical float before SLOT_F64_RAW extraction, preserving existing strict traps and flags
 eigenscript.c|make_int|1|int constructor initializes the exact signed payload
 eigenscript.c|eigs_number_read|2|final checked reader: exact int and float payloads are read only behind their corresponding Value type tests (#1758 R1.6a)

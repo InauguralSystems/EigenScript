@@ -587,7 +587,7 @@ run_observer_plant r31-zero-floor src/eigenscript.c \
 # inputs/D2 scalars, but receives the rounded float and writes no exact flag.
 # Copying only the old two ring stores would instead leave the W+1 inputs
 # empty and fail on a different defect than the registered double writer.
-run_observer_plant r31-jit-inline-double src/vm.c \
+run_observer_plant r31-jit-inline-double src/vm_jit.c \
     '    observer_slot_record_num(s, value);
     s->used = 1;
 }' \

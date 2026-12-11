@@ -201,6 +201,7 @@ static int r_slot_bridge_unwrap(int64_t v) {
     int bad = !got || got->type != VAL_INT || VAL_I64_RAW(got) != v;
     val_decref(got); return bad;
 }
+static int r_vm_index_get_slow(int64_t v);
 static int r_vm_bit_operand(int64_t v) {
     int64_t got = 7; return vm_bit_operand(smi(v), &got) != 1 || got != v;
 }
@@ -229,10 +230,11 @@ typedef struct {
 } Entry;
 
 static const Entry ENTRIES[] = {
+    {"vm.c:vm_index_get_slow", r_vm_index_get_slow, 0, 0, "numeric receiver raises type error"},
     {"vm.c:vm_bit_operand", r_vm_bit_operand, 0, 0, "exact int64 operand"},
     {"vm.c:vm_number_compare", r_vm_number_compare, 0, 0, "exact numeric comparison"},
-    {"vm.c:vm_iter_index", r_vm_iter_index, 0, 0, "checked C int metadata"},
-    {"vm.c:vm_iter_limit", r_vm_iter_limit, 0, 0, "bounded snapshot"},
+    {"vm_internal.h:vm_iter_index", r_vm_iter_index, 0, 0, "checked C int metadata"},
+    {"vm_internal.h:vm_iter_limit", r_vm_iter_limit, 0, 0, "bounded snapshot"},
     {"container.h:eigs_slot_store_borrow", r_eigs_slot_store_borrow, 0, 0, "canonical storage: unchanged"},
     {"container.h:eigs_slot_store_owned", r_eigs_slot_store_owned, 0, 0, "canonical storage: unchanged"},
     {"eigenscript.c:ent_child_slot", r_ent_child_slot, 0, 0, "the entropy of its double"},
@@ -259,11 +261,11 @@ static const Entry ENTRIES[] = {
     {"container.h:slot_view", r_slot_view, 0, 0, "exact VAL_INT facade"},
     {"eigenscript.c:slot_to_value", r_slot_to_value, 0, 0, "exact owned VAL_INT"},
     {"trace.c:write_slot", r_write_slot, 0, 0, "v8 exact int digits"},
-    {"vm.c:obs_slot_observable", 0, a_obs_slot_observable, "obs_slot_observable", "refuse"},
-    {"vm.c:slot_bridge_unwrap", r_slot_bridge_unwrap, 0, 0, "exact owned VAL_INT"},
+    {"vm_internal.h:obs_slot_observable", 0, a_obs_slot_observable, "obs_slot_observable", "refuse"},
+    {"vm_internal.h:slot_bridge_unwrap", r_slot_bridge_unwrap, 0, 0, "exact owned VAL_INT"},
     {"container.h:eigs_slot_ref", 0, a_eigs_slot_ref, "eigs_slot_ref", "refuse"},
     {"value_slot.h:slot_as_ptr", 0, a_slot_as_ptr, "slot_as_ptr", "refuse (checked builds)"},
-    {"vm.c:obs_slot_value", 0, a_obs_slot_value, "slot_as_ptr", "precondition: pointer or bool only"},
+    {"vm_internal.h:obs_slot_value", 0, a_obs_slot_value, "slot_as_ptr", "precondition: pointer or bool only"},
 };
 #define N_ENTRIES ((int)(sizeof ENTRIES / sizeof ENTRIES[0]))
 
@@ -371,6 +373,18 @@ CELL(slot_view) { EIGS_VIEW_NOCHECK(view); r_v(b, n, slot_view(s, &view)); }
 CELL(to_value) { Value *v = slot_to_value(s); r_v(b, n, v); val_decref(v); }
 CELL(observable) { snprintf(b, n, "i:%d", obs_slot_observable(s)); }
 CELL(unwrap) { Value *v = slot_bridge_unwrap(s); r_v(b, n, v); if (!slot_is_ptr(s)) val_decref(v); }
+CELL(vm_index_get_slow) {
+    vm_init();
+    slot_incref(s);  /* the helper consumes its receiver */
+    int failed = vm_index_get_slow(s, smi(0));
+    Value *v = vm_pop();
+    if (failed && g_error_kind == EK_TYPE && v->type == VAL_NULL)
+        snprintf(b, n, "error:%.96s", g_error_raw);
+    else if (!failed && v->type == VAL_STR)
+        snprintf(b, n, "str:%s", v->data.str);
+    else r_v(b, n, v);
+    val_decref(v);
+}
 CELL(vm_bit_operand) { int64_t i = 7; int r = vm_bit_operand(s, &i); snprintf(b, n, "o:%d i:%lld", r, (long long)i); }
 CELL(vm_number_compare) { int cmp = 7; int r = vm_number_compare(s, smi(1), &cmp); snprintf(b, n, "o:%d c:%d", r, cmp); }
 CELL(vm_iter_index) { int i = 7; int r = vm_iter_index(s, &i); snprintf(b, n, "o:%d i:%d", r, i); }
@@ -562,6 +576,15 @@ EXP(vm_number_compare) {
     else if (kclass(k) == C_F64) snprintf(b, n, "o:1 c:%d", k == K_NZ ? -1 : 1);
     else snprintf(b, n, "o:0 c:7");
 }
+EXP(vm_index_get_slow) {
+    switch (kclass(k)) {
+        case C_F64: case C_SMI: snprintf(b, n, "error:cannot index num raise"); break;
+        case C_NULL: snprintf(b, n, "error:cannot index null raise"); break;
+        case C_BOOL: snprintf(b, n, "error:cannot index bool raise"); break;
+        case C_HEAP: snprintf(b, n, "str:x"); break;
+        default: ABORT("slot_to_value");
+    }
+}
 EXP(vm_iter_index) {
     if (k == K_SMI) snprintf(b, n, "o:1 i:5");
     else if (k == K_NZ) snprintf(b, n, "o:1 i:0");
@@ -570,10 +593,11 @@ EXP(vm_iter_index) {
 }
 EXP(vm_iter_limit) { snprintf(b, n, "i:%d", k == K_SMI ? 5 : k == K_NZ ? 0 : k == K_F ? 1 : 10); }
 static const MatrixEntry MATRIX[] = {
+    {"vm.c:vm_index_get_slow", c_vm_index_get_slow, e_vm_index_get_slow},
     {"vm.c:vm_bit_operand", c_vm_bit_operand, e_vm_bit_operand},
     {"vm.c:vm_number_compare", c_vm_number_compare, e_vm_number_compare},
-    {"vm.c:vm_iter_index", c_vm_iter_index, e_vm_iter_index},
-    {"vm.c:vm_iter_limit", c_vm_iter_limit, e_vm_iter_limit},
+    {"vm_internal.h:vm_iter_index", c_vm_iter_index, e_vm_iter_index},
+    {"vm_internal.h:vm_iter_limit", c_vm_iter_limit, e_vm_iter_limit},
     {"container.h:eigs_slot_store_borrow", c_store_borrow, e_store_slot},
     {"container.h:eigs_slot_store_owned", c_store_owned, e_store_slot},
     {"eigenscript.c:ent_child_slot", c_ent_child, e_ent_child},
@@ -600,11 +624,11 @@ static const MatrixEntry MATRIX[] = {
     {"container.h:slot_type", c_slot_type, e_slot_type},
     {"container.h:slot_view", c_slot_view, e_slot_view},
     {"eigenscript.c:slot_to_value", c_to_value, e_to_value},
-    {"vm.c:obs_slot_observable", c_observable, e_observable},
-    {"vm.c:slot_bridge_unwrap", c_unwrap, e_unwrap},
+    {"vm_internal.h:obs_slot_observable", c_observable, e_observable},
+    {"vm_internal.h:slot_bridge_unwrap", c_unwrap, e_unwrap},
     {"container.h:eigs_slot_ref", c_slot_ref, e_slot_ref},
     {"value_slot.h:slot_as_ptr", c_as_ptr, e_as_ptr},
-    {"vm.c:obs_slot_value", c_obs_value, e_obs_value},
+    {"vm_internal.h:obs_slot_value", c_obs_value, e_obs_value},
 };
 #define N_MATRIX ((int)(sizeof MATRIX / sizeof MATRIX[0]))
 
@@ -656,6 +680,12 @@ static void run_cell(void (*cell)(EigsSlot, char *, size_t), EigsSlot s, char *g
     }
     snprintf(got, gn, "X:%s %d: %.*s", WIFSIGNALED(st) ? "signal" : "exit",
              WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st), (int)strcspn(buf, "\n"), buf);
+}
+
+static int r_vm_index_get_slow(int64_t v) {
+    char got[128];
+    run_cell(c_vm_index_get_slow, smi(v), got, sizeof got, NULL, 0);
+    return strcmp(got, "error:cannot index num raise") != 0;
 }
 
 static int part_b(void) {

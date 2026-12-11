@@ -123,9 +123,8 @@ void jit_unregister_chunk(struct EigsChunk *chunk);
 
 /* ---- Stage 3b inline-emit layout descriptor ----
  *
- * vm.c owns the VM struct (per-EigsThread, heap-allocated) so it is
- * the only TU that can compute the TLS @tpoff for `eigs_current` and
- * the EigsThread/VM/CallFrame field offsets. The JIT emitter reads
+ * vm_jit.c reports the offsets of the attached thread, its VM and its
+ * frames, plus the TLS offsets used on ELF. The JIT emitter reads
  * this once at first compile and uses it to inline native loads/stores
  * against the live VM via two-level addressing (load `eigs_current`
  * from %fs, then `eigs_current->vm` at `off_thread_vm`). */
@@ -161,10 +160,10 @@ typedef struct {
     int  sizeof_callframe;
     int  off_env_values;
     int  off_env_count;
-    /* Stage 5d: dict field inline cache (vm.c-private DictCacheEntry,
-     * static __thread g_dict_cache[]) so LOCAL_DOT_GET/SET can inline
+    /* Stage 5d: dict field inline cache (VM-private DictCacheEntry,
+     * shared per-thread vm_dict_cache[]) so LOCAL_DOT_GET/SET can inline
      * the cache-hit path. */
-    long g_dict_cache_tpoff;        /* &g_dict_cache[0] - %fs:0 */
+    long g_dict_cache_tpoff;        /* &vm_dict_cache[0] - %fs:0 */
     int  sizeof_dcache_entry;
     int  off_dcache_dict;
     int  off_dcache_hash;
@@ -175,7 +174,7 @@ typedef struct {
 
 void eigs_jit_get_layout(EigsJitLayout *out);
 
-/* Darwin/Mach-O TLV-aware helper for the JIT prologue. See vm.c for
+/* Darwin/Mach-O TLV-aware helper for the JIT prologue. See vm_jit.c for
  * the full story. Linux x86_64 JIT thunks don't call this — they
  * inline `mov %fs:eigs_current_tpoff, %rbx` directly. */
 void *eigs_jit_load_eigs_current(void);

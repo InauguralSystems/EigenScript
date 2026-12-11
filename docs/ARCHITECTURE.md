@@ -107,6 +107,12 @@ operate directly on the VM's thread-local state. It is an x86-64-only
 tier — every other platform runs the computed-goto interpreter
 unchanged, and `EIGS_JIT_OFF=1` disables it for bisection.
 
+Generated code calls the runtime helpers in `src/vm_jit.c`. That unit
+also supplies the emitter's VM layout through `eigs_jit_get_layout`.
+The helpers share stack, slot and frame operations with interpreter
+dispatch through `src/vm_internal.h`. A JIT return defers releasing its
+chunk until execution leaves the generated thunk.
+
 - **Gating.** Function chunks compile on entry once `exec_count` or
   `back_edge_count` crosses a threshold. Loops inside chunks that are
   never re-entered (one-shot module code) compile via on-stack

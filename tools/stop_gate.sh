@@ -139,7 +139,7 @@ fi
 # movement in changes/docs is either missing its documentation or is
 # doc-neutral — and doc-neutrality must be DECLARED, not defaulted
 # (touch /tmp/eigs_doc_neutral; consumed per stop, like the abort flag).
-SEMSURF="src/lexer.c src/parser.c src/builtins.c src/vm.c src/compiler.c src/vm.h src/eigs_embed.h src/eigs_embed.c lib"
+SEMSURF="src/lexer.c src/parser.c src/builtins.c src/vm.c src/vm_internal.h src/vm_jit.c src/compiler.c src/vm.h src/eigs_embed.h src/eigs_embed.c lib"
 if ! git diff --quiet HEAD -- $SEMSURF 2>/dev/null; then
     # Count documentation committed anywhere on this branch as well as dirty
     # work. A follow-up round must not forget the fragment from its first
