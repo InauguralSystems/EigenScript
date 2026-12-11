@@ -1132,6 +1132,12 @@ No required check is absent on pull requests: heavy checks report the
 canonical successful deferral, then run their real suites on the candidate
 commit in the merge queue before it can land.
 
+The `valgrind` and `bench` jobs use the image selected by `dev-image`. The
+precheck runs `tools/dev_image_jobs.py` to check both jobs' container settings
+and follow their steps through repository scripts, Make targets and local
+actions. It flags calls to `apt`, `apt-get` and `dpkg -i`. Each job and its
+local actions may call `actions/checkout` as their only remote action (#2775).
+
 ### Checks from other workflows
 
 They do not affect the `ci.yml` badge. Each is required or advisory by the same

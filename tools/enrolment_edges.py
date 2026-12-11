@@ -21,7 +21,7 @@ from _shell_tokens import (TokenizerGap, assignment_split, emptied, function_def
                            simple_commands, tokenize_file, tokenize_prefix, unquote)
 
 
-ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+ROOT = Path.cwd()
 
 
 def rel(path: Path) -> str:
@@ -41,7 +41,8 @@ def emit(src: str, dst: str) -> None:
     print(f"{src}\t{dst}")
 
 
-def executable_path(word: str, source: Path) -> str | None:
+def executable_path(word: str, source: Path, root: Path | None = None) -> str | None:
+    root = ROOT if root is None else root
     word = word.strip("'\"").replace("${PWD}", ".").replace("$PWD", ".")
     word = re.sub(r"^\$\{?(?:TESTS_DIR|TOOLS_DIR)\}?/", lambda m: "tests/" if "TEST" in m.group() else "tools/", word)
     if not word.endswith((".sh", ".py")):
@@ -51,19 +52,19 @@ def executable_path(word: str, source: Path) -> str | None:
     if word.startswith("../") and source.parent.as_posix() != ".":
         word = (source.parent / word).as_posix()
     word = re.sub(r"^.*/(?=(?:tests|tools|bench)/)", "", word)
-    if word.startswith(("tests/", "tools/", "bench/")) and (ROOT / word).is_file():
+    if word.startswith(("tests/", "tools/", "bench/")) and (root / word).is_file():
         return word
     # A bare path in a script resolves beside that script; a workflow resolves
     # at repository root.
     beside = source.parent / word
-    if source.parts and source.parts[0] != ".github" and (ROOT / beside).is_file():
+    if source.parts and source.parts[0] != ".github" and (root / beside).is_file():
         return beside.as_posix()
-    if (ROOT / word).is_file():
+    if (root / word).is_file():
         return word
     if "/" not in word:
-        matches = [p for base in ("tests", "tools", "bench") for p in (ROOT / base).rglob(word)]
+        matches = [p for base in ("tests", "tools", "bench") for p in (root / base).rglob(word)]
         if len(matches) == 1:
-            return rel(matches[0])
+            return matches[0].relative_to(root).as_posix()
     return None
 
 
@@ -444,7 +445,8 @@ def expand(value: str, variables: dict[str, str]) -> str:
     return value
 
 
-def make_edges(path: Path) -> None:
+def make_rules(path: Path):
+    """Yield each target with its prerequisites or one command line."""
     logical: list[str] = []
     carry = ""
     for line in path.read_text(errors="replace").splitlines():
@@ -463,7 +465,7 @@ def make_edges(path: Path) -> None:
     for line in logical:
         if line.startswith("\t") and current:
             for target in current:
-                shell_edges(path, line[1:], f"@make:{target}")
+                yield target, [], line[1:]
             continue
         if line.startswith((" ", "#")) or ":" not in line or re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:?=", line):
             current = []
@@ -472,110 +474,115 @@ def make_edges(path: Path) -> None:
         current = expand(lhs.strip(), variables).split()
         prereqs = expand(rhs.split(";", 1)[0], variables).split()
         for target in current:
-            for dep in prereqs:
-                if "%" not in dep:
-                    emit(f"@make:{target}", f"@make:{dep}")
-        if ";" in rhs:
-            for target in current:
-                shell_edges(path, rhs.split(";", 1)[1], f"@make:{target}")
+            yield target, [dep for dep in prereqs if "%" not in dep], rhs.partition(";")[2]
+
+
+def make_edges(path: Path) -> None:
+    for target, prereqs, command in make_rules(path):
+        for dep in prereqs:
+            emit(f"@make:{target}", f"@make:{dep}")
+        if command:
+            shell_edges(path, command, f"@make:{target}")
 
 
 sources: set[Path] = set()
-for directory in ("tests", "tools", "bench"):
-    base = ROOT / directory
-    if base.exists():
-        sources.update(p.relative_to(ROOT) for p in base.rglob("*") if p.is_file() and p.suffix in {".sh", ".py"})
-workflows = ROOT / ".github/workflows"
-if workflows.exists():
-    sources.update(p.relative_to(ROOT) for p in workflows.glob("*.yml"))
-    sources.update(p.relative_to(ROOT) for p in workflows.glob("*.yaml"))
-github = ROOT / ".github"
-if github.exists():
-    sources.update(p.relative_to(ROOT) for p in github.rglob("*.yml"))
-    sources.update(p.relative_to(ROOT) for p in github.rglob("*.yaml"))
+if __name__ == "__main__":
+    ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    for directory in ("tests", "tools", "bench"):
+        base = ROOT / directory
+        if base.exists():
+            sources.update(p.relative_to(ROOT) for p in base.rglob("*") if p.is_file() and p.suffix in {".sh", ".py"})
+    workflows = ROOT / ".github/workflows"
+    if workflows.exists():
+        sources.update(p.relative_to(ROOT) for p in workflows.glob("*.yml"))
+        sources.update(p.relative_to(ROOT) for p in workflows.glob("*.yaml"))
+    github = ROOT / ".github"
+    if github.exists():
+        sources.update(p.relative_to(ROOT) for p in github.rglob("*.yml"))
+        sources.update(p.relative_to(ROOT) for p in github.rglob("*.yaml"))
 
-GAPS: list[str] = []
-for source in sorted(sources):
-    text = (ROOT / source).read_text(errors="replace")
-    if source.suffix == ".sh":
-        # A whole shell file the tokenizer stops on while bash accepts it
-        # would be read only up to that line: refuse instead of passing.
-        try:
-            tokenize_file(text, source.as_posix())
-        except TokenizerGap as gap:
-            GAPS.append(str(gap))
-    if source.parts and source.parts[0] == ".github":
-        for command in yaml_run_commands(source):
-            shell_edges(source, command)
-    elif source.suffix == ".py":
-        # Python is not shell.  The line scanner this replaced read every .py
-        # line as a shell command; measured on the tree, the only edges that
-        # produced and python_edges() (the AST's exec calls) does not were
-        # self-loops and one prose mention in a docstring.  A tokenizer
-        # reading a module as shell pairs its apostrophes across lines, so
-        # .py files are read only through the AST.
-        pass
-    else:
-        shell_edges(source, text)
-        # A malformed/unusual heredoc elsewhere in a large suite driver must
-        # not hide later commands from enrolment extraction.  Re-run the same
-        # command parser on short source windows; this is intentionally the
-        # same matcher, not a filename grep (plain mentions still emit no edge).
-        if source == Path("tools/precheck.sh"):
-            precheck_table_edges(source, text)
-        if source == Path("tests/run_all_tests.sh"):
-            source_lines = text.splitlines()
-            for i in range(len(source_lines)):
-                shell_edges(source, "\n".join(source_lines[i:i + 3]))
-    if source.suffix == ".py":
-        python_edges(source, text)
-    if source.parts[:1] == ("tools",) and len(source.parts) > 2:
-        # A tools/<dir>/ package is enrolled when one of its executable
-        # members is reached.  The package directory itself is the candidate.
-        emit(source.as_posix(), "/".join(source.parts[:2]))
-    if source.parts and source.parts[0] == ".github":
-        # Only real step uses entries create local-action edges. YAML scalar
-        # contents and env mappings are data, even if they spell `uses:`.
-        data = yaml.safe_load(text)
-        groups = []
-        if isinstance(data, dict):
-            jobs = data.get("jobs", {})
-            if isinstance(jobs, dict):
-                groups.extend(job.get("steps", []) for job in jobs.values() if isinstance(job, dict))
-            runs = data.get("runs", {})
-            if isinstance(runs, dict):
-                groups.append(runs.get("steps", []))
-        for steps in groups:
-            if not isinstance(steps, list):
-                continue
-            for step in steps:
-                action = step.get("uses") if isinstance(step, dict) else None
-                if not isinstance(action, str) or not action.startswith("./"):
+    GAPS: list[str] = []
+    for source in sorted(sources):
+        text = (ROOT / source).read_text(errors="replace")
+        if source.suffix == ".sh":
+            # A whole shell file the tokenizer stops on while bash accepts it
+            # would be read only up to that line: refuse instead of passing.
+            try:
+                tokenize_file(text, source.as_posix())
+            except TokenizerGap as gap:
+                GAPS.append(str(gap))
+        if source.parts and source.parts[0] == ".github":
+            for command in yaml_run_commands(source):
+                shell_edges(source, command)
+        elif source.suffix == ".py":
+            # Python is not shell.  The line scanner this replaced read every .py
+            # line as a shell command; measured on the tree, the only edges that
+            # produced and python_edges() (the AST's exec calls) does not were
+            # self-loops and one prose mention in a docstring.  A tokenizer
+            # reading a module as shell pairs its apostrophes across lines, so
+            # .py files are read only through the AST.
+            pass
+        else:
+            shell_edges(source, text)
+            # A malformed/unusual heredoc elsewhere in a large suite driver must
+            # not hide later commands from enrolment extraction.  Re-run the same
+            # command parser on short source windows; this is intentionally the
+            # same matcher, not a filename grep (plain mentions still emit no edge).
+            if source == Path("tools/precheck.sh"):
+                precheck_table_edges(source, text)
+            if source == Path("tests/run_all_tests.sh"):
+                source_lines = text.splitlines()
+                for i in range(len(source_lines)):
+                    shell_edges(source, "\n".join(source_lines[i:i + 3]))
+        if source.suffix == ".py":
+            python_edges(source, text)
+        if source.parts[:1] == ("tools",) and len(source.parts) > 2:
+            # A tools/<dir>/ package is enrolled when one of its executable
+            # members is reached.  The package directory itself is the candidate.
+            emit(source.as_posix(), "/".join(source.parts[:2]))
+        if source.parts and source.parts[0] == ".github":
+            # Only real step uses entries create local-action edges. YAML scalar
+            # contents and env mappings are data, even if they spell `uses:`.
+            data = yaml.safe_load(text)
+            groups = []
+            if isinstance(data, dict):
+                jobs = data.get("jobs", {})
+                if isinstance(jobs, dict):
+                    groups.extend(job.get("steps", []) for job in jobs.values() if isinstance(job, dict))
+                runs = data.get("runs", {})
+                if isinstance(runs, dict):
+                    groups.append(runs.get("steps", []))
+            for steps in groups:
+                if not isinstance(steps, list):
                     continue
-                target = Path(action)
-                if ".." in target.parts:
+                for step in steps:
+                    action = step.get("uses") if isinstance(step, dict) else None
+                    if not isinstance(action, str) or not action.startswith("./"):
+                        continue
+                    target = Path(action)
+                    if ".." in target.parts:
+                        continue
+                    targets = [target / "action.yml", target / "action.yaml"] if (ROOT / target).is_dir() else [target]
+                    for manifest in targets:
+                        if (ROOT / manifest).is_file():
+                            emit(source.as_posix(), manifest.as_posix())
+                            break
+
+    makefile = ROOT / "Makefile"
+    if makefile.is_file():
+        make_edges(makefile)
+
+    # A workflow make command enters the corresponding Make dependency graph.
+    for workflow in sorted(p for p in sources if p.parts[:2] == (".github", "workflows")):
+        for command in yaml_run_commands(workflow):
+            for words in shell_commands(command):
+                if not words or words[0] != "make":
                     continue
-                targets = [target / "action.yml", target / "action.yaml"] if (ROOT / target).is_dir() else [target]
-                for manifest in targets:
-                    if (ROOT / manifest).is_file():
-                        emit(source.as_posix(), manifest.as_posix())
-                        break
+                for word in words[1:]:
+                    if "=" not in word and not word.startswith("-"):
+                        emit(workflow.as_posix(), f"@make:{word}")
 
-makefile = ROOT / "Makefile"
-if makefile.is_file():
-    make_edges(makefile)
-
-# A workflow make command enters the corresponding Make dependency graph.
-for workflow in sorted(p for p in sources if p.parts[:2] == (".github", "workflows")):
-    for command in yaml_run_commands(workflow):
-        for words in shell_commands(command):
-            if not words or words[0] != "make":
-                continue
-            for word in words[1:]:
-                if "=" not in word and not word.startswith("-"):
-                    emit(workflow.as_posix(), f"@make:{word}")
-
-if GAPS:
-    for gap in GAPS:
-        print(f"enrolment-edges: INSTRUMENT ERROR: {gap}", file=sys.stderr)
-    sys.exit(2)
+    if GAPS:
+        for gap in GAPS:
+            print(f"enrolment-edges: INSTRUMENT ERROR: {gap}", file=sys.stderr)
+        sys.exit(2)
