@@ -111,6 +111,11 @@ EigenScript names its absence value consistently: `type of null` returns `"null"
 | errors | exceptions | exceptions | `Result` | conditions | `try`/`catch` |
 | self-inspection | none | none | none | macros | interrogatives + observer |
 
+Like Rust, EigenScript checks that `\u{X...}` denotes a Unicode scalar value
+and encodes it as UTF-8. EigenScript's `\xNN` writes a single nonzero byte
+even above ASCII. For example, `"\xff"` has length one and `"\u{ff}"` has
+length two. These escapes work in ordinary strings and f-strings.
+
 Like Python, EigenScript's `read_text`, `read_bytes`, and `read_bytes_buf`
 raise a catchable `io` error carrying the path and operating-system reason for
 missing, unreadable, and directory paths. Empty files return empty values.

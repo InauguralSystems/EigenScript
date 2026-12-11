@@ -245,6 +245,11 @@ eigenscript --version
 
 ## The Language
 
+Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
+for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
+For example, `"\x48\u{20AC}"` is `"H€"`. Strings cannot contain a NUL
+byte. In f-strings, `\{` and `\}` produce literal braces.
+
 ```eigenscript check
 # Variables
 x is 42

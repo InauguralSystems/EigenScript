@@ -4005,7 +4005,7 @@ static int obs_source_scan(const char *source, ObsLoadList *L);
 static int obs_scan_fstring(const char **pp, ObsLoadList *L) {
     const char *p = *pp + 2;
     while (*p && *p != '"') {
-        if (*p == '\\') { if (p[1]) p += 2; else p++; continue; }
+        if (*p == '\\') { p = fstr_skip_escape(p); continue; }
         if (*p != '{') { p++; continue; }
         int too_deep = 0;
         const char *end = fstr_interp_end(p + 1, 0, &too_deep);

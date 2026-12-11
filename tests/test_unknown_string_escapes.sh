@@ -1,45 +1,77 @@
 #!/usr/bin/env bash
+# Exercise the same source spelling through execution and the lint frontend.
 set -u
-EIGS=${EIGS:-$(cd "$(dirname "$0")/.." && pwd)/src/eigenscript}
+tests_dir=$(cd "$(dirname "$0")" && pwd)
+EIGS=${EIGS:-$tests_dir/../src/eigenscript}
+. "$tests_dir/lsan_classify.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0; fail=0
+
 check_reject() {
-    label=$1; literal=$2; mode=${3:-run}
-    printf 'print of %s\n' "$literal" > "$T/case.eigs"
-    if [ "$mode" = lint ]; then out=$($EIGS --lint "$T/case.eigs" 2>&1); rc=$?; else out=$($EIGS "$T/case.eigs" 2>&1); rc=$?; fi
-    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q "unknown escape" && printf '%s\n' "$out" | grep -Eq 'line 1:[0-9]+'; then
-        echo "PASS: $label rejected with line and column"; pass=$((pass + 1))
+    local literal=$1 column=$2 message=$3 mode out rc
+    printf '# escape test\nprint of %s\n' "$literal" > "$T/case.eigs"
+    for mode in run lint; do
+        if [ "$mode" = lint ]; then
+            out=$("$EIGS" --lint "$T/case.eigs" 2>&1); rc=$?
+        else
+            out=$("$EIGS" "$T/case.eigs" 2>&1); rc=$?
+        fi
+        if [ "$rc" -eq 1 ] && [ "$(lsan_classify_name "$out")" = none ] &&
+           grep -Fxq "Syntax error line 2:$column: $message" <<< "$out"; then
+            printf 'PASS: %s rejects %q at 2:%d\n' "$mode" "$literal" "$column"
+            pass=$((pass + 1))
+        else
+            printf 'FAIL: %s %q expected %s at 2:%d (rc=%s)\n%s\n' \
+                "$mode" "$literal" "$message" "$column" "$rc" "$out"
+            fail=$((fail + 1))
+        fi
+    done
+}
+
+check_accept() {
+    local expression=$1 expected=$2 out rc
+    printf 'print of %s\n' "$expression" > "$T/case.eigs"
+    out=$("$EIGS" "$T/case.eigs" 2>&1); rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = "$expected" ]; then
+        echo "PASS: $expression"
+        pass=$((pass + 1))
     else
-        echo "FAIL: $label was not rejected with line and column (rc=$rc)"; printf '%s\n' "$out" | sed 's/^/  /'; fail=$((fail + 1))
+        printf 'FAIL: %s expected %q (rc=%s)\n%s\n' "$expression" "$expected" "$rc" "$out"
+        fail=$((fail + 1))
     fi
 }
-check_accept() {
-    printf 'print of "a\\nb\\tc\\rd\\\\e\\\"f"\n' > "$T/good.eigs"
-    out=$($EIGS "$T/good.eigs" 2>&1); rc=$?
-    if [ "$rc" -eq 0 ]; then echo "PASS: listed escapes remain accepted"; pass=$((pass + 1)); else echo "FAIL: listed escapes rejected"; fail=$((fail + 1)); fi
-}
-check_reject 'plain \\q' '"x\qy"'
-check_reject 'plain \\0' '"a\0b"'
-check_reject 'plain \\u' '"a\u212ab"'
-check_reject 'f-string \\q' 'f"x\qy"'
-check_reject 'f-string \\0' 'f"a\0b"'
-check_reject 'lint plain \\q' '"x\qy"' lint
-check_reject 'lint f-string \\0' 'f"a\0b"' lint
-check_accept
 
-printf 's is "a\\\nb"\n' > "$T/raw-newline.eigs"
-out=$($EIGS "$T/raw-newline.eigs" 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "Syntax error line 1:8: unknown escape '\\x0a'"; then
-    echo "PASS: raw newline escape is visible and reports its position"; pass=$((pass + 1))
-else
-    echo "FAIL: raw newline escape diagnostic (rc=$rc)"; printf '%s\n' "$out" | sed 's/^/  /'; fail=$((fail + 1))
-fi
-printf 's is "a\\\rb"\n' > "$T/raw-cr.eigs"
-out=$($EIGS --lint "$T/raw-cr.eigs" 2>&1); rc=$?
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "unknown escape '\\x0d'"; then
-    echo "PASS: lint renders a raw CR escape visibly"; pass=$((pass + 1))
-else
-    echo "FAIL: raw CR lint diagnostic (rc=$rc)"; printf '%s\n' "$out" | sed 's/^/  /'; fail=$((fail + 1))
-fi
-printf 'unknown escape checks: pass=%d fail=%d\n' "$pass" "$fail"
+hex="expected two hex digits after '\\x'"
+unicode="expected hex digits in '\\u{...}'"
+scalar="expected a Unicode scalar value in '\\u{...}'"
+nul='a string cannot hold a NUL byte yet'
+for prefix in '' f; do
+    # One literal byte precedes the tested escape; columns are one-based.
+    column=$((12 + ${#prefix}))
+    check_reject "$prefix"'"x\qy"' "$column" "unknown escape '\\q'"
+    check_reject "$prefix"'"a\x4"' "$column" "$hex"
+    check_reject "$prefix"'"a\xg0"' "$column" "$hex"
+    check_reject "$prefix"'"a\u212ab"' "$column" "$unicode"
+    check_reject "$prefix"'"a\u{}"' "$column" "$unicode"
+    check_reject "$prefix"'"a\u{41"' "$column" "$unicode"
+    check_reject "$prefix"'"a\u{D800}"' "$column" "$scalar"
+    check_reject "$prefix"'"a\u{DFFF}"' "$column" "$scalar"
+    check_reject "$prefix"'"a\u{110000}"' "$column" "$scalar"
+    check_reject "$prefix"'"a\u{100000041}"' "$column" "$scalar"
+    check_reject "$prefix"'"a\0b"' "$column" "$nul"
+    check_reject "$prefix"'"a\x00b"' "$column" "$nul"
+    check_reject "$prefix"'"a\u{0}b"' "$column" "$nul"
+
+    check_accept "$prefix"'"a\nb\tc\rd\\e\"f"' $'a\nb\tc\rd\\e"f'
+    check_accept "$prefix"'"\x41\x7eF"' 'A~F'
+    check_accept "$prefix"'"\\xff"' '\xff'
+    check_accept "($prefix"'"\xff" == (str_from_bytes of ([255])))' true
+    check_accept "$prefix"'"\u{48}\u{20AC}"' 'H€'
+    check_accept "($prefix"'"\u{80}\u{10fFff}" == (str_from_bytes of ([194, 128, 244, 143, 191, 191])))' true
+done
+
+check_accept 'f"{f"\u{7B}{1}\u{7D}"}"' '{1}'
+check_reject $'"a\\\nb"' 12 "unknown escape '\\x0a'"
+check_reject $'"a\\\rb"' 12 "unknown escape '\\x0d'"
+printf 'string escape checks: pass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

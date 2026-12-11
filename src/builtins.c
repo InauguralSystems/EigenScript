@@ -1199,27 +1199,6 @@ Value *eigs_json_parse_complete(const char *s, int *pos) {
     return v;
 }
 
-/* #724: encode one Unicode scalar as UTF-8 (1–4 bytes). Never called with
- * cp == 0 (strings are C-terminated and cannot carry NUL — EMBEDDING.md)
- * or with a surrogate-range cp (those are rejected by the caller). */
-static void eigs_json_append_cp(strbuf *buf, unsigned int cp) {
-    if (cp < 0x80) {
-        strbuf_append_char(buf, (char)cp);
-    } else if (cp < 0x800) {
-        strbuf_append_char(buf, (char)(0xC0 | (cp >> 6)));
-        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-        strbuf_append_char(buf, (char)(0xE0 | (cp >> 12)));
-        strbuf_append_char(buf, (char)(0x80 | ((cp >> 6) & 0x3F)));
-        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
-    } else {
-        strbuf_append_char(buf, (char)(0xF0 | (cp >> 18)));
-        strbuf_append_char(buf, (char)(0x80 | ((cp >> 12) & 0x3F)));
-        strbuf_append_char(buf, (char)(0x80 | ((cp >> 6) & 0x3F)));
-        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
-    }
-}
-
 /* #724: read exactly four hex digits at s[*pos+1 .. *pos+4] (RFC 8259 §7).
  * On success *pos advances to the fourth digit, the scalar is returned via
  * *out, and the return is 1. On any non-hex digit — including the closing
@@ -1284,7 +1263,7 @@ int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out) {
                          * offending text is parsed normally from here. */
                         g_json_parse_recoverable = 1;
                         lossless = 0;
-                        eigs_json_append_cp(out, 0xFFFD);
+                        strbuf_append_scalar(out, 0xFFFD);
                         break;
                     }
                     if (cp >= 0xD800 && cp <= 0xDBFF) {
@@ -1305,25 +1284,25 @@ int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out) {
                         }
                         if (paired) {
                             cp = 0x10000u + ((cp - 0xD800u) << 10) + (lo - 0xDC00u);
-                            eigs_json_append_cp(out, cp);
+                            strbuf_append_scalar(out, cp);
                         } else {
                             g_json_parse_recoverable = 1;
                             lossless = 0;
-                            eigs_json_append_cp(out, 0xFFFD);
+                            strbuf_append_scalar(out, 0xFFFD);
                         }
                     } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
                         /* #724: lone low surrogate — strict raise + U+FFFD */
                         g_json_parse_recoverable = 1;
                         lossless = 0;
-                        eigs_json_append_cp(out, 0xFFFD);
+                        strbuf_append_scalar(out, 0xFFFD);
                     } else if (cp == 0) {
                         /* #724: NUL cannot live in a C-terminated string
                          * (EMBEDDING.md) — strict raise + lenient U+FFFD. */
                         g_json_parse_recoverable = 1;
                         lossless = 0;
-                        eigs_json_append_cp(out, 0xFFFD);
+                        strbuf_append_scalar(out, 0xFFFD);
                     } else {
-                        eigs_json_append_cp(out, cp);
+                        strbuf_append_scalar(out, cp);
                     }
                     break;
                 }

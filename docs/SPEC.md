@@ -503,17 +503,30 @@ llo
 he
 ```
 
-F-strings interpolate expressions inside `{}`:
+In both strings and f-strings, `\n`, `\t`, `\r`, `\\` and `\"` insert a
+newline, tab, carriage return, backslash and double quote respectively.
+`\xNN` inserts one byte from exactly two hexadecimal digits. `\u{X...}`
+encodes a Unicode scalar value as UTF-8 and requires at least one hex
+digit. For example, `"\xff"` contains the single byte 255 and `"\u{ff}"`
+contains the two UTF-8 bytes of `ÿ`. The lexer rejects surrogate values
+(U+D800 through U+DFFF), values above U+10FFFF, malformed escapes and
+unknown escapes. It also rejects `\0`, `\x00` and `\u{0}` because strings
+cannot hold a NUL byte.
+
+F-strings interpolate expressions inside `{}`. Use `\{` and `\}` for
+literal braces.
 
 ```eigenscript
 name is "Ada"
 year is 1815
 print of f"{name} was born in {year}"
 print of f"sum = {1 + 2 + 3}"
+print of f"\x41da paid \u{20AC}{2}"
 ```
 ```output
 Ada was born in 1815
 sum = 6
+Ada paid €2
 ```
 
 Each `{…}` is converted with the builtin string conversion, the one `str`

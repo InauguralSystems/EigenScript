@@ -42,6 +42,95 @@ static void unknown_escape_message(char *out, size_t out_size, unsigned char c) 
         snprintf(out, out_size, "unknown escape '\\x%02x'", c);
 }
 
+static int hex_digit_value(unsigned char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+/* Enter just after the x or u. Consume only the escape's own bytes, leaving any
+ * quote, newline or interpolation that follows it for the enclosing scanner.
+ * The nested f-string boundary scan must skip the very same braces. */
+static const char *read_numeric_escape(unsigned char kind, const char **next,
+                                       unsigned int *value) {
+    const char *p = *next;
+    if (kind == 'x') {
+        int hi = hex_digit_value((unsigned char)*p);
+        if (hi < 0) return "expected two hex digits after '\\x'";
+        int lo = hex_digit_value((unsigned char)p[1]);
+        if (lo < 0) return "expected two hex digits after '\\x'";
+        *next = p + 2;
+        *value = (unsigned int)(hi * 16 + lo);
+        return NULL;
+    }
+    const char *syntax = "expected hex digits in '\\u{...}'";
+    if (*p != '{') return syntax;
+    const char *digits = ++p;
+    unsigned int cp = 0;
+    int digit;
+    while ((digit = hex_digit_value((unsigned char)*p)) >= 0) {
+        /* Keep scanning even after overflow, without wrapping back in range. */
+        if (cp <= 0x10ffff) cp = cp * 16 + (unsigned int)digit;
+        p++;
+    }
+    int has_digits = p != digits;
+    int closed = *p == '}';
+    *next = p + closed;
+    if (!has_digits || !closed) return syntax;
+    if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+        return "expected a Unicode scalar value in '\\u{...}'";
+    *value = cp;
+    return NULL;
+}
+
+/* Decode at the backslash. Keep source columns in bytes, independently of
+ * how many bytes the escape contributes to the decoded string. */
+static const char *lex_string_escape(const char *p, strbuf *buf, int fstring,
+                                     const char *source, int *line, int *col) {
+    const char *next = p + 1;
+    if (!*next) { /* The enclosing literal reports its missing closing quote. */
+        (*col)++;
+        return next;
+    }
+    unsigned char kind = (unsigned char)*next++;
+    unsigned int value = kind;
+    char unknown[64];
+    const char *error = NULL;
+    switch (kind) {
+        case 'n': value = '\n'; break;
+        case 't': value = '\t'; break;
+        case 'r': value = '\r'; break;
+        case '\\': case '"': break;
+        case '0': value = 0; break;
+        case 'x': case 'u':
+            error = read_numeric_escape(kind, &next, &value);
+            break;
+        case '{': case '}':
+            if (fstring) break;
+            /* fall through */
+        default:
+            unknown_escape_message(unknown, sizeof(unknown), kind);
+            error = unknown;
+    }
+    if (!error && value == 0) error = "a string cannot hold a NUL byte yet";
+    if (error) {
+        fprintf(stderr, "Syntax error line %d:%d: %s\n", *line, *col + 1, error);
+        lexer_error_at(source, *line, *col, error);
+    } else if (kind == 'u') {
+        strbuf_append_scalar(buf, value);
+    } else {
+        strbuf_append_char(buf, (char)value);
+    }
+    if (kind == '\n') {
+        (*line)++;
+        *col = 0;
+    } else {
+        *col += (int)(next - p);
+    }
+    return next;
+}
+
 static void tok_add(TokenList *tl, TokType type, EigsNum number, const char *str, int line, int col) {
     if (tl->count >= tl->capacity) {
         tl->capacity *= 2;
@@ -118,13 +207,25 @@ static int fstr_ident_char(char ch) {
 
 const char *fstr_interp_end(const char *p, int nesting, int *too_deep);
 
+/* At a backslash in f-string text, skip to the next literal byte. The
+ * observer's source scan and the nested boundary scan both use this. */
+const char *fstr_skip_escape(const char *p) {
+    p++;
+    if (*p == 'x' || *p == 'u') {
+        unsigned int ignored;
+        unsigned char kind = (unsigned char)*p++;
+        read_numeric_escape(kind, &p, &ignored);
+        return p;
+    }
+    return *p ? p + 1 : p;
+}
+
 /* p at the `f` of f"...": returns the position just past the closing quote. */
 static const char *fstr_skip_fstring(const char *p, int nesting, int *too_deep) {
     p += 2; /* skip f" */
     while (*p && *p != '"') {
         if (*p == '\\') {
-            p++;
-            if (*p) p++;
+            p = fstr_skip_escape(p);
             continue;
         }
         if (*p == '{') {
@@ -611,34 +712,8 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             tok_add_synth(&tl, TOK_LPAREN, NULL, tok_line, tok_col);
 
             while (*p && *p != '"') {
-                if (*p == '\\' && (*(p+1) == '{' || *(p+1) == '}')) {
-                    strbuf_append_char(&buf, *(p+1));
-                    p += 2; col += 2;
-                    continue;
-                }
                 if (*p == '\\') {
-                    p++; col++;
-                    /* #304: a backslash at end-of-source leaves *p on the NUL
-                     * terminator. Stop here — appending it and advancing past
-                     * the NUL reads off the end of the buffer (heap overflow).
-                     * The unterminated-f-string check below then fires. */
-                    if (*p == '\0') break;
-                    switch (*p) {
-                        case 'n': strbuf_append_char(&buf, '\n'); break;
-                        case 't': strbuf_append_char(&buf, '\t'); break;
-                        case 'r': strbuf_append_char(&buf, '\r'); break;
-                        case '\\': strbuf_append_char(&buf, '\\'); break;
-                        case '"': strbuf_append_char(&buf, '"'); break;
-                        default: {
-                            char msg[64];
-                            unknown_escape_message(msg, sizeof(msg), (unsigned char)*p);
-                            fprintf(stderr, "Syntax error line %d:%d: %s\n",
-                                    line, col, msg);
-                            lexer_error_at(caret_source, line, col - 1, msg);
-                            break;
-                        }
-                    }
-                    LEX_STEP_IN_LITERAL();
+                    p = lex_string_escape(p, &buf, 1, caret_source, &line, &col);
                     continue;
                 }
                 if (*p == '{') {
@@ -756,31 +831,10 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             strbuf_init(&buf);
             while (*p && *p != '"') {
                 if (*p == '\\') {
-                    p++; col++;
-                    /* #304: a backslash at end-of-source leaves *p on the NUL
-                     * terminator. Stop here — appending it and the trailing
-                     * p++ steps past the NUL and reads off the end of the
-                     * buffer (heap overflow). The unterminated-string check
-                     * below then fires. */
-                    if (*p == '\0') break;
-                    switch (*p) {
-                        case 'n': strbuf_append_char(&buf, '\n'); break;
-                        case 't': strbuf_append_char(&buf, '\t'); break;
-                        case 'r': strbuf_append_char(&buf, '\r'); break;
-                        case '\\': strbuf_append_char(&buf, '\\'); break;
-                        case '"': strbuf_append_char(&buf, '"'); break;
-                        default: {
-                            char msg[64];
-                            unknown_escape_message(msg, sizeof(msg), (unsigned char)*p);
-                            fprintf(stderr, "Syntax error line %d:%d: %s\n",
-                                    line, col, msg);
-                            lexer_error_at(caret_source, line, col - 1, msg);
-                            break;
-                        }
-                    }
-                } else {
-                    strbuf_append_char(&buf, *p);
+                    p = lex_string_escape(p, &buf, 0, caret_source, &line, &col);
+                    continue;
                 }
+                strbuf_append_char(&buf, *p);
                 LEX_STEP_IN_LITERAL();
             }
             if (*p == '"') { p++; col++; }
