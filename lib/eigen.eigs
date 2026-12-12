@@ -301,6 +301,66 @@ define _eigen_escape(source, pos, line, fstring) as:
         _eigen_throw of (f"parse error line {line}: " + "expected a Unicode scalar value in '\\u{...}'")
     return [_eigen_encode_scalar of value, endpos + 1]
 
+# A source literal can overflow to infinity even in strict mode. Unlike num,
+# the JSON decimal reader calls strtod without setting arithmetic flags. For
+# spans that could overflow, give it a complete, normalized JSON number so
+# its only value error is a result outside the finite range.
+define _eigen_decimal(source, start, point, exponent, endpos) as:
+    if (exponent == endpos and point - start < 309) or _eigen_num_type == null:
+        return _eigen_num of (source[start:endpos])
+    loop while start < point and source[start] == "0":
+        start += 1
+    local whole is source[start:point]
+    if whole == "":
+        whole is "0"
+    local fraction is source[point:exponent]
+    if fraction == ".":
+        fraction is ".0"
+    local text is whole + fraction + source[exponent:endpos]
+    try:
+        return _default_json_decode of text
+    catch err:
+        if (_eigen_type of err) == "dict" and err.kind == "value":
+            return _eigen_obs_inf
+        _eigen_throw of err
+
+# Return the value and the first unread byte. The leading sign is a unary
+# operator. Only a complete decimal exponent consumes a sign inside a token.
+define _eigen_number(source, start, size, line) as:
+    local pos is start
+    if start + 2 < size and source[start] == "0" and (_eigen_contains of ["xX", source[start + 1]]):
+        pos += 2
+        loop while pos < size and (_eigen_contains of ["0123456789abcdefABCDEF", source[pos]]):
+            pos += 1
+        if pos > start + 2:
+            # num and the lexer share the hexadecimal magnitude limit (#2692).
+            try:
+                return [_eigen_num of (source[start:pos]), pos]
+            catch err:
+                if (_eigen_type of err) == "dict" and err.kind == "value":
+                    _eigen_throw of f"parse error line {line}: {err.message}"
+                _eigen_throw of err
+        # Without a hex digit the host leaves the x for the next token.
+        return [0, start + 1]
+    loop while pos < size and (_is_digit of source[pos]):
+        pos += 1
+    local point is pos
+    if pos < size and source[pos] == ".":
+        pos += 1
+        loop while pos < size and (_is_digit of source[pos]):
+            pos += 1
+    local exponent is pos
+    if pos < size and (_eigen_contains of ["eE", source[pos]]):
+        pos += 1
+        if pos < size and (_eigen_contains of ["+-", source[pos]]):
+            pos += 1
+        local first is pos
+        loop while pos < size and (_is_digit of source[pos]):
+            pos += 1
+        if pos == first:
+            pos is exponent
+    return [_eigen_decimal of [source, start, point, exponent, pos], pos]
+
 define _eigen_tokenize_at(source, line, check_layout) as:
     tokens is []
     pos is 0
@@ -496,22 +556,11 @@ define _eigen_tokenize_at(source, line, check_layout) as:
                 _eigen_append of [tokens, ["str", buf, str_line]]
                 handled is 1
             # Numbers
-            if (handled == 0) and ((_is_digit of c)):
-                buf is ""
-                has_dot is 0
-                reading_num is 1
-                loop while (pos < src_len) and (reading_num == 1):
-                    ch is _eigen_char_at of [source, pos]
-                    if (_is_digit of ch):
-                        buf is buf + ch
-                        pos is pos + 1
-                    elif (ch == ".") and (has_dot == 0):
-                        has_dot is 1
-                        buf is buf + ch
-                        pos is pos + 1
-                    else:
-                        reading_num is 0
-                _eigen_append of [tokens, ["num", _eigen_num of buf, line]]
+            if handled == 0 and ((_is_digit of c) or
+                (c == "." and pos + 1 < src_len and (_is_digit of source[pos + 1]))):
+                local number is _eigen_number of [source, pos, src_len, line]
+                _eigen_append of [tokens, ["num", number[0], line]]
+                pos is number[1]
                 handled is 1
             # Identifiers and keywords
             if (handled == 0) and ((_is_alpha of c)):
@@ -1713,7 +1762,7 @@ define eigen_eval(node, env) as:
     if ntype == "unary":
         operand is eigen_eval of [node[2], env]
         if node[1] == "-":
-            return 0 - operand
+            return -operand
         if node[1] == "not":
             return not operand
 

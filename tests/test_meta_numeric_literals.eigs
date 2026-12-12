@@ -1,0 +1,48 @@
+# #2655: compare the very same expression on the host and in the interpreter.
+# Equality alone loses both signed zero and the int/float distinction.
+import eigen
+import string
+load_file of "lib/test.eigs"
+
+define check_number(expr) as:
+    local want is eval of expr
+    local got is eigen.eigen_run of expr
+    assert_eq of [num_type of got, num_type of want, expr + " kind"]
+    if (num_type of want) == "float":
+        assert_eq of [f64_bits of got, f64_bits of want, expr + " bits"]
+    else:
+        assert_eq of [got, want, expr + " exact integer"]
+
+for expr in [
+    "-0.0", "sin of -0.0", "log1p of -0.0", "-(-0.0)", "-0", "-0e0",
+    "1e-300", "expm1 of 1e-300", "5e-324", "-1e-400", "3E2", "1.e+2",
+    "2.5e3", ".5", ".50E-1", "007.", "1e-2-3", "1E+2+4",
+    "0", "0000042", "9007199254740993", "9223372036854775807",
+    "9223372036854775808", "-9223372036854775808",
+    "0xfF", "0X1e+2", "0x00000000000000001", "0x8000000000000000", "0xFFFFFFFFFFFFFFFF"]:
+    check_number of expr
+
+# Scanning an infinite literal is not an arithmetic operation, even in strict mode.
+assert_false of [(math_flags of null).overflow, "clean overflow flag before literals"]
+zeros308 is string.repeat of ["0", 308]
+for expr in ["1.7976931348623157e308", "1.7976931348623159e308", "1e400", ".1e401",
+    "0001.e400", "1" + zeros308, "2" + zeros308, zeros308 + "1"]:
+    check_number of expr
+assert_false of [(math_flags of null).overflow, "scanning literals leaves the overflow flag clear"]
+
+define meta_refuses(expr) as:
+    try:
+        eigen.eigen_run of expr
+    catch err:
+        return contains of [str of err, "parse error"]
+    return false
+
+for expr in [".", "1e", "1e+", "1E-", "1.e-", ".5e+", "0x", "0Xz", "0xA.8", "0x1p4", "1_000", "1e2.3"]:
+    assert_false of [try_parse of expr, expr + " host refuses"]
+    assert_true of [meta_refuses of expr, expr + " meta refuses"]
+
+# #2692: the interpreter follows the host's decision at the first value above uint64.
+too_wide is "0x10000000000000000"
+assert_eq of [meta_refuses of too_wide, not (try_parse of too_wide), "hex range agrees with host"]
+
+test_summary of null
