@@ -61,6 +61,18 @@ with tempfile.TemporaryDirectory() as tmp:
   check("tensor save/load round-trip " + name,
         q.returncode == 0 and not q.stderr and q.stdout == answer and data == struct.pack("=4I", *shape, 1),
         repr((q.returncode, q.stdout, q.stderr, data)))
+ # #2921: a single-column matrix can hit the row limit well before the element limit.
+ boundary = root / "row-limit.tensor"
+ q = execute("row-limit", 'm is buffer of [100000, 1]\nm[99999] is 42\n'
+             f'print of (tensor_save of [m, "{boundary}"])\nt is tensor_load of "{boundary}"\n'
+             'print of [shape of t, t[99999][0]]\n')
+ check("tensor save/load round-trip at the row limit",
+       q.returncode == 0 and not q.stderr and q.stdout == b"true\n[[100000, 1], 42.0]\n",
+       repr((q.returncode, q.stdout, q.stderr)))
+ legacy = root / "tall-matrix.tensor"
+ legacy.write_bytes(struct.pack("=4I", 2, 100001, 1, 0) + bytes(100001 * 8))
+ strict_error("tensor_load refuses an existing matrix one row over the limit",
+              f'tensor_load of "{legacy}"', "limit", "has rows=100001, over the 100000-row-object cap")
  amplified = root / "amplified-zero-columns.tensor"
  amplified.write_bytes(struct.pack("=4I", 2, 10_000_000, 0, 0))
  strict_error("tensor_load refuses amplified zero-column rows before materialization",
@@ -71,6 +83,7 @@ with tempfile.TemporaryDirectory() as tmp:
   ("long-row", "[[1], [2, 3]]", "value"),
   ("short-row", "[[1, 2], [3]]", "value"),
   ("over-row-object-cap", "buffer of [100001, 0]", "limit"),
+  ("tall-column", "buffer of [100001, 1]", "limit"),
   ("over-cap-rows", "buffer of [10000001, 0]", "limit"),
  ]:
   path = root / (name + ".tensor")
