@@ -409,6 +409,17 @@ The same tool audits the runner's `SKIP` emitters and `section_skip` calls.
 Their scans have nonvacuous floors; each emitter has a reviewed reason
 or is routed through the helper that counts it in `RESULTS`.
 
+For child scripts, `bash tools/child_exit_check.sh` lists the call sites that
+refer to `SKIP:` and checks them against `tests/child_skips.txt`. Each entry
+names a child, its policy and the reason. A `route` entry permits a skip-only
+run. The calling section must use `section_skip` and its skipped count must
+advance before the section closes. A `partial` entry permits a sub-check skip
+only alongside a real check. Entries marked `reject` document required checks
+or fixture text and grant no permission to skip. The scan covers literal
+Bash child paths and marker text, including the Python producer behind the HTTP
+readiness wrapper. The runner also checks actual output from `test_*.sh` on
+successful exit, including markers assembled dynamically.
+
 ```bash
 bash tools/section_plan.sh --chunks
 bash tools/section_plan.sh --shards 3 --check

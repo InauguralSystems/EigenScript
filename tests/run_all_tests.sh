@@ -106,6 +106,23 @@ section_skip() {
     SKIPPED=$((SKIPPED + 1))
 }
 
+# A child called inside $(...) cannot update SKIPPED in the parent shell.
+# Require a new section_skip for each accepted skip-only child before this
+# section closes, even when another assertion already gave it an outcome.
+__eigs_child_skip_tally() {
+    [ -s "$CHILD_LEDGER.skips" ] || return 0
+    local before name needed=0
+    while read -r before name; do
+        if [ "$needed" -lt "$before" ]; then needed=$before; fi
+        needed=$((needed + 1))
+        if [ "$SKIPPED" -lt "$needed" ]; then
+            echo "  FAIL: $name reported only skips without a counted section_skip (#2318)"
+            FAIL=$((FAIL + 1)); TOTAL=$((TOTAL + 1))
+        fi
+    done < "$CHILD_LEDGER.skips"
+    rm -f "$CHILD_LEDGER.skips"
+}
+
 # ---- per-section wall time (#1160 round 4) --------------------------------
 # Sharding the ASan suite across parallel CI jobs needs per-section COST, not
 # per-section count, and a cost nobody measures is a guess. `echo` is shadowed
@@ -141,6 +158,7 @@ __eigs_section_close() {
     # Before the outcome rule: a section whose only statement was an undefined
     # command has an outcome now, and it is FAIL (defined further down, hq#58).
     __eigs_undefined_commands_tally
+    __eigs_child_skip_tally
     # Likewise a golden transcript the section opened and never closed: its
     # output was never compared, and that is a FAIL (tests/golden_lib.sh, #1298).
     golden_section_close
@@ -470,7 +488,7 @@ export CHILD_LEDGER
 # per aborted run. The runner has no other EXIT trap — `trap ... EXIT` REPLACES
 # rather than accumulates, so if one is ever added it must call this too. (The
 # ERR trap installed before [0] is a different signal; see #2303 below.)
-trap 'rm -f "${CHILD_LEDGER:-}" "${UNDEFINED_COMMAND_LEDGER:-}"; suite_diagnostic_cleanup' EXIT
+trap 'rm -f "${CHILD_LEDGER:-}" "$CHILD_LEDGER.skips" "${UNDEFINED_COMMAND_LEDGER:-}"; suite_diagnostic_cleanup' EXIT
 # A command that does not exist fails its section (hq#58). In statement
 # position bash only prints "x: command not found", sets $? = 127 and runs the
 # next line, so [1a7]'s `run_test ...` (a helper defined nowhere) skipped its
@@ -627,23 +645,25 @@ bash() {
     # "all 0 checks" as a pass is the other half of #988.
     case "$__base" in
         test_*)
-            # SKIP: counts as reporting. The disease #988 is about is
-            # SILENCE — a child that ran nothing and said nothing, whose
-            # section then printed "all checks" as a pass. A child that
-            # prints `SKIP:` has honestly declined to measure, which is
-            # visible to the reader and is the suite's established
-            # convention for an unavailable tool. Bought in CI (PR #996):
-            # test_temporal_memory.sh then skipped without GNU `time -f`,
-            # without /proc, and on sanitizer builds — none of which the dev
-            # box took, so four lanes went red on a child doing exactly what
-            # it was designed to do. (Since hq#58 that child FAILS a skip
-            # whose key is not in tests/temporal_memory_skip_allowlist.txt,
-            # and missing GNU time on Linux is not listed. This generic rule
-            # still accepts any child that prints only SKIP: and exits 0.)
-            # A here-string, not printf piped into grep -q: bash 3.2 can print
-            # a broken-pipe error for the builtin when grep stops reading, and
-            # this stderr is compared byte for byte in a golden section (#1298).
-            if ! grep -q -E '(PASS|FAIL|SKIP):' <<< "$__out"; then
+            # A marker starts a line. Prose quoting PASS: is not a check.
+            # Use here-strings to avoid a broken pipe under bash 3.2 (#1298).
+            local __checks=0 __mode=""
+            if grep -qE '^(  )?(PASS|FAIL):' <<< "$__out"; then __checks=1; fi
+            if [[ "$__out" == *SKIP:* ]] && grep -qE '^(  )?SKIP:' <<< "$__out"; then
+                __mode=$(awk -F'[|]' -v child="$__base" '
+                    $1 == child && NF == 3 && $3 ~ /[^[:space:]]/ { print $2 }
+                ' "$TESTS_DIR/child_skips.txt") || __mode=""
+                case "$__mode:$__checks" in
+                    route:1|partial:1) return 0 ;;
+                    route:0)
+                        # Only the parent relay can count this outcome.
+                        if printf '%s %s\n' "$SKIPPED" "$__base" >> "$CHILD_LEDGER.skips"; then return 0; fi
+                        ;;
+                esac
+                echo "  FAIL: $__base reported an unapproved skip (see tests/child_skips.txt, #2318)"
+                printf '%s\t%s\n' "skip" "$__what" >> "$CHILD_LEDGER"
+                return 1
+            elif [ "$__checks" -eq 0 ]; then
                 echo "  FAIL: $__base exited 0 but reported no checks at all — a section cannot pass on zero checks (#988)"
                 printf '%s\t%s\n' "vacuous" "$__what" >> "$CHILD_LEDGER"
                 return 1
@@ -7074,7 +7094,8 @@ echo "[99s] Strict argument-guard differential (#971, no-baseline half)"
 TOTAL=$((TOTAL + 1))
 STRICT_DIFF_OUT="$(bash "$TESTS_DIR/../tools/strict_differential.sh" --no-baseline 2>&1)"
 STRICT_DIFF_RC=$?
-if [ "$STRICT_DIFF_RC" = 0 ]; then
+# A non-gfx child still owes the core shape results (#2318).
+if [ "$STRICT_DIFF_RC" = 0 ] && grep -qE '^  shape rows examined=[1-9][0-9]* ' <<< "$STRICT_DIFF_OUT"; then
     PASS=$((PASS + 1))
     echo "  PASS: every guard raises from its own"
     echo "        guard; every answer stays quiet"
@@ -7082,12 +7103,8 @@ if [ "$STRICT_DIFF_RC" = 0 ]; then
         echo "  SKIP: gfx sweep and pixel halves (not a gfx build)" ;; esac
 else
     FAIL=$((FAIL + 1))
-    if [ "$STRICT_DIFF_RC" != 0 ]; then
-        echo "  FAIL: a guard went silent, raised from the wrong place, a pin broke,"
-        echo "        a guard has no probe, a gfx half failed, or a probe did not run (exit $STRICT_DIFF_RC)"
-        echo "  --- output of the run that failed (not a re-run) ---"
-        printf '%s\n' "$STRICT_DIFF_OUT"
-    fi
+    echo "  FAIL: strict differential failed or reported no shape rows (exit $STRICT_DIFF_RC)"
+    printf '%s\n' "$STRICT_DIFF_OUT"
 fi
 echo ""
 
@@ -7602,7 +7619,8 @@ echo "[99o] child-script exit-status accounting (#988)"
 TOTAL=$((TOTAL + 1))
 CEXIT_OUT=$(bash "$TESTS_DIR/test_child_exit.sh" 2>&1); CEXIT_RC=$?
 CEXIT_COUNT=$(printf '%s\n' "$CEXIT_OUT" | grep -c "^  PASS:" || true)
-if bash "$TESTS_DIR/../tools/child_exit_check.sh" >/dev/null \
+CEXIT_AUDIT=$(bash "$TESTS_DIR/../tools/child_exit_check.sh" 2>&1); CEXIT_AUDIT_RC=$?
+if [ "$CEXIT_AUDIT_RC" -eq 0 ] && grep -q '^child-skip: sites=[1-9]' <<< "$CEXIT_AUDIT" \
    && [ "$CEXIT_RC" -eq 0 ] && child_plan_ok "$CEXIT_OUT" "$CEXIT_RC" "^  PASS:" "^  FAIL:"; then
     PASS=$((PASS + 1))
     echo "  PASS: child .sh exit statuses are accounted for ($CEXIT_COUNT behavioural checks)"
@@ -7610,7 +7628,7 @@ else
     FAIL=$((FAIL + 1))
     echo "  FAIL: child-exit accounting is broken, bypassed, or shrank (rc=$CEXIT_RC, checks=${CEXIT_COUNT:-none}, plan ${CHILD_PLAN:-missing}: ${CHILD_PLAN_ERROR:-unknown})"
     printf '%s\n' "$CEXIT_OUT" | grep -E 'FAIL|BROKEN' | head -5 | sed 's/^/      /'
-    bash "$TESTS_DIR/../tools/child_exit_check.sh" 2>&1 | head -5 | sed 's/^/      /'
+    printf '%s\n' "$CEXIT_AUDIT" | tail -12 | sed 's/^/      /'
 fi
 echo ""
 
@@ -7698,7 +7716,9 @@ else
     # nothing. Reporting it under "exited nonzero" sends the reader looking
     # for a crash that never happened.
     while IFS=$'\t' read -r __crc __cpath; do
-        if [ "$__crc" = "vacuous" ]; then
+        if [ "$__crc" = "skip" ]; then
+            echo "      ${__cpath##*/} -> unapproved child skip"
+        elif [ "$__crc" = "vacuous" ]; then
             echo "      ${__cpath##*/} -> exited 0 but reported no checks"
         else
             echo "      ${__cpath##*/} -> exit $__crc"

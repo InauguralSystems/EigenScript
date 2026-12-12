@@ -1,5 +1,5 @@
 #!/bin/bash
-echo "PLAN: 17"
+echo "PLAN: 25"
 # #988 — a child .sh test that exits nonzero, or that runs no checks at all,
 # must fail its section.
 #
@@ -33,7 +33,9 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs_childexit.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 # --- extract the real wrapper --------------------------------------------
-sed -n '/^bash() {$/,/^}$/p' "$RUNNER" > "$WORK/wrapper.sh"
+TESTS_DIR=$PWD
+sed -n '/^bash() {$/,/^}$/p; /^section_skip() {$/,/^}$/p; /^__eigs_child_skip_tally() {$/,/^}$/p;
+    /^__eigs_section_close() {$/,/^}$/p' "$RUNNER" > "$WORK/wrapper.sh"
 # Sanity-start the probe before trusting any result (mechanical-gates §19).
 # Anchored on `command bash` — the call-through, which no single mechanism
 # under test supplies. Anchoring on CHILD_LEDGER would be satisfied by the
@@ -128,26 +130,65 @@ case "$VAC" in
     *) bad "child exiting 0 with zero checks reported a pass ($VAC)" ;;
 esac
 
-# --- case 5b: an explicit SKIP is NOT vacuous -----------------------------
-# The disease is silence, not skipping. A child that prints SKIP: has
-# honestly declined to measure and said so where a reader can see it.
-# Bought in CI (PR #996): test_temporal_memory.sh then skipped without GNU
-# `time -f`, without /proc, and on sanitizer builds — none of which is true
-# on the dev box, so the local run never took those paths and four lanes went
-# red on a child behaving exactly as designed. (Since hq#58 that child fails a
-# skip whose key is not in tests/temporal_memory_skip_allowlist.txt; the
-# fixture below keeps the old line as a generic SKIP-only child.) A guard whose failures are not
-# believed is worse than no guard.
+# --- case 5b: skip-only children need a reason and a counted relay (#2318).
+# Exercise section close with one assertion and one skip already on the
+# books. Neither one can cover a later child that measured nothing.
 cat > "$WORK/test_skipper.sh" <<'EOF'
 #!/bin/bash
-echo "  SKIP: GNU /usr/bin/time -f not available (peak RSS unmeasurable)"
-exit 0
+echo "  SKIP: GNU time unavailable"
 EOF
-SKIPPED=$(run_capture_section "$WORK/test_skipper.sh")
-case "$SKIPPED" in
-    *SECTION=PASS*) ok "explicit SKIP: is not treated as vacuous" ;;
-    *) bad "a child that printed SKIP: was failed as vacuous ($SKIPPED)" ;;
-esac
+expect_capture_fail "unreviewed skip-only child" "$WORK/test_skipper.sh"
+if [ "$(run_status_section "$WORK/test_skipper.sh")" = "SECTION=FAIL" ]; then
+    ok "unreviewed skip-only child fails the status idiom"
+else
+    bad "unreviewed skip-only child returned success"
+fi
+
+skip_case() (
+    CHILD_LEDGER="$WORK/ledger"; : > "$CHILD_LEDGER"
+    TESTS_DIR=$WORK
+    printf '%s|%s|%s\n' test_skipper.sh "$1" "$2" > "$WORK/child_skips.txt"
+    . "$WORK/wrapper.sh"
+    __eigs_undefined_commands_tally() { :; }
+    golden_section_close() { :; }
+    __eigs_now_us() { echo 1; }
+    __EIGS_SEC_LABEL='[skip]' __EIGS_SEC_T0=0 __EIGS_SEC_TOTAL0=0 __EIGS_SEC_SKIPPED0=0
+    EIGS_SECTION_TIME=0 TOTAL=1 FAIL=0 SKIPPED=1
+    out=$(bash "$WORK/test_skipper.sh" 2>&1); rc=$?
+    if [ "$3" = relay ]; then section_skip "$out" >/dev/null; fi
+    __eigs_section_close >/dev/null
+    echo "rc=$rc failed=$FAIL skipped=$SKIPPED"
+)
+skip_expect() {
+    local got; got=$(skip_case "$2" "$3" "$4")
+    if [ "$got" = "$5" ]; then ok "$1"
+    else bad "$1 ($got, expected $5)"; fi
+}
+skip_expect "allowlisted child reaches the skip tally exactly once" route reason relay "rc=0 failed=0 skipped=2"
+skip_expect "allowlisted child without its relay fails" route reason none "rc=0 failed=1 skipped=1"
+skip_expect "whitespace is not a reviewed reason" route "   " none "rc=1 failed=0 skipped=1"
+echo 'echo "    note: an earlier run said PASS: x"' >> "$WORK/test_skipper.sh"
+skip_expect "partial waiver needs an actual check" partial reason none "rc=1 failed=0 skipped=1"
+echo 'echo "  PASS: measured"' >> "$WORK/test_skipper.sh"
+skip_expect "partial waiver accepts a measured child" partial reason none "rc=0 failed=0 skipped=1"
+
+# [99s] uses a tool with its own output format. Its graphics skip still
+# requires a nonempty core sweep, even when the child exits successfully.
+mkdir -p "$WORK/tests" "$WORK/tools" || exit 1
+sed -n '/^echo "\[99s\] /,/^echo ""$/p' "$RUNNER" > "$WORK/strict-section.sh"
+strict_case() (
+    TESTS_DIR="$WORK/tests" TOTAL=0 PASS=0 FAIL=0
+    printf '%s\n' 'echo "SKIP: not a gfx build"' "$1" > "$WORK/tools/strict_differential.sh"
+    . "$WORK/strict-section.sh" >/dev/null
+    echo "$PASS/$TOTAL/$FAIL"
+)
+if [ "$(strict_case '')" = 0/1/1 ] &&
+   [ "$(strict_case 'echo "  shape rows examined=0 differ_from_release_default=0"')" = 0/1/1 ] &&
+   [ "$(strict_case 'echo "  shape rows examined=1 differ_from_release_default=0"')" = 1/1/0 ]; then
+    ok "graphics skip in [99s] requires a measured core sweep"
+else
+    bad "[99s] misclassified a graphics skip or a core sweep"
+fi
 
 # --- case 6: #2314, test_lsp.py prints a marker per check -----------------
 # A dead harness used to be exempt from the zero-check rule under this name.
@@ -318,13 +359,44 @@ PY
     mutate ".sh filter removed" \
       "s.replace('    case \"\$__what\" in\n        *.sh) ;;\n        *) command bash \"\$@\"; return \$? ;;\n    esac\n', '', 1)"
     mutate "vacuity rule removed" \
-      "s.replace('            if ! grep -q -E \'(PASS|FAIL|SKIP):\' <<< \"\$__out\"; then', '            if false; then', 1)"
+      "s.replace('            elif [ \"\$__checks\" -eq 0 ]; then', '            elif false; then', 1)"
+    mutate "unreviewed skip-only child accepted" \
+      "s.replace('                    route:0)', '                    *:0) return 0 ;;\n                    route:0)', 1)"
+    mutate "skip tally no longer verified" \
+      "s.replace('    __eigs_child_skip_tally\n', '', 1)"
+    mutate "partial waiver hides a skip-only child" \
+      "s.replace('route:1|partial:1)', 'route:1|partial:*)', 1)"
+    mutate "zero shape rows claimed as core coverage" \
+      "s.replace('shape rows examined=[1-9]', 'shape rows examined=[0-9]', 1)"
     mutate "test_lsp.sh exempted from the vacuity rule" \
       "s.replace('    # Exit 0 —', '    [ \"\$__base\" = test_lsp.sh ] && return 0\\n    # Exit 0 —', 1)"
     mutate "option-argument skip removed" \
       "s.replace('            -o|-O|--rcfile|--init-file) __skipnext=1 ;;\n', '', 1)"
     mutate "captured output not replayed" \
       "s.replace('            [ -n \"\$__out\" ] && printf \'%s\\\\n\' \"\$__out\"\n', '', 1)"
+
+    # #2318: audit the runner and its fragments on a scratch copy. The
+    # policy is data, so changing it alone must also turn [99o] red.
+    audit_copy="$WORK/audit"
+    mkdir "$audit_copy" && cp "$RUNNER" "$audit_copy/run_all_tests.sh" &&
+        cp -R golden_lib.sh child_skips.txt sections "$audit_copy/" || exit 2
+    audit_case() {
+        local out rc
+        out=$(RUNNER="$audit_copy/run_all_tests.sh" "$BASH" ../tools/child_exit_check.sh 2>&1); rc=$?
+        if [ "$rc" -eq "$1" ] && grep -qF "$2" <<< "$out"; then
+            echo "  skip audit caught: $2"
+        else
+            echo "  SELFTEST FAIL: skip audit expected $2 (rc=$rc, want $1)"
+            printf '%s\n' "$out" | tail -12
+            ST_RC=1
+        fi
+    }
+    audit_case 0 "child-skip: sites="
+    printf '%s\n' 'echo "[zzskip] child fixture"' 'OUT=$(bash "$TESTS_DIR/test_pkg_fetch.sh")' \
+        > "$audit_copy/sections/zz-skip.sh"
+    audit_case 1 "test_pkg_fetch.sh needs section_skip"
+    sed '/^test_pkg_fetch.sh|/d' child_skips.txt > "$audit_copy/child_skips.txt"
+    audit_case 1 "test_pkg_fetch.sh has no skip policy"
 
     [ "$ST_RC" -eq 0 ] && echo "SELFTEST: every wrapper mechanism has a witness"
     exit "$ST_RC"
