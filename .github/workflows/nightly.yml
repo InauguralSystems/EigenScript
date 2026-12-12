@@ -59,10 +59,23 @@ jobs:
           [ "$(grep -cx 'ci-portability: checks=25 failures=0' "$result")" -eq 1 ]
 
       - name: Build
-        run: CC=clang ./build.sh
+        run: |
+          clang --version
+          . tools/float_int_capture.sh
+          CC=clang ./build.sh
+          python3 -B tools/float_int_targets.py
 
       - name: Verify binary
         run: ./src/eigenscript --version
+
+      # Use Apple Clang before the sanitizer toolchain changes PATH.
+      # Section [88] can otherwise build the LSP first and leave no compile to trace.
+      - name: Compile-check LSP (macOS)
+        run: |
+          clang --version
+          . tools/float_int_capture.sh
+          make lsp CC=clang
+          python3 -B tools/float_int_targets.py
 
       - name: Select gfx LeakSanitizer toolchain
         run: bash tools/install_release_test_dependencies.sh macos macos-15-intel
@@ -94,9 +107,6 @@ jobs:
 
       - name: Run test suite
         run: cd tests && bash run_all_tests.sh
-
-      - name: Compile-check LSP (macOS)
-        run: make lsp CC=clang
 
   valgrind-full:
     name: nightly / valgrind (full corpus, JIT off)

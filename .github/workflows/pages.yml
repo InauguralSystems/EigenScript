@@ -116,9 +116,14 @@ jobs:
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
       - name: Build WASM playground
-        run: bash web/build.sh
+        run: |
+          . tools/float_int_capture.sh
+          bash web/build.sh
+          python3 -B tools/float_int_targets.py --check-emcc
       - name: Require compiler guard activity
         run: bash tools/cc_guard.sh --report
+      - name: Verify the wasm32 float-to-integer census
+        run: bash tests/test_float_int_emcc.sh
       # Linking is not running: run real programs through the built runtime and
       # require their exact output BEFORE the receipt, so a playground that
       # cannot execute code can't pass or deploy (hq#58 ES-OWF-1).

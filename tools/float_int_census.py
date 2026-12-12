@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse, json, math, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
+from functools import lru_cache
 
 ROOT = Path(__file__).resolve().parent.parent
 ROUND_PREFIXES = ("", "__", "__builtin_")
@@ -166,7 +167,17 @@ def annotate_locations(tree, tu):
         elif isinstance(x, list):
             stack.extend(reversed(x))
 
-def representable_constant(cast):
+@lru_cache(maxsize=32)
+def compiler_long_bits(tool, flags, cwd):
+    """Query once per profile. The target can differ from the host (#2644)."""
+    p = subprocess.run([tool, *flags, "-dM", "-E", "-x", "c", "-"], input="",
+                       cwd=cwd, text=True, capture_output=True, timeout=30)
+    macros = dict(re.findall(r"^#define (__SIZEOF_LONG__|__CHAR_BIT__) (\d+)$", p.stdout, re.M))
+    if p.returncode or len(macros) != 2:
+        raise RuntimeError(f"cannot determine sizeof(long) for {tool}: {p.stderr[-400:]}")
+    return int(macros["__SIZEOF_LONG__"]) * int(macros["__CHAR_BIT__"])
+
+def representable_constant(cast, long_bits):
     """True only for a literal Clang has exposed and which fits the target."""
     children = cast.get("inner", [])
     if not children: return False
@@ -177,13 +188,16 @@ def representable_constant(cast):
     try: value = float(n["value"])
     except (KeyError, ValueError): return False
     if not math.isfinite(value) or value != math.trunc(value): return False
-    ty = cast.get("type", {}).get("qualType", "")
-    bits = 8 if "char" in ty else 16 if "short" in ty else 64 if "long" in ty or "64" in ty else 32
+    dest = cast.get("type", {})
+    ty = dest.get("desugaredQualType", dest.get("qualType", ""))
+    bits = (8 if "char" in ty else 16 if "short" in ty else
+            64 if "long long" in ty or "64" in ty else long_bits if "long" in ty else 32)
     unsigned = "unsigned" in ty or ty.startswith("u") or "size_t" in ty
     lo, hi = (0, 2**bits-1) if unsigned else (-2**(bits-1), 2**(bits-1)-1)
     return lo <= value <= hi
 
-def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
+def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run, *, compile_unit=None,
+           target_long_bits=None):
     found = {}
     helpers = {}
     units = 0
@@ -200,15 +214,26 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             "name": str(missing_lsp), "external-contents": str(header)}]}))
         overlay_flags = ["-ivfsoverlay", str(overlay)]
     for tu in srcs or sources():
-        cmd = [os.environ.get("CLANG", "clang"), *flags_for(tu), *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
-        # communicate() drains both pipes, including the pathological diagnostic plant.
-        p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
+        if compile_unit is not None:
+            if target_long_bits is None:
+                raise ValueError("target compiler must supply the width of long")
+            long_bits = target_long_bits
+            p = compile_unit(tu)
+        else:
+            tool = os.environ.get("CLANG", "clang")
+            flags = tuple(flags_for(tu))
+            long_bits = compiler_long_bits(tool, flags, ROOT)
+            cmd = [tool, *flags, *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
+            # communicate() drains both pipes, including the pathological diagnostic plant.
+            p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
         if p.returncode:
             try: unit = tu.relative_to(ROOT)
             except ValueError: unit = tu
             raise RuntimeError(f"clang failed for {unit}:\n{p.stderr[-4000:]}")
         units += 1
         tree = json.loads(p.stdout)
+        if not isinstance(tree, dict) or tree.get("kind") != "TranslationUnitDecl" or not tree.get("inner"):
+            raise RuntimeError(f"missing translation unit in AST for {tu}")
         annotate_locations(tree, tu)
         bodies = core_body_ranges(tree, tu)
         # Typedef ids -> their type, so an alias Clang does not desugar (a
@@ -236,7 +261,7 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             if n.get("kind") == "FunctionDecl":
                 function = n.get("name", "<anonymous>")
             kind = n.get("kind", "")
-            is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n)
+            is_cast = n.get("castKind") == "FloatingToIntegral" and not representable_constant(n, long_bits)
             compute_type = n.get("computeResultType", n.get("computeLHSType", {}))
             compute_ty = compute_type.get("desugaredQualType", compute_type.get("qualType", "")).lower()
             result_ty = resolved_type(n.get("type", {}))
@@ -358,6 +383,18 @@ def selftest():
         old_sources, old_flags=sources, flags_for
         try:
             globals()["sources"]=lambda:[p]
+            # Header-free, so the two Clang targets need no cross SDK.
+            # 2^32 fits long long everywhere here, but only LP64's long.
+            p.write_text("typedef unsigned long count;\n"
+                         "long f(void){return (long)4294967296.0;}\n"
+                         "count g(void){return (count)4294967296.0;}\n"
+                         "long long h(void){return (long long)4294967296.0;}\n")
+            for target, want in (("wasm32", ["f", "g"]), ("x86_64-linux-gnu", [])):
+                globals()["flags_for"] = lambda _: ["-target", target, *compiler_guard_flags()]
+                _, got, _ = census([p], restrict_to_src=False)
+                if [s["function"] for s in got] != want:
+                    raise AssertionError(f"{target} literal conversion sites: wanted {want}, got {got}")
+            print("long literal sites: wasm32=2 x86_64=0")
             globals()["flags_for"]=lambda _: compiler_guard_flags()
             for name,text,want in cases:
                 p.write_text(text); _, got, _=census([p], restrict_to_src=False)
