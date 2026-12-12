@@ -1,0 +1,1 @@
+- HTTP responses now enforce one monotonic write deadline across headers and the complete body, preventing slow-reading clients from retaining workers by making intermittent progress.

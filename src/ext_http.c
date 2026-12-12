@@ -142,6 +142,11 @@ static __thread int tls_suppress_body = 0;
 /* Init-responder writes: send() with MSG_DONTWAIT. A peer that is not
  * reading is abandoned (connection closed); the responder never blocks. */
 static __thread int tls_write_nowait = 0;
+/* Serving responses get one absolute budget, started by their first write
+ * and shared by the header and every body chunk. Positive partial writes do
+ * not extend it. The init responder above remains immediate/non-blocking. */
+#define HTTP_RESPONSE_WRITE_DEADLINE_SEC 30
+static __thread double tls_write_deadline = 0.0;
 
 /* Owned by handle_request's stack and accessed only on its answering thread.
  * No Value is retained across VM evaluation, and spawned threads start with
@@ -2242,11 +2247,26 @@ static const char* get_content_type(const char *path) {
 static int write_all(int fd, const char *data, size_t len) {
     /* Init-window writes use MSG_DONTWAIT so a full send buffer cannot stall
      * the single responder thread. Partial / EAGAIN is failure: the caller
-     * closes. Serving-path writes stay blocking. */
+     * closes. Serving-path writes poll only within one absolute response
+     * deadline; progress never starts a fresh timeout interval. */
+    if (!tls_write_nowait && tls_write_deadline == 0.0)
+        tls_write_deadline = monotonic_now() + HTTP_RESPONSE_WRITE_DEADLINE_SEC;
     while (len) {
-        ssize_t n = eigs_send_no_sigpipe(fd, data, len,
-                                       tls_write_nowait ? MSG_DONTWAIT : 0);
+        if (!tls_write_nowait && monotonic_now() >= tls_write_deadline) return 0;
+        ssize_t n = eigs_send_no_sigpipe(fd, data, len, MSG_DONTWAIT);
         if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !tls_write_nowait) {
+            double left = tls_write_deadline - monotonic_now();
+            if (left <= 0.0) return 0;
+            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+            int ms;
+            if (!FLOAT_TO_INT_TRUNC_CHECKED(left * 1000.0, int, &ms)) return 0;
+            if (ms < 1) ms = 1;
+            int ready = poll(&pfd, 1, ms);
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready < 0 || (ready > 0 && (pfd.revents & POLLNVAL))) return 0;
+            continue;
+        }
         if (n <= 0) return 0;
         data += n;
         len -= (size_t)n;
@@ -3104,6 +3124,7 @@ static void handle_request(int fd) {
     RouteResponse response = {0};
     tls_response = &response;
     tls_suppress_body = 0;
+    tls_write_deadline = 0.0;
     Door door;
     door_init(&door, (uint64_t)http_max_head(), (uint64_t)http_max_body(), http_max_body_total());
     char *rbuf = xmalloc(HTTP_READ_ROOM);   /* charged apart: it outlives door_free */
@@ -3269,6 +3290,7 @@ done:
     tls_request_head_end = -1;
     tls_session_id = NULL;
     tls_suppress_body = 0;
+    tls_write_deadline = 0.0;
     /* Release what this request held (the door charged it as it grew), then
      * linger, holding only the read buffer, when the client may still send. */
     int linger = door_needs_linger(fd, &door, verdict);
@@ -3431,8 +3453,10 @@ void http_serve_blocking(int port) {
              * must produce the same wire image: 503, Content-Length 0, no
              * body. cache_cors stays 0 (the historical serving-shed shape). */
             tls_suppress_body = 1;
+            tls_write_deadline = 0.0;
             send_response_full(client_fd, 503, "Service Unavailable", "text/plain",
                                "", 0, 0, "");
+            tls_write_deadline = 0.0;
             tls_suppress_body = 0;
             close(client_fd);
             continue;
@@ -3443,8 +3467,10 @@ void http_serve_blocking(int port) {
         uint32_t caddr = client_addr.sin_addr.s_addr;
         if (!ip_conn_acquire(caddr)) {
             tls_suppress_body = 1;
+            tls_write_deadline = 0.0;
             send_response_full(client_fd, 503, "Service Unavailable", "text/plain",
                                "", 0, 0, "");
+            tls_write_deadline = 0.0;
             tls_suppress_body = 0;
             close(client_fd);
             continue;
