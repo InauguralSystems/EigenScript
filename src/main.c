@@ -603,30 +603,13 @@ int main(int argc, char **argv) {
     Env *global = eigs_global_env_create();   /* + builtin layer (#1388) */
 
     g_parse_errors = 0;
-    /* Parser diagnostics predate the structured recorder and are emitted at
-     * their discovery sites. In JSON mode mute only this parse pass; the
-     * recorder below supplies its single canonical diagnostic. */
-    int parse_stderr = -1;
-    FILE *parse_sink = NULL;
-    if (g_json_diagnostics) {
-        fflush(stderr);
-        parse_stderr = dup(STDERR_FILENO);
-        parse_sink = tmpfile();
-        if (parse_stderr >= 0 && parse_sink)
-            (void)dup2(fileno(parse_sink), STDERR_FILENO);
-    }
+    EigsStderrSilence parse_guard;
+    eigs_json_parse_silence_begin(&parse_guard);
     TokenList tl = tokenize(source);
     parser_set_caret_source(source);   /* #407: excerpt+caret on col errors */
     ASTNode *ast = parse(&tl);
     parser_set_caret_source(NULL);
-    if (g_json_diagnostics) {
-        fflush(stderr);
-        if (parse_stderr >= 0) {
-            (void)dup2(parse_stderr, STDERR_FILENO);
-            close(parse_stderr);
-        }
-        if (parse_sink) fclose(parse_sink);
-    }
+    eigs_json_parse_silence_end(&parse_guard);
     int parse_failed = g_parse_errors > 0;
     EigsChunk *script_chunk = NULL;
     if (!parse_failed) {

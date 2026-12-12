@@ -1,0 +1,34 @@
+# [132e] Keep bulk reads out of the tape. For the leak soak pass 1000 as
+# the second argument under ASAN_OPTIONS=detect_leaks=1.
+options is args of null
+path is options[0]
+cycles is 5
+if (len of options) > 1:
+    cycles is num of options[1]
+define refusal(thunk) as:
+    try:
+        thunk of null
+    catch problem:
+        return problem.kind
+    return "none"
+
+assert of [(refusal of ((_) => gfx_font_open of [path + ".missing", 12])) == "io", "missing path"]
+assert of [(refusal of ((_) => gfx_font_open of ["../tests/fixtures/gfx_font/lifetime.eigs", 12])) == "value", "invalid font"]
+old is gfx_font_open of [path, 12]
+gfx_font_close of old
+replacement is gfx_font_open of [path, 12]
+assert of [(refusal of ((_) => gfx_text_width of ["Hi", old])) == "value", "closed font width"]
+assert of [(refusal of ((_) => gfx_text_height of old)) == "value", "closed font height"]
+assert of [(refusal of ((_) => gfx_text_ink of ["Hi", old])) == "value", "closed font ink"]
+assert of [(refusal of ((_) => gfx_text of [0, 0, "Hi", 255, 255, 255, old])) == "value", "closed font draw"]
+assert of [(refusal of ((_) => gfx_font_close of old)) == "value", "closing a stale handle twice"]
+assert of [(gfx_text_height of replacement) > 0, "stale close affected a fresh handle"]
+gfx_close of null
+fresh is gfx_font_open of [path, 12]
+assert of [(refusal of ((_) => gfx_text_height of replacement)) == "value", "gfx_close must invalidate outstanding handles"]
+gfx_font_close of fresh
+
+for i in range of cycles:
+    gfx_font_close of (gfx_font_open of [path, 12])
+gfx_close of null
+print of f"{cycles} opens and closes verified"

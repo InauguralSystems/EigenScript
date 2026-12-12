@@ -1,0 +1,10 @@
+# A fractional triangle crosses the left edge. Its interior uses rounded and clamped RGB. phase2-exercises: {"q7":["geometry","bounded"]}
+ok is gfx_open of [16, 16, "polygon"]
+print of ["open", ok]
+gfx_clear of [0, 0, 0]
+try:
+    gfx_polygon of [[[-4.5, 1.5], [12.5, 1.5], [-4.5, 14.5]], 300, -20, 127.6]
+    print of [gfx_read of [0, 3], gfx_read of [4, 3], gfx_read of [13, 13]]
+catch e:
+    print of e.kind
+gfx_close of null

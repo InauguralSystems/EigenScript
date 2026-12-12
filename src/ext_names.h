@@ -32,6 +32,7 @@
     X(gfx_rect, builtin_gfx_rect) \
     X(gfx_line, builtin_gfx_line) \
     X(gfx_point, builtin_gfx_point) \
+    X(gfx_polygon, builtin_gfx_polygon) \
     X(gfx_circle, builtin_gfx_circle) \
     X(gfx_rrect, builtin_gfx_rrect) \
     X(gfx_clip, builtin_gfx_clip) \
@@ -41,6 +42,8 @@
     X(gfx_ticks, builtin_gfx_ticks) \
     X(gfx_delay, builtin_gfx_delay) \
     X(gfx_title, builtin_gfx_title) \
+    X(gfx_font_open, builtin_gfx_font_open) \
+    X(gfx_font_close, builtin_gfx_font_close) \
     X(gfx_text, builtin_gfx_text) \
     X(gfx_text_ink, builtin_gfx_text_ink) \
     X(gfx_text_width, builtin_gfx_text_width) \

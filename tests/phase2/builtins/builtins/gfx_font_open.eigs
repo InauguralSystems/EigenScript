@@ -1,0 +1,14 @@
+# Pixel sizes accept an exact integral float. The new font can measure and then close. phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":1}}
+font_path is "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+try:
+    face is gfx_font_open of [font_path, 16.0]
+    print of ["integral", starts_with of [face, "@gfx-font:"], (gfx_text_height of face) > 0]
+    gfx_font_close of face
+catch e:
+    print of ["integral", e.kind]
+for sample in [["fractional", 16.5], ["zero", 0], ["too-large", 65536]]:
+    try:
+        gfx_font_open of [font_path, sample[1]]
+        print of [sample[0], "accepted"]
+    catch e:
+        print of [sample[0], e.kind]

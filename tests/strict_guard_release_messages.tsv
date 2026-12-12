@@ -209,3 +209,6 @@
 255|gfx_text_ink|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_text_ink'\n     1 | print of (gfx_text_ink of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 256|log2|core|plain|raises|rc=1 Error <file>:1: undefined variable 'log2'\n     1 | print of (log2 of "x")\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 257|log10|core|plain|raises|rc=1 Error <file>:1: undefined variable 'log10'\n     1 | print of (log10 of "x")\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+260|gfx_polygon|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_polygon'\n     1 | print of (gfx_polygon of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+261|gfx_font_open|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_font_open'\n     1 | print of (gfx_font_open of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+262|gfx_font_close|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_font_close'\n     1 | print of (gfx_font_close of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]

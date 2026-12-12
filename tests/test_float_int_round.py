@@ -120,8 +120,13 @@ def driver(tree):
         code.append(function(gfx, 'gfx_span'))
     code.extend([edges, function(gfx, 'gfx_rect_ld')])
     text = function(gfx, 'builtin_gfx_text')
+    # The base calls SDL directly. Explicit fonts also check its return code.
+    # Stop before the entire statement in both trees.
+    copy_line = one([line.strip() for line in text.splitlines()
+                     if 'p_SDL_RenderCopy(g_renderer, tex, &src, &dst)' in line],
+                    '1195/1196 texture copy')
     text_site = between(text, 'SDL_Rect dst = {shape.x, shape.y, shape.w, shape.h};',
-                        'p_SDL_RenderCopy(g_renderer, tex, &src, &dst);', '1195/1196')
+                        copy_line, '1195/1196')
     origin = ''
     if re.search(r'\bt[xy]\b', text_site):
         origin = one(re.findall(r'^\s*long double tx\s*=[^;]+;', text, re.M),

@@ -52,21 +52,9 @@ def cond(x):
     # checker should interpret part of one as an expression.
     return condition_expression(x) or ""
 def needs(j): n = j.get("needs") or []; return [n] if isinstance(n, str) else list(n)
-def after_failure(j):
-    """True when the job's `if:`, with its `github.event_name` push comparisons
-    blanked, contains the text `always()` (not preceded by a letter, digit or
-    underscore) or `!cancelled()`, in any letter case and with any whitespace
-    between the tokens. This is a substring test, not a parse: it does not check
-    that the call is evaluated, nor what the rest of the condition does, so it
-    does not show that the job runs after a failed or skipped dependency.
-    [always] rejects an `if:` whose top-level `&&` has no `!cancelled()` or
-    `success()` operand, so `always()` alone is red (#2713)."""
-    c = PUSH_ATOM.sub("_", cond(j.get("if", "")))
-    return re.search(r"\balways\s*\(\s*\)|!\s*cancelled\s*\(\s*\)", c, re.I) is not None
 G = r"github\s*(?:\.\s*{0}\b|\[\s*['\"]{0}['\"]\s*\])"
 PR_ATOM = re.compile(G.format("event_name") + r"\s*[=!]=\s*['\"]pull_request['\"]|['\"]pull_request['\"]\s*[=!]=\s*" + G.format("event_name"), re.I)
 PR_BODY = re.compile(G.format("event") + r"\s*(?:\.\s*pull_request\b|\[\s*['\"]pull_request['\"]\s*\])", re.I)
-PUSH_ATOM = re.compile(G.format("event_name") + r"\s*[=!]=\s*['\"]push['\"]|['\"]push['\"]\s*[=!]=\s*" + G.format("event_name"), re.I)
 PUSH_EXCLUSION = re.compile(r"^\(\s*" + G.format("event_name") + r"\s*!=\s*['\"]push['\"]\s*\)\s*&&\s*\((.*)\)$", re.I | re.S)
 def without_push_exclusion(value):
     """Remove only the reviewed top-level `(event != push) && (...)` wrapper."""
@@ -156,12 +144,14 @@ def closure(wf, jid, seen):
     if (wf, jid) in seen or jid not in W[wf][1]: return
     seen.add((wf, jid))
     for n in needs(W[wf][1][jid]): closure(wf, n, seen)
+required_jobs = set()
 path = set()
 for r in req:
     p = PROD.get(r, [])
     if len(p) != 1:
         V("unproduced" if not p else "ambiguous", f"required {r!r} has {len(p)} producing jobs {p} (0 never reports and blocks every merge)"); continue
     wf, jid = p[0]
+    required_jobs.add((wf, jid))
     if not triggers(W[wf][0], "pull_request"): V("not-on-pr", f"required {r!r}: {wf} does not run on every pull_request to main")
     if not triggers(W[wf][0], "merge_group"): V("not-in-queue", f"required {r!r}: {wf} does not trigger on merge_group — it never reports in the queue")
     closure(wf, jid, path)
@@ -215,9 +205,9 @@ for jid, j in ci.items():
         continue                    # deliberately not a required merge check
     if all(n in REQ for n in NAMES[("ci.yml", jid)]): counts["required"] += 1; continue
     cons = [k for k, kj in ci.items() if jid in needs(kj)]
-    if len(cons) == 1 and after_failure(ci[cons[0]]) and all(n in REQ for n in NAMES[("ci.yml", cons[0])]):
+    if len(cons) == 1 and all(n in REQ for n in NAMES[("ci.yml", cons[0])]):
         counts["worker"] += 1; closure("ci.yml", jid, path); continue
-    V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required `if: !cancelled()` job — it can colour main without blocking the queue")
+    V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required job — it can colour main without blocking the queue")
 # [always]  #2713: `always()` also survives a cancel, so a superseded PR run's
 #   90-minute self-test job kept running and held the concurrency group the new
 #   head's run waited on. Check every job and step in ci.yml and each other
@@ -247,7 +237,6 @@ for jid, j in ci.items():
 STATUS = re.compile(r"\b(always|cancelled|failure|success)\s*\(", re.I)
 EXPR_NUMBER = r"0x[0-9a-fA-F]+|0o[0-7]+|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 EXPR_TOKEN = re.compile(rf"\s*(?:('(?:[^']|'')*')|({EXPR_NUMBER})|([A-Za-z_][\w-]*)|(&&|\|\||[=!<>]=|[!<>()\[\].,*]))")
-WITNESSES = (("not", ("call", "cancelled", [])), ("call", "success", []))
 def parse_if(text):
     """The syntax tree of expression `text`; raises ValueError if it does not parse.
     Precedence, loosest first: ||, &&, comparison, unary !, postfix (.name, .*,
@@ -295,7 +284,41 @@ def parse_if(text):
     if i != len(toks): raise ValueError(f"unexpected {toks[i]!r} at token {i}")
     return n
 def and_operands(n): return and_operands(n[1]) + and_operands(n[2]) if n[0] == "&&" else [n]
-def check_cancel_condition(site, value):
+# [required-run] #2766. Prove the condition true on BOTH non-cancelled
+# events. Unknown atoms prove nothing, but a true arm of || suffices (e.g.
+# the dispatch selector). Do not treat a worker result as a constant.
+NOT_CANCELLED = parse_if("!cancelled()")
+SUCCESS = parse_if("success()")
+AFTER_FAILURE = (NOT_CANCELLED, parse_if("always()"))
+EVENT_GUARDS = (parse_if("github.event_name != 'push'"), parse_if("github.event_name != 'workflow_dispatch'"))
+CODE_GUARD = parse_if("needs.scope.outputs.code == 'true'")
+def runs_on_both(node, aggregator, allow_code):
+    op = node[0]
+    if op == "&&":
+        return runs_on_both(node[1], aggregator, allow_code) and runs_on_both(node[2], aggregator, allow_code)
+    if op == "||":
+        return runs_on_both(node[1], aggregator, allow_code) or runs_on_both(node[2], aggregator, allow_code)
+    if op == "name": return node[1].lower() == "true"
+    if node in EVENT_GUARDS or node in AFTER_FAILURE: return True
+    if node == CODE_GUARD: return allow_code
+    return not aggregator and node == SUCCESS
+
+def required_run(wf, jid, tree):
+    job = W[wf][1][jid]
+    deps = needs(job)
+    aggregator = any(name not in REQ for dep in deps for name in NAMES.get((wf, dep), [dep]))
+    # Without a status function Actions adds success() implicitly. Even
+    # an unconditional true would then skip after a failed/skipped worker.
+    if aggregator and not any(n in AFTER_FAILURE for n in and_operands(tree)):
+        return False
+    # bad_expr checks the detect step against WAIVE. Also check the wiring:
+    # a constant or a different output would otherwise inherit that waiver.
+    allow_code = (wf == "ci.yml" and jid in ("jit-differential", "replay-differential", "observer-oracle")
+                  and not aggregator and "scope" in deps
+                  and (ci.get("scope", {}).get("outputs") or {}).get("code") == "${{ steps.detect.outputs.code }}")
+    return runs_on_both(tree, aggregator, allow_code)
+
+def check_condition(site, value, required=None):
     raw = str(value)
     status_check = STATUS.search(raw)
     text = condition_expression(value)
@@ -304,12 +327,17 @@ def check_cancel_condition(site, value):
           f"{site}: `if:` {raw!r} has text outside one whole `${{{{ }}}}` or an invalid template; "
           "write the bare condition or one complete template (#2777)")
         return
-    if not status_check: return
+    if not status_check and not required: return
     try: tree = parse_if(text)
     except ValueError as e:
-        V("always", f"{site}: `if:` names a status function and does not parse ({e}), so it cannot be shown to stop on a cancel (#2713)")
+        V("required-run" if required else "always", f"{site}: `if:` does not parse ({e}), so its outcome cannot be checked")
         return
-    if not any(o in WITNESSES for o in and_operands(tree)):
+    if required and not required_run(*required, tree):
+        V("required-run", f"{site}: cannot prove `{text}` runs on pull_request and merge_group. "
+          "A skipped required job passes. Use !cancelled() for aggregators so they run even after failed or skipped workers (#2766)")
+        return
+    if not status_check: return
+    if not any(o in (NOT_CANCELLED, SUCCESS) for o in and_operands(tree)):
         V("always", f"{site}: `if:` names a status function but no top-level `&&` operand is `!cancelled()` or `success()`, "
                     "so the rule cannot show that it stops on a cancel (#2713); add `!cancelled() &&` or write an exception here with its reason")
 
@@ -322,7 +350,7 @@ def check_cancel_steps(steps, source, job, seen):
             continue
         uses = step.get("uses", "")
         site += f" ({step.get('name', uses or '?')})"
-        check_cancel_condition(site, step.get("if", ""))
+        check_condition(site, step.get("if", ""))
         if not isinstance(uses, str) or not uses.startswith("./"): continue
         try:
             directory = action_root / uses
@@ -348,7 +376,8 @@ def check_cancel_steps(steps, source, job, seen):
 for wf in sorted({"ci.yml"} | {wf for wf, _ in path}):
     for jid, j in W[wf][1].items():
         job = f"{wf}:{jid}"
-        check_cancel_condition(f"{job} job", j.get("if", ""))
+        required = (wf, jid) if (wf, jid) in required_jobs else None
+        check_condition(f"{job} job", j.get("if", "true"), required)
         check_cancel_steps(j.get("steps") or [], job, job, set())
 for wf, jid in sorted(path):
     j = W[wf][1][jid]
@@ -461,9 +490,10 @@ if [image_step_key(st) for st in dev_steps] != image_steps:
     V("image-lock", "ci.yml:dev-image must resolve, pull and verify the committed image without rebuilding it (#2776)")
 if dev.get("outputs") != {"image": "${{ steps.ref.outputs.image }}", "digest": "${{ steps.ref.outputs.digest }}"}:
     V("image-tie", "ci.yml:dev-image must export the committed image and digest used by its pull proof")
+SHELL_ENV = re.compile(r"(PATH|BASH_ENV|ENV|SHELLOPTS|BASHOPTS)\Z|GIT_|BASH_FUNC_|LD_|PYTHON", re.I)
 for scope, opts in (("workflow", DOCS["ci.yml"]), ("dev-image", dev), ("promote-main-image", promote)):
     env = opts.get("env") or {}
-    bad_env = [k for k in env if re.match(r"(PATH|BASH_ENV|ENV|SHELLOPTS|BASHOPTS)$|GITHUB_|GIT_|BASH_FUNC_|LD_|DOCKER_|PYTHON", str(k), re.I)]
+    bad_env = [k for k in env if SHELL_ENV.match(str(k)) or re.match(r"GITHUB_|DOCKER_", str(k), re.I)]
     if opts.get("defaults") or bad_env:
         V("image-lock", f"ci.yml:{scope}: shell defaults or environment overrides {bad_env} may redirect the image check")
 writers = []
@@ -517,21 +547,19 @@ for jid, j in ci.items():
 #     escape still counts, and so does one in a comment or a quoted string. What it does not see, review
 #     holds: a name the step's own text does not spell, which an expansion builds (a variable, a
 #     substitution, a glob or brace pattern, an ANSI-C escape) or another program assembles; a script
-#     file or an action that runs the driver or precheck; a row's own command run directly; the
-#     environment of a worker's run step and of the precheck step (a BASH_ENV or other shell, loader or
-#     path variable in the workflow's, the job's or its container's env:, or written to $GITHUB_ENV, and
-#     a $GITHUB_PATH entry: #2770; a BASH_ENV file runs after that step's PRECHECK_SELFTESTS=0 prefix
-#     and can set it back, while a MAKEFLAGS cannot, as the step runs no make); and another step's edit
-#     to the tree. No rule refuses a GITHUB_* name in an env::
-#     the runner sets GITHUB_ACTIONS=true for every process it starts, the docker client included,
+#     file or an action that runs the driver or precheck; a row's own command run directly;
+#   - the workflow, worker and container cannot set SHELL_ENV names or pass Docker environment flags
+#     (#2770). Bash reads BASH_ENV before the driver starts. The driver selects rows with git and its
+#     Python isolation does not extend to the rows. Only the compiler guard's two reviewed run lines
+#     may name GITHUB_ENV or GITHUB_PATH. Review covers writes through a script, an action or a computed
+#     name, and edits to the tree including the dev image's Dockerfile. This rule omits GITHUB_* from
+#     its env checks. The runner sets GITHUB_ACTIONS=true for every process it starts, Docker included,
 #     passes it into a container step as a bare `-e KEY`, and rewrites GITHUB_EVENT_NAME from the github
 #     context before each run step (actions/runner 34c96b71: ProcessInvoker.cs:282, StepHost.cs:211-216,
 #     ScriptHandler.cs:290-297), so such a name cannot reach the budget;
 #   - no defaults: can swap the shell a worker or gate-selftests runs in.
-#   The required gate-selftests needs each worker, and its job-level if: is exactly AGGREGATOR_IF, as a
-#   worker's run step is exactly SHARD_RUN: a test of a worker's result there, or any status function
-#   but !cancelled(), could skip the aggregator, and a skipped required check is a success. A new shard
-#   leaves it as it is. A step of it that reads a worker's result holds only name, env bound to
+#   The required gate-selftests needs each worker. [required-run] checks its job-level if:.
+#   A step of it that reads a worker's result holds only name, env bound to
 #   `${{ needs.<job>.result }}`, and run lines `test "$VAR" = success || { echo "::error::TEXT"; exit 1; }`.
 #   Its other steps (spec Lean's) are not held here: tools/selftests.sh, for its ci-step row, requires
 #   that one to read needs.spec-lean.result and run a success test on a line that is not a comment.
@@ -551,8 +579,6 @@ def shard_names(path):
     return names
 SHARD_RUN = {"if": "steps.select.outputs.n != '0'", "name": "Self-tests for changed gates",
              "run": "bash tools/selftests.sh --changed '${{ steps.select.outputs.base }}' --shard %s"}
-AGGREGATOR_IF = ("(github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || "
-                 "inputs.lanes == 'all' || inputs.lanes == 'linux'))")
 TEST_LINE = re.compile(r'test "\$(\w+)" = success \|\| \{ echo "::error::[^"$`\\]*\$\1\b[^"$`\\]*"; exit 1; \}')
 # The rows worker's `Contributor precheck` step, reviewed: it runs precheck with PRECHECK_SELFTESTS=0, so
 # precheck runs no self-test row. A hash of the whole step (step_pin), as PULL_PIN is.
@@ -567,6 +593,31 @@ def named(st):
     t = re.sub(r"\$?['\"]|\\", "", t.replace("\\\n", ""))
     m = NAMED.search(re.sub(r"\$(?:\(MAKE\)|\{MAKE\}|MAKE\b)", "make", t))
     return m.group(0).strip() if m else None
+GUARD_LINES = {
+    'echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"',
+    'echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"',
+}
+def check_worker_env(jid, job):
+    container = job.get("container")
+    if not isinstance(container, dict): container = {}   # the image may be a plain string
+    for scope, obj in (("workflow", DOCS["ci.yml"]), ("job", job), ("container", container)):
+        for key in obj.get("env") or {}:
+            if SHELL_ENV.match(str(key)):
+                V("selftest-shards", f"ci.yml:{jid}: {scope} env sets {key}, which could redirect the self-tests")
+    # Docker also takes --env=..., --env-file=... and short -eNAME=value,
+    # including -e after a group of boolean flags such as -it.
+    options = str(container.get("options", "")).replace('"', '').replace("'", "")
+    flag = re.search(r"(?<!\S)(--env(?:-file)?(?=[=\s]|$)|-[itP]*e)", options)
+    if flag:
+        V("selftest-shards", f"ci.yml:{jid}: container options include {flag.group()}, which can set the worker environment")
+    elif "${{" in options:
+        V("selftest-shards", f"ci.yml:{jid}: container options must be literal so environment flags can be checked")
+    for st in job.get("steps") or []:
+        if not isinstance(st, dict): continue
+        for line in str(st.get("run", "")).split("\n"):
+            target = re.search(r"GITHUB_ENV|GITHUB_PATH", line)
+            if target and line.strip() not in GUARD_LINES:
+                V("selftest-shards", f"ci.yml:{jid}: unreviewed {target.group()} line in step {st.get('name', '?')!r}: {line.strip()}")
 workers, gate, tested = {}, ci.get("gate-selftests") or {}, set()
 for shard in shard_names(os.environ["CT_SELFTESTS"]):
     want = dict(SHARD_RUN, run=SHARD_RUN["run"] % shard)
@@ -574,6 +625,7 @@ for shard in shard_names(os.environ["CT_SELFTESTS"]):
     if len(found) != 1:
         V("selftest-shards", f"ci.yml: shard {shard} is run by {len(found)} jobs {found}, not 1, from a step that is exactly {want}"); continue
     workers[shard] = w = found[0]
+    check_worker_env(w, ci[w])
     steps = ci[w].get("steps") or []
     run_count = steps.count(want)
     if run_count != 1:
@@ -595,10 +647,6 @@ for jid, j in ci.items():
                                       f"step's pin is {step_pin(st)}): it could run rows outside their one shard; review it, then re-pin")
 if DOCS["ci.yml"].get("defaults") or any(ci.get(w, {}).get("defaults") for w in [*workers.values(), "gate-selftests"]):
     V("selftest-shards", "ci.yml: a defaults: block could change the shell a self-test worker or gate-selftests runs in")
-if gate.get("if") != AGGREGATOR_IF:
-    V("selftest-shards", f"ci.yml:gate-selftests: its job-level if: is not exactly the reviewed condition {AGGREGATOR_IF!r}: "
-                         "it could skip the required check for some worker result, and a skipped required check is a success; "
-                         "review it, then re-pin AGGREGATOR_IF")
 for st in gate.get("steps") or []:
     if not isinstance(st, dict) or not any(re.search(r"needs\s*(?:\.\s*|\[\s*['\"])" + re.escape(w) + r"\b", yaml.safe_dump(st)) for w in workers.values()): continue
     env = st.get("env") or {}
@@ -824,8 +872,6 @@ def block_at(pos):
     nxt = KEY.search(s, keys[-1].end())
     return s[keys[-1].start():nxt.start() if nxt else len(s)]
 gate = block_at(s.find("\n  gate-selftests:\n") + 1 if "\n  gate-selftests:\n" in s else -1)
-gate_if = (re.search(r"^    if: .*\n", gate, re.M) or [""])[0]   # the aggregator's job-level if:
-def gate_if_plant(new_if): return gate, (gate.replace(gate_if, new_if, 1) if gate_if else gate)
 def worker(shard):
     """The key of the job that runs SHARD, and the aggregator's line that tests its result."""
     key = block_at(s.find(step % shard)).split(":", 1)[0].strip()
@@ -838,6 +884,12 @@ def run_above_select(shard):
     if old.count(step % shard) != 1 or old.count(select) != 1: return old, old
     new = old.replace(step % shard, "")
     return old, new.replace(select, step % shard + select)
+def worker_insert(shard, after, extra):
+    old = block_at(s.find(step % shard))
+    if old.count(after) != 1: return old, old
+    return old, old.replace(after, after + extra + "\n")
+job_env, container = "\n    env:\n", "\n    container:\n"
+guard = '          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"\n'
 PLANTS = [  # name, old, new, the FAIL text it must produce
     ("unrun", run % "plants", run % "rows", "shard plants is run by 0 jobs"),
     ("budget-off", run % "rows", run.replace("\n", " || true\n") % "rows", "shard rows is run by 0 jobs"),
@@ -845,10 +897,6 @@ PLANTS = [  # name, old, new, the FAIL text it must produce
     ("skipped-passes", plants_test, plants_test.replace(" || {", f' || test "${plants_var}" = skipped || {{', 1),
      "step 'Require self-test worker success' reads a self-test worker's result but is not only"),
     ("failed-passes", rows_test, "", f"has no step that tests shard rows's worker '{rows_key}' succeeded"),
-    ("gate-if-needs", *gate_if_plant(gate_if.replace("(!cancelled())", f"(!cancelled()) && needs.{plants_key}.result != 'failure'", 1)),
-     "gate-selftests: its job-level if: is not exactly the reviewed condition"),
-    ("gate-if-not-not", *gate_if_plant(gate_if.replace("(!cancelled())", "(!(!cancelled()))", 1)),
-     "gate-selftests: its job-level if: is not exactly the reviewed condition"),   # the same as cancelled()
     # A step that names the driver or precheck and is not a reviewed one; the FAIL quotes the line that names it.
     ("driver-compound", section, "        run: bash tools/selftests.sh --all; bash tools/selftests.sh --changed origin/main --list --shard rows\n",
      "(`bash tools/selftests.sh --all; bash tools/selftests.sh --changed origin/main --list --shard rows`)"),
@@ -872,6 +920,28 @@ PLANTS = [  # name, old, new, the FAIL text it must produce
      "(`PRECHECK_SELFTESTS=0 echo precheck next # then precheck PRECHECK_BASE=$base bash tools/precheck.sh`)"),
     ("plants-run-above-select", *run_above_select("plants"), "shard plants's run step does not follow one `select` step"),
     ("rows-run-above-select", *run_above_select("rows"), "shard rows's run step does not follow one `select` step"),
+    # #2770: a workflow override also violates [image-lock]. Require the worker's own diagnostic.
+    ("workflow-env", "\nenv:\n", "\nenv:\n  BASH_ENV: tools/ci_bash_env.sh\n", f"{plants_key}: workflow env sets BASH_ENV"),
+    ("job-env-file", *worker_insert("plants", job_env, "      BASH_ENV: tools/ci_bash_env.sh"),
+     f"{plants_key}: job env sets BASH_ENV"),
+    ("job-env-substitution", *worker_insert("rows", job_env, "      BASH_ENV: '$(echo tools/ci_bash_env.sh)'"),
+     f"{rows_key}: job env sets BASH_ENV"),
+    ("job-env-prefix", *worker_insert("rows", job_env, "      PythonPath: tools"),
+     f"{rows_key}: job env sets PythonPath"),
+    ("container-env", *worker_insert("plants", container, "      env:\n        BASH_ENV: tools/ci_bash_env.sh"),
+     f"{plants_key}: container env sets BASH_ENV"),
+    ("container-option", *worker_insert("plants", container, "      options: --env BASH_ENV=tools/ci_bash_env.sh"),
+     f"{plants_key}: container options include --env"),
+    ("container-short", *worker_insert("rows", container, "      options: --init -eBASH_ENV=tools/ci_bash_env.sh"),
+     f"{rows_key}: container options include -e"),
+    ("container-file", *worker_insert("rows", container, "      options: --env-file=settings"),
+     f"{rows_key}: container options include --env-file"),
+    ("container-expression", *worker_insert("rows", container, "      options: ${{ vars.EXTRA_OPTIONS }}"),
+     f"{rows_key}: container options must be literal"),
+    ("write-env", *worker_insert("rows", guard, '          echo "BASH_ENV=tools/ci_bash_env.sh" >> "$GITHUB_ENV"'),
+     f"{rows_key}: unreviewed GITHUB_ENV"),
+    ("write-path", *worker_insert("plants", guard, '          echo "$RUNNER_TEMP/b" >> "$GITHUB_PATH"'),
+     f"{plants_key}: unreviewed GITHUB_PATH"),
 ]
 for name, old, new, want in PLANTS:
     if not old or old == new or s.count(old) != 1:
@@ -902,6 +972,55 @@ PY
     done
     echo "ci-tier: SELFTEST OK — planted self-test wiring faults are rejected: $(ls "$tmp"/*.want | wc -l | tr -d ' ') plants"
 }
+plant_required_runs() (
+    # #2766. Change one job at a time. No other rule, including [always],
+    # can substitute for evidence that the required job would actually run.
+    python3 - "$WF_DIR" "$0" <<'PY'
+from pathlib import Path
+import os, re, shutil, subprocess, sys, tempfile
+src, checker = sys.argv[1:]
+cancel = "(!cancelled())"
+selector = "(github.event_name != 'workflow_dispatch'"
+cases = [
+    ("ci.yml", "sanitizers", cancel, "(!cancelled() && needs.sanitizers-core.result != 'failure')"),
+    ("ci.yml", "database", cancel, "(!cancelled() && success())"),
+    ("pages.yml", "playground", cancel, "(!cancelled() && needs.build.result == 'success')"),
+    ("ci.yml", "build-and-test-linux", selector, "(failure()) && " + selector),
+    ("ci.yml", "tsan", cancel, "(!cancelled() && false)"),
+    ("ci.yml", "gate-selftests", cancel, "(!cancelled() && needs.gate-selftests-plants.result != 'failure')"),
+    ("ci.yml", "gate-selftests", cancel, "(!(!cancelled()))"),
+    ("pages.yml", "playground", cancel, "true"),  # implicit success()
+    ("ci.yml", "tsan", cancel, "(success() && always())"),
+    ("ci.yml", "valgrind", selector, "(inputs.lanes == 'asan') && " + selector),
+    ("ci.yml", "jit-differential", "needs.scope.outputs.code == 'true'", "needs.scope.outputs.code == 'false'"),
+    ("codeql.yml", "analyze", None, "failure()"),
+]
+with tempfile.TemporaryDirectory() as tmp:
+    workflows = Path(tmp) / "workflows"
+    shutil.copytree(src, workflows)
+    for wf, job, old, new in cases:
+        file = workflows / wf
+        original = file.read_text()
+        start = original.index(f"\n  {job}:\n") + 1
+        end = re.compile(r"^  [\w-]+:", re.M).search(original, start + 1)
+        block = original[start:end.start() if end else None]
+        lines = re.findall(r"^    if: (.*)$", block, re.M)
+        if old is None and not lines:
+            edited = block.replace(f"  {job}:\n", f"  {job}:\n    if: {new}\n", 1)
+        elif old and len(lines) == 1 and lines[0].count(old) == 1:
+            edited = block.replace("    if: " + lines[0], "    if: " + lines[0].replace(old, new), 1)
+        else:
+            sys.exit(f"ci-tier: SELFTEST FAIL — {wf}:{job} condition moved: {lines}")
+        file.write_text(original[:start] + edited + original[start + len(block):])
+        run = subprocess.run(["bash", checker], env=dict(os.environ, CI_TIER_WF_DIR=str(workflows)),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        errors = [line for line in run.stdout.splitlines() if line.startswith("FAIL ")]
+        if run.returncode != 1 or len(errors) != 1 or not errors[0].startswith(f"FAIL [required-run] {wf}:{job} job:"):
+            sys.exit(f"ci-tier: SELFTEST FAIL — expected only [required-run] at {wf}:{job} for {new}:\n{run.stdout}")
+        file.write_text(original)
+print(f"ci-tier: SELFTEST OK — {len(cases)} required job conditions each failed only as required-run at the expected job")
+PY
+)
 plant_always_selftests() {
     local tmp out rc
     tmp=$(mktemp -d); out="$tmp/out"
@@ -909,10 +1028,8 @@ plant_always_selftests() {
     cp -R "$WF_DIR" "$tmp/workflows"
     # #2713 calibration of [always]: one plant for each way to pass or fail the
     # witness rule. At job level: #2713's incumbent, the self-test job's
-    # always(), must fail: it is planted on the plant row's worker, since
-    # [selftest-shards] pins the aggregator's if: and a plant there would fail
-    # twice. And the tsan aggregator's !cancelled() spelled
-    # !CANCELLED() must fail nothing (it must still cover tsan-core). The other
+    # always(), must fail on the plant row's worker. The tsan aggregator's
+    # !cancelled() spelled !CANCELLED() must still cover tsan-core. The other
     # plants are steps appended to werror-audit, each with its own `if:`; some
     # are unnamed and every third uses an action instead of a script. Each
     # plant that must fail has to produce exactly its own [always] line, of its
@@ -1128,6 +1245,7 @@ case "${1:-}" in
             plant_push_comparison &&
             plant_mutable_ci_main &&
             plant_pull_proof &&
+            plant_required_runs &&
             plant_always_selftests &&
             plant_always_scope &&
             plant_selftest_shards ;;

@@ -3145,6 +3145,8 @@ Request-local request and response state is not inherited; outbound HTTP remains
 is not answering a request, including the main program outside a route and
 threads spawned by a route. Called functions, cooperative tasks and route
 auth source on the answering thread see the same request.
+`http_request_body` raises a catchable `value` error if the request body
+contains a NUL byte.
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
@@ -3288,8 +3290,16 @@ fractional after clamping to [0,4].
 
 Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`
 for additive drawing, `"none"` to overwrite pixels, or `"alpha"` to restore
-alpha blending. The mode applies to primitives and textures. Lines and points
-accept an optional trailing alpha, which defaults to 255.
+alpha blending. The mode applies to primitives and textures. Lines, points
+and polygons accept an optional trailing alpha, which defaults to 255.
+`gfx_polygon of [vertices, r, g, b, a]` fills a closed path of `[x, y]` pairs
+by the even–odd rule. It needs SDL 2.0.18 or later.
+
+Use `font is gfx_font_open of [path, pixels]` to select a TrueType face
+and size. Pass `font` in the scale slot of `gfx_text`, `gfx_text_width`,
+`gfx_text_height` or `gfx_text_ink`. A trace records the font bytes for
+replay. Release the handle with `gfx_font_close of font` or close the window
+with `gfx_close of null`.
 
 Q7 magnitude validation also applies before SDL is loaded:
 

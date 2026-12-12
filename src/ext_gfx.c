@@ -3,7 +3,8 @@
  * Dynamically loads libSDL2 at runtime (no dev headers needed).
  *
  * Builtins: gfx_open, gfx_close, gfx_clear, gfx_blend_mode, gfx_rect, gfx_line,
- *           gfx_point, gfx_circle, gfx_present, gfx_poll, gfx_ticks, gfx_delay,
+ *           gfx_point, gfx_circle, gfx_polygon, gfx_present, gfx_poll, gfx_ticks, gfx_delay,
+ *           gfx_font_open, gfx_font_close,
  *           gfx_text, gfx_text_ink, gfx_text_width, gfx_text_height (proportional
  *           antialiased text via SDL2_ttf when available, #593)
  */
@@ -25,6 +26,9 @@ typedef uint32_t Uint32;
 typedef int32_t  Sint32;
 
 typedef struct { int x, y, w, h; } SDL_Rect;
+typedef struct { Uint8 r, g, b, a; } SDL_Color;
+typedef struct { float x, y; } SDL_FPoint;
+typedef struct { SDL_FPoint position; SDL_Color color; SDL_FPoint tex_coord; } SDL_Vertex;
 typedef struct { Sint32 scancode; Sint32 sym; uint16_t mod; Uint32 unused; } SDL_Keysym;
 typedef struct { Uint32 type; Uint32 ts; Uint32 wid; Uint8 state; Uint8 rep; Uint8 p2; Uint8 p3; SDL_Keysym keysym; } SDL_KeyboardEvent;
 typedef struct { Uint32 type; Uint32 ts; Uint32 wid; Uint32 which; Uint32 state; Sint32 x; Sint32 y; Sint32 xrel; Sint32 yrel; } SDL_MouseMotionEvent;  /* state (button mask) was missing: x/y decoded misaligned, breaking every real-mouse drag/hover (#599) */
@@ -144,6 +148,8 @@ static int (*p_SDL_RenderReadPixels)(SDL_Renderer*, const SDL_Rect*, Uint32, voi
 
 /* Texture function pointers (for framebuffer blit) */
 typedef void SDL_Texture;
+static int (*p_SDL_RenderGeometry)(SDL_Renderer*, SDL_Texture*, const SDL_Vertex*, int,
+                                   const int*, int);
 #define MY_SDL_PIXELFORMAT_ARGB8888 0x16362004u
 #define MY_SDL_TEXTUREACCESS_STREAMING 1
 static SDL_Texture* (*p_SDL_CreateTexture)(SDL_Renderer*, Uint32, int, int, int);
@@ -153,6 +159,7 @@ static int (*p_SDL_UpdateTexture)(SDL_Texture*, const SDL_Rect*, const void*, in
 static int (*p_SDL_RenderCopy)(SDL_Renderer*, SDL_Texture*, const SDL_Rect*, const SDL_Rect*);
 static SDL_Texture* (*p_SDL_CreateTextureFromSurface)(SDL_Renderer*, void*);
 static void (*p_SDL_FreeSurface)(void*);
+static void *(*p_SDL_RWFromConstMem)(const void*, int);
 static int (*p_SDL_QueryTexture)(SDL_Texture*, Uint32*, int*, int*, int*);
 
 /* Framebuffer texture cache */
@@ -209,12 +216,14 @@ static int load_sdl2(void) {
     p_SDL_GetMouseState = dlsym(g_sdl_lib, "SDL_GetMouseState");
     p_SDL_RenderSetClipRect = dlsym(g_sdl_lib, "SDL_RenderSetClipRect");
     p_SDL_RenderReadPixels = dlsym(g_sdl_lib, "SDL_RenderReadPixels");
+    p_SDL_RenderGeometry = dlsym(g_sdl_lib, "SDL_RenderGeometry");
     p_SDL_CreateTexture = dlsym(g_sdl_lib, "SDL_CreateTexture");
     p_SDL_DestroyTexture = dlsym(g_sdl_lib, "SDL_DestroyTexture");
     p_SDL_UpdateTexture = dlsym(g_sdl_lib, "SDL_UpdateTexture");
     p_SDL_RenderCopy = dlsym(g_sdl_lib, "SDL_RenderCopy");
     p_SDL_CreateTextureFromSurface = dlsym(g_sdl_lib, "SDL_CreateTextureFromSurface");
     p_SDL_FreeSurface = dlsym(g_sdl_lib, "SDL_FreeSurface");
+    p_SDL_RWFromConstMem = dlsym(g_sdl_lib, "SDL_RWFromConstMem");
     p_SDL_QueryTexture = dlsym(g_sdl_lib, "SDL_QueryTexture");
     p_SDL_OpenAudioDevice = dlsym(g_sdl_lib, "SDL_OpenAudioDevice");
     p_SDL_CloseAudioDevice = dlsym(g_sdl_lib, "SDL_CloseAudioDevice");
@@ -353,10 +362,8 @@ static int load_sdl_mixer(void) {
  * Otherwise a short list of common system fonts is probed. No
  * fontconfig dependency.
  *
- * Text rendering is output-only — no trace-tape records (same class as
- * gfx_rect); the metrics builtins are environment-dependent (which font
- * is installed) but untraced, same class as gfx_ticks. */
-typedef struct { Uint8 r, g, b, a; } SDL_Color;
+ * Explicit fonts bypass discovery. Their bytes come from read_bytes_buf,
+ * including on replay, and stay alive while SDL_ttf reads the stream. */
 
 static void *g_ttf_lib = NULL;
 static int g_ttf_state = 0;            /* 0 unprobed, 1 active, -1 unavailable */
@@ -365,6 +372,7 @@ static char g_ttf_font_path[512];
 static int  (*p_TTF_Init)(void);
 static void (*p_TTF_Quit)(void);
 static void *(*p_TTF_OpenFont)(const char*, int);
+static void *(*p_TTF_OpenFontRW)(void*, int, int);
 static void (*p_TTF_CloseFont)(void*);
 static int  (*p_TTF_SizeUTF8)(void*, const char*, int*, int*);
 static int  (*p_TTF_FontHeight)(void*);
@@ -384,6 +392,8 @@ static int ttf_scale_to_px(int scale) {
     if (scale > (INT_MAX - 2) / 6) return 0;
     return 6 * scale + 2;
 }
+
+static int load_ttf(void);
 
 static int ttf_available(void) {
     if (g_ttf_state) return g_ttf_state > 0;
@@ -412,6 +422,12 @@ static int ttf_available(void) {
         snprintf(g_ttf_font_path, sizeof g_ttf_font_path, "%s", found);
     }
 
+    g_ttf_state = load_ttf() ? 1 : -1;
+    return g_ttf_state > 0;
+}
+
+static int load_ttf(void) {
+    if (g_ttf_lib) return 1;
     g_ttf_lib = dlopen("libSDL2_ttf-2.0.so.0", RTLD_LAZY);
     if (!g_ttf_lib) g_ttf_lib = dlopen("libSDL2_ttf.so", RTLD_LAZY);
     if (!g_ttf_lib) return 0;   /* silent: bitmap is the normal fallback */
@@ -429,7 +445,7 @@ static int ttf_available(void) {
         g_ttf_lib = NULL;
         return 0;
     }
-    g_ttf_state = 1;
+    p_TTF_OpenFontRW = dlsym(g_ttf_lib, "TTF_OpenFontRW");
     return 1;
 }
 
@@ -449,7 +465,56 @@ static void* ttf_font_for_scale(int scale) {
     return font;
 }
 
+/* A draw or measurement borrows its font through the last SDL call.
+ * Keep lookup, use and close mutually exclusive, including gfx_close. */
+static pthread_mutex_t font_mutex = PTHREAD_MUTEX_INITIALIZER;
+static inline void font_unlock(pthread_mutex_t **lock) { pthread_mutex_unlock(*lock); }
+#define FONT_LOCK() \
+    pthread_mutex_t *font_lock __attribute__((cleanup(font_unlock))) = &font_mutex; \
+    pthread_mutex_lock(font_lock)
+
+#define FONT_NAME_SIZE 40
+typedef struct GfxFont {
+    struct GfxFont *next;
+    void *font;
+    unsigned char *bytes;
+    char handle[FONT_NAME_SIZE];
+} GfxFont;
+
+#define FONT_PREFIX "@gfx-font:"
+static GfxFont *open_fonts;
+static int is_font_handle(const Value *v) {
+    return v && v->type == VAL_STR &&
+           strncmp(v->data.str, FONT_PREFIX, sizeof(FONT_PREFIX) - 1) == 0;
+}
+
+static GfxFont **font_link(const Value *handle) {
+    GfxFont **link = &open_fonts;
+    while (*link && strcmp((*link)->handle, handle->data.str) != 0)
+        link = &(*link)->next;
+    return link;
+}
+
+/* The host may start replay after earlier opens in this process. Preserve
+ * the script-visible name even when the local counter has moved on. */
+static Value *font_name(void) {
+    TRACE_NONDET_TAKE("gfx_font_open");
+    static uint64_t next_id;
+    char name[FONT_NAME_SIZE];
+    snprintf(name, sizeof name, FONT_PREFIX "%llu", (unsigned long long)++next_id);
+    TRACE_NONDET_RECORD("gfx_font_open", make_str(name));
+}
+
+static void release_font(GfxFont **link) {
+    GfxFont *entry = *link;
+    *link = entry->next;
+    p_TTF_CloseFont(entry->font);
+    free(entry->bytes);
+    free(entry);
+}
+
 static void ttf_teardown(void) {
+    while (open_fonts) release_font(&open_fonts);
     if (!g_ttf_lib) { g_ttf_state = 0; g_ttf_font_count = 0; return; }
     for (int i = 0; i < g_ttf_font_count; i++)
         if (g_ttf_fonts[i].font) p_TTF_CloseFont(g_ttf_fonts[i].font);
@@ -548,6 +613,84 @@ static int gfx_bad_samples(Value *v) {
              && v->type != VAL_LIST && v->type != VAL_BUFFER;
 }
 
+static int ttf_render_supported(void) {
+    return load_sdl2() && p_SDL_CreateTextureFromSurface && p_SDL_FreeSurface &&
+           p_SDL_QueryTexture && p_SDL_DestroyTexture && p_SDL_RenderCopy;
+}
+
+extern Value *builtin_read_bytes_buf(Value *arg);
+
+/* gfx_font_open of [path, pixels] — open a TrueType font from traced bytes. */
+Value* builtin_gfx_font_open(Value *arg) {
+    STRICT_LIST_MAX(arg, 2, "gfx_font_open");
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count != 2 ||
+              list_elem_type(arg, 0) != VAL_STR || !gfx_nums(arg, 1, 2),
+              "gfx_font_open", "[string path, number pixels]", make_null());
+    int64_t px;
+    /* FreeType stores pixels per em in an unsigned short. */
+    if (!eigs_list_int_range(arg, 1, 1, 65535, &px, "gfx_font_open"))
+        return make_null();
+
+    Value *buffer = builtin_read_bytes_buf(list_get_ref(arg, 0));
+    if (!buffer || buffer->type != VAL_BUFFER) {
+        if (buffer) val_decref(buffer);
+        if (!g_has_error) rt_error(EK_IO, 0, "gfx_font_open: cannot read font bytes");
+        return make_null();
+    }
+    FONT_LOCK();
+    if (!ttf_render_supported() || !p_SDL_RWFromConstMem || !load_ttf() || !p_TTF_OpenFontRW) {
+        val_decref(buffer);
+        rt_error(EK_IO, 0, "gfx_font_open: SDL2_ttf with memory font support is unavailable");
+        return make_null();
+    }
+
+    int count = buffer->data.buffer.count;
+    unsigned char *bytes = xmalloc(count ? (size_t)count : 1);
+    for (int i = 0; i < count; ++i) {
+        if (!buffer_byte_at(buffer, i, &bytes[i], "gfx_font_open")) {
+            val_decref(buffer);
+            free(bytes);
+            return make_null();
+        }
+    }
+    val_decref(buffer);
+    /* freesrc=1 transfers the stream to SDL_ttf even on failure. The
+     * underlying memory is ours until TTF_CloseFont closes that stream. */
+    void *stream = p_SDL_RWFromConstMem(bytes, count);
+    void *font = stream ? p_TTF_OpenFontRW(stream, 1, (int)px) : NULL;
+    if (!font) {
+        free(bytes);
+        rt_error(EK_VALUE, 0, "gfx_font_open: cannot open font: %s", p_SDL_GetError());
+        return make_null();
+    }
+    Value *name = font_name();
+    if (!is_font_handle(name) || strlen(name->data.str) >= FONT_NAME_SIZE
+        || *font_link(name)) {
+        p_TTF_CloseFont(font);
+        free(bytes);
+        val_decref(name);
+        if (!g_has_error) rt_error(EK_IO, 0, "gfx_font_open: invalid replay handle");
+        return make_null();
+    }
+    GfxFont *entry = xmalloc(sizeof *entry);
+    entry->font = font;
+    entry->bytes = bytes;
+    memcpy(entry->handle, name->data.str, strlen(name->data.str) + 1);
+    entry->next = open_fonts;
+    open_fonts = entry;
+    return name;
+}
+
+/* gfx_font_close of font — release the font and its backing bytes. */
+Value* builtin_gfx_font_close(Value *arg) {
+    ARG_GUARD(!is_font_handle(arg), "gfx_font_close", "a font handle", make_null());
+    FONT_LOCK();
+    GfxFont **link = font_link(arg);
+    if (*link) release_font(link);
+    else rt_error(EK_VALUE, 0, "gfx_font_close: closed or unknown font handle");
+    return make_null(); /* fs:VOID font close releases the resource. */
+}
+
 /* gfx_open of [width, height, title] */
 Value* builtin_gfx_open(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "gfx_open");
@@ -612,6 +755,7 @@ Value* builtin_gfx_open(Value *arg) {
 /* gfx_close of null */
 Value* builtin_gfx_close(Value *arg) {
     (void)arg;
+    FONT_LOCK();
     ttf_teardown();
     if (g_music && p_Mix_FreeMusic) { p_Mix_HaltMusic(); p_Mix_FreeMusic(g_music); g_music = NULL; }
     if (g_mixer_open && p_Mix_CloseAudio) { p_Mix_CloseAudio(); g_mixer_open = 0; }
@@ -769,6 +913,123 @@ Value* builtin_gfx_rect(Value *arg) {
     if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY empty visible intersection draws nothing. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     gfx_fill_shape(&shape);
+    return make_null(); /* fs:VOID graphics commands return null. */
+}
+
+typedef struct { double x, y; } PolygonPoint;
+
+static int polygon_compare_x(const void *a, const void *b) {
+    double left = *(const double *)a, right = *(const double *)b;
+    return (left > right) - (left < right);
+}
+
+/* Clip each horizontal span before passing it to SDL. A fixed batch bounds
+ * scratch space independently of polygon area. Give each triangle its own
+ * indices: SDL2's software renderer merges shared-index quads into rectangle
+ * fills that force alpha blending, even in add and none modes. */
+#define POLYGON_BATCH_VERTICES (6 * 64)
+static int polygon_submit(SDL_Vertex *vertices, const int *indices, int count) {
+    if (p_SDL_RenderGeometry(g_renderer, NULL, vertices, count, indices, count) < 0) {
+        rt_error(EK_IO, 0, "gfx_polygon: SDL_RenderGeometry: %s", p_SDL_GetError());
+        return 0;
+    }
+    return 1;
+}
+
+static void polygon_fill(const PolygonPoint *points, int count, SDL_Color colour,
+                         EigsRect area, int top, int bottom) {
+    double *crossings = xmalloc_array(count, sizeof *crossings);
+    SDL_Vertex *vertices = xmalloc_array(POLYGON_BATCH_VERTICES, sizeof *vertices);
+    int indices[POLYGON_BATCH_VERTICES];
+    for (int i = 0; i < POLYGON_BATCH_VERTICES; ++i) indices[i] = i;
+    int used = 0;
+    for (int row = top; row < bottom; ++row) {
+        /* A half-open y interval counts each shared endpoint once. Sample
+         * pixel centres, including a bottom tie, for Q7 half-up edges. */
+        double y = row + 0.5;
+        int n = 0;
+        PolygonPoint a = points[count - 1];
+        for (int i = 0; i < count; ++i) {
+            PolygonPoint b = points[i];
+            if ((a.y < y) != (b.y < y)) {
+                double edge[] = {a.x, a.y, b.x, b.y};
+                double x = a.x == b.x ? round(a.x) : eigs_geom_intersection(edge, 1, y, 1);
+                crossings[n++] = fmax(0, fmin(area.w, x));
+            }
+            a = b;
+        }
+        /* Pair crossings by parity, even when edges cross each other.
+         * Clipping and rounding are monotone and preserve that order. */
+        if (n > 2) qsort(crossings, n, sizeof *crossings, polygon_compare_x);
+        for (int i = 0; i + 1 < n; i += 2) {
+            float left = (float)crossings[i], right = (float)crossings[i+1];
+            if (n == 2 && left > right) {
+                float tmp = left;
+                left = right;
+                right = tmp;
+            }
+            if (left >= right) continue;
+            float y0 = (float)row, y1 = (float)(row + 1);
+            vertices[used++] = (SDL_Vertex){{left, y0}, colour, {0, 0}};
+            vertices[used++] = (SDL_Vertex){{right, y0}, colour, {0, 0}};
+            vertices[used++] = (SDL_Vertex){{right, y1}, colour, {0, 0}};
+            vertices[used++] = (SDL_Vertex){{left, y0}, colour, {0, 0}};
+            vertices[used++] = (SDL_Vertex){{right, y1}, colour, {0, 0}};
+            vertices[used++] = (SDL_Vertex){{left, y1}, colour, {0, 0}};
+            if (used == POLYGON_BATCH_VERTICES) {
+                if (!polygon_submit(vertices, indices, used)) goto done;
+                used = 0;
+            }
+        }
+    }
+    if (used) polygon_submit(vertices, indices, used);
+done:
+    free(vertices);
+    free(crossings);
+}
+
+/* gfx_polygon of [vertices, r, g, b] or [vertices, r, g, b, a] */
+Value* builtin_gfx_polygon(Value *arg) {
+    STRICT_LIST_MAX(arg, 5, "gfx_polygon");
+    Value *vertices = arg && arg->type == VAL_LIST && arg->data.list.count >= 4
+                    ? list_get_ref(arg, 0) : NULL;
+    ARG_GUARD(!vertices || vertices->type != VAL_LIST || !gfx_nums(arg, 1, 5),
+              "gfx_polygon", "[vertices, r, g, b] and an optional alpha", make_null());
+    int colour[4];
+    if (!gfx_colour(arg, 1, 1, colour, __func__)) return make_null();
+    int count = vertices->data.list.count;
+    for (int i = 0; i < count; ++i) {
+        Value *pair = list_get_ref(vertices, i);
+        ARG_GUARD(!pair || pair->type != VAL_LIST || pair->data.list.count != 2
+                  || !gfx_nums(pair, 0, 2), "gfx_polygon",
+                  "each vertex to be [number x, number y]", make_null());
+    }
+    if (!count) return make_null(); /* fs:EMPTY no vertices. */
+    PolygonPoint *points = xmalloc_array(count, sizeof *points);
+    double top = INFINITY, bottom = -INFINITY;
+    for (int i = 0; i < count; ++i) {
+        Value *pair = list_get_ref(vertices, i);
+        points[i].x = eigs_list_float(pair, 0, __func__);
+        if (g_has_error) goto done;
+        points[i].y = eigs_list_float(pair, 1, __func__);
+        if (g_has_error) goto done;
+        top = fmin(top, points[i].y);
+        bottom = fmax(bottom, points[i].y);
+    }
+    if (count < 3 || !g_renderer) goto done;
+    if (!p_SDL_RenderGeometry) {
+        rt_error(EK_IO, 0, "gfx_polygon: SDL_RenderGeometry unavailable (requires SDL 2.0.18 or newer)");
+        goto done;
+    }
+    EigsRect area = gfx_drawable();
+    if (area.w <= 0 || area.h <= 0) goto done;
+    int first, end;
+    if (!FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(top, int, 0, area.h, &first)
+        || !FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(bottom, int, 0, area.h, &end)) goto done;
+    SDL_Color rgba = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], (Uint8)colour[3]};
+    if (first < end) polygon_fill(points, count, rgba, area, first, end);
+done:
+    free(points);
     return make_null(); /* fs:VOID graphics commands return null. */
 }
 
@@ -1176,9 +1437,7 @@ static const unsigned char font5x7[95][7] = {
 static void *gfx_text_font(double scale) {
     int size;
     if (!FLOAT_TO_INT_EXACT_RANGE(scale, int, 1, (INT_MAX - 2) / 6, &size) ||
-        !ttf_available() || !load_sdl2() || !p_SDL_CreateTextureFromSurface ||
-        !p_SDL_FreeSurface || !p_SDL_QueryTexture || !p_SDL_DestroyTexture ||
-        !p_SDL_RenderCopy)
+        !ttf_available() || !ttf_render_supported())
         return NULL;
     return ttf_font_for_scale(size);
 }
@@ -1196,36 +1455,28 @@ static long double bitmap_next_pen(long double pen, double scale) {
     return bitmap_cell_start(pen, 6, scale);
 }
 
-/* gfx_text of [x, y, text, r, g, b] or [x, y, text, r, g, b, scale]
- * Proportional antialiased TTF text when SDL2_ttf + a font are available
- * (#593); the 5x7 bitmap path below is the exact pre-#593 behavior and
- * runs whenever any part of the TTF path is missing or fails. */
+/* The scale slot also accepts a handle. Only the default font requires
+ * live filesystem discovery, so only that path refuses replay. */
+static Value *text_handle(Value *arg, int slot) {
+    if (!arg || arg->type != VAL_LIST || arg->data.list.count <= slot) return NULL;
+    Value *v = list_get_ref(arg, slot);
+    return is_font_handle(v) ? v : NULL;
+}
+
+static void *explicit_font(Value *handle, const char *who) {
+    GfxFont *entry = *font_link(handle);
+    if (!entry) rt_error(EK_VALUE, 0, "%s: closed or unknown font handle", who);
+    return entry ? entry->font : NULL;
+}
+
+/* gfx_text of [x, y, text, r, g, b] or [x, y, text, r, g, b, scale_or_font] */
 Value* builtin_gfx_text(Value *arg) {
     STRICT_LIST_MAX(arg, 7, "gfx_text");
-    /* The text element was ALREADY type-checked here — and coerced to ""
-     * when it failed, so a number label drew nothing and said nothing —
-     * while the five numbers beside it were read unchecked. Same next-line
-     * asymmetry as gfx_open's.
-     *
-     * THE OPTIONAL SCALE (slot 6) IS IN THIS GUARD ON PURPOSE, and that is
-     * why gfx_text and gfx_text_width answer a wrong-typed scale
-     * DIFFERENTLY. gfx_text_width's slot carried `val_is_number(items[1])`
-     * before #1007, so its wrong-typed scale is a COERCION and keeps
-     * measuring at scale 1 (STRICT_REQUIRE there, byte-identical off the
-     * flag). This one did not:
-     *     int scale = (count >= 7) ? (int)eigs_float_arg(items[6], __func__) : 1;
-     * reads the union unchecked, so a string scale drew the glyph from a
-     * reinterpreted `char *` — a subnormal that truncates to 0 and is then
-     * clamped to 1, which is why it LOOKED like scale 1 while being a pun.
-     * Unchecked reads are refused; checked coercions are preserved. A blind
-     * review read gfx_text_width's checked line as this one's and called the
-     * refusal a regression: tests/test_gfx_argtypes.eigs pins both shapes in
-     * pixels. tools/strict_differential.sh's pixel half compares the canvas
-     * to a parent build. */
+    Value *handle = text_handle(arg, 6);
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 6
               || !gfx_nums(arg, 0, 2)
               || list_elem_type(arg, 2) != VAL_STR
-              || !gfx_nums(arg, 3, 7),
+              || !gfx_nums(arg, 3, handle ? 6 : 7),
               "gfx_text",
               "[number x, number y, string text, number r, number g, number b] and an optional number scale",
               make_null());
@@ -1233,21 +1484,22 @@ Value* builtin_gfx_text(Value *arg) {
     if (g_has_error) return make_null();
     double y = eigs_list_float(arg, 1, __func__);
     if (g_has_error) return make_null();
-    double scale = arg->data.list.count >= 7 ? eigs_list_float(arg, 6, __func__) : 1;
+    double scale = !handle && arg->data.list.count >= 7 ? eigs_list_float(arg, 6, __func__) : 1;
     if (g_has_error) return make_null();
     if (scale < 1) scale = 1;
     int colour[4];
     if (!gfx_colour(arg, 3, 0, colour, __func__)) return make_null();
     const char *text = list_get_ref(arg, 2)->data.str;
-    if (__builtin_expect(g_replay_enabled, 0)) {
+    if (__builtin_expect(g_replay_enabled && !handle, 0)) {
         rt_error(EK_IO, 0, "gfx_text: not replayable under EIGS_REPLAY (file-read boundary; see docs/TRACE.md)");
         return make_null();
     }
-    if (!g_renderer) return make_null(); /* fs:VOID no renderer. */
+    FONT_LOCK();
+    void *font = handle ? explicit_font(handle, "gfx_text") : NULL;
+    if (g_has_error) return make_null();
+    if (!g_renderer || !*text) return make_null(); /* fs:VOID nothing to draw. */
     EigsRect area = gfx_drawable();
-    /* The integer TTF size API cannot express a fractional or enormous
-     * bitmap cell. Retain continuous geometry in the bitmap fallback. */
-    void *font = *text ? gfx_text_font(scale) : NULL;
+    if (!handle) font = gfx_text_font(scale);
     if (font) {
         SDL_Color col = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], 255};
         void *surf = p_TTF_RenderUTF8_Blended(font, text, col);
@@ -1272,7 +1524,8 @@ Value* builtin_gfx_text(Value *arg) {
                          * their narrowing from long double to double is exact. */
                         (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.x-tx, int, 0, tw, &src.x);
                         (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN((long double)shape.y-ty, int, 0, th, &src.y);
-                        p_SDL_RenderCopy(g_renderer, tex, &src, &dst);
+                        if (p_SDL_RenderCopy(g_renderer, tex, &src, &dst) < 0 && handle)
+                            rt_error(EK_IO, 0, "gfx_text: %s", p_SDL_GetError());
                     }
                     p_SDL_DestroyTexture(tex);
                     return make_null(); /* fs:VOID TTF rendering completed, including an empty intersection. */
@@ -1286,6 +1539,10 @@ Value* builtin_gfx_text(Value *arg) {
             if (p_TTF_SizeUTF8(font, text, &w, &h) == 0 && w == 0)
                 return make_null(); /* fs:VOID zero-width TTF text. */
         }
+    }
+    if (handle) {
+        rt_error(EK_IO, 0, "gfx_text: cannot render font: %s", p_SDL_GetError());
+        return make_null();
     }
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
     long double cx = x;
@@ -1305,7 +1562,7 @@ Value* builtin_gfx_text(Value *arg) {
     return make_null(); /* fs:VOID graphics commands return null. */
 }
 
-/* gfx_text_width of [text, scale?] (or of "text") — pixel width of `text`
+/* gfx_text_width of [text, scale_or_font?] (or of "text") — pixel width of `text`
  * under the ACTIVE text renderer: TTF metrics when SDL2_ttf + a font are
  * loaded, the bitmap advance (len * 6 * scale) otherwise. lib/ui layout
  * routes through this so proportional text doesn't break centering (#593).
@@ -1314,13 +1571,14 @@ Value* builtin_gfx_text_width(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "gfx_text_width");
     const char *text = NULL;
     int scale = 1;
+    Value *handle = text_handle(arg, 1);
     int bad_scale = 0;
     if (arg && arg->type == VAL_STR) {
         text = arg->data.str;
     } else if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1
                && list_elem_type(arg, 0) == VAL_STR) {
         text = list_get_ref(arg, 0)->data.str;
-        if (arg->data.list.count >= 2) {
+        if (!handle && arg->data.list.count >= 2) {
             if ((list_elem_type(arg, 1) == VAL_FLOAT || list_elem_type(arg, 1) == VAL_INT)) {
                 int64_t rounded;
                 if (!eigs_list_magnitude(arg, 1, INT_MIN, INT_MAX, &rounded,
@@ -1339,17 +1597,22 @@ Value* builtin_gfx_text_width(Value *arg) {
      * width for scale 1 used to be computed and returned. STRICT_REQUIRE
      * refuses it with type_mismatch in every EIGS_STRICT state (#2502). */
     STRICT_REQUIRE(bad_scale, "gfx_text_width", "[string text, number scale]");
-    if (__builtin_expect(g_replay_enabled, 0)) {
+    if (__builtin_expect(g_replay_enabled && !handle, 0)) {
         rt_error(EK_IO, 0, "gfx_text_width: not replayable under EIGS_REPLAY "
                  "(font file-read boundary; see docs/TRACE.md)");
         return make_int(0);
     }
     if (scale < 1) scale = 1;
-    if (*text && ttf_available()) {
-        void *font = ttf_font_for_scale(scale);
-        int w = 0, h = 0;
-        if (font && p_TTF_SizeUTF8(font, text, &w, &h) == 0)
-            return make_int(w);
+    FONT_LOCK();
+    void *font = handle ? explicit_font(handle, "gfx_text_width") : NULL;
+    if (g_has_error) return make_null();
+    if (!*text) return make_int(0);
+    if (!handle && ttf_available()) font = ttf_font_for_scale(scale);
+    int w, h;
+    if (font && p_TTF_SizeUTF8(font, text, &w, &h) == 0) return make_int(w);
+    if (handle) {
+        rt_error(EK_IO, 0, "gfx_text_width: %s", p_SDL_GetError());
+        return make_null();
     }
     size_t length = strlen(text);
     if (length > (uint64_t)INT64_MAX / 6 / (uint64_t)scale) {
@@ -1451,31 +1714,41 @@ static int position_ttf_ink(TextInk *ink, double x, double y) {
            !__builtin_add_overflow(ink->bottom, py, &ink->bottom);
 }
 
-/* gfx_text_ink of [text, scale, x, y], [text, scale?] or a string — pixel ink bounds
+/* gfx_text_ink of [text, scale_or_font, x, y], [text, scale_or_font?] or a string — pixel ink bounds
  * [left, top, right, bottom] at the given origin (default 0, 0), exclusive
  * on the right and bottom. A string with no ink has four zero edges. */
 Value* builtin_gfx_text_ink(Value *arg) {
     STRICT_LIST_MAX(arg, 4, "gfx_text_ink");
     int n = arg && arg->type == VAL_LIST ? arg->data.list.count : 0;
-    int packed = n >= 1 && n != 3 && list_elem_type(arg, 0) == VAL_STR && gfx_nums(arg, 1, n);
+    Value *handle = text_handle(arg, 1);
+    int packed = n >= 1 && n != 3 && list_elem_type(arg, 0) == VAL_STR &&
+                 gfx_nums(arg, handle ? 2 : 1, n);
     ARG_GUARD(!packed && !(arg && arg->type == VAL_STR), "gfx_text_ink",
               "string text, [string text, number scale] or [string text, number scale, number x, number y]", make_null());
     const char *text = packed ? list_get_ref(arg, 0)->data.str : arg->data.str;
-    double scale = n >= 2 ? eigs_list_float(arg, 1, __func__) : 1;
+    double scale = !handle && n >= 2 ? eigs_list_float(arg, 1, __func__) : 1;
     if (g_has_error) return make_null();
     double x = n == 4 ? eigs_list_float(arg, 2, __func__) : 0;
     if (g_has_error) return make_null();
     double y = n == 4 ? eigs_list_float(arg, 3, __func__) : 0;
     if (g_has_error) return make_null();
     if (scale < 1) scale = 1;
-    if (__builtin_expect(g_replay_enabled, 0)) {
+    if (__builtin_expect(g_replay_enabled && !handle, 0)) {
         rt_error(EK_IO, 0, "gfx_text_ink: not replayable under EIGS_REPLAY "
                  "(font file-read boundary; see docs/TRACE.md)");
         return make_null();
     }
     TextInk ink = {0};
-    void *font = *text ? gfx_text_font(scale) : NULL;
-    int fits = font && ttf_text_ink(font, text, &ink)
+    FONT_LOCK();
+    void *font = handle ? explicit_font(handle, "gfx_text_ink") : NULL;
+    if (g_has_error) return make_null();
+    if (!handle && *text) font = gfx_text_font(scale);
+    int measured = font && (!*text || ttf_text_ink(font, text, &ink));
+    if (handle && !measured) {
+        rt_error(EK_IO, 0, "gfx_text_ink: %s", p_SDL_GetError());
+        return make_null();
+    }
+    int fits = measured
              ? position_ttf_ink(&ink, x, y)
              : bitmap_text_ink(text, scale, x, y, &ink);
     if (!fits) {
@@ -1490,11 +1763,18 @@ Value* builtin_gfx_text_ink(Value *arg) {
     return out;
 }
 
-/* gfx_text_height of scale? (number, [scale], or null → 1) — pixel line
+/* gfx_text_height of scale_or_font? (number, font, [scale_or_font], or null → 1) — pixel line
  * height under the ACTIVE text renderer: TTF font height when active,
  * the bitmap glyph height (7 * scale) otherwise. */
 Value* builtin_gfx_text_height(Value *arg) {
     STRICT_LIST_MAX(arg, 1, "gfx_text_height");
+    Value *handle = is_font_handle(arg) ? arg : text_handle(arg, 0);
+    FONT_LOCK();
+    if (handle) {
+        void *font = explicit_font(handle, "gfx_text_height");
+        if (!font) return make_null();
+        return make_int(p_TTF_FontHeight(font));
+    }
     int scale = 1;
     /* #1007, the COERCION shape: a wrong-typed scale silently fell back to
      * 1 and the caller was told the height it did not ask for. There is no

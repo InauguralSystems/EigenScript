@@ -1,0 +1,57 @@
+load_file of "lib/test.eigs"
+
+try:
+    opened is gfx_open of [24, 80, "polygon pixels"]
+catch problem:
+    if problem.kind == "undefined_name" and (contains of [problem.message, "gfx_open"]):
+        print of "SKIP: binary built without gfx"
+        exit of 0
+    throw of problem.message
+if not opened:
+    print of "SKIP: no SDL renderer"
+    exit of 0
+
+black is [0, 0, 0]
+gfx_clear of black
+try:
+    gfx_polygon of [[[2, 2], [18, 2], [2, 18]], 10, 20, 30]
+catch problem:
+    if problem.kind == "io" and (contains of [problem.message, "SDL_RenderGeometry unavailable"]):
+        gfx_close of null
+        print of "SKIP: SDL_RenderGeometry unavailable"
+        exit of 0
+    throw of problem.message
+assert_eq of [gfx_read of [4, 4], [10, 20, 30], "triangle interior"]
+assert_eq of [gfx_read of [16, 16], black, "outside the diagonal"]
+
+# A fan from vertex zero would also paint the notch.
+gfx_clear of black
+elbow is [[18, 2], [18, 6], [6, 6], [6, 18], [2, 18], [2, 2]]
+gfx_polygon of [elbow, 255, 0, 0, 128]
+# SDL2 software triangle blitters can differ by one level in the blend.
+for pixel in [[3, 13], [13, 3], [3, 3]]:
+    rgb is gfx_read of pixel
+    assert_true of [rgb == [127, 0, 0] or rgb == [128, 0, 0], f"half alpha at {pixel}"]
+assert_eq of [gfx_read of [10, 10], black, "concave notch"]
+
+gfx_clear of black
+bow is [[1, 1], [19, 19], [1, 19], [19, 1]]
+gfx_polygon of [bow, 0, 200, 0]
+assert_eq of [gfx_read of [10, 4], [0, 200, 0], "upper bow lobe"]
+assert_eq of [gfx_read of [10, 15], [0, 200, 0], "lower bow lobe"]
+assert_eq of [gfx_read of [4, 10], black, "outside bow lobes"]
+gfx_polygon of [[[1, 2], [19, 12]], 255, 255, 255]
+assert_eq of [gfx_read of [10, 7], [0, 200, 0], "two vertices draw nothing"]
+
+# Span across the batch boundary. A shared diagonal must blend only once.
+gfx_clear of [10, 0, 0]
+gfx_blend_mode of "add"
+box is [[-1e308, -1e308], [6.5, -1e308], [6.5, 1e308], [-1e308, 1e308]]
+gfx_polygon of [box, 100, 0, 0]
+assert_eq of [gfx_read of [6, 70], [110, 0, 0], "clipped additive fill"]
+assert_eq of [gfx_read of [7, 70], [10, 0, 0], "outside rounded right edge"]
+gfx_blend_mode of "none"
+gfx_polygon of [elbow, 42, 42, 42, 0]
+assert_eq of [gfx_read of [2, 2], [42, 42, 42], "overwrite with zero alpha"]
+gfx_close of null
+test_summary of null

@@ -15,6 +15,10 @@ status_text is "Ready"
 track_colors is [[80, 160, 220], [220, 80, 80], [80, 220, 120], [220, 180, 60], [180, 80, 220], [220, 120, 60], [60, 200, 200], [200, 200, 80]]
 track_names is ["Vocals", "Beat", "Bass", "Synth Lead", "Pads", "FX", "Sub", "Master"]
 
+# The sidebar and timeline share one row per track, below the ruler.
+RULER_H is 28
+TRACK_H is 36
+
 # ---- Callbacks ----
 
 define on_play(w) as:
@@ -108,21 +112,22 @@ define paint_timeline(widget, ax, ay) as:
     # Background
     gfx_rect of [ax, ay, widget.w, widget.h, 22, 22, 30]
     # Track lanes
-    for t in range of 8:
-        ty is ay + t * 48 + 30
-        c is track_colors[t]
+    local lane_h is TRACK_H - 2
+    for t in range of (len of track_names):
+        local ty is ay + RULER_H + t * TRACK_H
+        local c is track_colors[t]
         # Lane background
-        gfx_rect of [ax, ty, widget.w, 46, 28, 28, 36]
-        gfx_line of [ax, ty + 46, ax + widget.w, ty + 46, 35, 35, 45]
+        gfx_rect of [ax, ty, widget.w, lane_h, 28, 28, 36]
+        gfx_line of [ax, ty + lane_h, ax + widget.w, ty + lane_h, 35, 35, 45]
         # Fake clips
         if t < 4:
             cx is 40 + t * 30
             cw is 120 + t * 40
-            gfx_rrect of [ax + cx, ty + 4, cw, 38, 3, c[0], c[1], c[2], 120]
+            gfx_rrect of [ax + cx, ty + 4, cw, lane_h - 8, 3, c[0], c[1], c[2], 120]
             # Waveform squiggle inside clip
             for i in range of cw:
                 amp is (sin of (i * 0.1 + t)) * 12
-                py is ty + 23 + floor of amp
+                py is ty + lane_h // 2 + floor of amp
                 gfx_point of [ax + cx + i, py, c[0], c[1], c[2]]
     # Beat grid
     for b in range of 32:
@@ -132,11 +137,11 @@ define paint_timeline(widget, ax, ay) as:
         else:
             gfx_line of [bx, ay, bx, ay + widget.h, 30, 30, 40]
     # Ruler
-    gfx_rect of [ax, ay, widget.w, 28, 30, 30, 42]
+    gfx_rect of [ax, ay, widget.w, RULER_H, 30, 30, 42]
     for b in range of 8:
         bx is ax + b * 120
         gfx_text of [bx + 4, ay + 8, f"{b + 1}", 120, 120, 140, 1]
-        gfx_line of [bx, ay, bx, ay + 28, 60, 60, 80]
+        gfx_line of [bx, ay, bx, ay + RULER_H, 60, 60, 80]
     # Playhead
     gfx_line of [ax + 100, ay, ax + 100, ay + widget.h, 255, 80, 80]
 
@@ -204,29 +209,33 @@ main_tabs is ui.tabs of ["main", 0, tab_y, WINDOW_W, tab_h, ["Arrange", "Mix", "
 arrange is ui.panel of ["arrange_tab", 0, 0, WINDOW_W, tab_h - 28]
 arrange.border is null
 
-# Sidebar with track list
-sidebar is ui.panel of ["sidebar", 0, 0, 180, tab_h - 28]
+# Leave room for "Synth Lead" in the bitmap font before the M/S buttons.
+sidebar is ui.panel of ["sidebar", 0, 0, 212, arrange.h]
 sidebar.bg is [26, 26, 36]
 sidebar.border is null
 
-ui.add_child of [sidebar, ui.section of ["trk_sec", 8, 4, 164, "Tracks"]]
+ui.add_child of [sidebar, ui.section of ["trk_sec", 8, 4, sidebar.w - 16, "Tracks"]]
 
-for t in range of 8:
-    ty is 28 + t * 36
-    ui.add_child of [sidebar, ui.color_dot of [f"cd_{t}", 10, ty + 8, 10, track_colors[t]]]
-    ui.add_child of [sidebar, ui.editable_label of [f"tn_{t}", 26, ty + 6, track_names[t], on_track_name]]
-    m_btn is ui.toggle_button of [f"am_{t}", 130, ty + 4, 20, 16, "M", on_mute]
+for t in range of (len of track_names):
+    ty is RULER_H + t * TRACK_H + TRACK_H // 2
+    ui.add_child of [sidebar, ui.color_dot of [f"cd_{t}", 10, ty - 5, 10, track_colors[t]]]
+    ui.add_child of [sidebar, ui.editable_label of [f"tn_{t}", 26, ty - 8, track_names[t], on_track_name]]
+    m_btn is ui.toggle_button of [f"am_{t}", sidebar.w - 50, ty - 10, 20, 20, "M", on_mute]
     m_btn.color_on is [200, 80, 40]
     ui.add_child of [sidebar, m_btn]
-    s_btn is ui.toggle_button of [f"as_{t}", 154, ty + 4, 20, 16, "S", on_solo]
+    s_btn is ui.toggle_button of [f"as_{t}", sidebar.w - 26, ty - 10, 20, 20, "S", on_solo]
     s_btn.color_on is [200, 200, 40]
     ui.add_child of [sidebar, s_btn]
 
 # Timeline canvas
-timeline is ui.canvas of ["timeline", 184, 0, WINDOW_W - 184, tab_h - 340, paint_timeline, on_timeline_mouse]
+timeline_x is sidebar.w + 4
+timeline_h is RULER_H + (len of track_names) * TRACK_H
+timeline is ui.canvas of ["timeline", timeline_x, 0, arrange.w - timeline_x, timeline_h, paint_timeline, on_timeline_mouse]
 
-# Waveform view below timeline
-wv is ui.waveform_view of ["waveform", 184, tab_h - 340, WINDOW_W - 184, 120]
+# Dock the editor below the last lane and give it the rest of the tab.
+wv_sec is ui.section of ["wv_sec", timeline.x, timeline.h + 8, timeline.w - 10, "Waveform Editor"]
+wv_y is wv_sec.y + wv_sec.h + 4
+wv is ui.waveform_view of ["waveform", timeline.x, wv_y, timeline.w, arrange.h - wv_y]
 # Generate fake audio data
 _samples is []
 for i in range of 2000:
@@ -238,11 +247,8 @@ wv.color is [80, 160, 220]
 
 ui.add_child of [arrange, sidebar]
 ui.add_child of [arrange, timeline]
-ui.add_child of [arrange, wv]
-
-# Section label for waveform
-wv_sec is ui.section of ["wv_sec", 184, tab_h - 348, WINDOW_W - 194, "Waveform Editor"]
 ui.add_child of [arrange, wv_sec]
+ui.add_child of [arrange, wv]
 
 # ========== Mix tab ==========
 mix is ui.panel of ["mix_tab", 0, 0, WINDOW_W, tab_h - 28]

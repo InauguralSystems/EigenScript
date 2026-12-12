@@ -78,7 +78,7 @@ examples are `tests/phase2/rows/N6.float-repr.eigs` and
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `print` | `print of value` | Output value to stdout with newline |
-| `eprint` | `eprint of value` | Output value to stderr with newline. The rendering, the newline and the `null` result are `print`'s; the line goes to the already-open stderr stream and is flushed, and no pathname is opened (#1636). A failed write raises `io`, `eprint: stderr write failed: <reason>`. Each call is flushed, as `print` flushes stdout, so with `> log 2>&1` alternating `print`/`eprint` lines keep program order; text from `write` stays buffered until the next `print` or `flush of null`, so flush it before an `eprint` that must follow it. Lines from different threads are ordered only by the program's own synchronization. A line written while another thread is inside `try_parse`, `sandbox_run` or a `--json` parse, which silence stderr while they parse, still reaches stderr. Like `print`, it is not recorded on the trace tape: replay runs it again. Not available inside `sandbox_run`. |
+| `eprint` | `eprint of value` | Output value to stderr with newline. The rendering, the newline and the `null` result are `print`'s; the line goes to the already-open stderr stream and is flushed, and no pathname is opened (#1636). A failed write raises `io`, `eprint: stderr write failed: <reason>`. Each call is flushed, as `print` flushes stdout, so with `> log 2>&1` alternating `print`/`eprint` lines keep program order; text from `write` stays buffered until the next `print` or `flush of null`, so flush it before an `eprint` that must follow it. Lines from different threads are ordered only by the program's own synchronization. A line written while another thread is inside `try_parse`, `sandbox_run` or a `--json` parse, which suppress only their own front-end diagnostics, still reaches stderr. Like `print`, it is not recorded on the trace tape: replay runs it again. Not available inside `sandbox_run`. |
 | `len` | `len of value` | Exact int length of string, list, dict, buffer or text builder |
 | `str` | `str of value` | Convert to string representation |
 | `num` | `num of number_or_text` | Numbers retain their kind; strings parse as complete numeric-literal text (N10): decimal integer text fitting int64 and wrapped hex integers give ints; a point/exponent or decimal overflow gives a float. Optional sign and surrounding ASCII whitespace are accepted. Partial/empty text, separators, 0b/0o, hex floats, inf and nan raise `value` in every `EIGS_STRICT` state. Every other kind raises `type_mismatch`. |
@@ -807,6 +807,10 @@ head announces. Bytes after the request are never read as a request; the server
 answers one request on a connection and closes it. An upgrade request is served
 as an ordinary request; the server never changes protocol.
 
+The server accepts a body containing a NUL byte. Reading it with
+`http_request_body` raises `value`. A code route can catch the error and
+choose its response. If the error escapes the route, the server answers `500`.
+
 **What the server refuses.** Before any route, auth source or static file, with
 the headers `http_response_header` registered, and the connection closed:
 
@@ -905,7 +909,7 @@ axis. Three controls bound it:
 | `http_response_header` | `http_response_header of [name, value]` | Register before `http_serve`, including before or after `http_early_bind`; returns `"response header registered"`. Both arguments must be strings. Name: RFC 7230 token, **1–64 bytes**. Value: **0–1024 bytes**, visible ASCII, space or tab only; **no CR/LF/NUL**. Runtime-owned and runtime-emitted names (`Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `Cache-Control`, `Retry-After`, `Allow`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`) are refused case-insensitively. An existing name is **replaced case-insensitively**, including at capacity; at most **16** distinct headers. Every violation raises a loud error naming the builtin and rule; a rejected registration prevents `http_serve` from starting even if caught. Registered headers accompany **every** response: routes (string/file/code/authed), static files, HEAD, OPTIONS, errors, load shedding, init 503s and optional liveness 200s. Registration leaves Content-Type, Content-Length, status and body bytes unchanged. A code route may replace a registered header's value for its own response with `http_respond`; the registered spelling and position stay fixed. Registration is deterministic configuration and adds no tape records |
 | `http_respond` | `http_respond of response` | Set this request's optional status, headers and cookies; returns `null`. The body stays the code route's final value. See [Per-worker code routes](#per-worker-code-routes) for validation, merging and response order (#2351) |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
-| `http_request_body` | `http_request_body of null` | Get current request body: the bytes the parser framed as the body (a chunked body decoded to its data; empty for `CONNECT`). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
+| `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). A NUL byte anywhere in the body raises `value` with `http_request_body: the body holds a NUL byte, which text cannot carry`. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
 | `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
@@ -1005,7 +1009,7 @@ begin `http_fetch: ` and name the broken rule. All other messages are exact:
 | Answer headers exceed their limit | `limit` | `http_fetch: the answer's headers are longer than 65536 bytes` |
 | Answer has more header lines than its limit | `limit` | `http_fetch: the answer has more than 4096 header lines` |
 | Answer body exceeds its limit | `limit` | `http_fetch: the answer's body is longer than N bytes (EIGS_HTTP_FETCH_MAX_BODY)` |
-| Complete, within-limit body contains a NUL byte | `io` | `http_fetch: the answer holds a NUL byte, which text cannot carry` |
+| Complete, within-limit body contains a NUL byte | `value` | `http_fetch: the answer holds a NUL byte, which text cannot carry` |
 
 Here N is the library's error number or the configured body limit, as
 appropriate. Examples of other library errors include an invalid port (3),
@@ -1304,16 +1308,19 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_clear` | `gfx_clear of [r, g, b]` / `gfx_clear of null` | Clear backbuffer to color; channels clamp to 0..255, then round half away from zero. `null` clears to black |
 | `gfx_blend_mode` | `gfx_blend_mode of "add"` | Set the mode for subsequent primitive and texture draws. Each window opens in `"alpha"` mode (source-over). `"add"` adds the source colour scaled by alpha to the destination, clamping at 255. `"none"` copies the source. An unknown mode raises `value`. |
 | `gfx_rect` | `gfx_rect of [x, y, w, h, r, g, b]` or `[..., a]` | Filled rectangle; intersect the whole rectangle with the drawable area in float space, then round |
+| `gfx_polygon` | `gfx_polygon of [vertices, r, g, b]` or `[..., a]` | Fill a path of finite `[x, y]` pairs. The last vertex connects to the first. Concave and self-intersecting paths use the even–odd rule. Fewer than three vertices draw nothing. Alpha defaults to 255. Drawing requires `SDL_RenderGeometry` (SDL 2.0.18 or later). A missing symbol raises `io`. |
 | `gfx_line` | `gfx_line of [x1, y1, x2, y2, r, g, b]` or `[..., a]` | Line segment; clip with Liang-Barsky in float space, then round |
 | `gfx_point` | `gfx_point of [x, y, r, g, b]` or `[..., a]` | Single pixel; an outside point draws nothing, and a surviving coordinate rounds half away from zero |
 | `gfx_circle` | `gfx_circle of [cx, cy, radius, r, g, b]` or `[..., a]` | Filled circle; clip continuous spans to visible rows and columns before rounding, so a huge radius does work bounded by the drawable area |
 | `gfx_rrect` | `gfx_rrect of [x, y, w, h, radius, r, g, b]` or `[..., a]` | Filled rounded rectangle; clip continuous spans to the drawable area, then round. Radius clamps to half the smaller dimension; `radius 0` = plain rect |
 | `gfx_clip` | `gfx_clip of [x, y, w, h]` / `gfx_clip of null` | Intersect the continuous clip rectangle with the drawable area, then round; `null` clears it |
 | `gfx_read` | `gfx_read of [x, y]` | Read back one rendered pixel as integer channels `[r, g, b]`; coordinates round half away from zero and an outside point returns null — the render-decode oracle primitive (#823). Reads the current back buffer: call after drawing, **before** `gfx_present`. Null with no window or a failed read. Nondeterministic input (font raster, driver), so it records/replays on the trace tape |
-| `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
-| `gfx_text_width` | `gfx_text_width of [text, scale?]` or `of "text"` | Integer pixel width under the active text renderer: TTF metrics when active, `len * 6 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. Works before `gfx_open`. |
-| `gfx_text_height` | `gfx_text_height of scale?` | Integer pixel line height under the active text renderer: TTF font height when active, `7 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. |
-| `gfx_text_ink` | `gfx_text_ink of "text"`, `gfx_text_ink of [text, scale]`, or `gfx_text_ink of [text, scale, x, y]` | Pixel bounds `[left, top, right, bottom]` for nonzero glyph coverage before colour blending, at drawing origin `(x, y)`. The right and bottom edges are exclusive. The default origin is `(0, 0)`. Scale defaults to 1 and values below 1 use 1. Text with no ink, including an empty string, returns `[0, 0, 0, 0]` at any origin. An edge outside the int64 range raises `value`. |
+| `gfx_font_open` | `gfx_font_open of [path, pixels]` | Open a TrueType file at an exact integer size of 1 to 65535 pixels per em. Returns an opaque string handle. An unreadable file or missing SDL2_ttf raises `io`. Invalid font data or a size outside the allowed integers raises `value`. |
+| `gfx_font_close` | `gfx_font_close of font` | Release a font and its bytes. Returns `null`. A closed handle raises `value` on use, including another close. |
+| `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` or `[..., font]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
+| `gfx_text_width` | `gfx_text_width of [text, scale?]`, `of [text, font]` or `of "text"` | Integer pixel width under the active text renderer: TTF metrics when active, `len * 6 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. Works before `gfx_open`. |
+| `gfx_text_height` | `gfx_text_height of scale?` or `of font` | Integer pixel line height under the active text renderer: TTF font height when active, `7 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. |
+| `gfx_text_ink` | `gfx_text_ink of "text"`, `gfx_text_ink of [text, scale]`, or `gfx_text_ink of [text, scale, x, y]` (a font handle can replace either scale) | Pixel bounds `[left, top, right, bottom]` for nonzero glyph coverage before colour blending, at drawing origin `(x, y)`. The right and bottom edges are exclusive. The default origin is `(0, 0)`. Scale defaults to 1 and values below 1 use 1. Text with no ink, including an empty string, returns `[0, 0, 0, 0]` at any origin. An edge outside the int64 range raises `value`. |
 | `gfx_present` | `gfx_present of null` | Flip backbuffer to screen |
 | `gfx_poll` | `gfx_poll of null` | Return next event as dict (`quit`, `keydown`, `keyup`, `mousemove`, `mousedown`, `mouseup`, `wheel`, `resize`), or null. Key, mouse, and wheel events carry `shift`/`ctrl`/`alt` (bools); event coordinates, dimensions, scancodes and button codes are ints. Wheel `x`/`y` are scroll deltas |
 | `gfx_ticks` | `gfx_ticks of null` | Milliseconds since `SDL_Init`, as an int; int `0` before SDL is loaded |
@@ -1343,7 +1350,16 @@ Its reviewed body pins cover whole-argument helpers as well as wrappers.
 A valid call with no open window or unavailable device keeps its documented
 answer; absence of a device is separate from an argument type error.
 
-**Text rendering and fonts (#593).** `gfx_text` lazily loads
+**Explicit fonts.** Open a handle before or after `gfx_open`. It selects the
+same face and pixel size for measurement and drawing, independent of
+`EIGS_GFX_FONT`. For example, measure with `gfx_text_width of ["Hi", font]`,
+then draw with `gfx_text of [x, y, "Hi", 255, 255, 255, font]`. Multiple
+handles can be open at once. `gfx_close` releases all open fonts.
+`gfx_font_open` uses the traced `read_bytes_buf` reader and its default
+file size limit. Replay uses the recorded bytes even if the file has been
+deleted. Rendering and measurement still require the SDL2_ttf runtime.
+
+**Default text rendering and fonts (#593).** `gfx_text` lazily loads
 `libSDL2_ttf-2.0.so.0` on first use and renders proportional antialiased
 text (`TTF_RenderUTF8_Blended`) when both the library and a font file are
 present and the drawing scale is an integer supported by its size API. Font selection: the `EIGS_GFX_FONT` environment variable
@@ -1361,10 +1377,9 @@ is 13 and a clip ending at pixel edge 14 preserves that row. Supplying
 the numeric origin coordinates together lets the runtime round each edge
 as it does when drawing, including for a fractional bitmap scale or
 position. Measurement works before `gfx_open` and includes ink outside the
-window and current clip. Like the other font
-metrics, this call raises `io` during replay because font selection reads
-host files.
-Text rendering writes no trace-tape records in either mode.
+window and current clip. Drawing and measuring with the default font raise
+`io` during replay because font discovery reads host files. Use an explicit
+handle for replayable text.
 
 ## EigenStore
 

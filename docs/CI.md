@@ -899,12 +899,17 @@ exits 2.
   complete <!-- {% raw %} -->`${{ }}`<!-- {% endraw %} --> template (#2777).
   Text beside a template, including the newline kept by YAML's `|`, makes
   GitHub interpolate a string. Even a false expression can then select the
-  job or step. Use `|-` to remove the final newline. Every `ci.yml` required-path job has
-  the reviewed common push exclusion; after removing it, job conditions obey
-  the same event rules as before. A step `if:`
-  may mention the event only as `github.event_name ==/!= 'pull_request'`, or
-  via the PR payload `github.event.pull_request.*` (empty on push and in the
-  queue alike). Beyond those two forms, a condition may read only the `github`
+  job or step. Use `|-` to remove the final newline.
+  For both job and step conditions this rule ignores comparisons of
+  `github.event_name` with `'workflow_dispatch'` using `==` or `!=`, and does
+  not inspect `inputs.*`. The dispatch selector can therefore choose lanes
+  on a manual run. A dispatch-only condition on a required job still fails
+  `[required-run]` below. The checker strips the top-level
+  `(github.event_name != 'push') && (...)` wrapper on `ci.yml` jobs and
+  allows the listed heavy workers to defer on PRs. Step conditions may also
+  compare `github.event_name` with `'pull_request'` using `==` or `!=`, or read
+  `github.event.pull_request.*` (empty on push and in the queue alike).
+  Outside these exceptions a condition may read only the `github`
   fields whose value does not depend on the event that started the run:
   `repository`, `repository_owner`, `repository_id`,
   `repository_owner_id`, `server_url`, `api_url`, `graphql_url`, `workspace`,
@@ -913,7 +918,7 @@ exits 2.
   `github`, is red: that is an allowlist (#1787), not a list of known event
   fields. Dot and bracket syntax are both read. The same rule covers
   indirection: an `env`, job `outputs`, workflow `env` or matrix value on a
-  required path may not read the event (outside those two forms), and an
+  required path may not read the event (except those two PR forms), and an
   `if:` that reads `env.*`, `needs.*.outputs` or `steps.*.outputs` is traced
   to where the value is set — unresolvable is red, `vars.*` is always red.
   Reviewed step outputs are waived by a hash of their step, among them
@@ -929,8 +934,25 @@ exits 2.
 - `[continue-on-error]` — a job or step on a required path sets it, so its
   failure would not fail the check.
 - `[uncovered]` — a `ci.yml` job is neither required nor the worker of exactly
-  one required `if: (!cancelled())` aggregator. A failing non-required job does not
-  stop the queue, yet it colours the badge: the `macos-15-intel` shape.
+  one required job. A failing non-required job can turn the badge red
+  without blocking the queue.
+- `[required-run]` — GitHub counts a skipped required check as passing
+  (#2766). In every workflow the checker must be able to show that a required
+  job runs on both `pull_request` and `merge_group` when the run is not
+  cancelled and its dependencies succeed. An aggregator has at least one
+  dependency whose check is not required. It must run for **every** result
+  of its dependencies, including failure and skip. Use `!cancelled()` on
+  aggregators. Omitting the condition or writing `true` leaves GitHub's
+  implicit `success()` in place, which would skip the aggregator.
+  The checker proves both sides of `&&` and needs just one true side of
+  `||`. It recognizes `true`, the push and dispatch exclusions,
+  `!cancelled()`, `always()` (also subject to `[always]` below) and, for
+  ordinary jobs, `success()`. Other expressions cannot establish that the
+  job runs. The one reviewed exception lets `jit-differential`,
+  `replay-differential` and `observer-oracle` skip docs-only changes via
+  `needs.scope.outputs.code == 'true'` from the pinned `scope`/`detect` step.
+  The self-test changes one condition at a time and requires just this
+  rule to fail at the affected workflow and job.
 - `[selftest-shards]` — the wiring of `gate self-tests (changed rows)` (#2580).
   The shards are read from `SHARD_NAMES` in `tools/selftests.sh`. Each runs
   in exactly one job. That job must contain exactly one step with `if:
@@ -958,12 +980,22 @@ exits 2.
     the join goes further than bash (a comment, or an escaped backslash, at the
     end of a line: bash continues neither), the next line's name is in the
     joined line, so the step is refused either way.
+  - A worker must run the driver and its rows in the reviewed environment
+    (#2770). Bash reads `BASH_ENV` before the driver can check the job budget.
+    The driver uses git to select rows, and its `python3 -I` protects only the
+    driver. The rows inherit the job's environment.
+    The workflow, worker job and worker container `env:` maps may not set
+    `BASH_ENV`, `ENV`, `PATH`, `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*`, `GIT_*`,
+    `LD_*` or `PYTHON*`, in any letter case. The worker's container `options:`
+    must be literal so the checker can reject `-e`, `--env` and `--env-file`.
+    Only the two compiler guard
+    lines that add `tools/cc-guard-bin` to `$GITHUB_PATH` and write
+    `CC_GUARD_LOG` to `$GITHUB_ENV` may mention either name in a worker's
+    `run:` text.
 
   No `defaults:` can swap the shell of a worker or of the aggregator. The
-  aggregator needs each worker, and its job-level `if:` is exactly one reviewed
-  string, as a worker's run step is: any other condition, a test of a worker's
-  result or `(!(!cancelled()))` alike, could skip the aggregator, and a skipped
-  required check is a success. A new shard leaves that `if:` as it is. A step of
+  aggregator needs each worker. Its job-level `if:` follows
+  `[required-run]`, like every other aggregator. A step of
   the aggregator that reads a worker's result holds only `name`, `env:` values <!-- {% raw %} -->
   `${{ needs.<job>.result }}`<!-- {% endraw %} -->, and `run:` lines
   `test "$VAR" = success || {
@@ -978,18 +1010,11 @@ exits 2.
   - a row's own command run directly by another step, such as `bash
     tools/phase2_plants.sh --selftest` in the rows worker: its time is in no
     budget line;
-  - the environment a worker's run step, and the rows worker's precheck step,
-    run in, tracked by #2770: a `BASH_ENV` (or another shell, loader or path
-    variable) in the workflow's `env:`, in a worker job's `env:`, or in its
-    `container:`'s `env:` or `options:`; one that another step writes to
-    `$GITHUB_ENV`; and a directory written to `$GITHUB_PATH`. A `BASH_ENV`
-    file runs after the precheck step's `PRECHECK_SELFTESTS=0` prefix and can
-    set it back to 1; a `MAKEFLAGS` cannot, since that step runs `bash
-    tools/precheck.sh`, not make. The driver's Python runs isolated (`python3 -I`), so `PYTHONPATH` and user site cannot
-    load code into the driver itself;
-  - another step's edit to the checked-out tree.
+  - a write to `$GITHUB_ENV` or `$GITHUB_PATH` through another script, a
+    `uses:` action or a name built from a variable.
+  - an edit to the tree, including the dev image's `Dockerfile`.
 
-  It does not refuse a `GITHUB_*` name in an `env:`: the runner sets
+  The shard rule omits `GITHUB_*` names in `env:`. The runner sets
   `GITHUB_ACTIONS=true` for every process it starts and rewrites
   `GITHUB_EVENT_NAME` before each run step, so such a name cannot reach the
   budget. The `--selftest` row exercises the following edits:
@@ -997,6 +1022,9 @@ exits 2.
     `|| true` on a worker's run step;
   - a run step above `select` in each worker, and a worker with its run step
     duplicated;
+  - `BASH_ENV` in the workflow, job (file and command substitution) and
+    container, a mixed-case `PythonPath`, the three Docker environment
+    options, a computed option and extra writes to `$GITHUB_ENV` and `$GITHUB_PATH`.
   - a step outside the reviewed ones that names the driver: in a `;`
     compound, split by a backslash-newline continuation, by quotes, or by an
     escape, and on the line after a comment that ends in a backslash; steps
@@ -1004,8 +1032,6 @@ exits 2.
   - an edit of the reviewed precheck step: `PRECHECK_SELFTESTS=0` dropped,
     commented out before a continuation, and set on an `echo` that an escaped
     backslash or a trailing comment ends;
-  - an aggregator `if:` that reads a worker's result, or is
-    `(!(!cancelled()))`;
   - an aggregator that passes a skipped worker, or tests only one.
 - `[always]` — a job or step `if:` names a status function (the
   word `always`, `cancelled`, `failure` or `success` followed by optional
@@ -1019,11 +1045,10 @@ exits 2.
   so `(x || y) && !cancelled()` passes and `x || y && !cancelled()` is red.
   `always()`, `cancelled()`, `!failure()`, `failure()` on its own,
   `success() || failure()`, `x || !cancelled()` and `!(x && !cancelled())`
-  are red too, and `!cancelled() && failure()` passes: a job that must run
-  after a failure writes that, unless it is on the required path, where it
-  is skipped on every green run. A required job written so reports a
-  skipped check, which passes. A worker written so is skipped, and its
-  aggregator fails when it expects that worker to succeed (#2766). On a
+  are red too. A step can use `!cancelled() && failure()` to run after
+  failure. On a required job that condition fails `[required-run]` because
+  it skips every green run. For a worker, the aggregator decides which
+  results to accept. On a
   `lanes=fuzz` dispatch, for example, `extensions` expects `extensions-zlib`
   to be skipped. An `if:` that names a status function and has text outside one
   whole <!-- {% raw %} -->`${{ }}`<!-- {% endraw %} --> (a block scalar's
@@ -1048,8 +1073,7 @@ exits 2.
   fall outside this scope. The `--selftest` row runs on relevant changes and
   nightly. It plants the
   self-test job's old `always()`, on the plant row's worker
-  (`gate-selftests-plants`: the aggregator's `if:` is pinned by
-  `[selftest-shards]`, so a plant there would fail twice), and a
+  (`gate-selftests-plants`) and a
   `!CANCELLED()` control at job level,
   then appends steps to one job: one or more conditions of each kind that must
   be red (no such operand, text outside the template, a condition that does
@@ -1084,8 +1108,8 @@ exits 2.
 
 Whether an aggregator's script really fails on every non-success worker
 result remains a code-review question. For `gate self-tests (changed rows)`,
-`[selftest-shards]` holds two parts (#2580): its job-level `if:`, pinned to one
-reviewed string, and its `Require self-test worker success` step. Its `Require
+`[required-run]` checks the job condition and `[selftest-shards]` checks its
+`Require self-test worker success` step (#2580). Its `Require
 spec Lean worker success` step is held in part by `tools/selftests.sh`, for the
 `ci-step spec-lean` row of `tools/selftests.txt`: on every call the driver
 refuses (exit 2) an aggregator that does not need `spec-lean`, or has no
@@ -1387,8 +1411,8 @@ What to do:
    The dev image includes actionlint. On a native checkout, install actionlint
    on PATH before running `python3 tools/selftests_new_shard.py --selftest`,
    which exercises this recipe on a disposable copy. The checker fails until the worker and the aggregator's lines
-   exist. The aggregator's job-level `if:` names no worker, and
-   `[selftest-shards]` holds it to one reviewed string, so it stays as it is.
+   exist. Leave the aggregator's job-level `if:` unchanged. It must run
+   regardless of each worker's result (`[required-run]`).
 
 The 3,600 s threshold and the fail on a pull request stay. 3,600 s is #2580's
 own target: every row within 60 minutes of queueing. The pull request is the

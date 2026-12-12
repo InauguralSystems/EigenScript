@@ -377,7 +377,7 @@ def main():
     # All four new definitions live in builtins_buf.c, the existing d bucket;
     # #2351 and #2375 add one ext_http.c row each to f; historical expectations
     # and LOSS membership stay fixed.
-    want = {"b": 46, "c": 79, "d": 56, "e": 39, "f": 21, "g": 77}  # S10-D2 and sync11 retirements remain; R2.4 adds four d rows; #2652 and #2624 add four math rows; #1636 adds eprint (builtins.c, c); #2695 adds gfx_text_ink (ext_gfx.c, e). #2734 adds three bit counts in c.
+    want = {"b": 46, "c": 79, "d": 56, "e": 41, "f": 21, "g": 77}  # S10-D2 and sync11 retirements remain; R2.4 adds four d rows; #2652 and #2624 add four math rows; #1636 adds eprint (builtins.c, c); #2695 adds gfx_text_ink (ext_gfx.c, e). #2734 adds three bit counts in c. #2729 and #2730 add two graphics rows in e.
     if counts != want: fail.append("round counts %s, the plan says %s" % (counts, want))
     if not rows or len(rows) != len(sec6): fail.append("examined=%d table=%d" % (len(rows), len(sec6)))
     if guard["guarded"] != guard["yes"] + guard["closed_in"] + guard["pending-profile"] + guard["vacuous"]:

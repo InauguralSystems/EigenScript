@@ -12,7 +12,7 @@ reachable from a running program is either served by the tape or refused
 before the read. Source read by `import` and `load_file`, ordinary file
 readers, hashes, directory queries, and process/network input are taped.
 Reads whose payload is not represented in the current tape format—tensor checkpoints,
-font and music assets, HTTP static serving, stores, and databases—are refused;
+default font discovery, music assets, HTTP static serving, stores, and databases—are refused;
 replay never falls back to a live file. Every replayable
 mutation (`mkdir`, `write_text`, `write_bytes`, `rename`, `remove_file`,
 `file_sync`, and `dir_sync`) returns or raises its recorded outcome before any
@@ -31,7 +31,12 @@ socket results (including sends) and the script-visible clocks (`clock_unix`,
 `monotonic_ns`, `monotonic_ms`, and `gfx_ticks`) are tape-served before their
 host calls; subprocess execution and HTTP serving (including
 `http_early_bind`) are refused before touching the host. SDL capture input and
-generated noise are tape-served; file-backed fonts and music are refused.
+generated noise are tape-served. `gfx_font_open` records the selected file
+through `read_bytes_buf` and records the handle name on success. During
+replay, SDL2_ttf opens the recorded bytes
+from memory. Text drawing and measurement with that handle use the local
+rasterizer. Use the same library versions to reproduce font metrics.
+Default font discovery and music file loading are refused.
 SDL window/playback opening and subsequent drawing/device output are output
 boundaries rather than nondeterministic inputs and remain live. Runtime-only scheduler clocks/sleeps and signal
 handling are not program-observable host operations. The CLI's `setenv` calls
@@ -329,7 +334,7 @@ something nothing records (#2200).
 | Observer gate sources | `observer_source`, `observer_source_chunk` (#915) |
 | HTTP extension | `http_fetch`, `http_post`, `http_request_body`, `http_session_id`, `http_request_header`, `http_request_headers` |
 | Network extension | `net_listen`, `net_port`, `net_accept`, `net_dial`, `net_recv`, `net_send` (#414) |
-| Graphics extension | `gfx_read` (#823), `gfx_ticks` |
+| Graphics extension | `gfx_font_open`, `gfx_read` (#823), `gfx_ticks` |
 | Audio (graphics extension) | `audio_capture_open`, `audio_capture_read` (#579), `audio_stream_queued`, `audio_noise` (#1803) |
 
 Numeric record domains (RULING R25-1) are checked separately from the
@@ -421,8 +426,9 @@ Notes on the families:
   malformed `EIGS_HTTP_FETCH_MAX_BODY` is a recorded `"value"` error: the
   configuration is checked after the replay seam, so replay raises the recorded
   error even when the variable is now unset or valid. `http_post` records its
-  body string, or the same error-list shape with its own message prefix. Neither
-  successful result can be confused with an error list.
+  body string, or the same error-list shape with its own message prefix. Both
+  calls record `["value", message]` for a NUL byte in a complete response body
+  within the limits. Neither successful result can be confused with an error list.
   Large values use the existing `C` continuations; the format version does
   not change. Argument-only refusals precede the tape seam and write no
   record; replay raises them again from the arguments. `http_post`'s two
@@ -431,8 +437,10 @@ Notes on the families:
   kind and whole message before library loading, sockets or file creation;
   an unservable record raises and never falls back to live I/O.
   `http_respond` reads only program values and sets the current response;
-  it writes no tape record. The request-reading builtins, including
-  `http_request_body`, retain their own nondeterministic input records.
+  it writes no tape record. On the answering thread, `http_request_body`
+  records the body string (with `C` continuations for large bodies). If the
+  body contains a NUL byte, the call writes one `N` record containing
+  `["value", "http_request_body: the body holds a NUL byte, which text cannot carry"]`.
   Each returning `http_request_header` call records its whole list in one
   `N` record (with `C` continuations for a large list). Argument and request
   context refusals precede the tape seam and write no record (#2373).
