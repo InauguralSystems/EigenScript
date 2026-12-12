@@ -137,17 +137,8 @@ CMD_BASH=$(runner_code | grep -cE '(^|[^a-zA-Z_])command[[:space:]]+bash' || tru
 if [ "$CMD_BASH" -ne 3 ]; then
     fail "expected exactly 3 'command bash' (the wrapper's own call-throughs), found $CMD_BASH — an extra one bypasses accounting"
 fi
-NO_MARKER_LIST=$(sed -n 's/^CHILD_NO_MARKERS="\(.*\)"$/\1/p' "$RUNNER")
-if [ -z "$NO_MARKER_LIST" ]; then
-    fail "$RUNNER no longer declares CHILD_NO_MARKERS — the vacuity rule's waiver list is gone"
-else
-    for entry in $NO_MARKER_LIST; do
-        if [ ! -f "tests/$entry" ]; then
-            fail "CHILD_NO_MARKERS waives '$entry', which does not exist — stale waiver"
-        elif grep -qE '(PASS|FAIL):' "tests/$entry"; then
-            fail "CHILD_NO_MARKERS waives '$entry', but it DOES emit PASS:/FAIL: markers — the waiver is no longer needed and now hides real vacuity"
-        fi
-    done
+if grep -qF 'CHILD_NO_MARKERS' <<< "$(runner_code)"; then
+    fail "$RUNNER reintroduced the zero-check waiver list retired in #2314"
 fi
 ENV_RUNTIME_CHILDREN_FLOOR="${ENV_RUNTIME_CHILDREN_FLOOR:-8}"   # a floor (#1264): the binding covers new ones
 if ! grep -qE '^EIGS="\$PWD/\$\{EIGS_BIN#\./\}"$' "$RUNNER"; then

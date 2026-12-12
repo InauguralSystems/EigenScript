@@ -577,13 +577,6 @@ __eigs_unchecked_status() {   # <status> <command text> <BASH_SOURCE depth>
             trap '__eigs_deferred_status "$BASH_COMMAND"; trap - DEBUG' DEBUG ;;
     esac
 }
-# Children that legitimately emit no PASS:/FAIL: markers, so the vacuity rule
-# must not fire on them. Each is a waiver and states why; an entry that stops
-# being needed is a review event, and tools/child_exit_check.sh pins the list
-# against the tree so it cannot silently grow.
-#   test_lsp.sh — thin wrapper that execs test_lsp.py, whose tally uses a
-#   different format. test_lsp_asan.sh has its own instrumentation FAIL gate.
-CHILD_NO_MARKERS=" test_lsp.sh "
 bash() {
     # Resolve the script path first: it decides whether this invocation is
     # accounted for at all, and whether its output must be captured.
@@ -634,9 +627,6 @@ bash() {
     # "all 0 checks" as a pass is the other half of #988.
     case "$__base" in
         test_*)
-            case "$CHILD_NO_MARKERS" in
-                *" $__base "*) return 0 ;;
-            esac
             # SKIP: counts as reporting. The disease #988 is about is
             # SILENCE — a child that ran nothing and said nothing, whose
             # section then printed "all checks" as a pass. A child that

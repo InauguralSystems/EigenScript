@@ -32,9 +32,8 @@ bad()  { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/eigs_childexit.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-# --- extract the real wrapper + its waiver list ---------------------------
-sed -n '/^CHILD_NO_MARKERS=/p' "$RUNNER"            > "$WORK/wrapper.sh"
-sed -n '/^bash() {$/,/^}$/p'   "$RUNNER"           >> "$WORK/wrapper.sh"
+# --- extract the real wrapper --------------------------------------------
+sed -n '/^bash() {$/,/^}$/p' "$RUNNER" > "$WORK/wrapper.sh"
 # Sanity-start the probe before trusting any result (mechanical-gates §19).
 # Anchored on `command bash` — the call-through, which no single mechanism
 # under test supplies. Anchoring on CHILD_LEDGER would be satisfied by the
@@ -150,19 +149,17 @@ case "$SKIPPED" in
     *) bad "a child that printed SKIP: was failed as vacuous ($SKIPPED)" ;;
 esac
 
-# --- case 6: the vacuity WAIVER actually fires ----------------------------
-# CHILD_NO_MARKERS exempts children that legitimately print no markers. If the
-# waiver did not work, those two real sections would fail every run.
-WAIVED=$(run_capture_section "$WORK/test_lsp.sh" 2>/dev/null)
+# --- case 6: #2314, test_lsp.py prints a marker per check -----------------
+# A dead harness used to be exempt from the zero-check rule under this name.
 cat > "$WORK/test_lsp.sh" <<'EOF'
 #!/bin/bash
 echo "some prose the python driver printed"
 exit 0
 EOF
-WAIVED=$(run_capture_section "$WORK/test_lsp.sh")
-case "$WAIVED" in
-    *SECTION=PASS*) ok "waived child (test_lsp.sh) is exempt from the vacuity rule" ;;
-    *) bad "waived child was failed by the vacuity rule ($WAIVED)" ;;
+LSP_RESULT=$(run_capture_section "$WORK/test_lsp.sh")
+case "$LSP_RESULT" in
+    *SECTION=FAIL*) ok "test_lsp.sh with zero checks fails its section" ;;
+    *) bad "test_lsp.sh with zero checks reported a pass ($LSP_RESULT)" ;;
 esac
 
 # --- positive control: a clean child must still PASS ----------------------
@@ -322,8 +319,8 @@ PY
       "s.replace('    case \"\$__what\" in\n        *.sh) ;;\n        *) command bash \"\$@\"; return \$? ;;\n    esac\n', '', 1)"
     mutate "vacuity rule removed" \
       "s.replace('            if ! grep -q -E \'(PASS|FAIL|SKIP):\' <<< \"\$__out\"; then', '            if false; then', 1)"
-    mutate "no-marker waiver removed" \
-      "s.replace('            case \"\$CHILD_NO_MARKERS\" in\n                *\" \$__base \"*) return 0 ;;\n            esac\n', '', 1)"
+    mutate "test_lsp.sh exempted from the vacuity rule" \
+      "s.replace('    # Exit 0 —', '    [ \"\$__base\" = test_lsp.sh ] && return 0\\n    # Exit 0 —', 1)"
     mutate "option-argument skip removed" \
       "s.replace('            -o|-O|--rcfile|--init-file) __skipnext=1 ;;\n', '', 1)"
     mutate "captured output not replayed" \
