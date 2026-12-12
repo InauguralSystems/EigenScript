@@ -505,6 +505,43 @@ static Value* store_json_decode(const char *s) {
  * Page I/O helpers
  * ================================================================ */
 
+static uint32_t store_read_u32le(const unsigned char *bytes) {
+    return (uint32_t)bytes[0]
+         | ((uint32_t)bytes[1] << 8)
+         | ((uint32_t)bytes[2] << 16)
+         | ((uint32_t)bytes[3] << 24);
+}
+
+/* A store page number is uint32_t, so this ceiling division cannot overflow
+ * size_t on any supported host. Keep all validation bitmaps on this helper:
+ * adding seven in page_count's own type wraps for counts near UINT32_MAX. */
+static size_t store_page_bitmap_size(uint32_t page_count) {
+    return (size_t)(page_count / 8u) + (page_count % 8u != 0u);
+}
+
+_Static_assert((size_t)(UINT32_MAX / 8u) + 1u == 536870912u,
+               "uint32 page bitmap size must be representable");
+
+static uint8_t *store_page_bitmap_new(uint32_t page_count, size_t *bitmap_size) {
+    *bitmap_size = store_page_bitmap_size(page_count);
+    if (*bitmap_size == 0) return NULL;
+    /* This size comes from the file. Allocation failure rejects the file;
+     * unlike xcalloc, it must not terminate the embedding process. */
+    return calloc(*bitmap_size, 1);
+}
+
+/* Returns one for an already visited page, zero after marking a new page,
+ * and minus one instead of indexing beyond the allocated bitmap. */
+static int store_page_bitmap_visit(uint8_t *bitmap, size_t bitmap_size,
+                                   uint32_t page_num) {
+    size_t byte = (size_t)(page_num / 8u);
+    if (byte >= bitmap_size) return -1;
+    uint8_t bit = (uint8_t)(1u << (page_num % 8u));
+    if ((bitmap[byte] & bit) != 0) return 1;
+    bitmap[byte] |= bit;
+    return 0;
+}
+
 /* #2487. One mutation can overwrite the same page several times, change
  * the free list and grow the file. Keep its before-images in reverse order,
  * including a partially written last page. New pages need only truncation.
@@ -632,7 +669,7 @@ static int store_read_page(Store *store, uint32_t page_num, Page *page) {
     if (fread(hdr, 1, 7, store->fp) != 7) return -1;
     page->type = hdr[0];
     page->count = (uint16_t)(hdr[1] | (hdr[2] << 8));
-    page->next_page = (uint32_t)(hdr[3] | (hdr[4] << 8) | (hdr[5] << 16) | (hdr[6] << 24));
+    page->next_page = store_read_u32le(&hdr[3]);
     /* Read data area */
     if (fread(page->data, 1, STORE_PAGE_DATA_SIZE, store->fp) != STORE_PAGE_DATA_SIZE) return -1;
     return 0;
@@ -693,38 +730,43 @@ static int store_write_header(Store *store) {
 }
 
 static int store_read_header(Store *store) {
-    if (fseek(store->fp, 0, SEEK_SET) != 0) return -1;
+    if (fseeko(store->fp, 0, SEEK_SET) != 0) return -1;
     unsigned char hdr[STORE_HEADER_SIZE];
     if (fread(hdr, 1, STORE_HEADER_SIZE, store->fp) != STORE_HEADER_SIZE) return -1;
 
     /* Magic, version, page size */
     if (memcmp(hdr, STORE_MAGIC, 4) != 0) return -1;
-    uint32_t version = (uint32_t)(hdr[4] | (hdr[5] << 8) | (hdr[6] << 16) | (hdr[7] << 24));
+    uint32_t version = store_read_u32le(&hdr[4]);
     if (version != STORE_VERSION) {
         fprintf(stderr, "store_open: version %u, expected %d\n", version, STORE_VERSION);
         return -1;
     }
-    uint32_t page_size = (uint32_t)(hdr[8] | (hdr[9] << 8) | (hdr[10] << 16) | (hdr[11] << 24));
+    uint32_t page_size = store_read_u32le(&hdr[8]);
     if (page_size != STORE_PAGE_SIZE) {
         fprintf(stderr, "store_open: page_size %u, expected %d\n", page_size, STORE_PAGE_SIZE);
         return -1;
     }
 
-    store->page_count = (uint32_t)(hdr[12] | (hdr[13] << 8) | (hdr[14] << 16) | (hdr[15] << 24));
-    store->free_page  = (uint32_t)(hdr[16] | (hdr[17] << 8) | (hdr[18] << 16) | (hdr[19] << 24));
+    store->page_count = store_read_u32le(&hdr[12]);
+    store->free_page = store_read_u32le(&hdr[16]);
 
     /* Exact file size validation */
-    if (fseek(store->fp, 0, SEEK_END) != 0) return -1;
-    long file_size = ftell(store->fp);
-    fseek(store->fp, STORE_HEADER_SIZE, SEEK_SET);
-    if (file_size < (long)STORE_HEADER_SIZE) return -1;
-    long data_size = file_size - STORE_HEADER_SIZE;
+    struct stat info;
+    if (fstat(fileno(store->fp), &info) != 0) return -1;
+    off_t file_size = info.st_size;
+    if (file_size < (off_t)STORE_HEADER_SIZE) return -1;
+    off_t data_size = file_size - STORE_HEADER_SIZE;
     if (data_size % STORE_PAGE_SIZE != 0) {
-        fprintf(stderr, "store_open: file not page-aligned (data=%ld, page_size=%d)\n",
-            data_size, STORE_PAGE_SIZE);
+        fprintf(stderr, "store_open: file not page-aligned (page_size=%d)\n",
+            STORE_PAGE_SIZE);
         return -1;
     }
-    uint32_t file_pages = (uint32_t)(data_size / STORE_PAGE_SIZE);
+    uintmax_t wide_file_pages = (uintmax_t)(data_size / STORE_PAGE_SIZE);
+    if (wide_file_pages > UINT32_MAX) {
+        fprintf(stderr, "store_open: file has more than %u pages\n", UINT32_MAX);
+        return -1;
+    }
+    uint32_t file_pages = (uint32_t)wide_file_pages;
     if (store->page_count < 1 || store->page_count != file_pages) {
         fprintf(stderr, "store_open: page_count %u != file pages %u\n",
             store->page_count, file_pages);
@@ -737,17 +779,26 @@ static int store_read_header(Store *store) {
     }
 
     /* Validate free-list chain with visited bitmap */
-    uint8_t *visited = xcalloc((store->page_count + 7) / 8, 1);
+    size_t visited_size;
+    uint8_t *visited = store_page_bitmap_new(store->page_count, &visited_size);
+    if (!visited) {
+        fprintf(stderr, "store_open: cannot allocate free-list validation bitmap\n");
+        return -1;
+    }
     uint32_t fp = store->free_page;
     while (fp != 0) {
         if (fp >= store->page_count) { free(visited); return -1; }
-        uint32_t byte = fp / 8, bit = fp % 8;
-        if (visited[byte] & (1 << bit)) {
+        int visit = store_page_bitmap_visit(visited, visited_size, fp);
+        if (visit < 0) {
+            fprintf(stderr, "store_open: free-list page %u exceeds validation bitmap\n", fp);
+            free(visited);
+            return -1;
+        }
+        if (visit > 0) {
             fprintf(stderr, "store_open: cycle in free-list at page %u\n", fp);
             free(visited);
             return -1;
         }
-        visited[byte] |= (1 << bit);
         Page page;
         if (store_read_page(store, fp, &page) != 0) { free(visited); return -1; }
         if (page.type != PAGE_FREE) {
@@ -813,20 +864,28 @@ static int store_load_catalog(Store *store) {
     strbuf buf;
     strbuf_init(&buf);
     uint32_t pg = 0;
-    size_t bmp_size = (store->page_count + 7) / 8;
-    uint8_t *cat_visited = xcalloc(bmp_size, 1);
+    size_t bmp_size;
+    uint8_t *cat_visited = store_page_bitmap_new(store->page_count, &bmp_size);
+    if (!cat_visited) {
+        fprintf(stderr, "store_open: cannot allocate catalog validation bitmap\n");
+        strbuf_free(&buf);
+        return -1;
+    }
 
     while (1) {
         if (pg >= store->page_count) {
             fprintf(stderr, "store_open: catalog page %u out of range\n", pg);
             goto cat_fail;
         }
-        uint32_t byte = pg / 8, bit = pg % 8;
-        if (cat_visited[byte] & (1 << bit)) {
+        int visit = store_page_bitmap_visit(cat_visited, bmp_size, pg);
+        if (visit < 0) {
+            fprintf(stderr, "store_open: catalog page %u exceeds validation bitmap\n", pg);
+            goto cat_fail;
+        }
+        if (visit > 0) {
             fprintf(stderr, "store_open: cycle in catalog chain at page %u\n", pg);
             goto cat_fail;
         }
-        cat_visited[byte] |= (1 << bit);
 
         Page page;
         if (store_read_page(store, pg, &page) != 0) {
@@ -863,9 +922,17 @@ static int store_load_catalog(Store *store) {
     }
 
     /* Validate every collection: strict schema + walk record chains */
-    uint8_t *visited = xcalloc((store->page_count + 7) / 8, 1);
+    uint8_t *visited = store_page_bitmap_new(store->page_count, &bmp_size);
+    if (!visited) {
+        fprintf(stderr, "store_open: cannot allocate record validation bitmap\n");
+        return -1;
+    }
     /* Mark page 0 (catalog) as owned */
-    visited[0] |= 1;
+    if (store_page_bitmap_visit(visited, bmp_size, 0) != 0) {
+        fprintf(stderr, "store_open: catalog page exceeds record validation bitmap\n");
+        free(visited);
+        return -1;
+    }
 
     DICT_FOR_EACH(store->catalog, i) {
         const char *name = store->catalog->data.dict.keys[i];
@@ -904,13 +971,18 @@ static int store_load_catalog(Store *store) {
                 free(visited);
                 return -1;
             }
-            uint32_t byte = pg / 8, bit = pg % 8;
-            if (visited[byte] & (1 << bit)) {
+            int visit = store_page_bitmap_visit(visited, bmp_size, pg);
+            if (visit < 0) {
+                fprintf(stderr, "store_open: collection '%s' page %u exceeds validation bitmap\n",
+                    name, pg);
+                free(visited);
+                return -1;
+            }
+            if (visit > 0) {
                 fprintf(stderr, "store_open: collection '%s' page %u already owned\n", name, pg);
                 free(visited);
                 return -1;
             }
-            visited[byte] |= (1 << bit);
 
             Page page;
             if (store_read_page(store, pg, &page) != 0) {

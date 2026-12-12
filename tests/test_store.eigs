@@ -492,4 +492,37 @@ define r16b_store_boxed_checks(path) as:
 
 r16b_store_boxed_checks of "/tmp/eigs1758_r16b_boxed_store.db"
 
+# #2922: page zero holds the catalog. Each small collection adds one page.
+# Reopen with exactly one byte of page marks, then with a second byte.
+define store_page_boundary() as:
+    local path is mktemp of null
+    remove_file of path
+    local s is store_open of path
+    for i in range of 7:
+        store_put of [s, f"table{i}", {"n": i}]
+    store_close of s
+    assert_eq of [len of (read_bytes_buf of path), 64 + 8 * 4096, "eight pages including the catalog"]
+    s is store_open of path
+    assert_eq of [(store_get of [s, "table6", 1]).n, 6, "page 7 survives reopen"]
+    store_put of [s, "last", {"n": 7}]
+    store_close of s
+    assert_eq of [len of (read_bytes_buf of path), 64 + 9 * 4096, "ninth page allocated"]
+    s is store_open of path
+    assert_eq of [(store_get of [s, "last", 1]).n, 7, "page 8 survives reopen"]
+    assert_true of [store_drop of [s, "last"], "free page 8"]
+    store_close of s
+
+    # Open once with page 8 on the free list, then reuse it without growing.
+    s is store_open of path
+    store_put of [s, "replacement", {"n": 8}]
+    store_close of s
+    assert_eq of [len of (read_bytes_buf of path), 64 + 9 * 4096, "reuse keeps nine pages"]
+    s is store_open of path
+    assert_eq of [(store_get of [s, "replacement", 1]).n, 8, "reused page persists"]
+    assert_eq of [(store_get of [s, "table6", 1]).n, 6, "neighbour survives reuse"]
+    store_close of s
+    remove_file of path
+
+store_page_boundary of []
+
 test_summary of null
