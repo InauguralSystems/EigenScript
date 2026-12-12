@@ -43,6 +43,16 @@ def main(binary, tmp):
     ]
     cases = [(line, insert(small, line), b"'" + line + b"'") for line in faults]
     cases.append((b"later session", small + insert(small, faults[0]), faults[0]))
+    # Corrupt one field at a time, leaving the final E in place. The large
+    # control has a real, full-sized first chunk and a final continuation.
+    chunk = next(line for line in large.split(b"\n") if line.startswith(b"C 0 "))
+    for label, damaged in (
+        (b"padded length", large.replace(b"=@", b"=@0", 1)),
+        (b"wrong stream", large.replace(chunk, b"C 1 " + chunk[4:], 1)),
+        (b"short chunk", large.replace(chunk, chunk[:-1], 1)),
+        (b"missing chunk", large.replace(chunk + b"\n", b"", 1)),
+    ):
+        cases.append((label, damaged, b"framed N value at"))
     for kind in b"VBLSANCE":
         source = large if kind in b"NC" else small
         lines = source.split(b"\n")
