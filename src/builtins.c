@@ -6732,41 +6732,41 @@ static Value* builtin_dot(Value *arg) {
 /* W025: only the builtins documented exclusively as "name of null".
  * tests/no_arg.py checks this table against both signatures and guards. */
 const char *const eigs_no_arg_builtins[] = {
-    "args",
-    "audio_capture_close",
-    "audio_capture_read",
-    "audio_queue_size",
-    "audio_stream_clear",
-    "audio_stream_close",
-    "audio_stream_queued",
-    "clock_unix",
-    "db_connect",
-    "exe_path",
-    "flush",
-    "get_observer_thresholds",
-    "getcwd",
-    "gfx_close",
-    "gfx_poll",
-    "gfx_present",
-    "gfx_ticks",
-    "http_request_body",
-    "http_request_headers",
-    "http_session_id",
-    "math_flags",
-    "mktemp",
-    "monotonic_ms",
-    "monotonic_ns",
-    "pi",
-    "random",
-    "read_line",
-    "shared_clear",
-    "shared_keys",
-    "shared_size",
-    "stream_close",
-    "task_recv",
-    "task_self",
-    "task_yield",
-    "text_builder_new",
+    "args",                     /* all command-line arguments */
+    "audio_capture_close",      /* the active recording device */
+    "audio_capture_read",       /* all pending samples */
+    "audio_queue_size",         /* all mixer channels */
+    "audio_stream_clear",       /* all queued stream data */
+    "audio_stream_close",       /* the active stream */
+    "audio_stream_queued",      /* the active stream's buffer */
+    "clock_unix",               /* the system wall clock */
+    "db_connect",               /* connection settings come from DATABASE_URL */
+    "exe_path",                 /* the running executable */
+    "flush",                    /* standard output */
+    "get_observer_thresholds",  /* the current observer settings */
+    "getcwd",                   /* the process working directory */
+    "gfx_close",                /* the active window */
+    "gfx_poll",                 /* the next window event */
+    "gfx_present",              /* the current backbuffer */
+    "gfx_ticks",                /* the SDL timer */
+    "http_request_body",        /* the entire current body */
+    "http_request_headers",     /* the entire header block (http_request_header selects a field) */
+    "http_session_id",          /* the current session */
+    "math_flags",               /* the current numeric status */
+    "mktemp",                   /* a fresh file with a runtime-generated name */
+    "monotonic_ms",             /* the monotonic clock in milliseconds */
+    "monotonic_ns",             /* the monotonic clock in nanoseconds */
+    "pi",                       /* a mathematical constant */
+    "random",                   /* one draw from the current generator */
+    "read_line",                /* standard input */
+    "shared_clear",             /* the entire store (shared_delete selects a key) */
+    "shared_keys",              /* every key in the store */
+    "shared_size",              /* the total entry count */
+    "stream_close",             /* the current stream */
+    "task_recv",                /* the running task's mailbox */
+    "task_self",                /* the running task */
+    "task_yield",               /* the running task yields */
+    "text_builder_new",         /* a fresh empty builder */
     NULL
 };
 

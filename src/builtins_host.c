@@ -428,8 +428,8 @@ Value* builtin_mktemp(Value *arg) {
     }
     char tmpl[] = "/tmp/eigen_XXXXXX";
     int fd = mkstemp(tmpl);
-    /* fs:ANSWER mktemp ignores `arg` entirely ((void)arg above), so this cannot
-     * be an argument guard: mkstemp(3) failed and "" is the no-path result. */
+    /* fs:ANSWER the argument was checked before mkstemp(3). An empty
+     * path here reports that the host could not create the file. */
     if (fd < 0) return make_str("");
     close(fd);
     return make_str(tmpl);

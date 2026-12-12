@@ -9,7 +9,8 @@ A builtin with only an `of null` signature takes no argument. Use `null` or
 Builtins with additional signatures accept those forms too. A wrong-typed argument raises
 `type_mismatch` in every `EIGS_STRICT` state, except for positions explicitly
 documented as accepting any value; the executable census and classifications
-are in `tests/type_errors_2509.py` and `tests/type_errors_2509_allowed.tsv`.
+are in `tests/type_errors_2509.py`, `tests/type_errors_2509_allowed.tsv` and
+`tests/type_errors_2509_other_kind.tsv`.
 
 > **Builtins vs. library.** This file is the **compiled-in** surface —
 > functions the binary provides directly. The pure-EigenScript `lib/`
@@ -443,7 +444,7 @@ Query a binding's assignment history. Always on for top-level bindings;
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `observe` | `observe of value` | Return `[band, where, why, previous why]`: numeric value/displacements, non-numeric entropy/dH |
-| `get_observer_thresholds` | `get_observer_thresholds of null` | `[dh_zero, dh_small, h_low]`. Numeric inputs convert to float; numeric results are floats. |
+| `get_observer_thresholds` | `get_observer_thresholds of null` | Return the floats `[dh_zero, dh_small, h_low]`. |
 | `classify` | `classify of t` or `classify of [t, "entropy"]` | Classify a trajectory snapshot (from `trajectory of x`, #421): value-channel label by default; `"entropy"` selects a non-numeric entropy snapshot and raises `value` on a numeric snapshot. A non-snapshot raises `type_mismatch` |
 
 **`report` and `report_value` are reserved** (#1102). They cannot be bound or
@@ -562,7 +563,7 @@ stdlib roots. See [Modules](SPEC.md#modules) for import collision handling.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `random` | `random of null` | Random float in [0, 1). Numeric inputs convert to float; numeric results are floats. |
+| `random` | `random of null` | Random float in [0, 1). |
 | `random_int` | `random_int of [lo, hi]` | Random int in [lo, hi] inclusive. Bounds follow N5: integral floats convert; fractions and out-of-int64 values raise `value`. The existing span limit is 2^31; a larger span raises `value`. |
 | `seed_random` | `seed_random of n` | Seed the RNG from an exact int64 (N5); fractional floats raise. Every one of the seed's 64 bits can change the 48-bit generator state and therefore the stream, but the mapping cannot be injective: distinct int64 seeds are not promised distinct streams. Seeds from 0 through 2^32-1 retain their historical stream byte for byte; negative seeds and seeds at or above 2^32 use the new full-width mapping. `random` is not cryptographic. The `eigenscript` CLI reads `EIGS_SEED_RANDOM=<integer>` at startup and seeds the shared stream with it before the program runs, which makes it predictable for the whole process (for differential testing and reproduction); an unset or empty value does nothing. A nonempty value is accepted when `strtoll` parses the entire value as a representable decimal int64; leading whitespace and a sign (such as `+7`) are accepted, but trailing characters and out-of-range values are startup errors (exit 2). This environment variable is CLI-only: embedders call `seed_random`. Under `EIGS_TRACE` seeded draws are recorded; under `EIGS_REPLAY` recorded values are served and this knob is irrelevant. |
 
@@ -571,8 +572,8 @@ stdlib roots. See [Modules](SPEC.md#modules) for import collision handling.
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `monotonic_ns` | `monotonic_ns of null` | Exact int64 nanoseconds from `CLOCK_MONOTONIC` (jump-free); raises `value` if the nanosecond count overflows int64. |
-| `monotonic_ms` | `monotonic_ms of null` | Milliseconds from `CLOCK_MONOTONIC`. Numeric inputs convert to float; numeric results are floats. |
-| `clock_unix` | `clock_unix of null` | Seconds since the Unix epoch (float, wall clock; tape-captured for replay). Numeric inputs convert to float; numeric results are floats. |
+| `monotonic_ms` | `monotonic_ms of null` | Milliseconds from `CLOCK_MONOTONIC` as a float. |
+| `clock_unix` | `clock_unix of null` | Seconds since the Unix epoch (float, wall clock, tape-captured for replay). |
 | `usleep` | `usleep of microseconds` | Pause execution. The continuous duration rounds half away from zero; a result outside the C int range raises `value` (Q7 magnitude). Nonpositive durations return immediately. |
 
 ## Trace & Replay
@@ -617,7 +618,7 @@ Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIG
 | `acos` | `acos of x` | Inverse cosine; input outside [-1, 1] gives NaN by default and raises `value` under `EIGS_STRICT=1`. Numeric inputs convert to float; numeric results are floats. |
 | `atan` | `atan of x` | Inverse tangent. Numeric inputs convert to float; numeric results are floats. |
 | `atan2` | `atan2 of [y, x]` | Two-argument inverse tangent. Numeric inputs convert to float; numeric results are floats. |
-| `pi` | `pi of null` | The constant &pi; (3.14159265...). Numeric inputs convert to float; numeric results are floats. |
+| `pi` | `pi of null` | The constant &pi; as a float (3.14159265...). |
 
 ## Tensor Math
 
@@ -1343,8 +1344,9 @@ clips each glyph cell, including scales too large for the TTF integer size API. 
 `EIGS_STRICT=1`, before mutation, I/O or tape records. Numeric conversion
 failures retain their separate `value` errors.
 Fixed-shape lists reject surplus outer elements. Scalar overloads, genuinely
-variadic arguments and documented defaults retain their meanings. Calls that
-take no argument still ignore their argument.
+variadic arguments and documented defaults retain their meanings. A builtin
+that takes no argument, such as `gfx_close`, accepts only `null` or `[]`
+and raises `type_mismatch` for every other value.
 
 `tools/strict_shape_contract.py` inventories fixed-shape and exempt surfaces.
 Its reviewed body pins cover whole-argument helpers as well as wrappers.
@@ -1419,7 +1421,7 @@ Requires full build with libpq. PostgreSQL client.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `db_connect` | `db_connect of null` | Connect via DATABASE_URL env var; returns a status JSON, never raises |
+| `db_connect` | `db_connect of null` | Connect via `DATABASE_URL`. The returned JSON reports the connection status, including any connection error. |
 | `db_query_value` | `db_query_value of sql` or `db_query_value of [sql, p1, p2]` | Execute query, return row 0 col 0 typed by its SQL type: exact int64 for integer columns, float for finite real columns; `null` for SQL NULL, `""` for no rows |
 | `db_execute` | `db_execute of sql` or `db_execute of [sql, p1, p2]` | Execute command with optional params; returns `"ok"` |
 | `db_query_json` | `db_query_json of sql` or `db_query_json of [sql, p1, p2]` | Execute query, return all rows as a JSON array of objects, each value typed by its SQL type; integer columns retain exact int64 digits |

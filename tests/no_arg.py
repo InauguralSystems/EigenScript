@@ -20,23 +20,31 @@ def require(condition, detail):
 
 def inventory():
     docs = (ROOT / "docs/BUILTINS.md").read_text()
-    documented = set(re.findall(r"^\| `(\w+)` \| `\1 of null` \|", docs, re.M))
+    # An overload may appear in the same signature cell or on another row.
+    signatures = {}
+    for name, forms in re.findall(r"^\| `(\w+)` \| (.*?) \|", docs, re.M):
+        signatures.setdefault(name, set()).add(forms)
+    documented = {name for name, forms in signatures.items()
+                  if forms == {f"`{name} of null`"}}
     src = (ROOT / "src/builtins.c").read_text()
     table = src.split("eigs_no_arg_builtins[] = {", 1)[1].split("};", 1)[0]
     names = re.findall(r'"(\w+)"', table)
     require(names and sorted(names) == sorted(documented),
             ("table vs signatures", set(names) ^ documented))
     guarded = []
+    sites = []
     for path in (ROOT / "src").glob("*.c"):
         text = path.read_text()
+        sites.extend(re.findall(r'\bREQUIRE_NO_ARG\s*\(\s*\w+\s*,\s*"(\w+)"', text))
         guarded.extend(re.findall(
             r'Value\s*\*\s*builtin_(\w+)\(Value \*arg\)\s*\{\s*'
             r'REQUIRE_NO_ARG\(arg, "\1"\);', text))
-    require(sorted(guarded) == sorted(names), ("guard vs table", set(guarded) ^ documented))
+    require(sorted(sites) == sorted(names), ("guard vs table", set(sites) ^ documented))
+    require(sorted(guarded) == sorted(sites), ("misplaced guard", set(sites) ^ set(guarded)))
     return names
 
 
-def run(src, mode=None, lint=False, tape=None):
+def run(src, mode=None, lint=False, tape=None, stdin=""):
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "test.eigs"
         path.write_text(src)
@@ -48,7 +56,7 @@ def run(src, mode=None, lint=False, tape=None):
         if tape:
             env["EIGS_TRACE"] = str(tape)
         cmd = [BINARY, *(["--lint", "--json"] if lint else []), path]
-        r = subprocess.run(cmd, cwd=d, env=env, input="", capture_output=True,
+        r = subprocess.run(cmd, cwd=d, env=env, input=stdin, capture_output=True,
                            text=True, timeout=30)
         output = r.stdout + "\n" + r.stderr
         require(not hard_diagnostic(output), output)
@@ -86,8 +94,12 @@ flush of 4
 
 
 def probe(name, arg):
+    call = f"{name} of {arg}"
+    if name == "mktemp":
+        # mktemp creates its file outside the probe's temporary directory.
+        call = f"remove_file of ({call})"
     return f"""try:
-    {name} of {arg}
+    {call}
     print of "ok"
 catch e:
     print of (e.kind + " " + e.message)
@@ -113,8 +125,18 @@ def check_runtime(names, mode):
         present.append(name)
         kind = args.get(name, (None, "str"))[1]
         require(bad == f"type_mismatch {name}: takes no argument (got {kind})", (name, mode, bad))
-        require(all(not x.startswith("type_mismatch") for x in (null, empty)), (name, null, empty))
+        expected = "ok"
+        if name == "stream_close":
+            expected = "value stream_close: no stream is open"
+        elif name in ("http_request_body", "http_session_id", "http_request_headers"):
+            expected = f"value {name}: no request is being answered"
+        require(null == empty == expected, (name, mode, null, empty))
     require("clock_unix" in present, present)
+    src = probe("clock_unix", "true") + probe("pi", "[1, 2]")
+    require(run(src, mode).splitlines() == [
+        "type_mismatch clock_unix: does not take a bool argument",
+        "type_mismatch pi: takes no argument (got list)",
+    ], "bool gate or nonempty list")
     if "shared_clear" in present:
         src = 'shared_set of ["keep", 42]\n' + probe("shared_clear", '"keep"')
         src += 'print of (shared_get of "keep")\n'
@@ -123,9 +145,13 @@ def check_runtime(names, mode):
     with tempfile.TemporaryDirectory() as d:
         tape = Path(d) / "trace"
         src = 'f is random\n' + probe("f", "3") + probe("random", "null")
-        require(run(src, mode, tape=tape).splitlines() ==
-                ["type_mismatch random: takes no argument (got num)", "ok"], "alias")
-        require(tape.read_bytes().count(b" random=") == 1, "unexpected random records")
+        src += probe("read_line", "3") + "print of (read_line of [])\n"
+        require(run(src, mode, tape=tape, stdin="first").splitlines() == [
+            "type_mismatch random: takes no argument (got num)", "ok",
+            "type_mismatch read_line: takes no argument (got num)", "first",
+        ], "alias or input consumed")
+        records = re.findall(rb"^N \d+ (\w+)=", tape.read_bytes(), re.M)
+        require(records == [b"random", b"read_line"], ("unexpected records", records))
     return len(present)
 
 
