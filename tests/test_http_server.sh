@@ -510,15 +510,20 @@ r_spread is http_route of ["GET", "/spread", "code", "shared_get of \"detached-w
 r_spstress is http_route of ["GET", "/spstress", "code", "shared_set of [\"spawn-n\", 0]\ndefine add(worker_id) as:\n    local j is 0\n    loop while j < 1000:\n        shared_incr of [\"spawn-n\", 1]\n        j is j + 1\n    return worker_id\nhs is []\ni is 0\nloop while i < 16:\n    append of [hs, spawn of [add, i]]\n    i is i + 1\ni is 0\nloop while i < 16:\n    thread_join of hs[i]\n    i is i + 1\nshared_get of \"spawn-n\""]
 # #2380: request TLS stays on the answering thread, including across spawn/join.
 r_reqctx is http_route of ["POST", "/reqctx", "code", "define own_request() as:\n    return [http_request_body of null, (substr of [http_session_id of null, 0, 5]) == \"sess_\", contains of [http_request_headers of null, \"X-Probe: route-value\\r\\n\"], http_request_header of \"X-Probe\"]\ndefine child() as:\n    local out is []\n    for call in [[http_request_body, null], [http_session_id, null], [http_request_headers, null], [http_request_header, \"X-Probe\"]]:\n        try:\n            call[0] of call[1]\n            append of [out, [\"accepted\", \"\"]]\n        catch e:\n            append of [out, [e.kind, e.message]]\n    return out\nbefore is own_request of null\nworker is thread_join of (spawn of child)\nafter is own_request of null\ntask is task_join of (task_spawn of own_request)\njson_encode of [before, worker, after, task]"]
-# Source-based auth: the test drives this via /asetup, /aallow, /adeny.
+# Source-based auth: controls install allow, deny, invalid, and failing sources.
 # /asetup writes require_auth as a script that just reads auth_msg —
 # empty allows, anything else becomes the 401 body.
 r_asetup is http_route of ["GET", "/asetup", "code", "shared_set of [\"require_auth\", \"shared_get of \\\\\"auth_msg\\\\\"\"]\nshared_set of [\"auth_msg\", \"\"]\n\"ok\""]
 r_aallow is http_route of ["GET", "/aallow", "code", "shared_set of [\"auth_msg\", \"\"]\n\"ok\""]
 r_adeny  is http_route of ["GET", "/adeny",  "code", "shared_set of [\"auth_msg\", \"denied by test\"]\n\"ok\""]
+r_ainvalid is http_route of ["GET", "/ainvalid", "code", "shared_set of [\"require_auth\", 42]\n\"ok\""]
+r_aerror is http_route of ["GET", "/aerror", "code", "shared_set of [\"require_auth\", \"missing_auth_function of null\"]\n\"ok\""]
 r_acleanup is http_route of ["GET", "/acleanup", "code", "shared_delete of \"require_auth\"\nshared_delete of \"auth_msg\"\n\"ok\""]
-# The authed route itself: returns "top secret" iff auth passes.
-secret is http_route_authed of ["GET", "/secret", "code", "\"top secret\""]
+# Authed code, literal, and file routes: each returns its protected payload
+# only when the common route-level auth check passes.
+secret_code is http_route_authed of ["GET", "/secret", "code", "\"top secret\""]
+secret_literal is http_route_authed of ["GET", "/secret-literal", "literal top secret"]
+secret_file is http_route_authed of ["GET", "/secret-file", "file", "$STATIC_DIR/hello.txt"]
 
 # Echoes the request body back — the framing oracle for HS29/HS30.
 r_echo is http_route of ["POST", "/echo", "code", "http_request_body of null"]
@@ -1038,37 +1043,88 @@ rm -rf "$CONC_DIR"
 # Seed require_auth + auth_msg (initially "" = allow).
 curl -s --max-time 2 "http://127.0.0.1:$PORT/asetup" > /dev/null
 
-# Authed route returns the body when auth source evaluates to "".
-STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/secret")
-BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
-rm -f /tmp/eigs_auth_body_$$
-if [ "$STATUS" = "200" ] && [ "$BODY" = "top secret" ]; then
+# Authed code, literal, and file routes return their bodies when auth allows.
+AUTH_FAILURES=""
+for CASE in "secret|top secret" \
+            "secret-literal|literal top secret" \
+            "secret-file|static-file-marker-xyz"; do
+    ROUTE=${CASE%%|*}
+    EXPECTED=${CASE#*|}
+    STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/$ROUTE")
+    BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
+    rm -f /tmp/eigs_auth_body_$$
+    if [ "$STATUS" != "200" ] || [ "$BODY" != "$EXPECTED" ]; then
+        AUTH_FAILURES="$AUTH_FAILURES $ROUTE(status=$STATUS body='$BODY')"
+    fi
+done
+if [ -z "$AUTH_FAILURES" ]; then
     ok "HS24 http_route_authed allows when auth source returns empty string"
 else
-    fail "HS24 authed-route allow" "status=$STATUS body='$BODY'"
+    fail "HS24 authed-route allow" "$AUTH_FAILURES"
 fi
 
-# Flip auth_msg to a non-empty value — authed route must 401 with that body.
+# Flip auth_msg to a non-empty value. Every route kind, including HEAD's GET
+# mapping, must select the 401 before its protected response handler.
 curl -s --max-time 2 "http://127.0.0.1:$PORT/adeny" > /dev/null
-STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/secret")
-BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
-rm -f /tmp/eigs_auth_body_$$
-if [ "$STATUS" = "401" ] && [ "$BODY" = "denied by test" ]; then
+AUTH_FAILURES=""
+for ROUTE in secret secret-literal secret-file; do
+    STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/$ROUTE")
+    BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
+    rm -f /tmp/eigs_auth_body_$$
+    HEADERS=$(curl -s --max-time 2 -I "http://127.0.0.1:$PORT/$ROUTE")
+    HEAD_STATUS=$(echo "$HEADERS" | head -1 | awk '{print $2}')
+    HEAD_LEN=$(echo "$HEADERS" | tr -d '\r' | awk '/^Content-Length:/{print $2}')
+    if [ "$STATUS" != "401" ] || [ "$BODY" != "denied by test" ] ||
+       [ "$HEAD_STATUS" != "401" ] || [ "$HEAD_LEN" != "14" ]; then
+        AUTH_FAILURES="$AUTH_FAILURES $ROUTE(GET=$STATUS/'$BODY' HEAD=$HEAD_STATUS/$HEAD_LEN)"
+    fi
+done
+# Invalid, failing, and missing auth configuration must all fail closed before
+# any route-kind handler can disclose its protected payload.
+for CONTROL in \
+    'ainvalid|500|{"error": "require_auth not defined or not callable"}' \
+    'aerror|500|{"error": "internal error"}' \
+    'acleanup|500|{"error": "require_auth not defined or not callable"}'; do
+    CONTROL_ROUTE=${CONTROL%%|*}
+    REST=${CONTROL#*|}
+    EXPECTED_STATUS=${REST%%|*}
+    EXPECTED_BODY=${REST#*|}
+    curl -s --max-time 2 "http://127.0.0.1:$PORT/$CONTROL_ROUTE" > /dev/null
+    for ROUTE in secret secret-literal secret-file; do
+        STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/$ROUTE")
+        BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
+        rm -f /tmp/eigs_auth_body_$$
+        if [ "$STATUS" != "$EXPECTED_STATUS" ] || [ "$BODY" != "$EXPECTED_BODY" ]; then
+            AUTH_FAILURES="$AUTH_FAILURES $CONTROL_ROUTE/$ROUTE(status=$STATUS body='$BODY')"
+        fi
+    done
+done
+if [ -z "$AUTH_FAILURES" ]; then
     ok "HS25 http_route_authed denies with 401 + auth source's message"
 else
-    fail "HS25 authed-route deny" "status=$STATUS body='$BODY'"
+    fail "HS25 authed-route deny" "$AUTH_FAILURES"
 fi
 
-# Flip back to allow — same authed route should 200 again. Proves the
-# auth source is re-evaluated per request, not cached at registration.
-curl -s --max-time 2 "http://127.0.0.1:$PORT/aallow" > /dev/null
-STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/secret")
-BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
-rm -f /tmp/eigs_auth_body_$$
-if [ "$STATUS" = "200" ] && [ "$BODY" = "top secret" ]; then
+# Flip back to allow — every authed route kind should 200 again. This proves
+# the common auth source is re-evaluated per request, not cached at registration.
+curl -s --max-time 2 "http://127.0.0.1:$PORT/asetup" > /dev/null
+AUTH_FAILURES=""
+for CASE in "secret|top secret" \
+            "secret-literal|literal top secret" \
+            "secret-file|static-file-marker-xyz"; do
+    ROUTE=${CASE%%|*}
+    EXPECTED=${CASE#*|}
+    STATUS=$(curl -s --max-time 2 -o /tmp/eigs_auth_body_$$ -w "%{http_code}" "http://127.0.0.1:$PORT/$ROUTE")
+    BODY=$(cat /tmp/eigs_auth_body_$$ 2>/dev/null)
+    rm -f /tmp/eigs_auth_body_$$
+    if [ "$STATUS" != "200" ] || [ "$BODY" != "$EXPECTED" ]; then
+        AUTH_FAILURES="$AUTH_FAILURES $ROUTE(status=$STATUS body='$BODY')"
+    fi
+done
+if [ -z "$AUTH_FAILURES" ]; then
     ok "HS26 auth source is re-evaluated per request (allow → deny → allow)"
 else
-    fail "HS26 auth re-evaluation" "status=$STATUS body='$BODY'"
+    fail "HS26 auth re-evaluation" "$AUTH_FAILURES"
 fi
 
 # Clean up the require_auth key so it doesn't bleed into later tests
