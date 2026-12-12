@@ -1,19 +1,27 @@
-# #1661: every call entry binds every parameter. An unsent parameter is
-# null-filled BY NAME, with or without defaults, so a closure over it reads
-# null, never an outer variable of the same name. Before the fix the direct
-# call, task_spawn and dispatch left it unbound (the closure read "outer"),
-# and a JIT-compiled callee read a stale slot (stale_slot below).
+# #2423 rejects missing required arguments before entry, including the
+# compiled dispatch instruction. #1661 still protects the unsent slots of
+# defaulted parameters, which must be bound by name for captured reads.
+define required(a, b) as:
+    return b
+
+result is null
+try:
+    dispatch of [[required], 0, [1, 2]]
+catch err:
+    result is [err.kind, err.message]
+assert of [result == ["value", "call passes 1 argument but the callee takes 2"], "dispatch does not spread a list argument"]
+
 b is "outer"
 
-define two(a, b) as:
+define two(a is null, b is null) as:
     peek is () => b
     return peek of []
 
-define three(a, b, c) as:
+define three(a, b is null, c is null) as:
     peek is () => [b, c]
     return peek of []
 
-define with_def(a, b, c is 3) as:
+define with_def(a, b is null, c is 3) as:
     peek is () => [b, c]
     return peek of []
 
@@ -33,7 +41,7 @@ assert of [(dispatch of [tbl, 0, 1]) == null, "dispatch: unsent b is null"]
 assert of [(dispatch of [tbl, 1, 1]) == [null, null], "dispatch: unsent b, c are null"]
 
 seen is []
-define key2(x, b) as:
+define key2(x, b is null) as:
     peek is () => b
     append of [seen, peek of []]
     return x
@@ -43,7 +51,7 @@ for v in seen:
 
 # A hot callee whose only body is the unsent-param read: the JIT compiles it
 # and its GET_LOCAL reads the slot with no bounds check.
-define stale_slot(A, Q) as:
+define stale_slot(A, Q is null) as:
     return Q
 define churn(a, b) as:
     h is (x) => x

@@ -1233,13 +1233,19 @@ define first(a, b) as:
     return a
 
 print of (first of [10, 20])
-print of (type of (first of [10]))
-print of (first of ([10, 20]))
+try:
+    print of (first of [10])
+catch err:
+    print of err.message
+try:
+    print of (first of ([10, 20]))
+catch err:
+    print of err.kind
 ```
 ```output
 10
-num
-[10, 20]
+call passes 1 argument but the callee takes 2
+value
 ```
 
 **Over-arity raises.** The spread is exact: passing **more** arguments
@@ -1248,9 +1254,16 @@ truncation. With `define two(a, b)`, `two of [1, 2, 99]` raises a
 catchable `value`-kind error naming both counts — at the call site, in
 the interpreter and the JIT alike, and across module boundaries. (Lint
 `W022` still catches the same-file case earlier, at `--lint` time.) The
-zero/one-parameter callees above are exempt by design. Under-arity is
-unchanged and deliberately silent for now: missing parameters bind
-`null` (or fire their default), no error.
+zero/one-parameter callees above are exempt by design.
+
+**Missing required arguments raise.** A function with two or more
+parameters requires one argument for each parameter without a default.
+A short call raises a catchable `value` error before entering the function.
+For `define f(a, b, c is 3)`, `f of 1` raises
+`call passes 1 argument but the callee takes at least 2`.
+Lint `W026` checks calls to known functions in the same file.
+To make a parameter optional with a default of `null`, declare it
+explicitly as `b is null`.
 
 ```eigenscript
 define two(a, b) as:
@@ -1279,13 +1292,14 @@ route back to the code that made it.
 The arity-1 carve-out travels with it. A 1-parameter callee re-collects
 the whole argument list at *every* entry point, so `spawn of [one, 5, 6]`
 binds `a = [5, 6]` exactly as `one of [5, 6]` does — it does not bind `5`
-and discard `6`. Under-arity null-fills on all of these paths.
+and discard `6`. A `dispatch` handler receives exactly one argument,
+even when it is a list, so handlers requiring two or more arguments raise.
 
 For `sort_by`'s key function specifically, a **list** element is the
 argument list (which is what lets a 2-parameter key destructure a record,
 and what makes over-arity on a 3-wide element an error), while a
-non-list element is a single argument: a 2-parameter key over `[3, 1, 2]`
-receives `a = 3, b = null`, the same binding `two of (3)` produces.
+non-list element is a single argument. A key requiring two arguments
+raises on the first scalar element of `[3, 1, 2]`, just as `two of (3)` does.
 
 Default parameter values fire on all of these paths too: `d of 1` on
 `define d(a, b is 3)` gives `[1, 3]`, and so do `spawn of [d, 1]`,

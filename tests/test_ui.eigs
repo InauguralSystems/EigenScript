@@ -140,7 +140,7 @@ define gfx_text_height(scale) as:
     return 7 * scale
 
 # The stub bounds describe the same synthetic fonts as gfx_text_width.
-define gfx_text_ink(text, scale, x, y) as:
+define gfx_text_ink(text, scale, x is 0, y is 0) as:
     if x == null:
         x is 0
     if y == null:
@@ -996,7 +996,7 @@ assert_eq of [pnotes[1][1], 0, "note-off fired when releasing over a button"]
 print of "--- Hover Shade Tests (#594) ---"
 
 shade_alphas is []
-define gfx_rrect(x, y, w, h, r, cr, cg, cb, ca) as:
+define gfx_rrect(x, y, w, h, r, cr, cg, cb, ca is null) as:
     if ca != null:
         append of [shade_alphas, ca]
     return null

@@ -64,8 +64,8 @@ static inline Env *vm_take_call_env(EigsChunk *fn_chunk, Env *closure,
 }
 
 /* Prepare an owned call env from a borrowed callee and argc borrowed slots.
- * CALL and its JIT helper check over-arity and handle errors at their own
- * resume points; DISPATCH always supplies one argument. Callers consume
+ * CALL, its JIT helper and DISPATCH check arity and handle errors at
+ * their own resume points. DISPATCH supplies one argument. Callers consume
  * their stack refs, transfer the env into the frame with the original argc
  * (for OP_DEFAULT_PARAM), and keep the function or table live until the
  * frame owns its chunk. CALL and the JIT reset loop counters; DISPATCH

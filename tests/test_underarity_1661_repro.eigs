@@ -1,11 +1,8 @@
-# #1661: the issue's reproducer, verbatim. A 2-param callee called
-# under-arity reads its unsent param at recursion depth 3000; the JIT read a
-# stale freelist slot (heap-use-after-free; release aborted in malloc).
-# g writes FLOAT literals so the JIT compiles it: the JIT refuses int code
-# until R5 (docs/design/phase2-numbers.md section 3). Its int twin returns
-# at R5 (round plan, Round 5 obligations).
+# #1661 recycled frame reproducer. Only a defaulted trailing parameter
+# can be omitted under #2423. Run both valid descents, then try the same
+# shape without a default and check for the early rejection.
 n is {"d": 0.0}
-define g(A, Q) as:
+define g(A, Q is null) as:
     if Q == 1.0:
         return 0.0
     n.d is n.d + 1.0
@@ -17,4 +14,13 @@ define g(A, Q) as:
 g of ([1])
 n.d is 0.0
 g of ([1])
+assert of [n.d == 3001.0, "defaulted descent"]
+define required(A, Q) as:
+    return Q
+msg is null
+try:
+    required of ([1])  # lint: allow W026
+catch err:
+    msg is [err.kind, err.message]
+assert of [msg == ["value", "call passes 1 argument but the callee takes 2"], "missing Q"]
 print of "ok"

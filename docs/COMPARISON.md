@@ -1037,7 +1037,9 @@ print of (word_lengths of (["ada", "grace"]))
 make the argument a single value, so the literal list arrives whole. A
 bare `of ["ada", "grace"]` would also work here — two arguments to a
 one-parameter function pack back into a list — but the parenthesised
-form says "one list" directly and works for any arity.)
+form says "one list" directly. As in Python, omitting a required
+argument of a multi-parameter function raises. For example, calling
+`define two(a, b)` with `two of ([1, 2])` raises `value`.)
 
 ## File loading and block scope
 

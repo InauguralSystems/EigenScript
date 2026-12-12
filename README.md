@@ -259,6 +259,10 @@ eigenscript --version
 
 ## The Language
 
+Functions with two or more parameters raise a catchable `value` error
+if a required argument is missing. Declare optional parameters with a
+default, for example `define add(a, b is 0) as:`.
+
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
 for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
 For example, `"\x48\u{20AC}"` is `"H€"`. Strings cannot contain a NUL

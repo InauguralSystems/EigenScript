@@ -96,15 +96,26 @@ define triple(a, b is 10, c is 100) as:
 t is spawn of [triple, 1, 2, 3]
 check of ["8c", thread_join of t, 6]
 
-# 9. Issue #158 — defaults must fire for every unsupplied defaulted
-#    slot, even when argc < first_default. Prior to the fix the gate
-#    required argc >= first_default, so an underfed call below that
-#    threshold silently left the defaulted tail null.
+# 9. A trailing default does not excuse a missing required argument.
+define check_short(label, f, args) as:
+    local msg is null
+    try:
+        if args == 0:
+            f of []
+        else:
+            f of 5
+    catch err:
+        msg is [err.kind, err.message]
+    local detail is "0 arguments"
+    if args == 1:
+        detail is "1 argument"
+    check of [label, msg, ["value", f"call passes {detail} but the callee takes at least 2"]]
+
 define mid(a, b, c is 1) as:
     return str of a + "|" + str of b + "|" + str of c
 
-check of ["9a", mid of 5, "5|null|1"]
-check of ["9b", mid of [], "null|null|1"]
+check_short of ["9a", mid, 1]
+check_short of ["9b", mid, 0]
 check of ["9c", mid of [5, 6], "5|6|1"]
 check of ["9d", mid of [5, 6, 9], "5|6|9"]
 
@@ -112,8 +123,8 @@ check of ["9d", mid of [5, 6, 9], "5|6|9"]
 define mid2(a, b, c is 7, d is 9) as:
     return str of a + "|" + str of b + "|" + str of c + "|" + str of d
 
-check of ["9e", mid2 of 5, "5|null|7|9"]
-check of ["9f", mid2 of [], "null|null|7|9"]
+check_short of ["9e", mid2, 1]
+check_short of ["9f", mid2, 0]
 check of ["9g", mid2 of [5, 6, 8], "5|6|8|9"]
 
 if passed == checks:

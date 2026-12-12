@@ -1902,6 +1902,45 @@ print of (two of [1, 2, 99])
 EIGS
 OUTPUT=$($EIGS --lint "$TMPFILE" 2>&1 || true)
 check_contains "W022 fires on over-arity to a unique define" "$OUTPUT" "W022.*passes 3 arguments but 'two' takes 2.*raises at runtime"
+check_not_contains "W022 does not recommend a short call" "$OUTPUT" "W022.*pass the list whole"
+rm -f "$TMPFILE"
+
+# #2423: W026 uses W022's same-file callee resolution and counts required slots.
+TMPFILE=$(mktemp /tmp/lint_test_XXXXXX.eigs)
+cat > "$TMPFILE" << 'EIGS'
+define two(a, b) as:
+    return [a, b]
+define optional(a, b, c is 3) as:
+    return [a, b, c]
+xs is [1, 2]
+two of ([1, 2])
+two of 7
+two of xs
+optional of []
+optional of [1, 2]
+EIGS
+OUTPUT=$($EIGS --lint "$TMPFILE" 2>&1) && LINT_STATUS=0 || LINT_STATUS=$?
+check_status "W026 lint exits with warnings" "$LINT_STATUS" "1"
+for row in 6 7 8; do
+    check_contains "W026 counts one argument on line $row" "$OUTPUT" ":$row: warning\[W026\]: call passes 1 argument but 'two' takes 2"
+done
+check_contains "W026 counts only required parameters" "$OUTPUT" ":9: warning\[W026\]: call passes 0 arguments but 'optional' takes at least 2"
+check_not_contains "W026 permits missing defaults" "$OUTPUT" ":10: warning\[W026\]"
+rm -f "$TMPFILE"
+
+TMPFILE=$(mktemp /tmp/lint_test_XXXXXX.eigs)
+cat > "$TMPFILE" << 'EIGS'
+define one(x) as:
+    return x
+define two(x, y) as:
+    return [x, y]
+two is one
+one of []
+two of 1
+EIGS
+OUTPUT=$($EIGS --lint --lint-level error "$TMPFILE" 2>&1) && LINT_STATUS=0 || LINT_STATUS=$?
+check_status "W026 controls parse successfully" "$LINT_STATUS" "0"
+check_not_contains "W026 exempts one parameter and rebound names" "$OUTPUT" "W026"
 rm -f "$TMPFILE"
 
 TMPFILE=$(mktemp /tmp/lint_test_XXXXXX.eigs)

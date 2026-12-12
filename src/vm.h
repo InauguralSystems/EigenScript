@@ -786,6 +786,18 @@ extern volatile int g_vm_abort_never;
  * flag. */
 int sandbox_charge(size_t bytes);
 
+/* Every user-function entry checks before making an env, task or worker.
+ * The caller counts arguments after applying its own spread rules. Only a
+ * short call needs the bytecode prologue's required-parameter count.
+ * Single-parameter calls retain their whole-list binding (#733). */
+int vm_check_mismatched_arity(const Value *fn, int argc, int line) __attribute__((noinline));
+static inline int vm_check_arity(const Value *fn, int argc, int line) {
+    int pc = fn->data.fn.param_count;
+    if (pc < 2) return 1;
+    if (argc == pc) return 1;
+    return vm_check_mismatched_arity(fn, argc, line);
+}
+
 /* VM execution */
 Value     *vm_execute(EigsChunk *chunk, Env *env);
 /* Shared sandbox dispatch accounting; public for the focused boundary unit. */
