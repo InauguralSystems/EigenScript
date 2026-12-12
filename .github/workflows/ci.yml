@@ -574,8 +574,9 @@ jobs:
   # code changed, for its contributor checks. tools/ci_tier_check.sh [selftest-shards] checks
   # that each shard in tools/selftests.sh runs in exactly one worker, after that worker's select
   # step; that no other step names the driver or precheck but the rows worker's reviewed
-  # precheck step, which sets PRECHECK_SELFTESTS=0; that the aggregator requires each worker's
-  # success; and that its if: is exactly one reviewed string. A third shard needs its SHARDS
+  # precheck step, which sets PRECHECK_SELFTESTS=0. It checks the worker environments and
+  # requires the aggregator to test each worker for success. [required-run] checks that the
+  # aggregator runs even after a worker fails or skips. A third shard needs its SHARDS
   # and SHARD_NAMES entries in tools/selftests.sh, the gate-selftests-plants job copied with its
   # name in both --shard arguments, the aggregator's needs: and Require lines, and its docs
   # rows; the aggregator's if: stays (docs/CI.md, "When the job budget fails").
