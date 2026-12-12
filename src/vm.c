@@ -2232,14 +2232,19 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
      * refcount and heap-num results are emitted as immediates. */
 #define NUM_REUSE(v) ((v)->type == VAL_FLOAT && (v)->refcount == 1)
 
-    /* Stack-top fast path: read two slots, extract doubles from either
-     * immediate or heap VAL_FLOAT form, compute. Result is wrapped as a
-     * heap Value (via make_float or in-place NUM_REUSE). Immediates aren't
-     * emitted until B-3 audits every vm_peek caller for immediate-safe
-     * refcount handling. */
+    /* Two immediate integers need neither the float/box probes nor a
+     * release. Keep vm_int_arith's overflow check and result writer: even
+     * two SMIs can multiply beyond int64. The float path below also handles
+     * heap floats and can reuse a uniquely owned box. */
 #define ARITH_FAST(OP, UF) do { \
     EigsSlot _bs = g_vm.stack[g_vm.sp - 1]; \
     EigsSlot _as = g_vm.stack[g_vm.sp - 2]; \
+    if (slot_is_smi(_as) && slot_is_smi(_bs)) { \
+        g_vm.stack[g_vm.sp - 2] = vm_int_arith(slot_smi_val(_as), slot_smi_val(_bs), \
+                                              (#OP)[0], current_line); \
+        g_vm.sp--; \
+        DISPATCH(); \
+    } \
     double _ad, _bd; \
     if (__builtin_expect(slot_f64_value(_as, &_ad) & slot_f64_value(_bs, &_bd), 1)) { \
         double _r = eigs_math_result(_ad OP _bd); \
@@ -2271,9 +2276,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     } \
 } while(0)
 
-    /* Float first, then exact integer slots. A small integer result is an
-     * SMI; only a result outside the SMI range allocates. This is the basic
-     * interpreter producer (§2.1). */
+    /* Integer pairs with at least one heap box still take the checked
+     * interpreter path. Both references are released even on overflow. */
 #define INT_ARITH(OP) do { \
     EigsSlot _as = g_vm.stack[g_vm.sp - 2], _bs = g_vm.stack[g_vm.sp - 1]; \
     int64_t _ai, _bi; \
