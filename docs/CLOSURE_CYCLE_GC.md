@@ -197,6 +197,9 @@ as a force-destroy escape hatch (no current callers in main).
   owners decrement normally. This keeps a reference alive throughout the
   handoff and avoids a registry lock on every drop. Each outer admission
   inspects one older entry for retirement, using an atomic refcount read.
+  At a sandbox boundary, the caller checks its private buffer for sole
+  pins so discarded results can release their private interned keys (#964).
+  This check does not traverse shared graphs.
   Each attachment flushes its pins into the state's buffer under `gc_lock`
   at detach, when the flag clears or at the exit drain. The next
   single-threaded collection or exit sweep can then reclaim unreachable

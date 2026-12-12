@@ -6168,25 +6168,19 @@ static void gc_reserve_roots(GcValueRoots *roots, int additional) {
     roots->cap = cap;
 }
 
-/* #1623: inspect one older candidate per outer admission. Remove a sole
- * pin and advance the cursor BEFORE destroying it. A destructor may append
- * child roots and reallocate the buffer, so defer nested culls and scans
- * but never suppress registration. Only the owner touches this buffer.
+/* #1623: remove a sole pin and advance the cursor BEFORE destroying it.
+ * A destructor may append child roots and reallocate the buffer, so
+ * defer nested culls and scans but never suppress registration.
+ * Only the owner touches this buffer.
  * Under MT another thread may still own the value. An acquire load of 1
  * sees its last release and only our pin remains, so no new owner can arise.
  * No registry lock spans a destructor. */
-static inline void gc_append_root(GcValueRoots *roots, Value *v, int mt) {
-    gc_reserve_roots(roots, 1);
-    int prior = roots->count;
-    roots->items[roots->count++] = v;
-    if (roots->admissions < INT_MAX) roots->admissions++;
-    if (!prior || roots->culling) return;
-    int i = roots->cursor < prior ? roots->cursor : 0;
+static inline void gc_cull_root(GcValueRoots *roots, int i, int mt) {
     Value *old = roots->items[i];
     int retire = (mt ? __atomic_load_n(&old->refcount, __ATOMIC_ACQUIRE)
                      : old->refcount) == 1;
     if (retire) {
-        roots->items[i] = v;
+        roots->items[i] = roots->items[roots->count - 1];
         roots->items[--roots->count] = NULL;
         old->gc_buffered = 0;
     }
@@ -6196,6 +6190,15 @@ static inline void gc_append_root(GcValueRoots *roots, Value *v, int mt) {
         val_decref(old);
         roots->culling = 0;
     }
+}
+
+static inline void gc_append_root(GcValueRoots *roots, Value *v, int mt) {
+    gc_reserve_roots(roots, 1);
+    int prior = roots->count;
+    roots->items[roots->count++] = v;
+    if (roots->admissions < INT_MAX) roots->admissions++;
+    if (prior && !roots->culling)
+        gc_cull_root(roots, roots->cursor < prior ? roots->cursor : 0, mt);
 }
 
 /* C callers still own the reference they are about to drop. Exactly one
@@ -6270,6 +6273,18 @@ void gc_collect_cycles(void) {
 }
 
 void gc_collect_value_candidates(void) {
+    /* #964, #1862: during MT the cycle collector cannot walk shared graphs.
+     * Still retire this thread's sole pins at the sandbox boundary so that
+     * already released results don't keep private dictionary keys alive.
+     * Walk backwards: a removal swaps in the tail and destruction can append
+     * new roots. Neither operation disturbs the unvisited prefix. */
+    if (g_vm_multithreaded) {
+        GcValueRoots *roots = &eigs_current->mt_roots;
+        if (!roots->culling)
+            for (int i = roots->count - 1; i >= 0; i--)
+                gc_cull_root(roots, i, 1);
+        return;
+    }
     /* Sandbox budgets end at each invocation, so their state-wide candidate
      * pins must end there too. Seed only from those candidates: captured envs
      * reached from a candidate are still traversed, but unrelated captured
