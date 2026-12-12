@@ -725,10 +725,11 @@ without the switch. It also runs `[133]` with SDL loaded and its audio device
 refused (`SDL_AUDIO_DEVICE_NAME` names a device the dummy driver lacks), which
 no lane does, and fails unless its runs together compared every
 `tests/golden/133.*` file. With an unavailable video driver, it checks that
-the failure includes SDL's diagnostic and offers no bless command. That row needs a Linux host whose SDL2 opens a dummy
-window, and stops with an instrument error anywhere else rather than passing.
-The PR self-test job has SDL2 from the dev image; the nightly self-test job,
-on a bare runner, installs `libsdl2-2.0-0` for it.
+the failure includes SDL's diagnostic and offers no bless command. That row
+needs a Linux host whose SDL2 opens a dummy window. The PR and nightly
+self-test workers use the same pinned dev image for SDL2. A missing
+requirement stops CI before any row runs. Local `make precheck` reports the
+unavailable row and names each missing requirement.
 
 **A shard is a subset of the chunk list**, so "the shards cover the suite" is a
 set identity rather than a belief:
@@ -1218,13 +1219,13 @@ uncommitted and untracked files, and `make precheck` includes that selection.
 The workers of the required `gate self-tests (changed rows)` check use the
 pull request's base SHA, the merge group's base SHA, or `origin/main` on a
 `workflow_dispatch` (which carries no base SHA), while
-nightly runs `tools/selftests.sh --all`
+nightly runs `tools/selftests.sh --all --shard "$SHARD"` for each shard
 and reports default-branch failures through its tracking issue.
 `tools/selftests.d/` owns the trigger globs, bounded commands and existing
 result pins. Add one file per row using the format in
 `tools/selftests.d/README.md`. The runner, enrolment check and shard fixture
-share `tools/selftest_registry.py`. Changing a fragment, the reader or the
-driver selects every row, including when a fragment is deleted. Rows marked
+share `tools/selftest_registry.py`. Changing a fragment, the reader, the host
+probes or the driver selects every row, including when a fragment is deleted. Rows marked
 `@pull_request` also run on every hosted pull request. Local prechecks and
 merge-group runs select those rows by their path globs.
 
