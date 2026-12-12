@@ -9,7 +9,7 @@ command -v python3 >/dev/null 2>&1 || { echo 'selftests: INSTRUMENT ERROR: pytho
 # -I: PYTHONPATH, user site and the working directory load no code into the driver, which imports
 # the standard library only (#2580).
 exec python3 -I - "$@" <<'PY'
-import ast, fnmatch, os, re, resource, shlex, shutil, subprocess, sys, tempfile, time
+import ast, fnmatch, json, os, re, resource, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 def error(message):
@@ -98,6 +98,11 @@ def main():
     if DEFAULT_SHARD not in SHARD_NAMES:
         error(f'DEFAULT_SHARD {DEFAULT_SHARD!r} is not in SHARD_NAMES {SHARD_NAMES!r}: every row outside SHARDS '
               'would be in a shard no worker runs')
+    # Nightly runs one --all worker per shard. Listing the matrix needs
+    # only these declarations, before loading the registry or any probes.
+    if args == ['--shards-json']:
+        print(json.dumps(SHARD_NAMES))
+        return 0
     if args == ['--calibrate-plan']:
         plants = [('short', 'PLAN: 3\n  PASS: one\n  PASS: two\n'),
                   ('plan-only', 'PLAN: 49\n')]
@@ -120,7 +125,7 @@ def main():
         args.remove('--list')
         args = args or ['--all']
     if args not in (['--all'],) and not (len(args) == 2 and args[0] == '--changed'):
-        error('usage: tools/selftests.sh --all | --changed <base-ref> | --list [--all | --changed <base-ref>], '
+        error('usage: tools/selftests.sh --shards-json, or --all | --changed <base-ref> | --list [--all | --changed <base-ref>], '
               'each with an optional --shard ' + '|'.join(SHARD_NAMES))
     base = None
     if args[0] == '--changed':

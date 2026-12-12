@@ -314,7 +314,7 @@ fi
 
 # The shards partition the rows (#2580). CI runs each shard in a worker of
 # its own; every selected row must run in exactly one of them. The shard list
-# is the driver's own (the names its --shard refusal offers). partition DIR OUT
+# is the driver's own (the JSON matrix nightly.yml consumes). partition DIR OUT
 # PLANTS-ERE lists DIR's
 # rows unsharded and per shard into OUT. It passes when the shards' lines
 # together are exactly the unsharded lines (a row in none is missing, one in
@@ -323,8 +323,8 @@ partition() {
     local dir="$1" out="$2" plants_re="$3" shard shards
     mkdir -p "$out"
     timeout 20 bash "$dir/tools/selftests.sh" --all --list >"$out/all" 2>&1 || { sed 's/^/    /' "$out/all"; return 2; }
-    timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard '' >"$out/names" 2>&1
-    shards=$(sed -n 's/^selftests: INSTRUMENT ERROR: --shard takes one of: //p' "$out/names")
+    timeout 20 bash "$dir/tools/selftests.sh" --shards-json >"$out/names" || return 2
+    shards=$(python3 -c 'import json, sys; print(*json.load(sys.stdin))' <"$out/names") || return 2
     case " $shards " in *" plants "*) ;; *) shards="" ;; esac
     case " $shards " in *" rows "*) ;; *) shards="" ;; esac
     [ -n "$shards" ] || { echo "    the driver names no shard list with plants and rows:"; sed 's/^/      /' "$out/names"; return 2; }
@@ -401,8 +401,8 @@ shard_plant_case shard-plant-dropped "    return SHARDS.get(target, DEFAULT_SHAR
 shard_plant_case shard-plant-both "if shard_of(r[2]) == shard]" \
     "if shard_of(r[2]) == shard or r[2] == 'tools/phase2_plants.sh']" \
     "> $fixture_row"
-# A shard that does not exist is refused. Compare the list in the diagnostic
-# with the declaration itself, including names a future worker introduces.
+# A shard that does not exist is refused. Both the nightly matrix and the
+# diagnostic must list every declared shard, including a future empty one.
 driver="$tmp/shard-partition/tools/selftests.sh"
 shards=$(python3 - "$driver" <<'PY'
 import ast, sys
@@ -415,7 +415,8 @@ unknown=plant
 while [[ " $shards " == *" $unknown "* ]]; do unknown=$unknown-x; done
 rc=0
 timeout 20 bash "$driver" --all --list --shard "$unknown" >"$tmp/shard-unknown.log" 2>&1 || rc=$?
-if [ "$rc" -eq 2 ] && grep -Fxq "selftests: INSTRUMENT ERROR: --shard takes one of: $shards" "$tmp/shard-unknown.log"; then
+if [ "$rc" -eq 2 ] && grep -Fxq "selftests: INSTRUMENT ERROR: --shard takes one of: $shards" "$tmp/shard-unknown.log" &&
+   python3 -c 'import json, sys; sys.exit(json.load(sys.stdin) != sys.argv[1].split())' "$shards" <"$tmp/shard-partition.out/names"; then
     echo "  PASS: shard-unknown: --shard $unknown is an instrument error"
     passed=$((passed + 1))
 else
