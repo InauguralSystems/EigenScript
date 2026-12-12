@@ -187,29 +187,11 @@ void eigs_state_destroy_released(EigsState *st) {
 
 /* #915: PROCESS-GLOBAL count of attached threads.
  *
- * The observer gate's eager pre-pass mutates two things that are NOT per-state:
- * fd 2 (it mutes stderr around a speculative compile) and trace.c's arming sets
- * (g_arm_names / g_occ_names / g_trace_hist, plain file-scope globals). It
- * guarded that with `g_vm_multithreaded`, which is eigs_current->state->
- * multithreaded — a PER-STATE flag. A per-state flag cannot see a sibling
- * state, and src/ext_http.c runs a fresh EigsState per connection on its own OS
- * thread, so that flag is 0 on every worker.
- *
- * Executed by a blind critic under `make asan-http`, two concurrent `code`
- * routes each containing a literal load_file:
- *
- *   heap-use-after-free READ in arm_set_has (trace.c) <- trace_arm_history_name
- *   <- compile_ast <- builtin_load_file <- handle_request <- http_conn_thread,
- *   freed by another connection thread in trace_arm_restore.
- *
- * And the fd-2 mute is likewise process-wide: ten /ping requests issued while
- * one long eager compile held the muted window produced ZERO stderr lines, and
- * two staggered overlapping compiles left the server's real stderr replaced by
- * /dev/null for the life of the process — every later runtime error, OOM and
- * sanitizer report discarded.
- *
- * So the precondition is not "this state is single-threaded", it is "this
- * PROCESS has one thread". */
+ * The observer gate reserves the process for its static load scan. The
+ * original speculative compiler could race on trace arming sets and redirect
+ * other threads' stderr. It now scans bytes, but retains the conservative
+ * single-thread rule. A per-state check misses sibling states, for example
+ * when each HTTP connection runs on a separate thread with its own state. */
 
 int eigs_process_thread_count(void) {
     return g_attached_threads_load();

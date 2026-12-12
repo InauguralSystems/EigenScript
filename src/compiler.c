@@ -12,12 +12,6 @@
 #include <string.h>
 #include <limits.h>
 #if !EIGENSCRIPT_FREESTANDING
-/* NB: EIGENSCRIPT_FREESTANDING is always DEFINED (eigenscript.h defaults it to
- * 0), so this must test its VALUE. `#ifndef` here silently excluded both
- * headers and turned the muting below into a permanent no-op — see the
- * comment on obs_gate_mute_stderr. */
-#include <unistd.h>     /* dup/dup2/close — #915's eager compile must be silent */
-#include <fcntl.h>      /* open(/dev/null) */
 #include <sys/stat.h>  /* stat/S_ISREG — reject a non-regular speculative target */
 #endif
 
@@ -320,7 +314,7 @@ static void adjust_stack(Compiler *c, int delta) {
     if (c->stack_depth > c->max_stack)
         c->max_stack = c->stack_depth;
     if (c->stack_depth < 0) {
-        fprintf(stderr, "[compiler] stack underflow at bytecode offset %d (depth=%d)\n",
+        EIGS_DIAG("[compiler] stack underflow at bytecode offset %d (depth=%d)\n",
                 c->chunk->code_len, c->stack_depth);
         c->stack_depth = 0;
     }
@@ -543,8 +537,8 @@ static void patch_jump(Compiler *c, int offset) {
  * worker compiles an eval or module. */
 static void compile_error(int line, const char *message) {
     if (!g_json_diagnostics) {
-        if (line >= 0) fprintf(stderr, "Compile error line %d: %s\n", line, message);
-        else fprintf(stderr, "Compile error: %s\n", message);
+        if (line >= 0) EIGS_DIAG("Compile error line %d: %s\n", line, message);
+        else EIGS_DIAG("Compile error: %s\n", message);
     }
     eigs_record_first_error(line < 0 ? 0 : line, message);
 }
@@ -2176,7 +2170,7 @@ static void compile_node(Compiler *c, ASTNode *node) {
          * node, and repeating one message is not more information. */
         if (!g_compile_depth_reported && !g_json_diagnostics) {
             g_compile_depth_reported = 1;
-            fprintf(stderr,
+            EIGS_DIAG(
                     "Compile error line %d: expression nesting too deep to "
                     "compile (limit %d) — split the expression. Note an "
                     "f-string costs about two levels per interpolation, so a "
@@ -2391,7 +2385,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         patch_jump(c, end_jump);
         /* Both branches should end at the same depth */
         if (c->stack_depth != depth_after_if) {
-            fprintf(stderr, "[compiler] if/else stack mismatch: if=%d else=%d at line %d\n",
+            EIGS_DIAG("[compiler] if/else stack mismatch: if=%d else=%d at line %d\n",
                     depth_after_if, c->stack_depth, node->line);
         }
         break;
@@ -3343,7 +3337,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
          * compile time instead, the way `break` outside a loop is (#337). */
         if (c->try_depth >= MAX_TRY_HANDLERS) {
             if (!g_json_diagnostics)
-                fprintf(stderr, "Compile error line %d: 'try' nested more than %d "
+                EIGS_DIAG("Compile error line %d: 'try' nested more than %d "
                                 "deep (handler stack limit)\n",
                         node->line, MAX_TRY_HANDLERS);
             eigs_record_first_error(node->line, "'try' nested too deep");
@@ -3619,7 +3613,7 @@ static void compile_block(Compiler *c, ASTNode **stmts, int count) {
         compile_node(c, stmts[i]);
         int depth_after = c->stack_depth;
         if (depth_after != depth_before + 1) {
-            fprintf(stderr, "[compiler] stmt %d/%d at line %d: expected stack +1, got %+d (depth %d->%d)\n",
+            EIGS_DIAG("[compiler] stmt %d/%d at line %d: expected stack +1, got %+d (depth %d->%d)\n",
                     i + 1, count, stmts[i]->line,
                     depth_after - depth_before, depth_before, depth_after);
         }
@@ -3632,92 +3626,22 @@ static void compile_block(Compiler *c, ASTNode **stmts, int count) {
 
 /* ---- Public API ---- */
 
-/* ---- #915: eagerly compile the literal `load_file` targets of a unit ------
- *
- * The observer bit is monotonic and set by compile_ast, so a module compiled at
- * RUNTIME flips it only after the parent's assignments have already executed.
- * That ordering hazard is the whole reason `load_file` used to force the gate
- * off, and why EigenMiniSat — four literal loads at the top of the file —
- * gated 0 of 6 units. Compiling the literal targets HERE, with the real
- * compiler, lands their verdict before line 1 of the parent runs.
- *
- * The recursion is the existing one: compile_ast on the module runs this same
- * tail, so a module's own literal loads are resolved transitively with no
- * extra machinery. `depth` bounds it and doubles as the cycle guard — a mutual
- * load (a loads b, b loads a) would otherwise recurse to a C-stack SIGSEGV,
- * the same failure #496 fixed for the runtime path. Hitting the bound is not a
- * silent give-up: it sets the bit, which is the conservative answer.
- *
- * EVERY failure path sets the bit. Unresolvable path, unreadable file, parse
- * error, compile error, depth exceeded — each means "this scan did not get to
- * see what will run", and the only safe answer to that is "observes".
- *
- * This runs in a THROWAWAY env (env_new over the global, the same shape
- * CASE(IMPORT) uses for a real module) and the chunk is freed immediately. The
- * only thing kept is the side effect on g_obs_needed — fd 2 is muted and the
- * trace-arming state is snapshotted/restored, which are the pass's two other
- * output channels. Compiling against the
- * live env instead would let a scan create bindings and perturb the parent's
- * own slot numbering. The throwaway env can change WHICH reader opcode variant
- * is emitted (SLOT vs NAME) but never WHETHER one is — both are readers — so
- * the answer this is asked for is env-independent.
- *
- * AND IT MUST BE SILENT. A pre-pass that speaks is a pre-pass that changes the
- * program's output. Measured, not reasoned: a module containing `break` outside
- * a loop printed "Compile error line 1: 'break' outside a loop" TWICE under the
- * gate — once here and once when load_file compiled it for real. The 417-program
- * corpus differential was byte-identical across both arms and could not see it,
- * because no corpus program load_file's a module that fails to compile. A green
- * differential is evidence about the corpus, not about the change.
- *
- * Suppression is at the FILE DESCRIPTOR, not per-site. The diagnostics reachable
- * from tokenize/parse/compile_ast are 48 raw fprintf(stderr) calls across three
- * files with no helper to hook; gating each is exactly the "touch all N sites"
- * change that silently misses the 49th. Redirecting fd 2 needs no enumeration
- * and cannot drift as sites are added. Its cost is that it is process-global, so
- * it is taken ONLY when this is provably safe:
- *   - hosted profile only (freestanding has no resolver, so no eager compile);
- *   - single-threaded only. Under g_vm_multithreaded another thread could be
- *     writing stderr, so the eager compile is skipped entirely and the bit is
- *     set instead — conservative, and MT+observer is the shape that already
- *     produced #915's worst silent bug.
- * Nesting is fine: each level saves and restores its own dup of fd 2.
- */
+/* #915: scan literal loads before the parent's first assignment. A
+ * module discovered only at runtime could otherwise enable the observer
+ * too late to recover that assignment. The scan reads source bytes without
+ * invoking the front end, so it emits no speculative diagnostics. Unknown
+ * targets and resource limits conservatively enable the observer. */
 enum { OBS_GATE_MAX_LOADS = 64, OBS_GATE_MAX_DEPTH = 8 };
 /* Ceiling on a SPECULATIVELY read module. This pass reads on behalf of code that
  * may never run, so an unbounded read is unbounded cost for no benefit. 8 MiB is
  * far above any real .eigs module; over it the pass declines and the gate stays
  * conservatively open. */
 #define OBS_GATE_MAX_MODULE_BYTES (8L * 1024 * 1024)
-/* CUMULATIVE ceiling on ALL speculative reading by this thread. The per-file
- * ceiling above bounds one read; nothing bounded the TREE, and the pass compiles
- * every literally-loaded module TWICE — once here, once for real (load_file has
- * no module cache by design, #496).
- *
- * Measured by a blind critic: 60 modules loaded from an UNCALLED function took
- * 0.00s -> 14.2s and 2.9 MB -> 61 MB RSS for a program whose only executed
- * statement is `print of "hi"`. The existing limits PERMIT 64 loads x 8 MiB at
- * depth 1 of 8 — roughly nine minutes of startup before the second level. And
- * on this repo's own stdlib, `load_file of "lib/ui.eigs"` (20 units) measured
- * 0.12-0.15s gated against 0.05-0.07s for the identical program written with a
- * computed path, i.e. THE ARM THAT GATES ITSELF CLOSED WAS 2.3x SLOWER. A
- * perf feature that loses to its own fallback on a real module tree has failed
- * on its own terms, whatever its answers are.
- *
- * Once the budget is spent the pass declines and the gate stays conservatively
- * open, so the worst case becomes "no win", never "slower than before". The
- * budget is per-thread and never refills: total speculative work over a
- * program's life is then bounded absolutely.
- *
- * This bounds the damage; it does not recover the win for big trees. That needs
- * the eagerly-compiled chunk to be REUSED by the real load rather than thrown
- * away — filed rather than attempted here, because chunk lifetime and the
- * staleness guard both key off recompiling. */
 /* Cumulative per-thread ceiling on bytes this pass may read SPECULATIVELY, on
  * behalf of code the program may never run. Once spent the pass declines and
  * the gate stays conservatively open, so the cost of a hostile or merely huge
- * module tree is bounded (60 modules behind an UNCALLED function: 14.2s/61MB
- * unbounded, 0.13s/35MB with this).
+ * module tree is bounded. The measurements below informed the original
+ * eager compiler budget, before #1031 replaced it with a source scan.
  *
  * PICKED AGAINST A POPULATION, not chosen round. Transitive literal-load
  * closures of all 86 multi-unit trees across the 13 ecosystem repos: the
@@ -3728,11 +3652,6 @@ enum { OBS_GATE_MAX_LOADS = 64, OBS_GATE_MAX_DEPTH = 8 };
  * paid a quarter-megabyte of speculative compiling AND lost the gate) and
  * cleared studio.eigs by under 2%. This clears the whole measured population
  * 3.5x over and still stops the pathological case at ~7% of its work.
- *
- * Cost at the ceiling is ~0.6s of startup (measured: the pass costs ~0.6s per
- * MiB speculatively read, which is issue #1031 — every literally-loaded module
- * is compiled twice, once here and once for real). That is what bounds the
- * choice from above; the population bounds it from below.
  *
  * The floor is asserted, not just documented: suite [99u] requires lib/ui.eigs
  * to still gate CLOSED, so a tree growing past this budget fails a check and
@@ -3760,49 +3679,11 @@ static void obs_gate_note_load(const char *path, int is_import, void *ud) {
     L->paths[L->count++] = xstrdup(path);
 }
 
-/* Silence fd 2 for the duration of one eager compile. Returns the saved dup, or
- * -1 if suppression could not be established — in which case the caller does NOT
- * compile, because an eager compile that can speak is worse than no gate.
- *
- * TEST THE VALUE, NOT THE DEFINEDNESS. eigenscript.h does
- * `#ifndef EIGENSCRIPT_FREESTANDING / #define EIGENSCRIPT_FREESTANDING 0`, so the
- * macro is ALWAYS defined and every other site in the tree tests it with `#if`.
- * The first draft here used `#ifdef` / `#ifndef`, which made this function an
- * unconditional `return -1`, made the unmute a no-op, and excluded <unistd.h>
- * and <fcntl.h> entirely — and it still COMPILED, because nothing in the
- * surviving branch referenced dup() or open().
- *
- * The failure that produced was silent and total: every literal load took the
- * `muted < 0` path, set the observer bit, and the whole feature reverted to the
- * conservative pre-#915 behaviour. The 417-program corpus differential passed
- * byte-identical (conservative IS the baseline), and seven of the eight new
- * suite probes passed VACUOUSLY, because they assert the gate stays OPEN and it
- * was always open. Exactly one check caught it: the positive control asserting
- * the gate CLOSES on a literal load of an observer-free module. A control with
- * only the negative half is satisfied by a feature that never runs. */
-/* #915: the fd this thread saved while stderr is muted, or -1. A fatal path
- * inside the muted window (x_oom's abort, chunk_verify_self_check's exit) would
- * otherwise die with stderr pointed at /dev/null — executed: a 7 MB module
- * under `ulimit -v` printed "out of memory" when loaded via a COMPUTED path and
- * printed NOTHING via a literal one, same rc 134. The spelling of a load path
- * decided whether a fatal error was reported. */
-__thread int g_obs_mute_saved_fd = -1;
-
-void eigs_obs_unmute_for_fatal(void) {
-#if !EIGENSCRIPT_FREESTANDING
-    if (g_obs_mute_saved_fd < 0) return;
-    fflush(stderr);
-    dup2(g_obs_mute_saved_fd, STDERR_FILENO);
-    close(g_obs_mute_saved_fd);
-    g_obs_mute_saved_fd = -1;
-#endif
-}
-
 /* Memo of resolved paths this top-level compile has already scanned.
  *
  * Without it the eager pass is EXPONENTIAL in a module DAG, not linear: it walks
- * the load graph as a TREE, so a diamond re-compiles the shared leaf once per
- * distinct path to it. Measured by a blind critic on a synthetic 8-file DAG
+ * the load graph as a TREE, so a diamond revisits the shared leaf once per
+ * distinct path to it. Measured with the old eager compiler on an 8-file DAG
  * (7 levels, fanout 4, all observer-free): 131,072 re-compiles of one 12-byte
  * leaf, 313,122 file opens, 145,636 fd-2 mute cycles, and 8.5 s wall against
  * 1.2 s for the same program with the gate off — a 7x REGRESSION delivered by a
@@ -4120,8 +4001,7 @@ static int for_loop_reads_observer(ASTNode *node) {
 static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
     if (!n) return 0;
     /* the compiler refuses nesting past COMPILE_MAX_DEPTH; a walk with no
-     * such guard segfaulted on the suite's deep-module OOM probe (rc 139
-     * inside the muted window). Past the limit the unit is opaque. */
+     * such guard segfaulted on the suite's deep-module OOM probe (rc 139). Past the limit the unit is opaque. */
     if (depth > COMPILE_MAX_DEPTH) return 1;
     switch (n->type) {
     case AST_INTERROGATE: case AST_PREDICATE: return 1;
@@ -4237,20 +4117,8 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
         goto done;
     }
 
-    /* See the comment above: fd-level suppression is process-global, so the
-     * eager compile is not taken at all while another thread could be writing
-     * stderr. Placed AFTER the scan deliberately — a unit with no loads has
-     * nothing to compile eagerly and must not lose its gate just for running
-     * in a process that happens to have spawned a worker. */
-    /* PROCESS-wide, not per-state. `g_vm_multithreaded` is
-     * eigs_current->state->multithreaded and cannot see a sibling state;
-     * ext_http runs a fresh EigsState per connection on its own OS thread, so
-     * that flag was 0 on every worker while this pass mutated process-global
-     * memory (trace.c's arming sets) and process-global fd 2. A blind critic
-     * captured a heap-use-after-free on g_arm_names between two connection
-     * threads, and showed the fd-2 mute swallowing other requests' stderr and
-     * then destroying the server's real stderr permanently. See
-     * eigs_process_thread_count. */
+    /* Reserve only for actual loads. A per-state flag alone misses sibling
+     * states such as HTTP workers. See eigs_process_single_thread_begin. */
     if (L.count > 0) {
         if (g_vm_multithreaded || !eigs_process_single_thread_begin()) {
             eigs_obs_enable_runtime(); goto done;

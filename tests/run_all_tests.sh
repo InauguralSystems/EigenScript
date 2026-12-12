@@ -4612,14 +4612,14 @@ OBS_G7=$(obs_gate_answer "$OBS_GATE_TMP/par.eigs" tail)
 check "load_file'd module sees the parent's earlier assignments" "$OBS_G7" "moving"
 
 # 9-16. The literal-load rule (#915 follow-up). `load_file` no longer forces the
-#    gate open wholesale — a STRING-LITERAL target is compiled eagerly at the
+#    gate open wholesale — a STRING-LITERAL target is scanned at the
 #    parent's compile time, so the module's verdict lands before line 1 of the
 #    parent runs. Check 8 above is the load-bearing half of that and stays
 #    asserted on the VALUE. These check the boundary: what the rule must still
 #    refuse. Every one of them is a case where being wrong is SILENT.
 printf 'define lf_helper(a) as:\n    return a + 1\n' > "$OBS_GATE_TMP/mfree.eigs"
 # 9. The positive case. Without this the whole change is unmeasured: it is the
-#    only check here that fails if the eager compile silently stops gating.
+#    only check here that fails if the source scan silently stops gating.
 printf 'load_file of "%s/mfree.eigs"\nprint of (lf_helper of 1)\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/lf_ok.eigs"
 # The positive control must prove the program RAN before its "closed" verdict
 # means anything: `grep -q ... || echo closed` is satisfied by silence, so a
@@ -4696,7 +4696,7 @@ else
     fi
 fi
 check "a MUTUAL literal load terminates, both arms identical" "$OBS_G15" "identical"
-# 17. The eager compile must be SILENT. Found by measurement, not by the corpus:
+# 17. The source scan must stay silent. When this pass compiled the target,
 #     a module containing `break` outside a loop printed its compile error TWICE
 #     under the gate — once from the eager pre-pass and once when load_file
 #     compiled it for real. The 417-program corpus differential was byte-identical
@@ -4827,9 +4827,9 @@ OBS_G23=$(obs_gate_answer "$OBS_GATE_TMP/desc_arm.eigs" tail)
 # the descriptor's arming is irrelevant and the check is back to decoration.
 [ "$OBS_DESC_GATE" = "0" ] || OBS_G23="host-opened-the-gate($OBS_DESC_GATE)"
 check "a descriptor ARMS the observer for its OWN writes (gate-sensitive)" "$OBS_G23" "diverging"
-# 26-27. The eager pre-pass must not WRITE to the program's world. It mutes fd 2
-#     already; it also runs the real compiler, and compile_node ARMS the trace
-#     history channel as a side effect. Unrestored, merely SCANNING a module
+# 26-27. The source scan must leave the parent's history alone. The old eager
+#     compile ran compile_node, which could arm the trace history channel.
+#     Without restoring that flag, merely scanning a module
 #     switched per-assignment recording on in the parent and changed its
 #     temporal answers — so the SPELLING of a load path became semantically
 #     load-bearing, and the behaviour was non-monotone in observation.
@@ -4909,7 +4909,7 @@ else
     OBS_G27="parent-only"
 fi
 check "a scanned module's error does not leak into the parent's diagnostics" "$OBS_G27" "parent-only"
-# 30. The SPECULATIVE BUDGET is live. The eager pass compiles every literal
+# 30. The speculative budget is live. The old eager pass compiled every literal
 #     module twice (once here, once for real), and its per-file ceiling bounded
 #     one read but not the TREE: 60 modules loaded from an UNCALLED function
 #     took 14.2s and 61 MB for a program whose only executed statement is a
@@ -5186,21 +5186,12 @@ check "control: one budget-fixture module alone proves closed" "$OBS_G41" "close
 OBS_META_N=$(sed -n '/^# \[99u\]/,/^OBS_GATE_RAN=/p' "$TESTS_DIR/run_all_tests.sh" \
     | grep -cE '(2>&1|2>/dev/null) *(>/dev/null *)?\| *(head|tail) +(-n *)?-?1\)')
 check "no rc-blind answer capture in [99u] (none waived)" "$OBS_META_N" "0"
-# 43. A FATAL ERROR inside the muted window must still reach stderr. The
-#     eager pass mutes fd 2 around its speculative compile; x_oom and
-#     chunk_verify_self_check call eigs_obs_unmute_for_fatal() before their
-#     dying message so an OOM mid-scan is not a SILENT death. That mechanism
-#     had ZERO witnesses — with the unmute deleted, an OOM inside the window
-#     died rc=134 with 0 bytes on stderr and nothing in the suite went red
-#     (found by a blind critic, round 13; plant-verified both directions:
-#     HEAD prints `out of memory`, the mutant prints nothing and the only
-#     stderr is timeout(1)'s own core-dump line — which is why the assertion
-#     is the MESSAGE, not stderr non-emptiness).
-#     The fixture is ~518 KB (under the 1 MiB budget, so the eager pass DOES
-#     read it) behind a literal load, run under ulimit -v 60000.
-#     SKIPS on sanitizer builds: ASan's allocator aborts inside the window on
-#     BOTH arms (its report goes to the muted fd), so the probe cannot
-#     discriminate there; the release lane carries this witness.
+# 43. A fatal allocation failure loading a literal module must reach stderr.
+#     The label below dates from the eager compiler, which used to redirect
+#     fd 2. The observer pass now scans source bytes and the actual compile
+#     runs on load. Check the message because the timeout wrapper alone can
+#     print to stderr when the process aborts. ASan reserves its own address
+#     space and cannot run under this limit.
 OBS_G43_LABEL="a fatal OOM inside the muted window still reaches stderr"
 OBS_G43_EXPECTED_SKIPS=0
 if ASAN_OPTIONS=help=1 $EIGS_BIN --version 2>&1 | grep -q 'AddressSanitizer'; then
