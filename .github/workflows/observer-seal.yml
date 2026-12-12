@@ -1,0 +1,70 @@
+name: Observer seal
+
+on:
+  pull_request:
+    paths:
+      - 'tools/observer_oracle/**'
+      - '.github/workflows/observer-seal.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seal:
+    name: seal round 6648927 (${{ matrix.id }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: x64, os: ubuntu-24.04}
+          - {id: no-fma, os: ubuntu-24.04, tunables: 'glibc.cpu.hwcaps=-FMA,-AVX2,-AVX512F'}
+          - {id: arm64, os: ubuntu-24.04-arm}
+          - {id: older, os: ubuntu-22.04}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Reproduce the fixed public draw offline
+        env:
+          GLIBC_TUNABLES: ${{ matrix.tunables }}
+          LEG: ${{ matrix.id }}
+        run: |
+          uname -m
+          getconf GNU_LIBC_VERSION
+          /usr/bin/python3 -V
+          cd tools/observer_oracle
+          /usr/bin/python3 -I - <<'PY'
+          import json, sys
+          sys.path.insert(0, '.')
+          import seal
+          with open("drand-6648927.json") as f:
+              _, rand = seal.checked(json.load(f), 6648927)
+          seal.families.write(seal.families.build(seal.families.H1, int(rand, 16)), 'draw')
+          PY
+          sha256sum draw/corpus.json
+          sha256sum draw/corpus.json | cut -d' ' -f1 > "$RUNNER_TEMP/$LEG.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: seal-${{ matrix.id }}
+          path: ${{ runner.temp }}/${{ matrix.id }}.sha256
+          if-no-files-found: error
+
+  compare:
+    name: identical sealed corpora
+    needs: seal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: seal-*
+          merge-multiple: true
+      - name: Check each digest against x64
+        run: |
+          grep -H . ./*.sha256
+          for leg in x64 no-fma arm64 older; do
+            test "$(wc -c < "$leg.sha256")" -eq 65
+            grep -Eq '^[0-9a-f]{64}$' "$leg.sha256"
+            cmp x64.sha256 "$leg.sha256"
+          done
