@@ -790,17 +790,12 @@ int sandbox_charge(size_t bytes);
  * The caller counts arguments after applying its own spread rules. Only a
  * short call needs the bytecode prologue's required-parameter count.
  * Single-parameter calls retain their whole-list binding (#733). */
+int vm_check_mismatched_arity(const Value *fn, int argc, int line) __attribute__((noinline));
 static inline int vm_check_arity(const Value *fn, int argc, int line) {
     int pc = fn->data.fn.param_count;
-    if (argc == pc || pc < 2) return 1;
-    int required = pc;
-    if (argc < pc && fn->data.fn.body_count == -1) {
-        required = ((const EigsChunk *)fn->data.fn.body)->first_default;
-        if (argc >= required) return 1;
-    }
-    rt_error(EK_VALUE, line, "call passes %d argument%s but the callee takes %s%d",
-             argc, argc == 1 ? "" : "s", required < pc ? "at least " : "", required);
-    return 0;
+    if (pc < 2) return 1;
+    if (argc == pc) return 1;
+    return vm_check_mismatched_arity(fn, argc, line);
 }
 
 /* VM execution */
