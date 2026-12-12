@@ -887,6 +887,14 @@ def live_cases(directory):
                                 req = (f'HEAD {case.path} HTTP/1.1\r\nHost: x\r\n\r\n'.encode()
                                        if case.method == 'HEAD' else b'')
                                 got = raw_request(port, req)
+                            elif case.name == 'R3-authed':
+                                # The default server must lack require_auth for R3-500.
+                                # Give the positive case its own shared store and log.
+                                with tempfile.TemporaryDirectory(dir=directory) as tmp:
+                                    allow = 'shared_set of ["require_auth", "\\\"\\\""]\n'
+                                    with server(Path(tmp), headers, delay=.05, extra=allow) as (ap, child, alog):
+                                        wait_ready(lambda: 'accepting on pre-bound' in alog.read_text(), child)
+                                        got = curl(ap, case.method, case.path, Path(tmp))
                             elif case.method == 'HEAD':
                                 got = raw_request(port, f'HEAD {case.path} HTTP/1.1\r\nHost: x\r\n\r\n'.encode())
                             else:
