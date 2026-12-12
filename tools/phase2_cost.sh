@@ -1,29 +1,20 @@
 #!/usr/bin/env bash
-# Compare release Ir on the in-repo CodSpeed workload set, in BOTH VM tiers.
-# The target list has one home: codspeed.yml. Consumer targets live elsewhere.
-# Undeclared rows allow +0.3%; declared temporary costs are bounded per row.
-# TSV: workload, tier, max_local, max_ci, recover_round, reason (no header).
-# #1939: this gate measures and enforces max_local; CI measures max_ci.
-# Each column is ceil(delta+0.2, 0.1) from its own gate, never the other method.
-# A finite maximum may be negative when the candidate is cheaper than the supplied base.
-# A declared row is bounded on BOTH sides. Above its max it fails (OVER).
-# More than STALE_TOLERANCE points below its max it also fails (STALE): a
-# round recovered cost and the declaration must come down, or a NEW
-# regression could hide under the loose bound. A declaration is written as
-# ceil to 0.1 of (measured delta + NOISE), so a fresh one fires neither way
-# unless a re-run moves by more than NOISE (STALE_TOLERANCE = 2*NOISE + 0.1).
-# NOISE = 0.2 points, the largest measured shift rounded up (R1.3 CI fix):
-# run to run, a workload that prints elapsed time moved by 0.026 points; with
-# the same binaries a different workload path moved bench/alloc_heavy by
-# 0.160 points (the heap layout shifts a short string across a strlen
-# alignment boundary, a million times).
-# --population prints the CodSpeed-derived workload/tier population.
-# --declared TIER --method METHOD prints validated rows of one tier
-# (workload, that method's max, recover_round); all includes tier as field 2.
-# METHOD defaults to local.
-# bench/check_regression.sh explicitly requests ci, and STALE-checks max_ci.
-# --final is the release-cut check: cost and observer-oracle declarations stay
-# through #1758's landing (decision 2026-11-19), then must be empty for release.
+# Operator report (#1826): run tools/phase2_cost.sh BASE CAND by hand.
+# Supply a fresh origin/main build (or the branch's merge-base with it)
+# made on the same host with the same toolchain as CAND. Compare release
+# Ir for every in-repo CodSpeed workload with JIT on and off. No declaration
+# applies to this comparison. Exit 0 within +0.3%, 1 if any row exceeds it,
+# 2 if we cannot compare (including mismatched results and timeouts).
+# --n6-text is for binaries that print numbers differently, e.g. across
+# f685b613 (#1776). For a base at or after it use the byte-strict default.
+#
+# Only the hosted bench job enforces the two-sided declarations against
+# the named pre-number-model reference (#2443). Its helpers are:
+# --population     list the workload and tier pairs from codspeed.yml
+# --declared TIER  list workload, max_ci and recover_round for jit or off
+#                  (--declared all includes tier as the second field)
+# --final checks both release ledgers. A nonempty ledger exits 1, as does
+# a failed --self-test. Invalid usage and missing inputs exit 2.
 set -eu
 cd "$(dirname "$0")/.."
 exec python3 - "$@" <<'PY'
@@ -41,10 +32,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path.cwd() / 'tools'))
-from phase2_cost_declarations import (STALE_TOLERANCE, UNDECLARED_MAX,
-                                      assess_row, parse_declarations)
 
-THRESHOLD_PCT = UNDECLARED_MAX['local']
+THRESHOLD_PCT = Decimal('0.3')
 # N6 is an explicit cost-only comparison mode. Corpus diffs remain exact.
 # Legacy unadorned integer text can denote an integral float; allow its .0 or
 # scientific repr only when conversion retains its exact integer value.
@@ -149,153 +138,142 @@ def output_self_test():
 
 
 root = Path.cwd()
-ap = argparse.ArgumentParser(prog='tools/phase2_cost.sh')
-ap.add_argument('--n6-text', action='store_true',
-                help='cost only: allow exact-value Python-repr float text changes; integer digits stay exact')
-ap.add_argument('--self-test', action='store_true',
-                help='one-time output-comparator calibration; runs no workload or build')
-ap.add_argument('--final', action='store_true',
-                help='require empty cost_expect.txt and oracle_expect.txt before a release is cut')
-ap.add_argument('--declared', choices=('jit', 'off', 'all'),
-                help='print validated declarations (workload, method max, recover_round); all includes tier as field 2')
-ap.add_argument('--method', choices=('local', 'ci'),
-                help='column for --declared only (default: local); cost runs always enforce max_local')
-ap.add_argument('--population', action='store_true',
-                help='print each CodSpeed-derived workload and tier as TSV')
-ap.add_argument('base', nargs='?')
-ap.add_argument('cand', nargs='?')
-args = ap.parse_args()
-if args.self_test:
-    if args.base or args.cand or args.final or args.declared or args.n6_text or args.method:
-        ap.error('--self-test runs alone')
-    try:
-        output_self_test()
-    except (AssertionError, ValueError, OverflowError) as error:
-        sys.exit('phase2-cost-self-test: FAIL: ' + str(error))
-    sys.exit(0)
-if args.method and not args.declared:
-    ap.error('--method requires --declared; cost runs enforce max_local')
-if args.n6_text and (not args.base or not args.cand or args.declared):
-    ap.error('--n6-text requires <base-bin> <cand-bin>')
-expect_path = root / 'tests/phase2/cost_expect.txt'
-if not expect_path.is_file():
-    sys.exit('phase2-cost: FAIL: missing tests/phase2/cost_expect.txt')
-expect_text = expect_path.read_text()
-if args.final and expect_text:
-    sys.exit('phase2-cost: FAIL: --final requires an empty tests/phase2/cost_expect.txt')
-oracle_path = root / 'tests/phase2/oracle_expect.txt'
-if args.final and not oracle_path.is_file():
-    sys.exit('phase2-cost: FAIL: missing tests/phase2/oracle_expect.txt')
-if args.final and oracle_path.read_text():
-    sys.exit('phase2-cost: FAIL: --final requires an empty tests/phase2/oracle_expect.txt'
-             ' (%d observer-oracle declaration(s) remain)' % len(oracle_path.read_text().splitlines()))
-if bool(args.base) != bool(args.cand) or (not args.base and not args.final and not args.declared and not args.population) \
-        or ((args.declared or args.population) and (args.base or args.final)) \
-        or (args.declared and args.population):
-    ap.error('supply <base-bin> <cand-bin>, --final, --population, or --declared TIER')
-if not args.base and not args.declared and not args.population:
-    print('phase2-cost: final declarations=0 oracle_declarations=0 PASS')
-    sys.exit(0)
-local_workload = re.compile(r'(?:bench/[^/]+|tests/bench_[^/]+)\.eigs')
-workloads = set()
-for line in (root / 'codspeed.yml').read_text().splitlines():
-    m = re.match(r'\s*exec:\s*(.*)', line)
-    if not m:
-        continue
-    argv = shlex.split(m[1])
-    local = [p for p in argv if local_workload.fullmatch(p)]
-    if local:
-        if len(local) != 1 or argv[-2:] != ['./src/eigenscript', local[0]]:
-            sys.exit('phase2-cost: FAIL: unsupported local CodSpeed command: ' + m[1])
-        workloads.add(local[0])
-if not workloads:
-    sys.exit('phase2-cost: FAIL: no in-repo CodSpeed workloads')
-# The execution list has one home; tracked sources anchor its coverage.
-tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
-expected = {p for p in tracked if local_workload.fullmatch(p)}
-if workloads != expected:
-    sys.exit('phase2-cost: FAIL: CodSpeed workload coverage missing=%s stale=%s' %
-             (sorted(expected - workloads), sorted(workloads - expected)))
-if args.population:
-    for workload in sorted(workloads):
-        for tier in ('jit', 'off'):
-            print(workload + '\t' + tier)
-    sys.exit(0)
-try:
-    expectations = parse_declarations(expect_text, workloads)
-except ValueError as error:
-    sys.exit('phase2-cost: FAIL: ' + str(error))
-if args.declared:
-    for (workload, tier), declaration in sorted(expectations.items()):
-        if tier == args.declared or args.declared == 'all':
-            fields = [workload]
-            if args.declared == 'all':
-                fields.append(tier)
-            fields += [str(declaration.maximum(args.method or 'local')), declaration.recover_round]
-            print('\t'.join(fields))
-    sys.exit(0)
-if not shutil.which('valgrind'):
-    sys.exit('phase2-cost: FAIL: valgrind is required')
-bins = [str(Path(p).resolve(strict=True)) for p in (args.base, args.cand)]
-for binary in bins:
-    if not os.access(binary, os.X_OK):
-        sys.exit('phase2-cost: FAIL: not executable: ' + binary)
-    symbols = subprocess.run(['nm', '-D', binary], capture_output=True, text=True, check=True).stdout
-    if re.search(r'__(?:asan|ubsan)', symbols):
-        sys.exit('phase2-cost: FAIL: sanitizer binary: ' + binary)
-logdir = Path(tempfile.mkdtemp(prefix='phase2-cost-'))
-print('phase2-cost: source=codspeed.yml workloads=%d tiers=2 undeclared_max=+%s%% declarations=%d '
-      'stale_below_max=%s logs=%s method=local column=max_local' %
-      (len(workloads), THRESHOLD_PCT, len(expectations), STALE_TOLERANCE, logdir), flush=True)
-if args.n6_text:
-    print('phase2-cost: output_compare=n6-text (exact values/bits, exact integer digits, Python repr)', flush=True)
-over = stale = 0
-for workload in sorted(workloads):
-    for tier in ('jit', 'off'):
-        results = []
-        for arm, binary in zip(('base', 'cand'), bins):
-            prefix = logdir / (workload.replace('/', '_') + '.' + tier + '.' + arm)
-            env = {k: v for k, v in os.environ.items() if not k.startswith('EIGS_')}
-            if tier == 'off':
-                env['EIGS_JIT_OFF'] = '1'
-            with prefix.with_suffix(prefix.suffix + '.stdout').open('wb') as stdout, \
-                 prefix.with_suffix(prefix.suffix + '.stderr').open('wb') as stderr:
-                run = subprocess.run(['valgrind', '--tool=cachegrind', '--cache-sim=no',
-                    '--branch-sim=no', '--cachegrind-out-file=' + str(prefix) + '.cg',
-                    binary, workload], cwd=root, env=env, stdin=subprocess.DEVNULL,
-                    stdout=stdout, stderr=stderr, timeout=900)
-            if run.returncode:
-                sys.exit('phase2-cost: FAIL: %s %s %s rc=%d (see %s)' %
-                         (workload, tier, arm, run.returncode, prefix))
-            summary = re.findall(r'^summary:\s*(\d+)\s*$', Path(str(prefix) + '.cg').read_text(), re.M)
-            if len(summary) != 1 or int(summary[0]) <= 0:
-                sys.exit('phase2-cost: FAIL: missing/ambiguous Ir: ' + str(prefix))
-            out = Path(str(prefix) + '.stdout').read_bytes()
-            # The bench prints elapsed milliseconds; compare every result field.
-            out = elapsed_text(out)
-            err = Path(str(prefix) + '.stderr').read_text()
-            err = re.sub(r'^==\d+==.*\n?', '', err, flags=re.M)
-            results.append((int(summary[0]), out, err))
-        (base, out_a, err_a), (cand, out_b, err_b) = results
+
+
+def population():
+    local_workload = re.compile(r'(?:bench/[^/]+|tests/bench_[^/]+)\.eigs')
+    workloads = set()
+    for line in (root / 'codspeed.yml').read_text().splitlines():
+        m = re.match(r'\s*exec:\s*(.*)', line)
+        if not m:
+            continue
+        argv = shlex.split(m[1])
+        local = [p for p in argv if local_workload.fullmatch(p)]
+        if local:
+            if len(local) != 1 or argv[-2:] != ['./src/eigenscript', local[0]]:
+                raise ValueError('unsupported local CodSpeed command: ' + m[1])
+            workloads.add(local[0])
+    if not workloads:
+        raise ValueError('no in-repo CodSpeed workloads')
+    # The execution list has one home; tracked sources anchor its coverage.
+    tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
+    expected = {p for p in tracked if local_workload.fullmatch(p)}
+    if workloads != expected:
+        raise ValueError('CodSpeed workload coverage missing=%s stale=%s' %
+                         (sorted(expected - workloads), sorted(workloads - expected)))
+    return [(workload, tier) for workload in sorted(workloads) for tier in ('jit', 'off')]
+
+
+def measure(binary, workload, tier, prefix):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('EIGS_')}
+    if tier == 'off':
+        env['EIGS_JIT_OFF'] = '1'
+    with Path(str(prefix) + '.stdout').open('wb') as stdout, \
+         Path(str(prefix) + '.stderr').open('wb') as stderr:
+        command = ['valgrind', '--tool=cachegrind', '--cache-sim=no', '--branch-sim=no',
+                   '--cachegrind-out-file=' + str(prefix) + '.cg', binary, workload]
+        run = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                             stdout=stdout, stderr=stderr, timeout=900)
+    if run.returncode:
+        raise RuntimeError(f'{workload} {tier} {binary} rc={run.returncode} (see {prefix})')
+    summary = re.findall(r'^summary:\s*(\d+)\s*$', Path(str(prefix) + '.cg').read_text(), re.M)
+    if len(summary) != 1 or int(summary[0]) <= 0:
+        raise ValueError('missing/ambiguous Ir: ' + str(prefix))
+    out = elapsed_text(Path(str(prefix) + '.stdout').read_bytes())
+    err = Path(str(prefix) + '.stderr').read_text(encoding='utf-8')
+    return int(summary[0]), out, re.sub(r'^==\d+==.*\n?', '', err, flags=re.M).encode()
+
+
+def compare(args, rows):
+    if not shutil.which('valgrind'):
+        raise ValueError('valgrind is required')
+    bins = [str(Path(p).resolve(strict=True)) for p in (args.base, args.cand)]
+    for binary in bins:
+        if not os.access(binary, os.X_OK):
+            raise ValueError('not executable: ' + binary)
+        symbols = subprocess.run(['nm', '-D', binary], capture_output=True, text=True, check=True).stdout
+        if re.search(r'__(?:asan|ubsan|tsan)', symbols):
+            raise ValueError('sanitizer binary: ' + binary)
+    logdir = Path(tempfile.mkdtemp(prefix='phase2-cost-'))
+    print(f'phase2-cost: source=codspeed.yml workloads={len(rows) // 2} tiers=2 '
+          f'max=+{THRESHOLD_PCT}% logs={logdir}', flush=True)
+    if args.n6_text:
+        print('phase2-cost: output_compare=n6-text (exact values/bits, exact integer digits, Python repr)', flush=True)
+    over = 0
+    for workload, tier in rows:
+        name = workload.replace('/', '_') + '.' + tier
+        base, out_a, err_a = measure(bins[0], workload, tier, logdir / (name + '.base'))
+        cand, out_b, err_b = measure(bins[1], workload, tier, logdir / (name + '.cand'))
         try:
             changed = compare_result_text(out_a, out_b, args.n6_text)
-            changed += compare_result_text(err_a.encode(), err_b.encode(), args.n6_text)
+            changed += compare_result_text(err_a, err_b, args.n6_text)
         except (ValueError, OverflowError) as error:
-            sys.exit('phase2-cost: FAIL: output differs: %s %s: %s (see %s)' %
-                     (workload, tier, error, logdir))
+            raise ValueError(f'output differs: {workload} {tier}: {error} (see {logdir})') from error
         if args.n6_text and changed:
-            print('phase2-cost: n6-text workload=%s tier=%s changed_tokens=%d' %
-                  (workload, tier, changed), flush=True)
-        delta = 100 * (cand - base) / base
-        maximum, declaration, verdict = assess_row(expectations, workload, tier, 'local', base, cand)
-        recover_round = declaration.recover_round if declaration else None
-        reason = declaration.reason if declaration else None
-        over += verdict == 'OVER'
-        stale += verdict == 'STALE'
-        print('%-34s %-3s base=%12d cand=%12d delta=%+.4f%% max=%s%s%% %s%s' %
-              (workload, tier, base, cand, delta, '' if maximum < 0 else '+', maximum, verdict,
-               (' recover_round=%s reason=%s' % (recover_round, reason)) if recover_round else ''), flush=True)
-print('phase2-cost: workloads=%d rows=%d over_declared_max=%d stale_declarations=%d %s' %
-      (len(workloads), len(workloads) * 2, over, stale, 'FAIL' if over or stale else 'PASS'))
-sys.exit(bool(over or stale))
+            print(f'phase2-cost: n6-text workload={workload} tier={tier} changed_tokens={changed}', flush=True)
+        difference = (cand - base) * 100
+        above = difference > THRESHOLD_PCT * base
+        over += above
+        print(f'{workload:34} {tier:3} base={base:12} cand={cand:12} delta={difference / base:+.4f}% '
+              f'max=+{THRESHOLD_PCT}% {"OVER" if above else "ok"}', flush=True)
+    print(f'phase2-cost: workloads={len(rows) // 2} rows={len(rows)} over_{THRESHOLD_PCT}pct={over} '
+          f'{"FAIL" if over else "PASS"}')
+    return int(over != 0)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='tools/phase2_cost.sh')
+    ap.add_argument('--n6-text', action='store_true',
+                    help='cost only: allow exact-value Python-repr float text changes; integer digits stay exact')
+    ap.add_argument('--self-test', action='store_true',
+                    help='one-time output-comparator calibration; runs no workload or build')
+    ap.add_argument('--final', action='store_true',
+                    help='require empty cost_expect.txt and oracle_expect.txt before a release is cut')
+    ap.add_argument('--declared', choices=('jit', 'off', 'all'),
+                    help='print validated declarations (workload, max_ci, recover_round); all includes tier as field 2')
+    ap.add_argument('--population', action='store_true',
+                    help='print each CodSpeed-derived workload and tier as TSV')
+    ap.add_argument('base', nargs='?')
+    ap.add_argument('cand', nargs='?')
+    args = ap.parse_args()
+    modes = sum(map(bool, (args.self_test, args.final, args.declared, args.population, args.base)))
+    if modes != 1 or bool(args.base) != bool(args.cand) or (args.n6_text and not args.base):
+        ap.error('supply [--n6-text] BASE CAND, --final, --population, --declared TIER or --self-test')
+    if args.self_test:
+        try:
+            output_self_test()
+        except (AssertionError, ValueError, OverflowError) as error:
+            print('phase2-cost-self-test: FAIL: ' + str(error), file=sys.stderr)
+            return 1
+        return 0
+    if args.final:
+        for ledger in ('tests/phase2/cost_expect.txt', 'tests/phase2/oracle_expect.txt'):
+            if (root / ledger).read_bytes():
+                print('phase2-cost: FAIL: --final requires an empty ' + ledger, file=sys.stderr)
+                return 1
+        print('phase2-cost: final declarations=0 oracle_declarations=0 PASS')
+        return 0
+    rows = population()
+    if args.population:
+        for workload, tier in rows:
+            print(workload, tier, sep='\t')
+        return 0
+    if args.declared:
+        from phase2_cost_declarations import parse_declarations
+        text = (root / 'tests/phase2/cost_expect.txt').read_text()
+        declarations = parse_declarations(text, {workload for workload, _ in rows})
+        for (workload, tier), declaration in sorted(declarations.items()):
+            if args.declared in (tier, 'all'):
+                fields = [workload, tier] if args.declared == 'all' else [workload]
+                print(*fields, declaration.max_ci, declaration.recover_round, sep='\t')
+        return 0
+    return compare(args, rows)
+
+
+# A failed measurement must never look like a measured regression.
+try:
+    sys.exit(main())
+except Exception as error:
+    print('phase2-cost: FAIL: ' + str(error), file=sys.stderr)
+    sys.exit(2)
 PY

@@ -1,0 +1,1 @@
+tools/phase2_cost.sh tools/phase2_cost_declarations.py tests/phase2/test_cost_cli.py | timeout 30 python3 tests/phase2/test_cost_cli.py --self-test | [{"pattern":"^Ran 6 tests in ","count":1},{"pattern":"^OK$","count":1}] | requires: linux symbols
