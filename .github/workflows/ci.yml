@@ -968,6 +968,9 @@ jobs:
           test "$status" -eq 134
           grep -q "^EIGS_JIT_CHECKED: local slot out of range (slot vs fn_env->count) (1 vs 1) at GET_LOCAL offset 2 in chunk 'jit-checked-positive-control' line 1704$" "$RUNNER_TEMP/jit-checked-plant.log"
 
+      - name: Check JIT patch-table reservation controls
+        run: python3 tests/test_jit_patch_controls.py
+
       - name: Require compiler guard activity
         if: (!cancelled())
         run: bash tools/cc_guard.sh --report

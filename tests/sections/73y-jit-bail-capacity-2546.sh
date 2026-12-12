@@ -1,6 +1,6 @@
 echo "[73y] JIT patch-table reservations: one row for each of 30 ops (#2546)"
 if [ "$JIT_BACKEND" = jit-backend=none ]; then
-    section_skip "JIT n/a (no backend): reservation plants require the x86-64 JIT"
+    section_skip "JIT n/a (no backend): reservation rows require the x86-64 JIT"
 else
 TOTAL=$((TOTAL + 1))
 jit_capacity_log=$(mktemp "${TMPDIR:-/tmp}/eigs-2546-section.XXXXXX")

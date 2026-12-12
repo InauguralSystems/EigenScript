@@ -1,0 +1,1 @@
+- Exercise JIT patch-table write limits across opcode boundaries in the checked lane and guard direct array access (#2569).

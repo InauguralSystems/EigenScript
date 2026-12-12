@@ -358,24 +358,8 @@ void jit_helper_local_dot_set(EigsChunk *chunk, int slot, int name_idx) {
     (void)immediate;
 }
 
-/* JIT Stage 4o: out-of-line helpers for OP_OBSERVE_ASSIGN /
- * OP_OBSERVE_ASSIGN_LOCAL. Both mirror their interpreter cases: read
- * (and possibly promote) g_vm.stack[g_vm.sp - 1], wire observer history
- * from the prior binding, set g_last_observer.
- *
- * Helpers do not push or pop — sp count is unchanged across the call.
- * They DO mutate the top slot when promoting an immediate-num to a
- * tracked Value, so the JIT emitter must sync %ecx → g_vm.sp before
- * the call (the helper reads g_vm.stack[g_vm.sp - 1]). After return
- * the JIT scanner sets last_push_immediate = 0 to mark the slot as
- * possibly-pointer for subsequent peepholes.
- *
- * No runtime_error paths — these helpers never set g_vm.had_error. */
 void jit_helper_observe_assign(EigsChunk *chunk, int name_idx) {
-    /* #262 Phase-3/E — slot model: a name binding is observed by the
-     * OBSERVE_NAME_POST that runs after its SET (when the slot is live), so this
-     * pre-SET name hook does nothing. Kept as a no-op because the JIT emitter
-     * still emits a call for OP_OBSERVE_ASSIGN. */
+    /* A name is observed by OBSERVE_NAME_POST after its store (#262). */
     (void)chunk; (void)name_idx;
 }
 
@@ -604,30 +588,9 @@ int jit_helper_index_get(void) {
     return vm_index_get_slow(tgt_s, idx_s);
 }
 
-/* JIT Stage 4r/5f: out-of-line helper for OP_CALL.
- *
- * Mirrors the VAL_BUILTIN branch of CASE(CALL), plus (Stage 5f) a
- * native fast path for bytecode VAL_FN callees that already have a
- * compiled thunk: push the frame here and invoke the callee's thunk
- * directly, so a fully-native callee (RETURN sentinel) lets the
- * CALLER's thunk continue without ever touching the dispatch loop.
- * Returns:
- *   0 — call completed (builtin ran, or VAL_FN callee ran natively to
- *       its RETURN): args+fn consumed, result pushed, frame state
- *       exactly as after an interpreted call. Caller thunk continues.
- *   1 — not eligible (non-callable / uncompiled callee / frame or
- *       native-depth limit / sp underflow). Helper has NOT touched the
- *       stack; caller thunk bails with %r13d at the CALL's own offset
- *       so the interpreter re-executes OP_CALL with full semantics.
- *   2 — deep bail: the callee's thunk exited early (guard bail, or a
- *       nested deep bail, or a pending error). The callee's frame is
- *       still live with a consistent ip, and the CALLER frame's ip has
- *       been set to resume_off (the op after the CALL). The caller
- *       thunk must exit with the -2 advance sentinel so vm_run resyncs
- *       to whatever frame is now current and resumes interpreting.
- *
- * Helper reads and writes g_vm.sp directly; the JIT emitter syncs
- * %ecx → g_vm.sp before the call and reloads after. */
+/* The return codes and resume offsets are specified in jit.h. The
+ * emitter syncs its stack pointer to g_vm.sp before calling this
+ * helper and reloads it afterwards. */
 
 /* Stage 5f: each nested native call recurses the C stack (helper +
  * thunk frames), unlike the interpreter's flat frame array. Cap the
@@ -640,10 +603,6 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     if (g_vm.sp < argc + 1) return 1;
     Value *fn_val = STK_AS_VAL(g_vm.sp - 1 - argc);
     if (fn_val->type != VAL_BUILTIN) {
-        /* Stage 5f: bytecode-fn fast path. Only when the callee already
-         * has a from-zero thunk — otherwise the interpreter's
-         * CASE(CALL) runs (and does the exec_count accounting + lazy
-         * compile that eventually unlocks this path). */
         if (fn_val->type != VAL_FN || fn_val->data.fn.body_count != -1)
             return 1;
         EigsChunk *fn_chunk = (EigsChunk *)fn_val->data.fn.body;
@@ -656,12 +615,8 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
             return 0;
         if (fn_chunk->jit_state != 2 || !fn_chunk->jit_code) return 1;
         if (g_task_sched) return 1;   /* #533: task code runs interpreted */
-        /* #728: a running thunk can flip the flag mid-flight (spawn is a
-         * builtin, reachable via the VAL_BUILTIN path below) — after that,
-         * don't enter NESTED thunks: their epilogues write the shared
-         * chunk->jit_advance and their helpers fill shared ICs, racing
-         * against workers interpreting the same chunks. Mirrors the
-         * vm_run invocation gates. */
+        /* #728: a builtin can spawn while the caller thunk is running.
+         * Recheck the MT gate before entering another thunk. */
         if (g_vm_multithreaded) return 1;
         if (g_vm.frame_count >= VM_FRAMES_MAX) return 1;
         if (g_native_call_depth >= JIT_NATIVE_CALL_DEPTH_MAX) return 1;

@@ -3052,15 +3052,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
              * even one compiled before the first spawn — task code runs
              * interpreted (suspension points exist only in the interpreter
              * loop's builtin-call check).
-             * #728: nor while multithreaded — #296 only gates COMPILING
-             * (main-compiled code is memory-safe to run from a worker), but
-             * every thunk epilogue writes the shared chunk->jit_advance, and
-             * in-thunk helpers (jit_helper_get_name/set_name*) fill the
-             * shared env_ic/const_hashes caches ungated — the interpreter's
-             * twins are #297-gated. Two workers running one warm thunk raced
-             * write/write on both (TSan gate: test_spawn_jit_warm.eigs).
-             * Workers interpret shared chunks instead, matching the OSR
-             * gate at CASE(JUMP_BACK).
+             * #728: workers interpret even a chunk compiled before spawn.
+             * Its entry thunk can write progress to the shared jit_advance
+             * field. OSR and nested thunk entry have the same MT gate.
              * #940: nor inside sandbox_run — sandboxed code runs
              * interpreted; JIT-compiling attacker-controlled bytecode is
              * attack surface (and removes any "the native tier disagrees
