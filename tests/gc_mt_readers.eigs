@@ -1,0 +1,27 @@
+# #1862. Both workers take and release references to the same list.
+# No writer touches it until both have joined.
+define first_value(xs) as:
+    return xs[0]
+
+define read_shared(ch) as:
+    local xs is shared_values
+    send of [ch, true]
+    recv of start
+    local total is 0
+    for i in range of 50:
+        total is total + (first_value of xs)
+    return total
+
+ready is channel of 2
+start is channel of 2
+sum_read is 0
+for k in range of 200:
+    shared_values is [k, 1]
+    left is spawn of [read_shared, ready]
+    right is spawn of [read_shared, ready]
+    recv of ready
+    recv of ready
+    send of [start, true]
+    send of [start, true]
+    sum_read is sum_read + (thread_join of left) + (thread_join of right)
+print of sum_read

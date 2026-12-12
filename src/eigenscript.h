@@ -908,6 +908,16 @@ EnvInternTable *env_intern_table_new(void);
 void            env_intern_table_ref(EnvInternTable *t);
 void            env_intern_table_unref(EnvInternTable *t);
 
+/* Each buffered value owns exactly one pin. The state collects from its
+ * buffer, each attachment contributes a private buffer while MT is active. */
+typedef struct {
+    Value **items;
+    int count, cap;
+    int admissions;  /* #1623: full-scan debt, saturates at INT_MAX */
+    int cursor;      /* next old candidate to inspect */
+    int culling;     /* defer nested culls/scans, not registration */
+} GcValueRoots;
+
 /* Per-interpreter-instance config + shared registry. Transparent for
  * internal TUs (Phase 10's embed.h wraps it behind accessors). */
 struct EigsState {
@@ -1052,20 +1062,10 @@ struct EigsState {
     Env            *gc_envs;
     int             gc_captured_live;
     pthread_mutex_t gc_lock;
-    /* #307: value-candidate buffer — LIST/DICT "possible roots" parked by
-     * gc_note_possible_root for the next collection (Bacon-Rajan). Per-STATE
-     * like the env registry. The sandbox-promotion path may register under MT
-     * using gc_lock; actual collection remains deferred until the state is
-     * single-threaded. The buffer holds one pin apiece; gc_collect_cycles
-     * feeds it in as seeds, then drains the pins. A single-threaded admission
-     * may first retire one older candidate held only by its buffer pin. */
-    Value         **gc_val_buf;
-    int             gc_val_count;
-    int             gc_val_cap;
-    int                  gc_val_threshold; /* #1096: adaptive possible-root trigger */
-    int             gc_val_admissions; /* #1623: full-scan debt; saturates at INT_MAX */
-    int             gc_val_cursor;     /* next old candidate to inspect */
-    int             gc_val_culling;    /* defer nested culls/scans, not registration */
+    /* #307, #1862: private candidate buffers are folded into this one
+     * under gc_lock. Only the single-threaded collector drains it. */
+    GcValueRoots    gc_roots;
+    int             gc_val_threshold; /* #1096: adaptive possible-root trigger */
     /* JIT tuning thresholds (entry / per-iter / OSR). Each state
      * reads its own copy from EIGS_JIT_ENTRY_THRESHOLD /
      * EIGS_JIT_ITER_THRESHOLD / EIGS_JIT_OSR_THRESHOLD at state_new,
@@ -1282,6 +1282,7 @@ struct EigsThread {
     int                  gc_threshold;
     int                  gc_enabled;
     int                  in_gc;
+    GcValueRoots         mt_roots;
     /* Per-thread NUM freelist + intern table (Phase 8). The freelist holds
      * recyclable Value memory until thread detach; interns own their names. */
     Value               *num_freelist;
@@ -1633,13 +1634,12 @@ void eigs_bool_gate_exempt(BuiltinFn fn);   /* a host function: never gated */
 #define g_exit_latched        __atomic_load_n(&eigs_current->exit_scope->latched_storage, __ATOMIC_ACQUIRE)
 #define g_gc_envs             (eigs_current->state->gc_envs)
 #define g_gc_captured_live    (eigs_current->state->gc_captured_live)
-#define g_gc_val_buf          (eigs_current->state->gc_val_buf)
-#define g_gc_val_count        (eigs_current->state->gc_val_count)
-#define g_gc_val_cap          (eigs_current->state->gc_val_cap)
+#define g_gc_val_buf          (eigs_current->state->gc_roots.items)
+#define g_gc_val_count        (eigs_current->state->gc_roots.count)
 #define g_gc_val_threshold    (eigs_current->state->gc_val_threshold)
-#define g_gc_val_admissions   (eigs_current->state->gc_val_admissions)
-#define g_gc_val_cursor       (eigs_current->state->gc_val_cursor)
-#define g_gc_val_culling      (eigs_current->state->gc_val_culling)
+#define g_gc_val_admissions   (eigs_current->state->gc_roots.admissions)
+#define g_gc_val_cursor       (eigs_current->state->gc_roots.cursor)
+#define g_gc_val_culling      (eigs_current->state->gc_roots.culling)
 #define g_gc_threshold        (eigs_current->gc_threshold)
 #define g_gc_enabled          (eigs_current->gc_enabled)
 #define g_in_gc               (eigs_current->in_gc)
@@ -1977,6 +1977,9 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
  * cycle collection. Out-of-line (keeps val_decref/slot_decref lean) and gated
  * inside on GC-enabled / not-collecting / single-threaded. */
 void gc_note_possible_root(Value *v);
+/* #1862: MT must transfer the caller's reference before any decrement. */
+void gc_decref_mt(Value *v);
+void gc_flush_thread_roots(void);
 
 /* Keep reference acquisition inline as the numeric slow paths grow (#1758). */
 static inline __attribute__((always_inline)) void val_incref(Value *v) {
@@ -1989,14 +1992,10 @@ static inline __attribute__((always_inline)) void val_incref(Value *v) {
 }
 static inline void val_decref(Value *v) {
     if (v && v->type != VAL_NULL && v->type != VAL_BOOL) {
-        int newrc;
         if (__builtin_expect(g_vm_multithreaded, 0))
-            newrc = __atomic_sub_fetch(&v->refcount, 1, __ATOMIC_ACQ_REL);
-        else
-            newrc = --v->refcount;
-        if (newrc <= 0) free_value(v);
-        else if (__builtin_expect(!g_vm_multithreaded
-                                  && (v->type == VAL_LIST || v->type == VAL_DICT)
+            gc_decref_mt(v);
+        else if (--v->refcount <= 0) free_value(v);
+        else if (__builtin_expect((v->type == VAL_LIST || v->type == VAL_DICT)
                                   && !v->gc_buffered, 0))
             gc_note_possible_root(v);
     }

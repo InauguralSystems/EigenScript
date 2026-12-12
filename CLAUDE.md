@@ -77,10 +77,12 @@ see [Build from Source](README.md#build-from-source).
   LeakSanitizer exit there is a collector regression. The runner's `rc_ok`
   tolerates LeakSanitizer exits elsewhere and tallies them ("NOTE: N test
   program(s)…"): **currently 0**. **A jump in the tally means a new
-  leak.** Any other nonzero exit — crash, assert, UBSan — fails. Cycles
-  created on worker threads are collected too: section [101]
-  (`test_spawn_gc`) is leak-gated, and channel/thread handles are reclaimed
-  by `handle_table_drain` (mechanism: docs/CLOSURE_CYCLE_GC.md). Under MT
+  leak.** Any other nonzero exit — crash, assert, UBSan — fails. Section
+  [101] covers env↔closure cycles created on workers. Section [101b] strictly
+  gates list/dict cycles dropped by workers and the main thread while MT is
+  active. Native frames already running at spawn have a residual described
+  in docs/CLOSURE_CYCLE_GC.md. Channel/thread handles are reclaimed by
+  `handle_table_drain`. Under MT
   the JIT counters / OSR / inline-cache writes / trace-line are gated off
   for TSan-cleanliness; ThreadSanitizer here needs `setarch -R` to disable
   ASLR.

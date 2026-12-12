@@ -775,7 +775,12 @@ serial loop.
 The mode ends when the last spawned worker is **joined** and the joining
 thread is the state's only attached thread (#1147): the JIT, parked-env reuse
 and plain refcounts come back, and the collector resumes mid-run, reclaiming
-the cycles registered while workers ran. A worker that finished but was never
+the cycles registered while workers ran. Each thread buffers list and
+dictionary candidates as it drops references. The next single-threaded
+collection or exit sweep reclaims those cycles, including worker-local ones.
+A native frame already running at spawn can still miss a drop, as described
+in [the collector notes](CLOSURE_CYCLE_GC.md#what-still-leaks-known-tolerated).
+A worker that finished but was never
 joined still counts as live, so an unjoined handle keeps the mode on until the
 exit drain. Join workers when you are done with them. (Before #1147 the mode
 lasted to exit: one spawn+join made a closure-cycle loop peak at 117x the RSS

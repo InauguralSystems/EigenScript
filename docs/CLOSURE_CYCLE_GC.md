@@ -125,11 +125,11 @@ as a force-destroy escape hatch (no current callers in main).
 - **Local value cycles (#307).** A self-/mutually-referential list or
   dict built inside a function and dropped touches neither the captured-env
   registry nor the global snapshot, so before #307 it leaked for the life of
-  the process. A Bacon-Rajan "possible root" hook closes this: when
+  the process. A Bacon-Rajan "possible root" hook closes this. In single-threaded mode, when
   `val_decref`/`slot_decref` drops a LIST/DICT ref *without* reaching zero
   (the object might now be the root of a garbage cycle), `gc_note_possible_root`
   parks it — with one pinning ref and a `gc_buffered` flag (dedup) — on the
-  per-state value-candidate buffer (`gc_val_buf`). `gc_collect_cycles` feeds
+  per-state value-candidate buffer (`gc_roots`). `gc_collect_cycles` feeds
   that buffer in as pinned seeds alongside the env registry, so the same
   mark-sweep + edge-accounting decides garbage (root iff
   `rc > internal + pinned`); afterward it clears the flags and drops the pins
@@ -146,12 +146,10 @@ as a force-destroy escape hatch (no current callers in main).
   floor. This amortises the surviving graph's scan; the cap bounds that
   admission budget. An accounting-aborted
   collection uses the entire discovery work because it has no trustworthy
-  survivor classification. The hook is off when
-  GC-disabled, mid-collection, or multithreaded, so the hot decref stays
-  lock-free and single-threaded-only. (This is *not* identical to
-  `env_mark_captured`, whose registration continues under `gc_lock` while
-  multithreaded — only its collection trigger is suppressed there.)
-- **Pin-only retirement (#1623).** Each outer single-threaded admission
+  survivor classification. Registration stops while GC is disabled or a
+  collection is in progress. During multithreaded execution the reference
+  transfer described below replaces this post-decrement hook.
+- **Pin-only retirement (#1623).** Each outer admission
   first publishes its new pin, then inspects at most one older candidate.
   If that candidate's refcount is exactly one, the buffer pin is its only
   counted reference: remove its entry and flag, then drop the pin through
@@ -172,8 +170,8 @@ as a force-destroy escape hatch (no current callers in main).
   never erases this progress, so continuing admitted churn still services
   retained cycles. Both full-drain modes reset the counter and cursor even
   when no seeds remain; MT/in-collection early returns leave them intact.
-  Deferred-MT updates use the existing registry lock, without culling or
-  scanning while MT is active.
+  Each thread keeps its own count while workers are active and contributes
+  that count to the state when it flushes its buffer.
 
   One inspection and constant-size array edits do **not** bound destruction
   time, C-stack use, or pending heap: a pin release may recursively destroy
@@ -192,12 +190,19 @@ as a force-destroy escape hatch (no current callers in main).
   registry.
 - **Threads.** While `g_vm_multithreaded` is set, mid-run collection is
   deferred but env registration continues under `state->gc_lock` (the
-  candidate registry is per-state). The value-candidate hook
-  (`gc_note_possible_root`) is off during the MT window, so worker-local
-  pure-value cycles are not buffered (see "What still leaks" below), but
-  env↔closure cycles captured on workers are registered and reclaimed by
-  the first collection after the multithreaded flag clears (#297). The
-  flag clears when the last live worker is joined by the state's only
+  candidate registry is per-state). For list/dict candidates each thread
+  has a private buffer (#1862). With a sole reference `gc_decref_mt`
+  frees the value. Otherwise an atomic exchange on `gc_buffered` elects
+  one owner to transfer its reference directly into its buffer. Other
+  owners decrement normally. This keeps a reference alive throughout the
+  handoff and avoids a registry lock on every drop. Each outer admission
+  inspects one older entry for retirement, using an atomic refcount read.
+  Each attachment flushes its pins into the state's buffer under `gc_lock`
+  at detach, when the flag clears or at the exit drain. The next
+  single-threaded collection or exit sweep can then reclaim unreachable
+  cycles dropped on any thread. Section [101b] checks worker and main
+  thread drops and two readers of a shared list.
+  The flag clears when the last live worker is joined by the state's only
   attached thread (#1147, `spawn_mt_maybe_clear` in builtins.c), so
   collection resumes mid-run, not only at exit; an unjoined worker keeps it
   deferred until the exit drain. Section [101a]
@@ -256,12 +261,11 @@ the baseline under the same limits before attributing such a row to the GC.
   a ref *move*, not a leak-fix opportunity; returning mid-loop relies on
   the child's parent chain cascading the release up to `fn_env`.
 - **The value-candidate buffer holds a counted pin per entry** (#307).
-  `gc_note_possible_root` does `refcount++` and sets `gc_buffered`;
-  `gc_collect_cycles` is the *only* place that releases (clears the flag, then
-  decrefs). So a buffered LIST/DICT cannot reach refcount 0 outside a
-  collection — keep it that way: any new buffer drain must clear `gc_buffered`
-  *before* the decref, and must re-arm `g_in_gc` across the drain so the
-  freeing child-decrefs don't re-register and realloc the array mid-walk.
+  Single-threaded registration increments the refcount. MT registration
+  transfers an existing reference. Both set `gc_buffered` and both clear it
+  before retiring a pin. Full drains set `g_in_gc` so child drops cannot
+  reallocate the array mid-walk. Early retirement uses the separate cull
+  flag described above so children can still register.
 - `tests/test_closure_cycles.eigs` (section [87]) and
   `tests/test_value_cycles.eigs` (section [106]) are both gated **strictly** by
   run_all_tests.sh: any LeakSanitizer exit there fails the suite (rc_ok's leak
@@ -274,13 +278,11 @@ the baseline under the same limits before attributing such a row to the GC.
 
 ## What still leaks (known, tolerated)
 
-- **Worker-thread-local pure-value cycles** — the `gc_note_possible_root`
-  hook is gated off while multithreaded (to keep the hot decref lock-free), so
-  a self-referential list/dict built *and* dropped inside a spawned worker is
-  never buffered and isn't reclaimed. (Env↔closure cycles created on workers
-  *are* collected — the env registry registers under `gc_lock` during the MT
-  window and the exit sweep reclaims them once workers are joined, #297.)
-  Worker-local value cycles are rare; out of scope until a consumer needs them.
+- **An already running JIT frame at spawn.** Native code entered before
+  `spawn` may drop a list/dict during multithreaded execution. Its emitted
+  decrement runs before `gc_note_possible_root`, too late to transfer a
+  reference safely. The hook therefore skips that drop. A cycle whose
+  last external ref is dropped this way can still escape collection.
 - A **parked recycled call env pins its parent** (the callee's closure
   env) until the chunk dies or the cycle through the chunk is collected
   — at most one retained env per chunk, released at chunk death.
