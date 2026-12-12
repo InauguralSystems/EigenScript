@@ -1,0 +1,1 @@
+tools/codspeed_targets_check.sh codspeed.yml .github/workflows/codspeed.yml tools/codspeed_unit_guard.py | timeout 30 bash tools/codspeed_targets_check.sh --selftest | [{"pattern":"^  ok: plant ","count":21},{"pattern":"^  SELFTEST FAILED","count":0},{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  ok:","fail":"^  SELFTEST FAILED"}]

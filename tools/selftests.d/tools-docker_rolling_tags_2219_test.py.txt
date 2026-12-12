@@ -1,0 +1,1 @@
+tools/docker_rolling_tags_2219_test.py .github/workflows/docker.yml | timeout 30 python3 tools/docker_rolling_tags_2219_test.py --selftest .github/workflows/docker.yml | [{"pattern":"^PASS:","count":6},{"pattern":"^FAIL:","count":0},{"pattern":"^PLAN: 6$","count":1}]

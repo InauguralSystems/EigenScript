@@ -1,0 +1,1 @@
+tests/test_freestanding_rng_2308.sh tools/freestanding_check.sh tools/read_werror_flags.sh tools/werror_flags.txt | timeout 30 bash tests/test_freestanding_rng_2308.sh --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"},{"pattern":"^  PASS:","count":42},{"pattern":"^  FAIL:","count":0}]

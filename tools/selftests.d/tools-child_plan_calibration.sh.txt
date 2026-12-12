@@ -1,0 +1,1 @@
+tools/child_plan_calibration.sh tests/sections/99aaf-child-plan-2051.sh tests/test_child_plan_calibration.sh tests/run_all_tests.sh | timeout 60 bash tools/child_plan_calibration.sh --selftest | [{"pattern":"^  PASS: .* plant turned its real suite section red$","count":2},{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"},{"pattern":"^  FAIL:","count":0}]

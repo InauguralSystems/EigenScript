@@ -246,7 +246,7 @@ CI runs the floor as the required check `observer oracle (floor)` (#1778), so a 
 merge. The check runs `tools/observer_oracle/ci_lane.sh` on every code change, on every merge-queue candidate and on every
 push to `main`. It is gated like the differentials, so a docs-only pull request skips it. The job builds its own anchor
 from the tag. It calls `score.py` directly, so exit 1 means a verdict was lost and exit 2 a harness error. The proof that
-the floor can still fail is a gate self-test: the `tools/selftests.txt` row `plants.py --selftest`, which runs when
+the floor can still fail is a gate self-test: the `tools/selftests.d/` row `plants.py --selftest`, which runs when
 `tools/observer_oracle/` changes. It reverses one floor reading per predicate, class and label direction, in every arm,
 through the wrapper observer. Exactly those readings' verdicts must be reported lost. The arms still agree, so no FINDING
 fires and only the floor can turn that run red.

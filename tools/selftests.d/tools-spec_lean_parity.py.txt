@@ -1,0 +1,1 @@
+tools/spec_lean_parity.py | ci-step spec-lean python3 tools/spec_lean_parity.py --selftest | -

@@ -1,0 +1,1 @@
+tests/test_changelog_fragments.sh tools/changelog_fragments.sh | timeout 30 bash tests/test_changelog_fragments.sh --selftest | [{"pattern":"^  PASS:","count":4},{"pattern":"^  FAIL:","count":0},{"pattern":"^SELFTEST: 4 case\\(s\\) run, 4 passed, 0 failed$","count":1},{"pattern":"^PLANT OK: ","count":1},{"pattern":"^PLANT FAIL:","count":0}]

@@ -1,0 +1,1 @@
+tests/test_observer_oom_skip_2793.sh tests/run_all_tests.sh tests/suite_plan.sh tools/section_plan.sh tools/runner_text.sh | timeout 60 bash tests/test_observer_oom_skip_2793.sh --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"},{"pattern":"^  PASS:","count":2},{"pattern":"^  FAIL:","count":0}]

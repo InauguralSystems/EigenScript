@@ -1,0 +1,1 @@
+bench/check_regression.sh bench/*.eigs tests/bench_*.eigs codspeed.yml tools/phase2_cost.sh tools/phase2_cost_declarations.py | timeout 300 bash bench/check_regression.sh --selftest | [{"pattern":"^SELFTEST OK:","count":13},{"pattern":"^SELFTEST FAILED:","count":0}]

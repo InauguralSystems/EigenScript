@@ -1,0 +1,1 @@
+tools/workflow_yaml_check.sh tools/_shell_tokens.py tools/_shell_wrappers.py tests/sections/99zd-container-commands.sh | timeout 30 bash tools/workflow_yaml_check.sh --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"}]

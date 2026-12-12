@@ -17,7 +17,7 @@
 #      calibration tables, #1758 RULING R30I-3 item 7);
 #   6. requires the guard to have seen the candidate's compiles.
 # The proof that the floor can still fail is not re-run here: it is the
-# tools/selftests.txt row `plants.py --selftest`, which runs when
+# tools/selftests.d/ row `plants.py --selftest`, which runs when
 # tools/observer_oracle/ changes (docs/PRINCIPLES.md section 5).
 # Exit 0 when every phase passed, 1 otherwise; the failing phase is named.
 set -uo pipefail

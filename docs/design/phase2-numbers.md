@@ -785,6 +785,7 @@ result).**
 | `vm_internal.h:slot_bridge_unwrap` | smi-arm | an SMI materializes as an owned exact int through `slot_to_value` (R1.3) (D1) |
 | `vm.c:vm_bit_operand` | smi-arm | an int64 operand is read exactly; float operands keep the #1740 conversion rule (R1.3) (D1) |
 | `vm.c:vm_number_compare` | smi-arm | int and cross-kind comparisons use exact N2 order, without double rounding (R1.3) (D1) |
+| `vm_internal.h:vm_iter_source` | guarded | the interpreter and JIT helper borrow the source pointer only after a heap tag check. Other slots pass through `list_get_ref`, which returns NULL for an SMI or float, preserves null and bool singletons and refuses reserved tags (D2) |
 | `vm_internal.h:vm_iter_index` | smi-arm | index metadata accepts an exact int in the C-int range, otherwise exhausts without narrowing (R1.3) (D1) |
 | `vm_internal.h:vm_property_set` | guarded | an int skips the cached float store and `vm_slot_lift` boxes it for the generic store (D1) |
 | `vm.c:vm_run_ex/CASE(ITER_NEXT)` | guarded | S9-K1-C: a proven SMI position is overwritten in place with its next exact int; a float or heap slot uses the owning writer, preserving raw-bytecode support and releasing the replaced reference (D3) |
@@ -2558,7 +2559,7 @@ critics).
   - `reveal_commitment.json`:
     `18aa162928e39580468cc77bdca1dde913dd9e5fc72f4706d062de324f63f269`.
 
-  The fifth is the selftest's row in `tools/selftests.txt` on `main`. That
+  The fifth is the selftest's row in `tools/selftests.d/` on `main`. That
   file was `2c818e156dac951429622dfac16e7e81b46b5190edeeac22b46d70c6ee35c2bb`
   at the landing (`2bd6356b`) and is the same at `main`'s `e5556702`. It
   changes when any other row is added, so the row is also named by itself:
@@ -2566,7 +2567,7 @@ critics).
   `41b881eee172cfc14a90ef839232cd792e3c9c43c251ada185f7f4f77736cc28`.
 
   The four files are not on this branch, and this branch's
-  `tools/selftests.txt` does not hold that row. Tags keep the reveal's
+  `tools/selftests.d/` does not hold that row. Tags keep the reveal's
   commits fetchable after the branch is merged (R30R-9 item 3):
   `phase2-r3-std` is the registered R3-STD, and R3.3's final commit is
   tagged `phase2-r3-final` once it is on the branch.
@@ -3871,7 +3872,7 @@ fails if a round named here has neither rows nor its mechanical gates.)
   with no disposition row, and a stale committed inventory). A restricted
   run (the calibration's file list) prints `RESTRICTED` and exits 3, never
   PASS.
-  The calibration is a `tools/selftests.txt` row (`phase2_check.py
+  The calibration is a `tools/selftests.d/` row (`phase2_check.py
   --selftest`, which builds v0.46.0 and the four planted binaries itself):
   it runs when the checker or its fixtures change, and nightly, never on
   every suite or CI run (docs/PRINCIPLES.md 5: a check proves it fires once,
@@ -3924,7 +3925,7 @@ deleted; named line `slot-layer-test: FAIL arm lt with an int: got ...`),
 `stdout-noise` (the scan prints a line outside its grammar; named line
 `slot-layer: FAIL: the population scan printed lines outside its
 grammar`). The tool also fails a plant whose check writes to stderr. Like
-the calibration, the plants are a `tools/selftests.txt` row (`phase2_plants.sh
+the calibration, the plants are a `tools/selftests.d/` row (`phase2_plants.sh
 --selftest`), keyed on the checks they name (the slot test, its runner and
 the population scan), so they run when those change, never per suite or CI
 run (docs/PRINCIPLES.md 5).

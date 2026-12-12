@@ -1,0 +1,1 @@
+tools/phase2_cost.sh | timeout 30 bash tools/phase2_cost.sh --self-test | [{"pattern":"^phase2-cost-self-test: positive=6 rejected=15 strict=PASS elapsed=PASS PASS$","count":1}]

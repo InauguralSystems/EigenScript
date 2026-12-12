@@ -1,0 +1,1 @@
+tools/docs_version.py web/build.sh web/index.html .github/workflows/pages.yml | timeout 30 python3 tools/docs_version.py --selftest | [{"pattern":"^PASS:","count":9},{"pattern":"^FAIL:","count":0},{"pattern":"^DOCS_VERSION_SELFTEST: 9 passed, 0 failed$","count":1}]

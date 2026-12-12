@@ -2,7 +2,7 @@
 # tools/phase2_plants.sh [--ref REF] [--selftest] [--only ID[,ID...]] -- #1758: Phase 2's planted
 # faults (docs/design/phase2-numbers.md 9.3). A check proves it fires when it
 # is written or changed (docs/PRINCIPLES.md 5), so this runs as a
-# tools/selftests.txt row keyed on the checks the plants name, never on every
+# tools/selftests.d/ row keyed on the checks the plants name, never on every
 # suite or CI run; `--selftest` is that row's spelling of the same run. Each
 # plant:
 #   1. copies one built pristine tree (`git archive REF`, default HEAD, no

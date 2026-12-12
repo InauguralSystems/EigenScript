@@ -1,0 +1,1 @@
+tools/tape_kinds_check.sh | timeout 30 bash tools/tape_kinds_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; 4 plants \\(missing kind row, deleted catalogue entry, fake catalogue entry, deleted catalogue\\) each caught exactly once$","count":1}]
