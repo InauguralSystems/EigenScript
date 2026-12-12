@@ -235,6 +235,16 @@ int main(void) {
     for(int n=-8;n<=8;n++) {
         snprintf(input,sizeof input,"n=%d",n); row("374",input,quadrant_site(n));
     }
+    /* #1763 follow-up: exercise both upper clamp bounds and a y tie
+     * independently of x, with a positive-height rounded rectangle. */
+    SDL_Rect full=fb_site(area.x,area.y,area.w,area.h,area);
+    row("2639.w","full window;area=-10,-10,20,20",full.w);
+    row("2639.h","full window;area=-10,-10,20,20",full.h);
+    double rect[]={1,-2.5,1,3};
+    Value args={.type=VAL_LIST,.data.list={rect,4,4}};
+    EigsShape shape;
+    if(!eigs_geom_shape(&args,0,EIGS_RECT,&area,&shape,"test") || shape.empty) return 1;
+    row("2696.y","x=1;y=-2.5;w=1;h=3;area=-10,-10,20,20",shape.y);
     return 0;
 }
 '''
