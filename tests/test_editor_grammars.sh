@@ -27,6 +27,7 @@ VIM_SYN="$ROOT/vim/syntax/eigenscript.vim"
 TM_JSON="$ROOT/vscode/syntaxes/eigenscript.tmLanguage.json"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/eigs_grammar.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
+PASS=0
 FAIL=0
 
 # The fixture. Tabs are not used, so a column is a byte offset.
@@ -129,9 +130,10 @@ VIM
             fi
         done < "$TMP/resolved.txt"
         if [ "$vfail" -eq 0 ]; then
+            PASS=$((PASS + 1))
             echo "  PASS: vim grammar: all $NROWS token rows"
         else
-            FAIL=$((FAIL + 1))
+            FAIL=$((FAIL + vfail))
         fi
     fi
 fi
@@ -181,6 +183,7 @@ JS
     else
         n_ok=$(grep -c '^OK ' <<< "$tm_out")
         if [ "$n_ok" -eq "$NROWS" ]; then
+            PASS=$((PASS + 1))
             echo "  PASS: VS Code grammar: all $NROWS token rows"
         else
             FAIL=$((FAIL + 1))
@@ -190,4 +193,5 @@ JS
     fi
 fi
 
+echo "GRAMMARS: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

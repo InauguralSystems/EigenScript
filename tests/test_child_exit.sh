@@ -326,6 +326,50 @@ echo "RESULTS: $PASS/$((PASS + FAIL)) passed, $FAIL failed"
 if [ "${1:-}" = "--selftest" ]; then
     [ "$FAIL" -eq 0 ] || { echo "SELFTEST SKIPPED: base run is already red"; exit 1; }
     ST_RC=0
+    # #2382: drive the real section relays with small children. The expected
+    # counts are independent of both the wrapper and the marker counter.
+    sed -n '/^child_counts() {/,/^}$/p; /^child_reported_failure() {/,/^}$/p; /^child_failures() {/,/^}$/p' "$RUNNER" > "$WORK/counts.sh"
+    check_relay() (
+        local prefix="$1" script="$2" tally="$3" mode="$4" expected="$5"
+        TESTS_DIR=$WORK
+        CHILD_LEDGER="$WORK/ledger"; : > "$CHILD_LEDGER"
+        . "$WORK/wrapper.sh"
+        . "$WORK/counts.sh"
+        sed -n "/^ *${prefix}_OUTPUT=/,/^ *echo \"\"$/p" "$RUNNER" > "$WORK/relay.sh"
+        cat > "$WORK/$script" <<'EOF'
+echo "  PASS: first"
+echo "PASS: second"
+echo "    note: an earlier run said PASS: RSS9 and FAIL: RSS10"
+EOF
+        case $mode in
+            clean) echo "echo '$tally: 2 passed, 0 failed'" ;;
+            failed) echo "echo '  FAIL: last'; echo '$tally: 2 passed, 1 failed'; exit 1" ;;
+            early) echo "exit 3" ;;
+            partial) echo "echo '  FAIL: last'; exit 1" ;;
+            mismatch) echo "echo '  FAIL: last'; echo '$tally: 1 passed, 1 failed'; exit 1" ;;
+        esac >> "$WORK/$script"
+        PASS=0 FAIL=0 TOTAL=0
+        . "$WORK/relay.sh" > "$WORK/relay.log" 2>&1
+        local incomplete=0
+        if grep -q 'without completing' "$WORK/relay.log"; then incomplete=1; fi
+        local got="$PASS/$TOTAL/$FAIL/$incomplete/$(wc -l < "$CHILD_LEDGER" | tr -d ' ')"
+        if [ "$got" != "$expected" ]; then
+            echo "  SELFTEST FAIL: $script $mode got $got expected $expected"
+            cat "$WORK/relay.log"
+            return 1
+        fi
+        echo "  $script $mode: $got"
+    )
+    for relay in 'RSS test_http_rss_growth.sh HTTP_RSS' 'CLI test_cli.sh CLI' 'RP test_replay.sh REPLAY'; do
+        read -r prefix script tally <<< "$relay"
+        # pass / total / failures / incomplete diagnostic / ledger entries
+        check_relay "$prefix" "$script" "$tally" clean 2/2/0/0/0 || ST_RC=1
+        check_relay "$prefix" "$script" "$tally" failed 2/3/1/0/0 || ST_RC=1
+        check_relay "$prefix" "$script" "$tally" early 2/3/1/1/1 || ST_RC=1
+        check_relay "$prefix" "$script" "$tally" partial 2/4/2/1/1 || ST_RC=1
+        check_relay "$prefix" "$script" "$tally" mismatch 2/4/2/1/1 || ST_RC=1
+    done
+
     mutate() {   # mutate <name> <python-expr-on-s>
         local name="$1" prog="$2"
         cp "$RUNNER" "$WORK/mut.sh"
