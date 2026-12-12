@@ -48,6 +48,7 @@ parse_tape() {
     # record. `N random=0.5N monotonic_ns=17` and `A x=1A y=2` are two
     # records glued by a tear and must be malformed, not well-formed.
     function ok_line(s, v) {
+        if (s == "E") return 1
         if (s ~ /^L [0-9][0-9]* [0-9][0-9]*$/) return 1
         if (s ~ /^S [0-9][0-9]* [^ ]+ [0-9][0-9]* [0-9][0-9]*$/) return 1
         if (s ~ /^O [0-9][0-9]* cfg [^ ]+ [^ ]+ [0-9][0-9]* [^ ]+$/) return 1
@@ -93,7 +94,7 @@ selftest() {
     printf '%s\n' 'V 5 0.43.0' '30257A r=570844060311' '30101653L 7' \
         'N 0 random=0.5N 0 monotonic_ns=17' 'A 0 x=1A 0 y=2' > "$torn"
     : > "$empty"
-    printf '%s\n' 'V 5 0.43.0' 'B 0 1 1 0 root -' 'O 0 cfg 0.001 0.01 10 0.001' 'L 0 1' 'N 0 random=0.5' 'A 0 x=1' > "$good"
+    printf '%s\n' 'V 5 0.43.0' 'B 0 1 1 0 root -' 'O 0 cfg 0.001 0.01 10 0.001' 'L 0 1' 'N 0 random=0.5' 'A 0 x=1' E > "$good"
 
     local t_lines t_well t_mal t_n t_o t_ex
     read -r t_lines t_well t_mal t_n t_o t_ex <<< "$(parse_tape "$torn")"
@@ -118,7 +119,7 @@ selftest() {
     fi
 
     read -r t_lines t_well t_mal t_n t_o t_ex <<< "$(parse_tape "$good")"
-    if [ "$t_mal" -eq 0 ] && [ "$t_ex" -eq 6 ] && [ "$t_n" -eq 1 ]; then
+    if [ "$t_mal" -eq 0 ] && [ "$t_ex" -eq 7 ] && [ "$t_n" -eq 1 ]; then
         ok "selftest: well-formed fixture is green (examined=$t_ex N=$t_n)"
     else
         fail "selftest: well-formed fixture is green" \
@@ -246,7 +247,7 @@ fi
 if [ "$mal" -eq 0 ]; then
     ok "worker-tape: malformed == 0"
 else
-    fail "worker-tape: malformed == 0" "malformed=$mal e.g. $(grep -vE '^(V |L |S |A |N |O )' "$tape" | head -1)"
+    fail "worker-tape: malformed == 0" "malformed=$mal e.g. $(grep -vE '^(V |B |L |S |A |N |O |C |E$)' "$tape" | head -1)"
 fi
 if [ "$nrec" -eq 12000 ]; then
     ok "worker-tape: N == 12000"
@@ -310,7 +311,7 @@ EIGS_REPLAY="$TMPDIR/large-workers-interleaved.tape" "$EIGS" \
     "$TESTS_DIR/trace_mt_large_workers.eigs" >/dev/null 2>"$TMPDIR/large-workers-interleaved.err"
 interleaved_rc=$?
 if [ "$interleaved_rc" -eq 3 ] \
-   && grep -q 'malformed v10 .*N value' "$TMPDIR/large-workers-interleaved.err" \
+   && grep -q 'malformed v11 .*N value' "$TMPDIR/large-workers-interleaved.err" \
    && grep -q 'refusing to replay' "$TMPDIR/large-workers-interleaved.err"; then
     ok "large-answer reader rejects a record interleaved between N and C"
 else
@@ -360,6 +361,7 @@ rtape="$TMPDIR/replay.tape"
         printf 'N %d random=0.5\n' $((i % 2 + 1))
         i=$((i + 1))
     done
+    echo E
 } > "$rtape"
 EIGS_REPLAY="$rtape" "$EIGS" "$TESTS_DIR/trace_mt_replay_workers.eigs" \
     >"$TMPDIR/replay.out" 2>"$TMPDIR/replay.err"
@@ -371,12 +373,12 @@ else
 fi
 
 # Missing, signed, overflowed, and concatenated stream tags are all red.  The
-# header is copied from this v10 binary and each short N value is valid v10
+# header is copied from this v11 binary and each short N value is valid v11
 # syntax, so these fixtures reach stream-tag validation rather than framing or
 # format-version rejection.
 printf 'print of (random of null)\n' > "$TMPDIR/take.eigs"
 for bad in 'N random=0.5' 'N -1 random=0.5' 'N 18446744073709551616 random=0.5' 'N 0 random=0.5N 1 random=0.4'; do
-    { printf '%s\n' "$vline" 'B 0 1 1 0 root -'; printf '%s\n' "$bad"; } > "$TMPDIR/bad-id.tape"
+    { printf '%s\n' "$vline" 'B 0 1 1 0 root -'; printf '%s\n' "$bad" E; } > "$TMPDIR/bad-id.tape"
     EIGS_REPLAY="$TMPDIR/bad-id.tape" "$EIGS" "$TMPDIR/take.eigs" >/dev/null 2>"$TMPDIR/bad-id.err"
     brc=$?
     tape_format=$(printf '%s\n' "$vline" | awk '{print $2}')

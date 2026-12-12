@@ -147,10 +147,12 @@ int main(void) {
 
     val_decref(escaped);
 
-    /* Candidate registration/collection is deliberately single-threaded.
-     * Finish the intern-lifetime MT simulation, then park a cycle below an
-     * inflated adaptive threshold to reproduce the cross-sandbox pin. */
+    /* Mirror the last join (#1862), then drain the MT candidates before
+     * parking a fresh cycle below an inflated adaptive threshold. */
     g_vm_multithreaded = 0;
+    gc_flush_thread_roots();
+    gc_collect_cycles();
+    assert(g_gc_val_count == 0);
     g_gc_threshold = 777777;
     g_gc_val_threshold = 1000000;
     Value *cycle = make_list(1);

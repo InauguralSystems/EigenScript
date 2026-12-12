@@ -4,6 +4,7 @@
 usage: seal.py --round-after UTC_TIME   the drand round H1 uses: the first mainnet round published
                                         after UTC_TIME (ISO 8601, e.g. 2026-12-01T12:00:00Z)
        seal.py ROUND --out DIR          the reveal: fetch the round, derive S_H, write H1 to DIR/corpus.json
+       seal.py --next ROUND --out DIR   the next instrument, same public draw with portable arithmetic
        seal.py --smoke                  one call to /public/latest: the endpoint's shape
 
 The procedure. No secret seed exists anywhere: S_H is public randomness that
@@ -18,7 +19,12 @@ did not exist when the subject was fixed.
    (families.H1, every one seeded by S_H) into DIR.
 4. H1 is labelled by certify.py and derive.py there (its manual blocks reviewed
    blind), and the labels' sha256 is posted beside the round number.
-Anyone can repeat steps 2-3 and must get the byte-identical DIR/corpus.json.
+For the historical H1 use the published phase2-r3-reveal tag. The original
+bytes depend on libm (ubuntu-24.04 x86-64 with FMA or arm64, #2404).
+For a new registration use --next. Repeating steps 2-3 at the registered
+commit gives byte-identical DIR/corpus.json on the four Linux configurations
+in observer-seal.yml. This promise is for the draw, not the scored programs
+or the machine-specific manifest.
 """
 import datetime
 import hashlib
@@ -55,6 +61,19 @@ def round_after(t):
     return (int(t.timestamp()) - GENESIS) // PERIOD + 2     # round r is published at GENESIS + (r - 1) * PERIOD
 
 
+def draw(beacon, want, out, *, portable):
+    rnd, rand = checked(beacon, want)
+    if portable:
+        from portable_seal import build
+    else:
+        build = families.build
+    s_h = int(rand, 16)
+    families.write(build(families.H1, s_h), out)
+    families.write_manifest(out, {})  # labels pending: judge.py --write-manifest completes it
+    name = "next" if portable else "H1"
+    print(f"round {rnd}: randomness {rand}; S_H = {s_h}; {name} = {families.H1} written to {out}/corpus.json")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a == ["--smoke"]:
@@ -65,10 +84,8 @@ if __name__ == "__main__":
     elif len(a) == 2 and a[0] == "--round-after":
         print(round_after(datetime.datetime.fromisoformat(a[1].replace("Z", "+00:00"))))
     elif len(a) == 3 and a[1] == "--out":
-        rnd, rand = checked(fetch(a[0]), int(a[0]))
-        s_h = int(rand, 16)
-        families.write(families.build(families.H1, s_h), a[2])
-        families.write_manifest(a[2], {})                 # labels pending: judge.py --write-manifest completes it
-        print(f"round {rnd}: randomness {rand}; S_H = {s_h}; H1 = {families.H1} written to {a[2]}/corpus.json")
+        draw(fetch(a[0]), int(a[0]), a[2], portable=False)
+    elif len(a) == 4 and a[0] == "--next" and a[2] == "--out":
+        draw(fetch(a[1]), int(a[1]), a[3], portable=True)
     else:
         sys.exit(__doc__)

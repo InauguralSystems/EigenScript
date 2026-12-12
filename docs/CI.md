@@ -378,6 +378,14 @@ the PR checkout, commit its files, and run
 - The anchor and candidate use the compiler and libc in the committed dev
   image. The image refresh PR exercises the new toolchain against the
   committed floor. See [The shared dev image](#the-shared-dev-image).
+- The seal workflow (`observer-seal.yml`, #2404) draws round 6648927 with
+  the next instrument. Its four jobs use the system Python on Ubuntu 24.04
+  x86-64, the same with FMA/AVX2/AVX512F disabled in glibc, 24.04 arm64 and
+  22.04 x86-64. The comparison job requires all four SHA-256 digests of
+  `corpus.json` to agree. Run a leg locally with
+  `python3 -I tools/observer_oracle/verify_seal.py "$(mktemp -d)"`.
+  It uses the stored [public beacon](https://api.drand.sh/public/6648927)
+  and the same signature-hash check as a live draw.
 - The reveal workflow (`observer-reveal.yml`, #2330) does not run in the image.
   It runs directly on the `ubuntu-24.04` runner. Every arm
   and the anchor are built in that one job by their recipes, with the runner's
@@ -1185,6 +1193,7 @@ file:
 | `deploy` (`pages.yml`) | advisory | runs only on push, `workflow_dispatch` and a successful Release `workflow_run` — it publishes, it does not test |
 | `codspeed (simulation)` (`codspeed.yml`), and the CodSpeed app's `CodSpeed Performance Analysis` | advisory | path-filtered (`paths-ignore: '**.md'`), so it never reports on a docs-only PR; the instruction-count gate that blocks is `bench`. The lane's Value is modeled cycles, not instructions (runner pinned; `tools/codspeed_unit_guard.py` fails the job if that unit drifts; see INSTRUMENTS.md) |
 | `build` (`docker.yml`) | advisory | runs on push to `main`, `v*` tags and `workflow_dispatch`, never on a PR |
+| `seal round 6648927 (…)`, `identical sealed corpora` (`observer-seal.yml`) | advisory | on changes to the observer oracle or this workflow, and on manual dispatch |
 | `observer reveal (sealed / dry H-cal)` (`observer-reveal.yml`) | advisory | path-filtered (`tools/observer_oracle/**` and the workflow itself), so it reports only on a PR that touches the oracle; on `workflow_dispatch` it runs the sealed reveal (**Observer oracle**, above) |
 | `Scorecard analysis` (`scorecard.yml`) | advisory | runs on push, schedule and `branch_protection_rule`, never on a PR; a posture score |
 | `Analyze (python)`, `Analyze (javascript-typescript)` | advisory | CodeQL *default setup* (a GitHub app, not a workflow file) over the repo's non-C code; the C analysis that blocks is `Analyze C` |

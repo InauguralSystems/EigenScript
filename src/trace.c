@@ -3,6 +3,7 @@
  * ================================================================
  * Tape format (text, one record per line):
  *   V <format> <runtime-ver>    version header — always the first record
+ *   E                           end of a file session (never sent to a sink)
  *   B <stream> <lifetime> <state> <spawn-base> <origin>
  *                               host/causal correspondence metadata (v5)
  *   L <stream> <line>           source-line event
@@ -866,6 +867,15 @@ Value *trace_state_at(int line) {
 
 static FILE *g_trace_fp = NULL;
 static int   g_trace_initialized = 0;
+static int   g_trace_error;    /* first recording error, retained after shutdown */
+#if !EIGENSCRIPT_FREESTANDING
+static char *g_trace_path;
+static uint64_t g_trace_bytes;
+#endif
+
+int trace_recording_failed(void) {
+    return g_trace_error != 0;
+}
 
 /* ----- Embed byte-sink seam (trace_set_sink).
  *
@@ -1111,10 +1121,26 @@ size_t trace_out_capacity(void) {
     return c;
 }
 
+#if !EIGENSCRIPT_FREESTANDING
+/* All file output runs under g_tape_mu. Never resume after a short write:
+ * a later successful block would hide a gap in the recording. */
+static void file_error_locked(void) {
+    if (!g_trace_error) g_trace_error = errno ? errno : EIO;
+}
+
+static void file_write_locked(const char *data, size_t len) {
+    if (g_trace_error) return;
+    errno = 0;
+    size_t written = fwrite(data, 1, len, g_trace_fp);
+    g_trace_bytes += written;
+    if (written != len || ferror(g_trace_fp)) file_error_locked();
+}
+#endif
+
 /* Caller holds g_tape_mu. */
 static void out_flush_locked(void) {
 #if !EIGENSCRIPT_FREESTANDING
-    if (g_out_len && g_trace_fp) fwrite(g_out, 1, g_out_len, g_trace_fp);
+    if (g_out_len && g_trace_fp) file_write_locked(g_out, g_out_len);
 #endif
     g_out_len = 0;
 }
@@ -1127,7 +1153,13 @@ static void out_reserve(size_t add) {
     size_t nc = g_out_cap ? g_out_cap : TAPE_OUT_INIT;
     while (nc < g_out_len + add) nc *= 2;
     char *nb = realloc(g_out, nc);
-    if (!nb) return;            /* record truncates; tape stays parseable */
+    if (!nb) {
+#if !EIGENSCRIPT_FREESTANDING
+        /* A partially staged record must never receive a completion marker. */
+        if (g_trace_fp && !g_trace_error) g_trace_error = ENOMEM;
+#endif
+        return;
+    }
     g_out = nb;
     g_out_cap = nc;
 }
@@ -1218,7 +1250,7 @@ static void tape_emit_end(void) {
 }
 
 static int trace_out_active(void) {
-    return g_trace_fp != NULL || g_trace_sink != NULL;
+    return (g_trace_fp && !g_trace_error) || g_trace_sink != NULL;
 }
 
 static void tp_write(const char *s, size_t n) {
@@ -1686,9 +1718,18 @@ void trace_init(void) {
     if (!g_trace_fp) {
         fprintf(stderr, "trace: cannot open EIGS_TRACE=%s: %s\n",
                 path, strerror(errno));
-        return;
+        exit(3);
     }
-    setvbuf(g_trace_fp, NULL, _IOFBF, 64 * 1024);
+    /* g_out already batches whole blocks. A second buffer would make
+     * fwrite's count include bytes lost at the next flush. */
+    if (setvbuf(g_trace_fp, NULL, _IONBF, 0) != 0) {
+        fprintf(stderr, "trace: cannot configure EIGS_TRACE=%s: %s\n",
+                path, strerror(errno ? errno : EIO));
+        fclose(g_trace_fp);
+        g_trace_fp = NULL;
+        exit(3);
+    }
+    g_trace_path = xstrdup(path);
     /* #1142: tape bytes are buffered in g_out now, NOT in the FILE's stdio
      * buffer, so stdio's own exit-time flush no longer covers a process that
      * exits without calling trace_shutdown. Without this, up to
@@ -1754,7 +1795,7 @@ typedef struct ReplayContext {
     size_t memory_len, memory_pos;
     char *line;
     size_t line_cap;
-    int strict, eof, boundary, read_failed;
+    int strict, eof, boundary, read_failed, newline;
     uint64_t generation, session;
     uint64_t owner_token, owner_lifetime;
     ReplayAssociation *associations;
@@ -2122,7 +2163,7 @@ int trace_replay_refuse_off_owner(const char *fn) {
 
 /* Context-local parser functions never borrow the active source's buffer. */
 static int read_tape_line(ReplayContext *ctx);
-static int replay_check_header(ReplayContext *ctx);
+static int replay_check_sessions(ReplayContext *ctx, int require_end);
 static int replay_vline_ok(ReplayContext *ctx);
 
 int trace_set_replay_mem(const char *bytes, size_t len, int strict) {
@@ -2148,21 +2189,13 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict) {
     memcpy(candidate->memory, bytes, len);
     candidate->memory_len = len;
     candidate->strict = strict;
-    /* Validate all V headers using only candidate-owned cursor/parser state.
-     * No active pointer, pending value, claim or strict flag changes on 0. */
-    int ok = replay_check_header(candidate);
-    size_t first_body = candidate->memory_pos;
-    while (ok) {
-        int n = read_tape_line(candidate);
-        if (n < 0) { if (candidate->read_failed) ok = 0; break; }
-        if (candidate->line[0] == 'V') ok = replay_vline_ok(candidate);
-    }
-    if (!ok) {
+    /* Validate only on the candidate. Failure must preserve the active
+     * source, cursor, pending values, claims and strictness. */
+    if (!replay_check_sessions(candidate, 0)) {
         replay_context_free(candidate);
         tape_unlock();
         return 0;
     }
-    candidate->memory_pos = first_body;
     replay_note_owner(candidate);
     ReplayContext *old = g_replay_memory;
     g_replay_memory = candidate;
@@ -2172,6 +2205,33 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict) {
     tape_unlock();
     return 1;
 }
+
+#if !EIGENSCRIPT_FREESTANDING
+/* Preflight needs to see the end of the last session before running a
+ * single instruction. A pipe cannot rewind, so spool just those inputs.
+ * Regular files still stream with memory bounded by the longest record. */
+static int replay_make_seekable(ReplayContext *ctx) {
+    if (fseek(ctx->file, 0, SEEK_CUR) == 0) return 1;
+    clearerr(ctx->file);
+    FILE *copy = tmpfile();
+    if (!copy) return 0;
+    char buf[1024];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, ctx->file)) != 0) {
+        if (fwrite(buf, 1, n, copy) != n || ferror(copy)) goto failed;
+    }
+    if (ferror(ctx->file) || fflush(copy) || fseek(copy, 0, SEEK_SET)) goto failed;
+    FILE *source = ctx->file;
+    ctx->file = copy;
+    return fclose(source) == 0;
+failed: {
+        int err = errno;
+        fclose(copy);
+        errno = err;
+        return 0;
+    }
+}
+#endif
 
 static void trace_replay_init(void) {
 #if EIGENSCRIPT_FREESTANDING
@@ -2187,7 +2247,12 @@ static void trace_replay_init(void) {
         _exit(3);
     }
     ctx->strict = eigs_env_flag("EIGS_REPLAY_STRICT");
-    if (!replay_check_header(ctx)) {
+    if (!replay_make_seekable(ctx)) {
+        fprintf(stderr, "trace: cannot prepare EIGS_REPLAY=%s: %s\n", path, strerror(errno));
+        replay_context_free(ctx);
+        _exit(3);
+    }
+    if (!replay_check_sessions(ctx, 1)) {
         replay_context_free(ctx);
         _exit(3);
     }
@@ -2234,6 +2299,8 @@ static int read_tape_line(ReplayContext *ctx) {
 #endif
         if (c == EOF || c == '\n') {
             ctx->line[len] = '\0';
+            ctx->newline = c == '\n';
+            if (len > INT_MAX) { ctx->read_failed = 1; return -1; }
             return c == EOF && !len ? -1 : (int)len;
         }
         ctx->line[len++] = (char)c;
@@ -2283,14 +2350,75 @@ static int replay_vline_ok(ReplayContext *ctx) {
     return 1;
 }
 
-/* #411: the first record of a tape must be a matching V header. */
-static int replay_check_header(ReplayContext *ctx) {
-    if (read_tape_line(ctx) < 0) {
-        fprintf(stderr, "trace: empty replay tape — refusing to replay "
+/* Both readers check the version of each complete V line. Check
+ * framing before interpreting the body, so a partial final record does
+ * not produce an unrelated parse error or silently change a value. */
+int trace_session_check(TraceSessions *s, const char *line, size_t len, int newline) {
+    if (!line || !s->session_index || line[0] == 'V') {
+        if (s->session_index && s->require_end && !s->ended) goto cut;
+        if (!line) return 1;
+        s->session_index++;
+        s->ended = 0;
+    } else if (s->ended) {
+        fprintf(stderr, "%s: cut tape session %zu: record after end\n", s->reader, s->session_index);
+        return 0;
+    }
+    if (!newline) {
+        if (s->require_end) goto cut;
+        fprintf(stderr, "%s: torn last record in tape session %zu: '%s'\n",
+                s->reader, s->session_index, line);
+        return 0;
+    }
+    if (line[0] == 'E') {
+        if (len != 1) {
+            fprintf(stderr, "%s: malformed end record in tape session %zu\n",
+                    s->reader, s->session_index);
+            return 0;
+        }
+        s->ended = 1;
+    }
+    return 1;
+cut:
+    fprintf(stderr, "%s: cut tape session %zu: missing end record\n", s->reader, s->session_index);
+    return 0;
+}
+
+/* Check the whole journal, then leave the cursor just past the first
+ * header. The normal scanner still advances only at an explicit V. */
+static int replay_check_sessions(ReplayContext *ctx, int require_end) {
+    TraceSessions sessions = {.reader = "trace", .require_end = require_end};
+    size_t body = 0;
+#if !EIGENSCRIPT_FREESTANDING
+    fpos_t pos;
+#endif
+    int n;
+    while ((n = read_tape_line(ctx)) >= 0) {
+        if (ctx->newline && (!sessions.session_index || ctx->line[0] == 'V') && !replay_vline_ok(ctx))
+            return 0;
+        if (!sessions.session_index) {
+            body = ctx->memory_pos;
+#if !EIGENSCRIPT_FREESTANDING
+            if (ctx->file && fgetpos(ctx->file, &pos)) goto io_error;
+#endif
+        }
+        if (!trace_session_check(&sessions, ctx->line, (size_t)n, ctx->newline))
+            return 0;
+    }
+    if (ctx->read_failed) goto io_error;
+    if (!sessions.session_index) {
+        fprintf(stderr, "trace: empty replay tape (cut tape session 1) — refusing to replay "
                 "(docs/TRACE.md)\n");
         return 0;
     }
-    return replay_vline_ok(ctx);
+    if (!trace_session_check(&sessions, NULL, 0, 0)) return 0;
+#if !EIGENSCRIPT_FREESTANDING
+    if (ctx->file && fsetpos(ctx->file, &pos)) goto io_error;
+#endif
+    ctx->memory_pos = body;
+    return 1;
+io_error:
+    fprintf(stderr, "trace: cannot read replay tape — refusing to replay\n");
+    return 0;
 }
 
 /* Un-escape a tape-format quoted string in place. Reads the byte stream
@@ -3089,9 +3217,19 @@ void trace_shutdown(void) {
     out_flush_locked();         /* buffered tape bytes reach the FILE first */
 #if !EIGENSCRIPT_FREESTANDING
     if (g_trace_fp) {
-        fflush(g_trace_fp);
-        fclose(g_trace_fp);
+        /* The end record belongs to the file alone. An embedded sink can
+         * exit without shutdown and must see exactly the same bytes. */
+        if (fflush(g_trace_fp) != 0) file_error_locked();
+        file_write_locked("E\n", 2);
+        if (fclose(g_trace_fp) != 0) file_error_locked();
         g_trace_fp = NULL;
+        if (g_trace_error) {
+            fprintf(stderr, "trace: EIGS_TRACE=%s: %s at byte %llu\n",
+                    g_trace_path, strerror(g_trace_error),
+                    (unsigned long long)g_trace_bytes);
+        }
+        free(g_trace_path);
+        g_trace_path = NULL;
     }
 #endif
     free(g_out);                /* the tape output buffer is tape-lifetime */

@@ -106,7 +106,7 @@ The tape is plain text, one record per line:
 
 | Record | Meaning |
 |--------|---------|
-| `V <format> <runtime>` | Version header — always the first record (e.g. `V 10 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
+| `V <format> <runtime>` | Version header — always the first record (e.g. `V 11 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
 | `B <stream_id> <lifetime> <state> <spawn_base> <origin>` | Stream association, before that stream's events. Describes state grouping and host/causal correspondence; folded as metadata by stepping, never a source-line stop. See below. |
 | `L <stream_id> <line>` | Source-line event (from `OP_LINE`, and when native code that ran EigenScript — a builtin's callback, an embedder's eval — gets control back: the line it entered with, so an assignment it makes next is filed under the same line on the tape as in live history, #1434; v5 carries the stream ID shown here). Duplicate lines within the same stream with no intervening `A`/`N` in that stream are deduped — the compiler emits per-statement LINEs and bare repeats are noise. |
 | `S <stream_id> <fn> <depth> <serial>` | Scope transition (#539 v2): the `A` records that follow belong to this frame instance — `<fn>` is the chunk name (`<module>`, `<lambda>`, or the function name), `<depth>` the 0-based frame depth, `<serial>` a per-thread monotonically increasing frame-instance id stamped at frame push. Emitted lazily with the same dedup discipline as `L`: only when the frame owning the next assignment differs from the last `S`, so the byte cost lands at call boundaries that actually assign. Two invocations of the same function carry different serials — their local streams never merge. Skipped on replay; folded by `--step`. |
@@ -114,11 +114,49 @@ The tape is plain text, one record per line:
 | `N <stream_id> <fn>=<value>` | Nondeterministic builtin return — the replay-determinism substrate. |
 | `C <stream_id> <bytes>` | Immediate continuation of an oversized `N` value (v9). See [Value serialization](#value-serialization). |
 | `O <stream_id> cfg <dh_zero> <dh_small> <window> <scale>` | Observer configuration in force (v3). Written whenever the state's observer knobs differ from what this stream last announced, before its next `L`/`A`/`N`/`O win` record. See [Observer Configuration](#observer-configuration-10441045). |
+| `E` | End of one complete file session (v11). No stream ID or payload. The embedding sink omits this record. |
+
+### File sessions and recording failures
+
+A file session begins with `V` and ends with a line containing just `E`
+and a newline. At shutdown the file writer adds `E` only if writing the
+session succeeded. Only another `V` or end of file may follow. Concatenating
+complete tape files gives a journal with one end record per session.
+
+`EIGS_REPLAY`, `--step` and the DAP server check **every session at load
+time**. A missing end record or data after it within that session causes
+exit 3 with a diagnostic naming the affected session. DAP also reports a
+failed launch. No program runs and no partial history is shown. This
+catches a file cut between records just as it catches a torn line, even
+in the first session of a longer journal. A signal that kills the process
+before shutdown leaves an incomplete tape, which the readers also refuse.
+
+If the CLI cannot open `EIGS_TRACE`, it reports the path and system error
+and exits 3 before the program runs. If a write fails during recording,
+the recorder stops writing immediately. The program continues without
+receiving an exception from the recorder. On a write, flush or close
+failure, the CLI prints one line to stderr at shutdown with the path,
+system error and byte offset where recording stopped. Every return from
+`main` after trace initialization then gives status 3, even after `exit of N`.
+Normal exit handlers still run and redirected stdout is flushed. A runtime
+path that calls C `exit()` directly keeps its nonzero status and reports
+the same diagnostic.
+
+**Embedded journals.** An embedded host opens no `EIGS_TRACE` file.
+`eigs_set_trace_sink` delivers each complete record during the call that
+produced it. It never sends `E`, so a host that exits without `eigs_close`
+has the same journal as one that closes normally. Install this journal
+with `eigs_set_replay_tape`. File readers require `E` and refuse a sink
+journal. Memory installation accepts `E` at the end of each session but
+does not require it. It refuses a torn final record missing its newline.
+Loss of whole records at the end of a sink journal is undetectable at
+install time. Replay serves the available values and raises if it needs
+another. See [Embedding](EMBEDDING.md#trace-tape-record-and-replay-without-a-filesystem).
 
 ### Stream identity and correspondence (v5, #1286)
 
-Every non-header record carries an unsigned decimal `stream_id` immediately
-after its record kind. `V` remains untagged. ID `0` is reserved for the
+Only `V` and `E` are untagged. Every other record carries an unsigned decimal
+`stream_id` immediately after its record kind. ID `0` is reserved for the
 attachment that opens the tape session; CPU threads, embedded execution streams,
 and future GPU streams draw positive IDs from one tape-local namespace. IDs
 range from 0 through `UINT64_MAX - 1`, increase monotonically, are never reused
@@ -257,7 +295,7 @@ identity: `what is x at N`, `e.line` and error headers.
 
 ### Value serialization
 
-Format **v10** adds exact `inf`, `-inf` and `nan` float tokens. The `nan`
+Format **v11** retains v10's exact `inf`, `-inf` and `nan` float tokens. The `nan`
 token reconstructs the canonical bits `0x7FF8000000000000`. The spelling is
 case-sensitive; `Infinity`, signed/payload NaNs, and decimal overflow such as
 `1e400` are malformed tape numbers. Decimal finite values keep their existing
@@ -273,8 +311,8 @@ refusal; recording a raw cell is serialization, not a float read.
 
 The replay reader and the step/DAP reader share the float-token grammar.
 Malformed-value and return-kind mismatch diagnostics include the offending
-token. Every earlier format, including v9, is refused before reading values;
-re-record with this binary. There is no tape migration.
+token. Readers refuse every earlier format, including v10, before reading
+values. Re-record with this binary. There is no tape migration.
 
 `N` records are written with full fidelity so they can be parsed back
 into real values on replay:
@@ -338,7 +376,7 @@ something nothing records (#2200).
 | Audio (graphics extension) | `audio_capture_open`, `audio_capture_read` (#579), `audio_stream_queued`, `audio_noise` (#1803) |
 
 Numeric record domains (RULING R25-1) are checked separately from the
-v10 token grammar, using the requested consumer's row in `k_tape_kinds`:
+token grammar introduced in v10, using the requested consumer's row in `k_tape_kinds`:
 
 - `random`, `random_int`, `monotonic_ns`, `monotonic_ms`, `clock_unix`,
   `gfx_ticks`, `audio_capture_open`, `audio_stream_queued`, `net_listen`,
@@ -361,7 +399,7 @@ v10 token grammar, using the requested consumer's row in `k_tape_kinds`:
   and exact raw buffer bits; the host owns any narrower domain contract.
 
 These checks precede publishing or re-recording a served value. This fixes
-invalid current-format inputs without changing v10 encoding or refusing
+invalid current-format inputs without changing the value encoding or refusing
 any value that the source can genuinely record.
 
 Notes on the families:
@@ -568,8 +606,8 @@ fail-soft shape this language refuses, so the configuration rides the tape:
   global last-emitted (#1142). The observer setter builtins were removed in v0.46.0 (#1687); neither
   programs nor the supported embed API can move these knobs, so current live
   runs emit no `O cfg` records. The writer and reader remain for the tape
-  machinery (#2198). R3.2 removes `h_low` from the record within unreleased
-  format 10; the version stays 10.
+  machinery (#2198). R3.2 removed `h_low` from the record during development
+  of format 10.
 - **`O win`** carries the per-binding window override. No live run has written
   one since v0.46.0 (#1687). `--step` still applies one when a tape holds it;
   `EIGS_REPLAY` skips it. Its removal is tracked in #2198.
@@ -612,9 +650,7 @@ fail-soft shape this language refuses, so the configuration rides the tape:
   other count with exit 3 and
   `tape observer-configuration record has N fields, expected 4: <record>`.
   This includes an empty record, a legacy five-field record and nonnumeric
-  extra fields. All branch builds stamp the same format 10, so this count
-  check protects against old record shapes. A four-field record still must
-  parse and satisfy the existing value restrictions below.
+  extra fields. The four fields must also satisfy the value restrictions below.
 - **A corrupt `O` record is refused, not installed.** The reader puts these
   values into its own observer state, so `O cfg … 0 …` divides by zero sizing
   the value ring and a negative or 4e9 window asks `calloc` for 2^64−1 bytes.
@@ -949,9 +985,10 @@ everywhere else in the runtime (version-and-reject, never migrate).
   sources, and length-framed oversized answers. An old main v8 numeric
   digit token denotes a float, whereas the Phase 2 reader gives it int kind,
   so either old v8 format is refused rather than silently reinterpreted.
-  **v10** (#1758 R2.5) adds explicit nonfinite float tokens and exact raw-NaN
-  buffer bit tokens. It refuses v9 and every older format by replay, stepping
-  and DAP, preserving the version-and-reject contract.
+  **v10** (#1758 R2.5) added explicit nonfinite float tokens and exact raw-NaN
+  buffer bit tokens. **v11** (#2487) adds the required `E` record to each
+  [file session](#file-sessions-and-recording-failures). Replay, stepping
+  and DAP refuse v10 and every older format.
   Within a current-format tape, replay also refuses a recorded value of a kind its builtin cannot
   return, with exit 3 and a message naming the record, the builtin, the kinds
   it returns and the tape version. Every taped builtin declares its return
@@ -989,12 +1026,10 @@ everywhere else in the runtime (version-and-reject, never migrate).
   merely suppressing its closer would leak the live resource. `EIGS_REPLAY`
   is installed during CLI startup, before a state can acquire handles, and
   therefore follows the same rule by construction.
-- Mid-stream `V` records are legal (a journal appended across sessions
-  carries one per session) but each must match, or replay aborts. The
-  embed seam validates **every** session header at install time, so a
-  mixed-version journal is refused up front (return 0, the previously
-  installed tape left untouched) rather than aborting the host mid-run;
-  the mid-stream abort therefore only fires for `EIGS_REPLAY` files.
+- Every `V` in a multi-session journal must match. In a file, each
+  subsequent `V` must immediately follow an `E`. The embed API checks all
+  headers at install time and refuses a mixed-version journal up front,
+  returning 0 and leaving the previous tape installed.
 
 ```
 $ EIGS_REPLAY=old-v0.26.0.tape eigenscript sim.eigs

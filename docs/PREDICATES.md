@@ -104,6 +104,26 @@ trending; do not read a no as evidence that it is still moving. These counts
 are the arm `R3` on H1 in `reveal-r3/result/raw.json` and
 `reveal-r3/result/H1/labels.json` of the tag.
 
+### Registering the next sealed draw (#2404)
+
+Before looking at results, publish the subject and generator commit, the
+family split, scoring rule and margin, and the time that fixes the first
+future drand round. Use `python3 -I tools/observer_oracle/seal.py --round-after UTC_TIME`
+to determine that round. Once it is public, run
+`python3 -I tools/observer_oracle/seal.py --next ROUND --out DIR` at the
+registered commit. Publish the round and SHA-256 of `DIR/corpus.json`.
+Round 6648927 is a public regression fixture. Pick a fresh round for a verdict.
+
+The new draw keeps the Round 3 definitions and random samples. It computes
+powers, logarithms and trigonometric functions with a fixed decimal rule in
+`portable_seal.py`, including the formulas used to select family 15 bases.
+The corpus records both generator hashes. The
+[seal workflow](../.github/workflows/observer-seal.yml) compares its bytes
+across four Linux configurations. Program and manifest hashes can still
+differ between hosts. The original `seal.py ROUND --out DIR` retains the
+historical, libm-dependent arithmetic. For Round 3's scored bytes use
+`phase2-r3-reveal`.
+
 ### How Round 3 is judged (#1758)
 
 Round 3 of Phase 2 rewrites the six numeric predicates. Its acceptance is
@@ -418,7 +438,12 @@ limitations, not acceptance exceptions. The numbers are those of
 - One zero step in the window hides a same-sign runaway from the raw guard:
   `x is 1000000.0` twice, then `x is x + 200.0` in a bare
   `loop while not converged`, exits as `converged` after nine steps
-  (`tests/test_halting_descent.eigs` HD1b pins it).
+  (`tests/test_halting_descent.eigs` HD1b and `tests/test_loop_exit.eigs`
+  LE1b pin it). The [conservative convergence experiment](../reports/conservative_convergence/README.md)
+  (#2428, #2724) prevented that early exit, but improved balanced accuracy
+  by only 0.0050 on a fresh draw, below the registered 0.05 margin. The
+  incumbent stays. When continued drift matters, check the residual against
+  a target before treating a normal loop exit as success.
 - A float counter settles once its unit steps are within its noise floor.
   At 20,000 a unit-step float counter is a raw runaway, so neither
   `converged` nor `stable` holds; from 2^50 the steps are no larger than

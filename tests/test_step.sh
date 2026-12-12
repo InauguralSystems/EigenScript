@@ -236,6 +236,7 @@ A 0 native_after_callback=1441
 S 0 later_callback 0 42
 L 0 2
 A 0 later_local=2
+E
 EOF
 } > "$NATIVE_TAPE"
 OUT=$(printf 'c\nt native_after_callback\nq\n' | "$EIGS" --step "$NATIVE_TAPE" 2>&1)
@@ -258,6 +259,7 @@ A 0 shared_name=1
 S 0 <native> 0 0
 A 0 shared_name=1441
 L 0 2
+E
 EOF
 } > "$NATIVE_SHADOW_TAPE"
 OUT=$(printf 'c\nt shared_name\nq\n' | "$EIGS" --step "$NATIVE_SHADOW_TAPE" 2>&1)

@@ -194,6 +194,7 @@ cat > "$TMPDIR/dict.tape" <<EOF
 $VHDR
 B 0 1 1 0 root -
 N 0 ls=[{"a": 1, "b": "two", "c": null}]
+E
 EOF
 
 REP_D=$(EIGS_REPLAY="$TMPDIR/dict.tape" "$EIGS" "$TMPDIR/p_dict.eigs" 2>/dev/null)
@@ -217,6 +218,7 @@ cat > "$TMPDIR/nested.tape" <<EOF
 $VHDR
 B 0 1 1 0 root -
 N 0 ls=[{"k": 42}, {"k": "ok"}, b[10, 20, 30]]
+E
 EOF
 
 REP_N=$(EIGS_REPLAY="$TMPDIR/nested.tape" "$EIGS" "$TMPDIR/p_nested.eigs" 2>/dev/null)
@@ -238,6 +240,7 @@ cat > "$TMPDIR/strict.tape" <<EOF
 $VHDR
 B 0 1 1 0 root -
 N 0 monotonic_ns=12345
+E
 EOF
 
 # Lenient (default): warns on stderr, uses the recorded value anyway.
@@ -286,10 +289,10 @@ catch e:
 print of caught
 EOF
 
-# Header-only tape so replay is enabled but every builtin's TAKE returns 0 —
+# Empty session so replay is enabled but every builtin's TAKE returns 0 —
 # the replay_blocks guard fires before TAKE on these builtins, so no record
 # is consumed. The script just counts how many calls raised.
-echo "$VHDR" > "$TMPDIR/block.tape"
+printf '%s\n' "$VHDR" E > "$TMPDIR/block.tape"
 BLOCK_OUT=$(EIGS_REPLAY="$TMPDIR/block.tape" "$EIGS" "$TMPDIR/p_block.eigs" 2>/dev/null)
 if [ "$BLOCK_OUT" = "4" ]; then
     ok "replay-block: all 4 exec/channel builtins refuse under EIGS_REPLAY (#148)"
@@ -333,7 +336,7 @@ else
     case "$MKT_PATH" in /tmp/eigen_??????) rm -f "$MKT_PATH" ;; esac
 fi
 
-# A header-only tape is sufficient: mktemp has no tape encoding. Pin the
+# An empty session is sufficient: mktemp has no tape encoding. Pin the
 # exact strict refusal. Successful calibration paths remove their own file;
 # no global /tmp population is sampled (other processes may create files).
 # The pre-creation guarantee is the guard's source ordering before mkstemp.
@@ -634,8 +637,8 @@ print of x
 EOF
 CONTRACT_TAPE="$TMPDIR/contract.tape"
 EIGS_TRACE="$CONTRACT_TAPE" "$EIGS" "$TMPDIR/p_tape_contract.eigs" >/dev/null 2>&1
-if head -1 "$CONTRACT_TAPE" | grep -q '^V 10 '; then
-    ok "tapes written by this build stamp format v10"
+if head -1 "$CONTRACT_TAPE" | grep -q '^V 11 '; then
+    ok "tapes written by this build stamp format v11"
 else
     fail "format stamp" "$(head -1 "$CONTRACT_TAPE")"
 fi
@@ -660,7 +663,7 @@ else
     fail "pre-v3 replay refusal" "rc=$OLD_REPLAY_RC $(cat "$TMPDIR/old-replay.err")"
 fi
 
-# O records remain part of v10 tapes and the stepper still folds them. Bound the
+# O records remain part of v11 tapes and the stepper still folds them. Bound the
 # multiplicative configuration-record x binding work even though programs can
 # no longer create those records through observer setter builtins.
 WORK_TAPE="$TMPDIR/observer-work-limit.tape"
@@ -672,6 +675,7 @@ echo 'L 0 1' >> "$WORK_TAPE"
 for i in $(seq 1 1001); do
     echo "A 0 x$i=1" >> "$WORK_TAPE"
 done
+echo E >> "$WORK_TAPE"
 echo q | "$EIGS" --step "$WORK_TAPE" "$TMPDIR/p_tape_contract.eigs" \
     >/dev/null 2>"$TMPDIR/work-limit.err"
 WORK_RC=$?
@@ -708,6 +712,7 @@ cat > "$TMPDIR/md5-marker.tape" <<EOF
 $VHDR
 B 0 1 1 0 root -
 N 0 md5_file=<heap>
+E
 EOF
 MD5_MARKER=$(EIGS_REPLAY="$TMPDIR/md5-marker.tape" "$EIGS" "$TMPDIR/p_md5_marker.eigs" 2>&1)
 if echo "$MD5_MARKER" | grep -q 'md5_file: recorded result is not replayable'; then
@@ -728,6 +733,7 @@ cat > "$TMPDIR/import-warning-marker.tape" <<EOF
 $VHDR
 B 0 1 1 0 root -
 N 0 import_warning=<heap>
+E
 EOF
 IMPORT_MARKER=$(EIGS_REPLAY="$TMPDIR/import-warning-marker.tape" "$EIGS" "$TMPDIR/p_import_warning_marker.eigs" 2>&1)
 if echo "$IMPORT_MARKER" | grep -q 'import_warning: recorded result is not replayable'; then
@@ -749,6 +755,7 @@ for verdict in null '[999999,999999]'; do
 $VHDR
 B 0 1 1 0 root -
 N 0 tensor_load=$verdict
+E
 EOF
 done
 TENSOR_NULL=$(EIGS_REPLAY="$TMPDIR/tensor-null.tape" "$EIGS" "$TMPDIR/p_tensor_boundary.eigs" 2>&1)

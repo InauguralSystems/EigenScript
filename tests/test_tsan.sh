@@ -418,8 +418,8 @@ echo "=== declared concurrency shapes must be race-free (#1152) ==="
 # shrinking its coverage.
 SHAPE_FIXTURES="tsan_fanin3 tsan_close_blocked tsan_nested_spawn \
 tsan_worker_throw tsan_worker_exit tsan_worker_tasks tsan_worker_eval \
-tsan_spawn_emitted_jit"
-SHAPE_DECLARED=8
+tsan_spawn_emitted_jit gc_mt_workers gc_mt_main gc_mt_readers"
+SHAPE_DECLARED=11
 SHAPE_EXAMINED=0
 for t in $SHAPE_FIXTURES; do
     SHAPE_EXAMINED=$((SHAPE_EXAMINED + 1))
@@ -437,6 +437,10 @@ for t in $SHAPE_FIXTURES; do
         tsan_report <<< "$RUN_OUTPUT"
     elif [ "$LAST_RC" -ne "$expected_rc" ]; then
         echo "  FAIL: $t exited $LAST_RC (want $expected_rc)"; FAIL=$((FAIL + 1))
+    elif { [ "$t" = gc_mt_workers ] && [ "$RUN_OUTPUT" != 3 ]; } ||
+         { [ "$t" = gc_mt_main ] && [ "$RUN_OUTPUT" != 400 ]; } ||
+         { [ "$t" = gc_mt_readers ] && [ "$RUN_OUTPUT" != 1990000 ]; }; then
+        echo "  FAIL: $t unexpected cycle test result '$RUN_OUTPUT'"; FAIL=$((FAIL + 1))
     elif [ "$t" = tsan_worker_exit ] && [ "$RUN_OUTPUT" != WORKER_EXIT_REQUEST ]; then
         echo "  FAIL: $t requires only the pre-exit marker; output='$RUN_OUTPUT'"; FAIL=$((FAIL + 1))
     elif [ "$t" = tsan_close_blocked ] &&
@@ -532,6 +536,7 @@ if [ -f "$RP_EIGS" ]; then
             while [ "$i" -lt 6000 ]; do
                 printf 'N %d random=0.5\n' $((i % 2 + 1)); i=$((i+1))
             done
+            echo E
         } > "$RP_TAPE"
         TSAN_OPTIONS="halt_on_error=1 exitcode=66" \
             timeout "$TSAN_RUN_TIMEOUT" setarch -R env EIGS_REPLAY="$RP_TAPE" "$EIGS" "$RP_EIGS" \

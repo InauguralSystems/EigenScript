@@ -243,26 +243,37 @@ static ParseStream *parse_stream(ParseStream **streams, int *count, int *cap,
 /* Parse the NUL-split tape buffer into recs/steps/name histories.
  * Returns 0 on version refusal, 1 otherwise. */
 static int tape_parse(Tape *t, long len) {
+    /* Check the entire journal while sizing the arrays. Do this before
+     * interpreting even the first session: the cutoff may be mid-record. */
+    TraceSessions sessions = {.reader = "step", .require_end = 1};
     int nlines = 0;
-    for (long i = 0; i < len; i++)
-        if (t->tape[i] == '\n') nlines++;
-    if (len > 0 && t->tape[len - 1] != '\n') nlines++;
+    char *end = t->tape + len;
+    for (char *p = t->tape; p < end; ) {
+        char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (nl) *nl = '\0';
+        if (nl && (!sessions.session_index || *p == 'V') && !vline_ok(p)) return 0;
+        if (!trace_session_check(&sessions, p, (size_t)((nl ? nl : end) - p), nl != NULL))
+            return 0;
+        if (nl) *nl = '\n';
+        if (nlines == INT_MAX) {
+            fprintf(stderr, "step: tape has too many records to index\n");
+            return 0;
+        }
+        nlines++;
+        p = nl ? nl + 1 : end;
+    }
+    if (!trace_session_check(&sessions, NULL, 0, 0)) return 0;
     t->recs  = calloc(nlines ? (size_t)nlines : 1, sizeof(StepRec));
     t->steps = calloc(nlines ? (size_t)nlines : 1, sizeof(int));
     if (!t->recs || !t->steps) return 0;
 
-    int first = 1;
     ParseStream *streams = NULL;
     int nstreams = 0, streamcap = 0;
     uint64_t next_stream_key = 0;
-    char *p = t->tape, *end = t->tape + len;
+    char *p = t->tape;
     while (p < end) {
         char *nl = memchr(p, '\n', (size_t)(end - p));
         if (nl) *nl = '\0';
-        if (first) {
-            if (!vline_ok(p)) { free(streams); return 0; }
-            first = 0;
-        }
         StepRec r = {0};
         r.kind = p[0];
         r.step = t->nsteps > 0 ? t->nsteps - 1 : 0;
@@ -289,7 +300,6 @@ static int tape_parse(Tape *t, long len) {
             stream_id = id;
         }
         if (p[0] == 'V') {
-            if (!vline_ok(p)) { free(streams); return 0; }
             nstreams = 0;      /* session-local ids restart after every V */
             p = nl ? nl + 1 : end;
             continue;
@@ -384,8 +394,8 @@ static int tape_parse(Tape *t, long len) {
                 o.stream = stream_key;
                 if (strncmp(body, "cfg", 3) == 0 &&
                     (body[3] == '\0' || isspace((unsigned char)body[3]))) {
-                    /* Every branch build stamps v10: count tokens before
-                     * parsing or installing any configuration field. */
+                    /* Count tokens before parsing or installing any
+                     * configuration field. */
                     char *q = body + 3, *q0;
                     size_t fields = 0;
                     while (*q) {
@@ -527,7 +537,7 @@ int tape_open(Tape *t, const char *tape_path, const char *src_path) {
         return 1;
     }
     if (len == 0) {
-        fprintf(stderr, "step: empty tape — refusing to step "
+        fprintf(stderr, "step: empty tape (cut tape session 1) — refusing to step "
                 "(docs/TRACE.md)\n");
         tape_free(t);
         return 3;

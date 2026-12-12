@@ -1,0 +1,18 @@
+# #1862. Worker-local cycles become unreachable before detach.
+define build_cycles(base, count) as:
+    local i is 0
+    loop while i < count:
+        local xs is [base + i, 1]
+        append of [xs, xs]
+        local d is {"v": base}
+        d.me is d
+        i is i + 1
+    return base
+
+handles is []
+for k in range of 3:
+    append of [handles, spawn of [build_cycles, k, 400]]
+total is 0
+for h in handles:
+    total is total + (thread_join of h)
+print of total

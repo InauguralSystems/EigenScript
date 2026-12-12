@@ -50,7 +50,8 @@ INSTRUMENT findings are about the generator, not the tokenizer: a program
 `par` name that ran, a program that did not finish.  With any of those the
 run proves nothing and says so.
 
---mutants is exploration, not a gate: each generated program is edited
+shell_oracle.py --selftest checks --mutants 1,2,3 20 3 (#2575).
+Other samples remain exploratory. Each generated program is edited
 mechanically (a character or a token inserted, deleted, replaced; lines
 dropped, repeated, swapped, joined) and the edits bash still accepts are
 run.  Nothing is known about a mutant beforehand, so only what needs no
@@ -75,10 +76,13 @@ bash 5.2 and NOT modelled:
     which moves a leading redirection behind the words: `$(> f else x)` runs
     `else x > f`, where `else` is the reserved word again.  The tokenizer
     reads the text as written (a command named `else`).
-  - arithmetic is expanded as if in double quotes, so `$(( '$(c)' ))`,
-    `a['$(c)']=1` (indexed) and `${v:'$(c)'}` run c; the tokenizer takes the
-    single quotes for quotes.
-  - text `bash -n` accepts and bash cannot run (`$((a) # x)`: bad
+  - an indexed array subscript in `a['$(c)']=1` runs c; an associative
+    subscript does not. The tokenizer does not know the array kind.
+  - a here-document pending after its substitution closes whose delimiter
+    shares a line with more shell text, or read from inside a multi-line
+    word: the tokenizer stops. Mutants that Bash warns have no closing
+    delimiter are counted but not judged.
+  - text `bash -n` accepts and bash cannot run (`(( x ${ ))`: bad
     substitution; a broken substitution in a here-document body or between
     backquotes): the tokenizer may stop on it, loudly.
 The generator's shapes are the ones its author thought of: --mutants and a

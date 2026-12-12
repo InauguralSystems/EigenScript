@@ -42,7 +42,7 @@ inductive WriterAnswer where
 
 def StructuralRecord (line : String) : Prop :=
   ¬ line.startsWith "N " ∧ ¬ line.startsWith "V " ∧
-    '\n' ∉ line.toList ∧ line ≠ ""
+    '\n' ∉ line.toList ∧ line ≠ "" ∧ line ≠ "E"
 
 /-- A structural tape row whose validity is carried as data. -/
 abbrev StructuralRow := {line : String // StructuralRecord line}
@@ -755,6 +755,9 @@ theorem structuralRecord_A_valid (rest : String) :
   constructor
   · simpa [structuralRecord] using structuralChars_no_newline ("A " ++ rest).toList
   · simp [structuralRecord, structuralChars]
+    intro impossible
+    have := congrArg String.toList impossible
+    simp at this
 
 private def structuralA (rest : String) : StructuralRow :=
   ⟨structuralRecord ("A " ++ rest), structuralRecord_A_valid rest⟩

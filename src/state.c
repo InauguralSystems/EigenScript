@@ -105,7 +105,7 @@ static void state_destroy_body(EigsState *st, int already_released) {
     free(st->exe_path);
     /* #307: value-candidate buffer pins were drained at gc_collect_at_exit;
      * free the (now-empty) backing array. NULL if no cycle ever parked. */
-    free(st->gc_val_buf);
+    free(st->gc_roots.items);
     /* Values/envs/chunks have already been drained by normal close. */
     env_intern_release_all_values(st);
     pthread_mutex_destroy(&st->intern_owner_lock);
@@ -413,6 +413,9 @@ void eigs_thread_detach(void) {
 
     eigs_exit_scope_release(th->exit_scope);
     trace_attachment_destroy(th);
+    /* Destructors above may have dropped the last external owners. */
+    gc_flush_thread_roots();
+    free(th->mt_roots.items);
     eigs_current = NULL;
 
     pthread_mutex_lock(&st->threads_lock);

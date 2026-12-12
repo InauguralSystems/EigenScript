@@ -4,11 +4,13 @@ Builtins are organized by module. `eigenscript --api` prints the live index.
 Core builtins are always available; extension builtins (HTTP, net, DB,
 gfx, audio) require a full build or the `gfx` target.
 
-A signature whose argument is written as `null` takes no meaningful argument and
-ignores the value supplied in that position. Otherwise a wrong-typed argument raises
+A builtin with only an `of null` signature takes no argument. Use `null` or
+`[]`. Any other value raises `type_mismatch` before the call has any effect.
+Builtins with additional signatures accept those forms too. A wrong-typed argument raises
 `type_mismatch` in every `EIGS_STRICT` state, except for positions explicitly
 documented as accepting any value; the executable census and classifications
-are in `tests/type_errors_2509.py` and `tests/type_errors_2509_allowed.tsv`.
+are in `tests/type_errors_2509.py`, `tests/type_errors_2509_allowed.tsv` and
+`tests/type_errors_2509_other_kind.tsv`.
 
 > **Builtins vs. library.** This file is the **compiled-in** surface —
 > functions the binary provides directly. The pure-EigenScript `lib/`
@@ -442,7 +444,7 @@ Query a binding's assignment history. Always on for top-level bindings;
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `observe` | `observe of value` | Return `[band, where, why, previous why]`: numeric value/displacements, non-numeric entropy/dH |
-| `get_observer_thresholds` | `get_observer_thresholds of null` | `[dh_zero, dh_small, h_low]`. Numeric inputs convert to float; numeric results are floats. |
+| `get_observer_thresholds` | `get_observer_thresholds of null` | Return the floats `[dh_zero, dh_small, h_low]`. |
 | `classify` | `classify of t` or `classify of [t, "entropy"]` | Classify a trajectory snapshot (from `trajectory of x`, #421): value-channel label by default; `"entropy"` selects a non-numeric entropy snapshot and raises `value` on a numeric snapshot. A non-snapshot raises `type_mismatch` |
 
 **`report` and `report_value` are reserved** (#1102). They cannot be bound or
@@ -561,7 +563,7 @@ stdlib roots. See [Modules](SPEC.md#modules) for import collision handling.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `random` | `random of null` | Random float in [0, 1). Numeric inputs convert to float; numeric results are floats. |
+| `random` | `random of null` | Random float in [0, 1). |
 | `random_int` | `random_int of [lo, hi]` | Random int in [lo, hi] inclusive. Bounds follow N5: integral floats convert; fractions and out-of-int64 values raise `value`. The existing span limit is 2^31; a larger span raises `value`. |
 | `seed_random` | `seed_random of n` | Seed the RNG from an exact int64 (N5); fractional floats raise. Every one of the seed's 64 bits can change the 48-bit generator state and therefore the stream, but the mapping cannot be injective: distinct int64 seeds are not promised distinct streams. Seeds from 0 through 2^32-1 retain their historical stream byte for byte; negative seeds and seeds at or above 2^32 use the new full-width mapping. `random` is not cryptographic. The `eigenscript` CLI reads `EIGS_SEED_RANDOM=<integer>` at startup and seeds the shared stream with it before the program runs, which makes it predictable for the whole process (for differential testing and reproduction); an unset or empty value does nothing. A nonempty value is accepted when `strtoll` parses the entire value as a representable decimal int64; leading whitespace and a sign (such as `+7`) are accepted, but trailing characters and out-of-range values are startup errors (exit 2). This environment variable is CLI-only: embedders call `seed_random`. Under `EIGS_TRACE` seeded draws are recorded; under `EIGS_REPLAY` recorded values are served and this knob is irrelevant. |
 
@@ -570,8 +572,8 @@ stdlib roots. See [Modules](SPEC.md#modules) for import collision handling.
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `monotonic_ns` | `monotonic_ns of null` | Exact int64 nanoseconds from `CLOCK_MONOTONIC` (jump-free); raises `value` if the nanosecond count overflows int64. |
-| `monotonic_ms` | `monotonic_ms of null` | Milliseconds from `CLOCK_MONOTONIC`. Numeric inputs convert to float; numeric results are floats. |
-| `clock_unix` | `clock_unix of null` | Seconds since the Unix epoch (float, wall clock; tape-captured for replay). Numeric inputs convert to float; numeric results are floats. |
+| `monotonic_ms` | `monotonic_ms of null` | Milliseconds from `CLOCK_MONOTONIC` as a float. |
+| `clock_unix` | `clock_unix of null` | Seconds since the Unix epoch (float, wall clock, tape-captured for replay). |
 | `usleep` | `usleep of microseconds` | Pause execution. The continuous duration rounds half away from zero; a result outside the C int range raises `value` (Q7 magnitude). Nonpositive durations return immediately. |
 
 ## Trace & Replay
@@ -616,7 +618,7 @@ Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIG
 | `acos` | `acos of x` | Inverse cosine; input outside [-1, 1] gives NaN by default and raises `value` under `EIGS_STRICT=1`. Numeric inputs convert to float; numeric results are floats. |
 | `atan` | `atan of x` | Inverse tangent. Numeric inputs convert to float; numeric results are floats. |
 | `atan2` | `atan2 of [y, x]` | Two-argument inverse tangent. Numeric inputs convert to float; numeric results are floats. |
-| `pi` | `pi of null` | The constant &pi; (3.14159265...). Numeric inputs convert to float; numeric results are floats. |
+| `pi` | `pi of null` | The constant &pi; as a float (3.14159265...). |
 
 ## Tensor Math
 
@@ -1272,8 +1274,8 @@ ordinary scripts always have a store and do not reach that guard.
 | `shared_has` | `shared_has of key` | Return `true` if key present, else `false`. |
 | `shared_delete` | `shared_delete of key` | Remove key; return integer `1` if removed, `0` if absent. |
 | `shared_keys` | `shared_keys of null` | Return list of keys. |
-| `shared_size` | `shared_size of null` | Return current integer key count. |
-| `shared_clear` | `shared_clear of null` | Drop all entries. |
+| `shared_size` | `shared_size of null` | Return current integer key count. An unexpected argument raises `type_mismatch`. |
+| `shared_clear` | `shared_clear of null` | Drop all entries. An unexpected argument raises `type_mismatch` without clearing the store. |
 | `shared_incr` | `shared_incr of [key, delta]` | Atomic single-lock read-modify-write. Missing key treated as int `0`. Two ints produce an exact int; a float operand produces a float. Int64 overflow raises `value` without changing the counter. Returns the new value. An existing non-numeric value raises `type_mismatch`; exceeding the byte cap raises `value`. Both leave the store unchanged. |
 
 Individual op atomicity is guaranteed by the mutex. For
@@ -1342,8 +1344,9 @@ clips each glyph cell, including scales too large for the TTF integer size API. 
 `EIGS_STRICT=1`, before mutation, I/O or tape records. Numeric conversion
 failures retain their separate `value` errors.
 Fixed-shape lists reject surplus outer elements. Scalar overloads, genuinely
-variadic arguments and documented defaults retain their meanings. Calls that
-take no argument still ignore their argument.
+variadic arguments and documented defaults retain their meanings. A builtin
+that takes no argument, such as `gfx_close`, accepts only `null` or `[]`
+and raises `type_mismatch` for every other value.
 
 `tools/strict_shape_contract.py` inventories fixed-shape and exempt surfaces.
 Its reviewed body pins cover whole-argument helpers as well as wrappers.
@@ -1388,18 +1391,32 @@ field supplies an explicit record key; otherwise `store_put` generates one.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `store_open` | `store_open of path` | Open/create a store; return a handle dict with integer id/generation fields. |
-| `store_close` | `store_close of handle` | Flush and close the exact handle; return `null`. The documented operation can report `value`. |
+| `store_open` | `store_open of path` | Open or create a store and return a handle dict with integer id/generation fields. An open or initialization failure raises `io`. |
+| `store_close` | `store_close of handle` | Flush and release the handle. Return `null` on success, raise `io` on failure or `value` for an invalid or closed handle. |
 | `store_collections` | `store_collections of handle` | Return collection names for the exact handle. The documented operation can report `value`. |
 | `store_count` | `store_count of [handle, collection]` | Return the integer live-record count (zero for an unknown collection). The documented operation can report `value`. |
-| `store_drop` | `store_drop of [handle, collection]` | Drop a collection; return whether it existed. The documented operation can report `value`. |
-| `store_put` | `store_put of [handle, collection, record]` | Write a record dict, add its `_id` field, and return the string key. Int64 fields are stored exactly. The documented operation can report `value`. |
+| `store_drop` | `store_drop of [handle, collection]` | Drop a collection; return whether it existed. Raises `value` for an invalid handle and `io` on a write or flush failure. |
+| `store_put` | `store_put of [handle, collection, record]` | Write a record dict, add its `_id` field, and return the string key. Int64 fields are stored exactly. Raises `value` for an invalid handle or a non-string collection name and `io` on a write or flush failure. |
 | `store_get` | `store_get of [handle, collection, key]` | Return the record dict, or `null` for an absent key. Numeric keys convert exactly to int64 and use their full decimal digits. The documented operation can report `value`. |
-| `store_delete` | `store_delete of [handle, collection, key]` | Delete the record and return `true`, or `false` when absent. Numeric keys follow the same rule as `store_get`. The documented operation can report `value`. |
-| `store_update` | `store_update of [handle, collection, key, record]` | Replace the record and return `true`, or `false` when absent. Numeric keys follow the same rule as `store_get`. An oversized or non-dict replacement leaves the old record intact. The documented operation can report `value`. |
+| `store_delete` | `store_delete of [handle, collection, key]` | Delete the record and return `true`, or `false` when absent. Numeric keys follow the same rule as `store_get`. Raises `value` for an invalid handle and `io` on a write or flush failure. |
+| `store_update` | `store_update of [handle, collection, key, record]` | Replace the record and return `true`, or `false` when absent. Numeric keys follow the same rule as `store_get`. An oversized or non-dict replacement leaves the old record intact. Raises `value` for an invalid handle and `io` on a write or flush failure. |
 | `store_query` | `store_query of [handle, collection]` | Return the collection's records as a list of dicts. The documented operation can report `value`. |
 
 Store handles carry integer `_store_id` and `_store_gen` fields. Every store operation requires exact, in-range integer handle fields; integral floats convert, while fractional, non-finite or out-of-range numeric fields raise `value` before store access (R1.6f-D1). `store_count` returns an integer.
+
+A failed store write, flush or close raises `io` with the path and system
+error. Another process can reopen the store and read the state from the last
+successful call. Later writes and `store_close` on that handle raise the first
+error again. Even a failed `store_close` releases the handle, so closing it
+again raises `value`. If the runtime closes a store at exit and the close
+fails, it prints one line to stderr. The CLI exits 1 unless the program
+requested a status with `exit of N`.
+
+Use one writer at a time. If the file size has changed since a handle last
+read or committed its page count, the next mutation raises `io` before
+writing. Reopen the store to load the current catalog. Rollback covers a
+reported I/O failure while the process is running. Power loss or a second
+failure during restoration can still leave the file damaged.
 
 `store_get`, `store_delete`, and `store_update` accept string keys or exact
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
@@ -1418,7 +1435,7 @@ Requires full build with libpq. PostgreSQL client.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `db_connect` | `db_connect of null` | Connect via DATABASE_URL env var; returns a status JSON, never raises |
+| `db_connect` | `db_connect of null` | Connect via `DATABASE_URL`. The returned JSON reports the connection status, including any connection error. |
 | `db_query_value` | `db_query_value of sql` or `db_query_value of [sql, p1, p2]` | Execute query, return row 0 col 0 typed by its SQL type: exact int64 for integer columns, float for finite real columns; `null` for SQL NULL, `""` for no rows |
 | `db_execute` | `db_execute of sql` or `db_execute of [sql, p1, p2]` | Execute command with optional params; returns `"ok"` |
 | `db_query_json` | `db_query_json of sql` or `db_query_json of [sql, p1, p2]` | Execute query, return all rows as a JSON array of objects, each value typed by its SQL type; integer columns retain exact int64 digits |

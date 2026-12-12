@@ -6153,96 +6153,94 @@ static void gc_collect_impl(Value **seeds, int seed_count,
     g_in_gc = 0;
 }
 
-/* #1623: inspect at most one candidate that predates this admission. A sole
- * buffer pin (refcount == 1) can be dropped without discovering a graph.
- * This bounds inspection/array work, NOT destructor work, C-stack use or the
- * pending heap: ordinary destruction may release a large ownership subtree.
- *
- * The incoming candidate is already pinned/published. Compact and advance
- * before decref: child destruction may append/reallocate g_gc_val_buf. Keep
- * no address into that array across destruction. Do NOT set g_in_gc here:
- * a dying parent may orphan a child cycle which must still register a pin.
- * g_gc_val_culling defers recursive culls and admission-triggered scans only.
- * Current Value/Env/Chunk destructors do not evaluate user callbacks or call
- * an explicit collector entry; adding either would require complete request
- * deferral, not a gc_collect_impl-only guard followed by an unclassified drain.
- * Called only by an outer single-threaded registration, without gc_lock. */
-static void gc_cull_value_candidate(int prior_count) {
-    if (!prior_count) return;
-    int i = g_gc_val_cursor;
-    if (i >= prior_count) i = 0;
-    g_gc_val_culling = 1;
-    Value *v = g_gc_val_buf[i];
-    int retire = v->refcount == 1;
+/* #307, #1862: each entry owns a pin. A flush transfers pins intact and
+ * carries the admission count even for candidates retired by early culls. */
+static void gc_reserve_roots(GcValueRoots *roots, int additional) {
+    if (additional <= roots->cap - roots->count) return;
+    if (additional > INT_MAX - roots->count) {
+        fprintf(stderr, "too many possible cycle roots\n");
+        abort();
+    }
+    int need = roots->count + additional;
+    int cap = roots->cap ? roots->cap : 64;
+    while (cap < need) cap = cap > INT_MAX / 2 ? INT_MAX : cap * 2;
+    roots->items = xrealloc_array(roots->items, cap, sizeof(Value *));
+    roots->cap = cap;
+}
+
+/* #1623: remove a sole pin and advance the cursor BEFORE destroying it.
+ * A destructor may append child roots and reallocate the buffer, so
+ * defer nested culls and scans but never suppress registration.
+ * Only the owner touches this buffer.
+ * Under MT another thread may still own the value. An acquire load of 1
+ * sees its last release and only our pin remains, so no new owner can arise.
+ * No registry lock spans a destructor. */
+static inline void gc_cull_root(GcValueRoots *roots, int i, int mt) {
+    Value *old = roots->items[i];
+    int retire = (mt ? __atomic_load_n(&old->refcount, __ATOMIC_ACQUIRE)
+                     : old->refcount) == 1;
     if (retire) {
-        int last = --g_gc_val_count;
-        g_gc_val_buf[i] = g_gc_val_buf[last];
-        g_gc_val_buf[last] = NULL;
-        v->gc_buffered = 0;
+        roots->items[i] = roots->items[roots->count - 1];
+        roots->items[--roots->count] = NULL;
+        old->gc_buffered = 0;
     }
-    g_gc_val_cursor = i + 1 < g_gc_val_count ? i + 1 : 0;
-    if (retire) val_decref(v);  /* no array or Value access after this call */
-    g_gc_val_culling = 0;
+    roots->cursor = i + 1 < roots->count ? i + 1 : 0;
+    if (retire) {
+        roots->culling = 1;
+        val_decref(old);
+        roots->culling = 0;
+    }
 }
 
-/* #307: Bacon-Rajan "possible root" registration. Called from val_decref /
- * slot_decref when a LIST/DICT lost a ref but stayed alive — it may now be the
- * root of a garbage value cycle that nothing else would reclaim (the env
- * registry only covers closure cycles; the exit snapshot only covers
- * global-rooted ones). Park it on the per-state value-candidate buffer with one
- * pin so it survives until the next collection, which decides via the same
- * edge-accounting whether it (and its cycle) is actually garbage.
- *
- * Gated off when GC is disabled or mid-collection (the collector's own decrefs
- * must not re-register).  In multithreaded states the state GC lock protects
- * the shared buffer.  This matters for roots that are not reachable from the
- * exit snapshot, notably a sandbox's sealed, short-lived environment: a worker
- * can drop its last external reference to a promoted cycle while MT collection
- * is deferred, and the candidate pin must survive until the last worker joins.
- */
-static void gc_buffer_possible_root(Value *v) {
-    if (!g_gc_enabled || g_in_gc) return;
-    int mt = g_vm_multithreaded;
-    if (mt) pthread_mutex_lock(&eigs_current->state->gc_lock);
-    if (v->gc_buffered) {
-        if (mt) pthread_mutex_unlock(&eigs_current->state->gc_lock);
-        return;
-    }
-    /* The caller holds a live owner through registration. Emitted x86 testb
-     * may read this atomic byte as a hint in an already-active native frame;
-     * it never publishes ownership or registry data. C MT decrement paths
-     * skip the hint, and the helper rechecks MT. Pin and insertion finish
-     * under gc_lock before unlock; flags are cleared only single-threaded.
-     * Publish this pin before culling an older parent can drop refs to v. */
-    __atomic_store_n(&v->gc_buffered, 1, __ATOMIC_RELAXED);
-    if (mt) __atomic_add_fetch(&v->refcount, 1, __ATOMIC_RELAXED);
-    else v->refcount++;
-    int prior_count = g_gc_val_count;
-    if (g_gc_val_count >= g_gc_val_cap) {
-        g_gc_val_cap = g_gc_val_cap ? g_gc_val_cap * 2 : 64;
-        g_gc_val_buf = xrealloc_array(g_gc_val_buf, g_gc_val_cap, sizeof(Value *));
-    }
-    g_gc_val_buf[g_gc_val_count++] = v;
-    /* Compaction must not erase progress toward scanning retained cycles.
-     * Include nested/MT admissions, but not dedup no-ops. INT_MAX exceeds
-     * the unchanged full-scan threshold cap and prevents counter wrap. */
-    if (g_gc_val_admissions < INT_MAX) g_gc_val_admissions++;
-    /* #1096: the possible-root trigger is cost-aware -- see gc_val_next_threshold. */
-    if (!g_gc_val_threshold) g_gc_val_threshold = GC_VAL_THRESHOLD;
-    if (mt) {
-        pthread_mutex_unlock(&eigs_current->state->gc_lock);
-        return;
-    }
-    if (g_gc_val_culling) return;  /* the outer admission services this debt */
-    gc_cull_value_candidate(prior_count);
-    /* Destruction may have registered more children: reread current debt. */
-    if (__builtin_expect(g_gc_val_admissions >= g_gc_val_threshold, 0))
-        gc_collect_cycles();
+static inline void gc_append_root(GcValueRoots *roots, Value *v, int mt) {
+    gc_reserve_roots(roots, 1);
+    int prior = roots->count;
+    roots->items[roots->count++] = v;
+    if (roots->admissions < INT_MAX) roots->admissions++;
+    if (prior && !roots->culling)
+        gc_cull_root(roots, roots->cursor < prior ? roots->cursor : 0, mt);
 }
 
+/* C callers still own the reference they are about to drop. Exactly one
+ * caller swaps the flag from zero and hands that reference to its buffer,
+ * with no decrement/re-pin gap. A competing caller needs no access to the
+ * winner's buffer, just a normal atomic release. Never read v after that. */
+void gc_decref_mt(Value *v) {
+    if (g_gc_enabled && !g_in_gc
+        && __atomic_load_n(&v->refcount, __ATOMIC_ACQUIRE) > 1
+        && !__atomic_exchange_n(&v->gc_buffered, 1, __ATOMIC_RELAXED)) {
+        gc_append_root(&eigs_current->mt_roots, v, 1);
+        return;
+    }
+    if (__atomic_sub_fetch(&v->refcount, 1, __ATOMIC_ACQ_REL) <= 0)
+        free_value(v);
+}
+
+void gc_flush_thread_roots(void) {
+    GcValueRoots *src = &eigs_current->mt_roots;
+    if (!src->count) return;
+    EigsState *st = eigs_current->state;
+    GcValueRoots *dst = &st->gc_roots;
+    pthread_mutex_lock(&st->gc_lock);
+    gc_reserve_roots(dst, src->count);
+    memcpy(dst->items + dst->count, src->items, src->count * sizeof(Value *));
+    dst->count += src->count;
+    dst->admissions += src->admissions > INT_MAX - dst->admissions
+                     ? INT_MAX - dst->admissions : src->admissions;
+    src->count = src->admissions = src->cursor = 0;
+    pthread_mutex_unlock(&st->gc_lock);
+}
+
+/* Single-threaded post-decrement hook. An already-running JIT frame may
+ * enter after spawn. It has already decremented, so must never pin in MT. */
 void gc_note_possible_root(Value *v) {
-    if (g_vm_multithreaded) return;
-    gc_buffer_possible_root(v);
+    if (g_vm_multithreaded || !g_gc_enabled || g_in_gc || v->gc_buffered) return;
+    v->gc_buffered = 1;
+    v->refcount++;
+    gc_append_root(&eigs_current->state->gc_roots, v, 0);
+    if (!g_gc_val_threshold) g_gc_val_threshold = GC_VAL_THRESHOLD;
+    if (!g_gc_val_culling && __builtin_expect(g_gc_val_admissions >= g_gc_val_threshold, 0))
+        gc_collect_cycles();
 }
 
 static void gc_drain_value_candidates(int include_captured_envs) {
@@ -6275,6 +6273,18 @@ void gc_collect_cycles(void) {
 }
 
 void gc_collect_value_candidates(void) {
+    /* #964, #1862: during MT the cycle collector cannot walk shared graphs.
+     * Still retire this thread's sole pins at the sandbox boundary so that
+     * already released results don't keep private dictionary keys alive.
+     * Walk backwards: a removal swaps in the tail and destruction can append
+     * new roots. Neither operation disturbs the unvisited prefix. */
+    if (g_vm_multithreaded) {
+        GcValueRoots *roots = &eigs_current->mt_roots;
+        if (!roots->culling)
+            for (int i = roots->count - 1; i >= 0; i--)
+                gc_cull_root(roots, i, 1);
+        return;
+    }
     /* Sandbox budgets end at each invocation, so their state-wide candidate
      * pins must end there too. Seed only from those candidates: captured envs
      * reached from a candidate are still traversed, but unrelated captured

@@ -20,14 +20,20 @@
 #define PAGE_CATALOG 1
 #define PAGE_RECORDS 2
 
+#if !EIGENSCRIPT_FREESTANDING
+#include <sys/types.h>
+
 typedef struct {
     FILE *fp;
-    char path[4096];
+    char *path;
     uint32_t page_count;
     uint32_t free_page;  /* first free page (0 = none) */
     /* Collection catalog: in-memory dict mapping name -> {root_page, next_id} */
     Value *catalog;  /* EigenScript dict */
-    int dirty;
+    int write_errno; /* first failed write or close, until the handle is released */
+    /* Only the private copy for a pending change holds before-images. */
+    off_t original_size;
+    struct StoreUndo *undo;
 } Store;
 
 /* Page header on disk: [type:1][count:2][next:4] = 7 bytes */
@@ -37,6 +43,7 @@ typedef struct {
     uint32_t next_page;
     char data[STORE_PAGE_DATA_SIZE];
 } Page;
+#endif
 
 void register_store_builtins(Env *env);
 

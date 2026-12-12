@@ -193,19 +193,23 @@ static inline void slot_decref(EigsSlot s) {
         uint64_t tag = s.u & SLOT_TAG_MASK;
         if (tag == TAG_HEAP) {
             Value *v = (Value*)(uintptr_t)(s.u & SLOT_PAYLOAD_MASK);
-                int newrc;
-                if (__builtin_expect(g_vm_multithreaded, 0))
-                    newrc = __atomic_sub_fetch(&v->refcount, 1, __ATOMIC_ACQ_REL);
-                else
-                    newrc = --v->refcount;
-                if (newrc <= 0) free_value(v);
-                /* #307: an env-slot drop is the dominant path by which a
-                 * function-local list/dict cycle becomes garbage — register it
-                 * as a possible cycle root (mirrors val_decref's hook). */
-                else if (__builtin_expect(!g_vm_multithreaded
-                                  && (v->type == VAL_LIST || v->type == VAL_DICT)
-                                          && !v->gc_buffered, 0))
-                    gc_note_possible_root(v);
+            int newrc;
+            if (__builtin_expect(g_vm_multithreaded, 0)) {
+                if (v->type == VAL_LIST || v->type == VAL_DICT) {
+                    gc_decref_mt(v);
+                    return;
+                }
+                newrc = __atomic_sub_fetch(&v->refcount, 1, __ATOMIC_ACQ_REL);
+            } else
+                newrc = --v->refcount;
+            if (newrc <= 0) free_value(v);
+            /* #307: an env-slot drop is the dominant path by which a
+             * function-local list/dict cycle becomes garbage — register it
+             * as a possible cycle root (mirrors val_decref's hook). */
+            else if (__builtin_expect(!g_vm_multithreaded
+                                      && (v->type == VAL_LIST || v->type == VAL_DICT)
+                                      && !v->gc_buffered, 0))
+                gc_note_possible_root(v);
         }
     }
 }

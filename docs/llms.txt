@@ -374,9 +374,10 @@ false
   raises a `value` error; it is never truncated.
   See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states.
   An argument that violates a builtin's documented type contract raises
-  `type_mismatch` in every state. The census separately classifies explicitly
-  any-valued positions, ignored `name of null` positions, and valid values
-  that reach a documented non-type error.
+  `type_mismatch` in every state. For a builtin documented only as `name of null`,
+  pass `null` or `[]`. Any other value raises before the builtin runs.
+  For example, use `http_request_header of "origin"` for one header
+  and `http_request_headers of null` for the entire request head.
   Indexing and iteration refuse stored NaN and infinity with `value` in
   every `EIGS_STRICT` state, matching `get_at` (N13). Under `EIGS_STRICT=1` a NaN keeps its first
   diagnostic and sets `math_flags.invalid`; every execution tier agrees on
@@ -945,6 +946,14 @@ Direct AOT adoption, capability imports and host grants remain separate work.
 
 Store handles carry integer `_store_id` and `_store_gen` fields. Every store operation requires exact, in-range integer handle fields; integral floats convert, while fractional, non-finite or out-of-range numeric fields raise `value` before store access (R1.6f-D1). `store_count` returns an integer.
 
+A failed store write, flush or close raises `io` with the path and system
+error. Another process can reopen the store and read the state from the last
+successful call. Later writes and `store_close` on that handle raise the first
+error again. Even a failed `store_close` releases the handle, so closing it
+again raises `value`. If the runtime closes a store at exit and the close
+fails, it prints one line to stderr. The CLI exits 1 unless the program
+requested a status with `exit of N`.
+
 `store_get`, `store_delete`, and `store_update` accept string keys or exact
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
 raise `value` before lookup or mutation. Numeric keys retain all int64 digits.
@@ -1085,6 +1094,12 @@ Tape associations carry state grouping; event order does not select identity.
 Hosts explicitly advance replay sessions at quiescent boundaries; pending
 sibling outcomes prevent advance, and memory replay preserves a suspended file.
 See docs/TRACE.md and docs/EMBEDDING.md for binding and format compatibility.
+
+The CLI exits 3 on recording failure (before execution if `EIGS_TRACE`
+cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,
+`--step` and the DAP server reject a file tape with any incomplete session
+at load time.
+
 Replay refuses unreconstructable host effects: `mktemp` raises a catchable
 filesystem-boundary error before creating a file; ordinary `mktemp` still
 creates the file and returns its path for later `remove_file`.
