@@ -786,6 +786,23 @@ extern volatile int g_vm_abort_never;
  * flag. */
 int sandbox_charge(size_t bytes);
 
+/* Every user-function entry checks before making an env, task or worker.
+ * The caller counts arguments after applying its own spread rules. Only a
+ * short call needs the bytecode prologue's required-parameter count.
+ * Single-parameter calls retain their whole-list binding (#733). */
+static inline int vm_check_arity(const Value *fn, int argc, int line) {
+    int pc = fn->data.fn.param_count;
+    if (argc == pc || pc < 2) return 1;
+    int required = pc;
+    if (argc < pc && fn->data.fn.body_count == -1) {
+        required = ((const EigsChunk *)fn->data.fn.body)->first_default;
+        if (argc >= required) return 1;
+    }
+    rt_error(EK_VALUE, line, "call passes %d argument%s but the callee takes %s%d",
+             argc, argc == 1 ? "" : "s", required < pc ? "at least " : "", required);
+    return 0;
+}
+
 /* VM execution */
 Value     *vm_execute(EigsChunk *chunk, Env *env);
 /* Shared sandbox dispatch accounting; public for the focused boundary unit. */

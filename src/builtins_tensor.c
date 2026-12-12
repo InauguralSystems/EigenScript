@@ -1873,40 +1873,24 @@ Value* call_eigs_fn(Value *fn, Value *arg) {
         return result;
     }
     if (fn->type != VAL_FN) return make_null();
-    /* #989: over-arity here silently dropped the surplus — the same hole #974
-     * closed at CASE(CALL) and jit_helper_call, left open on the third path
-     * into a user function. `sort_by of [xs, key]` with a 2-param key and
-     * 3-wide elements bound two and discarded the third without a diagnostic.
-     * Same kind and same message as the VM sites, so a callback and a direct
-     * call are indistinguishable to the program. The arity-1 re-collect
-     * carve-out (param_count == 1 binds the whole list) is exempt, and
-     * under-arity is unchanged. */
-    if (fn->data.fn.param_count >= 2 && arg && arg->type == VAL_LIST &&
-        arg->data.list.count > fn->data.fn.param_count) {
-        rt_error(EK_VALUE, 0, "call passes %d arguments but the callee takes %d",
-                 arg->data.list.count, fn->data.fn.param_count);
-        return make_null();
-    }
-    Env *call_env = env_new(fn->data.fn.closure);
+    /* Only a multi-parameter callback spreads a list element. Use the
+     * same count for the arity check and the default-parameter prologue. */
     int pc = fn->data.fn.param_count;
-    if (pc > 1 && arg && arg->type == VAL_LIST) {
+    int spread = pc > 1 && arg && arg->type == VAL_LIST;
+    int supplied = spread ? arg->data.list.count : (pc >= 1 && arg ? 1 : 0);
+    if (!vm_check_arity(fn, supplied, 0)) return make_null();
+    Env *call_env = env_new(fn->data.fn.closure);
+    if (spread) {
         int n = arg->data.list.count;
         for (int pi = 0; pi < pc && pi < n; pi++)
             env_set_local_owned(call_env, fn->data.fn.params[pi], list_get_owned(arg, pi));
-        /* Under-arity null-fill, matching the VM. Leaving the tail unbound
-         * is not the same thing: an unbound name resolves through the
-         * CLOSURE, so a 2-param key over 1-wide elements could silently read
-         * an outer variable of the same name instead of null. */
+        /* Bind defaulted slots by name before running the prologue. */
         for (int pi = n; pi < pc; pi++)
             env_set_local_owned(call_env, fn->data.fn.params[pi], make_null());
     } else if (pc == 1) {
         env_set_local(call_env, fn->data.fn.params[0], arg);
     } else if (pc > 1) {
-        /* #989: a NON-LIST element reaching a 2+-param callee used to bind
-         * NOTHING — every parameter read null, so `sort_by of [[3,1,2], keyfn]`
-         * with a 2-param key gave every element key 0 and returned the list
-         * UNSORTED, rc 0, no diagnostic. The oracle treats one scalar argument
-         * as a 1-argument call: first slot takes it, the rest null-fill. */
+        /* A scalar supplies one argument. Every later slot has a default. */
         env_set_local(call_env, fn->data.fn.params[0], arg);
         for (int pi = 1; pi < pc; pi++)
             env_set_local_owned(call_env, fn->data.fn.params[pi], make_null());
@@ -1915,18 +1899,6 @@ Value* call_eigs_fn(Value *fn, Value *arg) {
     if (fn->data.fn.body_count == -1) {
         /* Bytecode function */
         EigsChunk *chunk = (EigsChunk *)fn->data.fn.body;
-        /* #997: how many slots the callback actually supplied — a list
-         * element spreads, anything else is a single argument, and a
-         * 1-parameter callee re-collects into one slot. Without this the
-         * frame claims every slot was supplied and the callee's defaults
-         * never fire. */
-        int supplied = 0;
-        if (pc > 1 && arg && arg->type == VAL_LIST) {
-            supplied = arg->data.list.count;
-            if (supplied > pc) supplied = pc;
-        } else if (pc >= 1 && arg) {
-            supplied = 1;
-        }
         Value *result = vm_execute_argc(chunk, call_env, supplied);
         env_decref(call_env);
         return result ? result : make_null();

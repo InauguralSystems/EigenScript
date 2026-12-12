@@ -4839,13 +4839,9 @@ Value* builtin_spawn(Value *arg) {
      * as a worker that quietly returned the wrong answer. Same kind and
      * message as the direct call path; the arity-1 re-collect carve-out does
      * not apply (spawn passes its args flat, never as one re-collected list). */
-    if (fn->type == VAL_FN && fn->data.fn.param_count >= 2 &&
-        fn_arg_count > fn->data.fn.param_count) {
-        int pc = fn->data.fn.param_count;
+    if (fn->type == VAL_FN && !vm_check_arity(fn, fn_arg_count, 0)) {
         for (int i = 0; i < fn_arg_count; i++) val_decref(fn_args[i]);
         free(fn_args);
-        rt_error(EK_VALUE, 0, "call passes %d arguments but the callee takes %d",
-                 fn_arg_count, pc);
         return make_null();
     }
     ThreadHandle *h = xmalloc(sizeof(ThreadHandle));
@@ -5547,13 +5543,9 @@ Value* builtin_task_spawn(Value *arg) {
      * (task_start, vm.c). Raised here at spawn time for the same reason —
      * the task has not started, so the error lands on the line that made
      * the mistake instead of inside a scheduled task. */
-    if (fn->type == VAL_FN && fn->data.fn.param_count >= 2 &&
-        argc > fn->data.fn.param_count) {
-        int pc = fn->data.fn.param_count;
+    if (fn->type == VAL_FN && !vm_check_arity(fn, argc, 0)) {
         for (int i = 0; i < argc; i++) val_decref(args[i]);
         free(args);
-        rt_error(EK_VALUE, 0, "call passes %d arguments but the callee takes %d",
-                 argc, pc);
         return make_null();
     }
     Task *t = xcalloc(1, sizeof(Task));
@@ -6648,6 +6640,7 @@ Value* builtin_dispatch(Value *arg) {
     }
 
     if (fn->type == VAL_FN) {
+        if (!vm_check_arity(fn, 1, 0)) return make_null();
         int dpc = fn->data.fn.param_count;
         Env *call_env = env_new(fn->data.fn.closure);
         if (dpc > 0) {

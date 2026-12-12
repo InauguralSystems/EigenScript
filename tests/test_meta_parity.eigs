@@ -21,9 +21,17 @@ define check(label, got, want) as:
 check of ["paren'd literal list binds whole",
     eigen_run of "define one(a) as:\n    return a\nr is one of ([1, 2])\nr",
     [1, 2]]
-check of ["paren'd literal to 2-param binds first",
-    eigen_run of "define fst(a, b) as:\n    return a\nr is fst of ([1, 2])\nr",
-    [1, 2]]
+define check_short_call(label, src, expected) as:
+    local msg is "no error"
+    try:
+        eigen_run of src
+    catch err:
+        msg is err
+    check of [label, msg, expected]
+
+short2 is "call passes 1 argument but the callee takes 2"
+check_short_call of ["parenthesized literal is one argument",
+    "define fst(a, b) as:\n    return a\nr is fst of ([1, 2])\nr", short2]
 check of ["bare literal still spreads",
     eigen_run of "define fst(a, b) as:\n    return a\nr is fst of [1, 2]\nr",
     1]
@@ -107,21 +115,16 @@ catch te3:
     tok3_caught is 1
 check of ["bitwise | raises", tok3_caught, 1]
 
-# --- #338: call spread parity — literal-only, 2+ elements, null-fill ---
+# --- #338: call spread parity — bare literals spread, under-arity raises ---
 spread_src_lit is "define f2(a, b) as:\n    if b == null:\n        return 99\n    return b\nf2 of [3, 4]"
 check of ["literal 2-elem list spreads", eigen_run of spread_src_lit, 4]
 
-spread_src_var is "define f2(a, b) as:\n    if b == null:\n        return 99\n    return b\npair is [3, 4]\nf2 of pair"
-check of ["variable list does NOT spread (b is null)", eigen_run of spread_src_var, 99]
-
-spread_src_one is "define f2(a, b) as:\n    if b == null:\n        return a\n    return 0\nf2 of [7]"
-check of ["1-elem literal arg list passes the element (#405)", eigen_run of spread_src_one, 7]
-
-spread_src_paren is "define f2(a, b) as:\n    if b == null:\n        return len of a\n    return 0\nf2 of ([7])"
-check of ["paren'd 1-elem literal binds whole list (#355)", eigen_run of spread_src_paren, 1]
-
-spread_src_fill is "define f3(a, b, c) as:\n    if c == null:\n        return a + b\n    return 0\nf3 of [1, 2]"
-check of ["short spread null-fills trailing params", eigen_run of spread_src_fill, 3]
+pair_src is "define f2(a, b) as:\n    return b\n"
+check_short_call of ["a variable holding a list is one argument", pair_src + "pair is [3, 4]\nf2 of pair", short2]
+check_short_call of ["a singleton literal passes one argument", pair_src + "f2 of [7]", short2]
+check_short_call of ["a parenthesized singleton passes one argument", pair_src + "f2 of ([7])", short2]
+check_short_call of ["bare empty list passes zero arguments", pair_src + "f2 of []", "call passes 0 arguments but the callee takes 2"]
+check_short_call of ["two arguments for three parameters", "define f3(a, b, c) as:\n    return c\nf3 of [1, 2]", "call passes 2 arguments but the callee takes 3"]
 
 # --- #1102/#1111: `report` / `report_value` are reserved observer forms ---
 # Native: the shared parser rejects every binding position and every

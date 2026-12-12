@@ -43,17 +43,20 @@ define order_str(a, b, c) as:
 t is spawn of [order_str, "x", "y", "z"]
 check of ["6a", thread_join of t, "xyz"]
 
-# 7. Underfill: missing trailing args bind to null.
+# 7. Underfill raises at the spawn site, before starting a worker.
 define show3(a, b, c) as:
     return [a, b, c]
-t is spawn of [show3, "p", "q"]
-check of ["7a", thread_join of t, ["p", "q", null]]
-
-t is spawn of [show3, "p"]
-check of ["7b", thread_join of t, ["p", null, null]]
-
-t is spawn of ([show3])
-check of ["7c", thread_join of t, [null, null, null]]
+for supplied in [[show3, "p", "q"], [show3, "p"], [show3]]:
+    count is (len of supplied) - 1
+    result is null
+    try:
+        spawn of supplied
+    catch err:
+        result is [err.kind, err.message]
+    word is "arguments"
+    if count == 1:
+        word is "argument"
+    check of [f"7 argc {count}", result, ["value", f"call passes {count} {word} but the callee takes 3"]]
 
 # 8. Overfill (#989). This used to read "extra args ignored" — `double` is
 # 1-parameter, so `spawn of [double, 5, 999, 1000]` bound x=5 and discarded

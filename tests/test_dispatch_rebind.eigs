@@ -29,8 +29,13 @@ define dispatch(a, b, c) as:
 
 check of ["define rebind wins", (dispatch of [t, 1, 21]) == 999]
 
-# The parenthesized #355 form is ONE argument: a/b/c land as [list]/null/null.
-check of ["paren form is one arg", (dispatch of ([t, 1, 21])) == 7770]
+# A rebound dispatch is a normal function. Parentheses pass one argument.
+msg is ""
+try:
+    dispatch of ([t, 1, 21])
+catch err:
+    msg is [err.kind, err.message]
+check of ["paren form is one arg", msg == ["value", "call passes 1 argument but the callee takes 3"]]
 
 # Module-scope reassign: the newest binding wins.
 define my3(a, b, c) as:

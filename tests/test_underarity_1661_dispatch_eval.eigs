@@ -2,7 +2,17 @@
 # OP_DISPATCH whenever the unit mentions eval (#459). It bound only the first
 # parameter and left the rest nameless, so a closure read an outer variable.
 b is "outer"
-define two(a, b) as:
+define required(a, b) as:
+    return a
+
+result is null
+try:
+    dispatch of [[required], 0, 1]
+catch err:
+    result is [err.kind, err.message]
+assert of [result == ["value", "call passes 1 argument but the callee takes 2"], "fallback rejects short calls"]
+
+define two(a, b is null) as:
     peek is () => b
     return peek of []
 tbl is [two]

@@ -2061,7 +2061,7 @@ static void check_one_element_arg_list(ASTNode *ast, LintContext *ctx) {
     w017_scan(ast, ctx);
 }
 
-/* ---- W022 (#733): literal arg list longer than the callee's params ---- */
+/* ---- W022 (#733), W026 (#2423): argument counts at direct calls ---- */
 
 /* Generic direct-child iterator: expands STMT once per non-NULL child of
  * n, with `childvar` bound to it. The switch has NO default arm on
@@ -2191,10 +2191,8 @@ static void check_one_element_arg_list(ASTNode *ast, LintContext *ctx) {
     }                                                                        \
 } while (0)
 
-/* Over-arity is silent at runtime: `two of [1, 2, 99]` binds a=1, b=2 and
- * DISCARDS 99 — rc=0, no diagnostic at any stage (under-arity at least
- * null-fills, which tends to fail later; over-arity returns a plausible
- * answer). This is the silent-wrong-answer class, so it gets a lint.
+/* Both warnings use the same definition and shadowing information.
+ * W022 checks the maximum and W026 checks the required prefix.
  *
  * Conservative by construction — the warning fires only when the callee
  * name provably has one meaning in this file: exactly one `define` of the
@@ -2207,7 +2205,7 @@ static void check_one_element_arg_list(ASTNode *ast, LintContext *ctx) {
  * nothing is dropped, and that shape is the deliberate variadic idiom
  * (`reverse of [1, 2, 3]`). */
 
-typedef struct { char *name; int param_count; int defs; int poisoned; } W022Fn;
+typedef struct { char *name; int param_count; int required; int defs; int poisoned; } W022Fn;
 typedef struct { W022Fn *fns; int count; int cap; } W022Table;
 
 static W022Fn* w022_find(W022Table *t, const char *name) {
@@ -2234,6 +2232,7 @@ static void w022_collect_defines(ASTNode *n, W022Table *t) {
             }
             t->fns[t->count].name = strdup(n->data.func.name);
             t->fns[t->count].param_count = n->data.func.param_count;
+            t->fns[t->count].required = n->data.func.first_default;
             t->fns[t->count].defs = 1;
             t->fns[t->count].poisoned = 0;
             t->count++;
@@ -2322,25 +2321,30 @@ static void w022_scan(ASTNode *n, W022Table *t, LintContext *ctx) {
     if (n->type == AST_RELATION) {
         ASTNode *fn = n->data.relation.left;
         ASTNode *arg = n->data.relation.right;
-        if (fn && fn->type == AST_IDENT &&
-            arg && arg->type == AST_LIST && !arg->parenthesized) {
+        if (fn && fn->type == AST_IDENT && arg) {
             W022Fn *f = w022_find(t, fn->data.ident.name);
-            if (f && f->defs == 1 && !f->poisoned &&
-                f->param_count != 1 &&
-                arg->data.list.count > f->param_count) {
-                lint_warn(ctx, arg->line, "W022",
-                    "'%s of [...]' passes %d arguments but '%s' takes %d — "
-                    "the call raises at runtime (write '%s of ([...])' "
-                    "to pass the list whole)",
-                    f->name, arg->data.list.count, f->name,
-                    f->param_count, f->name);
+            if (f && f->defs == 1 && !f->poisoned && f->param_count >= 2) {
+                int argc = arg->type == AST_LIST && !arg->parenthesized
+                         ? arg->data.list.count : 1;
+                if (argc > f->param_count) {
+                    lint_warn(ctx, arg->line, "W022",
+                        "'%s of [...]' passes %d arguments but '%s' takes %d — "
+                        "the call raises at runtime",
+                        f->name, argc, f->name, f->param_count);
+                } else if (argc < f->required) {
+                    lint_warn(ctx, arg->line, "W026",
+                        "call passes %d argument%s but '%s' takes %s%d — "
+                        "the call raises at runtime",
+                        argc, argc == 1 ? "" : "s", f->name,
+                        f->required < f->param_count ? "at least " : "", f->required);
+                }
             }
         }
     }
     LINT_FOR_EACH_CHILD(n, child, w022_scan(child, t, ctx));
 }
 
-static void check_over_arity(ASTNode *ast, LintContext *ctx) {
+static void check_call_arity(ASTNode *ast, LintContext *ctx) {
     W022Table t = {NULL, 0, 0};
     w022_collect_defines(ast, &t);
     w022_collect_bindings(ast, &t);
@@ -3550,7 +3554,7 @@ void eigs_lint_run_checks(ASTNode *ast, const char *path,
     check_bare_predicate_alias(ast, ctx);
     check_container_rebind(ast, ctx);
     check_one_element_arg_list(ast, ctx);
-    check_over_arity(ast, ctx);
+    check_call_arity(ast, ctx);
     check_dead_unobserved(ast, ctx);
     check_error_kind_typo(ast, ctx);
     eigs_lint_check_undefined_names(ast, path, source, ctx);

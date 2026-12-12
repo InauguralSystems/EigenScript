@@ -1776,40 +1776,31 @@ define eigen_eval(node, env) as:
                     # fn is [__eigen_fn__, name, params, body]
                     params is fn[2]
                     body is fn[3]
-                    call_env is _env_new of env
-                    # C-parity call rule (#405): a LITERAL list argument
-                    # node is ALWAYS the argument list — argc is its
-                    # element count at every size ([x] passes x itself).
-                    # Binding then mirrors the C VM: each param takes one
-                    # argument (missing -> null); a 1-param callee packs
-                    # 2+ arguments back into a list, and `f of []` keeps
-                    # the #154 1-param empty-list bind. A list arriving
-                    # via a variable (or parenthesized, #355) binds whole
-                    # to the first parameter. The C compiler decides from
-                    # the call-site AST, so we check the arg NODE
-                    # (node[2]), not the runtime value.
+                    # Only a bare literal list spreads. Meta definitions
+                    # have no defaults, so every parameter is required.
+                    argc is 1
                     if node[2][0] == "list":
                         argc is _eigen_len of arg
-                        if (_eigen_len of params) == 1:
+                    pc is _eigen_len of params
+                    if pc >= 2 and argc < pc:
+                        plural is "s"
+                        if argc == 1:
+                            plural is ""
+                        _eigen_throw of f"call passes {argc} argument{plural} but the callee takes {pc}"
+                    call_env is _env_new of env
+                    if node[2][0] == "list":
+                        if pc == 1:
+                            # One argument binds the element. Zero or many
+                            # re-collect into the list (#154, #733).
                             if argc == 1:
                                 _env_set_local of [call_env, params[0], arg[0]]
                             else:
-                                if argc == 0:
-                                    _env_set_local of [call_env, params[0], []]
-                                else:
-                                    _env_set_local of [call_env, params[0], arg]
+                                _env_set_local of [call_env, params[0], arg]
                         else:
-                            for pi in _eigen_range of (_eigen_len of params):
-                                if pi < argc:
-                                    _env_set_local of [call_env, params[pi], arg[pi]]
-                                else:
-                                    _env_set_local of [call_env, params[pi], null]
+                            for pi in _eigen_range of pc:
+                                _env_set_local of [call_env, params[pi], arg[pi]]
                     else:
                         _env_set_local of [call_env, params[0], arg]
-                        fill is 1
-                        loop while fill < (_eigen_len of params):
-                            _env_set_local of [call_env, params[fill], null]
-                            fill is fill + 1
                     _eigen_returning is 0
                     result is _eval_block of [body, call_env]
                     if _eigen_returning == 1:

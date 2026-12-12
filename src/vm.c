@@ -2978,12 +2978,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
              * Push new frame and continue dispatch loop. */
             EigsChunk *fn_chunk = (EigsChunk *)fn_val->data.fn.body;
             int param_count = fn_val->data.fn.param_count;
-            /* Over-arity on a multi-param callee raises before frame entry.
-             * Leave a null result for the interpreter's error dispatch. */
-            if (param_count >= 2 && (int)argc > param_count) {
-                rt_error(EK_VALUE, current_line,
-                         "call passes %d arguments but the callee takes %d",
-                         (int)argc, param_count);
+            /* Leave a null result for the interpreter's error dispatch. */
+            if (!vm_check_arity(fn_val, argc, current_line)) {
                 for (int i = 0; i < argc; i++)
                     slot_decref(g_vm.stack[--g_vm.sp]);
                 slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
@@ -4703,6 +4699,13 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
         if (fn && fn->type == VAL_FN && fn->data.fn.body_count == -1) {
             EigsChunk *fn_chunk = (EigsChunk *)fn->data.fn.body;
+            if (!vm_check_arity(fn, 1, current_line)) {
+                slot_decref(arg_s);
+                slot_decref(table_s);
+                vm_push(make_null());
+                eigs_view_check(&fn_view);
+                DISPATCH();
+            }
             Env *call_env = vm_prepare_call_env(fn, fn_chunk, &arg_s, 1);
             /* Drop DISPATCH's argument reference after binding.
              * #1171: the TABLE is what holds the callee (fn is a view into

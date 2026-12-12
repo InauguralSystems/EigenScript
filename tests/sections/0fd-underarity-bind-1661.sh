@@ -1,6 +1,6 @@
 echo "[0fd] Under-arity parameter binding (#1661)"
-# Every call entry null-fills an unsent parameter by name, with or without
-# defaults. Before #1661 a defaults-free callee left it unbound: the JIT's
+# Every call rejects missing required arguments before entry and binds
+# defaulted slots by name. Before #1661 a defaults-free callee left it unbound: the JIT's
 # unchecked GET_LOCAL read a stale freelist slot (heap-use-after-free, a
 # malloc abort in release), and a closure resolved the name in an outer
 # scope. Each program runs at the default tier, the interpreter tier and the

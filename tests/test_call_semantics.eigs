@@ -115,15 +115,21 @@ assert of [(thread_join of oa989_r1) == [5, 6], "#989 spawn arity-1 re-collects 
 oa989_r2 is (task_spawn of [one, 5, 6])
 assert of [(task_join of oa989_r2) == [5, 6], "#989 task_spawn arity-1 re-collects"]
 
-# The re-collect must not swallow the neighbouring shapes: under-arity still
-# null-fills, and one arg to a 1-param callee binds the scalar rather than a
-# 1-element list. (thread_join transfers the result, so each handle is joined
-# exactly once and the value held in a local.)
+# One argument binds a scalar at arity one, and raises at arity two.
 define pair989(a, b) as:
     return [a, b]
-oa989_u1 is (spawn of [pair989, 7])
-oa989_uv is (thread_join of oa989_u1)
-assert of [oa989_uv == [7, null], "#989 spawn under-arity still null-fills"]
+
+define check_missing(run, expected) as:
+    local result is null
+    try:
+        run of []
+    catch err:
+        result is [err.kind, err.message]
+    assert of [result == ["value", expected], f"expected {expected}, got {result}"]
+
+short_pair is "call passes 1 argument but the callee takes 2"
+check_missing of [() => spawn of [pair989, 7], short_pair]
+check_missing of [() => task_spawn of [pair989, 7], short_pair]
 oa989_s1 is (spawn of [one, 9])
 oa989_sv is (thread_join of oa989_s1)
 assert of [oa989_sv == 9, "#989 spawn arity-1 with one arg binds the scalar"]
@@ -196,7 +202,12 @@ define k989b(v, unused) as:
     if v == null:
         return 0
     return v
-assert of [(sort_by of [[3, 1, 2], k989b]) == [1, 2, 3], "#989 scalar element binds the first slot (was: all keys null -> unsorted)"]
+check_missing of [() => sort_by of [[3, 1, 2], k989b], short_pair]
+check_missing of [() => sort_by of [[[3], [1]], k989b], short_pair]
+check_missing of [() => must_not_yield of pair989, short_pair]
+params2423 is [1.0]
+check_missing of [() => numerical_grad of [pair989, params2423, 0.001], short_pair]
+assert of [params2423 == [1.0], "rejected gradient callback restores the input"]
 
 # A list element still SPREADS (that is what lets a 2-param key destructure
 # a record, and what makes over-arity on a 3-wide element an error), so the
@@ -211,10 +222,20 @@ assert of [(one of [7]) == 7, "1-element arg list passes the element"]  # lint: 
 assert of [(one of 5) == 5, "1-param binds scalar"]
 assert of [(one of ([7])) == [7], "paren'd 1-element list binds whole (#355)"]
 
-define mp(a, b) as:
+# #2423: a parenthesized list and a list held in a variable each pass
+# one argument. The missing second argument used to bind null silently.
+check_missing of [() => two of ([1, 2]), short_pair]  # lint: allow W026
+check_missing of [() => two of 7, short_pair]  # lint: allow W026
+xs2423 is [1, 2]
+check_missing of [() => two of xs2423, short_pair]  # lint: allow W026
+check_missing of [() => pair989 of [], "call passes 0 arguments but the callee takes 2"]  # lint: allow W026
+check_missing of [() => math.clamp of [1, 2], "call passes 2 arguments but the callee takes 3"]
+
+# Explicit defaults keep the original spread controls meaningful.
+define mp(a, b is null) as:
     return [a, b]
-assert of [(mp of [7]) == [7, null], "1-element arg list to 2-param: a=7, b=null"]  # lint: allow W017
-assert of [(mp of (7)) == [7, null], "paren form: 1 arg to 2-param, b=null"]
+assert of [(mp of [7]) == [7, null], "1-element arg list passes the element"]  # lint: allow W017
+assert of [(mp of (7)) == [7, null], "paren form passes one arg"]
 
 define mpd(a, b is 100) as:
     return a + b
@@ -228,28 +249,19 @@ define fib(n, memo is 0) as:
     return (fib of [n - 1]) + (fib of [n - 2])  # lint: allow W017
 assert of [(fib of 10) == 55, "fib bracket form recurses correctly (#405)"]
 
-# Issue #154: f of [] lowers to a zero-arg call for every callee, so a
-# multi-param callee gets all params = null (or defaults fire). The
-# single-param non-defaulted special case preserves the pre-0.13.0
-# "binds the empty list" shape so `one of []` -> a = [] still works.
-assert of [(mp of []) == [null, null], "multi-param of []: a=null, b=null"]
+# Issue #154: the one-parameter case still accepts zero arguments.
 assert of [(one of []) == [], "1-param of []: preserves empty-list bind"]
 define hd(x is 99) as:
     return x
 assert of [(hd of []) == 99, "1-param defaulted of []: default fires"]
-# Issue #158: defaults fire for every unsupplied defaulted slot regardless
-# of how underfed the call is. Here first_default=1 and argc=0, but b's
-# default still fires; a (non-defaulted) stays null.
 define mpd2(a, b is 100) as:
     return [a, b]
-assert of [(mpd2 of []) == [null, 100], "underfed below first_default still fires defaults"]
+check_missing of [() => mpd2 of [], "call passes 0 arguments but the callee takes at least 1"]  # lint: allow W026
 define mpd3(a, b, c is 1) as:
     return [a, b, c]
-assert of [(mpd3 of 5) == [5, null, 1], "underfed mid-call still fires trailing default"]
-assert of [(mpd3 of []) == [null, null, 1], "underfed empty still fires trailing default"]
-
-# #974: under-arity is NOT part of the raise contract — the null-fill and
-# default-fire behavior pinned above stays exactly as before.
+check_missing of [() => mpd3 of 5, "call passes 1 argument but the callee takes at least 2"]  # lint: allow W026
+check_missing of [() => mpd3 of [], "call passes 0 arguments but the callee takes at least 2"]  # lint: allow W026
+assert of [(mpd3 of [1, 2]) == [1, 2, 1], "default supplied at the exact minimum"]
 
 # #974 JIT binding path: jit_helper_call binds args out of line when a
 # compiled thunk calls a compiled callee — the raise must fire there
