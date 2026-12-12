@@ -46,6 +46,22 @@ def descriptor_tape(binary, tmp, env):
     return tape, script, result.stdout
 
 
+def utf8_tape(binary, tmp, env):
+    # Lean's writer keeps each UTF-8 character on one physical line. The
+    # opening quote counts toward the first chunk's 64 KiB byte budget.
+    script = tmp / "large-read_line.eigs"
+    path = tmp / "utf8.tape"
+    parts = [b'"' + b'x' * 65534, 'é'.encode() + b'y' * 65531, '💡'.encode() + b'"']
+    encoded = b''.join(parts)
+    result = subprocess.run([binary, script], input=encoded[1:-1], capture_output=True,
+                            env=dict(env, EIGS_TRACE=str(path)), timeout=20)
+    tape = path.read_bytes()
+    frame = b'=@%d:' % len(encoded) + b'\nC 0 '.join(parts) + b'\n'
+    if result.returncode or result.stderr or result.stdout != encoded[1:-1] + b'\n' or frame not in tape:
+        raise ValueError("read_line recording split a UTF-8 character or changed its value")
+    return tape, script, result.stdout
+
+
 def main(binary, tmp):
     env = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
     path = tmp / "grammar.tape"
@@ -72,6 +88,8 @@ def main(binary, tmp):
         (b"padded length", large.replace(b"=@", b"=@0", 1)),
         (b"wrong stream", large.replace(chunk, b"C 1 " + chunk[4:], 1)),
         (b"short chunk", large.replace(chunk, chunk[:-1], 1)),
+        # Keep the total exact but move an ASCII byte into the next chunk.
+        (b"early split", large.replace(b'x\nC 0 ', b'\nC 0 x', 1)),
         (b"missing chunk", large.replace(chunk + b"\n", b"", 1)),
     ):
         cases.append((label, damaged, b"framed N value at"))
@@ -86,6 +104,7 @@ def main(binary, tmp):
         b"valid": (small, tmp / "p_tape_contract.eigs", b"1\n"),
         b"valid C": (large, tmp / "large-read_text.eigs", (tmp / "large-read_text.rec").read_bytes()),
         b"valid names": descriptor_tape(binary, tmp, env),
+        b"UTF-8 boundaries": utf8_tape(binary, tmp, env),
     }
     failed = examined = 0
     for reader in ("step", "replay"):

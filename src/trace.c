@@ -2347,9 +2347,20 @@ static int replay_vline_ok(ReplayContext *ctx) {
     return 1;
 }
 
-/* A framed N contains its first full chunk after the decimal byte count.
- * Share this parser between journal validation and value assembly. */
-static const char *trace_frame_start(const char *encoded, size_t *total) {
+/* Keep UTF-8 scalars intact for text readers such as EigenCore. Look back
+ * at most three bytes. Arbitrary non-UTF-8 payloads still progress. */
+static size_t trace_chunk_size(const char *bytes, size_t len) {
+    if (len <= TRACE_NONDET_MAX) return len;
+    for (int gap = 1; gap <= 3; gap++) {
+        size_t pos = TRACE_NONDET_MAX - gap;
+        if (eigs_utf8_step((const unsigned char *)bytes + pos, len - pos) > gap)
+            return pos;
+    }
+    return TRACE_NONDET_MAX;
+}
+
+/* Share the actual first chunk length between preflight and assembly. */
+static const char *trace_frame_start(const char *encoded, size_t *total, size_t *have) {
     const char *p = encoded + 1;    /* after '@' */
     size_t n = 0;
     if (*p == '0') return NULL;
@@ -2358,8 +2369,9 @@ static const char *trace_frame_start(const char *encoded, size_t *total) {
         if (n > (SIZE_MAX - digit) / 10) return NULL;
         n = n * 10 + digit;
     }
-    if (n <= TRACE_NONDET_MAX || n == SIZE_MAX || *p++ != ':' ||
-        strlen(p) != TRACE_NONDET_MAX) return NULL;
+    if (n <= TRACE_NONDET_MAX || n == SIZE_MAX || *p++ != ':') return NULL;
+    *have = strlen(p);
+    if (*have < TRACE_NONDET_MAX - 3 || *have > TRACE_NONDET_MAX) return NULL;
     *total = n;
     return p;
 }
@@ -2404,16 +2416,24 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
     TraceRecord row;
     if (!trace_parse_record(line, &row, s->reader)) return 0;
     if (*line == 'C') {
-        size_t want = s->remaining < TRACE_NONDET_MAX ? s->remaining : TRACE_NONDET_MAX;
-        if (!want || row.id != s->continuation_id || len - row.payload != want) goto bad_chunk;
-        s->remaining -= want;
+        size_t part = len - row.payload;
+        if (row.id != s->continuation_id || part > s->remaining || part > TRACE_NONDET_MAX)
+            goto bad_chunk;
+        /* Only a complete scalar too wide for the previous row justifies
+         * a short non-final chunk. Full byte-aligned chunks remain valid. */
+        if (s->gap && eigs_utf8_step((const unsigned char *)line + row.payload, part) <= s->gap)
+            goto bad_chunk;
+        s->remaining -= part;
+        s->gap = s->remaining ? TRACE_NONDET_MAX - (int)part : 0;
+        if (s->gap > 3) goto bad_chunk;
     } else if (*line == 'N') {
         const char *value = line + row.separator + 1;
         if (*value == '@') {
-            size_t total;
-            if (!trace_frame_start(value, &total)) goto bad_chunk;
+            size_t total, have;
+            if (!trace_frame_start(value, &total, &have)) goto bad_chunk;
             s->continuation_id = row.id;
-            s->remaining = total - TRACE_NONDET_MAX;
+            s->remaining = total - have;
+            s->gap = TRACE_NONDET_MAX - (int)have;
         } else if (strlen(value) > TRACE_NONDET_MAX) goto bad_chunk;
     }
     return 1;
@@ -2844,9 +2864,9 @@ static int replay_scan_locked(ReplayContext *ctx) {
             return 1;
         }
         size_t value_len = 0;
-        const char *first_chunk = trace_frame_start(encoded, &value_len);
+        size_t have;
+        const char *first_chunk = trace_frame_start(encoded, &value_len, &have);
         if (!first_chunk) replay_malformed_value(encoded);
-        size_t have = TRACE_NONDET_MAX;
         pending->value = xmalloc(value_len + 1);
         memcpy(pending->value, first_chunk, have);
         pending->value[have] = '\0';
@@ -3607,13 +3627,12 @@ static int trace_nondet_value_locked(const char *fn, Value *v) {
     size_t off = 0;
     emit_tag("N");
     tp_puts(fn); tp_putc('=');
-    size_t n = buf.len < TRACE_NONDET_MAX ? buf.len : TRACE_NONDET_MAX;
+    size_t n = trace_chunk_size(buf.data, buf.len);
     if (buf.len > TRACE_NONDET_MAX) tp_printf("@%zu:", buf.len);
     tp_write(buf.data, n); off = n; tp_putc('\n');
     while (off < buf.len) {
         emit_tag("C");
-        n = buf.len - off;
-        if (n > TRACE_NONDET_MAX) n = TRACE_NONDET_MAX;
+        n = trace_chunk_size(buf.data + off, buf.len - off);
         tp_write(buf.data + off, n); off += n; tp_putc('\n');
     }
     strbuf_free(&buf);

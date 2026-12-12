@@ -65,6 +65,7 @@ typedef struct {
     int ended;
     uint64_t continuation_id;
     size_t remaining;    /* encoded bytes still owed by a framed N */
+    int gap;             /* bytes left for a character that did not fit */
 } TraceSessions;
 int trace_session_check(TraceSessions *sessions, const char *line, size_t len,
                         int newline);

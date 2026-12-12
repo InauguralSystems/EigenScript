@@ -353,9 +353,12 @@ into real values on replay:
   `{"key": value}`.
 - Buffers get a leading `b` — `b[1,2,3]` — to disambiguate from lists.
 - An encoded answer of at most 64 KiB stays in its ordinary `N` record. For a
-  larger answer, the value starts `@<total_encoded_bytes>:` and its first
-  64 KiB follows in the `N` record; consecutive `C` records with the same
-  stream ID carry successive chunks of at most 64 KiB. Replay concatenates
+  larger answer, the value starts `@<total_encoded_bytes>:` followed by
+  the first chunk. Consecutive `C` records with the same stream ID carry
+  the remaining chunks. Each non-final chunk fills 64 KiB unless the next
+  UTF-8 character would cross that boundary. Both the C and Lean writers
+  start the next chunk with that whole character. The C reader also accepts
+  full 64 KiB chunks that split a character. Replay concatenates
   exactly the declared number of bytes before parsing the value. A missing,
   empty, wrong-stream, oversized, or orphan continuation is a malformed tape:
   replay refuses it with exit 3 and never runs the builtin live. Thus the
@@ -872,7 +875,9 @@ everywhere else in the runtime (version-and-reject, never migrate).
   so either old v8 format is refused rather than silently reinterpreted.
   **v10** (#1758 R2.5) added explicit nonfinite float tokens and exact raw-NaN
   buffer bit tokens. **v11** (#2487) adds the required `E` record to each
-  [file session](#file-sessions-and-recording-failures). Replay, stepping
+  [file session](#file-sessions-and-recording-failures). The same v11
+  development cycle added escaped scope and assignment labels and aligned
+  UTF-8 chunk boundaries with EigenCore (#2334). Replay, stepping
   and DAP refuse v10 and every older format.
   Within a current-format tape, replay also refuses a recorded value of a kind its builtin cannot
   return, with exit 3 and a message naming the record, the builtin, the kinds

@@ -97,7 +97,9 @@ def replay_refusal_cases(ref):
   # Exercise #1816's physical framing with a real VM-produced read_line tape,
   # then require the model both to consume it and to emit replayable C rows.
   large_source=td/'large-read-line.eigs';large_source.write_text('print of (read_line of [])\n')
-  large_tape=td/'large-c.tape';large=b'x'*70000+b'\n'
+  # Both the first N and a subsequent C would split a UTF-8 character
+  # at exactly 64 KiB. The initial quote occupies one encoded byte.
+  large_tape=td/'large-c.tape';large=b'x'*65534+'é'.encode()+b'y'*65531+'💡'.encode()+b'\n'
   c_record=subprocess.run([VM,large_source],capture_output=True,input=large,
    env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_TRACE':str(large_tape)})
   lean_tape=td/'large-lean.tape'
