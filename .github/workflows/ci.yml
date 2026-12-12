@@ -1756,7 +1756,9 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true'
         name: Build with AddressSanitizer + UBSan
-        run: make asan-server
+        run: |
+          jobs=$(nproc)
+          make -j"$jobs" asan-server
 
       # Reuse this shard's instrumented runtime instead of building a second
       # sanitizer variant in the extensions job. The owning host runs in full.
