@@ -508,9 +508,9 @@ static void http_prime_config_caches(void) {
  * runtime-owned literals (Retry-After), never caller text. Names this
  * function emits are refused by http_response_header so a registration
  * cannot duplicate a runtime line. */
-static void send_response_full(int fd, int status, const char *status_text,
-                               const char *content_type, const char *body,
-                               long body_len, int cache_cors, const char *extra);
+static int send_response_full(int fd, int status, const char *status_text,
+                              const char *content_type, const char *body,
+                              long body_len, int cache_cors, const char *extra);
 static double monotonic_now(void);
 
 static void stop_init_responder(Server *s) {
@@ -2254,7 +2254,7 @@ static int write_all(int fd, const char *data, size_t len) {
     return 1;
 }
 
-static void send_response_with(int fd, int status, const char *status_text,
+static int send_response_with(int fd, int status, const char *status_text,
                               const char *content_type, const char *body,
                               long body_len, int cache_cors, const char *extra,
                               const RouteResponse *response) {
@@ -2322,14 +2322,15 @@ static void send_response_with(int fd, int status, const char *status_text,
     free(header);
     if (sent && !tls_suppress_body && body && body_len > 0 &&
         !(response && (status == 204 || status == 304)))
-        write_all(fd, body, (size_t)body_len);
+        sent = write_all(fd, body, (size_t)body_len);
+    return sent;
 }
 
-static void send_response_full(int fd, int status, const char *status_text,
-                               const char *content_type, const char *body,
-                               long body_len, int cache_cors, const char *extra) {
-    send_response_with(fd, status, status_text, content_type, body, body_len,
-                       cache_cors, extra, NULL);
+static int send_response_full(int fd, int status, const char *status_text,
+                              const char *content_type, const char *body,
+                              long body_len, int cache_cors, const char *extra) {
+    return send_response_with(fd, status, status_text, content_type, body, body_len,
+                              cache_cors, extra, NULL);
 }
 
 static const char *route_status_phrase(int status) {
@@ -2365,9 +2366,9 @@ static const char *route_status_phrase(int status) {
     }
 }
 
-static void send_response(int fd, int status, const char *status_text,
-                          const char *content_type, const char *body, long body_len) {
-    send_response_full(fd, status, status_text, content_type, body, body_len, 1, "");
+static int send_response(int fd, int status, const char *status_text,
+                         const char *content_type, const char *body, long body_len) {
+    return send_response_full(fd, status, status_text, content_type, body, body_len, 1, "");
 }
 
 static void send_404(int fd, const char *path) {
@@ -2380,6 +2381,21 @@ static void send_404(int fd, const char *path) {
 }
 
 #define HTTP_MAX_STATIC_SIZE (64 * 1024 * 1024)  /* 64 MB cap for static files */
+#define HTTP_FILE_CHUNK_SIZE (16 * 1024)
+
+static void send_open_file_body(int fd, int file_fd, size_t size) {
+    char data[HTTP_FILE_CHUNK_SIZE];
+    size_t total = 0;
+    while (total < size) {
+        size_t want = size - total;
+        if (want > sizeof data) want = sizeof data;
+        ssize_t n = read(file_fd, data, want);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return;
+        if (!write_all(fd, data, (size_t)n)) return;
+        total += (size_t)n;
+    }
+}
 
 static void send_open_file(int fd, int file_fd, const char *filepath) {
     struct stat st;
@@ -2391,26 +2407,14 @@ static void send_open_file(int fd, int file_fd, const char *filepath) {
         send_response(fd, 413, "Payload Too Large", "text/plain", "File too large", 14);
         return;
     }
-    if (lseek(file_fd, 0, SEEK_SET) < 0) {
+    if (!tls_suppress_body && lseek(file_fd, 0, SEEK_SET) < 0) {
         send_404(fd, filepath);
         return;
     }
 
     size_t size = (size_t)st.st_size;
-    char *data = xmalloc(size + 1);
-    size_t total = 0;
-    while (total < size) {
-        ssize_t n = read(file_fd, data + total, size - total);
-        if (n <= 0) {
-            free(data);
-            send_404(fd, filepath);
-            return;
-        }
-        total += (size_t)n;
-    }
-    data[size] = '\0';
-    send_response(fd, 200, "OK", get_content_type(filepath), data, (long)size);
-    free(data);
+    if (!send_response(fd, 200, "OK", get_content_type(filepath), NULL, (long)size)) return;
+    if (!tls_suppress_body) send_open_file_body(fd, file_fd, size);
 }
 
 static void send_file(int fd, const char *filepath) {
