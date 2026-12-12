@@ -162,9 +162,8 @@ def _command_readings(cmd, bare: bool = False) -> list[tuple[str, ...]]:
 def _commands(text: str) -> tuple[tuple[str, ...], ...]:
     """Cache only pure parsing, never filesystem lookups or mutable generators.
 
-    Suite recovery windows overlap and repeat command text; the same text
-    always parses identically.  Callers receive fresh lists so removing
-    launcher options cannot mutate a later cache hit.
+    Callers receive fresh lists so removing launcher options cannot mutate a
+    later cache hit.
     """
     return _commands_from_tokens(tokenize_prefix(text))
 
@@ -175,6 +174,11 @@ def _commands_from_tokens(tokens) -> tuple[tuple[str, ...], ...]:
     for tok in tokens:
         for body in tok.subst:
             commands.extend(_commands(body))
+    commands.extend(_direct_commands(tokens))
+    return tuple(commands)
+
+
+def _direct_commands(tokens):
     for cmd in simple_commands(tokens):
         # The readings of one simple command, each kept once.  The first
         # strips a prefix by its words, as this file always did.  The others
@@ -191,8 +195,7 @@ def _commands_from_tokens(tokens) -> tuple[tuple[str, ...], ...]:
                 for words in _command_readings(cmd[start:], bare):
                     if words not in readings:
                         readings.append(words)
-        commands.extend(readings)
-    return tuple(commands)
+        yield from readings
 
 
 def normalized_command_index(words: list[str], defined: frozenset[str]) -> int:
@@ -249,6 +252,14 @@ _sourced_by: dict[Path, set[Path]] | None = None
 _scope: dict[Path, frozenset[str]] = {}
 
 
+def sourced_files(commands, source: Path):
+    for words in commands:
+        if len(words) > 1 and words[0] in {".", "source"}:
+            target = executable_path(words[1], source)
+            if target:
+                yield Path(target)
+
+
 @cache
 def _info(path: Path) -> FileInfo:
     """Read a file once for its scope and its executable edges."""
@@ -269,17 +280,28 @@ def _info(path: Path) -> FileInfo:
             tokens = tokenize_prefix(text)
         defs.update(function_definitions(tokens))
         commands = _commands_from_tokens(tokens)
-        for words in commands:
-            if len(words) > 1 and words[0] in {".", "source"}:
-                target = executable_path(words[1], path)
-                if target:
-                    sourced.append(Path(target))
+        sourced.extend(sourced_files(commands, path))
         if path == Path("tools/precheck.sh"):
             commands += tuple(precheck_table_commands(tokens))
     # tests/run_all_tests.sh sources every section fragment by glob.
     if path == Path("tests/run_all_tests.sh"):
         sourced.extend(p.relative_to(ROOT) for p in sorted((ROOT / "tests/sections").glob("*.sh")))
     return FileInfo(frozenset(defs), tuple(sourced), commands)
+
+
+def sourced_definitions(paths) -> frozenset[str]:
+    """Functions in PATHS and files they source, following source cycles once."""
+    names: set[str] = set()
+    pending = list(paths)
+    seen = set()
+    while pending:
+        path = pending.pop()
+        if path not in seen:
+            seen.add(path)
+            info = _info(path)
+            names.update(info.definitions)
+            pending.extend(info.sourced)
+    return frozenset(names)
 
 
 def defined_functions(source: Path) -> frozenset[str]:
@@ -296,34 +318,36 @@ def defined_functions(source: Path) -> frozenset[str]:
         for parent in shells:
             for child in _info(parent).sourced:
                 _sourced_by.setdefault(child, set()).add(parent)
-    names: set[str] = set()
-    up, seen_up, seen_down = [source], set(), set()
+    up, seen_up = [source], set()
     while up:
         top = up.pop()
         if top in seen_up:
             continue
         seen_up.add(top)
         up.extend(_sourced_by.get(top, ()))
-        down = [top]
-        while down:
-            path = down.pop()
-            if path in seen_down:
-                continue
-            seen_down.add(path)
-            info = _info(path)
-            names.update(info.definitions)
-            down.extend(info.sourced)
-    _scope[source] = frozenset(names)
+    _scope[source] = sourced_definitions(seen_up)
     return _scope[source]
 
 
 def shell_edges(source: Path, text: str, src_name: str | None = None) -> None:
-    emit_shell_edges(source, _commands(text), src_name)
+    emit_shell_edges(source, _commands(text), defined_functions(source), src_name)
 
 
-def emit_shell_edges(source: Path, commands, src_name: str | None = None) -> None:
+def embedded_shell_edges(source: Path, text: str, inherited: frozenset[str] = frozenset()) -> None:
+    """Each Python shell string and workflow run block starts a fresh shell.
+    Its launchers come from its own definitions and the files it sources."""
+    tokens = tokenize_prefix(text)
+    commands = tuple(_direct_commands(tokens))
+    defined = inherited.union(function_definitions(tokens), sourced_definitions(sourced_files(commands, source)))
+    emit_shell_edges(source, commands, defined)
+    # Substitutions inherit their caller's launchers and keep their own local.
+    for tok in tokens:
+        for body in tok.subst:
+            embedded_shell_edges(source, body, defined)
+
+
+def emit_shell_edges(source: Path, commands, defined: frozenset[str], src_name: str | None = None) -> None:
     src = src_name or source.as_posix()
-    defined = defined_functions(source)
     # Newlines and shell control operators delimit commands.  This is a
     # conservative command-word parser, not a claim that comments mentioning a
     # script execute it.
@@ -409,7 +433,13 @@ def python_edges(source: Path, text: str) -> None:
                     # operands consumed by `bash -c` snippets.
                     args = list(first.elts)
                 elif isinstance(first, ast.Constant) and isinstance(first.value, str):
-                    shell_edges(source, first.value, src)
+                    if fname in {"system", "popen"} or any(
+                        kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value
+                        for kw in node.keywords
+                    ):
+                        embedded_shell_edges(source, first.value)
+                    else:
+                        shell_edges(source, first.value, src)
             elif fname == "spec_from_file_location" and len(node.args) >= 2:
                 args = [node.args[1]]
             elif fname == "run_path" and node.args:
@@ -504,7 +534,7 @@ if __name__ == "__main__":
         text = (ROOT / source).read_text(errors="replace")
         if source.parts and source.parts[0] == ".github":
             for command in yaml_run_commands(source):
-                shell_edges(source, command)
+                embedded_shell_edges(source, command)
         elif source.suffix == ".py":
             # Python is not shell.  The line scanner this replaced read every .py
             # line as a shell command; measured on the tree, the only edges that
@@ -514,15 +544,7 @@ if __name__ == "__main__":
             # .py files are read only through the AST.
             pass
         else:
-            emit_shell_edges(source, _info(source).commands)
-            # A malformed/unusual heredoc elsewhere in a large suite driver must
-            # not hide later commands from enrolment extraction.  Re-run the same
-            # command parser on short source windows; this is intentionally the
-            # same matcher, not a filename grep (plain mentions still emit no edge).
-            if source == Path("tests/run_all_tests.sh"):
-                source_lines = text.splitlines()
-                for i in range(len(source_lines)):
-                    shell_edges(source, "\n".join(source_lines[i:i + 3]))
+            emit_shell_edges(source, _info(source).commands, defined_functions(source))
         if source.suffix == ".py":
             python_edges(source, text)
         if source.parts[:1] == ("tools",) and len(source.parts) > 2:

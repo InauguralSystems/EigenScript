@@ -866,6 +866,14 @@ Value* builtin_http_static(Value *arg) {
             free(prefix);
             return make_null();
         }
+        /* fetch turns backslash into slash and percent-encodes the others.
+         * Report the byte in ASCII so even a non-UTF-8 prefix is diagnosable. */
+        if (*p >= 0x80 || strchr("\\\"<>^`{}", *p)) {
+            rt_error(EK_VALUE, 0, "http_static: prefix contains byte 0x%02X, which a URL client rewrites",
+                     (unsigned int)*p);
+            free(prefix);
+            return make_null();
+        }
     }
     if (prefix[0] != '/') {
         free(prefix);

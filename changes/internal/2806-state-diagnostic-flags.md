@@ -1,0 +1,1 @@
+- Sample inline-cache helper and borrow-guard diagnostic flags once per state, including for JIT emission (#2806).

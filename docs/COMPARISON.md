@@ -1164,13 +1164,24 @@ invalid or duplicate prefixes raise `value`, and exceeding the registration
 limit raises `limit`. Invalid prefixes include an empty segment (`//`) or
 a complete dot segment (`.`, `..`, or their case-insensitive `%2e` spellings),
 checked after trailing slashes are dropped. Segments split only at `/`;
-other dotted names remain legal, and a refusal registers nothing. See [HTTP builtins](BUILTINS.md#optional-http-extension).
+other dotted names remain legal, and a refusal registers nothing.
+`http_static` raises `value` for any prefix containing a byte outside printable ASCII,
+a space, `?`, `#`, a backslash, a double quote, an angle bracket, a caret,
+a backtick or a brace. Use the spelling the client sends, such as
+`/caf%C3%A9` for `/café`. See [HTTP builtins](BUILTINS.md#optional-http-extension).
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
 `%2e` spellings) raises `value` at registration, naming the path and reason,
 and registers nothing. `/` and one trailing slash are legal; `/a` and `/a/`
-remain different routes. Request paths are still matched as received.
+remain different routes.
+
+The server removes the query and matches routes and static prefixes against
+the path bytes as received, including dot and empty segments. It does not
+percent-decode, clean the path or redirect to a cleaned spelling. With only
+`/b` registered, a literal `GET /a/../b/x` gets 404. Once a
+static prefix matches, file lookup resolves the suffix under its directory.
+
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`
 route, and an uncaught error in a `code` route's source answers 500 with a

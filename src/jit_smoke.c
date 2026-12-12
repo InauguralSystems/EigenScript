@@ -7,6 +7,8 @@
  * executable mmap regions and the chosen calling convention works.
  * Synthetic Env fixtures also execute entry and OSR SET_NAME thunks
  * produced by the production emitter, with receipt-only helper fallback.
+ * Zero-initialized synthetic states deliberately leave diagnostic flags off
+ * so native-path fixtures are independent of the caller's environment.
  */
 #include "jit.h"
 #include "eigenscript.h"

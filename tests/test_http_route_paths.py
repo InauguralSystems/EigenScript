@@ -110,6 +110,14 @@ for who in ['http_route', 'http_route_authed']:
         registration(w, '/a', 'plain') + registration(w, '/a/', 'slash'),
         [('/a', 200, 'plain'), ('/a/', 200, 'slash')]))
 
+    # #2821: only the query is stripped before matching the registered path.
+    def literal_request(who=who):
+        miss = '{"error": "not_found"}'
+        fetch(who, registration(who, '/ok'),
+              [('/ok?q=1', 200, 'route-ok'), ('/x/../ok', 404, miss),
+               ('/./ok', 404, miss), ('//ok', 404, miss)])
+    row(f'{who}-literal-request', literal_request)
+
     def atomic(who=who):
         source = 'try:\n    ' + registration(who, '/a//b') + \
                  'catch e:\n    print of e.kind\n' + registration(who, '/ok')
