@@ -2317,15 +2317,44 @@ static void w022_collect_bindings(ASTNode *n, W022Table *t) {
     LINT_FOR_EACH_CHILD(n, child, w022_collect_bindings(child, t));
 }
 
+/* Reuse W022's binding exclusions. A zero definition count marks a
+ * builtin here. Any same-file definition or rebinding takes precedence. */
+static void collect_no_arg_builtins(W022Table *t) {
+    for (int i = 0; eigs_no_arg_builtins[i]; i++) {
+        const char *name = eigs_no_arg_builtins[i];
+        if (w022_find(t, name)) continue;
+        if (t->count == t->cap) {
+            t->cap = t->cap ? t->cap * 2 : 16;
+            t->fns = xrealloc(t->fns, (size_t)t->cap * sizeof *t->fns);
+        }
+        t->fns[t->count++] = (W022Fn){ .name = strdup(name) };
+    }
+}
+
+static int bad_no_arg_literal(ASTNode *arg) {
+    /* One bare argument is unwrapped before the builtin sees it. */
+    if (arg->type == AST_LIST && !arg->parenthesized && arg->data.list.count == 1)
+        arg = arg->data.list.elems[0];
+    return arg->type == AST_STR || arg->type == AST_NUM ||
+           arg->type == AST_BOOL || arg->type == AST_DICT ||
+           (arg->type == AST_LIST && arg->data.list.count > 0) ||
+           (arg->type == AST_UNARY && !strcmp(arg->data.unary.op, "-") &&
+            arg->data.unary.operand && arg->data.unary.operand->type == AST_NUM);
+}
+
 static void w022_scan(ASTNode *n, W022Table *t, LintContext *ctx) {
     if (!n) return;
     if (n->type == AST_RELATION) {
         ASTNode *fn = n->data.relation.left;
         ASTNode *arg = n->data.relation.right;
-        if (fn && fn->type == AST_IDENT &&
-            arg && arg->type == AST_LIST && !arg->parenthesized) {
+        if (fn && fn->type == AST_IDENT && arg) {
             W022Fn *f = w022_find(t, fn->data.ident.name);
-            if (f && f->defs == 1 && !f->poisoned &&
+            if (f && !f->defs && !f->poisoned && bad_no_arg_literal(arg))
+                lint_warn(ctx, arg->line, "W025",
+                          "'%s' takes no argument — use '%s of null' or '%s of []'",
+                          f->name, f->name, f->name);
+            if (arg->type == AST_LIST && !arg->parenthesized &&
+                f && f->defs == 1 && !f->poisoned &&
                 f->param_count != 1 &&
                 arg->data.list.count > f->param_count) {
                 lint_warn(ctx, arg->line, "W022",
@@ -2343,6 +2372,7 @@ static void w022_scan(ASTNode *n, W022Table *t, LintContext *ctx) {
 static void check_over_arity(ASTNode *ast, LintContext *ctx) {
     W022Table t = {NULL, 0, 0};
     w022_collect_defines(ast, &t);
+    collect_no_arg_builtins(&t);
     w022_collect_bindings(ast, &t);
     w022_scan(ast, &t, ctx);
     for (int i = 0; i < t.count; i++) free(t.fns[i].name);

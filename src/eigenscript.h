@@ -1561,6 +1561,19 @@ void eigs_bool_gate_exempt(BuiltinFn fn);   /* a host function: never gated */
             return make_null();                                               \
         }                                                                     \
     } while (0)
+/* The documented zero-argument forms are "of null" and "of []".
+ * Keep this check inside the builtin so aliases take the same path and
+ * unrelated calls pay nothing. The bool gate runs before entry. */
+extern const char *const eigs_no_arg_builtins[];
+#define REQUIRE_NO_ARG(v, name) do {                                         \
+    if ((v) && (v)->type != VAL_NULL &&                                      \
+        !((v)->type == VAL_LIST && (v)->data.list.count == 0)) {              \
+        rt_error(EK_TYPE, 0, "%s: takes no argument (got %s)",                \
+                 (name), val_type_name((v)->type));                          \
+        return make_null();                                                  \
+    }                                                                        \
+} while (0)
+
 /* Argument guards always raise before allocation, mutation, I/O or tape
  * effects. The obsolete soft parameter remains unevaluated at call sites;
  * it is a post-error placeholder, never a language answer (#2502). */

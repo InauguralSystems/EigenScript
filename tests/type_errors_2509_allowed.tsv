@@ -7,10 +7,7 @@ append	pos	0	list	append of [[], 3]	ANY: `append of [list, item]`
 append	pos	1	dict	append of [xs, {"a": 1}]	ANY: `append of [list, item]`
 append	pos	1	list	append of [xs, []]	ANY: `append of [list, item]`
 append	pos	1	string	append of [xs, "zz_census_2509"]	ANY: `append of [list, item]`
-args	whole	-	dict	args of {"a": 1}	IGNORED: args of null
-args	whole	-	list	args of []	IGNORED: args of null
-args	whole	-	number	args of 0	IGNORED: args of null
-args	whole	-	string	args of "zz_census_2509"	IGNORED: args of null
+args	whole	-	list	args of []	KIND: `args of null`
 asin	whole	-	number	asin of 0	ANY: `asin of x`
 assert	pos	0	dict	assert of [{"a": 1}, "ordinary true assertion"]	ANY: Read the condition by truthiness, as `if` does.
 assert	pos	0	string	assert of ["zz_census_2509", "ordinary true assertion"]	ANY: Read the condition by truthiness, as `if` does.
@@ -26,10 +23,7 @@ buf_from_list	whole	-	list	buf_from_list of []	KIND: `buf_from_list of list`
 buffer	whole	-	number	buffer of 0	ANY: `buffer of count`
 ceil	whole	-	number	ceil of 0	ANY: `ceil of x`
 channel	whole	-	number	channel of 0	KIND: `channel of capacity`
-clock_unix	whole	-	dict	clock_unix of {"a": 1}	IGNORED: clock_unix of null
-clock_unix	whole	-	list	clock_unix of []	IGNORED: clock_unix of null
-clock_unix	whole	-	number	clock_unix of 0	IGNORED: clock_unix of null
-clock_unix	whole	-	string	clock_unix of "zz_census_2509"	IGNORED: clock_unix of null
+clock_unix	whole	-	list	clock_unix of []	KIND: `clock_unix of null`
 clz	whole	-	number	clz of 0	KIND: `clz of x`
 coalesce	pos	0	dict	coalesce of [{"a": 1}, 4]	ANY: `coalesce of [value, default]`
 coalesce	pos	0	list	coalesce of [[], 4]	ANY: `coalesce of [value, default]`
@@ -57,10 +51,7 @@ eprint	whole	-	dict	eprint of {"a": 1}	ANY: `eprint of value`
 eprint	whole	-	list	eprint of []	ANY: `eprint of value`
 eprint	whole	-	number	eprint of 0	ANY: `eprint of value`
 eprint	whole	-	string	eprint of "zz_census_2509"	ANY: `eprint of value`
-exe_path	whole	-	dict	exe_path of {"a": 1}	IGNORED: exe_path of null
-exe_path	whole	-	list	exe_path of []	IGNORED: exe_path of null
-exe_path	whole	-	number	exe_path of 0	IGNORED: exe_path of null
-exe_path	whole	-	string	exe_path of "zz_census_2509"	IGNORED: exe_path of null
+exe_path	whole	-	list	exe_path of []	KIND: `exe_path of null`
 exp	whole	-	list	exp of []	KIND: `exp of t`
 exp	whole	-	number	exp of 0	KIND: `exp of t`
 expm1	whole	-	list	expm1 of []	KIND: `expm1 of t`
@@ -73,19 +64,10 @@ fill	pos	1	dict	fill of [2, {"a": 1}]	ANY: `fill of [count, value]`
 fill	pos	1	list	fill of [2, []]	ANY: `fill of [count, value]`
 fill	pos	1	number	fill of [2, 0]	ANY: `fill of [count, value]`
 floor	whole	-	number	floor of 0	ANY: `floor of x`
-flush	whole	-	dict	flush of {"a": 1}	IGNORED: flush of null
-flush	whole	-	list	flush of []	IGNORED: flush of null
-flush	whole	-	number	flush of 0	IGNORED: flush of null
-flush	whole	-	string	flush of "zz_census_2509"	IGNORED: flush of null
+flush	whole	-	list	flush of []	KIND: `flush of null`
 fround	whole	-	number	fround of 0	KIND: `fround of x`
-get_observer_thresholds	whole	-	dict	get_observer_thresholds of {"a": 1}	IGNORED: get_observer_thresholds of null
-get_observer_thresholds	whole	-	list	get_observer_thresholds of []	IGNORED: get_observer_thresholds of null
-get_observer_thresholds	whole	-	number	get_observer_thresholds of 0	IGNORED: get_observer_thresholds of null
-get_observer_thresholds	whole	-	string	get_observer_thresholds of "zz_census_2509"	IGNORED: get_observer_thresholds of null
-getcwd	whole	-	dict	getcwd of {"a": 1}	IGNORED: getcwd of null
-getcwd	whole	-	list	getcwd of []	IGNORED: getcwd of null
-getcwd	whole	-	number	getcwd of 0	IGNORED: getcwd of null
-getcwd	whole	-	string	getcwd of "zz_census_2509"	IGNORED: getcwd of null
+get_observer_thresholds	whole	-	list	get_observer_thresholds of []	KIND: `get_observer_thresholds of null`
+getcwd	whole	-	list	getcwd of []	KIND: `getcwd of null`
 hex	whole	-	number	hex of 0	ANY: `hex of n` or `hex of [n, nibbles]`
 http_route	pos	3	dict	http_route of ["GET", "/shape", "static", {"a": 1}]	ANY: `body` is a literal response body, **not** a callback — passing a function raises (#877);
 http_route	pos	3	list	http_route of ["GET", "/shape", "static", []]	ANY: `body` is a literal response body, **not** a callback — passing a function raises (#877);
@@ -128,28 +110,16 @@ log2	whole	-	list	log2 of []	KIND: `log2 of t`
 log2	whole	-	number	log2 of 0	KIND: `log2 of t`
 log_softmax	whole	-	list	log_softmax of []	KIND: `log_softmax of t`
 log_softmax	whole	-	number	log_softmax of 0	KIND: `log_softmax of t`
-math_flags	whole	-	dict	math_flags of {"a": 1}	IGNORED: math_flags of null
-math_flags	whole	-	list	math_flags of []	IGNORED: math_flags of null
-math_flags	whole	-	number	math_flags of 0	IGNORED: math_flags of null
-math_flags	whole	-	string	math_flags of "zz_census_2509"	IGNORED: math_flags of null
+math_flags	whole	-	list	math_flags of []	KIND: `math_flags of null`
 max	whole	-	number	max of 0	KIND: `max of [n1, n2, ...]`
 md5	whole	-	string	md5 of "zz_census_2509"	KIND: `md5 of string`
 mean	whole	-	list	mean of []	KIND: `mean of t`
 mean	whole	-	number	mean of 0	KIND: `mean of t`
 min	whole	-	number	min of 0	ANY: `min of [n1, n2, ...]`
 mkdir	whole	-	string	mkdir of "zz_census_2509"	KIND: `mkdir of "path"`
-mktemp	whole	-	dict	mktemp of {"a": 1}	KIND: `mktemp of null`
 mktemp	whole	-	list	mktemp of []	KIND: `mktemp of null`
-mktemp	whole	-	number	mktemp of 0	KIND: `mktemp of null`
-mktemp	whole	-	string	mktemp of "zz_census_2509"	KIND: `mktemp of null`
-monotonic_ms	whole	-	dict	monotonic_ms of {"a": 1}	IGNORED: monotonic_ms of null
-monotonic_ms	whole	-	list	monotonic_ms of []	IGNORED: monotonic_ms of null
-monotonic_ms	whole	-	number	monotonic_ms of 0	IGNORED: monotonic_ms of null
-monotonic_ms	whole	-	string	monotonic_ms of "zz_census_2509"	IGNORED: monotonic_ms of null
-monotonic_ns	whole	-	dict	monotonic_ns of {"a": 1}	IGNORED: monotonic_ns of null
-monotonic_ns	whole	-	list	monotonic_ns of []	IGNORED: monotonic_ns of null
-monotonic_ns	whole	-	number	monotonic_ns of 0	IGNORED: monotonic_ns of null
-monotonic_ns	whole	-	string	monotonic_ns of "zz_census_2509"	IGNORED: monotonic_ns of null
+monotonic_ms	whole	-	list	monotonic_ms of []	KIND: `monotonic_ms of null`
+monotonic_ns	whole	-	list	monotonic_ns of []	KIND: `monotonic_ns of null`
 multiply	pos	0	number	multiply of [0, [3, 4]]	ANY: `multiply of [a, b]`
 multiply	pos	1	number	multiply of [[1, 2], 0]	ANY: `multiply of [a, b]`
 negative	whole	-	list	negative of []	KIND: `negative of t`
@@ -171,10 +141,7 @@ ord	whole	-	string	ord of "zz_census_2509"	KIND: `ord of s`
 path_base	whole	-	string	path_base of "zz_census_2509"	KIND: `path_base of path`
 path_dir	whole	-	string	path_dir of "zz_census_2509"	KIND: `path_dir of path`
 path_ext	whole	-	string	path_ext of "zz_census_2509"	KIND: `path_ext of path`
-pi	whole	-	dict	pi of {"a": 1}	IGNORED: pi of null
-pi	whole	-	list	pi of []	IGNORED: pi of null
-pi	whole	-	number	pi of 0	IGNORED: pi of null
-pi	whole	-	string	pi of "zz_census_2509"	IGNORED: pi of null
+pi	whole	-	list	pi of []	KIND: `pi of null`
 popcount	whole	-	number	popcount of 0	KIND: `popcount of x`
 pow	pos	0	number	pow of [0, [3, 4]]	ANY: `pow of [base, exp]`
 pow	pos	1	number	pow of [[1, 2], 0]	ANY: `pow of [base, exp]`
@@ -182,17 +149,11 @@ print	whole	-	dict	print of {"a": 1}	ANY: `print of value`
 print	whole	-	list	print of []	ANY: `print of value`
 print	whole	-	number	print of 0	ANY: `print of value`
 print	whole	-	string	print of "zz_census_2509"	ANY: `print of value`
-random	whole	-	dict	random of {"a": 1}	IGNORED: random of null
-random	whole	-	list	random of []	IGNORED: random of null
-random	whole	-	number	random of 0	IGNORED: random of null
-random	whole	-	string	random of "zz_census_2509"	IGNORED: random of null
+random	whole	-	list	random of []	KIND: `random of null`
 random_hex	whole	-	number	random_hex of 0	ANY: `random_hex of n`
 range	whole	-	list	range of []	KIND: `range of n` or `range of [start, end]`
 range	whole	-	number	range of 0	KIND: `range of n` or `range of [start, end]`
-read_line	whole	-	dict	read_line of {"a": 1}	IGNORED: read_line of null
-read_line	whole	-	list	read_line of []	IGNORED: read_line of null
-read_line	whole	-	number	read_line of 0	IGNORED: read_line of null
-read_line	whole	-	string	read_line of "zz_census_2509"	IGNORED: read_line of null
+read_line	whole	-	list	read_line of []	KIND: `read_line of null`
 record_history	whole	-	number	record_history of 0	ANY: `record_history of flag`
 relu	whole	-	list	relu of []	KIND: `relu of t`
 relu	whole	-	number	relu of 0	KIND: `relu of t`
@@ -250,33 +211,21 @@ task_alive	whole	-	number	task_alive of 0	ANY: `task_alive of id`
 task_detach	whole	-	number	task_detach of 0	ANY: `task_detach of id`
 task_join	whole	-	number	task_join of 0	ANY: `task_join of id`
 task_kill	whole	-	number	task_kill of 0	ANY: `task_kill of id`
-task_recv	whole	-	dict	task_recv of {"a": 1}	IGNORED: task_recv of null
-task_recv	whole	-	list	task_recv of []	IGNORED: task_recv of null
-task_recv	whole	-	number	task_recv of 0	IGNORED: task_recv of null
-task_recv	whole	-	string	task_recv of "zz_census_2509"	IGNORED: task_recv of null
+task_recv	whole	-	list	task_recv of []	KIND: `task_recv of null`
 task_sched_seed	whole	-	number	task_sched_seed of 0	KIND: `task_sched_seed of n`
-task_self	whole	-	dict	task_self of {"a": 1}	IGNORED: task_self of null
-task_self	whole	-	list	task_self of []	IGNORED: task_self of null
-task_self	whole	-	number	task_self of 0	IGNORED: task_self of null
-task_self	whole	-	string	task_self of "zz_census_2509"	IGNORED: task_self of null
+task_self	whole	-	list	task_self of []	KIND: `task_self of null`
 task_send	pos	1	dict	task_send of [0, {"a": 1}]	ANY: `task_send of [id, value]`
 task_send	pos	1	list	task_send of [0, []]	ANY: `task_send of [id, value]`
 task_send	pos	1	string	task_send of [0, "zz_census_2509"]	ANY: `task_send of [id, value]`
 task_sleep	whole	-	number	task_sleep of 0	KIND: `task_sleep of ticks`
-task_yield	whole	-	dict	task_yield of {"a": 1}	IGNORED: task_yield of null
-task_yield	whole	-	list	task_yield of []	IGNORED: task_yield of null
-task_yield	whole	-	number	task_yield of 0	IGNORED: task_yield of null
-task_yield	whole	-	string	task_yield of "zz_census_2509"	IGNORED: task_yield of null
+task_yield	whole	-	list	task_yield of []	KIND: `task_yield of null`
 text_builder_append	pos	1	dict	text_builder_append of [tb, {"a": 1}]	ANY: `text_builder_append of [builder, value]`
 text_builder_append	pos	1	list	text_builder_append of [tb, []]	ANY: `text_builder_append of [builder, value]`
 text_builder_append	pos	1	number	text_builder_append of [tb, 0]	ANY: `text_builder_append of [builder, value]`
 text_builder_append_line	pos	1	dict	text_builder_append_line of [tb, {"a": 1}]	ANY: `text_builder_append_line of [builder, value]`
 text_builder_append_line	pos	1	list	text_builder_append_line of [tb, []]	ANY: `text_builder_append_line of [builder, value]`
 text_builder_append_line	pos	1	number	text_builder_append_line of [tb, 0]	ANY: `text_builder_append_line of [builder, value]`
-text_builder_new	whole	-	dict	text_builder_new of {"a": 1}	IGNORED: text_builder_new of null
-text_builder_new	whole	-	list	text_builder_new of []	IGNORED: text_builder_new of null
-text_builder_new	whole	-	number	text_builder_new of 0	IGNORED: text_builder_new of null
-text_builder_new	whole	-	string	text_builder_new of "zz_census_2509"	IGNORED: text_builder_new of null
+text_builder_new	whole	-	list	text_builder_new of []	KIND: `text_builder_new of null`
 token_name	whole	-	number	token_name of 0	ANY: `token_name of id`
 trim	whole	-	string	trim of "zz_census_2509"	KIND: `trim of s`
 try_parse	whole	-	string	try_parse of "zz_census_2509"	KIND: `try_parse of code_string`

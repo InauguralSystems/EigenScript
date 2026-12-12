@@ -177,7 +177,7 @@ Value* builtin_write(Value *arg) {
 
 /* flush of null — flush stdout */
 Value* builtin_flush(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "flush");
     fflush(stdout);
     return make_null();
 }
@@ -324,7 +324,7 @@ static void text_builder_append_value(Value *builder, Value *value) {
 }
 
 Value* builtin_text_builder_new(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "text_builder_new");
     return make_text_builder();
 }
 
@@ -454,7 +454,7 @@ Value* builtin_bit_shift_right(Value *arg) {
 
 /* monotonic_ns of null — nanoseconds from CLOCK_MONOTONIC */
 Value* builtin_monotonic_ns(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "monotonic_ns");
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     int64_t seconds = (int64_t)ts.tv_sec, nanos;
@@ -468,7 +468,7 @@ Value* builtin_monotonic_ns(Value *arg) {
 
 /* monotonic_ms of null — milliseconds from CLOCK_MONOTONIC */
 Value* builtin_monotonic_ms(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "monotonic_ms");
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     TRACE_NONDET_RET("monotonic_ms", make_float((double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6));
@@ -479,7 +479,7 @@ Value* builtin_monotonic_ms(Value *arg) {
  * the value goes through the tape seam like every other nondet input:
  * recorded under EIGS_TRACE, served back under EIGS_REPLAY (#683). */
 Value* builtin_clock_unix(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "clock_unix");
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     TRACE_NONDET_RET("clock_unix", make_float((double)ts.tv_sec + (double)ts.tv_nsec / 1e9));
@@ -653,7 +653,7 @@ Value* builtin_report(Value *arg) {
 /* Get current observer thresholds.
  * Returns [dh_zero, dh_small, h_low]. */
 Value* builtin_get_observer_thresholds(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "get_observer_thresholds");
     Value *result = make_list(3);
     list_append_owned(result, make_float(g_obs_dh_zero));
     list_append_owned(result, make_float(g_obs_dh_small));
@@ -927,7 +927,7 @@ Value* builtin_classify(Value *arg) {
  * longer undetectable. `math_flags` exposes the state-lifetime sticky bits.
  */
 Value* builtin_math_flags(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "math_flags");
     Value *d = make_dict(3);
     /* #1637: each flag is a bool. */
     Value *ov = make_bool((g_math_flags & EIGS_MATH_OVERFLOW) != 0);
@@ -2243,7 +2243,7 @@ Value* builtin_min(Value *arg) { return minmax_reduce(arg, 0); }
 Value* builtin_max(Value *arg) { return minmax_reduce(arg, 1); }
 
 Value* builtin_pi(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "pi");
     return make_float(3.14159265358979323846);
 }
 
@@ -2296,7 +2296,7 @@ long eigs_random_long(void) {
 
 /* random of null → float in [0, 1) */
 Value* builtin_random(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "random");
     /* Seed is part of the live source so a replay take / fail-loud raise
      * does not race g_random_seeded (#1142 TSan on two workers under
      * EIGS_REPLAY). */
@@ -2381,7 +2381,7 @@ void eigenscript_set_args(int argc, char **argv) {
  * list is built, avoiding both the wasted work and the abandoned (leaked)
  * live list. */
 Value* builtin_args(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "args");
     TRACE_NONDET_TAKE("args");
     Value *list = make_list(g_argc > 2 ? g_argc - 2 : 0);
     /* g_argv[0] = eigenscript, g_argv[1] = script.eigs, g_argv[2..] = user args */
@@ -5625,7 +5625,7 @@ static int no_yield_forbidden(const char *what) {
  * Returns null (the value of the yield expression); the scheduler saves and
  * re-enqueues this task at the tail. */
 Value* builtin_task_yield(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "task_yield");
     if (!g_task_sched) return make_null();   /* no scheduler: yield is a no-op */
     if (no_yield_forbidden("task_yield")) return make_null();   /* #488 */
     task_request_yield();
@@ -5706,7 +5706,7 @@ Value* builtin_task_send(Value *arg) {
 /* task_recv of null — return the next message from this task's mailbox, or
  * block cooperatively until one arrives (woken by task_send). Same nested-evaluation restriction as the other suspending builtins. */
 Value* builtin_task_recv(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "task_recv");
     if (task_mbox_has()) return task_mbox_pop();
     if (!g_task_sched) return make_null();   /* no tasks: nothing can arrive */
     if (no_yield_forbidden("blocking task_recv")) return make_null();   /* #488 */
@@ -5791,7 +5791,7 @@ Value* builtin_must_not_yield(Value *arg) {
  * message-link supervision pattern (#526). Deterministic; reads scheduler
  * state, so it records no tape nondet. */
 Value* builtin_task_self(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "task_self");
     return make_int(task_current_id());
 }
 
@@ -6728,6 +6728,47 @@ static Value* builtin_dot(Value *arg) {
  * sanitizer builds AND under EIGS_BORROW_GUARD_SELFTEST, so fuzzers
  * (whose harnesses are ASan builds) can never reach a deliberate abort. */
 #endif
+
+/* W025: only the builtins documented exclusively as "name of null".
+ * tests/no_arg.py checks this table against both signatures and guards. */
+const char *const eigs_no_arg_builtins[] = {
+    "args",
+    "audio_capture_close",
+    "audio_capture_read",
+    "audio_queue_size",
+    "audio_stream_clear",
+    "audio_stream_close",
+    "audio_stream_queued",
+    "clock_unix",
+    "db_connect",
+    "exe_path",
+    "flush",
+    "get_observer_thresholds",
+    "getcwd",
+    "gfx_close",
+    "gfx_poll",
+    "gfx_present",
+    "gfx_ticks",
+    "http_request_body",
+    "http_request_headers",
+    "http_session_id",
+    "math_flags",
+    "mktemp",
+    "monotonic_ms",
+    "monotonic_ns",
+    "pi",
+    "random",
+    "read_line",
+    "shared_clear",
+    "shared_keys",
+    "shared_size",
+    "stream_close",
+    "task_recv",
+    "task_self",
+    "task_yield",
+    "text_builder_new",
+    NULL
+};
 
 /* ==== #1637: the builtin-call bool gate (eigs_bool_gate, eigenscript.h) ====
  * k_bool_policy is THE reviewed list of where a core builtin takes a bool.

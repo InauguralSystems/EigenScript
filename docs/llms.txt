@@ -372,9 +372,10 @@ false
   raises a `value` error; it is never truncated.
   See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states.
   An argument that violates a builtin's documented type contract raises
-  `type_mismatch` in every state. The census separately classifies explicitly
-  any-valued positions, ignored `name of null` positions, and valid values
-  that reach a documented non-type error.
+  `type_mismatch` in every state. For a builtin documented only as `name of null`,
+  pass `null` or `[]`. Any other value raises before the builtin runs.
+  For example, use `http_request_header of "origin"` for one header
+  and `http_request_headers of null` for the entire request head.
   Indexing and iteration refuse stored NaN and infinity with `value` in
   every `EIGS_STRICT` state, matching `get_at` (N13). Under `EIGS_STRICT=1` a NaN keeps its first
   diagnostic and sets `math_flags.invalid`; every execution tier agrees on

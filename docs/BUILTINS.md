@@ -4,8 +4,9 @@ Builtins are organized by module. `eigenscript --api` prints the live index.
 Core builtins are always available; extension builtins (HTTP, net, DB,
 gfx, audio) require a full build or the `gfx` target.
 
-A signature whose argument is written as `null` takes no meaningful argument and
-ignores the value supplied in that position. Otherwise a wrong-typed argument raises
+A builtin with only an `of null` signature takes no argument. Use `null` or
+`[]`. Any other value raises `type_mismatch` before the call has any effect.
+Builtins with additional signatures accept those forms too. A wrong-typed argument raises
 `type_mismatch` in every `EIGS_STRICT` state, except for positions explicitly
 documented as accepting any value; the executable census and classifications
 are in `tests/type_errors_2509.py` and `tests/type_errors_2509_allowed.tsv`.
@@ -1272,8 +1273,8 @@ ordinary scripts always have a store and do not reach that guard.
 | `shared_has` | `shared_has of key` | Return `true` if key present, else `false`. |
 | `shared_delete` | `shared_delete of key` | Remove key; return integer `1` if removed, `0` if absent. |
 | `shared_keys` | `shared_keys of null` | Return list of keys. |
-| `shared_size` | `shared_size of null` | Return current integer key count. |
-| `shared_clear` | `shared_clear of null` | Drop all entries. |
+| `shared_size` | `shared_size of null` | Return current integer key count. An unexpected argument raises `type_mismatch`. |
+| `shared_clear` | `shared_clear of null` | Drop all entries. An unexpected argument raises `type_mismatch` without clearing the store. |
 | `shared_incr` | `shared_incr of [key, delta]` | Atomic single-lock read-modify-write. Missing key treated as int `0`. Two ints produce an exact int; a float operand produces a float. Int64 overflow raises `value` without changing the counter. Returns the new value. An existing non-numeric value raises `type_mismatch`; exceeding the byte cap raises `value`. Both leave the store unchanged. |
 
 Individual op atomicity is guaranteed by the mutex. For

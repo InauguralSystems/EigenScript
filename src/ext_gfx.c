@@ -754,7 +754,7 @@ Value* builtin_gfx_open(Value *arg) {
 
 /* gfx_close of null */
 Value* builtin_gfx_close(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "gfx_close");
     FONT_LOCK();
     ttf_teardown();
     if (g_music && p_Mix_FreeMusic) { p_Mix_HaltMusic(); p_Mix_FreeMusic(g_music); g_music = NULL; }
@@ -1197,7 +1197,7 @@ Value* builtin_gfx_read(Value *arg) {
 
 /* gfx_present of null — flip buffer to screen */
 Value* builtin_gfx_present(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "gfx_present");
     if (g_renderer) p_SDL_RenderPresent(g_renderer);
     return make_null(); /* fs:VOID gfx_present answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
@@ -1221,7 +1221,7 @@ static int poll_mod_state(void) {
  * {"type": "mousemove", "x": 100, "y": 200} / etc.
  * Key, mouse, and wheel events all carry shift/ctrl/alt (0/1). */
 Value* builtin_gfx_poll(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "gfx_poll");
     if (!g_window) return make_null(); /* fs:ANSWER no window open means no event queue, which is the same "no event" null this builtin answers for an empty queue */
     SDL_Event ev;
     if (!p_SDL_PollEvent(&ev)) return make_null(); /* fs:ANSWER SDL_PollEvent found nothing: "no event pending" is gfx_poll's documented answer */
@@ -1305,7 +1305,7 @@ Value* builtin_gfx_poll(Value *arg) {
 
 /* gfx_ticks of null — milliseconds since SDL_Init */
 Value* builtin_gfx_ticks(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "gfx_ticks");
     TRACE_NONDET_TAKE("gfx_ticks");
     TRACE_NONDET_RECORD("gfx_ticks",
         make_int(g_sdl_lib ? (int64_t)p_SDL_GetTicks() : 0));
@@ -2185,7 +2185,7 @@ Value* builtin_audio_capture_open(Value *arg) {
  * buffer is empty to drain fully. Empty buffer = nothing new yet;
  * null = no capture device open. */
 Value* builtin_audio_capture_read(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "audio_capture_read");
     TRACE_NONDET_TAKE("audio_capture_read");
     if (!g_capture_device)
         TRACE_NONDET_RECORD("audio_capture_read", make_null());
@@ -2198,7 +2198,7 @@ Value* builtin_audio_capture_read(Value *arg) {
 /* audio_capture_close of null — stop and close the recording device.
  * Undrained samples are dropped. Safe to call twice / with no device. */
 Value* builtin_audio_capture_close(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "audio_capture_close");
     if (g_capture_device) {
         p_SDL_CloseAudioDevice(g_capture_device);
         g_capture_device = 0;
@@ -2346,7 +2346,7 @@ Value* builtin_audio_stream_push(Value *arg) {
  * deterministic under EIGS_REPLAY. Returns 0 when no stream is open.
  * Samples, not bytes (int16: bytes / 2). */
 Value* builtin_audio_stream_queued(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "audio_stream_queued");
     TRACE_NONDET_TAKE("audio_stream_queued");
     if (!g_stream_device || !p_SDL_GetQueuedAudioSize)
         TRACE_NONDET_RECORD("audio_stream_queued", make_int(0));
@@ -2358,7 +2358,7 @@ Value* builtin_audio_stream_queued(Value *arg) {
 /* audio_stream_clear of null — drop any buffered audio on the live
  * stream (flush for a panic / all-notes-off). Safe with no device. */
 Value* builtin_audio_stream_clear(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "audio_stream_clear");
     if (g_stream_device && p_SDL_ClearQueuedAudio)
         p_SDL_ClearQueuedAudio(g_stream_device);
     return make_null(); /* fs:VOID audio_stream_clear answers null on every path -- this is the return value, not a stand-in for a rejected argument */
@@ -2367,7 +2367,7 @@ Value* builtin_audio_stream_clear(Value *arg) {
 /* audio_stream_close of null — stop and close the live stream device.
  * Buffered audio is dropped. Safe to call twice / with no device. */
 Value* builtin_audio_stream_close(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "audio_stream_close");
     if (g_stream_device) {
         p_SDL_CloseAudioDevice(g_stream_device);
         g_stream_device = 0;
@@ -2576,7 +2576,7 @@ Value* builtin_audio_stop(Value *arg) {
 
 /* audio_queue_size of null — bytes queued */
 Value* builtin_audio_queue_size(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "audio_queue_size");
     if (!g_audio_device) return make_int(0);  /* fs:ANSWER 0 bytes queued: with no device no channel holds unplayed samples, which is exactly the total lines 1477-1485 sum for an idle device */
     /* Mixer equivalent of the old queued-bytes count: unplayed bytes
      * summed over active FINITE channels (infinite loops would be
