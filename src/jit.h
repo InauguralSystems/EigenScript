@@ -242,7 +242,7 @@ int jit_helper_iter_next(void);
  * the call and reload after; a nonzero result exits the thunk with
  * post-op advance so CHECK_ERROR runs before another opcode. */
 int jit_helper_index_get(void);
-/* Commit integer arithmetic, SMI modulo/bitwise or exact mixed comparison.
+/* Commit integer arithmetic, SMI modulo/bitwise or mixed SMI/float ops.
  * Zero requests interpreter fallback without touching the stack. */
 int jit_helper_integer_pair(int op);
 void jit_helper_index_set(void);

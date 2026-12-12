@@ -228,6 +228,10 @@ gates (design §9.2).
   -> `9007199515875289`
   tag: `9007199515875288` (probed main)
   shape: F  witness: fn f  ops: BINARY_LINE MUL ADD SUB
+- `N3.fn-smi-mixed` [R1.7] R5 combines a small integer and a float in both operand orders in one hot function.
+  -> all four operations produce floats. Division underflow still sets the sticky flag.
+  tag: `num_type` undefined.
+  shape: F  witness: fn mixed  ops: ADD SUB MUL DIV
 - `N3.osr-sum-exact` [R1.3] `define total(n, step) as: acc is 9007199254740000 / i is 0.0 / loop while true: (acc is acc + step / i is i + 1.0 / if i >= n: return acc)`; `print of (total of [1000.0, 1])`
   -> `9007199254741000`
   tag: `9007199254740992`: the double sum stalls at 2^53 (probed main)

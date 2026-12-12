@@ -772,7 +772,7 @@ result).**
 | `vm.c:#define INT_ARITH` | smi-arm | two exact integer slots use checked int64 arithmetic; the result is an SMI when it fits and an owned int box otherwise, and overflow raises (R1.3) (D1) |
 | `vm.c:#define READ_SLICE_BOUND` | smi-arm | an int bound is its value when a C `int` holds it, else a value error (D1) |
 | `vm.c:ordered_comparison` | smi-arm | the shared ordered slow path handles strings, exact and floating numbers, unordered results, and type errors; pointer payloads are read only after both operands are proved strings (D1) |
-| `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. Only an SMI converts exactly to binary64 in a mixed comparison here. Overflow or a refused pair leaves both slots intact. |
+| `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. Only an SMI converts to binary64 for mixed arithmetic or comparison here. Overflow or a refused pair leaves both slots intact. |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
 | `vm_internal.h:vm_index_get` | smi-arm | Both tiers borrow the heap target after a tag check, read a valid list or buffer slot without boxing, then drop the target and index. Refusals use the original slots for diagnostics (D2) |
 | `vm_internal.h:vm_container_index` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
@@ -1214,6 +1214,19 @@ missed (§2.7):
 | `OP_INT_ZERO`/`OP_INT_ONE`/`OP_INT_CONST` (new, R1.3) | none | **Refused by the scanner** (its `default:`), so an int literal ends the compiled prefix and runs interpreted. Round 5 emits them: SMI bits computed by `slot_from_int` at compile time, or a `TAG_HEAP` box for an int64 outside the SMI range; `last_imm` is then 1 exactly when the bits are immediate (the jit skill's lockstep rule). |
 | BAND/BOR/BXOR/SHL/SHR (3716-3768), BNOT (3819-3830) | double operands, cvttsd2si, op, cvtsi2sd: a **double** result | N8 makes bitwise results ints. Round 1: **the scanner refuses these opcodes** (the op interprets) until round 5 emits SMI results. |
 | MOD (3511-3585) | `call fmod`, which truncates toward zero | N4 makes `%` floor modulo (sign of the divisor), so fmod is wrong for mixed-sign floats (`-7.5 % 2` gives -1.5; Lua gives 0.5). Round 1: **the scanner refuses MOD** (§8 R1.3; the MAP's `N4.fn-floor-mod` witness expects it); round 5 may emit the floor correction. |
+
+In R5 the JIT uses `jit_helper_integer_pair` for MOD, BAND, BOR, BXOR,
+SHL and SHR. Both operands and the result must be SMIs, so `last_imm`
+remains valid. MOD follows the divisor's sign and shifts use
+`eigs_bit_shift`. A zero divisor or a wide shift result resumes at the
+original opcode. BNOT still stops the scanner. The existing float and
+boxed operand controls for the binary operators now check runtime guards.
+
+For mixed arithmetic, an SMI and an immediate float can produce a finite
+float in the helper. Division by zero, non-finite values and underflow to
+zero resume in the interpreter for strict errors and math flags. The
+`N8.fn-smi-bitwise` and `N3.fn-smi-mixed` rows check that a successful
+call reaches the native return in both JIT tiers.
 
 ### 4.3 For round 2 (N11/N12)
 

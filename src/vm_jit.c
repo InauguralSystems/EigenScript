@@ -844,13 +844,13 @@ void eigs_jit_get_layout(EigsJitLayout *out) {
 int jit_helper_integer_pair(int op) {
     EigsSlot a = g_vm.stack[g_vm.sp - 2], b = g_vm.stack[g_vm.sp - 1];
     EigsSlot result;
-    if (op == OP_ADD || op == OP_SUB || op == OP_MUL) {
-        int64_t x, y, r;
-        if (!slot_int_value(a, &x) || !slot_int_value(b, &y)) return 0;
-        if (op == OP_ADD ? __builtin_add_overflow(x, y, &r) :
-            op == OP_SUB ? __builtin_sub_overflow(x, y, &r) :
-                           __builtin_mul_overflow(x, y, &r)) return 0;
-        result = slot_from_int(r);
+    int64_t ai, bi, ri;
+    if ((op == OP_ADD || op == OP_SUB || op == OP_MUL) &&
+        slot_int_value(a, &ai) && slot_int_value(b, &bi)) {
+        if (op == OP_ADD ? __builtin_add_overflow(ai, bi, &ri) :
+            op == OP_SUB ? __builtin_sub_overflow(ai, bi, &ri) :
+                           __builtin_mul_overflow(ai, bi, &ri)) return 0;
+        result = slot_from_int(ri);
     } else if (op == OP_MOD || op == OP_BAND || op == OP_BOR ||
                op == OP_BXOR || op == OP_SHL || op == OP_SHR) {
         if (!slot_is_smi(a) || !slot_is_smi(b)) return 0;
@@ -881,18 +881,30 @@ int jit_helper_integer_pair(int op) {
         if (slot_is_smi(a) && slot_f64_value(b, &y)) x = (double)slot_smi_val(a);
         else if (slot_is_smi(b) && slot_f64_value(a, &x)) y = (double)slot_smi_val(b);
         else return 0;
-        if (isnan(x) || isnan(y)) return 0;
-        int truth;
-        switch (op) {
-        case OP_EQ: truth = x == y; break;
-        case OP_NE: truth = x != y; break;
-        case OP_LT: truth = x <  y; break;
-        case OP_GT: truth = x >  y; break;
-        case OP_LE: truth = x <= y; break;
-        case OP_GE: truth = x >= y; break;
-        default: return 0;
+        if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV) {
+            /* Only mix immediates. Let the VM handle boxed float identity,
+             * strict errors, non-finite results and underflow flags. */
+            if (slot_is_ptr(a) || slot_is_ptr(b) || !isfinite(x) || !isfinite(y) ||
+                (op == OP_DIV && y == 0.0)) return 0;
+            double r = op == OP_ADD ? x + y : op == OP_SUB ? x - y :
+                       op == OP_MUL ? x * y : x / y;
+            if (!isfinite(r) || ((op == OP_MUL || op == OP_DIV) && r == 0.0 &&
+                                  x != 0.0 && y != 0.0)) return 0;
+            result = slot_from_f64(r);
+        } else {
+            if (isnan(x) || isnan(y)) return 0;
+            int truth;
+            switch (op) {
+            case OP_EQ: truth = x == y; break;
+            case OP_NE: truth = x != y; break;
+            case OP_LT: truth = x <  y; break;
+            case OP_GT: truth = x >  y; break;
+            case OP_LE: truth = x <= y; break;
+            case OP_GE: truth = x >= y; break;
+            default: return 0;
+            }
+            result = slot_from_bool(truth);
         }
-        result = slot_from_bool(truth);
     }
     g_vm.stack[g_vm.sp - 2] = result;
     g_vm.sp--;

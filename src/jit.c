@@ -852,7 +852,7 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             *has_bail_op = 1;
             /* Stage 5e: the tracked-operand loaders + commit decrefs
              * grow these 1-byte ops well past the per-byte budget. */
-            *extra_size += 320 + (op == OP_DIV ? 0 : 144); /* SMI arm */
+            *extra_size += 320 + (op == OP_DIV ? 48 : 144); /* SMI arm */
             /* A wide integer result can own a box. */
         } else if (op == OP_MOD || op == OP_BAND || op == OP_BOR ||
                    op == OP_BXOR || op == OP_SHL || op == OP_SHR) {
@@ -2439,7 +2439,7 @@ static uint8_t *emit_integer_helper(uint8_t *w, uint8_t op, uint8_t **bail) {
 
 /* The float path falls through, the small integer path enters with
  * both slots in registers. Only a miss needs the VM stack synchronized.
- * Keep one epilogue patch per operation, including division (float only). */
+ * Keep one epilogue patch per operation. DIV goes straight to the helper. */
 static uint8_t *emit_numeric_tail(uint8_t *w, uint8_t op, uint8_t *smi,
                                   uint8_t **lp, int n, uint8_t **bail) {
     uint8_t *done, *smi_done = NULL;
@@ -2450,12 +2450,8 @@ static uint8_t *emit_numeric_tail(uint8_t *w, uint8_t op, uint8_t *smi,
         w = emit_jmp_rel32(w, &smi_done);
     }
     for (int k = 0; k < n; k++) patch_rel32(lp[k], w);
-    if (smi) {
-        w = emit_integer_helper(w, op, bail);
-        patch_rel32(smi_done, w);
-    } else {
-        w = emit_jmp_rel32(w, bail);
-    }
+    w = emit_integer_helper(w, op, bail);
+    if (smi_done) patch_rel32(smi_done, w);
     patch_rel32(done, w);
     return w;
 }
