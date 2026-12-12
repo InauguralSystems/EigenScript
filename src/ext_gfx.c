@@ -1024,8 +1024,8 @@ Value* builtin_gfx_polygon(Value *arg) {
     EigsRect area = gfx_drawable();
     if (area.w <= 0 || area.h <= 0) goto done;
     int first, end;
-    (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(top, int, 0, area.h, &first);
-    (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(bottom, int, 0, area.h, &end);
+    if (!FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(top, int, 0, area.h, &first)
+        || !FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(bottom, int, 0, area.h, &end)) goto done;
     SDL_Color rgba = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], (Uint8)colour[3]};
     if (first < end) polygon_fill(points, count, rgba, area, first, end);
 done:
