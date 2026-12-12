@@ -19,6 +19,9 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+
+from test_trace_errors_2487 import LIMIT, cut_tapes, record
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAP = os.environ.get("EIGSDAP", os.path.join(HERE, "..", "src", "eigsdap"))
@@ -49,11 +52,13 @@ SANITIZER_MARKERS = ("AddressSanitizer", "LeakSanitizer",
 SANITIZER_HITS = []
 
 
-def converse(messages):
+def converse(messages, diagnostics=None):
     """Feed framed requests to a fresh adapter, return parsed messages."""
     stream = "".join(frame(m) for m in messages)
     p = subprocess.run([DAP], input=stream, capture_output=True,
                        text=True, timeout=15)
+    if diagnostics is not None:
+        diagnostics.extend(p.stderr.splitlines())
     if p.stderr and any(mk in p.stderr for mk in SANITIZER_MARKERS):
         SANITIZER_HITS.append(p.stderr)
     dec = json.JSONDecoder()
@@ -171,6 +176,26 @@ msgs, _ = converse([req(1, "initialize"),
 r = resp(msgs, 2)
 check("version-mismatched tape refuses to launch",
       r is not None and not r["success"])
+
+# #2487: launch must fail before stepping even when only a later session
+# is damaged. Feed the same files as section 71f, including a real short write.
+with tempfile.TemporaryDirectory(prefix="dap-2487-") as tmp:
+    code, output, error, intact = record(EIGS, Path(tmp))
+    check("complete tape control", code == 0 and output == b"4000\n" and not error)
+    code, output, error, limited = record(EIGS, Path(tmp), limited=True)
+    check("size-limited tape control", code == 3 and len(limited) == LIMIT
+          and limited == intact[:LIMIT] and output == b"4000\n"
+          and error.count(b"\n") == 1 and b"at byte " in error)
+    cut_path = Path(tmp) / "cut.tape"
+    for name, content, number in cut_tapes(intact, limited):
+        cut_path.write_bytes(content)
+        reasons = []
+        msgs, rc = converse([req(1, "initialize"),
+                             req(2, "launch", {"tape": str(cut_path)})], reasons)
+        launch = resp(msgs, 2)
+        check("cut session: " + name, rc == 3 and launch and not launch["success"]
+              and not stops(msgs) and len(reasons) == 1
+              and f"cut tape session {number}:" in reasons[0])
 
 # ---- 3. the full session ---------------------------------------------
 session = [

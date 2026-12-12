@@ -632,6 +632,14 @@ Ada
 
 Store handles carry integer `_store_id` and `_store_gen` fields. Every store operation requires exact, in-range integer handle fields; integral floats convert, while fractional, non-finite or out-of-range numeric fields raise `value` before store access (R1.6f-D1). `store_count` returns an integer.
 
+A failed store write, flush or close raises `io` with the path and system
+error. Another process can reopen the store and read the state from the last
+successful call. Later writes and `store_close` on that handle raise the first
+error again. Even a failed `store_close` releases the handle, so closing it
+again raises `value`. If the runtime closes a store at exit and the close
+fails, it prints one line to stderr. The CLI exits 1 unless the program
+requested a status with `exit of N`.
+
 `store_get`, `store_delete`, and `store_update` accept string keys or exact
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
 raise `value` before lookup or mutation. Numeric keys retain all int64 digits.
@@ -734,6 +742,12 @@ The tape association contract is documented in `docs/TRACE.md`.
 Replay session changes require an explicit quiescent host advance, which refuses
 while a sibling has an unread outcome. Memory replay suspends and restores the
 file source's cursor, pending outcomes, correspondence and strictness together.
+
+The CLI exits 3 on recording failure (before execution if `EIGS_TRACE`
+cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,
+`--step` and the DAP server reject a file tape with any incomplete session
+at load time.
+
 Replay refuses host effects it cannot reconstruct: `mktemp`, for example,
 raises at the filesystem boundary before creating a file, while ordinary calls
 retain their create-and-return-path behavior.

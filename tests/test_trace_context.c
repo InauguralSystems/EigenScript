@@ -38,10 +38,10 @@ static EigsValue *advance_callback(EigsValue *arg) {
 static const char file_tape[] =
     "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
     "B 0 1 1 0 root -\nB 1 2 2 0 host 70656572\n"
-    "N 1 peer=12\nN 0 root=11\nN 0 root=13\n"
+    "N 1 peer=12\nN 0 root=11\nN 0 root=13\nE\n"
     "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
     "B 0 1 1 0 root -\nB 1 2 2 0 host 70656572\n"
-    "N 0 root=21\nN 1 peer=22\n";
+    "N 0 root=21\nN 1 peer=22\nE\n";
 static const char memory_tape[] =
     "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
     "B 0 101 11 0 root -\nB 1 102 12 0 host 70656572\n"

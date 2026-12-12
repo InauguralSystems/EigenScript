@@ -288,15 +288,15 @@ private def serializeRecord (record : String) : List String :=
 
 -- The model's admitted values remain a subset of the runtime's values, but
 -- its tapes use the current physical format and the same version refusal.
-def tapeFormat : String := "10"
+def tapeFormat : String := "11"
 
 def tapeHeader (runtimeVersion : String) : String :=
   "V " ++ tapeFormat ++ " " ++ runtimeVersion
 
 def tapeSerialize (runtimeVersion : String) (records : List String) : String :=
   let physical := records.flatMap serializeRecord
-  tapeHeader runtimeVersion ++ "\nB 0 1 1 0 root -\n" ++ String.intercalate "\n" physical ++
-    (if physical.isEmpty then "" else "\n")
+  tapeHeader runtimeVersion ++ "\n" ++
+    String.intercalate "\n" ("B 0 1 1 0 root -" :: physical ++ ["E"]) ++ "\n"
 
 private def gatherContinuations (count : Nat) : Nat → String → List String →
     Except String (String × List String)
@@ -478,10 +478,11 @@ theorem assembleRecordsFuel_eq_length (rows : List String) (fuel : Nat)
 through the reader's line-oriented representation. -/
 def WriterRecords (records : List String) : Prop :=
   ∀ record ∈ records,
-    '\n' ∉ record.toList ∧ record ≠ "" ∧
+    ('\n' ∉ record.toList ∧ record ≠ "" ∧
       ¬(record.startsWith "N " ∧
         let encoded := String.ofList ((splitFirst '=' record.toList).2.getD [])
-        encoded.utf8ByteSize ≤ 65536 ∧ encoded.startsWith "@")
+        encoded.utf8ByteSize ≤ 65536 ∧ encoded.startsWith "@")) ∧
+    ¬record.startsWith "V " ∧ record ≠ "E"
 
 /-- Structural rows satisfying the evaluator invariant are admissible writer
 records: they are line-safe and nonempty, and cannot trigger N framing. -/
@@ -490,7 +491,7 @@ theorem structuralRecords_writerRecords (records : List String)
     WriterRecords records := by
   intro record member
   have structural := valid record member
-  refine ⟨structural.2.2.1, structural.2.2.2, ?_⟩
+  refine ⟨⟨structural.2.2.1, structural.2.2.2.1, ?_⟩, structural.2.1, structural.2.2.2.2⟩
   intro framed
   exact structural.1 framed.1
 
@@ -708,7 +709,7 @@ theorem assembleRecords_serializeRecords (records : List String)
       exact valid r (by simp [member])
     simp only [List.flatMap_cons]
     rw [assembleRecordsFuel_serializeRecord record (records.flatMap serializeRecord)
-      recordValid]
+      recordValid.1]
     rw [ih recordsValid]
     rfl
 
@@ -773,32 +774,25 @@ theorem splitLines_prefix (chars rest : List Char) (clean : '\n' ∉ chars) :
     apply String.ext
     simp
 
-/-- Intercalating admissible physical lines, adding the writer's final
-newline, splitting, and discarding empty rows recovers the lines exactly. -/
-theorem splitLines_intercalate_newline_filter (lines : List String)
-    (clean : ∀ line ∈ lines, '\n' ∉ line.toList)
-    (nonempty : ∀ line ∈ lines, line ≠ "") :
-    (splitLines (String.intercalate "\n" lines ++ "\n").toList).filter (· != "") =
-      lines := by
+/-- The trailing empty string witnesses the newline after the final E. -/
+theorem splitLines_intercalate_newline (lines : List String)
+    (clean : ∀ line ∈ lines, '\n' ∉ line.toList) (nonempty : lines ≠ []) :
+    splitLines (String.intercalate "\n" lines ++ "\n").toList = lines ++ [""] := by
   rw [String.toList_append, String.toList_intercalate]
   have newlineChars : "\n".toList = ['\n'] := by decide
   rw [newlineChars]
   induction lines with
-  | nil => simp [splitLines]
+  | nil => contradiction
   | cons line lines ih =>
     have lineClean := clean line (by simp)
-    have lineNonempty := nonempty line (by simp)
     have tailClean : ∀ row ∈ lines, '\n' ∉ row.toList := by
       intro row member
       exact clean row (by simp [member])
-    have tailNonempty : ∀ row ∈ lines, row ≠ "" := by
-      intro row member
-      exact nonempty row (by simp [member])
     cases lines with
     | nil =>
       simp only [List.map_cons, List.map_nil, List.intercalate_singleton]
       rw [splitLines_prefix line.toList [] lineClean, String.ofList_toList]
-      simp [lineNonempty, splitLines]
+      rfl
     | cons next more =>
       simp only [List.map_cons, List.intercalate_cons_cons]
       rw [show line.toList ++ ['\n'] ++
@@ -809,17 +803,35 @@ theorem splitLines_intercalate_newline_filter (lines : List String)
       rw [splitLines_prefix line.toList
         (List.intercalate ['\n'] (next.toList :: more.map String.toList) ++ ['\n']) lineClean]
       rw [String.ofList_toList]
-      simp only [List.filter_cons]
-      rw [show (line != "") = true by simp [lineNonempty]]
-      simp only [Bool.true_eq, ite_true]
-      have tailResult := ih tailClean tailNonempty
+      have tailResult := ih tailClean (by simp)
       simp only [List.map_cons] at tailResult
       rw [tailResult]
+      rfl
+
+/-- After removing the outer header and end, every interior session boundary
+must be an E immediately followed by a matching V. -/
+private def validBoundaries (header : String) : Bool → List String → Bool
+  | ended, [] => !ended
+  | true, line :: rest => line == header && validBoundaries header false rest
+  | false, line :: rest => !line.startsWith "V " && validBoundaries header (line == "E") rest
+
+theorem writerBoundaries (header : String) (records : List String)
+    (valid : WriterRecords records) : validBoundaries header false records = true := by
+  induction records with
+  | nil => rfl
+  | cons record records ih =>
+    have safe := (valid record (by simp)).2
+    have tail := ih (fun line member => valid line (by simp [member]))
+    simp [validBoundaries, safe.1, beq_eq_false_iff_ne.mpr safe.2, tail]
 
 def tapeParse (runtimeVersion : String) (text : String) : Except String (List String) :=
   match splitLines text.toList with
   | header::rest => if header == tapeHeader runtimeVersion then
-      assembleRecords (rest.filter (· != ""))
+      match rest.reverse with
+      | "" :: "E" :: rows => do
+        let records ← assembleRecords rows.reverse
+        if validBoundaries header false records then pure records else throw "invalid tape session boundary"
+      | _ => throw "missing tape session end"
     else throw "invalid tape header"
   | _ => throw "empty tape"
 
@@ -833,43 +845,27 @@ theorem tape_roundtrip (runtimeVersion : String) (records : List String)
   have physicalValid : ∀ row ∈ physical, '\n' ∉ row.toList ∧ row ≠ "" := by
     intro row member
     obtain ⟨record, inRecords, inRows⟩ := List.mem_flatMap.mp member
-    exact serializeRecord_rows_valid record (valid record inRecords) row inRows
-  let restLines := "B 0 1 1 0 root -" :: physical
+    exact serializeRecord_rows_valid record (valid record inRecords).1 row inRows
+  let restLines := "B 0 1 1 0 root -" :: physical ++ ["E"]
   have linesClean : ∀ line ∈ restLines, '\n' ∉ line.toList := by
     intro line member
-    simp only [restLines, List.mem_cons] at member
-    rcases member with rfl | member
+    simp [restLines] at member
+    rcases member with rfl | member | rfl
     · decide
     · exact (physicalValid line member).1
-  have linesNonempty : ∀ line ∈ restLines, line ≠ "" := by
-    intro line member
-    simp only [restLines, List.mem_cons] at member
-    rcases member with rfl | member
     · decide
-    · exact (physicalValid line member).2
-  have serialized : tapeSerialize runtimeVersion records =
-      tapeHeader runtimeVersion ++ "\n" ++ String.intercalate "\n" restLines ++ "\n" := by
-    apply String.ext
-    simp only [tapeSerialize, restLines, physical, String.toList_append,
-      String.toList_intercalate]
-    have newlineChars : "\n".toList = ['\n'] := by decide
-    rw [newlineChars]
-    cases empty : records.flatMap serializeRecord with
-    | nil => simp [List.intercalate]
-    | cons first rest => simp [List.intercalate, List.append_assoc]
-  have splitBack := splitLines_intercalate_newline_filter restLines linesClean linesNonempty
+  have splitBack := splitLines_intercalate_newline restLines linesClean (by simp [restLines])
   unfold tapeParse
   rw [show (tapeSerialize runtimeVersion records).toList =
       (tapeHeader runtimeVersion).toList ++ '\n' ::
         (String.intercalate "\n" restLines ++ "\n").toList by
-    rw [serialized]
-    simp [String.toList_append]]
+    simp [tapeSerialize, String.toList_append, restLines, physical]]
   rw [splitLines_prefix (tapeHeader runtimeVersion).toList
     (String.intercalate "\n" restLines ++ "\n").toList (by
       simp [tapeHeader, tapeFormat, versionClean])]
-  simp only [String.ofList_toList, beq_self_eq_true, if_true]
+  simp only [String.ofList_toList, beq_self_eq_true, ite_true]
   rw [splitBack]
-  simp only [restLines]
+  simp [restLines]
   unfold assembleRecords
   simp only [List.length_cons, assembleRecordsFuel]
   have rootNotN : ¬"B 0 1 1 0 root -".startsWith "N " := by
@@ -880,6 +876,9 @@ theorem tape_roundtrip (runtimeVersion : String) (records : List String)
     simpa using rootNotN]
   simp only [if_true]
   rw [assembleRecords_serializeRecords records valid]
-  rfl
+  change (if validBoundaries (tapeHeader runtimeVersion) false ("B 0 1 1 0 root -" :: records)
+    then Except.ok ("B 0 1 1 0 root -" :: records)
+    else Except.error "invalid tape session boundary") = _
+  simp [validBoundaries, writerBoundaries _ records valid]
 
 end EigenCore

@@ -268,6 +268,9 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  *
  * eigs_set_replay_tape hands the whole tape back as the replay source
  * (bytes are copied; NULL restores a suspended file source, if any).
+ * Every record must end in a newline. File tapes end each session with
+ * an E record. Memory installation accepts that record but does not
+ * require it, since the sink never emits it.
  * File and memory sources own separate cursors, pending values, parser state,
  * bindings and strictness; suspension does not rewind or discard any of them.
  * The replay source is process-wide, so installation is refused while ANY

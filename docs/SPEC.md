@@ -1080,6 +1080,14 @@ print of ev.loop
 
 Store handles carry integer `_store_id` and `_store_gen` fields. Every store operation requires exact, in-range integer handle fields; integral floats convert, while fractional, non-finite or out-of-range numeric fields raise `value` before store access (R1.6f-D1). `store_count` returns an integer.
 
+A failed store write, flush or close raises `io` with the path and system
+error. Another process can reopen the store and read the state from the last
+successful call. Later writes and `store_close` on that handle raise the first
+error again. Even a failed `store_close` releases the handle, so closing it
+again raises `value`. If the runtime closes a store at exit and the close
+fails, it prints one line to stderr. The CLI exits 1 unless the program
+requested a status with `exit of N`.
+
 `store_get`, `store_delete`, and `store_update` accept string keys or exact
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
 raise `value` before lookup or mutation. Numeric keys retain all int64 digits.
@@ -2494,11 +2502,17 @@ Trace replay matches a spawned worker by its bound parent and that parent's
 spawn occurrence, not by the order workers reach a line or nondeterministic
 call. Independently created embedding threads supply stable keys before their
 first event/take. Missing correspondence raises rather than borrowing another
-stream's value. The flat tape IDs, state-association metadata and version 5
-compatibility rule are specified in `docs/TRACE.md`.
+stream's value. `docs/TRACE.md` specifies the flat tape IDs, state-association
+metadata and tape format compatibility rules.
 Replay never crosses a session header on an ordinary take. The embedding host
 explicitly advances at a quiescent boundary; an unread sibling outcome prevents
 advance. Replacing memory replay preserves a suspended file's complete context.
+
+The CLI exits 3 on recording failure (before execution if `EIGS_TRACE`
+cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,
+`--step` and the DAP server reject a file tape with any incomplete session
+at load time.
+
 Host effects that the tape cannot reconstruct are replay boundaries. In
 particular, `mktemp` raises a catchable filesystem-boundary error before it
 creates a file; outside replay it creates a file and returns its fresh path.

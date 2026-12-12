@@ -4,18 +4,20 @@
 ## bool tape capture
 ## bool tape replay
 ## tape format v5 refusal
-trace: tape format v5, this binary reads v10 — refusing to replay; re-record on this version (docs/TRACE.md)
+trace: tape format v5, this binary reads v11 — refusing to replay; re-record on this version (docs/TRACE.md)
 ## tape format v6 refusal
-trace: tape format v6, this binary reads v10 — refusing to replay; re-record on this version (docs/TRACE.md)
+trace: tape format v6, this binary reads v11 — refusing to replay; re-record on this version (docs/TRACE.md)
 ## tape format v7 refusal
-trace: tape format v7, this binary reads v10 — refusing to replay; re-record on this version (docs/TRACE.md)
+trace: tape format v7, this binary reads v11 — refusing to replay; re-record on this version (docs/TRACE.md)
 ## tape format v8 refusal
-trace: tape format v8, this binary reads v10 — refusing to replay; re-record on this version (docs/TRACE.md)
+trace: tape format v8, this binary reads v11 — refusing to replay; re-record on this version (docs/TRACE.md)
 ## tape format v9 refusal
-trace: tape format v9, this binary reads v10 — refusing to replay; re-record on this version (docs/TRACE.md)
+trace: tape format v9, this binary reads v11 — refusing to replay; re-record on this version (docs/TRACE.md)
+## tape format v10 refusal
+trace: tape format v10, this binary reads v11 — refusing to replay; re-record on this version (docs/TRACE.md)
 ## tampered t1 tape refusal
-trace: tape format v10 record 'N 0 file_exists=1': file_exists returns a bool, the tape holds a num; refusing to replay
+trace: tape format v11 record 'N 0 file_exists=1': file_exists returns a bool, the tape holds a num; refusing to replay
 ## tampered t2 tape refusal
-trace: tape format v10 record 'N 0 random=true': random returns a num, the tape holds a bool; refusing to replay
+trace: tape format v11 record 'N 0 random=true': random returns a num, the tape holds a bool; refusing to replay
 ## tampered t3 tape refusal
-trace: tape format v10 record 'N 0 random_normal=true': random_normal returns a list or null, the tape holds a bool; refusing to replay
+trace: tape format v11 record 'N 0 random_normal=true': random_normal returns a list or null, the tape holds a bool; refusing to replay

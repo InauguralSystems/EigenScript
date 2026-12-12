@@ -60,7 +60,7 @@ def replay_refusal_cases(ref):
   subprocess.run([VM,source],capture_output=True,input=b'',check=True,env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_TRACE':str(good)})
   lines=good.read_text().splitlines(); header=lines[0]; n=next(i for i,x in enumerate(lines) if x.startswith('N '))
   wrong=td/'wrong-kind.tape'; wrong.write_text('\n'.join(lines[:n]+[lines[n].replace('random_int=','env_get=',1)]+lines[n+1:])+'\n')
-  short=td/'short.tape'; short.write_text('\n'.join(lines[:n])+'\n')
+  short=td/'short.tape'; short.write_text('\n'.join(lines[:n])+'\nE\n')
   checked=0
   for tape,want in ((wrong,'replay divergence'),(short,'runtime error')):
    c=subprocess.run([VM,source],capture_output=True,input=b'',env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_REPLAY':str(tape),'EIGS_REPLAY_STRICT':'1'})
@@ -72,13 +72,27 @@ def replay_refusal_cases(ref):
   # A V header is a hard session boundary.  Neither implementation may scan
   # into the following session for an otherwise matching N record.
   sessions=td/'sessions.tape';sessions.write_text(
-   f'{header}\nB 0 1 1 0 root -\n{header}\nB 0 1 1 0 root -\nN 0 random_int=1\n')
+   f'{header}\nB 0 1 1 0 root -\nE\n{header}\nB 0 1 1 0 root -\nN 0 random_int=1\nE\n')
   c=subprocess.run([VM,source],capture_output=True,input=b'',env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_REPLAY':str(sessions),'EIGS_REPLAY_STRICT':'1'})
   l=subprocess.run(ref_args(ref,'--replay',sessions,'--strict',source),capture_output=True,input=b'')
   message=b'random_int: replay stream 0 has no matching recorded N value'
   if cls(c)!='runtime error' or cls(l)!='runtime error' or message not in c.stderr or message not in l.stderr:
    raise RuntimeError(f'session-boundary parity: C={c.returncode}/{c.stderr!r}, Lean={l.returncode}/{l.stderr!r}')
   checked+=1
+
+  # Both readers validate every session before executing even a complete
+  # first one. Leave all requested N values intact in these damaged files.
+  complete=good.read_bytes()
+  if not complete.endswith(b'\nE\n'):raise RuntimeError('missing file tape end record')
+  for name,data in (('missing-end',complete[:-2]),('cut-first',complete[:-2]+complete),
+                    ('after-end',complete+b'L 0 1\n')):
+   tape=td/(name+'.tape');tape.write_bytes(data)
+   c=subprocess.run([VM,source],capture_output=True,input=b'',env={**os.environ,
+    'EIGS_JIT_OFF':'1','EIGS_REPLAY':str(tape),'EIGS_REPLAY_STRICT':'1'})
+   l=subprocess.run(ref_args(ref,'--replay',tape,'--strict',source),capture_output=True,input=b'')
+   if c.returncode!=3 or l.returncode!=3 or c.stdout or l.stdout:
+    raise RuntimeError(f'{name} parity: C={c.returncode}/{c.stderr!r}, Lean={l.returncode}/{l.stderr!r}')
+   checked+=1
 
   # Exercise #1816's physical framing with a real VM-produced read_line tape,
   # then require the model both to consume it and to emit replayable C rows.
@@ -100,7 +114,7 @@ def replay_refusal_cases(ref):
   # view consumed by unescape_string.  The missing closing quote is a
   # malformed taped value (strict-replay exit 3), not a shortened string.
   raw_nul=td/'raw-nul.tape'
-  raw_nul.write_bytes(f'{header}\nB 0 1 1 0 root -\nN 0 read_line="before'.encode()+b'\0'+b'after"\n')
+  raw_nul.write_bytes(f'{header}\nB 0 1 1 0 root -\nN 0 read_line="before'.encode()+b'\0'+b'after"\nE\n')
   nul_source=td/'raw-nul.eigs';nul_source.write_text('print of (read_line of [])\n')
   c=subprocess.run([VM,nul_source],capture_output=True,input=b'',env={**os.environ,
    'EIGS_JIT_OFF':'1','EIGS_REPLAY':str(raw_nul),'EIGS_REPLAY_STRICT':'1'})
@@ -155,7 +169,7 @@ def compare(ref,lean_root,enforce=True):
  if enforce and any(k not in ('vm bug','model bug') or not r.strip() for k,r in ledger.values()):raise RuntimeError('invalid disagreement triage')
  negative=replay_refusal_cases(ref) if enforce else 0
  lines=[f'population / step1-in / modeled-in / examined: {len(ps)} / {old_in} / {new_in} / {examined}',f'agreements / disagreements: {examined-len(actual)-len(refusals)} / {len(actual)}',f'refused at runtime: {len(refusals)}']
- lines += [f'\t{x}: {why}' for x,why in refusals]+[f'Lean record->strict-replay: {roundtrips}/{examined-len(refusals)}',f'cross-implementation N programs: {cross}',f'replay edge-case parity: {negative}/5','seeded oracle: 2018',f'classifier protocol self-checks: {pc[0]}/{pc[1]}',f'classification moves: {len(moved)}']+['\t'.join(x) for x in moved]
+ lines += [f'\t{x}: {why}' for x,why in refusals]+[f'Lean record->strict-replay: {roundtrips}/{examined-len(refusals)}',f'cross-implementation N programs: {cross}',f'replay edge-case parity: {negative}/8','seeded oracle: 2018',f'classifier protocol self-checks: {pc[0]}/{pc[1]}',f'classification moves: {len(moved)}']+['\t'.join(x) for x in moved]
  return ('\n'.join(lines)+'\n').encode(),actual
 def replace_once(path,old,new):
  text=path.read_text()

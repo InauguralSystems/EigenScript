@@ -111,6 +111,9 @@ state so snapshot classification agrees with the original binding.
   refuses with exit 3. A viewer that guessed at a foreign encoding would
   show plausible-but-wrong state — the silent divergence the header
   exists to prevent.
+- Both `--step` and DAP check [file session boundaries](TRACE.md#file-sessions-and-recording-failures)
+  before showing history. A missing `E` or extra data after it within a
+  session causes exit 3 and identifies that session. DAP reports a failed launch.
 
 ## Temporal interrogatives (in-program)
 

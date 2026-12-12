@@ -508,6 +508,16 @@ header: the callback pointer and the header are published in the same
 critical section, so a sibling state recording at that instant cannot
 get a record in ahead of it.
 
+**Replaying a sink journal.** Pass the complete records to `eigs_set_replay_tape`.
+The runtime sends no `E` end record to a sink, even on normal shutdown.
+The file readers (`EIGS_REPLAY`, `--step` and DAP) require one per session
+and refuse a sink journal. Memory replay accepts a file tape with its end
+records or a sink journal without them. A torn last record missing its
+newline fails installation and leaves the previous tape in place. If the
+host lost whole records at the end, replay can serve the remaining prefix
+and raises when a call asks for a missing value. See
+[File sessions and recording failures](TRACE.md#file-sessions-and-recording-failures).
+
 **The runtime buffers nothing on your behalf.** Each record reaches the
 sink from inside the call that emitted it, before that call returns.
 Two consequences, both gated in `src/embed_concurrent.c` rather than
