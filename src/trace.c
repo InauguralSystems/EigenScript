@@ -1507,20 +1507,25 @@ static void emit_tag(const char *kind) {
     tp_printf(" %llu ", (unsigned long long)g_emit_stream->id);
 }
 
+static const char label_hex[] = "0123456789ABCDEF";
+
+static int label_needs_escape(unsigned char c) {
+    return c <= ' ' || c == 127 || c == '=' || c == '%';
+}
+
 /* Bytecode and embedders can supply display names that are not source
  * identifiers. Keep scope and assignment labels in a single field, even
  * when empty. Escape '%' too so distinct names keep distinct histories. */
 static void emit_label(const char *name) {
-    static const char hex[] = "0123456789ABCDEF";
     if (!*name) { tp_puts("%00"); return; }
     const char *start = name;
     for (; *name; name++) {
         unsigned char c = (unsigned char)*name;
-        if (c > ' ' && c != 127 && c != '=' && c != '%') continue;
+        if (!label_needs_escape(c)) continue;
         tp_write(start, (size_t)(name - start));
         tp_putc('%');
-        tp_putc(hex[c >> 4]);
-        tp_putc(hex[c & 15]);
+        tp_putc(label_hex[c >> 4]);
+        tp_putc(label_hex[c & 15]);
         start = name + 1;
     }
     tp_write(start, (size_t)(name - start));
@@ -1843,6 +1848,24 @@ static int replay_key_available_locked(const char *hex, uint64_t token) {
     return 1;
 }
 
+/* The stepper keys histories by the spelling on tape. Only accept the
+ * unique spelling emitted by emit_label, including %00 for an empty name. */
+static int label_valid(const char *p, const char *end) {
+    if (p == end) return 0;
+    if (end - p == 3 && !memcmp(p, "%00", 3)) return 1;
+    while (p < end) {
+        unsigned char c = (unsigned char)*p++;
+        if (!label_needs_escape(c)) continue;
+        if (c != '%' || end - p < 2) return 0;
+        const char *hi = strchr(label_hex, p[0]), *lo = strchr(label_hex, p[1]);
+        if (!hi || !lo) return 0;
+        c = (unsigned char)((hi - label_hex) * 16 + (lo - label_hex));
+        if (!c || !label_needs_escape(c)) return 0;
+        p += 2;
+    }
+    return 1;
+}
+
 /* Field syntax shared by both passes, including the in-memory installer.
  * Parse unsigned decimal fields in the spelling produced by the writer. */
 int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
@@ -1873,7 +1896,7 @@ int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
             return 1;
         case 'S':
             sep = strchr(p, ' ');
-            if (!sep || sep == p) break;
+            if (!sep || !label_valid(p, sep)) break;
             p = sep + 1;
             if (!record_number(&p, &number) || number > INT_MAX || *p++ != ' ' ||
                 !record_number(&p, &serial) || serial > UINT32_MAX || *p) break;
@@ -1884,6 +1907,7 @@ int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
         case 'A': case 'N':
             sep = strchr(p, '=');
             if (!sep || sep == p || !sep[1]) break;
+            if (*line == 'A' && !label_valid(p, sep)) break;
             row->separator = (size_t)(sep - line);
             return 1;
         case 'C':

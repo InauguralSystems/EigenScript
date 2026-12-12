@@ -60,6 +60,8 @@ def main(binary, tmp):
         b"L 0 x", b"L 0 2junk", b"L 0 +2", b"L 0 02", b"L 0 2147483648",
         b"A 00 x=2.0", b"N 00 random=0.25", b"B 1 02 3 0 local",
         b"C 0 orphan", b"N 0 random=@70000:2",
+        b"A 0 a b=2", b"A 0 a\tb=2", b"A 0 x%=2", b"A 0 x%0a=2",
+        b"S 0 a=b 0 3", b"S 0 %00b 0 3", b"S 0 %41 0 3", b"S 0 %ZZ 0 3",
     ]
     cases = [(line, insert(small, line), b"'" + line + b"'") for line in faults]
     cases.append((b"later session", small + insert(small, faults[0]), faults[0]))

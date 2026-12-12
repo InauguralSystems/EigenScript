@@ -126,8 +126,10 @@ when the program consumes it.
 Bytecode and embedded code can supply names that are not source identifiers.
 In scope (`S`) and assignment (`A`) labels, the writer represents an empty
 name as `%00` and writes spaces, ASCII control bytes, `=` and `%` as
-`%HH` with uppercase hexadecimal digits. The stepper and DAP display these
-labels as recorded. Ordinary source identifiers are unchanged.
+`%HH` with uppercase hexadecimal digits. Readers reject raw delimiters,
+incomplete escapes and alternate spellings such as `%41` for `A`.
+The stepper and DAP display these labels as recorded. Ordinary source
+identifiers are unchanged.
 
 This writer has no observer configuration records. Any `O` line, including
 the former `cfg` and `win` forms, is an unknown record. `--step` and
