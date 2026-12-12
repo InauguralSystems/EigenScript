@@ -120,7 +120,16 @@ static int http_port_override(const char *fn, int *port) {
 /* Per-request state. Lives in TLS so concurrent connection threads do not
  * trample each other; each handler thread sets these once at the top of
  * handle_request and reads them via the http_request_* builtins. */
-static __thread const char *tls_request_body = NULL;
+typedef struct {
+    const char *data;
+    size_t len;
+} RequestBody;
+
+/* Borrow the decoded body until handle_request releases the parser's storage.
+ * NULL means no request, while an empty request body has a non-NULL pointer.
+ * Keep the parser's byte count because the data can contain NUL bytes. */
+static __thread RequestBody tls_request_body;
+
 static __thread const char *tls_request_headers = NULL;
 /* The read loop's framing decision, including its terminating empty line.
  * -1 means it found no head. Borrowed bytes live until handle_request ends;
@@ -1121,15 +1130,6 @@ Value* builtin_http_serve(Value *arg) {
     return make_null();
 }
 
-Value* builtin_http_request_body(Value *arg) {
-    (void)arg;
-    if (!tls_request_body) {
-        rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
-        return make_null();
-    }
-    TRACE_NONDET_RET("http_request_body", make_str(tls_request_body));
-}
-
 Value* builtin_http_session_id(Value *arg) {
     (void)arg;
     if (!tls_session_id) {
@@ -1455,7 +1455,10 @@ refused:
     *out = make_null();
     return 1;
 }
-static Value *fetch_attempt_error(const char *fn, ErrKind kind, const char *suffix) {
+
+/* Errors caused by incoming bytes belong on the tape, unlike argument
+ * and request-context errors. Share the [kind, message] record with fetch. */
+static Value *http_nondet_error(const char *fn, ErrKind kind, const char *suffix) {
     char message[256];
     snprintf(message, sizeof message, "%s: %s", fn, suffix);
     if (__builtin_expect(g_trace_enabled, 0)) {
@@ -1468,6 +1471,7 @@ static Value *fetch_attempt_error(const char *fn, ErrKind kind, const char *suff
     rt_error(kind, 0, "%s", message);
     return make_null();
 }
+
 static Value *fetch_curl_error(const char *fn, int code) {
     const char *message = NULL;
     switch (code) {
@@ -1479,7 +1483,7 @@ static Value *fetch_curl_error(const char *fn, int code) {
     }
     char text[80];
     if (!message) { snprintf(text, sizeof text, "curl failed (curl error %d)", code); message = text; }
-    return fetch_attempt_error(fn, EK_IO, message);
+    return http_nondet_error(fn, EK_IO, message);
 }
 
 typedef struct {
@@ -1648,10 +1652,10 @@ static Value *fetch_exchange(FetchRequest *r, const char *fn) {
     if (fetch_replay(fn, &replayed)) return replayed;
     pthread_once(&fetch_config_once, fetch_read_config);
     if (!fetch_body_limit_valid)
-        return fetch_attempt_error(fn, EK_VALUE,
+        return http_nondet_error(fn, EK_VALUE,
             "EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647");
     pthread_once(&fetch_curl_once, fetch_load_curl);
-    if (!fetch_curl.lib) return fetch_attempt_error(fn, EK_IO, "could not load the curl library");
+    if (!fetch_curl.lib) return http_nondet_error(fn, EK_IO, "could not load the curl library");
     if (fetch_curl.init_error) return fetch_curl_error(fn, fetch_curl.init_error);
     void *easy = fetch_curl.easy_init();
     if (!easy) return fetch_curl_error(fn, 2); /* CURLE_FAILED_INIT */
@@ -1723,16 +1727,16 @@ done:
     fetch_curl.easy_cleanup(easy);
     fetch_curl.slist_free_all(head);
     Value *result;
-    if (a.limit == 1) result = fetch_attempt_error(fn, EK_LIMIT, "the answer's headers are longer than 65536 bytes");
-    else if (a.limit == 3) result = fetch_attempt_error(fn, EK_LIMIT, "the answer has more than 4096 header lines");
+    if (a.limit == 1) result = http_nondet_error(fn, EK_LIMIT, "the answer's headers are longer than 65536 bytes");
+    else if (a.limit == 3) result = http_nondet_error(fn, EK_LIMIT, "the answer has more than 4096 header lines");
     else if (a.limit == 2) {
         char text[128];
         snprintf(text, sizeof text, "the answer's body is longer than %zu bytes (EIGS_HTTP_FETCH_MAX_BODY)", fetch_body_limit);
-        result = fetch_attempt_error(fn, EK_LIMIT, text);
-    } else if (a.unsaid) result = fetch_attempt_error(fn, EK_IO, "the answer ended early");
+        result = http_nondet_error(fn, EK_LIMIT, text);
+    } else if (a.unsaid) result = http_nondet_error(fn, EK_IO, "the answer ended early");
     else if (code) result = fetch_curl_error(fn, code);
-    else if (!a.final_complete) result = fetch_attempt_error(fn, EK_IO, "the answer ended early");
-    else if (a.body_len && memchr(a.body, '\0', a.body_len)) result = fetch_attempt_error(fn, EK_IO, "the answer holds a NUL byte, which text cannot carry");
+    else if (!a.final_complete) result = http_nondet_error(fn, EK_IO, "the answer ended early");
+    else if (a.body_len && memchr(a.body, '\0', a.body_len)) result = http_nondet_error(fn, EK_VALUE, "the answer holds a NUL byte, which text cannot carry");
     else {
         Value *body = a.body ? make_str_owned_len(a.body, a.body_len) : make_str("");
         a.body = NULL;
@@ -1826,6 +1830,20 @@ Value *builtin_http_post(Value *arg) {
     Value *out = ok ? fetch_exchange(&r, "http_post") : make_null();
     fetch_request_clear(&r);
     return out;
+}
+
+Value* builtin_http_request_body(Value *arg) {
+    (void)arg;
+    if (!tls_request_body.data) {
+        rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
+        return make_null();
+    }
+    /* Check only on read: a route may ignore the body or catch the error. */
+    if (memchr(tls_request_body.data, '\0', tls_request_body.len))
+        return http_nondet_error("http_request_body", EK_VALUE,
+                                 "the body holds a NUL byte, which text cannot carry");
+    TRACE_NONDET_RET("http_request_body",
+                     make_str_len(tls_request_body.data, tls_request_body.len));
 }
 
 Value* builtin_http_request_headers(Value *arg) {
@@ -3052,7 +3070,7 @@ static void handle_request(int fd) {
     char sess_id[64];
     generate_session_id(sess_id, sizeof(sess_id));
     tls_session_id = sess_id;
-    tls_request_body = door.body ? door.body : "";
+    tls_request_body = (RequestBody){door.body ? door.body : "", door.body_len};
     tls_request_headers = door.head;
     tls_request_head_end = (int)door.head_len;
 
@@ -3225,7 +3243,7 @@ static void handle_request(int fd) {
 done:
     route_response_clear(&response);
     tls_response = NULL;
-    tls_request_body = NULL;
+    tls_request_body = (RequestBody){0};
     tls_request_headers = NULL;
     tls_request_head_end = -1;
     tls_session_id = NULL;

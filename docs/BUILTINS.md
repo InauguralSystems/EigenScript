@@ -807,6 +807,10 @@ head announces. Bytes after the request are never read as a request; the server
 answers one request on a connection and closes it. An upgrade request is served
 as an ordinary request; the server never changes protocol.
 
+The server accepts a body containing a NUL byte. Reading it with
+`http_request_body` raises `value`. A code route can catch the error and
+choose its response. If the error escapes the route, the server answers `500`.
+
 **What the server refuses.** Before any route, auth source or static file, with
 the headers `http_response_header` registered, and the connection closed:
 
@@ -905,7 +909,7 @@ axis. Three controls bound it:
 | `http_response_header` | `http_response_header of [name, value]` | Register before `http_serve`, including before or after `http_early_bind`; returns `"response header registered"`. Both arguments must be strings. Name: RFC 7230 token, **1–64 bytes**. Value: **0–1024 bytes**, visible ASCII, space or tab only; **no CR/LF/NUL**. Runtime-owned and runtime-emitted names (`Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `Cache-Control`, `Retry-After`, `Allow`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`) are refused case-insensitively. An existing name is **replaced case-insensitively**, including at capacity; at most **16** distinct headers. Every violation raises a loud error naming the builtin and rule; a rejected registration prevents `http_serve` from starting even if caught. Registered headers accompany **every** response: routes (string/file/code/authed), static files, HEAD, OPTIONS, errors, load shedding, init 503s and optional liveness 200s. Registration leaves Content-Type, Content-Length, status and body bytes unchanged. A code route may replace a registered header's value for its own response with `http_respond`; the registered spelling and position stay fixed. Registration is deterministic configuration and adds no tape records |
 | `http_respond` | `http_respond of response` | Set this request's optional status, headers and cookies; returns `null`. The body stays the code route's final value. See [Per-worker code routes](#per-worker-code-routes) for validation, merging and response order (#2351) |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
-| `http_request_body` | `http_request_body of null` | Get current request body: the bytes the parser framed as the body (a chunked body decoded to its data; empty for `CONNECT`). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
+| `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). A NUL byte anywhere in the body raises `value` with `http_request_body: the body holds a NUL byte, which text cannot carry`. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
 | `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
@@ -1005,7 +1009,7 @@ begin `http_fetch: ` and name the broken rule. All other messages are exact:
 | Answer headers exceed their limit | `limit` | `http_fetch: the answer's headers are longer than 65536 bytes` |
 | Answer has more header lines than its limit | `limit` | `http_fetch: the answer has more than 4096 header lines` |
 | Answer body exceeds its limit | `limit` | `http_fetch: the answer's body is longer than N bytes (EIGS_HTTP_FETCH_MAX_BODY)` |
-| Complete, within-limit body contains a NUL byte | `io` | `http_fetch: the answer holds a NUL byte, which text cannot carry` |
+| Complete, within-limit body contains a NUL byte | `value` | `http_fetch: the answer holds a NUL byte, which text cannot carry` |
 
 Here N is the library's error number or the configured body limit, as
 appropriate. Examples of other library errors include an invalid port (3),

@@ -1263,6 +1263,8 @@ SRV3=$(mktemp /tmp/eigs_http_srv3_XXXXXX.eigs)
 TAPE3=$(mktemp /tmp/eigs_http_tape3_XXXXXX.tape)
 cat > "$SRV3" <<EIGS3
 rp is http_route of ["GET", "/hit", "code", "zz is shared_incr of [\"hits\", 1]\npad is 0\nloop while pad < 400:\n    filler is \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n    pad is pad + 1"]
+http_route of ["POST", "/read", "code", "try:\n    out is http_request_body of null\ncatch e:\n    out is json_encode of [e.kind, e.message]\nout"]
+http_route of ["POST", "/ignore", "code", "42"]
 sv is http_serve of $PORT3
 EIGS3
 EIGS_TRACE="$TAPE3" "$EIGS" "$SRV3" > /tmp/eigs_http_srv3_$$.log 2>&1 &
@@ -1288,6 +1290,56 @@ else
         ok "HS33 a later request's records reach the tape"
     else
         fail "HS33 later request missing from tape" "no 'A zz=3' record"
+    fi
+
+    # #2369: only reading a NUL-bearing body raises. Exercise the untraced
+    # /echo route and a traced route that catches and returns the error.
+    if python3 - "$PORT" "$PORT3" "$TAPE3" <<'PY'
+import http.client
+import json
+import re
+import sys
+from pathlib import Path
+
+plain, traced = map(int, sys.argv[1:3])
+error = ["value", "http_request_body: the body holds a NUL byte, which text cannot carry"]
+caught_answer = (200, json.dumps(error, separators=(",", ":")).encode())
+
+def request(port, path, body=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.request("GET" if body is None else "POST", path, body)
+        response = conn.getresponse()
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+expected = []
+for body in (b"\0abcd", b"ab\0cd", b"abcd\0"):
+    caught = request(traced, "/read", body)
+    uncaught = request(plain, "/echo", body)
+    if caught != caught_answer or uncaught[0] != 500:
+        sys.exit(f"{body!r}: caught {caught!r}, uncaught {uncaught!r}")
+    expected.append(error)
+if request(traced, "/ignore", b"ab\0cd") != (200, b"42"):
+    sys.exit("a route ignoring the body did not return its own answer")
+for body in (b"abcd", b""):
+    if request(traced, "/read", body) != (200, body):
+        sys.exit(f"wrong answer for {body!r}")
+    expected.append(body.decode())
+
+# Reuse HS33's padding to flush the last read before inspecting the tape.
+for _ in range(2):
+    request(traced, "/hit")
+data = Path(sys.argv[3]).read_bytes()
+records = re.findall(rb"^N [0-9]+ http_request_body=(.*)$", data, re.MULTILINE)
+if [json.loads(record) for record in records] != expected:
+    sys.exit(f"expected one tape record per read: {records!r}")
+PY
+    then
+        ok "HS33a http_request_body raises and records value for NUL at the start, middle or end"
+    else
+        fail "HS33a NUL in a request body"
     fi
 fi
 kill "$SRV3_PID" 2>/dev/null || true

@@ -249,7 +249,7 @@ def answer_reference(wire, method='GET', body_limit=DEFAULT_BODY_LIMIT, reset=Fa
     if reset:
         early()
     if b'\0' in body:
-        fail('io', 'the answer holds a NUL byte, which text cannot carry')
+        fail('value', 'the answer holds a NUL byte, which text cannot carry')
     return {'status': status, 'headers': final_headers, 'body': body}
 
 
@@ -1456,6 +1456,7 @@ def early_answers(binary,folder,version):
 
 def nul_body(binary,folder,version):
     import gzip
+    message = 'the answer holds a NUL byte, which text cannot carry'
     encoded=gzip.compress(b'plain text',mtime=0)
     require(b'\0' in encoded,'gzip fixture must carry a NUL as raw bytes')
     plans=[Plan(response(b'a\0b')),Plan(response(encoded,headers=[(b'Content-Encoding',b'gzip')]))]
@@ -1464,8 +1465,24 @@ def nul_body(binary,folder,version):
         for value in values:
             # Compression is not undone. The gzip bytes hold NUL even though
             # their decoded text does not, so decoding cannot hide this error.
-            expect_error(value,'io','the answer holds a NUL byte, which text cannot carry')
+            expect_error(value, 'value', message)
         equal(peer.record_count,2,'raw and compressed NUL-body comparisons')
+
+    # Both builtins must replay each refusal with the listener stopped (#2762).
+    bodies = (b'\0abcd', b'ab\0cd', b'abcd\0')
+    pair = call_source({'url': 'PEER_URL/'}) + call_source(['PEER_URL/', '', 'x'], legacy=True)
+    plans = [Plan(response(body)) for body in bodies for _ in range(2)]
+    output, _, trace = tape_program(binary, folder, DESCRIBE + pair * len(bodies), plans,
+                                    {'EIGS_REPLAY_STRICT': '1'})
+    expected = [(name, ['value', name + ': ' + message])
+                for _ in bodies for name in ('http_fetch', 'http_post')]
+    equal(parse_call_results(output), [['error', *error] for _, error in expected], 'NUL body errors')
+    records = []
+    for line in trace.read_text().splitlines():
+        if line.startswith('N '):
+            name, payload = line.split(' ', 2)[2].split('=', 1)
+            records.append((name, json.loads(payload)))
+    equal(records, expected, 'NUL body tape records')
 
 
 def curl_library():
@@ -2126,7 +2143,7 @@ def leak_row(binary,folder,version,failure=False):
             postarg=[peer.url+'/',json.dumps(post_headers),'x']
             code+='idx is 0\nloop while idx < 9:\n    reply is http_post of ('+eigs(postarg)+')\n    assert of [reply == "x", "RSS post answer"]\n    idx is idx + 1\n'
             code+='idx is 0\nloop while idx < 2:\n    try:\n        http_fetch of {"url": '+eigs(peer.url+'/nul')+'}\n        throw of "RSS NUL unexpectedly succeeded"\n    catch problem:\n'
-            code+='        assert of [problem.kind == "io" and problem.message == "http_fetch: the answer holds a NUL byte, which text cannot carry", "RSS NUL error"]\n    idx is idx + 1\n'
+            code+='        assert of [problem.kind == "value" and problem.message == "http_fetch: the answer holds a NUL byte, which text cannot carry", "RSS NUL error"]\n    idx is idx + 1\n'
             wrong_shape=json.dumps('x'*8192)
             odd=json.dumps(['abcdefgh']*1001)
             overflow='{"pad":'+json.dumps('x'*8192)+',"n":1e400}'
