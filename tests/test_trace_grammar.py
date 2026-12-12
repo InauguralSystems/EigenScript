@@ -26,6 +26,26 @@ def insert(tape, line):
     return b"\n".join((header, association, line, rest))
 
 
+def descriptor_tape(binary, tmp, env):
+    # A descriptor can name a chunk and a binding with arbitrary strings.
+    # Store 3 in that binding, then return 3, for each spelling.
+    names = [("", b"%00"), (r"a b=%\nc", b"a%20b%3D%25%0Ac")]
+    script = tmp / "names.eigs"
+    script.write_text("".join(
+        f'print of (vm_run_bytecode of [1, [0,0,0,26,1,0,35,0,0,0,40], '
+        f'[3, "{name}"], [], 0, "{name}", []])\n' for name, _ in names))
+    path = tmp / "names.tape"
+    result = subprocess.run([binary, script], env=dict(env, EIGS_TRACE=str(path)),
+                            capture_output=True, timeout=20)
+    if result.returncode or result.stderr or result.stdout != b"3\n3\n":
+        raise ValueError(f"descriptor recording failed: {result}")
+    tape = path.read_bytes()
+    for _, encoded in names:
+        if b"\nS 0 " + encoded + b" " not in tape or b"\nA 0 " + encoded + b"=3\n" not in tape:
+            raise ValueError(f"wrong descriptor names: {tape!r}")
+    return tape, script, result.stdout
+
+
 def main(binary, tmp):
     env = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
     path = tmp / "grammar.tape"
@@ -60,11 +80,16 @@ def main(binary, tmp):
         prefix = lines[idx] if kind != ord('N') else b"N 0 random=0.25"
         lines[idx] = prefix + b"\0" + b"1234"
         cases.append((b"NUL in " + bytes([kind]), b"\n".join(lines), b"NUL byte"))
+    controls = {
+        b"valid": (small, tmp / "p_tape_contract.eigs", b"1\n"),
+        b"valid C": (large, tmp / "large-read_text.eigs", (tmp / "large-read_text.rec").read_bytes()),
+        b"valid names": descriptor_tape(binary, tmp, env),
+    }
     failed = examined = 0
     for reader in ("step", "replay"):
-        for label, content, match in [(b"valid", small, None), (b"valid C", large, None), *cases]:
+        for label, content, match in [(k, v[0], None) for k, v in controls.items()] + cases:
             path.write_bytes(content)
-            script = tmp / ("large-read_text.eigs" if label == b"valid C" else "p_tape_contract.eigs")
+            _, script, expected = controls.get(label, controls[b"valid"])
             step = reader == "step"
             args = [binary, "--step", str(path)] if step else [binary, str(script)]
             child = subprocess.run(args, input=b"q\n", capture_output=True, timeout=20,
@@ -73,7 +98,6 @@ def main(binary, tmp):
             if match:
                 ok = child.returncode == 3 and not child.stdout and match in child.stderr
             else:
-                expected = b"1\n" if label == b"valid" else (tmp / "large-read_text.rec").read_bytes()
                 ok = child.returncode == 0 and not child.stderr and (
                     b"step 1/" in child.stdout if step else child.stdout == expected)
             if not ok:

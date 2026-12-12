@@ -123,6 +123,12 @@ zero itself. An embedded NUL is invalid even at the end of a line.
 Replay also checks the serialized value and the builtin's return kind
 when the program consumes it.
 
+Bytecode and embedded code can supply names that are not source identifiers.
+In scope (`S`) and assignment (`A`) labels, the writer represents an empty
+name as `%00` and writes spaces, ASCII control bytes, `=` and `%` as
+`%HH` with uppercase hexadecimal digits. The stepper and DAP display these
+labels as recorded. Ordinary source identifiers are unchanged.
+
 This writer has no observer configuration records. Any `O` line, including
 the former `cfg` and `win` forms, is an unknown record. `--step` and
 `EIGS_REPLAY` quote the line and exit 3. The DAP server reports the same

@@ -666,7 +666,7 @@ fi
 # Record and continuation controls come from the real recordings above.
 grammar=$(python3 "$TESTS_DIR/test_trace_grammar.py" "$EIGS" "$TMPDIR" 2>&1)
 grammar_rc=$?
-if [ "$grammar_rc" -eq 0 ] && [ "$grammar" = "tape grammar: examined=94 failures=0" ]; then
+if [ "$grammar_rc" -eq 0 ] && [ "$grammar" = "tape grammar: examined=96 failures=0" ]; then
     ok "$grammar"
 else
     fail "tape grammar" "rc=$grammar_rc $grammar"

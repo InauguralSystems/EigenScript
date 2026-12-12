@@ -1507,6 +1507,25 @@ static void emit_tag(const char *kind) {
     tp_printf(" %llu ", (unsigned long long)g_emit_stream->id);
 }
 
+/* Bytecode and embedders can supply display names that are not source
+ * identifiers. Keep scope and assignment labels in a single field, even
+ * when empty. Escape '%' too so distinct names keep distinct histories. */
+static void emit_label(const char *name) {
+    static const char hex[] = "0123456789ABCDEF";
+    if (!*name) { tp_puts("%00"); return; }
+    const char *start = name;
+    for (; *name; name++) {
+        unsigned char c = (unsigned char)*name;
+        if (c > ' ' && c != 127 && c != '=' && c != '%') continue;
+        tp_write(start, (size_t)(name - start));
+        tp_putc('%');
+        tp_putc(hex[c >> 4]);
+        tp_putc(hex[c & 15]);
+        start = name + 1;
+    }
+    tp_write(start, (size_t)(name - start));
+}
+
 /* Stamp `S <fn> <depth> <serial>` when the innermost frame differs from the
  * one the last S record named (by frame-instance serial, so two invocations
  * of the same function never merge). Dedup mirrors the L-record discipline:
@@ -1535,11 +1554,11 @@ static void emit_scope_transition(void) {
     if (!*native && f->call_serial == *last) return;
     *last = f->call_serial;
     *native = 0;
-    /* The name is variable-length: write it with tp_puts, never through
+    /* The name is variable-length: write it directly, never through
      * tp_printf's 128-byte staging, which truncated a name of 121+ chars
      * together with the record's newline and glued the next record on (#1157). */
     emit_tag("S");
-    tp_puts((f->chunk && f->chunk->name) ? f->chunk->name : "?");
+    emit_label((f->chunk && f->chunk->name) ? f->chunk->name : "?");
     tp_printf(" %d %u\n", g_vm.frame_count - 1, f->call_serial);
 }
 
@@ -3377,7 +3396,7 @@ static void trace_assign_ex(const char *name, EigsSlot value, int filtered,
      * assign. Replay skips S like A; only the stepper folds them. */
     emit_scope_transition();
     emit_tag("A");
-    tp_puts(name);
+    emit_label(name);
     tp_putc('=');
     write_slot(value);
     tp_putc('\n');
