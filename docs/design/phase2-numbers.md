@@ -730,13 +730,16 @@ result).**
 | `eigenscript.c:slot_from_value` | not-a-classifier | the adopting Value-to-slot writer (R1.2): it reads a Value, not a slot, and writes the bits; a `VAL_INT` box becomes an SMI inside [-2^47, 2^47) (its box released) and stays a heap slot outside it (2.1) (D3) |
 | `eigenscript.c:slot_to_value` | smi-arm | the one SMI boxer: a fresh owned `make_int` preserves the exact value (R1.3); an unknown tag refuses (D1) |
 | `ext_store.c:store_json_encode_slot` | smi-arm | an int is written as its exact digits (design 7) (D1) |
+| `jit.c:emit_buffer_operand` | guarded | The emitted tag check precedes SMI sign extension. Other slots must be finite binary64 values. |
 | `jit.c:emit_smi_binop` | guarded | Both operand tags are SMI before signed payload arithmetic or comparison. Overflow leaves the original slots for the interpreter. |
+| `jit.c:jit_compile_to_thunk/OP_INDEX_GET` | guarded | The shared INDEX_GET/SET emitter checks the heap tag and buffer type before reading either the count or the data pointer. |
 | `jit.c:jit_compile_to_thunk/OP_INT_CONST` | guarded | Canonical integer constants need a counted reference only outside the SMI range. The same decision controls POP. |
 | `jit.c:jit_compile_to_thunk/OP_EQ` | not-a-classifier | writes the bool result bits (D3) |
 | `jit.c:jit_compile_to_thunk/OP_NEG` | not-a-classifier | the NOT arm writes bool result bits (D3) |
 | `jit.c:jit_compile_to_thunk/OP_NULL` | not-a-classifier | the constant arm writes null and bool bits (D3) |
 | `embed_smoke.c:main` | guarded | C smoke fixture checks a known result-list slot with slot_is_bool before reading its bool payload (R1.6z-D1) |
 | `jit_smoke.c:run_bool_cases` | not-a-classifier | test harness: expected bool bits (D3) |
+| `jit_smoke.c:run_buffer_cases` | not-a-classifier | The smoke fixture checks that the smallest and largest immediates store exactly as doubles. |
 | `jit_smoke.c:run_numeric_cases` | not-a-classifier | Builds the minimum and maximum immediate integers for entry and OSR execution tests. |
 | `jit_smoke.c:numeric_smoke_row` | not-a-classifier | R2.1 test harness: compares the emitted completion sentinel with expected bool bits; synthetic slot/advance assertions, not a runtime classifier (D3) |
 | `jit_smoke.c:run_index_bail_cases` | guarded | test harness: an exact null test of a result (D3) |
@@ -1233,14 +1236,31 @@ bound. STOP-R21-1's 80-call reproducer is also an ordinary tier-agreement test
 threshold 1 must all print `false` in R2.1. R2.2 re-declares all three as
 `true` in the same commit as the bound and clamp changes (RULING R21-1).
 
-### 4.4 For round 5 (recorded so it is not rediscovered)
+### 4.4 Round 5 integer execution
 
-An int fast path must bail when its result leaves the SMI range. A boxed
-result is a heap push, and `last_imm = 1` on ADD (4366) would then skip its
-decref at the following POP: one leak per iteration (the #231 shape).
-`jit_smoke` needs SMI rows for every guard above, each with a value that
-differs only in the tag bits, so a guard that compared the wrong bits would
-fail. The jit skill's wide-bit rule applies.
+On x86-64, the JIT emits integer literals and handles pairs of small
+integers inline for addition, subtraction, multiplication and all six
+comparisons. Shifting the signed 48-bit payloads left by 16 makes signed
+overflow detect exactly when the result leaves the immediate range. For
+multiplication only one factor stays scaled.
+
+A result outside that range takes the same helper as a boxed input.
+The helper checks int64 arithmetic before touching either slot. If the
+result exceeds int64, the interpreter resumes at the operator so it can
+raise with the original line. A mixed comparison can convert a small
+integer exactly to a double. Large integer comparisons stay with the VM.
+
+The emitter clears `last_imm` after ADD, SUB and MUL because the helper can
+produce a box. A following POP must release it (#231). An integer constant
+outside the immediate range borrows the chunk's box at compile time and
+acquires a reference on each execution. The decision to acquire that
+reference also controls the POP optimization.
+
+The standalone smoke tests execute both entry and OSR thunks. Their
+integer helper refuses every request, so passing arithmetic controls
+require inline code and a refusal exposes the original operand slots.
+The numeric suite checks the real helper by counting past 2^53 and
+requiring native progress through the loop.
 
 ### 4.5 The leaf evaluator (`vm_leaf_accessor_exec`, #366)
 

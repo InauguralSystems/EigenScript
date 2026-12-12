@@ -15,6 +15,7 @@
 #include "vm.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,8 +56,8 @@ void *eigs_jit_load_eigs_current(void) { return eigs_current; }
 __thread EigsThread *eigs_current = NULL;
 
 /* Stage 4c references &free_value as an immediate in the decref emitter,
- * so the linker needs a definition. All fixture values are immediate,
- * so neither this stub nor the possible-root hook is invoked. */
+ * so the linker needs a definition. Synthetic heap values keep a
+ * fixture reference throughout the native call. */
 void free_value(Value *v) { (void)v; }
 /* A wide integer literal must retain the existing constant, never
  * allocate a new box while generating the thunk. */
@@ -153,7 +154,11 @@ int jit_helper_iter_next(void) {
 /* The emission tests require actual inline execution. A helper exit is
  * deliberately a bail so it cannot substitute for an inline result. */
 int jit_helper_integer_pair(int op) { (void)op; return 0; }
+/* The buffer fixtures count helper calls without touching the stack.
+ * This distinguishes actual native reads/stores from helper fallbacks. */
+static int buffer_calls = -1;
 int jit_helper_index_get(void) {
+    if (buffer_calls >= 0) { buffer_calls++; return 0; }
     VM *vm = eigs_current->vm;
     reader_receipt.calls++;
     if (reader_receipt.kind != 0 || vm->sp != 2 ||
@@ -164,8 +169,10 @@ int jit_helper_index_get(void) {
     vm->stack[vm->sp++] = slot_from_f64(reader_receipt.status ? 0 : 42);
     return reader_receipt.status;
 }
+void jit_helper_index_set(void) {
+    if (buffer_calls >= 0) buffer_calls++;
+}
 /* Remaining Stage 4q/4v helpers are linker-immediate stubs. */
-void jit_helper_index_set(void) {}
 int jit_helper_loop_stall_check(uint16_t counter_depth) { (void)counter_depth; return 1; }
 int jit_helper_loop_cap_check(uint16_t counter_depth) { (void)counter_depth; return 1; }
 void jit_helper_loop_enter(uint16_t counter_depth) { (void)counter_depth; }
@@ -592,6 +599,94 @@ static int run_index_bail_cases(void) {
 #endif
 }
 
+#if EIGS_JIT_ENABLED
+static int run_buffer_cases(VM *vm) {
+    /* A negative position means the helper must receive the original
+     * operands. The 2^32 index catches narrowing before checking bounds. */
+    const struct {
+        EigsSlot index, value;
+        int position;
+        double converted;
+    } cases[] = {
+        {slot_from_int(1), slot_from_int(SLOT_SMI_MIN), 1, (double)SLOT_SMI_MIN},
+        {slot_from_int(-2), slot_from_f64(-1.25), 0, -1.25},
+        {slot_from_f64(-1.0), slot_from_int(SLOT_SMI_MAX), 1, (double)SLOT_SMI_MAX},
+        {slot_from_f64(0.0), slot_from_f64(-0.0), 0, -0.0},
+        {slot_from_int(-3), slot_from_int(1), -1, 0},
+        {slot_from_int(2), slot_from_int(1), -1, 0},
+        {slot_from_int(INT64_C(1) << 32), slot_from_int(1), -1, 0},
+        {slot_from_int(-(INT64_C(1) << 32)), slot_from_int(1), -1, 0},
+        {slot_from_f64(4294967296.0), slot_from_int(1), -1, 0},
+        {slot_from_f64(-0x1p63), slot_from_int(1), -1, 0},
+        {slot_from_f64(0.5), slot_from_int(1), -1, 0},
+        {slot_from_f64(NAN), slot_from_int(1), -1, 0},
+        {slot_true(), slot_from_int(1), -1, 0},
+        {slot_from_int(0), slot_from_f64(INFINITY), -1, INFINITY},
+        {slot_from_int(0), slot_from_f64(NAN), -1, NAN},
+        {slot_from_int(0), slot_true(), -1, -INFINITY},
+    };
+    int rc = 0, rows = 0;
+    for (int store = 0; store < 2; store++) {
+        uint8_t code[] = {OP_NULL, OP_POP, OP_NULL, OP_POP,
+                          store ? OP_INDEX_SET : OP_INDEX_GET};
+        EigsChunk chunk = {0};
+        chunk.code = code;
+        chunk.code_len = sizeof code;
+        chunk.exec_count = 1;
+        for (int osr = 0; osr < 2; osr++) {
+            int entry = osr ? 2 : 0;
+            if (osr) jit_try_compile_chunk_osr(&chunk, entry, 0);
+            else jit_try_compile_chunk(&chunk);
+            void *thunk = osr ? chunk.jit_osr[0].code : chunk.jit_code;
+            if (!thunk || (osr ? chunk.jit_osr[0].state : chunk.jit_state) != 2) {
+                fprintf(stderr, "FAIL: buffer store=%d osr=%d did not compile\n", store, osr);
+                rc = 1;
+                continue;
+            }
+            for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+                int pos = cases[k].position;
+                double cells[] = {-0.0, 7.75}, expected[2];
+                /* A non-finite write must not overwrite a good cell.
+                 * A non-finite read must not become an immediate slot. */
+                if (!store && !isfinite(cases[k].converted)) cells[0] = cases[k].converted;
+                memcpy(expected, cells, sizeof cells);
+                if (store && pos >= 0) expected[pos] = cases[k].converted;
+                Value buffer = {.type = VAL_BUFFER, .refcount = 2};
+                buffer.data.buffer.count = 2;
+                buffer.data.buffer.data = cells;
+                EigsSlot operands[] = {slot_from_heap(&buffer), cases[k].index, cases[k].value};
+                vm->sp = 2 + store;
+                memcpy(vm->stack, operands, vm->sp * sizeof *operands);
+                vm->frame_count = 1;
+                vm->frames[0].chunk = &chunk;
+                vm->frames[0].ip = code + entry;
+                buffer_calls = 0;
+                jit_call(thunk);
+                int ok = memcmp(cells, expected, sizeof cells) == 0;
+                if (pos < 0) {
+                    ok &= buffer_calls == 1 && buffer.refcount == 2 && vm->sp == 2 + store &&
+                          memcmp(vm->stack, operands, (2 + store) * sizeof *operands) == 0;
+                } else {
+                    EigsSlot result = store ? cases[k].value : slot_from_f64(expected[pos]);
+                    ok &= buffer_calls == 0 && buffer.refcount == 1 && vm->sp == 1 &&
+                          vm->stack[0].u == result.u;
+                }
+                rows++;
+                if (!ok) {
+                    fprintf(stderr, "FAIL: buffer store=%d osr=%d row=%zu calls=%d sp=%d\n",
+                            store, osr, k, buffer_calls, vm->sp);
+                    rc = 1;
+                }
+            }
+        }
+        jit_unregister_chunk(&chunk);
+    }
+    buffer_calls = -1;
+    if (!rc) printf("Buffer access smoke: %d rows passed.\n", rows);
+    return rc;
+}
+#endif
+
 /* Each prefix has only its reader as a bailout opcode, including the OSR
  * slice at offset 2. A later LINE and immediate push witness continuation;
  * ITER_NEXT also has an in-prefix exhaustion target distinct from error. */
@@ -686,6 +781,7 @@ static int run_reader_bail_cases(void) {
         }
         jit_unregister_chunk(&chunk);
     }
+    rc |= run_buffer_cases(vm);
     jit_thread_destroy(thread);
     eigs_current = NULL;
     free(vm); free(thread); free(state);
