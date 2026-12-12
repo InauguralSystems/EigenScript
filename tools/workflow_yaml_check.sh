@@ -16,6 +16,19 @@ base = "FROM debian:stable\nRUN apt-get install -y python3\n"
 # These strings are only parsed as workflow data; no planted command executes.
 cases = [
     ("bare", "jq .", base, False, "run command 'jq'"),
+    ("after-here-string", "tr a-z A-Z <<< hello\njq .", base, False, "run command 'jq'"),
+    ("after-quoted-opener", 'echo "see <<EOF above"\njq .', base, False, "run command 'jq'"),
+    ("after-tab-heredoc", "cat <<-END\n\tdata\n\tEND\njq .", base, False, "run command 'jq'"),
+    ("literal-heredoc", "cat <<'END'\njq .\n$(jq .)\nEND", base, True, "workflow-container: OK"),
+    ("expanded-heredoc", "cat <<END\n$(jq .)\nEND", base, False, "run command 'jq'"),
+    ("multiline-data", 'echo "first line\njq .\nlast line"', base, True, "workflow-container: OK"),
+    ("multiline-substitution", 'echo "$(printf ok\n jq .\n)"', base, False, "run command 'jq'"),
+    ("redirected-wrapper", "env -u MODE 2>log timeout 1 jq .", base, False, "run command 'jq'"),
+    ("function-substitution", 'helper() { true; }\necho "$(helper)"', base, True, "workflow-container: OK"),
+    ("shadowed-wrapper", 'env() { echo "$@"; }; env jq', base, True, "workflow-container: OK"),
+    ("command-bypasses-function", "jq() { true; }; command jq .", base, False, "run command 'jq'"),
+    ("path-bypasses-function", "jq() { true; }; /usr/bin/jq .", base, False, "run command 'jq'"),
+    ("unfinished-quote", 'echo "unfinished', base, False, "steps[0].run shell"),
     ("pipeline", "printf ok | jq .", base, False, "run command 'jq'"),
     ("substitution", 'echo "$(jq .)"', base, False, "run command 'jq'"),
     ("env", "env MODE=test jq .", base, False, "run command 'jq'"),
@@ -128,8 +141,13 @@ if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import yaml' >/dev/null
     echo "workflow-yaml: RED: PyYAML is not importable, so nothing in $WF_DIR was loaded. This is not a pass. Install it: apt install python3-yaml, or python3 -m pip install --user pyyaml."
     exit 1
 fi
-out=$(WF_DIR="$WF_DIR" DEV_DOCKERFILE="$DEV_DOCKERFILE" python3 - 2>&1 <<'PY'
-import glob, os, re, shlex, sys, yaml
+out=$(WF_DIR="$WF_DIR" DEV_DOCKERFILE="$DEV_DOCKERFILE" python3 - "$ROOT/tools" 2>&1 <<'PY'
+import glob, os, re, sys, yaml
+sys.path.insert(0, sys.argv[1])
+from _shell_tokens import (ShellLexError, emptied, function_definitions,
+                           simple_commands, tokenize, unquote)
+from _shell_wrappers import WRAPPERS, WrapperArguments
+
 d = os.environ["WF_DIR"]
 files = sorted(set(glob.glob(os.path.join(d, "*.yml")) + glob.glob(os.path.join(d, "*.yaml"))))
 sys.stdout.write("EXAMINED %d\n" % len(files))
@@ -197,143 +215,40 @@ JOBS_SKIPPED = 0
 JOBS_UNSUPPORTED = 0
 DEV_IMAGE = re.compile(r"\s*\$\{\{\s*needs\.dev-image\.outputs\.image\s*\}\}\s*")
 
-def strip_shell_comments(script):
-    """One comment interpretation for substitutions and command tokenization."""
-    kept, quote, i, word_start = [], None, 0, True
-    while i < len(script):
-        char = script[i]
-        if char == "\\" and quote != "'":
-            kept.append(script[i:i + 2])
-            if script[i + 1:i + 2] != "\n": word_start = False
-            i += 2; continue
-        if char == "#" and quote is None and word_start:
-            newline = script.find("\n", i)
-            if newline < 0: break
-            i = newline; continue
-        kept.append(char)
-        if char == "'" and quote != '"':
-            quote = None if quote == "'" else "'"
-        elif char == '"' and quote != "'":
-            quote = None if quote == '"' else '"'
-        word_start = quote is None and char in " \t\r\n;|&()"
-        i += 1
-    return "".join(kept)
-
-def commands(script, known_functions=None):
-    """Return executable words from shell lists, pipelines, and substitutions."""
+def commands(script, known_functions=()):
+    """Audit executable words and wrapper targets in one complete run step."""
+    tokens = tokenize(script)
+    functions = set(known_functions).union(function_definitions(tokens))
     found = []
-    # Here-document bodies are data for the command that introduced them, not
-    # shell source (they commonly contain Python or generated YAML).
-    shell_lines = []
-    heredoc_end = None
-    for raw in script.splitlines():
-        stripped = raw.strip()
-        if heredoc_end is not None:
-            if stripped == heredoc_end: heredoc_end = None
-            continue
-        shell_lines.append(raw)
-        heredoc = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", raw)
-        if heredoc: heredoc_end = heredoc.group(1)
-    script = strip_shell_comments("\n".join(shell_lines))
-    functions = set(known_functions or ())
-    functions.update(re.findall(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", script))
-    # shlex correctly keeps a quoted $(...) inside one argument, so walk the
-    # source as well and recursively audit every balanced command substitution.
-    # Single quotes suppress substitution; double quotes intentionally do not.
-    quote = None
-    i = 0
-    while i + 1 < len(script):
-        char = script[i]
-        # Comments were removed once above; preserve escaped quote/dollar data.
-        if char == "\\" and quote != "'":
-            i += 2; continue
-        if char == "'" and quote != '"':
-            quote = None if quote == "'" else "'"
-        elif char == '"' and quote != "'":
-            quote = None if quote == '"' else '"'
-        elif char == "$" and script[i + 1] == "(" and quote != "'":
-            depth, j = 1, i + 2
-            while j < len(script) and depth:
-                if script[j] == "(": depth += 1
-                elif script[j] == ")": depth -= 1
-                j += 1
-            if depth == 0:
-                found.extend(commands(script[i + 2:j - 1], functions))
-                i = j - 1
-        i += 1
-    try:
-        # Treat newlines as shell punctuation instead of whitespace so they
-        # start commands, while newlines inside quoted arguments remain data.
-        lexer = shlex.shlex(script, posix=True, punctuation_chars="();|&\n")
-        lexer.whitespace_split = True
-        lexer.whitespace = " \t\r"
-        lexer.commenters = ""  # Shared stripping above owns comment semantics.
-        words = list(lexer)
-    except ValueError:
-        words = re.sub(r"(&&|\|\||[;|()\n])", r" \1 ", script).split()
-    command_position = True
-    wrappers = {"command", "exec", "env", "xargs", "timeout", "stdbuf"}
-    wrapper = None
-    option_value = False
-    timeout_duration = False
-    cases = []
-    controls = {"if", "then", "elif", "else", "while", "until", "do", "!"}
-    endings = {"fi", "done", "case", "esac", "for", "select", "function", "{" , "}"}
-    for index, word in enumerate(words):
-        # Case patterns are data only inside a real case/in ... esac arm.
-        # A subshell such as (jq) must still audit jq before its closing ).
-        if word == "esac" and cases:
-            cases.pop(); command_position = False; continue
-        if cases and cases[-1] == "expression":
-            if word == "in": cases[-1] = "pattern"
-            continue
-        if cases and cases[-1] == "pattern":
-            if ")" in word: cases[-1] = "body"; command_position = True
-            continue
-        if cases and word in (";;", ";&", ";;&"):
-            cases[-1] = "pattern"; command_position = True; continue
-        if re.fullmatch(r"[;|&()\n]+", word):
-            command_position = True
-            wrapper = None; option_value = False; timeout_duration = False
-            continue
-        if not command_position:
-            continue
-        if word == "case":
-            cases.append("expression"); continue
-        if option_value:
-            option_value = False; continue
-        # command -v/-V query availability; their operands do not execute.
-        # Substitutions were already audited above, and a separator resumes
-        # command positions so a later command/exec/env/timeout still counts.
-        if wrapper == "command" and word in ("-v", "-V"):
-            command_position = False; wrapper = None; continue
-        if wrapper and word.startswith("-"):
-            option_value = word in {"-u", "--unset", "-s", "--signal", "-k", "--kill-after", "-n", "--max-args", "-P", "--max-procs", "-I", "--replace", "-i", "-o", "-e"}
-            continue
-        if timeout_duration:
-            timeout_duration = False; continue
-        if word in controls:
-            continue
-        if word == "for":
-            command_position = False
-            continue
-        if word in endings or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", word):
-            continue
-        # Wrapper options precede the executable operand.  Keeping command
-        # position true after a wrapper makes both wrapper and target get
-        # audited (env assignments are handled by the branch above).
-        if word.startswith("-"):
-            continue
-        if word.startswith(("/bin/", "/usr/bin/", "/sbin/", "/usr/sbin/")):
-            word = os.path.basename(word)
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*", word) and word not in functions:
-            found.append(word)
-            command_position = word in wrappers
-            wrapper = word if command_position else None
-            timeout_duration = word == "timeout"
-        else:
-            command_position = False
+    # Substitutions run even in arguments, redirections and expanding
+    # here-documents. The tokenizer records only their immediate bodies.
+    for token in tokens:
+        for body in token.subst:
+            found.extend(commands(body, functions))
+
+    for words in simple_commands(tokens):
+        wrapper = None
+        for token in words:
+            if token.role == "command":
+                wrapper = None
+            elif token.role != "argument" or wrapper is None:
+                continue
+            word = unquote(token.text)
+            if wrapper and wrapper.consume(word, expansion=emptied(token.text) == ""):
+                continue
+            # A function can shadow a launcher. Neither an absolute path
+            # nor the target of command, env, timeout, etc. calls that function.
+            if wrapper is None and word in functions:
+                continue
+            if word.startswith(("/bin/", "/usr/bin/", "/sbin/", "/usr/sbin/")):
+                word = os.path.basename(word)
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*", word):
+                found.append(word)
+            # The wrapper itself must be available too. Its option parser
+            # distinguishes lookups (command -v jq) from calls (command jq).
+            wrapper = WrapperArguments(word) if word in WRAPPERS else None
     return found
+
 for f in files:
     try:
         with open(f, encoding="utf-8") as fh: doc = yaml.safe_load(fh)
@@ -382,7 +297,13 @@ for f in files:
                 note(f, "jobs.%s.steps[%d].name" % (jid, i), st.get("name"))
             if not isinstance(st, dict) or "run" not in st or not dev_image or unsupported: continue
             CONTAINER_STEPS += 1
-            for cmd in commands(str(st["run"])):
+            try:
+                found = commands(str(st["run"]))
+            except ShellLexError as exc:
+                sys.stdout.write("RED: %s: jobs.%s.steps[%d].run shell %s\n" % (f, jid, i, exc))
+                bad += 1
+                continue
+            for cmd in found:
                 # Repository paths and action-generated tools are not external
                 # image commands. Everything else must be furnished above.
                 if "/" in cmd or cmd.startswith("$") or cmd in available: continue
