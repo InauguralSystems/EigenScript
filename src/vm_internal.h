@@ -94,6 +94,13 @@ Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
     return env;
 }
 
+/* Both iterable types are heap pointers. Read that common case directly
+ * on each iteration and retain the normal slot checks for other values. */
+static inline Value *vm_iter_source(const Value *state) {
+    EigsSlot source = list_slot(state, 0);
+    return slot_is_heap(source) ? slot_as_ptr(source) : list_get_ref(state, 0);
+}
+
 /* Iterator state is exact int metadata made by make_iter_state (S9-K1).
  * Raw bytecode may supply floats too. Check the C range BEFORE conversion. */
 static inline int vm_iter_index(EigsSlot s, int *out) {

@@ -12,6 +12,15 @@ int main(void) {
      * integer space when the integer is too large to represent in double. */
     assert(eigs_cmp_int_float(0, -0.5) == 1);
     assert(eigs_cmp_int_float(0, 0.5) == -1);
+    /* The first integer above 2^53 and its negative both round to
+     * the adjacent power of two. Ties in either direction are ordered. */
+    const int64_t edge = INT64_C(9007199254740992);
+    assert(eigs_cmp_int_float(edge, 0x1p53) == 0);
+    assert(eigs_cmp_int_float(edge + 1, 0x1p53) == 1);
+    assert(eigs_cmp_int_float(edge + 2, 0x1p53 + 2) == 0);
+    assert(eigs_cmp_int_float(edge + 3, 0x1p53 + 4) == -1);
+    assert(eigs_cmp_int_float(-edge - 1, -0x1p53) == -1);
+    assert(eigs_cmp_int_float(-edge - 3, -0x1p53 - 4) == 1);
     assert(eigs_cmp_int_float(INT64_MIN, -0x1p63) == 0);
     assert(eigs_cmp_int_float(INT64_MIN, nextafter(-0x1p63, -INFINITY)) == 1);
     assert(eigs_cmp_int_float(INT64_MAX, nextafter(0x1p63, 0)) == 1);

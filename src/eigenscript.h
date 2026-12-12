@@ -305,18 +305,25 @@ typedef Value* (*BuiltinFn)(Value* arg);
  * test uses when an int belongs on the same path as a float (a builtin's
  * number test admits an int and reads it through the bridge, design 2.7). */
 #define val_is_number(v)  ((v)->type == VAL_FLOAT || (v)->type == VAL_INT)
-/* #1758 N2 (design 7): an int and a float compare exactly, by value. Returns
- * -1, 0 or 1 for i < f, i == f, i > f, and 2 when f is NaN (unordered: every
- * comparison is false except !=). Lua's LTintfloat/EQintfloat give the same
- * answers. Pure; neither operand is rounded through the other kind. */
+/* A rounded integer can equal the float even when the two values
+ * differ. This slow path only sees integral f, including the upper
+ * boundary where (double)INT64_MAX rounds to 2^63. */
+static __attribute__((noinline, unused)) int eigs_cmp_wide_tie(int64_t i, double f) {
+    int64_t exact;
+    if (!FLOAT_TO_INT_TRUNC_CHECKED(f, int64_t, &exact)) return -1;
+    return (i > exact) - (i < exact);
+}
+
+/* #1758 N2 (design 7): -1, 0 or 1 for i < f, i == f, i > f,
+ * and 2 for unordered. Conversion to binary64 preserves order with
+ * respect to every representable f except for ties. */
 static inline int eigs_cmp_int_float(int64_t i, double f) {
+    double d = (double)i;
+    if (d < f) return -1;
+    if (d > f) return 1;
     if (f != f) return 2;
-    double fl = floor(f);
-    int64_t il;
-    /* With NaN excluded, refusal puts f on one side of every int64. */
-    if (!FLOAT_TO_INT_TRUNC_CHECKED(fl, int64_t, &il)) return f > 0 ? -1 : 1;
-    if (i != il) return i < il ? -1 : 1;
-    return f != fl ? -1 : 0;                       /* i == floor(f) < f when f has a fraction */
+    if (i >= -INT64_C(9007199254740992) && i <= INT64_C(9007199254740992)) return 0;
+    return eigs_cmp_wide_tie(i, f);
 }
 
 /* #1637 round 4: the ONE raw way into a Value's number (an lvalue: also the
