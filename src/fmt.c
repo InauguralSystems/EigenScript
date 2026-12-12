@@ -11,6 +11,12 @@
 #include "fsutil.h"
 #include "state.h"
 
+#define FMT_PLACEHOLDER_STEM "EIGSFMTOPAQUE"
+#define FMT_PLACEHOLDER_PREFIX_SIZE \
+    (sizeof(FMT_PLACEHOLDER_STEM) + sizeof(size_t) * CHAR_BIT + 1)
+#define FMT_PLACEHOLDER_SIZE \
+    (FMT_PLACEHOLDER_PREFIX_SIZE + sizeof(int) * CHAR_BIT + 1)
+
 /* ---- helpers ---- */
 
 /* True if s[i] (a '+' or '-') is the sign of a numeric literal's exponent, as
@@ -193,6 +199,44 @@ static void strip_trailing_ws(strbuf *b) {
     }
 }
 
+/* Choose a placeholder namespace without retrying whole-source searches.
+ * An N-byte source has at most N candidate starts, so N+1 occupancy slots
+ * guarantee a free nonce.  Parsing every candidate in one pass keeps an
+ * attacker-controlled run of marker strings linear in the document size. */
+static void select_placeholder_prefix(const char *source, size_t source_len,
+                                      char *prefix, size_t prefix_size) {
+    static const char stem[] = FMT_PLACEHOLDER_STEM;
+    const size_t stem_len = sizeof(stem) - 1;
+    unsigned char *occupied = xcalloc_array(source_len + 1, 1);
+
+    for (size_t i = 0; i < source_len; i++) {
+        size_t remaining = source_len - i;
+        if (remaining < stem_len + 2 || memcmp(source + i, stem, stem_len) != 0)
+            continue;
+
+        size_t pos = i + stem_len;
+        size_t nonce = 0;
+        int in_range = 1;
+        if (source[pos] < '0' || source[pos] > '9') continue;
+        do {
+            size_t digit = (size_t)(source[pos] - '0');
+            if (in_range) {
+                if (nonce > (source_len - digit) / 10) in_range = 0;
+                else nonce = nonce * 10 + digit;
+            }
+            pos++;
+        } while (pos < source_len && source[pos] >= '0' && source[pos] <= '9');
+
+        if (in_range && pos < source_len && source[pos] == 'Z')
+            occupied[nonce] = 1;
+    }
+
+    size_t nonce = 0;
+    while (nonce <= source_len && occupied[nonce]) nonce++;
+    snprintf(prefix, prefix_size, "%s%zuZ", stem, nonce);
+    free(occupied);
+}
+
 /* Format one physical line while treating every lexer-owned literal slice as
  * a single identifier.  Running fix_spacing once is important: commas and
  * operators need to see the atoms on both sides of a literal boundary. */
@@ -210,7 +254,7 @@ static void fix_spacing_with_literals(const char *source, size_t start, size_t e
             pos < tl->literal_spans[si].end) {
             size_t stop = tl->literal_spans[si].end < end ?
                 tl->literal_spans[si].end : end;
-            char placeholder[48];
+            char placeholder[FMT_PLACEHOLDER_SIZE];
             snprintf(placeholder, sizeof(placeholder), "%s%08d", placeholder_prefix, si);
             strbuf_append_n(&masked, placeholder, strlen(placeholder));
             pos = stop;
@@ -238,7 +282,7 @@ static void fix_spacing_with_literals(const char *source, size_t start, size_t e
             size_t literal_end = tl->literal_spans[si].end < end ?
                 tl->literal_spans[si].end : end;
             if (literal_start >= literal_end) continue;
-            char placeholder[48];
+            char placeholder[FMT_PLACEHOLDER_SIZE];
             snprintf(placeholder, sizeof(placeholder), "%s%08d", placeholder_prefix, si);
             size_t placeholder_len = strlen(placeholder);
             if (placeholder_len <= fixed.len - pos &&
@@ -294,12 +338,9 @@ char* format_source_string(const char *source) {
     size_t off = 0;
     int line_no = 0, span_i = 0;
     size_t source_len = strlen(source);
-    char placeholder_prefix[32];
-    unsigned placeholder_nonce = 0;
-    do {
-        snprintf(placeholder_prefix, sizeof(placeholder_prefix),
-                 "EIGSFMTOPAQUE%uZ", placeholder_nonce++);
-    } while (strstr(source, placeholder_prefix));
+    char placeholder_prefix[FMT_PLACEHOLDER_PREFIX_SIZE];
+    select_placeholder_prefix(source, source_len, placeholder_prefix,
+                              sizeof(placeholder_prefix));
     while (off < source_len) {
         size_t end = off;
         while (end < source_len && source[end] != '\n') end++;

@@ -132,6 +132,31 @@ check "operator after multiline literal closing line" "$ACTUAL" "$(printf 'value
 ACTUAL=$(fmt_str "$(printf 'values is [\"a\nb\",2]\n')")
 check "comma after multiline literal closing line" "$ACTUAL" "$(printf 'values is [\"a\nb\", 2]\n')"
 
+# The identifier exactly matches the first literal's placeholder for nonce 0.
+# Keep them on the same line so a collision would overwrite the identifier.
+# A separate comment fills the rest of the first 4096 namespaces.
+COLLISION_DIR=$(mktemp -d /tmp/fmt_placeholder_collision_XXXXXX) || exit 1
+{
+    printf 'EIGSFMTOPAQUE0Z00000000 is "a"+"b"\n#'
+    for ((nonce = 1; nonce < 4096; nonce++)); do
+        printf 'EIGSFMTOPAQUE%dZ' "$nonce"
+    done
+    printf '\nprint of EIGSFMTOPAQUE0Z00000000\n'
+} > "$COLLISION_DIR/input.eigs"
+{
+    printf 'EIGSFMTOPAQUE0Z00000000 is "a" + "b"\n# '
+    for ((nonce = 1; nonce < 4096; nonce++)); do
+        printf 'EIGSFMTOPAQUE%dZ' "$nonce"
+    done
+    printf '\nprint of EIGSFMTOPAQUE0Z00000000\n'
+} > "$COLLISION_DIR/expected.eigs"
+"$EIGS" --fmt "$COLLISION_DIR/input.eigs" > "$COLLISION_DIR/output.eigs" 2>&1
+COLLISION_RC=$?
+check "occupied placeholder nonces preserve comments and literal formatting" \
+      "rc=$COLLISION_RC same=$(cmp -s "$COLLISION_DIR/expected.eigs" "$COLLISION_DIR/output.eigs" && echo yes || echo no)" \
+      "rc=0 same=yes"
+rm -rf "$COLLISION_DIR"
+
 # --- Idempotency on clean file ---
 ORIGINAL=$($EIGS --fmt examples/hello.eigs 2>/dev/null)
 TMPF=$(mktemp /tmp/fmt_test_XXXXXX.eigs)
