@@ -678,18 +678,11 @@ Value *task_mbox_pop(void);          /* pop current task's front message (owned 
 void  task_request_recv(void);       /* current task blocks awaiting a message */
 int   task_do_kill(int tid);         /* deterministic teardown of `tid`; 0 = bad target */
 int   task_do_detach(int tid);       /* #530: mark fire-and-forget (reap at finish); 0 = main/unknown; -1 = #1736 stop raised */
-/* Inc 3 virtual time (builtins.c task_sleep/task_now). */
+/* Inc 3 virtual time (builtins.c task_sleep). */
 void   task_request_sleep(double ticks); /* current task sleeps until virtual now + ticks */
-double task_virtual_now(void);           /* current virtual-clock value (0 with no scheduler) */
 int64_t task_current_id(void);            /* public running task id; 0 = main — task_self (#526) */
 int64_t task_handle_pack(int id, uint32_t gen); /* exact numeric public id */
 int    task_handle_unpack(int64_t packed, int *id, uint32_t *gen);
-/* #846 scheduler trace (builtins.c task_sched_trace). The trace is a PURE
- * READER of the schedule: recording never touches the ready queue, the
- * seeded PRNG, or the clock, and its entries are derived from the
- * deterministic schedule, so they are not tape records. */
-Value *task_sched_trace_read(void);   /* list of {seq, tick, task, cause} dicts; [] when off / no scheduler */
-void   task_sched_trace_clear(void);  /* discard the recorded history (no-op without a scheduler) */
 /* Inc 4 seeded scheduling strategy (builtins.c task_sched_seed). */
 void   task_sched_set_seed(int64_t seed); /* install a seed → seeded pick; ensures the scheduler */
 

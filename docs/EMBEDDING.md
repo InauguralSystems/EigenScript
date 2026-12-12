@@ -495,7 +495,7 @@ int  eigs_trace_declare_kind(const char *name, unsigned kinds);  /* 0 = refused 
 The sink receives ONE complete newline-terminated record per call,
 whatever its length and whatever else was staged in the same emit window
 (#1142 — before that an oversized record arrived in ordered chunks, and a
-record staged behind a scope transition or an `O cfg` diff rode along in
+record staged behind a scope transition rode along in
 the same call). One call is one record, so a host may map calls to
 journal entries directly. It fires from inside
 evaluation — do not re-enter the runtime from it; buffer the bytes and
@@ -555,7 +555,7 @@ The trace tape and sink remain per-process by design (below).
 Recording identity is attachment-local: `eigs_thread_switch` preserves it
 when parking and restoring a state, while `eigs_thread_detach` releases the
 binding. A later attachment on that OS thread gets a new lifetime. Each
-attachment's stream separately announces its state's observer configuration,
+attachment's stream separately announces its
 line events and native/frame scope; a new tape session resets the emitted
 caches. Native callbacks record through this binding even before their first
 line event. Cooperative tasks keep their attachment's stream.

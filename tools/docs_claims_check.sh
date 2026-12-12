@@ -829,8 +829,10 @@ def selftest():
                  '## Audio (additional)\nInvalid input answers quietly by default.', 'describes argument guards as quiet by default'),
                 ('strict-core-row', '## Core Language',
                  '## Core Language\nStrict mode is off by default for bad arguments.', 'describes argument guards as quiet by default'),
-                ('strict-audio-row', 'a `samples` that is not a list or buffer raises in every `EIGS_STRICT` state.',
-                 'a `samples` that is not a list or buffer answers quietly by default.', 'describes argument guards as quiet by default'),
+                # Anchor the false claim to the table row, independent of its prose.
+                ('strict-audio-row', '| `audio_stream_push` | `audio_stream_push of samples` |',
+                 '| `audio_stream_push` | `audio_stream_push of samples` | Invalid input answers quietly by default.',
+                 'describes argument guards as quiet by default'),
                 ('strict-section-missing', '## Audio (additional)',
                  '## Removed audio heading', "strict-opt-in section 'Audio (additional)' must exist exactly once"),
                 ('strict-gfx-section-missing', '## Graphics (SDL2) Extension',

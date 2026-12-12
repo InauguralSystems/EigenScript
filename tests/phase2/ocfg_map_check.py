@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """O3 plants use the actual MAP row's runs and exact expected transcript.
 
-A selected case retains the valid four-field control in every MAP tier.
+A selected case retains the unmodified flat trajectory control in every MAP tier.
 The transverse plant removes only the selected mismatch's failure assertion.
 Child --step crashes are captured by the row as case rc/label/stderr, so a
 planted reader crash is a named mismatch. A failed row harness is BROKEN.
@@ -32,42 +32,14 @@ def pairs(text):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('binary')
-    p.add_argument('--case', choices=('cfg-5-fields', 'cfg-6-fields', 'cfg-3-fields',
-                                    'cfg-4-window-hex', 'cfg-install-window',
-                                    'cfg-install-dh-zero', 'cfg-install-dh-small',
-                                    'cfg-install-scale',
-                                    'cfg-start-tiny',
-                                    'cfg-start-p1',
-                                    'cfg-start-p2',
-                                    'cfg-dh-zero-0',
-                                    'cfg-window-64',
-                                    'cfg-window-wide',
-                                    'cfg-scale-junk',
-                                    'cfg-entropy-ec-low',
-                                    'cfg-entropy-ec-high',
-                                    'cfg-entropy-es-low',
-                                    'cfg-entropy-es-high',
-                                    'cfg-dh-zero-junk',
-                                    'cfg-sep-vtab-keyword',
-                                    'cfg-sep-vtab-field',
-                                    'cfg-entropy-ec-above',
-                                    'cfg-entropy-es-below',
-                                    'cfg-entropy-report-partial',
-                                    'cfg-entropy-ec-near-above',
-                                    'cfg-entropy-es-near-above',
-                                    'cfg-entropy-dict-ec-equal',
-                                    'cfg-entropy-dict-es-equal',
-                                    'cfg-install-mid-before',
-                                    'cfg-install-other-stream',
-                                    'cfg-stream1-5-fields',
-                                    'cfg-stream1-window-text',
-                                    'cfg-stream1-window-3',
-                                    'cfg-install-inner-next'))
+    p.add_argument('--case')
     args = p.parse_args()
     row = ROOT / 'tests/phase2/rows/O3.ocfg-no-hlow.sh'
     if header(str(row)).get('TIERS', '').split() != TIERS:
         raise ValueError('O3 must retain all four MAP tiers')
     expected = pairs(row.with_suffix('.out').read_text())
+    if args.case and args.case not in expected:
+        p.error('unknown case: ' + args.case)
     selected = [args.case] if args.case else list(expected)
     examined = failures = mismatches = controls = control_failures = 0
     with tempfile.TemporaryDirectory(prefix='r32-map-') as scratch:
@@ -80,7 +52,7 @@ def main():
             if actual.keys() != expected.keys():
                 raise ValueError('case population differs')
             controls += 1
-            if actual['cfg-4-fields'] != expected['cfg-4-fields']:
+            if actual['cfg-install-flat-none'] != expected['cfg-install-flat-none']:
                 control_failures += 1
                 print('ocfg-map: CONTROL-FAIL O3.ocfg-no-hlow tier=' + tier)
             for name in selected:

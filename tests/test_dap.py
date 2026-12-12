@@ -22,6 +22,7 @@ import tempfile
 from pathlib import Path
 
 from test_trace_errors_2487 import LIMIT, cut_tapes, record
+from test_trace_grammar import OBSERVER, insert
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAP = os.environ.get("EIGSDAP", os.path.join(HERE, "..", "src", "eigsdap"))
@@ -196,6 +197,16 @@ with tempfile.TemporaryDirectory(prefix="dap-2487-") as tmp:
         check("cut session: " + name, rc == 3 and launch and not launch["success"]
               and not stops(msgs) and len(reasons) == 1
               and f"cut tape session {number}:" in reasons[0])
+
+# The two obsolete observer records used to change the displayed verdict.
+
+for line in OBSERVER[:2]:
+    Path(bad_tape).write_bytes(insert(Path(tape_path).read_bytes(), line))
+    reasons = []
+    msgs, rc = converse([req(1, "initialize"), req(2, "launch", {"tape": bad_tape})], reasons)
+    launch = resp(msgs, 2)
+    check("obsolete record: " + line.decode(), rc == 3 and launch and not launch["success"]
+          and not stops(msgs) and len(reasons) == 1 and line.decode() in reasons[0])
 
 # ---- 3. the full session ---------------------------------------------
 session = [

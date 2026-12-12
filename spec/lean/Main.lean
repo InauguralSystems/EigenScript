@@ -61,7 +61,13 @@ private def execute (o : Options) : IO UInt32 := do
     | none =>
       let oracle := generatedOracle source o.seed
       pure (if o.trace.isSome then .record oracle else .live oracle)
-    | some path => match tapeParse runtimeVersion (← IO.FS.readFile path) with
+    | some path =>
+      let text ← IO.FS.readFile path
+      -- Check the entire file before running the first session (#2334).
+      if text.contains (Char.ofNat 0) then
+        IO.eprintln "trace: NUL byte in tape record"
+        return 3
+      match tapeParse runtimeVersion text with
       | .ok tape => pure (.replayStrict tape)
       | .error e => IO.eprintln s!"trace: {e}"; return 3
   match parse source with
