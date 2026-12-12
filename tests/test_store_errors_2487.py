@@ -123,6 +123,25 @@ def store_rows(env):
                              ["io|" + INJECTED] * 3)
             yield f"one failed {call} #{nth} rolls back", reported and file.read_bytes() == original
 
+        # A second handle grows the file after the first opens it. If the
+        # stale handle writes at all, force a short write after the second
+        # handle's three successful writes (data, catalog, header). Rolling
+        # back to the original size would erase its acknowledged record.
+        file.unlink()
+        seeded = check(path, env, OPEN + CLOSE, ["null"])
+        stale = OPEN + '''other is store_open of "w.store"
+print of (store_put of [other, "saved", {"s": "kept"}])
+store_close of other
+''' + insert + CLOSE
+        failing = {**env, **fail_io(file, "fwrite", 4)}
+        refused = check(path, failing, stale, ["1", "io|" + INJECTED, "io|" + INJECTED])
+        read = OPEN + '''row is store_get of [db, "saved", 1]
+print of row.s
+store_close of db
+'''
+        reopened = check(path, env, read, ["kept"])
+        yield "stale handle preserves the other writer's key", seeded and refused and reopened
+
         # A genuine close failure, independent of the failed-handle path.
         # The interposer actually closes the file before returning EOF.
         bad_close = {**env, **fail_io(file, "fclose")}
@@ -156,7 +175,7 @@ def bundle_row():
 
 
 if __name__ == "__main__":
-    print("PLAN: 64")  # 21 rows per tier, plus extraction before VM startup.
+    print("PLAN: 67")  # 22 rows per tier, plus extraction before VM startup.
     results = []
     for tier, extra in TIERS.items():
         for name, ok in store_rows({**BASE, **extra}):
@@ -164,4 +183,4 @@ if __name__ == "__main__":
             results.append(ok)
     ok = bundle_row()
     print(f"{'PASS' if ok else 'FAIL'}: failed close of bundled script")
-    sys.exit(0 if len(results) == 63 and all(results) and ok else 1)
+    sys.exit(0 if len(results) == 66 and all(results) and ok else 1)

@@ -566,11 +566,21 @@ static Value *store_copy_dict(Value *dict, const char *omit) {
 
 /* The file is shared, but the catalog and page counters are published only
  * on success. The one nested entry changed by an automatic id is copied too. */
-static Store store_begin(Store *store, const char *omit) {
-    Store change = *store;
-    change.catalog = store_copy_dict(store->catalog, omit);
-    change.original_size = STORE_HEADER_SIZE + (off_t)store->page_count * STORE_PAGE_SIZE;
-    return change;
+static int store_begin(Store *store, Store *change, const char *omit, const char *operation) {
+    /* Another handle may have grown this file since open. In that case
+     * neither the next free offset nor a rollback to our cached length is
+     * safe. Refuse before overwriting another handle's acknowledged page. */
+    struct stat info;
+    if (fstat(fileno(store->fp), &info) != 0) {
+        store_io_error(store);
+    } else if (info.st_size != STORE_HEADER_SIZE + (off_t)store->page_count * STORE_PAGE_SIZE) {
+        store->write_errno = EIO;
+    }
+    if (store_failed(store, operation)) return 0;
+    *change = *store;
+    change->catalog = store_copy_dict(store->catalog, omit);
+    change->original_size = info.st_size;
+    return 1;
 }
 
 static int store_finish(Store *store, Store *change, int ok, const char *operation) {
@@ -1277,7 +1287,11 @@ static Value* builtin_store_put(Value *arg) {
     }
     char *json = store_dict_to_json(record, key_buf);
     if (!json) return make_null();
-    Store change = store_begin(store, NULL);
+    Store change;
+    if (!store_begin(store, &change, NULL, "store_put")) {
+        free(json);
+        return make_null();
+    }
     Value *result = store_put_encoded(&change, collection, record, key_buf, json, automatic_id);
     store_finish(store, &change, result->type == VAL_STR, "store_put");
     return result;
@@ -1466,7 +1480,8 @@ static Value* builtin_store_delete(Value *arg) {
      * nothing", the value CV2-69 pins for a missing key. */
     if (!store_locate(store, collection, key_buf, &loc)) return make_bool(0);
 
-    Store change = store_begin(store, NULL);
+    Store change;
+    if (!store_begin(store, &change, NULL, "store_delete")) return make_null();
     int ok = store_tombstone(&change, &loc) == 0;
     return make_bool(store_finish(store, &change, ok, "store_delete"));
 }
@@ -1647,7 +1662,11 @@ static Value* builtin_store_update(Value *arg) {
     char *json = store_dict_to_json(record, key_buf);
     if (!json) return make_bool(0);
 
-    Store change = store_begin(store, NULL);
+    Store change;
+    if (!store_begin(store, &change, NULL, "store_update")) {
+        free(json);
+        return make_null();
+    }
     if (store_tombstone(&change, &loc) != 0) {
         free(json);
         store_finish(store, &change, 0, "store_update");
@@ -1707,7 +1726,8 @@ static Value* builtin_store_drop(Value *arg) {
     int64_t page_id;
     if (!rv || !eigs_int_arg_range(rv, 0, UINT32_MAX, &page_id, "store_drop")) return make_null();
 
-    Store change = store_begin(store, collection);
+    Store change;
+    if (!store_begin(store, &change, collection, "store_drop")) return make_null();
     uint32_t pg = (uint32_t)page_id;
     for (int hops = 0; pg != 0 && hops < STORE_MAX_PAGE_HOPS; hops++) {
         Page page;

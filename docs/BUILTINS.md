@@ -1409,6 +1409,12 @@ again raises `value`. If the runtime closes a store at exit and the close
 fails, it prints one line to stderr. The CLI exits 1 unless the program
 requested a status with `exit of N`.
 
+Use one writer at a time. If the file size has changed since a handle last
+read or committed its page count, the next mutation raises `io` before
+writing. Reopen the store to load the current catalog. Rollback covers a
+reported I/O failure while the process is running. Power loss or a second
+failure during restoration can still leave the file damaged.
+
 `store_get`, `store_delete`, and `store_update` accept string keys or exact
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
 raise `value` before lookup or mutation. Numeric keys retain all int64 digits.

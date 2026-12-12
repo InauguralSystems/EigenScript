@@ -75,9 +75,14 @@ def main(exe, directory):
           and full.endswith(b"L 0 4\nE\n") and full.splitlines().count(b"E") == 1,
           (rc, out, err, full[-50:]))
     path = directory / "trace"
+
+    def diagnostic(reason, size):
+        return f"trace: EIGS_TRACE={path}: {os.strerror(reason)} at byte {size}\n".encode()
+
     rc, out, err, data = record(exe, directory, missing=True)
+    missing = directory / "missing/trace"
     check("open failure refuses before the program runs", rc == 3 and not out and not data and
-          err == f"trace: cannot open EIGS_TRACE={directory / 'missing/trace'}: {os.strerror(errno.ENOENT)}\n".encode(),
+          err == f"trace: cannot open EIGS_TRACE={missing}: {os.strerror(errno.ENOENT)}\n".encode(),
           (rc, out, err))
 
     for call in ("fwrite", "fflush", "fclose", None):
@@ -93,15 +98,14 @@ def main(exe, directory):
         else:
             size_ok = len(data) == LIMIT
             limited = data
-        reason = os.strerror(errno.EIO if call else errno.EFBIG)
-        expected = f"trace: EIGS_TRACE={path}: {reason} at byte {len(data)}\n".encode()
-        check(f"{call or 'size limit'} error reports exact offset; program finishes",
+        expected = diagnostic(errno.EIO if call else errno.EFBIG, len(data))
+        check(f"{call or 'size limit'} failure preserves output and reports the exact offset",
               rc == 3 and out == b"4000\n" and err == expected and size_ok and full.startswith(data),
               (rc, out, err, len(data), data[-25:]))
 
     rc, out, err, data = record(exe, directory, limited=True, exit_code=7)
     check("trace failure takes precedence over exit of 7", rc == 3 and out == b"4000\n" and
-          err == expected and data == limited, (rc, out, err))
+          err == diagnostic(errno.EFBIG, LIMIT) and data == limited, (rc, out, err))
     script = directory / "case.eigs"
     script.write_text(SOURCE)
 
