@@ -1717,10 +1717,10 @@ void eigs_obs_enable_runtime(void);
 /* Public host arming also pins the next embed eval boundary; internal source
  * scan/runtime evidence uses the helper above, without a future host pin. */
 void eigs_obs_enable(void);
-/* #915: how many EigsThreads are attached PROCESS-WIDE. The eager pre-pass
- * mutates fd 2 and trace.c's process-global arming sets, so its precondition is
- * "this process has one thread" — a per-state multithreaded flag cannot see a
- * sibling state, and ext_http runs one state per connection per thread. */
+/* #915: how many EigsThreads are attached PROCESS-WIDE. The observer
+ * gate requires a single attached thread for its static load scan. A
+ * per-state flag cannot see a sibling state, and ext_http runs one state
+ * per connection per thread. */
 int  eigs_process_thread_count(void);
 /* Reserve the process-wide single-attached-thread state for an operation that
  * mutates process-global compiler resources.  A successful begin blocks new
@@ -1748,9 +1748,6 @@ void eigs_process_states_visit(void (*visit)(EigsState *, void *), void *ctx);
  * eigs_process_state_release (eigs_close). Other callers use
  * eigs_state_destroy, which releases. */
 void eigs_state_destroy_released(EigsState *st);
-/* #915: restore real stderr if the observer gate's eager pass has it muted.
- * Call before printing from any path that will abort/exit. */
-void eigs_obs_unmute_for_fatal(void);
 #define g_tokenize_depth      (eigs_current->tokenize_depth)
 #define g_vts_depth           (eigs_current->vts_depth)
 #define g_json_depth          (eigs_current->json_depth)
@@ -2396,15 +2393,19 @@ int vm_error_has_handler(void);        /* active VM slice has an open try */
 void vm_print_json_error(FILE *out, int column, int span);
 
 typedef struct {
-    int active;   /* this guard opened a window of the shared mute below */
+    int active;
 } EigsStderrSilence;
 void eigs_json_parse_silence_begin(EigsStderrSilence *guard);
 void eigs_json_parse_silence_end(EigsStderrSilence *guard);
-/* #1636: the process-wide, counted fd-2 mute that every parse-silencing
- * window shares, and eprint's write, which reaches the real stderr while a
- * window is open on any thread (eigenscript.c). */
-void eigs_stderr_mute_begin(void);
-void eigs_stderr_mute_end(void);
+/* Front-end text diagnostics only. Suppression nests on the calling thread.
+ * Use fprintf directly here so freestanding builds need no vfprintf. */
+void eigs_diag_suppress_begin(void);
+void eigs_diag_suppress_end(void);
+FILE *eigs_diag_stream(void);
+#define EIGS_DIAG(...) do {                          \
+    FILE *diag_out = eigs_diag_stream();             \
+    if (diag_out) fprintf(diag_out, __VA_ARGS__);    \
+} while (0)
 int eigs_stderr_write_line(const char *s);
 int vm_current_line(void);             /* live source line (vm.c); 0 without a VM */
 const char *vm_current_file(void);      /* stable source identity or <native> */
@@ -2416,7 +2417,7 @@ void eigs_record_synth_error_code_at(int line, int col, int len,
 void eigs_record_first_error_code_at(int line, int col, int len,
                                      const char *code, const char *msg);
 /* #407: one-line source excerpt + `^` caret under `col` (0-based), the
- * shared format for parse-time and runtime diagnostics. No-op when src is
+ * shared format for parse-time and runtime diagnostics. No-op when out or src is
  * NULL or the position is out of range. */
 void eigs_print_caret_src(FILE *out, const char *src, int line, int col);
 /* #1048: decode one UTF-8 character — length 1..4 if well-formed, 0 if the

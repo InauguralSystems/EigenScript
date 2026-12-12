@@ -29,7 +29,7 @@ static void lexer_error_at(const char *caret_source, int line, int col,
                            const char *message) {
     eigs_record_lexer_error_at(line, col, 1, message);
     g_parse_errors++;
-    eigs_print_caret_src(stderr, caret_source, line, col);
+    eigs_print_caret_src(eigs_diag_stream(), caret_source, line, col);
 }
 
 /* Diagnostics must not put literal control bytes in a terminal or protocol
@@ -115,7 +115,7 @@ static const char *lex_string_escape(const char *p, strbuf *buf, int fstring,
     }
     if (!error && value == 0) error = "a string cannot hold a NUL byte yet";
     if (error) {
-        fprintf(stderr, "Syntax error line %d:%d: %s\n", *line, *col + 1, error);
+        EIGS_DIAG("Syntax error line %d:%d: %s\n", *line, *col + 1, error);
         lexer_error_at(source, *line, *col, error);
     } else if (kind == 'u') {
         strbuf_append_scalar(buf, value);
@@ -588,7 +588,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
     }
 
     if (g_tokenize_depth >= MAX_TOKENIZE_DEPTH) {
-        fprintf(stderr, "Error: f-string nesting too deep (max %d levels)\n", MAX_TOKENIZE_DEPTH);
+        EIGS_DIAG("Error: f-string nesting too deep (max %d levels)\n", MAX_TOKENIZE_DEPTH);
         char msg[64];
         snprintf(msg, sizeof(msg), "f-string nesting too deep (max %d levels)",
                  MAX_TOKENIZE_DEPTH);
@@ -638,7 +638,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
 
             if (spaces > indent_stack[indent_top]) {
                 if (indent_top >= MAX_INDENT - 1) {
-                    fprintf(stderr, "Syntax error line %d: indent too deep (max %d levels)\n", line, MAX_INDENT);
+                    EIGS_DIAG("Syntax error line %d: indent too deep (max %d levels)\n", line, MAX_INDENT);
                     char msg[64];
                     snprintf(msg, sizeof(msg), "indent too deep (max %d levels)",
                              MAX_INDENT);
@@ -654,7 +654,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                     tok_add(&tl, TOK_DEDENT, (EigsNum){0}, NULL, line, col);
                 }
                 if (spaces != indent_stack[indent_top]) {
-                    fprintf(stderr, "Syntax error line %d: indentation does not match any outer level\n", line);
+                    EIGS_DIAG("Syntax error line %d: indentation does not match any outer level\n", line);
                     lexer_error_at(caret_source, line, col,
                                    "indentation does not match any outer level");
                 }
@@ -754,7 +754,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                         snprintf(msg, sizeof(msg),
                                  "f-string nesting too deep (max %d levels)",
                                  MAX_TOKENIZE_DEPTH);
-                        fprintf(stderr, "Error: %s\n", msg);
+                        EIGS_DIAG("Error: %s\n", msg);
                         lexer_error_at(caret_source, tok_line, tok_col, msg);
                         strbuf_free(&expr_buf);
                         p = expr_end;
@@ -767,7 +767,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                     }
                     if (*p == '}') { p++; col++; }
                     else {
-                        fprintf(stderr, "Syntax error line %d: unterminated f-string expression\n", tok_line);
+                        EIGS_DIAG("Syntax error line %d: unterminated f-string expression\n", tok_line);
                         lexer_error_at(caret_source, tok_line, tok_col,
                                        "unterminated f-string expression");
                     }
@@ -815,7 +815,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             tok_add_synth(&tl, TOK_RPAREN, NULL, tok_line, tok_col);
             if (*p == '"') { p++; col++; }
             else if (!fstr_scan_too_deep) {
-                fprintf(stderr, "Syntax error line %d: unterminated f-string\n", tok_line);
+                EIGS_DIAG("Syntax error line %d: unterminated f-string\n", tok_line);
                 lexer_error_at(caret_source, tok_line, tok_col, "unterminated f-string");
             }
             strbuf_free(&buf);
@@ -839,7 +839,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             }
             if (*p == '"') { p++; col++; }
             else {
-                fprintf(stderr, "Syntax error line %d: unterminated string\n", tok_line);
+                EIGS_DIAG("Syntax error line %d: unterminated string\n", tok_line);
                 lexer_error_at(caret_source, tok_line, tok_col, "unterminated string");
             }
             tok_add(&tl, TOK_STR, (EigsNum){0}, buf.data, tok_line, tok_col);
@@ -956,7 +956,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             case '<': tok_add(&tl, TOK_LT, (EigsNum){0}, NULL, line, tok_col); p++; col++; break;
             case '>': tok_add(&tl, TOK_GT, (EigsNum){0}, NULL, line, tok_col); p++; col++; break;
             case '!':
-                fprintf(stderr, "Syntax error line %d: expected '!=' after '!'\n", line);
+                EIGS_DIAG("Syntax error line %d: expected '!=' after '!'\n", line);
                 lexer_error_at(caret_source, line, tok_col, "expected '!=' after '!'");
                 p++; col++;
                 break;
@@ -982,7 +982,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                     }
                     char m[64];
                     snprintf(m, sizeof(m), "unexpected character '%s'", shown);
-                    fprintf(stderr, "Syntax error line %d: unexpected character '%s'\n", line, shown);
+                    EIGS_DIAG("Syntax error line %d: unexpected character '%s'\n", line, shown);
                     lexer_error_at(caret_source, line, tok_col, m);
                 }
                 p++; col++;

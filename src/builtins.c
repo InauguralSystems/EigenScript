@@ -160,9 +160,6 @@ Value* builtin_print(Value *arg) {
  * (docs/TRACE.md). */
 Value* builtin_eprint(Value *arg) {
     char *s = value_to_string(arg);
-    /* Through the shared fd-2 mute's lock: while another thread has stderr
-     * muted (try_parse, sandbox_run's compile, the --json parse guard), the
-     * line goes to the saved real fd, not the sink (eigenscript.c). */
     int failed = eigs_stderr_write_line(s) < 0;
     int saved_errno = errno;
     free(s);
@@ -2868,7 +2865,7 @@ Value* builtin_ord(Value *arg) {
 
 /* ==== BUILTIN: try_parse ==== */
 /* try_parse of string → true if valid EigenScript syntax, false if not.
- * Tokenizes and parses without executing. Suppresses stderr. */
+ * Tokenizes and parses without executing. Suppresses parse diagnostics. */
 Value* builtin_try_parse(Value *arg) {
     /* The wrong-TYPE half is a mistake; the parse-FAILED half below is the
      * documented answer. Phase A's writeup used `try_parse of "!!!"` as its
@@ -2881,11 +2878,7 @@ Value* builtin_try_parse(Value *arg) {
      * syntactically bad program uses. */
     if (!src || !src[0]) return make_bool(0);
 
-    /* Suppress stderr during parse attempt (needs fd plumbing — parse
-     * diagnostics print unsuppressed in the freestanding profile). The mute
-     * is the process-wide counted one, so another thread's window or eprint
-     * cannot lose or unmute stderr (#1636, eigenscript.c). */
-    eigs_stderr_mute_begin();
+    eigs_diag_suppress_begin();
 
     /* Reset parse error counter before parsing */
     int saved_errors = g_parse_errors;
@@ -2897,8 +2890,7 @@ Value* builtin_try_parse(Value *arg) {
     int errors = g_parse_errors;
     g_parse_errors = saved_errors; /* restore for caller */
 
-    /* Restore stderr */
-    eigs_stderr_mute_end();
+    eigs_diag_suppress_end();
 
     /* Valid only if: non-null AST, at least one statement, AND no parse errors */
     int valid = (ast != NULL && ast->type == AST_PROGRAM
@@ -3934,8 +3926,7 @@ Value* builtin_sandbox_run(Value *arg) {
             g_first_error_line = 0;
             g_first_error_col = 0;
             g_first_error_msg[0] = '\0';
-            /* The shared counted fd-2 mute (#1636, eigenscript.c). */
-            eigs_stderr_mute_begin();
+            eigs_diag_suppress_begin();
             /* Compiling sandboxed source must not arm process-wide temporal
              * history: a `prev of x` compiled here would make later HOST
              * assignments to x record history that a later sandbox could
@@ -3947,7 +3938,7 @@ Value* builtin_sandbox_run(Value *arg) {
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;
-            eigs_stderr_mute_end();
+            eigs_diag_suppress_end();
             free_tokenlist(&tl);
             free_ast(ast);
             g_parse_errors = saved_errors;

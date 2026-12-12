@@ -49,7 +49,7 @@ static int p_match(Parser *p, TokType type) {
  * caller registered the unit's raw source. Additive — every existing
  * "Parse error line N[:C]: ..." line is byte-unchanged, so substring
  * assertions and tools that grep the message keep working. */
-static const char *g_parse_caret_src = NULL;
+static __thread const char *g_parse_caret_src = NULL;
 
 void parser_set_caret_source(const char *src) {
     g_parse_caret_src = src;
@@ -59,7 +59,7 @@ void parser_set_caret_source(const char *src) {
  * + caret format for parse-time and runtime diagnostics. */
 void eigs_print_caret_src(FILE *out, const char *src, int line, int col) {
     const char *s = src;
-    if (!s || line < 1 || col < 0) return;
+    if (!out || !s || line < 1 || col < 0) return;
     for (int l = 1; l < line; l++) {
         s = strchr(s, '\n');
         if (!s) return;
@@ -118,7 +118,7 @@ void eigs_print_caret_src(FILE *out, const char *src, int line, int col) {
 }
 
 static void p_print_caret(int line, int col) {
-    eigs_print_caret_src(stderr, g_parse_caret_src, line, col);
+    eigs_print_caret_src(eigs_diag_stream(), g_parse_caret_src, line, col);
 }
 
 /* #732: statement-entry snapshots, set by parse_statement_inner.
@@ -187,10 +187,10 @@ static void p_end_statement(Parser *p) {
     } else {
         snprintf(hint, sizeof hint, " — one statement per line");
     }
-    fprintf(stderr, "Parse error line %d:%d: unexpected %s after statement",
+    EIGS_DIAG("Parse error line %d:%d: unexpected %s after statement",
             tok->line, tok->col + 1, tok_type_name(tok->type));
-    if (tok->str_val) fprintf(stderr, " ('%s')", tok->str_val);
-    fprintf(stderr, "%s\n", hint);
+    if (tok->str_val) EIGS_DIAG(" ('%s')", tok->str_val);
+    EIGS_DIAG("%s\n", hint);
     {
         /* The recorded (--lint --json / LSP) message stays the stable
          * "unexpected X after statement" — the hint is display-layer. */
@@ -221,7 +221,7 @@ static int p_report_error(Token *t, int operand) {
     snprintf(msg, sizeof(msg), "'%s' is a reserved observer form; %s",
         t->str_val, operand ? "requires a variable name operand"
                              : "use it with 'of variable', never as a binding");
-    fprintf(stderr, "Parse error line %d:%d: %s [E005]\n",
+    EIGS_DIAG("Parse error line %d:%d: %s [E005]\n",
             t->line, t->col + 1, msg);
     p_record_tok_error(t, "E005", msg);
     p_print_caret(t->line, t->col);
@@ -244,7 +244,7 @@ static int p_dunder_error(Token *t) {
     snprintf(msg, sizeof(msg),
         "'%s' is reserved for the runtime (names of the form __name__ are "
         "hidden from state_at and --step); choose another name", t->str_val);
-    fprintf(stderr, "Parse error line %d:%d: %s [E006]\n",
+    EIGS_DIAG("Parse error line %d:%d: %s [E006]\n",
             t->line, t->col + 1, msg);
     p_record_tok_error(t, "E006", msg);
     p_print_caret(t->line, t->col);
@@ -258,10 +258,10 @@ static void p_expect(Parser *p, TokType type) {
             p_advance(p);
             return;
         }
-        fprintf(stderr, "Parse error line %d:%d: expected %s, got %s",
+        EIGS_DIAG("Parse error line %d:%d: expected %s, got %s",
                 p_cur(p)->line, p_cur(p)->col + 1, tok_type_name(type), tok_type_name(p_cur(p)->type));
-        if (p_cur(p)->str_val) fprintf(stderr, " ('%s')", p_cur(p)->str_val);
-        fprintf(stderr, "\n");
+        if (p_cur(p)->str_val) EIGS_DIAG(" ('%s')", p_cur(p)->str_val);
+        EIGS_DIAG("\n");
         {
             char m[160];
             snprintf(m, sizeof(m), "expected %s, got %s",
@@ -336,7 +336,7 @@ static void p_param_separator(Parser *p, const char *prev, int sig_err_base) {
     char m[192];
     snprintf(m, sizeof(m), "expected ',' between parameters '%s' and '%s'",
              prev ? prev : "", nt->str_val ? nt->str_val : "");
-    fprintf(stderr, "Parse error line %d:%d: %s\n", nt->line, nt->col + 1, m);
+    EIGS_DIAG("Parse error line %d:%d: %s\n", nt->line, nt->col + 1, m);
     eigs_record_first_error_at(nt->line, nt->col, nt->len, m);
     p_print_caret(nt->line, nt->col);
     g_parse_errors++;
@@ -604,7 +604,7 @@ static ASTNode** parse_block(Parser *p, int *count) {
      * bound the depth to keep deeply nested source from exhausting the C
      * stack. Shares the counter with parse_expression. */
     if (g_parse_depth >= PARSE_MAX_DEPTH) {
-        fprintf(stderr, "Parse error line %d: block nesting too deep\n",
+        EIGS_DIAG("Parse error line %d: block nesting too deep\n",
                 p_cur(p)->line);
         p_record_tok_error(p_cur(p), "E002", "block nesting too deep");
         g_parse_errors++;
@@ -628,10 +628,10 @@ static ASTNode** parse_block(Parser *p, int *count) {
             stmts[(*count)++] = stmt;
         }
         if (p->pos == before) {
-            fprintf(stderr, "Parse error line %d: unexpected %s, cannot parse statement",
+            EIGS_DIAG("Parse error line %d: unexpected %s, cannot parse statement",
                     p_cur(p)->line, tok_type_name(p_cur(p)->type));
-            if (p_cur(p)->str_val) fprintf(stderr, " ('%s')", p_cur(p)->str_val);
-            fprintf(stderr, "\n");
+            if (p_cur(p)->str_val) EIGS_DIAG(" ('%s')", p_cur(p)->str_val);
+            EIGS_DIAG("\n");
             {
                 char m[160];
                 snprintf(m, sizeof(m), "unexpected %s, cannot parse statement",
@@ -781,7 +781,7 @@ static ASTNode* parse_primary(Parser *p) {
              * null silently (the parser's own "only IDENT operands are
              * meaningful" comment). Raise instead of tolerating it. */
             if (expr && expr->type != AST_IDENT) {
-                fprintf(stderr,
+                EIGS_DIAG(
                     "Parse error line %d: 'prev of' requires a variable name\n",
                     t->line);
                 eigs_record_first_error(t->line,
@@ -909,7 +909,7 @@ static ASTNode* parse_primary(Parser *p) {
                     if (!lambda_cap_reported) {
                         char msg[96];
                         snprintf(msg, sizeof(msg), "lambda exceeds %d parameters", MAX_PARAMS);
-                        fprintf(stderr, "Parse error line %d: lambda exceeds %d parameters\n",
+                        EIGS_DIAG("Parse error line %d: lambda exceeds %d parameters\n",
                                 p_cur(p)->line, MAX_PARAMS);
                         p_record_tok_error(p_cur(p), "E002", msg);
                         g_parse_errors++;
@@ -1007,7 +1007,7 @@ static ASTNode* parse_primary(Parser *p) {
             if (count >= MAX_LIST) {
                 char msg[96];
                 snprintf(msg, sizeof(msg), "list literal exceeds %d elements", MAX_LIST);
-                fprintf(stderr, "Parse error line %d: list literal exceeds %d elements\n", p_cur(p)->line, MAX_LIST);
+                EIGS_DIAG("Parse error line %d: list literal exceeds %d elements\n", p_cur(p)->line, MAX_LIST);
                 p_record_tok_error(p_cur(p), "E002", msg);
                 g_parse_errors++;
                 break;
@@ -1046,7 +1046,7 @@ static ASTNode* parse_primary(Parser *p) {
                 if (count >= MAX_LIST) {
                     char msg[96];
                     snprintf(msg, sizeof(msg), "dict literal exceeds %d entries", MAX_LIST);
-                    fprintf(stderr, "Parse error line %d: dict literal exceeds %d entries\n", p_cur(p)->line, MAX_LIST);
+                    EIGS_DIAG("Parse error line %d: dict literal exceeds %d entries\n", p_cur(p)->line, MAX_LIST);
                     p_record_tok_error(p_cur(p), "E002", msg);
                     g_parse_errors++;
                     break;
@@ -1091,16 +1091,16 @@ static ASTNode* parse_primary(Parser *p) {
          * position, bare `return`, checks the terminator itself before calling
          * parse_expression and never reaches here. Don't advance: consuming the
          * NEWLINE/DEDENT would desync statement framing. */
-        fprintf(stderr, "Parse error line %d: expected expression\n", t->line);
+        EIGS_DIAG("Parse error line %d: expected expression\n", t->line);
         eigs_record_first_error(t->line, "expected expression");
         g_parse_errors++;
     } else {
-        fprintf(stderr, "Parse error line %d: unexpected %s in expression",
+        EIGS_DIAG("Parse error line %d: unexpected %s in expression",
                 t->line, tok_type_name(t->type));
-        if (t->str_val) fprintf(stderr, " ('%s')", t->str_val);
+        if (t->str_val) EIGS_DIAG(" ('%s')", t->str_val);
         if (t->type == TOK_NOT)
-            fprintf(stderr, "; `not` binds below comparisons and `of`; parenthesize it: (not x)");
-        fprintf(stderr, "\n");
+            EIGS_DIAG("; `not` binds below comparisons and `of`; parenthesize it: (not x)");
+        EIGS_DIAG("\n");
         {
             char m[160];
             if (t->type == TOK_NOT)
@@ -1169,7 +1169,7 @@ static ASTNode* parse_relation(Parser *p) {
  * both chains, since every level of each passes through here. */
 static ASTNode* parse_unary(Parser *p) {
     if (g_parse_depth >= PARSE_MAX_DEPTH) {
-        fprintf(stderr, "Parse error line %d: expression nesting too deep\n",
+        EIGS_DIAG("Parse error line %d: expression nesting too deep\n",
                 p_cur(p)->line);
         p_record_tok_error(p_cur(p), "E002", "expression nesting too deep");
         g_parse_errors++;
@@ -1404,7 +1404,7 @@ static ASTNode* parse_pipe(Parser *p) {
 
 static ASTNode* parse_expression(Parser *p) {
     if (g_parse_depth >= PARSE_MAX_DEPTH) {
-        fprintf(stderr, "Parse error line %d: expression nesting too deep\n",
+        EIGS_DIAG("Parse error line %d: expression nesting too deep\n",
                 p_cur(p)->line);
         p_record_tok_error(p_cur(p), "E002", "expression nesting too deep");
         g_parse_errors++;
@@ -1473,7 +1473,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
                     if (!param_cap_reported) {
                         char msg[96];
                         snprintf(msg, sizeof(msg), "function exceeds %d parameters", MAX_PARAMS);
-                        fprintf(stderr, "Parse error line %d: function exceeds %d parameters\n",
+                        EIGS_DIAG("Parse error line %d: function exceeds %d parameters\n",
                                 p_cur(p)->line, MAX_PARAMS);
                         p_record_tok_error(p_cur(p), "E002", msg);
                         g_parse_errors++;
@@ -1498,7 +1498,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
                     defaults[slot] = parse_expression(p);
                     if (first_default < 0) first_default = slot;
                 } else if (first_default >= 0 && g_parse_errors == sig_err_base) {
-                    fprintf(stderr,
+                    EIGS_DIAG(
                         "Parse error line %d: required parameter '%s' cannot follow a parameter with a default\n",
                         p_cur(p)->line, params[slot]);
                     g_parse_errors++;
@@ -1599,7 +1599,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 if (!match_cap_reported) {
                     char msg[96];
                     snprintf(msg, sizeof(msg), "match exceeds %d cases", MAX_MATCH_CASES);
-                    fprintf(stderr, "Parse error line %d: match exceeds %d cases\n",
+                    EIGS_DIAG("Parse error line %d: match exceeds %d cases\n",
                             p_cur(p)->line, MAX_MATCH_CASES);
                     p_record_tok_error(p_cur(p), "E002", msg);
                     g_parse_errors++;
@@ -1725,7 +1725,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
          * condition or body are still reported. Unlike the #732 hints, the
          * recorded --lint --json message carries the hint too. */
         const char *msg = "unexpected 'while'; loops are written 'loop while cond:'";
-        fprintf(stderr, "Parse error line %d:%d: unexpected 'while' — loops "
+        EIGS_DIAG("Parse error line %d:%d: unexpected 'while' — loops "
                 "are written 'loop while cond:'\n", t->line, t->col + 1);
         p_record_tok_error(t, "E002", msg);
         p_print_caret(t->line, t->col);
@@ -1857,7 +1857,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
             for (;;) {
                 if (p_cur(p)->type != TOK_IDENT) {
                     if (!p_report_error(p_cur(p), 0)) {
-                        fprintf(stderr,
+                        EIGS_DIAG(
                             "Parse error line %d: destructuring pattern requires "
                             "identifiers (index/field targets like a[0] or a.x "
                             "are not supported)\n", p_cur(p)->line);
@@ -1870,7 +1870,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 }
                 if (n >= 64) {
                     const char *msg = "destructuring pattern exceeds 64 names";
-                    fprintf(stderr,
+                    EIGS_DIAG(
                         "Parse error line %d: destructuring pattern exceeds "
                         "64 names\n", p_cur(p)->line);
                     p_record_tok_error(p_cur(p), "E002", msg);
@@ -1887,7 +1887,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 if (p_cur(p)->type == TOK_COMMA) {
                     p_advance(p);
                     if (p_cur(p)->type == TOK_RBRACKET) {
-                        fprintf(stderr,
+                        EIGS_DIAG(
                             "Parse error line %d: trailing comma in "
                             "destructuring pattern\n", p_cur(p)->line);
                         g_parse_errors++;
@@ -1900,13 +1900,13 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 }
                 if (p_cur(p)->type == TOK_LBRACKET ||
                     p_cur(p)->type == TOK_DOT) {
-                    fprintf(stderr,
+                    EIGS_DIAG(
                         "Parse error line %d: destructuring pattern "
                         "requires identifiers (index/field targets like "
                         "a[0] or a.x are not supported)\n",
                         p_cur(p)->line);
                 } else {
-                    fprintf(stderr,
+                    EIGS_DIAG(
                         "Parse error line %d: expected ',' or ']' in "
                         "destructuring pattern, got %s\n",
                         p_cur(p)->line, tok_type_name(p_cur(p)->type));

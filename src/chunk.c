@@ -180,7 +180,7 @@ void chunk_patch_jump(EigsChunk *chunk, int offset, int operand_bytes) {
          * no error flag, so the VM later jumped 65535 bytes out of bounds. */
         char message[80];
         snprintf(message, sizeof(message), "Bytecode jump too large at offset %d", offset);
-        if (!g_json_diagnostics) fprintf(stderr, "%s\n", message);
+        if (!g_json_diagnostics) EIGS_DIAG("%s\n", message);
         eigs_record_first_error(chunk->lines[offset], message);
         g_parse_errors++;
         jump = 0;
@@ -917,7 +917,6 @@ void chunk_verify_self_check(EigsChunk *chunk, const char *unit) {
     if (!chunk) return;
     char why[192] = "";
     if (!chunk_verify_impl(chunk, why, sizeof why)) {
-        eigs_obs_unmute_for_fatal();   /* #915: see alloc.c */
         fprintf(stderr,
                 "EIGS_VERIFY_SELF: compiler output failed chunk_verify\n"
                 "  unit:  %s\n  chunk: %s\n  why:   %s\n",
