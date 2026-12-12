@@ -25,11 +25,16 @@ int eigs_measure_indent(const char *line, int *byte_count) {
  * parser's error tally, then shows the same source context as a parser error.
  * `caret_source` is the outer source even during recursive f-string lexing:
  * nested token positions are already expressed in that source's coordinates. */
-static void lexer_error_at(const char *caret_source, int line, int col,
-                           const char *message) {
-    eigs_record_lexer_error_at(line, col, 1, message);
+static void lexer_error_span(const char *caret_source, int line, int col,
+                             int len, const char *message) {
+    eigs_record_lexer_error_at(line, col, len, message);
     g_parse_errors++;
     eigs_print_caret_src(eigs_diag_stream(), caret_source, line, col);
+}
+
+static void lexer_error_at(const char *caret_source, int line, int col,
+                           const char *message) {
+    lexer_error_span(caret_source, line, col, 1, message);
 }
 
 /* Diagnostics must not put literal control bytes in a terminal or protocol
@@ -886,10 +891,12 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                                  p - num_start > 120 ? 120 : (int)(p - num_start),
                                  num_start, p - num_start > 120 ? "..." : "");
                         EIGS_DIAG("Syntax error line %d:%d: %s\n", line, tok_col + 1, msg);
-                        lexer_error_at(caret_source, line, tok_col, msg);
-                        /* Keep the expression intact for parser recovery without
-                         * offering a numeric hover on the rejected literal. */
-                        tok_add_synth(&tl, TOK_NULL, NULL, line, tok_col);
+                        int len = (int)(p - num_start);
+                        lexer_error_span(caret_source, line, tok_col, len, msg);
+                        /* A recovery operand prevents a second parser error.
+                         * Keep its span so the LSP won't hover a nearby token. */
+                        tok_add(&tl, TOK_NULL, (EigsNum){0}, NULL, line, tok_col);
+                        tl.tokens[tl.count - 1].len = len;
                         continue;
                     }
                     EigsNum number = { .is_int = 1, .value.i64 = value };

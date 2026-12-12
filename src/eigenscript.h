@@ -195,7 +195,7 @@ typedef struct {
     int line;
     int col;    /* 0-based column offset */
     int len;    /* source lexeme length (for spans: semantic tokens, hover) */
-    unsigned char synth;  /* 1 = f-string lowering or error recovery: no source
+    unsigned char synth;  /* 1 = synthesized by f-string lowering: no source
                            * span of its own; position consumers skip it (#1244) */
 } Token;
 
