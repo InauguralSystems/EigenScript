@@ -1,1 +1,1 @@
-tests/test_leak_guard.sh | timeout 30 bash tests/test_leak_guard.sh --selftest | [{"pattern":"^  PASS: plant:","count":5},{"pattern":"^  PASS: control:","count":3},{"pattern":"^  FAIL:","count":0},{"pattern":"^Leak Guard Selftest: 8 passed, 0 failed$","count":1}]
+tests/test_leak_guard.sh | timeout 30 bash tests/test_leak_guard.sh --selftest | [{"pattern":"^  PASS: plant:","count":5},{"pattern":"^  PASS: control:","count":3},{"pattern":"^  FAIL:","count":0},{"pattern":"^Leak Guard Selftest: 8 passed, 0 failed$","count":1}] | requires: gcc

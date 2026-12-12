@@ -354,7 +354,11 @@ the PR checkout, commit its files, and run
   when the list held 27. A failed run uploads the full output of every failing
   or timed-out program in the `valgrind-full-logs` artifact. For local runs,
   the harness prints the log directory. Set `EIGS_VALGRIND_LOG_DIR` to choose it.
-- All gate self-tests, including those unchanged since the previous night.
+- All gate self-tests, including unchanged rows. The `nightly / read dev image`
+  job reads the pinned image and the shard list from `tools/selftests.sh --shards-json`.
+  Every worker runs `--all --shard NAME` in that image. For #2747 measure wall
+  time from the image job's start through the last worker's finish. Keep each
+  worker's summary and require all workers to succeed.
 - On the default branch, a failure opens or reopens one tracking issue, and
   later runs post their verdicts there. A dispatch on another branch or a tag
   prints its lane results in the run log and leaves the tracking issue alone.
@@ -1167,7 +1171,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
 | `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it, because `EIGS_STR_LEN_CHECK` makes that read O(n) on purpose |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |
-| `nightly / gate self-tests` | **2** (`nightly.yml`) | calibrates every checker |
+| `nightly / read dev image`, `nightly / gate self-tests (plants)`, `nightly / gate self-tests (rows)` | **2** (`nightly.yml`) | select the image and calibrate every checker |
 | `nightly / valgrind (full corpus, JIT off)` | **2** (`nightly.yml`) | slow; the PR and main lanes run the smoke spread |
 
 No required check is absent on pull requests: heavy checks report the
@@ -1223,6 +1227,15 @@ share `tools/selftest_registry.py`. Changing a fragment, the reader or the
 driver selects every row, including when a fragment is deleted. Rows marked
 `@pull_request` also run on every hosted pull request. Local prechecks and
 merge-group runs select those rows by their path globs.
+
+Every fragment ends in `| requires: none` or a space-separated list of
+requirements after `| requires:`. The base set, vocabulary and probes live in
+`tools/host_probes.py`. Listing validates the declarations. Execution checks
+all selected requirements before the first command. Missing requirements
+stop the run with exit 2. Local `make precheck` passes `--allow-missing` so
+unavailable rows are named and counted separately. The precheck line reads
+SKIP in that case unless an executed row failed, which still fails precheck.
+GitHub Actions refuses this option.
 
 **Two workers, one required check, and their budget (#2580).** The merge
 queue waits at most 90 minutes for a required check

@@ -133,28 +133,58 @@ jobs:
           name: valgrind-full-logs
           path: ${{ runner.temp }}/valgrind-logs
 
+  # Share the PR workers' committed image, including Clang, SDL, GNU
+  # Make 3.81 and actionlint (#2670). Resolve it before allocating the
+  # container so an image refresh needs no second tag or digest here.
+  dev-image:
+    name: nightly / read dev image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+      shards: ${{ steps.matrix.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: ref
+        run: python3 tools/dev_image_lock.py check --github-output "$GITHUB_OUTPUT"
+      - id: matrix
+        name: Read the self-test shards
+        run: |
+          shards=$(bash tools/selftests.sh --shards-json)
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+  # Use the same partition as the PR checks, with --all on every worker
+  # (#2747). Keep all logs and per-worker totals even if one shard fails.
+  # report requires the result of the whole matrix.
   gate-selftests:
-    name: nightly / gate self-tests
+    name: nightly / gate self-tests (${{ matrix.shard }})
+    needs: dev-image
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.dev-image.outputs.shards) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      # libsdl2-2.0-0: the renderer-required row (#1609,
-      # tests/test_gfx_renderer_required_1609.sh) needs an SDL2 that opens a
-      # dummy window, and stops with an instrument error without one. The PR
-      # gate self-test job gets SDL2 from the dev image instead.
-      - name: Self-test prerequisites
-        run: |
-          sudo apt-get update && sudo apt-get install -y valgrind python3-yaml time libsdl2-2.0-0
-          sudo bash tools/install_release_test_dependencies.sh make381
-          bash tools/install_ci_actionlint.sh "$RUNNER_TEMP/actionlint-bin"
-          echo "$RUNNER_TEMP/actionlint-bin" >> "$GITHUB_PATH"
       - name: Build
-        run: make
-      - name: Calibrate all gates
-        run: bash tools/selftests.sh --all
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make
+      - name: Calibrate all gates in this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: bash tools/selftests.sh --all --shard "$SHARD"
 
   release-dry-run:
     name: nightly / release dry-run / ${{ matrix.label }}

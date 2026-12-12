@@ -63,6 +63,8 @@ run_gate() {   # run_gate <index> <class> <command...>
     if [ "$class" = portability ]; then
         portability_verdict "$rc" "$(cat "$OUT/$i.log")" "${PRECHECK_KERNEL:-$(uname -s)}"
         echo "$PORT_VERDICT|$(( $(date +%s) - s ))|$PORT_VERDICT_REASON" > "$OUT/$i.st"
+    elif [ "$class" = selftest ] && [ "$rc" -eq 0 ] && grep -q '^selftests: SKIP: ' "$OUT/$i.log"; then
+        echo "SKIP|$(( $(date +%s) - s ))|$(grep '^selftests: SKIP: ' "$OUT/$i.log" | paste -sd ';' -)" > "$OUT/$i.st"
     elif [ "$class" = make381 ] && [ "$rc" -eq 0 ] && grep -q '^make381-db-diff: SKIPPED:' "$OUT/$i.log"; then
         echo "SKIP|$(( $(date +%s) - s ))|$(tail -1 "$OUT/$i.log")" > "$OUT/$i.st"
     elif [ "$rc" -eq 0 ]; then
@@ -175,7 +177,19 @@ if [ "${1:-}" = --selftest ]; then
         echo "FAIL: comment lines crowded the report of a failing row:"; printf '%s\n' "$crowd" | sed 's/^/    | /'
         fail=$((fail + 1))
     fi
-    echo "precheck-selftest: $((13 - fail))/13 passed, $fail failed"
+    for rc in 0 1; do
+        want=SKIP
+        [ "$rc" -eq 0 ] || want=FAIL
+        run_gate local-missing selftest "$stub" "$rc" 'selftests: SKIP: tools/example.py missing clang'
+        IFS='|' read -r got _ reason < "$OUT/local-missing.st"
+        if [ "$got" = "$want" ] && { [ "$rc" -ne 0 ] || [[ "$reason" = *"tools/example.py missing clang"* ]]; }; then
+            echo "PASS: missing host requirement with exit $rc -> $want"
+        else
+            echo "FAIL: self-tests with exit $rc wanted $want, got $got ($reason)"
+            fail=$((fail + 1))
+        fi
+    done
+    echo "precheck-selftest: $((15 - fail))/15 passed, $fail failed"
     [ "$fail" -eq 0 ]; exit
 fi
 
@@ -246,7 +260,11 @@ while IFS='|' read -r class cmd; do
         if [ "${PRECHECK_SELFTESTS:-1}" = 0 ]; then
             echo "SKIP|0|CI runs the driver separately (event base SHA, or origin/main on a dispatch)" > "$OUT/$i.st"
         else
-            run_gate "$i" "$class" $cmd
+            if [ "${GITHUB_ACTIONS:-}" = true ]; then
+                run_gate "$i" "$class" $cmd
+            else
+                run_gate "$i" "$class" $cmd --allow-missing
+            fi
             cat "$OUT/$i.log"
         fi
     fi

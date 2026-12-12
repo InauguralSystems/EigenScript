@@ -1,1 +1,1 @@
-tools/native_witness.py | timeout 30 python3 tools/native_witness.py --selftest | [{"pattern":"^PASS: native witness accepts 15-field rows and legacy 12-field rows$","count":1}]
+tools/native_witness.py | timeout 30 python3 tools/native_witness.py --selftest | [{"pattern":"^PASS: native witness accepts 15-field rows and legacy 12-field rows$","count":1}] | requires: none

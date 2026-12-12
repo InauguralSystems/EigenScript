@@ -11,7 +11,7 @@ cd "$seed"
 git config user.email selftest@example.invalid
 git config user.name selftest
 mkdir -p tools/selftests.d docs .github/workflows
-cp "$root/tools/selftests.sh" "$root/tools/selftest_registry.py" tools/
+cp "$root/tools/selftests.sh" "$root/tools/selftest_registry.py" "$root/tools/host_probes.py" tools/
 # selftests.sh sources the shared plan predicate; a fixture without it fails
 # every scenario at load time (exit 1), which is what #2088's CI showed.
 cp "$root/tools/child_plan.sh" tools/child_plan.sh
@@ -28,11 +28,11 @@ if '--selftest' in sys.argv:
     raise SystemExit(0)
 raise SystemExit(2)
 EOF
-echo 'feature.txt | timeout 5 bash tools/candidate.sh --selftest' >tools/selftests.d/0.txt
-echo 'staged.txt | timeout 5 bash tools/staged.sh --selftest' >tools/selftests.d/1.txt
-echo 'untracked.txt | timeout 5 bash tools/untracked.sh --selftest' >tools/selftests.d/2.txt
-echo '@pull_request unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest' >tools/selftests.d/3.txt
-echo 'tools/ci.py | ci-step spec-lean python3 tools/ci.py --selftest | -' >tools/selftests.d/4.txt
+echo 'feature.txt | timeout 5 bash tools/candidate.sh --selftest | requires: none' >tools/selftests.d/0.txt
+echo 'staged.txt | timeout 5 bash tools/staged.sh --selftest | requires: none' >tools/selftests.d/1.txt
+echo 'untracked.txt | timeout 5 bash tools/untracked.sh --selftest | requires: none' >tools/selftests.d/2.txt
+echo '@pull_request unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest | requires: none' >tools/selftests.d/3.txt
+echo 'tools/ci.py | ci-step spec-lean python3 tools/ci.py --selftest | - | requires: none' >tools/selftests.d/4.txt
 cat >.github/workflows/ci.yml <<'EOF'
 jobs:
   spec-lean:
@@ -183,6 +183,38 @@ run_case ci-step-not-needed 2 0 "does not need CI job 'spec-lean'" ci_step_not_n
 run_case ci-step-tree-gate 0 4 'covered by CI job spec-lean' ci_step_tree_gate
 run_case ci-step-tree-gate-untested 2 0 "gate-selftests has no Require success check for CI job 'spec-lean'" ci_step_tree_gate_untested
 
+# Prove schema validation, fail-before-first-row and opt-in local accounting
+# against the real driver. A nonexistent CLANG makes this host-independent.
+no_declaration() { sed 's/ | requires: none$//' tools/selftests.d/0.txt >row && mv row tools/selftests.d/0.txt; }
+bad_declaration() { sed 's/requires: none$/requires: nonexistent/' tools/selftests.d/0.txt >row && mv row tools/selftests.d/0.txt; }
+run_case no-declaration 2 0 '0.txt:1: missing requires:' no_declaration
+run_case bad-declaration 2 0 '0.txt:1: unknown host requirement: nonexistent' bad_declaration
+git clone -q "$seed" "$tmp/requirements"
+cd "$tmp/requirements"
+sed 's/requires: none$/requires: clang/' tools/selftests.d/1.txt >row
+mv row tools/selftests.d/1.txt
+sed '2i\
+touch ran-first' tools/candidate.sh >row
+mv row tools/candidate.sh
+host_run() {
+    local expected=$1 actions=$2 rc=0
+    shift 2
+    GITHUB_ACTIONS=$actions CLANG="$PWD/no-clang" timeout 20 bash tools/selftests.sh --all "$@" >actual.out 2>&1 || rc=$?
+    [ "$rc" -eq "$expected" ]
+}
+if host_run 2 false && grep -Fq 'tools/staged.sh: clang' actual.out && [ ! -e ran-first ] &&
+   host_run 2 true --allow-missing && grep -Fq 'only for local runs' actual.out && [ ! -e ran-first ] &&
+   host_run 0 false --allow-missing && [ -e ran-first ] &&
+   grep -Fxq 'selftests: SKIP: tools/staged.sh missing clang' actual.out &&
+   grep -Fq 'selftests: 4 passed, 0 failed, 1 not run;' actual.out; then
+    echo '  PASS: preflight refuses the selection before the first row, explicit local runs count skipped rows'
+    passed=$((passed + 1))
+else
+    echo '  FAIL: host requirement preflight or accounting'
+    cat actual.out
+    failed=$((failed + 1))
+fi
+
 # Run passing fixture rows through the real command path, but supply a clock
 # with exact durations: two above half their bound, one below, one exactly at
 # half. Wall-clock sleeps would make this reporting test sensitive to CI load.
@@ -238,7 +270,7 @@ seed_clone() { git clone -q "$seed" "$1"; }
 plants_fixture() {
     git clone -q "$seed" "$1"
     printf '#!/usr/bin/env bash\nif [ "${1-}" = "--selftest" ]; then exit 0; fi\nexit 2\n' >"$1/tools/phase2_plants.sh"
-    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest\n' >"$1/tools/selftests.d/plants.txt"
+    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest | requires: none\n' >"$1/tools/selftests.d/plants.txt"
 }
 budget_fixture=seed_clone budget_args="--changed $base" budget_passed=5
 budget_case() {   # budget_case STEP RC GREP-FIXED [ABSENT-FIXED] -- env...
@@ -314,7 +346,7 @@ fi
 
 # The shards partition the rows (#2580). CI runs each shard in a worker of
 # its own; every selected row must run in exactly one of them. The shard list
-# is the driver's own (the names its --shard refusal offers). partition DIR OUT
+# is the driver's own (the JSON matrix nightly.yml consumes). partition DIR OUT
 # PLANTS-ERE lists DIR's
 # rows unsharded and per shard into OUT. It passes when the shards' lines
 # together are exactly the unsharded lines (a row in none is missing, one in
@@ -323,8 +355,8 @@ partition() {
     local dir="$1" out="$2" plants_re="$3" shard shards
     mkdir -p "$out"
     timeout 20 bash "$dir/tools/selftests.sh" --all --list >"$out/all" 2>&1 || { sed 's/^/    /' "$out/all"; return 2; }
-    timeout 20 bash "$dir/tools/selftests.sh" --all --list --shard '' >"$out/names" 2>&1
-    shards=$(sed -n 's/^selftests: INSTRUMENT ERROR: --shard takes one of: //p' "$out/names")
+    timeout 20 bash "$dir/tools/selftests.sh" --shards-json >"$out/names" || return 2
+    shards=$(python3 -c 'import json, sys; print(*json.load(sys.stdin))' <"$out/names") || return 2
     case " $shards " in *" plants "*) ;; *) shards="" ;; esac
     case " $shards " in *" rows "*) ;; *) shards="" ;; esac
     [ -n "$shards" ] || { echo "    the driver names no shard list with plants and rows:"; sed 's/^/      /' "$out/names"; return 2; }
@@ -401,8 +433,8 @@ shard_plant_case shard-plant-dropped "    return SHARDS.get(target, DEFAULT_SHAR
 shard_plant_case shard-plant-both "if shard_of(r[2]) == shard]" \
     "if shard_of(r[2]) == shard or r[2] == 'tools/phase2_plants.sh']" \
     "> $fixture_row"
-# A shard that does not exist is refused. Compare the list in the diagnostic
-# with the declaration itself, including names a future worker introduces.
+# A shard that does not exist is refused. Both the nightly matrix and the
+# diagnostic must list every declared shard, including a future empty one.
 driver="$tmp/shard-partition/tools/selftests.sh"
 shards=$(python3 - "$driver" <<'PY'
 import ast, sys
@@ -415,7 +447,8 @@ unknown=plant
 while [[ " $shards " == *" $unknown "* ]]; do unknown=$unknown-x; done
 rc=0
 timeout 20 bash "$driver" --all --list --shard "$unknown" >"$tmp/shard-unknown.log" 2>&1 || rc=$?
-if [ "$rc" -eq 2 ] && grep -Fxq "selftests: INSTRUMENT ERROR: --shard takes one of: $shards" "$tmp/shard-unknown.log"; then
+if [ "$rc" -eq 2 ] && grep -Fxq "selftests: INSTRUMENT ERROR: --shard takes one of: $shards" "$tmp/shard-unknown.log" &&
+   python3 -c 'import json, sys; sys.exit(json.load(sys.stdin) != sys.argv[1].split())' "$shards" <"$tmp/shard-partition.out/names"; then
     echo "  PASS: shard-unknown: --shard $unknown is an instrument error"
     passed=$((passed + 1))
 else
@@ -468,5 +501,5 @@ else
     echo "  FAIL: shard-name-invalid: $bad_names cases"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 28 declared"
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 31 declared"
 [ "$failed" -eq 0 ]

@@ -1,1 +1,1 @@
-tools/num_read_check.sh | timeout 30 bash tools/num_read_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one raw-number bypass caught:","count":1}]
+tools/num_read_check.sh | timeout 30 bash tools/num_read_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one raw-number bypass caught:","count":1}] | requires: none

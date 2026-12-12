@@ -1,1 +1,1 @@
-tools/observer_oracle/standard.py | timeout 60 python3 -I tools/observer_oracle/standard.py --selftest | [{"pattern":"^CHECK ok: ","count":18},{"pattern":"^CHECK FAIL: ","count":0},{"pattern":"^standard checks: 18 examined, 18 ok, 0 failed$","count":1}]
+tools/observer_oracle/standard.py | timeout 60 python3 -I tools/observer_oracle/standard.py --selftest | [{"pattern":"^CHECK ok: ","count":18},{"pattern":"^CHECK FAIL: ","count":0},{"pattern":"^standard checks: 18 examined, 18 ok, 0 failed$","count":1}] | requires: none

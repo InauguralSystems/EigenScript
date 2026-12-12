@@ -16,3 +16,4 @@ tests/type_errors_2502_plants.py | One-time #2502 source fault plants, run expli
 tests/tsan_observer_query_race.eigs | alternate oracle: tests/test_tsan.sh observer_shared_fold_rows requires zero TSan warnings, rc 0, and the fixture's standard passing summary
 tests/sanitizer_diagnostic.py | shared classifier adapter imported by three suite drivers and exercised directly by tests/test_generator_classifier.py in section 70g2
 tests/io_failure_2487.py | shared I/O fault injection helper imported by the store and trace drivers in sections 71e and 71f
+tools/install_ci_actionlint.sh | .devcontainer/Dockerfile runs this at image build time for both PR and nightly workers. The enrolment checker does not traverse Dockerfile COPY and RUN.
