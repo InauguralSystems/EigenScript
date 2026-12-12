@@ -1,0 +1,5 @@
+["integral", true, true]
+["fractional", "value"]
+["zero", "value"]
+["too-large", "value"]
+rc=0

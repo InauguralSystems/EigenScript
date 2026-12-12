@@ -1,0 +1,53 @@
+# [132e] Run this once with a font file, then replay after deleting that file.
+path is (args of null)[0]
+try:
+    opened is gfx_open of [64, 48, "explicit font sizes"]
+catch problem:
+    if problem.kind == "undefined_name" and (contains of [problem.message, "gfx_open"]):
+        print of "SKIP: binary built without gfx"
+        exit of 0
+    throw of problem
+if not opened:
+    print of "SKIP: no SDL renderer"
+    exit of 0
+
+try:
+    small is gfx_font_open of [path, 12]
+catch problem:
+    if problem.kind == "io" and problem.message == "gfx_font_open: SDL2_ttf with memory font support is unavailable":
+        gfx_close of null
+        print of "SKIP: SDL2_ttf unavailable"
+        exit of 0
+    throw of problem
+large is gfx_font_open of [path, 28]
+print of [small, large]
+
+define measure_and_draw(font) as:
+    local text is "Hi"
+    local w is gfx_text_width of [text, font]
+    local h is gfx_text_height of font
+    assert of [w > 0 and w <= 64 and h > 0 and h <= 48, "expected a nonempty box inside the canvas"]
+    local ink is gfx_text_ink of [text, font]
+    gfx_clear of [0, 0, 0]
+    gfx_text of [0, 0, text, 255, 255, 255, font]
+    local lit is 0
+    for y in range of h:
+        for x in range of w:
+            local pixel is gfx_read of [x, y]
+            if pixel[0] > 0:
+                assert of [ink[0] <= x and x < ink[2] and ink[1] <= y and y < ink[3], "pixel outside ink bounds"]
+                lit += 1
+    assert of [lit > 0, "no ink inside the measured box"]
+    return [w, h, lit]
+
+# Both handles are live. Closing the first leaves the second usable.
+first is measure_and_draw of small
+gfx_font_close of small
+second is measure_and_draw of large
+assert of [second[0] > first[0], "larger size must yield wider text"]
+assert of [second[1] > first[1], "larger size must yield taller text"]
+assert of [second[2] > first[2], "larger size must light more pixels"]
+print of [first, second]
+gfx_font_close of large
+gfx_close of null
+print of "font sizes verified"

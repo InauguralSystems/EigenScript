@@ -4348,6 +4348,18 @@
       "anchor": "6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b",
       "branch_sha256": "5126144cf66910452d6f61a7942560438480e6d466d2707f3aecdd88fe833450",
       "source_sha256": "55e984a405e2aa2167f8b8b844b11875c748dcf957024c52f35fd24e6130caea"
+    },
+    "tests/phase2/builtins/builtins/gfx_polygon.branch": {
+      "ruling": "GFX2729-2730",
+      "anchor": "3d8e972ed557aa1feab8c102766ba28a5a50cd25",
+      "branch_sha256": "9e8731068b3c065c5a269dbdb8618c5ab374ee32e3063e202547ae9f39ba0048",
+      "source_sha256": "ad5e2181fbcae9a10f8f6ec0865dd6f616d4b446c8337caeed33a4e8c56acc72"
+    },
+    "tests/phase2/builtins/builtins/gfx_font_open.branch": {
+      "ruling": "GFX2729-2730",
+      "anchor": "3d8e972ed557aa1feab8c102766ba28a5a50cd25",
+      "branch_sha256": "56e5d047fd70eaad029ebdb226fbbf3549394c40c0e38c838d3ea33c3fe58a5b",
+      "source_sha256": "849b78fe2d6af122462e5c381ffbeca5bf3942eaf6802da3b3a6b4a923588a9d"
     }
   },
   "sign_extend_amendment": {

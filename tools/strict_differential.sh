@@ -956,6 +956,9 @@ guard|log2|print of (log2 of "x")
 guard|log10|print of (log10 of "x")
 arithmetic|log2|print of (log2 of 0)|log2: argument out of domain
 arithmetic|log10|print of (log10 of -1)|log10: argument out of domain
+guard|gfx_polygon|print of (gfx_polygon of 42)
+guard|gfx_font_open|print of (gfx_font_open of 42)
+guard|gfx_font_close|print of (gfx_font_close of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
@@ -1815,8 +1818,8 @@ REQUIRED_NAMES="audio_capture_open audio_envelope audio_gain audio_mix audio_mus
 audio_music_volume audio_noise audio_open audio_pause audio_play
 audio_play_loop audio_saw audio_sine audio_square audio_stop
 audio_stream_open audio_stream_push audio_sweep audio_volume gfx_circle
-gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_line
-gfx_open gfx_point gfx_read gfx_rect gfx_rrect
+gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_font_open gfx_font_close gfx_line
+gfx_open gfx_point gfx_polygon gfx_read gfx_rect gfx_rrect
 gfx_text gfx_text_height gfx_text_ink gfx_text_width gfx_title ppu_render_frame"
 POP="$(tr '\n' ' ' < src/ext_gfx.c \
   | grep -oE '(ARG_GUARD|STRICT_REQUIRE)\([^;]*;' \
@@ -1995,6 +1998,7 @@ valid-circle|gfx_circle|-|ignore is gfx_circle of [16, 16, 7, 0, 0, 255]
 valid-blend-mode|gfx_blend_mode|-|ignore is gfx_blend_mode of "add"\nignore is gfx_rect of [0, 0, 4, 4, 100, 0, 0]\nignore is gfx_rect of [2, 2, 4, 4, 100, 0, 0]
 valid-line|gfx_line|-|ignore is gfx_line of [0, 0, 30, 30, 255, 255, 0]
 valid-point|gfx_point|-|ignore is gfx_point of [5, 5, 255, 0, 255]
+valid-polygon|gfx_polygon|-|ignore is gfx_polygon of [[[2, 2], [20, 2], [2, 20]], 0, 255, 0, 128]
 valid-clear|gfx_clear|-|ignore is gfx_clear of [10, 20, 30]
 valid-clip|gfx_clip|-|ignore is gfx_clip of [2, 2, 8, 8]\nignore is gfx_rect of [0, 0, 32, 32, 255, 0, 0]
 valid-clip-null|gfx_clip|-|ignore is gfx_clip of null\nignore is gfx_rect of [0, 0, 8, 8, 255, 0, 0]
@@ -2015,6 +2019,9 @@ wrong-line-slot7|gfx_line|7|ignore is gfx_line of [0, 0, 30, 30, 255, 255, 0, "1
 wrong-point-slot0|gfx_point|0|ignore is gfx_point of ["5", 5, 255, 0, 255]
 wrong-point-slot4|gfx_point|4|ignore is gfx_point of [5, 5, 255, 0, "255"]
 wrong-point-slot5|gfx_point|5|ignore is gfx_point of [5, 5, 255, 0, 255, "128"]
+wrong-polygon-slot1|gfx_polygon|1|ignore is gfx_polygon of [[[2, 2], [20, 2], [2, 20]], "0", 255, 0, 128]
+wrong-polygon-slot4|gfx_polygon|4|ignore is gfx_polygon of [[[2, 2], [20, 2], [2, 20]], 0, 255, 0, "128"]
+wrong-font-open-slot1|gfx_font_open|1|ignore is gfx_font_open of ["unused.ttf", "12"]
 wrong-clear-slot0|gfx_clear|0|ignore is gfx_clear of ["10", 20, 30]
 wrong-clear-slot2|gfx_clear|2|ignore is gfx_clear of [10, 20, "30"]
 wrong-clip-slot0|gfx_clip|0|ignore is gfx_clip of ["2", 2, 8, 8]\nignore is gfx_rect of [0, 0, 32, 32, 255, 0, 0]

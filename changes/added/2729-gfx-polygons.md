@@ -1,0 +1,1 @@
+- `gfx_polygon` fills concave and self-intersecting paths with an optional alpha channel using SDL 2.0.18 or later (#2729).

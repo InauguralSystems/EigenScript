@@ -1949,6 +1949,7 @@ static const struct {
     {"exe_path",             TK_STR_, REPLAY_CHECKED},
     {"file_exists",          TK_BOOL_, REPLAY_CHECKED},
     {"getcwd",               TK_STR_, REPLAY_CHECKED},
+    {"gfx_font_open",        TK_STR_, REPLAY_CHECKED},
     {"gfx_read",             TK_LIST_ | TK_NULL_, REPLAY_FINITE},
     {"gfx_ticks",            TK_NUM_, REPLAY_FINITE},
     {"http_fetch",           TK_DICT_ | TK_LIST_, REPLAY_CHECKED},

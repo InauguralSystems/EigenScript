@@ -12,7 +12,7 @@ reachable from a running program is either served by the tape or refused
 before the read. Source read by `import` and `load_file`, ordinary file
 readers, hashes, directory queries, and process/network input are taped.
 Reads whose payload is not represented in the current tape format—tensor checkpoints,
-font and music assets, HTTP static serving, stores, and databases—are refused;
+default font discovery, music assets, HTTP static serving, stores, and databases—are refused;
 replay never falls back to a live file. Every replayable
 mutation (`mkdir`, `write_text`, `write_bytes`, `rename`, `remove_file`,
 `file_sync`, and `dir_sync`) returns or raises its recorded outcome before any
@@ -31,7 +31,12 @@ socket results (including sends) and the script-visible clocks (`clock_unix`,
 `monotonic_ns`, `monotonic_ms`, and `gfx_ticks`) are tape-served before their
 host calls; subprocess execution and HTTP serving (including
 `http_early_bind`) are refused before touching the host. SDL capture input and
-generated noise are tape-served; file-backed fonts and music are refused.
+generated noise are tape-served. `gfx_font_open` records the selected file
+through `read_bytes_buf` and records the handle name on success. During
+replay, SDL2_ttf opens the recorded bytes
+from memory. Text drawing and measurement with that handle use the local
+rasterizer. Use the same library versions to reproduce font metrics.
+Default font discovery and music file loading are refused.
 SDL window/playback opening and subsequent drawing/device output are output
 boundaries rather than nondeterministic inputs and remain live. Runtime-only scheduler clocks/sleeps and signal
 handling are not program-observable host operations. The CLI's `setenv` calls
@@ -329,7 +334,7 @@ something nothing records (#2200).
 | Observer gate sources | `observer_source`, `observer_source_chunk` (#915) |
 | HTTP extension | `http_fetch`, `http_post`, `http_request_body`, `http_session_id`, `http_request_header`, `http_request_headers` |
 | Network extension | `net_listen`, `net_port`, `net_accept`, `net_dial`, `net_recv`, `net_send` (#414) |
-| Graphics extension | `gfx_read` (#823), `gfx_ticks` |
+| Graphics extension | `gfx_font_open`, `gfx_read` (#823), `gfx_ticks` |
 | Audio (graphics extension) | `audio_capture_open`, `audio_capture_read` (#579), `audio_stream_queued`, `audio_noise` (#1803) |
 
 Numeric record domains (RULING R25-1) are checked separately from the

@@ -524,8 +524,13 @@ def render_program(row, form, operands, operation, scalar=False):
     else:
         assertion = row.get('form_asserts', {}).get(form, row['valid_assert'])
         observation = row['observe']
-        parts += ['shape_result is ' + expression,
-                  'assert of [' + assertion + ', "valid shape result"]', observation]
+        call = 'shape_result is ' + expression
+        if row.get('expect_error'):
+            parts += ['try:', '    ' + call, 'catch shape_error:',
+                      '    shape_result is shape_error']
+        else:
+            parts.append(call)
+        parts += ['assert of [' + assertion + ', "valid shape result"]', observation]
     cleanup = row.get('strict_cleanup', row.get('cleanup', '')) if operation == 'strict' else row.get('cleanup', '')
     parts += [cleanup, 'print of "shape-complete"']
     return '\n'.join(p for p in parts if p) + '\n'

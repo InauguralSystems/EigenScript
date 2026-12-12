@@ -1,0 +1,1 @@
+- `gfx_font_open` and `gfx_font_close` let a program draw and measure text with a TrueType file at a chosen pixel size. The trace tape stores the font bytes for replay (#2730).

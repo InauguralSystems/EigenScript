@@ -1304,16 +1304,19 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_clear` | `gfx_clear of [r, g, b]` / `gfx_clear of null` | Clear backbuffer to color; channels clamp to 0..255, then round half away from zero. `null` clears to black |
 | `gfx_blend_mode` | `gfx_blend_mode of "add"` | Set the mode for subsequent primitive and texture draws. Each window opens in `"alpha"` mode (source-over). `"add"` adds the source colour scaled by alpha to the destination, clamping at 255. `"none"` copies the source. An unknown mode raises `value`. |
 | `gfx_rect` | `gfx_rect of [x, y, w, h, r, g, b]` or `[..., a]` | Filled rectangle; intersect the whole rectangle with the drawable area in float space, then round |
+| `gfx_polygon` | `gfx_polygon of [vertices, r, g, b]` or `[..., a]` | Fill a path of finite `[x, y]` pairs. The last vertex connects to the first. Concave and self-intersecting paths use the even–odd rule. Fewer than three vertices draw nothing. Alpha defaults to 255. Drawing requires `SDL_RenderGeometry` (SDL 2.0.18 or later). A missing symbol raises `io`. |
 | `gfx_line` | `gfx_line of [x1, y1, x2, y2, r, g, b]` or `[..., a]` | Line segment; clip with Liang-Barsky in float space, then round |
 | `gfx_point` | `gfx_point of [x, y, r, g, b]` or `[..., a]` | Single pixel; an outside point draws nothing, and a surviving coordinate rounds half away from zero |
 | `gfx_circle` | `gfx_circle of [cx, cy, radius, r, g, b]` or `[..., a]` | Filled circle; clip continuous spans to visible rows and columns before rounding, so a huge radius does work bounded by the drawable area |
 | `gfx_rrect` | `gfx_rrect of [x, y, w, h, radius, r, g, b]` or `[..., a]` | Filled rounded rectangle; clip continuous spans to the drawable area, then round. Radius clamps to half the smaller dimension; `radius 0` = plain rect |
 | `gfx_clip` | `gfx_clip of [x, y, w, h]` / `gfx_clip of null` | Intersect the continuous clip rectangle with the drawable area, then round; `null` clears it |
 | `gfx_read` | `gfx_read of [x, y]` | Read back one rendered pixel as integer channels `[r, g, b]`; coordinates round half away from zero and an outside point returns null — the render-decode oracle primitive (#823). Reads the current back buffer: call after drawing, **before** `gfx_present`. Null with no window or a failed read. Nondeterministic input (font raster, driver), so it records/replays on the trace tape |
-| `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
-| `gfx_text_width` | `gfx_text_width of [text, scale?]` or `of "text"` | Integer pixel width under the active text renderer: TTF metrics when active, `len * 6 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. Works before `gfx_open`. |
-| `gfx_text_height` | `gfx_text_height of scale?` | Integer pixel line height under the active text renderer: TTF font height when active, `7 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. |
-| `gfx_text_ink` | `gfx_text_ink of "text"`, `gfx_text_ink of [text, scale]`, or `gfx_text_ink of [text, scale, x, y]` | Pixel bounds `[left, top, right, bottom]` for nonzero glyph coverage before colour blending, at drawing origin `(x, y)`. The right and bottom edges are exclusive. The default origin is `(0, 0)`. Scale defaults to 1 and values below 1 use 1. Text with no ink, including an empty string, returns `[0, 0, 0, 0]` at any origin. An edge outside the int64 range raises `value`. |
+| `gfx_font_open` | `gfx_font_open of [path, pixels]` | Open a TrueType file at an exact integer size of 1 to 65535 pixels per em. Returns an opaque string handle. An unreadable file or missing SDL2_ttf raises `io`. Invalid font data or a size outside the allowed integers raises `value`. |
+| `gfx_font_close` | `gfx_font_close of font` | Release a font and its bytes. Returns `null`. A closed handle raises `value` on use, including another close. |
+| `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` or `[..., font]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
+| `gfx_text_width` | `gfx_text_width of [text, scale?]`, `of [text, font]` or `of "text"` | Integer pixel width under the active text renderer: TTF metrics when active, `len * 6 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. Works before `gfx_open`. |
+| `gfx_text_height` | `gfx_text_height of scale?` or `of font` | Integer pixel line height under the active text renderer: TTF font height when active, `7 * scale` in bitmap mode. Scale rounds half away from zero; a rounded scale outside the C int range raises `value`. |
+| `gfx_text_ink` | `gfx_text_ink of "text"`, `gfx_text_ink of [text, scale]`, or `gfx_text_ink of [text, scale, x, y]` (a font handle can replace either scale) | Pixel bounds `[left, top, right, bottom]` for nonzero glyph coverage before colour blending, at drawing origin `(x, y)`. The right and bottom edges are exclusive. The default origin is `(0, 0)`. Scale defaults to 1 and values below 1 use 1. Text with no ink, including an empty string, returns `[0, 0, 0, 0]` at any origin. An edge outside the int64 range raises `value`. |
 | `gfx_present` | `gfx_present of null` | Flip backbuffer to screen |
 | `gfx_poll` | `gfx_poll of null` | Return next event as dict (`quit`, `keydown`, `keyup`, `mousemove`, `mousedown`, `mouseup`, `wheel`, `resize`), or null. Key, mouse, and wheel events carry `shift`/`ctrl`/`alt` (bools); event coordinates, dimensions, scancodes and button codes are ints. Wheel `x`/`y` are scroll deltas |
 | `gfx_ticks` | `gfx_ticks of null` | Milliseconds since `SDL_Init`, as an int; int `0` before SDL is loaded |
@@ -1343,7 +1346,16 @@ Its reviewed body pins cover whole-argument helpers as well as wrappers.
 A valid call with no open window or unavailable device keeps its documented
 answer; absence of a device is separate from an argument type error.
 
-**Text rendering and fonts (#593).** `gfx_text` lazily loads
+**Explicit fonts.** Open a handle before or after `gfx_open`. It selects the
+same face and pixel size for measurement and drawing, independent of
+`EIGS_GFX_FONT`. For example, measure with `gfx_text_width of ["Hi", font]`,
+then draw with `gfx_text of [x, y, "Hi", 255, 255, 255, font]`. Multiple
+handles can be open at once. `gfx_close` releases all open fonts.
+`gfx_font_open` uses the traced `read_bytes_buf` reader and its default
+file size limit. Replay uses the recorded bytes even if the file has been
+deleted. Rendering and measurement still require the SDL2_ttf runtime.
+
+**Default text rendering and fonts (#593).** `gfx_text` lazily loads
 `libSDL2_ttf-2.0.so.0` on first use and renders proportional antialiased
 text (`TTF_RenderUTF8_Blended`) when both the library and a font file are
 present and the drawing scale is an integer supported by its size API. Font selection: the `EIGS_GFX_FONT` environment variable
@@ -1361,10 +1373,9 @@ is 13 and a clip ending at pixel edge 14 preserves that row. Supplying
 the numeric origin coordinates together lets the runtime round each edge
 as it does when drawing, including for a fractional bitmap scale or
 position. Measurement works before `gfx_open` and includes ink outside the
-window and current clip. Like the other font
-metrics, this call raises `io` during replay because font selection reads
-host files.
-Text rendering writes no trace-tape records in either mode.
+window and current clip. Drawing and measuring with the default font raise
+`io` during replay because font discovery reads host files. Use an explicit
+handle for replayable text.
 
 ## EigenStore
 

@@ -2720,7 +2720,7 @@ static double eigs_geom_scale(double value,int power) {
     }
     return value;
 }
-static double eigs_geom_intersection(const double *v,int edge_axis,double edge,int rounded) {
+double eigs_geom_intersection(const double *v,int edge_axis,double edge,int rounded) {
     double x0=v[0],y0=v[1],x1=v[2],y1=v[3],a0,a1,terms[6][2];
     if (!edge_axis) {
         terms[0][0]=y1;terms[0][1]=edge;terms[1][0]=-y0;terms[1][1]=edge;

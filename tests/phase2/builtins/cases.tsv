@@ -72,6 +72,8 @@ eprint	eprint	-	-
 exec_capture	exec_capture	-	-
 exit	exit	-	-
 exp	exp	-	-
+gfx_font_open	gfx_font_open	-	-
+gfx_polygon	gfx_polygon	-	-
 log1p	log1p	-	-
 log10	log10	-	-
 log2	log2	-	-
