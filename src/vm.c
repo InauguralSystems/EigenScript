@@ -2978,12 +2978,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
              * Push new frame and continue dispatch loop. */
             EigsChunk *fn_chunk = (EigsChunk *)fn_val->data.fn.body;
             int param_count = fn_val->data.fn.param_count;
-            /* Over-arity on a multi-param callee raises before frame entry.
-             * Leave a null result for the interpreter's error dispatch. */
-            if (param_count >= 2 && (int)argc > param_count) {
-                rt_error(EK_VALUE, current_line,
-                         "call passes %d arguments but the callee takes %d",
-                         (int)argc, param_count);
+            /* Leave a null result for the interpreter's error dispatch. */
+            if (!vm_check_arity(fn_val, argc, current_line)) {
                 for (int i = 0; i < argc; i++)
                     slot_decref(g_vm.stack[--g_vm.sp]);
                 slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
@@ -4701,7 +4697,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             DISPATCH();
         }
 
-        if (fn && fn->type == VAL_FN && fn->data.fn.body_count == -1) {
+        if (fn && fn->type == VAL_FN && fn->data.fn.body_count == -1 &&
+            vm_check_arity(fn, 1, current_line)) {
             EigsChunk *fn_chunk = (EigsChunk *)fn->data.fn.body;
             Env *call_env = vm_prepare_call_env(fn, fn_chunk, &arg_s, 1);
             /* Drop DISPATCH's argument reference after binding.
@@ -4774,7 +4771,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             DISPATCH();
         }
 
-        /* Null slot (a hole in the table) is a silent null, matching
+        /* A rejected dispatch leaves a null for error unwinding.
+         * Null slot (a hole in the table) is a silent null, matching
          * builtin_dispatch. VAL_FN with an AST body also nulls there
          * (unreachable post-bytecode-migration, kept for parity). */
         if (!fn || fn->type == VAL_NULL || fn->type == VAL_FN) {
@@ -4978,4 +4976,19 @@ int vm_index_is_int(double d, int *out) {
     else if (i > INT_MAX) *out = INT_MAX;
     else *out = (int)i;
     return 1;
+}
+
+/* Keep default lookup and diagnostic formatting out of vm_run_ex. Inlining
+ * them also changed the generated code for hot loops without calls (#2423). */
+__attribute__((noinline))
+int vm_check_mismatched_arity(const Value *fn, int argc, int line) {
+    int pc = fn->data.fn.param_count;
+    int required = pc;
+    if (argc < pc && fn->data.fn.body_count == -1) {
+        required = ((const EigsChunk *)fn->data.fn.body)->first_default;
+        if (argc >= required) return 1;
+    }
+    rt_error(EK_VALUE, line, "call passes %d argument%s but the callee takes %s%d",
+             argc, argc == 1 ? "" : "s", required < pc ? "at least " : "", required);
+    return 0;
 }

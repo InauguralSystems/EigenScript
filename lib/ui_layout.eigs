@@ -34,7 +34,7 @@ define _measure_widget(widget) as:
 # parent origin so rendering that subtree elsewhere can refresh its layout
 # without moving the coordinates used by input dispatch. A parent that has
 # already measured or sized its child passes keep_size to retain that box.
-define _layout(widget, ox, oy, placed, keep_size) as:
+define _layout(widget, ox, oy, placed is false, keep_size is false) as:
     if placed:
         widget._parent_ox is ox
         widget._parent_oy is oy

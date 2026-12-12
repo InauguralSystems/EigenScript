@@ -123,7 +123,8 @@ infinity, while reader sizes retain their exact-integer checks. A float `at`
 line or `when` ordinal must be an exact whole number: a fraction, a non-finite
 value or a line outside the C `int` range raises `value` instead of being
 truncated. Audio generators round `duration * rate` half away from zero to get
-their sample count.
+their sample count. `audio_play` and `audio_stream_push` raise `type_mismatch`
+for a nonnumeric list element even when the audio device is closed.
 `seed_random` consumes all 64 bits of an int64 seed; its compatibility range
 and 48-bit-state collision limit are specified in [the builtin reference](docs/BUILTINS.md).
 
@@ -257,6 +258,10 @@ eigenscript --version
 ```
 
 ## The Language
+
+Functions with two or more parameters raise a catchable `value` error
+if a required argument is missing. Declare optional parameters with a
+default, for example `define add(a, b is 0) as:`.
 
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
 for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.

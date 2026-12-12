@@ -304,7 +304,7 @@ unobservable. To get an independent copy, copy explicitly.
 parentheses are **one argument**. A bare literal list `[...]` after `of`
 is the call's argument list at *every* count — its elements bind to the
 callee's parameters in order:
-- `f of []` — **zero** arguments (every default fires).
+- `f of []` — **zero** arguments.
 - `f of [x]` — **one** argument: the *element* `x`, not the list `[x]`.
   So `one of [7]` binds `a = 7`.
 - `f of [a, b]` — **two** arguments. So `momentum of [2, 3]` passes
@@ -316,8 +316,10 @@ callee's parameters in order:
   but the callee takes 2`), in the interpreter and the JIT alike, and
   across module boundaries. Lint `W022` flags the same-file case earlier,
   at `--lint` time.
-- Parameters with no matching element take their default, else `null`.
-  Under-arity stays silent; #974 changed the over-arity half only.
+- **Missing required arguments raise (#2423).** A call to a function with
+  two or more parameters must provide every argument without a default.
+  A short call raises a catchable `value` error at the call site. Lint
+  `W026` checks known same-file callees.
 - **Arity-1 carve-out:** the elements-bind-in-order rule above assumes
   a callee with 2+ parameters. A 1-parameter, non-defaulted callee has
   only one slot, so a 2+-element list doesn't distribute into it — and it
@@ -334,13 +336,13 @@ callee's parameters in order:
   list *whole*, parenthesise it: `f of ([a, b])` binds the list `[a, b]`
   to the first parameter, and `f of ([7])` binds the one-element list
   `[7]`. `f of (x)` is likewise always a one-argument call binding `x` to
-  the first parameter (later params take defaults or `null`); `f of x` is
+  the first parameter if all later parameters have defaults. `f of x` is
   the same one-argument form when `x` isn't a bare list literal.
 - A list held in a **variable** never spreads: `xs is [1,2,3]; f of xs`
   binds the whole list to the first parameter (only a *literal* bracket at
   the call site is an argument list). So `mean of [1,2,3,4]` passes the
   four elements to a 4-param `mean`, while `mean of xs` passes the list
-  whole — pass `(...)` or a variable when you mean "one list argument."
+  whole and raises if `mean` requires more than one argument.
 
 Lint **W017** flags the bare 1-element form `f of [x]` as ambiguous-looking
 (pre-#405 it bound the list; now it binds the element) — write `f of (x)`
@@ -376,25 +378,13 @@ for #405/#153.)
   length-1 literal bound the whole list `[x]`, which surprised such calls;
   lint **W017** still flags the bare 1-element form as ambiguous-looking,
   so prefer `f of (x)` for one scalar arg.
-- **Behavior change in 0.13.0 (issue #154):** `f of []` now lowers to
-  a **zero-arg call** for every callee arity. On a multi-param
-  function `g(a, b)` it binds `a = null, b = null` (matches the
-  contract's "missing parameters are `null`"); on `g(a, b is 100)`
-  the `b`-default fires and it binds `a = null, b = 100` (per #158,
-  see below). Prior to 0.13.0 the empty-list literal was treated like
-  any other single list argument and bound `a = [], b = null`.
-  Single-param non-defaulted callees are preserved by a compile-time
-  special case (`one of []` still binds `a = []` there) so existing
-  code that did `f of []` to pass an empty list to a 1-arg function
-  keeps working.
-- **Defaults fire whenever the slot is unsupplied (issue #158):**
-  An underfed call binds every supplied positional slot, then fires
-  the default expression for any defaulted slot the caller skipped —
-  even when `argc < first_default`. So `define f(a, b, c is 1); f of
-  5` binds `a = 5, b = null, c = 1`; `f of []` binds `a = null, b =
-  null, c = 1`. Prior to the fix, defaults only fired when `argc >=
-  first_default`, so an underfed call below that threshold silently
-  left the defaulted tail `null`.
+- **Zero arguments (#154).** `g of []` raises on `g(a, b)` and
+  `g(a, b is 100)`, since both require `a`. With `g(a is 0, b is 100)`
+  both defaults fire. A single non-defaulted parameter still receives
+  the empty list.
+- **Defaults run after the arity check (#2423).** With `define f(a, b, c is 1)`,
+  both `f of 5` and `f of []` raise before evaluating any default.
+  `f of [5, 6]` binds `a = 5, b = 6, c = 1`.
 
 **Status:** Enforced — `tests/test_default_params.eigs`.
 

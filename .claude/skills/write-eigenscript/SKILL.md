@@ -23,9 +23,9 @@ The error-prone parts of the language. Most are not surfaced when working in a c
   binds `a = [5, 6]`; `one of []` binds `a = []`), which is what makes
   `len of [1, 2]` return 2. On a 2+-parameter callee, over-arity RAISES
   (`call passes 3 arguments but the callee takes 2`; lint W022) and
-  under-arity null-fills the missing parameters.
+  missing required arguments raise too (lint W026). Give optional parameters defaults.
 - **A bare literal list after `of` is ALWAYS the argument list, at every count** — `f of [x]` is ONE argument (x itself, not a 1-element list), so `fib of [n - 1]` just works, defaulted params and all. To pass a literal 1-element list whole, parenthesize: `f of ([x])`. Lint W017 flags the bare 1-element form.
-- **Parentheses always mean one argument**: `f of ([a, b])` binds the literal list whole — the escape hatch for passing a literal 2+-element list to a multi-param function. `f of ([])` is a one-argument empty-list call; bare `f of []` is the zero-arg form.
+- **Parentheses always mean one argument**: `f of ([a, b])` binds the literal list whole — any additional parameters must have defaults. `f of ([])` is a one-argument empty-list call; bare `f of []` is the zero-arg form.
 - `of` binds tighter than infix arithmetic: `sqrt of x + 1` is `(sqrt of x) + 1`; `len of xs - 1` is `(len of xs) - 1`. Parenthesize when you mean otherwise: `sqrt of (x + 1)`.
 
 ## Reserved and soft keywords

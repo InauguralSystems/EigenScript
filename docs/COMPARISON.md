@@ -13,7 +13,8 @@ infinity, while reader sizes retain their exact-integer checks. A float `at`
 line or `when` ordinal must be an exact whole number: a fraction, a non-finite
 value or a line outside the C `int` range raises `value` instead of being
 truncated. Audio generators round `duration * rate` half away from zero to get
-their sample count.
+their sample count. `audio_play` and `audio_stream_push` raise `type_mismatch`
+for a nonnumeric list element even when the audio device is closed.
 `seed_random` consumes all 64 bits of an int64 seed; its compatibility range
 and 48-bit-state collision limit are specified in [BUILTINS.md](BUILTINS.md).
 
@@ -1036,7 +1037,9 @@ print of (word_lengths of (["ada", "grace"]))
 make the argument a single value, so the literal list arrives whole. A
 bare `of ["ada", "grace"]` would also work here — two arguments to a
 one-parameter function pack back into a list — but the parenthesised
-form says "one list" directly and works for any arity.)
+form says "one list" directly. As in Python, omitting a required
+argument of a multi-parameter function raises. For example, calling
+`define two(a, b)` with `two of ([1, 2])` raises `value`.)
 
 ## File loading and block scope
 

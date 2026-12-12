@@ -623,13 +623,9 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
 
         int caller_idx = g_vm.frame_count - 1;
 
-        int param_count = fn_val->data.fn.param_count;
         /* A rejected call leaves a null result and deep-bails at resume_off
          * so CHECK_ERROR can unwind from the caller. */
-        if (param_count >= 2 && argc > param_count) {
-            rt_error(EK_VALUE, g_vm.current_line,
-                     "call passes %d arguments but the callee takes %d",
-                     argc, param_count);
+        if (!vm_check_arity(fn_val, argc, g_vm.current_line)) {
             for (int i = 0; i < argc; i++)
                 slot_decref(g_vm.stack[--g_vm.sp]);
             slot_decref(g_vm.stack[--g_vm.sp]); /* fn */

@@ -179,7 +179,7 @@ define _text_ink_trail(scale) as:
 
 # Half-open pixel bounds at the supplied draw origin (zero by default).
 # Older or headless hosts use their layout metrics as a conservative box.
-define _text_ink(text, scale, x, y) as:
+define _text_ink(text, scale, x is 0, y is 0) as:
     if x == null:
         x is 0
     if y == null:

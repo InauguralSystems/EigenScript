@@ -345,7 +345,9 @@ From lowest to highest precedence:
   zero args, `f of [x]` is one arg (the *element* `x`, not the list), and
   `f of [a, b]` is two. A list passed via a variable never acts as an
   argument list (`f of xs` binds the whole list to the first parameter;
-  remaining parameters take defaults or `null`). To pass a literal list
+  any additional parameters must have defaults). A function with two or
+  more parameters raises `value` if a required argument is missing.
+  To pass a literal list
   whole, or make any one-argument call, parenthesise: `f of ([x])` /
   `f of (x)`.
 - **Implicit parameter**: `define fn as:` (no parameter list) uses the

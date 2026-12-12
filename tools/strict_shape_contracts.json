@@ -143,14 +143,17 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "3ab967bbd1c8275d133bb159c9f7bc0b07f122b1b701af0f8aa143a1957fe77d"
+      "4c5cc6290931091d208e6ada35633a667b22465ba47abf356e4f83ac9c17e5d6"
     ],
     "source_sha256": {
+      "audio_check_discarded_samples": [
+        "efe77d921ec96a2026a974322dfbc26e44b956955f5083691cc9b7145f41be19"
+      ],
       "audio_convert_samples": [
-        "8342a79976de39ab17b75a8e56a49388f852cfa29a562566ba6763664346c061"
+        "c1e5bb2b49c0a258a117189b8ebc242dd8c90281c50b212cf6733aa67bd7478d"
       ],
       "builtin_audio_play": [
-        "3ab967bbd1c8275d133bb159c9f7bc0b07f122b1b701af0f8aa143a1957fe77d"
+        "4c5cc6290931091d208e6ada35633a667b22465ba47abf356e4f83ac9c17e5d6"
       ],
       "gfx_bad_samples": [
         "06b184f2d2c365ae61d277905810ed9d7257d7f2c81d8a13e26d90d0b9b6a23c"
@@ -229,14 +232,17 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "cd6347275f699b2ee2d7079e39972b43c9c705f566185907b9831dae2978282b"
+      "dc0496bd09f5059d329dc5ecdc5826eac3c58202253e20cc7f2b0289d1082e2b"
     ],
     "source_sha256": {
+      "audio_check_discarded_samples": [
+        "efe77d921ec96a2026a974322dfbc26e44b956955f5083691cc9b7145f41be19"
+      ],
       "audio_convert_samples": [
-        "8342a79976de39ab17b75a8e56a49388f852cfa29a562566ba6763664346c061"
+        "c1e5bb2b49c0a258a117189b8ebc242dd8c90281c50b212cf6733aa67bd7478d"
       ],
       "builtin_audio_stream_push": [
-        "cd6347275f699b2ee2d7079e39972b43c9c705f566185907b9831dae2978282b"
+        "dc0496bd09f5059d329dc5ecdc5826eac3c58202253e20cc7f2b0289d1082e2b"
       ],
       "gfx_bad_samples": [
         "06b184f2d2c365ae61d277905810ed9d7257d7f2c81d8a13e26d90d0b9b6a23c"
@@ -1547,7 +1553,7 @@
         "9b9f9c5996fe45bcc9fcba6f821abc6a758eb0ad422e6bfe4958d3e11e352ac3"
       ],
       "call_eigs_fn": [
-        "4222a410a58f21666281a50e41261a3c62941257d8516de897e655d0e2e198e3"
+        "3a4566b5d971c43a10e461a07ad5830de65d0d3bc7e06cfda609833f0e6197b1"
       ],
       "env_set_local": [
         "6a28deaa4e035e7a4247868be4be38bf906efc231c5ff21a908895f7f15e08f7"
@@ -2093,11 +2099,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "66e03785c8d56d8672d03fd5b7b9a842164cd5782cad6286c76614cd05b519a3"
+      "7661fa4606fec856429d1b2c424207049ea2c4f458e6bc2b7a0622e015e761a8"
     ],
     "source_sha256": {
       "builtin_spawn": [
-        "66e03785c8d56d8672d03fd5b7b9a842164cd5782cad6286c76614cd05b519a3"
+        "7661fa4606fec856429d1b2c424207049ea2c4f458e6bc2b7a0622e015e761a8"
       ]
     }
   },
@@ -2318,11 +2324,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "60f439671a849649e20722a8a6e03059e01a41e2eb6c9d5921b707d8b7f242cf"
+      "9675e2d5693fbc547d1aa3bef0a3adc36c1db535dd7c396c267c6be288200181"
     ],
     "source_sha256": {
       "builtin_task_spawn": [
-        "60f439671a849649e20722a8a6e03059e01a41e2eb6c9d5921b707d8b7f242cf"
+        "9675e2d5693fbc547d1aa3bef0a3adc36c1db535dd7c396c267c6be288200181"
       ]
     }
   },

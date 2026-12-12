@@ -13,7 +13,8 @@ infinity, while reader sizes retain their exact-integer checks. A float `at`
 line or `when` ordinal must be an exact whole number: a fraction, a non-finite
 value or a line outside the C `int` range raises `value` instead of being
 truncated. Audio generators round `duration * rate` half away from zero to get
-their sample count.
+their sample count. `audio_play` and `audio_stream_push` raise `type_mismatch`
+for a nonnumeric list element even when the audio device is closed.
 `seed_random` consumes all 64 bits of an int64 seed; its compatibility range
 and 48-bit-state collision limit are specified in [BUILTINS.md](BUILTINS.md).
 
@@ -67,24 +68,26 @@ propagate a NaN in any argument position and use the same order for zeros.
   `two of [1, 2, 99]` is a catchable `value`-kind error at the call site
   (`call passes 3 arguments but the callee takes 2`), in the interpreter
   and the JIT alike, and across module boundaries — lint `W022` still
-  catches the same-file case earlier, at `--lint` time. **Under-arity
-  null-fills, silently** on a 2+-parameter callee — with `define two(a, b)`,
-  `two of [1]` leaves `b` null — but on a **1-parameter** callee the
-  carve-out above wins instead: the argument list re-collects whole, so
-  `one of []` binds `a = []`, not `a = null`. Under-arity is unchanged by
-  #974 (raising there is deferred).
+  catches the same-file case earlier, at `--lint` time.
+- **Missing required arguments raise** on functions with two or more
+  parameters. Lint `W026` warns for known same-file callees. Declare
+  `b is null` to make `b` optional. A single non-defaulted parameter
+  still receives `[]` from `one of []`.
 
 ```eigenscript check
 define one(a) as:
     print of a
 define two(a, b) as:
-    print of (b == null)
+    print of [a, b]
 one of []
-two of [1]
+try:
+    two of [1]
+catch err:
+    print of err.message
 ```
 ```output
 []
-true
+call passes 1 argument but the callee takes 2
 ```
 
 - **Parentheses always mean exactly one argument**: `f of ([a, b])` passes the
