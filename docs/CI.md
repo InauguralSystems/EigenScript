@@ -98,6 +98,10 @@ What is true now:
     `web/build.sh` takes its C sources from the Makefile (`print-EMBED_SOURCES`)
     and links with `-sERROR_ON_UNDEFINED_SYMBOLS=1`; a hand-written list there
     had lost `src/eigs_embed.c`, and the `=0` flag let that link green.
+    The [wasm32 conversion check](design/float-int-targets.md) replays
+    the recorded emcc inputs. Every input must produce a JSON AST, and
+    every detected float-to-integer conversion in the runtime must belong
+    to a checked helper. A small emcc build tests the check on each run.
     After staging the playground, `tools/docs_version.py` stamps every built
     HTML page with the source commit and latest published release's tagged
     documentation, then checks every page before the success receipt. It also

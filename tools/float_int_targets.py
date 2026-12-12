@@ -2,11 +2,11 @@
 """Measure which units and JSON ASTs a real build supplies (#2644).
 
 Run after a successful build with tools/float_int_capture.sh sourced.
-Measurements report capability, not policy violations.
+Pass --check-emcc on Pages to enforce the wasm32 census.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 import os
 from pathlib import Path
@@ -15,7 +15,7 @@ import subprocess
 import sys
 from time import monotonic
 
-from float_int_census import ROOT, census, compiler_long_bits
+from float_int_census import ROOT, census, compiler_long_bits, make_value
 
 
 def profiles(directory):
@@ -75,8 +75,8 @@ def ast_command(tool, flags, unit, cwd):
     return cmd
 
 
-def report(groups):
-    total = analyzed = skipped = 0
+def report(groups, *, require_wasm32=False):
+    total = analyzed = skipped = core = outside = 0
     for (cwd, tool, flags), units in sorted(groups.items()):
         total += len(units)
         print(f"float-int-target: cwd={Path(cwd).relative_to(ROOT)} "
@@ -93,8 +93,14 @@ def report(groups):
                 return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=60)
 
             bits = compiler_long_bits(tool, flags, cwd)
+            if require_wasm32 and bits != 32:
+                raise ValueError(f"expected wasm32 long_bits=32, got {bits}")
             n, sites, helpers = census(sorted(units), compile_unit=compile_unit, target_long_bits=bits)
+            if n != len(units):
+                raise ValueError(f"expected {len(units)} JSON units, got {n}")
             analyzed += n
+            core += len(helpers)
+            outside += len(sites)
             print(f"  JSON units={n} outside={len(sites)} core={len(helpers)}"
                   f" long_bits={bits} elapsed={monotonic()-start:.2f}s")
             for site in sites:
@@ -103,9 +109,34 @@ def report(groups):
             print(f"  incomplete after {monotonic()-start:.2f}s: {error}")
     print(f"float-int-target: inputs={total} inventory-only={skipped} JSON={analyzed}"
           f" incomplete={total-skipped-analyzed}")
+    if require_wasm32:
+        print(f"float-int-emcc: units={analyzed}/{total} core={core} outside={outside}")
+    return analyzed == total and core > 0 and outside == 0
+
+
+def check_emcc(groups):
+    """Compare the trace to web/build.sh's source contract, then replay its actual flags."""
+    try:
+        if not groups or any(tool != "emcc" or not units
+                             for (_, tool, _), units in groups.items()):
+            raise ValueError("expected only nonempty emcc compile groups")
+        expected = Counter((ROOT / f).resolve() for f in make_value("EMBED_SOURCES").split()
+                           if f.endswith(".c"))
+        if not expected:
+            raise ValueError("no C inputs from print-EMBED_SOURCES")
+        expected[ROOT / "web/eigs_wasm.c"] += 1
+        actual = Counter(unit for units in groups.values() for unit in units)
+        if actual != expected:
+            raise ValueError(f"input mismatch: missing={expected-actual} extra={actual-expected}")
+        return report(groups, require_wasm32=True)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"float-int-emcc: {error}", file=sys.stderr)
+        return False
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--check-emcc"]):
+        sys.exit("usage: float_int_targets.py [--check-emcc]")
     if "FLOAT_INT_TRACE" not in os.environ:
         sys.exit("source tools/float_int_capture.sh before the build")
     trace = Path(os.environ["FLOAT_INT_TRACE"])
@@ -120,5 +151,9 @@ if __name__ == "__main__":
     if "CC_GUARD_LOG" in os.environ:
         os.environ["CC_GUARD_LOG"] = str(trace / "replay-guard.log")
     start = monotonic()
-    report(groups)
+    if sys.argv[1:]:
+        if not check_emcc(groups):
+            sys.exit("float-int-emcc: FAIL: require complete coverage, core > 0 and outside=0")
+    else:
+        report(groups)
     print(f"float-int-target: probe={monotonic()-start:.2f}s")
