@@ -726,10 +726,14 @@ Buffer arithmetic stops at its first raised kernel result and releases its parti
 
 ### Persistence
 
+Both `tensor_save` and `tensor_load` accept up to 10,000,000 elements and
+128 MiB of nested-list storage. Matrices can have at most 100,000 rows,
+even with zero columns. This also applies to files saved by earlier versions.
+
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `tensor_save` | `tensor_save of [tensor, "path"]` | Save a list or buffer tensor of at most 10,000,000 elements to a binary file and answer `true`. Tensor files are limited to 100,000 row objects and 128 MiB of nested-list representation. Empty tensors round-trip within those limits, including matrices with zero columns. Ragged rows raise `value` before the file is opened. A file that cannot be opened, written or closed raises a catchable `io` error with the system's reason; what was written before the failure is left on disk, as `write_text` leaves it. An over-cap tensor raises a catchable `limit` error before opening the file, including under `EIGS_STRICT=0`. |
-| `tensor_load` | `tensor_load of "path"` | Load a binary tensor with caps of 10,000,000 elements, 100,000 row objects and 128 MiB of nested-list representation. A zero-column matrix within those limits returns one empty list per row. <!-- error-table:tensor_load --><a id="errors-tensor_load"></a>Lines (30 total, 3 states): `io` 9, `limit` 2, `ok` 5, `type_mismatch` 6, `value` 9, nothing written. [Every line](builtin-errors.md#tensor_load).<!-- /error-table --> |
+| `tensor_save` | `tensor_save of [tensor, "path"]` | Save a list or buffer tensor to a binary file and answer `true`. Empty tensors round-trip within those limits, including matrices with zero columns. Ragged rows raise `value` before the file is opened. A file that cannot be opened, written or closed raises a catchable `io` error with the system's reason; what was written before the failure is left on disk, as `write_text` leaves it. An over-cap tensor raises a catchable `limit` error before opening the file, including under `EIGS_STRICT=0`. |
+| `tensor_load` | `tensor_load of "path"` | Load a binary tensor. A zero-column matrix returns one empty list per row. <!-- error-table:tensor_load --><a id="errors-tensor_load"></a>Lines (31 total, 3 states): `io` 9, `limit` 3, `ok` 5, `type_mismatch` 6, `value` 9, nothing written. [Every line](builtin-errors.md#tensor_load).<!-- /error-table --> |
 
 ### Gradients & SGD
 

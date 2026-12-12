@@ -2449,17 +2449,17 @@
     "category": "output_only",
     "minimum": null,
     "maximum": null,
-    "reason": "Input is scalar string; list operations concern output or replay result, not input tuple. #2550 R1-R3 reviewed repin: header and observer validation changed; the scalar path argument shape is unchanged.",
+    "reason": "The sole argument remains a path string. The #2921 limits inspect dimensions from the file header. Lists hold the result or replay verdict.",
     "public_names": [
       "tensor_load"
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "8c99ca40d0ce7590057c2540ee3dc3b1319f5d42bc9fea4c4747545401d9927f"
+      "20098920175328124e6d65d0eafea23a8798044941c57140b2b871b1df81af2a"
     ],
     "source_sha256": {
       "builtin_tensor_load": [
-        "8c99ca40d0ce7590057c2540ee3dc3b1319f5d42bc9fea4c4747545401d9927f"
+        "20098920175328124e6d65d0eafea23a8798044941c57140b2b871b1df81af2a"
       ]
     }
   },
