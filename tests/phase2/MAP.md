@@ -141,7 +141,7 @@ gates (design §9.2).
 - `N1.fn-int-literal` [R1.3] `define g(a) as: warm is 0.5 / t is a + 1 / return t * 2`, called 60 times with `9007199254740992`; print the last result
   -> `18014398509481986`
   tag: `18014398509481984` (probed main)
-  shape: F  witness: fn-stop g ADD (the literal runs natively, the boxed left operand bails)  ops: INT_ONE ADD
+  shape: F  witness: fn g  ops: INT_ONE ADD INT_CONST MUL
 - `N1.fn-dot-fields` [R1.3] `define setx(p, q) as: p.x is q / return p.x`, called 60 times with `[{"x": 1}, 9007199254740993]` (a fresh dict each time); print the last result
   -> `9007199254740993` (the field store and load take their C helpers for a non-double and the thunk runs on)
   tag: `9007199254740992` (probed main)
@@ -163,7 +163,7 @@ gates (design §9.2).
 - `N1.osr-int-counter` [R1.3] `define count(n) as: i is 9007199254740990 / k is 0.0 / loop while true: (i is i + 1 / k is k + 1.0 / if k >= n: return i)`; `print of (count of 10.0)`
   -> `9007199254741000`
   tag: `9007199254740992`: the double counter stalls at 2^53 (probed main)
-  shape: O  witness: osr-stop count ADD (the literal runs natively, the counter is boxed)  ops: INT_ONE ADD
+  shape: O  witness: osr count  ops: INT_ONE ADD
 
 ### N2
 - `N2.sort-by-exact` [R1.3] numeric key callbacks return both int and float keys around 2^53, with a stable equal-key pair
@@ -224,18 +224,18 @@ gates (design §9.2).
 - `ctl.N3.leaf-float` (control) `define sqf(x) as: return x * x / print of (sqf of 1.5)`
   -> `2.25` on both
   shape: L  witness: leaf sqf (witness probed main: no entries normally, 1 under trace)  ops: MUL
-- `N3.fn-arith-exact` [R1.3] `define f(a, b) as: t is a * ( / b) / u is t + a / return u - b`, called 60 times with `[94906267, 94906267]`; print the last result; the operator-line stamp precedes the int guard fallback
+- `N3.fn-arith-exact` [R1.3] `define f(a, b) as: t is a * ( / b) / u is t + a / return u - b`, called 60 times with `[94906267, 94906267]`; print the last result; the operator-line stamp precedes the exact wide product
   -> `9007199515875289`
   tag: `9007199515875288` (probed main)
-  shape: F  witness: fn-stop f MUL  ops: BINARY_LINE MUL
+  shape: F  witness: fn f  ops: BINARY_LINE MUL ADD SUB
 - `N3.osr-sum-exact` [R1.3] `define total(n, step) as: acc is 9007199254740000 / i is 0.0 / loop while true: (acc is acc + step / i is i + 1.0 / if i >= n: return acc)`; `print of (total of [1000.0, 1])`
   -> `9007199254741000`
   tag: `9007199254740992`: the double sum stalls at 2^53 (probed main)
-  shape: O  witness: osr-stop total ADD (a boxed int and an SMI fail ADD's operand guard)  ops: ADD
+  shape: O  witness: osr total  ops: ADD
 - `N3.osr-module-sum` [R1.3] module-level `acc is 9007199254740000 / step is 1 / i is 0.0 / loop while true: (acc is acc + step / i is i + 1.0 / if i >= 1000.0: (print of acc / return acc))`
   -> `9007199254741000`
   tag: `9007199254740992` (probed main)
-  shape: O  witness: osr-stop <module> ADD (module-level OSR; a boxed int fails ADD's operand guard)  ops: ADD
+  shape: O  witness: osr <module>  ops: ADD
 - `ctl.N3.osr-float` (control) `define totalf(n) as: acc is 0.5 / i is 0.0 / loop while true: (acc is acc + ( / 1.5) / i is i + 1.0 / if i >= n: return acc)`; `print of (totalf of 100.0)`; the addition spans physical lines (#1425)
   -> `150.5` on both
   shape: O  witness: osr totalf (the sole in-body return must follow both operator-line markers)  ops: BINARY_LINE ADD BINARY_LINE_END CONST NUM_ONE GE JUMP_IF_FALSE SET_LOCAL POP
@@ -269,7 +269,7 @@ gates (design §9.2).
 - `A.osr-double-overflow` [R1.3] `define dbl(n, two) as: x is two / i is 1.0 / loop while true: (x is x * two / i is i + 1.0 / if i >= n: return x)`; `{try print of (dbl of [63.0, 2]) catch}`, printing `e.kind`
   -> `value` (2^63 overflows on the 63rd doubling)
   tag: `9.223372036854776e+18`, no raise (probed main)
-  shape: O  witness: osr-stop dbl MUL (two SMIs fail MUL's operand guard)  ops: MUL
+  shape: O  witness: osr-stop dbl MUL (the final doubling exceeds int64)  ops: MUL
 
 ### B
 - `B.type-of-both-num` [R1.3] `print of [type of 3, type of 3.0, (type of 3) == (type of 3.0), num_type of 3]`

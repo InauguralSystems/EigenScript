@@ -2,7 +2,7 @@
 # ITEMS: N1
 # EXPECT-RC: 0
 # SHAPE: O
-# WITNESS: osr-stop count ADD
+# WITNESS: osr count
 # OPS: INT_ONE ADD
 define count(n) as:
     i is 9007199254740990

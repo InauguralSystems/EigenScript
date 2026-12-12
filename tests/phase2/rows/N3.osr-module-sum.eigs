@@ -2,7 +2,7 @@
 # ITEMS: N3
 # EXPECT-RC: 0
 # SHAPE: O
-# WITNESS: osr-stop <module> ADD
+# WITNESS: osr <module>
 # OPS: ADD
 acc is 9007199254740000
 step is 1

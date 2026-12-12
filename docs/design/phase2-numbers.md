@@ -769,6 +769,7 @@ result).**
 | `vm.c:#define INT_ARITH` | smi-arm | two exact integer slots use checked int64 arithmetic; the result is an SMI when it fits and an owned int box otherwise, and overflow raises (R1.3) (D1) |
 | `vm.c:#define READ_SLICE_BOUND` | smi-arm | an int bound is its value when a C `int` holds it, else a value error (D1) |
 | `vm.c:ordered_comparison` | smi-arm | the shared ordered slow path handles strings, exact and floating numbers, unordered results, and type errors; pointer payloads are read only after both operands are proved strings (D1) |
+| `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. Only an SMI converts exactly to binary64 in a mixed comparison here. Overflow or a refused pair leaves both slots intact. |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
 | `vm_internal.h:vm_index_get` | smi-arm | Both tiers borrow the heap target after a tag check, read a valid list or buffer slot without boxing, then drop the target and index. Refusals use the original slots for diagnostics (D2) |
 | `vm_internal.h:vm_container_index` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |

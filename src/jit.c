@@ -852,14 +852,13 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             *has_bail_op = 1;
             /* Stage 5e: the tracked-operand loaders + commit decrefs
              * grow these 1-byte ops well past the per-byte budget. */
-            *extra_size += 320 + (op == OP_DIV ? 0 : 96); /* SMI arm */
-            /* Result type at runtime is num (when not bailed), so
-             * subsequent OP_POP is still a no-op-decref. */
+            *extra_size += 320 + (op == OP_DIV ? 0 : 144); /* SMI arm */
+            /* A wide integer result can own a box. */
         } else if (op == OP_EQ || op == OP_NE || op == OP_LT ||
                    op == OP_GT || op == OP_LE || op == OP_GE) {
             i += 1; ops++; non_line_ops++;
             *has_bail_op = 1;
-            *extra_size += 320 + 96; /* Stage 5e loaders + decrefs, SMI arm */
+            *extra_size += 320 + 144; /* Stage 5e loaders + decrefs, SMI arm */
             /* #1637: the result is the false/true TAG_BOOL immediate, so
              * OP_POP after a comparison remains a no-op peephole. */
         } else if (op == OP_NEG || op == OP_NOT) {
@@ -2522,6 +2521,37 @@ static uint8_t *emit_smi_binop(uint8_t *w, uint8_t op, uint8_t **lp, int *n) {
     return emit_dec_ecx(w);
 }
 
+/* The float path falls through, the small integer path enters with
+ * both slots in registers. Only a miss needs the VM stack synchronized.
+ * Keep one epilogue patch per operation, including division (float only). */
+static uint8_t *emit_numeric_tail(uint8_t *w, uint8_t op, uint8_t *smi,
+                                  uint8_t **lp, int n, uint8_t **bail) {
+    uint8_t *done, *smi_done = NULL;
+    w = emit_jmp_rel32(w, &done);
+    if (smi) {
+        patch_rel32(smi, w);
+        w = emit_smi_binop(w, op, lp, &n);
+        w = emit_jmp_rel32(w, &smi_done);
+    }
+    for (int k = 0; k < n; k++) patch_rel32(lp[k], w);
+    if (smi) {
+        w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
+        w = emit_mov_imm32_edi(w, op);
+        w = emit_push_rcx(w);
+        w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_integer_pair);
+        w = emit_call_rax(w);
+        w = emit_pop_rcx(w);
+        w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+        *w++ = 0x85; *w++ = 0xC0; /* test %eax,%eax (int return) */
+        w = emit_je_rel32(w, bail);
+        patch_rel32(smi_done, w);
+    } else {
+        w = emit_jmp_rel32(w, bail);
+    }
+    patch_rel32(done, w);
+    return w;
+}
+
 /* Stage 5e: operand decref for the 2-pop/1-push templates. Must run
  * AFTER the result store at stack[sp-2] and the sp decrement. The a
  * slot is overwritten by the store, so the caller captures it into
@@ -3862,22 +3892,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             }
             /* Per-op bail trampoline: local guards land here, one
              * rel32 hop to the shared epilogue. */
-            {
-                uint8_t *skip;
-                w = emit_jmp_rel32(w, &skip);
-                uint8_t *smi_done = NULL;
-                if (smi) {
-                    patch_rel32(smi, w);
-                    w = emit_smi_binop(w, op, lp, &lp_n);
-                    w = emit_jmp_rel32(w, &smi_done);
-                }
-                for (int k = 0; k < lp_n; k++) patch_rel32(lp[k], w);
-                uint8_t *tramp;
-                w = emit_jmp_rel32(w, &tramp);
-                *jit_bail_slot(&bail_table, &bail_patches) = tramp;
-                patch_rel32(skip, w);
-                if (smi_done) patch_rel32(smi_done, w);
-            }
+            w = emit_numeric_tail(w, op, smi, lp, lp_n,
+                                  jit_bail_slot(&bail_table, &bail_patches));
             i += 1;
         } else if (op == OP_EQ || op == OP_NE || op == OP_LT ||
                    op == OP_GT || op == OP_LE || op == OP_GE) {
@@ -3932,22 +3948,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (ab) {
                 goto finish_emission;
             }
-            {
-                uint8_t *skip;
-                w = emit_jmp_rel32(w, &skip);
-                uint8_t *smi_done = NULL;
-                if (smi) {
-                    patch_rel32(smi, w);
-                    w = emit_smi_binop(w, op, lp, &lp_n);
-                    w = emit_jmp_rel32(w, &smi_done);
-                }
-                for (int k = 0; k < lp_n; k++) patch_rel32(lp[k], w);
-                uint8_t *tramp;
-                w = emit_jmp_rel32(w, &tramp);
-                *jit_bail_slot(&bail_table, &bail_patches) = tramp;
-                patch_rel32(skip, w);
-                if (smi_done) patch_rel32(smi_done, w);
-            }
+            w = emit_numeric_tail(w, op, smi, lp, lp_n,
+                                  jit_bail_slot(&bail_table, &bail_patches));
             i += 1;
         } else if (op == OP_BAND || op == OP_BOR || op == OP_BXOR ||
                    op == OP_SHL || op == OP_SHR) {
@@ -4677,7 +4679,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         case OP_NULL: case OP_NUM_ZERO: case OP_NUM_ONE:
         case OP_INT_ZERO: case OP_INT_ONE:
         case OP_TRUE: case OP_FALSE:
-        case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MOD:
+        case OP_DIV: case OP_MOD:
         case OP_EQ: case OP_NE: case OP_LT: case OP_GT: case OP_LE: case OP_GE:
         case OP_BAND: case OP_BOR: case OP_BXOR: case OP_SHL: case OP_SHR:
         case OP_NEG: case OP_NOT: case OP_BNOT:

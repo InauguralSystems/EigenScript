@@ -2,8 +2,8 @@
 # ITEMS: N3
 # EXPECT-RC: 0
 # SHAPE: F
-# WITNESS: fn-stop f MUL
-# OPS: BINARY_LINE MUL
+# WITNESS: fn f
+# OPS: BINARY_LINE MUL ADD SUB
 define f(a, b) as:
     t is a * (
         b)

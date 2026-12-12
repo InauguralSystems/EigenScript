@@ -836,3 +836,44 @@ void eigs_jit_get_layout(EigsJitLayout *out) {
     (void)out;
 #endif
 }
+
+/* R5: a wide counter can cross an entire native loop. Keep exact integer
+ * arithmetic on the thunk's helper path. On int64 overflow the interpreter
+ * must execute the operator to report its source line. Neither a guard nor
+ * overflow consumes either operand. */
+int jit_helper_integer_pair(int op) {
+    EigsSlot a = g_vm.stack[g_vm.sp - 2], b = g_vm.stack[g_vm.sp - 1];
+    EigsSlot result;
+    if (op == OP_ADD || op == OP_SUB || op == OP_MUL) {
+        int64_t x, y, r;
+        if (!slot_int_value(a, &x) || !slot_int_value(b, &y)) return 0;
+        if (op == OP_ADD ? __builtin_add_overflow(x, y, &r) :
+            op == OP_SUB ? __builtin_sub_overflow(x, y, &r) :
+                           __builtin_mul_overflow(x, y, &r)) return 0;
+        result = slot_from_int(r);
+    } else {
+        /* Every SMI is exactly representable in binary64. Never round a
+         * boxed integer to compare it. Leave unordered inputs to the VM. */
+        double x, y;
+        if (slot_is_smi(a) && slot_f64_value(b, &y)) x = (double)slot_smi_val(a);
+        else if (slot_is_smi(b) && slot_f64_value(a, &x)) y = (double)slot_smi_val(b);
+        else return 0;
+        if (isnan(x) || isnan(y)) return 0;
+        int truth;
+        switch (op) {
+        case OP_EQ: truth = x == y; break;
+        case OP_NE: truth = x != y; break;
+        case OP_LT: truth = x <  y; break;
+        case OP_GT: truth = x >  y; break;
+        case OP_LE: truth = x <= y; break;
+        case OP_GE: truth = x >= y; break;
+        default: return 0;
+        }
+        result = slot_from_bool(truth);
+    }
+    g_vm.stack[g_vm.sp - 2] = result;
+    g_vm.sp--;
+    slot_decref(a);
+    slot_decref(b);
+    return 1;
+}

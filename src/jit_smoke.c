@@ -150,6 +150,9 @@ int jit_helper_iter_next(void) {
         vm->stack[vm->sp++] = slot_from_f64(reader_receipt.status ? 0 : 42);
     return reader_receipt.status;
 }
+/* The emission tests require actual inline execution. A helper exit is
+ * deliberately a bail so it cannot substitute for an inline result. */
+int jit_helper_integer_pair(int op) { (void)op; return 0; }
 int jit_helper_index_get(void) {
     VM *vm = eigs_current->vm;
     reader_receipt.calls++;
