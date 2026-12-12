@@ -1,0 +1,4 @@
+["value", 8, "buffer_read_f64: expected a finite number"]
+["value", 10, "buffer_read_f64: expected a finite number"]
+["index_range", 10, "buffer index 4294967296 out of range (length 1)"]
+["index_range", 10, "buffer index 9007199254740993 out of range (length 1)"]

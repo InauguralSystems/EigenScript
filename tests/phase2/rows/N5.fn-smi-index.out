@@ -1,0 +1,9 @@
+[79, "int", 79.0, "float"]
+[140737488355327, -140737488355328.0]
+[9007199254740993, 3.5]
+["index_range", "index -4294967296 out of range (list length 2)"]
+["index_range", "index 4294967297 out of range (list length 2)"]
+["index_range", "index 9007199254740993 out of range (list length 2)"]
+type_mismatch
+[[79, 9007199254740993], 3.5, 79.0]
+42

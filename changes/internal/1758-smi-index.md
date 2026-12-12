@@ -1,0 +1,1 @@
+- Skip temporary boxes for small integer indices and stores. The leaf evaluator now handles integer constants, indexed reads and small integer arithmetic under the existing numeric rules.

@@ -1,0 +1,28 @@
+# ROW: N5.fn-smi-index
+# ITEMS: N5
+# EXPECT-RC: 0
+# SHAPE: F
+# WITNESS: fn put_get
+# OPS: INDEX_SET INDEX_GET
+define put_get(xs, i, v) as:
+    xs[i] is v
+    return xs[i]
+xs is ["old", 0]
+b is buffer of 2
+for k in range of 80:
+    put_get of [xs, -2, k]
+    put_get of [b, -1, k]
+print of [xs[0], num_type of xs[0], b[1], num_type of b[1]]
+print of [put_get of [xs, 1.0, 140737488355327], put_get of [b, 0.0, -140737488355328]]
+print of [put_get of [xs, 1, 9007199254740993], put_get of [b, 0, 3.5]]
+for bad in [-4294967296, 4294967297, 9007199254740993]:
+    try:
+        put_get of [xs, bad, 0]
+    catch e:
+        print of [e.kind, e.message]
+try:
+    put_get of [b, 0, "bad"]
+catch e:
+    print of e.kind
+print of [xs, b[0], b[1]]
+print of (put_get of [xs, -1, 42])

@@ -82,12 +82,10 @@ gates (design §9.2).
     the guard or the scanner's refusal of that op). Ops after a stop are not
     listed. `phase2_check.sh` requires the union over all `L`/`F`/`O` rows to
     cover every JIT-emitter and leaf-evaluator arm that holds a numeric site (the
-    inventory file's `## Numeric arms` lists them: 15 emitter arms and 5 leaf
-    arms today).
-  - The witnesses state round 1's expectation. The JIT and the leaf bail on
-    an int that meets an arithmetic, comparison, bitwise or index op, or on
-    an int literal, until round 5, so such a row's witness is a `-stop` or
-    `leaf-gen`: the guard fired and the interpreter produced the output. An
+    inventory file's `## Numeric arms` lists them).
+  - The witnesses follow the paths in the current round. A `-stop` or
+    `leaf-gen` row checks a guard or fallback. In R5, leaf indexing and
+    SMI arithmetic with an immediate result must run framelessly. An
     int that only moves (into a local, a field, a list element or a module
     binding) passes through the JIT's C helpers and the leaf's borrows, so
     those rows' witnesses are native, as are the float rows'.
@@ -127,7 +125,7 @@ gates (design §9.2).
 - `N1.leaf-int-literal` [R1.3] `define big(x) as: return 9007199254740993 / define one(x) as: return 1 / print of [big of 0, one of 0]`
   -> `[9007199254740993, 1]`
   tag: `[9007199254740992, 1]` (probed main, all three tiers)
-  shape: L  witness: leaf-gen big one (the leaf scanner refuses `OP_INT_CONST` and `OP_INT_ONE`)  ops: INT_CONST INT_ONE
+  shape: L  witness: leaf big one  ops: INT_CONST INT_ONE
 - `N1.leaf-float-literal` [R1.7] `define onef(x) as: return 1.0 / define zerof(x) as: return 0.0 / define halff(x) as: return 0.5 / print of [onef of 7, zerof of 7, halff of 7]`
   -> `[1.0, 0.0, 0.5]` (the leaf's `NUM_ONE`, `NUM_ZERO` and `CONST` keep their float meaning)
   tag: `[1, 0, 0.5]` (probed main)
@@ -218,7 +216,7 @@ gates (design §9.2).
 - `N3.leaf-mul-exact` [R1.3] `define sq(x) as: return x * x / print of (sq of 94906267)`
   -> `9007199515875289`
   tag: `9007199515875288` (probed main; the critic's gdb probe shows the leaf computed it there)
-  shape: L  witness: leaf-gen sq (an SMI operand makes the leaf's MUL bail)  ops: MUL
+  shape: L  witness: leaf-gen sq (the exact product requires a box)  ops: MUL
 - `N3.leaf-add-exact` [R1.3] `define add2(a, b) as: return a + b / print of (add2 of [9007199254740992, 1])`
   -> `9007199254740993`
   tag: `9007199254740992` (probed main)
@@ -407,10 +405,22 @@ gates (design §9.2).
 - `N5.leaf-buffer-index` [R1.7] `define bat(b, i) as: return b[i] / b is buffer of 3 / print of (bat of [b, 1])`
   -> `0.0` (a buffer element is an f64, Q2)
   tag: `0` (probed main)
-  shape: L  witness: leaf-gen bat (an SMI index makes the leaf's INDEX_GET bail in round 1)  ops: INDEX_GET
+  shape: L  witness: leaf bat  ops: INDEX_GET
 - `ctl.N5.leaf-float-index` (control) `define nth(xs, i) as: return xs[i] / print of (nth of [[10, 20, 30], 1.0])`
   -> `20` on both (an integral float index converts, N5)
   shape: L  witness: leaf nth (witness probed main: no entries normally, 1 under trace)  ops: INDEX_GET
+- `N5.leaf-smi-index` [R1.7] R5 checks a literal subscript, a computed negative subscript and a boxed value read out of a temporary list.
+  -> `[9, 9007199254740993, "int"]`
+  tag: `num_type` undefined.
+  shape: L  witness: leaf first last  ops: LOCAL_IDX_GET INT_ZERO INT_ONE INT_CONST ADD SUB MUL INDEX_GET
+- `N5.leaf-smi-refusal` [R1.7] Out-of-bounds integers and nonfinite buffer cells require generic evaluation, including a fused literal index.
+  -> `value` at lines 8 and 10, then `index_range` at line 10 naming 4294967296 and 9007199254740993.
+  tag: the integer past 2^53 is rounded.
+  shape: L  witness: leaf-gen fixed nth  ops: LOCAL_IDX_GET INDEX_GET
+- `N5.fn-smi-index` [R1.7] R5 checks indexed writes and reads in a hot function, including mixed index and value kinds, negative positions, invalid stores and exact large-index diagnostics.
+  -> list cells retain integer values and buffer cells hold floats. Refused stores leave the previous contents intact.
+  tag: `num_type` undefined.
+  shape: F  witness: fn put_get  ops: INDEX_SET INDEX_GET
 - `N5.osr-index-set` [R1.3] `define fill(big, n) as: xs is [0, 0, 0, 0] / i is 0.0 / loop while true: (xs[i] is big / i is i + 1.0 / if i >= n: return xs)`; `print of (fill of [9007199254740993, 4.0])` (the critic's `osr_ret`)
   -> `[9007199254740993, 9007199254740993, 9007199254740993, 9007199254740993]` (an integral float index converts, N5; the int is stored exactly)
   tag: four times `9007199254740992` (probed main)
