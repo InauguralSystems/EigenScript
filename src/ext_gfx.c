@@ -2340,7 +2340,7 @@ Value* builtin_audio_stream_push(Value *arg) {
                    "a list or buffer of samples, or null");
     if (!g_stream_device) {
         audio_check_discarded_samples(arg);
-        if (g_has_error) return make_bool(0);  /* fs:CHANNEL invalid sample */
+        if (g_has_error) return make_null();  /* fs:CHANNEL invalid sample */
         return make_bool(0);  /* fs:ANSWER BUILTINS.md audio_stream_push: closed device */
     }
     int n = 0;
@@ -2506,7 +2506,7 @@ Value* builtin_audio_play(Value *arg) {
                    "a list or buffer of samples, or null");
     if (!g_audio_device) {
         audio_check_discarded_samples(arg);
-        if (g_has_error) return make_int(0);  /* fs:CHANNEL invalid sample */
+        if (g_has_error) return make_null();  /* fs:CHANNEL invalid sample */
         return make_int(0);  /* fs:ANSWER BUILTINS.md audio_play: closed device */
     }
     int n = 0;
