@@ -104,12 +104,19 @@ the #1990 performance claim.
 Use Python 3.12 with SymPy 1.14.0 and SciPy 1.17.0. From the repository
 root, check the published paired readings without compilation using
 `python3 -I reports/conservative_convergence/paired.py reports/conservative_convergence/readings.csv`.
-For a complete repeat, run the following in a new checkout of the registered
-commit (with tag `v0.46.0` available). The example uses the original source
-so subsequent changes to the interpreter and oracle cannot move the comparison.
+For a complete repeat, start at the root of an EigenScript checkout with
+the `v0.46.0` tag. The commands below create a separate worktree at the
+registered commit. Its `seal.py --next` selects #2910's portable generator.
+Omitting `--next` selects the historical Round 3 generator and produces a
+different corpus.
 
 ```sh
 set -eu
+registered=dc3be8ecf7ab498dea7530b9cdf60daed11d8959
+git fetch --no-tags origin "$registered"
+work="$(mktemp -d)/convergence"
+git worktree add --detach "$work" "$registered"
+cd "$work"
 O=tools/observer_oracle
 R=reports/conservative_convergence
 D=build/H2
