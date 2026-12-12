@@ -214,10 +214,11 @@ print(7 // 2)       # 3   (floor division operator)
 EigenScript — signed int64 and IEEE-754 float64 share the `num` type;
 `num_type of` distinguishes their kind. Decimal integer literals fitting
 int64 are exact; a point, exponent or out-of-range decimal literal gives
-a float. Hex integer literals wrap modulo 2^64. Int `+ - *` raise `value`
-on overflow; unary minus and `abs` raise at INT64_MIN. Mixed arithmetic
-converts ints to floats, while mixed-kind comparison is exact, including
-beyond 2^53. `/` returns a float; `//` floors the quotient.
+a float. Hex literals below 2^64 give signed two's-complement ints, so
+`0xFFFFFFFFFFFFFFFF` is -1. A hex literal of 2^64 or more is a parse error.
+Int `+ - *` raise `value` on overflow. Unary minus and `abs` raise at INT64_MIN.
+Mixed arithmetic converts ints to floats, while mixed-kind comparison is
+exact, including beyond 2^53. `/` returns a float; `//` floors the quotient.
 Float arithmetic produces IEEE results by default: overflow gives infinity,
 `1 / 0` gives `inf`, `0.0 / 0` and float `% 0` give NaN, `sqrt of -1` and
 out-of-domain `asin`/`acos` give NaN, and `log of 0` gives `-inf`. There is

@@ -599,7 +599,6 @@ def main():
         ("9007199254740993", "int"),
         ("9223372036854775807", "int"),
         ("0xffffffffffffffff", "int"),
-        ("0x10000000000000000", "int"),
         ("0.0", "float"),
         ("3.0", "float"),
         ("1.5", "float"),
@@ -621,6 +620,13 @@ def main():
         check("numeric literal hover: " + literal + " is " + kind,
               result.get("contents", {}).get("value") ==
               "```eigenscript\n" + kind + "\n```")
+
+    # #2692: the first out-of-range bit is a lexer error, not an int hover.
+    overflow = "0x10000000000000000"
+    d = diagnostics(converse([INIT, did_open("print of " + overflow + "\n"), SHUTDOWN, EXIT]))
+    check("oversized hex literal names the offending token",
+          bool(d) and d[0].get("code") == "E002" and overflow in d[0]["message"]
+          and d[0]["range"]["start"] == {"line": 0, "character": 9})
 
     # --- definition of a used symbol returns a location ---
     define_doc = "define helper(a) as:\n    return a\nr is helper of 5\n"

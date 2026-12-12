@@ -44,4 +44,15 @@ for bad in ["0xFFzz", "0x.8", "0x1p4"]:
         caught is e.kind == "value"
     check of [f"N10 refuses {bad}", caught, true]
 
+# #2692: the magnitude is checked before the sign is applied.
+check of ["padded all bits", 0X00FFFFFFFFFFFFFFFF, -1]
+check of ["negative all bits", num of " -0X00FFFFFFFFFFFFFFFF ", 1]
+for huge in ["0x10000000000000000", "+0X0010000000000000000", "-0x12345678901234567"]:
+    caught is false
+    try:
+        num of huge
+    catch e:
+        caught is (e.kind == "value") and (e.message == f"num: hex integer exceeds 64 bits: {huge}")
+    check of [f"num names {huge}", caught, true]
+
 print of "HEX_LITERALS_ALL_PASS"

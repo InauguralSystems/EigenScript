@@ -324,9 +324,11 @@ agreed).
 - `num` (N10, comment 6304880619): accepts exactly the lexer's numeric grammar.
   The lexer (lexer.c:721-775) takes a strtod decimal span starting at a digit or
   `.digit`, so `.5` and `1.` are floats. Digits-only text is an int when it fits
-  int64; `0x`/`0X` hex wraps modulo 2^64. A sign and surrounding whitespace are
-  allowed. Everything else raises `value`. The oracle is Lua's `tonumber`, apart
-  from the declared hex-float divergence (`0x1p4`). `"-9223372036854775808"`
+  int64. For `0x`/`0X` text the digits must represent a value below 2^64,
+  ignoring leading zeros. Those bits give a two's-complement int. A sign and
+  surrounding whitespace are allowed. Everything else raises `value`. Lua's
+  `tonumber` is the oracle except that it accepts hex floats (`0x1p4`) and
+  wraps oversized hex integers (#2692, MAP `N10.radix`). `"-9223372036854775808"`
   decodes to the int INT64_MIN (agreed; Lua's `tonumber` agrees).
 - `json_decode`: MAP `N14.decode-kinds`, plus `2^53+1` exact, `-7` an int, and
   `1e2` a float (exponent text).

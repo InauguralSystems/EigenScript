@@ -118,9 +118,9 @@ gates (design §9.2).
 - `N1.decimal-past-int64-is-float` [R1.3] `x is 9223372036854775808 / print of [num_type of x, x]`
   -> `["float", 9.223372036854776e+18]`
   tag: `num_type` undefined (read)
-- `N1.hex-wraps` [R1.3] `print of [0x1FFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF, 0x7FFFFFFFFFFFFFFF]`
-  -> `[-1, -1, 9223372036854775807]`
-  tag: `[3.6893488147419103e+19, 1.8446744073709552e+19, 9.223372036854776e+18]` (probed main)
+- `N1.hex-range` [R1.3] #2692: print hex literals at 2^63−1, 2^63, 2^64−1 and a zero-padded 1, then `try_parse` at 2^64−1 and on three overflowing literals
+  -> `[9223372036854775807, -9223372036854775808, -1, 1]`, `[true, false, false, false]`
+  tag: `[9.223372036854776e+18, 9.223372036854776e+18, 1.8446744073709552e+19, 1]`, `[true, true, true, true]` (probed v0.46.0)
 - `N1.canon-eq` [R1.3] `a is abs of -5 / b is 0 - 5 / print of [a == 5, -b == 5, num_type of a]`
   -> `[true, true, "int"]`
   tag: `num_type` undefined. (Round 0 named this row as plant 1's check; it cannot see that plant, because everything compares by value (design §2.1). Plant 1's check is `tests/phase2/slot_layer.c`.)
@@ -513,9 +513,9 @@ Names, operands and operations follow the decided [#1758 comment 6304880619](htt
 - `N10.partial-refused` [R1.6b] `{try print of (num of "12abc") catch}`, printing `e.kind`
   -> `value`
   tag: `12` (probed main)
-- `N10.radix` [R1.6b] `print of [num of "0x1F", num of "0X1f"]`, then catch `num of "0b101"` and `num of "0o17"` separately and print each `e.kind`
-  -> `[31, 31]`, `value`, `value` (the lexer's own numeric grammar; #1758 comment 6304880619)
-  tag: `[31, 31]`, `0`, `0`; Lua agrees on hex and rejects both unsupported prefixes. Hex floats are the declared divergence: Lua accepts them, EigenScript's lexer and `num` refuse them.
+- `N10.radix` [R1.6b] `num` on both hex prefixes, the high bit, all bits and a zero-padded 1, then print each error kind for `0b101`, `0o17` and the three overflows in `N1.hex-range` (#2692)
+  -> `[31, 31, -9223372036854775808, -1, 1]`, then `value` five times
+  tag: `[31, 31, 9.223372036854776e+18, 1.8446744073709552e+19, 1]`, `0`, `0`, `1.8446744073709552e+19`, `2.0988295476557332e+19`, `3.6893488147419103e+19` (probed v0.46.0)
 - `N10.int-or-float` [R1.6b] `print of [num_type of (num of "3"), num_type of (num of "3.0"), num_type of (num of "9223372036854775808"), num of "9007199254740993"]`
   -> `["int", "float", "float", 9007199254740993]`
   tag: `num_type` undefined

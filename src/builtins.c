@@ -553,8 +553,9 @@ static int builtin_ascii_space(unsigned char c) {
 }
 
 /* N10 (#1758 comment 6304880619): complete lexer-grammar text, with a
- * surrounding ASCII space/sign allowance, as Lua tonumber. Hex floats are
- * the declared divergence. No partial, empty, inf/nan or separator input. */
+ * surrounding ASCII space/sign allowance, as Lua tonumber. Hex floats and
+ * hex magnitudes above UINT64_MAX are refused. No partial, empty, inf/nan
+ * or separator input. */
 Value* builtin_num(Value *arg) {
     if (!arg) return make_float(0);
     if (val_is_number(arg)) return arg;
@@ -570,17 +571,17 @@ Value* builtin_num(Value *arg) {
     int neg = p < end && *p == '-';
     if (p < end && (*p == '+' || *p == '-')) p++;
     if (end - p >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-        uint64_t bits = 0;
         p += 2;
         const char *digits = p;
-        while (p < end && isxdigit((unsigned char)*p)) {
-            unsigned d = (unsigned)(*p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10);
-            bits = bits * UINT64_C(16) + d;
-            p++;
-        }
+        int64_t n;
+        int fits = eigs_scan_hex(&p, end, neg, &n);
         if (p == digits || p != end) goto invalid;
-        if (neg) bits = UINT64_C(0) - bits;
-        int64_t n = bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+        if (!fits) {
+            rt_error(EK_VALUE, 0, "num: hex integer exceeds 64 bits: %.*s%s",
+                     end - start > 120 ? 120 : (int)(end - start),
+                     start, end - start > 120 ? "..." : "");
+            return make_null();
+        }
         return make_int(n);
     }
     int digits = 0;

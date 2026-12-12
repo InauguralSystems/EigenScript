@@ -150,7 +150,7 @@ static inline int eigs_name_is_reserved(const char *name) {
 #define MAX_MATCH_CASES 64
 
 /* #1758 R1.3: a source number retains its literal kind through lexing and
- * parsing. Decimal integers outside int64 are floats; hex integers wrap. */
+ * parsing. Decimal integers outside int64 are floats; hex integers must fit 64 bits. */
 typedef struct {
     int is_int;
     union { int64_t i64; double f64; } value;
@@ -195,7 +195,7 @@ typedef struct {
     int line;
     int col;    /* 0-based column offset */
     int len;    /* source lexeme length (for spans: semantic tokens, hover) */
-    unsigned char synth;  /* 1 = synthesized by f-string lowering: no source
+    unsigned char synth;  /* 1 = f-string lowering or error recovery: no source
                            * span of its own; position consumers skip it (#1244) */
 } Token;
 
@@ -2245,6 +2245,9 @@ extern int g_compile_module_slots;
 /* ---- Parser / Evaluator ---- */
 
 TokenList tokenize(const char *source);
+/* After 0x, consume hex digits to the first non-digit or end (NULL for
+ * NUL-terminated source). Return false on overflow, even after leading zeros. */
+int eigs_scan_hex(const char **cursor, const char *end, int neg, int64_t *value);
 const char *fstr_skip_escape(const char *p);
 const char *fstr_interp_end(const char *p, int nesting, int *too_deep);
 /* Measure leading spaces/tabs using the language's four-column tab stops.

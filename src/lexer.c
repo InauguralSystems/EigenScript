@@ -49,6 +49,26 @@ static int hex_digit_value(unsigned char c) {
     return -1;
 }
 
+/* N1 and N10 share the same unsigned magnitude limit. A nonzero high nibble
+ * would be lost on the next shift. Consume the whole token on error so the
+ * remaining digits cannot turn into a second token during recovery. */
+int eigs_scan_hex(const char **cursor, const char *end, int neg, int64_t *value) {
+    const char *p = *cursor;
+    uint64_t bits = 0;
+    int digit, fits = 1;
+    while ((!end || p < end) && (digit = hex_digit_value((unsigned char)*p)) >= 0) {
+        if (bits > UINT64_MAX / 16) fits = 0;
+        else bits = bits * UINT64_C(16) + (uint64_t)digit;
+        p++;
+    }
+    *cursor = p;
+    if (!fits) return 0;
+    if (neg) bits = UINT64_C(0) - bits;
+    /* Interpret the bit pattern without an implementation-defined cast. */
+    *value = bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+    return 1;
+}
+
 /* Enter just after the x or u. Consume only the escape's own bytes, leaving any
  * quote, newline or interpolation that follows it for the enclosing scanner.
  * The nested f-string boundary scan must skip the very same braces. */
@@ -853,20 +873,25 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
         if (isdigit(*p) || (*p == '.' && isdigit(*(p+1)))) {
             const char *num_start = p;
             /* Hex is parsed here rather than by strtod, whose hex-float
-             * grammar is wider than ours and absent from mini_strtod. N1:
-             * accumulate modulo 2^64, then interpret the signed int64 value
-             * without an implementation-defined uint64-to-int64 cast. */
+             * grammar is wider than ours and absent from mini_strtod. */
             if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-                if (isxdigit((unsigned char)p[2])) {
-                    uint64_t bits = 0;
-                    p += 2; col += 2;
-                    while (isxdigit((unsigned char)*p)) {
-                        int d = *p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10;
-                        bits = bits * UINT64_C(16) + (uint64_t)d;
-                        p++; col++;
+                if (hex_digit_value((unsigned char)p[2]) >= 0) {
+                    int64_t value;
+                    p += 2;
+                    int fits = eigs_scan_hex(&p, NULL, 0, &value);
+                    col += (int)(p - num_start);
+                    if (!fits) {
+                        char msg[160];
+                        snprintf(msg, sizeof(msg), "hex integer exceeds 64 bits: %.*s%s",
+                                 p - num_start > 120 ? 120 : (int)(p - num_start),
+                                 num_start, p - num_start > 120 ? "..." : "");
+                        EIGS_DIAG("Syntax error line %d:%d: %s\n", line, tok_col + 1, msg);
+                        lexer_error_at(caret_source, line, tok_col, msg);
+                        /* Keep the expression intact for parser recovery without
+                         * offering a numeric hover on the rejected literal. */
+                        tok_add_synth(&tl, TOK_NULL, NULL, line, tok_col);
+                        continue;
                     }
-                    int64_t value = bits <= INT64_MAX ? (int64_t)bits
-                        : -1 - (int64_t)(UINT64_MAX - bits);
                     EigsNum number = { .is_int = 1, .value.i64 = value };
                     tok_add(&tl, TOK_NUM, number, NULL, line, tok_col);
                     tl.tokens[tl.count - 1].len = (int)(p - num_start);

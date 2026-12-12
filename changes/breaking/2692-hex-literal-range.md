@@ -1,0 +1,1 @@
+- Hex literals of 2^64 or more now produce a parse error. `num of` raises `value` for the same text. Previously both silently discarded the high digits. Leading zeros are still allowed, and `0xFFFFFFFFFFFFFFFF` still gives -1 (#2692).
