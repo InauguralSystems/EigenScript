@@ -3462,36 +3462,30 @@ their measured increment is shared VM/helper code generation, including an
 out-of-line `slot_from_int`. Interpreter int/slot paths are therefore part of
 R5's recovery obligation; each row retains its measured bound and component.
 
-Until then a check that needs EMITTED code for an int program cannot fire,
-so its fixture runs a float program instead. Each such fixture gets its int
-twin back when R5 compiles ints:
+R5 runs the float fixtures below and their integer twins (#1858).
+`tests/jit_fixture.sh` makes the twins by changing only integral decimal
+literals to integers. Both versions keep the same function names, calls and
+control flow. On builds with a JIT backend each row checks its own
+`EIGS_JIT_HOT` table.
 - `tests/tsan_spawn_emitted_jit.eigs` (TSan shape fixture, R1.3 CI fix).
-  It races a spawn against emitted JIT code, and its row requires
-  `[jit] compiled>=1` and `hot`'s native RET after 80 warm calls. The R1.2
-  version multiplied ints and stopped compiling at R1.3. It now writes float
-  literals and float arguments. At R5 the int version returns beside it as
-  its own `SHAPE_FIXTURES` row with the same witness, and `SHAPE_DECLARED`
-  grows by one.
+  The final call of `spawner` reaches a native return while the otherwise
+  identical `spawner_control` finishes at a byte offset. Each twin has a
+  separate row in `SHAPE_FIXTURES`.
 - Five more JIT-purposed fixtures (#1858, the R1.3 hardening round). Each
-  compiled less, or nothing, once int literals were refused. Each now writes
-  floats in the code its JIT purpose needs. Each int twin returns at R5 beside
-  its float version, run by the same row:
+  compiled less, or nothing, once int literals were refused. The assertions
+  use the named function so unrelated compiled chunks cannot satisfy them.
   - `tests/test_spawn_jit.eigs` (suite [100] and the TSan slice). The
-    main-thread `check`, the shared `helper` and `worker` count in floats.
+    main-thread `check` must compile and advance after workers join.
   - `tests/test_underarity_1661_repro.eigs` and
-    `tests/test_underarity_1661_trycatch.eigs` (suite [0fd], in all three tiers,
-    the forced-JIT tier included). `g` compares, counts and returns floats.
-  - `tests/tsan_mt_clear_respawn.eigs` (the TSan slice). `hot`, its argument,
-    and the module's two loops (OSR after each join) count in floats.
-  - `tests/test_spawn_jit_warm.eigs` (suite [129] and the TSan slice). `helper`,
-    `warm`, `worker` and `gmul` are floats, so `helper`'s thunk runs to its
-    return again.
-
-  The compile counts (`EIGS_JIT_STATS`, summed over threads) were 1, 1, 1, 4
-  and 1 on main 94657581. The tip before the change compiled 0, 0, 0, 2 and 1;
-  after it, 1, 1, 1, 4 and 1. These rows assert no JIT witness of their own
-  (#1858's second Done-when), so another refusal would again pass them
-  silently.
+    `tests/test_underarity_1661_trycatch.eigs` (suite [0fd]). Both run in
+    all three tiers. The forced-JIT run checks that the functions reading
+    the trailing parameter compiled. In the first fixture the interpreted
+    default prologue forwards the bound slots to `required`. In the second
+    fixture the recursive function `g` reads both parameters directly.
+  - `tests/tsan_mt_clear_respawn.eigs` (the TSan slice). The `hot` function
+    must reach a native return and the module must compile a loop via OSR.
+  - `tests/test_spawn_jit_warm.eigs` (suite [129] and the TSan slice).
+    `helper` must reach a native return during warmup.
 
 ### Risks across both rounds
 
