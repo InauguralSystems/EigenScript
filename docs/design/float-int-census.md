@@ -39,10 +39,11 @@ The report counts the distinct detected conversions in `examined`. The
 line, column, function and types printed for each. In particular, a
 translation unit that includes `float_int.c` owns sites for its conversions.
 
-The detector excludes representable integral literals. It does not validate
-helper semantics or integer narrowing, recognize intrinsics, or establish
-coverage on other compilers and targets (#2644). The boundary test checks
-helper semantics.
+The detector excludes representable integral literals using the compiler's
+target width for `long`. It does not validate helper semantics or integer
+narrowing or recognize intrinsics. The boundary test checks helper semantics.
+The [target builds](float-int-targets.md) extend enforcement to emcc on
+wasm32 and record the scope of the other compiler measurements (#2644).
 
 ## Calibration
 
