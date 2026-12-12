@@ -816,11 +816,15 @@ def selftest():
             p.write_text(original)
             p = tree / 'docs/BUILTINS.md'
             original = p.read_text()
+            # Exercise prose beyond the argument paragraph even when a font
+            # note is renamed or removed. Only the section heading is required.
+            gfx = re.search(r'^## Graphics \(SDL2\) Extension\n.*?(?=^## |\Z)', original, re.M | re.S)
+            assert gfx, 'strict-later-gfx: missing graphics section'
             for label, anchor, replacement, witness in [
                 ('strict-intro', '**Wrong-typed and wrong-arity arguments (#1007).**',
                  '**Wrong-typed and wrong-arity arguments (#1007).** Invalid input answers quietly by default.', 'describes argument guards as quiet by default'),
-                ('strict-later-gfx', '**Text rendering and fonts (#593).**',
-                 '**Text rendering and fonts (#593).** Invalid input answers quietly by default.', 'describes argument guards as quiet by default'),
+                ('strict-later-gfx', gfx[0], gfx[0] + '\nInvalid input answers quietly by default.\n\n',
+                 'describes argument guards as quiet by default'),
                 ('strict-audio', '## Audio (additional)',
                  '## Audio (additional)\nInvalid input answers quietly by default.', 'describes argument guards as quiet by default'),
                 ('strict-core-row', '## Core Language',

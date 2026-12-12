@@ -79,7 +79,8 @@ THE PRICE, stated: the rule is over-broad in the SAFE direction. A line
 that merely NAMES a PATH edit -- a comment, a usage string, a README
 example inside a `.sh` -- makes that consumer's row FAIL by name. It
 refuses a row it could have run; it never runs a row it should have
-refused.
+refused. Likewise, a runtime named in a `case` pattern remains a candidate
+even in a print-only arm because a dispatcher can run the matched name.
 
 Each added component is reported RAW -- resolving it (absolute? `~user`?
 on this box? inside the row's own scratch?) is the harness's job, which is
@@ -322,6 +323,11 @@ def _scan_positions(toks, hits, path, lineno, depth):
     # there is an invocation position exactly like an assignment's value.
     for_state = 0
     # CA-GUARD:end-for-list
+    # CA-GUARD:case-pattern
+    # Keep pattern tokens in the position scan (#2561). In
+    # `case "$1" in eigenscript-doc) "$1" x ;; esac` the pattern is the
+    # only literal name of the runtime the arm invokes.
+    # CA-GUARD:end-case-pattern
     # A redirection's target is a file name, not a command; the command
     # position is unchanged by it (`< <(c) cmd`, `< f cmd` run `cmd`).
     skip_target = False
@@ -1037,6 +1043,19 @@ def selftest():
             "#!/bin/sh\n"
             'for b in eigenscript-fl1 eigenscript-fl2; do "$b" x; done\n'
         )}, {"eigenscript-fl1", "eigenscript-fl2"}),
+        ("case-pattern-own-line", {"run.sh": (
+            '#!/bin/bash\ncase "$1" in\n'
+            '  eigenscript-doc) echo doc ;;\n'
+            '  *) : ;;\nesac\n'
+        )}, {"eigenscript-doc"}),
+        ("case-pattern-one-line", {"run.sh": (
+            '#!/bin/bash\ncase "$1" in eigenscript-doc) echo doc ;; *) : ;; esac\n'
+        )}, {"eigenscript-doc"}),
+        ("case-pattern-dispatch", {"run.sh": (
+            '#!/bin/bash\ncase "$1" in\n'
+            '  eigenscript-doc) "$1" x ;;\n'
+            '  *) : ;;\nesac\n'
+        )}, {"eigenscript-doc"}),
         ("extensionless-shebang", {"acceptance":
             "#!/usr/bin/env bash\neigenscript-ext work.eigs\n"},
          {"eigenscript-ext"}),
