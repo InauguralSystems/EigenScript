@@ -3036,6 +3036,7 @@ element `i`, a number. The reductions
 reads as a 1-D tensor and a shaped buffer as its `rows x cols` 2-D tensor, so
 the numbers agree element for element with the equivalent list.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
+Tensor files cap 2-D shapes at 100,000 row objects and 128 MiB of nested-list representation; `tensor_save` raises `limit` before opening the file and `tensor_load` before materialization.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 

@@ -1,0 +1,1 @@
+- Bound tensor-file nested-list materialization by row-object and representation-byte caps before allocation.

@@ -61,10 +61,16 @@ with tempfile.TemporaryDirectory() as tmp:
   check("tensor save/load round-trip " + name,
         q.returncode == 0 and not q.stderr and q.stdout == answer and data == struct.pack("=4I", *shape, 1),
         repr((q.returncode, q.stdout, q.stderr, data)))
+ amplified = root / "amplified-zero-columns.tensor"
+ amplified.write_bytes(struct.pack("=4I", 2, 10_000_000, 0, 0))
+ strict_error("tensor_load refuses amplified zero-column rows before materialization",
+              f'tensor_load of "{amplified}"', "limit",
+              "has rows=10000000, over the 100000-row-object cap")
  for name, expression, kind in [
   ("empty-first", "[[], [1]]", "value"),
   ("long-row", "[[1], [2, 3]]", "value"),
   ("short-row", "[[1, 2], [3]]", "value"),
+  ("over-row-object-cap", "buffer of [100001, 0]", "limit"),
   ("over-cap-rows", "buffer of [10000001, 0]", "limit"),
  ]:
   path = root / (name + ".tensor")
