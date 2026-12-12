@@ -185,7 +185,7 @@ value
 value
 ```
 
-Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations__`, live and historical `when` assignment counts, aggregate `what` lengths, trajectory `window`, error `line`, and scheduler trace `seq` and task ids. Scheduler `tick` remains a continuous virtual time.
+Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations__`, live and historical `when` assignment counts, aggregate `what` lengths, trajectory `window`, error `line`, and task ids.
 
 Sandbox execution does not update shared temporal history: assignment values, names, counts and observer snapshots stay outside that history even when recording is armed. Ordinary tape assignment records still emit. Host and trusted descriptor history recording resumes normally outside the sandbox; sandbox temporal reads remain refused.
 
@@ -557,6 +557,7 @@ hand back a buffer when every tensor operand was one, and `sum`, `mean`,
 negative size raises `value`, and a request above 10,000,000 elements after
 integer conversion raises `limit`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
+See [tensor file limits](BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 `matmul`, `matmul_at`, and `matmul_bt` round each multiplication to binary64

@@ -45,6 +45,16 @@ typedef struct {
 } TraceAssociation;
 int trace_parse_association(const char *payload, TraceAssociation *out);
 
+/* A record inside a session. Offsets refer to the input line; the
+ * stepper splits the name from its fields only after validation. */
+typedef struct {
+    uint64_t id;
+    size_t payload, separator;
+    int number;          /* line or scope depth */
+    uint32_t serial;
+} TraceRecord;
+int trace_parse_record(const char *line, TraceRecord *row, const char *reader);
+
 /* #2487: validate every session before replay or stepping. Call once
  * per line (excluding the newline), then with line == NULL at EOF.
  * Sinks may omit E. A present E always closes the session. */
@@ -53,6 +63,9 @@ typedef struct {
     int require_end;
     size_t session_index;
     int ended;
+    uint64_t continuation_id;
+    size_t remaining;    /* encoded bytes still owed by a framed N */
+    int gap;             /* bytes left for a character that did not fit */
 } TraceSessions;
 int trace_session_check(TraceSessions *sessions, const char *line, size_t len,
                         int newline);
@@ -245,8 +258,7 @@ void trace_thread_release(void);
  * recording — the sink receives ONE complete newline-terminated record
  * per call, whatever its length and whatever else was staged in the same
  * emit window (#1142; before that an oversized record arrived in ordered
- * chunks, and a record staged behind a scope transition or an `O cfg`
- * diff rode along in the same call). NULL
+ * chunks, and a record staged behind a scope transition rode along in the same call). NULL
  * uninstalls and stops recording (unless EIGS_TRACE also opened a
  * file). trace_set_replay_mem installs a whole tape as the replay
  * source (bytes are COPIED in); NULL clears it. Returns 0 on OOM. */
@@ -275,15 +287,6 @@ size_t trace_out_capacity(void);
 
 /* Record a source-line event. Emitted by OP_LINE. */
 void trace_line(int line);
-
-/* #1044/#1045 follow-up: record a per-binding observer window override
- * (n == 0 clears it) as an `O win` record. The state-level knobs need no
- * hook — the tape writer diffs them against the state before every L/A
- * record — but this one lives on an Env slot and has no cheap diff. Its only
- * caller was the per-binding window builtin, removed in v0.46.0 (#1687), so
- * nothing calls it now and a live run writes no `O win` record (#2198).
- * No-op when no tape is open. */
-void trace_obs_window_binding(const char *name, int n);
 
 /* Record a name-keyed assignment. The slot is captured by value
  * (NaN-boxed union, POD), so this is safe to call from any opcode

@@ -396,10 +396,8 @@ private def parseQuotedGo : Nat → List Char → String → Option String
   | fuel + 1, c :: rest, out => parseQuotedGo fuel rest (out.push c)
 
 private def parseQuoted (s : String) : Option String :=
-  -- C's line buffer retains a raw NUL, but its value parser is deliberately
-  -- NUL-terminated.  It therefore sees the quoted token as truncated and
-  -- reports a malformed taped value.  Only the encoder spelling (`\\x00`)
-  -- may carry NUL in a replayable string.
+  -- File replay rejects raw NULs before execution. For direct oracle input
+  -- also require the encoder's escaped spelling (\x00) inside a string.
   if s.toList.contains (Char.ofNat 0) then none else match s.toList with
   | '"' :: rest =>
       match rest.reverse with

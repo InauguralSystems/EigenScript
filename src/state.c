@@ -50,11 +50,6 @@ EigsState *eigs_state_new(void) {
     /* #1038: absence of a compiler verdict means record, not discard. */
     st->obs_needed = 1;
     st->obs_compile_pending = 1;
-    /* Observer thresholds — same defaults as the legacy TLS globals. */
-    st->obs_dh_zero  = OBSERVER_DH_ZERO_DEFAULT;
-    st->obs_dh_small = OBSERVER_DH_SMALL_DEFAULT;
-    st->obs_window   = OBSERVER_WINDOW_N;        /* #1044 */
-    st->obs_scale    = OBSERVER_SCALE_DEFAULT;   /* #1045 */
     /* R2.2: IEEE arithmetic by default; strict is an explicit per-state trap.
      * Keep the existing flag parser and its nonzero aliases. */
     st->strict_arithmetic = eigs_env_flag_default("EIGS_STRICT", 0);
@@ -291,10 +286,6 @@ EigsThread *eigs_thread_attach(EigsState *st) {
      * disabling the observer gate's eager pass on every thread. Default ON;
      * only --lint and the LSP clear it. */
     th->obs_gate_scan_enabled = 1;
-    /* #846: EIGS_TASK_TRACE=1 arms the cooperative-scheduler trace for this
-     * thread from the first resume (a program that cannot be edited can
-     * still be traced); `task_sched_trace of 1` arms it from a program. */
-    th->task_trace_on = eigs_env_flag("EIGS_TASK_TRACE");
     /* #1674 round 2 test seam: start the process-wide env-version counter near
      * a chosen value (e.g. just below the old uint32 boundary 4294967296) so a
      * test can show binding_version stays correct as births cross 2^32. Read

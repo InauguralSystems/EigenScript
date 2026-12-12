@@ -50,6 +50,7 @@ Counts in [BUILTINS.md](BUILTINS.md) count each table line once per answer kind 
 ### `limit`; writes `false`
 
 - `zero-cols-over-cap`: path string (file; `"@FILE@"`); header [2, 10000001, 0, 0], payload 0 bytes, observer 0 bytes.
+- `zero-cols-over-row-limit`: path string (file; `"@FILE@"`); header [2, 100001, 0, 0], payload 0 bytes, observer 0 bytes.
 - `over-cap`: path string (file; `"@FILE@"`); header [2, 10000, 10000, 0], payload 0 bytes, observer 0 bytes.
 
 ### `ok`; result [[1, 2]]; writes `false`

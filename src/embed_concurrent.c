@@ -395,7 +395,7 @@ static int tape_line_ok(const char *line) {
     if (line[0] == 'V' && line[1] == ' ')       /* V <format> <version> */
         return tape_fields(line + 2) == 2 && !tape_glued(line);
     const char *body = line + 2;
-    if (strchr("BLASNO", line[0]) && line[1] == ' ') {
+    if (strchr("BLASN", line[0]) && line[1] == ' ') {
         if (*body < '0' || *body > '9') return 0;
         while (*body >= '0' && *body <= '9') body++;
         if (*body++ != ' ' || !*body) return 0;
@@ -418,11 +418,6 @@ static int tape_line_ok(const char *line) {
         if (*eq != '=' || eq == p) return 0;
         return tape_value_ok(eq + 1);
     }
-    if (line[0] == 'O' && strncmp(body, "cfg ", 4) == 0)
-        /* five fields: three floats, window int, scale float */
-        return tape_fields(body + 4) == 5;
-    if (line[0] == 'O' && strncmp(body, "win ", 4) == 0)
-        return tape_fields(body + 4) == 2 && !tape_glued(line);
     return 0;
 }
 
@@ -447,12 +442,12 @@ static TapeParse parse_tape_buf(const char *buf, size_t len) {
         size_t rec = (i < len && buf[i] == '\n') ? (i - start + 1) : (i - start);
         if (n == 0 && i >= len) break;
         t.lines++;
+        if (line[0] == 'O') t.ocfg++;
         if (tape_line_ok(line)) {
             t.well++;
             t.parsed_bytes += rec;
             if (line[0] == 'N' && line[1] == ' ') t.nrec++;
             if (line[0] == 'S' && line[1] == ' ') t.srec++;
-            if (line[0] == 'O' && strstr(line, " cfg ")) t.ocfg++;
         } else {
             t.malformed++;
         }
@@ -474,8 +469,7 @@ static void *sink_worker(void *p) {
     cb_slot = a->id;
     EigsState *st = eigs_open();
     if (!st) { a->err = -1; return NULL; }
-    /* The removed setters can no longer stage O cfg changes. Scope transitions
-     * still exercise the multi-record window and sink serialization. */
+    /* Scope transitions exercise the multi-record window and sink serialization. */
     pthread_barrier_wait(&sink_start);
     const char *src = a->id == 0
         ? "define fa(k) as:\n    qa is random of []\n    return qa\n"

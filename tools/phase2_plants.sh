@@ -87,21 +87,13 @@ while [ $# -gt 0 ]; do
                     r314-stall-oscillating|r314-stall-nonfinite-order|\
                     r317-stall-window-current|r317-stall-window-extent|r317-stall-step-overflow|\
                     r318-stall-window-index|r319-stall-window-newest|\
-                    r32-cfg-legacy-five|r32-cfg-at-least-four|r32-cfg-at-most-four|\
-                    r32-cfg-binding|r32-cfg-window-base|r32-cfg-drop-dh-zero|\
-                    r32-cfg-drop-dh-small|r32-cfg-drop-window|r32-cfg-drop-scale|\
-                    r323-start-dh-zero|r323-start-dh-small|r323-start-scale|\
-                    r323-positive-dh-zero|r323-window-max|r323-window-narrow|\
-                    r323-scale-token|r323-entropy-converged-low|r323-entropy-converged-high|\
+                    r323-entropy-converged-low|r323-entropy-converged-high|\
                     r323-entropy-stable-low|r323-entropy-stable-high|\
-                    r324-guard-dh-zero|r324-keyword-blank|r324-count-blank|\
                     r324-entropy-converged-tight|r324-entropy-stable-tight|\
                     r324-report-partial|\
                     r325-entropy-converged-float|r325-entropy-stable-float|\
                     r326-entropy-converged-strict|r326-entropy-stable-strict|\
-                    r326-entropy-field|r326-record-position|r326-record-stream|\
-                    r327-refuse-count-table|r327-refuse-parse-table|\
-                    r327-refuse-range-table|r327-record-next) ONLY_N=$((ONLY_N + 1)) ;;
+                    r326-entropy-field) ONLY_N=$((ONLY_N + 1)) ;;
                     *) echo "phase2-plants: FAIL: unknown plant id $only_id"; exit 2 ;;
                 esac
             done
@@ -167,7 +159,7 @@ EXPECTED_ORACLE=3
 stall_plants=0; stall_killed=0; stall_survived=0; stall_broken=0; stall_green=0; stall_available=0
 EXPECTED_STALL=10
 ocfg_plants=0; ocfg_killed=0; ocfg_survived=0; ocfg_broken=0; ocfg_green=0; ocfg_transverse=0; ocfg_available=0
-EXPECTED_OCFG=37
+EXPECTED_OCFG=12
 PRISTINE="$WORK/observer-pristine"
 EXPECTED_PLANTS=19
 # Every plant tree starts as a copy of one built pristine tree (#2378, #2580).
@@ -790,70 +782,10 @@ run_stall_plant r319-stall-window-newest nan-newest-jitter \
     for (size_t i = 0; i < n; i++) {
         int idx = (int)s->values_head - 2 - (int)i;'
 
-# O3: count both sides of four, decimal window syntax and each installed
-# field, using the same exact MAP transcript. R32-1 deliberately permits a
-# planted reader crash: the row captures it as a named case mismatch.
-# The legacy plant consumes the third token as h_low before window/scale,
-# just as the old reader did; the removed per-state h_low has no new home.
+# O3: live entropy readers with an unmodified numeric trajectory as control.
 mutate_ocfg() {
-    local id="$1" file="$2/src/tape_read.c" entropy="$2/src/eigenscript.c"
+    local id="$1" entropy="$2/src/eigenscript.c"
     case "$id" in
-        r32-cfg-legacy-five)
-            replace "$file" '                    if (fields != 4) {' \
-                '                    if (fields != 4 && fields != 5) {' || return 1
-            replace "$file" \
-                '                    q0 = q; long window = strtol(q, &q, 10);' \
-                '                    if (fields == 5) {
-                        q0 = q; double legacy_h_low = strtod(q, &q);
-                        ok &= (q != q0 && legacy_h_low > 0.0);
-                    }
-                    q0 = q; long window = strtol(q, &q, 10);' || return 1 ;;
-        r32-cfg-at-least-four)
-            replace "$file" '                    if (fields != 4) {' \
-                '                    if (fields < 4) {' || return 1 ;;
-        r32-cfg-at-most-four)
-            replace "$file" '                    if (fields != 4) {' \
-                '                    if (fields > 4) {' || return 1 ;;
-        r32-cfg-binding)
-            replace "$file" '                    o.binding = 0;' \
-                '                    o.binding = 1;' || return 1 ;;
-        r32-cfg-window-base)
-            replace "$file" \
-                '                    q0 = q; long window = strtol(q, &q, 10);' \
-                '                    q0 = q; long window = strtol(q, &q, 0);' || return 1 ;;
-        r32-cfg-drop-dh-zero)
-            replace "$file" '    g_obs_dh_zero  = c->dh_zero;' '' || return 1 ;;
-        r32-cfg-drop-dh-small)
-            replace "$file" '    g_obs_dh_small = c->dh_small;' '' || return 1 ;;
-        r32-cfg-drop-window)
-            replace "$file" '    g_obs_window   = c->window;' '' || return 1 ;;
-        r32-cfg-drop-scale)
-            replace "$file" '    g_obs_scale    = c->scale;' '' || return 1 ;;
-        r323-start-dh-zero)
-            replace "$file" '    TapeObsCfg start = { OBSERVER_DH_ZERO_DEFAULT, OBSERVER_DH_SMALL_DEFAULT,' \
-                '    TapeObsCfg start = { OBSERVER_DH_SMALL_DEFAULT, OBSERVER_DH_SMALL_DEFAULT,' || return 1 ;;
-        r323-start-dh-small)
-            replace "$file" '    TapeObsCfg start = { OBSERVER_DH_ZERO_DEFAULT, OBSERVER_DH_SMALL_DEFAULT,' \
-                '    TapeObsCfg start = { OBSERVER_DH_ZERO_DEFAULT, OBSERVER_DH_ZERO_DEFAULT,' || return 1 ;;
-        r323-start-scale)
-            replace "$file" '    TapeObsCfg start = { OBSERVER_DH_ZERO_DEFAULT, OBSERVER_DH_SMALL_DEFAULT,
-                         OBSERVER_SCALE_DEFAULT,' \
-                '    TapeObsCfg start = { OBSERVER_DH_ZERO_DEFAULT, OBSERVER_DH_SMALL_DEFAULT,
-                         OBSERVER_DH_SMALL_DEFAULT,' || return 1 ;;
-        r323-positive-dh-zero)
-            replace "$file" '    if (!(o->dh_zero > 0.0) || !(o->dh_small > 0.0))' \
-                '    if (!(o->dh_small > 0.0))' || return 1 ;;
-        r323-window-max)
-            replace "$file" '                                window <= OBSERVER_WINDOW_MAX) ? (int)window : 0;' \
-                '                                window < OBSERVER_WINDOW_MAX) ? (int)window : 0;' || return 1 ;;
-        r323-window-narrow)
-            replace "$file" '                                window <= OBSERVER_WINDOW_MAX) ? (int)window : 0;' \
-                '                                window <= OBSERVER_WINDOW_MAX) ? (int)window : (int)window;' || return 1 ;;
-        r323-scale-token)
-            replace "$file" '                    q0 = q; o.scale = strtod(q, &q);
-                    ok &= (q != q0 && (*q == '"'"'\0'"'"' || isspace((unsigned char)*q)));' \
-                '                    q0 = q; o.scale = strtod(q, &q);
-                    ok &= (q != q0);' || return 1 ;;
         r323-entropy-converged-low)
             replace "$entropy" '    return (s->ent_entropy < OBSERVER_H_LOW_DEFAULT) ? 1 : 0;' \
                 '    return (s->ent_entropy < OBSERVER_DH_SMALL_DEFAULT) ? 1 : 0;' || return 1 ;;
@@ -866,17 +798,6 @@ mutate_ocfg() {
         r323-entropy-stable-high)
             replace "$entropy" '    if (s->ent_entropy < OBSERVER_H_LOW_DEFAULT) return 0;' \
                 '    if (s->ent_entropy < OBSERVER_WINDOW_N) return 0;' || return 1 ;;
-        r324-guard-dh-zero)
-            replace "$file" '                    q0 = q; o.dh_zero = strtod(q, &q);
-                    ok &= (q != q0 && (*q == '"'"'\0'"'"' || isspace((unsigned char)*q)));' \
-                '                    q0 = q; o.dh_zero = strtod(q, &q);
-                    ok &= (q != q0 || (*q == '"'"'\0'"'"' || isspace((unsigned char)*q)));' || return 1 ;;
-        r324-keyword-blank)
-            replace "$file" '                    (body[3] == '"'"'\0'"'"' || isspace((unsigned char)body[3]))) {' \
-                '                    (body[3] == '"'"'\0'"'"' || isblank((unsigned char)body[3]))) {' || return 1 ;;
-        r324-count-blank)
-            replace "$file" '                        while (*q && !isspace((unsigned char)*q)) q++;' \
-                '                        while (*q && !isblank((unsigned char)*q)) q++;' || return 1 ;;
         r324-entropy-converged-tight)
             replace "$entropy" '    return (s->ent_entropy < OBSERVER_H_LOW_DEFAULT) ? 1 : 0;' \
                 '    return (s->ent_entropy < 0.101) ? 1 : 0;' || return 1 ;;
@@ -901,39 +822,10 @@ mutate_ocfg() {
         r326-entropy-field)
             replace "$entropy" '    return (s->ent_entropy < OBSERVER_H_LOW_DEFAULT) ? 1 : 0;' \
                 '    return (s->ent_last_entropy < OBSERVER_H_LOW_DEFAULT) ? 1 : 0;' || return 1 ;;
-        r326-record-position)
-            replace "$file" '                    o.binding = 0;
-                    q0 = q; o.dh_zero = strtod(q, &q);' \
-                '                    o.rec = 0;
-                    q0 = q; o.dh_zero = strtod(q, &q);' || return 1 ;;
-        r327-refuse-count-table)
-            replace "$file" '"fields, expected 4: %s\n", fields, p);
-                        free(streams);' \
-                '"fields, expected 4: %s\n", fields, p);
-                        free(ps);' || return 1 ;;
-        r327-refuse-parse-table)
-            replace "$file" \
-                'if (!ok) { free(streams); return obs_cfg_refuse("truncated record", p); }' \
-                'if (!ok) { free(ps); return obs_cfg_refuse("truncated record", p); }' || return 1 ;;
-        r327-refuse-range-table)
-            replace "$file" 'return obs_cfg_refuse("truncated record", p); }
-                    if (!obs_cfg_rec_ok(&o, p)) { free(streams); return 0; }' \
-                'return obs_cfg_refuse("truncated record", p); }
-                    if (!obs_cfg_rec_ok(&o, p)) { free(ps); return 0; }' || return 1 ;;
-        r327-record-next)
-            replace "$file" '                o.rec = t->nrecs;
-                o.scope = ps->scope;' \
-                '                o.rec = t->nrecs + 1;
-                o.scope = ps->scope;' || return 1 ;;
-        r326-record-stream)
-            replace "$file" '                    o.binding = 0;
-                    q0 = q; o.dh_zero = strtod(q, &q);' \
-                '                    o.stream = 0;
-                    q0 = q; o.dh_zero = strtod(q, &q);' || return 1 ;;
         *) echo "unknown ocfg mutation: $id"; return 1 ;;
     esac
 }
-# One tree serves every O-configuration plant: it is seeded once from the built
+# One tree serves every entropy plant. It is seeded once from the built
 # pristine tree, so no ocfg plant pays for a full build (33 full builds, one per
 # plant, once took the hosted self-test job to its time limit). Each plant first
 # restores the files a plant may edit from the pristine tree: a fresh copy, so
@@ -942,7 +834,7 @@ OCFG_TREE="$WORK/ocfg-plant"
 OCFG_SEEN=""; OCFG_GREEN_SUM=""
 ocfg_restore() {
     local f
-    for f in src/tape_read.c src/eigenscript.c tests/phase2/ocfg_map_check.py; do
+    for f in src/eigenscript.c tests/phase2/ocfg_map_check.py; do
         cmp -s "$PRISTINE/$f" "$OCFG_TREE/$f" || cp "$PRISTINE/$f" "$OCFG_TREE/$f" || return 1
     done
 }
@@ -1026,34 +918,10 @@ run_ocfg_plant() {
     [ "$trans" != TRANSVERSE ] || ocfg_transverse=$((ocfg_transverse + 1))
     echo "ocfg plant $id: $verdict transverse=${trans:-not-run}"
 }
-run_ocfg_plant r32-cfg-legacy-five cfg-5-fields
-run_ocfg_plant r32-cfg-at-least-four cfg-6-fields
-run_ocfg_plant r32-cfg-at-most-four cfg-3-fields
-run_ocfg_plant r32-cfg-binding cfg-install-window
-run_ocfg_plant r32-cfg-window-base cfg-4-window-hex
-run_ocfg_plant r32-cfg-drop-dh-zero cfg-install-dh-zero
-run_ocfg_plant r32-cfg-drop-dh-small cfg-install-dh-small
-run_ocfg_plant r32-cfg-drop-window cfg-install-window
-run_ocfg_plant r32-cfg-drop-scale cfg-install-scale
-
-# R32-2: start defaults, retained guards, window bounds and live entropy.
-run_ocfg_plant r323-start-dh-zero cfg-start-tiny
-run_ocfg_plant r323-start-dh-small cfg-start-p1
-run_ocfg_plant r323-start-scale cfg-start-p2
-run_ocfg_plant r323-positive-dh-zero cfg-dh-zero-0
-run_ocfg_plant r323-window-max cfg-window-64
-run_ocfg_plant r323-window-narrow cfg-window-wide
-run_ocfg_plant r323-scale-token cfg-scale-junk
 run_ocfg_plant r323-entropy-converged-low cfg-entropy-ec-low
 run_ocfg_plant r323-entropy-converged-high cfg-entropy-ec-high
 run_ocfg_plant r323-entropy-stable-low cfg-entropy-es-low
 run_ocfg_plant r323-entropy-stable-high cfg-entropy-es-high
-
-# R32-3: the third critic's survivors (a field guard, the two whitespace
-# classes), the constant bracketed within 0.002, and the third reader's tail.
-run_ocfg_plant r324-guard-dh-zero cfg-dh-zero-junk
-run_ocfg_plant r324-keyword-blank cfg-sep-vtab-keyword
-run_ocfg_plant r324-count-blank cfg-sep-vtab-field
 run_ocfg_plant r324-entropy-converged-tight cfg-entropy-ec-above
 run_ocfg_plant r324-entropy-stable-tight cfg-entropy-es-below
 run_ocfg_plant r324-report-partial cfg-entropy-report-partial
@@ -1061,22 +929,9 @@ run_ocfg_plant r324-report-partial cfg-entropy-report-partial
 # R32-4: the fourth critic's float literal (0.1f is 0.1 + 1.49e-9).
 run_ocfg_plant r325-entropy-converged-float cfg-entropy-ec-near-above
 run_ocfg_plant r325-entropy-stable-float cfg-entropy-es-near-above
-
-# R32-5: strictness at exactly 0.1, the wrong slot field, and a record's
-# position and stream (the fifth critic's survivors and the identifier sweep).
 run_ocfg_plant r326-entropy-converged-strict cfg-entropy-dict-ec-equal
 run_ocfg_plant r326-entropy-stable-strict cfg-entropy-dict-es-equal
 run_ocfg_plant r326-entropy-field cfg-entropy-dict-ec-equal
-run_ocfg_plant r326-record-position cfg-install-mid-before
-run_ocfg_plant r326-record-stream cfg-install-other-stream
-
-# R32-6: the three refusals release the stream table (a second declared
-# stream tells it from the current stream's entry), and a record does not
-# reach one record later than its own position.
-run_ocfg_plant r327-refuse-count-table cfg-stream1-5-fields
-run_ocfg_plant r327-refuse-parse-table cfg-stream1-window-text
-run_ocfg_plant r327-refuse-range-table cfg-stream1-window-3
-run_ocfg_plant r327-record-next cfg-install-inner-next
 
 if [ "$ANCHORS" -eq 1 ]; then
     python3 -W error - "$ANCHOR_MANIFEST" \

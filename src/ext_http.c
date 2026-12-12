@@ -508,9 +508,9 @@ static void http_prime_config_caches(void) {
  * runtime-owned literals (Retry-After), never caller text. Names this
  * function emits are refused by http_response_header so a registration
  * cannot duplicate a runtime line. */
-static void send_response_full(int fd, int status, const char *status_text,
-                               const char *content_type, const char *body,
-                               long body_len, int cache_cors, const char *extra);
+static int send_response_full(int fd, int status, const char *status_text,
+                              const char *content_type, const char *body,
+                              long body_len, int cache_cors, const char *extra);
 static double monotonic_now(void);
 
 static void stop_init_responder(Server *s) {
@@ -2254,7 +2254,7 @@ static int write_all(int fd, const char *data, size_t len) {
     return 1;
 }
 
-static void send_response_with(int fd, int status, const char *status_text,
+static int send_response_with(int fd, int status, const char *status_text,
                               const char *content_type, const char *body,
                               long body_len, int cache_cors, const char *extra,
                               const RouteResponse *response) {
@@ -2322,14 +2322,15 @@ static void send_response_with(int fd, int status, const char *status_text,
     free(header);
     if (sent && !tls_suppress_body && body && body_len > 0 &&
         !(response && (status == 204 || status == 304)))
-        write_all(fd, body, (size_t)body_len);
+        sent = write_all(fd, body, (size_t)body_len);
+    return sent;
 }
 
-static void send_response_full(int fd, int status, const char *status_text,
-                               const char *content_type, const char *body,
-                               long body_len, int cache_cors, const char *extra) {
-    send_response_with(fd, status, status_text, content_type, body, body_len,
-                       cache_cors, extra, NULL);
+static int send_response_full(int fd, int status, const char *status_text,
+                              const char *content_type, const char *body,
+                              long body_len, int cache_cors, const char *extra) {
+    return send_response_with(fd, status, status_text, content_type, body, body_len,
+                              cache_cors, extra, NULL);
 }
 
 static const char *route_status_phrase(int status) {
@@ -2365,9 +2366,9 @@ static const char *route_status_phrase(int status) {
     }
 }
 
-static void send_response(int fd, int status, const char *status_text,
-                          const char *content_type, const char *body, long body_len) {
-    send_response_full(fd, status, status_text, content_type, body, body_len, 1, "");
+static int send_response(int fd, int status, const char *status_text,
+                         const char *content_type, const char *body, long body_len) {
+    return send_response_full(fd, status, status_text, content_type, body, body_len, 1, "");
 }
 
 static void send_404(int fd, const char *path) {
@@ -2380,6 +2381,21 @@ static void send_404(int fd, const char *path) {
 }
 
 #define HTTP_MAX_STATIC_SIZE (64 * 1024 * 1024)  /* 64 MB cap for static files */
+#define HTTP_FILE_CHUNK_SIZE (16 * 1024)
+
+static void send_open_file_body(int fd, int file_fd, size_t size) {
+    char data[HTTP_FILE_CHUNK_SIZE];
+    size_t total = 0;
+    while (total < size) {
+        size_t want = size - total;
+        if (want > sizeof data) want = sizeof data;
+        ssize_t n = read(file_fd, data, want);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return;
+        if (!write_all(fd, data, (size_t)n)) return;
+        total += (size_t)n;
+    }
+}
 
 static void send_open_file(int fd, int file_fd, const char *filepath) {
     struct stat st;
@@ -2391,26 +2407,14 @@ static void send_open_file(int fd, int file_fd, const char *filepath) {
         send_response(fd, 413, "Payload Too Large", "text/plain", "File too large", 14);
         return;
     }
-    if (lseek(file_fd, 0, SEEK_SET) < 0) {
+    if (!tls_suppress_body && lseek(file_fd, 0, SEEK_SET) < 0) {
         send_404(fd, filepath);
         return;
     }
 
     size_t size = (size_t)st.st_size;
-    char *data = xmalloc(size + 1);
-    size_t total = 0;
-    while (total < size) {
-        ssize_t n = read(file_fd, data + total, size - total);
-        if (n <= 0) {
-            free(data);
-            send_404(fd, filepath);
-            return;
-        }
-        total += (size_t)n;
-    }
-    data[size] = '\0';
-    send_response(fd, 200, "OK", get_content_type(filepath), data, (long)size);
-    free(data);
+    if (!send_response(fd, 200, "OK", get_content_type(filepath), NULL, (long)size)) return;
+    if (!tls_suppress_body) send_open_file_body(fd, file_fd, size);
 }
 
 static void send_file(int fd, const char *filepath) {
@@ -3023,6 +3027,79 @@ static int door_read(int fd, Door *d, char *rbuf) {
     }
 }
 
+/* Authenticate a matched route before selecting any response handler. The
+ * auth source is either a string stashed at shared_get("require_auth") -- the
+ * cross-worker config path startup scripts use -- or, as a legacy fallback,
+ * a require_auth fn defined in the worker env (only populated by future host
+ * setup; the default worker env never has it). Empty result = allow; any
+ * non-empty value_to_string output becomes the 401 body. */
+static int route_authenticate(int fd, RouteResponse *response) {
+    static const char config_body[] =
+        "{\"error\": \"require_auth not defined or not callable\"}";
+    route_response_clear(response);
+    char *auth_src = NULL;
+    int invalid_shared_auth = 0;
+    SharedStore *srv = tls_shared_store;
+    if (srv) {
+        pthread_mutex_lock(&srv->shared_mu);
+        int idx = shared_find(srv, "require_auth");
+        if (idx >= 0) {
+            int jpos = 0;
+            Value *parsed = eigs_json_parse_root(srv->shared[idx].json, &jpos);   /* #777 */
+            if (parsed && parsed->type == VAL_STR) {
+                auth_src = xstrdup(parsed->data.str);
+            } else invalid_shared_auth = 1;
+            val_decref(parsed);
+        }
+        pthread_mutex_unlock(&srv->shared_mu);
+    }
+    if (invalid_shared_auth) {
+        send_response(fd, 500, "Internal Server Error", "application/json",
+                      config_body, (long)(sizeof config_body - 1));
+        return 0;
+    }
+    if (!auth_src) {
+        Value *auth_fn = env_get_counted(g_global_env, "require_auth");
+        if (!auth_fn || (auth_fn->type != VAL_FN && auth_fn->type != VAL_BUILTIN)) {
+            if (auth_fn) val_decref(auth_fn);
+            send_response(fd, 500, "Internal Server Error", "application/json",
+                          config_body, (long)(sizeof config_body - 1));
+            return 0;
+        }
+        val_decref(auth_fn);
+        auth_src = xstrdup("require_auth of null");
+    }
+    TokenList auth_tl = tokenize(auth_src);
+    ASTNode *auth_ast = parse(&auth_tl);
+    Env *auth_env = env_new(g_global_env);
+    EigsChunk *auth_chunk = compile_ast(auth_ast, auth_env, auth_src, "<embed>");
+    Value *auth_result = vm_execute(auth_chunk, auth_env);
+    int auth_failed = g_has_error || g_parse_errors;
+    route_response_clear(response);
+    chunk_free(auth_chunk);
+    env_decref(auth_env);
+    free_tokenlist(&auth_tl);
+    free(auth_src);
+    free_ast(auth_ast);  /* compile_ast does not own it */
+    if (auth_failed) {
+        static const char body500[] = "{\"error\": \"internal error\"}";
+        if (auth_result) val_decref(auth_result);
+        send_response(fd, 500, "Internal Server Error", "application/json",
+                      body500, (long)(sizeof body500 - 1));
+        return 0;
+    }
+    char *auth_str = value_to_string(auth_result);
+    if (auth_result) val_decref(auth_result);  /* vm_execute returns an owned ref */
+    if (auth_str[0] != '\0') {
+        send_response(fd, 401, "Unauthorized", "application/json",
+                      auth_str, strlen(auth_str));
+        free(auth_str);
+        return 0;
+    }
+    free(auth_str);
+    return 1;
+}
+
 static void handle_request(int fd) {
     RouteResponse response = {0};
     tls_response = &response;
@@ -3113,6 +3190,7 @@ static void handle_request(int fd) {
     for (int i = 0; i < g_server.route_count; i++) {
         Route *r = &g_server.routes[i];
         if (strcmp(r->method, method) == 0 && strcmp(r->path, path) == 0) {
+            if (r->requires_auth && !route_authenticate(fd, &response)) goto done;
             if (strcmp(r->kind, "file") == 0) {
                 send_file(fd, r->payload);
             } else if (strcmp(r->kind, "code") == 0) {
@@ -3120,64 +3198,7 @@ static void handle_request(int fd) {
                  * (g_global_env), not the spawning state's. The worker was
                  * spun up in http_conn_thread with a fresh stdlib but no
                  * startup-defined globals — concurrent requests don't race
-                 * on script state and mutations don't leak across requests.
-                 *
-                 * Route-level auth: the auth source is either a string
-                 * stashed at shared_get("require_auth") — the cross-worker
-                 * config path startup scripts use — or, as a legacy
-                 * fallback, a require_auth fn defined in the worker env
-                 * (only populated by future host setup; the default
-                 * worker env never has it). Empty result = allow; any
-                 * non-empty value_to_string output becomes the 401 body. */
-                if (r->requires_auth) {
-                    route_response_clear(&response);
-                    char *auth_src = NULL;
-                    SharedStore *srv = tls_shared_store;
-                    if (srv) {
-                        pthread_mutex_lock(&srv->shared_mu);
-                        int idx = shared_find(srv, "require_auth");
-                        if (idx >= 0) {
-                            int jpos = 0;
-                            Value *parsed = eigs_json_parse_root(srv->shared[idx].json, &jpos);   /* #777 */
-                            if (parsed && parsed->type == VAL_STR) {
-                                auth_src = xstrdup(parsed->data.str);
-                            }
-                            val_decref(parsed);
-                        }
-                        pthread_mutex_unlock(&srv->shared_mu);
-                    }
-                    if (!auth_src) {
-                        Value *auth_fn = env_get_counted(g_global_env, "require_auth");
-                        if (!auth_fn || (auth_fn->type != VAL_FN && auth_fn->type != VAL_BUILTIN)) {
-                            if (auth_fn) val_decref(auth_fn);
-                            send_response(fd, 500, "Internal Server Error", "application/json",
-                                "{\"error\": \"require_auth not defined or not callable\"}", 53);
-                            goto done;
-                        }
-                        val_decref(auth_fn);
-                        auth_src = xstrdup("require_auth of null");
-                    }
-                    TokenList auth_tl = tokenize(auth_src);
-                    ASTNode *auth_ast = parse(&auth_tl);
-                    Env *auth_env = env_new(g_global_env);
-                    EigsChunk *auth_chunk = compile_ast(auth_ast, auth_env, auth_src, "<embed>");
-                    Value *auth_result = vm_execute(auth_chunk, auth_env);
-                    route_response_clear(&response);
-                    chunk_free(auth_chunk);
-                    env_decref(auth_env);
-                    char *auth_str = value_to_string(auth_result);
-                    free_tokenlist(&auth_tl);
-                    free(auth_src);
-                    free_ast(auth_ast);  /* compile_ast does not own it */
-                    if (auth_result) val_decref(auth_result);  /* vm_execute returns an owned ref */
-                    if (auth_str[0] != '\0') {
-                        send_response(fd, 401, "Unauthorized", "application/json",
-                                      auth_str, strlen(auth_str));
-                        free(auth_str);
-                        goto done;
-                    }
-                    free(auth_str);
-                }
+                 * on script state and mutations don't leak across requests. */
                 route_response_clear(&response);
                 TokenList tl = tokenize(r->payload);
                 ASTNode *ast = parse(&tl);

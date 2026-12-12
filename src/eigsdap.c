@@ -227,7 +227,7 @@ static void append_binding_value(strbuf *sb, const NameHist *h) {
     strbuf sv;
     strbuf_init(&sv);
     strbuf_append(&sv, last ? last->value : "?");
-    const char *label = tape_classify_at(&g_tape, h, g_pos, NULL);
+    const char *label = tape_classify_at(h, g_pos);
     if (label) strbuf_append_fmt(&sv, "  [%s]", label);
     json_escape_to(sb, sv.data ? sv.data : "");
     strbuf_free(&sv);
@@ -288,15 +288,10 @@ static void handle_variables(int rseq, const char *msg) {
         int idx = ref - VR_TRAJ;
         if (idx >= 0 && idx < g_tape.nnames) {
             const NameHist *h = &g_tape.names[idx];
-            /* #1044/#1045 follow-up: the shared feeder installs the tape's
-             * recorded observer configuration, so the DAP's trajectory labels
-             * match the live run's and the stepper's. */
             TapeTraj tr;
-            const char *last_label = NULL;
-            tape_traj_begin(&tr, &g_tape, h);
+            tape_traj_begin(&tr);
             for (int i = 0; i < h->n && h->a[i].step <= g_pos; i++) {
                 const char *label = tape_traj_feed(&tr, &h->a[i]);
-                if (label) last_label = label;
                 if (n) strbuf_append_char(&sb, ',');
                 strbuf_append_fmt(&sb, "{\"name\":\"#%d\",\"value\":", n + 1);
                 strbuf sv;
@@ -305,22 +300,6 @@ static void handle_variables(int rseq, const char *msg) {
                     g_tape.recs[g_tape.steps[h->a[i].step]].line,
                     h->a[i].value);
                 if (label) strbuf_append_fmt(&sv, "  [%s]", label);
-                json_escape_to(&sb, sv.data);
-                strbuf_free(&sv);
-                strbuf_append(&sb, ",\"variablesReference\":0}");
-                n++;
-            }
-            /* Same rule as the stepper's `t` view: the rows are per-moment,
-             * so a knob moved after the last assign gets its own row rather
-             * than silently leaving the last one to speak for the stop. */
-            const char *now = tape_traj_settle(&tr, g_pos);
-            if (now && last_label && strcmp(now, last_label) != 0) {
-                if (n) strbuf_append_char(&sb, ',');
-                strbuf_append(&sb, "{\"name\":\"#now\",\"value\":");
-                strbuf sv;
-                strbuf_init(&sv);
-                strbuf_append_fmt(&sv, "observer configuration changed after "
-                                  "the last assign — at this stop: [%s]", now);
                 json_escape_to(&sb, sv.data);
                 strbuf_free(&sv);
                 strbuf_append(&sb, ",\"variablesReference\":0}");
@@ -509,9 +488,7 @@ int main(int argc, char **argv) {
         printf("%s\n", EIGENSCRIPT_VERSION);
         return 0;
     }
-    /* Like --step (main.c): a pure tape reader, but the trajectory
-     * classifier reads the observer thresholds through the attached
-     * EigsState — without one, the first classify is a NULL deref. */
+    /* The shared trajectory classifier allocates slots in the attached state. */
     EigsState *st = eigs_state_new();
     eigs_thread_attach(st);
     int status = 0;

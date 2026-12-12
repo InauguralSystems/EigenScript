@@ -37,13 +37,6 @@ static void task_reap(Task *t);   /* #530 */
 
 #define TASK_READY_MAX HANDLE_TABLE_SIZE
 
-/* #846: one scheduler-trace entry — a resume. `seq` is the entry's index. */
-typedef struct {
-    double  tick;    /* virtual clock (task_now) at the resume */
-    int64_t task;    /* public task id (0 = main), including generation */
-    uint8_t cause;   /* SCAUSE_* below */
-} SchedTraceEntry;
-
 typedef struct {
     int   ready[TASK_READY_MAX];  /* circular FIFO of runnable task ids (0=main) */
     int   rhead, rcount;
@@ -67,40 +60,8 @@ typedef struct {
     double now;                   /* inc 3: virtual clock (logical, starts 0) */
     int   seeded;                 /* inc 4: 1 once task_sched_seed installs a seed */
     uint64_t rng_state;           /* inc 4: splitmix64 state for the seeded pick */
-    /* #846: WHY each ready entry became runnable, kept in lockstep with
-     * `ready` (same index, moved by the same compaction). A property of the
-     * queue entry, not of the task: the cause is fixed at enqueue time and
-     * consumed by the pop that resumes the task. Always maintained — it is
-     * one byte store per enqueue — so arming the trace mid-run changes
-     * nothing about the schedule, only whether a pop is written down. */
-    uint8_t ready_cause[TASK_READY_MAX];
-    int   pop_cause;              /* #846: cause of the most recent sched_ready_pop */
-    /* #846: the recorded history — one entry per trampoline resume while
-     * g_task_trace_on. Freed in task_sched_thread_free. Unbounded by design:
-     * a silent cap would make a long run's trace lie about its tail. */
-    SchedTraceEntry *trace;
-    int   trace_count, trace_cap;
     Task  main_task;              /* task 0 — save-buffer only, never "started" */
 } TaskScheduler;
-
-/* #846: the cause vocabulary, enumerated from the enqueue sites below — every
- * sched_ready_push names one. A resumed task was enqueued by exactly one of:
- *   spawn         task_sched_on_spawn — its first run (task_start)
- *   yield         a task_yield re-enqueue (trampoline / main's first suspend)
- *   sleep-wake    sched_wake_sleepers advanced the virtual clock to its wake_at
- *   join-release  the task it was joined on finished (sched_finish)
- *   kill-release  the task it was joined on was task_kill'ed (task_do_kill)
- *   recv-wake     task_send delivered to its empty mailbox (task_deliver)
- *   deadlock      main re-enqueued to receive the catchable deadlock (#509)
- * Names are the .eigs-visible contract (docs/CONCURRENCY.md). */
-enum {
-    SCAUSE_SPAWN = 0, SCAUSE_YIELD, SCAUSE_SLEEP_WAKE, SCAUSE_JOIN_RELEASE,
-    SCAUSE_KILL_RELEASE, SCAUSE_RECV_WAKE, SCAUSE_DEADLOCK, SCAUSE__COUNT
-};
-static const char *const sched_cause_name[SCAUSE__COUNT] = {
-    "spawn", "yield", "sleep-wake", "join-release", "kill-release",
-    "recv-wake", "deadlock"
-};
 
 static TaskScheduler *sched_get(void) { return (TaskScheduler *)g_task_sched; }
 
@@ -170,7 +131,6 @@ void task_sched_thread_free(void) {
     }
     if (m->result) val_decref(m->result);
     if (m->error_value) val_decref(m->error_value);
-    free(s->trace);   /* #846 */
     free(s);
     g_task_sched = NULL;
 }
@@ -206,11 +166,10 @@ Task *task_current_running(void) {
     return s ? sched_lookup(s, s->current) : NULL;
 }
 
-static void sched_ready_push(TaskScheduler *s, int id, int cause) {
+static void sched_ready_push(TaskScheduler *s, int id) {
     if (s->rcount >= TASK_READY_MAX) return;   /* ids are table-bounded; can't overflow */
     int slot = (s->rhead + s->rcount) % TASK_READY_MAX;
     s->ready[slot] = id;
-    s->ready_cause[slot] = (uint8_t)cause;   /* #846: rides with the entry */
     s->rcount++;
 }
 
@@ -228,7 +187,6 @@ static void sched_ready_remove(TaskScheduler *s, int tid) {
         if (id != tid) {
             int to = (s->rhead + w) % TASK_READY_MAX;
             s->ready[to] = id;
-            s->ready_cause[to] = s->ready_cause[from];   /* #846: lockstep */
             w++;
         }
     }
@@ -263,7 +221,6 @@ static int sched_ready_pop(TaskScheduler *s) {
     if (!s->seeded || s->rcount == 1) {
         /* Default FIFO: O(1) head pop — the fast path, unchanged. */
         int id = s->ready[s->rhead];
-        s->pop_cause = s->ready_cause[s->rhead];   /* #846 */
         s->rhead = (s->rhead + 1) % TASK_READY_MAX;
         s->rcount--;
         return id;
@@ -273,55 +230,12 @@ static int sched_ready_pop(TaskScheduler *s) {
      * in the ready count, which is tiny and only paid in DST/seeded mode. */
     int idx = (int)(sched_rng_next(s) % (uint64_t)s->rcount);
     int id  = s->ready[(s->rhead + idx) % TASK_READY_MAX];
-    s->pop_cause = s->ready_cause[(s->rhead + idx) % TASK_READY_MAX];   /* #846 */
     for (int k = idx; k < s->rcount - 1; k++) {
         int to = (s->rhead + k) % TASK_READY_MAX, from = (s->rhead + k + 1) % TASK_READY_MAX;
         s->ready[to] = s->ready[from];
-        s->ready_cause[to] = s->ready_cause[from];   /* #846: lockstep */
     }
     s->rcount--;
     return id;
-}
-
-/* ---- #846: the scheduler trace ------------------------------------------
- * Pure reader: called from the trampoline AFTER the pick is made and BEFORE
- * the task runs, with nothing but scheduler state as input. No tape record —
- * the schedule is a pure function of program order (+ seed), so a replayed
- * run re-derives the identical history; a tape-recorded trace would be a
- * second, redundant source of truth that could disagree with the first. */
-static void sched_trace_record(TaskScheduler *s, int id, int cause) {
-    if (s->trace_count == s->trace_cap) {
-        int nc = s->trace_cap ? s->trace_cap * 2 : 64;
-        s->trace = xrealloc(s->trace, sizeof(SchedTraceEntry) * (size_t)nc);
-        s->trace_cap = nc;
-    }
-    SchedTraceEntry *e = &s->trace[s->trace_count++];
-    e->tick  = s->now;
-    Task *t = sched_lookup(s, id);
-    e->task  = id == 0 ? 0 : task_handle_pack(id, t ? t->hgen : 0);
-    e->cause = (uint8_t)cause;
-}
-
-Value *task_sched_trace_read(void) {
-    TaskScheduler *s = sched_get();
-    if (!s) return make_list(0);
-    Value *out = make_list(s->trace_count);
-    for (int i = 0; i < s->trace_count; i++) {
-        const SchedTraceEntry *e = &s->trace[i];
-        Value *d = make_dict(4);
-        dict_set_owned(d, "seq",   make_int(i));
-        dict_set_owned(d, "tick",  make_float(e->tick));
-        dict_set_owned(d, "task",  make_int(e->task));
-        dict_set_owned(d, "cause", make_str(e->cause < SCAUSE__COUNT
-                                            ? sched_cause_name[e->cause] : "?"));
-        list_append_owned(out, d);
-    }
-    return out;
-}
-
-void task_sched_trace_clear(void) {
-    TaskScheduler *s = sched_get();
-    if (s) s->trace_count = 0;   /* keep the buffer; re-arming reuses it */
 }
 
 /* Copying-stack save: memcpy the running task's live slice [0,fc)/[0,sp) into
@@ -372,7 +286,7 @@ void task_sched_on_spawn(int id) {
      * pure function of the run. Main is 0 (spawn_counter starts at 1). */
     Task *t = sched_lookup(s, id);
     if (t) t->spawn_seq = ++s->spawn_counter;
-    sched_ready_push(s, id, SCAUSE_SPAWN);
+    sched_ready_push(s, id);
 }
 
 /* task_yield: mark the current task for suspension; the trampoline re-enqueues
@@ -427,7 +341,7 @@ int task_deliver(int tid, Value *msg_owned) {
      * second send before the receiver resumes finds count>1 and does not
      * re-enqueue (which would put the task in the ready queue twice). */
     if (t->recv_blocked && t->state == TASK_SUSPENDED && t->mbox_count == 1)
-        sched_ready_push(s, tid, SCAUSE_RECV_WAKE);
+        sched_ready_push(s, tid);
     return 1;
 }
 
@@ -466,11 +380,6 @@ void task_request_sleep(double ticks) {
     t->wake_at = s->now + dt;
     t->sleeping = 1;
     g_task_suspend_request = 1;
-}
-
-double task_virtual_now(void) {
-    TaskScheduler *s = sched_get();
-    return s ? s->now : 0;
 }
 
 /* task_self (builtins.c): the running task's id, in the same integer space
@@ -513,7 +422,7 @@ static int sched_wake_sleepers(TaskScheduler *s) {
     if (s->main_task.state == TASK_SUSPENDED && s->main_task.sleeping &&
         s->main_task.wake_at <= s->now) {
         s->main_task.sleeping = 0;
-        sched_ready_push(s, 0, SCAUSE_SLEEP_WAKE);
+        sched_ready_push(s, 0);
     }
     for (;;) {
         Task *next = NULL;
@@ -525,7 +434,7 @@ static int sched_wake_sleepers(TaskScheduler *s) {
         }
         if (!next) break;
         next->sleeping = 0;
-        sched_ready_push(s, next->id, SCAUSE_SLEEP_WAKE);
+        sched_ready_push(s, next->id);
     }
     return 1;
 }
@@ -586,11 +495,11 @@ int task_do_kill(int tid) {
         Task *w = (Task *)handle_lookup_slot(i, HANDLE_TASK);
         if (w && w->state == TASK_SUSPENDED && w->join_target == tid &&
             w->join_target_gen == t->hgen)
-            sched_ready_push(s, w->id, SCAUSE_KILL_RELEASE);
+            sched_ready_push(s, w->id);
     }
     if (s->main_task.state == TASK_SUSPENDED && s->main_task.join_target == tid &&
         s->main_task.join_target_gen == t->hgen)
-        sched_ready_push(s, 0, SCAUSE_KILL_RELEASE);
+        sched_ready_push(s, 0);
     /* #530: kill of a detached task is an explicit discard — reap now. (Kill
      * is a deliberate teardown, never an uncaught error: no #493 counting.) */
     if (t->detached) task_reap(t);
@@ -805,11 +714,11 @@ static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
         Task *w = (Task *)handle_lookup_slot(i, HANDLE_TASK);
         if (w && w->state == TASK_SUSPENDED && w->join_target == t->id &&
             w->join_target_gen == t->hgen)
-            sched_ready_push(s, w->id, SCAUSE_JOIN_RELEASE);
+            sched_ready_push(s, w->id);
     }
     if (s->main_task.state == TASK_SUSPENDED && s->main_task.join_target == t->id &&
         s->main_task.join_target_gen == t->hgen)
-        sched_ready_push(s, 0, SCAUSE_JOIN_RELEASE);
+        sched_ready_push(s, 0);
     /* #530: a detached task's outcome is nobody's to consume — reap the slot
      * now so task-per-message workloads aren't bounded by lifetime spawns.
      * #1736: an uncaught death stops the program (sched_fatal_detached_death
@@ -1014,7 +923,7 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
                 m->join_target = 0;
                 m->recv_blocked = 0;
                 m->sleeping = 0;
-                sched_ready_push(s, 0, SCAUSE_DEADLOCK);
+                sched_ready_push(s, 0);
                 continue;
             }
             /* No handler in main → terminal: print loudly, exit non-zero. (No
@@ -1025,9 +934,6 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
         Task *t = sched_lookup(s, id);
         if (!t || t->state == TASK_DONE || t->state == TASK_DEAD) continue;
         s->current = id;
-        /* #846: one entry per resume, written AFTER the pick (the pick is
-         * untouched) and only while armed — off, this is one load + branch. */
-        if (g_task_trace_on) sched_trace_record(s, id, s->pop_cause);
 
         Value *r;
         if (t->state == TASK_SUSPENDED) {
@@ -1055,7 +961,7 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
              * stay blocked (woken by task_deliver); task_sleep → stay blocked
              * (woken by sched_wake_sleepers when the clock reaches wake_at). */
             if (t->join_target == 0 && !t->recv_blocked && !t->sleeping)
-                sched_ready_push(s, id, SCAUSE_YIELD);
+                sched_ready_push(s, id);
         } else {
             sched_finish(s, t, r);
             /* #1736 row 1: a DETACHED task just died of an uncaught error —
@@ -1103,7 +1009,7 @@ Value *task_sched_after_outermost(Value *r) {
          * trampoline's re-enqueue guard. */
         if (s->main_task.join_target == 0 && !s->main_task.recv_blocked &&
             !s->main_task.sleeping)
-            sched_ready_push(s, 0, SCAUSE_YIELD);
+            sched_ready_push(s, 0);
         r = scheduler_trampoline(s);
         goto return_to_main;
     }

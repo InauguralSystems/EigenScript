@@ -1,0 +1,1 @@
+- EigenStore now sizes page-validation bitmaps without integer wraparound and bounds-checks every page mark, preventing crafted sparse stores from accessing outside the allocation.

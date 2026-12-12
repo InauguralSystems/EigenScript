@@ -2874,6 +2874,69 @@ Value* builtin_sgd_update_cols(Value *arg) {
     return list_get_return(arg, 0);
 }
 #if !EIGENSCRIPT_FREESTANDING
+#define TENSOR_FILE_MAX_ROW_OBJECTS 100000u
+#define TENSOR_FILE_MAX_STRUCTURE_BYTES ((size_t)128 * 1024 * 1024)
+
+/* tensor_load materializes files as nested lists.  Budget that persistent
+ * representation before either side accepts the shape: the outer node and
+ * slots, then one row node and at least eight slots per row. */
+static size_t tensor_file_structure_bytes(int ndim, uint32_t rows,
+                                          uint32_t cols) {
+    size_t outer_count = ndim == 1 ? (size_t)cols : (size_t)rows;
+    size_t outer_capacity = outer_count < 8 ? 8 : outer_count;
+    size_t outer_slots = safe_size_mul(outer_capacity, sizeof(EigsSlot));
+    if (outer_slots == SIZE_MAX || outer_slots > SIZE_MAX - sizeof(Value))
+        return SIZE_MAX;
+    size_t bytes = sizeof(Value) + outer_slots;
+
+    if (ndim == 2 && rows) {
+        size_t row_capacity = cols < 8 ? 8 : (size_t)cols;
+        size_t row_slots = safe_size_mul(row_capacity, sizeof(EigsSlot));
+        if (row_slots == SIZE_MAX || row_slots > SIZE_MAX - sizeof(Value))
+            return SIZE_MAX;
+        size_t all_rows = safe_size_mul((size_t)rows,
+                                        sizeof(Value) + row_slots);
+        if (all_rows == SIZE_MAX || all_rows > SIZE_MAX - bytes)
+            return SIZE_MAX;
+        bytes += all_rows;
+    }
+    return bytes;
+}
+
+typedef enum {
+    TENSOR_FILE_SHAPE_OK,
+    TENSOR_FILE_TOO_MANY_ROWS,
+    TENSOR_FILE_TOO_MUCH_STRUCTURE
+} TensorFileShapeLimit;
+
+static TensorFileShapeLimit tensor_file_shape_limit(int ndim, uint32_t rows,
+                                                    uint32_t cols,
+                                                    size_t *structure_bytes) {
+    *structure_bytes = 0;
+    if (ndim == 2 && rows > TENSOR_FILE_MAX_ROW_OBJECTS)
+        return TENSOR_FILE_TOO_MANY_ROWS;
+    *structure_bytes = tensor_file_structure_bytes(ndim, rows, cols);
+    return *structure_bytes > TENSOR_FILE_MAX_STRUCTURE_BYTES
+         ? TENSOR_FILE_TOO_MUCH_STRUCTURE : TENSOR_FILE_SHAPE_OK;
+}
+
+static void tensor_file_shape_limit_raise(const char *who, const char *path,
+                                          TensorFileShapeLimit limit,
+                                          uint32_t rows,
+                                          size_t structure_bytes) {
+    if (limit == TENSOR_FILE_TOO_MANY_ROWS) {
+        rt_error(EK_LIMIT, 0,
+                 "%s: '%s' has rows=%u, over the %u-row-object cap",
+                 who, path, rows, TENSOR_FILE_MAX_ROW_OBJECTS);
+    } else {
+        rt_error(EK_LIMIT, 0,
+                 "%s: '%s' nested-list representation requires %zu bytes, "
+                 "over the %zu-byte cap",
+                 who, path, structure_bytes,
+                 TENSOR_FILE_MAX_STRUCTURE_BYTES);
+    }
+}
+
 static Value *tensor_save_io_error(const char *path, int err, int short_write) {
     rt_error(EK_IO, 0, "tensor_save: '%s': %s", path,
              err ? strerror(err) : (short_write ? "short write" : strerror(EIO)));
@@ -2917,6 +2980,15 @@ Value* builtin_tensor_save(Value *arg) {
                  "tensor_save: '%s' has %lld elements, over the %d-element cap",
                  path_val->data.str, (long long)rows * cols,
                  EIGS_TENSOR_MAX_ELEMENTS);
+        return make_bool(0);
+    }
+    size_t structure_bytes;
+    TensorFileShapeLimit shape_limit = tensor_file_shape_limit(
+        ndim, (uint32_t)rows, (uint32_t)cols, &structure_bytes);
+    if (shape_limit != TENSOR_FILE_SHAPE_OK) {
+        tensor_file_shape_limit_raise("tensor_save", path_val->data.str,
+                                      shape_limit, (uint32_t)rows,
+                                      structure_bytes);
         return make_bool(0);
     }
 
@@ -3080,6 +3152,17 @@ Value* builtin_tensor_load(Value *arg) {
         fclose(f);
         tensor_load_record_verdict(rows_raw, cols_raw);
         tensor_load_limit_raise(arg->data.str, rows_raw, cols_raw);
+        return make_null();
+    }
+    size_t structure_bytes;
+    TensorFileShapeLimit shape_limit = tensor_file_shape_limit(
+        (int)ndim_raw, rows_raw, cols_raw, &structure_bytes);
+    if (shape_limit != TENSOR_FILE_SHAPE_OK) {
+        fclose(f);
+        tensor_load_record_verdict(rows_raw, cols_raw);
+        tensor_file_shape_limit_raise("tensor_load", arg->data.str,
+                                      shape_limit, rows_raw,
+                                      structure_bytes);
         return make_null();
     }
 

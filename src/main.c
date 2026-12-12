@@ -316,7 +316,7 @@ int main(int argc, char **argv) {
      * Handled before trace_init for the same reason as --version: a stale
      * EIGS_REPLAY in the environment is a fatal header check (#411) and must
      * not take down a viewer that never replays. It does need an attached
-     * EigsState: the trajectory classifier reads the observer thresholds. */
+     * EigsState for the trajectory classifier's slot allocations. */
     if (argc >= 2 && strcmp(argv[1], "--step") == 0) {
         if (argc < 3) {
             fprintf(stderr, "Usage: eigenscript --step <tape> [source.eigs]\n");
