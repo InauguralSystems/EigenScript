@@ -349,7 +349,10 @@ false
   DOES raise. Test for a key with `has_key of [d, k]`.
 - Numbers are signed int64 or IEEE-754 f64. Decimal integer literals within
   int64 are exact; a point/exponent or out-of-range decimal literal gives
-  float. Hex literals wrap modulo 2^64. `type of` says "num" for both;
+  float. Hex literals below 2^64 give two's-complement ints
+  (`0xFFFFFFFFFFFFFFFF` is -1). At 2^64 and above, a hex literal is a
+  parse error and `num of` raises `value` for the same text.
+  `type of` says "num" for both kinds.
   `num_type of` says "int"/"float", or null for a non-number. Int +, -, *
   raise value on overflow; unary minus and abs raise at INT64_MIN. Mixed
   arithmetic converts to float, while cross-kind comparison is exact.

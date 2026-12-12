@@ -1853,8 +1853,12 @@ Each item lists the files and functions that implement it. The site lists
 inside each function are in `docs/design/phase2-inventory.txt`. All line
 numbers are at `0740af03`.
 
-- **N1 (int literals; decimal outside int64 is a float; hex wraps):**
-  - lexer.c:717-753 (number lexing, hex accumulates in a double today);
+- **N1 (int literals, decimal outside int64 gives a float, hex must be below 2^64):**
+  - #2692 amends N1. A hex literal of 2^64 or more is a parse error
+    naming the literal. Lua 5.4 wraps such literals, losing the high
+    digits. Leading zeros do not count. A value below 2^64 still gives
+    the signed two's-complement int64 with those bits.
+  - lexer.c:717-753 (number lexing, hex accumulated in a double at `0740af03`);
     the token's `num_val` (eigenscript.h:188);
   - parser.c:791 (`TOK_NUM` to `AST_NUM`, `data.num`);
   - compiler.c:2071-2077 (`AST_NUM` emission, reading the renamed payload):
@@ -2002,11 +2006,14 @@ numbers are at `0740af03`.
   whitespace and an optional leading sign (#1758 comment 6304880619).
   Decimal integer text is an int when it fits int64 and a float otherwise;
   a decimal point or exponent selects float. Hex `0x`/`0X` integer text
-  wraps as the literal does. Partial input (#1638), empty/blank text,
+  follows N1. Check the magnitude against 2^64 before applying the sign.
+  A magnitude of 2^64 or more raises `value` (#2692).
+  Partial input (#1638), empty/blank text,
   underscore separators, `0b`, `0o`, hex floats, `inf` and `nan` raise
   `value`. `try_parse` stays the non-raising form. Lua 5.4.9's `tonumber`
-  is the oracle, with its `nil` corresponding to a raise; hex floats are
-  the declared divergence because Lua accepts them and this lexer does not.
+  is the oracle, with its `nil` corresponding to a raise. The two declared
+  differences are hex floats, which Lua accepts, and oversized hex
+  integers, which Lua wraps.
   MAP `N10.radix` pins both hex spellings and the two refused prefixes.
 - **N11 (IEEE doubles; strict becomes opt-in):**
   - eigenscript.h:1876 `num_guard`, `num_guard_named`, `EIGS_NUM_MAX` and

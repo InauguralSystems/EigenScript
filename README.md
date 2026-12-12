@@ -599,10 +599,12 @@ file is written (#2444).
 
 EigenScript has exact signed int64 values and IEEE-754 float64 numbers.
 Decimal integer literals fitting int64 are exact; a point, exponent or
-out-of-range decimal literal gives a float. Hex integer literals wrap
-modulo 2^64. `type of` returns `"num"` for both, and `num_type of` distinguishes `"int"`
-from `"float"` (null for a non-number). Int `+ - *` raise `value` on
-overflow; unary minus and `abs` raise on INT64_MIN. Comparisons between
+out-of-range decimal literal gives a float. Hex literals below 2^64 give
+signed two's-complement ints (`0xFFFFFFFFFFFFFFFF` is -1). At 2^64 and
+above, a hex literal is a parse error and `num of` raises `value` for the
+same text. `type of` returns `"num"` for both kinds, and `num_type of`
+distinguishes `"int"` from `"float"` (null for a non-number). Int `+ - *`
+raise `value` on overflow. Unary minus and `abs` raise on INT64_MIN. Comparisons between
 ints and floats are exact, including beyond 2^53; mixed arithmetic converts
 ints to floats. Float overflow gives infinity, without a `1e308` clamp.
 `/` returns float: a nonzero number divided by zero gives signed infinity;

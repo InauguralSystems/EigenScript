@@ -600,7 +600,6 @@ def main():
         ("9007199254740993", "int"),
         ("9223372036854775807", "int"),
         ("0xffffffffffffffff", "int"),
-        ("0x10000000000000000", "int"),
         ("0.0", "float"),
         ("3.0", "float"),
         ("1.5", "float"),
@@ -622,6 +621,19 @@ def main():
         check("numeric literal hover: " + literal + " is " + kind,
               result.get("contents", {}).get("value") ==
               "```eigenscript\n" + kind + "\n```")
+
+    # #2692: the first out-of-range bit is a lexer error, not an int hover.
+    overflow = "0x10000000000000000"
+    overflow_hover = {"jsonrpc": "2.0", "id": 8100, "method": "textDocument/hover",
+                      "params": {"textDocument": {"uri": URI},
+                                 "position": {"line": 0, "character": 15}}}
+    r = converse([INIT, did_open("print of " + overflow + "\n"), overflow_hover, SHUTDOWN, EXIT])
+    d = diagnostics(r)
+    check("oversized hex literal has an exact error span and no hover",
+          bool(d) and d[0].get("code") == "E002" and overflow in d[0]["message"]
+          and d[0]["range"]["start"] == {"line": 0, "character": 9}
+          and d[0]["range"]["end"] == {"line": 0, "character": 9 + len(overflow)}
+          and (by_id(r, 8100) or {}).get("result", "missing") is None)
 
     # --- definition of a used symbol returns a location ---
     define_doc = "define helper(a) as:\n    return a\nr is helper of 5\n"

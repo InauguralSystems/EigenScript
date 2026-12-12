@@ -1157,7 +1157,7 @@ static void handle_hover(int id, const char *params) {
 
     /* #1758 R1.8: report the kind retained by the lexer/parser, rather
      * than testing whether a double happens to be integral. In particular
-     * 3.0 is a float, while exact/hex-wrapped int64 literals stay ints. */
+     * 3.0 is a float, while decimal and hex integer literals stay ints. */
     if (tok->type == TOK_NUM)
         hover_text = tok->number.is_int ? "int" : "float";
 

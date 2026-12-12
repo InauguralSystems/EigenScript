@@ -149,8 +149,10 @@ examples (executed by the suite).
 **Promise:**
 - One surface type, `num`, with exact signed int64 and IEEE-754 double
   kinds. `num_type of` gives `"int"` or `"float"`, or null for a non-number.
-  Decimal integer literals within int64 and wrapping hexadecimal literals are
-  ints; a point or exponent produces a float, as does decimal overflow.
+  Decimal integer literals within int64 are ints. A point or exponent
+  produces a float, as does decimal overflow. Hex literals below 2^64
+  give signed two's-complement ints. At 2^64 and above, a hex literal is
+  a parse error and `num of` raises `value` for the same text.
   Int `+ - *` raise `value` on overflow; unary minus and `abs` raise at
   INT64_MIN. Mixed arithmetic converts to float; cross-kind comparison is exact.
   Float integer exactness ends at 2^53.

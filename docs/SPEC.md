@@ -282,7 +282,12 @@ Numbers have two kinds: signed int64 and 64-bit float. `type of` reports
 `"num"` for both; `num_type of` reports `"int"` or `"float"`, and null
 for a non-number. Decimal integer literals within int64 are exact ints.
 A decimal point or exponent makes a float; an out-of-range decimal integer
-literal falls back to float. Hex integer literals wrap modulo 2^64.
+literal falls back to float. A hex integer literal must have a value below
+2^64. Its bits give a signed two's-complement int64, so `0x8000000000000000`
+is -9223372036854775808 and `0xFFFFFFFFFFFFFFFF` is -1. Leading zeros do
+not count toward the limit. At 2^64 and above, parsing fails with a
+diagnostic naming the literal. `--lint` reports it and `try_parse` returns
+`false` for the source.
 
 Int `+`, `-` and `*` preserve the int kind and raise `value` on int64 overflow.
 Unary minus and `abs` also raise on INT64_MIN. Mixed int/float arithmetic
@@ -548,11 +553,12 @@ mine
 
 Convert explicitly with `str of n` and `num of s`. `num of` accepts
 exactly the numeric-literal grammar, with an optional sign and surrounding
-ASCII whitespace (N10). Decimal integer text fitting int64 gives an int;
-hex integers wrap modulo 2^64. A point/exponent or decimal overflow gives
-a float. Partial or empty text, `_`, `0b`/`0o`, hex floats, `inf` and `nan`
-raise `value` in every `EIGS_STRICT` state. Unlike Lua's `tonumber`, hex floats are
-refused because the language lexer refuses them:
+ASCII whitespace (N10). Decimal integer text fitting int64 gives an int.
+A point/exponent or decimal overflow gives a float. Hex text uses the same
+64-bit two's-complement interpretation as a literal. If the hex digits
+represent 2^64 or more before applying the sign, `num of` raises `value`
+in every `EIGS_STRICT` state. Partial or empty text, `_`, `0b`/`0o`, hex
+floats, `inf` and `nan` also raise `value` in every state.
 
 ```eigenscript
 print of ("value is " + (str of 42))

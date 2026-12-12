@@ -2678,8 +2678,8 @@ whole is 9007199254740993
 fraction is 1.5
 integral is 3.0
 outside is 9223372036854775808
-wrapped is 0xffffffffffffffff
-print of [whole, fraction, integral, outside, wrapped]
+all_bits is 0xffffffffffffffff
+print of [whole, fraction, integral, outside, all_bits]
 EIGS
 NUMERIC_LINT_RC=0
 OUTPUT=$("$EIGS" --lint "$TMPFILE" 2>&1) || NUMERIC_LINT_RC=$?
@@ -2689,6 +2689,19 @@ for LITERAL in 9007199254740993 3.0 1.5 9223372036854775808 0xffffffffffffffff; 
     printf 'print of [%s]\n' "$LITERAL" > "$TMPFILE"
     OUTPUT=$("$EIGS" --lint "$TMPFILE" 2>&1) || true
     check_contains "W017 retains its answer for $LITERAL" "$OUTPUT" "W017.*passes one argument"
+done
+# #2692: check normal execution and the structured lint message independently.
+for LITERAL in 0x12345678901234567 0x10000000000000000 0x1FFFFFFFFFFFFFFFF 0X0010000000000000000; do
+    printf 'print of %s\n' "$LITERAL" > "$TMPFILE"
+    HEX_RC=0
+    OUTPUT=$("$EIGS" "$TMPFILE" 2>&1) || HEX_RC=$?
+    check_status "lexer rejects $LITERAL" "$HEX_RC" 1
+    check_contains "lexer names $LITERAL" "$OUTPUT" "hex integer exceeds 64 bits: $LITERAL"
+    HEX_RC=0
+    OUTPUT=$("$EIGS" --lint --json "$TMPFILE" 2>&1) || HEX_RC=$?
+    check_status "lint rejects $LITERAL" "$HEX_RC" 1
+    check_contains "lint names $LITERAL" "$OUTPUT" \
+        '"code":"E002".*"column":10,.*"message":"hex integer exceeds 64 bits: '"$LITERAL"'"'
 done
 rm -f "$TMPFILE"
 

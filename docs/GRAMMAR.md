@@ -31,10 +31,10 @@ DEC         = digit { digit } [ '.' { digit } ] [ exp ]
             ; is accepted. Malformed forms like 1.2.3 are a parse error
             ; (one statement per line, #326/#315).
 HEX         = ( '0x' | '0X' ) hexdigit { hexdigit }
-            ; integer-only, lexed explicitly by the front end (#378) — NOT
-            ; via strtod — so the value is exact to int64 and the profile
-            ; is consistent (freestanding lexes it too). Hex-FLOAT forms
-            ; (0x1p4, 0xA.8) are NOT numbers: they are a parse error.
+            ; integer-only, lexed explicitly on all profiles (#378).
+            ; After leading zeros, at most 16 hex digits fit the 64-bit
+            ; two's-complement pattern. Larger values (#2692) and
+            ; hex-float forms (0x1p4, 0xA.8) are parse errors.
 exp         = ( 'e' | 'E' ) [ '+' | '-' ] digit { digit }
 hexdigit    = digit | 'a'..'f' | 'A'..'F'
 STR         = '"' { char | escape } '"'
