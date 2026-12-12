@@ -1,4 +1,4 @@
-# [70g1] claims this and nothing more.
+# [70g1] has two closed populations. The fixed #2512 table follows.
 # Operands P are the 50 in generic_ops_gen.py: every ordered pair times 17
 # binary operators, plus 3 unary operators, for 42,650 cases.
 # Program rows (4): P in module, function, and loop shape, strict unset/0/1,
@@ -8,7 +8,7 @@
 # C rows (6): P through eigs_op_binary/eigs_op_unary against eigs_eval_string,
 # strict unset/0/1, default and OSR. Value, kind and printed form, or error kind
 # and the message after its first ": ", are equal.
-# Section verdict: every C row prints exactly examined=42650; any other count
+# Section verdict: every fixed C row prints exactly examined=42650; any other count
 # fails, as does a C test which does not build.
 # Closed rows (claim; affected section rows): string + order, signed int %,
 # list + hint, flooring int //, flooring float //, flooring float %, error line,
@@ -29,6 +29,15 @@
 # error line, math_flags, invalid op, or post-error value; leaf evaluation
 # outside function-shape float +, - and * (row 23 plants + alone); and speed
 # (the bench gate holds it).
+#
+# Seeded rows (#2531), interpreter only, strict unset, seeds 2531, 7 and
+# 104729. Each compares 128 draws x 28 numeric cases with independent VM
+# dispatch (source map and shared helpers in test_generic_ops.c). In addition
+# it checks the export against an independent byte-vector model for == and !=
+# on strings, lists, dicts and flat buffers, and + on strings. Eight draws per
+# length 0..16, each equal and unequal, yield 2,448 modeled answers. These
+# delegated routes do not contribute to examined. Both counts are pinned.
+# These rows cover only those generated values, no other sizes or nesting.
 echo "[70g1] Generic operator exports (#2512)"
 . "$TESTS_DIR/suite_variant.sh"
 variant=$(suite_binary_variant)
@@ -56,6 +65,19 @@ else
                     FAIL=$((FAIL + 1)); echo "  FAIL: tier=$ctier strict=$strict generic operator differential (rc=$rc)"; printf '    %s\n' "$out"
                 fi
             done
+        done
+        # EIGS_JIT_OFF fixes dispatch to the independent routes documented
+        # in test_generic_ops.c. The seed is part of every failure report.
+        for seed in 2531 7 104729; do
+            TOTAL=$((TOTAL + 1))
+            out=$(env -u EIGS_STRICT EIGS_JIT_OFF=1 ../build/$variant/test_generic_ops "$seed" 2>&1); rc=$?
+            expected="PASS: seeded operator exports seed=$seed examined=3584 modeled=2448"
+            if rc_ok "$rc" "$out" && [ "$out" = "$expected" ]; then
+                PASS=$((PASS + 1)); echo "  $out"
+            else
+                FAIL=$((FAIL + 1)); echo "  FAIL: seeded operator exports seed=$seed (rc=$rc)"
+                printf '    %s\n' "$out"
+            fi
         done
     fi
         for tier in interpreter default hot osr; do

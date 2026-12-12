@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""[70g1] claims this and nothing more.
+"""[70g1] fixed cross-product claims (seeded extension in test_generic_ops.c).
+
+On a pair of doubles the interpreter compares inline (src/vm.c GENERIC_CMP).
+The program oracle therefore cannot see a fault confined to the export's
+double/double branch for ==, !=, <, <=, > or >=. Only the C rows invoke that
+export on those operands. This also applies to the two-small-integer branch.
 
 Operands P are the 50 below: every ordered pair times 17 binary operators,
 plus three unary operators (42,650 cases).  The four program rows exercise P
@@ -7,12 +12,12 @@ in module, function and loop shape, with strict unset/0/1, in the JIT-off,
 default, hot and hot-forced-OSR tiers.  Printed value, type and ``str of``, or
 error kind, line and message, equal the recorded output described below.
 
-The six C rows exercise P through ``eigs_op_binary`` and ``eigs_op_unary``
+The six fixed C rows exercise P through ``eigs_op_binary`` and ``eigs_op_unary``
 against ``eigs_eval_string``, strict unset/0/1, in default and OSR tiers.
 Value, kind and printed form, or error kind and the message after its first
 ``: ``, are equal.
 
-The section verdict requires every C row to print exactly ``examined=42650``;
+The section verdict requires every fixed C row to print exactly ``examined=42650``;
 any other count fails, as does a C test which does not build.
 
 Closed claims table (inputs; rows made red by the corresponding reviewed
