@@ -803,6 +803,16 @@ embed-smoke-asan embed-smoke-asan-server: embed-smoke-%: %
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 EIGS_STRICT=0 \
 		/tmp/embed_smoke_$*
 
+# #2806: link the snapshot fixture to the diagnostic variant's runtime.
+diagnostic_tests := diagnostic-flags-ichit diagnostic-flags-asan diagnostic-flags-asan-server
+.PHONY: $(diagnostic_tests)
+$(diagnostic_tests): diagnostic-flags-%: build/%/eigenscript
+	$(CC) $(FLAGS_$*) -I$(SRC_DIR) -o build/$*/test_diagnostic_flags tests/test_diagnostic_flags.c \
+		$(filter-out build/$*/main.o,$(OBJ_$*)) $(LIBS_$*)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 build/$*/test_diagnostic_flags
+
+embed-smoke-asan embed-smoke-asan-server: embed-smoke-%: diagnostic-flags-%
+
 # Same smoke against the gfx variant's objects: pins that the embed API's
 # env is composed by the ONE registration seam (#742 — pre-fix, only the
 # CLI registered gfx, so this exact link had no gfx builtins). Registration

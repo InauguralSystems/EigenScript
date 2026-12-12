@@ -138,6 +138,15 @@ eigs_state_destroy(st);
 the state; `eigs_thread_detach` is called from the same thread before
 the state is destroyed or the thread exits.
 
+### Diagnostic builds
+
+At creation, each state in an inline-cache hit-count build samples
+`EIGS_IC_HELPER_ONLY` for both VM dispatch and JIT emission. Borrow-guard
+builds sample `EIGS_BORROW_GUARD_PLANT` and `EIGS_VM_VIEW_GUARD_PLANT`
+at the same point. Presence enables each control, including an empty value
+or `0`. All threads attached to the state use those settings for its
+lifetime. Creating another state samples the environment again.
+
 ### Per-state strict mode
 
 When a state is created, it reads `EIGS_STRICT` once for the opt-in IEEE

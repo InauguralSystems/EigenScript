@@ -4,6 +4,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 make -j2 ichit >/dev/null
+make diagnostic-flags-ichit
 BIN=build/ichit/eigenscript
 TMP=${TMPDIR:-/tmp}/eigs-ichit.$$
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM

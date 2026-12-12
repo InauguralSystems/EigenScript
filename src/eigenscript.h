@@ -600,10 +600,16 @@ _Static_assert(sizeof(((Value *)0)->data.strv) <= sizeof(((Value *)0)->data.fn),
  * chunk_free (it drops the parked ref) -- unpoison before they touch it. */
 #if defined(__SANITIZE_ADDRESS__)
 #  define EIGS_ASAN_POOL_POISON 1
+#  define EIGS_BORROW_GUARD 1
 #elif defined(__has_feature)
 #  if __has_feature(address_sanitizer)
 #    define EIGS_ASAN_POOL_POISON 1
+#    define EIGS_BORROW_GUARD 1
 #  endif
+#endif
+/* #548: ASan also checks for borrowed direct children beyond the VM scan cap. */
+#ifndef EIGS_BORROW_GUARD
+#  define EIGS_BORROW_GUARD 0
 #endif
 #ifdef EIGS_ASAN_POOL_POISON
 #  define EIGS_NUM_LINK_OFF (offsetof(Value, data) + sizeof(double))
@@ -955,6 +961,14 @@ struct EigsState {
     double          obs_scale;      /* #1045 characteristic scale: rel = Δv / max(|v|, |v_prev|, obs_scale) (default 0.001) */
     /* EIGS_STRICT controls only the opt-in IEEE arithmetic trap. */
     int             strict_arithmetic;
+    /* Presence flags sampled before state publication, shared by all attachments. */
+#ifdef EIGS_IC_HITCOUNT
+    int             ic_helper_only;
+#endif
+#if EIGS_BORROW_GUARD
+    int             borrow_guard_plant;
+    int             vm_view_guard_plant;
+#endif
     /* Ordinary CLI --json is a property of the whole run/state, not of an
      * OS-thread attachment. Spawn workers have fresh EigsThread objects but
      * share this state, like the other per-run CLI configuration. */

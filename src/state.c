@@ -58,6 +58,13 @@ EigsState *eigs_state_new(void) {
     /* R2.2: IEEE arithmetic by default; strict is an explicit per-state trap.
      * Keep the existing flag parser and its nonzero aliases. */
     st->strict_arithmetic = eigs_env_flag_default("EIGS_STRICT", 0);
+#ifdef EIGS_IC_HITCOUNT
+    st->ic_helper_only = getenv("EIGS_IC_HELPER_ONLY") != NULL;
+#endif
+#if EIGS_BORROW_GUARD
+    st->borrow_guard_plant = getenv("EIGS_BORROW_GUARD_PLANT") != NULL;
+    st->vm_view_guard_plant = getenv("EIGS_VM_VIEW_GUARD_PLANT") != NULL;
+#endif
     /* Filesystem anchor defaults; main/eigenlsp overwrite after attach. */
     st->script_dir[0] = '.'; st->script_dir[1] = '\0';
     st->exe_dir[0]    = '.'; st->exe_dir[1]    = '\0';

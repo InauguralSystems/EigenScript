@@ -28,21 +28,6 @@ typedef struct ASTNode ASTNode;
  * the #548 guard self-test can construct a past-the-cap violation. */
 #define VM_BORROW_SCAN_CAP 8
 
-/* #548: in sanitizer builds the borrow scan keeps scanning past the cap
- * and aborts on a match the capped scan missed — a builtin returning a
- * borrowed direct child past index 7 would otherwise become a silent
- * lifetime-dependent use-after-free. Zero cost in release builds. */
-#if defined(__SANITIZE_ADDRESS__)
-#  define EIGS_BORROW_GUARD 1
-#elif defined(__has_feature)
-#  if __has_feature(address_sanitizer)
-#    define EIGS_BORROW_GUARD 1
-#  endif
-#endif
-#ifndef EIGS_BORROW_GUARD
-#  define EIGS_BORROW_GUARD 0
-#endif
-
 /* #720: the builtin-result borrow protocol, shared by the three VM call
  * sites and the out-of-VM ones (call_eigs_fn, builtin_dispatch,
  * thread_entry) so they cannot drift apart again. caller_owns_arg=1 means
