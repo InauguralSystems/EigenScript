@@ -3496,12 +3496,12 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             ip += exit_offset;
             DISPATCH();
         }
-        int idx;
+        int idx = 0;
         if (!vm_iter_index(list_slot(state, 1), &idx)) {
             ip += exit_offset;
             DISPATCH();
         }
-        Value *iterable = list_get_ref(state, 0);
+        Value *iterable = vm_iter_source(state);
         int len = 0;
         if (iterable && iterable->type == VAL_LIST) len = iterable->data.list.count;
         else if (iterable && iterable->type == VAL_BUFFER) len = iterable->data.buffer.count;

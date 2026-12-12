@@ -2078,8 +2078,9 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
     if (win) {
         if (!val_is_number(win)) return 0;
         double n = observer_snapshot_number(win);
-        if (!isfinite(n) || n < OBSERVER_WINDOW_MIN || n > OBSERVER_WINDOW_MAX || n != floor(n)) return 0;
-        out->win_override = (uint8_t)n;
+        if (!isfinite(n) || n != floor(n) ||
+            !FLOAT_TO_INT_TRUNC_CHECKED_RANGE(n, uint8_t, OBSERVER_WINDOW_MIN,
+                                              OBSERVER_WINDOW_MAX, &out->win_override)) return 0;
     }
     int n = observer_slot_window(out), vc = rel->data.list.count;
     if (raw->data.list.count != vc) return 0;
@@ -2135,8 +2136,8 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
         if (since && since->type != VAL_NULL) {
             if (!val_is_number(since)) goto bad;
             double age = observer_snapshot_number(since);
-            if (!isfinite(age) || age < 0 || age > UINT8_MAX || age != floor(age)) goto bad;
-            out->since = (uint8_t)age;
+            if (!isfinite(age) || age != floor(age) ||
+                !FLOAT_TO_INT_TRUNC_CHECKED(age, uint8_t, &out->since)) goto bad;
         }
     }
     out->obs_age = out->dh_window_count + out->v_window_count;
