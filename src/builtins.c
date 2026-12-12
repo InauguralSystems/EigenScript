@@ -4806,7 +4806,10 @@ static void spawn_mt_maybe_clear(EigsState *st) {
     else
         alone = 0;
     pthread_mutex_unlock(&st->threads_lock);
-    if (alone) vm_thread_reset_caches();
+    if (alone) {
+        gc_flush_thread_roots();
+        vm_thread_reset_caches();
+    }
 }
 
 Value* builtin_spawn(Value *arg) {
@@ -5966,6 +5969,7 @@ void handle_table_drain(EigsState *st) {
      * after the first spawn — on the main thread or in a (since-joined) worker.
      * Safe because no live thread remains to mutate the graph. A worker
      * joined mid-run already cleared it the same way (#1147). */
+    gc_flush_thread_roots();
     st->multithreaded = 0;
 }
 

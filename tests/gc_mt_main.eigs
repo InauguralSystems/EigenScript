@@ -1,0 +1,24 @@
+# #1862. Drop cycles on the main thread while a worker waits on recv.
+define wait_on(ch) as:
+    return recv of ch
+
+define make_cycles(count) as:
+    local i is 0
+    loop while i < count:
+        local xs is [i, 1]
+        append of [xs, xs]
+        i is i + 1
+    return i
+
+define drop_during_spawn(ch) as:
+    # Like #728, keep a cycle live through a single-threaded collection
+    # so its initial pin is gone. Only the MT slot drop can re-admit it.
+    local retained is []
+    append of [retained, retained]
+    make_cycles of 1200
+    local h is spawn of [wait_on, ch]
+    retained is null
+    send of [ch, make_cycles of 400]
+    return thread_join of h
+
+print of (drop_during_spawn of (channel of 1))
