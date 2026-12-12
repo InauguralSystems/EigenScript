@@ -1,1 +1,1 @@
-tools/phase2_r22_writers.py | timeout 30 python3 tools/phase2_r22_writers.py --selftest | [{"pattern":"^R22_WRITER_SELFTEST: 5 passed, 0 failed$","count":1}]
+tools/phase2_r22_writers.py | timeout 30 python3 tools/phase2_r22_writers.py --selftest | [{"pattern":"^R22_WRITER_SELFTEST: 5 passed, 0 failed$","count":1}] | requires: none

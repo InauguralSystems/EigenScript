@@ -1,1 +1,1 @@
-tools/make381_oracle.py tools/make381_cases.json | timeout 30 python3 tools/make381_oracle.py --selftest | [{"pattern":"^FAIL:","count":0},{"pattern":"^MAKE381_ORACLE_SELFTEST: cases=329 faults=0 planted=4 caught=4 controls=5 accepted=5 PASS$","count":1}]
+tools/make381_oracle.py tools/make381_cases.json | timeout 30 python3 tools/make381_oracle.py --selftest | [{"pattern":"^FAIL:","count":0},{"pattern":"^MAKE381_ORACLE_SELFTEST: cases=329 faults=0 planted=4 caught=4 controls=5 accepted=5 PASS$","count":1}] | requires: none

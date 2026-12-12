@@ -1,2 +1,2 @@
 # precheck's row classifier is its own fast witness (#1355).
-tools/precheck.sh tools/portability_verdict.sh | timeout 10 bash tools/precheck.sh --selftest | [{"pattern":"^PASS:","count":13},{"pattern":"^precheck-selftest: 13/13 passed, 0 failed$","count":1}]
+tools/precheck.sh tools/portability_verdict.sh | timeout 10 bash tools/precheck.sh --selftest | [{"pattern":"^PASS:","count":15},{"pattern":"^precheck-selftest: 15/15 passed, 0 failed$","count":1}] | requires: none

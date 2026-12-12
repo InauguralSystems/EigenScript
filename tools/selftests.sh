@@ -120,13 +120,18 @@ def main():
             error('--shard takes one of: ' + ' '.join(SHARD_NAMES))
         shard = args.pop(at + 1)
         args.pop(at)
+    allow_missing = '--allow-missing' in args
+    if allow_missing:
+        args.remove('--allow-missing')
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            error('--allow-missing is only for local runs')
     listing = '--list' in args
     if listing:
         args.remove('--list')
         args = args or ['--all']
     if args not in (['--all'],) and not (len(args) == 2 and args[0] == '--changed'):
         error('usage: tools/selftests.sh --shards-json, or --all | --changed <base-ref> | --list [--all | --changed <base-ref>], '
-              'each with an optional --shard ' + '|'.join(SHARD_NAMES))
+              'optional --allow-missing locally, --shard ' + '|'.join(SHARD_NAMES))
     base = None
     if args[0] == '--changed':
         base = resolve_ref(args[1] + '^{commit}')
@@ -180,8 +185,9 @@ def main():
     jobs = {m.group(1): m.group(2) for m in re.finditer(r'^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:|\Z)', workflow, re.M | re.S)}
     # Load exactly this module under -I, without adding tools/ to sys.path.
     import runpy
-    read_registry = runpy.run_path('tools/selftest_registry.py')['read_registry']
-    for source, triggers, command, pins in read_registry():
+    registry = runpy.run_path('tools/selftest_registry.py')
+    requirements = {}
+    for source, triggers, command, pins, requires in registry['read_registry']():
         argv = shlex.split(command)
         ci_job = None
         if argv[:1] == ['ci-step']:
@@ -226,6 +232,7 @@ def main():
         if target in enrolled or target not in implemented:
             error(f'{source}: duplicate or non-self-test command: {target}')
         enrolled.add(target)
+        requirements[target] = requires
         if not isinstance(pins, list) or any(not isinstance(p, dict) or not isinstance(p.get('pattern'), str) or not isinstance(p.get('count'), int) for p in pins):
             error(f'{source}: pins need pattern strings and integer counts')
         for pin in pins:
@@ -267,7 +274,7 @@ def main():
             changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z'))
         changed.update(git('ls-files', '--others', '--exclude-standard', '-z'))
     all_rows = (args[0] != '--changed'
-                or bool(changed & {'tools/selftests.sh', 'tools/selftest_registry.py', 'tools/selftests.txt'})
+                or bool(changed & {'tools/selftests.sh', 'tools/selftest_registry.py', 'tools/host_probes.py', 'tools/selftests.txt'})
                 or any(f.startswith('tools/selftests.d/') for f in changed))
     worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
     event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
@@ -282,6 +289,19 @@ def main():
         for _, cmd, _, _, ci_job in selected:
             print(f'{cmd} (covered by CI job {ci_job})' if ci_job else cmd)
         return 0
+    # Check the entire selection before executing even its first command.
+    # Listing must work before the worker has prepared its dependencies.
+    available = registry['probes']['available']
+    missing = {}
+    for _, _, target, _, _ in selected:
+        absent = [name for name in requirements[target] if not available(name)]
+        if absent:
+            missing[target] = ', '.join(absent)
+    if missing and not allow_missing:
+        error('missing host requirements: ' + '; '.join(f'{t}: {names}' for t, names in missing.items()))
+    for target, names in missing.items():
+        print(f'selftests: SKIP: {target} missing {names}', flush=True)
+    selected = [row for row in selected if row[2] not in missing]
     failed, total, instrument = 0, 0.0, False
     near_bound = []
     with tempfile.TemporaryDirectory(prefix='eigs-selftests-') as scratch:
@@ -360,7 +380,8 @@ def main():
         print(f'FAIL: job budget{label}: the rows took {rows_s}s; with {JOB_OVERHEAD_S}s of overhead the job '
               f'passes {JOB_BUDGET_SHARE:.0%} of the merge queue\'s {QUEUE_LIMIT_S}s limit (#2580); what to do: '
               'docs/CI.md#when-the-job-budget-fails', flush=True)
-    print(f'selftests: {len(selected)-failed} passed, {failed} failed; total {total:.2f}s', flush=True)
+    skipped = f', {len(missing)} not run' if allow_missing else ''
+    print(f'selftests: {len(selected)-failed} passed, {failed} failed{skipped}; total {total:.2f}s', flush=True)
     print(f'selftests: time-bound report (>{TIME_BOUND_REPORT_SHARE:.0%} of bound; advisory only): '
           f'{len(near_bound)} passing rows', flush=True)
     for target, seconds, bound in near_bound:

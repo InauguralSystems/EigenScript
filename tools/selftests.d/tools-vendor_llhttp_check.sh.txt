@@ -1,1 +1,1 @@
-tools/vendor_llhttp_check.sh | timeout 30 bash tools/vendor_llhttp_check.sh --selftest | [{"pattern":"^  PASS: ","count":11},{"pattern":"^  FAIL: ","count":0},{"pattern":"^vendor-llhttp selftest: 11 passed, 0 failed$","count":1}]
+tools/vendor_llhttp_check.sh | timeout 30 bash tools/vendor_llhttp_check.sh --selftest | [{"pattern":"^  PASS: ","count":11},{"pattern":"^  FAIL: ","count":0},{"pattern":"^vendor-llhttp selftest: 11 passed, 0 failed$","count":1}] | requires: none
