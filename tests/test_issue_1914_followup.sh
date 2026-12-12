@@ -27,7 +27,7 @@ printf 'try:\n    print of (md5_file of "never-open")\ncatch e:\n    print of e\
 vh=$(head -1 "$T/import.tape")
 shape_ok=1
 for shape in '[]' '[1]' '["a", "b"]' '"x"' '"0123456789abcdef0123456789abcdeF"' '"0123456789abcdef0123456789abcdef0"'; do
-    printf '%s\nB 0 1 1 0 root -\nN 0 md5_file=%s\n' "$vh" "$shape" > "$T/md5.tape"
+    printf '%s\nB 0 1 1 0 root -\nN 0 md5_file=%s\nE\n' "$vh" "$shape" > "$T/md5.tape"
     out=$(EIGS_REPLAY="$T/md5.tape" "$EIGS" "$T/md5.eigs" 2>&1)
     echo "$out" | grep -q 'md5_file: recorded result has invalid replay shape' || shape_ok=0
 done

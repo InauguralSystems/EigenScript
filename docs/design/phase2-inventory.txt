@@ -658,7 +658,7 @@ sort_by                      builtin_sort_by                    other           
 spawn                        builtin_spawn                      int-preserving   -     -                        make_int
 sqrt                         builtin_tensor_sqrt                float-producing  -     -                        eigs_arithmetic_number,eigs_math_result_named,make_float,make_int,val_is_number
 state_at                     builtin_state_at                   int-requiring    -     -                        eigs_int_arg_range,val_is_number
-store_close                  builtin_store_close                int-requiring    -     -                        SLOT_F64_RAW,VAL_F64_RAW,VAL_FLOAT,VAL_I64_RAW,VAL_INT,eigs_int_arg_range,slot_is_f64,slot_is_smi,slot_smi_val,val_is_number
+store_close                  builtin_store_close                int-requiring    -     -                        eigs_int_arg_range,val_is_number
 store_collections            builtin_store_collections          int-requiring    -     -                        eigs_int_arg_range,val_is_number
 store_count                  builtin_store_count                int-requiring    -     -                        eigs_int_arg_range,make_int,val_is_number
 store_delete                 builtin_store_delete               int-requiring    LOSS  -                        eigs_int_arg,eigs_int_arg_range,val_is_number

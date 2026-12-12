@@ -84,8 +84,8 @@ else
     FAIL=$((FAIL + 1)); echo "  FAIL: a recorded bool replays as a bool (rc=$BOOL_TP_RC rec='$BOOL_TP_REC' rep='$BOOL_TP_REP')"
 fi
 BOOL_TP_FORMAT=$(awk '/^#define TRACE_FORMAT_VERSION / { print $3; exit }' "$TESTS_DIR/../src/trace.h")
-# All prior typed/streamed formats, including the finite-only v9, are refused.
-for BOOL_TP_OLD in 5 6 7 8 9; do
+# All prior typed/streamed formats, including v10 without a session end, are refused.
+for BOOL_TP_OLD in 5 6 7 8 9 10; do
     sed "1s/^V [0-9][0-9]* /V $BOOL_TP_OLD /" "$BOOL_TP_DIR/p.tape" > "$BOOL_TP_DIR/old.tape"
     EIGS_REPLAY="$BOOL_TP_DIR/old.tape" $EIGS_TMO ./eigenscript "$BOOL_TP_DIR/p.eigs" </dev/null > "$GOLDEN_STEP_OUT" 2> "$GOLDEN_STEP_ERR"; BOOL_TP_RC=$?
     TOTAL=$((TOTAL + 1))

@@ -13,7 +13,7 @@
  * freestanding profile. Registration stays linkable (eigs_embed.c calls
  * it unconditionally) and registers nothing. */
 void register_store_builtins(Env *env) { (void)env; }
-void store_drain_handle(void *ptr) { (void)ptr; }
+void store_drain_handle(EigsState *st, void *ptr) { (void)st; (void)ptr; }
 #else
 
 /* Store dictionaries are ordinary runtime dictionaries (never module
@@ -505,9 +505,128 @@ static Value* store_json_decode(const char *s) {
  * Page I/O helpers
  * ================================================================ */
 
+/* #2487. One mutation can overwrite the same page several times, change
+ * the free list and grow the file. Keep its before-images in reverse order,
+ * including a partially written last page. New pages need only truncation.
+ * This protects against reported I/O failures, not power loss. */
+typedef struct StoreUndo {
+    struct StoreUndo *next;
+    off_t offset;
+    size_t written;
+    unsigned char bytes[];
+} StoreUndo;
+
+static int store_io_error(Store *store) {
+    if (!store->write_errno) store->write_errno = errno ? errno : EIO;
+    return -1;
+}
+
+static int store_failed(Store *store, const char *operation) {
+    if (!store->write_errno) return 0;
+    rt_error(EK_IO, 0, "%s: '%s': %s", operation, store->path, strerror(store->write_errno));
+    return 1;
+}
+
+static int store_write(Store *store, off_t offset, const void *bytes, size_t size) {
+    if (store->write_errno) return -1;
+    errno = 0;
+    if (fseeko(store->fp, offset, SEEK_SET) != 0) return store_io_error(store);
+    StoreUndo *undo = NULL;
+    if (offset < store->original_size) {
+        undo = xmalloc(sizeof *undo + size);
+        errno = 0;
+        if (fread(undo->bytes, 1, size, store->fp) != size ||
+            fseeko(store->fp, offset, SEEK_SET) != 0) {
+            store_io_error(store);
+            free(undo);
+            return -1;
+        }
+        undo->offset = offset;
+        undo->next = store->undo;
+        store->undo = undo;
+    }
+    errno = 0;
+    size_t written = fwrite(bytes, 1, size, store->fp);
+    if (undo) undo->written = written;
+    if (written != size || ferror(store->fp)) return store_io_error(store);
+    errno = 0;
+    if (fflush(store->fp) != 0) return store_io_error(store);
+    return 0;
+}
+
+static Value *store_copy_dict(Value *dict, const char *omit) {
+    Value *copy = make_dict(dict->data.dict.count);
+    DICT_FOR_EACH(dict, i) {
+        const char *key = dict->data.dict.keys[i];
+        if (!omit || strcmp(key, omit) != 0)
+            dict_set_owned(copy, key, dict_value_get_owned(dict, i));
+    }
+    return copy;
+}
+
+/* The file is shared, but the catalog and page counters are published only
+ * on success. The one nested entry changed by an automatic id is copied too. */
+static int store_begin(Store *store, Store *change, const char *omit, const char *operation) {
+    /* Another handle may have grown this file since open. In that case
+     * neither the next free offset nor a rollback to our cached length is
+     * safe. Refuse before overwriting another handle's acknowledged page. */
+    struct stat info;
+    if (fstat(fileno(store->fp), &info) != 0) {
+        store_io_error(store);
+    } else if (info.st_size != STORE_HEADER_SIZE + (off_t)store->page_count * STORE_PAGE_SIZE) {
+        store->write_errno = EIO;
+    }
+    if (store_failed(store, operation)) return 0;
+    *change = *store;
+    change->catalog = store_copy_dict(store->catalog, omit);
+    change->original_size = info.st_size;
+    return 1;
+}
+
+static int store_finish(Store *store, Store *change, int ok, const char *operation) {
+    int rollback_error = 0;
+    int fd = fileno(store->fp);
+    if (!ok) clearerr(store->fp);
+    while (change->undo) {
+        StoreUndo *u = change->undo;
+        change->undo = u->next;
+        /* The file is unbuffered. Restore exactly the modified prefix even
+         * if a new file-size limit cuts through an existing page. */
+        if (!ok && u->written) {
+            size_t done = 0;
+            while (done < u->written) {
+                ssize_t n = pwrite(fd, u->bytes + done, u->written - done, u->offset + done);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) {
+                    rollback_error = 1;
+                    break;
+                }
+                done += (size_t)n;
+            }
+        }
+        free(u);
+    }
+    if (ok) {
+        val_decref(store->catalog);
+        store->catalog = change->catalog;
+        store->page_count = change->page_count;
+        store->free_page = change->free_page;
+        return 1;
+    }
+    if (change->page_count != store->page_count && ftruncate(fd, change->original_size) != 0)
+        rollback_error = 1;
+    val_decref(change->catalog);
+    if (change->write_errno || rollback_error || !g_has_error) {
+        store->write_errno = change->write_errno ? change->write_errno : EIO;
+        rt_error(EK_IO, 0, "%s: '%s': %s%s", operation, store->path,
+                 strerror(store->write_errno), rollback_error ? " (rollback failed)" : "");
+    }
+    return 0;
+}
+
 static int store_read_page(Store *store, uint32_t page_num, Page *page) {
-    long offset = STORE_HEADER_SIZE + (long)page_num * STORE_PAGE_SIZE;
-    if (fseek(store->fp, offset, SEEK_SET) != 0) return -1;
+    off_t offset = STORE_HEADER_SIZE + (off_t)page_num * STORE_PAGE_SIZE;
+    if (fseeko(store->fp, offset, SEEK_SET) != 0) return -1;
     /* Read page header: type(1) + count(2) + next(4) = 7 bytes */
     unsigned char hdr[7];
     if (fread(hdr, 1, 7, store->fp) != 7) return -1;
@@ -520,9 +639,8 @@ static int store_read_page(Store *store, uint32_t page_num, Page *page) {
 }
 
 static int store_write_page(Store *store, uint32_t page_num, Page *page) {
-    long offset = STORE_HEADER_SIZE + (long)page_num * STORE_PAGE_SIZE;
-    if (fseek(store->fp, offset, SEEK_SET) != 0) return -1;
-    unsigned char hdr[7];
+    off_t offset = STORE_HEADER_SIZE + (off_t)page_num * STORE_PAGE_SIZE;
+    unsigned char hdr[STORE_PAGE_SIZE];
     hdr[0] = page->type;
     hdr[1] = (uint8_t)(page->count & 0xFF);
     hdr[2] = (uint8_t)((page->count >> 8) & 0xFF);
@@ -530,33 +648,24 @@ static int store_write_page(Store *store, uint32_t page_num, Page *page) {
     hdr[4] = (uint8_t)((page->next_page >> 8) & 0xFF);
     hdr[5] = (uint8_t)((page->next_page >> 16) & 0xFF);
     hdr[6] = (uint8_t)((page->next_page >> 24) & 0xFF);
-    if (fwrite(hdr, 1, 7, store->fp) != 7) return -1;
-    if (fwrite(page->data, 1, STORE_PAGE_DATA_SIZE, store->fp) != STORE_PAGE_DATA_SIZE) return -1;
-    fflush(store->fp);
+    memcpy(hdr + 7, page->data, STORE_PAGE_DATA_SIZE);
+    return store_write(store, offset, hdr, sizeof hdr);
+}
+
+/* Reserve the page number only. Its caller writes the initialized page. */
+static int store_alloc_page(Store *store, uint32_t *pg) {
+    if (store->free_page != 0) {
+        Page page;
+        *pg = store->free_page;
+        if (store_read_page(store, *pg, &page) != 0) return store_io_error(store);
+        store->free_page = page.next_page;
+    } else {
+        *pg = store->page_count++;
+    }
     return 0;
 }
 
-static uint32_t store_alloc_page(Store *store) {
-    if (store->free_page != 0) {
-        uint32_t pg = store->free_page;
-        Page page;
-        store_read_page(store, pg, &page);
-        store->free_page = page.next_page;
-        memset(&page, 0, sizeof(Page));
-        store_write_page(store, pg, &page);
-        return pg;
-    }
-    uint32_t pg = store->page_count;
-    store->page_count++;
-    /* Extend file with zeroed page */
-    Page page;
-    memset(&page, 0, sizeof(Page));
-    store_write_page(store, pg, &page);
-    return pg;
-}
-
 static int store_write_header(Store *store) {
-    if (fseek(store->fp, 0, SEEK_SET) != 0) return -1;
     unsigned char hdr[STORE_HEADER_SIZE];
     memset(hdr, 0, STORE_HEADER_SIZE);
     memcpy(hdr, STORE_MAGIC, 4);
@@ -580,9 +689,7 @@ static int store_write_header(Store *store) {
     hdr[17] = (store->free_page >> 8) & 0xFF;
     hdr[18] = (store->free_page >> 16) & 0xFF;
     hdr[19] = (store->free_page >> 24) & 0xFF;
-    if (fwrite(hdr, 1, STORE_HEADER_SIZE, store->fp) != STORE_HEADER_SIZE) return -1;
-    fflush(store->fp);
-    return 0;
+    return store_write(store, 0, hdr, sizeof hdr);
 }
 
 static int store_read_header(Store *store) {
@@ -659,7 +766,6 @@ static int store_read_header(Store *store) {
  * ================================================================ */
 
 static int store_flush_catalog(Store *store) {
-    if (!store->dirty) return 0;
     char *json = store_dict_to_json(store->catalog, NULL);
     if (!json) return -1;
     size_t json_len = strlen(json);
@@ -668,6 +774,7 @@ static int store_flush_catalog(Store *store) {
     size_t written = 0;
     uint32_t pg = 0; /* catalog always starts at page 0 */
 
+    int new_page = 0;
     while (written < json_len) {
         Page page;
         memset(&page, 0, sizeof(Page));
@@ -678,25 +785,28 @@ static int store_flush_catalog(Store *store) {
         written += chunk;
 
         if (written < json_len) {
-            /* Need overflow page */
+            /* An overflow page just reserved has no existing link to follow. */
             Page old;
-            if (store_read_page(store, pg, &old) == 0 && old.next_page != 0) {
-                page.next_page = old.next_page;
-            } else {
-                page.next_page = store_alloc_page(store);
+            if (!new_page && store_read_page(store, pg, &old) != 0) {
+                store_io_error(store);
+                goto fail;
             }
-        } else {
-            page.next_page = 0;
+            if (new_page || !old.next_page) {
+                if (store_alloc_page(store, &page.next_page) != 0) goto fail;
+                new_page = 1;
+            } else {
+                page.next_page = old.next_page;
+            }
         }
         page.count = (uint16_t)chunk;
-        store_write_page(store, pg, &page);
+        if (store_write_page(store, pg, &page) != 0) goto fail;
         pg = page.next_page;
     }
-
     free(json);
-    store->dirty = 0;
-    store_write_header(store);
-    return 0;
+    return store_write_header(store);
+fail:
+    free(json);
+    return -1;
 }
 
 static int store_load_catalog(Store *store) {
@@ -909,19 +1019,26 @@ static int page_data_used(Page *page) {
 static void store_free(Store *store) {
     if (!store) return;
     if (store->catalog) val_decref(store->catalog);
+    free(store->path);
     free(store);
 }
 
-/* A store the program never closed, reclaimed by handle_table_drain at exit
- * (#1361: an open store leaked its Store, catalog and FILE, so every program
- * ending with one open — including on an uncaught error — was LeakSanitizer
- * red). Deliberately NOT store_close: that forces a catalog flush, and the
- * exit path never wrote one. fclose flushes only the stdio buffer, which
- * exit() flushes anyway, so the file on disk is unchanged. */
-void store_drain_handle(void *ptr) {
+/* Each change already flushed its pages and metadata. Close must neither
+ * rewrite the catalog nor let a later fclose mask the first failure. */
+static void store_close_file(Store *store) {
+    errno = 0;
+    if (fclose(store->fp) != 0) store_io_error(store);
+    store->fp = NULL;
+}
+
+void store_drain_handle(EigsState *st, void *ptr) {
     Store *store = (Store*)ptr;
     if (!store) return;
-    if (store->fp) fclose(store->fp);
+    store_close_file(store);
+    if (store->write_errno) {
+        fprintf(stderr, "store_close: '%s': %s\n", store->path, strerror(store->write_errno));
+        __atomic_store_n(&st->stream_teardown_failed, 1, __ATOMIC_RELAXED);
+    }
     store_free(store);
 }
 
@@ -934,72 +1051,72 @@ static Value* builtin_store_open(Value *arg) {
     if (replay_blocks("store_open", "store")) return make_null();
     const char *path = arg->data.str;
 
-    Store *store = xcalloc(1, sizeof(Store));
-    strncpy(store->path, path, sizeof(store->path) - 1);
-
-    /* Check if file exists */
     FILE *fp = fopen(path, "r+b");
-    if (fp) {
-        /* Existing file */
-        store->fp = fp;
+    int creating = !fp && errno == ENOENT;
+    if (creating) {
+        /* Never truncate an existing database after an unsuccessful open. */
+        int fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0644);
+        if (fd >= 0) {
+            fp = fdopen(fd, "w+b");
+            if (!fp) {
+                int err = errno;
+                close(fd);
+                unlink(path);
+                errno = err;
+            }
+        }
+    }
+    if (!fp) {
+        rt_error(EK_IO, 0, "store_open: '%s': %s", path, strerror(errno));
+        return make_null();
+    }
+
+    Store *store = xcalloc(1, sizeof(Store));
+    store->path = xstrdup(path);
+    store->fp = fp;
+    /* No buffered tail may be written over the restored pages by fclose. */
+    errno = 0;
+    if (setvbuf(fp, NULL, _IONBF, 0) != 0) {
+        store_io_error(store);
+        goto fail;
+    }
+    if (creating) {
+        store->page_count = 1;
+        store->catalog = make_dict(8);
+        Page page = { .type = PAGE_CATALOG, .count = 2, .data = "{}" };
+        if (store_write_header(store) != 0 || store_write_page(store, 0, &page) != 0)
+            goto fail;
+    } else {
         if (store_read_header(store) != 0) {
-            rt_error(EK_IO, 0, "store_open: invalid database file '%s'\n", path);
-            fclose(fp);
-            store_free(store);
-            return make_null();
+            rt_error(EK_IO, 0, "store_open: invalid database file '%s'", path);
+            goto fail;
         }
         if (store_load_catalog(store) != 0) {
-            /* Preserve a decoder's value error; other corrupt catalogs keep
-             * the existing I/O diagnosis. */
             if (!g_has_error)
-                rt_error(EK_IO, 0, "store_open: corrupt catalog in '%s'\n", path);
-            fclose(fp);
-            store_free(store);
-            return make_null();
+                rt_error(EK_IO, 0, "store_open: corrupt catalog in '%s'", path);
+            goto fail;
         }
-    } else {
-        /* Create new file */
-        fp = xfopen_write(path, "w+b");
-        if (!fp) {
-            rt_error(EK_IO, 0, "store_open: cannot create '%s'\n", path);
-            store_free(store);
-            return make_null();
-        }
-        store->fp = fp;
-        store->page_count = 1; /* page 0 = catalog */
-        store->free_page = 0;
-        store->catalog = make_dict(8);
-        store->dirty = 1;
-
-        /* Write initial header */
-        store_write_header(store);
-
-        /* Write empty catalog page */
-        Page page;
-        memset(&page, 0, sizeof(Page));
-        page.type = PAGE_CATALOG;
-        page.count = 2; /* "{}" */
-        page.data[0] = '{';
-        page.data[1] = '}';
-        store_write_page(store, 0, &page);
-        store->dirty = 0;
     }
 
     uint32_t sgen = 0;
     int hid = handle_register(store, HANDLE_STORE, &sgen);
     if (hid < 0) {
-        fclose(store->fp);
-        store_free(store);
         rt_error(EK_LIMIT, 0,
                  "store_open: handle table full (max %d live threads/channels/"
                  "tasks/sockets/stores)", HANDLE_TABLE_SIZE - 1);
-        return make_null();
+        goto fail;
     }
     Value *handle = make_dict(8);
     dict_set_owned(handle, "_store_id", make_int(hid));
     dict_set_owned(handle, "_store_gen", make_int(sgen));
     dict_set_owned(handle, "_type", make_str("eigenstore"));
     return handle;
+fail:
+    store_close_file(store);
+    if (creating) unlink(path);
+    store_failed(store, "store_open");
+    store_free(store);
+    return make_null();
 }
 
 /* store_close(handle) -> null */
@@ -1016,9 +1133,8 @@ static Value* builtin_store_close(Value *arg) {
     int64_t hgen;
     if (!eigs_int_arg_range(g_val, 0, UINT32_MAX, &hgen, "store_close")) return make_null();
     handle_release((int)hid, (uint32_t)hgen);
-    store->dirty = 1; /* Force flush */
-    store_flush_catalog(store);
-    fclose(store->fp);
+    store_close_file(store);
+    store_failed(store, "store_close");
     store_free(store);
     /* ROUND 2: do NOT blank `_store_id`. The slot is released above, so the
      * generation check already refuses this handle — and it refuses it with
@@ -1033,49 +1149,6 @@ static Value* builtin_store_close(Value *arg) {
 static Value* store_put_encoded(Store *store, const char *collection,
                                 Value *record, const char *key_buf,
                                 char *json, int automatic_id) {
-    /* Get or create collection entry in catalog */
-    Value *col_info = store_dict_get_view(store->catalog, collection, &(EigsView){{0}});
-    uint32_t root_page;
-    int next_id;
-
-    if (!col_info || col_info->type != VAL_DICT) {
-        /* New collection */
-        root_page = store_alloc_page(store);
-        next_id = 1;
-        col_info = make_dict(4);
-        dict_set_owned(col_info, "root", make_int(root_page));
-        dict_set_owned(col_info, "next_id", make_int(next_id));
-        dict_set_owned(store->catalog, collection, col_info);  /* adopt make_dict ref */
-        store->dirty = 1;
-
-        /* Initialize root page */
-        Page page;
-        memset(&page, 0, sizeof(Page));
-        page.type = PAGE_RECORDS;
-        page.count = 0;
-        page.next_page = 0;
-        store_write_page(store, root_page, &page);
-    } else {
-        Value *rv = store_dict_get_view(col_info, "root", &(EigsView){{0}});
-        Value *nv = store_dict_get_view(col_info, "next_id", &(EigsView){{0}});
-        int64_t root = 0, next = 1;
-        if (rv && !eigs_int_arg_range(rv, 0, UINT32_MAX, &root, "store_put")) {
-            free(json); return make_null();
-        }
-        if (nv && !eigs_int_arg_range(nv, INT_MIN, INT_MAX, &next, "store_put")) {
-            free(json); return make_null();
-        }
-        root_page = (uint32_t)root;
-        next_id = (int)next;
-    }
-
-    /* Serialization has succeeded; only now publish metadata and caller _id. */
-    if (automatic_id) {
-        dict_set_owned(col_info, "next_id", make_int((int64_t)next_id + 1));
-        store->dirty = 1;
-    }
-    dict_set_owned(record, "_id", make_str(key_buf));
-
     size_t json_len = strlen(json);
     size_t key_len = strlen(key_buf);
 
@@ -1092,84 +1165,83 @@ static Value* store_put_encoded(Store *store, const char *collection,
         return make_null();
     }
 
-    /* Find last page in chain with space. Fail on any corruption. */
-    uint32_t pg = root_page;
+    Value *col_info = store_dict_get_view(store->catalog, collection, &(EigsView){{0}});
+    uint32_t pg;
     Page page;
+    int64_t next = 1;
+    if (!col_info || col_info->type != VAL_DICT) {
+        if (store_alloc_page(store, &pg) != 0) goto fail;
+        memset(&page, 0, sizeof page);
+        page.type = PAGE_RECORDS;
+        col_info = make_dict(4);
+        dict_set_owned(col_info, "root", make_int(pg));
+        dict_set_owned(col_info, "next_id", make_int(next));
+        dict_set_owned(store->catalog, collection, col_info);
+    } else {
+        Value *rv = store_dict_get_view(col_info, "root", &(EigsView){{0}});
+        Value *nv = store_dict_get_view(col_info, "next_id", &(EigsView){{0}});
+        int64_t root;
+        if (!rv || !eigs_int_arg_range(rv, 0, UINT32_MAX, &root, "store_put")) goto fail;
+        if (nv && !eigs_int_arg_range(nv, INT_MIN, INT_MAX, &next, "store_put")) goto fail;
+        pg = (uint32_t)root;
 
-    for (int hops = 0; hops < STORE_MAX_PAGE_HOPS; hops++) {
-        if (store_read_page(store, pg, &page) != 0) { free(json); return make_null(); }
-        if (page.type != PAGE_RECORDS) { free(json); return make_null(); }
-        int used = page_data_used(&page);
-        if (used < 0) { free(json); return make_null(); }
-
-        if ((size_t)(used + record_size) <= STORE_PAGE_DATA_SIZE) {
-            /* Fits in this page */
-            int off = used;
-            page.data[off] = (char)(key_len & 0xFF);
-            page.data[off + 1] = (char)((key_len >> 8) & 0xFF);
-            off += 2;
-            memcpy(page.data + off, key_buf, key_len);
-            off += key_len;
-            page.data[off] = (char)(json_len & 0xFF);
-            page.data[off + 1] = (char)((json_len >> 8) & 0xFF);
-            page.data[off + 2] = (char)((json_len >> 16) & 0xFF);
-            page.data[off + 3] = (char)((json_len >> 24) & 0xFF);
-            off += 4;
-            memcpy(page.data + off, json, json_len);
-            page.count++;
-            if (store_write_page(store, pg, &page) != 0) {
-                /* The record is not on disk. Answering with the key would
-                 * report a write that did not happen — and store_update
-                 * believes that answer, so it would leave the old record
-                 * tombstoned and report 1 (#1006's family). */
-                rt_error(EK_IO, 0, "store_put: page write failed\n");
-                free(json);
-                return make_null();
+        /* Find a page with room, extending the chain when necessary. The
+         * link and the new page are part of the same rollback unit. */
+        for (int hops = 0; ; hops++) {
+            if (hops >= STORE_MAX_PAGE_HOPS) {
+                rt_error(EK_LIMIT, 0, "store_put: collection page limit reached");
+                goto fail;
             }
-            free(json);
-            store->dirty = 1;
-            store_flush_catalog(store);
-            return make_str(key_buf);
+            if (store_read_page(store, pg, &page) != 0) {
+                store_io_error(store);
+                goto fail;
+            }
+            if (page.type != PAGE_RECORDS) goto fail;
+            int used = page_data_used(&page);
+            if (used < 0) goto fail;
+            if ((size_t)used + record_size <= STORE_PAGE_DATA_SIZE) break;
+            if (!page.next_page) {
+                if (hops + 1 >= STORE_MAX_PAGE_HOPS) {
+                    rt_error(EK_LIMIT, 0, "store_put: collection page limit reached");
+                    goto fail;
+                }
+                if (store_alloc_page(store, &page.next_page) != 0 ||
+                    store_write_page(store, pg, &page) != 0) goto fail;
+                pg = page.next_page;
+                memset(&page, 0, sizeof page);
+                page.type = PAGE_RECORDS;
+                break;
+            }
+            pg = page.next_page;
         }
-        if (page.next_page == 0 || page.next_page >= store->page_count) break;
-        pg = page.next_page;
+        if (automatic_id) {
+            col_info = store_copy_dict(col_info, NULL);
+            dict_set_owned(store->catalog, collection, col_info);
+        }
     }
+    if (automatic_id) dict_set_owned(col_info, "next_id", make_int(next + 1));
 
-    /* Need new page — link from current (last valid) page */
-    uint32_t new_pg = store_alloc_page(store);
-    page.next_page = new_pg;
-    store_write_page(store, pg, &page);
-
-    Page new_page;
-    memset(&new_page, 0, sizeof(Page));
-    new_page.type = PAGE_RECORDS;
-    new_page.count = 1;
-    new_page.next_page = 0;
-    int off = 0;
-    new_page.data[off] = (char)(key_len & 0xFF);
-    new_page.data[off + 1] = (char)((key_len >> 8) & 0xFF);
+    int off = page_data_used(&page);
+    page.data[off] = (char)(key_len & 0xFF);
+    page.data[off + 1] = (char)((key_len >> 8) & 0xFF);
     off += 2;
-    memcpy(new_page.data + off, key_buf, key_len);
+    memcpy(page.data + off, key_buf, key_len);
     off += key_len;
-    new_page.data[off] = (char)(json_len & 0xFF);
-    new_page.data[off + 1] = (char)((json_len >> 8) & 0xFF);
-    new_page.data[off + 2] = (char)((json_len >> 16) & 0xFF);
-    new_page.data[off + 3] = (char)((json_len >> 24) & 0xFF);
+    page.data[off] = (char)(json_len & 0xFF);
+    page.data[off + 1] = (char)((json_len >> 8) & 0xFF);
+    page.data[off + 2] = (char)((json_len >> 16) & 0xFF);
+    page.data[off + 3] = (char)((json_len >> 24) & 0xFF);
     off += 4;
-    memcpy(new_page.data + off, json, json_len);
-    if (store_write_page(store, new_pg, &new_page) != 0) {
-        /* Same as the in-page branch: the record is not on disk, so the key
-         * must not be answered. The freshly allocated page stays linked and
-         * empty — wasted space, not a lost record. */
-        rt_error(EK_IO, 0, "store_put: page write failed\n");
-        free(json);
-        return make_null();
-    }
-
+    memcpy(page.data + off, json, json_len);
+    page.count++;
+    if (store_write_page(store, pg, &page) != 0 || store_flush_catalog(store) != 0)
+        goto fail;
     free(json);
-    store->dirty = 1;
-    store_flush_catalog(store);
+    dict_set_owned(record, "_id", make_str(key_buf));
     return make_str(key_buf);
+fail:
+    free(json);
+    return make_null();
 }
 
 /* store_put([handle, collection, record]) -> key string */
@@ -1181,6 +1253,7 @@ static Value* builtin_store_put(Value *arg) {
     }
     Store *store = store_arg(list_get_view(arg, 0, &(EigsView){{0}}), "store_put");
     if (!store) return make_null();
+    if (store_failed(store, "store_put")) return make_null();
     if (replay_blocks("store_put", "store")) return make_null();
     Value *col_val = list_get_view(arg, 1, &(EigsView){{0}});
     Value *record = list_get_view(arg, 2, &(EigsView){{0}});
@@ -1214,7 +1287,14 @@ static Value* builtin_store_put(Value *arg) {
     }
     char *json = store_dict_to_json(record, key_buf);
     if (!json) return make_null();
-    return store_put_encoded(store, collection, record, key_buf, json, automatic_id);
+    Store change;
+    if (!store_begin(store, &change, NULL, "store_put")) {
+        free(json);
+        return make_null();
+    }
+    Value *result = store_put_encoded(&change, collection, record, key_buf, json, automatic_id);
+    store_finish(store, &change, result->type == VAL_STR, "store_put");
+    return result;
 }
 
 /* store_get([handle, collection, key]) -> record dict or null */
@@ -1282,15 +1362,9 @@ static Value* builtin_store_get(Value *arg) {
 }
 
 /* ================================================================
- * Locate / tombstone / restore — the record-level primitives shared by
- * store_delete and store_update (#1006).
- *
- * store_update is delete-then-put, and store_put has genuine failure returns
- * (record too large, record exceeds page size, a page read that fails). Before
- * #1006 the delete had already happened when one of those fired, so a rejected
- * update DESTROYED the record it was updating. Splitting the delete into
- * "locate" + "tombstone" gives store_update the one thing it needs to undo its
- * half-finished replace: where the old record's header lives.
+ * Locate / tombstone — the record-level primitives shared by
+ * store_delete and store_update. The page-level undo covers a rejected
+ * replacement (#1006), including a torn write to the tombstone itself.
  * ================================================================ */
 
 typedef struct {
@@ -1346,7 +1420,7 @@ static int store_locate(Store *store, const char *collection,
  * Returns 0 on success, -1 if the page could not be read back or written. */
 static int store_tombstone(Store *store, const StoreLoc *loc) {
     Page page;
-    if (store_read_page(store, loc->pg, &page) != 0) return -1;
+    if (store_read_page(store, loc->pg, &page) != 0) return store_io_error(store);
     uint32_t skip = (uint32_t)loc->key_len + loc->json_len;
     int o = loc->kl_offset;
     page.data[o]     = 0;
@@ -1355,27 +1429,6 @@ static int store_tombstone(Store *store, const StoreLoc *loc) {
     page.data[o + 3] = (char)((skip >> 8) & 0xFF);
     page.data[o + 4] = (char)((skip >> 16) & 0xFF);
     page.data[o + 5] = (char)((skip >> 24) & 0xFF);
-    return store_write_page(store, loc->pg, &page);
-}
-
-/* Exact inverse of store_tombstone. The tombstone clobbers the first 4 bytes
- * after key_len — the head of the key, and for a short key the low bytes of
- * json_len — but never the JSON body, so the whole record is reconstructible
- * from the key text plus the two lengths store_locate captured. Returns 0 on
- * success, -1 if the page could not be read back or written. */
-static int store_untombstone(Store *store, const StoreLoc *loc, const char *key_buf) {
-    Page page;
-    if (store_read_page(store, loc->pg, &page) != 0) return -1;
-    int o = loc->kl_offset;
-    if (o < 0 || o + 2 + (int)loc->key_len + 4 > STORE_PAGE_DATA_SIZE) return -1;
-    page.data[o]     = (char)(loc->key_len & 0xFF);
-    page.data[o + 1] = (char)((loc->key_len >> 8) & 0xFF);
-    memcpy(page.data + o + 2, key_buf, loc->key_len);
-    int j = o + 2 + (int)loc->key_len;
-    page.data[j]     = (char)(loc->json_len & 0xFF);
-    page.data[j + 1] = (char)((loc->json_len >> 8) & 0xFF);
-    page.data[j + 2] = (char)((loc->json_len >> 16) & 0xFF);
-    page.data[j + 3] = (char)((loc->json_len >> 24) & 0xFF);
     return store_write_page(store, loc->pg, &page);
 }
 
@@ -1396,6 +1449,7 @@ static Value* builtin_store_delete(Value *arg) {
      * than unwinding, so this return is the post-raise placeholder, not
      * "deleted nothing". Same shape as the arity guard above. */
     if (!store) return make_bool(0);
+    if (store_failed(store, "store_delete")) return make_null();
     if (replay_blocks("store_delete", "store")) return make_bool(0);
     Value *col_val = list_get_view(arg, 1, &(EigsView){{0}});
     Value *key_val = list_get_view(arg, 2, &(EigsView){{0}});
@@ -1426,16 +1480,10 @@ static Value* builtin_store_delete(Value *arg) {
      * nothing", the value CV2-69 pins for a missing key. */
     if (!store_locate(store, collection, key_buf, &loc)) return make_bool(0);
 
-    if (store_tombstone(store, &loc) != 0) {
-        /* The record is still live on disk; answering 1 would report a
-         * deletion that did not happen (#1006's family). */
-        rt_error(EK_IO, 0, "store_delete: page write failed\n");
-        /* fs:CHANNEL the IO failure is signalled by the unconditional rt_error
-         * above (EK_IO latch, catchable); this return is the post-raise
-         * placeholder, not "deleted nothing". */
-        return make_bool(0);
-    }
-    return make_bool(1);
+    Store change;
+    if (!store_begin(store, &change, NULL, "store_delete")) return make_null();
+    int ok = store_tombstone(&change, &loc) == 0;
+    return make_bool(store_finish(store, &change, ok, "store_delete"));
 }
 
 /* store_query([handle, collection]) -> list of all records */
@@ -1565,6 +1613,7 @@ static Value* builtin_store_update(Value *arg) {
      * than unwinding, so this return is the post-raise placeholder, not
      * "no record updated". */
     if (!store) return make_bool(0);
+    if (store_failed(store, "store_update")) return make_null();
     if (replay_blocks("store_update", "store")) return make_bool(0);
     ARG_GUARD(!col_val || col_val->type != VAL_STR,
               "store_update", "[store handle, string collection, key, record]",
@@ -1586,10 +1635,7 @@ static Value* builtin_store_update(Value *arg) {
         ARG_GUARD(1, "store_update", "a string or number key", make_bool(0));
     }
 
-    /* Locate the old record before touching it. #1006: the replace below is
-     * delete-then-put, and the put can legitimately fail (record too large,
-     * exceeds page size, page read failure). Holding the location is what lets
-     * a failed put be undone instead of leaving the record destroyed. */
+    /* Validate the key and replacement before touching the old record. */
     StoreLoc loc;
     /* fs:ANSWER no live record carries this key, so there was nothing to
      * update — 0 is store_update's documented "no row updated"; 1 is produced
@@ -1616,61 +1662,23 @@ static Value* builtin_store_update(Value *arg) {
     char *json = store_dict_to_json(record, key_buf);
     if (!json) return make_bool(0);
 
-    if (store_tombstone(store, &loc) != 0) {
+    Store change;
+    if (!store_begin(store, &change, NULL, "store_update")) {
         free(json);
-        rt_error(EK_IO, 0, "store_update: page write failed\n");
-        /* fs:CHANNEL the IO failure is signalled by the unconditional rt_error
-         * above (EK_IO latch, catchable); this return is the post-raise
-         * placeholder, not "no row updated". Nothing was written, so the
-         * record is untouched. */
+        return make_null();
+    }
+    if (store_tombstone(&change, &loc) != 0) {
+        free(json);
+        store_finish(store, &change, 0, "store_update");
         return make_bool(0);
     }
 
-    /* Encoding succeeded before the tombstone. Commit those exact bytes;
-     * the helper also sets the caller's _id only on this successful path. */
-    Value *put_result = store_put_encoded(store, collection, record, key_buf, json, 0);
-
-    /* store_put answers with the key it wrote (VAL_STR) and signals every
-     * failure with make_null() — a Value OF TYPE null, never a C NULL. A
-     * `if (!put_result)` test here would be vacuous: it is true on no path
-     * store_put can take. */
-    if (!put_result || put_result->type != VAL_STR) {
-        if (put_result) val_decref(put_result);
-        /* The replacement never landed, so undo the tombstone and the old
-         * record's bytes come back exactly.
-         *
-         * That is sound because of which store_put failures are REACHABLE
-         * from here, not because store_put never writes before failing — it
-         * does: its new-collection branch allocates and writes a root page,
-         * bumps the catalog and `dirty`, and only then reaches the size
-         * checks. That branch cannot run here, because store_locate above
-         * already proved this collection has a catalog entry. What is left —
-         * the two size checks, a page read that fails mid-scan, and the two
-         * page writes — either writes nothing at all or writes only a page
-         * this record was never in. If a future edit gives store_put a
-         * failure path that mutates the record's own page first, this restore
-         * stops being an inverse.
-         *
-         * store_put is a direct C call, not a VM call, so its raise did not
-         * unwind us — this is the only place the failure can be handled. */
-        if (store_untombstone(store, &loc, key_buf) != 0) {
-            rt_error(EK_IO, 0,
-                     "store_update: replacement failed and the old record could not be restored\n");
-        } else if (!g_has_error) {
-            /* store_put has failure returns that raise nothing (a page read
-             * that fails mid-scan). Without this the caller would be told 0
-             * with no error at all, indistinguishable from "no such key". */
-            rt_error(EK_IO, 0,
-                     "store_update: replacement failed; the old record was left unchanged\n");
-        }
-        /* fs:CHANNEL every path into this branch has raised — store_put's own
-         * error, the un-restorable case, or the `!g_has_error` backstop just
-         * above — so this return is the post-raise placeholder. It is
-         * deliberately not 1: the replacement did not land. */
-        return make_bool(0);
-    }
-    val_decref(put_result);
-    return make_bool(1);
+    /* A direct C call does not unwind on a raise. Only a returned key
+     * commits the replacement, including the old record's tombstone. */
+    Value *result = store_put_encoded(&change, collection, record, key_buf, json, 0);
+    int ok = result->type == VAL_STR;
+    val_decref(result);
+    return make_bool(store_finish(store, &change, ok, "store_update"));
 }
 
 /* store_collections(handle) -> list of collection names */
@@ -1702,6 +1710,7 @@ static Value* builtin_store_drop(Value *arg) {
      * store_drop's documented "no" (that is the documented-answer zero
      * below). */
     if (!store) return make_bool(0);
+    if (store_failed(store, "store_drop")) return make_null();
     if (replay_blocks("store_drop", "store")) return make_bool(0);
     Value *col_val = list_get_view(arg, 1, &(EigsView){{0}});
     ARG_GUARD(!col_val || col_val->type != VAL_STR,
@@ -1713,40 +1722,29 @@ static Value* builtin_store_drop(Value *arg) {
      * 0 is store_drop's documented "no" against the 1 produced on success. */
     if (!col_info || col_info->type != VAL_DICT) return make_bool(0);
 
-    /* Mark all pages in chain as free */
     Value *rv = store_dict_get_view(col_info, "root", &(EigsView){{0}});
-    if (rv) {
-        int64_t page_id;
-        if (!eigs_int_arg_range(rv, 0, UINT32_MAX, &page_id, "store_drop")) return make_null();
-        uint32_t pg = (uint32_t)page_id;
-        for (int _hops = 0; pg != 0 && _hops < STORE_MAX_PAGE_HOPS; _hops++) {
-            Page page;
-            if (store_read_page(store, pg, &page) != 0) break;
-            uint32_t next = page.next_page;
-            /* Mark as free */
-            memset(&page, 0, sizeof(Page));
-            page.type = PAGE_FREE;
-            page.next_page = store->free_page;
-            store_write_page(store, pg, &page);
-            store->free_page = pg;
-            pg = next;
-            if (pg >= store->page_count) break;
-        }
-    }
+    int64_t page_id;
+    if (!rv || !eigs_int_arg_range(rv, 0, UINT32_MAX, &page_id, "store_drop")) return make_null();
 
-    /* Remove from catalog by rebuilding it */
-    Value *new_catalog = make_dict(store->catalog->data.dict.count);
-    DICT_FOR_EACH(store->catalog, i) {
-        if (strcmp(store->catalog->data.dict.keys[i], collection) != 0) {
-            dict_set_owned(new_catalog, store->catalog->data.dict.keys[i],
-                           dict_value_get_owned(store->catalog, i));
+    Store change;
+    if (!store_begin(store, &change, collection, "store_drop")) return make_null();
+    uint32_t pg = (uint32_t)page_id;
+    for (int hops = 0; pg != 0 && hops < STORE_MAX_PAGE_HOPS; hops++) {
+        Page page;
+        if (store_read_page(&change, pg, &page) != 0) {
+            store_io_error(&change);
+            break;
         }
+        uint32_t next = page.next_page;
+        memset(&page, 0, sizeof page);
+        page.type = PAGE_FREE;
+        page.next_page = change.free_page;
+        if (store_write_page(&change, pg, &page) != 0) break;
+        change.free_page = pg;
+        pg = next;
     }
-    val_decref(store->catalog);  /* drop the old catalog before replacing */
-    store->catalog = new_catalog;
-    store->dirty = 1;
-    store_flush_catalog(store);
-    return make_bool(1);
+    int ok = !pg && store_flush_catalog(&change) == 0;
+    return make_bool(store_finish(store, &change, ok, "store_drop"));
 }
 
 /* ================================================================

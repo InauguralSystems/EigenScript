@@ -445,13 +445,13 @@ static void handle_evaluate(int rseq, const char *msg) {
     free(expr);
 }
 
-static void handle_launch(int rseq, const char *msg) {
+static int handle_launch(int rseq, const char *msg) {
     char *tape_path = json_get_string(msg, "tape");
     if (!tape_path) {
         dap_error(rseq, "launch",
                   "launch needs a \"tape\" path (record one with "
                   "EIGS_TRACE=run.tape eigenscript prog.eigs)");
-        return;
+        return 0;
     }
     free(g_source_path);
     g_source_path = json_get_string(msg, "source");
@@ -470,7 +470,7 @@ static void handle_launch(int rseq, const char *msg) {
         dap_error(rseq, "launch", sb.data);
         strbuf_free(&sb);
         free(tape_path);
-        return;
+        return rc == 3 ? 3 : 0;
     }
     g_loaded = 1;
     g_pos = 0;
@@ -496,6 +496,7 @@ static void handle_launch(int rseq, const char *msg) {
         strbuf_free(&sb);
     }
     free(tape_path);
+    return 0;
 }
 
 /* ---- main loop ---------------------------------------------------- */
@@ -513,6 +514,7 @@ int main(int argc, char **argv) {
      * EigsState — without one, the first classify is a NULL deref. */
     EigsState *st = eigs_state_new();
     eigs_thread_attach(st);
+    int status = 0;
     /* stdout carries the protocol; stderr is the log channel. */
     for (;;) {
         char *msg = dap_read_message();
@@ -528,7 +530,7 @@ int main(int argc, char **argv) {
                 "\"supportsEvaluateForHovers\":true}");
             dap_event("initialized", NULL);
         } else if (strcmp(command, "launch") == 0) {
-            handle_launch(rseq, msg);
+            status = handle_launch(rseq, msg);
         } else if (strcmp(command, "setBreakpoints") == 0) {
             handle_set_breakpoints(rseq, msg);
         } else if (strcmp(command, "setExceptionBreakpoints") == 0) {
@@ -580,10 +582,11 @@ int main(int argc, char **argv) {
         }
         free(command);
         free(msg);
+        if (status) break;
     }
     if (g_loaded) tape_free(&g_tape);
     free(g_source_path);
     eigs_thread_detach();
     eigs_state_destroy(st);
-    return 0;
+    return status;
 }

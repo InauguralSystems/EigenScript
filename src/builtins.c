@@ -5942,7 +5942,7 @@ void handle_table_drain(EigsState *st) {
     for (int i = 1; i < HANDLE_TABLE_SIZE; i++) {
         if (st->handle_table[i].type != HANDLE_STORE) continue;
         if (!st->handle_table[i].ptr) continue;
-        store_drain_handle(st->handle_table[i].ptr);
+        store_drain_handle(st, st->handle_table[i].ptr);
         st->handle_table[i].ptr = NULL;
     }
 

@@ -63,11 +63,11 @@ private def execute (o : Options) : IO UInt32 := do
       pure (if o.trace.isSome then .record oracle else .live oracle)
     | some path => match tapeParse runtimeVersion (← IO.FS.readFile path) with
       | .ok tape => pure (.replayStrict tape)
-      | .error e => IO.eprintln s!"runtime error: {e}"; return 1
+      | .error e => IO.eprintln s!"trace: {e}"; return 3
   match parse source with
   | .error e =>
       -- Modeled parse errors still participate in record/replay parity.  A
-      -- header-only trace is complete for a program rejected before run.
+      -- complete empty session is recorded for a program rejected before run.
       match o.trace with | some path => IO.FS.writeFile path (tapeSerialize runtimeVersion []) | none => pure ()
       IO.eprintln s!"parse error at line {e.line}: {e.construct}"; pure 2
   | .ok program =>

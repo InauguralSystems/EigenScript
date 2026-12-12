@@ -532,6 +532,7 @@ if [ -f "$RP_EIGS" ]; then
             while [ "$i" -lt 6000 ]; do
                 printf 'N %d random=0.5\n' $((i % 2 + 1)); i=$((i+1))
             done
+            echo E
         } > "$RP_TAPE"
         TSAN_OPTIONS="halt_on_error=1 exitcode=66" \
             timeout "$TSAN_RUN_TIMEOUT" setarch -R env EIGS_REPLAY="$RP_TAPE" "$EIGS" "$RP_EIGS" \

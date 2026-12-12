@@ -728,6 +728,14 @@ value
 
 Store handles carry integer `_store_id` and `_store_gen` fields. Every store operation requires exact, in-range integer handle fields; integral floats convert, while fractional, non-finite or out-of-range numeric fields raise `value` before store access (R1.6f-D1). `store_count` returns an integer.
 
+A failed store write, flush or close raises `io` with the path and system
+error. Another process can reopen the store and read the state from the last
+successful call. Later writes and `store_close` on that handle raise the first
+error again. Even a failed `store_close` releases the handle, so closing it
+again raises `value`. If the runtime closes a store at exit and the close
+fails, it prints one line to stderr. The CLI exits 1 unless the program
+requested a status with `exit of N`.
+
 `store_get`, `store_delete`, and `store_update` accept string keys or exact
 int64 numeric keys. Integral floats convert; fractional or out-of-range floats
 raise `value` before lookup or mutation. Numeric keys retain all int64 digits.
@@ -1063,9 +1071,15 @@ spawn occurrences to match workers. Tape associations carry state grouping;
 event order does not choose replay identity. Hosts explicitly advance replay
 sessions between evaluations; unread sibling outcomes prevent advance. See [docs/TRACE.md](docs/TRACE.md)
 and [docs/EMBEDDING.md](docs/EMBEDDING.md) for the binding and version contract.
-Tape format v9 preserves integer/float kinds, chunked module sources, and
-length-framed oversized builtin answers;
-older formats are refused.
+Tape format v11 adds an end record to each file session and preserves
+integer/float kinds, chunked module sources and length-framed oversized
+builtin answers. Re-record older tapes with this binary.
+
+The CLI exits 3 on recording failure (before execution if `EIGS_TRACE`
+cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,
+`--step` and the DAP server reject a file tape with any incomplete session
+at load time.
+
 Replay also refuses side-effecting boundaries the tape cannot reconstruct:
 in particular, `mktemp` raises before creating a temporary file.
 Recorded builtins validate arguments before their tape boundary, so a call

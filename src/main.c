@@ -172,15 +172,16 @@ extern int eigs_bundle_create(const char *argv0, const char *script,
 /* ---- Main ---- */
 /* The REPL (piped loop + the #392 interactive line editor) lives in repl.c. */
 
-/* Workers have joined. Detach also closes the main thread's stream, so only
- * now can we account for a final flush failure from any attachment. */
+/* Workers have joined and stores have drained. Detach also closes the main
+ * thread's stream. An explicit exit overrides these errors, but a failed
+ * recording must be visible to the caller regardless of script status. */
 static int finish_cli_run(EigsState *st, int status) {
     int requested = eigs_state_exit_requested(st, &status);
     eigs_thread_detach();
     if (!requested && __atomic_load_n(&st->stream_teardown_failed, __ATOMIC_RELAXED))
         status = 1;
     eigs_state_destroy(st);
-    return status;
+    return trace_recording_failed() ? 3 : status;
 }
 
 static void set_exe_dir(const char *argv0) {
@@ -433,10 +434,9 @@ int main(int argc, char **argv) {
      * that leaks today, so the next mode that allocates a container cannot
      * reintroduce this by forgetting a line. */
     #define MODE_EXIT(rc_) do { \
+        trace_shutdown(); \
         gc_collect_at_exit(NULL); \
-        eigs_thread_detach(); \
-        eigs_state_destroy(eigs_st); \
-        return (rc_); \
+        return finish_cli_run(eigs_st, (rc_)); \
     } while (0)
 
     /* lib/pkg.eigs invokes this same executable via exec_capture.
@@ -670,11 +670,10 @@ int main(int argc, char **argv) {
          * global; these error returns did not. Nothing container-shaped is
          * rooted here today (measured clean under ASan), so this is a no-op
          * now and the class stays closed if that changes. */
+        trace_shutdown();
         gc_collect_at_exit(global);
         env_decref(global);
-        eigs_thread_detach();
-        eigs_state_destroy(eigs_st);
-        return 1;
+        return finish_cli_run(eigs_st, 1);
     }
     if (eigs_env_flag("EIGS_DUMP_BC")) chunk_disassemble(script_chunk, "<module>");
     Value *result = vm_execute(script_chunk, global);

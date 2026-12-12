@@ -29,7 +29,7 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  * value serialization, escaping, truncation markers, the header itself.
  * Replay refuses a tape whose format or runtime version differs from the
  * running binary: version-and-reject, never migrate (docs/TRACE.md). */
-#define TRACE_FORMAT_VERSION 10  /* R2.5: explicit IEEE tokens and exact raw-NaN buffer cells; reject older schemas */
+#define TRACE_FORMAT_VERSION 11  /* #2487: each file session ends with E */
 #define TRACE_STREAM_KEY_MAX 1024
 
 /* Parse one v10 float token (finite decimal, inf, -inf, nan). Advances only
@@ -44,6 +44,18 @@ typedef struct {
     const char *key_hex;
 } TraceAssociation;
 int trace_parse_association(const char *payload, TraceAssociation *out);
+
+/* #2487: validate every session before replay or stepping. Call once
+ * per line (excluding the newline), then with line == NULL at EOF.
+ * Sinks may omit E. A present E always closes the session. */
+typedef struct {
+    const char *reader;
+    int require_end;
+    size_t session_index;
+    int ended;
+} TraceSessions;
+int trace_session_check(TraceSessions *sessions, const char *line, size_t len,
+                        int newline);
 
 /* Reserve an id for an external producer (for example a future GPU stream).
  * CPU and embedded streams use the same allocator lazily. UINT64_MAX means
@@ -218,6 +230,8 @@ void trace_init(void);
  * per-connection or per-task worker must NOT call this — see #739, where every
  * ext_http worker did and the tape died after the first request. */
 void trace_shutdown(void);
+/* CLI only, after shutdown: a failed recording supersedes the script status. */
+int trace_recording_failed(void);
 
 /* #739: release the CURRENT thread's prev-table (`prev of x` / `at` /
  * `state_at` history) without touching the process tape. Idempotent; a no-op

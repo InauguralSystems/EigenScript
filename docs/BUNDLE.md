@@ -81,7 +81,8 @@ Startup decides:
 | state | behavior |
 |---|---|
 | no head, no trailer | plain interpreter — unchanged |
-| head + valid trailer | run the bundle — unchanged |
+| head + valid trailer | extract the bundle, then run the script |
+| failure closing an extracted file | **refuse, exit 3** before running the script and report the file and system error |
 | head, trailer missing/unreadable | **refuse, exit 3** |
 | valid trailer, head absent at its offset | **refuse, exit 3** |
 | trailer names a format this binary can't read | **refuse, exit 3** (was: REPL at exit 0) |

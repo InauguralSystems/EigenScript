@@ -67,7 +67,7 @@ static void check(int ok, const char *what) {
  * the number: bumping a population pin to clear its own red is how a gate
  * launders the loss it exists to report (mechanical-gates §4, §106). The
  * number only ever moves for a check you just wrote. */
-#define EC_EXPECTED_CHECKS 89
+#define EC_EXPECTED_CHECKS 92
 
 /* Rounds are deliberately modest: enough interleaving to expose cross-state
  * races, not enough to dominate the suite (mechanical-gates §34). */
@@ -1087,7 +1087,7 @@ static void test_concurrent_close(void) {
     "    q is i * 2\n" \
     "    r is q + 1\n" \
     "    i is i + 1\n" \
-    "return i\n"
+    "return env_get of \"CONC_TAIL_VALUE\"\n"
 
 static int tail_fd = -1;
 
@@ -1106,6 +1106,7 @@ static void tail_sink_cb(const char *b, size_t n, void *ud) {
  * main() the way a host that forgot to (or could not) clean up does. */
 static void tail_child(int fd, int close_first) {
     tail_fd = fd;
+    if (setenv("CONC_TAIL_VALUE", "recorded", 1)) _exit(4);
     EigsState *st = eigs_open();
     if (!st) _exit(2);
     eigs_set_trace_sink(tail_sink_cb, NULL);
@@ -1159,6 +1160,37 @@ static int tail_streams_identical(const char *a, long na,
     return na == nb && na > 0 && memcmp(a, b, (size_t)na) == 0;
 }
 
+/* #2487: a host can replay its journal even after leaving without
+ * eigs_close. Change the live input so replay cannot pass by running live.
+ * Keep tape state in children for the sink-capacity control that runs next. */
+static int tail_replay(const char *bytes, size_t len, int append_end, int try_torn) {
+    pid_t pid = fork();
+    if (pid < 0) return 0;
+    if (pid == 0) {
+        if (setenv("CONC_TAIL_VALUE", "live", 1)) _exit(2);
+        EigsState *st = eigs_open();
+        if (!st) _exit(3);
+        char *journal = malloc(len + 2);
+        if (!journal) _exit(4);
+        memcpy(journal, bytes, len);
+        memcpy(journal + len, "E\n", 2);
+        int ok = eigs_set_replay_tape(journal, append_end ? len + 2 : len, 1);
+        free(journal);
+        /* Drop the closing quote and newline from the last env_get.
+         * A refused install must preserve the previously installed source. */
+        if (try_torn && (len < 2 || eigs_set_replay_tape(bytes, len - 2, 0)))
+            ok = 0;
+        EigsValue *v = ok ? eigs_eval_string(TAIL_PROG) : NULL;
+        const char *s = v ? eigs_value_as_string(v) : NULL;
+        ok = s && !strcmp(s, "recorded") && !eigs_has_error();
+        if (v) eigs_value_release(v);
+        eigs_close(st);
+        _exit(ok ? 0 : 5);
+    }
+    int status;
+    return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 static void test_exit_tail_not_lost(void) {
     char *closed = NULL, *leaked = NULL;
     long nc = tail_run(1, &closed);
@@ -1175,6 +1207,12 @@ static void test_exit_tail_not_lost(void) {
         check(tail_streams_identical(closed, nc, leaked, nl),
               "exit-tail: a sink embedder that exits without eigs_close "
               "loses NOTHING (byte-identical streams)");
+        check(tail_replay(leaked, (size_t)nl, 0, 0),
+              "exit-tail: the exiting host's journal installs and replays");
+        check(tail_replay(leaked, (size_t)nl, 1, 0),
+              "exit-tail: a file tape with an end record also replays");
+        check(tail_replay(leaked, (size_t)nl, 0, 1),
+              "exit-tail: a torn last record is refused without replacing the journal");
         printf("        exit-tail: closed=%ld bytes leaked=%ld bytes "
                "records=%d malformed=%d\n", nc, nl, p.lines, p.malformed);
         /* Control: the SAME comparator, fed a stream one byte short, must
