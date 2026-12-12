@@ -414,21 +414,28 @@ An argument guard rejects a wrong type, a short or surplus argument list, a wron
 
 No answer to a type error depends on `EIGS_STRICT`: an argument that violates
 a builtin's documented type contract raises `type_mismatch` in every state.
-The census separately classifies explicitly any-valued positions, ignored
-`name of null` positions, and valid values that reach a documented non-type
-error. Bools rejected by numeric argument
+A builtin documented only as `name of null` accepts `null` or `[]`. Other values raise `type_mismatch` before any I/O, state change or tape record.
+The census separately classifies explicitly any-valued positions and valid
+values that reach a documented non-type error. Bools rejected by numeric argument
 contracts raise at any list or dictionary depth.
 
 Numeric conversion arguments (indices, counts, bytes, durations, stored or encoded numbers) and a buffer's stored cells refuse non-finite values in every state; scalar math, its list forms and list reductions are arithmetic positions.
 
 
   ```eigenscript
+  print of ((pi of null) == (pi of []))
+  try:
+      print of (pi of 3)
+  catch e:
+      print of e.kind
   not_a_number is sqrt of -1
   print of [not_a_number == not_a_number, num_type of not_a_number]
   print of (log of 0)
   print of [(asin of 2) == (asin of 2), (acos of 2) == (acos of 2)]
   ```
   ```output
+  true
+  type_mismatch
   [false, "float"]
   -inf
   [false, false]

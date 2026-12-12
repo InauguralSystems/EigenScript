@@ -98,7 +98,7 @@ static Value *db_connect_error(const char *message) {
 }
 
 Value* builtin_db_connect(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "db_connect");
     if (replay_blocks("db_connect", "database")) return make_null();
     const char *url = getenv("DATABASE_URL");
     if (!url || !url[0]) {

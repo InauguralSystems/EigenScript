@@ -115,8 +115,6 @@ def main():
   if reason.startswith(('ANY: ', 'KIND: ')):
    quote=reason.split(': ',1)[1]
    valid=quote in doc_fragments(doc_rows.get(c[0],''))
-  elif reason.startswith('IGNORED: '):
-   quote=reason.split(': ',1)[1]; valid=quote == c[0]+' of null' and quote in doc_rows.get(c[0],'')
   else: valid=False
   if not valid:
    print('FAIL: invalid allowed-row classification:', *key, reason)

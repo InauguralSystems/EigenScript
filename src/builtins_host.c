@@ -306,7 +306,7 @@ Value* builtin_stream_write(Value *arg) {
 }
 
 Value* builtin_stream_close(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "stream_close");
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "stream_close: not replayable under EIGS_REPLAY "
                  "(filesystem boundary; see docs/TRACE.md)");
@@ -393,7 +393,7 @@ Value* builtin_ls(Value *arg) {
 
 /* getcwd of null → current working directory as string */
 Value* builtin_getcwd(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "getcwd");
     /* #585: the cwd is process environment, nondeterministic across
      * invocations and machines — taped so replay serves the recorded path. */
     TRACE_NONDET_TAKE("getcwd");
@@ -408,7 +408,7 @@ Value* builtin_getcwd(Value *arg) {
  * which is more robust than assuming `eigenscript` is on PATH. The state
  * captures the host path before script code can change the cwd. */
 Value* builtin_exe_path(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "exe_path");
     /* #585: the interpreter path is machine-dependent — taped so replay
      * serves the recorded path without consulting the host anchor. */
     TRACE_NONDET_TAKE("exe_path");
@@ -417,7 +417,7 @@ Value* builtin_exe_path(Value *arg) {
 
 /* mktemp of null → path to a new temporary file */
 Value* builtin_mktemp(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "mktemp");
     /* A fresh pathname is host state and creating it is a side effect.  The
      * tape records neither, so replay must stop before mkstemp creates a file. */
     if (__builtin_expect(g_replay_enabled, 0)) {
@@ -428,8 +428,8 @@ Value* builtin_mktemp(Value *arg) {
     }
     char tmpl[] = "/tmp/eigen_XXXXXX";
     int fd = mkstemp(tmpl);
-    /* fs:ANSWER mktemp ignores `arg` entirely ((void)arg above), so this cannot
-     * be an argument guard: mkstemp(3) failed and "" is the no-path result. */
+    /* fs:ANSWER the argument was checked before mkstemp(3). An empty
+     * path here reports that the host could not create the file. */
     if (fd < 0) return make_str("");
     close(fd);
     return make_str(tmpl);
@@ -1206,7 +1206,7 @@ Value* builtin_read_text(Value *arg) {
  * tape-first: TAKE/RECORD like read_bytes, so under EIGS_REPLAY the
  * recorded lines are served and no live stdin read runs. */
 Value* builtin_read_line(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "read_line");
     TRACE_NONDET_TAKE("read_line");
     char *line = NULL;
     size_t cap = 0;

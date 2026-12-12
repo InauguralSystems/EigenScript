@@ -1131,7 +1131,7 @@ Value* builtin_http_serve(Value *arg) {
 }
 
 Value* builtin_http_session_id(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "http_session_id");
     if (!tls_session_id) {
         rt_error(EK_VALUE, 0, "http_session_id: no request is being answered");
         return make_null();
@@ -1833,7 +1833,7 @@ Value *builtin_http_post(Value *arg) {
 }
 
 Value* builtin_http_request_body(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "http_request_body");
     if (!tls_request_body.data) {
         rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
         return make_null();
@@ -1847,7 +1847,7 @@ Value* builtin_http_request_body(Value *arg) {
 }
 
 Value* builtin_http_request_headers(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "http_request_headers");
     if (!tls_request_headers) {
         rt_error(EK_VALUE, 0, "http_request_headers: no request is being answered");
         return make_null();
@@ -2177,7 +2177,7 @@ Value* builtin_shared_delete(Value *arg) {
 }
 
 Value* builtin_shared_keys(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "shared_keys");
     SharedStore *s = shared_store_or_raise("shared_keys");
     Value *list = make_list(8);
     if (!s) return list;
@@ -2190,7 +2190,7 @@ Value* builtin_shared_keys(Value *arg) {
 }
 
 Value* builtin_shared_size(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "shared_size");
     SharedStore *s = shared_store_or_raise("shared_size");
     if (!s) return make_int(0);
     pthread_mutex_lock(&s->shared_mu);
@@ -2200,7 +2200,7 @@ Value* builtin_shared_size(Value *arg) {
 }
 
 Value* builtin_shared_clear(Value *arg) {
-    (void)arg;
+    REQUIRE_NO_ARG(arg, "shared_clear");
     SharedStore *s = shared_store_or_raise("shared_clear");
     if (!s) return make_null();
     pthread_mutex_lock(&s->shared_mu);

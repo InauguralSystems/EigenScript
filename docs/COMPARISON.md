@@ -603,6 +603,8 @@ that changed: the list form used to answer `0.0` (#973/#1093).
 With an index vector, `gather` raises `type_mismatch` at the first selected
 position that has no matrix row.
 
+A builtin documented only as `name of null` accepts `null` or `[]`. Other values raise `type_mismatch` before any I/O, state change or tape record.
+
 Fixed- or optional-shape builtin argument lists reject surplus outer elements with a catchable `type_mismatch` error naming the builtin and maximum width, in every `EIGS_STRICT` state. Every argument guard raises before the call's mutation, I/O and tape effects. Scalar overloads, lists used as data and genuinely variadic arguments keep their documented meaning.
 
 ## Dictionaries / objects
