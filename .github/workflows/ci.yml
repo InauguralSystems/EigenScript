@@ -834,7 +834,10 @@ jobs:
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
 
       - name: Build
-        run: CC=${{ matrix.cc }} ./build.sh
+        run: |
+          . tools/float_int_capture.sh
+          CC=${{ matrix.cc }} ./build.sh
+          python3 -B tools/float_int_targets.py
 
       # The release suite's [70eb] section proves fsync reachability through a
       # test-hook binary.  build.sh intentionally does not build test variants,
@@ -1092,7 +1095,10 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true'
         name: Symbol gate (stage 1 profile, stage 2 mini-libc residue)
-        run: make freestanding-check
+        run: |
+          . tools/float_int_capture.sh
+          make freestanding-check
+          python3 -B tools/float_int_targets.py
 
       - if: needs.scope.outputs.code == 'true'
         name: Hosted smoke of the profile
@@ -1112,7 +1118,10 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true'
         name: RV32 env versions cross the old 2^32 boundary
-        run: make freestanding-env-version-riscv32
+        run: |
+          . tools/float_int_capture.sh
+          make freestanding-env-version-riscv32
+          python3 -B tools/float_int_targets.py
 
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
@@ -1182,7 +1191,10 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true'
         name: Build
-        run: CC=clang ./build.sh
+        run: |
+          . tools/float_int_capture.sh
+          CC=clang ./build.sh
+          python3 -B tools/float_int_targets.py
 
       - if: needs.scope.outputs.code == 'true'
         name: Verify binary
@@ -1212,7 +1224,10 @@ jobs:
       # because the LSP build had macOS-only link failures nothing surfaced.
       - if: needs.scope.outputs.code == 'true'
         name: Compile-check LSP (macOS)
-        run: make lsp CC=clang
+        run: |
+          . tools/float_int_capture.sh
+          make lsp CC=clang
+          python3 -B tools/float_int_targets.py
 
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'

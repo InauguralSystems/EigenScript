@@ -186,7 +186,7 @@ def representable_constant(cast):
     lo, hi = (0, 2**bits-1) if unsigned else (-2**(bits-1), 2**(bits-1)-1)
     return lo <= value <= hi
 
-def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
+def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run, *, compile_unit=None):
     found = {}
     helpers = {}
     units = 0
@@ -203,15 +203,20 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
             "name": str(missing_lsp), "external-contents": str(header)}]}))
         overlay_flags = ["-ivfsoverlay", str(overlay)]
     for tu in srcs or sources():
-        cmd = [os.environ.get("CLANG", "clang"), *flags_for(tu), *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
-        # communicate() drains both pipes, including the pathological diagnostic plant.
-        p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
+        if compile_unit is not None:
+            p = compile_unit(tu)
+        else:
+            cmd = [os.environ.get("CLANG", "clang"), *flags_for(tu), *overlay_flags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(tu)]
+            # communicate() drains both pipes, including the pathological diagnostic plant.
+            p = run_clang(cmd, cwd=ROOT, text=True, capture_output=True)
         if p.returncode:
             try: unit = tu.relative_to(ROOT)
             except ValueError: unit = tu
             raise RuntimeError(f"clang failed for {unit}:\n{p.stderr[-4000:]}")
         units += 1
         tree = json.loads(p.stdout)
+        if not isinstance(tree, dict) or tree.get("kind") != "TranslationUnitDecl" or not tree.get("inner"):
+            raise RuntimeError(f"missing translation unit in AST for {tu}")
         annotate_locations(tree, tu)
         bodies = core_body_ranges(tree, tu)
         # Typedef ids -> their type, so an alias Clang does not desugar (a

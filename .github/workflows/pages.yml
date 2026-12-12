@@ -116,7 +116,10 @@ jobs:
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
       - name: Build WASM playground
-        run: bash web/build.sh
+        run: |
+          . tools/float_int_capture.sh
+          bash web/build.sh
+          python3 -B tools/float_int_targets.py
       - name: Require compiler guard activity
         run: bash tools/cc_guard.sh --report
       # Linking is not running: run real programs through the built runtime and

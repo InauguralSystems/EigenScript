@@ -59,7 +59,10 @@ jobs:
           [ "$(grep -cx 'ci-portability: checks=25 failures=0' "$result")" -eq 1 ]
 
       - name: Build
-        run: CC=clang ./build.sh
+        run: |
+          . tools/float_int_capture.sh
+          CC=clang ./build.sh
+          python3 -B tools/float_int_targets.py
 
       - name: Verify binary
         run: ./src/eigenscript --version
