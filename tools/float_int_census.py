@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import argparse, json, math, os, re, shlex, subprocess, sys, tempfile
-from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOC = ROOT / "docs/design/float-int-census.md"
 ROUND_PREFIXES = ("", "__", "__builtin_")
 ROUND_FAMILIES = (r"ll?(?:rint|round)", r"u?fromfpx?")
 ROUND_SUFFIXES = ("", "f", "l", "f16", "f32", "f64", "f128",
@@ -20,7 +18,6 @@ ROUND_CALL = re.compile(r"^(?:" + "|".join(re.escape(p) for p in ROUND_PREFIXES)
 # whose canonical type is not floating is integer (char, _Bool, enum, __int128,
 # _BitInt, ...).  No list of integer words is kept.
 FLOAT_TYPE = re.compile(r"float|double|__fp16|__bf16")
-RULES = {"exact-or-raise", "round-and-clamp", "truncate-after-own-test"}
 WERROR_FLAGS = ROOT / "tools/werror_flags.txt"
 CORE_NAMES = {f"eigs_fti_{rule}_{width}"
               for rule in ("exact", "round_clamp", "trunc_checked")
@@ -272,35 +269,6 @@ def census(srcs=None, restrict_to_src=True, run_clang=subprocess.run):
     if generated: generated.cleanup()
     return units, [found[k] for k in sorted(found)], [helpers[k] for k in sorted(helpers)]
 
-def doc_rows(doc=DOC):
-    rows=[]
-    if not doc.exists(): return rows
-    for line in doc.read_text().splitlines():
-        if re.match(r"^\| `src/", line):
-            cells=[x.strip() for x in line.strip().strip("|").split("|")]
-            rows.append(cells)
-    return rows
-
-def check_doc(sites, doc=DOC):
-    rows=doc_rows(doc)
-    actual=Counter((s["file"],str(s["line"])) for s in sites)
-    documented=Counter()
-    for r in rows:
-        m=re.fullmatch(r"`([^`:]+(?:/[^`:]+)*):(\d+)`", r[0])
-        if m: documented[(m.group(1),m.group(2))] += 1
-    if len(rows)!=len(sites) or documented!=actual:
-        print(f"float-int-census: FAIL: table rows={len(rows)} sites={len(sites)} missing={list((actual-documented).elements())} stale={list((documented-actual).elements())}", file=sys.stderr)
-        return False
-    bad_rules = []
-    for r in rows:
-        rule = re.sub(r"^(?:\*\*|`)|(?:\*\*|`)$", "", r[4]) if len(r) > 4 else ""
-        if rule not in RULES:
-            bad_rules.append(rule or "<missing>")
-    if bad_rules:
-        print(f"float-int-census: FAIL: invalid RULE values={bad_rules}; allowed={sorted(RULES)}", file=sys.stderr)
-        return False
-    return True
-
 def selftest():
     passed = 0
     with tempfile.TemporaryDirectory() as d:
@@ -422,37 +390,6 @@ def selftest():
             globals()["flags_for"]=lambda _: ["-Wno-error=cpp", *compiler_guard_flags()]
             census([p], restrict_to_src=False); print("PASS: 2000 diagnostics drained")
             passed += 1
-            # The policy column is a closed vocabulary, independently of a
-            # row's more precise description of its current behaviour.
-            doc=Path(d)/"census.md"
-            doc.write_text("| Site | Function | Source | Destination | RULE | current behaviour |\n"
-                           "|---|---|---|---|---|---|\n"
-                           "| `src/plant.c:1` | `g` | `double` | `int` | **exact-or-raise** | exact conversion |\n")
-            planted=[dict(file="src/plant.c", line=1)]
-            if not check_doc(planted, doc): raise AssertionError("rule vocabulary control failed")
-            doc.write_text(doc.read_text().replace("exact-or-raise", "invented-rule"))
-            with open(os.devnull, "w") as sink:
-                old_stderr=sys.stderr
-                try:
-                    sys.stderr=sink
-                    accepted=check_doc(planted, doc)
-                finally: sys.stderr=old_stderr
-            if accepted: raise AssertionError("invented RULE value was accepted")
-            print("PASS: invented rule name rejected")
-            passed += 1
-            # Every site now has a target rule (#1763): '?' is no longer a
-            # RULE value, so a census row whose RULE is '?' fails.
-            doc.write_text(doc.read_text().replace("invented-rule", "?"))
-            with open(os.devnull, "w") as sink:
-                old_stderr=sys.stderr
-                try:
-                    sys.stderr=sink
-                    accepted=check_doc(planted, doc)
-                finally: sys.stderr=old_stderr
-            if accepted: raise AssertionError("a census row with RULE '?' was accepted")
-            print("PASS: unresolved rule '?' rejected")
-            passed += 1
-
             # Every translation unit is mandatory in this dedicated census
             # environment.  A missing extension header must name both the unit
             # and header and fail, rather than silently reducing the census.
@@ -480,9 +417,11 @@ def selftest():
             print("PASS: changed freestanding-libc-diff argv observed")
             passed += 1
         finally: globals()["sources"],globals()["flags_for"]=old_sources,old_flags
+    from float_int_census_plants import helper_selftest, lock_selftest
+    tool = sys.modules[__name__]
+    passed += lock_selftest(tool)
     print(f"float-int-census-selftest: {passed} passed")
-    from float_int_census_plants import helper_selftest
-    helper_selftest(sys.modules[__name__])
+    helper_selftest(tool)
 
 def main(argv=None):
     ap=argparse.ArgumentParser(); ap.add_argument("--check",action="store_true"); ap.add_argument("--selftest",action="store_true")
@@ -495,5 +434,16 @@ def main(argv=None):
         print(f"  {helper['helper']}: unit={helper['unit']} "
               f"location={helper['file']}:{helper['line']}:{helper['col']} "
               f"{helper['source']} -> {helper['destination']}")
-    if a.check and not check_doc(sites, DOC): raise SystemExit(1)
+    # #2650: all sites, including mini_libm, migrated to the checked helpers.
+    # No documentation change can grant a new conversion an exemption.
+    print(f"examined={len(helpers) + len(sites)} outside={len(sites)} standing=[]")
+    for site in sites:
+        print(f"  {site['file']}:{site['line']}:{site['col']}: "
+              f"{site['function']} {site['kind']} {site['source']} -> {site['destination']}")
+    if a.check and not (helpers or sites):
+        print("float-int-census: FAIL: no conversions examined", file=sys.stderr)
+        raise SystemExit(1)
+    if a.check and sites:
+        print("float-int-census: FAIL: conversion outside the helpers", file=sys.stderr)
+        raise SystemExit(1)
 if __name__ == "__main__": main()
