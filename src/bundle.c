@@ -35,6 +35,7 @@
 #include "eigenscript.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -470,7 +471,11 @@ int eigs_bundle_selfexec(int *argc, char ***argv) {
             if (o) fclose(o);
             goto torn;
         }
-        fclose(o);
+        if (fclose(o) != 0) {
+            fprintf(stderr, "bundle: cannot close '%s': %s\n", dst, strerror(errno));
+            fclose(f);
+            exit(3);
+        }
         if (i == 0) snprintf(script_path, sizeof(script_path), "%s", dst);
         if (strcmp(rel, BUNDLE_TAPE) == 0)
             snprintf(tape_path, sizeof(tape_path), "%s", dst);

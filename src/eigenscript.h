@@ -1087,7 +1087,7 @@ struct EigsState {
      * (PGconn*) so this header stays independent of libpq; ext_db_internal.h
      * defines the accessor. */
     void                  *ext_db_conn;
-    int             stream_teardown_failed; /* any attachment, read after all detach */
+    int             stream_teardown_failed; /* stream or store close, read after detach */
 };
 
 /* One row of the EIGS_JIT_HOT dump. Snapshotted when a chunk leaves the
@@ -2571,9 +2571,9 @@ void   eigs_thread_set_exit_scope(EigsExitScope *scope);
 /* ---- EigenStore embedded database ---- */
 void register_store_builtins(Env *env);
 /* handle_table_drain's HANDLE_STORE pass (ext_store.c): closes the file and
- * frees a store the program never store_close'd. No catalog flush — exit
- * leaves the file exactly as it does without the pass. */
-void store_drain_handle(void *ptr);
+ * frees a store the program never store_close'd. Report failures on the
+ * owning state even when no thread is attached to it. */
+void store_drain_handle(EigsState *st, void *ptr);
 
 /* ---- Tape-stepper (#418; step.c, CLI-only) ----
  * Interactive debugger over a recorded trace tape: `--step <tape> [src]`.
