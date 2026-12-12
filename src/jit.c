@@ -684,7 +684,7 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
     *has_bail_op = 0;
     *needs_frame_cache = 0;  /* Stage 5b: %r15 = &frames[fc-1] in prologue */
     *extra_size = 0;         /* Stage 5: native bytes beyond the per-byte
-                              * budget (only 1-byte INDEX_SET needs this) */
+                              * budget for inline paths */
     *stop_op = OP_COUNT;   /* sentinel: ran off the end with no break */
     *stop_offset = 0;
     while (i < chunk->code_len) {
@@ -926,28 +926,14 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;
             *has_bail_op = 1;
-        } else if (op == OP_INDEX_GET) {
-            /* Stage 4q-c: 1-byte op. Helper pops 2 (idx, target), pushes
-             * 1 result and returns the pending error status. The emitter
-             * immediately exits on error, with post-op advance for CHECK_ERROR.
-             * has_bail_op=1 preserves r13/r14 and publishes that advance even
-             * when this is the prefix's only fallible opcode. Pushed value
-             * type is opaque to the scanner. */
+        } else if (op == OP_INDEX_GET || op == OP_INDEX_SET) {
+            /* Inline checked buffer access, then helper and post-op error
+             * exit on a guard miss. Preserve r13/r14 for that exit even
+             * when this is the only fallible opcode. Either helper can
+             * leave a heap value, so the result type stays opaque. */
             i += 1; ops++; non_line_ops++;
             *has_bail_op = 1;
-        } else if (op == OP_INDEX_SET) {
-            /* Stage 4v: 1-byte op. Helper pops 3 (val, idx, target) and
-             * pushes val back (net sp -2); full opcode semantics live in
-             * the helper. A pending error immediately bails to CHECK_ERROR; native
-             * execution must not continue to the following opcode. Pushed value type is opaque.
-             *
-             * Stage 5a: the emitter now inlines the buffer-write fast
-             * path (guards + store + decref) ahead of the helper call.
-             * ~260 native bytes for a 1-byte opcode blows the per-byte
-             * size budget — account the overflow explicitly. */
-            i += 1; ops++; non_line_ops++;
-            *has_bail_op = 1;
-            *extra_size += 224; /* includes slow-path error bailout */
+            *extra_size += 192; /* 384 total for guards, commit, decref, helper */
         } else if (op == OP_LOOP_STALL_NAMED || op == OP_LOOP_CAP_NAMED) {
             /* Stage 4w: 5-byte op [op][exit_offset:16][counter_name:16]. Helper returns
              * 1 when the loop must exit (stall / iteration cap); the
@@ -1078,9 +1064,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
  *   epilogue 10 (always) +  7 (advance writeback when has_bail_op) +
  *   192 bytes/op worst case + 7 bytes/op advance update when
  *   has_bail_op + extra_size accumulated by the scanner for ops whose
- *   inline fast path overruns the per-byte budget (Stage 5a INDEX_SET:
- *   ~310 native bytes for a 1-byte opcode). The caller advances
- *   frame->ip by chunk->jit_advance, which is initialized at compile
+ *   inline fast path overruns the per-byte budget (e.g. 1-byte INDEX_SET).
+ *   The caller advances frame->ip by chunk->jit_advance, initialized at compile
  *   time to the full prefix but may be overwritten by the thunk on bail.
  *
  * The 192-byte budget covers OP_MOD (load + 2 type checks + zero-check
@@ -1807,27 +1792,11 @@ static uint8_t *emit_cmpl_imm32_disp32_rdi(uint8_t *w, int32_t disp,
     return emit_u32(w, imm);
 }
 
-/* cvttsd2si %xmm0, %r8d  (5 bytes) — 32-bit truncation, matches the
- * interpreter's `(int)d` index cast. */
-static uint8_t *emit_cvttsd2si_xmm0_r8d(uint8_t *w) {
-    *w++ = 0xF2; *w++ = 0x44; *w++ = 0x0F; *w++ = 0x2C; *w++ = 0xC0; return w;
-}
-/* cvtsi2sd %r8d, %xmm1  (5 bytes) — 32-bit source, for the integrality
- * round-trip test ((double)(int)d == d). */
-static uint8_t *emit_cvtsi2sd_r8d_xmm1(uint8_t *w) {
-    *w++ = 0xF2; *w++ = 0x41; *w++ = 0x0F; *w++ = 0x2A; *w++ = 0xC8; return w;
-}
 /* jp rel32  (6 bytes): 0F 8A — jump if PF=1 (unordered ucomisd). */
 static uint8_t *emit_jp_rel32(uint8_t *w, uint8_t **patch) {
     *w++ = 0x0F; *w++ = 0x8A; *patch = w;
     *w++ = 0; *w++ = 0; *w++ = 0; *w++ = 0;
     return w;
-}
-/* cmp disp32(%rdi), %r8d  (7 bytes) — bounds check r8d vs count;
- * unsigned jae catches both i >= count and i < 0. */
-static uint8_t *emit_cmp_disp32_rdi_r8d(uint8_t *w, int32_t disp) {
-    *w++ = 0x44; *w++ = 0x3B; *w++ = 0x87;
-    return emit_u32(w, (uint32_t)disp);
 }
 /* mov disp32(%rdi), %rsi  (7 bytes) — buffer data pointer. */
 static uint8_t *emit_mov_disp32_rdi_to_rsi(uint8_t *w, int32_t disp) {
@@ -2027,7 +1996,7 @@ static uint8_t *emit_jle_rel8(uint8_t *w, uint8_t **patch) {
  *
  * with_hook=1 at the sites that drop ARBITRARY values: OP_POP, the
  * SET_LOCAL swap, and the inline SET_NAME old-binding decref. The binop
- * commit decrefs and INDEX_SET pass 0 — their type guards bail non-num
+ * commit decrefs and INDEX_GET/SET pass 0 — their guards bail non-num
  * (non-buffer) operands to the interpreter BEFORE any commit decref
  * runs, so a list/dict can never reach those decrefs and the hook arm
  * would be pure I-cache bloat in the hottest templates (measured ~12%
@@ -2622,14 +2591,58 @@ static uint8_t *emit_commit_binop(uint8_t *w, int32_t off_stack,
     return w;
 }
 
-/* Inline decref of the Value* in %rdi: the shared tail of
- * emit_conditional_decref_rsi without the slot tag check — caller
- * already proved %rdi is a heap Value*. Includes the #307 hook (see
- * emit_decref_tail_rdi). */
-static uint8_t *emit_decref_value_rdi(uint8_t *w, int *bail) {
-    /* Hookless: the only caller is INDEX_SET's inline fast path, whose
-     * target is type-guarded VAL_BUFFER — never a LIST/DICT. */
-    return emit_decref_tail_rdi(w, bail, 0);
+/* Reject non-finite buffer cells on read and non-finite operands on
+ * write (#2528). All non-float tags also have an all-ones exponent. */
+static uint8_t *emit_buffer_finite_rax(uint8_t *w, uint8_t **slow) {
+    w = emit_mov_rax_rsi(w);
+    w = emit_exponent_rsi(w);
+    w = emit_cmp_imm32_esi(w, 0x7FF);
+    return emit_je_rel32(w, slow);
+}
+
+/* #1758: convert the slot in %rax to a signed index in %r8 or an exact
+ * store value in %xmm0. Preserve %rax for the assignment expression. */
+static uint8_t *emit_buffer_operand(uint8_t *w, int index, uint8_t **slow, int *n) {
+    uint8_t *smi, *ready;
+    w = emit_mov_rax_rsi(w);
+    w = emit_shr_48_rsi(w);
+    w = emit_cmp_imm32_esi(w, TAG_SMI >> 48);
+    w = emit_je_rel32(w, &smi);
+    w = emit_buffer_finite_rax(w, &slow[(*n)++]);
+    w = emit_movq_rax_xmm0(w);
+    if (index) {
+        /* Require an integral float. An out-of-range conversion gives
+         * INT64_MIN, which cannot pass the subsequent bounds check. */
+        *w++ = 0xF2; *w++ = 0x4C; *w++ = 0x0F; *w++ = 0x2C; *w++ = 0xC0; /* cvttsd2si %xmm0,%r8 */
+        *w++ = 0xF2; *w++ = 0x49; *w++ = 0x0F; *w++ = 0x2A; *w++ = 0xC8; /* cvtsi2sd %r8,%xmm1 */
+        w = emit_ucomisd_xmm0_xmm1(w);
+        w = emit_jne_rel32(w, &slow[(*n)++]);
+    }
+    w = emit_jmp_rel32(w, &ready);
+    patch_rel32(smi, w);
+    w = emit_mov_rax_rsi(w);
+    *w++ = 0x48; *w++ = 0xC1; *w++ = 0xE6; *w++ = 16; /* shl $16,%rsi */
+    *w++ = 0x48; *w++ = 0xC1; *w++ = 0xFE; *w++ = 16; /* sar $16,%rsi */
+    if (index) {
+        *w++ = 0x49; *w++ = 0x89; *w++ = 0xF0; /* mov %rsi,%r8 */
+    } else {
+        *w++ = 0xF2; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x2A; *w++ = 0xC6; /* cvtsi2sd %rsi,%xmm0 */
+    }
+    patch_rel32(ready, w);
+    return w;
+}
+
+/* %rdi is a proven buffer. Like vm_container_index, resolve negative
+ * indices once and test both bounds before any narrowing. */
+static uint8_t *emit_buffer_index(uint8_t *w, uint8_t **slow, int *n) {
+    w = emit_buffer_operand(w, 1, slow, n);
+    *w++ = 0x8B; *w++ = 0xB7; /* mov count(%rdi),%esi */
+    w = emit_u32(w, (uint32_t)offsetof(Value, data.buffer.count));
+    *w++ = 0x4D; *w++ = 0x85; *w++ = 0xC0; /* test %r8,%r8 */
+    *w++ = 0x79; *w++ = 3;                 /* jns past add */
+    *w++ = 0x49; *w++ = 0x01; *w++ = 0xF0; /* add %rsi,%r8 */
+    *w++ = 0x49; *w++ = 0x39; *w++ = 0xF0; /* cmp %rsi,%r8 */
+    return emit_jae_rel32(w, &slow[(*n)++]);
 }
 #endif
 
@@ -4266,124 +4279,58 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             /* skip_taken: */
             patch_rel32(skip_patch, w);
             i += 3;
-        } else if (op == OP_INDEX_GET) {
-            /* Stage 4q-c: INDEX_GET via helper call.
-             *
-             * Helper pops 2 slots, pushes 1 (net sp -1), reads sp from
-             * g_vm.sp directly. Layout matches the ITER_NEXT call ABI:
-             *
-             *   mov %ecx -> g_vm.sp     ; sync sp cache
-             *   push %rcx                ; align (body at 8-mod-16 -> 0-mod-16)
-             *   movabs &jit_helper_index_get, %rax
-             *   call %rax                ; eax = pending error status
-             *   pop %rcx                 ; (junk, will be reloaded)
-             *   mov g_vm.sp -> %ecx      ; reload — helper mutated sp
-             *
-             * A raised read has already completed this opcode's stack
-             * effect. Exit at i+1, preserving its current line and live
-             * frame for CHECK_ERROR instead of executing another opcode. */
+        } else if (op == OP_INDEX_GET || op == OP_INDEX_SET) {
+            /* All guards precede mutation. On a miss the helper sees
+             * the original target, index and optional value. */
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
-            w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
-            w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_index_get);
-            w = emit_call_rax(w);
-            w = emit_pop_rcx(w);
-            w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_cmp_imm8_eax(w, 0);
-            uint8_t *ok_patch;
-            w = emit_je_rel32(w, &ok_patch);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 1 - entry_offset));
-            w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            patch_rel32(ok_patch, w);
-            i += 1;
-        } else if (op == OP_INDEX_SET) {
-            /* Stage 5a: inline buffer-write fast path; helper on any
-             * guard failure. Mirrors CASE(INDEX_SET)'s buffer arm:
-             *
-             *   val = stack[sp-1], idx = stack[sp-2], tgt = stack[sp-3]
-             *   guards: idx imm-num, tgt heap ptr, tgt->type == VAL_BUFFER,
-             *           idx integral ((double)(int)d == d, NaN via PF),
-             *           0 <= i < count (one unsigned compare),
-             *           val imm-num and finite
-             *   commit: data[i] = val; stack[sp-3] = val;
-             *           sp -= 2; slot_decref(tgt)   [idx/val imm: no-op]
-             *
-             * Guards all precede mutation, so the slow path re-executes
-             * the op via jit_helper_index_set (full semantics including
-             * runtime_error). Register plan: %rdx idx slot → scratch,
-             * %rdi tgt Value*, %r8d index int, %rax val slot, %rsi
-             * tag-check scratch then buffer base. */
-            if (!jit_reserve(&bail_table, 1)) {
-                goto finish_emission;
-            }
-            uint8_t *slow_p[8];
+            int store = op == OP_INDEX_SET;
+            int32_t target = g_layout.off_stack - (store ? 24 : 16);
+            uint8_t *slow_p[6]; /* target (2), index (3), value or cell (1) */
             int slow_n = 0;
-            /* idx slot → %rdx; must be an immediate num. */
-            w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
-            w = emit_immediate_num_check_rdx(w, &slow_p[slow_n]); slow_n++;
-            /* tgt slot → %rdi; tag must be TAG_HEAP (0xFFFB). */
-            w = emit_load_stack_to_rdi(w, g_layout.off_stack - 24);
+            w = emit_load_stack_to_rdi(w, target);
             w = emit_mov_rdi_rsi(w);
             w = emit_shr_48_rsi(w);
-            w = emit_cmp_imm32_esi(w, 0xFFFB);
-            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            /* Mask payload → Value*, then type check. */
+            w = emit_cmp_imm32_esi(w, TAG_HEAP >> 48);
+            w = emit_jne_rel32(w, &slow_p[slow_n++]);
             w = emit_shl_16_rdi(w);
             w = emit_shr_16_rdi(w);
             w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
                                            (uint32_t)VAL_BUFFER);
-            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            /* Integrality: %r8d = (int)idx; (double)%r8d == idx?
-             * cvttsd2si saturates NaN/huge to INT_MIN, which either
-             * compares unordered (PF, NaN) or unequal — both → helper,
-             * which raises the "index must be an integer" error. An
-             * exact INT_MIN index passes here and fails bounds below. */
-            w = emit_movq_rdx_xmm0(w);
-            w = emit_cvttsd2si_xmm0_r8d(w);
-            w = emit_cvtsi2sd_r8d_xmm1(w);
-            w = emit_ucomisd_xmm0_xmm1(w);
-            w = emit_jp_rel32(w, &slow_p[slow_n]); slow_n++;
-            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            /* Bounds: one unsigned compare covers i < 0 and i >= count. */
-            w = emit_cmp_disp32_rdi_r8d(w, (int32_t)offsetof(Value, data.buffer.count));
-            w = emit_jae_rel32(w, &slow_p[slow_n]); slow_n++;
-            /* val slot → %rax; must be an immediate num. */
-            w = emit_load_stack_to_rax(w, g_layout.off_stack - 8);
-            w = emit_immediate_num_check_rax(w, &slow_p[slow_n]); slow_n++;
-            /* val must be finite: the helper refuses inf and NaN (#2528). */
-            w = emit_mov_rax_rsi(w);
-            w = emit_exponent_rsi(w);
-            w = emit_cmp_imm32_esi(w, 0x7FF);
-            w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
-            /* Commit: data[i] = val — the raw double, matching the
-             * interpreter and buf_set. (This used to round-trip through
-             * cvttsd2si/cvtsi2sd, silently truncating fractional stores
-             * to ints while buf_set kept them; both interpreter arms
-             * carried the same (int) cast. Fixed together.) */
-            w = emit_movq_rax_xmm0(w);
-            w = emit_mov_disp32_rdi_to_rsi(w, (int32_t)offsetof(Value, data.buffer.data));
-            w = emit_movsd_xmm0_to_rsi_r8_8(w);
-            /* Stack: val replaces tgt's slot, sp -= 2 (val stays TOS). */
-            w = emit_store_rax_at_disp_stack(w, g_layout.off_stack - 24);
-            w = emit_sub_imm8_ecx(w, 2);
-            /* slot_decref(tgt): idx and val are immediates (no-ops);
-             * tgt is a proven heap pointer — refcounted decrement with
-             * free_value at zero, matching the interpreter. */
-            int ixs_bail = 0;
-            w = emit_decref_value_rdi(w, &ixs_bail);
-            if (ixs_bail) {
+            w = emit_jne_rel32(w, &slow_p[slow_n++]);
+            w = emit_load_stack_to_rax(w, target + 8);
+            w = emit_buffer_index(w, slow_p, &slow_n);
+            int32_t data = (int32_t)offsetof(Value, data.buffer.data);
+            if (store) {
+                w = emit_load_stack_to_rax(w, target + 16);
+                w = emit_buffer_operand(w, 0, slow_p, &slow_n);
+                w = emit_mov_disp32_rdi_to_rsi(w, data);
+                w = emit_movsd_xmm0_to_rsi_r8_8(w);
+            } else {
+                w = emit_mov_disp32_rdi_to_rsi(w, data);
+                *w++ = 0x4A; *w++ = 0x8B; *w++ = 0x04; *w++ = 0xC6; /* mov (%rsi,%r8,8),%rax */
+                w = emit_buffer_finite_rax(w, &slow_p[slow_n++]);
+            }
+            /* Preserve the original assigned slot, or return the cell
+             * as an immediate float. Only the buffer owns a reference.
+             * A proven VAL_BUFFER needs no LIST/DICT decref hook. */
+            w = emit_store_rax_at_disp_stack(w, target);
+            w = emit_sub_imm8_ecx(w, store ? 2 : 1);
+            int ix_bail = 0;
+            w = emit_decref_tail_rdi(w, &ix_bail, 0);
+            if (ix_bail) {
                 goto finish_emission;
             }
             uint8_t *done_p;
             w = emit_jmp_rel32(w, &done_p);
-            /* Slow path: Stage 4v helper call — same ABI as INDEX_GET
-             * (sync sp, aligned call, reload sp), then tests its error status. */
+            /* Sync sp across the helper. Errors have consumed this
+             * opcode, so exit at i+1 with the frame live for CHECK_ERROR. */
             for (int k = 0; k < slow_n; k++) patch_rel32(slow_p[k], w);
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_status_index_set);
+            w = emit_movabs_rax(w, store ? (uint64_t)(uintptr_t)&jit_status_index_set
+                                         : (uint64_t)(uintptr_t)&jit_helper_index_get);
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
