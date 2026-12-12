@@ -69,7 +69,7 @@ paths:
     tolerated ledger as in `rc_ok`, and otherwise the code must equal WANT.
     Never discard the output of a program whose row decides on its exit code
     (`>/dev/null 2>&1`, `2>/dev/null`, `|| true`).
-    `tests/test_san_report_sweep_2306.sh --selftest` (a `tools/selftests.txt`
+    `tests/test_san_report_sweep_2306.sh --selftest` (a `tools/selftests.d/`
     row) runs these sections through the real runner with a fake-sanitizer
     binary and turns red if a row passes a planted report. A row that cannot
     be fixed yet goes in `tests/san_report_sweep_2306.allow` with a reason.

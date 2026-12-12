@@ -1,0 +1,1 @@
+tests/test_http_rss_growth.sh | timeout 30 bash tests/test_http_rss_growth.sh --selftest

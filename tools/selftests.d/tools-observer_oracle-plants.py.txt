@@ -1,0 +1,1 @@
+tools/observer_oracle/* | timeout 600 python3 tools/observer_oracle/plants.py --selftest | [{"pattern":"^RED  floor-each ","count":1},{"pattern":"^plants: 1 examined, 1 red \\(controls included: green is their red\\)$","count":1}]

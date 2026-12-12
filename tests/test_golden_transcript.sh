@@ -1,7 +1,7 @@
 #!/bin/bash
 # #1298: golden section transcripts in the runner's normal mode, and the
 # runner's argument dispatch. This is the fast half of the golden self-tests:
-# tools/selftests.txt keys it on tests/run_all_tests.sh, so it runs on every
+# tools/selftests.d/ keys it on tests/run_all_tests.sh, so it runs on every
 # runner change and must stay well under that table's 60 s bound for rows a
 # product file triggers. tests/test_golden_bless.sh covers --bless.
 #
@@ -23,7 +23,7 @@
 #          a golden that records the same line.
 #   [zzt7] a command that meets its PLAN: N, and one that declares PLAN: 2,
 #          runs one check and exits 0, under a golden that records the same.
-# Usage: bash tests/test_golden_transcript.sh --selftest (tools/selftests.txt).
+# Usage: bash tests/test_golden_transcript.sh --selftest (tools/selftests.d/).
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
@@ -187,7 +187,7 @@ fi
 # Planning costs about the same per chunk whatever the chunk holds, and the
 # floor keeps 400 of them, so this case takes seconds where the others take a
 # fraction of one; on a two-CPU container it passed 30 s. Its bound stays
-# below the row's 60 s (tools/selftests.txt), so a runaway here is still named
+# below the row's 60 s (tools/selftests.d/), so a runaway here is still named
 # as this case and the cases after it still report.
 eigs_timeout_select 45
 OUT=$(cd "$T/tests" && EIGS_SUITE_SECTIONS=zzt1 $EIGS_TMO bash run_all_tests.sh 2>&1); RC=$?

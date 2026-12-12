@@ -1,0 +1,1 @@
+tests/test_gfx_signal_cleanup.py | timeout 120 python3 tests/test_gfx_signal_cleanup.py --selftest | [{"pattern":"^selftest=30$","count":1},{"pattern":"^  FAIL:","count":0}]

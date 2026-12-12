@@ -25,7 +25,7 @@
 # line of its own, which only a failed probe must show, once.
 #
 # Usage: bash tests/test_drums_demo_fit_skip_1714.sh --selftest
-# (tools/selftests.txt). Exit 0 all cases passed, 1 a case failed, 2 the
+# (tools/selftests.d/). Exit 0 all cases passed, 1 a case failed, 2 the
 # harness could not run.
 set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest" >&2; exit 2; }

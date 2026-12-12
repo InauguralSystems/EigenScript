@@ -1,0 +1,1 @@
+tools/strict_differential.sh tests/strict_guard_release_messages.tsv tests/lsan_classify.sh | timeout 30 bash tools/strict_differential.sh --selftest | [{"pattern":"^  PASS:","count":98},{"pattern":"^  FAIL:","count":0},{"pattern":"^SHAPE_CAPTURE_SELFTEST: 98 passed, 0 failed, 98 declared$","count":1}]

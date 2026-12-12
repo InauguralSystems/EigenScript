@@ -3,13 +3,14 @@
 
 import argparse
 import ast
-import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
+
+from selftest_registry import read_registry
 
 
 def replace_once(text, old, new):
@@ -55,15 +56,12 @@ def add_shards():
 
     # Move real rows whose declared case counts can populate the inventory.
     rows = []
-    for line in Path("tools/selftests.txt").read_text().splitlines():
-        if not line.strip() or line.startswith("#"):
+    for row in read_registry():
+        command = row.command
+        if not command.startswith("timeout "):
             continue
-        fields = line.split(" | ")
-        if len(fields) != 3 or not fields[1].startswith("timeout ") or fields[2] == "-":
-            continue
-        command = fields[1]
         target = next(arg for arg in command.split() if arg.startswith(("bench/", "tools/", "tests/")))
-        counts = [p["count"] for p in json.loads(fields[2]) if p["pattern"] == "^  PASS:"]
+        counts = [p["count"] for p in row.pins if p["pattern"] == "^  PASS:"]
         if counts and target not in mapping:
             rows.append((target, command, counts[0]))
         if len(rows) == len(additions):

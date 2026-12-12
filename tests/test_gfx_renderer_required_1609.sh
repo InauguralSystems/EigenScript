@@ -46,7 +46,7 @@
 # switch removed is caught.
 #
 # Usage: bash tests/test_gfx_renderer_required_1609.sh --selftest
-# (tools/selftests.txt). Host requirement: Linux (the plant is an ELF loader
+# (tools/selftests.d/). Host requirement: Linux (the plant is an ELF loader
 # property, and gfx_open loads only the Linux SONAMEs) with an SDL2 runtime that
 # opens a dummy window (Debian/Ubuntu: libsdl2-2.0-0). The PR self-test job
 # runs in the dev image, which has it; the nightly self-test job installs it.

@@ -1,0 +1,1 @@
+tools/pipefail_verdict_check.sh | timeout 30 bash tools/pipefail_verdict_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one planted early-reader pipeline caught$","count":1}]

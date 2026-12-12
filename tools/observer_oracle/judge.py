@@ -4,7 +4,7 @@ RULINGS R30-1..R30-4): every arm scored per predicate by balanced accuracy
 with a PAIRED cluster bootstrap over rows, and the six decision rules
 evaluated mechanically.
 
-usage: judge.py --selftest                    the rules at their margins, and control (b) on hcal/ (tools/selftests.txt)
+usage: judge.py --selftest                    the rules at their margins, and control (b) on hcal/ (tools/selftests.d/)
        judge.py --write-manifest DIR [--arm NAME=BINARY ...]   seal DIR (after certify/derive) with its arm binaries
        judge.py --calibration [options]       corpus.json + hcal/, arms INC (default src/eigenscript, standing in
                                               for v0.47.0)
@@ -481,7 +481,7 @@ FLOAT_PATH = [("rule4 BA=13/20 from [2,11,1,19]", lambda: S.balanced([2, 11, 1, 
 
 
 def selftest():
-    """The tools/selftests.txt row.
+    """The tools/selftests.d/ row.
     (1) Every decision rule at its margin, both sides (BOUNDARY).
     (2) Control (b) through the CALIBRATION path (R30I-3 item 1): the anchor with every reading rewritten false
         scores BA 0.5000 and FAILs all six predicates (a few resamples; the frozen-file check runs too).

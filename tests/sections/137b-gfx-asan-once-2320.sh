@@ -5,7 +5,7 @@
 # defers, an unlisted or stale deferral id, a scope that fails open, and a
 # missing owner receipt; it executes the runner's real [137] block against a
 # stub corpus. Its selftest (17 planted faults, each of which must turn its
-# check red) is the tools/selftests.txt row, run by the gate self-tests job.
+# check red) is the tools/selftests.d/ row, run by the gate self-tests job.
 # The check never skips: a missing python3 or PyYAML is an instrument error,
 # and that is a FAIL here.
 echo "[137b] gfx ASan corpus runs once per CI run: owner, allowlisted deferrals, PR scope (#2320)"

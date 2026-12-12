@@ -1,0 +1,1 @@
+tools/make381_check.py tools/make381_db_diff.py tools/make381_cases.json tools/make381_oracle.py | timeout 60 python3 tools/make381_check.py --selftest | [{"pattern":"^make381-db-diff: (?:cases=329 mismatches=0 PASS$|SKIPPED: GNU Make 3[.]81 unavailable:)","count":1}]

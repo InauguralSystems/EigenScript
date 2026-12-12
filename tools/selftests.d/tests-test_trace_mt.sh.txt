@@ -1,0 +1,1 @@
+tests/test_trace_mt.sh | timeout 30 bash tests/test_trace_mt.sh --selftest | [{"pattern":"  PASS:","count":6},{"pattern":"  FAIL:","count":0}]

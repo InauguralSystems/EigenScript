@@ -1,0 +1,1 @@
+tools/release_main_guard.sh tools/release_review_guard.sh tools/release_main_guard_2217_test.py .github/workflows/release.yml .github/workflows/docker.yml Dockerfile | timeout 30 python3 tools/release_main_guard_2217_test.py --selftest | [{"pattern":"^PASS:","count":20},{"pattern":"^FAIL:","count":0},{"pattern":"^PLAN: 20$","count":1}]

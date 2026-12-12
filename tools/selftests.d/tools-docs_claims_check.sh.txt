@@ -1,0 +1,1 @@
+tools/docs_claims_check.sh | timeout 300 bash tools/docs_claims_check.sh --selftest | [{"pattern":"^SELFTEST: 43 case\\(s\\) run, 43 passed, 0 failed$","count":1}]

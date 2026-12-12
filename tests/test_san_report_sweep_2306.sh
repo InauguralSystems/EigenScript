@@ -27,7 +27,7 @@
 set -u
 case "${1:-}" in
     --selftest) ;;
-    *) echo "usage: $0 --selftest   (a tools/selftests.txt row)" >&2; exit 2 ;;
+    *) echo "usage: $0 --selftest   (a tools/selftests.d/ row)" >&2; exit 2 ;;
 esac
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$TESTS_DIR/.." && pwd)"

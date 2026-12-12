@@ -42,7 +42,7 @@
 # *.h there.
 #
 # Usage: tools/guard_comment_check.sh [SRC_DIR]    (default: this tree's src)
-#        tools/guard_comment_check.sh --selftest   (planted cases; a tools/selftests.txt row)
+#        tools/guard_comment_check.sh --selftest   (planted cases; a tools/selftests.d/ row)
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 

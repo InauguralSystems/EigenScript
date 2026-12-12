@@ -2,7 +2,7 @@
 # #1298: the runner's --bless <label> mode for golden section transcripts.
 # Normal-mode comparison and the runner's argument dispatch are the fast row,
 # tests/test_golden_transcript.sh; this one runs the planner (about two calls
-# per bless), so tools/selftests.txt keys it on the golden and planner files.
+# per bless), so tools/selftests.d/ keys it on the golden and planner files.
 #
 # The cases run the real runner preamble, [42a], and epilogue in a scratch
 # tree, with unrelated inline sections replaced by unselected padding labels.
@@ -44,7 +44,7 @@
 # The scratch tree has its own copy of src/eigenscript, so [zzg6] changes the
 # copy and never the build. docs/ is linked into it because the planner runs
 # [42a/47] with [42a], and that section reads docs/TRACE.md.
-# Usage: bash tests/test_golden_bless.sh --selftest (tools/selftests.txt).
+# Usage: bash tests/test_golden_bless.sh --selftest (tools/selftests.d/).
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
