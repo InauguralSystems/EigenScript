@@ -178,8 +178,12 @@ static void (*p_SDL_ClearQueuedAudio)(int);
 static Uint32 (*p_SDL_DequeueAudio)(int, void*, Uint32);
 
 /* Audio state */
-#define AUDIO_GENERATOR_MAX_SECONDS 30.0
-#define AUDIO_MAX_DEVICE_RATE ((int)((double)INT_MAX / AUDIO_GENERATOR_MAX_SECONDS))
+#define AUDIO_GENERATOR_MAX_SECONDS 30
+/* Positive integer division rounds down, just like the former cast. */
+#define AUDIO_MAX_DEVICE_RATE (INT_MAX / AUDIO_GENERATOR_MAX_SECONDS)
+_Static_assert(AUDIO_MAX_DEVICE_RATE <= (double)INT_MAX / AUDIO_GENERATOR_MAX_SECONDS &&
+               AUDIO_MAX_DEVICE_RATE + 1.0 > (double)INT_MAX / AUDIO_GENERATOR_MAX_SECONDS,
+               "device rate must be the floor of the sample budget per second");
 static int g_audio_device = 0;
 static int g_audio_freq = 44100;
 static int g_audio_channels = 1;
@@ -3101,6 +3105,14 @@ static uint8_t gfx_byte_at(const Value *buffer, int64_t index, const char *who) 
     return byte;
 }
 
+/* Inverse mapping keeps the long-double tie decision. The source index
+ * is then an integer below a positive C-int dimension, exact in double. */
+static int gfx_fb_source_index(int pixel, double origin, double scale,
+                               int64_t limit, int64_t *index) {
+    long double cell = ceill(((long double)pixel+0.5L-origin)/scale)-1;
+    return cell >= 0 && cell < limit && FLOAT_TO_INT_TRUNC_CHECKED(cell, int64_t, index);
+}
+
 /* gfx_fb of [buffer, width, height, x, y, scale]
  * Blit a framebuffer (VAL_BUFFER of width*height palette indices 0-3) to the
  * renderer as a scaled texture.  One C call replaces width*height draw calls.
@@ -3176,17 +3188,18 @@ Value* builtin_gfx_fb(Value *arg) {
          * ceil(pixel+0.5)-1 selects the source cell whose independently
          * rounded right edge contains this pixel, including exact Q4 ties. */
         for (int y = shape.y; y < shape.y+shape.h; ++y) {
-            long double sy = ceill(((long double)y+0.5L-dy)/scale)-1;
-            if (sy < 0 || sy >= hi) continue;
+            int64_t sy;
+            if (!gfx_fb_source_index(y, dy, scale, hi, &sy)) continue;
+            const Uint32 *row = pixels + sy*wi;
             int x = shape.x;
             while (x < shape.x+shape.w) {
-                long double sx = ceill(((long double)x+0.5L-dx)/scale)-1;
-                if (sx < 0 || sx >= wi) { ++x; continue; }
-                Uint32 pixel = pixels[(int64_t)sy*wi+(int64_t)sx];
+                int64_t sx;
+                if (!gfx_fb_source_index(x, dx, scale, wi, &sx)) { ++x; continue; }
+                Uint32 pixel = row[sx];
                 int end = x+1;
                 while (end < shape.x+shape.w) {
-                    long double next = ceill(((long double)end+0.5L-dx)/scale)-1;
-                    if (next < 0 || next >= wi || pixels[(int64_t)sy*wi+(int64_t)next] != pixel) break;
+                    int64_t next;
+                    if (!gfx_fb_source_index(end, dx, scale, wi, &next) || row[next] != pixel) break;
                     ++end;
                 }
                 p_SDL_SetRenderDrawColor(g_renderer, (pixel>>16)&255, (pixel>>8)&255, pixel&255, 255);

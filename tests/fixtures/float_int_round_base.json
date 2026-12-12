@@ -7070,6 +7070,24 @@
       "W3": "0",
       "W4": "0",
       "W5": "0"
+    },
+    {
+      "site": "2639.w",
+      "input": "full window;area=-10,-10,20,20",
+      "base": "20",
+      "head": "20"
+    },
+    {
+      "site": "2639.h",
+      "input": "full window;area=-10,-10,20,20",
+      "base": "20",
+      "head": "20"
+    },
+    {
+      "site": "2696.y",
+      "input": "x=1;y=-2.5;w=1;h=3;area=-10,-10,20,20",
+      "base": "-3",
+      "head": "-3"
     }
   ],
   "head_producer": {
@@ -7229,5 +7247,11 @@
         "-DEIGENSCRIPT_VERSION=\"0.48.0\""
       ]
     }
+  },
+  "followup_capture": {
+    "additional_rows": 3,
+    "base_sha": "41b0ef97003592104fa12681c315310b789c1acd",
+    "base_driver_sha256": "5e7d99eb5279d15e239e36fff665e950508a6c11f01fcb97a11bf469af17bd9b",
+    "head_driver_sha256": "5e7d99eb5279d15e239e36fff665e950508a6c11f01fcb97a11bf469af17bd9b"
   }
 }

@@ -6,7 +6,10 @@ counts on these same inputs, not the failed macro-body K rules' old labels.
 """
 from contextlib import redirect_stdout, redirect_stderr
 import io
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 
@@ -274,6 +277,10 @@ def helper_selftest(tool):
             expected = EXPECTED[case['name']]
             if expected == 'compile-error': case['error'] = True
             else: case.update(sites=expected, k=0)
+        # A standalone site with no raw conversions also needs a positive
+        # population for --check. Count the real core TU alongside that control.
+        if case.get('sites') == 0 and case['k'] == 0:
+            case.update(with_core=True, k=6)
         result = run_case(tool, case, header, core)
         if case.get('error'):
             if result['rc'] != 'compile-error':
@@ -282,7 +289,7 @@ def helper_selftest(tool):
             want_rc = int(case['sites'] != 0)
             if (result['rc'], result['sites'], result['k']) != (want_rc, case['sites'], case['k']):
                 raise AssertionError(f"{case['name']}: expected rc={want_rc}, sites={case['sites']}, K={case['k']}; got {result}")
-            if want_rc and 'float-int-census: FAIL: table rows=0' not in result['output']:
+            if want_rc and 'float-int-census: FAIL: conversion outside the helpers' not in result['output']:
                 raise AssertionError(f"{case['name']}: red for wrong reason: {result}")
         checked += 1
         print(f"  PASS: {case['name']}: rc={result['rc']} sites={result['sites']} K={result['k']}")
@@ -290,9 +297,70 @@ def helper_selftest(tool):
     return checked
 
 
-def run_case(tool, case, header, core, baseline=False):
-    """The old PR's real --check harness, with an empty table in scratch src/."""
-    old = {name: getattr(tool, name) for name in ('ROOT', 'DOC', 'sources', 'flags_for')}
+def lock_selftest(tool):
+    """Exercise the real command in a tiny checkout, including source discovery."""
+    checked = 0
+    with tempfile.TemporaryDirectory(prefix='eigs-fti-lock-') as temporary:
+        root = Path(temporary)
+        env = os.environ.copy()
+        for name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'):
+            env.pop(name, None)
+        subprocess.run(['git', 'init', '-q'], cwd=root, env=env, check=True)
+        (root / 'tools').mkdir()
+        (root / 'src/freestanding').mkdir(parents=True)
+        (root / 'docs/design').mkdir(parents=True)
+        for name in ('tools/float_int_census.py', 'tools/werror_flags.txt', 'VERSION'):
+            (root / name).write_bytes((tool.ROOT / name).read_bytes())
+        (root / 'Makefile').write_text(
+            'print-%:\n\t@echo $($*)\n'
+            'freestanding-libc-diff:\n\t$(CC) -DTEST_FREESTANDING $(WERROR_FLAGS) -o diff\n'
+            'FLAGS_release := $(shell cat tools/werror_flags.txt)\n')
+        doc = root / 'docs/design/float-int-census.md'
+
+        def check(**overrides):
+            return subprocess.run([sys.executable, 'tools/float_int_census.py', '--check'],
+                                  cwd=root, env={**env, **overrides}, capture_output=True, text=True)
+
+        refused = check(GIT_DIR=str(root / 'missing'))
+        if refused.returncode != 1 or 'FAIL: git ls-files src/freestanding/*.c' not in refused.stderr:
+            raise AssertionError(f'expected refusal of missing Git inventory, got {refused}')
+
+        (root / 'src/float_int.c').write_text('/* no conversions */\n')
+        empty = check()
+        if (empty.returncode != 1 or 'examined=0' not in empty.stdout or
+                'FAIL: no conversions examined' not in empty.stderr):
+            raise AssertionError(f'expected refusal of an empty inventory, got {empty}')
+        for name in ('src/float_int.c', 'src/float_int.h'):
+            (root / name).write_bytes((tool.ROOT / name).read_bytes())
+        for unit in ('src/plant.c', 'src/freestanding/plant.c'):
+            source = root / unit
+            guard = ('#ifndef TEST_FREESTANDING\n#error wrong flags\n#endif\n'
+                     if 'freestanding' in unit else '')
+            clean = 'int g(double x){return x > 0;}\n' + guard
+            source.write_text(clean)
+            subprocess.run(['git', 'add', unit], cwd=root, env=env, check=True)
+            doc.write_text('| Site | Function | Source | Destination | RULE | Current behaviour |\n'
+                           '|---|---|---|---|---|---|\n')
+            control = check()
+            if control.returncode or 'examined=6 outside=0 standing=[]' not in control.stdout:
+                raise AssertionError(f'{unit}: clean control failed: {control}')
+            source.write_text('int g(double x){return (int)x;}\n' + guard)
+            doc.write_text(doc.read_text() +
+                           f'| `{unit}:1` | `g` | `double` | `int` | **truncate-after-own-test** | planted |\n')
+            result = check()
+            if (result.returncode != 1 or f'{unit}:1:' not in result.stdout or
+                    'outside=1 standing=[]' not in result.stdout or
+                    'float-int-census: FAIL: conversion outside the helpers' not in result.stderr):
+                raise AssertionError(f'{unit}: expected rejection of the documented cast, got {result}')
+            source.write_text(clean)
+            print(f'PASS: matching table row cannot admit a raw cast in {unit}')
+            checked += 1
+    return checked
+
+
+def run_case(tool, case, header, core):
+    """Run --check on a scratch translation unit and capture evidence."""
+    old = {name: getattr(tool, name) for name in ('ROOT', 'sources', 'flags_for')}
     captured = io.StringIO()
     observed = []
     real_census = tool.census
@@ -316,21 +384,14 @@ def run_case(tool, case, header, core, baseline=False):
             plant.symlink_to('float_int.c')
         else:
             plant.write_text(case['text'].replace('CORE_ABSOLUTE', str(root / 'src/float_int.c')))
-        doc = root / 'census.md'
-        doc.write_text('| Site | Function | Source | Destination | RULE | Current behaviour |\n')
-        tool.ROOT, tool.DOC = root, doc
-        tool.sources = lambda: [plant]
+        tool.ROOT = root
+        tool.sources = lambda: [plant, root / 'src/float_int.c'] if case.get('with_core') else [plant]
         tool.flags_for = lambda _: flags
         tool.census = observe
         try:
             with redirect_stdout(captured), redirect_stderr(captured):
                 try:
-                    if baseline:
-                        units, sites = tool.census()
-                        print(f'units={units} sites={len(sites)}')
-                        if not tool.check_doc(sites, doc): rc = 1
-                    else:
-                        tool.main(['--check'])
+                    tool.main(['--check'])
                 except SystemExit as error:
                     rc = error.code
                 except RuntimeError as error:
@@ -341,6 +402,6 @@ def run_case(tool, case, header, core, baseline=False):
             tool.census = real_census
             for name, value in old.items(): setattr(tool, name, value)
     return dict(rc=rc, sites=len(observed[0][1]) if observed else None,
-                k=len(observed[0][2]) if observed and not baseline else 0,
+                k=len(observed[0][2]) if observed else 0,
                 records=observed[0][1] if observed else [],
                 output=captured.getvalue())

@@ -785,6 +785,7 @@ result).**
 | `vm_internal.h:slot_bridge_unwrap` | smi-arm | an SMI materializes as an owned exact int through `slot_to_value` (R1.3) (D1) |
 | `vm.c:vm_bit_operand` | smi-arm | an int64 operand is read exactly; float operands keep the #1740 conversion rule (R1.3) (D1) |
 | `vm.c:vm_number_compare` | smi-arm | int and cross-kind comparisons use exact N2 order, without double rounding (R1.3) (D1) |
+| `vm_internal.h:vm_iter_source` | guarded | the interpreter and JIT helper borrow the source pointer only after a heap tag check. Other slots pass through `list_get_ref`, which returns NULL for an SMI or float, preserves null and bool singletons and refuses reserved tags (D2) |
 | `vm_internal.h:vm_iter_index` | smi-arm | index metadata accepts an exact int in the C-int range, otherwise exhausts without narrowing (R1.3) (D1) |
 | `vm_internal.h:vm_property_set` | guarded | an int skips the cached float store and `vm_slot_lift` boxes it for the generic store (D1) |
 | `vm.c:vm_run_ex/CASE(ITER_NEXT)` | guarded | S9-K1-C: a proven SMI position is overwritten in place with its next exact int; a float or heap slot uses the owning writer, preserving raw-bytecode support and releasing the replaced reference (D3) |

@@ -235,6 +235,16 @@ int main(void) {
     for(int n=-8;n<=8;n++) {
         snprintf(input,sizeof input,"n=%d",n); row("374",input,quadrant_site(n));
     }
+    /* #1763 follow-up: exercise both upper clamp bounds and a y tie
+     * independently of x, with a positive-height rounded rectangle. */
+    SDL_Rect full=fb_site(area.x,area.y,area.w,area.h,area);
+    row("2639.w","full window;area=-10,-10,20,20",full.w);
+    row("2639.h","full window;area=-10,-10,20,20",full.h);
+    double rect[]={1,-2.5,1,3};
+    Value args={.type=VAL_LIST,.data.list={rect,4,4}};
+    EigsShape shape;
+    if(!eigs_geom_shape(&args,0,EIGS_RECT,&area,&shape,"test") || shape.empty) return 1;
+    row("2696.y","x=1;y=-2.5;w=1;h=3;area=-10,-10,20,20",shape.y);
     return 0;
 }
 '''
@@ -277,10 +287,14 @@ def main():
     if args.dump:
         args.dump.write_text(json.dumps({'rows': actual, 'producer': producer}, indent=2) + '\n')
     expected = fixture['rows']
-    if [(r['site'], r['input']) for r in actual] != [(r['site'], r['input']) for r in expected]:
-        raise ValueError('fixture input population differs from the generated table')
+    # A faulty rounding decision can also change which clipped rectangles
+    # are visible. Still report value differences on every common input.
+    by_input = {(r['site'], r['input']): r for r in actual}
     failures = 0
-    for base, head in zip(expected, actual):
+    for base in expected:
+        head = by_input.get((base['site'], base['input']))
+        if head is None:
+            continue
         want = base['base']
         if not args.base_control and base['site'] in ('2801', '2881') and base['input'] in (
                 'seconds=0.0005', 'seconds=0.0015'):
@@ -291,6 +305,8 @@ def main():
             failures += 1
             print(f"ROW {base['site']} {base['input']}: base={base['base']} "
                   f"head={head['base']} expected={want}")
+    if list(by_input) != [(r['site'], r['input']) for r in expected]:
+        raise ValueError('fixture input population differs from the generated table')
     print(f'float-int-round: {len(actual)} rows, {failures} differing rows')
     print('float-int-round: ' + ('FAIL' if failures else 'PASS'))
     return bool(failures)
