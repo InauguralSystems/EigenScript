@@ -1,0 +1,1 @@
+- The x86-64 JIT emits integer literals, small integer addition, subtraction, multiplication and comparisons. Operations outside the immediate range resume in the interpreter with both operands intact.

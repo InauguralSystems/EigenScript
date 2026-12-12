@@ -2,8 +2,8 @@
 # ITEMS: N1
 # EXPECT-RC: 0
 # SHAPE: F
-# WITNESS: fn-stop g INT_ONE
-# OPS: INT_ONE
+# WITNESS: fn-stop g ADD
+# OPS: INT_ONE ADD
 define g(a) as:
     warm is 0.5
     t is a + 1

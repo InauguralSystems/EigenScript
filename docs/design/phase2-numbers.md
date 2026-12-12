@@ -730,12 +730,15 @@ result).**
 | `eigenscript.c:slot_from_value` | not-a-classifier | the adopting Value-to-slot writer (R1.2): it reads a Value, not a slot, and writes the bits; a `VAL_INT` box becomes an SMI inside [-2^47, 2^47) (its box released) and stays a heap slot outside it (2.1) (D3) |
 | `eigenscript.c:slot_to_value` | smi-arm | the one SMI boxer: a fresh owned `make_int` preserves the exact value (R1.3); an unknown tag refuses (D1) |
 | `ext_store.c:store_json_encode_slot` | smi-arm | an int is written as its exact digits (design 7) (D1) |
+| `jit.c:emit_smi_binop` | guarded | Both operand tags are SMI before signed payload arithmetic or comparison. Overflow leaves the original slots for the interpreter. |
+| `jit.c:jit_compile_to_thunk/OP_INT_CONST` | guarded | Canonical integer constants need a counted reference only outside the SMI range. The same decision controls POP. |
 | `jit.c:jit_compile_to_thunk/OP_EQ` | not-a-classifier | writes the bool result bits (D3) |
 | `jit.c:jit_compile_to_thunk/OP_NEG` | not-a-classifier | the NOT arm writes bool result bits (D3) |
 | `jit.c:jit_compile_to_thunk/OP_NULL` | not-a-classifier | the constant arm writes null and bool bits (D3) |
 | `embed_smoke.c:main` | guarded | C smoke fixture checks a known result-list slot with slot_is_bool before reading its bool payload (R1.6z-D1) |
 | `jit_smoke.c:run_bool_cases` | not-a-classifier | test harness: expected bool bits (D3) |
-| `jit_smoke.c:nan_smoke_row` | not-a-classifier | R2.1 test harness: compares the emitted completion sentinel with expected bool bits; synthetic slot/advance assertions, not a runtime classifier (D3) |
+| `jit_smoke.c:run_numeric_cases` | not-a-classifier | Builds the minimum and maximum immediate integers for entry and OSR execution tests. |
+| `jit_smoke.c:numeric_smoke_row` | not-a-classifier | R2.1 test harness: compares the emitted completion sentinel with expected bool bits; synthetic slot/advance assertions, not a runtime classifier (D3) |
 | `jit_smoke.c:run_index_bail_cases` | guarded | test harness: an exact null test of a result (D3) |
 | `trace.c:trace_source_replay` | guarded | source-size metadata requires `VAL_INT` before the exact int reader; a rejected float is read only for main's unchanged diagnostic (sync #5, #1885) (D1) |
 | `trace.c:write_slot` | smi-arm | v9 retains R1.3's exact int digits and float point/exponent markers; an unknown tag refuses (D1) |

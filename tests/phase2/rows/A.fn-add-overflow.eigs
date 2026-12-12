@@ -2,8 +2,8 @@
 # ITEMS: A
 # EXPECT-RC: 0
 # SHAPE: F
-# WITNESS: fn-stop inc INT_ONE
-# OPS: INT_ONE
+# WITNESS: fn-stop inc ADD
+# OPS: INT_ONE ADD
 define inc(a) as:
     warm is 0.5
     t is a + 1

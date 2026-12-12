@@ -637,6 +637,8 @@ static void ensure_layout(void) {
  *   OP_NULL/NUM_ZERO/NUM_ONE/
  *   OP_TRUE/OP_FALSE         — inline immediate push.
  *   OP_LINE                  — inline 32-bit store to current_line.
+ *   OP_INT_ZERO/ONE         — immediate SMI push
+ *   OP_INT_CONST /
  *   OP_CONST [idx:16]        — pre-encoded slot push + inline incref for
  *                              heap.
  *   OP_GET_LOCAL [slot:16]   — load fn_env->values[slot]; inline
@@ -688,15 +690,18 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
     while (i < chunk->code_len) {
         uint8_t op = chunk->code[i];
         if (op == OP_NULL || op == OP_NUM_ZERO || op == OP_NUM_ONE ||
+            op == OP_INT_ZERO || op == OP_INT_ONE ||
             op == OP_TRUE || op == OP_FALSE) {
             i += 1; ops++; non_line_ops++;
-        } else if (op == OP_CONST) {
+        } else if (op == OP_CONST || op == OP_INT_CONST) {
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             uint16_t idx = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
             if (idx >= chunk->const_count) { *stop_op = op; *stop_offset = i; break; }
             Value *v = chunk->constants[idx];
-            if (!v) { *stop_op = op; *stop_offset = i; break; }
+            if (!v || (op == OP_INT_CONST && v->type != VAL_INT)) {
+                *stop_op = op; *stop_offset = i; break;
+            }
             i += 3; ops++; non_line_ops++;
         } else if (op == OP_GET_LOCAL) {
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
@@ -847,14 +852,14 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             *has_bail_op = 1;
             /* Stage 5e: the tracked-operand loaders + commit decrefs
              * grow these 1-byte ops well past the per-byte budget. */
-            *extra_size += 320;
+            *extra_size += 320 + (op == OP_DIV ? 0 : 96); /* SMI arm */
             /* Result type at runtime is num (when not bailed), so
              * subsequent OP_POP is still a no-op-decref. */
         } else if (op == OP_EQ || op == OP_NE || op == OP_LT ||
                    op == OP_GT || op == OP_LE || op == OP_GE) {
             i += 1; ops++; non_line_ops++;
             *has_bail_op = 1;
-            *extra_size += 320;   /* Stage 5e loaders + decrefs */
+            *extra_size += 320 + 96; /* Stage 5e loaders + decrefs, SMI arm */
             /* #1637: the result is the false/true TAG_BOOL immediate, so
              * OP_POP after a comparison remains a no-op peephole. */
         } else if (op == OP_NEG || op == OP_NOT) {
@@ -2429,21 +2434,23 @@ static uint8_t *emit_mov_disp32_rdi_to_rdx(uint8_t *w, int32_t disp) {
  *
  * is_b != 0: operand slot in %rax → bits stay in %rax, value → %xmm0.
  * is_b == 0: operand slot in %rdx → bits stay in %rdx, value → %xmm1.
- * Guard-failure jumps append rel32 patch sites to lp[] (4 per call);
+ * Guard-failure jumps append rel32 patch sites to lp[] (4 per call,
+ * or 3 and a separate branch to the SMI arm if requested);
  * the caller routes them to its per-op bail trampoline. Clobbers
  * %rsi/%rdi. Sets *abort on rel8 overflow (caller abandons compile). */
 static uint8_t *emit_load_numeric_operand(uint8_t *w, int is_b,
                                           uint8_t **lp, int *lp_n,
-                                          int *abort_flag) {
+                                          int *abort_flag, uint8_t **smi) {
     w = is_b ? emit_mov_rax_rsi(w) : emit_mov_rdx_rsi(w);
     w = emit_shr_48_rsi(w);
     w = emit_cmp_imm32_esi(w, 0xFFF8);
     uint8_t *imm_jb;
     w = emit_jb_rel8(w, &imm_jb);
     uint8_t *imm_after = w;
-    /* Tag 0xFFF8-0xFFFA (null/bool/SMI-reserved): not numeric. */
+    /* Null/bool/SMI. On the first operand we can still specialize
+     * SMI pairs: both original slots are live and %esi holds b's tag. */
     w = emit_cmp_imm32_esi(w, 0xFFFB);
-    w = emit_jb_rel32(w, &lp[*lp_n]); (*lp_n)++;
+    w = emit_jb_rel32(w, smi ? smi : &lp[(*lp_n)++]);
     /* Tag 0xFFFD+ (reserved/sentinel): not a pointer we may chase. */
     w = emit_cmp_imm32_esi(w, 0xFFFD);
     w = emit_jae_rel32(w, &lp[*lp_n]); (*lp_n)++;
@@ -2466,6 +2473,53 @@ static uint8_t *emit_load_numeric_operand(uint8_t *w, int is_b,
     }
     w = is_b ? emit_movq_rax_xmm0(w) : emit_movq_rdx_xmm1(w);
     return w;
+}
+
+/* #1758: b (%rax) is a tagged immediate. Check both tags before
+ * changing either operand. Shifting the payloads left 16 maps signed
+ * 48-bit order onto signed 64-bit order. It also makes OF exactly the
+ * SMI range check for add/sub and, with one unscaled factor, multiply.
+ * Any miss resumes at this opcode with the original stack intact, so
+ * the VM handles boxing, mixed operands and source-located overflow. */
+static uint8_t *emit_smi_binop(uint8_t *w, uint8_t op, uint8_t **lp, int *n) {
+    w = emit_cmp_imm32_esi(w, TAG_SMI >> 48);
+    w = emit_jne_rel32(w, &lp[(*n)++]);
+    w = emit_mov_rdx_rsi(w);
+    w = emit_shr_48_rsi(w);
+    w = emit_cmp_imm32_esi(w, TAG_SMI >> 48);
+    w = emit_jne_rel32(w, &lp[(*n)++]);
+    *w++ = 0x48; *w++ = 0xC1; *w++ = 0xE2; *w++ = 16; /* shl $16,%rdx (a) */
+    *w++ = 0x48; *w++ = 0xC1; *w++ = 0xE0; *w++ = 16; /* shl $16,%rax (b) */
+    if (op == OP_ADD || op == OP_SUB || op == OP_MUL) {
+        if (op == OP_MUL) {
+            *w++ = 0x48; *w++ = 0xC1; *w++ = 0xF8; *w++ = 16;   /* sar $16,%rax */
+            *w++ = 0x48; *w++ = 0x0F; *w++ = 0xAF; *w++ = 0xD0; /* imul %rax,%rdx */
+        } else {
+            *w++ = 0x48; *w++ = op == OP_ADD ? 0x01 : 0x29; *w++ = 0xC2;
+        }
+        *w++ = 0x0F; *w++ = 0x80; /* jo bail */
+        lp[(*n)++] = w;
+        w = emit_u32(w, 0);
+        *w++ = 0x48; *w++ = 0xC1; *w++ = 0xEA; *w++ = 16; /* shr $16,%rdx */
+        w = emit_movabs_rax(w, TAG_SMI);
+        *w++ = 0x48; *w++ = 0x09; *w++ = 0xD0; /* or %rdx,%rax */
+    } else {
+        uint8_t cc;
+        switch (op) {
+        case OP_EQ: cc = 0x44; break;
+        case OP_NE: cc = 0x45; break;
+        case OP_LT: cc = 0x4C; break;
+        case OP_GT: cc = 0x4F; break;
+        case OP_LE: cc = 0x4E; break;
+        default:    cc = 0x4D; break; /* OP_GE */
+        }
+        *w++ = 0x48; *w++ = 0x39; *w++ = 0xC2; /* cmp %rax,%rdx */
+        w = emit_movabs_rax(w, SLOT_FALSE_BITS);
+        w = emit_movabs_rdx(w, SLOT_TRUE_BITS);
+        w = emit_cmovcc_rdx_rax(w, cc);
+    }
+    w = emit_store_rax_at_stack(w, g_layout.off_stack - 16);
+    return emit_dec_ecx(w);
 }
 
 /* Stage 5e: operand decref for the 2-pop/1-push templates. Must run
@@ -2881,7 +2935,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         /* Unconditional jumps suppress the trailing `mov $i, %r13d`
          * advance writeback because the next bytes are unreachable. */
         int skip_post_op_advance = 0;
+        int const_imm = 0;
         if (op == OP_NULL || op == OP_NUM_ZERO || op == OP_NUM_ONE ||
+            op == OP_INT_ZERO || op == OP_INT_ONE ||
             op == OP_TRUE || op == OP_FALSE) {
             uint64_t bits;
             if (op == OP_NULL) {
@@ -2890,6 +2946,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 bits = SLOT_TRUE_BITS;               /* #1637 */
             } else if (op == OP_FALSE) {
                 bits = SLOT_FALSE_BITS;
+            } else if (op == OP_INT_ZERO || op == OP_INT_ONE) {
+                bits = slot_from_int(op == OP_INT_ONE).u;
             } else if (op == OP_NUM_ZERO) {
                 bits = 0;                            /* IEEE-754 +0.0 */
             } else {
@@ -2900,13 +2958,19 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
             i += 1;
-        } else if (op == OP_CONST) {
+        } else if (op == OP_CONST || op == OP_INT_CONST) {
             uint16_t idx = (uint16_t)(chunk->code[i + 1] |
                                       ((uint16_t)chunk->code[i + 2] << 8));
             Value *v = chunk->constants[idx];
             uint64_t bits;
             int needs_incref = 0;
-            if (v->type == VAL_FLOAT) {
+            if (op == OP_INT_CONST) {
+                /* Borrow the chunk's box for a wide int. Each execution
+                 * acquires its own reference, as in CASE(INT_CONST). */
+                EigsSlot literal = eigs_container_slot(v);
+                bits = literal.u;
+                needs_incref = slot_is_heap(literal);
+            } else if (v->type == VAL_FLOAT) {
                 /* Immediate-num: same shape as NUM_ZERO. (#262 Step E: a
                  * constant num never carries observer state.) */
                 /* R2.1: a host-provided constant may contain any NaN payload.
@@ -2921,6 +2985,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_movabs_rax(w, bits);
             w = emit_store_rax_at_stack(w, g_layout.off_stack);
             w = emit_inc_ecx(w);
+            const_imm = !needs_incref;
             if (needs_incref) {
                 w = emit_movabs_rdi(w, (uint64_t)(uintptr_t)v);
                 w = emit_lock_addl_1_disp32_rdi(
@@ -3684,11 +3749,11 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * argument order). */
             w = emit_load_stack_to_rax(w, g_layout.off_stack - 8);
             w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
-            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab);
+            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab, NULL);
             if (ab) {
                 goto finish_emission;
             }
-            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab);
+            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab, NULL);
             if (ab) {
                 goto finish_emission;
             }
@@ -3765,11 +3830,13 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_rax_r8(w);
             w = emit_or_rdx_r8(w);
             /* xmm0 = b, xmm1 = a (immediate or via data.num). */
-            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab);
+            uint8_t *smi = NULL;
+            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab,
+                                          op == OP_DIV ? NULL : &smi);
             if (ab) {
                 goto finish_emission;
             }
-            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab);
+            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab, NULL);
             if (ab) {
                 goto finish_emission;
             }
@@ -3798,11 +3865,18 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             {
                 uint8_t *skip;
                 w = emit_jmp_rel32(w, &skip);
+                uint8_t *smi_done = NULL;
+                if (smi) {
+                    patch_rel32(smi, w);
+                    w = emit_smi_binop(w, op, lp, &lp_n);
+                    w = emit_jmp_rel32(w, &smi_done);
+                }
                 for (int k = 0; k < lp_n; k++) patch_rel32(lp[k], w);
                 uint8_t *tramp;
                 w = emit_jmp_rel32(w, &tramp);
                 *jit_bail_slot(&bail_table, &bail_patches) = tramp;
                 patch_rel32(skip, w);
+                if (smi_done) patch_rel32(smi_done, w);
             }
             i += 1;
         } else if (op == OP_EQ || op == OP_NE || op == OP_LT ||
@@ -3815,7 +3889,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
-            uint8_t *lp[10];
+            uint8_t *lp[12];
             int lp_n = 0, ab = 0;
             w = emit_load_stack_to_rax(w, g_layout.off_stack - 8);
             w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
@@ -3823,11 +3897,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_rax_r8(w);
             w = emit_or_rdx_r8(w);
             /* xmm0 = b, xmm1 = a (immediate or via data.num). */
-            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab);
+            uint8_t *smi = NULL;
+            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab, &smi);
             if (ab) {
                 goto finish_emission;
             }
-            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab);
+            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab, NULL);
             if (ab) {
                 goto finish_emission;
             }
@@ -3860,11 +3935,18 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             {
                 uint8_t *skip;
                 w = emit_jmp_rel32(w, &skip);
+                uint8_t *smi_done = NULL;
+                if (smi) {
+                    patch_rel32(smi, w);
+                    w = emit_smi_binop(w, op, lp, &lp_n);
+                    w = emit_jmp_rel32(w, &smi_done);
+                }
                 for (int k = 0; k < lp_n; k++) patch_rel32(lp[k], w);
                 uint8_t *tramp;
                 w = emit_jmp_rel32(w, &tramp);
                 *jit_bail_slot(&bail_table, &bail_patches) = tramp;
                 patch_rel32(skip, w);
+                if (smi_done) patch_rel32(smi_done, w);
             }
             i += 1;
         } else if (op == OP_BAND || op == OP_BOR || op == OP_BXOR ||
@@ -4593,19 +4675,15 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
          * the fact so POP takes the conditional decref path. */
         switch (op) {
         case OP_NULL: case OP_NUM_ZERO: case OP_NUM_ONE:
+        case OP_INT_ZERO: case OP_INT_ONE:
         case OP_TRUE: case OP_FALSE:
         case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MOD:
         case OP_EQ: case OP_NE: case OP_LT: case OP_GT: case OP_LE: case OP_GE:
         case OP_BAND: case OP_BOR: case OP_BXOR: case OP_SHL: case OP_SHR:
         case OP_NEG: case OP_NOT: case OP_BNOT:
             last_imm = 1; break;
-        case OP_CONST: {
-            uint16_t idx = (uint16_t)(chunk->code[op_start + 1] |
-                                      ((uint16_t)chunk->code[op_start + 2] << 8));
-            Value *v = chunk->constants[idx];
-            last_imm = (v && v->type == VAL_FLOAT);
-            break;
-        }
+        case OP_CONST: case OP_INT_CONST:
+            last_imm = const_imm; break;
         case OP_LINE: case OP_BINARY_LINE: case OP_BINARY_LINE_END:
         case OP_JUMP_IF_FALSE_PEEK: case OP_JUMP_IF_TRUE_PEEK:
             /* Pass-through. LINE touches no stack; the PEEK ops read the

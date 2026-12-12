@@ -143,7 +143,7 @@ gates (design §9.2).
 - `N1.fn-int-literal` [R1.3] `define g(a) as: warm is 0.5 / t is a + 1 / return t * 2`, called 60 times with `9007199254740992`; print the last result
   -> `18014398509481986`
   tag: `18014398509481984` (probed main)
-  shape: F  witness: fn-stop g INT_ONE (the JIT scanner refuses the new opcode)  ops: INT_ONE
+  shape: F  witness: fn-stop g ADD (the literal runs natively, the boxed left operand bails)  ops: INT_ONE ADD
 - `N1.fn-dot-fields` [R1.3] `define setx(p, q) as: p.x is q / return p.x`, called 60 times with `[{"x": 1}, 9007199254740993]` (a fresh dict each time); print the last result
   -> `9007199254740993` (the field store and load take their C helpers for a non-double and the thunk runs on)
   tag: `9007199254740992` (probed main)
@@ -165,7 +165,7 @@ gates (design §9.2).
 - `N1.osr-int-counter` [R1.3] `define count(n) as: i is 9007199254740990 / k is 0.0 / loop while true: (i is i + 1 / k is k + 1.0 / if k >= n: return i)`; `print of (count of 10.0)`
   -> `9007199254741000`
   tag: `9007199254740992`: the double counter stalls at 2^53 (probed main)
-  shape: O  witness: osr-stop count INT_ONE (the OSR scanner stops at the literal `1`, the body's first int op)  ops: INT_ONE
+  shape: O  witness: osr-stop count ADD (the literal runs natively, the counter is boxed)  ops: INT_ONE ADD
 
 ### N2
 - `N2.sort-by-exact` [R1.3] numeric key callbacks return both int and float keys around 2^53, with a stable equal-key pair
@@ -267,7 +267,7 @@ gates (design §9.2).
 - `A.fn-add-overflow` [R1.3] `define inc(a) as: warm is 0.5 / t is a + 1 / return t`, called 60 times with small ints, then `{try print of (inc of 9223372036854775807) catch}`, printing `e.kind`
   -> `value`
   tag: `9.223372036854776e+18`, no raise (probed main)
-  shape: F  witness: fn-stop inc INT_ONE  ops: INT_ONE
+  shape: F  witness: fn-stop inc ADD  ops: INT_ONE ADD
 - `A.osr-double-overflow` [R1.3] `define dbl(n, two) as: x is two / i is 1.0 / loop while true: (x is x * two / i is i + 1.0 / if i >= n: return x)`; `{try print of (dbl of [63.0, 2]) catch}`, printing `e.kind`
   -> `value` (2^63 overflows on the 63rd doubling)
   tag: `9.223372036854776e+18`, no raise (probed main)
