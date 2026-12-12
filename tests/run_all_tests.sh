@@ -408,6 +408,51 @@ rc_expect() {
     [ "$2" = "$1" ]
 }
 
+# A check starts a line, flush left or after the standard two spaces.
+# Do not count diagnostics quoting markers, or nested, indented output.
+# The prefix is a literal supplied by the section, never child output.
+child_counts() {  # prefix text
+    local line p=0 f=0
+    while IFS= read -r line; do
+        case "$line" in
+            'PASS:'*|'  PASS:'*) p=$((p + 1)) ;;
+            'FAIL:'*|'  FAIL:'*) f=$((f + 1)) ;;
+        esac
+    done <<< "$2"
+    printf -v "${1}_PASS" '%d' "$p"
+    printf -v "${1}_FAIL" '%d' "$f"
+}
+
+child_failures() {
+    grep -E '^(  )?FAIL:' <<< "$1"
+}
+
+CHILD_TALLY=
+child_reported_failure() {  # text status script-name
+    local seen_PASS seen_FAIL last summary
+    child_counts seen "$1"
+    [ "$seen_FAIL" -gt 0 ] || return 1
+    last=${1##*$'\n'}
+    # test_examples.sh frames its summary with a separator.
+    if [ "$3" = test_examples.sh ] && [[ $last == ===* ]]; then
+        last=${1%$'\n'*}
+        last=${last##*$'\n'}
+    fi
+    summary="$CHILD_TALLY: $seen_PASS passed, $seen_FAIL failed"
+    case "$3" in
+        test_examples.sh)
+            [[ $last =~ ^"  $summary",\ [0-9]+\ skipped\ \([0-9]+\ total\)$ ]] || return 1 ;;
+        test_fmt.sh|test_lint.sh|test_test_runner.sh)
+            [ "$last" = "$summary, $((seen_PASS + seen_FAIL)) total" ] || return 1 ;;
+        *) [ "$last" = "$summary" ] || return 1 ;;
+    esac
+    # Only these two children return a count rather than 1.
+    case "$3" in
+        test_lint.sh|test_test_runner.sh) [ "$2" -lt 126 ] && [ "$2" -eq "$seen_FAIL" ] ;;
+        *) [ "$2" -eq 1 ] ;;
+    esac
+}
+
 # ---- #988: child `.sh` tests gate on exit status, not just markers ----------
 # rc_ok (above) fixed exactly this disease for `.eigs` programs: "marker-grep
 # alone used to let a crash *after* correct output pass". The ~45 child `.sh`
@@ -420,14 +465,11 @@ rc_expect() {
 # section, and a child that did not exist at all (127) reported
 # "0/0 passed, 0 failed" — also a pass. Reproduced at 139, 127 and 1.
 #
-# The fix is central rather than 45 local `$?` checks, because the local form
-# is exactly what every future site would have to remember. `bash` is a
-# function here, so every child invocation is routed through it; when a child
-# exits nonzero it emits a synthetic `FAIL:` line on the child's own stdout.
-# That lands inside the caller's `$(...)` capture, so the EXISTING per-site
-# `grep -c "FAIL:"` logic counts it and the section fails, with no site edit.
-# Sites that stream rather than capture still see it on the terminal, and
-# their `if bash ...; then` already reads the status directly.
+# The bash function propagates status and emits a synthetic FAIL marker
+# when a child does not complete. Sections that count individual checks
+# name their final tally with CHILD_TALLY. A matching tally with failures
+# already accounts for the nonzero exit (#2382). A bare FAIL line alone
+# cannot distinguish that case from a crash before the last check.
 #
 # The ledger is a FILE, not a variable: the increment happens inside the
 # caller's command substitution, i.e. in a subshell, so a shell variable would
@@ -623,6 +665,9 @@ bash() {
     esac
 
     if [ "$__rc" -ne 0 ]; then
+        if [ -n "${CHILD_TALLY:-}" ] && child_reported_failure "$__out" "$__rc" "$__base"; then
+            return "$__rc"
+        fi
         local __why="exited $__rc"
         [ ! -f "$__what" ] && __why="is missing (exit $__rc)"
         echo "  FAIL: $__base $__why without completing — section verdict is not trustworthy (#988)"
@@ -2130,16 +2175,15 @@ check_eigs_suite "all keywords + chains/json/paren/literal as dot keys" \
 # circuiting the count — Part B's skip used to discard Part A's results,
 # so a release-build protocol regression would have gone untallied.
 echo "[119] Borrow Protocol (#720 all builds, #548 debug guard)"
-BG_OUTPUT=$(bash "$TESTS_DIR/test_borrow_guard.sh" 2>&1)
+BG_OUTPUT=$(CHILD_TALLY=borrow-guard bash "$TESTS_DIR/test_borrow_guard.sh" 2>&1)
 echo "$BG_OUTPUT" | grep "SKIP:" || true
-BG_PASS=$(echo "$BG_OUTPUT" | grep -c "PASS:" || true)
-BG_FAIL=$(echo "$BG_OUTPUT" | grep -c "FAIL:" || true)
+child_counts BG "$BG_OUTPUT"
 TOTAL=$((TOTAL + BG_PASS + BG_FAIL))
 PASS=$((PASS + BG_PASS))
 FAIL=$((FAIL + BG_FAIL))
 if [ "$BG_FAIL" -gt 0 ]; then
     echo "  FAIL: $BG_FAIL borrow-protocol check(s) failed"
-    echo "$BG_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$BG_OUTPUT" | head -5
 else
     echo "  PASS: all $BG_PASS borrow-protocol checks"
 fi
@@ -2451,15 +2495,14 @@ echo ""
 
 # [42] CLI / REPL integration tests (always runs — exercises main.c)
 echo "[42/47] CLI & REPL"
-CLI_OUTPUT=$(bash "$TESTS_DIR/test_cli.sh" 2>&1)
-CLI_PASS=$(echo "$CLI_OUTPUT" | grep -c "PASS:" || true)
-CLI_FAIL=$(echo "$CLI_OUTPUT" | grep -c "FAIL:" || true)
+CLI_OUTPUT=$(CHILD_TALLY=CLI bash "$TESTS_DIR/test_cli.sh" 2>&1)
+child_counts CLI "$CLI_OUTPUT"
 TOTAL=$((TOTAL + CLI_PASS + CLI_FAIL))
 PASS=$((PASS + CLI_PASS))
 FAIL=$((FAIL + CLI_FAIL))
 if [ "$CLI_FAIL" -gt 0 ]; then
     echo "  FAIL: $CLI_FAIL CLI check(s) failed"
-    echo "$CLI_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$CLI_OUTPUT" | head -5
 else
     echo "  PASS: all $CLI_PASS CLI checks"
 fi
@@ -2527,15 +2570,14 @@ echo ""
 
 # [42a] Replay tape (record/replay determinism for list/dict/buffer)
 echo "[42a/47] Replay Tape"
-RP_OUTPUT=$(bash "$TESTS_DIR/test_replay.sh" 2>&1)
-RP_PASS=$(echo "$RP_OUTPUT" | grep -c "PASS:" || true)
-RP_FAIL=$(echo "$RP_OUTPUT" | grep -c "FAIL:" || true)
+RP_OUTPUT=$(CHILD_TALLY=REPLAY bash "$TESTS_DIR/test_replay.sh" 2>&1)
+child_counts RP "$RP_OUTPUT"
 TOTAL=$((TOTAL + RP_PASS + RP_FAIL))
 PASS=$((PASS + RP_PASS))
 FAIL=$((FAIL + RP_FAIL))
 if [ "$RP_FAIL" -gt 0 ]; then
     echo "  FAIL: $RP_FAIL replay check(s) failed"
-    echo "$RP_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$RP_OUTPUT" | head -5
 else
     echo "  PASS: all $RP_PASS replay checks"
 fi
@@ -2543,15 +2585,14 @@ echo ""
 
 # [42a2] read_line (#558): stream-safe stdin line read + record/replay
 echo "[42a2] read_line (counted dynamically)"
-RL_OUTPUT=$(bash "$TESTS_DIR/test_read_line.sh" 2>&1)
-RL_PASS=$(echo "$RL_OUTPUT" | grep -c "PASS:" || true)
-RL_FAIL=$(echo "$RL_OUTPUT" | grep -c "FAIL:" || true)
+RL_OUTPUT=$(CHILD_TALLY=READLINE bash "$TESTS_DIR/test_read_line.sh" 2>&1)
+child_counts RL "$RL_OUTPUT"
 TOTAL=$((TOTAL + RL_PASS + RL_FAIL))
 PASS=$((PASS + RL_PASS))
 FAIL=$((FAIL + RL_FAIL))
 if [ "$RL_FAIL" -gt 0 ]; then
     echo "  FAIL: $RL_FAIL read_line check(s) failed"
-    echo "$RL_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$RL_OUTPUT" | head -5
 else
     echo "  PASS: all $RL_PASS read_line checks"
 fi
@@ -2559,15 +2600,14 @@ echo ""
 
 # [42b] --test --trace-on-fail (#394): every failure is a replayable tape
 echo "[42b] Trace-on-fail"
-TOF_OUTPUT=$(bash "$TESTS_DIR/test_trace_on_fail.sh" 2>&1)
-TOF_PASS=$(echo "$TOF_OUTPUT" | grep -c "PASS:" || true)
-TOF_FAIL=$(echo "$TOF_OUTPUT" | grep -c "FAIL:" || true)
+TOF_OUTPUT=$(CHILD_TALLY=Results bash "$TESTS_DIR/test_trace_on_fail.sh" 2>&1)
+child_counts TOF "$TOF_OUTPUT"
 TOTAL=$((TOTAL + TOF_PASS + TOF_FAIL))
 PASS=$((PASS + TOF_PASS))
 FAIL=$((FAIL + TOF_FAIL))
 if [ "$TOF_FAIL" -gt 0 ]; then
     echo "  FAIL: $TOF_FAIL trace-on-fail check(s) failed"
-    echo "$TOF_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$TOF_OUTPUT" | head -5
 else
     echo "  PASS: all $TOF_PASS trace-on-fail checks"
 fi
@@ -2576,15 +2616,14 @@ echo ""
 # [42f] Tape stepper (#418 eigsdap v1: --step forward/back, bindings +
 # trajectory labels, breakpoints, jumps, #411 version refusals)
 echo "[42f] Tape Stepper"
-ST_OUTPUT=$(bash "$TESTS_DIR/test_step.sh" 2>&1)
-ST_PASS=$(echo "$ST_OUTPUT" | grep -c "PASS:" || true)
-ST_FAIL=$(echo "$ST_OUTPUT" | grep -c "FAIL:" || true)
+ST_OUTPUT=$(CHILD_TALLY=STEP bash "$TESTS_DIR/test_step.sh" 2>&1)
+child_counts ST "$ST_OUTPUT"
 TOTAL=$((TOTAL + ST_PASS + ST_FAIL))
 PASS=$((PASS + ST_PASS))
 FAIL=$((FAIL + ST_FAIL))
 if [ "$ST_FAIL" -gt 0 ]; then
     echo "  FAIL: $ST_FAIL stepper check(s) failed"
-    echo "$ST_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$ST_OUTPUT" | head -5
 else
     echo "  PASS: all $ST_PASS stepper checks"
 fi
@@ -2593,15 +2632,14 @@ echo ""
 # [42g] --bundle (#413): single-file distribution — script + eigs_modules +
 # stdlib in one executable; tape-attached bundles replay byte-identically.
 echo "[42g] Bundle"
-BN_OUTPUT=$(bash "$TESTS_DIR/test_bundle.sh" 2>&1)
-BN_PASS=$(echo "$BN_OUTPUT" | grep -c "PASS:" || true)
-BN_FAIL=$(echo "$BN_OUTPUT" | grep -c "FAIL:" || true)
+BN_OUTPUT=$(CHILD_TALLY=BUNDLE bash "$TESTS_DIR/test_bundle.sh" 2>&1)
+child_counts BN "$BN_OUTPUT"
 TOTAL=$((TOTAL + BN_PASS + BN_FAIL))
 PASS=$((PASS + BN_PASS))
 FAIL=$((FAIL + BN_FAIL))
 if [ "$BN_FAIL" -gt 0 ]; then
     echo "  FAIL: $BN_FAIL bundle check(s) failed"
-    echo "$BN_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$BN_OUTPUT" | head -5
 else
     echo "  PASS: all $BN_PASS bundle checks"
 fi
@@ -2610,19 +2648,19 @@ echo ""
 # [42h] #1142/#1143: the trace tape under threads and states. PINNED totals —
 # "at least one check passed" is satisfied by a gate reduced to a single echo.
 echo "[42h] Trace tape MT (#1142/#1143)"
-TMT_OUTPUT=$(bash "$TESTS_DIR/test_trace_mt.sh" 2>&1); TMT_RC=$?
-TMT_PASS=$(echo "$TMT_OUTPUT" | grep -c "  PASS:" || true)
-TMT_FAIL=$(echo "$TMT_OUTPUT" | grep -c "  FAIL:" || true)
+TMT_OUTPUT=$(CHILD_TALLY=TRACE_MT bash "$TESTS_DIR/test_trace_mt.sh" 2>&1); TMT_RC=$?
+child_counts TMT "$TMT_OUTPUT"
 if child_plan_ok "$TMT_OUTPUT" "$TMT_RC" "^  PASS:" "^  FAIL:"; then
     TOTAL=$((TOTAL + TMT_PASS))
     PASS=$((PASS + TMT_PASS))
     echo "  PASS: all $TMT_PASS tape-MT checks"
 else
-    TOTAL=$((TOTAL + TMT_PASS + TMT_FAIL + 1))
+    if [ "$TMT_FAIL" -eq 0 ]; then TMT_FAIL=1; fi
+    TOTAL=$((TOTAL + TMT_PASS + TMT_FAIL))
     PASS=$((PASS + TMT_PASS))
-    FAIL=$((FAIL + TMT_FAIL + 1))
+    FAIL=$((FAIL + TMT_FAIL))
     echo "  FAIL: tape-MT (live rc=$TMT_RC $TMT_PASS/${CHILD_PLAN:-no-plan})"
-    echo "$TMT_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$TMT_OUTPUT" | head -5
 fi
 echo ""
 
@@ -2630,38 +2668,38 @@ echo ""
 # totals for the same reason [42h] pins them — "at least one check passed" is
 # satisfied by a gate reduced to a single echo (mechanical-gates §37).
 echo "[42i] Dict keys across threads (#1141)"
-DKM_OUTPUT=$(bash "$TESTS_DIR/test_dict_keys_mt.sh" 2>&1); DKM_RC=$?
-DKM_PASS=$(echo "$DKM_OUTPUT" | grep -c "  PASS:" || true)
-DKM_FAIL=$(echo "$DKM_OUTPUT" | grep -c "  FAIL:" || true)
+DKM_OUTPUT=$(CHILD_TALLY=DICT_KEYS_MT bash "$TESTS_DIR/test_dict_keys_mt.sh" 2>&1); DKM_RC=$?
+child_counts DKM "$DKM_OUTPUT"
 if child_plan_ok "$DKM_OUTPUT" "$DKM_RC" "^  PASS:" "^  FAIL:"; then
     TOTAL=$((TOTAL + DKM_PASS))
     PASS=$((PASS + DKM_PASS))
     echo "  PASS: all $DKM_PASS dict-key-MT checks"
 else
-    TOTAL=$((TOTAL + DKM_PASS + DKM_FAIL + 1))
+    if [ "$DKM_FAIL" -eq 0 ]; then DKM_FAIL=1; fi
+    TOTAL=$((TOTAL + DKM_PASS + DKM_FAIL))
     PASS=$((PASS + DKM_PASS))
-    FAIL=$((FAIL + DKM_FAIL + 1))
+    FAIL=$((FAIL + DKM_FAIL))
     echo "  FAIL: dict-key-MT (live rc=$DKM_RC $DKM_PASS/${CHILD_PLAN:-no-plan})"
-    echo "$DKM_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$DKM_OUTPUT" | head -5
 fi
 echo ""
 
 # [42j] #1144: load_file/import from a spawned worker. PINNED totals, same
 # reason [42i] pins them.
 echo "[42j] Loader under concurrency (#1144)"
-LMT_OUTPUT=$(bash "$TESTS_DIR/test_loader_mt.sh" 2>&1); LMT_RC=$?
-LMT_PASS=$(echo "$LMT_OUTPUT" | grep -c "  PASS:" || true)
-LMT_FAIL=$(echo "$LMT_OUTPUT" | grep -c "  FAIL:" || true)
+LMT_OUTPUT=$(CHILD_TALLY=LOADER_MT bash "$TESTS_DIR/test_loader_mt.sh" 2>&1); LMT_RC=$?
+child_counts LMT "$LMT_OUTPUT"
 if child_plan_ok "$LMT_OUTPUT" "$LMT_RC" "^  PASS:" "^  FAIL:"; then
     TOTAL=$((TOTAL + LMT_PASS))
     PASS=$((PASS + LMT_PASS))
     echo "  PASS: all $LMT_PASS loader-MT checks"
 else
-    TOTAL=$((TOTAL + LMT_PASS + LMT_FAIL + 1))
+    if [ "$LMT_FAIL" -eq 0 ]; then LMT_FAIL=1; fi
+    TOTAL=$((TOTAL + LMT_PASS + LMT_FAIL))
     PASS=$((PASS + LMT_PASS))
-    FAIL=$((FAIL + LMT_FAIL + 1))
+    FAIL=$((FAIL + LMT_FAIL))
     echo "  FAIL: loader-MT (live rc=$LMT_RC $LMT_PASS/${CHILD_PLAN:-no-plan})"
-    echo "$LMT_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$LMT_OUTPUT" | head -5
 fi
 echo ""
 
@@ -2669,19 +2707,19 @@ echo ""
 # AND the two-embed-state shape (which has no spawn, so no spawn-time
 # widening can reach it). PINNED totals.
 echo "[42k] Observer arming sets under concurrency (#1145)"
-AMT_OUTPUT=$(bash "$TESTS_DIR/test_arming_mt.sh" 2>&1); AMT_RC=$?
-AMT_PASS=$(echo "$AMT_OUTPUT" | grep -c "  PASS:" || true)
-AMT_FAIL=$(echo "$AMT_OUTPUT" | grep -c "  FAIL:" || true)
+AMT_OUTPUT=$(CHILD_TALLY=ARMING_MT bash "$TESTS_DIR/test_arming_mt.sh" 2>&1); AMT_RC=$?
+child_counts AMT "$AMT_OUTPUT"
 if child_plan_ok "$AMT_OUTPUT" "$AMT_RC" "^  PASS:" "^  FAIL:"; then
     TOTAL=$((TOTAL + AMT_PASS))
     PASS=$((PASS + AMT_PASS))
     echo "  PASS: all $AMT_PASS arming-MT checks"
 else
-    TOTAL=$((TOTAL + AMT_PASS + AMT_FAIL + 1))
+    if [ "$AMT_FAIL" -eq 0 ]; then AMT_FAIL=1; fi
+    TOTAL=$((TOTAL + AMT_PASS + AMT_FAIL))
     PASS=$((PASS + AMT_PASS))
-    FAIL=$((FAIL + AMT_FAIL + 1))
+    FAIL=$((FAIL + AMT_FAIL))
     echo "  FAIL: arming-MT (live rc=$AMT_RC $AMT_PASS/${CHILD_PLAN:-no-plan})"
-    echo "$AMT_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$AMT_OUTPUT" | head -5
 fi
 echo ""
 
@@ -2689,33 +2727,32 @@ echo ""
 # module-env lock predicate. PINNED totals, same reason [42i]-[42k] pin them:
 # a silently shrunk row count reads as green.
 echo "[42l] Thread handles + module-env lock under concurrency (#1146, #1161)"
-HMT_OUTPUT=$(bash "$TESTS_DIR/test_handles_mt.sh" 2>&1); HMT_RC=$?
-HMT_PASS=$(echo "$HMT_OUTPUT" | grep -c "  PASS:" || true)
-HMT_FAIL=$(echo "$HMT_OUTPUT" | grep -c "  FAIL:" || true)
+HMT_OUTPUT=$(CHILD_TALLY=HANDLES_MT bash "$TESTS_DIR/test_handles_mt.sh" 2>&1); HMT_RC=$?
+child_counts HMT "$HMT_OUTPUT"
 if child_plan_ok "$HMT_OUTPUT" "$HMT_RC" "^  PASS:" "^  FAIL:"; then
     TOTAL=$((TOTAL + HMT_PASS))
     PASS=$((PASS + HMT_PASS))
     echo "  PASS: all $HMT_PASS handle-MT checks"
 else
-    TOTAL=$((TOTAL + HMT_PASS + HMT_FAIL + 1))
+    if [ "$HMT_FAIL" -eq 0 ]; then HMT_FAIL=1; fi
+    TOTAL=$((TOTAL + HMT_PASS + HMT_FAIL))
     PASS=$((PASS + HMT_PASS))
-    FAIL=$((FAIL + HMT_FAIL + 1))
+    FAIL=$((FAIL + HMT_FAIL))
     echo "  FAIL: handle-MT (live rc=$HMT_RC $HMT_PASS/${CHILD_PLAN:-no-plan})"
-    echo "$HMT_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$HMT_OUTPUT" | head -5
 fi
 echo ""
 
 # [42c] REPL (#392): piped transcript byte-exact + pty-driven line editor
 echo "[42c] REPL editor & piped transcript"
 RE_OUTPUT=$(bash "$TESTS_DIR/test_repl.sh" 2>&1)
-RE_PASS=$(echo "$RE_OUTPUT" | grep -c "PASS:" || true)
-RE_FAIL=$(echo "$RE_OUTPUT" | grep -c "FAIL:" || true)
+child_counts RE "$RE_OUTPUT"
 TOTAL=$((TOTAL + RE_PASS + RE_FAIL))
 PASS=$((PASS + RE_PASS))
 FAIL=$((FAIL + RE_FAIL))
 if [ "$RE_FAIL" -gt 0 ]; then
     echo "  FAIL: $RE_FAIL REPL check(s) failed"
-    echo "$RE_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$RE_OUTPUT" | head -5
 else
     echo "  PASS: all $RE_PASS REPL checks"
 fi
@@ -2723,14 +2760,13 @@ echo ""
 
 echo "[loop-halting] opt-in observer-stall classifier"
 LH_OUTPUT=$(bash "$TESTS_DIR/test_loop_halting.sh" 2>&1)
-LH_PASS=$(echo "$LH_OUTPUT" | grep -c "PASS:" || true)
-LH_FAIL=$(echo "$LH_OUTPUT" | grep -c "FAIL:" || true)
+child_counts LH "$LH_OUTPUT"
 TOTAL=$((TOTAL + LH_PASS + LH_FAIL))
 PASS=$((PASS + LH_PASS))
 FAIL=$((FAIL + LH_FAIL))
 if [ "$LH_FAIL" -gt 0 ]; then
     echo "  FAIL: $LH_FAIL loop-halting check(s) failed"
-    echo "$LH_OUTPUT" | grep "FAIL:" | head -8
+    child_failures "$LH_OUTPUT" | head -8
 else
     echo "  PASS: all $LH_PASS loop-halting checks"
 fi
@@ -2755,15 +2791,19 @@ echo ""
 echo "[42c/47] Numeric Guard"
 # R2.2: default arithmetic keeps IEEE results and status; N10 text and N13 data refusals remain.
 NG_OUTPUT=$(suite_program_run test_numeric_guard.eigs ./eigenscript ../tests/test_numeric_guard.eigs 2>&1); NG_OUTPUT_RC=$?
-NGF_OUTPUT=$(bash "$TESTS_DIR/test_numeric_guard_flags.sh" 2>&1); NGF_OUTPUT_RC=$?
-NGF_PASS=$(echo "$NGF_OUTPUT" | grep -c "PASS:" || true)
-NGF_FAIL=$(echo "$NGF_OUTPUT" | grep -c "FAIL:" || true)
+NGF_OUTPUT=$(CHILD_TALLY=NUMERIC_FLAGS bash "$TESTS_DIR/test_numeric_guard_flags.sh" 2>&1); NGF_OUTPUT_RC=$?
+child_counts NGF "$NGF_OUTPUT"
 TOTAL=$((TOTAL + 1 + NGF_PASS + NGF_FAIL))
 PASS=$((PASS + NGF_PASS))
 FAIL=$((FAIL + NGF_FAIL))
-if rc_ok "$NG_OUTPUT_RC" "$NG_OUTPUT" && [ "$NGF_OUTPUT_RC" -eq 0 ] && echo "$NG_OUTPUT" | grep -q "All numeric-guard tests passed"; then
+if rc_ok "$NG_OUTPUT_RC" "$NG_OUTPUT" && echo "$NG_OUTPUT" | grep -q "All numeric-guard tests passed"; then
     PASS=$((PASS + 1))
-    echo "  PASS: all numeric-guard checks ($NGF_PASS fresh-process flag probes)"
+    if [ "$NGF_FAIL" -gt 0 ]; then
+        echo "  FAIL: $NGF_FAIL fresh-process flag probes (rc=$NGF_OUTPUT_RC)"
+        printf '%s\n' "$NGF_OUTPUT"
+    else
+        echo "  PASS: all numeric-guard checks ($NGF_PASS fresh-process flag probes)"
+    fi
 else
     FAIL=$((FAIL + 1))
     echo "  FAIL: numeric-guard tests"
@@ -2983,15 +3023,14 @@ echo ""
 # Its measured RSS/heap thresholds are an oracle, not expected program bytes.
 echo "[45c/47] HTTP per-request leak gate (RSS growth)"
 if [ "${GOLDEN_VARIANT:-}" = server ]; then
-    RSS_OUTPUT=$(bash "$TESTS_DIR/test_http_rss_growth.sh" 2>&1)
-    RSS_PASS=$(echo "$RSS_OUTPUT" | grep -c "PASS:" || true)
-    RSS_FAIL=$(echo "$RSS_OUTPUT" | grep -c "FAIL:" || true)
+    RSS_OUTPUT=$(CHILD_TALLY=HTTP_RSS bash "$TESTS_DIR/test_http_rss_growth.sh" 2>&1)
+    child_counts RSS "$RSS_OUTPUT"
     TOTAL=$((TOTAL + RSS_PASS + RSS_FAIL))
     PASS=$((PASS + RSS_PASS))
     FAIL=$((FAIL + RSS_FAIL))
     if [ "$RSS_FAIL" -gt 0 ]; then
         echo "  FAIL: $RSS_FAIL HTTP RSS-growth check(s) failed"
-        echo "$RSS_OUTPUT" | grep "FAIL:" | head -5
+        child_failures "$RSS_OUTPUT" | head -5
     elif [ "$RSS_PASS" -eq 0 ]; then
         # Print WHY nothing ran. "PASS: all checks" reads as a pass while
         # meaning the gate never executed — the skip is legitimate (sanitizer
@@ -3391,11 +3430,10 @@ echo ""
 
 # [54] Example smoke tests
 echo "[54] Example Smoke Tests"
-EX_OUTPUT=$(bash "$TESTS_DIR/test_examples.sh" 2>&1)
+EX_OUTPUT=$(CHILD_TALLY=EXAMPLES bash "$TESTS_DIR/test_examples.sh" 2>&1)
 
 # Count passes from output
-EX_PASS=$(echo "$EX_OUTPUT" | grep -c "PASS:" || true)
-EX_FAIL=$(echo "$EX_OUTPUT" | grep -c "FAIL:" || true)
+child_counts EX "$EX_OUTPUT"
 
 TOTAL=$((TOTAL + EX_PASS + EX_FAIL))
 PASS=$((PASS + EX_PASS))
@@ -4379,9 +4417,8 @@ check_eigs_suite "for binder over an existing slot is restored after the loop (#
 # also keeps temporal answers equal to module scope's loop-env tier.
 echo "[70j1] For-binder internal stores stay off history/tape (#1384)"
 TOTAL=$((TOTAL + 1))
-FBI_OUTPUT=$(bash "$TESTS_DIR/test_for_binder_internal_store.sh" 2>&1); FBI_RC=$?
-FBI_PASS=$(echo "$FBI_OUTPUT" | grep -c "  PASS:" || true)
-FBI_FAIL=$(echo "$FBI_OUTPUT" | grep -c "  FAIL:" || true)
+FBI_OUTPUT=$(CHILD_TALLY=RESULTS bash "$TESTS_DIR/test_for_binder_internal_store.sh" 2>&1); FBI_RC=$?
+child_counts FBI "$FBI_OUTPUT"
 if child_plan_ok "$FBI_OUTPUT" "$FBI_RC" "^  PASS:" "^  FAIL:"; then
     PASS=$((PASS + 1)); echo "  PASS: all $FBI_PASS internal-store checks"
 else
@@ -5687,17 +5724,16 @@ echo ""
 # [69] ASan leak guard for the builtin-return ref protocol (regression of 2f1e993).
 # Skips cleanly if ASan unavailable, so this is safe on CI runners without it.
 echo "[69] Leak Guard (ASan, builtin ref protocol)"
-LG_OUTPUT=$(bash "$TESTS_DIR/test_leak_guard.sh" 2>&1)
-LG_PASS=$(echo "$LG_OUTPUT" | grep -c "PASS:" || true)
-LG_FAIL=$(echo "$LG_OUTPUT" | grep -c "FAIL:" || true)
+LG_OUTPUT=$(CHILD_TALLY="Leak Guard" bash "$TESTS_DIR/test_leak_guard.sh" 2>&1)
+child_counts LG "$LG_OUTPUT"
 TOTAL=$((TOTAL + LG_PASS + LG_FAIL))
 PASS=$((PASS + LG_PASS))
 FAIL=$((FAIL + LG_FAIL))
-if echo "$LG_OUTPUT" | grep -q "AddressSanitizer not available"; then
+if [ "$LG_FAIL" -eq 0 ] && echo "$LG_OUTPUT" | grep -q "AddressSanitizer not available"; then
     section_skip "AddressSanitizer not available — leak guard skipped"
 elif [ "$LG_FAIL" -gt 0 ]; then
     echo "  FAIL: $LG_FAIL leak-guard check(s) failed"
-    echo "$LG_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$LG_OUTPUT" | head -5
 else
     echo "  PASS: all $LG_PASS leak-guard checks"
     echo "$LG_OUTPUT" | grep '^  SKIP:' || true
@@ -5710,9 +5746,8 @@ echo ""
 # examples/hello.eigs, which it names; two critics could not make it red from
 # such an edit.
 echo "[80] Formatter"
-FMT_OUTPUT=$(bash "$TESTS_DIR/test_fmt.sh" </dev/null 2>&1)
-FMT_PASS=$(echo "$FMT_OUTPUT" | grep -c "PASS:" || true)
-FMT_FAIL=$(echo "$FMT_OUTPUT" | grep -c "FAIL:" || true)
+FMT_OUTPUT=$(CHILD_TALLY=Results bash "$TESTS_DIR/test_fmt.sh" </dev/null 2>&1)
+child_counts FMT "$FMT_OUTPUT"
 TOTAL=$((TOTAL + FMT_PASS + FMT_FAIL))
 PASS=$((PASS + FMT_PASS))
 FAIL=$((FAIL + FMT_FAIL))
@@ -5743,8 +5778,7 @@ echo ""
 # engine, so CI does not check the VS Code grammar.
 echo "[80b] Editor Grammars (#1233/#1234/#1241)"
 EG_OUTPUT=$(bash "$TESTS_DIR/test_editor_grammars.sh" </dev/null 2>&1); EG_RC=$?
-EG_PASS=$(grep -c "  PASS:" <<< "$EG_OUTPUT" || true)
-EG_FAIL=$(grep -c "  FAIL:" <<< "$EG_OUTPUT" || true)
+child_counts EG "$EG_OUTPUT"
 EG_SKIP=$(grep -c "^  SKIP:" <<< "$EG_OUTPUT" || true)
 if [ "$EG_RC" -eq 0 ] && [ "$EG_FAIL" -eq 0 ] && [ $((EG_PASS + EG_SKIP)) -gt 0 ]; then
     TOTAL=$((TOTAL + EG_PASS))
@@ -5756,9 +5790,10 @@ if [ "$EG_RC" -eq 0 ] && [ "$EG_FAIL" -eq 0 ] && [ $((EG_PASS + EG_SKIP)) -gt 0 
         section_skip "editor grammars: ${eg_line#  SKIP: }"
     done <<< "$EG_SKIPS"
 else
-    TOTAL=$((TOTAL + EG_PASS + EG_FAIL + 1))
+    if [ "$EG_FAIL" -eq 0 ]; then EG_FAIL=1; fi
+    TOTAL=$((TOTAL + EG_PASS + EG_FAIL))
     PASS=$((PASS + EG_PASS))
-    FAIL=$((FAIL + EG_FAIL + 1))
+    FAIL=$((FAIL + EG_FAIL))
     echo "  FAIL: editor grammars (rc=$EG_RC)"
     printf '%s\n' "$EG_OUTPUT" | head -20
 fi
@@ -5766,9 +5801,8 @@ echo ""
 
 # [81] Linter (--lint) — exercises lint.c, which had zero suite coverage.
 echo "[81] Linter (test_lint.sh, counted dynamically)"
-LINT_OUTPUT=$(bash "$TESTS_DIR/test_lint.sh" </dev/null 2>&1)
-LINT_PASS=$(echo "$LINT_OUTPUT" | grep -c "PASS:" || true)
-LINT_FAIL=$(echo "$LINT_OUTPUT" | grep -c "FAIL:" || true)
+LINT_OUTPUT=$(CHILD_TALLY=Results bash "$TESTS_DIR/test_lint.sh" </dev/null 2>&1)
+child_counts LINT "$LINT_OUTPUT"
 TOTAL=$((TOTAL + LINT_PASS + LINT_FAIL))
 PASS=$((PASS + LINT_PASS))
 FAIL=$((FAIL + LINT_FAIL))
@@ -5800,15 +5834,14 @@ echo ""
 # [81b] Test runner (--test) + exe_path builtin — runs test_*.eigs files
 # in their own processes and reports pass/fail (human + --json).
 echo "[81b] Test runner (--test)"
-TRUN_OUTPUT=$(bash "$TESTS_DIR/test_test_runner.sh" </dev/null 2>&1)
-TRUN_PASS=$(echo "$TRUN_OUTPUT" | grep -c "PASS:" || true)
-TRUN_FAIL=$(echo "$TRUN_OUTPUT" | grep -c "FAIL:" || true)
+TRUN_OUTPUT=$(CHILD_TALLY=Results bash "$TESTS_DIR/test_test_runner.sh" </dev/null 2>&1)
+child_counts TRUN "$TRUN_OUTPUT"
 TOTAL=$((TOTAL + TRUN_PASS + TRUN_FAIL))
 PASS=$((PASS + TRUN_PASS))
 FAIL=$((FAIL + TRUN_FAIL))
 if [ "$TRUN_FAIL" -gt 0 ]; then
     echo "  FAIL: $TRUN_FAIL test-runner check(s) failed"
-    echo "$TRUN_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$TRUN_OUTPUT" | head -5
 else
     echo "  PASS: all $TRUN_PASS test-runner checks"
 fi
@@ -6013,11 +6046,10 @@ check_eigs_suite "copy_into: loud failures, buffer destination (#1069)" test_cop
 # a stat probe now. Child script (needs mkfifo), PASS:/FAIL: lines.
 echo "[105c] file_exists does not block on a fifo (#1070)"
 FE_OUTPUT=$(bash "$TESTS_DIR/test_file_exists_fifo.sh" 2>&1); FE_RC=$?
-FE_PASS=$(echo "$FE_OUTPUT" | grep -c "PASS:" || true)
-FE_FAIL=$(echo "$FE_OUTPUT" | grep -c "FAIL:" || true)
+child_counts FE "$FE_OUTPUT"
 [ "$FE_RC" -ne 0 ] && [ "$FE_FAIL" -eq 0 ] && FE_FAIL=1
 TOTAL=$((TOTAL + FE_PASS + FE_FAIL)); PASS=$((PASS + FE_PASS)); FAIL=$((FAIL + FE_FAIL))
-if [ "$FE_FAIL" -gt 0 ]; then echo "  FAIL: file_exists fifo probe"; echo "$FE_OUTPUT" | grep "FAIL:" | head -3; else echo "  PASS: file_exists fifo probe (stat, never blocks)"; fi
+if [ "$FE_FAIL" -gt 0 ]; then echo "  FAIL: file_exists fifo probe"; child_failures "$FE_OUTPUT" | head -3; else echo "  PASS: file_exists fifo probe (stat, never blocks)"; fi
 echo ""
 
 # #1059 -- `observe of <unbound>` was the one read-shaped form that tolerated
@@ -6167,22 +6199,21 @@ echo ""
 # shutdown. The LSP was previously only compile-checked. Skips cleanly
 # without python3 or the eigenlsp build.
 echo "[88] LSP Behavioral"
-LSP_OUTPUT=$(bash "$TESTS_DIR/test_lsp.sh" 2>&1)
+LSP_OUTPUT=$(CHILD_TALLY=Results bash "$TESTS_DIR/test_lsp.sh" 2>&1)
 # Surface the freshness gate's rebuild notice even on a green run — a
 # silently rebuilt binary is the thing that made this section untrustworthy.
 echo "$LSP_OUTPUT" | grep "NOTE:.*rebuilding" || true
-if echo "$LSP_OUTPUT" | grep -q "SKIP:"; then
+child_counts LSP "$LSP_OUTPUT"
+if [ "$((LSP_PASS + LSP_FAIL))" -eq 0 ] && echo "$LSP_OUTPUT" | grep -q "^  SKIP:"; then
     lsp_skip_line=$(echo "$LSP_OUTPUT" | grep "SKIP:" | head -1)
     section_skip "$lsp_skip_line"
 else
-    LSP_PASS=$(echo "$LSP_OUTPUT" | grep -c "PASS:" || true)
-    LSP_FAIL=$(echo "$LSP_OUTPUT" | grep -c "FAIL:" || true)
     TOTAL=$((TOTAL + LSP_PASS + LSP_FAIL))
     PASS=$((PASS + LSP_PASS))
     FAIL=$((FAIL + LSP_FAIL))
     if [ "$LSP_FAIL" -gt 0 ]; then
         echo "  FAIL: $LSP_FAIL LSP check(s) failed"
-        echo "$LSP_OUTPUT" | grep "FAIL:" | head -5
+        child_failures "$LSP_OUTPUT" | head -5
     else
         echo "  PASS: all $LSP_PASS LSP checks"
     fi
@@ -6197,21 +6228,20 @@ echo ""
 # variables with trajectory child nodes, evaluate, stepBack and
 # reverseContinue. Skips cleanly without python3 or the eigsdap build.
 echo "[126] DAP Behavioral"
-DAPT_OUTPUT=$(bash "$TESTS_DIR/test_dap.sh" 2>&1)
+DAPT_OUTPUT=$(CHILD_TALLY=DAP bash "$TESTS_DIR/test_dap.sh" 2>&1)
 # See section [88]: surface the freshness gate's rebuild notice on green runs.
 echo "$DAPT_OUTPUT" | grep "NOTE:.*rebuilding" || true
-if echo "$DAPT_OUTPUT" | grep -q "SKIP:"; then
+child_counts DAPT "$DAPT_OUTPUT"
+if [ "$((DAPT_PASS + DAPT_FAIL))" -eq 0 ] && echo "$DAPT_OUTPUT" | grep -q "^  SKIP:"; then
     dapt_skip_line=$(echo "$DAPT_OUTPUT" | grep "SKIP:" | head -1)
     section_skip "$dapt_skip_line"
 else
-    DAPT_PASS=$(echo "$DAPT_OUTPUT" | grep -c "PASS:" || true)
-    DAPT_FAIL=$(echo "$DAPT_OUTPUT" | grep -c "FAIL:" || true)
     TOTAL=$((TOTAL + DAPT_PASS + DAPT_FAIL))
     PASS=$((PASS + DAPT_PASS))
     FAIL=$((FAIL + DAPT_FAIL))
     if [ "$DAPT_FAIL" -gt 0 ]; then
         echo "  FAIL: $DAPT_FAIL DAP check(s) failed"
-        echo "$DAPT_OUTPUT" | grep "FAIL:" | head -5
+        child_failures "$DAPT_OUTPUT" | head -5
     else
         echo "  PASS: all $DAPT_PASS DAP checks"
     fi
@@ -6367,8 +6397,7 @@ if command -v python3 >/dev/null 2>&1; then
     # shellcheck disable=SC2086
     DOC_OUTPUT=$(python3 "$TESTS_DIR/test_doc_examples.py" $DOC_FILES_ARG 2>&1)
     DOC_RC=$?
-    DOC_PASS=$(echo "$DOC_OUTPUT" | grep -c "  PASS:" || true)
-    DOC_FAIL=$(echo "$DOC_OUTPUT" | grep -c "  FAIL:" || true)
+    child_counts DOC "$DOC_OUTPUT"
     TOTAL=$((TOTAL + DOC_PASS + DOC_FAIL))
     PASS=$((PASS + DOC_PASS))
     FAIL=$((FAIL + DOC_FAIL))
@@ -6412,9 +6441,8 @@ echo ""
 # [90] Error examples — examples/errors/*.eigs must exit nonzero and
 # print their declared '# expect-error:' message.
 echo "[90] Error Examples"
-ERR_OUTPUT=$(bash "$TESTS_DIR/test_error_examples.sh" 2>&1)
-ERR_PASS=$(echo "$ERR_OUTPUT" | grep -c "  PASS:" || true)
-ERR_FAIL=$(echo "$ERR_OUTPUT" | grep -c "  FAIL:" || true)
+ERR_OUTPUT=$(CHILD_TALLY="Error examples" bash "$TESTS_DIR/test_error_examples.sh" 2>&1)
+child_counts ERR "$ERR_OUTPUT"
 TOTAL=$((TOTAL + ERR_PASS + ERR_FAIL))
 PASS=$((PASS + ERR_PASS))
 FAIL=$((FAIL + ERR_FAIL))
@@ -6970,14 +6998,13 @@ echo ""
 # order, and a recording must equal its replay — tests/test_state_at_order.sh.
 echo "[99x] state_at key order (#1029)"
 SO_OUTPUT=$(bash "$TESTS_DIR/test_state_at_order.sh" 2>&1)
-SO_PASS=$(echo "$SO_OUTPUT" | grep -c "PASS:" || true)
-SO_FAIL=$(echo "$SO_OUTPUT" | grep -c "FAIL:" || true)
+child_counts SO "$SO_OUTPUT"
 TOTAL=$((TOTAL + SO_PASS + SO_FAIL))
 PASS=$((PASS + SO_PASS))
 FAIL=$((FAIL + SO_FAIL))
 if [ "$SO_FAIL" -gt 0 ]; then
     echo "  FAIL: $SO_FAIL state_at order check(s) failed"
-    echo "$SO_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$SO_OUTPUT" | head -5
 else
     echo "  PASS: all $SO_PASS state_at order checks"
 fi
@@ -6989,10 +7016,9 @@ echo ""
 # tests/test_env_flags.sh (oracle: the JIT's own compiled= stats line).
 echo "[99y] boolean env-flag convention (#1032)"
 EF_OUTPUT=$(bash "$TESTS_DIR/test_env_flags.sh" 2>&1); EF_RC=$?
-EF_PASS=$(echo "$EF_OUTPUT" | grep -c "PASS:" || true)
-EF_FAIL=$(echo "$EF_OUTPUT" | grep -c "FAIL:" || true)
+child_counts EF "$EF_OUTPUT"
 # A nonzero exit or a run that printed no check is a failure, never "all 0".
-if [ "$EF_RC" -ne 0 ] || [ $((EF_PASS + EF_FAIL)) -eq 0 ]; then
+if [ "$EF_FAIL" -eq 0 ] && { [ "$EF_RC" -ne 0 ] || [ "$EF_PASS" -eq 0 ]; }; then
     EF_FAIL=$((EF_FAIL + 1))
     EF_OUTPUT="$EF_OUTPUT
 FAIL: test_env_flags.sh exited $EF_RC after $((EF_PASS + EF_FAIL - 1)) check(s)"
@@ -7002,7 +7028,7 @@ PASS=$((PASS + EF_PASS))
 FAIL=$((FAIL + EF_FAIL))
 if [ "$EF_FAIL" -gt 0 ]; then
     echo "  FAIL: $EF_FAIL env-flag check(s) failed"
-    echo "$EF_OUTPUT" | grep "FAIL:" | head -5
+    child_failures "$EF_OUTPUT" | head -5
 else
     echo "  PASS: all $EF_PASS env-flag checks"
 fi
@@ -7701,7 +7727,7 @@ CHILD_BAD_COUNT=0
 [ -s "$CHILD_LEDGER" ] && CHILD_BAD_COUNT=$(wc -l < "$CHILD_LEDGER" | tr -d ' ')
 if [ "$CHILD_BAD_COUNT" -eq 0 ]; then
     PASS=$((PASS + 1))
-    echo "  PASS: every child .sh test ran to completion (0 nonzero exits)"
+    echo "  PASS: every child .sh test ran to completion (0 unaccounted exits)"
 else
     FAIL=$((FAIL + 1))
     echo "  FAIL: $CHILD_BAD_COUNT child .sh invocation(s) did not produce a trustworthy result:"
