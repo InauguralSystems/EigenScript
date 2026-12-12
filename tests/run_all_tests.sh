@@ -439,6 +439,9 @@ child_reported_failure() {  # text status script-name
         last=${last##*$'\n'}
     fi
     summary="$CHILD_TALLY: $seen_PASS passed, $seen_FAIL failed"
+    if [ "$3" = test_lsan_classify.sh ]; then
+        summary="[lsan-classify] $seen_PASS passed, $seen_FAIL failed"
+    fi
     case "$3" in
         test_examples.sh)
             [[ $last =~ ^"  $summary",\ [0-9]+\ skipped\ \([0-9]+\ total\)$ ]] || return 1 ;;
@@ -1106,10 +1109,9 @@ echo ""
 # the suite is green. Bump the count only when a check is deliberately added or
 # removed.
 CLS_EXPECTED_CHECKS=6
-CLS_OUTPUT=$(bash "$TESTS_DIR/test_lsan_classify.sh" 2>&1)
+CLS_OUTPUT=$(CHILD_TALLY=lsan-classify bash "$TESTS_DIR/test_lsan_classify.sh" 2>&1)
 CLS_RC=$?
-CLS_PASS=$(echo "$CLS_OUTPUT" | grep -c "^  PASS:" || true)
-CLS_FAIL=$(echo "$CLS_OUTPUT" | grep -c "^  FAIL:" || true)
+child_counts CLS "$CLS_OUTPUT"
 CLS_SKIP=$(echo "$CLS_OUTPUT" | grep -c "^  SKIP:" || true)
 if [ "$CLS_RC" -eq 0 ] && [ "$CLS_FAIL" -eq 0 ] && [ "$CLS_SKIP" -eq 0 ] \
    && [ "$CLS_PASS" -eq "$CLS_EXPECTED_CHECKS" ]; then
@@ -1117,14 +1119,15 @@ if [ "$CLS_RC" -eq 0 ] && [ "$CLS_FAIL" -eq 0 ] && [ "$CLS_SKIP" -eq 0 ] \
     PASS=$((PASS + CLS_PASS))
     echo "  PASS: sanitizer classifier gate ($CLS_PASS checks)"
 else
-    TOTAL=$((TOTAL + CLS_PASS + CLS_FAIL + 1))
+    if [ "$CLS_FAIL" -eq 0 ]; then CLS_FAIL=1; fi
+    TOTAL=$((TOTAL + CLS_PASS + CLS_FAIL))
     PASS=$((PASS + CLS_PASS))
-    FAIL=$((FAIL + CLS_FAIL + 1))
+    FAIL=$((FAIL + CLS_FAIL))
     echo "  FAIL: sanitizer classifier gate (rc=$CLS_RC, $CLS_PASS/$CLS_EXPECTED_CHECKS passed, $CLS_FAIL failed, $CLS_SKIP skipped)"
     if [ "$CLS_SKIP" -gt 0 ]; then
         echo "    a SKIPped check is missing coverage, not a pass — python3 and git are required here"
     fi
-    if [ "$CLS_FAIL" -eq 0 ] && [ "$CLS_PASS" -ne "$CLS_EXPECTED_CHECKS" ]; then
+    if [ "$CLS_PASS" -lt "$CLS_EXPECTED_CHECKS" ] && [ "$CLS_RC" -eq 0 ]; then
         echo "    the gate shrank: expected $CLS_EXPECTED_CHECKS checks, it ran $CLS_PASS"
     fi
     echo "$CLS_OUTPUT" | sed 's/^/    /'
@@ -2650,7 +2653,7 @@ echo ""
 echo "[42h] Trace tape MT (#1142/#1143)"
 TMT_OUTPUT=$(CHILD_TALLY=TRACE_MT bash "$TESTS_DIR/test_trace_mt.sh" 2>&1); TMT_RC=$?
 child_counts TMT "$TMT_OUTPUT"
-if child_plan_ok "$TMT_OUTPUT" "$TMT_RC" "^  PASS:" "^  FAIL:"; then
+if child_plan_ok "$TMT_OUTPUT" "$TMT_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     TOTAL=$((TOTAL + TMT_PASS))
     PASS=$((PASS + TMT_PASS))
     echo "  PASS: all $TMT_PASS tape-MT checks"
@@ -2670,7 +2673,7 @@ echo ""
 echo "[42i] Dict keys across threads (#1141)"
 DKM_OUTPUT=$(CHILD_TALLY=DICT_KEYS_MT bash "$TESTS_DIR/test_dict_keys_mt.sh" 2>&1); DKM_RC=$?
 child_counts DKM "$DKM_OUTPUT"
-if child_plan_ok "$DKM_OUTPUT" "$DKM_RC" "^  PASS:" "^  FAIL:"; then
+if child_plan_ok "$DKM_OUTPUT" "$DKM_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     TOTAL=$((TOTAL + DKM_PASS))
     PASS=$((PASS + DKM_PASS))
     echo "  PASS: all $DKM_PASS dict-key-MT checks"
@@ -2689,7 +2692,7 @@ echo ""
 echo "[42j] Loader under concurrency (#1144)"
 LMT_OUTPUT=$(CHILD_TALLY=LOADER_MT bash "$TESTS_DIR/test_loader_mt.sh" 2>&1); LMT_RC=$?
 child_counts LMT "$LMT_OUTPUT"
-if child_plan_ok "$LMT_OUTPUT" "$LMT_RC" "^  PASS:" "^  FAIL:"; then
+if child_plan_ok "$LMT_OUTPUT" "$LMT_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     TOTAL=$((TOTAL + LMT_PASS))
     PASS=$((PASS + LMT_PASS))
     echo "  PASS: all $LMT_PASS loader-MT checks"
@@ -2709,7 +2712,7 @@ echo ""
 echo "[42k] Observer arming sets under concurrency (#1145)"
 AMT_OUTPUT=$(CHILD_TALLY=ARMING_MT bash "$TESTS_DIR/test_arming_mt.sh" 2>&1); AMT_RC=$?
 child_counts AMT "$AMT_OUTPUT"
-if child_plan_ok "$AMT_OUTPUT" "$AMT_RC" "^  PASS:" "^  FAIL:"; then
+if child_plan_ok "$AMT_OUTPUT" "$AMT_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     TOTAL=$((TOTAL + AMT_PASS))
     PASS=$((PASS + AMT_PASS))
     echo "  PASS: all $AMT_PASS arming-MT checks"
@@ -2729,7 +2732,7 @@ echo ""
 echo "[42l] Thread handles + module-env lock under concurrency (#1146, #1161)"
 HMT_OUTPUT=$(CHILD_TALLY=HANDLES_MT bash "$TESTS_DIR/test_handles_mt.sh" 2>&1); HMT_RC=$?
 child_counts HMT "$HMT_OUTPUT"
-if child_plan_ok "$HMT_OUTPUT" "$HMT_RC" "^  PASS:" "^  FAIL:"; then
+if child_plan_ok "$HMT_OUTPUT" "$HMT_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     TOTAL=$((TOTAL + HMT_PASS))
     PASS=$((PASS + HMT_PASS))
     echo "  PASS: all $HMT_PASS handle-MT checks"
@@ -4419,7 +4422,7 @@ echo "[70j1] For-binder internal stores stay off history/tape (#1384)"
 TOTAL=$((TOTAL + 1))
 FBI_OUTPUT=$(CHILD_TALLY=RESULTS bash "$TESTS_DIR/test_for_binder_internal_store.sh" 2>&1); FBI_RC=$?
 child_counts FBI "$FBI_OUTPUT"
-if child_plan_ok "$FBI_OUTPUT" "$FBI_RC" "^  PASS:" "^  FAIL:"; then
+if child_plan_ok "$FBI_OUTPUT" "$FBI_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     PASS=$((PASS + 1)); echo "  PASS: all $FBI_PASS internal-store checks"
 else
     FAIL=$((FAIL + 1)); echo "  FAIL: for-binder internal stores (rc=$FBI_RC, $FBI_PASS passed, $FBI_FAIL failed)"
@@ -5398,11 +5401,10 @@ check_eigs_suite "worker closure cycles reclaimed at exit" test_spawn_gc.eigs "A
 # that must exceed 4x (the measurement can see the leak), and exact results
 # across join -> collect -> spawn again.
 echo "[101a] Collector resumes after the last join (#1147)"
-SGR_OUTPUT=$(bash "$TESTS_DIR/test_spawn_gc_resume.sh" 2>&1); SGR_RC=$?
-SGR_PASS=$(echo "$SGR_OUTPUT" | grep -c "^  PASS:" || true)
-SGR_FAIL=$(echo "$SGR_OUTPUT" | grep -c "^  FAIL:" || true)
+SGR_OUTPUT=$(CHILD_TALLY=SPAWN_GC_RESUME bash "$TESTS_DIR/test_spawn_gc_resume.sh" 2>&1); SGR_RC=$?
+child_counts SGR "$SGR_OUTPUT"
 [ "$SGR_RC" -ne 0 ] && [ "$SGR_FAIL" -eq 0 ] && SGR_FAIL=1
-child_plan_ok "$SGR_OUTPUT" "$SGR_RC" "^  PASS:" "^  FAIL:" || { SGR_FAIL=$((SGR_FAIL + 1)); echo "  FAIL: spawn-gc-resume child plan: $CHILD_PLAN_ERROR"; }
+child_plan_ok "$SGR_OUTPUT" "$SGR_RC" "^(  )?PASS:" "^(  )?FAIL:" || { [ "$SGR_FAIL" -gt 0 ] || SGR_FAIL=1; echo "  FAIL: spawn-gc-resume child plan: $CHILD_PLAN_ERROR"; }
 TOTAL=$((TOTAL + SGR_PASS + SGR_FAIL)); PASS=$((PASS + SGR_PASS)); FAIL=$((FAIL + SGR_FAIL))
 if [ "$SGR_FAIL" -gt 0 ]; then echo "  FAIL: collector resume after join"; echo "$SGR_OUTPUT" | grep -E "FAIL:|peak RSS|growth over" | head -5; else echo "  PASS: all $SGR_PASS collector-resume checks ($(echo "$SGR_OUTPUT" | grep 'growth over' | sed 's/^ *//'))"; fi
 echo ""
@@ -5441,13 +5443,12 @@ check_eigs_suite "recv-blocked worker doesn't hang exit" test_spawn_channel_exit
 # rule for tasks). Child script: every #148 builtin as a direct worker, both
 # tiers on the repro, plus the caught/exit-of-N/clean positive controls.
 echo "[103a] Replay boundary refusal is a clean exit; worker death fails the run (#1112)"
-RBE_OUTPUT=$(bash "$TESTS_DIR/test_replay_boundary_exit.sh" 2>&1); RBE_RC=$?
-RBE_PASS=$(echo "$RBE_OUTPUT" | grep -c "^PASS:" || true)
-RBE_FAIL=$(echo "$RBE_OUTPUT" | grep -c "^FAIL:" || true)
+RBE_OUTPUT=$(CHILD_TALLY=REPLAY_BOUNDARY_EXIT bash "$TESTS_DIR/test_replay_boundary_exit.sh" 2>&1); RBE_RC=$?
+child_counts RBE "$RBE_OUTPUT"
 [ "$RBE_RC" -ne 0 ] && [ "$RBE_FAIL" -eq 0 ] && RBE_FAIL=1
-child_plan_ok "$RBE_OUTPUT" "$RBE_RC" "^PASS:" "^FAIL:" || { RBE_FAIL=$((RBE_FAIL + 1)); echo "  FAIL: replay-boundary child plan: $CHILD_PLAN_ERROR"; }
+child_plan_ok "$RBE_OUTPUT" "$RBE_RC" "^(  )?PASS:" "^(  )?FAIL:" || { [ "$RBE_FAIL" -gt 0 ] || RBE_FAIL=1; echo "  FAIL: replay-boundary child plan: $CHILD_PLAN_ERROR"; }
 TOTAL=$((TOTAL + RBE_PASS + RBE_FAIL)); PASS=$((PASS + RBE_PASS)); FAIL=$((FAIL + RBE_FAIL))
-if [ "$RBE_FAIL" -gt 0 ]; then echo "  FAIL: replay boundary exit contract"; echo "$RBE_OUTPUT" | grep "^FAIL:" | head -5; else echo "  PASS: all $RBE_PASS replay-boundary exit checks (rc 1, no signal, both tiers)"; fi
+if [ "$RBE_FAIL" -gt 0 ]; then echo "  FAIL: replay boundary exit contract"; child_failures "$RBE_OUTPUT" | head -5; else echo "  PASS: all $RBE_PASS replay-boundary exit checks (rc 1, no signal, both tiers)"; fi
 echo ""
 
 echo "[103b] thread_join propagates worker errors (#1745/#493)"
@@ -5777,7 +5778,7 @@ echo ""
 # where vim is on PATH (the macOS lane) and no lane installs the TextMate
 # engine, so CI does not check the VS Code grammar.
 echo "[80b] Editor Grammars (#1233/#1234/#1241)"
-EG_OUTPUT=$(bash "$TESTS_DIR/test_editor_grammars.sh" </dev/null 2>&1); EG_RC=$?
+EG_OUTPUT=$(CHILD_TALLY=GRAMMARS bash "$TESTS_DIR/test_editor_grammars.sh" </dev/null 2>&1); EG_RC=$?
 child_counts EG "$EG_OUTPUT"
 EG_SKIP=$(grep -c "^  SKIP:" <<< "$EG_OUTPUT" || true)
 if [ "$EG_RC" -eq 0 ] && [ "$EG_FAIL" -eq 0 ] && [ $((EG_PASS + EG_SKIP)) -gt 0 ]; then
@@ -6045,7 +6046,7 @@ check_eigs_suite "copy_into: loud failures, buffer destination (#1069)" test_cop
 # #1070 -- file_exists was an fopen probe that BLOCKED on a reader-less fifo;
 # a stat probe now. Child script (needs mkfifo), PASS:/FAIL: lines.
 echo "[105c] file_exists does not block on a fifo (#1070)"
-FE_OUTPUT=$(bash "$TESTS_DIR/test_file_exists_fifo.sh" 2>&1); FE_RC=$?
+FE_OUTPUT=$(CHILD_TALLY=FIFO bash "$TESTS_DIR/test_file_exists_fifo.sh" 2>&1); FE_RC=$?
 child_counts FE "$FE_OUTPUT"
 [ "$FE_RC" -ne 0 ] && [ "$FE_FAIL" -eq 0 ] && FE_FAIL=1
 TOTAL=$((TOTAL + FE_PASS + FE_FAIL)); PASS=$((PASS + FE_PASS)); FAIL=$((FAIL + FE_FAIL))

@@ -18,11 +18,18 @@ for i in $(seq 1 50); do
     if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; rc=$?; break; fi
     sleep 0.1
 done
-if [ -z "$rc" ]; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; echo "FAIL: file_exists on a reader-less fifo BLOCKED (killed after 5s)"; exit 1; fi
+if [ -z "$rc" ]; then
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    echo "FAIL: file_exists on a reader-less fifo BLOCKED (killed after 5s)"
+    echo "FIFO: 0 passed, 1 failed"
+    exit 1
+fi
 out=$(cat "$T/out")
 want=$'true\ntrue\ntrue\nfalse\nfalse'
 if [ "$rc" -eq 0 ] && [ "$out" = "$want" ]; then
     echo "PASS: file_exists answers fifo=1 file=1 dir=1 missing=0 without blocking; is_file(fifo)=0"
 else
-    echo "FAIL: file_exists probe: rc=$rc out=$(echo "$out" | tr '\n' '|') want=$(echo "$want" | tr '\n' '|')"; exit 1
+    echo "FAIL: file_exists probe: rc=$rc out=$(echo "$out" | tr '\n' '|') want=$(echo "$want" | tr '\n' '|')"
+    echo "FIFO: 0 passed, 1 failed"
+    exit 1
 fi

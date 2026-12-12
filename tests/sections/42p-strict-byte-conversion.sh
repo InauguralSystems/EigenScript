@@ -5,7 +5,7 @@ TOTAL=$((TOTAL + SB_PASS + SB_FAIL))
 PASS=$((PASS + SB_PASS))
 FAIL=$((FAIL + SB_FAIL))
 printf '%s\n' "$SB_OUTPUT"
-if ! rc_ok "$SB_RC" "$SB_OUTPUT" || ! child_plan_ok "$SB_OUTPUT" "$SB_RC" "^  PASS:" "^  FAIL:"; then
+if ! rc_ok "$SB_RC" "$SB_OUTPUT" || ! child_plan_ok "$SB_OUTPUT" "$SB_RC" "^(  )?PASS:" "^(  )?FAIL:"; then
     if [ "$SB_FAIL" -eq 0 ]; then
         FAIL=$((FAIL + 1))
         TOTAL=$((TOTAL + 1))
