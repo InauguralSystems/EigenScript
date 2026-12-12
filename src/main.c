@@ -159,6 +159,10 @@ static int tsan_compiler_env_count_control(void) {
 }
 #endif
 
+#ifndef EIGENSCRIPT_VERSION
+#define EIGENSCRIPT_VERSION "dev"
+#endif
+
 /* #413 bundle entry points (src/bundle.c, CLI-only) — declared at file
  * scope; block-scope function declarations trip cpp/function-in-block. */
 extern int eigs_bundle_selfexec(int *argc, char ***argv);

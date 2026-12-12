@@ -6,6 +6,10 @@
 #include "fsutil.h"
 #include <limits.h>
 
+#ifndef EIGENSCRIPT_VERSION
+#define EIGENSCRIPT_VERSION "dev"
+#endif
+
 /* These are the switches that compile the implementations. In particular,
  * the presence of the inflate name does not imply zlib support. */
 static const struct {
