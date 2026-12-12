@@ -133,6 +133,7 @@ static inline int eigs_name_is_reserved(const char *name) {
 
 /* ---- Language limits ---- */
 
+/* Token storage grows on demand in lexer.c and has no fixed token count. */
 #define MAX_INDENT      64
 #define MAX_VARS        512   /* lint-only; Env uses dynamic arrays */
 #define ENV_INIT_CAP    16
