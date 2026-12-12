@@ -7,16 +7,17 @@ import sys
 import tempfile
 
 
-# Release the worker just before parsing 131072 statements. Its undefined
+# Release the worker just before parsing 32768 statements. Its undefined
 # name is intentional. A short parse could finish before the worker reports
-# and miss the bug, so use the synchronized reproduction from #2693.
+# and miss the bug, so scale the delay down with the source from #2693.
+# The smaller input also limits memory use in the sanitizer shards.
 SYNC = r'''define bad(c) as:
     local v is recv of c
-    usleep of 20000
+    usleep of 4000
     return nothing_here + v
 c is channel of 1
 s is "a is 1\n"
-for i in (range of 17):
+for i in (range of 15):
     s is s + s
 h is spawn of [bad, c]
 send of [c, 1]
