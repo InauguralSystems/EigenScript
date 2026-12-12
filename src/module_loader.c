@@ -301,10 +301,10 @@ Value *eigs_import_module(const char *name, int current_line) {
          * copy would drift (#737). Do not re-inline it. */
         int resolved = eigs_import_resolve(resolve_base, name, path_buf, sizeof(path_buf),
                                            shadowed, sizeof(shadowed));
-        char *message = NULL;
+        char *resolution_error = NULL;
         if (!resolved) {
             snprintf(request, sizeof(request), "%.1024s.eigs and lib/%.1024s.eigs", name, name);
-            message = eigs_file_resolve_message("import", resolve_base, request);
+            resolution_error = eigs_file_resolve_message("import", resolve_base, request);
         } else if (resolved == EIGS_RESOLVE_PACKAGE) {
             /* The walk returned .../eigs_modules/<leaf>/<leaf>.eigs.
              * Check beside that entry BEFORE realpath or a cache hit:
@@ -314,18 +314,18 @@ Value *eigs_import_module(const char *name, int current_line) {
             char *manifest = xmalloc(dir_len + sizeof "eigs.json");
             memcpy(manifest, path_buf, dir_len);
             memcpy(manifest + dir_len, "eigs.json", sizeof "eigs.json");
-            message = eigs_package_requirements_error(name, manifest);
+            resolution_error = eigs_package_requirements_error(name, manifest);
             free(manifest);
         }
-        if (message) {
+        if (resolution_error) {
             if (__builtin_expect(g_trace_enabled, 0)) {
                 Value *warning_record = make_str("");
                 trace_nondet_value("import_warning", warning_record);
                 val_decref(warning_record);
             }
-            trace_source_record("import_source", NULL, 0, NULL, message);
-            rt_error(EK_IO, current_line, "%s", message);
-            free(message);
+            trace_source_record("import_source", NULL, 0, NULL, resolution_error);
+            rt_error(EK_IO, current_line, "%s", resolution_error);
+            free(resolution_error);
             return make_null();
         }
         if (shadowed[0] && import_collision_first_report(name)) {

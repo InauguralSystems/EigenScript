@@ -130,11 +130,11 @@ def direct_checks(binary, root, version):
     ]
     for req, reason in cases:
         path.write_text(json.dumps({'requires': req}))
-        output = run(binary, root, '--pkg', 'check', 'needs', path, status=int(bool(reason)))
+        output = run(binary, root, '--pkg', 'check', 'needs', root, status=int(bool(reason)))
         if reason:
             require('package needs' in output and reason in output, f'{req!r}: {output}')
     path.write_text('{}trailing')
-    output = run(binary, root, '--pkg', 'check', 'needs', path, status=1)
+    output = run(binary, root, '--pkg', 'check', 'needs', root, status=1)
     require('package needs' in output and 'invalid eigs.json' in output, output)
     return len(cases) + 1
 

@@ -96,7 +96,7 @@ eigenscript --pkg add <owner>/<name> <git-url> [tag]   add to manifest + clone +
 eigenscript --pkg install                              reproduce eigs_modules/ from the lockfile
 eigenscript --pkg update [<owner>/<name>]              re-resolve a tag and re-lock (all deps, or one)
 eigenscript --pkg verify                               re-hash trees against the lockfile
-eigenscript --pkg check <name> <manifest-path>         check one package's runtime requirements
+eigenscript --pkg check <name> <directory>             check one package's runtime requirements
 eigenscript --pkg list                                 print installed deps
 eigenscript --pkg help                                 print usage
 ```
@@ -121,7 +121,7 @@ eigenscript --pkg help                                 print usage
 - **verify** — checks installed packages against the running binary and
   their trees against the lockfile. Reports missing or modified checkouts.
 - **check** — checks a single manifest without cloning or importing.
-  For example, `eigenscript --pkg check webclient ./eigs.json` checks a
+  For example, `eigenscript --pkg check webclient .` checks a
   package from its source directory. The name identifies it in diagnostics.
 
 `add` and `update` select and fetch dependencies without checking runtime

@@ -12,7 +12,7 @@
 # Subcommands:
 #   --pkg add <owner>/<name> <git-url> [tag]   add to manifest + clone + lock
 #   --pkg install                              stage, check requirements, activate
-#   --pkg check <name> <manifest-path>         check requirements (in the runtime)
+#   --pkg check <name> <directory>             check requirements (in the runtime)
 #   --pkg update [<owner>/<name>]              re-resolve tag and re-lock
 #   --pkg verify                               check requirements and tree hashes
 #   --pkg list                                 print installed deps
@@ -143,14 +143,14 @@ define copy_directory_mode(reference, target) as:
     changed is exec_capture of ["chmod", mode, target]
     return changed[0] == 0
 
-# Use the same executable and check as import. Pass the manifest path as
+# Use the same executable and check as import. Pass the package directory as
 # data, without running a dependency or looking for a binary on PATH.
 define requirements_met(name, target) as:
     local runtime is exe_path of null
     if runtime == "" or runtime[0] != "/":
         print of f"package {name} requirement check failed (cannot locate running binary)"
         return false
-    local result is exec_capture of [runtime, "--pkg", "check", name, target + "/eigs.json"]
+    local result is exec_capture of [runtime, "--pkg", "check", name, target]
     if result[0] == 0:
         return true
     local diagnostic is trim of result[1]
@@ -657,7 +657,7 @@ define print_usage() as:
     print of "Subcommands:"
     print of "  add <owner>/<name> <git-url> [tag]   add to manifest"
     print of "  install                              stage from lock, check requirements, activate"
-    print of "  check <name> <manifest-path>         check runtime requirements"
+    print of "  check <name> <directory>             check runtime requirements"
     print of "  update [<owner>/<name>]              re-resolve tag"
     print of "  verify                               check requirements and tree hashes"
     print of "  list                                 print installed deps"

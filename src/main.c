@@ -439,10 +439,16 @@ int main(int argc, char **argv) {
      * Do not reopen the parent's tape here. */
     if (argc >= 3 && strcmp(argv[1], "--pkg") == 0 && strcmp(argv[2], "check") == 0) {
         if (argc != 5) {
-            fprintf(stderr, "usage: eigenscript --pkg check NAME MANIFEST_PATH\n");
+            fprintf(stderr, "usage: eigenscript --pkg check NAME DIRECTORY\n");
             MODE_EXIT(1);
         }
-        char *error = eigs_package_requirements_error(argv[3], argv[4]);
+        /* This one-shot process reads only the package manifest. A bad
+         * directory is a failure, unlike a package without eigs.json. */
+        if (chdir(argv[4]) != 0) {
+            printf("package %s: cannot enter package directory\n", argv[3]);
+            MODE_EXIT(1);
+        }
+        char *error = eigs_package_requirements_error(argv[3], "eigs.json");
         if (error) {
             puts(error);
             free(error);

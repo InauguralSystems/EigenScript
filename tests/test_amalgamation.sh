@@ -26,10 +26,15 @@ cp "$ROOT/build/eigenscript_all.c" "$ROOT/build/eigs_embed.h" "$WORK/"
 cat > "$WORK/host.c" <<'EOF'
 #include <stdio.h>
 #include "eigs_embed.h"
-int main(void) {
+int main(int argc, char **argv) {
     EigsState *st = eigs_open();
     eigs_eval_string("print of (6 * 7)\n");
     if (eigs_has_error()) { printf("ERR: %s\n", eigs_last_error_message()); return 1; }
+    if (argc == 2) {
+        EigsValue *value = eigs_eval_file(argv[1]);
+        if (eigs_has_error()) { printf("ERR: %s\n", eigs_last_error_message()); return 1; }
+        if (value) eigs_value_release(value);
+    }
     eigs_close(st);
     printf("host ok\n");
     return 0;
@@ -64,6 +69,18 @@ done
 OUT=$("$WORK/host" 2>&1 || true)
 if echo "$OUT" | grep -qx "42"; then pass "embedded eval runs (6 * 7 = 42)"; else fail "eval output wrong: $OUT"; fi
 if echo "$OUT" | grep -q "host ok"; then pass "host completes cleanly"; else fail "host did not complete"; fi
+
+# The host was compiled without -DEIGENSCRIPT_VERSION. A package pinned
+# to this release must still import, even outside the source tree.
+mkdir -p "$WORK/eigs_modules/pinned" || exit 1
+printf '{"requires":{"eigenscript":"=%s"}}\n' "$(cat "$ROOT/VERSION")" >"$WORK/eigs_modules/pinned/eigs.json"
+echo 'answer is 43' >"$WORK/eigs_modules/pinned/pinned.eigs"
+printf 'import pinned\nprint of pinned.answer\n' >"$WORK/main.eigs"
+if PKG_OUT=$("$WORK/host" "$WORK/main.eigs" 2>&1) && grep -qx '43' <<< "$PKG_OUT"; then
+    pass "embedded package sees the runtime version"
+else
+    fail "embedded package version check: $PKG_OUT"
+fi
 
 # alloc.c is emitted before several runtime units.  Its implementation must
 # not leave the header's free-accounting macro undefined for those later files,
