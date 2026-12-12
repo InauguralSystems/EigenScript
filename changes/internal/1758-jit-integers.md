@@ -1,1 +1,1 @@
-- The x86-64 JIT emits integer literals, small integer addition, subtraction, multiplication and comparisons. Operations outside the immediate range resume in the interpreter with both operands intact.
+- Use checked arithmetic directly for small integer pairs in the interpreter. The x86-64 JIT now emits integer literals, arithmetic and comparisons, and handles wide integer recurrences with checked helpers.

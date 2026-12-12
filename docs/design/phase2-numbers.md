@@ -765,7 +765,7 @@ result).**
 | `value_slot.h:slot_smi_val` | smi-arm | an SMI's int, sign-extending bit 47 without a right shift (2.1) (D1) |
 | `value_slot.h:slot_true` | not-a-classifier | constructor (D3) |
 | `value_slot.h:slot_truthy_immediate` | smi-arm | an int is truthy when it is not 0, like a double (D1) |
-| `vm.c:#define ARITH_FAST` | guarded | an int is not a float (`slot_f64_value`): the arm's slow path pops it through `slot_bridge_unwrap`; R1.3 gives that path int arithmetic (D1) |
+| `vm.c:#define ARITH_FAST` | smi-arm | two SMIs use checked `vm_int_arith` directly. Float pairs can reuse a box. Boxed integers and mixed pairs use the remaining numeric arms (D1) |
 | `vm.c:#define GENERIC_CMP` | smi-arm | two SMIs and two floats compare inline; every other equality pair goes to `generic_equality`, and every other ordered pair goes to `ordered_comparison` (D1) |
 | `vm.c:generic_equality` | smi-arm | exact and floating numbers are compared by value; every non-number pair is borrowed by `values_equal_op` after conversion to Values (D1) |
 | `vm.c:#define INT_BINOP_R` | smi-arm | two exact integer slots (`slot_int_value`: an SMI or a boxed int) take the int64 result inline; every other pair goes to the generic export (D1) |
@@ -1109,6 +1109,12 @@ so read wall time as secondary.
 1. **Check order: float first.** It costs the float path +2 Ir (5% of the
    isolated op). SMI-first costs floats +6. Float-first keeps every existing
    float program within 2 Ir per arithmetic op.
+   R5 revisited this order in the full VM. In the
+   [hosted comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49042495983)
+   the SMI pair check first lowered interpreter instruction counts on all
+   eight workloads tested, including `scalar_loop` (52,777,209 to 45,377,209)
+   and `unobserved_armed_loop` (1,002,538,286 to 960,538,298).
+   The interpreter now uses that order and shares the checked integer writer.
 2. **Overflow check: the shifted add (D)** is 6 Ir cheaper on the int path
    than a range check on the sum (B). Put both payloads in the top 48 bits
    and let the hardware overflow flag fire exactly when the sum leaves 48
