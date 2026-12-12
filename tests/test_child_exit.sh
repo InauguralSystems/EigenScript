@@ -340,11 +340,17 @@ PY
             echo "  SELFTEST BROKEN: '$name' changed nothing — the fault never existed"
             ST_RC=1; return
         fi
-        if RUNNER="$WORK/mut.sh" "$0" >/dev/null 2>&1; then
-            echo "  SELFTEST FAIL: '$name' survived — that mechanism has no witness"
-            ST_RC=1
-        else
+        # We changed directory to tests/. Reusing a relative $0 here
+        # used to count "tests/tests/test_child_exit.sh" missing as a kill.
+        local output rc
+        output=$(RUNNER="$WORK/mut.sh" "$BASH" "./${0##*/}" 2>&1); rc=$?
+        if [ "$rc" -eq 1 ] && grep -q '^  FAIL: ' <<< "$output" &&
+           grep -qE '^RESULTS: [0-9]+/[0-9]+ passed, [1-9][0-9]* failed$' <<< "$output"; then
             echo "  mutation caught: $name"
+        else
+            echo "  SELFTEST FAIL: '$name' produced no failing check (rc=$rc)"
+            printf '%s\n' "$output" | tail -12
+            ST_RC=1
         fi
     }
 
