@@ -48,7 +48,7 @@
 #  * It says nothing about whether the binary is CORRECT, only that it was
 #    built from the sources now in the tree.
 #
-# Contract: aux_binary_fresh <binary> <make-target> <display-name> <suite-label>
+# Contract: aux_binary_fresh <binary> <make-target> <display-name> <suite-label> [required]
 #   0 → fresh (rebuilt first if it had to be); caller proceeds
 #   1 → printed a FAIL line; caller must exit 1
 #   2 → printed a SKIP line; caller must exit 0
@@ -56,7 +56,7 @@
 aux_binary_fresh() {
     local bin="$1" target="$2" name="$3" label="$4"
     local root; root="$(cd "$(dirname "$bin")/.." && pwd)"
-    local q why=""
+    local q why="" policy="${5:-optional}"
 
     ( cd "$root" && make -q "$target" ) >/dev/null 2>&1
     q=$?
@@ -80,6 +80,10 @@ aux_binary_fresh() {
     fi
 
     if [ ! -x "$bin" ]; then
+        if [ "$policy" = required ]; then
+            echo "  FAIL: $name not built — CI requires the $label tests"
+            return 1
+        fi
         echo "  SKIP: $name not built — $label tests skipped"
         return 2
     fi

@@ -6154,8 +6154,7 @@ echo ""
 
 # [88] LSP behavioral tests — drive src/eigenlsp over real JSON-RPC and
 # assert initialize/diagnostics/completion/hover/definition/references/
-# shutdown. The LSP was previously only compile-checked. Skips cleanly
-# without python3 or the eigenlsp build.
+# shutdown. Missing python3 or eigenlsp is a local-only skip (#2314).
 echo "[88] LSP Behavioral"
 LSP_OUTPUT=$(bash "$TESTS_DIR/test_lsp.sh" 2>&1)
 # Surface the freshness gate's rebuild notice even on a green run — a
