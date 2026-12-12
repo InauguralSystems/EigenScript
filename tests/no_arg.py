@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from sanitizer_diagnostic import hard_diagnostic
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv[1]).resolve()
 
@@ -48,7 +50,12 @@ def run(src, mode=None, lint=False, tape=None):
         cmd = [BINARY, *(["--lint", "--json"] if lint else []), path]
         r = subprocess.run(cmd, cwd=d, env=env, input="", capture_output=True,
                            text=True, timeout=30)
-        require(r.returncode == 0 or (lint and r.returncode == 1), (r.stderr, r.stdout))
+        output = r.stdout + "\n" + r.stderr
+        require(not hard_diagnostic(output), output)
+        require(r.returncode == 0 or (lint and r.returncode == 1), output)
+        # Keep leak-only reports visible to the section's rc_ok tally.
+        if r.stderr:
+            sys.stderr.write(r.stderr)
         return r.stdout
 
 
