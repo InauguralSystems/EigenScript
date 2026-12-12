@@ -309,7 +309,7 @@ gates (design §9.2).
 - `N4.fn-floor-mod` [R1.4] `define m(a, b) as: t is a % b / return t`, called 60 times with `[-7, 3]`; `print of [r, m of [-7.5, 2]]`
   -> `[2, 0.5]` (floor modulo for an int and a float)
   tag: `[-1, -1.5]` (probed main)
-  shape: F  witness: fn-stop m MOD (the JIT scanner refuses MOD in round 1)  ops: MOD
+  shape: F  witness: fn-stop m MOD (the final float dividend requires a VM fallback)  ops: MOD
 - `N4.fn-div-float` [R1.7] `define d(a, b) as: t is a / b / return t`, called 60 times with `[6, 2]`; print the last result
   -> `3.0`
   tag: `3` (probed main)
@@ -504,11 +504,11 @@ gates (design §9.2).
 - `N8.fn-bitwise` [R1.5] `define b(a, c) as: t is a & c / return t`, called 60 times with `[9007199254740993, 9007199254740993]`; print the last result
   -> `9007199254740993`
   tag: `9007199254740992` (probed main)
-  shape: F  witness: fn-stop b BAND (the JIT scanner refuses the bitwise ops in round 1)  ops: BAND
+  shape: F  witness: fn-stop b BAND (the boxed integers require a VM fallback)  ops: BAND
 - `N8.fn-bitwise-all` [R1.5] `define bits(a, c) as: o is a | c / x is a ^ c / l is a << 1 / r is a >> 1 / n is ~a / return [o, x, l, r, n]`, called 60 times with `[9007199254740993, 2]`; print the last result
   -> `[9007199254740995, 9007199254740995, 18014398509481986, 4503599627370496, -9007199254740994]`
   tag: `[9007199254740994, 9007199254740994, 18014398509481984, 4503599627370496, -9007199254740992]` (probed main)
-  shape: F  witness: fn-stop bits BOR (the scanner refuses the bitwise ops)  ops: BOR
+  shape: F  witness: fn-stop bits BOR (the boxed left operand requires a VM fallback)  ops: BOR
 
 ### N9
 Names, operands and operations follow the decided [#1758 comment 6304880619](https://github.com/InauguralSystems/EigenScript/issues/1758#issuecomment-6304880619); Rust std is the oracle.

@@ -3514,7 +3514,7 @@ control flow. On builds with a JIT backend each row checks its own
   compiled less, or nothing, once int literals were refused. The assertions
   use the named function so unrelated compiled chunks cannot satisfy them.
   - `tests/test_spawn_jit.eigs` (suite [100] and the TSan slice). The
-    main-thread `check` must compile and advance after workers join.
+    main-thread `check` must have a nonempty compiled prefix after workers join.
   - `tests/test_underarity_1661_repro.eigs` and
     `tests/test_underarity_1661_trycatch.eigs` (suite [0fd]). Both run in
     all three tiers. The forced-JIT run checks that the functions reading

@@ -1,1 +1,1 @@
-- Use checked arithmetic directly for small integer pairs in the interpreter. The x86-64 JIT now emits integer literals, arithmetic and comparisons, and handles wide integer recurrences with checked helpers.
+- Use checked arithmetic directly for small integer pairs in the interpreter. The x86-64 JIT now handles integer literals, arithmetic, comparisons, small integer modulo and bitwise operations, and mixed small integer and float arithmetic. Test integer and float variants of six JIT fixtures with per-function compilation checks (#1758, #1858).

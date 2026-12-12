@@ -45,7 +45,7 @@ jit_fixture_witness() {
     awk -v fn="$1" '
         $1 == fn && $2 ~ /^[1-9][0-9]*$/ && $3 == "yes" {
             # Null and boxed arguments can bail at the comparison. Require
-            # progress in the entry thunk. The warm helper and hot loop
+            # a nonempty compiled prefix. The warm helper and hot loop
             # must get all the way through a native return.
             if (fn == "g" || fn == "required" || fn == "check")
                 ok = ($5 == "RET" || $5 ~ /^[1-9][0-9]*$/)
