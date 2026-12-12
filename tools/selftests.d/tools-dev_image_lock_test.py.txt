@@ -1,0 +1,1 @@
+tools/dev_image_lock.py tools/dev_image_lock_test.py .devcontainer/* tools/install_release_test_dependencies.sh tools/install_ci_actionlint.sh tools/dev_image_inputs.json tools/dev_image_packages.txt | timeout 30 python3 tools/dev_image_lock_test.py --selftest | [{"pattern":"^PASS:","count":10},{"pattern":"^FAIL:","count":0},{"pattern":"^PLAN: 10$","count":1}]

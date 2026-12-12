@@ -1662,7 +1662,7 @@ TAG = 'v0.46.0'
 
 
 def selftest(out):
-    """--selftest, a tools/selftests.txt row: the calibration runs when the
+    """--selftest, a tools/selftests.d/ row: the calibration runs when the
     checker changes (docs/PRINCIPLES.md 5), never on every run. The branch
     binary is this tree's src/eigenscript (the self-test job builds it first);
     the tag binary is $PHASE2_TAG_BIN, else a build of v0.46.0 from `git
@@ -1708,7 +1708,7 @@ def main():
     ap = argparse.ArgumentParser(prog='tools/phase2_check.sh',
                                  epilog='Use --inventory-only alone to run just the inventory gate.')
     ap.add_argument('--selftest', action='store_true',
-                    help='the calibration with every plant built (alone: a tools/selftests.txt row)')
+                    help='the calibration with every plant built (alone: a tools/selftests.d/ row)')
     ap.add_argument('tag', help='the v0.46.0 tag binary')
     ap.add_argument('branch', help='the branch binary')
     ap.add_argument('--through', default=ROUNDS[-1], choices=ROUNDS)

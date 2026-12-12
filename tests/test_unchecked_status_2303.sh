@@ -115,13 +115,13 @@ expect_green() {   # expect_green <label>
 }
 P_PATH='"$TESTS_DIR/does_not_exist_plant.sh"'
 P_LAUNCH='timeout 30 missing_cmd_plant'
-P_NOEXEC='"$TESTS_DIR/../tools/selftests.txt"'
+P_NOEXEC='"$TESTS_DIR/../tools/selftests.d/README.md"'
 P_BARE='undefined_cmd_plant_macos'
 # Captures whose status is 126/127 (#2322's forms): read on the same line,
 # read as the next statement, not read, and the fragment's last statement.
 P_READ1='R1=$("$TESTS_DIR/read_plant.sh"); R1_RC=$?'
 P_READ1_CMD='R1=$("$TESTS_DIR/read_plant.sh")'
-P_READ2='R2=$("$TESTS_DIR/../tools/selftests.txt")'
+P_READ2='R2=$("$TESTS_DIR/../tools/selftests.d/README.md")'
 P_READ2_RC='R2_RC=$?'
 P_UNREAD='U1=$("$TESTS_DIR/unread_plant.sh")'
 P_END='E1=$("$TESTS_DIR/gone_at_end_plant.sh")'

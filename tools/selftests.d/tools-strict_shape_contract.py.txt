@@ -1,0 +1,1 @@
+tools/strict_shape_contract.py tools/strict_shape_contracts.json tests/strict_shape_cases.json | timeout 30 python3 tools/strict_shape_contract.py --selftest | [{"pattern":"^PASS:","count":40},{"pattern":"^FAIL:","count":0},{"pattern":"^SHAPE_CONTRACT_SELFTEST: 40 passed, 0 failed, 40 declared$","count":1}]

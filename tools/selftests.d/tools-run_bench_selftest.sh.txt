@@ -1,0 +1,1 @@
+bench/run_bench.sh tools/run_bench_selftest.sh | timeout 60 bash tools/run_bench_selftest.sh --selftest | [{"pattern":"^SELFTEST OK:","count":1},{"pattern":"^SELFTEST FAILED:","count":0}]

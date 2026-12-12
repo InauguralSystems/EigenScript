@@ -1,0 +1,1 @@
+tools/consumer_acceptance.sh tools/_consumer_workflow_pin.py tools/_derive_variants.py tools/_extract_runcmd.py reports/consumer_acceptance/* tools/_shell_tokens.py tools/_shell_wrappers.py | timeout 60 bash tools/consumer_acceptance.sh --self-test

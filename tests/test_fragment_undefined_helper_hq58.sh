@@ -17,7 +17,7 @@
 # Each gate is also run with its new check gutted, and the plants must come
 # back green there: that is what shows the check, not something else, is the
 # witness. Usage: bash tests/test_fragment_undefined_helper_hq58.sh --selftest
-# (tools/selftests.txt). Exit 0 all cases passed, 1 a case failed, 2 the
+# (tools/selftests.d/). Exit 0 all cases passed, 1 a case failed, 2 the
 # harness could not run.
 set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }
@@ -39,7 +39,7 @@ enrolment_cases() {
     local ST="$WORK/enrol" out rc
     mkdir -p "$ST/tests/sections" "$ST/tools" "$ST/.github" || return 2
     (cd "$ROOT" && cp tests/*.sh tests/*.py tests/*.eigs tests/enrolment_exemptions.txt "$ST/tests/" \
-        && cp tests/sections/*.sh "$ST/tests/sections/" && cp tools/*.sh tools/*.py tools/selftests.txt "$ST/tools/" \
+        && cp tests/sections/*.sh "$ST/tests/sections/" && cp -R tools/*.sh tools/*.py tools/selftests.d "$ST/tools/" \
         && cp -R .github/. "$ST/.github/" && cp Makefile "$ST/") || return 2
     [ -d "$ROOT/bench" ] && cp -R "$ROOT/bench" "$ST/bench"
     # This fixture judges helper scope, not unrelated inline test invocations.

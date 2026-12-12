@@ -75,7 +75,7 @@ IND = re.compile(r"\b(env|vars)\s*(?:\.\s*|\[\s*['\"])([\w-]+)['\"]?\s*\]?|\b(ne
                  r"\s*(?:\.\s*|\[\s*['\"])(outputs|result|outcome|conclusion)['\"]?\s*\]?(?:\s*(?:\.\s*|\[\s*['\"])([\w-]+)['\"]?\s*\]?)?", re.I)
 # scope/detect (#2114, #2767): merge_group takes code/spec from --all and
 # release from the candidate diff. An unknown release verdict exits 1.
-WAIVE = {("ci.yml", "scope", "detect"): "bfa049d3229606e8",
+WAIVE = {("ci.yml", "scope", "detect"): "dd078d76db2dab62",
          # Reviewed for #2105: outputs only describe whether the exact cache
          # hit or bounded, pinned provisioning made the toolchain available.
          ("ci.yml", "spec-lean", "toolchain"): "653dcf2522f68246",

@@ -34,7 +34,7 @@
 # compiled. The lane is declared instead. Its one caller is the `bench` job in
 # .github/workflows/ci.yml, a merge-queue required check, which measures the
 # release binary `./build.sh` just built; no sanitizer lane and no suite
-# section runs it. Its --selftest (a tools/selftests.txt row) plants only
+# section runs it. Its --selftest (a tools/selftests.d/ row) plants only
 # subjects whose shape is the same in every profile.
 #
 # WHAT IT DOES NOT COVER. Exactly one operation on one type: `len of` on a

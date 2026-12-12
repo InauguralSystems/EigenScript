@@ -10,8 +10,8 @@ git init -q -b main "$seed"
 cd "$seed"
 git config user.email selftest@example.invalid
 git config user.name selftest
-mkdir -p tools docs .github/workflows
-cp "$root/tools/selftests.sh" tools/selftests.sh
+mkdir -p tools/selftests.d docs .github/workflows
+cp "$root/tools/selftests.sh" "$root/tools/selftest_registry.py" tools/
 # selftests.sh sources the shared plan predicate; a fixture without it fails
 # every scenario at load time (exit 1), which is what #2088's CI showed.
 cp "$root/tools/child_plan.sh" tools/child_plan.sh
@@ -28,13 +28,11 @@ if '--selftest' in sys.argv:
     raise SystemExit(0)
 raise SystemExit(2)
 EOF
-cat >tools/selftests.txt <<'EOF'
-feature.txt | timeout 5 bash tools/candidate.sh --selftest
-staged.txt | timeout 5 bash tools/staged.sh --selftest
-untracked.txt | timeout 5 bash tools/untracked.sh --selftest
-@pull_request unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest
-tools/ci.py | ci-step spec-lean python3 tools/ci.py --selftest | -
-EOF
+echo 'feature.txt | timeout 5 bash tools/candidate.sh --selftest' >tools/selftests.d/0.txt
+echo 'staged.txt | timeout 5 bash tools/staged.sh --selftest' >tools/selftests.d/1.txt
+echo 'untracked.txt | timeout 5 bash tools/untracked.sh --selftest' >tools/selftests.d/2.txt
+echo '@pull_request unrelated.txt | timeout 5 bash tools/unrelated.sh --selftest' >tools/selftests.d/3.txt
+echo 'tools/ci.py | ci-step spec-lean python3 tools/ci.py --selftest | -' >tools/selftests.d/4.txt
 cat >.github/workflows/ci.yml <<'EOF'
 jobs:
   spec-lean:
@@ -55,7 +53,7 @@ printf 'base\n' >staged.txt
 printf 'base\n' >conflict.txt
 git add . && git commit -qm base
 git branch topic
-printf '# incoming registry comment\n' >>tools/selftests.txt
+printf '# incoming registry comment\n' >>tools/selftests.d/0.txt
 printf 'main\n' >conflict.txt
 git add . && git commit -qm incoming
 base=$(git rev-parse HEAD)
@@ -100,8 +98,8 @@ pending_resolved() {
 }
 pending_unresolved() { git merge -q --no-commit "$base" || :; }
 registry_conflict() {
-    printf '# topic registry comment\n' >>tools/selftests.txt
-    git add tools/selftests.txt && git commit -qm registry-topic
+    printf '# topic registry comment\n' >>tools/selftests.d/0.txt
+    git add tools/selftests.d/0.txt && git commit -qm registry-topic
     git merge -q --no-commit "$base" || :
 }
 pending_staged_restored() {
@@ -119,20 +117,20 @@ ordinary_dirty() {
 registry_edit() {
     git merge -q --no-commit "$base" || :
     printf 'topic resolved\n' >conflict.txt && git add conflict.txt
-    printf '# candidate registry edit\n' >>tools/selftests.txt
-    git add tools/selftests.txt
+    printf '# candidate registry edit\n' >>tools/selftests.d/0.txt
+    git add tools/selftests.d/0.txt
 }
 committed_merge() {
     git merge -q --no-commit "$base" || :
     printf 'topic resolved\n' >conflict.txt && git add conflict.txt
     git commit -qm merge
 }
-ci_step_real() { printf '# select all rows\n' >>tools/selftests.txt; }
+ci_step_real() { printf '# select all rows\n' >>tools/selftests.d/0.txt; }
 ci_step_unknown_job() {
-    python3 -c "p='tools/selftests.txt'; s=open(p).read(); open(p,'w').write(s.replace('ci-step spec-lean', 'ci-step absent-job'))"
+    python3 -c "p='tools/selftests.d/4.txt'; s=open(p).read(); open(p,'w').write(s.replace('ci-step spec-lean', 'ci-step absent-job'))"
 }
 ci_step_wrong_command() {
-    python3 -c "p='tools/selftests.txt'; s=open(p).read(); open(p,'w').write(s.replace('python3 tools/ci.py --selftest', 'python3 tools/ci.py --selftest-wrong'))"
+    python3 -c "p='tools/selftests.d/4.txt'; s=open(p).read(); open(p,'w').write(s.replace('python3 tools/ci.py --selftest', 'python3 tools/ci.py --selftest-wrong'))"
 }
 ci_step_not_needed() {
     python3 -c "p='.github/workflows/ci.yml'; s=open(p).read(); open(p,'w').write(s.replace('needs: [spec-lean]', 'needs: [scope]'))"
@@ -142,7 +140,7 @@ ci_step_not_needed() {
 # step loses its `if ! test "$VAR" = success; then ... fi` block; a comment that names the test does
 # not stand in for it. The sites are read from the tree's ci.yml.
 ci_step_tree_gate() {
-    printf '# select all rows\n' >>tools/selftests.txt
+    printf '# select all rows\n' >>tools/selftests.d/0.txt
     python3 - "$root/.github/workflows/ci.yml" "${1-}" <<'PY'
 import re, sys
 src, mode = sys.argv[1:]
@@ -198,7 +196,7 @@ s = s.replace('from pathlib import Path\n',
               'from pathlib import Path\n'
               'time.monotonic = iter([0, 3, 3, 4, 4, 10, 10, 12.5]).__next__\n', 1)
 p.write_text(s)
-p = Path('tools/selftests.txt')
+p = Path('tools/selftests.d/2.txt')
 p.write_text(p.read_text().replace('timeout 5 bash tools/untracked.sh',
                                    'timeout 8 bash tools/untracked.sh'))
 PY
@@ -240,7 +238,7 @@ seed_clone() { git clone -q "$seed" "$1"; }
 plants_fixture() {
     git clone -q "$seed" "$1"
     printf '#!/usr/bin/env bash\nif [ "${1-}" = "--selftest" ]; then exit 0; fi\nexit 2\n' >"$1/tools/phase2_plants.sh"
-    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest\n' >>"$1/tools/selftests.txt"
+    printf 'plants.txt | timeout 5 bash tools/phase2_plants.sh --selftest\n' >"$1/tools/selftests.d/plants.txt"
 }
 budget_fixture=seed_clone budget_args="--changed $base" budget_passed=5
 budget_case() {   # budget_case STEP RC GREP-FIXED [ABSENT-FIXED] -- env...

@@ -1,0 +1,1 @@
+tools/lsan_baseline_check.sh tests/lsan_tolerated_reports.txt tests/run_all_tests.sh | timeout 10 bash tools/lsan_baseline_check.sh --selftest | [{"pattern":"^  PASS:","count":2},{"pattern":"^  FAIL:","count":0}]

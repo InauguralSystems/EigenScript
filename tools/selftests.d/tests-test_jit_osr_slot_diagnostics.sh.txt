@@ -1,0 +1,1 @@
+tests/test_jit_osr_slot_diagnostics.sh | timeout 30 bash tests/test_jit_osr_slot_diagnostics.sh --selftest | [{"pattern":"^  PASS:","count":2},{"pattern":"^  FAIL:","count":0}]

@@ -13,7 +13,7 @@ case "$UST_TRAP" in
     *)  FAIL=$((FAIL + 1)); echo "  FAIL: this runner has no unchecked-status ERR trap (trap -p ERR: '${UST_TRAP:-none}')" ;;
 esac
 # 2: the planted selftest, on bash 3.2 only. On Linux it is the
-# tools/selftests.txt row (both runner paths); the macOS lane's bash 3.2 is
+# tools/selftests.d/ row (both runner paths); the macOS lane's bash 3.2 is
 # the only CI bash without command_not_found_handle (#2304), so that lane runs
 # it here, on the sourced path its own suite takes: the plants red, the clean
 # control and the read captures green, and each mutation flipping its cases.
