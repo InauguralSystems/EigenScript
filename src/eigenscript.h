@@ -493,6 +493,12 @@ struct Env {
 
 struct Value {
     ValType type;
+#if EIGENSCRIPT_FREESTANDING
+    /* #1862: the HAL provides word exchange, including RV32 without A,
+     * but no byte exchange. Use the gap before the 8-byte-aligned payload
+     * on RV32 and RV64. Hosted JIT code keeps the byte flag below. */
+    uint32_t gc_buffered;
+#endif
     union {
         /* #1637 round 4: renamed so no unchecked read compiles. A Value's
          * number is read through the checking accessors (eigs_float_arg,
@@ -535,12 +541,14 @@ struct Value {
      * in the value-path model; it now lives only on the per-binding Env slot
      * (ObserverSlot). The Value carries no observer state. */
     int refcount;       /* reference counting GC: 0 = unmanaged, >0 = tracked */
+#if !EIGENSCRIPT_FREESTANDING
     /* #307: Bacon-Rajan "possible root" flag. Set when a LIST/DICT that lost a
      * ref (but isn't dead) is parked on the value-candidate buffer for the next
      * cycle collection; cleared when the buffer is drained. Lives in the
      * struct's tail padding (no size change) and is zero-initialized by every
      * Value allocator (xcalloc / freelist reuse memset). */
     unsigned char gc_buffered;
+#endif
     /* #1057: 1 iff this VAL_DICT is a module NAMESPACE — the value `import M`
      * binds. Such a dict is a LIVE VIEW of the module's Env: field reads
      * refresh from the module binding, field writes go through to it. The
