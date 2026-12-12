@@ -3145,6 +3145,8 @@ Request-local request and response state is not inherited; outbound HTTP remains
 is not answering a request, including the main program outside a route and
 threads spawned by a route. Called functions, cooperative tasks and route
 auth source on the answering thread see the same request.
+`http_request_body` raises a catchable `value` error if the request body
+contains a NUL byte.
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host

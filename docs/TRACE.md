@@ -421,8 +421,9 @@ Notes on the families:
   malformed `EIGS_HTTP_FETCH_MAX_BODY` is a recorded `"value"` error: the
   configuration is checked after the replay seam, so replay raises the recorded
   error even when the variable is now unset or valid. `http_post` records its
-  body string, or the same error-list shape with its own message prefix. Neither
-  successful result can be confused with an error list.
+  body string, or the same error-list shape with its own message prefix. Both
+  calls record `["value", message]` for a NUL byte in a complete response body
+  within the limits. Neither successful result can be confused with an error list.
   Large values use the existing `C` continuations; the format version does
   not change. Argument-only refusals precede the tape seam and write no
   record; replay raises them again from the arguments. `http_post`'s two
@@ -431,8 +432,10 @@ Notes on the families:
   kind and whole message before library loading, sockets or file creation;
   an unservable record raises and never falls back to live I/O.
   `http_respond` reads only program values and sets the current response;
-  it writes no tape record. The request-reading builtins, including
-  `http_request_body`, retain their own nondeterministic input records.
+  it writes no tape record. On the answering thread, `http_request_body`
+  records the body string (with `C` continuations for large bodies). If the
+  body contains a NUL byte, the call writes one `N` record containing
+  `["value", "http_request_body: the body holds a NUL byte, which text cannot carry"]`.
   Each returning `http_request_header` call records its whole list in one
   `N` record (with `C` continuations for a large list). Argument and request
   context refusals precede the tape seam and write no record (#2373).

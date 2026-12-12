@@ -884,6 +884,8 @@ All request readers (`http_request_body`, `http_session_id`,
 `http_request_headers` and `http_request_header`) raise catchable `value`
 errors when the calling thread is not answering a request, including the
 main program outside a route and threads spawned by a route.
+`http_request_body` raises a catchable `value` error if the request body
+contains a NUL byte.
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
