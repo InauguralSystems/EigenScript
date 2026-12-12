@@ -8,7 +8,7 @@ HTTP_WRITE_OUT=$(
     if [ "$(uname -s)" = Darwin ]; then strip_unused=-Wl,-dead_strip; fi
     ${CC:-cc} $WERROR_FLAGS -I. -DEIGENSCRIPT_EXT_HTTP=1 -ffunction-sections \
         -fdata-sections "$strip_unused" "$TESTS_DIR/test_http_write_deadline.c" \
-        -o "$work/test" 2>&1 || exit 1
+        float_int.c -lm -o "$work/test" 2>&1 || exit 1
     $EIGS_TMO "$work/test" 2>&1
 ); HTTP_WRITE_RC=$?
 if rc_ok "$HTTP_WRITE_RC" "$HTTP_WRITE_OUT" &&

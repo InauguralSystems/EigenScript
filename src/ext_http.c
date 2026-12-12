@@ -2259,7 +2259,8 @@ static int write_all(int fd, const char *data, size_t len) {
             double left = tls_write_deadline - monotonic_now();
             if (left <= 0.0) return 0;
             struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-            int ms = (int)(left * 1000.0);
+            int ms;
+            if (!FLOAT_TO_INT_TRUNC_CHECKED(left * 1000.0, int, &ms)) return 0;
             if (ms < 1) ms = 1;
             int ready = poll(&pfd, 1, ms);
             if (ready < 0 && errno == EINTR) continue;
