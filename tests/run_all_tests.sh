@@ -6628,12 +6628,12 @@ echo "[95] --pkg fetch"
 # are rejected (namespaced-identifier rule).
 TOTAL=$((TOTAL + 1))
 PKG2_OUT=$(EIGENSCRIPT="./eigenscript" bash "$TESTS_DIR/test_pkg_fetch.sh" 2>&1); PKG2_RC=$?
-PKG2_PASS=$(echo "$PKG2_OUT" | grep -c "^  PASS:" || true)
+child_counts PKG2 "$PKG2_OUT"
 PKG2_SKIP=$(echo "$PKG2_OUT" | grep -c "^  SKIP:" || true)
-if [ "$PKG2_RC" = "0" ] && [ "$PKG2_PASS" = "11" ]; then
+if [ "$PKG2_RC" = "0" ] && [ "$PKG2_FAIL" = "0" ] && [ "$PKG2_PASS" = "11" ]; then
     echo "$PKG2_OUT" | grep "^  PASS:"
     PASS=$((PASS + 1))
-elif [ "$PKG2_SKIP" -gt "0" ]; then
+elif [ "$PKG2_RC" = "0" ] && [ "$((PKG2_PASS + PKG2_FAIL))" -eq 0 ] && [ "$PKG2_SKIP" -gt 0 ]; then
     # A skipped child asserted nothing, so refund this section's one slot.
     TOTAL=$((TOTAL - 1))
     PKG2_SKIP_LINE=$(echo "$PKG2_OUT" | grep "^  SKIP:" | head -1)
@@ -6651,12 +6651,12 @@ echo "[96] --pkg verify + update"
 # Drives both against a local file:// source repo.
 TOTAL=$((TOTAL + 1))
 PKG3_OUT=$(EIGENSCRIPT="./eigenscript" bash "$TESTS_DIR/test_pkg_verify_update.sh" 2>&1); PKG3_RC=$?
-PKG3_PASS=$(echo "$PKG3_OUT" | grep -c "^  PASS:" || true)
+child_counts PKG3 "$PKG3_OUT"
 PKG3_SKIP=$(echo "$PKG3_OUT" | grep -c "^  SKIP:" || true)
-if [ "$PKG3_RC" = "0" ] && [ "$PKG3_PASS" = "7" ]; then
+if [ "$PKG3_RC" = "0" ] && [ "$PKG3_FAIL" = "0" ] && [ "$PKG3_PASS" = "7" ]; then
     echo "$PKG3_OUT" | grep "^  PASS:"
     PASS=$((PASS + 1))
-elif [ "$PKG3_SKIP" -gt "0" ]; then
+elif [ "$PKG3_RC" = "0" ] && [ "$((PKG3_PASS + PKG3_FAIL))" -eq 0 ] && [ "$PKG3_SKIP" -gt 0 ]; then
     # A skipped child asserted nothing, so refund this section's one slot.
     TOTAL=$((TOTAL - 1))
     PKG3_SKIP_LINE=$(echo "$PKG3_OUT" | grep "^  SKIP:" | head -1)
@@ -6676,12 +6676,12 @@ echo "[96b] --pkg argv injection"
 # Third check guards against over-blocking a legitimate install.
 TOTAL=$((TOTAL + 1))
 PKG4_OUT=$(EIGENSCRIPT="./eigenscript" bash "$TESTS_DIR/test_pkg_argv_injection.sh" 2>&1); PKG4_RC=$?
-PKG4_PASS=$(echo "$PKG4_OUT" | grep -c "^  PASS:" || true)
+child_counts PKG4 "$PKG4_OUT"
 PKG4_SKIP=$(echo "$PKG4_OUT" | grep -c "^  SKIP:" || true)
-if [ "$PKG4_RC" = "0" ] && [ "$PKG4_PASS" = "3" ]; then
+if [ "$PKG4_RC" = "0" ] && [ "$PKG4_FAIL" = "0" ] && [ "$PKG4_PASS" = "3" ]; then
     echo "$PKG4_OUT" | grep "^  PASS:"
     PASS=$((PASS + 1))
-elif [ "$PKG4_SKIP" -gt "0" ]; then
+elif [ "$PKG4_RC" = "0" ] && [ "$((PKG4_PASS + PKG4_FAIL))" -eq 0 ] && [ "$PKG4_SKIP" -gt 0 ]; then
     # A skipped child asserted nothing, so refund this section's one slot.
     TOTAL=$((TOTAL - 1))
     PKG4_SKIP_LINE=$(echo "$PKG4_OUT" | grep "^  SKIP:" | head -1)
