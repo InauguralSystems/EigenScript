@@ -133,7 +133,6 @@ static inline int eigs_name_is_reserved(const char *name) {
 
 /* ---- Language limits ---- */
 
-#define MAX_TOKENS      65536
 #define MAX_INDENT      64
 #define MAX_VARS        512   /* lint-only; Env uses dynamic arrays */
 #define ENV_INIT_CAP    16
