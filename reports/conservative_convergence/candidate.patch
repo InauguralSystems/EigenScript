@@ -1,0 +1,23 @@
+--- a/src/eigenscript.c
++++ b/src/eigenscript.c
+@@ -1716,4 +1716,20 @@
+     if (!all_zero) return 0;
+     if (observer_slot_raw_diverging(s) || observer_slot_raw_oscillating(s)) return 0;
++    /* #2724 experiment: reject persistent one-way motion. A repeat
++     * contributes no direction. Compare peaks so a single tiny step
++     * cannot make the recent half appear quiet. */
++    size_t width = (size_t)observer_slot_window(s);
++    double recent = 0.0, older = 0.0;
++    int direction = 0;
++    for (size_t i = 0; i < width; ++i) {
++        double step = observer_slot_v_get(s, i);
++        if (step == 0.0) continue;
++        int sign = step < 0.0 ? -1 : 1;
++        if (direction && direction != sign) return 1;
++        direction = sign;
++        double *peak = i < width / 2 ? &recent : &older;
++        if (fabs(step) > *peak) *peak = fabs(step);
++    }
++    if (recent > g_obs_dh_zero * g_obs_dh_zero && recent >= 0.9 * older) return 0;
+     return 1;
+ }

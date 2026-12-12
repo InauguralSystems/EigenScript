@@ -1,0 +1,37 @@
+{
+ "arms": {
+  "candidate": {
+   "binary_sha256": "437ccbea42d9b01ac64b4f982904619ac9b90969c9da05ea934a3932e543b788",
+   "lib": "aa211ccde2851fb8b5c4684afb47e1a6c5bed143b19977084a05f3aa1d4d2b8d",
+   "recipe_id": null,
+   "source_sha": null,
+   "stamp_binary_sha256": null
+  },
+  "incumbent": {
+   "binary_sha256": "1a506dec762a31b38e05357d05f51803f3cd85182ceaf338ee344428d4836e77",
+   "lib": "aa211ccde2851fb8b5c4684afb47e1a6c5bed143b19977084a05f3aa1d4d2b8d",
+   "recipe_id": null,
+   "source_sha": null,
+   "stamp_binary_sha256": null
+  }
+ },
+ "code": {
+  "native_witness.py": "3eea544572aaf14d3808cb468d850c2e99756e0d63d378f03917e9e23e764252",
+  "observer_oracle/derive.py": "a379bbda4571d21f59aa413113b2e5db2c7252c86e4f3a59534efdeb4cd1cee8",
+  "observer_oracle/families.py": "3acedd906d78b9a15389d25d9404b3d778a46d8ca665d72b503ce16f32f2268e",
+  "observer_oracle/gen.py": "6911560a73a1fd8749d0c96008a778ce184e71e2ec40468757b13638656caeb5",
+  "observer_oracle/judge.py": "c456dbc36fb1c65d762ba7e96a4e8c49ceffb5dba5a0713eb1a4ffd6dd33bbaa",
+  "observer_oracle/plants.py": "51869af88325f55ae34f60cc7cb8b92bb9c50b5ca9ec9fb5448a4354cb9dc4c0",
+  "observer_oracle/reference.py": "fa74d83f23422f5ddee9b30dc0f133417f98d9d8e7f9806151233d9e18ca1993",
+  "observer_oracle/schema.py": "199f7401adba63740b4b8db4aaa4e9450297d4709b679b941f0b88c193abbb33",
+  "observer_oracle/score.py": "e74b1c84d5e2e7f019e946d4cd4807fd418c67d7541ee5c1bde1063d1bc267e4",
+  "observer_oracle/standard.py": "3830286c043babdf1064e9d762b38968e974ed71880c86839cb85f0f903d44e3"
+ },
+ "format": "r3-manifest/3",
+ "programs": "c21dbb243317b67d5cfd42fdb2544514ecc588435cd189450a57379aa8d11301",
+ "set": {
+  "certificate.json": "6297ba5c1d11d43179e96b0dc8dcd0029a233da1f15759b4ed60fd255b8a91ec",
+  "corpus.json": "fecc2cedb73fd458322251e6e350fd4bd64af3c58b8b54559573594944e90431",
+  "labels.json": "d1ea8df8f3f00daf29a75e8224409efae1941f487d809481a9a694d2bbbc986d"
+ }
+}
