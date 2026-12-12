@@ -273,6 +273,10 @@ class Case:
     extra: tuple = ()
 
 
+# Exercise two distinct full 16 KiB reads and a short tail, including NULs.
+# Both GET paths must preserve byte order and HEAD must advertise the full size.
+ASSET = bytes(range(256)) * 64 + b'B' * 16384 + b'real-asset\n'
+
 CASES = [
     Case('R1-init-page', 'GET', '/', 503, 'text/plain', b'Server initializing\n', 'init'),
     Case('R1-init-static', 'GET', '/static/asset.txt', 503, 'text/plain', b'Server initializing\n', 'init'),
@@ -282,11 +286,11 @@ CASES = [
       for i, (m, p) in enumerate([('GET','/livez/'), ('GET','/livezz'), ('GET','/livez?x=1'),
                                  ('POST','/livez'), ('OPTIONS','/'), ('HEAD','/'), ('DELETE','/'), ('PATCH','/static/asset.txt')])],
     Case('R1-ready-page', 'GET', '/', 200, 'text/plain', b'real-page'),
-    Case('R1-ready-static', 'GET', '/static/asset.txt', 200, 'application/octet-stream', b'real-asset\n'),
-    Case('R3-file', 'GET', '/file', 200, 'application/octet-stream', b'real-asset\n'),
+    Case('R1-ready-static', 'GET', '/static/asset.txt', 200, 'application/octet-stream', ASSET),
+    Case('R3-file', 'GET', '/file', 200, 'application/octet-stream', ASSET),
     Case('R3-code', 'GET', '/code', 200, 'text/plain', b'code-body'),
     Case('R3-authed', 'GET', '/authed', 200, 'text/plain', b'authed-body'),
-    Case('R3-head', 'HEAD', '/static/asset.txt', 200, 'application/octet-stream', b'real-asset\n'),
+    Case('R3-head', 'HEAD', '/static/asset.txt', 200, 'application/octet-stream', ASSET),
     Case('R3-options', 'OPTIONS', '/', 204, None, b''),
     Case('R3-413', 'GET', '/static/huge', 413, 'text/plain', b'File too large'),
     Case('R3-403', 'GET', '/static//x', 403, 'text/plain', b'Forbidden'),
@@ -348,7 +352,7 @@ def server(directory, with_headers=False, live=True, cors=True, delay=5, prelude
                       'http_route_authed of ["GET", "/needauth", "code", "\\\"ok\\\""]\n' +
                       extra +
                       f'http_serve of {port}\n')
-    (directory/'asset.txt').write_bytes(b'real-asset\n')
+    (directory/'asset.txt').write_bytes(ASSET)
     with (directory/'huge').open('wb') as huge:
         huge.truncate(64 * 1024 * 1024 + 1)  # sparse; reaches 413 without allocating a body
     env = dict(os.environ, EIGS_HTTP_MAX_CONN_PER_IP=str(per_ip))
@@ -1002,7 +1006,7 @@ def frozen_config_cases(directory):
                 after = curl(port, 'GET', probe, directory)
                 require(after.status == 404, f'{probe} answers {after.status} after {builtin} ran in a code route: the live config was mutated')
                 page = curl(port, 'GET', '/static/asset.txt', directory)
-                require(page.status == 200 and page.body == b'real-asset\n', f'static root changed after {builtin}: {page.status} {page.body[:60]!r}')
+                require(page.status == 200 and page.body == ASSET, f'static root changed after {builtin}: {page.status} {page.body[:60]!r}')
             run_check('R5-frozen-' + builtin, check)
         for_each_holder(FROZEN_ROWS, one, 'frozen-config rows')
 
