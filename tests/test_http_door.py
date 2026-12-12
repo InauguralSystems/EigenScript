@@ -1180,8 +1180,8 @@ def row_leak(ctx):
     batch anew from 0, request i is: when i is even, the refused named row
     i/2 (the 74 in the table's order, again from the first after the last);
     when i leaves 1 on division by 4, a chunked request of 2,000 bytes; when
-    it leaves 3, one of 60,000 bytes; each body in chunks of 8 bytes. RSS leg
-    only: on this branch the heap sample fixtures read 0 (#2364)."""
+    it leaves 3, one of 60,000 bytes; each body in chunks of 8 bytes. RSS alone measures
+    this large-body workload. RSS1-3 check small allocations separately."""
     if not Path('/proc/self/status').exists():
         raise Skipped('requires Linux /proc RSS')
     if ctx.sanitizer:
@@ -1199,7 +1199,11 @@ def row_leak(ctx):
         require(d.kind == 'served' and d.body == body, f'chunked {size}: the reference says {d.line[:80]}')
         chunked[size] = (data, d)
     ids = []
-    with server(ctx.binary, ctx.folder / 'leak', pid_out=ids) as port:
+    # #2414: overlapping workers otherwise leave glibc free to grow and
+    # trim separate arenas, moving RSS by almost the entire 4096 KiB limit
+    # on a clean server. Use one arena for this serial workload only. Keep
+    # the full request mix and threshold, including the 500 large bodies.
+    with server(ctx.binary, ctx.folder / 'leak', env={'MALLOC_ARENA_MAX': '1'}, pid_out=ids) as port:
         def batch(n):
             counts = Counter()
             for i in range(n):

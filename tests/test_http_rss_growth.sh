@@ -9,12 +9,12 @@
 # `shared_incr` while the ASan suite reported 32/32 green. Process-level memory
 # accounting is the instrument that works on a process that dies by signal.
 #
-# TWO METRICS, TWO COMPLEMENTARY BLIND SPOTS — the gate checks BOTH and fails
-# if EITHER trips:
+# RSS1-3 on glibc >= 2.33 check both metrics and fail if either trips.
+# Other Linux builds retain the RSS measurements and report the heap skip.
 #
 #   HEAP LEG — mallinfo2().uordblks (live arena bytes), sampled from the
-#   server itself through the heap_sample debug builtin over a /heap_sample
-#   route. SEES: the arena class — malloc'd Values and other sub-mmap-threshold
+#   server by the test-only http_heap_sample.c observer between batches
+#   (#2364). SEES: the arena class — malloc'd Values and other sub-mmap-threshold
 #   allocations. Immune to resident free-heap slack, which is what blinded the
 #   old RSS-only gate: #770 showed the literal #731 shape (a dropped
 #   val_decref in builtin_shared_incr, 72 heap B/req) passing the RSS gate at
@@ -50,8 +50,8 @@
 # leak rate and would make any baseline-to-end threshold meaningless. So: warm
 # up, sample A, drive a measured batch, sample B, and assert B-A.
 #
-# Requests are driven with curl's [1-N] globbing — one process, one connection,
-# ~1.1s per 500 requests. The query string differs per request but the router
+# RSS1-3 use curl's [1-N] globbing, one process per batch.
+# The query string differs per request but the router
 # matches on path, so every one hits the route under test.
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -143,9 +143,6 @@ if ! command -v curl >/dev/null 2>&1; then
     exit 0
 fi
 
-# The heap leg comes from the server heap sample endpoint —
-# glibc only. The RSS leg reads VmRSS from procfs — Linux only (macOS CI legs
-# skip rather than fail). Between the two, this gate is glibc-on-Linux only.
 if [ ! -r /proc/self/status ]; then
     echo "  SKIP: /proc not available (VmRSS unreadable on this platform)"
     echo "HTTP_RSS: 0 passed, 0 failed (skipped)"
@@ -186,31 +183,50 @@ THRESHOLD_KB=64
 # uordblks read 0/0/0. The median-of-three absorbs a step landing in ONE
 # batch; 4096 kB adds ~1.4x headroom over the largest observed step in case
 # steps land in TWO of the three batches, while any non-arena leak above
-# ~2 B/req still trips it. Do NOT lower this to sharpen the RSS leg against
+# ~2 KiB/req still trips it. Do NOT lower this to sharpen the RSS leg against
 # arena-class leaks — that is the heap leg's job, at 64 kB.
 RSS_THRESHOLD_KB=4096
 
-rss_of() { awk '/^VmRSS/{print $2}' "/proc/$1/status" 2>/dev/null; }
+# A private pipe pair on descriptors 7 and 8 connects this test and its
+# server. The sampler needs no language API. Probe availability separately
+# so a broken build or sampler cannot turn a failed measurement into a skip.
+scratch=$(mktemp -d /tmp/eigs-rss-XXXXXXXX) || exit 1
+trap 'rm -rf "$scratch"' EXIT
+observer=
+if getconf GNU_LIBC_VERSION 2>/dev/null | awk -F'[ .]' '$1=="glibc" && ($2>2 || $2==2 && $3>=33) {ok=1} END {exit !ok}'; then
+    WERROR_FLAGS_FILE="$TESTS_DIR/../tools/werror_flags.txt"
+    . "$TESTS_DIR/../tools/read_werror_flags.sh"
+    observer="$scratch/heap.so"
+    if ! cc $WERROR_FLAGS -shared -fPIC -pthread "$TESTS_DIR/http_heap_sample.c" -o "$observer" ||
+       ! mkfifo "$scratch/request" "$scratch/reply"; then
+        fail "RSS heap instrument setup"
+        exit 1
+    fi
+    exec 7<>"$scratch/request" 8<>"$scratch/reply" || exit 1
+else
+    echo "  SKIP: RSS1-3 heap measurements require glibc 2.33+ (mallinfo2); measuring RSS only"
+fi
 
-# Live heap bytes, asked of the server itself through the heap_sample debug
-# builtin (mallinfo2().uordblks). Returns a bare integer body; "null" when
-# the builtin has no allocator to report (non-glibc libc).
-heap_of() { curl -s "http://127.0.0.1:$1/heap_sample" 2>/dev/null | tr -d '[:space:]'; }
-
-# The heap leg only exists on glibc. Detect a null/unavailable heap_sample the
-# same way the gate has always handled a missing platform surface: skip, do
-# not fail. $1 = label, $2 = sample value, $3 = server pid to take down on
-# the way out (skip must not orphan the server it started).
-heap_sample_ok() {
-    case "$2" in
-        ''|*[!0-9]*)
-            kill "$3" 2>/dev/null || true
-            wait "$3" 2>/dev/null || true
-            echo "  SKIP: heap_sample returned '$2' — mallinfo2 unavailable (non-glibc libc); $1 not measured"
-            echo "HTTP_RSS: 0 passed, 0 failed (skipped)"
-            exit 0
-            ;;
-    esac
+# A completed response can precede thread teardown. Wait for just the
+# listener and (if present) the sampler before measuring allocator state.
+checkpoint() {
+    local pid=$1 expected=1 i threads from held
+    [ -z "$observer" ] || expected=2
+    for ((i=0; i<100; ++i)); do
+        threads=$(awk '/^Threads:/{print $2}' "/proc/$pid/status") || return 1
+        [ "$threads" = "$expected" ] && break
+        sleep .05
+    done
+    [ "$threads" = "$expected" ] || return 1
+    if [ -n "$observer" ]; then
+        printf '?' >&7 && read -r -t 5 from heap held <&8 || return 1
+        [ "$from" = "$pid" ] && [[ $heap =~ ^[1-9][0-9]*$ && $held =~ ^[1-9][0-9]*$ ]] || return 1
+        # Allow up to one extra page for allocator rounding on the 16 KiB
+        # control. Constant or out-of-order samples fail the instrument.
+        (( held - heap >= 16384 && held - heap <= 20480 )) || return 1
+    fi
+    rss=$(awk '/^VmRSS:/{print $2}' "/proc/$pid/status") || return 1
+    [[ $rss =~ ^[1-9][0-9]*$ ]]
 }
 
 # Drive a globbed batch and return the number of requests that answered 200.
@@ -306,161 +322,90 @@ pick_port() {
     echo $(( (RANDOM % (hi - lo + 1)) + lo ))
 }
 
-# $1 = label, $2 = route path, $3 = server script body,
-# $4 = rss-only when the row has no heap sample to judge (optional)
+# $1 = label, $2 = route path, $3 = server script, $4 = optional setup route
 run_growth_check() {
-    local label="$1" route="$2" body="$3"
-    local metric=${4:-both}
-    local port srv_file srv_pid
+    local label="$1" route="$2" body="$3" setup=${4:-}
+    local port srv_file="$scratch/server.eigs" srv_pid tries=0
+    local i n count rss heap reason rc=0 detail
+    local -a h r
     port=$(pick_port)
-    srv_file=$(mktemp /tmp/eigs_rss_srv_XXXXXX.eigs)
-    printf '%s\n' "$body" | sed -e "s/__PORT__/$port/" -e "s/__NONCE__/$NONCE/" > "$srv_file"
+    printf '%s\n' "$body" | sed -e "s/__PORT__/$port/" -e "s/__NONCE__/$NONCE/" > "$srv_file" || exit 1
 
-    "$EIGS" "$srv_file" > "/tmp/eigs_rss_srv_$$.log" 2>&1 &
+    LD_PRELOAD="${observer:+$observer:}${LD_PRELOAD:-}" "$EIGS" "$srv_file" > "$scratch/server.log" 2>&1 &
     srv_pid=$!
-
-    # Wait for the listener rather than sleeping a fixed interval.
-    local tries=0
-    until curl -s -o /dev/null "http://127.0.0.1:$port$route" 2>/dev/null; do
+    until curl -fsS -o /dev/null "http://127.0.0.1:$port${setup:-$route}" 2>/dev/null; do
         tries=$((tries + 1))
         if [ "$tries" -gt 100 ] || ! kill -0 "$srv_pid" 2>/dev/null; then
             fail "$label server never came up" "port $port"
+            tail -10 "$scratch/server.log"
             kill "$srv_pid" 2>/dev/null || true
-            rm -f "$srv_file"
+            wait "$srv_pid" 2>/dev/null || true
             return
         fi
         sleep 0.1
     done
+    check_identity "$label" "$port" "$srv_pid" || return
 
-    check_identity "$label" "$port" "$srv_pid" || { rm -f "$srv_file" "/tmp/eigs_rss_srv_$$.log"; return; }
-
-    # `reason`/`rc` are declared here but assigned separately: `local x=$(f)`
-    # would make $? the exit status of `local`, not of f, and the verdict would
-    # always read as clean.
-    #
-    # TWO verdicts at the same checkpoints: the heap leg (h_*, uordblks bytes
-    # via /heap_sample, judged at THRESHOLD_KB) and the RSS leg (r_*, VmRSS kB,
-    # judged at RSS_THRESHOLD_KB). Either leg tripping fails the check.
-    local warm m1 m2 m3 ha hb hc hd ra rb rc_ rd
-    local heap_reason heap_rc rss_reason rss_rc
-    warm=$(batch_200s "http://127.0.0.1:$port$route?[1-$WARMUP]")
-    ha=$(heap_of "$port"); ra=$(rss_of "$srv_pid")
-    if [ "$metric" != rss-only ]; then heap_sample_ok "$label" "$ha" "$srv_pid"; fi
-    m1=$(batch_200s "http://127.0.0.1:$port$route?[1-$MEASURE]")
-    hb=$(heap_of "$port"); rb=$(rss_of "$srv_pid")
-    m2=$(batch_200s "http://127.0.0.1:$port$route?[1-$MEASURE]")
-    hc=$(heap_of "$port"); rc_=$(rss_of "$srv_pid")
-    m3=$(batch_200s "http://127.0.0.1:$port$route?[1-$MEASURE]")
-    hd=$(heap_of "$port"); rd=$(rss_of "$srv_pid")
-
+    if [ -n "$setup" ] && ! {
+        curl -fsS "http://127.0.0.1:$port$setup" | grep -q "ok" &&
+        curl -fsS "http://127.0.0.1:$port$route" | grep -q "top secret"
+    }; then
+        fail "$label auth setup"
+        rc=1
+    else
+        for i in 0 1 2 3; do
+            n=$MEASURE
+            [ "$i" -ne 0 ] || n=$WARMUP
+            count=$(batch_200s "http://127.0.0.1:$port$route?[1-$n]")
+            if [ "$count" != "$n" ]; then
+                fail "$label INSTRUMENT: batch $i incomplete" "$count/$n responses"
+                rc=1
+                break
+            fi
+            if ! checkpoint "$srv_pid"; then
+                fail "$label INSTRUMENT: invalid or missing measurement after batch $i" "pid $srv_pid"
+                rc=1
+                break
+            fi
+            r[i]=$rss
+            if [ -n "$observer" ]; then h[i]=$heap; fi
+        done
+    fi
     kill "$srv_pid" 2>/dev/null || true
     wait "$srv_pid" 2>/dev/null || true
-    rm -f "$srv_file" "/tmp/eigs_rss_srv_$$.log"
+    [ "$rc" -eq 0 ] || return
 
-    if [ "$warm" -ne "$WARMUP" ] || [ "$m1" -ne "$MEASURE" ] || [ "$m2" -ne "$MEASURE" ] \
-       || [ "$m3" -ne "$MEASURE" ]; then
-        fail "$label INSTRUMENT: batch incomplete, deltas are meaningless" \
-             "warmup $warm/$WARMUP, batches $m1/$MEASURE, $m2/$MEASURE and $m3/$MEASURE — not a leak measurement"
-        return
+    detail="warmup=$WARMUP batches=3x$MEASURE"
+    if [ -n "$observer" ]; then
+        reason=$(leak_verdict "$THRESHOLD_KB" "$(( (h[1] - h[0]) / 1024 ))" \
+            "$(( (h[2] - h[1]) / 1024 ))" "$(( (h[3] - h[2]) / 1024 ))") || rc=1
+        detail="$detail heap_bytes=[${h[*]}] heap: $reason"
     fi
-
-    rss_reason=$(leak_verdict "$RSS_THRESHOLD_KB" "$((rb - ra))" "$((rc_ - rb))" "$((rd - rc_))")
-    rss_rc=$?
-    if [ "$metric" = rss-only ]; then
-        if [ "$rss_rc" -eq 0 ]; then
-            ok "$label rss: $rss_reason; heap unavailable (#2364)"
-        else
-            fail "$label rss: $rss_reason; heap unavailable (#2364)"
-        fi
-        return
-    fi
-    case "$hb$hc$hd" in *[!0-9]*|'')
-        fail "$label could not read live heap" "ha='$ha' hb='$hb' hc='$hc' hd='$hd'"
-        return ;;
-    esac
-    heap_reason=$(leak_verdict "$THRESHOLD_KB" "$(( (hb - ha) / 1024 ))" "$(( (hc - hb) / 1024 ))" "$(( (hd - hc) / 1024 ))")
-    heap_rc=$?
-    if [ "$heap_rc" -eq 0 ] && [ "$rss_rc" -eq 0 ]; then
-        ok "$label heap: $heap_reason | rss: $rss_reason"
+    reason=$(leak_verdict "$RSS_THRESHOLD_KB" "$((r[1]-r[0]))" "$((r[2]-r[1]))" "$((r[3]-r[2]))") || rc=1
+    if [ "$rc" -eq 0 ]; then
+        ok "$label $detail | rss: $reason"
     else
-        fail "$label heap: $heap_reason | rss: $rss_reason"
+        fail "$label $detail | rss: $reason"
     fi
 }
 
-# The /heap_sample route is how the gate reads the server's own exact heap
-# accounting (server-provided live-byte sample), and
-# /gate_nonce is the identity proof against SO_REUSEPORT traffic splitting.
-# Both ride in the same server script as the route under test — one process.
 run_growth_check "RSS1 shared_incr" "/sinc" \
 'r is http_route of ["GET", "/sinc", "code", "shared_incr of [\"counter\", 1]"]
-h is http_route of ["GET", "/heap_sample", "code", "0"]
 n is http_route of ["GET", "/gate_nonce", "code", "\"__NONCE__\""]
 s is http_serve of [__PORT__]'
 
 # require_auth is seeded as a source string that evaluates to "" (= allow), so
 # every /secret request takes the shared-store auth branch at
-# ext_http.c:1295 (the shared_find(srv, "require_auth") lookup).
-PORT_A=$(pick_port)
-AUTH_SRV=$(mktemp /tmp/eigs_rss_auth_XXXXXX.eigs)
-cat > "$AUTH_SRV" <<EIGS
-a is http_route of ["GET", "/asetup", "code", "shared_set of [\"require_auth\", \"\\\\\"\\\\\"\"]\n\"ok\""]
+# the shared_find(srv, "require_auth") lookup.
+run_growth_check "RSS2 authed route" "/secret" \
+'a is http_route of ["GET", "/asetup", "code", "shared_set of [\"require_auth\", \"\\\"\\\"\"]\n\"ok\""]
 s2 is http_route_authed of ["GET", "/secret", "code", "\"top secret\""]
-h is http_route of ["GET", "/heap_sample", "code", "0"]
-n is http_route of ["GET", "/gate_nonce", "code", "\"$NONCE\""]
-s is http_serve of [$PORT_A]
-EIGS
-"$EIGS" "$AUTH_SRV" > "/tmp/eigs_rss_auth_$$.log" 2>&1 &
-AUTH_PID=$!
-tries=0
-until curl -s -o /dev/null "http://127.0.0.1:$PORT_A/asetup" 2>/dev/null; do
-    tries=$((tries + 1))
-    if [ "$tries" -gt 100 ] || ! kill -0 "$AUTH_PID" 2>/dev/null; then break; fi
-    sleep 0.1
-done
-
-if curl -s "http://127.0.0.1:$PORT_A/asetup" | grep -q "ok" \
-   && curl -s "http://127.0.0.1:$PORT_A/secret" | grep -q "top secret"; then
-    if check_identity "RSS2 authed route" "$PORT_A" "$AUTH_PID"; then
-    WARM=$(batch_200s "http://127.0.0.1:$PORT_A/secret?[1-$WARMUP]")
-    HA=$(heap_of "$PORT_A"); RA=$(rss_of "$AUTH_PID")
-    heap_sample_ok "RSS2 authed route" "$HA" "$AUTH_PID"
-    M1=$(batch_200s "http://127.0.0.1:$PORT_A/secret?[1-$MEASURE]")
-    HB=$(heap_of "$PORT_A"); RB=$(rss_of "$AUTH_PID")
-    M2=$(batch_200s "http://127.0.0.1:$PORT_A/secret?[1-$MEASURE]")
-    HC=$(heap_of "$PORT_A"); RC_=$(rss_of "$AUTH_PID")
-    M3=$(batch_200s "http://127.0.0.1:$PORT_A/secret?[1-$MEASURE]")
-    HD=$(heap_of "$PORT_A"); RD=$(rss_of "$AUTH_PID")
-    if [ "$WARM" -ne "$WARMUP" ] || [ "$M1" -ne "$MEASURE" ] || [ "$M2" -ne "$MEASURE" ] \
-       || [ "$M3" -ne "$MEASURE" ]; then
-        fail "RSS2 authed route INSTRUMENT: batch incomplete, deltas are meaningless" \
-             "warmup $WARM/$WARMUP, batches $M1/$MEASURE, $M2/$MEASURE and $M3/$MEASURE — not a leak measurement"
-    else
-        case "$HB$HC$HD" in *[!0-9]*|'')
-            fail "RSS2 authed route could not read live heap" "HA='$HA' HB='$HB' HC='$HC' HD='$HD'" ;;
-        *)
-            HEAP_REASON=$(leak_verdict "$THRESHOLD_KB" "$(( (HB - HA) / 1024 ))" "$(( (HC - HB) / 1024 ))" "$(( (HD - HC) / 1024 ))")
-            HEAP_RC=$?
-            RSS_REASON=$(leak_verdict "$RSS_THRESHOLD_KB" "$((RB - RA))" "$((RC_ - RB))" "$((RD - RC_))")
-            RSS_RC=$?
-            if [ "$HEAP_RC" -eq 0 ] && [ "$RSS_RC" -eq 0 ]; then
-                ok "RSS2 authed route heap: $HEAP_REASON | rss: $RSS_REASON"
-            else
-                fail "RSS2 authed route heap: $HEAP_REASON | rss: $RSS_REASON"
-            fi ;;
-        esac
-    fi
-    fi
-else
-    fail "RSS2 authed route did not come up" "port $PORT_A"
-fi
-kill "$AUTH_PID" 2>/dev/null || true
-wait "$AUTH_PID" 2>/dev/null || true
-rm -f "$AUTH_SRV" "/tmp/eigs_rss_auth_$$.log"
+n is http_route of ["GET", "/gate_nonce", "code", "\"__NONCE__\""]
+s is http_serve of [__PORT__]' /asetup
 
 # #2351: the response state a route sets with http_respond is allocated and freed
-# for each request. On this branch the /heap_sample fixtures return the literal 0
-# (#2364), so this row has the RSS leg alone, and RSS shows a leak only when it
-# passes 4096 kB over 2000 requests: 2,098 bytes for each request. The route
+# for each request. Keep this row sensitive even with only RSS available.
+# RSS alone needs over 4096 KiB per 2000 requests, or 2,098 bytes each. The route
 # therefore repeats every allocation 1,000 times: 1,000 names and values set,
 # all 1,000 set again (each value replaced), 1,000 cookies, and a third call that
 # is refused at its last item, after its names have been sorted. The smallest
@@ -469,10 +414,11 @@ rm -f "$AUTH_SRV" "/tmp/eigs_rss_auth_$$.log"
 # also pins batch completion.
 run_growth_check "RSS3 http_respond" "/respond" \
 'r is http_route of ["GET", "/respond", "code", "h is {}\nc is []\ni is 0\nloop while i < 1000:\n    h[\"h\" + (str of i)] is \"v\"\n    append of [c, \"c\" + (str of i) + \"=1\"]\n    i is i + 1\nhttp_respond of {\"status\": 200, \"headers\": h, \"cookies\": c}\nhttp_respond of {\"headers\": h}\ncaught is false\ntry:\n    http_respond of {\"headers\": h, \"cookies\": [\"refused \"]}\ncatch e:\n    caught is true\nassert of [caught, \"the third call must be refused\"]\n\"ok\""]
-h is http_route of ["GET", "/heap_sample", "code", "0"]
 n is http_route of ["GET", "/gate_nonce", "code", "\"__NONCE__\""]
-s is http_serve of __PORT__' rss-only
+s is http_serve of __PORT__'
 
+
+if [ -n "$observer" ]; then exec 7>&- 8>&-; fi
 
 # #2373 uses raw Python sockets and pick_port; minimum allocation per request
 # is 128 * 64 = 8192 bytes (list slots), above twice 4096 KiB / 2000.
@@ -516,8 +462,8 @@ unset HF_RSS_ROW HF_RSS HF_RSS_RC HF_RSS_SAID
 # bytes when it leaves 3 (bodies in chunks of 8 bytes); 1,000 to warm up, three
 # batches of 2,000, the median of the three against 4,096 kB. The check is row
 # D14-leak of tests/test_http_door.py (raw sockets: the refused rows hold bytes
-# curl does not send). RSS leg alone, as RSS3: on this branch the /heap_sample
-# fixtures read 0 (#2364). Its verdict line is carried as RSS4's is.
+# curl does not send). RSS5 uses one glibc arena to reduce RSS swings (#2414).
+# Its verdict line is carried as RSS4's is.
 DOOR_RSS=$(python3 "$TESTS_DIR/test_http_door.py" --row D14-leak 2>&1)
 DOOR_RSS_RC=$?
 DOOR_RSS_SAID=$(grep -E '^(PASS|FAIL|SKIP): ' <<< "$DOOR_RSS")
