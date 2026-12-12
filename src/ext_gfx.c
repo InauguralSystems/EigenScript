@@ -1861,6 +1861,23 @@ static void audio_mix_callback(void *ud, uint8_t *stream, int len) {
     }
 }
 
+static int audio_sample_type_ok(ValType type, int i) {
+    if (type == VAL_FLOAT || type == VAL_INT) return 1;
+    rt_error(EK_TYPE, 0, "audio samples: element %d is %s, expected a number\n",
+             i, val_type_name(type));
+    return 0;
+}
+
+/* #2447: even when the clip will not play, validate the list's element
+ * types. Buffers are numeric by construction. No PCM allocation or sample
+ * conversion is needed here. Live playback checks types during conversion. */
+static void audio_check_discarded_samples(Value *samples) {
+    if (!samples || samples->type != VAL_LIST) return;
+    for (int i = 0; i < samples->data.list.count; i++) {
+        if (!audio_sample_type_ok(list_elem_type(samples, i), i)) return;
+    }
+}
+
 /* Convert samples (floats -1..1) to an owned int16 buffer. Accepts a
  * VAL_LIST or a VAL_BUFFER (#578 — the buffer is the type the language
  * recommends for bulk samples and what a DAW render produces; forcing a
@@ -1871,7 +1888,11 @@ static int16_t* audio_convert_samples(Value *samples, int *out_n) {
     if (!samples) return NULL;
     int n=samples->type==VAL_BUFFER ? samples->data.buffer.count :
           samples->type==VAL_LIST ? samples->data.list.count : 0;
-    if (n<=0 || (size_t)n>64u*1024u*1024u/sizeof(int16_t)) return NULL;
+    if (n<=0) return NULL;
+    if ((size_t)n>64u*1024u*1024u/sizeof(int16_t)) {
+        audio_check_discarded_samples(samples);
+        return NULL;
+    }
     int16_t *buf=xmalloc_array(n,sizeof *buf);
     for (int i=0;i<n;++i) {
         double s;
@@ -1880,8 +1901,7 @@ static int16_t* audio_convert_samples(Value *samples, int *out_n) {
             s=buffer_read_f64(samples,i);
         } else {
             EigsSlot sample=list_slot(samples,i);
-            if ((slot_type(sample)!=VAL_FLOAT && slot_type(sample)!=VAL_INT)) {
-                rt_error(EK_TYPE,0,"audio samples: element %d is %s, expected a number\n",i,val_type_name(slot_type(sample)));
+            if (!audio_sample_type_ok(slot_type(sample), i)) {
                 free(buf);return NULL;
             }
             s=eigs_slot_float(sample,__func__);
@@ -2318,7 +2338,11 @@ Value* builtin_audio_stream_push(Value *arg) {
     /* #1007 round 3: above the device check, for the reason audio_play's is. */
     STRICT_REQUIRE(gfx_bad_samples(arg), "audio_stream_push",
                    "a list or buffer of samples, or null");
-    if (!g_stream_device) return make_bool(0);  /* fs:ANSWER BUILTINS.md audio_stream_push: "0 on a closed device"; g_stream_device == 0 is device state, not an argument */
+    if (!g_stream_device) {
+        audio_check_discarded_samples(arg);
+        if (g_has_error) return make_bool(0);  /* fs:CHANNEL invalid sample */
+        return make_bool(0);  /* fs:ANSWER BUILTINS.md audio_stream_push: closed device */
+    }
     int n = 0;
     int16_t *buf = audio_convert_samples(arg, &n);
     if (!buf) {
@@ -2480,7 +2504,11 @@ Value* builtin_audio_play(Value *arg) {
      * -- so the guard would exist only where nothing runs it. */
     STRICT_REQUIRE(gfx_bad_samples(arg), "audio_play",
                    "a list or buffer of samples, or null");
-    if (!g_audio_device) return make_int(0);  /* fs:ANSWER BUILTINS.md audio_play: "0 on ... closed device"; channel ids are slot+1 >= 1 (line 1057), so 0 is not a channel */
+    if (!g_audio_device) {
+        audio_check_discarded_samples(arg);
+        if (g_has_error) return make_int(0);  /* fs:CHANNEL invalid sample */
+        return make_int(0);  /* fs:ANSWER BUILTINS.md audio_play: closed device */
+    }
     int n = 0;
     int16_t *buf = audio_convert_samples(arg, &n);
     if (!buf) {

@@ -880,7 +880,7 @@ guard|gfx_title|print of (gfx_title of 42)
 guard|ppu_render_frame|print of (ppu_render_frame of [1, 2])
 guard|str_from_bytes|print of (str_from_bytes of [65, "x", 66])|str_from_bytes: expected numeric byte values
 guard|write_bytes|print of (write_bytes of ["@TMP@/wb.bin", ([65, "x", 66])])|write_bytes: expected every element to be a number
-guard|audio_play|audio_open of [44100, 1]\nprint of (audio_play of [0.1, "x", 0.2])|audio samples: element 1 is str, expected a number
+guard|audio_play|print of (audio_play of [0.1, "x", 0.2])|audio samples: element 1 is str, expected a number
 arithmetic|asin|print of (asin of 2)|asin: argument out of domain
 arithmetic|acos|print of (acos of 2)|acos: argument out of domain
 arithmetic|buf_get|local b is buffer of 1\nbuf_set_bits of [b, 0, 9221120237041090560]\ntry:\n    print of (buf_get of [b, 0])\ncatch e:\n    if e.message == "buffer_read_f64: expected a finite number":\n        print of "nan"\n    else:\n        throw of e|arithmetic: result is not a number
@@ -959,6 +959,7 @@ arithmetic|log10|print of (log10 of -1)|log10: argument out of domain
 guard|gfx_polygon|print of (gfx_polygon of 42)
 guard|gfx_font_open|print of (gfx_font_open of 42)
 guard|gfx_font_close|print of (gfx_font_close of 42)
+guard|audio_stream_push|print of (audio_stream_push of [0.1, "x", 0.2])|audio samples: element 1 is str, expected a number
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
@@ -1300,15 +1301,8 @@ probe_builtin_present() {
     return 0
 }
 
-# A probe whose program opens the audio device needs one. The macOS runners
-# have no SDL library to load (the shape rows' documented absent-sdl state),
-# so such a probe cannot reach its guard there: it is listed as not examined
-# and is in no count of passes. On every other platform a device that cannot
-# be opened is a probe that did not run, and the run is red.
-audio_device=present; n_device_absent=0; device_absent_list=""
+# The sample-list guards run without opening a device, including on macOS.
 if [ "$SHAPES_ONLY" = 0 ]; then
-printf 'print of (audio_open of [44100, 1])\n' > "$TMP/audio-device.eigs"
-[ "$(run_capture "$NEW" - "$TMP/audio-device.eigs")" = $'0\n0' ] && audio_device=absent
 while IFS='|' read -r kind who prog expect; do
     [ -z "${kind:-}" ] && continue
     probe_id=$((probe_id + 1))
@@ -1347,17 +1341,6 @@ while IFS='|' read -r kind who prog expect; do
         fi
         continue
     fi
-    case "$prog" in 'audio_open of '*)
-        if [ "$audio_device" = absent ]; then
-            if [ "$SHAPE_BACKEND_PLATFORM" = Darwin ]; then
-                n_device_absent=$((n_device_absent + 1)); device_absent_list="$device_absent_list $who"
-                [ "$kind" = guard ] && n_release_capability_skipped=$((n_release_capability_skipped + 1))
-                continue
-            fi
-            unrun_list="$unrun_list
-    $who — the probe opens the audio device and none could be opened"
-        fi ;;
-    esac
     n_probe=$((n_probe + 1))
     if [ "$kind" = guard ]; then n_guard=$((n_guard + 1)); else n_arithmetic=$((n_arithmetic + 1)); fi
     if [ -n "$BASE" ]; then
@@ -1642,7 +1625,6 @@ fi
 [ -n "$differ_list" ] && { echo "  DIFFERING (the EIGS_STRICT=0 path was NOT preserved):$differ_list"; rc=1; }
 [ -n "$silent_list" ] && { echo "  SILENT UNDER STRICT:$silent_list"; rc=1; }
 [ -n "$misattr_list" ] && { echo "  RAISED BY THE WRONG GUARD (probe does not reach its target):$misattr_list"; rc=1; }
-[ "$n_device_absent" -gt 0 ] && echo "  NOT EXAMINED, no audio device on this platform ($n_device_absent):$device_absent_list"
 [ -n "$unrun_list" ] && { echo "  DID NOT RUN (the environment, not a guard — nothing is retried):$unrun_list"; rc=1; }
 [ -n "$valid_list" ] && { echo "  VALID INPUT CHANGED:$valid_list"; rc=1; }
 [ -n "$pin_list" ] && { echo "  PIN BROKEN (strict raised on a documented answer):$pin_list"; rc=1; }
