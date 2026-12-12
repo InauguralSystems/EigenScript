@@ -109,7 +109,9 @@ OPERATORS = (
     ";;", ";&", "&&", "||", "|&", "&>", "<<", "<>", "<&", ">&", ">>", ">|",
     "<", ">", "|", "&", ";", "(", ")",
 )
-OPERATOR_STARTS = frozenset(op[0] for op in OPERATORS)
+# Shells discard backslash-newline before deciding where an operator ends.
+# Keep the physical span for line numbers and only cut inside the match.
+_OPERATOR = re.compile("|".join(r"(?:\\\n)*".join(map(re.escape, op)) for op in OPERATORS))
 REDIRECTIONS = frozenset({
     "<<<", "<<-", "&>>", "&>", "<<", "<>", "<&", ">&", ">>", ">|", "<", ">",
 })
@@ -125,10 +127,16 @@ EXTGLOB_LEADS = frozenset("?*+@!")
 COMPOUND_CLOSERS = frozenset({"fi", "done", "esac", "}"})
 
 
+def is_posix(text: str) -> bool:
+    """Does the script ask for sh or dash? Fragments default to Bash."""
+    return bool(re.match(r"^#![ \t]*(/usr)?/bin/(env[ \t]+)?(sh|dash)\b", text))
+
+
 class _Lexer:
     def __init__(self, text: str):
         self.text = text
         self.n = len(text)
+        self.posix = text.startswith("#!") and is_posix(text)
         self.cuts: set[int] = set()       # positions of removed `\`+newline
         self.breaks: set[int] = set()     # positions a newline is put in front of
         self.comments: list[tuple[int, int]] = []        # [start, end) spans
@@ -235,6 +243,19 @@ class _Lexer:
             return self.double(j + 1, subst)
         return j + 1
 
+    def arith_quote(self, j: int, subst: list) -> int:
+        """Single quotes balance while parsing arithmetic, but Bash 5.2
+        expands their contents as in an unquoted here-document (#2575).
+        Read just that span; these runtime substitutions have no parse-time
+        openers and cannot move the closing bracket or parentheses."""
+        ansi = self.text[j] == "$"
+        end = self.ansi_c(j) if ansi else self.single(j)
+        body = self.text[j + (2 if ansi else 1):end - 1]
+        if "$" in body or "`" in body:
+            found, _ = _body_substitutions(body)
+            subst.extend(found)
+        return end
+
     def old_arith(self, j: int, subst: list, opener: int) -> int:
         """`$[ expr ]`, bash's obsolete arithmetic: brackets balance, and
         `<` `>` `(` inside are arithmetic, not shell operators."""
@@ -244,8 +265,8 @@ class _Lexer:
             if c == "\\":
                 j += 2
                 continue
-            if c == "'":
-                j = self.single(j)
+            if c == "'" or self.text.startswith("$'", j):
+                j = self.arith_quote(j, subst)
                 continue
             if c == '"':
                 j = self.double(j, subst)
@@ -334,8 +355,8 @@ class _Lexer:
                     self.cuts.add(j)
                 j += 2
                 continue
-            if c == "'":
-                j = self.single(j)
+            if c == "'" or self.text.startswith("$'", j):
+                j = self.arith_quote(j, subst)
                 continue
             if c == '"':
                 j = self.double(j, subst)
@@ -389,12 +410,16 @@ class _Lexer:
         (`%`, `#`, `/`, `^`, `,`), where the quotes do quote.  (bash 5.2,
         measured; the state names are parse.y's dolbrace_state.)"""
         start, first = j, len(subst)
-        state = "param"            # -> "op" -> "word", or "quote" for a pattern operator
+        state = "param"            # -> "op" -> "word", "quote" for patterns, "arith" for slices
         literal_quotes = False
         while j < self.n:
             c = self.text[j]
             if state == "param" and c in "%#/^," and j > start:
                 state = "quote"
+            elif state == "param" and c == ":" and not in_double \
+                    and self.text[j + 1:j + 2] not in "-=+?" and _plain_ident(self.text[start:j]):
+                # `${name:offset:length}`: both offset and length are arithmetic.
+                state = "arith"
             elif state == "param" and c in "#%^,~:-=?+/":
                 state = "op"
             elif state == "op" and c not in "#%^,~:-=?+/":
@@ -408,7 +433,15 @@ class _Lexer:
                 if literal_quotes:
                     self.expanded_in_quotes(start, j, subst, first)
                 return j + 1
+            if state == "arith" and (c == "'" or self.text.startswith("$'", j)):
+                j = self.arith_quote(j, subst)
+                continue
             if c == "'":
+                # In "${x:?isn't}" dash treats the apostrophe as ordinary
+                # text. Outside double quotes or in a pattern it still quotes.
+                if self.posix and in_double and state != "quote":
+                    j += 1
+                    continue
                 if in_double and state != "quote":
                     literal_quotes = True
                 j = self.single(j)
@@ -715,15 +748,18 @@ class _Body:
                 self.last_assign = self.redir_only = False
                 continue
             self.after_for = False
-            op = None if (self.dbracket and self.regex_next) else self.match_op()
-            if op and not (self.dbracket and op not in (";", "\n")):
-                self.handle_op(op)
-                continue
-            # A word (or, inside [[ ]], an operator-looking operand).
-            if self.dbracket and op:
-                end = self.i + len(op)
-                self.emit(Token("word", op, lx.line_of(self.i), self.i, end, role="test"))
-                self.i = end
+            match = None if (self.dbracket and self.regex_next) else _OPERATOR.match(t, self.i)
+            if match and not t.startswith(("<(", ">("), self.i):
+                start, self.i = match.span()
+                op = match[0]
+                if "\\" in op:
+                    lx.cuts.update(start + k for k, ch in enumerate(op) if ch == "\\")
+                    op = op.replace("\\\n", "")
+                if self.dbracket and op != ";":
+                    # An operator-looking operand inside [[ ]].
+                    self.emit(Token("word", op, lx.line_of(start), start, self.i, role="test"))
+                else:
+                    self.handle_op(op, start)
                 continue
             if self.dbracket and self.regex_next:
                 end, subst = self.read_regex(self.i)
@@ -765,21 +801,8 @@ class _Body:
             self.lx.skips_taken.add(self.i)
             self.i = resume
 
-    def match_op(self) -> str | None:
-        t, i = self.lx.text, self.i
-        if t[i:i + 1] not in OPERATOR_STARTS:     # most words: no operator starts here
-            return None
-        for op in OPERATORS:
-            if t.startswith(op, i):
-                if op in ("<", ">") and t[i + 1:i + 2] == "(" :
-                    return None               # process substitution: a word
-                return op
-        return None
-
-    def handle_op(self, op: str):
+    def handle_op(self, op: str, start: int):
         lx = self.lx
-        start = self.i
-        self.i += len(op)
         kind = "redir" if op in REDIRECTIONS else "op"
         self.emit(Token(kind, op, lx.line_of(start), start, self.i))
         if kind == "redir":
@@ -1027,7 +1050,9 @@ class _Body:
                     line = line[:-1] + t[line_end + 1:nxt_end]
                     line_end = nxt_end
                 cmp = line.lstrip("\t") if strip else line
-                if cmp == delim:
+                # Bash tests the original line too: a quoted delimiter
+                # can itself start with a tab under <<-.
+                if cmp == delim or line == delim:
                     body = t[body_start:self.i]
                     self.i = line_end + 1 if nl >= 0 else lx.n
                     break
@@ -1486,11 +1511,15 @@ def _ansi_escape(word: str, j: int) -> tuple[str, int]:
         return _byte(int(word[j + 1:k], 8)), k
     hexd = "0123456789abcdefABCDEF"
     if e == "x" and word[j + 2:j + 3] == "{":
-        close = word.find("}", j + 3)
-        digits = word[j + 3:close] if close > 0 else ""
-        if digits and all(c in hexd for c in digits):
-            return _byte(int(digits, 16)), close + 1
-        return word[j:j + 2], j + 2
+        # Bash consumes consecutive hex digits and an optional closing
+        # brace. Zero digits give a NUL, ending just this quoted part.
+        k, value = j + 3, 0
+        while k < n and word[k] in hexd:
+            value = (value * 16 + int(word[k], 16)) & 0xFF
+            k += 1
+        if k < n and word[k] == "}":
+            k += 1
+        return _byte(value), k
     if e in "xuU":
         width = {"x": 2, "u": 4, "U": 8}[e]
         k = j + 2
@@ -1501,6 +1530,8 @@ def _ansi_escape(word: str, j: int) -> tuple[str, int]:
         value = int(word[j + 2:k], 16)
         if e == "x":
             return _byte(value), k
+        if value > 0x7FFFFFFF:                # bash emits no bytes and continues
+            return "", k
         if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
             return word[j:k], k               # not a character: kept as written
         return chr(value), k
@@ -1510,6 +1541,8 @@ def _ansi_escape(word: str, j: int) -> tuple[str, int]:
         x = word[j + 2]
         if x == "\\" and word[j + 3:j + 4] == "\\":
             return "\x1c", j + 4
+        if x == "\\" and word[j + 3:j + 4] == "'":
+            return "\x1c'", j + 4             # the escaped quote is literal
         if x == "?":
             return "\x7f", j + 3
         return _byte(ord(x.upper()) & 0x1F) if ord(x) < 0x80 else x, j + 3

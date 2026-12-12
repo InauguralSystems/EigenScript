@@ -36,7 +36,8 @@ ORACLES (each is an answer the real shell gives, compared with ours)
               it: a syntax error planted before the marker tells whether bash
               reads the marker line as code, and the tokenizer must agree.
   O6 openers  a syntax error planted right after every `$(`, `<(`, `>(`:
-              bash parses a substitution there  <=>  we recorded a body there.
+              the shell parses a substitution there <=> we recorded a body
+              there. Use dash for sh/dash scripts it accepts, Bash otherwise.
   O7 execution bash RUNS seeded generated programs (tools/_shell_exec.py)
               whose commands are names no machine has; the names bash tried
               to run are the expected answer.  The words we give role
@@ -44,7 +45,9 @@ ORACLES (each is an answer the real shell gives, compared with ours)
               (tools/_derive_variants.py, tools/enrolment_edges.py, the
               GNU-flag scanner in tools/portability_parse_check.sh) must
               report every one.  This is the only oracle that reaches the
-              consumers' own command-position rules.
+              consumers' own command-position rules. The self-test also
+              edits generated programs (--mutants 1,2,3 20 3). An edit can
+              make code unreachable, so only the names Bash ran are required.
   H  incidents hand-checked expected tokens for the shapes that bit the line
               scanners before (CA-GUARD rounds in tools/_derive_variants.py,
               hq#58) and for constructs the tree does not contain; each row
@@ -76,12 +79,15 @@ BLIND SPOTS (what no oracle here can see):
     the substitution that opened it) and does not compare redirection
     targets; a file whose reprint misplaces a here-document from an
     `if`/`while` header is counted as o3_reprint_unusable, not compared.
-  * not modelled, and not in the tree: an operator split by a line
-    continuation (`<\\<newline><EOF`), posix-mode quoting inside ${...}
-    (`${x:?it's}` in a dash file), a `<<-` delimiter that itself holds a
-    tab, and the ANSI-C edge cases `\\x{}`, `\\c\\'` and `\\UFFFFFFFF`, which
-    were not checked against bash.  `$'\\U110000'` and `$'\\uD800'` are kept
-    as written; bash 5.2 under C.UTF-8 emits bytes for them.
+  * #2568: only whole scripts with a sh/dash shebang get dash's quoting
+    of "${x:?isn't}". Without the outer quotes both shells reject it.
+    For a <<- delimiter starting with a tab Bash 5.2 matches an exact
+    line before stripping tabs; dash 0.5.12 only tries the stripped line.
+    We follow Bash. Continuations inside control and redirection operators
+    are joined, but a split process substitution opener like `<` followed
+    by backslash-newline and `(` is still read as a redirection and group.
+    `$'\\U110000'` and `$'\\uD800'` are kept as written;
+    bash 5.2 under C.UTF-8 emits bytes for them.
   * the dialect is bash's: in a `#!/bin/sh` file dash reads `((cmd))` as
     two subshells, the tokenizer as an arithmetic command (dash corpus of
     the r5 review: 1 such miss in 501).
@@ -108,11 +114,15 @@ BLIND SPOTS (what no oracle here can see):
   * measured on bash 5.2 and NOT modelled (tools/_shell_exec.py says how
     each was seen): a `$( )` body is run from bash's own reprint of it, so a
     command NAMED like a reserved word after a leading redirection is the
-    reserved word again there (`$(> f else x)`); arithmetic is expanded as
-    if in double quotes, so `$(( '$(c)' ))`, `a['$(c)']=1` and `${v:'$(c)'}`
-    run c; a here-document read below its substitution that ends on a line
-    going on as shell text, and one read from inside a multi-line word, are
-    refused (ShellLexError), not read.
+    reserved word again there (`$(> f else x)`). Arithmetic incidents cover
+    substitutions wholly inside a quoted span and plain-name substring
+    offsets. `a['$(c)']=1` runs c for indexed but not associative arrays;
+    the tokenizer cannot tell the array kind. The tokenizer refuses a
+    here-document read below its substitution if the delimiter shares a
+    line with more shell text or the body starts inside a multi-line word.
+    Likewise `(( x ${ ))` passes bash -n but
+    fails at runtime with a bad substitution. Mutants with an end-of-file
+    here-document warning are counted separately and never judged (#2575).
   * dialect quirks measured and not modelled: a `((` that is not arithmetic
     and spans lines is a syntax error when its file is SOURCED, though
     `bash -n` and running the file accept it (read as the script runs);
@@ -427,10 +437,9 @@ def check_text(name, text, mod=ST, locale="C", posix=False, probes=True):
         return F, C
     if lex_err and ok_bash:
         F.append(f"{name}: O1 bash -n accepts but tokenizer raised: {lex_err}")
-    if posix and DASH:
-        ok_dash = dash_accepts(text, locale)
-        if lex_err and ok_dash:
-            F.append(f"{name}: O1 dash -n accepts but tokenizer raised: {lex_err}")
+    ok_dash = posix and DASH and dash_accepts(text, locale)
+    if lex_err and ok_dash:
+        F.append(f"{name}: O1 dash -n accepts but tokenizer raised: {lex_err}")
     if lex_err or not ok_bash:
         return F, C
     C["accepted"] = 1
@@ -477,7 +486,7 @@ def check_text(name, text, mod=ST, locale="C", posix=False, probes=True):
     # O4
     if probes:
         _region_probes(name, text, mod, comments, heredocs, locale, F, C)
-        _substitution_probes(name, text, mod, heredocs, locale, F, C)
+        _substitution_probes(name, text, mod, heredocs, locale, F, C, ok_dash)
     return F, C
 
 
@@ -543,10 +552,10 @@ def _region_probes(name, text, mod, comments, heredocs, locale, F, C):
             F.append(f"{name}:{_line(text, pos)}: O4 {msg}")
 
 
-def _substitution_probes(name, text, mod, heredocs, locale, F, C):
-    """O6 (DevBox's suggestion on #2559): every $( / <( / >( that bash parses
-    as a substitution has a recorded body, and none that bash reads as text
-    does.  bash decides by a syntax error planted right after the opener.
+def _substitution_probes(name, text, mod, heredocs, locale, F, C, use_dash):
+    """O6 (DevBox's suggestion on #2559): each substitution the shell
+    parses must have a recorded body. A syntax error planted right after
+    the opener distinguishes substitutions from ordinary text.
     Not asked: `$((` (arithmetic or not, bash's answer would mix the two),
     and openers inside here-document bodies and backquotes, which bash -n
     does not parse (bash expands them at run time; incidents cover them)."""
@@ -565,7 +574,14 @@ def _substitution_probes(name, text, mod, heredocs, locale, F, C):
     cands = _sample(sorted(cands), None if FULL else 4 * PROBE_CAP)
     if not cands:
         return
-    verdicts = bash_accepts_many(text, [p + 2 for p in cands], locale)
+    # In "${x:-'$(cmd)'}" dash parses the substitution immediately.
+    # Bash parses it only at expansion time. Ask the script's shell.
+    shell = "dash" if use_dash else "bash"
+    if use_dash:
+        verdicts = [True] + [dash_accepts(text[:p + 2] + MARK + text[p + 2:], locale)
+                             for p in cands]
+    else:
+        verdicts = bash_accepts_many(text, [p + 2 for p in cands], locale)
     if not verdicts or not verdicts[0]:
         C["o6_fallback_files"] = C.get("o6_fallback_files", 0) + 1
         verdicts = [True] + [bash_accepts(text[:p + 2] + MARK + text[p + 2:], locale)
@@ -574,11 +590,11 @@ def _substitution_probes(name, text, mod, heredocs, locale, F, C):
         C["o6_probes"] = C.get("o6_probes", 0) + 1
         code = not accepted
         if code and p not in ours:
-            F.append(f"{name}:{_line(text, p)}: O6 bash parses a substitution at "
+            F.append(f"{name}:{_line(text, p)}: O6 {shell} parses a substitution at "
                      f"{text[p:p + 2]!r}; the tokenizer recorded no body there")
         elif not code and p in ours:
             F.append(f"{name}:{_line(text, p)}: O6 the tokenizer recorded a body at "
-                     f"{text[p:p + 2]!r}; bash reads it as text")
+                     f"{text[p:p + 2]!r}; {shell} reads it as text")
 
 
 # Each eval runs in a subshell: a syntax error inside a $( ) is fatal to the
@@ -681,11 +697,6 @@ def changed_shell_files(base):
     return shell_files(changed + git_paths("ls-files", "-z", "--others", "--exclude-standard"))
 
 
-def is_posix(text):
-    first = text.split("\n", 1)[0]
-    return bool(re.match(r"^#!\s*(/usr)?/bin/(env\s+)?(sh|dash)\b", first))
-
-
 def run_corpus(items, mod=ST, locale="C", jobs=None, probes=True):
     """items: [(name, text)]. Returns (findings sorted, counters summed)."""
     findings, total = [], {}
@@ -693,7 +704,7 @@ def run_corpus(items, mod=ST, locale="C", jobs=None, probes=True):
 
     def one(item):
         name, text = item
-        return check_text(name, text, mod, locale, is_posix(text), probes)
+        return check_text(name, text, mod, locale, ST.is_posix(text), probes)
 
     with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
         for F, C in ex.map(one, items):
@@ -706,6 +717,29 @@ def run_corpus(items, mod=ST, locale="C", jobs=None, probes=True):
 # ------------------------------------------------------- H: incident cases
 # (text, expected simple commands as raw word texts, expected heredoc bodies)
 INCIDENTS = [
+    # #2568: Bash and dash join a continued operator before lexing.
+    ("cat <\\\n<END\nsample\nEND\n", [["cat"]], ["sample\n"]),
+    ("cat <<\\\n-EOF\n\thello\n\tEOF\n", [["cat"]], ["\thello\n"]),
+    ("[[ x &\\\n& y ]] && echo yy\n", [["[[", "x", "&&", "y", "]]"], ["echo", "yy"]], []),
+    ("v=$(cat <\\\n<EOF\nbody\nEOF\n)\n",
+     [["v=$(cat <<EOF\nbody\nEOF\n)"]], [], ["cat <<EOF\nbody\nEOF\n"]),
+    ("cat <<-'E\tND'\n\tdata\n\tE\tND\necho done\n", [["cat"], ["echo", "done"]], ["\tdata\n"]),
+    ("cat <<-'\tEND'\n\tdata\n\t\tEND\n\tEND\necho done\n",
+     [["cat"], ["echo", "done"]], ["\tdata\n\t\tEND\n"]),
+    ("#!/bin/sh\nx=yes\n: \"${x:?isn't}\"\nafter\n",
+     [["x=yes"], [":", "\"${x:?isn't}\""], ["after"]], []),
+    ("#!/bin/sh\necho \"${x:-'$(echo hi)'}\"\n",
+     [["echo", "\"${x:-'$(echo hi)'}\""]], [], ["echo hi"]),
+    # #2575: the substitutions run before the arithmetic error. The
+    # backslash and the non-arithmetic :+ operator are negative controls.
+    (": $(( '$(c1)' + $(c2) + '`c3`' ))\n",
+     [[":", "$(( '$(c1)' + $(c2) + '`c3`' ))"]], [], ["c1", "c2", "c3"]),
+    ("(( '$(c1)' ))\n", [], [], ["c1"]),
+    (": $[ '$(c1)' ]\n", [[":", "$[ '$(c1)' ]"]], [], ["c1"]),
+    ("for (( i='$(c1)'; 0; 1 )) ; do :; done\n", [["for"], ["do", ":"], ["done"]], [], ["c1"]),
+    ("v=x; : ${v:'$(c1)'}\n", [["v=x"], [":", "${v:'$(c1)'}"]], [], ["c1"]),
+    (": $(( '\\$(c1)' ))\n", [[":", "$(( '\\$(c1)' ))"]], [], []),
+    ("v=x; : ${v:+'$(c1)'}\n", [["v=x"], [":", "${v:+'$(c1)'}"]], [], []),
     # CA-GUARD:heredoc-opener round 8: a here-string is not an opener.
     ("tr a-z A-Z <<< hello\neigenscript-full work.eigs\n",
      [["tr", "a-z", "A-Z"], ["eigenscript-full", "work.eigs"]], []),
@@ -1176,6 +1210,9 @@ UNQUOTE_INCIDENTS = [
     ("a\\ b'c'\"d\\\"e\"", 'a bcd"e'),
     # critic r2 (bash 5.2.21): width of \u, NUL ends the word, bare \c, \x{..}.
     ("$'\\u00410'", "A0"), ("$'a\\0b'", "a"), ("$'\\c'", "\\c"), ("$'\\x{41}'", "A"),
+    # #2568: Bash 5.2.21 and 5.2.37 under C and C.UTF-8.
+    (r"$'\x{}'", ""), (r"$'a\x{}b'", "a"), (r"$'\x{41g}'", "Ag}"),
+    (r"$'\c\''", "\x1c'"), (r"$'\UFFFFFFFF'", ""), (r"$'a\UFFFFFFFFb'", "ab"),
 ]
 
 
@@ -1466,6 +1503,7 @@ CONSUMER_PLANTS = [
      [("        if runs:\n            second", "        if False:\n            second")], "flags"),
 ]
 O7_SEEDS, O7_N = (1, 2, 3), 500
+MUTANT_ARGS = ((1, 2, 3), 20, 3)
 
 
 def mutated_source(module, edits):
@@ -1789,6 +1827,29 @@ def changed_gate_test():
     return None
 
 
+def check_mutants(derived, edges, flags):
+    """#2575: gate the same --mutants sample on Bash 5.2.21 and 5.2.37.
+
+    Both judged 94 of 178 edits (14 unterminated here-documents, 70
+    syntax rejections). Require the population as well as zero findings.
+    """
+    findings, counts = EX.mutants(*MUTANT_ARGS, derived=derived, edges=edges, flags=flags)
+    print("shell-exec-mutants: " + " ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+          + f" findings={len(findings)}")
+    if findings:
+        return [f"{msg}: {text!r}" for msg, text in findings[:10]]
+    if counts["unfinished"] or counts["judged"] < 94 or counts["names_run"] < 900:
+        return ["execution mutants: expected no timeouts, >=94 judged edits and >=900 names"]
+    # Require a missed command, not just any exception from the broken lexer.
+    _, old, new, _ = next(p for p in PLANTS if p[0] == "backquote-bodies-dropped")
+    planted, _ = EX.mutants(*MUTANT_ARGS, mod=load_mutant(old, new))
+    misses = sum("mutant role: bash ran " in msg for msg, _ in planted)
+    print(f"shell-exec-mutants: backquote-bodies-dropped missed_commands={misses}")
+    if not misses:
+        return ["dropping backquote bodies did not lose a command Bash ran"]
+    return []
+
+
 def selftest():
     sys.stdout.reconfigure(line_buffering=True)   # a timed-out run still shows its progress
     if not BASH or not DASH:
@@ -1842,6 +1903,7 @@ def selftest():
     print(f"coproc execution: rows={len(coprocs)} "
           f"names_run={sum(len(ran) for _, ran, _, _ in coprocs if ran is not None)}")
     o7 += coproc_execution(coprocs)
+    o7 += check_mutants(derived, edges, flags)
     print(f"execution: bash={EX.bash_version()} "
           + " ".join(f"{k}={v}" for k, v in sorted(o7_counts.items())))
     if o7:
@@ -1961,7 +2023,7 @@ def main(argv):
             return 2
         started = time.monotonic()
         items = load_items(changed_shell_files(argv[1]))
-        if not DASH and any(is_posix(text) for _, text in items):
+        if not DASH and any(ST.is_posix(text) for _, text in items):
             print("INSTRUMENT ERROR: dash is required to check changed POSIX shell files")
             return 2
         findings, _ = run_corpus(items)
