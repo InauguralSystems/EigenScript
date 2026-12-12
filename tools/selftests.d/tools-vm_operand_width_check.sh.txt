@@ -1,1 +1,1 @@
-tools/vm_operand_width_check.sh | timeout 30 bash tools/vm_operand_width_check.sh --selftest
+tools/vm_operand_width_check.sh | timeout 30 bash tools/vm_operand_width_check.sh --selftest | requires: none

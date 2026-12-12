@@ -1,1 +1,1 @@
-tests/test_string_scaling.sh | timeout 210 bash tests/test_string_scaling.sh --selftest | [{"pattern":"^== selftest 29 run, 29 passed, 0 failed ==$","count":1}]
+tests/test_string_scaling.sh | timeout 210 bash tests/test_string_scaling.sh --selftest | [{"pattern":"^== selftest 29 run, 29 passed, 0 failed ==$","count":1}] | requires: none

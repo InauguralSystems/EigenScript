@@ -1,1 +1,1 @@
-tools/gfx_guard_order_check.sh | timeout 30 bash tools/gfx_guard_order_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one planted guard caught:","count":1}]
+tools/gfx_guard_order_check.sh | timeout 30 bash tools/gfx_guard_order_check.sh --selftest | [{"pattern":"^SELFTEST OK: clean control passed; exactly one planted guard caught:","count":1}] | requires: none

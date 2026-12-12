@@ -29,3 +29,4 @@ test_gfx137_once_2320.sh|reject|[137b] Skip markers belong to simulated graphics
 test_temporal_memory_skips_hq58.sh|reject|[70d1] Matches the memory fixture output.
 child_exit_check.sh|reject|[99o] The marker text belongs to the skip inventory scan.
 section_plan.sh|reject|[99w] The bare skip is a planted fault for the planner self-test.
+precheck.sh|reject|[99zb0] The classification fixture simulates missing requirements. The self-test itself requires every classification to pass.

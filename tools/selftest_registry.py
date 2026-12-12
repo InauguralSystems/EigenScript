@@ -2,8 +2,14 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 from typing import NamedTuple
+
+
+# The driver runs with -I. Resolve the probe implementation from the
+# checkout without adding the entire tools directory to the import path.
+probes = runpy.run_path('tools/host_probes.py')
 
 
 class Row(NamedTuple):
@@ -11,6 +17,7 @@ class Row(NamedTuple):
     triggers: str
     command: str
     pins: list
+    requires: tuple
 
 
 def read_registry():
@@ -29,13 +36,23 @@ def read_registry():
         n, line = rows[0]
         source = f'{path}:{n}'
         fields = [s.strip() for s in line.split(' | ')]
+        if not fields[-1].startswith('requires: '):
+            raise ValueError(f'{source}: missing requires: declaration (use requires: none for base only)')
+        names = fields.pop()[len('requires: '):].split()
+        if names == ['none']:
+            names = []
+        unknown = sorted(set(names) - probes['REQUIREMENTS'])
+        if unknown:
+            raise ValueError(f'{source}: unknown host requirement: {", ".join(unknown)}')
+        if len(names) != len(set(names)):
+            raise ValueError(f'{source}: duplicate host requirement')
         if len(fields) not in (2, 3) or not all(fields[:2]):
-            raise ValueError(f'{source}: expected triggers | command | optional JSON pin')
+            raise ValueError(f'{source}: expected triggers | command | optional JSON pin | requires: names')
         try:
             pins = json.loads(fields[2]) if len(fields) == 3 and fields[2] not in ('', '-') else []
         except ValueError as exc:
             raise ValueError(f'{source}: {exc}') from exc
-        yield Row(source, fields[0], fields[1], pins)
+        yield Row(source, fields[0], fields[1], pins, tuple(names))
 
 
 if __name__ == '__main__':

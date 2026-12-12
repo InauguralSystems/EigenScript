@@ -1,1 +1,1 @@
-tests/test_suite_epilogue_section_close.sh tests/run_all_tests.sh | timeout 30 bash tests/test_suite_epilogue_section_close.sh --selftest | [{"pattern":"^  PASS:","count":2},{"pattern":"^  FAIL:","count":0},{"pattern":"^SELFTEST: 2 passed, 0 failed$","count":1}]
+tests/test_suite_epilogue_section_close.sh tests/run_all_tests.sh | timeout 30 bash tests/test_suite_epilogue_section_close.sh --selftest | [{"pattern":"^  PASS:","count":2},{"pattern":"^  FAIL:","count":0},{"pattern":"^SELFTEST: 2 passed, 0 failed$","count":1}] | requires: none

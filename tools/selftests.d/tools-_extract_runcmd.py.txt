@@ -1,1 +1,1 @@
-tools/_extract_runcmd.py | timeout 30 python3 tools/_extract_runcmd.py --selftest
+tools/_extract_runcmd.py | timeout 30 python3 tools/_extract_runcmd.py --selftest | requires: pyyaml

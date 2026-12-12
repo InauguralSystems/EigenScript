@@ -1,1 +1,1 @@
-tools/_derive_variants.py tools/_extract_runcmd.py tools/_shell_tokens.py tools/_shell_wrappers.py | timeout 30 python3 tools/_derive_variants.py --selftest
+tools/_derive_variants.py tools/_extract_runcmd.py tools/_shell_tokens.py tools/_shell_wrappers.py | timeout 30 python3 tools/_derive_variants.py --selftest | requires: none

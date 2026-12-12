@@ -1,1 +1,1 @@
-tests/test_issue_2290_doc_value_comments.py | timeout 30 python3 tests/test_issue_2290_doc_value_comments.py --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^PASS:","fail":"^FAIL:"},{"pattern":"^PASS:","count":8},{"pattern":"^FAIL:","count":0}]
+tests/test_issue_2290_doc_value_comments.py | timeout 30 python3 tests/test_issue_2290_doc_value_comments.py --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^PASS:","fail":"^FAIL:"},{"pattern":"^PASS:","count":8},{"pattern":"^FAIL:","count":0}] | requires: none

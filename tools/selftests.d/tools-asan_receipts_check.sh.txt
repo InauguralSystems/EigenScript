@@ -1,1 +1,1 @@
-tools/asan_receipts_check.sh .github/workflows/ci.yml | timeout 30 bash tools/asan_receipts_check.sh --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"}]
+tools/asan_receipts_check.sh .github/workflows/ci.yml | timeout 30 bash tools/asan_receipts_check.sh --selftest | [{"pattern":"^PLAN: [0-9]+$","count":1,"pass":"^  PASS:","fail":"^  FAIL:"}] | requires: pyyaml

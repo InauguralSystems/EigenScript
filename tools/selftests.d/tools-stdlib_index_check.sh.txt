@@ -1,1 +1,1 @@
-tools/stdlib_index_check.sh | timeout 30 bash tools/stdlib_index_check.sh --selftest
+tools/stdlib_index_check.sh | timeout 30 bash tools/stdlib_index_check.sh --selftest | requires: none

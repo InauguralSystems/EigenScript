@@ -1,1 +1,1 @@
-tools/obs_marker_check.sh | timeout 30 bash tools/obs_marker_check.sh --selftest
+tools/obs_marker_check.sh | timeout 30 bash tools/obs_marker_check.sh --selftest | requires: none
