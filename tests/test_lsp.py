@@ -8,8 +8,7 @@
 # (the squiggle path, which was dead until the g_first_error capture
 # fix), completion, hover, definition, references, and shutdown/exit.
 #
-# Exit code: 0 if all pass, 1 otherwise. The shell wrapper (test_lsp.sh)
-# skips cleanly when python3 or the eigenlsp binary is unavailable.
+# Both the release and sanitizer wrappers require the full set of checks.
 
 import json
 import subprocess
@@ -20,6 +19,8 @@ import tempfile
 LSP = os.environ.get("EIGENLSP", os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "src", "eigenlsp"))
 
+# Change this in the same PR that adds or removes checks (#2314).
+EXPECTED_CHECKS = 210
 PASS = 0
 FAIL = 0
 
@@ -1701,4 +1702,14 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # An early return or sys.exit(0) inside main still has to meet the pin.
+    try:
+        status = main()
+    except SystemExit as exc:
+        if exc.code:
+            raise
+        status = 0
+    if PASS + FAIL != EXPECTED_CHECKS:
+        print("  FAIL: LSP check count %d, expected %d" % (PASS + FAIL, EXPECTED_CHECKS))
+        sys.exit(1)
+    sys.exit(status)

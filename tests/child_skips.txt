@@ -1,0 +1,31 @@
+# child|policy|reason (#2318). See docs/CI.md.
+# route allows a SKIP-only result and requires section_skip in the caller.
+# partial needs a real check as well. reject records a refusal or fixture.
+test_asan_gfx.sh|route|[137] The local toolchain may lack ASan or the host may lack SDL2.
+test_buffer_nonfinite_read_aot.sh|route|[42n] The optional ouroboros checkout may be absent.
+test_dap.sh|route|[126] A local machine may lack Python or the DAP build.
+test_editor_grammars.sh|route|[80b] Vim and the Node grammar modules are independently optional.
+test_http_rss_growth.sh|route|[45c] Measuring RSS needs curl, procfs and an unsanitized build. Individual heap and client checks also depend on host support.
+test_leak_guard.sh|route|[69] Toolchains without ASan cannot run the guard. If only LSan is absent the ASan checks still run.
+test_lsp.sh|route|[88] Local runs can lack Python or an LSP build. Hosted runs require both.
+test_pkg_argv_injection.sh|route|[96b] Package argument checks need git on PATH.
+test_pkg_fetch.sh|route|[95] Fetch checks need git on PATH.
+test_pkg_verify_update.sh|route|[96] Verify and update checks need git on PATH.
+
+test_bool_fuzz.sh|partial|[0fb] and [0fe] Optional extensions may be absent. BOOL_FUZZ still checks core coverage.
+test_borrow_guard.sh|partial|[119] Release builds omit the guard. Part A still runs.
+test_examples.sh|partial|[54] Slow examples require EIGEN_TEST_SLOW. EXAMPLES reports their count.
+test_http_readiness.sh|partial|[45a] The Python driver needs Linux and cc for its interposer. The golden transcript pins both omissions.
+test_http_server.sh|partial|[45] The golden transcript records missing timeout or symlink support. The caller checks curl first.
+test_replay.sh|partial|[42a] Capture replay needs graphics and a capture device. Other tape checks still run.
+test_temporal_memory.sh|partial|[70d] The RSS half has its own reason keys in temporal_memory_skip_allowlist.txt and a counted relay.
+strict_differential.sh|partial|[99s] The runner relays the missing graphics sweep under SKIP_WAIVERS. Core checks still run.
+
+test_lsan_classify.sh|reject|[0c] Missing Python or git loses classifier coverage.
+test_http_slowloris.sh|reject|[45b] The caller checks Python availability before running the child.
+test_pkg_install_atomic.sh|reject|[96a] The caller requires all five git checks.
+test_child_exit.sh|reject|[99o] Skip markers belong to fixture children.
+test_gfx137_once_2320.sh|reject|[137b] Skip markers belong to simulated graphics runs.
+test_temporal_memory_skips_hq58.sh|reject|[70d1] Matches the memory fixture output.
+child_exit_check.sh|reject|[99o] The marker text belongs to the skip inventory scan.
+section_plan.sh|reject|[99w] The bare skip is a planted fault for the planner self-test.

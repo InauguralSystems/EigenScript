@@ -12,7 +12,7 @@ if [ "${1:-}" = "--selftest" ]; then
     # `bash32 tools/child_exit_check.sh --selftest` measures bash 3.2.
     ST=$(mktemp -d "${TMPDIR:-/tmp}/eigs_capture_selftest.XXXXXX") || exit 2
     trap 'rm -rf "$ST"' EXIT
-    mkdir -p "$ST/tests/sections" && cp tests/run_all_tests.sh tests/golden_lib.sh "$ST/tests/" \
+    mkdir -p "$ST/tests/sections" && cp tests/run_all_tests.sh tests/golden_lib.sh tests/child_skips.txt "$ST/tests/" \
         && cp tests/sections/*.sh "$ST/tests/sections/" || { echo "INSTRUMENT ERROR: scratch runner"; exit 2; }
     SELF="$PWD/tools/child_exit_check.sh"; P=0; F=0
     echo "capture-status selftest: inner runs under $BASH ($BASH_VERSION)"
@@ -137,17 +137,8 @@ CMD_BASH=$(runner_code | grep -cE '(^|[^a-zA-Z_])command[[:space:]]+bash' || tru
 if [ "$CMD_BASH" -ne 3 ]; then
     fail "expected exactly 3 'command bash' (the wrapper's own call-throughs), found $CMD_BASH — an extra one bypasses accounting"
 fi
-NO_MARKER_LIST=$(sed -n 's/^CHILD_NO_MARKERS="\(.*\)"$/\1/p' "$RUNNER")
-if [ -z "$NO_MARKER_LIST" ]; then
-    fail "$RUNNER no longer declares CHILD_NO_MARKERS — the vacuity rule's waiver list is gone"
-else
-    for entry in $NO_MARKER_LIST; do
-        if [ ! -f "tests/$entry" ]; then
-            fail "CHILD_NO_MARKERS waives '$entry', which does not exist — stale waiver"
-        elif grep -qE '(PASS|FAIL):' "tests/$entry"; then
-            fail "CHILD_NO_MARKERS waives '$entry', but it DOES emit PASS:/FAIL: markers — the waiver is no longer needed and now hides real vacuity"
-        fi
-    done
+if grep -qF 'CHILD_NO_MARKERS' <<< "$(runner_code)"; then
+    fail "$RUNNER reintroduced the zero-check waiver list retired in #2314"
 fi
 ENV_RUNTIME_CHILDREN_FLOOR="${ENV_RUNTIME_CHILDREN_FLOOR:-8}"   # a floor (#1264): the binding covers new ones
 if ! grep -qE '^EIGS="\$PWD/\$\{EIGS_BIN#\./\}"$' "$RUNNER"; then
@@ -191,6 +182,7 @@ CAPTURE_STATUS_ALLOW=''
 capture_status_py() {
 cat <<'PY'
 import os, re, sys
+from pathlib import Path
 sys.path.insert(0, os.path.abspath("tools"))
 import _shell_tokens as ST
 
@@ -206,6 +198,60 @@ for path in sys.argv[1:]:
     with open(path, encoding="utf-8", errors="surrogateescape") as fh:
         text = fh.read()
     files.append((path, text.split("\n"), ST.tokenize_file(text, path)))
+
+# #2318: enumerate literal bash child calls, including substitutions, with
+# the relay in the same section. The marker scan deliberately includes
+# fixtures and consumers, recorded as reject. The wrapper also catches
+# computed markers in test_*.sh at run time.
+def child_calls(tokens, line=None):
+    for cmd in ST.simple_commands(tokens):
+        if any(t.role == "command" and ST.unquote(t.text) == "bash" for t in cmd):
+            for t in cmd:
+                arg = ST.unquote(t.text)
+                if t.role == "argument" and arg.endswith(".sh"):
+                    yield line or t.line, arg
+                    break
+    for t in tokens:
+        for body in t.subst:
+            yield from child_calls(ST.tokenize(body), line or t.line)
+
+def skip_audit():
+    policy = Path(sys.argv[1]).with_name("child_skips.txt")
+    modes = {}
+    for i, row in enumerate(policy.read_text().splitlines(), 1):
+        if not row or row.startswith("#"):
+            continue
+        name, mode, why = row.split("|")
+        if name in modes or mode not in ("route", "partial", "reject") or not why.strip():
+            sys.exit(f"{policy}:{i}: duplicate child, invalid mode or missing reason")
+        modes[name] = mode
+    found = set()
+    sites = 0
+    for path, lines, toks in files:
+        headers = [i for i, s in enumerate(lines, 1) if s.startswith('echo "[')]
+        relays = {t.line for t in toks if t.role == "command" and t.text == "section_skip"}
+        for line, arg in child_calls(toks):
+            script = Path(re.sub(r'^\$\{?TESTS_DIR\}?/|^\.\./tests/', 'tests/', arg))
+            sites += 1
+            # The readiness shell wrapper execs the Python producer directly.
+            source = script.with_name("http_readiness.py") if script.name == "test_http_readiness.sh" else script
+            if not any("SKIP:" in s and not s.lstrip().startswith("#") for s in source.read_text().splitlines()):
+                continue
+            name = script.name
+            if name not in modes:
+                sys.exit(f"{path}:{line}: {name} has no skip policy in {policy}")
+            found.add(name)
+            end = next((h for h in headers if h > line), len(lines) + 1)
+            if modes[name] == "route" and not any(line < r < end for r in relays):
+                sys.exit(f"{path}:{line}: {name} needs section_skip in this section")
+            print(f"child-skip: {path}:{line} {name} {modes[name]}")
+    if sites < 140 or len(found) < 25:
+        sys.exit(f"skip audit below floor: child sites={sites}/140 with skips={len(found)}/25")
+    if set(modes) - found:
+        sys.exit(f"{policy}: stale child skip policies {sorted(set(modes) - found)}")
+    print(f"child-skip: sites={sites} children with skip references={len(found)}")
+
+skip_audit()
 
 def var(u):
     m = VAR.match(u)
@@ -319,7 +365,7 @@ PY
 }
 CAPTURE_CODE=$(capture_status_py)
 RUNNER_DIR=$(dirname "$RUNNER_SOURCE")
-CAPTURE_SCAN=$(python3 -I -c "$CAPTURE_CODE" "$RUNNER_SOURCE" "$RUNNER_DIR"/sections/*.sh "$RUNNER_DIR/golden_lib.sh" 2>&1)
+CAPTURE_SCAN=$(python3 -I -u -c "$CAPTURE_CODE" "$RUNNER_SOURCE" "$RUNNER_DIR"/sections/*.sh "$RUNNER_DIR/golden_lib.sh" 2>&1)
 CAPTURE_SCAN_RC=$?
 CAPTURE_EXAMINED=$(sed -n 's/^EXAMINED \([0-9][0-9]*\)$/\1/p' <<< "$CAPTURE_SCAN")
 if [ "$CAPTURE_SCAN_RC" -ne 0 ] || [ -z "$CAPTURE_EXAMINED" ]; then
@@ -363,6 +409,7 @@ while IFS= read -r entry; do
            fi ;;
     esac
 done <<< "$CAPTURE_STATUS_ALLOW"
+grep '^child-skip: ' <<< "$CAPTURE_SCAN" || fail "child skip audit produced no report"
 echo "capture-status: examined=$CAPTURE_EXAMINED read=$CAPTURE_READ allowlisted=$CAPTURE_ALLOWED refused=$(printf '%s' "$CAPTURE_REFUSED" | grep -c .)"
 if [ "$RC" -eq 0 ]; then
     echo "PASS: child-exit accounting present; $CHILD_SITES child-script sites (floor $CHILD_SITES_FLOOR), no bypass spellings; EIGS bound for $ENV_RUNTIME_CHILDREN environment-selectable child(ren)"

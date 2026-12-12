@@ -119,7 +119,9 @@ paths:
   only because its CI job is ubuntu-only.
 - **A child `.sh` reports each check as `PASS:`, `FAIL:` or `SKIP:`, with the
   colon.** The runner's #988 accounting fails a child that exits 0 without one
-  of those markers ("reported no checks at all"). So a summary-only line like
+  of those markers ("reported no checks at all"). A skip also needs a reason
+  in `tests/child_skips.txt` (#2318). A skip-only run needs a `route` entry
+  and a call to `section_skip` by the parent section. A summary-only line like
   `FILE MUTATION REPLAY: PASS (...)` is red, as #1841's [18c] showed in CI
   (2026-10-20). Print `  PASS: <what>` for each check, and have the section
   match that line whole (`grep -qxF`).
