@@ -180,7 +180,8 @@ def measure(binary, workload, tier, prefix):
     if len(summary) != 1 or int(summary[0]) <= 0:
         raise ValueError('missing/ambiguous Ir: ' + str(prefix))
     out = elapsed_text(Path(str(prefix) + '.stdout').read_bytes())
-    err = Path(str(prefix) + '.stderr').read_text(encoding='utf-8')
+    # Validate UTF-8 without universal-newline translation in the byte comparison.
+    err = Path(str(prefix) + '.stderr').read_bytes().decode('utf-8')
     return int(summary[0]), out, re.sub(r'^==\d+==.*\n?', '', err, flags=re.M).encode()
 
 

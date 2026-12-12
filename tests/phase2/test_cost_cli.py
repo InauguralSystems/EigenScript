@@ -30,12 +30,15 @@ if [ "${1##*/}" = cand ]; then
         bad-stderr) printf '\377' >&2 ;;
         stdout) echo different ;;
         stderr) echo different >&2 ;;
+        crlf) printf 'result\r\n' >&2 ;;
         boundary) count=10030 ;;
         cheaper) count=5000 ;;
         both) count=10031 ;;
         jit) if [ -z "${EIGS_JIT_OFF:-}" ]; then count=10031; fi ;;
         off) if [ "${EIGS_JIT_OFF:-}" = 1 ]; then count=10031; fi ;;
     esac
+elif [ "$PROBE" = crlf ]; then
+    printf 'result\n' >&2
 fi
 printf 'summary: %s\n' "$count" > "$output"
 '''
@@ -99,7 +102,7 @@ class CostCLI(unittest.TestCase):
                     self.assertRegex(out, rf'(?m)^bench/probe\.eigs\s+{tier}\s+.*OVER')
 
     def test_measurement_failures(self):
-        for probe in ('crash', 'no-log', 'bad-log', 'bad-stderr', 'stdout', 'stderr'):
+        for probe in ('crash', 'no-log', 'bad-log', 'bad-stderr', 'stdout', 'stderr', 'crlf'):
             with self.subTest(probe=probe):
                 self.check(2, probe=probe)
         self.profiler.unlink()
