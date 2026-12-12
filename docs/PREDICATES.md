@@ -418,7 +418,12 @@ limitations, not acceptance exceptions. The numbers are those of
 - One zero step in the window hides a same-sign runaway from the raw guard:
   `x is 1000000.0` twice, then `x is x + 200.0` in a bare
   `loop while not converged`, exits as `converged` after nine steps
-  (`tests/test_halting_descent.eigs` HD1b pins it).
+  (`tests/test_halting_descent.eigs` HD1b and `tests/test_loop_exit.eigs`
+  LE1b pin it). The [conservative convergence experiment](../reports/conservative_convergence/README.md)
+  (#2428, #2724) prevented that early exit, but improved balanced accuracy
+  by only 0.0050 on a fresh draw, below the registered 0.05 margin. The
+  incumbent stays. When continued drift matters, check the residual against
+  a target before treating a normal loop exit as success.
 - A float counter settles once its unit steps are within its noise floor.
   At 20,000 a unit-step float counter is a raw runaway, so neither
   `converged` nor `stable` holds; from 2^50 the steps are no larger than
