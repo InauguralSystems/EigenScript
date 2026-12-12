@@ -22,12 +22,12 @@ check of ["paren'd literal list binds whole",
     eigen_run of "define one(a) as:\n    return a\nr is one of ([1, 2])\nr",
     [1, 2]]
 define check_short_call(label, src, expected) as:
-    local msg is "no error"
+    local result is null
     try:
         eigen_run of src
     catch err:
-        msg is err
-    check of [label, msg, expected]
+        result is [err.kind, err.message]
+    check of [label, result, ["value", expected]]
 
 short2 is "call passes 1 argument but the callee takes 2"
 check_short_call of ["parenthesized literal is one argument",
@@ -264,6 +264,12 @@ define meta_probe(src) as:
 define parity(label, src, want) as:
     check of [f"meta: {label}", meta_probe of src, want]
     check of [f"VM: {label}", vm_probe of src, want]
+
+# The handler inside the evaluated program sees the original call site
+# even when an argument runs a function body on a different line.
+parity of ["#2423 short call caught inside evaluated source",
+    pair_src + "caught is []\ntry:\n    f2 of (f2 of [1, 2])\ncatch e:\n    append of [caught, [e.kind, e.message, e.line, e.file]]\ncaught[0]",
+    ["ok", ["value", short2, 5, "<eval>"]]]
 
 parity of ["a public module binding is in the namespace",
     "import log\nhas_key of [log, \"log_info\"]", ["ok", true]]

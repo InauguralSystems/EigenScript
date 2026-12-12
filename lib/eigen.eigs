@@ -7,7 +7,7 @@
 # identifiers raise, arithmetic / comparison / truthiness match, and the call
 # rule matches (#405: a LITERAL list argument node is always the argument
 # list, at every element count; a variable list binds whole to the first
-# parameter; missing parameters bind to null).
+# parameter). A short call to a multi-parameter function raises `value`.
 # UNSUPPORTED SYNTAX FAILS LOUDLY (#338): the tokenizer raises on any
 # character it doesn't lex — compound assignment (`+=` family) and bitwise
 # operators (`& | ^ ~`) are not implemented here, so they raise a tokenize
@@ -1767,6 +1767,8 @@ define eigen_eval(node, env) as:
             return not operand
 
     if ntype == "call":
+        # Evaluating an argument can run another function's statements.
+        local call_line is _eigen_current_line
         fn is eigen_eval of [node[1], env]
         arg is eigen_eval of [node[2], env]
         # Check for eigen function (meta-interpreter defined)
@@ -1778,15 +1780,16 @@ define eigen_eval(node, env) as:
                     body is fn[3]
                     # Only a bare literal list spreads. Meta definitions
                     # have no defaults, so every parameter is required.
-                    argc is 1
+                    local argc is 1
                     if node[2][0] == "list":
                         argc is _eigen_len of arg
-                    pc is _eigen_len of params
+                    local pc is _eigen_len of params
                     if pc >= 2 and argc < pc:
-                        plural is "s"
+                        local plural is "s"
                         if argc == 1:
                             plural is ""
-                        _eigen_throw of f"call passes {argc} argument{plural} but the callee takes {pc}"
+                        local message is f"call passes {argc} argument{plural} but the callee takes {pc}"
+                        _eigen_throw of {"kind": "value", "message": message, "line": call_line, "file": "<eval>"}
                     call_env is _env_new of env
                     if node[2][0] == "list":
                         if pc == 1:
