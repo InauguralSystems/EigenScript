@@ -89,9 +89,10 @@ ui.add_child of [transport, ui.separator of ["sep3", 406, 8, 32, 1]]
 
 ui.add_child of [transport, ui.radio_group of ["wave", 418, 12, ["Saw", "Sqr", "Sin", "Tri"], 0, on_wave]]
 
-ui.add_child of [transport, ui.label of ["title", 660, 15, "Deslan Studio"]]
-title_lbl is ui.find_by_id of [transport, "title"]
+title_lbl is ui.label of ["title", 0, 15, "Deslan Studio"]
+title_lbl.x is transport.w - title_lbl.w - 8
 title_lbl.color is [80, 80, 100]
+ui.add_child of [transport, title_lbl]
 
 # -- Mixer area --
 mixer_scroll is ui.scroll_panel of ["mixer_scroll", 0, 48, WINDOW_W, WINDOW_H - 48 - 28]
@@ -99,8 +100,8 @@ mixer_scroll.bg is [22, 22, 32]
 mixer_scroll.border is null
 mixer_scroll.content_h is 400
 
-# Build channel strips
-strip_w is 110
+# Six channels and the wider Master fit with 8px margins at 800px.
+strip_w is 106
 for ch in range of NUM_CHANNELS:
     sx is ch * (strip_w + 4) + 8
     strip is ui.panel of [f"strip_{ch}", sx, 4, strip_w, 390]
@@ -119,11 +120,11 @@ for ch in range of NUM_CHANNELS:
     ui.add_child of [strip, s_btn]
 
     # Pan knob
-    ui.add_child of [strip, ui.label of [f"pan_lbl_{ch}", 80, 28, "P"]]
+    ui.add_child of [strip, ui.label of [f"pan_lbl_{ch}", strip_w - 30, 28, "P"]]
     pan_lbl is ui.find_by_id of [strip, f"pan_lbl_{ch}"]
     pan_lbl.color is [90, 90, 110]
     pan_lbl.scale is 1
-    ui.add_child of [strip, ui.knob of [f"pan_{ch}", 78, 40, 28, -100, 100, 0, on_pan]]
+    ui.add_child of [strip, ui.knob of [f"pan_{ch}", strip_w - 32, 40, 28, -100, 100, 0, on_pan]]
 
     # Fader + meter side by side
     ui.add_child of [strip, ui.vslider of [f"fader_{ch}", 12, 80, 200, -60, 12, 0, on_fader]]
@@ -161,6 +162,8 @@ exp_lbl.scale is 1
 ui.add_child of [master, ui.progress_bar of ["export_prog", 8, 340, 100, 0]]
 
 ui.add_child of [mixer_scroll, master]
+# The scroll panel needs the full content width for narrower viewports.
+mixer_scroll.content_w is master.x + master.w + 8
 
 # Confirm dialog (hidden)
 define on_confirm(dlg, btn_idx) as:

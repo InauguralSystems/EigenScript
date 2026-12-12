@@ -1,0 +1,61 @@
+# Render the shipped demo tree once instead of entering its interactive loop.
+load_file of "lib/test.eigs"
+import ui
+
+define check_mixer(root) as:
+    local panel is ui.find_by_id of [root, "mixer_scroll"]
+    local strip is ui.find_by_id of [panel, "master"]
+    local bar is ui.find_by_id of [strip, "export_prog"]
+    local title is ui.find_by_id of [root, "title"]
+    assert_true of [title._ax + title.w <= root.w, "the title fits in the transport"]
+    assert_true of [strip.x + strip.w < panel.w, "the whole Master strip fits"]
+    assert_eq of [gfx_read of [bar._ax + bar.w - 3, bar._ay + bar.h // 2], ui.theme_color of ["slider_track", null], "Export reaches its right end"]
+
+    # Force overflow. The thumb should appear, and a horizontal wheel
+    # event must bring the right edge of the strip back into view.
+    panel.w is 700
+    ui.render of [root, 0, 0]
+    assert_eq of [gfx_read of [100, panel._ay + panel.h - 4], [80, 80, 100], "horizontal scroll thumb"]
+    ui.ui_dispatch of [root, {"type": "wheel", "x": -10, "y": 0, "mx": 100, "my": 100}]
+    ui.render of [root, 0, 0]
+    assert_true of [strip._ax >= panel._ax and strip._ax + strip.w < panel._ax + panel.w, "scroll reaches Master"]
+    assert_eq of [gfx_read of [bar._ax + bar.w - 3, bar._ay + bar.h // 2], ui.theme_color of ["slider_track", null], "Export is visible after scrolling"]
+
+define check_arrange(root) as:
+    local canvas is ui.find_by_id of [root, "timeline"]
+    local heading is ui.find_by_id of [root, "wv_sec"]
+    local editor is ui.find_by_id of [root, "waveform"]
+    local status is ui.find_by_id of [root, "status"]
+    # Read between beat lines, beyond the clips. Check a separate lane
+    # and its bottom divider alongside each sidebar dot.
+    local x is canvas._ax + 485
+    for i in range of 8:
+        local marker is ui.find_by_id of [root, f"cd_{i}"]
+        local y is marker._ay + marker.h // 2
+        local label is ui.find_by_id of [root, f"tn_{i}"]
+        assert_true of [label._ay <= y and y < label._ay + label.h, f"track {i} label aligns with its marker"]
+        assert_eq of [gfx_read of [x, y], [28, 28, 36], f"track {i} has a visible lane"]
+        assert_eq of [gfx_read of [x, y + 16], [35, 35, 45], f"track {i} has its own divider"]
+    assert_true of [canvas._ay + canvas.h <= heading._ay and heading._ay + heading.h <= editor._ay, "editor starts below all tracks"]
+    assert_true of [editor.h > 0 and editor._ay + editor.h <= status._ay, "editor fits above the status bar"]
+
+define check_demo(root, _key, _tick) as:
+    if (gfx_read of [0, 0]) == null:
+        print of "SKIP: no SDL renderer"
+        exit of 0
+    ui.render of [root, 0, 0]
+    if demo == "mixer_demo":
+        check_mixer of root
+    else:
+        check_arrange of root
+
+demo is (args of null)[0]
+ui.app_loop is check_demo
+try:
+    load_file of f"examples/{demo}.eigs"
+catch problem:
+    if problem.kind == "undefined_name" and (contains of [problem.message, "gfx_open"]):
+        print of "SKIP: binary built without gfx"
+        exit of 0
+    throw of problem.message
+test_summary of null
