@@ -120,8 +120,16 @@ static int http_port_override(const char *fn, int *port) {
 /* Per-request state. Lives in TLS so concurrent connection threads do not
  * trample each other; each handler thread sets these once at the top of
  * handle_request and reads them via the http_request_* builtins. */
-static __thread const char *tls_request_body = NULL;
-static __thread size_t tls_request_body_len;
+typedef struct {
+    const char *data;
+    size_t len;
+} RequestBody;
+
+/* Borrow the decoded body until handle_request releases the parser's storage.
+ * NULL means no request, while an empty request body has a non-NULL pointer.
+ * Keep the parser's byte count because the data can contain NUL bytes. */
+static __thread RequestBody tls_request_body;
+
 static __thread const char *tls_request_headers = NULL;
 /* The read loop's framing decision, including its terminating empty line.
  * -1 means it found no head. Borrowed bytes live until handle_request ends;
@@ -1122,35 +1130,6 @@ Value* builtin_http_serve(Value *arg) {
     return make_null();
 }
 
-/* Errors caused by incoming bytes belong on the tape, unlike argument
- * and request-context errors. Share the [kind, message] record with fetch. */
-static Value *http_nondet_error(const char *fn, ErrKind kind, const char *suffix) {
-    char message[256];
-    snprintf(message, sizeof message, "%s: %s", fn, suffix);
-    if (__builtin_expect(g_trace_enabled, 0)) {
-        Value *v = make_list(2);
-        list_append_owned(v, make_str(err_kind_name(kind)));
-        list_append_owned(v, make_str(message));
-        trace_nondet_value(fn, v);
-        val_decref(v);
-    }
-    rt_error(kind, 0, "%s", message);
-    return make_null();
-}
-
-Value* builtin_http_request_body(Value *arg) {
-    (void)arg;
-    if (!tls_request_body) {
-        rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
-        return make_null();
-    }
-    /* Check only on read: a route may ignore the body or catch the error. */
-    if (memchr(tls_request_body, '\0', tls_request_body_len))
-        return http_nondet_error("http_request_body", EK_VALUE,
-                                 "the body holds a NUL byte, which text cannot carry");
-    TRACE_NONDET_RET("http_request_body", make_str_len(tls_request_body, tls_request_body_len));
-}
-
 Value* builtin_http_session_id(Value *arg) {
     (void)arg;
     if (!tls_session_id) {
@@ -1476,6 +1455,23 @@ refused:
     *out = make_null();
     return 1;
 }
+
+/* Errors caused by incoming bytes belong on the tape, unlike argument
+ * and request-context errors. Share the [kind, message] record with fetch. */
+static Value *http_nondet_error(const char *fn, ErrKind kind, const char *suffix) {
+    char message[256];
+    snprintf(message, sizeof message, "%s: %s", fn, suffix);
+    if (__builtin_expect(g_trace_enabled, 0)) {
+        Value *v = make_list(2);
+        list_append_owned(v, make_str(err_kind_name(kind)));
+        list_append_owned(v, make_str(message));
+        trace_nondet_value(fn, v);
+        val_decref(v);
+    }
+    rt_error(kind, 0, "%s", message);
+    return make_null();
+}
+
 static Value *fetch_curl_error(const char *fn, int code) {
     const char *message = NULL;
     switch (code) {
@@ -1834,6 +1830,20 @@ Value *builtin_http_post(Value *arg) {
     Value *out = ok ? fetch_exchange(&r, "http_post") : make_null();
     fetch_request_clear(&r);
     return out;
+}
+
+Value* builtin_http_request_body(Value *arg) {
+    (void)arg;
+    if (!tls_request_body.data) {
+        rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
+        return make_null();
+    }
+    /* Check only on read: a route may ignore the body or catch the error. */
+    if (memchr(tls_request_body.data, '\0', tls_request_body.len))
+        return http_nondet_error("http_request_body", EK_VALUE,
+                                 "the body holds a NUL byte, which text cannot carry");
+    TRACE_NONDET_RET("http_request_body",
+                     make_str_len(tls_request_body.data, tls_request_body.len));
 }
 
 Value* builtin_http_request_headers(Value *arg) {
@@ -3060,8 +3070,7 @@ static void handle_request(int fd) {
     char sess_id[64];
     generate_session_id(sess_id, sizeof(sess_id));
     tls_session_id = sess_id;
-    tls_request_body = door.body ? door.body : "";
-    tls_request_body_len = door.body_len;
+    tls_request_body = (RequestBody){door.body ? door.body : "", door.body_len};
     tls_request_headers = door.head;
     tls_request_head_end = (int)door.head_len;
 
@@ -3234,8 +3243,7 @@ static void handle_request(int fd) {
 done:
     route_response_clear(&response);
     tls_response = NULL;
-    tls_request_body = NULL;
-    tls_request_body_len = 0;
+    tls_request_body = (RequestBody){0};
     tls_request_headers = NULL;
     tls_request_head_end = -1;
     tls_session_id = NULL;
