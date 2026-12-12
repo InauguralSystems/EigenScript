@@ -11,11 +11,10 @@ Linux, for the one control that depends on Linux's /dev/stderr semantics.
 
 Every stream a run hands back is also scanned for a sanitizer report, whatever
 its own row compares, and the last row fails on any report or on a scan count
-other than the declared one (#2694 review). --selftest runs the harness
-against wrappers of <eigenscript> that plant a report, a bad exit or an empty
-run where a row once did not look, and requires exactly the named rows to go
-red. One more plant runs a copy of this harness with one scan() call deleted
-and requires the last row to report fewer streams scanned than declared.
+other than the declared one (#2694 review). --selftest runs each targeted
+row and the stream check first as a control and then with a fault. Only
+the named rows may fail. The last fault builds a scratch CLI whose eprint
+skips the write lock while another thread is parsing (#2711).
 
 The rows follow the decision comment on #1636 (2026-10-18):
   - stdout and stderr redirected separately each hold only their own lines;
@@ -28,16 +27,18 @@ The rows follow the decision comment on #1636 (2026-10-18):
     and the host's SIGPIPE disposition is left as inherited in both
     directions: default kills the process, ignored gives the `io` error;
   - no eprint line is lost while another thread is inside a window that
-    silences parse diagnostics by pointing fd 2 elsewhere (try_parse,
+    silences its own parse diagnostics (try_parse,
     sandbox_run's compile step, the --json parse guard), and two such
-    windows on different threads leave fd 2 open and silent afterwards.
+    windows on different threads never silence a later eprint.
 Two more come from the #2694 reviews: an eprint blocked on a full stderr pipe
 stalls no window on another thread, before or inside that window; and lines
-longer than PIPE_BUF from two threads' eprints arrive whole.
+longer than PIPE_BUF from two threads' eprints arrive whole, including
+while a third thread loops in try_parse.
 """
 import fcntl
 import json
 import os
+from pathlib import Path
 import re
 import select
 import shlex
@@ -48,13 +49,13 @@ import sys
 import tempfile
 import time
 
-DECLARED = 26
+DECLARED = 27
 TIMEOUT = 30
 SAN = ('AddressSanitizer', 'LeakSanitizer', 'UndefinedBehaviorSanitizer',
        'ThreadSanitizer', 'runtime error:')
 # Streams scanned on Linux; off Linux the skipped /dev/stderr control
 # scans 2 fewer.
-SCANS_DECLARED = 49
+SCANS_DECLARED = 51
 ROW_API = ('`eigenscript --api --json` lists eprint as a builtin, exits 0 and '
            'prints no sanitizer report')
 ROW_CLOCK = ('replay eprints the recorded clock value the capture eprinted '
@@ -65,13 +66,74 @@ ROW_SCAN = ('no stream any row captured carries a sanitizer report, and every '
 MERGED_SCAN = "    scan('merged ' + label(prog, extra_env), merged)\n"
 
 
+T_LEN, T_N = 5000, 400
+ROW_WRITERS = ('two threads eprinting %d lines of %d bytes each into one stderr pipe: '
+               'every line arrives whole' % (T_N, T_LEN))
+ROW_PARSING = ROW_WRITERS + ' while main loops in try_parse'
+
+
+def build_lock_plant(d):
+    """#2711: drop the eprint lock only inside a quiet parse. The window
+    counter exists only in the scratch build. Force a short write there,
+    even on hosts that cannot shrink the pipe. Both the control and the
+    mutant retry the remainder through stderr_writev_all."""
+    root = Path(__file__).resolve().parents[1]
+    source = (root / 'src/eigenscript.c').read_text()
+    begin = 'void eigs_diag_suppress_begin(void) {'
+    end = 'void eigs_diag_suppress_end(void) {'
+    lock = 'pthread_mutex_lock(&g_stderr_write_mu);'
+    unlock = 'pthread_mutex_unlock(&g_stderr_write_mu);'
+    edits = [
+        (begin, 'static _Atomic unsigned windows;\n' + begin + '\n    ++windows;'),
+        (end, end + '\n    --windows;'),
+        (lock, 'int locked = !windows || !getenv("EIGS_PLANT_LOCK");\n    if (locked) ' + lock),
+        (unlock, 'if (locked) ' + unlock),
+        ('ssize_t w = writev(fd, iov, cnt);', '''ssize_t w;
+        if (iov->iov_len > 4096) {
+            w = write(fd, iov->iov_base, 4096);
+            if (w > 0) usleep(100);
+        } else {
+            w = writev(fd, iov, cnt);
+        }'''),
+    ]
+    for site, replacement in edits:
+        if source.count(site) != 1:
+            raise RuntimeError('expected one eprint plant site: ' + site)
+        source = source.replace(site, replacement)
+    scratch = Path(d) / 'eigenscript.c'
+    scratch.write_text(source)
+    binary = str(Path(d) / 'plant')
+    sources = subprocess.check_output(['make', '--no-print-directory', '-s', 'print-SOURCES'],
+                                      cwd=root, text=True).split()
+    sources[sources.index('src/eigenscript.c')] = str(scratch)
+    flags = (root / 'tools/werror_flags.txt').read_text().split()
+    if not flags:
+        raise RuntimeError('empty tools/werror_flags.txt')
+    cc = shlex.split(os.environ.get('CC', 'cc'))
+    subprocess.run([*cc, *flags, '-O0', '-Isrc', '-DEIGENSCRIPT_EXT_HTTP=0',
+                    '-DEIGENSCRIPT_EXT_DB=0', *sources, '-lm', '-lpthread', '-o', binary],
+                   cwd=root, check=True)
+    return binary
+
+
+def check_probe(harness, binary, probe, failures=(), evidence=None):
+    result = subprocess.run([sys.executable, harness, binary, '--probe', probe],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, timeout=TIMEOUT)
+    out = result.stdout
+    fails = [line[6:] for line in out.splitlines() if line.startswith('FAIL: ')]
+    summary = ('eprint contract: %d passed, %d failed, 0 skipped (2 declared)'
+               % (2 - len(failures), len(failures)))
+    if (result.returncode != int(bool(failures)) or fails != list(failures)
+            or summary not in out.splitlines() or (evidence and not re.search(evidence, out))):
+        raise RuntimeError('%s: expected %s, red rows %r, evidence %r; exit %d\n%s'
+                           % (probe, summary, failures, evidence, result.returncode, out))
+
+
 def selftest(real):
-    """Run this harness against wrappers of `real` that each plant one fault
-    where a row once did not look (#2694 review), and require exactly the
-    named rows to go red. The control wrapper plants nothing. The scan-dropped
-    plant runs, under the control wrapper, a copy of this file without
-    run_merged's scan(): every merged stream goes unscanned, which only the
-    last row's count can see."""
+    """Exercise only the contract rows that decide each fault, including
+    the stream count. Require a clean control before accepting any red."""
+    started = time.monotonic()
     live_clock = ('case "$*" in *clk.eigs*)\n'
                   '    if [ -z "${EIGS_TRACE:-}" ] && [ -z "${EIGS_REPLAY:-}" ]; then\n'
                   '        %s\n'
@@ -79,73 +141,52 @@ def selftest(real):
                   'esac\n')
     ubsan = 'echo "src/vm.c:1:1: runtime error: planted by --selftest" >&2'
     plants = [
-        ('control', '', 0, [], False),
-        ('api-ubsan',
+        ('api-ubsan', 'api',
          'case " $* " in *" --api "*) "$REAL" "$@"; rc=$?; %s; exit $rc;; esac\n' % ubsan,
-         1, [ROW_API, ROW_SCAN], False),
-        ('clock-live-ubsan',
-         live_clock % ('"$REAL" "$@"; rc=$?; %s; exit $rc' % ubsan),
-         1, [ROW_CLOCK, ROW_SCAN], False),
-        ('clock-live-exit', live_clock % 'exit 3', 1, [ROW_CLOCK], False),
-        # A live run that exits 0 and prints nothing: its stderr equals its
-        # stdout with "out" read as "err", and differs from the capture's.
-        ('clock-live-empty', live_clock % 'exit 0', 1, [ROW_CLOCK], False),
-        ('scan-dropped', '', 1, [ROW_SCAN], True),
+         [ROW_API, ROW_SCAN]),
+        ('clock-live-ubsan', 'clock', live_clock % ('"$REAL" "$@"; rc=$?; %s; exit $rc' % ubsan),
+         [ROW_CLOCK, ROW_SCAN]),
+        ('clock-live-exit', 'clock', live_clock % 'exit 3', [ROW_CLOCK]),
+        ('clock-live-empty', 'clock', live_clock % 'exit 0', [ROW_CLOCK]),
+        ('scan-dropped', 'merged', '', [ROW_SCAN]),
+        ('lock-outside-parse', 'parsing', 'export EIGS_PLANT_LOCK=1\n', [ROW_PARSING]),
     ]
-    linux = sys.platform.startswith('linux')
-    want_skipped = 0 if linux else 1
-    want_scans = SCANS_DECLARED if linux else SCANS_DECLARED - 2
-    with open(os.path.abspath(__file__)) as f:
-        source = f.read()
-    if source.count(MERGED_SCAN) != 1:
-        print('eprint selftest: INSTRUMENT ERROR: %r occurs %d times in %s, want 1'
-              % (MERGED_SCAN, source.count(MERGED_SCAN), __file__), flush=True)
-        return 2
     print('PLAN: %d' % len(plants), flush=True)
     ok_n = bad_n = 0
     with tempfile.TemporaryDirectory() as d:
-        dropped = os.path.join(d, 'scan_dropped.py')
-        with open(dropped, 'w') as f:
-            f.write(source.replace(MERGED_SCAN, ''))
-        for name, body, want_rc, want_fails, mutant in plants:
-            wrapper = os.path.join(d, name + '.sh')
-            with open(wrapper, 'w') as f:
-                f.write('#!/bin/sh\nREAL=%s\n%sexec "$REAL" "$@"\n'
-                        % (shlex.quote(real), body))
-            os.chmod(wrapper, 0o755)
-            harness = dropped if mutant else os.path.abspath(__file__)
-            r = subprocess.run([sys.executable, harness, wrapper],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               timeout=8 * TIMEOUT)
-            out = r.stdout.decode('utf-8', 'replace')
-            fails = [l[len('FAIL: '):] for l in out.splitlines() if l.startswith('FAIL: ')]
-            summary = ('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
-                       % (DECLARED - want_skipped - len(want_fails), len(want_fails),
-                          want_skipped, DECLARED))
-            why = []
-            if r.returncode != want_rc:
-                why.append('exit %d, want %d' % (r.returncode, want_rc))
-            if fails != want_fails:
-                why.append('red rows %r, want %r' % (fails, want_fails))
-            if summary not in out.splitlines():
-                why.append('no line %r' % summary)
-            if mutant:
-                counts = [m.groups() for m in
-                          (re.fullmatch(r'    scanned ([0-9]+) of ([0-9]+) declared streams', l)
-                           for l in out.splitlines()) if m]
-                if len(counts) != 1 or int(counts[0][1]) != want_scans \
-                        or int(counts[0][0]) >= want_scans:
-                    why.append('scan counts %r, want one line "scanned N of %d declared '
-                               'streams" with N < %d' % (counts, want_scans, want_scans))
-            what = 'plant %s: exit %d, red at exactly %d named row(s)' % (name, want_rc, len(want_fails))
-            if why:
+        for name, probe, body, failures in plants:
+            harness = Path(__file__).resolve()
+            binary = real
+            evidence = None
+            try:
+                check_probe(harness, real, probe)
+                if name == 'scan-dropped':
+                    source = harness.read_text()
+                    if source.count(MERGED_SCAN) != 1:
+                        raise RuntimeError('expected one merged scan call')
+                    harness = Path(d) / 'scan_dropped.py'
+                    harness.write_text(source.replace(MERGED_SCAN, ''))
+                    evidence = 'scanned 0 of 1 declared streams'
+                elif name == 'lock-outside-parse':
+                    binary = build_lock_plant(d)
+                    check_probe(harness, binary, probe)
+                    # A crash, timeout or missing output is not a torn line.
+                    evidence = (r"rc=0 pipe size=.*\n    stdout=b'done\\n'\n"
+                                r"    lines=%d whole a=\d+ whole b=\d+ torn=[1-9]" % (2 * T_N))
+                wrapper = Path(d) / (name + '.sh')
+                wrapper.write_text('#!/bin/sh\nREAL=%s\n%sexec "$REAL" "$@"\n'
+                                   % (shlex.quote(binary), body))
+                wrapper.chmod(0o755)
+                if name == 'lock-outside-parse':
+                    check_probe(harness, wrapper, 'writers')
+                check_probe(harness, wrapper, probe, failures, evidence)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 bad_n += 1
-                print('  FAIL: ' + what, flush=True)
-                for line in why + out.splitlines()[-40:]:
-                    print('      ' + line, flush=True)
+                print('  FAIL: plant %s: %s' % (name, exc), flush=True)
             else:
                 ok_n += 1
-                print('  PASS: ' + what, flush=True)
+                print('  PASS: plant %s: only the expected rows failed' % name, flush=True)
+    print('eprint selftest wall time: %.3f s' % (time.monotonic() - started), flush=True)
     print('eprint selftest: %d passed, %d failed' % (ok_n, bad_n), flush=True)
     return 0 if bad_n == 0 and ok_n == len(plants) else 1
 
@@ -249,7 +290,7 @@ ALT_OUT = ''.join('out-%d\n' % i for i in range(ALT_N)).encode()
 ALT_ERR = ''.join('err-%d\n' % i for i in range(ALT_N)).encode()
 ALT_MERGED = ''.join('out-%d\nerr-%d\n' % (i, i) for i in range(ALT_N)).encode()
 
-with tempfile.TemporaryDirectory() as d:
+def api_row(d):
     # 1. The builtin/API surface lists it.
     #    Its stderr is part of the row: a recoverable UBSan report there
     #    exits 0 beside valid JSON (#2694 review).
@@ -268,6 +309,140 @@ with tempfile.TemporaryDirectory() as d:
         'rc=%d %s\nstderr:\n%s' % (api.returncode, api_why,
                                    api.stderr.decode('utf-8', 'replace')))
 
+
+def merged_row(d):
+    # 3. `> log 2>&1`: complete expected order and bytes.
+    alt = write_prog(d, 'alt.eigs', ALT)
+    rc, merged = run_merged(alt, os.path.join(d, 'alt.log'))
+    row(rc == 0 and merged == ALT_MERGED,
+        '`> log 2>&1` keeps %d alternating print/eprint lines in program order' % (2 * ALT_N),
+        'rc=%d\nlog=%r' % (rc, merged[:400]))
+
+
+def clock_row(d):
+    # 8. Replay re-executes eprint with tape-served values: a clock read
+    #    eprinted at capture is eprinted again, unchanged, at replay.
+    clk = write_prog(d, 'clk.eigs',
+                     't is monotonic_ns of null\n'
+                     'print of ["out", t]\n'
+                     'eprint of ["err", t]\n')
+    tape_c = os.path.join(d, 'clk.tape')
+    c_live = run_split(clk)
+    c_cap = run_split(clk, {'EIGS_TRACE': tape_c})
+    c_rep = run_split(clk, {'EIGS_REPLAY': tape_c})
+    #    Each run prints one clock line, and its stderr is that line with
+    #    "out" read as "err", the live run's included: it was once compared
+    #    only by inequality, so a report or a nonzero exit there passed, and
+    #    then a live run that printed nothing did (#2694 review).
+    def clock_pair(r):
+        return (r[0] == 0 and re.fullmatch(rb'\["out", -?[0-9]+\]\n', r[1]) is not None
+                and r[2] == r[1].replace(b'"out"', b'"err"'))
+    ok = (clock_pair(c_live) and clock_pair(c_cap) and c_cap == c_rep
+          and c_live[2] != c_cap[2])
+    row(ok, ROW_CLOCK,
+        'live=%r\ncapture=%r\nreplay=%r' % (c_live, c_cap, c_rep))
+
+
+def writers_row(d, parsing):
+    # 16. Two workers eprint 400 lines of 5000 bytes each into one stderr
+    #     pipe (#2694 review). A pipe write is atomic only up to PIPE_BUF
+    #     bytes, so two such lines interleave unless eprint holds a lock
+    #     across its whole write. Every line must arrive whole. Linux keeps
+    #     a longer write whole too unless the pipe fills during it, so there
+    #     the pipe is shrunk to one page: every line then waits mid-write.
+    ta, tb = b'a' * T_LEN, b'b' * T_LEN
+    # Main is the third thread. Start the writers together and keep
+    # parsing until both have finished, including the slower writer's tail.
+    source = ('go is channel of 2\n'
+              'done is channel of 2\n'
+              'define w(line, n) as:\n'
+              '    recv of go\n'
+              '    local i is 0\n'
+              '    loop while i < n:\n'
+              '        eprint of line\n'
+              '        i is i + 1\n'
+              '    send of [done, true]\n'
+              '    return n\n'
+              'x is spawn of [w, "%s", %d]\n'
+              'y is spawn of [w, "%s", %d]\n'
+              'send of [go, true]\n'
+              'send of [go, true]\n' % (ta.decode(), T_N, tb.decode(), T_N))
+    if parsing:
+        source += ('finished is 0\n'
+                   'loop while finished < 2:\n'
+                   '    try_parse of "%s"\n'
+                   '    if (try_recv of done) != null:\n'
+                   '        finished += 1\n' % ('a is 1\\n' * 128))
+    source += 'thread_join of x\nthread_join of y\nprint of "done"\n'
+    torn = write_prog(d, 'torn_parse.eigs' if parsing else 'torn.eigs', source)
+    reader, writer = os.pipe()
+    pipe_size = 'default'
+    if sys.platform.startswith('linux'):
+        pipe_size = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, os.sysconf('SC_PAGESIZE'))
+    p = subprocess.Popen([BIN, torn], stdout=subprocess.PIPE, stderr=writer, env=env())
+    os.close(writer)
+    out, err, live = b'', bytearray(), {p.stdout.fileno(): 'out', reader: 'err'}
+    deadline = time.monotonic() + TIMEOUT
+    while live and time.monotonic() < deadline:
+        for fd in select.select(list(live), [], [], max(0, deadline - time.monotonic()))[0]:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                del live[fd]
+            elif live[fd] == 'out':
+                out += chunk
+            else:
+                err.extend(chunk)
+    if live:
+        p.kill()
+    rc = p.wait()
+    p.stdout.close()
+    os.close(reader)
+    scan('torn ' + label(torn, None), out, err)
+    lines = bytes(err).split(b'\n')
+    tail = lines.pop()
+    bad = [l for l in lines if l not in (ta, tb)]
+    row(rc == 0 and out == b'done\n' and tail == b'' and not bad
+        and lines.count(ta) == T_N and lines.count(tb) == T_N,
+        ROW_PARSING if parsing else ROW_WRITERS,
+        'rc=%d%s pipe size=%s\nstdout=%r\nlines=%d whole a=%d whole b=%d torn=%d '
+        'unterminated tail=%d bytes\nfirst torn line: %d bytes, head=%r'
+        % (rc, ' (killed: streams open after %ds)' % TIMEOUT if live else '', pipe_size, out,
+           len(lines), lines.count(ta), lines.count(tb), len(bad), len(tail),
+           len(bad[0]) if bad else 0, bad[0][:80] if bad else b''))
+
+
+def finish(declared, want_scans):
+    # 17. The stream scan. Rows 10, 14 and 15 point fd 2 at a pipe and read sanitizer
+    #     reports from log_path files instead; their stdout is scanned here.
+    row(not san_seen and scanned == want_scans, ROW_SCAN,
+        'scanned %d of %d declared streams\n%s' % (scanned, want_scans, '\n'.join(san_seen)))
+
+    print('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
+          % (passed, failed, skipped, declared), flush=True)
+    ok = failed == 0 and passed + skipped == declared
+    if sys.platform.startswith('linux') and skipped:
+        ok = False
+    sys.exit(0 if ok else 1)
+
+
+# A probe always runs one contract row plus the final stream check. Counts
+# are independent of scan() so deleting a call must still fail the probe.
+if sys.argv[2:3] == ['--probe']:
+    run, streams = {
+        'api': (api_row, 2),
+        'clock': (clock_row, 6),
+        'merged': (merged_row, 1),
+        'writers': (lambda d: writers_row(d, False), 2),
+        'parsing': (lambda d: writers_row(d, True), 2),
+    }[sys.argv[3]]
+    with tempfile.TemporaryDirectory() as d:
+        run(d)
+    finish(2, streams)
+
+
+with tempfile.TemporaryDirectory() as d:
+    api_row(d)
+
     # 2. Separate redirection: each stream holds only its own lines.
     alt = write_prog(d, 'alt.eigs', ALT)
     rc, out, err = run_split(alt)
@@ -275,11 +450,7 @@ with tempfile.TemporaryDirectory() as d:
         'stdout and stderr redirected separately each hold only their own %d lines' % ALT_N,
         'rc=%d\nstdout=%r\nstderr=%r' % (rc, out[:200], err[:400]))
 
-    # 3. `> log 2>&1`: complete expected order and bytes.
-    rc, merged = run_merged(alt, os.path.join(d, 'alt.log'))
-    row(rc == 0 and merged == ALT_MERGED,
-        '`> log 2>&1` keeps %d alternating print/eprint lines in program order' % (2 * ALT_N),
-        'rc=%d\nlog=%r' % (rc, merged[:400]))
+    merged_row(d)
 
     # 4. A print line written before eprint survives in the shared log (the
     #    write_text of ["/dev/stderr", s] truncation the issue reports).
@@ -366,27 +537,7 @@ with tempfile.TemporaryDirectory() as d:
         'live, capture and replay give the same merged `> log 2>&1` stream',
         'live=%r\ncapture=%r\nreplay=%r' % (m_live[1][:80], m_cap[1][:80], m_rep[1][:80]))
 
-    # 8. Replay re-executes eprint with tape-served values: a clock read
-    #    eprinted at capture is eprinted again, unchanged, at replay.
-    clk = write_prog(d, 'clk.eigs',
-                     't is monotonic_ns of null\n'
-                     'print of ["out", t]\n'
-                     'eprint of ["err", t]\n')
-    tape_c = os.path.join(d, 'clk.tape')
-    c_live = run_split(clk)
-    c_cap = run_split(clk, {'EIGS_TRACE': tape_c})
-    c_rep = run_split(clk, {'EIGS_REPLAY': tape_c})
-    #    Each run prints one clock line, and its stderr is that line with
-    #    "out" read as "err", the live run's included: it was once compared
-    #    only by inequality, so a report or a nonzero exit there passed, and
-    #    then a live run that printed nothing did (#2694 review).
-    def clock_pair(r):
-        return (r[0] == 0 and re.fullmatch(rb'\["out", -?[0-9]+\]\n', r[1]) is not None
-                and r[2] == r[1].replace(b'"out"', b'"err"'))
-    ok = (clock_pair(c_live) and clock_pair(c_cap) and c_cap == c_rep
-          and c_live[2] != c_cap[2])
-    row(ok, ROW_CLOCK,
-        'live=%r\ncapture=%r\nreplay=%r' % (c_live, c_cap, c_rep))
+    clock_row(d)
 
     # 9. Threads: a worker's eprint is ordered before main's output by the
     #    join, the program's own synchronization (no total order is promised
@@ -467,8 +618,7 @@ with tempfile.TemporaryDirectory() as d:
         'sandbox_run refuses eprint (fail-closed allowlist), writing nothing to stderr',
         'rc=%d\nstdout=%r\nstderr=%r' % (rc, out, err))
 
-    # 12. Windows that silence parse diagnostics by pointing the process's
-    #     fd 2 at a sink. A worker eprints W lines while main keeps opening
+    # 12. A worker eprints W lines while main keeps opening
     #     one window after another until the worker says it is done, so the
     #     two overlap for the worker's whole run. Every line must arrive.
     #     The worker signals even when eprint raises (or does not exist), so
@@ -515,9 +665,8 @@ with tempfile.TemporaryDirectory() as d:
                 "no worker eprint line is lost while main parses eval source under --json (%d of %d)" % (W, W),
                 ['--json'])
 
-    # 13. Two threads inside try_parse at the same time: afterwards fd 2 is
-    #     the real stderr again (a later eprint arrives) and no parse
-    #     diagnostic reached it.
+    # 13. Two threads parse at once. A later eprint still arrives and no
+    #     parse diagnostic reached stderr.
     both = write_prog(d, 'both_tp.eigs',
                       'define tp(n) as:\n'
                       '    local i is 0\n'
@@ -533,7 +682,7 @@ with tempfile.TemporaryDirectory() as d:
                       'print of "done"\n')
     rc, out, err = run_split(both)
     row(rc == 0 and out == b'done\n' and err == b'after-join\n',
-        'two threads in try_parse at once: fd 2 is restored afterwards and no parse diagnostic leaks',
+        'two threads in try_parse at once: a later eprint arrives and no parse diagnostic leaks',
         'rc=%d\nstdout=%r\nstderr bytes=%d head=%r' % (rc, out, len(err), err[:300]))
 
     # 14. A worker blocked in eprint must not stall another thread's window
@@ -608,15 +757,11 @@ with tempfile.TemporaryDirectory() as d:
               'a worker blocked in eprint on a full stderr pipe does not stall main\'s eval parse under --json (%d calls)' % S,
               ['--json'])
 
-    # 15. The same stall, with the worker's write blocking INSIDE main's
-    #     window (#2694 review). Rows 14 fill the pipe before main opens a
-    #     window, so they stay green when eprint holds the mute mutex across
-    #     its write only while stderr is muted. Here main sends go and parses
-    #     one source of 65536 statements; the worker waits 10 ms after go, so
-    #     its 1000-byte lines fill the pipe while that one parse has fd 2
-    #     muted.
+    # 15. The worker starts writing during one long try_parse. A write
+    #     that blocked the parser only inside its window used to escape
+    #     the preceding rows, where the pipe could fill before any parse.
     line = 'e' * 1000
-    muted = write_prog(d, 'st_muted.eigs',
+    during_parse = write_prog(d, 'st_muted.eigs',
                        'ch is channel of null\n'
                        'define flood(n) as:\n'
                        '    go is recv of ch\n'
@@ -633,74 +778,11 @@ with tempfile.TemporaryDirectory() as d:
                        'send of [ch, "go"]\n'
                        'ok is try_parse of src\n'
                        'print of "done"\n' % line)
-    stall_row(muted, 'a worker whose eprint blocks on a full stderr pipe while main\'s '
-              'try_parse has stderr muted does not stall that try_parse')
+    stall_row(during_parse, 'a worker blocked on a full stderr pipe during a long try_parse '
+              'does not stall that try_parse')
 
-    # 16. Two workers eprint 400 lines of 5000 bytes each into one stderr
-    #     pipe (#2694 review). A pipe write is atomic only up to PIPE_BUF
-    #     bytes, so two such lines interleave unless eprint holds a lock
-    #     across its whole write. Every line must arrive whole. Linux keeps
-    #     a longer write whole too unless the pipe fills during it, so there
-    #     the pipe is shrunk to one page: every line then waits mid-write.
-    T_LEN, T_N = 5000, 400
-    ta, tb = b'a' * T_LEN, b'b' * T_LEN
-    torn = write_prog(d, 'torn.eigs',
-                      'define w(line, n) as:\n'
-                      '    local i is 0\n'
-                      '    loop while i < n:\n'
-                      '        eprint of line\n'
-                      '        i is i + 1\n'
-                      '    return n\n'
-                      'x is spawn of [w, "%s", %d]\n'
-                      'y is spawn of [w, "%s", %d]\n'
-                      'thread_join of x\n'
-                      'thread_join of y\n'
-                      'print of "done"\n' % (ta.decode(), T_N, tb.decode(), T_N))
-    reader, writer = os.pipe()
-    pipe_size = 'default'
-    if hasattr(fcntl, 'F_SETPIPE_SZ'):
-        pipe_size = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
-    p = subprocess.Popen([BIN, torn], stdout=subprocess.PIPE, stderr=writer, env=env())
-    os.close(writer)
-    out, err, live = b'', b'', {p.stdout.fileno(): 'out', reader: 'err'}
-    deadline = time.monotonic() + TIMEOUT
-    while live and time.monotonic() < deadline:
-        for fd in select.select(list(live), [], [], max(0, deadline - time.monotonic()))[0]:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                del live[fd]
-            elif live[fd] == 'out':
-                out += chunk
-            else:
-                err += chunk
-    if live:
-        p.kill()
-    rc = p.wait()
-    p.stdout.close()
-    os.close(reader)
-    scan('torn ' + label(torn, None), out, err)
-    lines = err.split(b'\n')
-    tail = lines.pop()
-    bad = [l for l in lines if l not in (ta, tb)]
-    row(rc == 0 and out == b'done\n' and tail == b'' and not bad
-        and lines.count(ta) == T_N and lines.count(tb) == T_N,
-        'two threads eprinting %d lines of %d bytes each into one stderr pipe: '
-        'every line arrives whole' % (T_N, T_LEN),
-        'rc=%d%s pipe size=%s\nstdout=%r\nlines=%d whole a=%d whole b=%d torn=%d '
-        'unterminated tail=%d bytes\nfirst torn line: %d bytes, head=%r'
-        % (rc, ' (killed: streams open after %ds)' % TIMEOUT if live else '', pipe_size, out,
-           len(lines), lines.count(ta), lines.count(tb), len(bad), len(tail),
-           len(bad[0]) if bad else 0, bad[0][:80] if bad else b''))
+    writers_row(d, False)
+    writers_row(d, True)
 
-# 17. The stream scan. Rows 10, 14 and 15 point fd 2 at a pipe and read sanitizer
-#     reports from log_path files instead; their stdout is scanned here.
 want_scans = SCANS_DECLARED if sys.platform.startswith('linux') else SCANS_DECLARED - 2
-row(not san_seen and scanned == want_scans, ROW_SCAN,
-    'scanned %d of %d declared streams\n%s' % (scanned, want_scans, '\n'.join(san_seen)))
-
-print('eprint contract: %d passed, %d failed, %d skipped (%d declared)'
-      % (passed, failed, skipped, DECLARED), flush=True)
-ok = failed == 0 and passed + skipped == DECLARED
-if sys.platform.startswith('linux') and skipped:
-    ok = False
-sys.exit(0 if ok else 1)
+finish(DECLARED, want_scans)

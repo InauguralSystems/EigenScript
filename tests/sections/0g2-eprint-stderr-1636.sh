@@ -4,7 +4,7 @@ TOTAL=$((TOTAL + 1))
 EPRINT_1636_OUT=$(python3 "$TESTS_DIR/test_eprint_1636.py" "$EIGS" 2>&1); EPRINT_1636_RC=$?
 if rc_ok "$EPRINT_1636_RC" "$EPRINT_1636_OUT" && [ "$EPRINT_1636_RC" -eq 0 ] &&
    grep -qE '^eprint contract: [0-9]+ passed, 0 failed, [0-9]+ skipped \([0-9]+ declared\)$' <<< "$EPRINT_1636_OUT"; then
-    PASS=$((PASS + 1)); echo "  PASS: eprint: separate and merged streams, capture/replay, failed writes, SIGPIPE, other threads' stderr mutes"
+    PASS=$((PASS + 1)); echo "  PASS: eprint: separate and merged streams, capture/replay, failed writes, SIGPIPE, whole lines during concurrent parsing"
     grep -E '^(SKIP: |eprint contract: )' <<< "$EPRINT_1636_OUT" | sed 's/^/    /'
 else
     FAIL=$((FAIL + 1)); echo "  FAIL: eprint stderr contract (rc=$EPRINT_1636_RC)"
