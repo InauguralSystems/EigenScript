@@ -1,0 +1,1 @@
+- `audio_play` and `audio_stream_push` now raise `type_mismatch` for a nonnumeric list element even when the audio device is closed (#2447).

@@ -3778,7 +3778,7 @@ DFLTREAD
         # letting a green line imply full coverage.
         echo "  NOTE: dummy SDL unavailable — rejected-draw framebuffer preservation was not exercised."
     fi
-    [ "$GA_AUDIO_STRICT" = 1 ] || echo "  NOTE: no audio device — the sample-element coercion rows did not run."
+    [ "$GA_AUDIO_STRICT" = 1 ] || echo "  NOTE: no audio device — the live mixer channel checks did not run."
     golden_end
     echo ""
 elif gfx_renderer_required; then

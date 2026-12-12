@@ -46,6 +46,8 @@ assert_eq of [strict_kind of ((_) => gfx_open of [80, 60, "t"]), "none", "#1007 
 # other assertion in this file AND the strict differential, because
 # nothing anywhere calls this builtin with a well-typed argument.
 assert_eq of [strict_kind of ((_) => audio_stream_open of [44100, 1]), "none", "#1007 strict: a well-typed audio_stream_open does not raise"]
+# Exercise the live stream when available. Without SDL the same call must still raise.
+assert_eq of [strict_kind of ((_) => audio_stream_push of [0, "x", 1]), "type_mismatch", "#2447: invalid sample after opening the stream"]
 # ...and hand the device straight back. That control OPENS a real stream
 # device, and under the dummy audio driver it holds the only one, so
 # leaving it open made the later `audio_open` answer 0 and silently
@@ -179,6 +181,12 @@ assert_eq of [strict_kind of ((_) => audio_stream_open of null), "none", "#1007 
 audio_stream_close of null
 assert_eq of [strict_kind of ((_) => audio_open of [44100, 1]), "none", "#1007 strict: a well-typed audio_open does not raise"]
 audio_close of null
+# Both devices are closed. A bad element must still raise and valid samples
+# must retain the documented closed-device results.
+assert_eq of [strict_kind of ((_) => audio_play of [0, 1.0, "x"]), "type_mismatch", "#2447: invalid final sample with no mixer"]
+assert_eq of [strict_kind of ((_) => audio_stream_push of [0, 1.0, "x"]), "type_mismatch", "#2447: invalid final sample with no stream"]
+assert_eq of [audio_play of [0, 0.5], 0, "#2447: valid clip with no mixer"]
+assert_eq of [audio_stream_push of [0, 0.5], false, "#2447: valid block with no stream"]
 # #1007 round 3, the third instance of the same axis: the sample-list
 # CONTAINER. A wrong-typed ELEMENT already raised inside
 # audio_convert_samples; the line above it — `samples->type != VAL_LIST`
@@ -253,10 +261,8 @@ else:
 #
 # audio_convert_samples used to coerce a non-number to 0, so a wrong-typed
 # sample list produced a valid buffer of SILENCE and the caller's `if (!buf)`
-# guard never saw it — audio_play answered with a real channel id. This needs
-# a live device (audio_play returns 0 on a closed one before it ever looks at
-# the samples), so it is gated, and the gate says out loud when it did not run
-# rather than counting a pass it never made.
+# guard never saw it. A live mixer also lets us check that a rejected clip
+# leaves the channel free for the next call.
 dev is audio_open of [44100, 1]
 if dev >= 2:
     assert_eq of [audio_play of [0.1, 0.2, 0.3], 1, "#1007: a well-typed clip still plays"]
