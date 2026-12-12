@@ -113,8 +113,24 @@ The tape is plain text, one record per line:
 | `A <stream_id> <name>=<value>` | Assignment delta: a binding changed. Fires at **every scope** — function locals included — and is scope-qualified by the preceding `S` record, so a function-local `i` and the top-level `i` are separate streams (`--step` resolves names innermost-first along the reconstructed call chain, with shadowing). |
 | `N <stream_id> <fn>=<value>` | Nondeterministic builtin return — the replay-determinism substrate. |
 | `C <stream_id> <bytes>` | Immediate continuation of an oversized `N` value (v9). See [Value serialization](#value-serialization). |
-| `O <stream_id> cfg <dh_zero> <dh_small> <window> <scale>` | Observer configuration in force (v3). Written whenever the state's observer knobs differ from what this stream last announced, before its next `L`/`A`/`N`/`O win` record. See [Observer Configuration](#observer-configuration-10441045). |
 | `E` | End of one complete file session (v11). No stream ID or payload. The embedding sink omits this record. |
+
+Readers refuse records the writer cannot produce. At load time the readers
+check the record kind, stream ID, field separators, line numbers, scope
+depths and serials, assignment and return fields, and continuation framing.
+Integer metadata uses unsigned decimal with no leading zeros except for
+zero itself. An embedded NUL is invalid even at the end of a line.
+Replay also checks the serialized value and the builtin's return kind
+when the program consumes it.
+
+This writer has no observer configuration records. Any `O` line, including
+the former `cfg` and `win` forms, is an unknown record. `--step` and
+`EIGS_REPLAY` quote the line and exit 3. The DAP server reports the same
+diagnostic on stderr, answers `launch` with `success: false`, and exits 3.
+The stepper and DAP use the runtime's fixed thresholds and window when
+classifying recorded assignments. Embedded hosts must keep their own
+events separate from the journal. `eigs_set_replay_tape` refuses an
+unknown kind at installation and leaves the previous source in place.
 
 ### File sessions and recording failures
 
@@ -174,10 +190,10 @@ releases its binding; reattaching on the same OS thread starts a new lifetime
 and cannot inherit the original opener's zero. Cooperative tasks use their
 existing attachment's stream. No state/thread pointer is retained by the tape.
 
-Line/dirty, frame/native scope and last-emitted observer configuration belong
+Line and scope caches belong
 to one recording stream/session binding. Each `V` resets those caches as well
 as the numeric namespace. Direct native `N` records resolve that same binding
-and announce configuration/scope even without a preceding `LINE`. Native
+and announce scope even without a preceding `LINE`. Native
 serial zero retains its existing module-scope meaning.
 
 Standalone native tooling may open a session while unattached: that session
@@ -339,15 +355,6 @@ into real values on replay:
   imposing a maximum answer size. Builtins such as `audio_noise` may still use
   their semantic multi-`N` protocol described below; each such `N` value is
   framed independently.
-
-## Derived, Not Recorded: The Scheduler Trace (#846)
-
-docs/CONCURRENCY.md) is **not** an `N` record. The interleaving is a pure
-function of program order and `task_sched_seed`, so a replayed run
-re-derives the identical history from the same schedule; recording it would
-create a second source of truth that could disagree with the first.
-That `N`-record-count invariant is currently untested; restoration of the
-scheduler-trace/observer-configuration machinery is tracked by #1688.
 
 ## Recorded Builtins
 
@@ -572,132 +579,6 @@ its return in the same macro. A builtin that *builds* its return value
 short-circuits under replay before the value is built, so the live
 construction is neither run nor leaked.
 
-## Observer Configuration (#1044/#1045)
-
-A trajectory verdict — `report of x`, the six predicates, the trajectory
-labels `--step` and the DAP server print — is a function of the
-**assignments** and of the **observer configuration**: two step thresholds,
-the window (state and per binding), and the characteristic scale. The
-non-numeric entropy threshold `h_low = 0.1` is a compiled-in constant;
-`get_observer_thresholds` still returns `[dh_zero, dh_small, h_low]`.
-Historically the tape omitted configuration, so a recorded run stepped
-back classified at the *state defaults* and printed a verdict the live
-run never gave:
-
-```
-u is 0.0
-loop while t < 200:  u is 272.4 + 10.0 * (cos of (6.28318 * t / 46.9)) …
-print of (report of u)                  # live: oscillating
-```
-```
-$ eigenscript --step u.tape u.eigs      # before: [diverging]  ← never happened
-```
-
-A debugger that confidently prints the wrong verdict is exactly the
-fail-soft shape this language refuses, so the configuration rides the tape:
-
-- **`O cfg`** carries the four state-level scalars: `dh_zero dh_small window scale`. It is emitted **by
-  diff**: the writer compares the state's live
-  configuration against what **that stream last emitted** and emits a record
-  when they differ, before its next `L`, `A`, `N` or `O win` record. A
-  default-config state writes no `O cfg` (single-threaded tapes stay
-  byte-identical). Sibling attachments of one state each announce its nondefault knobs;
-  co-located states with different thresholds likewise emit at first use — not a torn ping-pong against a process-
-  global last-emitted (#1142). The observer setter builtins were removed in v0.46.0 (#1687); neither
-  programs nor the supported embed API can move these knobs, so current live
-  runs emit no `O cfg` records. The writer and reader remain for the tape
-  machinery (#2198). R3.2 removed `h_low` from the record during development
-  of format 10.
-- **`O win`** carries the per-binding window override. No live run has written
-  one since v0.46.0 (#1687). `--step` still applies one when a tape holds it;
-  `EIGS_REPLAY` skips it. Its removal is tracked in #2198.
-- Both are recorded **as events, in place**, not stamped into the header.
-  That is the whole point: a program that changes a knob **mid-run** — one
-  phase `moving`, the next `converged` — steps back correctly at both
-  stops, which a header snapshot could only have refused.
-- `tape_read.c` is the one reader (`--step` and the DAP server share it):
-  it installs the compiled-in defaults, then applies every `O` record that
-  precedes the assign it is folding, and restores the caller's own
-  configuration when the fold ends. A reader never leaks a tape's knobs
-  into its own state.
-- **The configuration is folded to the STOP, not to the last assign.** The
-  knobs split by when the runtime consumes them: the window and the scale are
-  read while a value is being *recorded*, the two step thresholds (and the window
-  again, for the full-window certifications) while a verdict is being
-  *reported*. So a knob moved after a binding's last assign and before the
-  stop still changes what `report of x` says there — and folding only up to
-  the last assign printed `stable` where the live run printed `converged`:
-
-  ```
-  x is 1000.0 / d is 5.0 … loop 30x: x is x + d ; d is d * 0.99
-  print of (report of x)                    # live: converged
-  ```
-  ```
-  $ eigenscript --step after.tape after.eigs      # `p x`
-  x = 1130.1498133058592  [stable]     ← before: the record was on the tape,
-                                          in force at the stop, and skipped
-  ```
-
-  `tape_traj_settle` walks the configuration cursor on to the stop position
-  and re-reads the label, so `p`/the DAP binding cell answer "what would
-  `report of x` say **here**". The `t` view's rows stay per-moment by
-  construction — a row is the label after *that* assign — so when the settled
-  label differs, it gets a line of its own ("observer configuration changed
-  after the last assign — at this stop: [converged]") rather than letting the
-  last row speak for the present; the DAP shows the same as a `#now` row.
-- **A `cfg` record must have exactly four whitespace-delimited fields.**
-  Before parsing or installing any configuration, the reader refuses every
-  other count with exit 3 and
-  `tape observer-configuration record has N fields, expected 4: <record>`.
-  This includes an empty record, a legacy five-field record and nonnumeric
-  extra fields. The four fields must also satisfy the value restrictions below.
-- **A corrupt `O` record is refused, not installed.** The reader puts these
-  values into its own observer state, so `O cfg … 0 …` divides by zero sizing
-  the value ring and a negative or 4e9 window asks `calloc` for 2^64−1 bytes.
-  At parse time the reader requires a window in `[4, 64]` (plus the
-  `O win <name> 0` clear form), positive thresholds with
-  `dh_zero < dh_small`, and a positive finite scale no greater than `1e300`.
-  A record outside these bounds refuses the tape with exit 3 (`tape observer-configuration
-  record is not one this runtime could have written …`). Tapes travel in #413
-  attached-tape bundles, so this is the torn-archive rule applied to the
-  configuration. Clamping was rejected: a clamped window is a configuration
-  the recording run never had, so the label would still be a confident lie,
-  just a different one.
-- **Observer replay has an aggregate work limit.** Each binding's trajectory
-  folds the configuration records from the start of the tape. A tape whose
-  number of bindings multiplied by its number of `O` records exceeds
-  1,000,000 is therefore refused with exit 3, rather than allowing one
-  unfiltered stepper display or DAP locals request to monopolize the reader.
-
-**Replay is unaffected**, and deliberately so: `EIGS_REPLAY` re-executes the
-program, so the program's own knob calls run again in the same order. The
-`O` records are for readers that reconstruct state *without* executing —
-the stepper, the DAP server, and anything else that folds `A` records into
-an `ObserverSlot`.
-
-**`O win` names a BINDING, not a name.** The live call resolved the binding
-innermost-first from its own frame; the reader resolves it the same way from
-the frame instance the record was written in (the tape's `S` records give the
-chain) and applies the override to that history **by identity** — never by
-name equality. This matters because one name is routinely several bindings on
-one tape: two invocations of a function are two frame instances, and a
-function-local can share a name with a module-level global. Matching by name
-made `--step` print `oscillating` for a binding whose live run said
-`diverging`, which is the same fail-soft shape the `O` records exist to
-remove. These four replay shapes are currently untested pending restoration of the
-observer-configuration machinery in #1688.
-
-**Residual — a name the call chain cannot reach.** The reader walks the
-frame's `S`-record parents, which is the *call* chain; a closure's
-environment parent is its definition site instead, so an override set on a
-captured name may resolve to nothing. When it does, the reader applies the
-record only if exactly one history on the whole tape carries that name (then
-it can only mean that binding); otherwise it drops the override, and the
-stepped verdict is the default-window one. It never sprays the override
-across same-named bindings — losing a knob shows a *different* label than the
-live run, applying it to the wrong binding shows a *confident wrong* one, and
-only the second is the shape this design refuses to ship.
-
 ## Non-Replayable Builtins (issue #148)
 
 Some nondet builtins are *not* wrapped, and **fail loudly** when
@@ -847,7 +728,7 @@ The contract now:
 
 - **A record is an atomic unit.** A process-wide tape mutex is taken once
   in `tape_emit_begin` and released in `tape_emit_end`, so it is held for
-  the whole of every record emission (`L`/`A`/`N`/`S`/`O cfg`/`O win`, the
+  the whole of every record emission (`L`/`A`/`N`/`S`/`B`/`C`, the
   `V` header, the line-stamp/scope-dedup state update, the commit) and for
   the whole of a replay take (read + parse + exhaustion shutdown). It is
   never held across an EigenScript-level call or a blocking builtin.
@@ -865,10 +746,6 @@ The contract now:
   freeing the name set so an acquiring reader short-circuits instead of
   walking freed names.
 - **Replay is stream-local.** Each caller consumes only `N` records carrying its assigned `stream_id`; interleaved records for other streams are queued under the tape mutex. A missing stream or mismatched next record is loud in strict replay rather than borrowing another stream.
-- **`O cfg` is per recording stream/session.** Each attachment compares the
-  current state's knobs with its own last-emitted cache, including on direct
-  native `N` calls. Record grammar is unchanged. State ownership remains
-  separate metadata; sharing a state never merges recording identities.
 - **Who shuts the tape.** `trace_shutdown` / `eigs_trace_shutdown` is
   process-wide. `eigs_close` calls it only when it is closing the last
   live `EigsState` — and *deciding* that is the same atomic step as
@@ -889,7 +766,7 @@ The contract now:
 - **One record per sink call.** `sink_flush` splits the emit window at
   every newline, under the tape lock, so an embedder's callback receives
   exactly one complete newline-terminated record per call even when the
-  record was staged behind a scope transition or an `O cfg` diff. The
+  record was staged behind a scope transition. The
   byte stream over all calls is unchanged; only the call boundaries are
   (`src/eigs_embed.h`, docs/EMBEDDING.md).
 - **The session header is emitted under the same lock that publishes the
@@ -920,12 +797,12 @@ The contract now:
 Coverage: `tests/test_trace_mt.sh` (worker-tape parse, replay-workers:
 two worker streams replay from one tape and a malformed stream tag refuses
 with exit 3, single-worker control, parser `--selftest`), `make
-embed-concurrent` (sink byte accounting, per-state `O cfg`, close-while-
+embed-concurrent` (sink byte accounting, close-while-
 other-runs, concurrent close, owner-only take, shutdown-while-sibling,
 serialized take, take-under-lock, set-sink header, sink-only memory bound,
 exit-tail), `tests/test_tsan.sh` (worker-tape with `EIGS_TRACE`,
 replay-workers, embed-concurrent), `tools/mutants.sh` (`bash tools/mutants.sh trace_mt`; fourteen
-mutants, each killed 10/10). The sink and `O cfg` cases force the two
+mutants, each killed 10/10). The sink cases force the two
 states to overlap with a per-round barrier and FAIL with a named
 "no interleaving observed = inconclusive run" verdict rather than passing
 vacuously when they did not.
@@ -999,11 +876,6 @@ everywhere else in the runtime (version-and-reject, never migrate).
   `eigs_trace_declare_kind` when it registers the function; replay refuses
   a record of an undeclared kind and a name declared nowhere
   (docs/EMBEDDING.md; suite sections [0fb] and [0f5]).
-  A v2 tape cannot say what its knobs were — the calls simply are not on it
-  — so the compat decision for the bump is the standing one, and it is the
-  loud half: a v2 tape is **refused** by `--step`, by the DAP server and by
-  `EIGS_REPLAY` with exit 3, never classified at the defaults and presented
-  as the recorded run. This pre-`O` compatibility case is currently untested pending #1688.
 - On replay, a missing header, a malformed (torn) header, a different
   format version, a different runtime version, an empty tape, or an
   unopenable `EIGS_REPLAY` path each refuse loudly — hosted replay exits
@@ -1050,13 +922,9 @@ boundaries are enforced; dev builds are on their honor.
 
 Regression coverage: the `version refuse` cases in `tests/test_replay.sh`
 plant each mismatch class (format, runtime, missing header, empty file)
-and require the exit-3 refusal. Refusal of a real pre-v3 tape by both `--step`
-and `EIGS_REPLAY` is currently untested pending #1688. That refusal remains the
-deliberate answer to
-"an old tape should still step": a v2 tape carries no `O` records, so stepping
-it would classify at the defaults and print a verdict the recorded run never
-gave. The knobs are exactly what the format bump exists for, so a tape that
-predates them is re-recorded, not reinterpreted.
+and require the exit-3 refusal. The test also checks a handcrafted v2
+header under both `--step` and `EIGS_REPLAY`. `tests/test_trace_grammar.py`
+checks malformed records in sessions with valid version and end records.
 
 ## Temporal Interrogatives and `state_at`
 

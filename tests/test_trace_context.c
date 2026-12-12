@@ -52,6 +52,12 @@ static const char replacement[] =
     "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
     "B 0 201 21 0 root -\nB 1 202 22 0 host 70656572\n"
     "N 1 peer=302\nN 0 root=301\n";
+static const char unknown[] =
+    "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
+    "B 0 101 11 0 root -\nZ 0 whatever\n";
+static const char torn[] =
+    "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
+    "B 0 101 11 0 root -\nN 0 root=12";
 static const char refused[] = "V 5 " EIGENSCRIPT_VERSION "\n";   /* #1637: v5 predates bool values */
 
 /* #1637: a host-recorded name's record must be a kind it declared. A child
@@ -176,6 +182,8 @@ int main(void) {
     check(eigs_set_replay_tape(memory_tape, sizeof(memory_tape)-1, 1), "memory source suspends file");
     check(take("root") == 101, "memory uses its own namespace and pending queue");
     check(!eigs_set_replay_tape(refused, sizeof(refused)-1, 0), "refused replacement leaves memory source installed");
+    check(!eigs_set_replay_tape(unknown, sizeof(unknown)-1, 0), "unknown journal kind refused at install");
+    check(!eigs_set_replay_tape(torn, sizeof(torn)-1, 0), "torn journal value refused at install");
     check(take("root") == 103, "refusal preserves current memory cursor");
     check(!eigs_replay_advance_session(), "advance refuses queued sibling outcome");
     if (!eigs_thread_switch(peer)) return 2;
@@ -286,6 +294,6 @@ int main(void) {
     eigs_thread_detach(); eigs_state_destroy(peer);
     if (!eigs_thread_switch(root)) return 2;
     eigs_close(root);
-    printf("trace context: %d passed, %d failed (53 declared)\n", passed, failed);
-    return failed || total != 53;
+    printf("trace context: %d passed, %d failed (55 declared)\n", passed, failed);
+    return failed || total != 55;
 }

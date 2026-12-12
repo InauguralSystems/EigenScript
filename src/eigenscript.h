@@ -397,10 +397,8 @@ typedef struct ObserverSlot {
     /* #1044: ring CAPACITIES (what is allocated) and the per-binding window
      * OVERRIDE (what the classifiers read). The depth a slot classifies over
      * is observer_slot_window(s): win_override when nonzero, else the
-     * state's default (obs_window). Since v0.46.0 (#1687) no builtin sets
-     * either, so a live binding classifies at OBSERVER_WINDOW_N; only a
-     * replayed tape's `O cfg`/`O win` record (tape_read.c) or a trajectory
-     * snapshot handed to `classify` carries another depth (#2198). A ring
+     * default depth OBSERVER_WINDOW_N. Only a trajectory snapshot handed
+     * to classify can supply another depth (#2198). A ring
      * is allocated at that depth on first push (the value rings at the
      * second number if the first is finite, at least the first's depth)
      * and re-grown (samples preserved, oldest first) when the depth in
@@ -705,30 +703,17 @@ static inline size_t val_str_len(const Value *v) {
  * a full window (count == OBSERVER_WINDOW_N) for "converged"-class
  * checks and a partial window (count >= 3) for trend-class checks. */
 #define OBSERVER_WINDOW_N 10
-/* #1044: the bounds a non-default window must satisfy. A live run is fixed at
- * OBSERVER_WINDOW_N: the builtins that set the per-state default and the
- * per-binding override were removed in v0.46.0 (#1687). A depth can still
- * arrive from a replayed tape's `O cfg`/`O win` record or a `classify`
- * trajectory snapshot, and a depth outside
- * [OBSERVER_WINDOW_MIN, OBSERVER_WINDOW_MAX] is refused: the motion bands
- * need two samples per half-window (4), and the ring counters are 8-bit.
- * `O win <name> 0` is not a depth: it clears the binding's override
- * (tape_read.c, obs_cfg_rec_ok). */
+/* A classify snapshot may specify a custom depth. Motion bands need
+ * two samples per half-window and the ring counters are 8-bit. */
 #define OBSERVER_WINDOW_MIN 4
 #define OBSERVER_WINDOW_MAX 64
-/* Start-of-state values of the four scalar observer knobs. Named because the
- * tape reader has to install exactly this configuration before replaying the
- * tape's `O` records (docs/TRACE.md) — a second hand-written copy of the
- * numbers in tape_read.c would be a silent divergence waiting to happen. */
+/* Fixed observer thresholds and scale. */
 #define OBSERVER_DH_ZERO_DEFAULT  0.001
 #define OBSERVER_DH_SMALL_DEFAULT 0.01
 #define OBSERVER_H_LOW_DEFAULT    0.1
 #define OBSERVER_SCALE_DEFAULT    0.001
 /* Effective window depth of a slot (see the ObserverSlot comment). */
 int observer_slot_window(const struct ObserverSlot *s);
-/* Set / clear a binding's per-slot override (n == 0 clears). Grows the env's
- * slot table if needed; returns 0 on OOM. */
-int observer_slot_set_window(struct Env *e, int idx, int n);
 
 /* #262 Phase-1 prototype slot-keyed observer API (behind EIGS_OBS_SHADOW). */
 void observer_slot_update(struct Env *e, int idx, Value *newval);
@@ -938,9 +923,6 @@ struct EigsState {
     /* Private promoted keys belong to Values, across same-state attachments. */
     pthread_mutex_t intern_owner_lock;
     EnvInternValueOwner *sandbox_intern_owners;
-    /* Observer-classification thresholds (set_observer_threshold builtin).
-     * Per-state because they're interpreter configuration, not execution
-     * state; one knob per host application, shared across worker threads. */
     /* #915/#1038 observer gate: OPEN at state creation, including hosts that
      * execute native or assembled code without compile_ast. Only the first
      * compile verdict may close it; embed initialization/eigs_obs_enable pin
@@ -973,10 +955,6 @@ struct EigsState {
      * compiled any functions, retain the gate across later evals: their call
      * sites cannot prove what previously compiled code will read. */
     int             obs_eval_retains_code;
-    double          obs_dh_zero;    /* |dH| < this → "zero change"  (default 0.001) */
-    double          obs_dh_small;   /* |dH| < this → "small change" (default 0.01)  */
-    int             obs_window;     /* #1044 default value/dH window depth (default OBSERVER_WINDOW_N) */
-    double          obs_scale;      /* #1045 characteristic scale: rel = Δv / max(|v|, |v_prev|, obs_scale) (default 0.001) */
     /* EIGS_STRICT controls only the opt-in IEEE arithmetic trap. */
     int             strict_arithmetic;
     /* Presence flags sampled before state publication, shared by all attachments. */
@@ -1358,15 +1336,6 @@ struct EigsThread {
      * Lives here rather than inside TaskScheduler so the CASE(CALL) poll stays
      * one load off the already-hot eigs_current, with no NULL check. */
     int                  task_suspend_request;
-    /* #846: the scheduler trace is ARMED here, on the thread, never on the
-     * TaskScheduler — arming must not create a scheduler. A scheduler that
-     * exists but was never armed by a spawn (task_sched_seed creates one) is
-     * a live hazard: task_yield suspends main against it and
-     * vm_execute_common returns the suspend's NULL, truncating the program
-     * silently (exit 0, no output). Reading this flag costs the trampoline
-     * one load per resume; the history itself lives in the scheduler and is
-     * freed with it. Seeded from EIGS_TASK_TRACE at thread attach. */
-    int                  task_trace_on;
     /* #739: sandbox_run's caps and budget. Per-OS-thread: the save/restore in
      * builtin_sandbox_run is correct for one thread's nesting, but the
      * premise it documented — "sandbox_run is synchronous / single-threaded" —
@@ -1638,10 +1607,10 @@ extern const char *const eigs_no_arg_builtins[];
 #define g_jit_stop_counts     (eigs_current->jit_stop_counts)
 #define g_jit_stop_at_zero    (eigs_current->jit_stop_at_zero)
 #define g_jit_compiled_count  (eigs_current->jit_compiled_count)
-#define g_obs_dh_zero       (eigs_current->state->obs_dh_zero)
-#define g_obs_dh_small      (eigs_current->state->obs_dh_small)
-#define g_obs_window        (eigs_current->state->obs_window)
-#define g_obs_scale         (eigs_current->state->obs_scale)
+#define g_obs_dh_zero       OBSERVER_DH_ZERO_DEFAULT
+#define g_obs_dh_small      OBSERVER_DH_SMALL_DEFAULT
+#define g_obs_window        OBSERVER_WINDOW_N
+#define g_obs_scale         OBSERVER_SCALE_DEFAULT
 #define g_global_env          (eigs_current->state->global_env)
 #define g_builtin_env         (eigs_current->state->builtin_env)
 #define g_script_dir          (eigs_current->state->script_dir)
@@ -1775,7 +1744,6 @@ void eigs_state_destroy_released(EigsState *st);
 #define g_native_call_depth   (eigs_current->native_call_depth)
 #define g_task_sched          (eigs_current->task_sched)
 #define g_task_suspend_request (eigs_current->task_suspend_request)
-#define g_task_trace_on       (eigs_current->task_trace_on)
 #define g_sandbox_loop_max    (eigs_current->sandbox_loop_max)
 #define g_sandbox_cap_hit     (eigs_current->sandbox_cap_hit)
 #define g_sandbox_active      (eigs_current->sandbox_active)
@@ -2504,10 +2472,6 @@ void eigs_module_cache_clear(void);
 int  eigs_loading_active(const char *abs_path);
 void eigs_loading_enter(const char *abs_path);
 void eigs_loading_leave(const char *abs_path);
-
-/* The two step thresholds are EigsState fields (macros above), retained
- * for tape configuration folds. Entropy uses OBSERVER_H_LOW_DEFAULT directly;
- * no program or embed setter changes the observer constants. */
 
 /* #412: `how` — deadband-normalized settledness of the last observed step,
  * 1.0 (unmoved) .. 0.0 (moved by >= the settle deadband). Pure function of

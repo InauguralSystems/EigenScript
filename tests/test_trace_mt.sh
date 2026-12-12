@@ -51,8 +51,6 @@ parse_tape() {
         if (s == "E") return 1
         if (s ~ /^L [0-9][0-9]* [0-9][0-9]*$/) return 1
         if (s ~ /^S [0-9][0-9]* [^ ]+ [0-9][0-9]* [0-9][0-9]*$/) return 1
-        if (s ~ /^O [0-9][0-9]* cfg [^ ]+ [^ ]+ [0-9][0-9]* [^ ]+$/) return 1
-        if (s ~ /^O [0-9][0-9]* win [^ ]+ [0-9][0-9]*$/) return 1
         if (s ~ /^V [0-9][0-9]* [^ ]+$/) return 1
         if (s ~ /^B [0-9][0-9]* [0-9][0-9]* [0-9][0-9]* [0-9][0-9]* (root (-|[0-9a-f]+)|host [0-9a-f]+|child [0-9][0-9]* [0-9][0-9]*|local)$/) return 1
         if (s ~ /^C [0-9][0-9]* /) return 1
@@ -94,7 +92,7 @@ selftest() {
     printf '%s\n' 'V 5 0.43.0' '30257A r=570844060311' '30101653L 7' \
         'N 0 random=0.5N 0 monotonic_ns=17' 'A 0 x=1A 0 y=2' > "$torn"
     : > "$empty"
-    printf '%s\n' 'V 5 0.43.0' 'B 0 1 1 0 root -' 'O 0 cfg 0.001 0.01 10 0.001' 'L 0 1' 'N 0 random=0.5' 'A 0 x=1' E > "$good"
+    printf '%s\n' 'V 5 0.43.0' 'B 0 1 1 0 root -' 'S 0 <module> 0 1' 'L 0 1' 'N 0 random=0.5' 'A 0 x=1' E > "$good"
 
     local t_lines t_well t_mal t_n t_o t_ex
     read -r t_lines t_well t_mal t_n t_o t_ex <<< "$(parse_tape "$torn")"
@@ -247,7 +245,7 @@ fi
 if [ "$mal" -eq 0 ]; then
     ok "worker-tape: malformed == 0"
 else
-    fail "worker-tape: malformed == 0" "malformed=$mal e.g. $(grep -vE '^(V |B |L |S |A |N |O |C |E$)' "$tape" | head -1)"
+    fail "worker-tape: malformed == 0" "malformed=$mal e.g. $(grep -vE '^(V |B |L |S |A |N |C |E$)' "$tape" | head -1)"
 fi
 if [ "$nrec" -eq 12000 ]; then
     ok "worker-tape: N == 12000"

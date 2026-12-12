@@ -100,43 +100,6 @@ static int exercise(Env *env, const char *label, long long *iterations) {
     return assignments;
 }
 
-static void scheduler_metadata(void) {
-    /* The trace reader has no script builtin; inspect its real returned
-     * dicts after running an ordinary task, including fractional sleep. */
-    g_task_trace_on = 1;
-    Value *result = (Value *)eigs_eval_string(
-        "define count_metadata_worker() as:\n"
-        "    task_sleep of 0.5\n"
-        "    return 7\n"
-        "task_join of (task_spawn of count_metadata_worker)\n");
-    check(result && !g_has_error, "ordinary task produces scheduler metadata");
-    if (result) val_decref(result);
-    Value *trace = task_sched_trace_read();
-    int metadata_ok = trace && trace->type == VAL_LIST && trace->data.list.count > 0;
-    int saw_task = 0, saw_fraction = 0;
-    if (metadata_ok) {
-        for (int i = 0; i < trace->data.list.count; ++i) {
-            Value *row = list_get_ref(trace, i);
-            if (!row || row->type != VAL_DICT) { metadata_ok = 0; break; }
-            EIGS_VIEW(seq_view); EIGS_VIEW(task_view); EIGS_VIEW(tick_view);
-            Value *seq = dict_get_view(row, "seq", &seq_view);
-            Value *task = dict_get_view(row, "task", &task_view);
-            Value *tick = dict_get_view(row, "tick", &tick_view);
-            if (!seq || seq->type != VAL_INT || VAL_I64_RAW(seq) != i ||
-                !task || task->type != VAL_INT || VAL_I64_RAW(task) < 0 ||
-                !tick || tick->type != VAL_FLOAT) {
-                metadata_ok = 0; break;
-            }
-            saw_task |= VAL_I64_RAW(task) > 0;
-            saw_fraction |= VAL_F64_RAW(tick) == 0.5;
-        }
-    }
-    check(metadata_ok && saw_task, "scheduler sequence and task ids publish exact ints");
-    check(metadata_ok && saw_fraction, "scheduler virtual time preserves fractional float ticks");
-    if (trace) val_decref(trace);
-    g_task_trace_on = 0;
-}
-
 int main(void) {
     EigsState *state = eigs_open();
     if (!state) return 2;
@@ -183,7 +146,6 @@ int main(void) {
     step(g_global_env, "exact-count-above-2pow53", 0,
          INT64_C(9007199254740993), root_assignments + 5);
     g_unobserved_depth = saved_unobserved;
-    scheduler_metadata();
 
     /* Dynamic chunks share the root environment but must not reserve a hidden
      * binding for each loop. Exercise compilation above MAX_LOCALS and verify

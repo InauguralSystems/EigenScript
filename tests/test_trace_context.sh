@@ -37,10 +37,12 @@ if [[ "$rc" -ne 0 || "$classification" -ne 2 ]]; then
     echo "FAIL: trace context child rc=$rc sanitizer=$classification"
     exit 1
 fi
-summaries=$(grep -Fxc 'trace context: 53 passed, 0 failed (53 declared)' "$out" || true)
+summaries=$(grep -Fxc 'trace context: 55 passed, 0 failed (55 declared)' "$out" || true)
 [[ "$summaries" -eq 1 ]] || exit 1
+grep -Fq "torn last record in tape session 1: 'N 0 root=12'" "$out" || exit 1
+grep -Fq "unknown tape record 'Z 0 whatever'" "$out" || exit 1
 passes=$(grep -c '^PASS:' "$out" || true)
-[[ "$passes" -eq 53 ]] || exit 1
+[[ "$passes" -eq 55 ]] || exit 1
 if grep -q '^FAIL:' "$out"; then
     exit 1
 fi

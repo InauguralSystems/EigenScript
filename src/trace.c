@@ -9,9 +9,8 @@
  *   L <stream> <line>           source-line event
  *   A <stream> <name>=<value>   name-keyed assignment delta
  *   N <stream> <fn>=<value>     nondeterministic builtin return
- *   O <stream> cfg <dh_zero> <dh_small> <window> <scale>
- *                               observer configuration in force (v3)
- *   O <stream> win <name> <n>   per-binding observer window override (v3)
+ *   C <stream> <bytes>          continuation of a length-framed N value
+ *   S <stream> <fn> <depth> <serial>  scope transition
  *
  * Value encoding:
  *   <num>          numeric (immediate, tracked, or heap VAL_FLOAT)
@@ -899,9 +898,9 @@ static void *g_trace_sink_ud = NULL;
 
 /* #1142: one process-wide tape mutex. Taken ONCE per record, in
  * tape_emit_begin, and released in tape_emit_end — so a record (its
- * obs-cfg diff, its scope transition, its bytes, the line-stamp/scope
+ * scope transition, its bytes, the line-stamp/scope
  * state update and the commit) is one atomic unit, and every piece of
- * shared decision state (the stream's line/scope/config caches and
+ * shared decision state (the stream's line/scope caches and
  * g_tape_session) is read and
  * written under it. Never held across an EigenScript-level call or a
  * blocking builtin. The sink callback fires while the lock is held — do
@@ -930,9 +929,9 @@ static int trace_nondet_value_locked(const char *fn, Value *v);
  * the tape mutex:
  *
  *   - the mutex is taken once in tape_emit_begin and released once in
- *     tape_emit_end, so a record (its obs-cfg diff, its scope transition,
+ *     tape_emit_end, so a record (its scope transition,
  *     its bytes, the line-stamp/scope state update and the commit) is one
- *     atomic unit, and every stream's line/scope/config cache plus
+ *     atomic unit, and every stream's line/scope cache plus
  *     g_tape_session is read and written under it;
  *   - g_rec_at marks where the record being formatted starts, so
  *     tape_emit_end can hand the SINK exactly that record in one call —
@@ -1038,8 +1037,6 @@ typedef struct TraceRecordingBinding {
     int line_dirty;             /* an A/N since the previous L */
     uint32_t scope_serial;
     int scope_native;
-    double obs_dh_zero, obs_dh_small, obs_scale;
-    int obs_window;
 } TraceRecordingBinding;
 static TraceRecordingBinding g_native_recording;
 /* Valid only during one tape-locked emit window. */
@@ -1082,10 +1079,6 @@ static void recording_binding_reset(TraceRecordingBinding *binding,
     binding->session = g_tape_session;
     binding->id = id;
     binding->last_line = -1;
-    binding->obs_dh_zero = OBSERVER_DH_ZERO_DEFAULT;
-    binding->obs_dh_small = OBSERVER_DH_SMALL_DEFAULT;
-    binding->obs_scale = OBSERVER_SCALE_DEFAULT;
-    binding->obs_window = OBSERVER_WINDOW_N;
 }
 
 /* Caller holds g_tape_mu. Allocation order is only recording identity;
@@ -1197,7 +1190,7 @@ static int tape_emit_begin(void) {
  * of the critical section.
  *
  * One emit window can stage SEVERAL records: a scope transition
- * (`S <fn> <depth> <serial>`) or an `O cfg` diff is formatted into the same
+ * (`S <fn> <depth> <serial>`) is formatted into the same
  * window as the A/N record that triggered it. eigs_embed.h and
  * docs/EMBEDDING.md promise the sink "ONE complete newline-terminated
  * record per call" — the shape the EigenOS M11 journal consumes, one call
@@ -1287,9 +1280,10 @@ static void tp_printf(const char *fmt, ...) {
     tp_write(buf, (size_t)n);
 }
 
-static int association_number(const char **text, uint64_t *out) {
+static int record_number(const char **text, uint64_t *out) {
     const char *p = *text;
-    if (*p < '0' || *p > '9') return 0;
+    if (*p < '0' || *p > '9' ||
+        (*p == '0' && p[1] >= '0' && p[1] <= '9')) return 0;
     uint64_t n = 0;
     do {
         unsigned digit = (unsigned)(*p++ - '0');
@@ -1316,9 +1310,9 @@ int trace_parse_association(const char *payload, TraceAssociation *out) {
     if (!payload || !out) return 0;
     memset(out, 0, sizeof(*out));
     const char *p = payload;
-    if (!association_number(&p, &out->lifetime) || !out->lifetime || *p++ != ' ' ||
-        !association_number(&p, &out->state) || *p++ != ' ' ||
-        !association_number(&p, &out->spawn_base) || *p++ != ' ') return 0;
+    if (!record_number(&p, &out->lifetime) || !out->lifetime || *p++ != ' ' ||
+        !record_number(&p, &out->state) || *p++ != ' ' ||
+        !record_number(&p, &out->spawn_base) || *p++ != ' ') return 0;
     if (strncmp(p, "root ", 5) == 0) {
         out->kind = 'r';
         p += 5;
@@ -1337,8 +1331,8 @@ int trace_parse_association(const char *payload, TraceAssociation *out) {
     if (strncmp(p, "child ", 6) == 0) {
         out->kind = 'c';
         p += 6;
-        return out->state && association_number(&p, &out->parent) && *p++ == ' ' &&
-               association_number(&p, &out->occurrence) && out->occurrence && !*p;
+        return out->state && record_number(&p, &out->parent) && *p++ == ' ' &&
+               record_number(&p, &out->occurrence) && out->occurrence && !*p;
     }
     out->kind = 'l';
     return out->state && strcmp(p, "local") == 0;
@@ -1519,11 +1513,7 @@ static void emit_tag(const char *kind) {
  * scope transitions only cost tape bytes where a record actually needs them.
  * Callers must already have checked trace_out_active().
  *
- * Every A/N record belongs to the frame/native context that produced it.
- * Every per-binding `O win` record belongs to the frame that
- * RESOLVED the name — and that frame may not have assigned anything yet, e.g.
- * when the call widens a parameter's window before the body writes it, so the
- * transition cannot be left to the next A. */
+ * Every A/N record belongs to the frame/native context that produced it. */
 static void emit_scope_transition(void) {
     uint32_t *last = &g_emit_stream->scope_serial;
     int *native = &g_emit_stream->scope_native;
@@ -1553,79 +1543,6 @@ static void emit_scope_transition(void) {
     tp_printf(" %d %u\n", g_vm.frame_count - 1, f->call_serial);
 }
 
-/* ---- #1044/#1045 follow-up: the observer CONFIGURATION on the tape.
- *
- * Every verdict the runtime prints (`report of x`, the predicates, the
- * `--step`/DAP trajectory labels) is a function of the A records AND of four
- * knobs — two step thresholds, the window depth, the characteristic scale — plus
- * a per-binding window override. The tape carried the assignments and not the
- * knobs, so a stepped tape classified at the state defaults and printed a
- * verdict the live run never gave (the phugoid `oscillating` vs `diverging`
- * case, and the older `set_observer_thresholds` instance of the same class).
- *
- * Shape chosen: record the configuration AS AN EVENT at the point it takes
- * effect, so a mid-run change replays in the right order — not a
- * header/snapshot stamp, which would have had to refuse mid-run changes.
- *
- * The state-level scalars are emitted by DIFF rather than from the knob
- * builtins: obs_cfg_sync compares the state's live configuration against what
- * THIS STREAM last emitted and emits an `O cfg` record when they differ,
- * before the next L/A/N/O-win record. Sibling attachments share current
- * state knobs but each must announce them in its own stream. The per-binding
- * window override lives on an Env slot, not on the state, so it has no cheap
- * diff and was emitted from its builtin through trace_obs_window_binding.
- * The knob builtins were removed in v0.46.0 (#1687): a live run's knobs stay
- * at their defaults, so it writes no `O cfg` record and no `O win` record,
- * and these writers remain only for the format the reader still accepts
- * (#2198).
- *
- * Cost when no tape is open: nothing (the recording entry points return on
- * g_trace_enabled). With a tape open: four compares per L/A/N/O-win record. */
-/* Emit `O cfg` when the state's observer configuration has moved since
- * what THIS STREAM last emitted. Callers hold g_tape_mu and have checked
- * trace_out_active(). A default-config stream writes no configuration record. */
-static void obs_cfg_sync(void) {
-    if (!eigs_current || !eigs_current->state) return;
-    EigsState *st = eigs_current->state;
-    TraceRecordingBinding *binding = g_emit_stream;
-    if (st->obs_dh_zero  == binding->obs_dh_zero  &&
-        st->obs_dh_small == binding->obs_dh_small &&
-        st->obs_scale    == binding->obs_scale    &&
-        st->obs_window   == binding->obs_window) return;
-    binding->obs_dh_zero  = st->obs_dh_zero;
-    binding->obs_dh_small = st->obs_dh_small;
-    binding->obs_scale    = st->obs_scale;
-    binding->obs_window   = st->obs_window;
-    /* One field per tp_printf: its staging buffer is 128 bytes and four
-     * numeric fields in one call could silently truncate the record. */
-    emit_tag("O");
-    tp_puts("cfg ");
-    char number[32];
-    eigs_num_text(number, sizeof number, binding->obs_dh_zero);
-    tp_printf("%s ", number);
-    eigs_num_text(number, sizeof number, binding->obs_dh_small);
-    tp_printf("%s ", number);
-    tp_printf("%d ",    binding->obs_window);
-    eigs_num_text(number, sizeof number, binding->obs_scale);
-    tp_printf("%s\n", number);
-}
-
-/* The per-binding override, recorded at the point it was set (n == 0 clears
- * it back to the default). The name is the one the setter resolved; a reader
- * re-resolves it with the same innermost-first scope walk it uses for every
- * other binding. No caller since the window builtin was removed in v0.46.0
- * (#1687); see #2198. */
-void trace_obs_window_binding(const char *name, int n) {
-    if (!name || !tape_emit_begin()) return;
-    obs_cfg_sync();
-    emit_scope_transition();
-    emit_tag("O");
-    tp_puts("win ");
-    tp_puts(name);
-    tp_printf(" %d\n", n);
-    tape_emit_end();
-}
-
 /* #411: stamp the version header. Called once per tape-open (EIGS_TRACE
  * fopen, sink install) — a journal appended across several installs
  * carries one V record per session; replay verifies each. */
@@ -1634,8 +1551,7 @@ static void emit_header(void) {
     g_rec_at = g_out_len;
     tp_printf("V %d %s\n", TRACE_FORMAT_VERSION, EIGENSCRIPT_VERSION);
     sink_flush();
-    /* Every stream starts from the tape defaults at V, independently of
-     * which sibling most recently announced the shared state's knobs. */
+    /* A fresh generation invalidates each attachment's scope and line caches. */
     if (g_tape_session == UINT64_MAX) {
         fprintf(stderr, "trace: recording session identity space exhausted\n");
         abort();
@@ -1908,26 +1824,64 @@ static int replay_key_available_locked(const char *hex, uint64_t token) {
     return 1;
 }
 
-/* Consume `<kind> <uint64> ` and return the payload.  Signs, overflow,
- * missing digits and missing separators are malformed rather than aliases. */
-static int replay_record_prefix(ReplayContext *ctx, char kind, uint64_t *id, char **payload) {
-    char *p = ctx->line;
-    if (p[0] != kind || p[1] != ' ') return 0;
-    p += 2;
-    if (*p < '0' || *p > '9') return -1;
-    uint64_t n = 0;
-    char *end = p;
-    while (*end >= '0' && *end <= '9') {
-        unsigned digit = (unsigned)(*end - '0');
-        if (n > (UINT64_MAX - digit) / 10) return -1;
-        n = n * 10 + digit;
-        end++;
+/* Field syntax shared by both passes, including the in-memory installer.
+ * Parse unsigned decimal fields in the spelling produced by the writer. */
+int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
+    const char *p, *sep;
+    uint64_t number, serial;
+    TraceAssociation association;
+    const char *action = strcmp(reader, "step") == 0 ? "step" : "replay";
+    if (!*line || !strchr("BLASNC", *line)) {
+        fprintf(stderr, "%s: unknown tape record '%s'; refusing to %s\n",
+                reader, line, action);
+        return 0;
     }
-    /* UINT64_MAX is the allocator's failure sentinel, not a stream id. */
-    if (n == UINT64_MAX || *end != ' ') return -1;
-    *id = n;
-    *payload = end + 1;
-    return **payload ? 1 : -1;
+    p = line + 2;
+    if (line[1] != ' ' || !record_number(&p, &row->id) ||
+        *p++ != ' ' || !*p) {
+        fprintf(stderr, "%s: malformed v%d stream id in record '%s'; refusing to %s\n",
+                reader, TRACE_FORMAT_VERSION, line, action);
+        return 0;
+    }
+    row->payload = (size_t)(p - line);
+    switch (*line) {
+        case 'B':
+            if (trace_parse_association(p, &association)) return 1;
+            break;
+        case 'L':
+            if (!record_number(&p, &number) || *p || number > INT_MAX) break;
+            row->number = (int)number;
+            return 1;
+        case 'S':
+            sep = strchr(p, ' ');
+            if (!sep || sep == p) break;
+            p = sep + 1;
+            if (!record_number(&p, &number) || number > INT_MAX || *p++ != ' ' ||
+                !record_number(&p, &serial) || serial > UINT32_MAX || *p) break;
+            row->separator = (size_t)(sep - line);
+            row->number = (int)number;
+            row->serial = (uint32_t)serial;
+            return 1;
+        case 'A': case 'N':
+            sep = strchr(p, '=');
+            if (!sep || sep == p || !sep[1]) break;
+            row->separator = (size_t)(sep - line);
+            return 1;
+        case 'C':
+            return 1;
+    }
+    fprintf(stderr, "%s: malformed %c record '%s'; refusing to %s\n", reader,
+            *line, line, action);
+    return 0;
+}
+
+static int replay_record_prefix(ReplayContext *ctx, char kind, uint64_t *id, char **payload) {
+    const char *p = ctx->line;
+    if (*p != kind || p[1] != ' ') return 0;
+    p += 2;
+    if (!record_number(&p, id) || *p++ != ' ' || !*p) return 0;
+    *payload = ctx->line + (p - ctx->line);
+    return 1;
 }
 
 static void replay_malformed_id(ReplayContext *ctx) {
@@ -2328,7 +2282,7 @@ static int replay_vline_ok(ReplayContext *ctx) {
     }
     char *end = NULL;
     long fmt = strtol(p + 2, &end, 10);
-    if (end == p + 2 || *end != ' ') {
+    if (p[2] < '0' || p[2] > '9' || (p[2] == '0' && end != p + 3) || *end != ' ') {
         fprintf(stderr, "trace: malformed tape version header '%s'; "
                 "refusing to replay (docs/TRACE.md)\n", p);
         return 0;
@@ -2350,12 +2304,36 @@ static int replay_vline_ok(ReplayContext *ctx) {
     return 1;
 }
 
+/* A framed N contains its first full chunk after the decimal byte count.
+ * Share this parser between journal validation and value assembly. */
+static const char *trace_frame_start(const char *encoded, size_t *total) {
+    const char *p = encoded + 1;    /* after '@' */
+    size_t n = 0;
+    if (*p == '0') return NULL;
+    while (*p >= '0' && *p <= '9') {
+        unsigned digit = (unsigned)(*p++ - '0');
+        if (n > (SIZE_MAX - digit) / 10) return NULL;
+        n = n * 10 + digit;
+    }
+    if (n <= TRACE_NONDET_MAX || n == SIZE_MAX || *p++ != ':' ||
+        strlen(p) != TRACE_NONDET_MAX) return NULL;
+    *total = n;
+    return p;
+}
+
 /* Both readers check the version of each complete V line. Check
  * framing before interpreting the body, so a partial final record does
  * not produce an unrelated parse error or silently change a value. */
 int trace_session_check(TraceSessions *s, const char *line, size_t len, int newline) {
+    size_t visible = line ? strlen(line) : 0;
+    if (visible != len) {
+        fprintf(stderr, "%s: NUL byte in tape record '%s' at byte %zu\n",
+                s->reader, line, visible);
+        return 0;
+    }
     if (!line || !s->session_index || line[0] == 'V') {
         if (s->session_index && s->require_end && !s->ended) goto cut;
+        if (s->remaining) goto bad_chunk;
         if (!line) return 1;
         s->session_index++;
         s->ended = 0;
@@ -2369,15 +2347,38 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
                 s->reader, s->session_index, line);
         return 0;
     }
-    if (line[0] == 'E') {
+    if (s->remaining && *line != 'C') goto bad_chunk;
+    if (*line == 'V') return 1;   /* version checked by the caller */
+    if (*line == 'E') {
         if (len != 1) {
-            fprintf(stderr, "%s: malformed end record in tape session %zu\n",
-                    s->reader, s->session_index);
+            fprintf(stderr, "%s: malformed end record '%s' in tape session %zu\n",
+                    s->reader, line, s->session_index);
             return 0;
         }
         s->ended = 1;
+        return 1;
+    }
+    TraceRecord row;
+    if (!trace_parse_record(line, &row, s->reader)) return 0;
+    if (*line == 'C') {
+        size_t want = s->remaining < TRACE_NONDET_MAX ? s->remaining : TRACE_NONDET_MAX;
+        if (!want || row.id != s->continuation_id || len - row.payload != want) goto bad_chunk;
+        s->remaining -= want;
+    } else if (*line == 'N') {
+        const char *value = line + row.separator + 1;
+        if (*value == '@') {
+            size_t total;
+            if (!trace_frame_start(value, &total)) goto bad_chunk;
+            s->continuation_id = row.id;
+            s->remaining = total - TRACE_NONDET_MAX;
+        } else if (strlen(value) > TRACE_NONDET_MAX) goto bad_chunk;
     }
     return 1;
+bad_chunk:
+    fprintf(stderr, "%s: malformed v%d framed N value at '%s'; refusing to %s\n",
+            s->reader, TRACE_FORMAT_VERSION, line ? line : "EOF",
+            strcmp(s->reader, "step") == 0 ? "step" : "replay");
+    return 0;
 cut:
     fprintf(stderr, "%s: cut tape session %zu: missing end record\n", s->reader, s->session_index);
     return 0;
@@ -2770,7 +2771,8 @@ static int replay_scan_locked(ReplayContext *ctx) {
             ctx->boundary = 1;
             return 0;
         }
-        if (len < 2 || !strchr("BLASNOC", ctx->line[0])) continue;
+        if (len == 1 && ctx->line[0] == 'E') continue;
+        if (len < 2 || !strchr("BLASNC", ctx->line[0])) replay_malformed_id(ctx);
         uint64_t id = 0;
         char *payload = NULL;
         if (replay_record_prefix(ctx, ctx->line[0], &id, &payload) <= 0)
@@ -2799,21 +2801,11 @@ static int replay_scan_locked(ReplayContext *ctx) {
             return 1;
         }
         size_t value_len = 0;
-        char *framing_end = encoded + 1;
-        if (*framing_end < '0' || *framing_end > '9') replay_malformed_value(encoded);
-        while (*framing_end >= '0' && *framing_end <= '9') {
-            unsigned digit = (unsigned)(*framing_end - '0');
-            if (value_len > (SIZE_MAX - digit) / 10) replay_malformed_value(encoded);
-            value_len = value_len * 10 + digit;
-            framing_end++;
-        }
-        if (*framing_end != ':' || value_len <= TRACE_NONDET_MAX)
-            replay_malformed_value(encoded);
-        encoded = framing_end + 1;
-        size_t have = strlen(encoded);
-        if (have > value_len || value_len == SIZE_MAX) replay_malformed_value(eq + 1);
+        const char *first_chunk = trace_frame_start(encoded, &value_len);
+        if (!first_chunk) replay_malformed_value(encoded);
+        size_t have = TRACE_NONDET_MAX;
         pending->value = xmalloc(value_len + 1);
-        memcpy(pending->value, encoded, have);
+        memcpy(pending->value, first_chunk, have);
         pending->value[have] = '\0';
         while (have < value_len) {
             if (read_tape_line(ctx) < 0) replay_malformed_value(pending->value);
@@ -3265,7 +3257,6 @@ void trace_shutdown(void) {
 void trace_line(int line) {
     /* Replay correspondence comes from host/causal metadata, never LINE order. */
     if (!tape_emit_begin()) return;
-    obs_cfg_sync();
     if (line == g_emit_stream->last_line && !g_emit_stream->line_dirty) {
         tape_emit_end();
         return;
@@ -3376,7 +3367,6 @@ static void trace_assign_ex(const char *name, EigsSlot value, int filtered,
     if (record_prev) prev_record_assign(name, value, filtered, source_line);
 
     if (!tape_emit_begin()) return;
-    obs_cfg_sync();
     if (!name) name = "?";
     /* #539 v2: scope-transition record. When the innermost frame differs
      * from the one the last S record named (by frame-instance serial, so
@@ -3560,7 +3550,6 @@ void trace_nondet_value(const char *fn, Value *v) {
 /* Returns 1 when emitted, 0 for an unencodable marker, -1 for a cycle.
  * The caller must release the tape lock before raising for -1. */
 static int trace_nondet_value_locked(const char *fn, Value *v) {
-    obs_cfg_sync();
     if (!fn) fn = "?";
     strbuf buf;
     strbuf_init(&buf);

@@ -235,7 +235,7 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * complete newline-terminated record per call, whatever its length and
  * whatever else was staged in the same emit window (#1142; before that
  * an oversized record arrived in chunks, and a record staged behind a
- * scope transition or an `O cfg` diff rode along in the same call).
+ * scope transition rode along in the same call).
  * Installing a sink ENABLES recording — the first bytes are the
  * version header (`V <format> <runtime>`, #411); a journal appended
  * across several installs carries one header per session. Passing NULL
@@ -290,7 +290,8 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * call is atomic: on any 0 return the previously installed tape (and
  * its strict mode) survives untouched. An empty journal is refused —
  * a fresh store has nothing to replay; install nothing instead. Store
- * tape bytes verbatim: strip a header and replay refuses the journal.
+ * tape bytes verbatim. Unknown kinds, NUL bytes and malformed record
+ * fields are refused at install. Keep host events outside the tape.
  * While replay is active, nondet builtins return the tape's recorded N
  * values in order instead of consulting their live sources. `strict`
  * makes a tape/program name mismatch fatal instead of

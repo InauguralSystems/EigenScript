@@ -663,26 +663,13 @@ else
     fail "pre-v3 replay refusal" "rc=$OLD_REPLAY_RC $(cat "$TMPDIR/old-replay.err")"
 fi
 
-# O records remain part of v11 tapes and the stepper still folds them. Bound the
-# multiplicative configuration-record x binding work even though programs can
-# no longer create those records through observer setter builtins.
-WORK_TAPE="$TMPDIR/observer-work-limit.tape"
-head -2 "$CONTRACT_TAPE" > "$WORK_TAPE"
-for _ in $(seq 1 1000); do
-    echo 'O 0 cfg 0.001 0.01 10 0.001' >> "$WORK_TAPE"
-done
-echo 'L 0 1' >> "$WORK_TAPE"
-for i in $(seq 1 1001); do
-    echo "A 0 x$i=1" >> "$WORK_TAPE"
-done
-echo E >> "$WORK_TAPE"
-echo q | "$EIGS" --step "$WORK_TAPE" "$TMPDIR/p_tape_contract.eigs" \
-    >/dev/null 2>"$TMPDIR/work-limit.err"
-WORK_RC=$?
-if [ "$WORK_RC" -eq 3 ] && grep -q 'observer replay exceeds the .*work limit' "$TMPDIR/work-limit.err"; then
-    ok "multiplicative observer replay work is refused with exit 3"
+# Record and continuation controls come from the real recordings above.
+grammar=$(python3 "$TESTS_DIR/test_trace_grammar.py" "$EIGS" "$TMPDIR" 2>&1)
+grammar_rc=$?
+if [ "$grammar_rc" -eq 0 ] && [ "$grammar" = "tape grammar: examined=86 failures=0" ]; then
+    ok "$grammar"
 else
-    fail "observer replay work limit" "rc=$WORK_RC $(cat "$TMPDIR/work-limit.err")"
+    fail "tape grammar" "rc=$grammar_rc $grammar"
 fi
 
 # EigenStore's live file/handle family is an explicit replay boundary (#1242).

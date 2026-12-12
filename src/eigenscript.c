@@ -626,19 +626,14 @@ double compute_entropy_locked(Value *v) {
  * aliasing temps tracks correctly. This is what fixed #262 — the value-path
  * observer model (state on the Value) was removed in Step E. */
 
-/* The observer window has the fixed depth OBSERVER_WINDOW_N. Tape replay may
- * restore a recorded state value; ordinary source programs have no window knob. */
+/* A trajectory snapshot supplied to classify can override the fixed depth. */
 static inline int obs_win(const ObserverSlot *s) {
     if (s && s->win_override) return s->win_override;
-    /* The state is seeded at OBSERVER_WINDOW_N; tape replay may restore a
-     * recorded value. The hot path remains one branch and two loads. */
-    return eigs_current ? eigs_current->state->obs_window : OBSERVER_WINDOW_N;
+    return OBSERVER_WINDOW_N;
 }
 int observer_slot_window(const ObserverSlot *s) { return obs_win(s); }
 
-/* The sample counts the classifiers read: the ring may hold MORE than the
- * depth in force (the default was lowered, or an override shrank it), and
- * then only the newest `depth` samples are the window. */
+/* Only the newest samples up to the effective depth enter the classifier. */
 static inline size_t obs_dh_count(const ObserverSlot *s) {
     size_t n = (size_t)obs_win(s);
     return s->dh_window_count < n ? s->dh_window_count : n;
@@ -1056,10 +1051,10 @@ static double obs_fmax(double a, double b) {
     return a > b ? a : b;
 }
 
-/* R3.1 keeps the incumbent floor; R3.3 changes this one scale seam. */
+/* Relative steps use a fixed floor, including for replayed histories. */
 static double obs_floor_scale(const ObserverSlot *s) {
     (void)s;
-    return eigs_current ? eigs_current->state->obs_scale : 0.001;
+    return OBSERVER_SCALE_DEFAULT;
 }
 
 static double observer_slot_noise_floor(const ObserverSlot *s) {
@@ -1116,7 +1111,7 @@ static int observer_slot_raw_oscillating(const ObserverSlot *s) {
  * degrees (phugoid's spiral mode, 0.0124 rad = 0.71 deg). The step's own
  * local scale, max(|v|, |v_prev|), is the textbook relative step |Δx|/|x|
  * symmetrised so it is bounded (|rel| <= 2) and defined across a zero
- * crossing; `scale` (the runtime state floor, normally 1e-3) is the magnitude
+ * crossing; `scale` (the fixed floor, 1e-3) is the magnitude
  * below which a value counts as "at zero" and the tolerance turns absolute
  * — so float noise around an exact zero (Δv ~ 1e-16) reads 1e-13, not O(1).
  * Above the scale the verdict is unit-free: `converged` means every recent
@@ -1130,7 +1125,7 @@ static int observer_slot_raw_oscillating(const ObserverSlot *s) {
  * and any ratio r < ~0.5 reads `converged` at the first full window no
  * matter how far from its limit the value still is (1e6·0.3^k certifies at
  * x ~= 1.8) — and widening the window (#1044) makes it worse, r^49 at
- * N = 50. The local scale keeps the two knobs independent. */
+ * N = 50. A local scale is independent of the window length. */
 int observer_slot_quiet(const ObserverSlot *s) {
     if (!s) return 0;
     if (s->v_last && s->v_used)
@@ -1453,26 +1448,6 @@ void observer_slot_sample_numeric(Env *e, int idx, EigsSlot num) {
 void observer_slot_sample(Env *e, int idx, Value *newval) {
     eigs_obs_count_call();
     if (eigs_obs_gate_open()) observer_slot_sample_gated(e, idx, newval);
-}
-
-/* #1044: per-binding window override. Only the OVERRIDE is written — the
- * rings grow on the next push if the new depth exceeds their capacity, and
- * a smaller depth simply reads fewer samples — so the call is O(1) and
- * touches no sample. n == 0 restores the state default. */
-int observer_slot_set_window(Env *e, int idx, int n) {
-    if (!e || idx < 0) return 0;
-    if (idx >= e->obs_cap && !observer_obs_grow(e, idx)) return 0;
-    ObserverSlot *s;
-    if (observer_fold_is_shared(e)) {
-        env_shared_fold_lock();
-        s = env_obs_slot(e, idx);
-        if (s) s->win_override = (uint8_t)n;
-        env_shared_fold_unlock();
-    } else {
-        s = env_obs_slot(e, idx);
-        if (s) s->win_override = (uint8_t)n;
-    }
-    return s != NULL;
 }
 
 void observer_slot_reset_bounded(Env *e, int max_retain_cap) {
@@ -2173,7 +2148,7 @@ bad:
 
 
 /* g_last_observer, g_builtin_call_env, g_unobserved_depth are EigsThread
- * fields; g_obs_dh_zero/small are EigsState fields. See the macros
+ * fields. See the macros
  * in eigenscript.h that bridge the source identifiers to those fields. */
 
 /* Phase 8: release per-thread NUM freelist memory + intern table at detach.
