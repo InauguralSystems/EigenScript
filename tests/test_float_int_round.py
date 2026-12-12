@@ -287,10 +287,14 @@ def main():
     if args.dump:
         args.dump.write_text(json.dumps({'rows': actual, 'producer': producer}, indent=2) + '\n')
     expected = fixture['rows']
-    if [(r['site'], r['input']) for r in actual] != [(r['site'], r['input']) for r in expected]:
-        raise ValueError('fixture input population differs from the generated table')
+    # A faulty rounding decision can also change which clipped rectangles
+    # are visible. Still report value differences on every common input.
+    by_input = {(r['site'], r['input']): r for r in actual}
     failures = 0
-    for base, head in zip(expected, actual):
+    for base in expected:
+        head = by_input.get((base['site'], base['input']))
+        if head is None:
+            continue
         want = base['base']
         if not args.base_control and base['site'] in ('2801', '2881') and base['input'] in (
                 'seconds=0.0005', 'seconds=0.0015'):
@@ -301,6 +305,8 @@ def main():
             failures += 1
             print(f"ROW {base['site']} {base['input']}: base={base['base']} "
                   f"head={head['base']} expected={want}")
+    if list(by_input) != [(r['site'], r['input']) for r in expected]:
+        raise ValueError('fixture input population differs from the generated table')
     print(f'float-int-round: {len(actual)} rows, {failures} differing rows')
     print('float-int-round: ' + ('FAIL' if failures else 'PASS'))
     return bool(failures)
