@@ -25,7 +25,8 @@ arguments in a temporary file. It restores the original PATH before calling
 the compiler, including the CI compiler guard when present. The probe groups
 the C inputs by compiler, working directory and flags. It ignores preprocess
 and dependency scans, drops build outputs and link inputs and rejects
-response files. Its scope is the named compiler drivers resolved through
+response files or incomplete records. AST replay uses a separate compiler
+guard log so each job checks activity from the build alone. Its scope is the named compiler drivers resolved through
 PATH by these recipes. It cannot see an absolute compiler path.
 
 | Job | Build sampled | Evidence |
@@ -34,7 +35,13 @@ PATH by these recipes. It cannot see an absolute compiler path.
 | Linux matrix | Hosted runtime | GCC inventory and Clang comparison |
 | Freestanding | Symbol check and RV32 environment test | gcc and musl-gcc inventories, both RV32 CPU profiles and the hosted RV32 binary |
 | macOS arm64 | Runtime and language server | Apple Clang, 45-minute job budget |
-| Nightly macOS x86-64 | Runtime | Apple Clang, 60-minute job budget |
+| Nightly macOS x86-64 | Runtime and language server | Apple Clang, 60-minute job budget |
+
+Both macOS jobs build the language server before the sanitizer toolchain
+changes PATH and before suite section [88] can build it. Each build logs
+the Clang version. The probe asks the same compiler and flags for
+`__SIZEOF_LONG__` and `__CHAR_BIT__` so it tests literal bounds using the
+target width, including the 32-bit `long` on wasm32 and RV32.
 
 The `inputs` lines show all recorded C units, including repeated builds with
 different flags. The module reads each AST through the existing census and

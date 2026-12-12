@@ -15,27 +15,41 @@ import subprocess
 import sys
 from time import monotonic
 
-from float_int_census import ROOT, census
+from float_int_census import ROOT, census, compiler_long_bits
 
 
 def profiles(directory):
     """Group like compiles. Discard only build outputs and link inputs."""
     groups = defaultdict(list)
     for log in sorted(directory.glob("argv.*")):
-        cwd, tool, *args = log.read_bytes().decode().split("\0")[:-1]
+        fields = log.read_bytes().decode().split("\0")
+        if len(fields) < 4 or fields[-1] != "" or fields[2] != str(len(fields) - 4):
+            raise ValueError(f"{log.name}: truncated compiler arguments")
+        cwd, tool, _, *args = fields[:-1]
+        if not Path(cwd).is_absolute() or tool not in ("clang", "cc", "gcc", "musl-gcc", "emcc", "python3"):
+            raise ValueError(f"{log.name}: invalid compiler or working directory")
+        if tool == "python3" and args[:3] != ["-m", "ziglang", "cc"]:
+            raise ValueError(f"{log.name}: expected python3 -m ziglang cc")
+        cwd = str(Path(cwd).resolve())
         flags, files = [], []
-        if "-E" in args or "-MM" in args or "-M" in args:
-            continue
         words = iter(args)
         for arg in words:
-            if arg in ("-o", "-MF", "-MT", "-MQ"):
-                next(words)
+            if arg in ("-E", "-MM", "-M"):
+                files = []
+                break
+            if arg in ("-o", "-MF", "-MT", "-MQ", "-D", "-U", "-I", "-include",
+                       "-isystem", "-imacros", "-iquote", "-isysroot", "-target", "-Xclang"):
+                value = next(words, None)
+                if value is None:
+                    raise ValueError(f"{log.name}: missing argument for {arg}")
+                if arg not in ("-o", "-MF", "-MT", "-MQ"):
+                    flags.extend((arg, value))
             elif arg.startswith("@"):
                 raise ValueError("response file unsupported: " + arg)
             elif not arg.startswith("-") and arg.endswith(".c"):
                 files.append((Path(cwd) / arg).resolve())
             elif (arg not in ("-c", "-MMD", "-MD", "-MP", "-lm", "-lpthread", "-ldl")
-                  and not arg.endswith(".o")):
+                  and (arg.startswith("-") or not arg.endswith(".o"))):
                 flags.append(arg)
         if files:
             groups[(cwd, tool, tuple(flags))].extend(files)
@@ -78,10 +92,11 @@ def report(groups):
                 cmd = ast_command(tool, flags, unit, cwd)
                 return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=60)
 
-            n, sites, helpers = census(sorted(units), compile_unit=compile_unit)
+            bits = compiler_long_bits(tool, flags, cwd)
+            n, sites, helpers = census(sorted(units), compile_unit=compile_unit, target_long_bits=bits)
             analyzed += n
             print(f"  JSON units={n} outside={len(sites)} core={len(helpers)}"
-                  f" elapsed={monotonic()-start:.2f}s")
+                  f" long_bits={bits} elapsed={monotonic()-start:.2f}s")
             for site in sites:
                 print("  outside:", json.dumps(site, sort_keys=True))
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
@@ -93,9 +108,17 @@ def report(groups):
 if __name__ == "__main__":
     if "FLOAT_INT_TRACE" not in os.environ:
         sys.exit("source tools/float_int_capture.sh before the build")
-    groups = profiles(Path(os.environ["FLOAT_INT_TRACE"]))
+    trace = Path(os.environ["FLOAT_INT_TRACE"])
+    try:
+        groups = profiles(trace)
+    except ValueError as error:
+        sys.exit(f"float-int-target: {error}")
     if not groups:
         sys.exit("float-int-target: no C inputs recorded")
+    # The original compiler guard must count only the build. Replay still
+    # goes through the guard, but cannot satisfy the job's activity check.
+    if "CC_GUARD_LOG" in os.environ:
+        os.environ["CC_GUARD_LOG"] = str(trace / "replay-guard.log")
     start = monotonic()
     report(groups)
     print(f"float-int-target: probe={monotonic()-start:.2f}s")

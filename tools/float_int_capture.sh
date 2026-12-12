@@ -9,7 +9,7 @@ case ${0##*/} in
         PATH=$FLOAT_INT_PATH
         if [ "$tool" != python3 ] || [ "${1-} ${2-} ${3-}" = "-m ziglang cc" ]; then
             log=$(mktemp "$FLOAT_INT_TRACE/argv.XXXXXXXX")
-            printf '%s\0' "$PWD" "$tool" "$@" > "$log"
+            printf '%s\0' "$PWD" "$tool" "$#" "$@" > "$log"
         fi
         exec "$tool" "$@"
         ;;

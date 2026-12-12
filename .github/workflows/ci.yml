@@ -1192,6 +1192,7 @@ jobs:
       - if: needs.scope.outputs.code == 'true'
         name: Build
         run: |
+          clang --version
           . tools/float_int_capture.sh
           CC=clang ./build.sh
           python3 -B tools/float_int_targets.py
@@ -1199,6 +1200,18 @@ jobs:
       - if: needs.scope.outputs.code == 'true'
         name: Verify binary
         run: ./src/eigenscript --version
+
+      # Use Apple Clang before the sanitizer toolchain changes PATH.
+      # Section [88] can otherwise build the LSP first and leave no compile to trace.
+      # Linux LSP coverage lives in the extensions job; this leg exists
+      # because the LSP build had macOS-only link failures nothing surfaced.
+      - if: needs.scope.outputs.code == 'true'
+        name: Compile-check LSP (macOS)
+        run: |
+          clang --version
+          . tools/float_int_capture.sh
+          make lsp CC=clang
+          python3 -B tools/float_int_targets.py
 
       # Use upstream LLVM's LSan runtime for the gfx gate, independently
       # of the default Apple Clang used for the interpreter build.
@@ -1219,15 +1232,6 @@ jobs:
       - if: needs.scope.outputs.code == 'true'
         name: Run test suite ([99i] included)
         run: cd tests && bash run_all_tests.sh
-
-      # Linux LSP coverage lives in the extensions job; this leg exists
-      # because the LSP build had macOS-only link failures nothing surfaced.
-      - if: needs.scope.outputs.code == 'true'
-        name: Compile-check LSP (macOS)
-        run: |
-          . tools/float_int_capture.sh
-          make lsp CC=clang
-          python3 -B tools/float_int_targets.py
 
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
