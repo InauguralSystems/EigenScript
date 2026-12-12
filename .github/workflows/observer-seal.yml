@@ -33,15 +33,7 @@ jobs:
           uname -m
           getconf GNU_LIBC_VERSION
           /usr/bin/python3 -V
-          cd tools/observer_oracle
-          /usr/bin/python3 -I - <<'PY'
-          import json, sys
-          sys.path.insert(0, '.')
-          import seal
-          with open("drand-6648927.json") as f:
-              _, rand = seal.checked(json.load(f), 6648927)
-          seal.families.write(seal.families.build(seal.families.H1, int(rand, 16)), 'draw')
-          PY
+          /usr/bin/python3 -I tools/observer_oracle/verify_seal.py draw
           sha256sum draw/corpus.json
           sha256sum draw/corpus.json | cut -d' ' -f1 > "$RUNNER_TEMP/$LEG.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
