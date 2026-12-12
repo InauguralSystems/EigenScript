@@ -1097,15 +1097,19 @@ def main():
           run_eigs(fs_doc) == (0, "value=7\n") and
           run_eigs(applied or "") == (0, "value=7\n"))
     # several interpolations, surrounding text, non-ASCII literal text before
-    # an identifier (UTF-8 byte positions), and a plain reference as control
+    # an identifier (UTF-8 byte positions), and a plain reference as control.
+    # In the nested interpolation, count is token 65. Its source span must
+    # survive growing the inner token array and splicing both expressions.
+    nested = 'print of f"nested={f"{' + '1 + ' * 32 + 'count}"}"\n'
     fs2_doc = ('count is 7\nprint of f"a {count} b {count + 1} \u00e9 {count}!"\n'
-               'print of ("v=" + (str of count))\n')
+               'print of ("v=" + (str of count))\n' + nested)
     applied = apply_rename_bytes(fs2_doc, rename_result(fs2_doc, 41, 0, 0, "total"))
     check("rename hits every interpolation, incl. after non-ASCII text (#1244)",
           applied == ('total is 7\nprint of f"a {total} b {total + 1} \u00e9 {total}!"\n'
-                      'print of ("v=" + (str of total))\n'))
+                      'print of ("v=" + (str of total))\n' + nested.replace("count", "total")))
+    expected = (0, "a 7 b 8 \u00e9 7!\nv=7\nnested=39\n")
     check("multi-interpolation rename keeps the output (#1244)",
-          run_eigs(fs2_doc)[1] == run_eigs(applied or "")[1] == "a 7 b 8 \u00e9 7!\nv=7\n")
+          run_eigs(fs2_doc) == run_eigs(applied or "") == expected)
     # rename started FROM the interpolated occurrence resolves the same binding
     applied = apply_rename_bytes(fs_doc, rename_result(fs_doc, 42, 1, 19, "total"))
     check("rename from inside the interpolation (#1244)",

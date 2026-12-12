@@ -8,6 +8,9 @@
 /* Recursion depth guard for nested f-string tokenization. g_tokenize_depth
  * now lives on EigsThread (Phase 8); the identifier is a bridge macro. */
 #define MAX_TOKENIZE_DEPTH 64
+/* Token arrays grow with demand. Keeping the initial allocation small matters
+ * because nested f-string tokenizers overlap in lifetime. */
+#define INITIAL_TOKEN_CAPACITY 64
 
 int eigs_measure_indent(const char *line, int *byte_count) {
     int width = 0;
@@ -589,15 +592,7 @@ const char* tok_base_string(TokType t) {
  * and its continuation lines carry no indentation meaning (#1337). */
 static TokenList tokenize_at_line(const char *source, int initial_line, int initial_col,
                                   int layout, const char *caret_source) {
-    TokenList tl;
-    tl.capacity = MAX_TOKENS;
-    tl.tokens = xmalloc_array(tl.capacity, sizeof(Token));
-    tl.count = 0;
-    tl.literal_spans = NULL;
-    tl.literal_count = 0;
-    tl.literal_capacity = 0;
-    tl.line_depths = NULL;
-    tl.line_depth_count = 0;
+    TokenList tl = {0};
 
     /* Start of a fresh tokenize+parse pass (tokenize always runs first):
      * clear the captured first error so a consumer like the LSP sees only
@@ -618,10 +613,17 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
         snprintf(msg, sizeof(msg), "f-string nesting too deep (max %d levels)",
                  MAX_TOKENIZE_DEPTH);
         lexer_error_at(caret_source, initial_line, initial_col, msg);
+        /* Preserve the callers' error-list contract without reserving normal
+         * token storage for a tokenizer invocation that will do no work. */
+        tl.capacity = 1;
+        tl.tokens = xmalloc_array(tl.capacity, sizeof(Token));
         tok_add(&tl, TOK_EOF, (EigsNum){0}, NULL, initial_line, initial_col);
         return tl;
     }
     g_tokenize_depth++;
+
+    tl.capacity = INITIAL_TOKEN_CAPACITY;
+    tl.tokens = xmalloc_array(tl.capacity, sizeof(Token));
 
     int indent_stack[MAX_INDENT];
     int indent_top = 0;

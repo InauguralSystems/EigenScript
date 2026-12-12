@@ -1,0 +1,1 @@
+- Bound nested f-string tokenization memory by growing token arrays on demand and rejecting excess depth before allocating normal token storage.
