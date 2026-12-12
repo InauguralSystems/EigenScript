@@ -851,6 +851,29 @@ int jit_helper_integer_pair(int op) {
             op == OP_SUB ? __builtin_sub_overflow(x, y, &r) :
                            __builtin_mul_overflow(x, y, &r)) return 0;
         result = slot_from_int(r);
+    } else if (op == OP_MOD || op == OP_BAND || op == OP_BOR ||
+               op == OP_BXOR || op == OP_SHL || op == OP_SHR) {
+        if (!slot_is_smi(a) || !slot_is_smi(b)) return 0;
+        int64_t x = slot_smi_val(a), y = slot_smi_val(b), r;
+        switch (op) {
+        case OP_MOD:
+            if (!y) return 0;
+            /* SMI division cannot overflow. Floor modulo follows y's sign. */
+            r = x % y;
+            if (r && ((r < 0) != (y < 0))) r += y;
+            break;
+        case OP_BAND: r = x & y; break;
+        case OP_BOR:  r = x | y; break;
+        case OP_BXOR: r = x ^ y; break;
+        default:
+            r = eigs_bit_shift(x, y, op == OP_SHR);
+            /* A boxed result must not reach the immediate POP peephole. */
+            if (r < SLOT_SMI_MIN || r > SLOT_SMI_MAX) return 0;
+            break;
+        }
+        g_vm.stack[g_vm.sp - 2] = slot_from_int(r);
+        g_vm.sp--;
+        return 1;
     } else {
         /* Every SMI is exactly representable in binary64. Never round a
          * boxed integer to compare it. Leave unordered inputs to the VM. */

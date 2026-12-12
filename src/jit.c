@@ -854,6 +854,10 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * grow these 1-byte ops well past the per-byte budget. */
             *extra_size += 320 + (op == OP_DIV ? 0 : 144); /* SMI arm */
             /* A wide integer result can own a box. */
+        } else if (op == OP_MOD || op == OP_BAND || op == OP_BOR ||
+                   op == OP_BXOR || op == OP_SHL || op == OP_SHR) {
+            i += 1; ops++; non_line_ops++;
+            *has_bail_op = 1;
         } else if (op == OP_EQ || op == OP_NE || op == OP_LT ||
                    op == OP_GT || op == OP_LE || op == OP_GE) {
             i += 1; ops++; non_line_ops++;
@@ -1068,9 +1072,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
  *   The caller advances frame->ip by chunk->jit_advance, initialized at compile
  *   time to the full prefix but may be overwritten by the thunk on bail.
  *
- * The 192-byte budget covers OP_MOD (load + 2 type checks + zero-check
- * + xmm setup + push/movabs/call/pop + extract + overflow check + store
- * ≈ 150 bytes) and the Stage 5b inline-IC SET_NAME (~320 bytes against
+ * The 192-byte budget covers the SMI-only integer helper call sites
+ * and the Stage 5b inline-IC SET_NAME (~320 bytes against
  * a 3-byte opcode's 576 budget). Smaller ops use a fraction of the
  * slack. */
 static size_t jit_estimate_size(int prefix, int needs_env_cache,
@@ -1522,10 +1525,6 @@ static uint8_t *emit_divsd_xmm0_xmm1(uint8_t *w) {
 static uint8_t *emit_cvttsd2si_xmm0_rax(uint8_t *w) {
     *w++ = 0xF2; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x2C; *w++ = 0xC0; return w;
 }
-/* cvttsd2si %xmm1, %rdx  (5 bytes: F2 48 0F 2C D1) */
-static uint8_t *emit_cvttsd2si_xmm1_rdx(uint8_t *w) {
-    *w++ = 0xF2; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x2C; *w++ = 0xD1; return w;
-}
 /* #1740 exactness round-trip for the bitwise arms: cvtsi2sd the truncated
  * int64 back into %xmm2 and ucomisd it against the source operand. Unequal
  * (fractional, or out of range: cvttsd2si gave INT64_MIN) or unordered → the
@@ -1534,21 +1533,9 @@ static uint8_t *emit_cvttsd2si_xmm1_rdx(uint8_t *w) {
 static uint8_t *emit_cvtsi2sd_rax_xmm2(uint8_t *w) {
     *w++ = 0xF2; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x2A; *w++ = 0xD0; return w;
 }
-/* cvtsi2sd %rdx, %xmm2  (5 bytes: F2 48 0F 2A D2) */
-static uint8_t *emit_cvtsi2sd_rdx_xmm2(uint8_t *w) {
-    *w++ = 0xF2; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x2A; *w++ = 0xD2; return w;
-}
 /* ucomisd %xmm0, %xmm2  (4 bytes: 66 0F 2E D0) */
 static uint8_t *emit_ucomisd_xmm0_xmm2(uint8_t *w) {
     *w++ = 0x66; *w++ = 0x0F; *w++ = 0x2E; *w++ = 0xD0; return w;
-}
-/* ucomisd %xmm1, %xmm2  (4 bytes: 66 0F 2E D1) */
-static uint8_t *emit_ucomisd_xmm1_xmm2(uint8_t *w) {
-    *w++ = 0x66; *w++ = 0x0F; *w++ = 0x2E; *w++ = 0xD1; return w;
-}
-/* cvtsi2sd %rdx, %xmm0  (5 bytes: F2 48 0F 2A C2) — int64→double. */
-static uint8_t *emit_cvtsi2sd_rdx_xmm0(uint8_t *w) {
-    *w++ = 0xF2; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x2A; *w++ = 0xC2; return w;
 }
 /* movq %xmm0, %rax  (5 bytes: 66 48 0F 7E C0) — extract low qword of
  * xmm0 (which now holds the converted double result) into rax for
@@ -1556,36 +1543,6 @@ static uint8_t *emit_cvtsi2sd_rdx_xmm0(uint8_t *w) {
 static uint8_t *emit_movq_xmm0_rax(uint8_t *w) {
     *w++ = 0x66; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x7E; *w++ = 0xC0; return w;
 }
-/* and %rax, %rdx  (3 bytes: 48 21 C2) — rdx &= rax */
-static uint8_t *emit_and_rax_rdx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x21; *w++ = 0xC2; return w;
-}
-/* or %rax, %rdx  (3 bytes: 48 09 C2) — rdx |= rax */
-static uint8_t *emit_or_rax_rdx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x09; *w++ = 0xC2; return w;
-}
-/* xor %rax, %rdx  (3 bytes: 48 31 C2) — rdx ^= rax */
-static uint8_t *emit_xor_rax_rdx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x31; *w++ = 0xC2; return w;
-}
-/* mov %rax, %rcx  (3 bytes: 48 89 C1) — copy rax → rcx so cl carries
- * the shift count for shl/shr by %cl. Caller must push %rcx first
- * (we use %rcx as the sp cache) and pop after. */
-static uint8_t *emit_mov_rax_rcx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x89; *w++ = 0xC1; return w;
-}
-/* shl %cl, %rdx  (3 bytes: 48 D3 E2) — rdx <<= cl */
-static uint8_t *emit_shl_cl_rdx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0xD3; *w++ = 0xE2; return w;
-}
-/* sar %cl, %rdx  (3 bytes: 48 D3 FA) — arithmetic right shift, used
- * for OP_SHR. The VM's `INT_BINOP(SHR, >>)` casts to int64_t before
- * shifting, and GCC defines signed `>>` as arithmetic (sign-extending)
- * — so SAR is the correct match, not SHR. */
-static uint8_t *emit_sar_cl_rdx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0xD3; *w++ = 0xFA; return w;
-}
-
 /* xor %rdx, %rax  (3 bytes: 48 31 D0) — rax ^= rdx. Used by OP_NEG to
  * flip the IEEE-754 sign bit (rdx holds 0x8000000000000000). */
 static uint8_t *emit_xor_rdx_rax(uint8_t *w) {
@@ -1686,26 +1643,6 @@ static uint8_t *emit_btr_63_rdx(uint8_t *w) {
     *w++ = 0x48; *w++ = 0x0F; *w++ = 0xBA; *w++ = 0xF2; *w++ = 0x3F;
     return w;
 }
-/* btr $63, %rsi  (5 bytes: 48 0F BA F6 3F) — clear sign bit of %rsi. */
-static uint8_t *emit_btr_63_rsi(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x0F; *w++ = 0xBA; *w++ = 0xF6; *w++ = 0x3F;
-    return w;
-}
-/* test %rsi, %rsi  (3 bytes: 48 85 F6) — ZF=1 iff %rsi == 0. */
-static uint8_t *emit_test_rsi_rsi(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x85; *w++ = 0xF6; return w;
-}
-/* movq %rdx, %xmm0  (5 bytes: 66 48 0F 6E C2) — int64-to-double-bits
- * transfer used to set up the dividend (a) for fmod(a, b). */
-static uint8_t *emit_movq_rdx_xmm0(uint8_t *w) {
-    *w++ = 0x66; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x6E; *w++ = 0xC2; return w;
-}
-/* movq %rax, %xmm1  (5 bytes: 66 48 0F 6E C8) — set up the divisor (b)
- * for fmod(a, b). */
-static uint8_t *emit_movq_rax_xmm1(uint8_t *w) {
-    *w++ = 0x66; *w++ = 0x48; *w++ = 0x0F; *w++ = 0x6E; *w++ = 0xC8; return w;
-}
-
 /* cmp %rsi, %rdx  (3 bytes: 48 39 F2) */
 static uint8_t *emit_cmp_rsi_rdx(uint8_t *w) {
     *w++ = 0x48; *w++ = 0x39; *w++ = 0xF2; return w;
@@ -2361,10 +2298,6 @@ static uint8_t *emit_checked_env_slot(uint8_t *w, uint32_t site,
     return w;
 }
 #endif  /* EIGS_JIT_CHECKED */
-/* or %rsi, %rdx  (3 bytes) — rdx |= rsi. */
-static uint8_t *emit_or_rsi_rdx(uint8_t *w) {
-    *w++ = 0x48; *w++ = 0x09; *w++ = 0xF2; return w;
-}
 /* mov %rax, %r8  (3 bytes) */
 static uint8_t *emit_mov_rax_r8(uint8_t *w) {
     *w++ = 0x49; *w++ = 0x89; *w++ = 0xC0; return w;
@@ -2490,6 +2423,20 @@ static uint8_t *emit_smi_binop(uint8_t *w, uint8_t op, uint8_t **lp, int *n) {
     return emit_dec_ecx(w);
 }
 
+/* The helper commits one result or leaves both operands for the VM.
+ * Sync the cached stack pointer across the call. */
+static uint8_t *emit_integer_helper(uint8_t *w, uint8_t op, uint8_t **bail) {
+    w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
+    w = emit_mov_imm32_edi(w, op);
+    w = emit_push_rcx(w);
+    w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_integer_pair);
+    w = emit_call_rax(w);
+    w = emit_pop_rcx(w);
+    w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+    *w++ = 0x85; *w++ = 0xC0; /* test %eax,%eax (int return) */
+    return emit_je_rel32(w, bail);
+}
+
 /* The float path falls through, the small integer path enters with
  * both slots in registers. Only a miss needs the VM stack synchronized.
  * Keep one epilogue patch per operation, including division (float only). */
@@ -2504,52 +2451,12 @@ static uint8_t *emit_numeric_tail(uint8_t *w, uint8_t op, uint8_t *smi,
     }
     for (int k = 0; k < n; k++) patch_rel32(lp[k], w);
     if (smi) {
-        w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
-        w = emit_mov_imm32_edi(w, op);
-        w = emit_push_rcx(w);
-        w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_integer_pair);
-        w = emit_call_rax(w);
-        w = emit_pop_rcx(w);
-        w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-        *w++ = 0x85; *w++ = 0xC0; /* test %eax,%eax (int return) */
-        w = emit_je_rel32(w, bail);
+        w = emit_integer_helper(w, op, bail);
         patch_rel32(smi_done, w);
     } else {
         w = emit_jmp_rel32(w, bail);
     }
     patch_rel32(done, w);
-    return w;
-}
-
-/* Stage 5e: operand decref for the 2-pop/1-push templates. Must run
- * AFTER the result store at stack[sp-2] and the sp decrement. The a
- * slot is overwritten by the store, so the caller captures it into
- * %rsi beforehand and calls this once; b's slot memory sits just above
- * the new TOS (old sp-1 == new sp) untouched, so it reloads here.
- *
- * Fast exit: OR the two slots' bits — a pointer tag (>= 0xFFFB) in
- * either operand keeps the high 16 bits >= 0xFFFB in the OR, so a
- * single compare skips both decrefs on the (overwhelmingly common)
- * imm/imm path. False positives (e.g. bool|smi tags OR-ing up to
- * 0xFFFB) just run the per-slot decrefs, which handle every tag
- * correctly. */
-static uint8_t *emit_decref_binop_operands(uint8_t *w, int32_t off_stack,
-                                           int *abort_flag) {
-    w = emit_load_stack_to_rax(w, off_stack);          /* b at new sp */
-    w = emit_mov_rax_rdx(w);
-    w = emit_or_rsi_rdx(w);                            /* rdx = a|b bits */
-    w = emit_shr_48_rdx(w);
-    w = emit_cmp_imm32_edx(w, 0xFFFB);
-    uint8_t *skip_p;
-    w = emit_jb_rel32(w, &skip_p);
-    w = emit_conditional_decref_rsi(w, abort_flag);    /* a (pre-captured) */
-    if (*abort_flag) return w;
-    w = emit_load_stack_to_rax(w, off_stack);          /* b again (decref a
-                                                        * may call free_value,
-                                                        * clobbering %rax) */
-    w = emit_mov_rax_rsi(w);
-    w = emit_conditional_decref_rsi(w, abort_flag);    /* b */
-    patch_rel32(skip_p, w);
     return w;
 }
 
@@ -3774,79 +3681,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
             patch_rel32(over_p, w);
             i += 3;
-        } else if (op == OP_MOD) {
-            /* fmod-based modulo. Diverges from add/sub/mul/div: a libm
-             * call replaces the single SSE op, the divisor needs an
-             * explicit zero check (the VM falls into the slow-path
-             * error arm on b==0), and the call site needs to align
-             * %rsp to 16. Four bail slots: two type checks, one zero
-             * check, one overflow check on the result. */
-            if (!jit_reserve(&bail_table, 1)) {
-                goto finish_emission;
-            }
-            uint8_t *lp[12];
-            int lp_n = 0, ab = 0;
-            /* %rax = b, %rdx = a. Stage 5e: loaders accept tracked
-             * operands and leave the double BITS in rax/rdx either way
-             * (their xmm0/xmm1 writes are recomputed below in fmod's
-             * argument order). */
-            w = emit_load_stack_to_rax(w, g_layout.off_stack - 8);
-            w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
-            w = emit_load_numeric_operand(w, 1, lp, &lp_n, &ab, NULL);
-            if (ab) {
-                goto finish_emission;
-            }
-            w = emit_load_numeric_operand(w, 0, lp, &lp_n, &ab, NULL);
-            if (ab) {
-                goto finish_emission;
-            }
-            /* Divisor zero check. The VM compares `VAL_F64_RAW(b) != 0.0`,
-             * which under IEEE-754 treats +0.0 and -0.0 as equal — so
-             * we must also bail when b == -0.0 (bits = 0x8000…0).
-             * Strategy: copy b's bits to %rsi (dead scratch after the
-             * loaders), clear the sign bit, test for zero. */
-            w = emit_mov_rax_rsi(w);
-            w = emit_btr_63_rsi(w);
-            w = emit_test_rsi_rsi(w);
-            w = emit_je_rel32(w, &lp[lp_n]);
-            lp_n++;
-            /* fmod(a, b) takes args in %xmm0, %xmm1. Set xmm0 = a
-             * (from %rdx) and xmm1 = b (from %rax). */
-            w = emit_movq_rdx_xmm0(w);
-            w = emit_movq_rax_xmm1(w);
-            /* Align %rsp from 8-mod-16 to 0-mod-16 by saving the sp
-             * cache. movabs+call is the same indirect-call pattern
-             * used for free_value. The call clobbers caller-saved
-             * registers, but the operand SLOTS still live in stack
-             * memory — the commit below reloads them from there. */
-            w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&fmod);
-            w = emit_call_rax(w);
-            w = emit_pop_rcx(w);
-            /* Result in %xmm0 → %rax → overflow check (catches NaN /
-             * ±Inf, including fmod(±Inf, x) = NaN propagation). */
-            w = emit_movq_xmm0_rax(w);
-            w = emit_overflow_check_rax(w, max_normal_bits, &lp[lp_n]);
-            lp_n++;
-            /* Commit: capture a's slot, store result, dec sp, decref
-             * both operand slots (imm = no-op). */
-            w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
-            w = emit_mov_rdx_rsi(w);
-            w = emit_store_rax_at_disp_stack(w, g_layout.off_stack - 16);
-            w = emit_dec_ecx(w);
-            w = emit_decref_binop_operands(w, g_layout.off_stack, &ab);
-            if (ab) {
-                goto finish_emission;
-            }
-            {
-                uint8_t *skip;
-                w = emit_jmp_rel32(w, &skip);
-                for (int k = 0; k < lp_n; k++) patch_rel32(lp[k], w);
-                uint8_t *tramp;
-                w = emit_jmp_rel32(w, &tramp);
-                *jit_bail_slot(&bail_table, &bail_patches) = tramp;
-                patch_rel32(skip, w);
-            }
+        } else if (op == OP_MOD || op == OP_BAND || op == OP_BOR ||
+                   op == OP_BXOR || op == OP_SHL || op == OP_SHR) {
+            /* SMI inputs and result only, as required by last_imm below.
+             * Other cases resume at this opcode with the stack intact. */
+            if (!jit_reserve(&bail_table, 1)) goto finish_emission;
+            w = emit_integer_helper(w, op, jit_bail_slot(&bail_table, &bail_patches));
             i += 1;
         } else if (op == OP_ADD || op == OP_SUB ||
                    op == OP_MUL || op == OP_DIV) {
@@ -3860,7 +3700,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              * store the result as an immediate. The a slot is captured
              * into %rsi before the store overwrites it; b's slot
              * memory sits just above the new TOS, reloaded by
-             * emit_decref_binop_operands. */
+             * emit_commit_binop. */
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
@@ -3963,59 +3803,6 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             }
             w = emit_numeric_tail(w, op, smi, lp, lp_n,
                                   jit_bail_slot(&bail_table, &bail_patches));
-            i += 1;
-        } else if (op == OP_BAND || op == OP_BOR || op == OP_BXOR ||
-                   op == OP_SHL || op == OP_SHR) {
-            /* Bitwise INT_BINOP family: cast both doubles to int64,
-             * apply the integer op, cast back. Two bail slots for the
-             * type check, four for the #1740 exactness check: an
-             * operand that is not an exact int64 bails, and the VM
-             * re-executes the op and raises `value`. */
-            if (!jit_reserve(&bail_table, 6)) {
-                goto finish_emission;
-            }
-            uint8_t *p_b, *p_a;
-            w = emit_load_stack_to_rax(w, g_layout.off_stack - 8);
-            w = emit_load_stack_to_rdx(w, g_layout.off_stack - 16);
-            w = emit_immediate_num_check_rax(w, &p_b);
-            *jit_bail_slot(&bail_table, &bail_patches) = p_b;
-            w = emit_immediate_num_check_rdx(w, &p_a);
-            *jit_bail_slot(&bail_table, &bail_patches) = p_a;
-            /* xmm0 = (double)b, xmm1 = (double)a → rax = (int64)b,
-             * rdx = (int64)a. */
-            w = emit_movq_rax_xmm0(w);
-            w = emit_movq_rdx_xmm1(w);
-            w = emit_cvttsd2si_xmm0_rax(w);
-            w = emit_cvtsi2sd_rax_xmm2(w);
-            w = emit_ucomisd_xmm0_xmm2(w);
-            w = emit_jp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            w = emit_jne_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            w = emit_cvttsd2si_xmm1_rdx(w);
-            w = emit_cvtsi2sd_rdx_xmm2(w);
-            w = emit_ucomisd_xmm1_xmm2(w);
-            w = emit_jp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            w = emit_jne_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            /* Apply op: rdx = rdx OP rax. For SHL/SHR the shift count
-             * must be in %cl, but %rcx holds our sp cache — save it,
-             * move rax→rcx, shift, restore rcx. */
-            if (op == OP_BAND) {
-                w = emit_and_rax_rdx(w);
-            } else if (op == OP_BOR) {
-                w = emit_or_rax_rdx(w);
-            } else if (op == OP_BXOR) {
-                w = emit_xor_rax_rdx(w);
-            } else {
-                w = emit_push_rcx(w);
-                w = emit_mov_rax_rcx(w);
-                if (op == OP_SHL) w = emit_shl_cl_rdx(w);
-                else              w = emit_sar_cl_rdx(w);
-                w = emit_pop_rcx(w);
-            }
-            /* Cast back: xmm0 = (double)rdx, rax = xmm0 bits, store. */
-            w = emit_cvtsi2sd_rdx_xmm0(w);
-            w = emit_movq_xmm0_rax(w);
-            w = emit_store_rax_at_disp_stack(w, g_layout.off_stack - 16);
-            w = emit_dec_ecx(w);
             i += 1;
         } else if (op == OP_NEG || op == OP_NOT || op == OP_BNOT) {
             /* Unary: load TOS, type-check, compute in place, store

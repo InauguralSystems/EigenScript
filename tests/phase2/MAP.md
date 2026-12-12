@@ -461,6 +461,10 @@ gates (design §9.2).
   tag: n/a (a C test of new embed functions), so it is a gate
 
 ### N8
+- `N8.fn-smi-bitwise` [R1.5] R5 runs signed floor modulo and the five binary bitwise operators on small integers in one hot function. Float and boxed operands still stop at the guarded opcode.
+  -> zero divisors raise `value`, negative shift counts reverse direction, a count of 64 gives zero and wide results retain all 64 bits.
+  tag: `num_type` undefined.
+  shape: F  witness: fn bits  ops: MOD BAND BOR BXOR SHL SHR
 - `ctl.N8.refuse-band` (control) a hot function applies `a & b` to float operands 6.0 and 3.0
   -> `2` on both; the JIT scanner refuses this opcode at R1.3.
   shape: F  witness: fn-stop f BAND  ops: BAND

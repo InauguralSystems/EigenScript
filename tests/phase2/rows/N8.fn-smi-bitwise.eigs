@@ -1,0 +1,23 @@
+# ROW: N8.fn-smi-bitwise
+# ITEMS: N8
+# EXPECT-RC: 0
+# SHAPE: F
+# WITNESS: fn bits
+# OPS: MOD BAND BOR BXOR SHL SHR
+define bits(a, b, xs) as:
+    xs[0] is a % b
+    xs[1] is a & b
+    xs[2] is a | b
+    xs[3] is a ^ b
+    xs[4] is a << b
+    return a >> b
+out is [0, 0, 0, 0, 0]
+for i in range of 80:
+    bits of [7, 3, out]
+try:
+    bits of [1, 0, out]
+catch e:
+    print of [e.kind, e.message]
+for pair in [[-7, 3], [1, 63], [1, 64], [-1, 1], [7, -3]]:
+    r is bits of [pair[0], pair[1], out]
+    print of [out, r, num_type of r]
