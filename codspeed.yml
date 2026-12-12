@@ -30,6 +30,9 @@
 #
 # In-repo workloads: every bench/*.eigs and tests/bench_*.eigs file.
 # tools/phase2_cost.sh reads this same set and measures each in both tiers.
+# Hosted run 49013655215 (2026-12-12) took about 417 s for 20 targets
+# from job setup to cleanup, against a 1200 s timeout. Revisit the one-list
+# rule at 960 s (80% of the budget) or before adding work that would cross it.
 # dmg_shape is the consumer stand-in for the DMG emulator's hot loop.
 $schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/schemas/codspeed.schema.json
 

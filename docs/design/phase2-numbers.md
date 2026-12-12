@@ -2250,30 +2250,32 @@ written earlier (R1.1, R1.2) that goes live, or by code R1.3 adds:
      from here.
    - Risks: JIT int loops leave the JIT (§3: +70% Ir on a counter loop),
      and the leaf stops computing int helpers; declare the CodSpeed baseline
-     move first. `tools/phase2_cost.sh` reads per-workload and per-tier TSV
-     six-column declarations in `tests/phase2/cost_expect.txt` (`workload`, `tier`,
-     `max_local`, `max_ci`, `recover_round`, `reason`). R1.8 applies #1939:
-     each maximum comes from its own gate’s measured delta. The local gate
-     enforces and STALE-checks only `max_local`; undeclared rows retain
-     +0.3%. Declare only measured R1.3 costs with §3 as the reason and
-     `recover_round=R5`, the JIT/leaf int fast-path round. A row above its
-     declared maximum fails, and so does a row more than 0.5 points below it
-     (STALE, the R1.3 CI fix): a round that recovers cost must bring the
-     declaration down, or a new regression hides under it. Each method’s
-     maximum, which may be negative when the candidate is cheaper than the named pre-number-model reference,
-     is its own measured delta plus 0.2 points (the largest measured
-     shift: a different workload path moves `alloc_heavy` by 0.16 points), rounded up
-     to 0.1. A row whose cost another round moves names that component with
-     its measurement: R1.6's int `range` alone removes 58% (jit) and 66%
-     (off) of `scalar_loop`'s excess, and raises 14 other rows by up to 44
-     points (the range-int control, measured at R1.3).
-     `bench/check_regression.sh --vs` (CI's bench job, the default tier)
-     reads the same `jit` rows through
-     `phase2_cost.sh --declared jit --method ci`: a declared workload is
-     bounded and STALE-checked only against `max_ci`, and prints its
-     recovery round; an undeclared one keeps the 5% bound. The CI maximum
-     comes from the CI bench gate’s own log for the pushed head, never
-     from a local run or a value chosen to satisfy both methods (#1939).
+     move first. Only the hosted `bench` job enforces the declarations in
+     `tests/phase2/cost_expect.txt` (#2443). Each TSV row has five fields
+     (`workload`, `tier`, `max_ci`, `recover_round`, `reason`). The job runs
+     `bench/check_regression.sh --vs` in the merge queue and gets both tiers
+     from `tools/phase2_cost.sh --declared all`. It compares declared rows
+     against the named pre-number-model reference. A row fails above its
+     maximum or more than 0.5 points below it (STALE). When a round recovers
+     cost, lower the declaration to keep the next regression visible.
+     Take the hosted delta plus 0.2 points and round up to 0.1. A maximum
+     can be negative. Undeclared rows must stay within +5% of both the
+     candidate base and the named reference.
+     Declare only measured R1.3 costs with §3 as the reason and
+     `recover_round=R5`, the JIT/leaf int fast-path round. Record each
+     subsequent change with its measurement. For example, R1.6's int
+     `range` alone removes 58% (jit) and 66% (off) of `scalar_loop`'s
+     excess and raises 14 other rows by up to 44 points at R1.3.
+
+     For a change that may affect cost, run `tools/phase2_cost.sh BASE CAND`
+     by hand (#1826). Supply a fresh build of `origin/main` or the branch's
+     merge-base with it, using the same host and toolchain as CAND.
+     This measures the change's own cost, so the report reads no declarations
+     and applies +0.3% to every row in both tiers. It exits 0 within the
+     limit, 1 above it (listing every overrun), or 2 if comparison failed.
+     CI already measures the same workloads in the hosted gate. Keeping this
+     report manual avoids duplicating that work (principle 5). CodSpeed
+     supplies profiles and trends.
      The observer oracle’s known-wrong capability
      verdicts are declared the same way (#1830): `tests/phase2/oracle_expect.txt`
      (`arm`, `row@checkpoint`, `predicate`, `recover_round`, `reason`) lists the
