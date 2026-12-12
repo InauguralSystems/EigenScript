@@ -299,10 +299,25 @@ Value *eigs_import_module(const char *name, int current_line) {
          * before line 1 ran is the module compiled here. Resolving inline
          * in this handler is what kept #915's import half open: a second
          * copy would drift (#737). Do not re-inline it. */
-        if (!eigs_import_resolve(resolve_base, name, path_buf, sizeof(path_buf),
-                                 shadowed, sizeof(shadowed))) {
+        int resolved = eigs_import_resolve(resolve_base, name, path_buf, sizeof(path_buf),
+                                           shadowed, sizeof(shadowed));
+        char *message = NULL;
+        if (!resolved) {
             snprintf(request, sizeof(request), "%.1024s.eigs and lib/%.1024s.eigs", name, name);
-            char *message = eigs_file_resolve_message("import", resolve_base, request);
+            message = eigs_file_resolve_message("import", resolve_base, request);
+        } else if (resolved == EIGS_RESOLVE_PACKAGE) {
+            /* The walk returned .../eigs_modules/<leaf>/<leaf>.eigs.
+             * Check beside that entry BEFORE realpath or a cache hit:
+             * it can be a symlink to a file already loaded by another name.
+             * A refusal is taped like any other source acquisition error. */
+            size_t dir_len = (size_t)(strrchr(path_buf, '/') - path_buf) + 1;
+            char *manifest = xmalloc(dir_len + sizeof "eigs.json");
+            memcpy(manifest, path_buf, dir_len);
+            memcpy(manifest + dir_len, "eigs.json", sizeof "eigs.json");
+            message = eigs_package_requirements_error(name, manifest);
+            free(manifest);
+        }
+        if (message) {
             if (__builtin_expect(g_trace_enabled, 0)) {
                 Value *warning_record = make_str("");
                 trace_nondet_value("import_warning", warning_record);

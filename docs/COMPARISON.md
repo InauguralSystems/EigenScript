@@ -1033,6 +1033,11 @@ containing directory. A function retains its defining file's directory through
 embedding host is executing `eigs_eval_file`. The complete chain is in
 [SPEC, Modules](SPEC.md#modules).
 
+When `import` finds a package in the `eigs_modules` walk, it checks the
+package's [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
+An incompatible version or missing extension raises `io` before the
+module runs. Direct file loads skip this package check.
+
 Main, import and load_file share these rules: a `for` binder is loop-scoped
 and never writes an outer binding. Plain `is` in its body updates the nearest
 existing binding, including a loop-local; otherwise it creates a binding in

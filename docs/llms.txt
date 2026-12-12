@@ -848,6 +848,12 @@ Hosted release includes lazy graphics. The server profile adds HTTP and raw
 TCP; server-db additionally includes PostgreSQL. Omitted HTTP, network and
 database names follow the first-reference rule below.
 
+A package can declare `"requires": {"eigenscript": ">=0.48.0", "capabilities": ["http"]}`
+in its own `eigs.json`. Both keys are optional. `--pkg install` and
+`--pkg verify` check the running binary. An `import` found through
+`eigs_modules` raises `io` on a mismatch before the package body runs.
+See [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
+
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 exactly `status` (int), `headers` (lower-case names, duplicate values joined
 with `", "`) and `body` (complete text). Optional keys are `method`,

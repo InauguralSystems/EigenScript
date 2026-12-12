@@ -25,6 +25,10 @@
 #  endif
 #endif
 
+#ifndef EIGENSCRIPT_VERSION
+#define EIGENSCRIPT_VERSION "dev"
+#endif
+
 /* Extension flags — set to 0 to compile a minimal language-only binary.
  * Override at compile time: gcc -DEIGENSCRIPT_EXT_HTTP=0 ... */
 #ifndef EIGENSCRIPT_EXT_HTTP

@@ -39,7 +39,7 @@ their playground exit status.
 | [CLOSURE_CYCLE_GC.md](CLOSURE_CYCLE_GC.md) | The closure-cycle collector: honest env refcounts, the registry/mark-sweep design as built, maintainer invariants, and what still leaks. |
 | [TEST_COVERAGE_ANALYSIS.md](TEST_COVERAGE_ANALYSIS.md) | The coverage program: findings → fixes → residual gaps, with measured numbers. |
 | [GAP_ANALYSIS.md](GAP_ANALYSIS.md) | Downstream feature-gap tracking. |
-| [PACKAGE_SPEC.md](PACKAGE_SPEC.md) | The `--pkg` tool as implemented: `add`/`install`/`update`/`verify`/`list`, `eigs.json` manifest, SHA-pinned lockfile, vendored `eigs_modules/`. |
+| [PACKAGE_SPEC.md](PACKAGE_SPEC.md) | The `--pkg` commands, `eigs.json` runtime requirements, SHA-pinned lockfile and vendored `eigs_modules/`. |
 | [PACKAGE_DESIGN.md](PACKAGE_DESIGN.md) | Partially implemented — shipped behavior lives in PACKAGE_SPEC.md; the design intent and open questions are here. |
 
 ## Editor support

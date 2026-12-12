@@ -1817,6 +1817,15 @@ each level for `eigs_modules/<name>/<name>.eigs`; once it finds
 is the runtime hook for the `--pkg` tool; a hand-curated
 `eigs_modules/` works today.
 
+When the walk finds a package, `import name` checks
+`eigs_modules/<name>/eigs.json` before executing the module or returning
+a cached namespace. The manifest belongs to the package directory even
+if the entry file is a symlink. A missing manifest or absent `requires`
+field imposes no constraints. An invalid manifest or unmet
+[runtime requirement](PACKAGE_SPEC.md#runtime-requirements) raises a
+catchable `io` error. This check does not apply to `load_file` or to
+imports resolved outside the package walk.
+
 A module's body executes **once** per program. Repeated `import name`s
 (directly, or transitively through a diamond like `a → c, b → c`) bind
 the same dict and reuse the same module state — top-level side effects

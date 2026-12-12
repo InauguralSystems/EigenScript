@@ -53,21 +53,24 @@ int resolve_eigenscript_file_from(const char *base, const char *path,
                                    char *resolved, size_t resolved_cap);
 /* Same chain, based at the executing chunk's directory. */
 int resolve_eigenscript_file(const char *path, char *resolved, size_t resolved_cap);
-/* #904: which half of the chain answered. The chain's tail steps are the
+/* #904: which part of the chain answered. The chain's tail steps are the
  * installed stdlib roots (`<prefix>/lib/eigenscript/`, `~/.local/lib/
  * eigenscript/`), and they answer a bare `<name>.eigs` request as well as
  * `lib/<name>.eigs` — so a STDLIB_ROOT hit on a bare request is the stdlib
- * itself, not a project file shadowing it. */
+ * itself, not a project file shadowing it. A package is a project hit
+ * specifically from the eigs_modules walk. */
 #define EIGS_RESOLVE_PROJECT       0
 #define EIGS_RESOLVE_STDLIB_ROOT   1
+#define EIGS_RESOLVE_PACKAGE       2
 int resolve_eigenscript_file_from_ex(const char *base, const char *path,
                                       char *resolved, size_t resolved_cap,
                                       int *origin);
 /* #1046: the ONE `import NAME` resolver -- project-first, then stdlib --
  * shared by the module loader and the observer gate's compile-time pass
  * (compiler.c). `shadowed` (optional) receives the stdlib path a distinct
- * project file shadows, else "". Hosted; the freestanding stub resolves
- * nothing. */
+ * project file shadows, else "". Returns EIGS_RESOLVE_PACKAGE for a
+ * vendored entry, 1 for other hits and 0 for a miss. The freestanding
+ * stub resolves nothing. */
 int eigs_import_resolve(const char *base, const char *name,
                         char *resolved, size_t resolved_cap,
                         char *shadowed, size_t shadowed_cap);
