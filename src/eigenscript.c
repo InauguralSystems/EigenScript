@@ -6206,7 +6206,7 @@ static inline void gc_append_root(GcValueRoots *roots, Value *v, int mt) {
  * with no decrement/re-pin gap. A competing caller needs no access to the
  * winner's buffer, just a normal atomic release. Never read v after that. */
 void gc_decref_mt(Value *v) {
-    if ((v->type == VAL_LIST || v->type == VAL_DICT) && g_gc_enabled && !g_in_gc
+    if (g_gc_enabled && !g_in_gc
         && __atomic_load_n(&v->refcount, __ATOMIC_ACQUIRE) > 1
         && !__atomic_exchange_n(&v->gc_buffered, 1, __ATOMIC_RELAXED)) {
         gc_append_root(&eigs_current->mt_roots, v, 1);

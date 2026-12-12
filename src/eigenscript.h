@@ -1985,7 +1985,7 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
  * cycle collection. Out-of-line (keeps val_decref/slot_decref lean) and gated
  * inside on GC-enabled / not-collecting / single-threaded. */
 void gc_note_possible_root(Value *v);
-/* #1862: MT must transfer the caller's reference before any decrement. */
+/* #1862: release a LIST/DICT in MT, transferring a candidate before any decrement. */
 void gc_decref_mt(Value *v);
 void gc_flush_thread_roots(void);
 
@@ -2000,10 +2000,18 @@ static inline __attribute__((always_inline)) void val_incref(Value *v) {
 }
 static inline void val_decref(Value *v) {
     if (v && v->type != VAL_NULL && v->type != VAL_BOOL) {
-        if (__builtin_expect(g_vm_multithreaded, 0))
-            gc_decref_mt(v);
-        else if (--v->refcount <= 0) free_value(v);
-        else if (__builtin_expect((v->type == VAL_LIST || v->type == VAL_DICT)
+        int newrc;
+        if (__builtin_expect(g_vm_multithreaded, 0)) {
+            if (v->type == VAL_LIST || v->type == VAL_DICT) {
+                gc_decref_mt(v);
+                return;
+            }
+            newrc = __atomic_sub_fetch(&v->refcount, 1, __ATOMIC_ACQ_REL);
+        } else
+            newrc = --v->refcount;
+        if (newrc <= 0) free_value(v);
+        else if (__builtin_expect(!g_vm_multithreaded
+                                  && (v->type == VAL_LIST || v->type == VAL_DICT)
                                   && !v->gc_buffered, 0))
             gc_note_possible_root(v);
     }
