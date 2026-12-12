@@ -9,7 +9,7 @@ command -v python3 >/dev/null 2>&1 || { echo 'selftests: INSTRUMENT ERROR: pytho
 # -I: PYTHONPATH, user site and the working directory load no code into the driver, which imports
 # the standard library only (#2580).
 exec python3 -I - "$@" <<'PY'
-import ast, fnmatch, json, os, re, resource, shlex, shutil, subprocess, sys, tempfile, time
+import ast, fnmatch, os, re, resource, shlex, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 def error(message):
@@ -173,65 +173,61 @@ def main():
     rows, enrolled, product_rows = [], set(), 0
     workflow = Path('.github/workflows/ci.yml').read_text()
     jobs = {m.group(1): m.group(2) for m in re.finditer(r'^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:|\Z)', workflow, re.M | re.S)}
-    for n, line in enumerate(Path('tools/selftests.txt').read_text().splitlines(), 1):
-        if not line.strip() or line.startswith('#'):
-            continue
-        fields = [s.strip() for s in line.split(' | ')]
-        if len(fields) not in (2, 3):
-            error(f'selftests.txt:{n}: expected triggers | command | optional JSON pin')
-        triggers, command = fields[:2]
+    # Load exactly this module under -I, without adding tools/ to sys.path.
+    import runpy
+    read_registry = runpy.run_path('tools/selftest_registry.py')['read_registry']
+    for source, triggers, command, pins in read_registry():
         argv = shlex.split(command)
         ci_job = None
         if argv[:1] == ['ci-step']:
             if len(argv) < 3:
-                error(f'selftests.txt:{n}: ci-step needs a job id and command')
+                error(f'{source}: ci-step needs a job id and command')
             ci_job, ci_command = argv[1], ' '.join(argv[2:])
             target = triggers
             if ' ' in target or target not in implemented:
-                error(f'selftests.txt:{n}: ci-step trigger must name its self-test script')
+                error(f'{source}: ci-step trigger must name its self-test script')
             if ci_job not in jobs:
-                error(f'selftests.txt:{n}: ci-step CI job {ci_job!r} is missing')
+                error(f'{source}: ci-step CI job {ci_job!r} is missing')
             if not re.search(r'^\s{6,}run:\s*' + re.escape(ci_command) + r'\s*$', jobs[ci_job], re.M):
-                error(f'selftests.txt:{n}: ci-step command is missing from CI job {ci_job!r}: {ci_command}')
+                error(f'{source}: ci-step command is missing from CI job {ci_job!r}: {ci_command}')
             gate = jobs.get('gate-selftests', '')
             needs = re.search(r'^\s{4}needs:\s*\[([^]]*)\]', gate, re.M)
             if not needs or ci_job not in [s.strip() for s in needs.group(1).split(',')]:
-                error(f'selftests.txt:{n}: gate-selftests does not need CI job {ci_job!r}')
+                error(f'{source}: gate-selftests does not need CI job {ci_job!r}')
             # A step's text runs to the next step, so it holds any comment between the two; a line
             # that starts with `#`, a YAML or a shell comment, runs no test and binds nothing (#2580).
             require_steps = ['\n'.join(l for l in step.split('\n') if not l.lstrip().startswith('#'))
                              for step in re.findall(r'^\s{6}- name: Require .*? success\n(.*?)(?=^\s{6}- |\Z)', gate, re.M | re.S)]
             if not any(f'needs.{ci_job}.result' in step and re.search(r'test\s+"\$[A-Z0-9_]+"\s*=\s*success', step) for step in require_steps):
-                error(f'selftests.txt:{n}: gate-selftests has no Require success check for CI job {ci_job!r}')
+                error(f'{source}: gate-selftests has no Require success check for CI job {ci_job!r}')
             argv = []
         else:
             target = None
         if ci_job is None and (len(argv) < 4 or argv[0] != 'timeout' or not argv[1].isdigit() or int(argv[1]) < 1):
-            error(f'selftests.txt:{n}: command needs timeout SECONDS')
+            error(f'{source}: command needs timeout SECONDS')
         scripts = [s for s in argv[2:] if s.startswith(('tools/', 'tests/', 'bench/'))] if argv else [target]
         if not scripts or any(not Path(s).is_file() for s in scripts):
-            error(f'selftests.txt:{n}: command does not name an existing script')
+            error(f'{source}: command does not name an existing script')
         if ci_job is None and not any(re.fullmatch(mode, a) for a in argv):
-            error(f'selftests.txt:{n}: command lacks a self-test mode')
+            error(f'{source}: command lacks a self-test mode')
         hit = next((f for g in triggers.split() for f in product if f not in scripts and fnmatch.fnmatchcase(f, g)), None)
         frequent = hit is not None or '@pull_request' in triggers.split()
         if frequent and ci_job is None and int(argv[1]) > PRODUCT_TRIGGER_MAX_S:
             reason = f'matches product file {hit}' if hit else 'requests every pull request'
-            error(f'selftests.txt:{n}: trigger {reason} but the row\'s bound is {argv[1]}s '
+            error(f'{source}: trigger {reason} but the row\'s bound is {argv[1]}s '
                   f'(> {PRODUCT_TRIGGER_MAX_S}s): it would run on most PRs; key it on the checker and its helpers (#1352)')
         product_rows += bool(hit)
         target = scripts[0]
         if target in enrolled or target not in implemented:
-            error(f'selftests.txt:{n}: duplicate or non-self-test command: {target}')
+            error(f'{source}: duplicate or non-self-test command: {target}')
         enrolled.add(target)
-        pins = json.loads(fields[2]) if len(fields) == 3 and fields[2] not in ('', '-') else []
         if not isinstance(pins, list) or any(not isinstance(p, dict) or not isinstance(p.get('pattern'), str) or not isinstance(p.get('count'), int) for p in pins):
-            error(f'selftests.txt:{n}: pins need pattern strings and integer counts')
+            error(f'{source}: pins need pattern strings and integer counts')
         for pin in pins:
             re.compile(pin['pattern'])
         plan_pins = [p for p in pins if p['pattern'] == '^PLAN: [0-9]+$']
         if plan_pins and (len(plan_pins) != 1 or not all(isinstance(plan_pins[0].get(k), str) for k in ('pass', 'fail'))):
-            error(f'selftests.txt:{n}: PLAN pin needs declared pass and fail marker regexps')
+            error(f'{source}: PLAN pin needs declared pass and fail marker regexps')
         rows.append((triggers.split(), command, target, pins, ci_job))
     for body, owner in bodies.items():
         row = next((r for r in rows if r[2] == owner), None)
@@ -265,7 +261,9 @@ def main():
             changed.update(git('diff', '--no-renames', '--name-only', '-z'))
             changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z'))
         changed.update(git('ls-files', '--others', '--exclude-standard', '-z'))
-    all_rows = args[0] != '--changed' or bool(changed & {'tools/selftests.sh', 'tools/selftests.txt'})
+    all_rows = (args[0] != '--changed'
+                or bool(changed & {'tools/selftests.sh', 'tools/selftest_registry.py', 'tools/selftests.txt'})
+                or any(f.startswith('tools/selftests.d/') for f in changed))
     worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
     event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
     selected = [r for r in rows if all_rows or (event == 'pull_request' and '@pull_request' in r[0])

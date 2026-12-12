@@ -3,11 +3,11 @@
 the check it names red, and each CONTROL must stay green.
 
 usage: python3 plants.py TAG_BINARY IEEE_BINARY [--only NAME,...]
-       plants.py --selftest         (the floor can fail: a tools/selftests.txt row)
+       plants.py --selftest         (the floor can fail: a tools/selftests.d/ row)
        plants.py wrap PROG|-e CODE   (the wrapper observer, run through a shim)
        python plants.py twins DIR     (with sympy: the twin labels, see below)
 
---selftest is the tools/selftests.txt row that runs when tools/observer_oracle/
+--selftest is the tools/selftests.d/ row that runs when tools/observer_oracle/
 changes (#1275, #1777; docs/PRINCIPLES.md section 5: a checker proves it fires
 when it is written or changed, not on every run). It builds or reuses the
 floor's anchor through `make observer-anchor` and runs floor-each against it.
@@ -759,7 +759,7 @@ def run_plants(tag, ieee, only):
 
 
 def selftest():
-    """The tools/selftests.txt row: build (or reuse) the floor's anchor through
+    """The tools/selftests.d/ row: build (or reuse) the floor's anchor through
     the hermetic `make observer-anchor`, then run floor-each against it through
     the real score.py --floor. Exit 0 only when the plant goes red."""
     root = os.path.dirname(os.path.dirname(HERE))

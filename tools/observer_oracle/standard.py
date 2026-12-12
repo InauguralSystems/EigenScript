@@ -2,7 +2,7 @@
 """The standard-test, trivial and persistence arms of #1758's Round 3
 pre-registration (comments 6430031838 + 6430139845; RULINGS R30-1..R30-4).
 
-usage: standard.py --selftest   (the one-time textbook checks; a tools/selftests.txt row)
+usage: standard.py --selftest   (the one-time textbook checks; a tools/selftests.d/ row)
        standard.py --fit     (C1 and PERSIST refitted on the calibration labels)
 
 Every arm is a pure function f(xs, n) of the values x_0..x_n a row's

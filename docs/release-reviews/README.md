@@ -8,7 +8,7 @@ Over the range `<previous-tag>..<candidate>`:
 
 - **Docs drift:** claims in BUILTINS, SPEC, COMPARISON, README, llms.txt and EMBEDDING against actual behaviour, and a `changes/` fragment for every user-visible change. Run `tools/docs_claims_check.sh`, `tools/stdlib_index_check.sh` and the executed doc fences.
 - **Stale references:** names the range deleted (files, builtins, flags, make targets), references to issues now closed in text that says they are open, version prose and pins, and dead links.
-- **Config drift:** Makefile targets, CI steps, `.github/actions/` and `tools/selftests.txt` rows that point at something removed or renamed. Run `tools/workflow_yaml_check.sh`, `tools/ci_tier_check.sh`, `tools/enrolment_check.sh` and `tools/codspeed_targets_check.sh`.
+- **Config drift:** Makefile targets, CI steps, `.github/actions/` and `tools/selftests.d/` rows that point at something removed or renamed. Run `tools/workflow_yaml_check.sh`, `tools/ci_tier_check.sh`, `tools/enrolment_check.sh` and `tools/codspeed_targets_check.sh`.
 - **Duplicated logic:** two implementations of one rule added in the range, and temporary shims whose reason is gone.
 - **Dead code:** functions, scripts, fixtures and flags with no remaining user.
 

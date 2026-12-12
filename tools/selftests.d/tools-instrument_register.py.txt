@@ -1,0 +1,1 @@
+tools/instrument_register.py docs/INSTRUMENTS.md | timeout 10 python3 tools/instrument_register.py --selftest | [{"pattern":"^PASS: instrument register audits$","count":1},{"pattern":"^PASS: missing plant coverage rejected$","count":1},{"pattern":"^PASS: missing table cell rejected$","count":1}]

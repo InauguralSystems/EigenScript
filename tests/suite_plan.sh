@@ -1,6 +1,6 @@
 #!/bin/bash
 # Plan dispatch for tests/run_all_tests.sh (#1160, #1275, #1347), sourced by its
-# preamble. It is its own file so the planner's self-test (tools/selftests.txt)
+# preamble. It is its own file so the planner's self-test (tools/selftests.d/)
 # triggers on THIS code, not on every new test section added to the runner.
 # Needs TESTS_DIR; a plan run exits here with the plan's verdict.
 # ---- Full-suite shard mode (#1160, #1275) ----------------------------------

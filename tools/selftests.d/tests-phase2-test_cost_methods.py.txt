@@ -1,0 +1,1 @@
+tools/phase2_cost.sh tools/phase2_cost_declarations.py bench/check_regression.sh tests/phase2/test_cost_methods.py | timeout 30 python3 tests/phase2/test_cost_methods.py --self-test

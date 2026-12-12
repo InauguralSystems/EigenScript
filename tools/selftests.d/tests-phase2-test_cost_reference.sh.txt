@@ -1,0 +1,1 @@
+tests/phase2/test_cost_reference.sh tools/phase2_cost_reference.sh tests/phase2/cost_reference.txt | timeout 30 bash tests/phase2/test_cost_reference.sh --selftest | [{"pattern":"^PASS:","count":8},{"pattern":"^FAIL:","count":0},{"pattern":"^cost-reference-selftest: 8 passed, 0 failed$","count":1}]

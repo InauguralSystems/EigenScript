@@ -14,7 +14,7 @@
 #          small suite and go green -- which is the red this test reports.
 #   plan   the runner untouched, in section-plan mode, for a real label.
 # Usage: bash tests/test_suite_sections_empty_2525.sh --selftest
-# (tools/selftests.txt). Exit 0 all cases passed, 1 a case failed, 2 the
+# (tools/selftests.d/). Exit 0 all cases passed, 1 a case failed, 2 the
 # harness could not run.
 set -u
 [ "${1:-}" = "--selftest" ] || { echo "usage: $0 --selftest"; exit 2; }

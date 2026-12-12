@@ -396,7 +396,7 @@ the PR checkout, commit its files, and run
   then calibration and H-cal dry, at the registered 10,000 resamples, and
   accepts only the two diagnostic gaps of RULING R30R-4.
 - The proof that the floor can still fail is a gate self-test, not part of
-  the check (`docs/PRINCIPLES.md` §5). The `tools/selftests.txt` row
+  the check (`docs/PRINCIPLES.md` §5). The `tools/selftests.d/` row
   `tools/observer_oracle/plants.py --selftest` runs when
   `tools/observer_oracle/` changes, and nightly with every other row. It
   reverses one floor reading per predicate, class and label direction
@@ -633,7 +633,7 @@ and the run itself changed no file in `tests/golden/`.
 Otherwise it refuses and writes nothing; if the second rename fails, the file
 the first one replaced is put back. Runner entry clears inherited candidate
 and variant variables; the bless driver passes its candidate request as
-private arguments through the planner. Two `tools/selftests.txt` rows run the
+private arguments through the planner. Two `tools/selftests.d/` rows run the
 real runner over planted sections to check these rules:
 `tests/test_golden_transcript.sh --selftest` (normal mode and the runner's
 argument; fast, so a runner change runs it) and
@@ -714,7 +714,7 @@ tally of zero covers those renders. Other lanes allow SDL to be absent.
 Section `[133]` still fails if SDL loads and renderer initialization fails.
 Each section prints its renderer evidence on its own line, apart
 from its argument and fallback checks.
-`tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.txt`
+`tests/test_gfx_renderer_required_1609.sh --selftest` (a `tools/selftests.d/`
 row) hides libSDL2 behind empty files on `LD_LIBRARY_PATH` and requires each
 section to go red with the switch, green with SDL restored, and unchanged
 without the switch. It also runs `[133]` with SDL loaded and its audio device
@@ -901,7 +901,7 @@ The default check runs in `tools/precheck.sh` and in the `Platform tiers`
 step of the `gate self-tests worker (other rows)` job when code changes.
 The `tools/ci_tier_check.sh --selftest` row checks the unmodified workflows
 and exercises the rules against planted faults. It runs on changes to the
-inputs listed in `tools/selftests.txt`, including the checker and
+inputs listed in `tools/selftests.d/`, including the checker and
 `.github/required-checks.txt`, and nightly with `--all`. Missing PyYAML
 exits 2.
 
@@ -1130,7 +1130,7 @@ result remains a code-review question. For `gate self-tests (changed rows)`,
 `[required-run]` checks the job condition and `[selftest-shards]` checks its
 `Require self-test worker success` step (#2580). Its `Require
 spec Lean worker success` step is held in part by `tools/selftests.sh`, for the
-`ci-step spec-lean` row of `tools/selftests.txt`: on every call the driver
+`ci-step spec-lean` row of `tools/selftests.d/`: on every call the driver
 refuses (exit 2) an aggregator that does not need `spec-lean`, or has no
 `Require … success` step that reads `needs.spec-lean.result` and runs `test
 "$VAR" = success` on a line that is not a comment, and
@@ -1216,8 +1216,11 @@ pull request's base SHA, the merge group's base SHA, or `origin/main` on a
 `workflow_dispatch` (which carries no base SHA), while
 nightly runs `tools/selftests.sh --all`
 and reports default-branch failures through its tracking issue.
-`tools/selftests.txt` owns the trigger globs, bounded commands and existing
-result pins. Changing it or the driver selects every row. Rows marked
+`tools/selftests.d/` owns the trigger globs, bounded commands and existing
+result pins. Add one file per row using the format in
+`tools/selftests.d/README.md`. The runner, enrolment check and shard fixture
+share `tools/selftest_registry.py`. Changing a fragment, the reader or the
+driver selects every row, including when a fragment is deleted. Rows marked
 `@pull_request` also run on every hosted pull request. Local prechecks and
 merge-group runs select those rows by their path globs.
 
@@ -1415,7 +1418,7 @@ What to do:
      `gate-selftests-plants`, `the moved row` for `the plant row`, the moved
      row's script and arguments for `tools/phase2_plants.sh --selftest`, and
      `plants: N (the moved row's N declared cases)` as its plants cell, N being
-     the count of cases that row's line in `tools/selftests.txt` pins; in the
+     the count of cases that row's line in `tools/selftests.d/` pins; in the
      `gate-selftests-rows` row, subtract N from the plants count and add
      `and the moved row's N` after `less the plant row's 66`; and in the
      `gate-selftests` row, add `JOB` to the results that its population cell

@@ -44,7 +44,7 @@ if [ "${1:-}" = "--selftest" ]; then
     trap 'git -C "$ST" worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$ST" "$WT" "$NR"' EXIT
     mkdir -p "$ST/tests/sections" "$ST/tools" "$ST/.github" "$ST/bench"
     cp tests/*.sh tests/*.py "$EXEMPT" "$ST/tests/" && cp tests/sections/*.sh "$ST/tests/sections/" \
-        && cp tools/*.sh tools/*.py tools/selftests.txt "$ST/tools/" && cp -R .github/. "$ST/.github/" \
+        && cp tools/*.sh tools/*.py "$ST/tools/" && cp -R .github/. "$ST/.github/" \
         && cp Makefile "$ST/" && cp -R bench/. "$ST/bench/"
     for d in tools/*/; do cp -R "${d%/}" "$ST/tools/"; done
     cp tests/*.eigs "$ST/tests/"
@@ -186,10 +186,9 @@ sort -u "$EDGES.raw" > "$EDGES" || {
     echo "test-enrolment: ABORTED: edge sorting failed"; exit 2;
 }
 # Commands in the self-test table are reachable through its driver.
-awk -F '[|]' '$0 !~ /^#/ {
-    n = split($2, a, /[[:space:]]+/)
-    for (i = 1; i <= n; i++) if (a[i] ~ /^(tests|tools)\/.*\.(sh|py)$/) print "tools/selftests.sh\t" a[i]
-}' tools/selftests.txt >> "$EDGES"
+python3 tools/selftest_registry.py >> "$EDGES" || {
+    echo "test-enrolment: ABORTED: cannot read self-test registry"; exit 2;
+}
 REACHED=$(awk -F'\t' '{ adj[$1] = adj[$1] " " $2 }
     END { q[1] = "tests/run_all_tests.sh"; n = 1
           for (f in adj) if (f ~ /^tests\/sections\/[^\/]+\.sh$/) q[++n] = f

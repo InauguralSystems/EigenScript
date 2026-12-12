@@ -1,0 +1,1 @@
+tests/test_make381_db_diff.py tools/make381_check.py tools/make381_db_diff.py tools/make381_cases.json | timeout 60 python3 tests/test_make381_db_diff.py --selftest | [{"pattern":"^make381-db-controls: (PASS|SKIPPED)$","count":1}]

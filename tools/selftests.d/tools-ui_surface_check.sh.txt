@@ -1,0 +1,1 @@
+tools/ui_surface_check.sh tools/ui_surface_check.py tests/test_ui.eigs | timeout 30 bash tools/ui_surface_check.sh --selftest | [{"pattern":"^SELFTEST PASS:","count":16},{"pattern":"^UI source controls: 16 passed, 0 failed$","count":1}]

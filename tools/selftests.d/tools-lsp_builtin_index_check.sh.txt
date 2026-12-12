@@ -1,0 +1,1 @@
+tools/lsp_builtin_index_check.sh tools/gen_lsp_builtin_index.sh tools/lsp_builtin_index_sources.txt src/lsp_builtin_index.h Makefile | timeout 30 bash tools/lsp_builtin_index_check.sh --selftest | [{"pattern":"^  PASS: ","count":3},{"pattern":"^lsp-builtin-index selftest: 3 passed, 0 failed$","count":1}]

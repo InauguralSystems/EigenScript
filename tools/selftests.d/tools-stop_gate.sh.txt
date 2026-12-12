@@ -1,0 +1,1 @@
+tools/stop_gate.sh | timeout 30 bash tools/stop_gate.sh --selftest | [{"pattern":"^stop_gate selftest: selected-variant PASS; committed-fragment PASS; no-fragment BLOCK$","count":1}]

@@ -229,7 +229,7 @@ jobs:
             base="${{ github.event.pull_request.base.sha }}"
             head="${{ github.event.pull_request.head.sha }}"
             # tools/ci_scope.sh: both sides of a rename count (#1311); its
-            # --selftest is a tools/selftests.txt row.
+            # --selftest is a tools/selftests.d/ row.
             verdict=$(bash tools/ci_scope.sh "$base" "$head")
           fi
           echo "-> scope verdicts (code=false: runtime legs report green without building)"
@@ -1021,7 +1021,7 @@ jobs:
   # anchor this job builds from the tag (tools/observer_oracle/ci_lane.sh).
   # Gated like the differentials above: it runs on every code change, and a
   # docs-only PR skips it. The proof that the floor can still fail is not
-  # re-run here; it is a tools/selftests.txt row (plants.py --selftest) that
+  # re-run here; it is a tools/selftests.d/ row (plants.py --selftest) that
   # runs when the oracle changes (docs/PRINCIPLES.md §5, #1777).
   observer-oracle:
     name: observer oracle (floor)

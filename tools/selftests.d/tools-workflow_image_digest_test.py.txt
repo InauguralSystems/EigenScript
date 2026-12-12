@@ -1,0 +1,1 @@
+tools/workflow_image_digest_check.py tools/workflow_image_digest_test.py .github/workflows/* | timeout 30 python3 tools/workflow_image_digest_test.py --selftest | [{"pattern":"^PASS:","count":2},{"pattern":"^FAIL:","count":0},{"pattern":"^PLAN: 2$","count":1}]

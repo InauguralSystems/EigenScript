@@ -1,0 +1,1 @@
+tools/guard_comment_check.sh | timeout 30 bash tools/guard_comment_check.sh --selftest | [{"pattern":"^  PASS:","count":6},{"pattern":"^  FAIL:","count":0},{"pattern":"^guard-comment selftest: 6 case\\(s\\) run, 6 passed, 0 failed$","count":1}]

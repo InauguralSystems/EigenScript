@@ -2558,7 +2558,7 @@ critics).
   - `reveal_commitment.json`:
     `18aa162928e39580468cc77bdca1dde913dd9e5fc72f4706d062de324f63f269`.
 
-  The fifth is the selftest's row in `tools/selftests.txt` on `main`. That
+  The fifth is the selftest's row in `tools/selftests.d/` on `main`. That
   file was `2c818e156dac951429622dfac16e7e81b46b5190edeeac22b46d70c6ee35c2bb`
   at the landing (`2bd6356b`) and is the same at `main`'s `e5556702`. It
   changes when any other row is added, so the row is also named by itself:
@@ -2566,7 +2566,7 @@ critics).
   `41b881eee172cfc14a90ef839232cd792e3c9c43c251ada185f7f4f77736cc28`.
 
   The four files are not on this branch, and this branch's
-  `tools/selftests.txt` does not hold that row. Tags keep the reveal's
+  `tools/selftests.d/` does not hold that row. Tags keep the reveal's
   commits fetchable after the branch is merged (R30R-9 item 3):
   `phase2-r3-std` is the registered R3-STD, and R3.3's final commit is
   tagged `phase2-r3-final` once it is on the branch.
@@ -3871,7 +3871,7 @@ fails if a round named here has neither rows nor its mechanical gates.)
   with no disposition row, and a stale committed inventory). A restricted
   run (the calibration's file list) prints `RESTRICTED` and exits 3, never
   PASS.
-  The calibration is a `tools/selftests.txt` row (`phase2_check.py
+  The calibration is a `tools/selftests.d/` row (`phase2_check.py
   --selftest`, which builds v0.46.0 and the four planted binaries itself):
   it runs when the checker or its fixtures change, and nightly, never on
   every suite or CI run (docs/PRINCIPLES.md 5: a check proves it fires once,
@@ -3924,7 +3924,7 @@ deleted; named line `slot-layer-test: FAIL arm lt with an int: got ...`),
 `stdout-noise` (the scan prints a line outside its grammar; named line
 `slot-layer: FAIL: the population scan printed lines outside its
 grammar`). The tool also fails a plant whose check writes to stderr. Like
-the calibration, the plants are a `tools/selftests.txt` row (`phase2_plants.sh
+the calibration, the plants are a `tools/selftests.d/` row (`phase2_plants.sh
 --selftest`), keyed on the checks they name (the slot test, its runner and
 the population scan), so they run when those change, never per suite or CI
 run (docs/PRINCIPLES.md 5).
