@@ -1034,17 +1034,20 @@ void chunk_scan_leaf_accessor(EigsChunk *c) {
             break;
         case OP_LINE: case OP_BINARY_LINE:
             break;
-        case OP_CONST: {
+        case OP_CONST: case OP_INT_CONST: {
             uint16_t idx = (uint16_t)(ip[0] | (ip[1] << 8));
             if (idx >= (uint16_t)c->const_count) return;
-            if (c->constants[idx]->type != VAL_FLOAT) return;
+            if (c->constants[idx]->type != (op == OP_CONST ? VAL_FLOAT : VAL_INT)) return;
             depth++;
             break;
         }
+        case OP_INT_ZERO:
+        case OP_INT_ONE:
         case OP_NUM_ZERO:
         case OP_NUM_ONE:
             depth++;
             break;
+        case OP_LOCAL_IDX_GET:
         case OP_GET_LOCAL: {
             uint16_t slot = (uint16_t)(ip[0] | (ip[1] << 8));
             if (slot >= (uint16_t)c->param_count) return;

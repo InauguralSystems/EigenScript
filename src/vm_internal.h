@@ -607,6 +607,50 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
+/* Resolve a borrowed list or buffer index without allocating or raising.
+ * SMIs fit int64 even after adding a C-sized length. Narrow only after
+ * checking the normalized position. The original slot remains intact for
+ * the generic path to diagnose a refusal, including large boxed integers. */
+static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
+    int len;
+    if (target->type == VAL_LIST) len = target->data.list.count;
+    else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
+    else return 0;
+
+    if (slot_is_smi(index)) {
+        int64_t pos = slot_smi_val(index);
+        if (pos < 0) pos += len;
+        if (pos < 0 || pos >= len) return 0;
+        *out = (int)pos;
+        return 1;
+    }
+    double d;
+    return slot_f64_value(index, &d) && vm_index_is_int(d, out) &&
+           vm_index_resolve(out, len);
+}
+
+/* Interpreter dispatch and native helper both consume the receiver and
+ * subscript. Retain a borrowed list element before dropping its container. */
+static inline __attribute__((always_inline)) int vm_index_get(void) {
+    EigsSlot idx = g_vm.stack[g_vm.sp - 1];
+    EigsSlot tgt = g_vm.stack[g_vm.sp - 2];
+    g_vm.sp -= 2;
+    if (slot_is_ptr(tgt)) {
+        Value *target = slot_as_ptr(tgt);
+        int i = 0;
+        if (vm_container_index(target, idx, &i)) {
+            EigsSlot result = target->type == VAL_LIST
+                ? slot_read_owned(list_slot(target, i))
+                : slot_from_f64(buffer_read_f64(target, i));
+            slot_decref(tgt);
+            slot_decref(idx);
+            vm_push_slot(result);
+            return g_has_error;
+        }
+    }
+    return vm_index_get_slow(tgt, idx);
+}
+
 /* A buffer cell takes a finite number; a refused store leaves it (#2528). */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
     if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;
@@ -627,27 +671,22 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
         EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
         EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
         EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
-        if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
+        if ((slot_is_smi(val_s) || slot_is_f64(val_s)) && slot_is_ptr(tgt_s)) {
             Value *container = slot_as_ptr(tgt_s);
-            if (container->type == VAL_BUFFER || container->type == VAL_LIST) {
-                int buffer = container->type == VAL_BUFFER;
-                int count = buffer ? container->data.buffer.count : container->data.list.count;
-                double index = SLOT_F64_RAW(idx_s);
-                int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
-                if (!vm_index_is_int(index, &i)) {
-                    rt_error_got_float(EK_VALUE, line, "index must be an integer", index);
-                } else if (!vm_index_resolve(&i, count)) {
-                    vm_raise_index_range(line, buffer ? "buffer index" : "index",
-                                      eigs_slot_number(idx_s, __func__),
-                                      buffer ? "length" : "list length", count);
-                } else if (buffer) {
-                    buffer_store_f64(container, i, SLOT_F64_RAW(val_s));
+            int i = 0;
+            if (vm_container_index(container, idx_s, &i)) {
+                if (container->type == VAL_LIST) {
+                    /* Both immediate kinds own no reference. */
+                    list_set_slot_owned(container, i, val_s);
                 } else {
-                    list_set_f64(container, i, SLOT_F64_RAW(val_s));
+                    double n = slot_is_smi(val_s) ? (double)slot_smi_val(val_s)
+                                                  : SLOT_F64_RAW(val_s);
+                    buffer_store_f64(container, i, n);
                 }
                 g_vm.sp -= 2;
                 g_vm.stack[g_vm.sp - 1] = val_s;
-                slot_decref(tgt_s);   /* index and value are immediate */
+                slot_decref(tgt_s);
+                slot_decref(idx_s);
                 return;
             }
         }

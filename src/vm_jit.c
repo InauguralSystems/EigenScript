@@ -549,42 +549,7 @@ void jit_helper_index_set(void) {
  * mutates sp net -1). */
 
 int jit_helper_index_get(void) {
-    EigsSlot idx_s = g_vm.stack[g_vm.sp - 1];
-    EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
-    g_vm.sp -= 2;
-    if (slot_is_f64(idx_s) && slot_is_ptr(tgt_s)) {
-        Value *target = slot_as_ptr(tgt_s);
-        int i, _ok = vm_index_is_int(SLOT_F64_RAW(idx_s), &i);
-        if (target->type == VAL_LIST) {
-            if (_ok && vm_index_resolve(&i, target->data.list.count)) {
-                EigsSlot r = slot_read_owned(list_slot(target, i));
-                slot_decref(tgt_s);
-                vm_push_slot(r);
-            } else {
-                if (!_ok) rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
-                else vm_raise_index_range(g_vm.current_line, "index",
-                        eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_BUFFER) {
-            if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
-                double v = buffer_read_f64(target, i);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_from_f64(v));
-            } else {
-                if (!_ok) rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
-                else vm_raise_index_range(g_vm.current_line, "buffer index",
-                        eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-    }
-    return vm_index_get_slow(tgt_s, idx_s);
+    return vm_index_get();
 }
 
 /* The return codes and resume offsets are specified in jit.h. The
