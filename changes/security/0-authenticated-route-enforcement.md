@@ -1,0 +1,1 @@
+- Enforce `http_route_authed` authentication before dispatching code, literal, or file route responses.
