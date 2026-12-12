@@ -23,7 +23,7 @@
  *   D  the VM's operator arms: a host builtin puts an SMI into a list and a
  *      program applies each operator to it. Every converted arm must compute its exact value,
  *      inside a `try` too; the same program with a double is the control.
- *   E  ITER_NEXT index and snapshot metadata in both executors, with float,
+ *   E  ITER_NEXT sources, indices and snapshots in both executors, with float,
  *      SMI and boxed-int metadata, including range and malformed controls.
  *   F  R2.1/N12.nan-payload-tags: double-writer canonicalization for every
  *      tag family, with payload/sign controls and actual refcount calls.
@@ -834,6 +834,9 @@ static const IterCase ITER_CASES[] = {
     {"malformed_index", 1, 3, 0, 0},
     {"malformed_snapshot", 2, 3, 0, 1},
     {"malformed_iterable", 0, 2, 42, 0},
+    {"smi_iterable", 0, 1, 42, 0},
+    {"float_iterable", 0, 0, 42, 0},
+    {"buffer_iterable", 0, 4, 42, 1},
 };
 #define N_ITER_CASES ((int)(sizeof ITER_CASES / sizeof ITER_CASES[0]))
 static const IterCase *g_iter_case;
@@ -847,10 +850,17 @@ static void c_iter(EigsSlot unused, char *b, size_t n) {
     val_decref(items);
     list_append_slot(state, slot_from_f64(0.0));
     list_append_slot(state, slot_from_f64(1.0));
-    EigsSlot replacement = t->kind == 0 ? slot_from_f64((double)t->value) :
+    EigsSlot replacement;
+    if (t->kind == 4) {
+        Value *buffer = buf_alloc_flat(1);
+        buffer->data.buffer.data[0] = (double)t->value;
+        replacement = slot_from_heap(buffer);
+    } else {
+        replacement = t->kind == 0 ? slot_from_f64((double)t->value) :
                            t->kind == 1 ? smi(t->value) :
                            t->kind == 2 ? slot_from_heap(make_int(t->value)) :
                                           slot_from_heap(make_str("bad"));
+    }
     /* Raw states can hold non-canonical small boxes. Bypass writers here
      * deliberately, and prove which representation reaches each reader. */
     EigsSlot old_metadata = state->data.list.items[t->field];
@@ -863,7 +873,7 @@ static void c_iter(EigsSlot unused, char *b, size_t n) {
                                            slot_as_ptr(stored_metadata)->type == VAL_INT &&
                                            VAL_I64_RAW(slot_as_ptr(stored_metadata)) == t->value) :
                                           (slot_is_heap(stored_metadata) &&
-                                           slot_as_ptr(stored_metadata)->type == VAL_STR);
+                                           slot_as_ptr(stored_metadata)->type == (t->kind == 4 ? VAL_BUFFER : VAL_STR));
     if (!representation_ok) {
         snprintf(b, n, "wrong-metadata-representation");
         val_decref(state);
@@ -900,8 +910,27 @@ static void c_iter(EigsSlot unused, char *b, size_t n) {
     val_decref(result);
     val_decref(state);
 }
+/* vm_iter_source takes a state pointer, so it is outside the EigsSlot-first
+ * population in Parts A and B. Exercise its borrowed read on all the same
+ * tags, including reserved bits that a normal list writer would reject. */
+CELL(iter_source) {
+    Value state = {.type = VAL_LIST};
+    state.data.list.count = 1;
+    state.data.list.items = &s;
+    r_v(b, n, vm_iter_source(&state));
+}
+
 static int part_e(void) {
     int rows = 0;
+    for (int k = 0; k < N_KINDS; k++) {
+        char got[512], want[256];
+        if (kclass(k) == C_F64 || k == K_SMI) snprintf(want, sizeof want, "v:NULL");
+        else e_slot_ref(k, want, sizeof want);
+        run_cell(c_iter_source, bits(KB[k]), got, sizeof got, NULL, 0);
+        if (strcmp(got, want) != 0)
+            FAILF("vm_iter_source(%s): got %s, want %s", KIND_NAMES[k], got, want);
+        rows++;
+    }
     for (int i = 0; i < N_ITER_CASES; i++) {
         g_iter_case = &ITER_CASES[i];
         for (g_iter_helper = 0; g_iter_helper < 2; g_iter_helper++) {
@@ -1089,7 +1118,7 @@ int main(void) {
     val_decref(g_str);
     eigs_close(st);
     int ok = failures == 0 && N_ENTRIES > 0 && calls > 0 && N_MATRIX == N_ENTRIES &&
-             matrix_cells == N_MATRIX * N_KINDS && from_int_rows > 0 && arm_rows == 2 * N_ARMS && iter_rows == 2 * N_ITER_CASES && nan_rows == 63 && equality_rows == 2 * N_EQUALITY_CASES;
+             matrix_cells == N_MATRIX * N_KINDS && from_int_rows > 0 && arm_rows == 2 * N_ARMS && iter_rows == N_KINDS + 2 * N_ITER_CASES && nan_rows == 63 && equality_rows == 2 * N_EQUALITY_CASES;
     printf("slot-layer-test: %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }

@@ -1370,6 +1370,11 @@ static int fetch_headers_valid(FetchRequest *r, const char *fn) {
     return 1;
 }
 
+static int fetch_timeout_ms(double seconds, long *out) {
+    return isfinite(seconds) && seconds >= 0.001 && seconds <= 300 &&
+           FLOAT_TO_INT_TRUNC_CHECKED_RANGE(ceil(seconds * 1000.0), long, 1, 300000, out);
+}
+
 static int fetch_request_dict(Value *arg, FetchRequest *r) {
     const char *fn = "http_fetch";
     if (!arg || arg->type != VAL_DICT) return fetch_error(fn, EK_TYPE, "request must be a dict");
@@ -1403,9 +1408,8 @@ static int fetch_request_dict(Value *arg, FetchRequest *r) {
             EigsNum n;
             if (!eigs_number_read(v, &n, "http_fetch")) return 0;
             double seconds = n.is_int ? (double)n.value.i64 : n.value.f64;
-            if (!isfinite(seconds) || seconds < 0.001 || seconds > 300)
+            if (!fetch_timeout_ms(seconds, &r->timeout_ms))
                 return fetch_error(fn, EK_VALUE, "timeout must be finite and between 0.001 and 300 seconds");
-            r->timeout_ms = (long)ceil(seconds * 1000.0);
         } else return fetch_error(fn, EK_VALUE, "unknown request key");
     }
     if (!r->url) return fetch_error(fn, EK_VALUE, "url is required");

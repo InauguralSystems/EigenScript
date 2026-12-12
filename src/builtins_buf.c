@@ -1070,7 +1070,12 @@ Value* builtin_buf_resample_linear(Value *arg) {
              * are finite and pos stays in [0, n-1]. */
             pos = ((double)i * (double)(n - 1)) / (double)(dst_len - 1);
         double lo_f = floor(pos);
-        long long lo = (long long)lo_f;
+        long long lo;
+        if (!FLOAT_TO_INT_TRUNC_CHECKED_RANGE(lo_f, long long, 0, INT_MAX, &lo)) {
+            val_decref(out);
+            rt_error(EK_VALUE, 0, "buf_resample_linear: source index out of range");
+            return make_null();
+        }
         long long hi = lo + 1;
         if (hi > n - 1) hi = n - 1;
         /* pos is in [0, n-1] by construction (the i = dst_len-1 quotient

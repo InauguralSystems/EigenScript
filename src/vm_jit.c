@@ -481,9 +481,8 @@ int jit_helper_iter_next(void) {
     Value *state = slot_as_ptr(state_slot);
     if (!state || state->type != VAL_LIST || state->data.list.count < 2)
         return 1;
-    /* Iterables are reference values; a numeric facade cannot be iterable. */
-    Value *iterable = list_get_ref(state, 0);
-    int idx;
+    Value *iterable = vm_iter_source(state);
+    int idx = 0;
     if (!vm_iter_index(list_slot(state, 1), &idx)) return 1;
     if (!iterable) return 1;
     int len = 0;
