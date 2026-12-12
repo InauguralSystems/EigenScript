@@ -11,9 +11,10 @@
 #
 # Subcommands:
 #   --pkg add <owner>/<name> <git-url> [tag]   add to manifest + clone + lock
-#   --pkg install                              reproduce eigs_modules/ from lock
+#   --pkg install                              stage, check requirements, activate
+#   --pkg check <name> <directory>             check requirements (in the runtime)
 #   --pkg update [<owner>/<name>]              re-resolve tag and re-lock
-#   --pkg verify                               re-hash trees against lock
+#   --pkg verify                               check requirements and tree hashes
 #   --pkg list                                 print installed deps
 #
 # Naming: package identifiers are always namespaced — `<owner>/<name>`.
@@ -27,8 +28,8 @@
 #
 # Design intent:
 #   - The tool is the only thing that touches the network.
-#   - The runtime never reads eigs.json — resolution is by directory
-#     convention so a missing or corrupt manifest never breaks `import`.
+#   - Import resolves by directory convention, then checks the package's
+#     optional runtime requirements before executing its code.
 #   - Install is `git clone --depth 1` + checkout + hash. No code from
 #     the dep is ever executed at install time.
 
@@ -141,6 +142,23 @@ define copy_directory_mode(reference, target) as:
             mode is mode + "," + grants[i]
     changed is exec_capture of ["chmod", mode, target]
     return changed[0] == 0
+
+# Use the same executable and check as import. Pass the package directory as
+# data, without running a dependency or looking for a binary on PATH.
+define requirements_met(name, target) as:
+    local runtime is exe_path of null
+    if runtime == "" or runtime[0] != "/":
+        print of f"package {name} requirement check failed (cannot locate running binary)"
+        return false
+    local result is exec_capture of [runtime, "--pkg", "check", name, target]
+    if result[0] == 0:
+        return true
+    local diagnostic is trim of result[1]
+    if diagnostic == "":
+        print of f"package {name} requirement check failed (status {result[0]})"
+    else:
+        print of diagnostic
+    return false
 
 # ---- Name validation -------------------------------------------------
 
@@ -429,7 +447,7 @@ define cmd_install() as:
         rmtree of stage_dir
         throw of "install failed: could not set staging directory permissions"
     rmtree of mode_template
-    installed is 0
+    local incompatible is 0
     for i in range of n:
         name is names[i]
         spec is deps[name]
@@ -464,6 +482,12 @@ define cmd_install() as:
                 rmtree of stage_dir
                 throw of f"install failed: checkout of locked commit for {name} failed"
 
+        # Check the pinned checkout, which can differ from the cloned tag.
+        # Continue staging so one run reports every incompatible package.
+        if not (requirements_met of [name, target]):
+            incompatible += 1
+            continue
+
         # git clone already gives a new package directory plain-mkdir
         # permissions.  A replacement keeps the mode administrators assigned
         # to its previous directory; checkout-created file modes are untouched.
@@ -483,8 +507,11 @@ define cmd_install() as:
             entry is lock[name]
             entry.tree is current_tree
             lock[name] is entry
-        installed is installed + 1
-        print of f"  installed {name} @ {current[0:8]}"
+        print of f"  staged {name} @ {current[0:8]}"
+
+    if incompatible != 0:
+        rmtree of stage_dir
+        throw of f"install failed: runtime requirements unmet for {incompatible} package(s)"
 
     # POSIX rename cannot replace a non-empty directory.  Preserve the old
     # tree under a sibling name first, activate the fully-built tree, then
@@ -509,14 +536,11 @@ define cmd_install() as:
         rmtree of backup_dir
 
     write_lockfile of lock
-    print of f"Installed {installed} package(s)."
+    print of f"Installed {n} package(s)."
     return 0
 
-# Re-hash every checked-out tree under eigs_modules/ against the
-# lockfile and report mismatches. Three failure modes per package:
-#   - missing checkout (eigs_modules/<name>/ not present),
-#   - drifted commit (HEAD != locked commit),
-#   - drifted tree (working tree edited, or pre-1c lock has no tree).
+# Check requirements even on a drifted tree. Report lockfile or tree
+# failures independently, counting each failed package only once.
 # Exits nonzero (via throw) if any package fails.
 define cmd_verify() as:
     manifest is read_manifest of null
@@ -534,6 +558,7 @@ define cmd_verify() as:
     for i in range of n:
         name is names[i]
         target is MODULES_DIR + "/" + (pkg_leaf of name)
+        local compatible is requirements_met of [name, target]
         if (not (has_key of [lock, name])):
             print of f"  MISSING LOCK: {name} (run --pkg install)"
             failed is failed + 1
@@ -566,6 +591,9 @@ define cmd_verify() as:
                 print of f"  TREE HASH DRIFT: {name} tree={current_tree[0:8]} locked={entry.tree[0:8]}"
                 failed is failed + 1
                 continue
+        if not compatible:
+            failed is failed + 1
+            continue
         print of f"  ok  {name}  {entry.commit[0:8]}"
 
     if failed != 0:
@@ -628,9 +656,10 @@ define print_usage() as:
     print of ""
     print of "Subcommands:"
     print of "  add <owner>/<name> <git-url> [tag]   add to manifest"
-    print of "  install                              reproduce eigs_modules/ from lock"
+    print of "  install                              stage from lock, check requirements, activate"
+    print of "  check <name> <directory>             check runtime requirements"
     print of "  update [<owner>/<name>]              re-resolve tag"
-    print of "  verify                               re-hash trees against lock"
+    print of "  verify                               check requirements and tree hashes"
     print of "  list                                 print installed deps"
     print of ""
     print of "Package identifiers are <owner>/<name> (e.g. 'alice/tensor')."

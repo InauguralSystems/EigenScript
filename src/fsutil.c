@@ -275,7 +275,7 @@ static int visit_file_candidates(const char *base, const char *path,
     VISIT(EIGS_RESOLVE_PROJECT);
 
     if (try_eigs_modules_walk(base, path, candidate, sizeof(candidate)))
-        VISIT(EIGS_RESOLVE_PROJECT);
+        VISIT(EIGS_RESOLVE_PACKAGE);
 
     char *project = project_directory(base);
     if (project) {
@@ -379,7 +379,7 @@ int resolve_eigenscript_file_from(const char *base, const char *path,
  * STDLIB request `lib/<name>.eigs` are both probed through
  * resolve_eigenscript_file_from_ex; a project hit that came from an installed
  * stdlib root is the stdlib wearing a project-shaped request and is demoted;
- * project wins over stdlib. Returns 1 with `resolved` filled. `shadowed`
+ * project wins over stdlib. Returns nonzero with `resolved` filled. `shadowed`
  * (optional) receives the realpath of a stdlib module that a GENUINELY
  * distinct project file shadows, else "" -- the caller decides whether to
  * warn (the VM does, once per name; the gate's pass never does). */
@@ -412,6 +412,7 @@ int eigs_import_resolve(const char *base, const char *name,
         snprintf(resolved, resolved_cap, "%s", b->stdlib_buf);
         goto done;
     }
+    if (user_origin == EIGS_RESOLVE_PACKAGE) rc = EIGS_RESOLVE_PACKAGE;
     if (stdlib_hit && shadowed && shadowed_cap) {
         /* Same-file double hit is possible (a chain step that resolves both
          * request shapes to one path after symlinks) -- only a genuinely

@@ -374,7 +374,9 @@ Notes on the families:
   than one record remains replayable. Each `import` also records
   `import_warning`: the project-shadows-stdlib warning it printed, or an empty
   string. Replay prints the recorded warning instead of resolving the paths
-  again.
+  again. If the package's runtime requirements prevent an import,
+  `import_source` records that failure. Replay uses the recorded result
+  without reading the manifest.
 - **Observer gate sources:** the observer gate reads the modules a program
   loads by literal path before it runs, to decide whether the observer can
   stay off (docs/OBSERVER.md). Each module source it reads is recorded as

@@ -1,11 +1,8 @@
 # EigenScript packages — implemented behavior
 
-This documents the package tooling that **ships today** (`eigenscript
---pkg`, implemented in `lib/pkg.eigs`). It is the stable contract for
-the current surface; the broader, not-yet-built design (version
-ranges/solver, a registry/index format, package signing, a
-dependency-audit command, yank/deprecation policy) lives separately in
-[PACKAGE_DESIGN.md](PACKAGE_DESIGN.md).
+This is the contract for `eigenscript --pkg` and package imports.
+See [PACKAGE_DESIGN.md](PACKAGE_DESIGN.md) for proposed features such
+as solving dependency versions, a registry and package signing.
 
 ## Model
 
@@ -15,15 +12,15 @@ that touches the network; **no dependency code runs at install time** —
 install is `git clone --depth 1` + checkout + hash, and only a later
 `import` actually executes any of it.
 
-The runtime never reads the manifest. `import <name>` resolves by
-directory convention (`eigs_modules/<leaf>/<leaf>.eigs`), so a missing
-or corrupt `eigs.json` can never break `import`.
+`import <name>` looks for `eigs_modules/<leaf>/<leaf>.eigs` by directory
+convention. When this search finds a package, the runtime checks the
+package's own `eigs.json` before running its code.
 
 ## Files
 
 | File | Role |
 |------|------|
-| `eigs.json` | Manifest: `name`, `version`, and `deps` keyed by `<owner>/<name>`. Also an optional `lint.allow` map (per-file lint allow-list — see docs/DIAGNOSTICS.md). |
+| `eigs.json` | Package `name`, `version`, and `deps` keyed by `<owner>/<name>`. Optional `requires` and [`lint.allow`](DIAGNOSTICS.md) fields. |
 | `eigs.lock.json` | Resolved commit SHAs + content hashes for each dep. |
 | `eigs_modules/<leaf>/` | One directory per dep — a git checkout at the locked commit. |
 
@@ -41,6 +38,57 @@ two packages that share a leaf name cannot coexist yet. Disk-level
 nesting + scoped imports can be added later without breaking any
 existing manifest.
 
+## Runtime requirements
+
+Declare what a package needs in the `eigs.json` at the root of its own
+repository. For example, this package uses HTTP on EigenScript 0.48.0
+or later in the 0.x series.
+
+```json
+{
+  "name": "webclient",
+  "version": "0.1.0",
+  "deps": {},
+  "requires": {
+    "eigenscript": ">=0.48.0,<1.0.0",
+    "capabilities": ["http"]
+  }
+}
+```
+
+Both keys inside `requires` are optional. Unknown keys are errors.
+`"requires": ["http"]` is shorthand for
+`"requires": {"capabilities": ["http"]}`. A missing manifest, a manifest
+without `requires`, `"requires": []` and `"requires": {}` impose no
+requirements. A present manifest must decode to a JSON object.
+
+- **`eigenscript`** compares the running binary's `--version` with a
+  numeric `major.minor.patch` triple. Use decimal components without
+  leading zeros. A bare version or `=` means exact equality. The other
+  operators are `>`, `>=`, `<` and `<=`. Separate comparisons with commas
+  to require all of them. Spaces around comparisons are allowed.
+  This field never changes the package version selected by the lockfile.
+- **`capabilities`** lists the extensions that must all be compiled into
+  the running binary. Use the case-sensitive names below. Unknown
+  capabilities fail the check. The check uses the binary's build flags. For
+  example, a `gfx` check can succeed even on a host without SDL2, which
+  the runtime loads only when needed.
+
+| Capability | Build that includes it |
+|---|---|
+| `gfx`, `audio` | `make gfx` (the default hosted build) |
+| `http`, `net` | `make server` |
+| `db` | `make server-db` |
+| `zlib` | `make zlib` |
+
+On a mismatch, `install` and `verify` exit nonzero. Each diagnostic names
+the package and unmet requirement, reports the running version and
+capabilities, and gives a build target for a missing known extension.
+For the example above, `import webclient` on a build without HTTP raises
+a catchable `io` error before any package code runs, even if the program
+never calls an HTTP function. The check applies only to imports found
+by the `eigs_modules` walk.
+
 ## Subcommands
 
 ```
@@ -48,6 +96,7 @@ eigenscript --pkg add <owner>/<name> <git-url> [tag]   add to manifest + clone +
 eigenscript --pkg install                              reproduce eigs_modules/ from the lockfile
 eigenscript --pkg update [<owner>/<name>]              re-resolve a tag and re-lock (all deps, or one)
 eigenscript --pkg verify                               re-hash trees against the lockfile
+eigenscript --pkg check <name> <directory>             check one package's runtime requirements
 eigenscript --pkg list                                 print installed deps
 eigenscript --pkg help                                 print usage
 ```
@@ -64,14 +113,19 @@ eigenscript --pkg help                                 print usage
   `master`/`trunk`/`develop` remote and left a manifest `install` could
   never recover.)
 - **install** — reproduces `eigs_modules/` from manifest + lockfile.
-  It clones and checks every dependency in a sibling staging directory,
-  then renames the complete tree into place. An interruption while cloning
-  therefore leaves the prior `eigs_modules/` tree untouched; install is
-  idempotent and deterministic from the lockfile alone.
+  It checks the runtime requirements of every staged dependency at the
+  selected commit before activating the new tree. An incompatible
+  package leaves the previous tree and lockfile intact.
 - **update** — re-resolves the tag to its current commit and re-locks
   (all deps, or just the named one).
-- **verify** — re-hashes every checked-out tree against the lockfile;
-  flags a missing checkout or working-tree tampering.
+- **verify** — checks installed packages against the running binary and
+  their trees against the lockfile. Reports missing or modified checkouts.
+- **check** — checks a single manifest without cloning or importing.
+  For example, `eigenscript --pkg check webclient .` checks a
+  package from its source directory. The name identifies it in diagnostics.
+
+`add` and `update` select and fetch dependencies without checking runtime
+requirements. Run `verify` to check those checkouts.
 
 ## Integrity
 
@@ -83,5 +137,4 @@ verification yet (that is a [PACKAGE_DESIGN.md](PACKAGE_DESIGN.md) item).
 
 ## Exit codes
 
-Failure paths `throw`, which leaves the process with exit code 1
-(`main.c` flips `g_has_error`). Success paths exit 0.
+Success exits 0. A failed requirement check exits 1.

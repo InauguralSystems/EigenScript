@@ -919,6 +919,13 @@ the `import` does. Force-pushed tags can't sneak a different tree
 past `--pkg install` (the lockfile pins a commit SHA, and `verify`
 catches working-tree tampering).
 
+A package can declare `"requires": ["http"]` in its own `eigs.json` or
+combine a [runtime version range and required extensions](docs/PACKAGE_SPEC.md#runtime-requirements).
+`--pkg install` checks each dependency before replacing the installed tree.
+`--pkg verify` checks the current installation. If the running binary lacks
+HTTP support, `import` raises a catchable `io` error before the package runs
+and suggests `make server`.
+
 - **[eigs-package-template](https://github.com/InauguralSystems/eigs-package-template)** —
   forkable starting point for a new package
 - **[awesome-eigenscript](https://github.com/InauguralSystems/awesome-eigenscript)** —

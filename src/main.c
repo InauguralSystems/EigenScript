@@ -5,6 +5,7 @@
 #include "eigenscript.h"
 #include "env_flag.h"
 #include "fsutil.h"
+#include "module_loader.h"
 #include "state.h"
 #include "vm.h"
 #include "trace.h"
@@ -283,7 +284,7 @@ int main(int argc, char **argv) {
             "  eigenscript --trace <tape> <file>   run and record a replay tape (CLI twin of EIGS_TRACE)\n"
             "  eigenscript --step <tape> [file]    interactive tape-stepper: step forward/back, bindings +\n"
             "                                      trajectories, breakpoints (docs/DEBUGGING.md)\n"
-            "  eigenscript --pkg <cmd> [args...]   package manager (add/install/update/verify; see docs)\n"
+            "  eigenscript --pkg <cmd> [args...]   package manager (add/install/update/verify/check; see docs)\n"
             "  eigenscript --bundle <file> <out> [--with-tape <tape>]\n"
             "                                      single-file executable: runtime + script + eigs_modules +\n"
             "                                      stdlib (+ optional tape: `out --replay` re-runs it exactly)\n"
@@ -413,25 +414,6 @@ int main(int argc, char **argv) {
         argc--;
         argv[argc] = NULL;
     }
-    /* The CLI's main attachment is the tape opener. Native embedders that
-     * deliberately open a tape before attaching retain their separate zero. */
-    trace_init();
-    atexit(trace_shutdown);
-    set_exe_dir(argc > 0 ? argv[0] : NULL);
-
-    /* #660: SIGUSR1 live observer dump — an outside process can ask a
-     * long-running program whether it is progressing. SA_RESTART so an
-     * interrupted blocking syscall (channel recv, proc read) resumes; the
-     * handler only raises a flag consumed at the next loop safepoint. */
-    {
-        struct sigaction sa;
-        memset(&sa, 0, sizeof(sa));
-        sa.sa_handler = eigs_sigusr1_handler;
-        sigemptyset(&sa.sa_mask);
-        sa.sa_flags = SA_RESTART;
-        sigaction(SIGUSR1, &sa, NULL);
-    }
-
     /* #1121: every `--<mode>` return below happens BEFORE the run path's
      * global Env exists, so none of them can call gc_collect_at_exit(global)
      * the way the two returns at the bottom of this function do — and all of
@@ -456,6 +438,47 @@ int main(int argc, char **argv) {
         eigs_state_destroy(eigs_st); \
         return (rc_); \
     } while (0)
+
+    /* lib/pkg.eigs invokes this same executable via exec_capture.
+     * Do not reopen the parent's tape here. */
+    if (argc >= 3 && strcmp(argv[1], "--pkg") == 0 && strcmp(argv[2], "check") == 0) {
+        if (argc != 5) {
+            fprintf(stderr, "usage: eigenscript --pkg check NAME DIRECTORY\n");
+            MODE_EXIT(1);
+        }
+        /* This one-shot process reads only the package manifest. A bad
+         * directory is a failure, unlike a package without eigs.json. */
+        if (chdir(argv[4]) != 0) {
+            printf("package %s: cannot enter package directory\n", argv[3]);
+            MODE_EXIT(1);
+        }
+        char *error = eigs_package_requirements_error(argv[3], "eigs.json");
+        if (error) {
+            puts(error);
+            free(error);
+            MODE_EXIT(1);
+        }
+        MODE_EXIT(0);
+    }
+
+    /* The CLI's main attachment is the tape opener. Native embedders that
+     * deliberately open a tape before attaching retain their separate zero. */
+    trace_init();
+    atexit(trace_shutdown);
+    set_exe_dir(argc > 0 ? argv[0] : NULL);
+
+    /* #660: SIGUSR1 live observer dump — an outside process can ask a
+     * long-running program whether it is progressing. SA_RESTART so an
+     * interrupted blocking syscall (channel recv, proc read) resumes; the
+     * handler only raises a flag consumed at the next loop safepoint. */
+    {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = eigs_sigusr1_handler;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = SA_RESTART;
+        sigaction(SIGUSR1, &sa, NULL);
+    }
 
     /* --lint flag (optionally --lint --json for machine-readable output;
      * --json may appear before or after the path). */

@@ -61,16 +61,17 @@ it optional.
 
 ### Manifest and lockfile
 
-`eigs.json` at the project root, read **only by the tool** — the
-runtime never parses it (resolution works by directory convention, so
-a missing manifest never breaks `import`):
+The package tool reads the project's `eigs.json` for dependencies.
+The runtime resolves packages by directory convention and checks the
+[requirements](PACKAGE_SPEC.md#runtime-requirements) in each imported
+package's own manifest when present. A project manifest can look like this.
 
 ```json
 {
   "name": "myapp",
   "version": "0.1.0",
   "deps": {
-    "vecmath": { "git": "https://github.com/alice/eigs-vecmath", "tag": "v1.2.0" }
+    "alice/vecmath": { "git": "https://github.com/alice/eigs-vecmath", "tag": "v1.2.0" }
   }
 }
 ```
