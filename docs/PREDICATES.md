@@ -104,6 +104,26 @@ trending; do not read a no as evidence that it is still moving. These counts
 are the arm `R3` on H1 in `reveal-r3/result/raw.json` and
 `reveal-r3/result/H1/labels.json` of the tag.
 
+### Registering the next sealed draw (#2404)
+
+Before looking at results, publish the subject and generator commit, the
+family split, scoring rule and margin, and the time that fixes the first
+future drand round. Use `python3 -I tools/observer_oracle/seal.py --round-after UTC_TIME`
+to determine that round. Once it is public, run
+`python3 -I tools/observer_oracle/seal.py --next ROUND --out DIR` at the
+registered commit. Publish the round and SHA-256 of `DIR/corpus.json`.
+Round 6648927 is a public regression fixture. Pick a fresh round for a verdict.
+
+The new draw keeps the Round 3 definitions and random samples. It computes
+powers, logarithms and trigonometric functions with a fixed decimal rule in
+`portable_seal.py`, including the formulas used to select family 15 bases.
+The corpus records both generator hashes. The
+[seal workflow](../.github/workflows/observer-seal.yml) compares its bytes
+across four Linux configurations. Program and manifest hashes can still
+differ between hosts. The original `seal.py ROUND --out DIR` retains the
+historical, libm-dependent arithmetic. For Round 3's scored bytes use
+`phase2-r3-reveal`.
+
 ### How Round 3 is judged (#1758)
 
 Round 3 of Phase 2 rewrites the six numeric predicates. Its acceptance is
