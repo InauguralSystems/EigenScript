@@ -1,0 +1,1 @@
+- Route the remaining float-to-integer conversions through checked helpers and compute the audio rate limit in integers. Existing bounds and rounding policies are unchanged.

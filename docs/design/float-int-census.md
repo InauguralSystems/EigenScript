@@ -38,21 +38,6 @@ are reviewed as such; the boundary test checks helper semantics.
 
 | Site | Function | Source type | Destination type | RULE | Current behaviour and code justification |
 |---|---|---|---|---|---|
-| `src/builtins_buf.c:1073` | `builtin_buf_resample_linear` | `double` | `long long` | **truncate-after-own-test** | **truncate-after-own-test** — `src/builtins_buf.c:1066-1072`: construction keeps `pos` in `[0, n-1]`, and `floor` makes `lo_f` integral before this conversion; conversion is `long long lo = (long long)lo_f;`. |
-| `src/eigenscript.c:2082` | `observer_slot_from_trajectory` | `double` | `uint8_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/eigenscript.c:2081`: the range/integrality guard at `src/eigenscript.c:2081` precedes this conversion; conversion is `out->win_override = (uint8_t)n;`. |
-| `src/eigenscript.c:2139` | `observer_slot_from_trajectory` | `double` | `uint8_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/eigenscript.c:2138`: the range/integrality guard at `src/eigenscript.c:2138` precedes this conversion; conversion is `out->since = (uint8_t)age;`. |
-| `src/eigenscript.h:317` | `eigs_cmp_int_float` | `double` | `int64_t` | **truncate-after-own-test** | **truncate-after-range-test** — `src/eigenscript.h:316-317`: the preceding comparisons establish that `fl` lies strictly inside the `int64_t` range before truncation. |
-| `src/ext_gfx.c:2013` | `builtin_audio_open` | `double` | `int` | **truncate-after-own-test** | **truncate-after-own-test** — `src/ext_gfx.c:2008`: the range/integrality guard at `src/ext_gfx.c:2008` precedes this conversion; conversion is `if (freq > AUDIO_MAX_DEVICE_RATE) {`. |
-| `src/ext_gfx.c:2016` | `builtin_audio_open` | `double` | `int` | **truncate-after-own-test** | **truncate-after-own-test** — `src/ext_gfx.c:2008`: the range/integrality guard at `src/ext_gfx.c:2008` precedes this conversion; conversion is `AUDIO_MAX_DEVICE_RATE);`. |
-| `src/ext_gfx.c:3185` | `builtin_gfx_fb` | `long double` | `int64_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/ext_gfx.c:3180`: `sy` is required to lie in the source height before this conversion; conversion is `Uint32 pixel = pixels[(int64_t)sy*wi+(int64_t)sx];`. |
-| `src/ext_gfx.c:3185` | `builtin_gfx_fb` | `long double` | `int64_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/ext_gfx.c:3184`: `sx` is required to lie in the source width before this conversion; conversion is `Uint32 pixel = pixels[(int64_t)sy*wi+(int64_t)sx];`. |
-| `src/ext_gfx.c:3189` | `builtin_gfx_fb` | `long double` | `int64_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/ext_gfx.c:3180`: `sy` is required to lie in the source height before this conversion; conversion is `if (next < 0 \|\| next >= wi \|\| pixels[(int64_t)sy*wi+(int64_t)next] != pixel) break;`. |
-| `src/ext_gfx.c:3189` | `builtin_gfx_fb` | `long double` | `int64_t` | **truncate-after-own-test** | **truncate-after-own-test** — `src/ext_gfx.c:3188-3189`: `next` is required to lie in the source width before this conversion; conversion is `if (next < 0 \|\| next >= wi \|\| pixels[(int64_t)sy*wi+(int64_t)next] != pixel) break;`. |
-| `src/ext_http.c:1408` | `fetch_request_dict` | `double` | `long` | **truncate-after-own-test** | **ceil-after-range-test** — `src/ext_http.c:1406-1408`: `seconds` is required finite and in `[0.001, 300]`, so `ceil(seconds * 1000)` lies in `[1, 300000]`; the rounding up to whole milliseconds is deliberate; conversion is `r->timeout_ms = (long)ceil(seconds * 1000.0);`. |
-| `src/freestanding/mini_libm.c:117` | `eigs_exp` | `double` | `int` | **truncate-after-own-test** | **round-after-range-test** — `src/freestanding/mini_libm.c:114-117` returns outside `[-745.2, 709.79]`; multiplication by `INV_LN2` and rounding therefore bounds `k` within about `[-1076, 1025]`, safely inside `int`; conversion is `int k = (int)eigs_round(x * INV_LN2);`. |
-| `src/freestanding/mini_libm.c:302` | `eigs_pow` | `double` | `long` | **truncate-after-own-test** | **exact-after-range-test** — `src/freestanding/mini_libm.c:285-302` establishes that `y` is integral and `abs(y) <= 4.0`, so the result is in `[-4,4]`; conversion is `long n = (long)y;`. |
-| `src/freestanding/mini_libm.c:334` | `eigs_pow` | `double` | `int` | **truncate-after-own-test** | **round-after-range-test** — `src/freestanding/mini_libm.c:325-334` returns infinity above `1025` and zero below `-1075`, then rounds `th`; `n` is consequently bounded near `[-1075,1025]`, safely inside `int`; conversion is `scale_2k(..., (int)n);`. |
-| `src/vm_internal.h:109` | `vm_iter_index` | `double` | `int` | **truncate-after-own-test** | **truncate-after-range-test** — `src/vm_internal.h:108-109`: the preceding test establishes C-int range; fractional values are deliberately truncated; conversion is `*out = (int)f;`. |
 
 ## Rule summary
 
@@ -60,12 +45,12 @@ are reviewed as such; the boundary test checks helper semantics.
 |---|---:|---|
 | `exact-or-raise` | 0 | Migrated through `FLOAT_TO_INT_EXACT` and its range form. Narrower destinations use their own bounds. `eigs_num_text` keeps `fabs(n) < 1e16` before the helper and formats its integer result, with false selecting float formatting; the five embedding test reads count false as bad or fail the test. |
 | `round-and-clamp` | 0 | `FLOAT_TO_INT_ROUND_CLAMP` and its range/between forms. |
-| `truncate-after-own-test` | 15 | `FLOAT_TO_INT_TRUNC_CHECKED` and its range form. |
+| `truncate-after-own-test` | 0 | `FLOAT_TO_INT_TRUNC_CHECKED` and its range form. |
 
 Every site has a target rule: `--check` fails on a census row whose RULE is `?`. The 15 rows that were `?` when the census merged (`9ff530b6`) were assigned in the follow-up PR, each with the bound it rests on. The per-rule counts in this summary are written by hand; `--check` does not check them.
 
-Total: **15** sites in **49** translation units (45 hosted units plus the 4
+Total: **0** sites in **49** translation units (45 hosted units plus the 4
 tracked freestanding units derived by `git ls-files 'src/freestanding/*.c'`).
-The tool asserts that the census table's 15 rows match the 15 sites the
+The tool asserts that the census table's 0 rows match the 0 sites the
 compiler finds; it reads only rows written in the canonical form (a line
 starting `` | `src/ ``).

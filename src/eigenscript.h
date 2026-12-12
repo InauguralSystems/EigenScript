@@ -311,10 +311,10 @@ typedef Value* (*BuiltinFn)(Value* arg);
  * answers. Pure; neither operand is rounded through the other kind. */
 static inline int eigs_cmp_int_float(int64_t i, double f) {
     if (f != f) return 2;
-    if (f >= 9223372036854775808.0) return -1;     /* f above every int64 */
-    if (f < -9223372036854775808.0) return 1;      /* f below every int64 */
-    double fl = floor(f);                          /* in [-2^63, 2^63): the cast is exact */
-    int64_t il = (int64_t)fl;
+    double fl = floor(f);
+    int64_t il;
+    /* With NaN excluded, refusal puts f on one side of every int64. */
+    if (!FLOAT_TO_INT_TRUNC_CHECKED(fl, int64_t, &il)) return f > 0 ? -1 : 1;
     if (i != il) return i < il ? -1 : 1;
     return f != fl ? -1 : 0;                       /* i == floor(f) < f when f has a fraction */
 }

@@ -106,8 +106,7 @@ static inline int vm_iter_index(EigsSlot s, int *out) {
     double f;
     if (slot_f64_value(s, &f)) {
         if (!(f >= INT_MIN && f <= INT_MAX)) return 0;
-        *out = (int)f;
-        return 1;
+        return FLOAT_TO_INT_TRUNC_CHECKED(f, int, out);
     }
     return 0;
 }

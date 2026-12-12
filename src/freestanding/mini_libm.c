@@ -114,7 +114,8 @@ double eigs_exp(double x) {
     if (is_nan(x)) return mk_nan();
     if (x > 709.79) return mk_inf();
     if (x < -745.2) return 0.0;
-    int k = (int)eigs_round(x * INV_LN2);
+    int k;
+    if (!FLOAT_TO_INT_TRUNC_CHECKED(eigs_round(x * INV_LN2), int, &k)) return mk_nan();
     double r = (x - (double)k * LN2_HI) - (double)k * LN2_LO;
     return scale_2k(exp_kernel(r), k);
 }
@@ -299,7 +300,8 @@ double eigs_pow(double x, double y) {
     /* tiny integer exponents: repeated squaring is within ~1 ulp and
      * hits the common x^2 / x^3 / 1/x cases exactly where possible */
     if (y_int && eigs_fabs(y) <= 4.0) {
-        long n = (long)y;
+        long n;
+        if (!FLOAT_TO_INT_TRUNC_CHECKED_RANGE(y, long, -4, 4, &n)) return mk_nan();
         int inv = n < 0;
         unsigned long un = (unsigned long)(inv ? -n : n);
         double acc = 1.0, base = x;
@@ -331,7 +333,9 @@ double eigs_pow(double x, double y) {
     two_prod(f, LN2_HI, &rh, &rl);
     rl += f * LN2_LO;
     double ek = exp_kernel(rh);
-    return scale_2k(ek + ek * rl, (int)n);
+    int k;
+    if (!FLOAT_TO_INT_TRUNC_CHECKED(n, int, &k)) return mk_nan();
+    return scale_2k(ek + ek * rl, k);
 }
 
 /* ---- trig ----
