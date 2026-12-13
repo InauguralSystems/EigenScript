@@ -1,4 +1,5 @@
 """Compare rethrow, wrapping and replay on the same physical source."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -32,6 +33,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 env = {**os.environ, **mode, key: tmp + '/trace'}
                 run = subprocess.run([sys.argv[1], path], env=env, capture_output=True, text=True)
                 assert run.returncode == 1 and run.stderr == expected, run
+        report = subprocess.run([sys.argv[1], '--json', path], text=True, capture_output=True)
+        data = json.loads(report.stderr)
+        assert report.returncode == 1 and data['version'] == 2
+        if payload == wrapper:
+            assert data['code'] == 'service' and data['line'] == 8
+            data = data['cause']
+        assert data['code'] == 'index_range' and data['line'] == 3
+        assert [f['function'] for f in data['frames']] == ['origin', 'boundary', '<module>']
     path.write_text(source.replace('PAYLOAD', wrapper).replace(
         '\nboundary of null', '\ntry:\n    boundary of null\ncatch outer:\n    print of outer.cause.frames[0].function'))
     assert subprocess.check_output([sys.argv[1], path], text=True) == 'origin\n'

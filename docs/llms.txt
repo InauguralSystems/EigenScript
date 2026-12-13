@@ -838,6 +838,15 @@ thrown: boom
 runtime: division by zero
 ```
 
+### Rethrowing a caught error
+
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
+
 ## Python/JS habits that do not work
 
 Each left-hand form below is a parse error or a runtime error. Use the right side:
@@ -1273,12 +1282,3 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget-state contract (#1653): binary fields (`visible`, `enabled`, interaction flags, expansion/collapse flags, and checkbox/toggle/toggle-button `value`) are bools written as `true`/`false` and read by truthiness. Numeric values, selection indices, bitmasks, and explicit `null` sentinels are not coerced to bool. Boolean-valued public constructors/setters reject numeric arguments before UI effects.
-
-### Rethrowing a caught error
-
-`throw of e` preserves the original `e.frames` in innermost-first order.
-Each frame has a `function`, `file` and `line`. To add context, use
-`throw of {"kind": "service", "message": "request failed", "cause": e}`.
-The wrapper gets its own frames. A handler can read `err.cause.frames`,
-and uncaught text shows the oldest cause first. Malformed or cyclic
-chains and chains longer than 32 errors raise `value`.

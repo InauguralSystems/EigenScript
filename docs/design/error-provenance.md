@@ -5,7 +5,7 @@
 Built-in errors snapshot frames before the VM unwinds to a handler. Explicit
 wrappers are copied before adding frames. The chain limit is 32 errors.
 Tape v12 retains size summaries and reconstructs the chain on replay.
-The JSON schema extension below is a separate proposal.
+JSON uses schema v2 for preserved diagnostics and v1 for live errors.
 
 ## Prior art translated to EigenScript
 
@@ -126,7 +126,7 @@ explicitly defers causes. Provenance bumps it to version 2 and adds optional
 {
   "version": 2,
   "code": "service", "kind": "runtime", "message": "request failed",
-  "file": "app.eigs", "line": 8, "column": 15, "span": 1,
+  "file": "app.eigs", "line": 8, "column": 0, "span": 0,
   "frames": [{"file":"app.eigs","line":8,"function":"boundary"}],
   "cause": {
     "code": "index_range", "kind": "runtime",

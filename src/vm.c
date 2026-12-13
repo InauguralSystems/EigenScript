@@ -1939,6 +1939,43 @@ int vm_error_has_handler(void) {
     return 0;
 }
 
+/* Stored frames have no source columns. Only a provenance diagnostic
+ * needs the recursive v2 shape. Plain throws and live errors remain v1. */
+static void error_json_string(strbuf *js, Value *d, const char *field) {
+    Value *text = error_field(d, field, VAL_STR);
+    eigs_json_escape_bytes(js, text->data.str, val_str_len(text));
+}
+
+static int error_json_chain(strbuf *js, Value *error) {
+    Value *chain[ERROR_CHAIN_MAX];
+    int count = error_chain(error, chain, 0);
+    if (count <= 0) return 0;
+    for (int i = 0; i < count; ++i) {
+        Value *d = chain[i];
+        strbuf_append(js, i ? ",\"cause\":{" : "{\"version\":2,");
+        strbuf_append(js, "\"code\":");
+        error_json_string(js, d, "kind");
+        strbuf_append(js, ",\"kind\":\"runtime\",\"message\":");
+        error_json_string(js, d, "message");
+        strbuf_append(js, ",\"file\":");
+        error_json_string(js, d, "file");
+        strbuf_append_fmt(js, ",\"line\":%d,\"column\":0,\"span\":0,\"frames\":[", error_location(d));
+        Value *frames = error_field(d, "frames", VAL_LIST);
+        for (int j = 0; j < frames->data.list.count; ++j) {
+            Value *row = list_get_ref(frames, j);
+            if (j) strbuf_append_char(js, ',');
+            strbuf_append(js, "{\"file\":");
+            error_json_string(js, row, "file");
+            strbuf_append_fmt(js, ",\"line\":%d,\"function\":", error_location(row));
+            error_json_string(js, row, "function");
+            strbuf_append_char(js, '}');
+        }
+        strbuf_append_char(js, ']');
+    }
+    while (count--) strbuf_append_char(js, '}');
+    return 1;
+}
+
 /* #407 residual: print a deferred uncaught-error report (message, source
  * excerpt + column caret, stack trace). rt_error/builtin_throw set
  * g_error_print_pending instead of printing while the VM is mid-dispatch;
@@ -1951,6 +1988,11 @@ int vm_error_has_handler(void) {
 void vm_print_json_error(FILE *out, int error_col, int error_span) {
     strbuf js;
     strbuf_init(&js);
+    if (error_json_chain(&js, g_error_value)) {
+        fprintf(out, "%s\n", js.data);
+        strbuf_free(&js);
+        return;
+    }
     strbuf_append(&js, "{\"version\":1,\"code\":\"");
     eigs_json_escape_append(&js, err_kind_name((ErrKind)g_error_kind), SIZE_MAX);
     strbuf_append(&js, "\",\"kind\":\"runtime\",\"message\":\"");

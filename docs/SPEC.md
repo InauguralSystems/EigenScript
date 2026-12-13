@@ -1537,6 +1537,15 @@ expressions match too
 
 ## Error handling
 
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
+With `--json`, preserved diagnostics use version 2 and nest the predecessor
+under `cause`. Stored frames lack columns, so column and span are zero.
+
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
 For functions with trailing defaults, bytecode producers append
@@ -3508,12 +3517,3 @@ sentinels remain readable; new writes of those payloads refuse.
 ### UI boolean state
 
 The standard UI library represents binary widget state with `true` and `false` and reads it by truthiness. Numeric values, selection indices, bitmasks, and `null` absence sentinels remain distinct. Constructors and setters reject `0` and `1` for a boolean field; a number assigned to a field directly is read by truthiness. See [UI widget state](UI.md).
-
-### Rethrowing a caught error
-
-`throw of e` preserves the original `e.frames` in innermost-first order.
-Each frame has a `function`, `file` and `line`. To add context, use
-`throw of {"kind": "service", "message": "request failed", "cause": e}`.
-The wrapper gets its own frames. A handler can read `err.cause.frames`,
-and uncaught text shows the oldest cause first. Malformed or cyclic
-chains and chains longer than 32 errors raise `value`.
