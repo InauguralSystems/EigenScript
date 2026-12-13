@@ -436,6 +436,32 @@ Bash child paths and marker text, including the Python producer behind the HTTP
 readiness wrapper. The runner also checks actual output from `test_*.sh` on
 successful exit, including markers assembled dynamically.
 
+### Capturing the binary's output
+
+The capture check in `tools/child_exit_check.sh` applies to
+`tests/run_all_tests.sh`, `tests/sections/*.sh` and `tests/golden_lib.sh`
+(#2322, #2790). Save the status immediately, then filter the text.
+
+```bash
+output=$(timeout 30 ./eigenscript "$program" 2>&1)
+rc=$?
+```
+
+Check both the status and the output. Call `rc_ok` or `rc_expect` in the
+section's shell so a tolerated leak reaches the suite tally. The lint follows
+the command operand of known launchers, including nested wrappers and
+literal `bash -c` programs (#2789). See the list in the checker before
+introducing a new launcher. A binary path passed as data to another program
+doesn't count as an invocation.
+
+Standalone harnesses under `tests/` decide their own expected exits. For
+example, a harness can branch directly on a command's status with `if`.
+The immediate assignment rule would reject that valid check. The suite
+still verifies the harness's exit and reported checks. It cannot recover
+a status the harness discarded internally.
+
+### Inspecting the section plan
+
 ```bash
 bash tools/section_plan.sh --chunks
 bash tools/section_plan.sh --shards 3 --check

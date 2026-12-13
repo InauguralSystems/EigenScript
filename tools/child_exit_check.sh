@@ -36,6 +36,33 @@ if [ "${1:-}" = "--selftest" ]; then
          'E=$( (ulimit -v 60000; timeout 30 ./eigenscript x.eigs) 2>&1 ); E_RC=$?'
     run
     want "controls: '; rc=\$?', '|| rc=\$?', the next statement, a continued line and a subshell are reads" 0 "refused=0"
+    # #2789: literal shell programs use their own status rules. These are
+    # lint inputs only, so neither taskset nor stdbuf has to be installed.
+    cat > "$ST/tests/sections/zz-capture-plant.sh" <<'EOF'
+A=$(taskset -c 0 ./eigenscript x.eigs)
+B=$(bash -c './eigenscript x.eigs')
+C=$(stdbuf -o L env FOO=1 "$EIGS" x.eigs)
+D=$(eval './eigenscript x.eigs')
+E=$(taskset 1 /bin/bash -c './eigenscript x.eigs | cat'); rc=$?
+F=$(sh -c './eigenscript x.eigs; echo done'); rc=$?
+G=$(env timeout -k 1 30 bash -c 'exec "$EIGS" x.eigs')
+H=$(timeout "$LIMIT" setarch -R env DEBUG=1 "$EIGS" x.eigs)
+EOF
+    run
+    want "refused: taskset, bash -c, stdbuf, eval, a pipe, a trailing command and nested launchers" 1 "refused=8" \
+         '(UNREAD) A=$(taskset' '(UNREAD) B=$(bash' '(UNREAD) C=$(stdbuf' '(UNREAD) D=$(eval' \
+         '(PIPED) E=$(taskset' '(MASKED) F=$(sh' '(UNREAD) G=$(env' '(UNREAD) H=$(timeout'
+    cat > "$ST/tests/sections/zz-capture-plant.sh" <<'EOF'
+A=$(taskset --cpu-list 0 ./eigenscript x.eigs); rc=$?
+B=$(bash -c './eigenscript x.eigs'); rc=$?
+C=$(bash -c 'echo ./eigenscript')
+D=$(command -v ./eigenscript)
+E=$(env FOO=1 timeout 10 echo ./eigenscript)
+F=$(stdbuf -oL printf '%s' ./eigenscript)
+G=$(bash -c 'echo ok' ./eigenscript)
+EOF
+    run
+    want "controls: read launcher statuses, lookups and arguments naming the binary" 0 "refused=0"
     frag 'check "status" "$(rc_ok "$rc" "$text" && echo ok)" "ok"' \
          'echo "$(echo "$(rc_expect 1 "$rc" "$text")")"'
     printf '%s\n' 'A=$(rc_ok "$rc" "$text")' >> "$ST/tests/golden_lib.sh"
@@ -168,11 +195,12 @@ fi
 # with the shared shell tokenizer, tools/_shell_tokens.py, not a new lexer.
 # "The binary" is ./eigenscript, a path ending /eigenscript, $EIGS_BIN, $EIGS,
 # and every NAME assigned one of those (SH821_BIN="$PWD/eigenscript"); it
-# runs when it is a command word, or an argument of env, timeout, gtimeout,
-# obs_tmo, gfx_headless_run, suite_program_run, nice, command or exec.
-# RESIDUAL: a run through a helper function (`obs_cap ... $EIGS_BIN`; the
-# helper's own capture of "$@" is not a spelling of the binary), eval, or a
-# binary held in an array is not seen.
+# runs when it is a command word. #2789 uses a closed list of launchers:
+# tools/_shell_wrappers.py's WRAPPERS, gtimeout, taskset (mask or CPU list),
+# setarch -R, the three suite helpers below, and literal bash/sh/dash -c or
+# eval programs.
+# Only the command operand counts. Other launchers, array dispatch, arbitrary
+# function bodies and dynamically constructed shell programs are out of scope.
 CAPTURE_SITES_FLOOR="${CAPTURE_SITES_FLOOR:-200}"
 # The reviewed exemptions: NAME|reason, one per line. An entry without a
 # reason, or one that names no refused capture (stale), fails. The --selftest
@@ -185,10 +213,9 @@ import os, re, sys
 from pathlib import Path
 sys.path.insert(0, os.path.abspath("tools"))
 import _shell_tokens as ST
+from _shell_wrappers import WRAPPERS, WrapperArguments
 
 BIN_VALUE = re.compile(r'(^|/)eigenscript"?$|\$\{EIGS_BIN#\./\}"?$|basename "?\$\{?EIGS_BIN\}?"?\)"?$')
-LAUNCHERS = {"env", "timeout", "gtimeout", "obs_tmo", "gfx_headless_run",
-             "suite_program_run", "nice", "command", "exec"}
 MASKERS = {"local", "export", "declare", "readonly", "typeset"}
 STATUS = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\$\?$")
 VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$")
@@ -284,12 +311,57 @@ def commands(toks):
     out.append((cur, ""))
     return out
 
-def runs_bin(words):
-    cmd = [w for w in words if w.role == "command"]
-    if any(is_bin(w.text) for w in cmd):
-        return True
-    return (any(ST.unquote(w.text) in LAUNCHERS for w in cmd)
-            and any(is_bin(w.text) for w in words if w.role == "argument"))
+def command_runs(words, depth, loc):
+    """Follow literal command operands, never arbitrary arguments. A literal
+    shell program has its own pipeline and trailing-command rules, but its
+    last status still reaches this substitution via the shell or eval."""
+    i = next((i for i, w in enumerate(words) if w.role == "command"), len(words))
+    while i < len(words):
+        raw = words[i].text
+        word = ST.unquote(raw)
+        i += 1
+        if is_bin(raw):
+            return ["LAST"]
+        if ST.may_vanish(raw):   # e.g. $EIGS_TMO
+            continue
+        if word in ("obs_tmo", "gfx_headless_run", "suite_program_run"):
+            i += 1   # timeout or test file
+            continue
+        name = os.path.basename(word)
+        if name == "gtimeout":
+            name = "timeout"
+        if name in WRAPPERS:
+            prefix = WrapperArguments(name)
+            while i < len(words):
+                arg = words[i].text
+                if not prefix.consume(ST.unquote(arg)):
+                    # env "$@" NAME=value ./eigenscript: the list can vanish.
+                    if is_bin(arg) or not ST.may_vanish(arg):
+                        break
+                i += 1
+            continue
+        if name == "setarch" and i < len(words) and ST.unquote(words[i].text) in ("-R", "--addr-no-randomize"):
+            i += 1
+            continue
+        if name == "taskset":
+            if i < len(words) and ST.unquote(words[i].text) in ("-c", "--cpu-list"):
+                i += 1
+            if i < len(words) and ST.unquote(words[i].text) == "--":
+                i += 1
+            if i == len(words) or ST.unquote(words[i].text).startswith("-"):
+                return []   # e.g. -p queries an existing process
+            i += 1          # affinity mask or CPU list
+            continue
+        if name in ("bash", "sh", "dash") and i + 1 < len(words) and ST.unquote(words[i].text) == "-c":
+            program = words[i + 1:i + 2]   # later words set $0, $1, ...
+        elif word == "eval":
+            program = words[i:]
+        else:
+            return []
+        expansions = []
+        source = " ".join(ST.unquote(w.text, expansions) for w in program)
+        return [] if expansions else scan_body(source, depth, loc)
+    return []
 
 def scan_body(body, depth, loc):
     """One kind per run of the binary in a substitution body: LAST when the
@@ -306,17 +378,17 @@ def scan_body(body, depth, loc):
             kinds += [k if k == "UNLEXABLE" else "MASKED" for k in scan_body(b, depth + 1, loc)]
     cmds = commands(toks)
     for i, (words, op) in enumerate(cmds):
-        if not runs_bin(words):
-            continue
-        later = [ws for ws, _ in cmds[i + 1:] if ws and [w.text for w in ws] != ["}"]]
-        if depth > 1:
-            kinds.append("MASKED")
-        elif op in ("|", "|&"):
-            kinds.append("PIPED")
-        elif op == "&" or later:
-            kinds.append("MASKED")
-        else:
-            kinds.append("LAST")
+        for kind in command_runs(words, depth, loc):
+            if kind != "LAST":
+                kinds.append(kind)
+            elif depth > 1:
+                kinds.append("MASKED")
+            elif op in ("|", "|&"):
+                kinds.append("PIPED")
+            elif op == "&" or any(ws and [w.text for w in ws] != ["}"] for ws, _ in cmds[i + 1:]):
+                kinds.append("MASKED")
+            else:
+                kinds.append("LAST")
     return kinds
 
 examined = 0

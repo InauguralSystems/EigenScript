@@ -12,7 +12,10 @@ paths:
   CLAUDE.md; section **[87]** deliberately opts out of that tolerance and is
   gated strictly leak-clean).
 - **A capture of the binary under test takes its exit status on the spot
-  (#2322).** `X=$(./eigenscript ...)` keeps the text and drops the status, so
+  (#2322).** This assignment rule applies to the runner, `tests/sections/*.sh`
+  and `tests/golden_lib.sh`. Standalone harnesses may check their commands'
+  statuses directly in control flow (#2790). The suite still checks the
+  harness exit. `X=$(./eigenscript ...)` alone can lose the status, so
   a sanitizer report after the right answer passed. Write
   `X=$(...); X_RC=$?` (or `|| X_RC=$?`, or `X_RC=$?` as the next statement),
   filter the text afterwards rather than in a pipe inside the capture, and
