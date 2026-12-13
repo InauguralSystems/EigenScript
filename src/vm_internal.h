@@ -500,7 +500,10 @@ static inline void vm_store_cached_slot(Env *e, int slot, EigsSlot tos) {
  * including stores that resolved through a deeper lexical scope. */
 static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int *slot) {
     EnvIC *ic = &chunk->env_ic[idx];
-    if (ic->starting_env == start && ic->starting_ver == start->binding_version) {
+    /* A shared scope can grow under the environment lock. Leave its
+     * binding_version and lookup to the locked chain walk. */
+    if (!g_vm_multithreaded && ic->starting_env == start &&
+        ic->starting_ver == start->binding_version) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (target && target->binding_version == ic->target_ver) {
             *slot = ic->slot_idx;
