@@ -1078,6 +1078,9 @@ static ObserverNumber observer_number(EigsSlot v) {
 
 void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
     ObserverNumber v = observer_number(value);
+    /* Project once on entry. All consumers, including best, now see
+     * binary64 samples and no step can set an exact flag. */
+    v.is_int = 0;
     observer_slot_v_ensure(s, obs_win(s));
     if (s->v_used) {
         int64_t delta = 0;
