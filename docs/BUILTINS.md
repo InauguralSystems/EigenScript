@@ -1378,7 +1378,7 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_delay` | `gfx_delay of ms` | Sleep for continuous milliseconds, rounded half away from zero. A rounded delay outside 0..4294967295 raises `value`. |
 | `gfx_title` | `gfx_title of "text"` | Update window title |
 | `gfx_fb` | `gfx_fb of [buf, w, h, x, y, scale]` | Blit a palette buffer; `w` and `h` require exact integers in the C `int` range. The continuous destination is clipped before rounding and retains the original source-pixel mapping |
-| `ppu_render_frame` | `ppu_render_frame of [mem_buf, fb_buf]` | Full Game Boy PPU render (BG/window/sprites) into framebuffer; each memory byte must be an exact integer in 0..255 |
+| `ppu_render_frame` | `ppu_render_frame of [mem_buf, fb_buf]` | Render Game Boy backgrounds, windows and sprites from a `byte_buffer` or numeric `buffer` of at least 65536 exact bytes into a numeric `buffer` of at least 23040 pixels |
 
 **Continuous geometry and colour (Q7).** Drawing coordinates, dimensions,
 scale and colour channels accept ints or floats. Shapes are clipped as a whole

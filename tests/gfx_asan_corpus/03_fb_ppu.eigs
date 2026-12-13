@@ -12,6 +12,16 @@ mem is buffer of 65536
 mem[0xFF40] is 0x91
 mem[0xFF47] is 0xE4
 ignore is ppu_render_frame of [mem, fb]
+# The same tile and palette must give identical frames from both bus types.
+packed is byte_buffer of 65536
+packed[0xFF40] is 0x91
+packed[0xFF47] is 0xE4
+packed[0x8000] is 0x80
+mem[0x8000] is 0x80
+other is buffer of 23040
+ppu_render_frame of [mem, fb]
+ppu_render_frame of [packed, other]
+assert of [other[0] == 1 and other == fb, "packed bus renders the same nonblank frame"]
 mem[0xFF40] is 0x00
 ignore is ppu_render_frame of [mem, fb]
 print of f"fb[0]: {fb[0]}"
