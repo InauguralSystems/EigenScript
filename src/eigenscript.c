@@ -103,10 +103,8 @@ void eigs_record_first_error(int line, const char *msg) {
     eigs_record_first_error_at(line, -1, 0, msg);
 }
 
-/* Structured error payload: set by `throw` so catch can bind the thrown
- * value (dict/list/...) instead of a stringified copy. NULL for plain
- * runtime errors. Owned ref; consumed by vm_take_error_value, cleared
- * by eigs_clear_error_value on the uncaught path. */
+/* An owned throw or a runtime diagnostic captured before frame unwind.
+ * A handler takes ownership. Replacement and uncaught cleanup release it. */
 void eigs_clear_error_value(void) {
     if (g_error_value) {
         val_decref(g_error_value);

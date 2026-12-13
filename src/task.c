@@ -586,7 +586,7 @@ static void task_reap(Task *t) {
 /* #1736: one line naming the error a dead task holds — the stop message's
  * only report of it when the task's own trace was suppressed (another task's
  * open `try` held the process-global g_try_depth up when it died). A runtime
- * error is a {kind, message, line} dict; a `throw` holds the thrown value. */
+ * error is a diagnostic with frames; a `throw` holds the thrown value. */
 static void task_error_summary(Value *ev, char *out, size_t cap) {
     EIGS_VIEW(mv); EIGS_VIEW(lv);
     Value *msg = (ev && ev->type == VAL_DICT) ? dict_get_view(ev, "message", &mv) : NULL;
@@ -689,7 +689,7 @@ static void sched_fatal_detached_death(TaskScheduler *s, Task *t) {
 static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
     if (g_has_error) {
         t->has_error = 1;
-        t->error_value = vm_task_take_error();  /* the {kind,message,line} dict */
+        t->error_value = vm_task_take_error();  /* transfer the caught payload */
         g_has_error = 0;
         /* #493: a worker that dies of an uncaught error must fail the process
          * if nothing ever joins it. Main (task 0) already propagates its own
@@ -890,7 +890,7 @@ static Value *scheduler_trampoline(TaskScheduler *s) {
              * CATCHABLE. main is guaranteed SUSPENDED here (the DONE/DEAD case
              * returned above), blocked at a task_join/recv. Build the structured
              * error at main's blocked line (vm_take_error_value later lazily
-             * turns g_error_kind/raw/line into a {kind,message,line} dict, so
+             * combines the live fields and frames into a diagnostic, so
              * e.kind == "deadlock"). We drive the print/handling ourselves and
              * do NOT go through rt_error's g_try_depth-gated print: g_try_depth
              * is a global, not part of a task's saved slice, so a suspended

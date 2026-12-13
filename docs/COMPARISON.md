@@ -714,6 +714,13 @@ Not Found
 
 ## Error handling
 
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
+
 Python:
 
 ```python

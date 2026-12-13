@@ -643,7 +643,7 @@ typedef struct Task {
     /* Completion. */
     Value     *result;             /* owned, deep-copied on normal end */
     int        has_error;          /* died of an uncaught error */
-    Value     *error_value;        /* owned {kind,message,line} dict */
+    Value     *error_value;        /* owned diagnostic or thrown value */
     /* #493: set when a worker (id != 0) dies of an uncaught runtime error and
      * NOT yet observed by a task_join. Cleared once a joiner delivers/re-raises
      * the error (caught or not). A task killed via task_kill is a deliberate

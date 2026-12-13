@@ -1036,7 +1036,7 @@ print of (a + b + c)
 ```
 
 Out-of-range indexing is a runtime error (catchable with `try`; the
-caught value is a `{kind, message, file, line}` dict — see
+caught value is a `{kind, message, file, line, frames}` dict — see
 [Error handling](#error-handling)):
 
 ```eigenscript
@@ -1552,6 +1552,15 @@ expressions match too
 
 ## Error handling
 
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
+With `--json`, preserved diagnostics use version 2 and nest the predecessor
+under `cause`. Stored frames lack columns, so column and span are zero.
+
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
 For functions with trailing defaults, bytecode producers append
@@ -1612,11 +1621,11 @@ Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations_
 Sandbox execution does not update shared temporal history: assignment values, names, counts and observer snapshots stay outside that history even when recording is armed. Ordinary tape assignment records still emit. Host and trusted descriptor history recording resumes normally outside the sandbox; sandbox temporal reads remain refused.
 
 `try:` / `catch name:` captures runtime errors. A **built-in** runtime
-error binds a small dict `{kind, message, file, line}`: `kind` is drawn from
+error binds a small dict `{kind, message, file, line, frames}`: `kind` is drawn from
 a closed vocabulary (below), `message` remains the location-free error text,
 `file` is the compiled source identity, and `line` is the 1-based source line. `throw of
 value` raises a user error and the catch variable binds the thrown
-value itself, unchanged — a thrown string stays a string. An *uncaught*
+value itself for ordinary payloads. A thrown string stays a string. An *uncaught*
 runtime error stops the program with a nonzero exit.
 
 `line` (and the `Error file:line:` header) is the 1-based **physical** line of
