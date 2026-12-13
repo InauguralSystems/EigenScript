@@ -233,8 +233,12 @@ finds no repository, the control fails and the run is `VOID`. The first
 hosted dry run of #2339 ended that way.
 
 Before unsealing, the driver verifies `tools/observer_oracle/reveal_commitment.json`
-against the accepted driver, selftest and named fixture inventory hashes. A
-mismatch refuses the run before the beacon is read.
+against the live driver, selftest and named fixture inventory hashes. A
+mismatch refuses the run before the beacon is read. The post-reveal
+Deviation updates these three pins together. The historical commitment
+remains at the reveal tag. Each recipe build uses its own calibration
+corpus, labels and certificate for its own floor, so adding live cases
+cannot invalidate an older arm's measurement.
 
 Run with SymPy installed for `certify.py`. Runtime binaries come only from
 serial recipe builds. Rule 6 is checked on R3 before reading the beacon:

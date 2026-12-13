@@ -530,7 +530,7 @@ def cases(R):
             root=Path(d);decl=root/'tests/phase2/oracle_expect.txt';decl.parent.mkdir(parents=True);decl.write_text('#empty\n')
             with patch.object(R.J.F,'arm_root',return_value=d),patch.object(R.J.F,'sha',return_value='hash'),patch.object(R.J.score,'capabilities',return_value=(None,{'int64':True,'ieee':True})),patch.object(R,'command',return_value=SimpleNamespace(returncode=7)) as cmd:
                 got=R.floor('binary',root,'R3');args=[str(x) for x in cmd.call_args.args[0]]
-                return (got['floor_exit'],got['declarations'],args[2:],str(cmd.call_args.args[1].relative_to(root))) == (7,[],['binary','--floor',str(root/'tools/observer_oracle/floor.json'),'--declared',str(decl)],'floor-R3.log')
+                return (got['floor_exit'],got['declarations'],args[2:],str(cmd.call_args.args[1].relative_to(root))) == (7,[],['binary','--corpus',str(root/'tools/observer_oracle/corpus.json'),'--floor',str(root/'tools/observer_oracle/floor.json'),'--declared',str(decl)],'floor-R3.log')
     yield 'floor-real-CLI-inputs',floor_args,True
     def prepare_fail(index):
         from types import SimpleNamespace
@@ -1244,7 +1244,7 @@ def cases(R):
                 result = R.floor('floor-binary', out, 'R3')
                 return {'result': result, 'arm_root_args': arm_root.call_args.args,
                         'capability_args': capabilities.call_args.args,
-                        'argv_matches': command.call_args.args[0] == ['fixture-python', 'registered-score.py', 'floor-binary', '--floor', arm / 'tools/observer_oracle/floor.json', '--declared', decl],
+                        'argv_matches': command.call_args.args[0] == ['fixture-python', 'registered-score.py', 'floor-binary', '--corpus', arm / 'tools/observer_oracle/corpus.json', '--floor', arm / 'tools/observer_oracle/floor.json', '--declared', decl],
                         'log_matches': command.call_args.args[1] == out / 'floor-R3.log',
                         'declaration_pin_matches': declaration_pin.call_args.args == (decl,)}
 
