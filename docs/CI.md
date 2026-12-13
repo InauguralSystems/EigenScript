@@ -541,9 +541,9 @@ The output gives the raw count and a failure reason separated by `|`.
 
 DMG's CI omits the aggregate CPU instruction ROM while running eleven
 individual ROMs and four timing ROMs. If that is the only skip and the
-unchanged CI command passes all 15, the harness follows DMG's
-`tests/blargg_ci_skip.txt` and runs `tests/run_blargg_cpu_instrs_suite.sh`
-in aggregate mode in the same checkout. The extra run shares the row's
+unchanged CI command passes all 15, the harness follows the
+[DMG instructions](https://github.com/InauguralSystems/DMG/blob/980ac621634a3a56a5c9cc5c37477f8a187cbdb8/tests/blargg_ci_skip.txt)
+and runs the CPU instruction suite in aggregate mode in the same checkout. The extra run shares the row's
 `CA_TIMEOUT` budget and has its own 3,600-second cap. On slow hosts allow
 time for both commands. The harness checks one successful candidate call
 with the aggregate ROM and 260,000,000-cycle budget, plus the suite's
