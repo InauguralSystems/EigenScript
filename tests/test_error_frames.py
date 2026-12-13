@@ -43,5 +43,32 @@ with tempfile.TemporaryDirectory() as tmp:
         assert [f['function'] for f in data['frames']] == ['origin', 'boundary', '<module>']
     path.write_text(source.replace('PAYLOAD', wrapper).replace(
         '\nboundary of null', '\ntry:\n    boundary of null\ncatch outer:\n    print of outer.cause.frames[0].function'))
-    assert subprocess.check_output([sys.argv[1], path], text=True) == 'origin\n'
+    def check_stdout(expected):
+        run = subprocess.run([sys.argv[1], path], capture_output=True, text=True)
+        assert run.returncode == 0 and not run.stderr and run.stdout == expected, run
+
+    check_stdout('origin\n')
+    path.write_text(source.replace('throw of PAYLOAD',
+        'w is {"removed": 1, "kind": "service", "message": "failed", "cause": e}\n'
+        '        dict_remove of [w, "removed"]\n        throw of w').replace(
+        '\nboundary of null', '\ntry:\n    boundary of null\ncatch outer:\n    print of outer.cause.frames[0].function'))
+    check_stdout('origin\n')
+    path.write_text("""define worker() as:
+    return 1 // 0
+t is task_spawn of worker
+try:
+    task_join of t
+catch e:
+    print of e.frames[0].function
+define fail() as:
+    throw of "boom"
+h is spawn of fail
+try:
+    thread_join of h
+catch e:
+    print of e
+""")
+    run = subprocess.run([sys.argv[1], path], capture_output=True, text=True)
+    assert run.returncode == 0 and run.stdout == 'worker\nboom\n', run
+    assert 'Sanitizer' not in run.stderr and 'runtime error:' not in run.stderr, run
 print('PASS: rethrow, cause access and oldest-first frames across tiers and replay')

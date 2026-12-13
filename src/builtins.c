@@ -4131,8 +4131,8 @@ Value* builtin_sandbox_run(Value *arg) {
     } else if (g_has_error) {
         /* #406: surface the failure structurally on the result dict so the
          * graded ladder can discriminate (sandbox denial vs type error vs
-         * parse) without re-running outside the sandbox. Same shape as a
-         * catch binding: {kind, message, line}. */
+         * parse) without re-running outside the sandbox. Keep the sandbox result compact. Live catch
+         * bindings also retain frame snapshots. */
         Value *ev = make_dict(4);
         dict_set_owned(ev, "kind", make_str(err_kind_name((ErrKind)g_error_kind)));
         dict_set_owned(ev, "message", make_str(g_error_raw));

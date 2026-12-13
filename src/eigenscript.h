@@ -1156,11 +1156,11 @@ struct EigsThread {
     char         error_msg[4096];
     const char  *first_error_code; /* stable parse diagnostic, normally E002 */
     char         first_error_msg[256];
-    struct Value *error_value;      /* thrown payload for structured catch */
+    struct Value *error_value;      /* owned throw or captured runtime diagnostic */
     /* #406: structured runtime errors. Kind (ErrKind), 1-based line, and
      * the bare message (no "Error path:N:" frame) of the live error —
-     * catch builds a diagnostic from these when error_value is
-     * NULL (i.e. for built-in errors; thrown values bind untouched). */
+     * dispatch snapshots these fields and the live frames before unwind
+     * unless a throw or transferred diagnostic already owns the payload. */
     int          error_kind;
     int          error_line;
     char         error_file[1024];
@@ -2418,7 +2418,6 @@ char* eigs_json_encode(Value *v);
  * try_depth are EigsThread fields (see Per-thread execution context
  * above). The declarations below cover the not-yet-migrated globals. */
 void eigs_clear_error_value(void);
-void vm_capture_error(void);
 Value *vm_throw_payload(Value *arg);
 int vm_print_error_chain(FILE *out, Value *error);
 void vm_print_stack_trace(FILE *out);  /* uncaught-error call stack (vm.c); no-ops without a VM */

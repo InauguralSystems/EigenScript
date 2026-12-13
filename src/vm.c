@@ -1806,8 +1806,10 @@ Value *vm_throw_payload(Value *arg) {
         return arg;
     }
     Value *d = make_dict(arg->data.dict.count + 3);
-    for (int i = 0; i < arg->data.dict.count; ++i)
+    for (int i = 0; i < arg->data.dict.used; ++i) {
+        if (!arg->data.dict.keys[i]) continue;
         dict_set_owned(d, arg->data.dict.keys[i], dict_value_get_owned(arg, i));
+    }
     dict_set_owned(d, "file", make_str(vm_current_file()));
     dict_set_owned(d, "line", make_int(vm_current_line()));
     dict_set_owned(d, "frames", error_frames());
@@ -1849,8 +1851,13 @@ static Value *vm_take_error_value(void) {
     return d;
 }
 
-void vm_capture_error(void) {
-    if (!g_error_value) g_error_value = vm_take_error_value();
+/* Native callers may annotate a diagnostic or transfer an owned throw
+ * after rt_error returns. Snapshot at dispatch, before any frame is lost,
+ * including failures a cooperative task will deliver to its joiner. */
+static void vm_capture_error(void) {
+    if (g_has_error && !g_exit_requested && !g_error_value &&
+        (g_task_sched || vm_error_has_handler()))
+        g_error_value = vm_take_error_value();
 }
 
 /* Live source line for error stamping — rt_error uses this when a raise
@@ -2241,7 +2248,8 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
     };
     #define CHECK_ERROR() do { \
         while (__builtin_expect(g_has_error, 0)) { \
-            vm_error_flush_pending(chunk, ip);   /* #407: uncaught print + caret */ \
+            vm_error_flush_pending(chunk, ip); \
+            vm_capture_error(); \
             if (frame->try_count > 0 && !g_exit_requested) { \
                 g_has_error = 0; \
                 g_try_depth--; \
@@ -4949,6 +4957,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
 vm_error_halt:
     vm_error_flush_pending(chunk, ip);   /* #407: belt — normally flushed by CHECK_ERROR */
+    vm_capture_error();
     /* Uncaught runtime error: unwind every frame this vm_run owns
      * ([base_frame, frame_count)) the same way OP_RETURN does — drain the
      * frame's stack window, free its env if owned, restore the per-frame
