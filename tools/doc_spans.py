@@ -49,7 +49,9 @@ def parse(markdown):
 EXACT = {
     "CI.md": {"sha_pinning_required",
               *(TOOLS / "werror_flags.txt").read_text(encoding="utf-8").split()},
-    "PREDICATES.md": {  # tools/observer_oracle/corpus.json checkpoints
+    "PREDICATES.md": {
+        "FINDINGS.md",  # linked dynamics document
+        # tools/observer_oracle/corpus.json checkpoints
         "burst@144", "burst@149", "noise_below_s1@100", "noise_below_s1@300",
         "noise_below_s2@300", "noise_tiny_s3@300",
     },
