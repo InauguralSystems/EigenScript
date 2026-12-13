@@ -1362,11 +1362,13 @@ def calibrate(args, out):
                                                    else 'passes (the dynamic half owns it)'),
                      (not ok, any('INT-SOURCE' in l for l in lines)) if want else ok,
                      (True, True) if want else True, detail=lines)
-    # the corpus differential's plants: A and B are wrapper branches, D a build
+    # Check the display policy inside A so overrides at the final exec
+    # cannot escape detection. B varies by invocation and D is a build.
     base = args.branch
     files = ['tests/test_dispatch.eigs', 'tests/test_bool.eigs']
     with tempfile.TemporaryDirectory(prefix='eigs-p2cal-') as d:
         a = wrapper_tree(os.path.join(d, 'A'), args.branch, files,
+                         '[ "${DISPLAY+x}${WAYLAND_DISPLAY+x}${XAUTHORITY+x}:${SDL_VIDEODRIVER-}:${SDL_AUDIODRIVER-}" = :dummy:dummy ] || exit 42\n'
                          'case "$*" in *test_dispatch.eigs*) "$REAL" "$@"; rc=$?; echo "PLANTED A"; exit $rc ;; esac\n'
                          'exec "$REAL" "$@"')
         rc, text, v = diff_restricted(base, a, files)
@@ -1489,10 +1491,20 @@ def calibrate(args, out):
              (inventory_gate(lines.append, inv_args),
               any('`vm.c:critic_new_reader` has no disposition row' in l for l in lines)), (False, True), detail=lines)
     if args.build_plants:
-        args.planted_leaf_scan = build_plant('leaf-scan', out)
-        args.planted_leaf_mul = build_plant('leaf-mul', out)
-        args.planted_random_int = build_plant('random-int', out)
-        args.planted_value_eq = build_plant('value-eq-identity', out)
+        # Freeze once, including new fixtures and tracked deletions. Never
+        # stage calibration inputs in the developer's index.
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, 'index'))
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=ROOT, env=env, text=True).strip()
+            git('read-tree', 'HEAD')
+            git('add', '-A')
+            tree = git('write-tree')
+        out('calibration: candidate tree ' + tree)
+        args.planted_leaf_scan = build_plant('leaf-scan', tree, out)
+        args.planted_leaf_mul = build_plant('leaf-mul', tree, out)
+        args.planted_random_int = build_plant('random-int', tree, out)
+        args.planted_value_eq = build_plant('value-eq-identity', tree, out)
     for label, b, files, want in (
             ('plant C (buffer NaN identity shortcut), release build', args.planted_value_eq,
              ['tests/test_numeric_guard.eigs', 'tests/test_bool.eigs'], ('DIFF', 'same')),):
@@ -1539,7 +1551,7 @@ def calibrate(args, out):
 
 
 # The calibration's planted builds: (file, original, planted, make target).
-# Each is `git archive HEAD` into a scratch tree, one exact-once replacement,
+# Each starts from the same candidate archive with one exact-once replacement,
 # plain make; the binary is that tree's src/eigenscript.
 BUILD_PLANTS = {
     # design 9.2: a leaf scanner that never admits a chunk; a leaf MUL that adds 1
@@ -1560,11 +1572,14 @@ BUILD_PLANTS = {
 _PLANT_DIR = []
 
 
-def build_plant(name, out):
+def build_plant(name, tree, out):
     f, old, new, target = BUILD_PLANTS[name]
     d = tempfile.mkdtemp(prefix='eigs-p2plant-')
     _PLANT_DIR.append(d)
-    subprocess.run('git -C %s archive HEAD | tar -x -C %s' % (ROOT, d), shell=True, check=True)
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(['git', 'archive', tree], cwd=ROOT, stdout=archive, check=True)
+        archive.seek(0)
+        subprocess.run(['tar', '-x', '-C', d], stdin=archive, check=True)
     p = os.path.join(d, f)
     text = read_text(p)
     if text.count(old) != 1:
@@ -1623,7 +1638,9 @@ def diff_restricted(base, branch, files):
         write_text(lst, '\n'.join(files) + '\n')
         p = subprocess.run(['bash', os.path.join(ROOT, 'tools/phase2_corpus_diff.sh'), base, branch],
                            cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True,
-                           env=dict(os.environ, PHASE2_DIFF_FILES=lst))
+                           env=dict(os.environ, PHASE2_DIFF_FILES=lst, DISPLAY=':77',
+                                    WAYLAND_DISPLAY='wayland-test', XAUTHORITY='/unused',
+                                    SDL_VIDEODRIVER='x11', SDL_AUDIODRIVER='alsa'))
     text = p.stdout.decode('utf-8', 'replace')
     err = p.stderr.decode('utf-8', 'replace')
     verdicts = {}
@@ -1666,8 +1683,8 @@ def selftest(out):
     checker changes (docs/PRINCIPLES.md 5), never on every run. The branch
     binary is this tree's src/eigenscript (the self-test job builds it first);
     the tag binary is $PHASE2_TAG_BIN, else a build of v0.46.0 from `git
-    archive`; the planted binaries are built from HEAD. Plain make, one build
-    at a time."""
+    archive`; the planted binaries come from the working candidate. Plain
+    make, one build at a time."""
     branch = os.path.join(ROOT, 'src', 'eigenscript')
     if not os.access(branch, os.X_OK):
         out('phase2-check: FAIL: --selftest needs a built %s (run make first)' % branch)
@@ -1727,7 +1744,7 @@ def main():
     ap.add_argument('--planted-random-int', help='calibration: a build whose random_int answers lo+1..hi+1')
     ap.add_argument('--planted-value-eq', help='calibration: a build whose buffer equality bypasses NaN elements (C)')
     ap.add_argument('--build-plants', action='store_true',
-                    help='calibration: build the four active planted binaries from HEAD')
+                    help='calibration: build the four active planted binaries from the working candidate')
     args = ap.parse_args()
     if args.selftest:
         print('phase2-check: FAIL: --selftest takes no other argument')

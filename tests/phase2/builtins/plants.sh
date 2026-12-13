@@ -2,12 +2,16 @@
 # plants.sh: plant one fault per check in a scratch copy of the bar (and of the
 # tree's docs/design and src), run the check, and require its named FAIL line.
 # Prints RED or SURVIVED per plant; exit 1 if any plant survives, a mutation
-# does not apply, or a baseline is not clean. Run it on Xvfb (DISPLAY=:99).
+# does not apply, or a baseline is not clean. The runner tests instrumentation, not tag parity.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 TREE=${EIGS_TREE:-$(cd "$HERE/../../.." && pwd)}
 REPO=${EIGS_REPO:-$TREE}
 PRE=${PRE_BIN:-$TREE/build/release/eigenscript}
+# Either arm can exercise recording. Only the real bar requires a tag build.
+case "$PRE" in /*) ;; *) PRE="$PWD/$PRE" ;; esac
+export TAG_BIN=${TAG_BIN:-$PRE}
+case "$TAG_BIN" in /*) ;; *) TAG_BIN="$PWD/$TAG_BIN" ;; esac
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/r16plants.XXXXXX") || exit 2
 # The checker resolves its root from tests/phase2/builtins and reads the frozen
 # pin with git. Keep both the real layout and object database in every plant.
@@ -96,7 +100,7 @@ EOF
     F4) sub "$B/builtins/set_exit_code.branch" '["code-negative", "value"]' '["code-negative", "type_mismatch"]' ;;
     R1) sub "$B/run_probes.sh" 'out="$HERE/builtins/$2.$3"' 'out="$2.$3"' ;;
     R2|R3) sub "$B/run_probes.sh" '(LD_PRELOAD="$SHIM" ' '(' ;;
-    R4) sub "$B/builtins/recv_timeout.eigs" 'send of [c, 7]\n' '' ;;
+    R4) sub "$B/builtins/recv_timeout.eigs" 'send of [c, 7]\n' 'recv of (channel of null)\n' ;;
     R5) : ;;
     R7|R8) sub "$B/run_probes.sh" 'R16_HOOK="$hook"' 'R16_HOOK="$hook" R16_PLANT=silence' ;;
     *) return 1 ;;
@@ -177,9 +181,9 @@ fresh() {
 }
 bad=0
 fresh || exit 2; out=$(table); rc=$?
-if [ $rc -ne 0 ] || grep -q '^FAIL' <<<"$out"; then echo "BASELINE make_table not clean (rc $rc): $out"; bad=1; else echo "BASELINE make_table clean: $(grep '^guard:' <<<"$out")"; fi
+if [ $rc -ne 0 ] || grep -q '^FAIL' <<<"$out"; then echo "BASELINE make_table not clean (rc $rc): $out"; exit 2; else echo "BASELINE make_table clean: $(grep '^guard:' <<<"$out")"; fi
 fresh || exit 2; out=$(runner abs audio_stream_push gfx_poll.empty read_bytes_buf inflate); rc=$?
-if [ $rc -ne 0 ] || grep -q '^FAIL' <<<"$out"; then echo "BASELINE runner not clean (rc $rc): $out"; bad=1; else echo "BASELINE runner clean: $(tail -1 <<<"$out")"; fi
+if [ $rc -ne 0 ] || grep -q '^FAIL' <<<"$out"; then echo "BASELINE runner not clean (rc $rc): $out"; exit 2; else echo "BASELINE runner clean: $(tail -1 <<<"$out")"; fi
 n=0; red=0
 while IFS='|' read -r id what want; do
     n=$((n + 1)); fresh || exit 2

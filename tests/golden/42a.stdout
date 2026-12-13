@@ -284,8 +284,8 @@ RESULTS: 223/223 passed, 0 failed (reserved observer forms)
   PASS: SM47 non-strict pow(-8, 0.5) is NaN
   PASS: SM48 N10 opt-out num nan refuses grammar
   PASS: SM49a non-strict matmul(inf-inf) LIST path keeps NaN + invalid
-  PASS: SM49b opt-out matmul(inf-inf) BUFFER read refuses
-  PASS: SM49c opt-out matmul buffer refuses each NaN and preserves finite neighbor
+  PASS: SM49b opt-out matmul(inf-inf) BUFFER propagates NaN
+  PASS: SM49c opt-out matmul buffer returns each NaN and preserves finite neighbor
   PASS: SM50 strict pow(-8, 0.5) raises, named
   PASS: SM51 strict elementwise pow raises
   PASS: SM52 strict num("nan") raises, named
@@ -303,7 +303,7 @@ RESULTS: 223/223 passed, 0 failed (reserved observer forms)
   PASS: T1438f strict numerical_grad_cols names non-number loss
   PASS: SM58 N10 strict num inf refuses grammar
   PASS: SM59 strict: pow with an integer exponent is defined
-  PASS: SM60 strict: tensor_load of NaN bytes raises, named
+  PASS: SM60 strict: tensor_load reads NaN and a finite neighbor
   PASS: SM61 strict pow raises with the JIT off too
   PASS: SM61b default (unset) pow -> NaN with the JIT off
   PASS: SM61c non-strict pow -> NaN with the JIT off

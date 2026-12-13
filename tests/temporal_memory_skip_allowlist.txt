@@ -11,5 +11,5 @@
 # dev/CI image runs), so a Linux box without it is a broken environment, and
 # skipping there is how this gate measured nothing in every container lane.
 # Install the `time` package instead of adding the key here.
-no-procfs	macOS lanes (build-and-test-macos, release dry-run macos-*, nightly macos-intel): no /proc, so VmRSS accounting differs and ulimit -v, the safety belt that turns unbounded retention into a failed test instead of a frozen box, is a no-op. The Linux lanes measure the same code.
+no-procfs	macOS lanes (dispatch all, release dry-run macos-*, nightly macos-arm64 and macos-intel): no /proc, so VmRSS accounting differs and ulimit -v, the safety belt that turns unbounded retention into a failed test instead of a frozen box, is a no-op. The Linux lanes measure the same code.
 sanitizer	ASan+UBSan builds (asan + ubsan shards, make asan): redzones and quarantine grow peak RSS on their own, raising the floor past the ceiling and manufacturing growth between the two iteration counts. The uninstrumented Linux lanes (linux / gcc, server, zlib, db) measure the same code.

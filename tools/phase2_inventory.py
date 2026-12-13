@@ -128,7 +128,7 @@ for family in ('number', 'float', 'int', 'byte', 'int_range', 'bounded', 'magnit
                      'eigs_opt_' + family, 'eigs_slot_' + family,
                      'eigs_slot_elem_' + family, 'eigs_slot_opt_' + family):
         VOCAB[accessor] = 'READ'
-for accessor in ('buffer_read_f64', 'buffer_byte_at', 'buffer_index_at', 'eigs_geom_shape'):
+for accessor in ('buffer_read_f64', 'buffer_conversion_f64', 'buffer_byte_at', 'buffer_index_at', 'eigs_geom_shape'):
     VOCAB[accessor] = 'READ'
 for family in ('f64', 'int'):
     for container in ('list', 'dict_value'):

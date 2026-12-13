@@ -1911,7 +1911,7 @@ static int16_t* audio_convert_samples(Value *samples, int *out_n) {
         double s;
         if (samples->type==VAL_BUFFER) {
             /* R1.6d-D1: stored data crosses the final finite boundary once. */
-            s=buffer_read_f64(samples,i);
+            s=buffer_conversion_f64(samples,i);
         } else {
             EigsSlot sample=list_slot(samples,i);
             if (!audio_sample_type_ok(slot_type(sample), i)) {

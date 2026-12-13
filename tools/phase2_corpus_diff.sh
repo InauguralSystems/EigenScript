@@ -10,11 +10,8 @@
 # all four runs from the branch tree's src/ (the suite's cwd) as
 # `../tests/<file>`, so a file and whatever it loads by a relative path are the
 # same bytes for both; only the binary and the stdlib next to it differ.
-# stdin /dev/null, a 60 s bound, `env -u XAUTHORITY DISPLAY=:99
-# SDL_AUDIODRIVER=dummy` (the X server is Xvfb; SDL's dummy audio device
-# because a real capture device delivers samples or not by timing, so
-# test_audio.eigs printed a SKIP on some runs and two agreeing baseline runs
-# did not make it deterministic: a branch run that differed read as a DIFF).
+# stdin /dev/null, a 60 s bound and dummy SDL drivers. Shared displays
+# accept input from other clients and audio capture depends on timing.
 # stdout, stderr and the exit code are compared byte for byte after one
 # normalisation: each tree's absolute root becomes `<ROOT>`.
 #
@@ -122,6 +119,9 @@ command -v cc >/dev/null 2>&1 || { echo "corpus-diff: FAIL: needs a C compiler f
 LEDGER="$BR_ROOT/tests/phase2/corpus_nonzero.txt"
 [ -f "$LEDGER" ] || { echo "corpus-diff: FAIL: no ledger $LEDGER"; exit 2; }
 export EIGS_TEST_DIR="$BR_ROOT/tests"
+# Set defaults before the shared policy applies per-program conditions.
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 . "$BR_ROOT/tests/suite_program_env.sh" || { echo "corpus-diff: FAIL: the run-condition loader did not load"; exit 2; }
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/eigs-corpus-diff.XXXXXX") || exit 2
 DONE=0
@@ -309,7 +309,7 @@ run() {
         (
             cd "$BR_ROOT/src" || exit 99
             [ "$cap" = 1 ] && ulimit -v 1500000
-            suite_program_run "$rel" env -u XAUTHORITY DISPLAY=:99 SDL_AUDIODRIVER=dummy LD_PRELOAD="$SHIM" \
+            suite_program_run "$rel" env LD_PRELOAD="$SHIM" \
                 PHASE2_URANDOM_MARK="$out.urandom" "$extra" timeout 60 "$bin" "../$rel"
         ) < /dev/null > "$out.rawout" 2> "$out.rawerr"
         rc=$?

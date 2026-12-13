@@ -52,6 +52,8 @@ MATH2652_ANCHOR = 'c372215fd444bcdaaf36aa7730771c43770d9b97'
 MATH2652_ADDITIONS = {BAR + name + '.branch' for name in ('log1p', 'expm1')}
 MATH2624_ANCHOR = '6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b'
 MATH2624_ADDITIONS = {BAR + name + '.branch' for name in ('log2', 'log10')}
+RAW1636_ANCHOR = '81a9e3ade15a802f56b2354a09986167c4c6964d'
+RAW1636_ADDITIONS = {BAR + 'ewrite.branch'}
 OUT1636_ANCHOR = '83c3fb3ddde2c692f238102841cc27473e0a51cd'
 OUT1636_ADDITIONS = {BAR + 'eprint.branch'}
 GFX2695_ANCHOR = '9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4'
@@ -135,8 +137,8 @@ def retired_paths(root, data):
 def added_paths(root, data):
     """Admit only the named NEW builtin groups at their own accepted starts."""
     additions = data.get('additions', {})
-    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS,
-            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one OUT1636, one GFX2695, one INT2484, three BITS2734 and two GFX2729-2730 paths')
+    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | RAW1636_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS,
+            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one RAW1636, one OUT1636, one GFX2695, one INT2484, three BITS2734 and two GFX2729-2730 paths')
     amendments = amendments_for(root, additions)
     for paths, ruling, anchor in ((R24_ADDITIONS, 'R2.4-N12', R24_ADDITION_ANCHOR),
                                   (HTTP2351_ADDITIONS, 'HTTP2351', HTTP2351_ANCHOR),
@@ -144,6 +146,7 @@ def added_paths(root, data):
                                   (MATH2652_ADDITIONS, 'MATH2652', MATH2652_ANCHOR),
                                   (MATH2624_ADDITIONS, 'MATH2624', MATH2624_ANCHOR),
                                   (OUT1636_ADDITIONS, 'OUT1636', OUT1636_ANCHOR),
+                                  (RAW1636_ADDITIONS, 'RAW1636', RAW1636_ANCHOR),
                                   (GFX2695_ADDITIONS, 'GFX2695', GFX2695_ANCHOR),
                                   (INT2484_ADDITIONS, 'INT2484', INT2484_ANCHOR),
                                   (BITS2734_ADDITIONS, 'BITS2734', BITS2734_ANCHOR),

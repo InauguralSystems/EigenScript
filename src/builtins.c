@@ -164,6 +164,15 @@ Value* builtin_print(Value *arg) {
     return make_null();
 }
 
+static Value* stderr_output(Value *arg, int newline, const char *name) {
+    char *s = value_to_string(arg);
+    int failed = eigs_stderr_write(s, rendered_len(arg, s), newline) < 0;
+    int saved_errno = errno;
+    free(s);
+    if (failed) rt_error(EK_IO, 0, "%s: stderr write failed: %s", name, strerror(saved_errno));
+    return make_null();
+}
+
 /* eprint of value — print's line, written and flushed to stderr (#1636).
  * Same rendering, newline and null result as print, on the already-open
  * stderr stream. Never a pathname: write_text of ["/dev/stderr", s] opens
@@ -173,12 +182,12 @@ Value* builtin_print(Value *arg) {
  * a merged log. Untraced: replay re-executes it live, exactly like print
  * (docs/TRACE.md). */
 Value* builtin_eprint(Value *arg) {
-    char *s = value_to_string(arg);
-    int failed = eigs_stderr_write_line(s, rendered_len(arg, s)) < 0;
-    int saved_errno = errno;
-    free(s);
-    if (failed) rt_error(EK_IO, 0, "eprint: stderr write failed: %s", strerror(saved_errno));
-    return make_null();
+    return stderr_output(arg, 1, "eprint");
+}
+
+/* ewrite of value — render and flush stderr without adding a newline */
+Value* builtin_ewrite(Value *arg) {
+    return stderr_output(arg, 0, "ewrite");
 }
 
 /* write of value — output without trailing newline */
@@ -775,17 +784,16 @@ assert_check:
 }
 
 Value* builtin_throw(Value *arg) {
-    /* g_error_msg always carries the stringified form (uncaught
-     * printing, traces); g_error_value preserves the thrown value
-     * itself so `catch e` binds a dict/list/string/... unchanged —
-     * user throws do NOT get the #406 {kind, message, line} wrapping.
-     * Kind/line are still stamped for host/embed introspection. */
+    /* The catch binding owns the payload independently of its display.
+     * Only an explicit wrapper needs a new dictionary for its own frames. */
     /* The sandbox error latch holds a C call's first diagnostic until a catch
      * consumes it (#2538). Do not let this direct error writer replace a prior
      * allocation refusal. */
     if (g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return make_null();
     }
+    Value *payload = vm_throw_payload(arg);
+    if (!payload) return make_null();
     char *msg;
     if (val_str_has_nul(arg)) {
         strbuf text;
@@ -801,10 +809,7 @@ Value* builtin_throw(Value *arg) {
     if (g_sandbox_active) g_sandbox_error_latched = 1;
     g_has_error = 1;
     eigs_clear_error_value();
-    if (arg) {
-        val_incref(arg);
-        g_error_value = arg;
-    }
+    g_error_value = payload;
     if (!vm_error_has_handler() && !(eigs_current && g_sandbox_active)) {
         /* #407 residual: defer to CHECK_ERROR for the caret excerpt when
          * the VM is live — mirrors rt_error. */
@@ -4135,8 +4140,8 @@ Value* builtin_sandbox_run(Value *arg) {
     } else if (g_has_error) {
         /* #406: surface the failure structurally on the result dict so the
          * graded ladder can discriminate (sandbox denial vs type error vs
-         * parse) without re-running outside the sandbox. Same shape as a
-         * catch binding: {kind, message, line}. */
+         * parse) without re-running outside the sandbox. Keep the sandbox result compact. Live catch
+         * bindings also retain frame snapshots. */
         Value *ev = make_dict(4);
         dict_set_owned(ev, "kind", make_str(err_kind_name((ErrKind)g_error_kind)));
         dict_set_owned(ev, "message", make_str(g_error_raw));
@@ -4276,7 +4281,7 @@ Value* builtin_copy_into(Value *arg) {
                              it ? val_type_name(it->type) : "null", i);
                     return make_null();
                 }
-                double value = eigs_float_arg(it, "copy_into");
+                double value = eigs_arithmetic_float(it, "copy_into");
                 if (g_has_error) return make_null();
                 dest->data.buffer.data[offset + i] = value;
             }
@@ -4568,7 +4573,7 @@ Value* builtin_set_at(Value *arg) {
                      val_type_name(val ? val->type : VAL_NULL));
             return make_null();
         }
-        double value = eigs_float_arg(val, "set_at");
+        double value = eigs_arithmetic_float(val, "set_at");
         if (g_has_error) return make_null();
         buf->data.buffer.data[off] = value;
         /* Direct child of the arg vector — the borrow protocol (#720,
@@ -6880,6 +6885,7 @@ const char *const eigs_no_arg_builtins[] = {
 static const struct { const char *name; unsigned mask; const char *why; } k_bool_policy[] = {
     {"print",          BA_ANY,  "renders any value"},
     {"eprint",         BA_ANY,  "renders any value"},
+    {"ewrite",         BA_ANY,  "renders any value"},
     {"write",          BA_ANY,  "renders any value"},
     {"str",            BA_ANY,  "converts any value to text (\"true\"/\"false\")"},
     {"type",           BA_ANY,  "names any value's type (null is named null)"},
@@ -7081,6 +7087,7 @@ void register_builtins(Env *env) {
 
     env_set_local_owned(env, "print", make_builtin(builtin_print));
     env_set_local_owned(env, "eprint", make_builtin(builtin_eprint));
+    env_set_local_owned(env, "ewrite", make_builtin(builtin_ewrite));
     env_set_local_owned(env, "write", make_builtin(builtin_write));
     env_set_local_owned(env, "flush", make_builtin(builtin_flush));
     env_set_local_owned(env, "usleep", make_builtin(builtin_usleep));

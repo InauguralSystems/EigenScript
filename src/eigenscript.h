@@ -966,6 +966,7 @@ struct EigsState {
     int             obs_eval_retains_code;
     /* EIGS_STRICT controls only the opt-in IEEE arithmetic trap. */
     int             strict_arithmetic;
+    int             max_call_depth;
     /* Presence flags sampled before state publication, shared by all attachments. */
 #ifdef EIGS_IC_HITCOUNT
     int             ic_helper_only;
@@ -1157,11 +1158,11 @@ struct EigsThread {
     char         error_msg[4096];
     const char  *first_error_code; /* stable parse diagnostic, normally E002 */
     char         first_error_msg[256];
-    struct Value *error_value;      /* thrown payload for structured catch */
+    struct Value *error_value;      /* owned throw or captured runtime diagnostic */
     /* #406: structured runtime errors. Kind (ErrKind), 1-based line, and
      * the bare message (no "Error path:N:" frame) of the live error —
-     * catch binds {kind, message, line} from these when error_value is
-     * NULL (i.e. for built-in errors; thrown values bind untouched). */
+     * dispatch snapshots these fields and the live frames before unwind
+     * unless a throw or transferred diagnostic already owns the payload. */
     int          error_kind;
     int          error_line;
     char         error_file[1024];
@@ -1946,8 +1947,8 @@ static inline int64_t eigs_bit_shift(int64_t a, int64_t count, int right) {
     return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
 }
 
-/* Final buffer readers refuse non-finite payloads; byte/index reads also
- * require exactness. IEEE arithmetic does not relax these data boundaries. */
+/* #2444: transport is lossless. Only conversions require finite cells. */
+double buffer_conversion_f64(const Value *buffer, int64_t index);
 double buffer_read_f64(const Value *buffer, int64_t index);
 int buffer_byte_at(const Value *buffer, int64_t index, uint8_t *out, const char *who);
 int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char *who);
@@ -2419,6 +2420,8 @@ char* eigs_json_encode(Value *v);
  * try_depth are EigsThread fields (see Per-thread execution context
  * above). The declarations below cover the not-yet-migrated globals. */
 void eigs_clear_error_value(void);
+Value *vm_throw_payload(Value *arg);
+int vm_print_error_chain(FILE *out, Value *error);
 void vm_print_stack_trace(FILE *out);  /* uncaught-error call stack (vm.c); no-ops without a VM */
 int vm_error_has_handler(void);        /* active VM slice has an open try */
 void vm_print_json_error(FILE *out, int column, int span);
@@ -2437,7 +2440,7 @@ FILE *eigs_diag_stream(void);
     FILE *diag_out = eigs_diag_stream();             \
     if (diag_out) fprintf(diag_out, __VA_ARGS__);    \
 } while (0)
-int eigs_stderr_write_line(const char *s, size_t len);
+int eigs_stderr_write(const char *s, size_t len, int newline);
 int vm_current_line(void);             /* live source line (vm.c); 0 without a VM */
 const char *vm_current_file(void);      /* stable source identity or <native> */
 void eigs_record_first_error(int line, const char *msg);

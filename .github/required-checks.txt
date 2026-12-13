@@ -25,6 +25,7 @@ linux / gcc
 linux / clang
 # Debug-only executable attribution proof for all inline-cache hit counters.
 debug inline-cache hit counters
+# Ubuntu sentinel on PRs and queue candidates. Both native suites run nightly.
 macos / macos-latest
 extensions (http+net+gfx suite; embed/lsp/jit-smoke)
 asan + ubsan (full suite)

@@ -228,6 +228,21 @@ int main(int argc, char **argv) {
      * flag handling, because in bundle mode the arguments belong to the
      * bundled script (only `--replay` is ours). */
     eigs_bundle_selfexec(&argc, &argv);
+    int max_call_depth = VM_DEFAULT_FRAMES;
+    if (argc > 1 && !strcmp(argv[1], "--max-call-depth")) {
+        const char *s = argc > 2 ? argv[2] : "";
+        max_call_depth = 0;
+        for (; *s >= '0' && *s <= '9'; ++s) {
+            max_call_depth = max_call_depth * 10 + (*s - '0');
+            if (max_call_depth > VM_FRAMES_MAX) break;
+        }
+        if (*s || max_call_depth < 1 || max_call_depth > VM_FRAMES_MAX) {
+            fprintf(stderr, "--max-call-depth requires an integer from 1 to %d\n", VM_FRAMES_MAX);
+            return 2;
+        }
+        for (int i = 1; i + 2 <= argc; ++i) argv[i] = argv[i + 2];
+        argc -= 2;
+    }
 
     /* `--trace <path> <script...>`: record this run's tape to <path>, the CLI
      * twin of EIGS_TRACE (which trace_init reads below). Set before trace_init
@@ -270,6 +285,7 @@ int main(int argc, char **argv) {
             "\n"
             "Usage:\n"
             "  eigenscript <file.eigs> [args...]   run a script (args readable via `args of null`)\n"
+            "  eigenscript --max-call-depth N <file.eigs>  bound simultaneously live VM frames\n"
             "  eigenscript --json <file.eigs>      run with one JSON object on stderr for an uncaught error\n"
             "  eigenscript -e <source> [args...]   run a source string\n"
             "  eigenscript                         start the REPL\n"
@@ -405,6 +421,7 @@ int main(int argc, char **argv) {
     /* Everything below uses g_script_dir / g_exe_dir / g_global_env,
      * which are EigsState bridge macros — attach before computing. */
     EigsState *eigs_st = eigs_state_new();
+    eigs_st->max_call_depth = max_call_depth;
     eigs_thread_attach(eigs_st);
 
     /* Ordinary runs follow `--lint --json`: opt in with the same flag and

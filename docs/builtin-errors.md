@@ -24,6 +24,7 @@ Counts in [BUILTINS.md](BUILTINS.md) count each table line once per answer kind 
 - `short-payload`: path string (file; `"@FILE@"`); header [2, 1, 2, 0], payload 8 bytes, observer 0 bytes.
 - `observer-short`: path string (file; `"@FILE@"`); header [1, 1, 2, 1], payload 16 bytes, observer 72 bytes.
 - `observer-empty`: path string (file; `"@FILE@"`); header [2, 1, 2, 1], payload 16 bytes, observer 0 bytes.
+- `nan-before-observer`: path string (file; `"@FILE@"`); header [1, 1, 1, 1], payload 8 bytes, observer 0 bytes; NaN payload.
 - `missing`: path string (missing; `"@FILE@"`); missing.
 - `directory`: path string (directory; `"@FILE@"`); directory.
 - `census-missing`: path string (missing; `"zz_census_2509"`); missing.
@@ -61,10 +62,6 @@ Counts in [BUILTINS.md](BUILTINS.md) count each table line once per answer kind 
 
 - `payload-ok`: path string (file; `"@FILE@"`); header [1, 1, 2, 0], payload 16 bytes, observer 0 bytes.
 - `trailing-bytes`: path string (file; `"@FILE@"`); header [1, 1, 2, 0], payload 16 bytes, observer 0 bytes; 7 trailing bytes.
-
-### `io/io/value (unset/0/1)`; writes `false`
-
-- `nan-before-observer`: path string (file; `"@FILE@"`); header [1, 1, 1, 1], payload 8 bytes, observer 0 bytes; NaN payload.
 
 <a id="sgd_update"></a>
 

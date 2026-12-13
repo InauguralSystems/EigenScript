@@ -61,20 +61,11 @@ right is buffer of [2, 1]
 right[0] is 1e200
 right[1] is 0 - 1e200
 raw is matmul of [left, right]'
-# R1.6d-D1 point 3 / N13: indexed data reads refuse lenient NaN.
-# NG35's gather copies the raw cell; the following [0] is the scalar read.
-for spec in \
- 'NG32 index|x is raw[0]' \
- 'NG35 gathered index|x is (gather of [raw, [0]])[0]'; do
- name=${spec%%|*}; op=${spec#*|}
- run "$name N13 refusal" "$nan_setup
+for op in 'raw[0]' '(gather of [raw, [0]])[0]' 'buf_get of [raw, 0]' 'get_at of [raw, 0]' 'buf_peak of [raw, 0, 1]' 'mean of ([raw])' 'norm of ([raw])' 'sum of ([raw])' '(add of [raw, [2]])[0][0]'; do
+ run "$op propagates NaN" "$nan_setup
 before is math_flags of null
-caught is false
-try:
-    $op
-catch e:
-    caught is e.kind == \"value\"
-assert of [caught and ((math_flags of null) == before), \"R1.6d-D1 indexed NaN refuses without flag writes\"]"
+x is $op
+assert of [x != x and ((math_flags of null) == before), \"NaN and sticky INVALID\"]"
 done
 # R1.6z-D1 point 1 / N11: IEEE equality never writes arithmetic flags.
 for spec in \
@@ -86,12 +77,8 @@ before is math_flags of null
 $op
 assert of [not x and ((math_flags of null) == before), \"R1.6z-D1 IEEE NaN equality is false without flag writes\"]"
 done
-# N13 / R1.6d: these raw NaN reads refuse in lenient mode.
+# Index and byte conversions still refuse NaN.
 for spec in \
- 'NG33 buf_get|x is buf_get of [raw, 0]' \
- 'NG42 buf_peak|x is buf_peak of [raw, 0, 1]' \
- 'NG50 nested mean|x is mean of ([raw])' \
- 'NG50 nested norm|x is norm of ([raw])' \
  'NG52 scatter index|dst is buffer of 1; scatter_add of [dst, raw, 5]' \
  'NG53 gather index|dst is buffer of [1, 1]; x is gather of [dst, raw]' \
  'NG55 str_from_bytes|x is str_from_bytes of raw' \
@@ -107,23 +94,7 @@ catch e:
 assert of [caught and ((math_flags of null) == before), \"N13 refusal leaves arithmetic flags unchanged\"]"
 done
 
-# N13 / R1.6c: get_at's final reader refuses NaN in both strict modes.
-run "NG34 N13 get_at refuses NaN" "$nan_setup
-caught is false
-try:
-    get_at of [raw, 0]
-catch e:
-    caught is e.kind == \"value\"
-assert of [caught, \"N13 get_at refuses non-finite payload\"]"
-# N13 / R1.6b: sum's final buffer reader refuses NaN in every strict mode.
-# Keep this in its own program, as for the neighboring flag witnesses.
-run "NG50 N13 nested sum refuses NaN" "$nan_setup
-caught is false
-try:
-    sum of ([raw])
-catch e:
-    caught is e.kind == \"value\"
-assert of [caught, \"N13 sum refuses non-finite payload instead of substituting zero\"]"
+
 # NG56 needs 8 stored bytes since #1926 refuses a short input. Keep the NaN
 # in buffer storage so the decoder's own read performs the refusal: an index read
 # first (raw[0]) would refuse before f64_from_bytes ever ran (N13).
@@ -144,16 +115,7 @@ catch e:
     caught is e.kind == "value"
     length_error is (index_of of [e.message, "needs 8 bytes"]) >= 0
 assert of [caught and not length_error and ((math_flags of null) == before), "N13 refuses without normalizing NaN, not length"]'
-# R2.2 transport retains NaN; the existing N13 math-argument reader refuses
-# it rather than receiving the old constructor's zero substitution.
-run "NG61 mixed materialization refusal" "$nan_setup
-before is math_flags of null
-caught is false
-try:
-    add of [raw, [2]]
-catch e:
-    caught is e.kind == \"value\"
-assert of [caught and ((math_flags of null) == before), \"mixed materialization keeps N13 refusal without changing flags\"]"
+
 inf_setup='a is buffer of [1, 2]
 a[0] is 1e200
 a[1] is 1e200
@@ -163,17 +125,13 @@ b[1] is 0 - 1e200
 b[2] is 1e200
 b[3] is 0 - 1e200
 raw is matmul of [a, b]'
-run "NG40 N13 dot refuses infinity" "$inf_setup
+for op in 'dot of [raw, zero]' 'buf_dot of [raw, zero, 0, 0, 2]'; do
+ run "$op marks invalid" "$inf_setup
 zero is buffer of 2
-caught is false
-try:
-    dot of [raw, zero]
-catch e:
-    caught is e.kind == \"value\"
-assert of [caught, \"N13 dot refuses non-finite payload\"]"
-# N13 / R1.6d: infinity refusals do not normalize or set arithmetic flags.
+x is $op
+assert of [x != x and (math_flags of null).invalid, \"zero times infinity\"]"
+done
 for spec in \
- 'NG41 buf_dot|zero is buffer of 2; x is buf_dot of [raw, zero, 0, 0, 2]' \
  'NG57 byte decoder|x is str_from_bytes of raw' \
  'NG59 PCM encoder|x is buf_to_pcm16le of [raw, 0, 2]'; do
  name=${spec%%|*}; op=${spec#*|}; op=$(printf '%s' "$op" | sed 's/; */\n    /g; s/^/    /')

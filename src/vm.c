@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+#include <sys/mman.h>
+#endif
 
 /* #262 slot-keyed observer shadow. Off unless EIGS_OBS_SHADOW is set;
  * -1 = not yet probed. When on, every observe site records the binding's
@@ -615,17 +618,65 @@ void eigs_ic_hitcount_dump(void) {
 
 /* ---- VM helpers ---- */
 
-static void vm_init(void) {
+#ifdef EIGS_MEASURE_STACK
+static _Thread_local int peak_slots, peak_frames;
+static void vm_measure_stack(void) {
+    if (g_vm.sp > peak_slots) peak_slots = g_vm.sp;
+    if (g_vm.frame_count > peak_frames) peak_frames = g_vm.frame_count;
+}
+#else
+#define vm_measure_stack() ((void)0)
+#endif
+
+static int vm_init(void) {
     if (eigs_current->vm == NULL) {
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+        void *storage = mmap(NULL, sizeof(VM), PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (storage == MAP_FAILED) {
+            rt_error(EK_LIMIT, 0, "cannot reserve VM stack");
+            return 0;
+        }
+        eigs_current->vm = storage;
+#else
         eigs_current->vm = xcalloc(1, sizeof(VM));
+#endif
+        g_vm.frame_capacity = VM_DEFAULT_FRAMES;
+        g_vm.slot_capacity = VM_DEFAULT_SLOTS;
         eigs_current->vm->owner = eigs_current;
         eigs_current->loop_exit_reason = "normal";
     }
+    return 1;
+}
+
+/* Native entry bails to the interpreter at a capacity boundary. Account
+ * for each extension before exposing its slots to either execution tier. */
+static int vm_reserve_call(int line) {
+    int limit = eigs_current->state->max_call_depth;
+    if (g_vm.frame_count >= limit) {
+        rt_error(EK_LIMIT, line, "call stack overflow");
+        return 0;
+    }
+    if (g_vm.frame_count >= g_vm.frame_capacity) {
+        int next = g_vm.frame_capacity ? g_vm.frame_capacity * 2 : VM_DEFAULT_FRAMES;
+        if (next > limit) next = limit;
+        if (!sandbox_charge((size_t)(next - g_vm.frame_capacity) * sizeof(CallFrame))) return 0;
+        g_vm.frame_capacity = next;
+    }
+    return 1;
 }
 
 void vm_thread_destroy(EigsThread *th) {
     if (th && th->vm) {
+#ifdef EIGS_MEASURE_STACK
+        fprintf(stderr, "VM peak: %d frames (%zu bytes each), %d slots (%zu bytes each)\n",
+                peak_frames, sizeof(CallFrame), peak_slots, sizeof(EigsSlot));
+#endif
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+        munmap(th->vm, sizeof(VM));
+#else
         free(th->vm);
+#endif
         th->vm = NULL;
     }
 }
@@ -1213,12 +1264,6 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             if (target->type == VAL_LIST) {
                 mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow */
             } else {
-                /* R1.6d-D1: this speculative evaluator has no callee frame
-                 * and skips OP_LINE. Every non-finite cell must fall back
-                 * before a reader can raise, so the generic call diagnoses
-                 * the indexed expression with the same kind/message/line. */
-                double raw = target->data.buffer.data[i];
-                if (!isfinite(raw)) return 0;
                 mini[msp++] = slot_from_f64(buffer_read_f64(target, i));
             }
             break;
@@ -1724,24 +1769,140 @@ void vm_borrow_compensate(Value *arg, Value *result, int caller_owns_arg,
  * runtime error has any catcher within *this* vm_run invocation; if not,
  * vm_run unwinds and returns with g_has_error still set so the C caller
  * (a re-entrant vm_run, or main) observes the failure. */
-/* Catch-binding: if `throw` stashed a structured error value (dict,
- * list, string, ...), the catch variable binds that value — ownership
- * of the stash's ref transfers to the stack. Built-in runtime errors
- * bind a {kind, message, file, line} dict (#406): kind from the closed
- * ErrKind vocabulary, the unchanged location-free message, and line 1-based.
- * Built lazily here so the uncaught path never allocates. */
+/* A snapshot owns strings, never pointers into chunks or suspended tasks. */
+static Value *error_frames(void) {
+    int count = eigs_current && eigs_current->vm ? g_vm.frame_count : 0;
+    Value *frames = make_list(count);
+    for (int i = count - 1; i >= 0; --i) {
+        CallFrame *f = &g_vm.frames[i];
+        EigsChunk *c = f->chunk;
+        int line = 0;
+        if (i == count - 1) line = vm_current_line();
+        else if (c && f->ip && f->ip > c->code) {
+            ptrdiff_t off = f->ip - c->code - 1;
+            if (off < c->lines_len) line = c->lines[off];
+        }
+        Value *row = make_dict(3);
+        dict_set_owned(row, "file", make_str(c && c->src && c->src->file ? c->src->file : "<native>"));
+        dict_set_owned(row, "line", make_int(line));
+        dict_set_owned(row, "function", make_str(c && c->name ? c->name : "?"));
+        list_append_owned(frames, row);
+    }
+    return frames;
+}
+
+static Value *error_field(Value *d, const char *key, ValType type) {
+    if (!d || d->type != VAL_DICT) return NULL;
+    EIGS_VIEW(view);
+    Value *v = dict_get_view(d, key, &view);
+    /* Only return stable heap references, never a numeric view. */
+    return v && v != &view.v && v->type == type ? v : NULL;
+}
+
+static int error_location(Value *d) {
+    if (!error_field(d, "file", VAL_STR)) return -1;
+    EIGS_VIEW(view);
+    Value *line = dict_get_view(d, "line", &view);
+    if (!line || line->type != VAL_INT) return -1;
+    int64_t n = eigs_int_arg(line, __func__);
+    return n >= 0 && n <= INT_MAX ? (int)n : -1;
+}
+
+#define ERROR_CHAIN_MAX 32
+/* Only a wrapper or a previously captured error opts in. A plain user
+ * dictionary with kind and message is still an arbitrary thrown value. */
+static int error_chain(Value *d, Value **chain, int allow_wrapper) {
+    if (!error_field(d, "kind", VAL_STR) || !error_field(d, "message", VAL_STR)) return 0;
+    int count = 0;
+    while (d) {
+        if (count == ERROR_CHAIN_MAX) return -1;
+        for (int i = 0; i < count; ++i) if (chain[i] == d) return -1;
+        if (!error_field(d, "kind", VAL_STR) || !error_field(d, "message", VAL_STR)) return -1;
+        int has_frames, has_cause;
+        dict_get_slot(d, "frames", &has_frames);
+        dict_get_slot(d, "cause", &has_cause);
+        if (!count && !has_frames && !has_cause) return 0;
+        chain[count++] = d;
+        Value *frames = error_field(d, "frames", VAL_LIST);
+        if (frames) {
+            if (error_location(d) < 0) return -1;
+            for (int i = 0; i < frames->data.list.count; ++i) {
+                Value *row = list_get_ref(frames, i);
+                if (error_location(row) < 0 || !error_field(row, "function", VAL_STR)) return -1;
+            }
+        } else if (has_frames || !allow_wrapper || count != 1) return -1;
+        d = error_field(d, "cause", VAL_DICT);
+        if (has_cause && !d) return -1;
+    }
+    return count;
+}
+
+/* Return an owned payload. Copy a fresh wrapper before adding provenance
+ * because other references can still observe the caller's dictionary. */
+Value *vm_throw_payload(Value *arg) {
+    Value *chain[ERROR_CHAIN_MAX];
+    int n = error_chain(arg, chain, 1);
+    if (n < 0) {
+        rt_error(EK_VALUE, 0, "invalid error frames or cause chain (maximum 32 errors)");
+        return NULL;
+    }
+    if (!n || error_field(arg, "frames", VAL_LIST)) {
+        val_incref(arg);
+        return arg;
+    }
+    Value *d = make_dict(arg->data.dict.count + 3);
+    for (int i = 0; i < arg->data.dict.used; ++i) {
+        if (!arg->data.dict.keys[i]) continue;
+        dict_set_owned(d, arg->data.dict.keys[i], dict_value_get_owned(arg, i));
+    }
+    dict_set_owned(d, "file", make_str(vm_current_file()));
+    dict_set_owned(d, "line", make_int(vm_current_line()));
+    dict_set_owned(d, "frames", error_frames());
+    return d;
+}
+
+int vm_print_error_chain(FILE *out, Value *error) {
+    Value *chain[ERROR_CHAIN_MAX];
+    int n = error_chain(error, chain, 0);
+    for (int i = n - 1; i >= 0; --i) {
+        Value *d = chain[i];
+        if (i != n - 1) fputs("Caused by:\n", out);
+        fprintf(out, "%s: %s\n", error_field(d, "kind", VAL_STR)->data.str,
+                error_field(d, "message", VAL_STR)->data.str);
+        Value *frames = error_field(d, "frames", VAL_LIST);
+        for (int j = 0; j < frames->data.list.count; ++j) {
+            Value *row = list_get_ref(frames, j);
+            fprintf(out, "  at %s (%s:%d)\n", error_field(row, "function", VAL_STR)->data.str,
+                    error_field(row, "file", VAL_STR)->data.str, error_location(row));
+        }
+    }
+    return n > 0;
+}
+
+/* Transfer the thrown value or the snapshot saved before unwinding.
+ * A task boundary can also request a diagnostic outside dispatch. */
 static Value *vm_take_error_value(void) {
     if (g_error_value) {
         Value *v = g_error_value;
         g_error_value = NULL;
         return v;
     }
-    Value *d = make_dict(4);
+    Value *d = make_dict(5);
     dict_set_owned(d, "kind", make_str(err_kind_name((ErrKind)g_error_kind)));
     dict_set_owned(d, "message", make_str(g_error_raw));
     dict_set_owned(d, "line", make_int(g_error_line));
     dict_set_owned(d, "file", make_str(g_error_file));
+    dict_set_owned(d, "frames", error_frames());
     return d;
+}
+
+/* Native callers may annotate a diagnostic or transfer an owned throw
+ * after rt_error returns. Snapshot at dispatch, before any frame is lost,
+ * including failures a cooperative task will deliver to its joiner. */
+static void vm_capture_error(void) {
+    if (g_has_error && !g_exit_requested && !g_error_value &&
+        (g_task_sched || vm_error_has_handler()))
+        g_error_value = vm_take_error_value();
 }
 
 /* Live source line for error stamping — rt_error uses this when a raise
@@ -1830,6 +1991,43 @@ int vm_error_has_handler(void) {
     return 0;
 }
 
+/* Stored frames have no source columns. Only a provenance diagnostic
+ * needs the recursive v2 shape. Plain throws and live errors remain v1. */
+static void error_json_string(strbuf *js, Value *d, const char *field) {
+    Value *text = error_field(d, field, VAL_STR);
+    eigs_json_escape_bytes(js, text->data.str, val_str_len(text));
+}
+
+static int error_json_chain(strbuf *js, Value *error) {
+    Value *chain[ERROR_CHAIN_MAX];
+    int count = error_chain(error, chain, 0);
+    if (count <= 0) return 0;
+    for (int i = 0; i < count; ++i) {
+        Value *d = chain[i];
+        strbuf_append(js, i ? ",\"cause\":{" : "{\"version\":2,");
+        strbuf_append(js, "\"code\":");
+        error_json_string(js, d, "kind");
+        strbuf_append(js, ",\"kind\":\"runtime\",\"message\":");
+        error_json_string(js, d, "message");
+        strbuf_append(js, ",\"file\":");
+        error_json_string(js, d, "file");
+        strbuf_append_fmt(js, ",\"line\":%d,\"column\":0,\"span\":0,\"frames\":[", error_location(d));
+        Value *frames = error_field(d, "frames", VAL_LIST);
+        for (int j = 0; j < frames->data.list.count; ++j) {
+            Value *row = list_get_ref(frames, j);
+            if (j) strbuf_append_char(js, ',');
+            strbuf_append(js, "{\"file\":");
+            error_json_string(js, row, "file");
+            strbuf_append_fmt(js, ",\"line\":%d,\"function\":", error_location(row));
+            error_json_string(js, row, "function");
+            strbuf_append_char(js, '}');
+        }
+        strbuf_append_char(js, ']');
+    }
+    while (count--) strbuf_append_char(js, '}');
+    return 1;
+}
+
 /* #407 residual: print a deferred uncaught-error report (message, source
  * excerpt + column caret, stack trace). rt_error/builtin_throw set
  * g_error_print_pending instead of printing while the VM is mid-dispatch;
@@ -1842,6 +2040,11 @@ int vm_error_has_handler(void) {
 void vm_print_json_error(FILE *out, int error_col, int error_span) {
     strbuf js;
     strbuf_init(&js);
+    if (error_json_chain(&js, g_error_value)) {
+        fprintf(out, "%s\n", js.data);
+        strbuf_free(&js);
+        return;
+    }
     strbuf_append(&js, "{\"version\":1,\"code\":\"");
     eigs_json_escape_append(&js, err_kind_name((ErrKind)g_error_kind), SIZE_MAX);
     strbuf_append(&js, "\",\"kind\":\"runtime\",\"message\":\"");
@@ -1877,6 +2080,7 @@ void vm_print_json_error(FILE *out, int error_col, int error_span) {
 static void vm_error_flush_pending(EigsChunk *chunk, const uint8_t *ip) {
     if (!g_error_print_pending) return;
     g_error_print_pending = 0;
+    if (!g_json_diagnostics && vm_print_error_chain(stderr, g_error_value)) return;
     long error_off = -1;
     int error_col = 0, error_span = 0;
     if (chunk && ip && chunk->cols) {
@@ -1967,6 +2171,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
         goto vm_resume_dispatch;
     }
 
+    if (!vm_reserve_call(g_vm.current_line)) return make_null();
     base_frame = g_vm.frame_count; /* track entry point for re-entrant returns */
     /* Module-level slot promotion (Part B) AND nested entries from builtins
      * (e.g. call_eigs_fn, eval): if the chunk allocated slots past env->count
@@ -2089,7 +2294,8 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
     };
     #define CHECK_ERROR() do { \
         while (__builtin_expect(g_has_error, 0)) { \
-            vm_error_flush_pending(chunk, ip);   /* #407: uncaught print + caret */ \
+            vm_error_flush_pending(chunk, ip); \
+            vm_capture_error(); \
             if (frame->try_count > 0 && !g_exit_requested) { \
                 g_has_error = 0; \
                 g_try_depth--; \
@@ -2158,6 +2364,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
      * on the common path, then unwind first and recheck the sandbox flag
      * before charging the next instruction, including a catch handler. */
     #define DISPATCH() do { \
+        vm_measure_stack(); \
         if (__builtin_expect((g_has_error | g_sandbox_active) != 0, 0)) { \
             CHECK_ERROR(); \
             if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
@@ -2818,7 +3025,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 if (chunk->jit_osr[osr_free].state == 2)
                     osr_hit = osr_free;
             }
-            if (osr_hit >= 0 && chunk->jit_osr[osr_hit].code) {
+            if (osr_hit >= 0 && chunk->jit_osr[osr_hit].code && vm_native_room(chunk)) {
             frame->ip = ip;
             jit_call(chunk->jit_osr[osr_hit].code);
             if (chunk->jit_osr[osr_hit].advance == -1) {
@@ -3047,8 +3254,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
             /* Save current frame and push new one */
             frame->ip = ip;
-            if (g_vm.frame_count >= VM_FRAMES_MAX) {
-                rt_error(EK_LIMIT, current_line, "call stack overflow");
+            if (!vm_reserve_call(current_line)) {
                 env_decref(call_env);
                 slot_decref(callee_s);
                 vm_push(make_null());
@@ -3088,7 +3294,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
              * attack surface (and removes any "the native tier disagrees
              * with the interpreter's guard on attacker-supplied bytecode"
              * class). */
-            if (fn_chunk->jit_code && !g_vm_multithreaded && !g_task_sched &&
+            if (fn_chunk->jit_code && vm_native_room(fn_chunk) && !g_vm_multithreaded && !g_task_sched &&
                 !g_sandbox_active) {
                 jit_call(fn_chunk->jit_code);
                 if (fn_chunk->jit_advance == -1) {
@@ -4702,8 +4908,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             slot_decref(arg_s);
 
             frame->ip = ip;
-            if (g_vm.frame_count >= VM_FRAMES_MAX) {
-                rt_error(EK_LIMIT, current_line, "call stack overflow");
+            if (!vm_reserve_call(current_line)) {
                 env_decref(call_env);
                 slot_decref(table_s);
                 vm_push(make_null());
@@ -4725,7 +4930,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (fn_chunk->jit_state == 0 && !g_vm_multithreaded && !g_task_sched &&
                 !g_sandbox_active)
                 jit_try_compile_chunk(fn_chunk);
-            if (fn_chunk->jit_code && !g_vm_multithreaded && !g_task_sched &&
+            if (fn_chunk->jit_code && vm_native_room(fn_chunk) && !g_vm_multithreaded && !g_task_sched &&
                 !g_sandbox_active) {   /* #873, #940: see the OP_CALL hook */
                 jit_call(fn_chunk->jit_code);
                 if (fn_chunk->jit_advance == -1) {
@@ -4797,6 +5002,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
 vm_error_halt:
     vm_error_flush_pending(chunk, ip);   /* #407: belt — normally flushed by CHECK_ERROR */
+    vm_capture_error();
     /* Uncaught runtime error: unwind every frame this vm_run owns
      * ([base_frame, frame_count)) the same way OP_RETURN does — drain the
      * frame's stack window, free its env if owned, restore the per-frame
@@ -4909,7 +5115,7 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * creating thread. */
     if (!g_obs_exec_started) obs_flag_store(obs_exec_started, 1);
 
-    vm_init();
+    if (!vm_init()) return make_null();
     /* Only the OUTERMOST vm_execute drives the scheduler; a nested call
      * (eval/dispatch/import/comparator) runs to completion on the C stack and
      * may not suspend (enforced at CASE(CALL) via base_frame). Do not infer

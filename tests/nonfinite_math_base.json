@@ -4,36 +4,36 @@
       "title": "buffer/sum/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (sum of b)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (sum of b)\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/sum/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (sum of b)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (sum of b)\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/sum/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (sum of b)\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (sum of b)\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "output": "Error @SCRATCH@/row.eigs:3: arithmetic: non-finite arithmetic result (infinity)\n     3 | print of (sum of b)\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
       "title": "buffer/sum/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (sum of b)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (sum of b)\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/sum/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (sum of b)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (sum of b)\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/sum/nan",
@@ -46,36 +46,36 @@
       "title": "buffer/mean/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (mean of b)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (mean of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/mean/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (mean of b)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (mean of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/mean/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (mean of b)\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (mean of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "output": "Error @SCRATCH@/row.eigs:3: arithmetic: non-finite arithmetic result (infinity)\n     3 | print of (mean of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
       "title": "buffer/mean/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (mean of b)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (mean of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/mean/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (mean of b)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (mean of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/mean/nan",
@@ -88,36 +88,36 @@
       "title": "buffer/norm/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (norm of b)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (norm of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/norm/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (norm of b)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (norm of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/norm/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (norm of b)\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (norm of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "output": "Error @SCRATCH@/row.eigs:3: arithmetic: non-finite arithmetic result (infinity)\n     3 | print of (norm of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
       "title": "buffer/norm/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (norm of b)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (norm of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/norm/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (norm of b)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (norm of b)\n       |                ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/norm/nan",
@@ -130,36 +130,36 @@
       "title": "buffer/dot/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, b])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (dot of [b, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/dot/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, b])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (dot of [b, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "buffer/dot/inf",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, b])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (dot of [b, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "output": "Error @SCRATCH@/row.eigs:3: arithmetic: non-finite arithmetic result (infinity)\n     3 | print of (dot of [b, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
     },
     {
       "title": "buffer/dot/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (dot of [b, b])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (dot of [b, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/dot/nan",
       "source": "b is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9221120237041090560]\nprint of (dot of [b, b])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:3: buffer_read_f64: expected a finite number\n     3 | print of (dot of [b, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:3)"
+      "rc": 0,
+      "output": "nan"
     },
     {
       "title": "buffer/dot/nan",
@@ -718,442 +718,442 @@
       "title": "conversion/dot-left/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-left/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-left/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: arithmetic: non-finite arithmetic result (infinity)\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/dot-left/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-left/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-left/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: arithmetic: non-finite arithmetic result (infinity)\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/dot-left/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-left/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-left/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [b, c])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: arithmetic: non-finite arithmetic result (infinity)\n     5 | print of (dot of [b, c])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/dot-right/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-right/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-right/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: arithmetic: non-finite arithmetic result (infinity)\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/dot-right/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-right/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-right/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: arithmetic: non-finite arithmetic result (infinity)\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/dot-right/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-right/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "inf"
     },
     {
       "title": "conversion/dot-right/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nbuf_set_bits of [b, 0, 9218868437227405312]\nprint of (dot of [c, b])\n",
       "state": "1",
       "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer_read_f64: expected a finite number\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "output": "Error @SCRATCH@/row.eigs:5: arithmetic: non-finite arithmetic result (infinity)\n     5 | print of (dot of [c, b])\n       |               ^\n  at <module> (@SCRATCH@/row.eigs:5)"
     },
     {
       "title": "conversion/buffer-store/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/buffer-store/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nfor i in range of 2:\n    b[i] is v\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: buffer store: expected a finite number\n     5 |     b[i] is v\n       |     ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": ""
     },
     {
       "title": "conversion/copy_into/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/copy_into/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (copy_into of [b, 0, [v]])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: copy_into: expected a finite number\n     4 | print of (copy_into of [b, 0, [v]])\n       |                     ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/stream_write/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/stream_write/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nstream_open of [\"@SCRATCH@/stream\", 1]\nprint of (stream_write of v)\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:5: stream_write: expected a finite number\n     5 | print of (stream_write of v)\n       |                        ^\n  at <module> (@SCRATCH@/row.eigs:5)"
+      "rc": 0,
+      "output": "true"
     },
     {
       "title": "conversion/set_at/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/set_at/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (set_at of [b, 0, v])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: set_at: expected a finite number\n     4 | print of (set_at of [b, 0, v])\n       |                  ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "<buffer:2>"
     },
     {
       "title": "conversion/buf_set/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/inf",
       "source": "v is (f64_from_bits of 9218868437227405312)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/-inf",
       "source": "v is (f64_from_bits of -4503599627370496)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": null,
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": "0",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/buf_set/nan",
       "source": "v is (f64_from_bits of 9221120237041090560)\nb is buf_from_list of [1.0, 2.0]\nc is buf_from_list of [1.0, 2.0]\nprint of (buf_set of [b, 0, v])\n",
       "state": "1",
-      "rc": 1,
-      "output": "Error @SCRATCH@/row.eigs:4: buf_set: expected a finite number\n     4 | print of (buf_set of [b, 0, v])\n       |                   ^\n  at <module> (@SCRATCH@/row.eigs:4)"
+      "rc": 0,
+      "output": "null"
     },
     {
       "title": "conversion/fill-value/inf",

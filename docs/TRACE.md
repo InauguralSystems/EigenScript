@@ -64,6 +64,10 @@ the program's own synchronization (`thread_join`, a channel, a wait as above);
 neither capture nor replay promises a total order across threads that do not
 synchronize.
 
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
+
 Two environment variables control it:
 
 | Variable | Effect |
@@ -106,7 +110,7 @@ The tape is plain text, one record per line:
 
 | Record | Meaning |
 |--------|---------|
-| `V <format> <runtime>` | Version header — always the first record (e.g. `V 11 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
+| `V <format> <runtime>` | Version header — always the first record (e.g. `V 12 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
 | `B <stream_id> <lifetime> <state> <spawn_base> <origin>` | Stream association, before that stream's events. Describes state grouping and host/causal correspondence; folded as metadata by stepping, never a source-line stop. See below. |
 | `L <stream_id> <line>` | Source-line event (from `OP_LINE`, and when native code that ran EigenScript — a builtin's callback, an embedder's eval — gets control back: the line it entered with, so an assignment it makes next is filed under the same line on the tape as in live history, #1434; v5 carries the stream ID shown here). Duplicate lines within the same stream with no intervening `A`/`N` in that stream are deduped — the compiler emits per-statement LINEs and bare repeats are noise. |
 | `S <stream_id> <fn> <depth> <serial>` | Scope transition (#539 v2): the `A` records that follow belong to this frame instance — `<fn>` is the chunk name (`<module>`, `<lambda>`, or the function name), `<depth>` the 0-based frame depth, `<serial>` a per-thread monotonically increasing frame-instance id stamped at frame push. Emitted lazily with the same dedup discipline as `L`: only when the frame owning the next assignment differs from the last `S`, so the byte cost lands at call boundaries that actually assign. Two invocations of the same function carry different serials — their local streams never merge. Skipped on replay; folded by `--step`. |
@@ -769,8 +773,8 @@ The contract now:
   on the planted bug alike), so the class is closed by construction and
   gated structurally: `tests/test_trace_mt.sh`'s `close-count-toctou`
   rows fail on any count read inside `eigs_close`, or on the bare counter
-  gaining a second caller. A host that used the fine-grained `state_new` /
-  `state_destroy` API, or that wants the tape closed while states remain,
+  gaining a second caller. A host that used the fine-grained `eigs_state_new` /
+  `eigs_state_destroy` API, or that wants the tape closed while states remain,
   calls `eigs_trace_shutdown` (docs/EMBEDDING.md).
 - **One record per sink call.** `sink_flush` splits the emit window at
   every newline, under the tape lock, so an embedder's callback receives
@@ -840,6 +844,11 @@ single-threaded reading of the staging buffer's capacity before and after
 12 MB of tape.
 
 ## Format Versioning (#411)
+
+Format **v12** includes frames in caught errors. Assignment records still
+summarize containers by size. Replay rebuilds frames and explicit causes
+from execution, so a reader needs replay to inspect a chain. Older tapes
+lack this catch shape and must be recorded again.
 
 The tape is a persisted artifact — CI archives failure tapes, bundles may
 carry one, embedders journal them — so it names its own provenance. **The
@@ -1057,8 +1066,8 @@ in-run time travel.
   which existed only to make scanning an unbounded array survivable.
 - **`when <n>` addresses an occurrence, and needs its own storage** (#868).
   The pruning above is exactly what makes a loop body unaddressable: the
-  surviving entry for a line assigned N times is the Nth, so `what is x at
-  <body line>` answers the last iteration and the other N-1 are gone. That
+  surviving entry for a line assigned N times is the Nth, so
+  `what is x at <body line>` answers the last iteration and the other N-1 are gone. That
   is correct for a line-keyed question and useless for the question people
   actually ask ("what was `x` on iteration 2"). Source lines are the wrong
   address space for it — not injective over executions, and shifted by any

@@ -828,6 +828,15 @@ build_changed_plan() {
                 }
             }' > "$SP_WORK/hunks"
     cat "$SP_WORK/hunks" >> "$SP_WORK/lines"
+    # Resolve whole-suite triggers in one pass before expanding references.
+    awk 'FILENAME == ARGV[1] { src[$0]=1; next } $0 in src' \
+        "$SP_WORK/source-closure" "$SP_WORK/paths" > "$SP_WORK/sourced" || die "source lookup failed"
+    # An EDIT to the preamble or epilogue, or to a file it sources, changes
+    # every section: run them all.
+    SP_CHANGED_FULL=$(awk -v pre="$SP_PREAMBLE_END" -v epi="$SP_EPILOGUE_START" \
+        '$1 <= pre || $1 >= epi { print "yes"; exit }' "$SP_WORK/hunks")
+    [ ! -s "$SP_WORK/seam-changed" ] || SP_CHANGED_FULL=yes
+    [ ! -s "$SP_WORK/sourced" ] || SP_CHANGED_FULL=yes
     # Every other changed file selects the chunks that reference it: by its
     # basename when that is unique in the tree (a test is named by basename),
     # else by parent/basename, since examples/functional.eigs and
@@ -835,7 +844,7 @@ build_changed_plan() {
     # section globs (examples/, lib/, a fixture dir), except src/ and tests/,
     # which nearly every section names.
     git -C "$SP_ROOT" ls-files | sed 's#.*/##' | sort | uniq -d > "$SP_WORK/dupnames"
-    while read -r p; do
+    while [ -z "$SP_CHANGED_FULL" ] && read -r p; do
         [ -n "$p" ] && [ "$p" != tests/run_all_tests.sh ] || continue
         case "$p" in
             tests/sections/*.sh)
@@ -913,10 +922,7 @@ $(sp_select "$(basename "$d")")" ;;
         # A reference outside every chunk (a preamble list) selects nothing,
         # so it does not count as a match.
         lines=$(printf '%s\n' "$lines" | awk -v pre="$SP_PREAMBLE_END" -v epi="$SP_EPILOGUE_START" '$1 > pre && $1 < epi')
-        # A file in the preamble's transitive source closure runs inside every
-        # section. The stub copier below consumes this exact same derivation.
-        if grep -qxF "$p" "$SP_WORK/source-closure"; then echo "$p" >> "$SP_WORK/sourced"
-        elif [ -n "$lines" ]; then printf '%s\n' "$lines" >> "$SP_WORK/lines"
+        if [ -n "$lines" ]; then printf '%s\n' "$lines" >> "$SP_WORK/lines"
         else echo "$p" >> "$SP_WORK/unmatched"; fi
         # The C runtime (and the build files that make it) is exercised by
         # every section, so no name lookup maps a src/ file to its tests (src/lint.c is named only by a linkage
@@ -924,12 +930,6 @@ $(sp_select "$(basename "$d")")" ;;
         # covers it is CI's.
         case "$p" in src/*|Makefile|build.sh) echo "$p" >> "$SP_WORK/runtime" ;; esac
     done < "$SP_WORK/paths"
-    # An EDIT to the preamble or epilogue, or to a file it sources, changes
-    # every section: run them all.
-    SP_CHANGED_FULL=$(awk -v pre="$SP_PREAMBLE_END" -v epi="$SP_EPILOGUE_START" \
-        '$1 <= pre || $1 >= epi { print "yes"; exit }' "$SP_WORK/hunks")
-    [ ! -s "$SP_WORK/seam-changed" ] || SP_CHANGED_FULL=yes
-    [ ! -s "$SP_WORK/sourced" ] || SP_CHANGED_FULL=yes
     # line -> chunk, then widen to each chunk's dependency group, plus the floor.
     awk -v full="$SP_CHANGED_FULL" -v floor_re="$CHANGED_FLOOR_RE" '
         FILENAME == ARGV[1] { n++; cs[n] = $1; ce[n] = $2; ids[n] = $0; next }
@@ -944,6 +944,7 @@ $(sp_select "$(basename "$d")")" ;;
     wsec=$(awk 'FNR == NR { sel[$1] = 1; next } ($2 in sel) { t += $1 } END { printf "%.0f", t / 100 }' \
         "$SP_WORK/selected" "$SP_WORK/weights")
     paths=$(grep -c . "$SP_WORK/paths"); unm=$(grep -c . "$SP_WORK/unmatched"); rt=$(grep -c . "$SP_WORK/runtime")
+    [ -z "$SP_CHANGED_FULL" ] || { unm=skipped; rt=skipped; }
     while read -r p; do [ -z "$p" ] || note "  unmatched: $p (no section names it; a dir glob may still run it, CI checks it)"; done < "$SP_WORK/unmatched"
     while read -r p; do [ -z "$p" ] || note "  runtime: $p (every section exercises it; only CI's full suite covers it)"; done < "$SP_WORK/runtime"
     # The same paths close the PLAN line, which the runner prints LAST, so the
@@ -1134,7 +1135,7 @@ selftest() {
         env SP_SHARD_MUTATE=drop "$0" --root "$SP_ROOT" --shards 3 --check --quiet
     expect_red 'shard_check: duplicate chunk makes shards OVERLAP' 'shards OVERLAP' \
         env SP_SHARD_MUTATE=dup "$0" --root "$SP_ROOT" --shards 3 --check --quiet
-    sed 's/^  ASAN_SHARDS: 3$/  ASAN_SHARDS: 4/' "$CI_FILE" > "$dir/bad-ci.yml"
+    sed 's/^  ASAN_SHARDS: [0-9][0-9]*$/  ASAN_SHARDS: 0/' "$CI_FILE" > "$dir/bad-ci.yml"
     expect_red 'shard_count_sync: changed ASAN_SHARDS disagrees with matrix and /N' 'shard count disagrees' \
         "$0" --root "$SP_ROOT" --ci-file "$dir/bad-ci.yml" --shards 3 --check --quiet
     expect_ok 'control: skip audit examines emitters and routes above floors' "$0" --root "$SP_ROOT" --skip-audit
@@ -1193,7 +1194,8 @@ selftest() {
     sed -i.bak 's/^\(echo "\[99p\] Child-script exit-status ledger.*\)"$/\1 edited"/' "$dir/cl/tests/run_all_tests.sh"; rm -f "$dir/cl/tests/run_all_tests.sh.bak"
     expect_plan 'changed: a runner hunk after the fragment seam keeps its expanded chunk' '[99p]'
     sed -i.bak '1s/$/ /' "$dir/cl/tests/run_all_tests.sh"; rm -f "$dir/cl/tests/run_all_tests.sh.bak"
-    expect_plan 'changed: a preamble edit selects the whole suite' 'full=yes'
+    : > "$dir/cl/zz_named_by_nothing.txt"
+    expect_plan 'changed: a preamble edit skips path expansion' 'unmatched=skipped runtime=skipped full=yes'
     : > "$dir/cl/zz_named_by_nothing.txt"
     expect_plan 'changed: an untracked file no section names is reported' 'unmatched: zz_named_by_nothing.txt'
     printf '\n' >> "$dir/cl/tests/dict_keys_mt_single.eigs"

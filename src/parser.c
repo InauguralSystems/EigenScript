@@ -2000,53 +2000,6 @@ static ASTNode* parse_statement_inner(Parser *p) {
         }
     }
 
-    /* Dot-assignment: config.name is "value", items[0].name is "value" */
-    if (t->type == TOK_IDENT && (p_peek(p, 1)->type == TOK_DOT || p_peek(p, 1)->type == TOK_LBRACKET)) {
-        /* Look ahead to see if this ends in IS (assignment) */
-        int saved = p->pos;
-        ASTNode *target = parse_primary(p);
-        if (target->type == AST_DOT && (p_cur(p)->type == TOK_IS || is_compound_assign(p_cur(p)->type))) {
-            int compound = is_compound_assign(p_cur(p)->type);
-            char cop[4] = {0};
-            if (compound) compound_to_op(p_cur(p)->type, cop);
-            p_advance(p); /* skip IS or compound op */
-            ASTNode *rhs = parse_expression(p);
-            /* Compound `obj.f += expr` keeps its operator on the node (like
-             * AST_INDEX_ASSIGN) so the compiler evaluates the target ONCE and
-             * reuses it for the read and the write (#1250). Desugaring to
-             * `obj.f is obj.f + expr` ran a side-effecting target twice. */
-            ASTNode *n = make_node_col(AST_DOT_ASSIGN, t->line, t->col);
-            n->data.dot_assign.target = target->data.dot.target;
-            n->data.dot_assign.key = xstrdup(target->data.dot.key);
-            n->name_hash = target->name_hash;
-            n->data.dot_assign.expr = rhs;
-            memcpy(n->data.dot_assign.compound_op, cop, 4);
-            free(target->data.dot.key);
-            free(target);
-            p_end_statement(p);   /* #351: this path missed the #326 check */
-            return n;
-        }
-        /* Index-assignment: grid[0][1] is value, items[i] is value */
-        if (target->type == AST_INDEX && (p_cur(p)->type == TOK_IS || is_compound_assign(p_cur(p)->type))) {
-            int compound = is_compound_assign(p_cur(p)->type);
-            char cop[4] = {0};
-            if (compound) compound_to_op(p_cur(p)->type, cop);
-            p_advance(p); /* skip IS or compound op */
-            ASTNode *rhs = parse_expression(p);
-            ASTNode *n = make_node_col(AST_INDEX_ASSIGN, t->line, t->col);
-            n->data.index_assign.target = target->data.index.target;
-            n->data.index_assign.index = target->data.index.index;
-            n->data.index_assign.expr = rhs;
-            memcpy(n->data.index_assign.compound_op, cop, 4);
-            free(target);
-            p_end_statement(p);   /* #351: this path missed the #326 check */
-            return n;
-        }
-        /* Not a dot-assignment — restore and fall through */
-        free_ast(target);
-        p->pos = saved;
-    }
-
     /* Bare `X is ...` excludes question words (that's the interrogative form);
      * compound `X += ...` etc. is never interrogative, so it accepts the full
      * identifier-like set including question words. */
@@ -2099,9 +2052,50 @@ static ASTNode* parse_statement_inner(Parser *p) {
         return n;
     }
 
-    ASTNode *expr = parse_expression(p);
+    /* Parse expression statements once. Only a final access can be
+     * converted into a store, so a call itself remains a value. */
+    ASTNode *target = parse_expression(p);
+    if (t->type == TOK_IDENT || t->type == TOK_LPAREN) {
+        if (target->type == AST_DOT && (p_cur(p)->type == TOK_IS || is_compound_assign(p_cur(p)->type))) {
+            int compound = is_compound_assign(p_cur(p)->type);
+            char cop[4] = {0};
+            if (compound) compound_to_op(p_cur(p)->type, cop);
+            p_advance(p); /* skip IS or compound op */
+            ASTNode *rhs = parse_expression(p);
+            /* Compound `obj.f += expr` keeps its operator on the node (like
+             * AST_INDEX_ASSIGN) so the compiler evaluates the target ONCE and
+             * reuses it for the read and the write (#1250). Desugaring to
+             * `obj.f is obj.f + expr` ran a side-effecting target twice. */
+            ASTNode *n = make_node_col(AST_DOT_ASSIGN, t->line, t->col);
+            n->data.dot_assign.target = target->data.dot.target;
+            n->data.dot_assign.key = xstrdup(target->data.dot.key);
+            n->name_hash = target->name_hash;
+            n->data.dot_assign.expr = rhs;
+            memcpy(n->data.dot_assign.compound_op, cop, 4);
+            free(target->data.dot.key);
+            free(target);
+            p_end_statement(p);   /* #351: this path missed the #326 check */
+            return n;
+        }
+        /* Index-assignment: grid[0][1] is value, items[i] is value */
+        if (target->type == AST_INDEX && (p_cur(p)->type == TOK_IS || is_compound_assign(p_cur(p)->type))) {
+            int compound = is_compound_assign(p_cur(p)->type);
+            char cop[4] = {0};
+            if (compound) compound_to_op(p_cur(p)->type, cop);
+            p_advance(p); /* skip IS or compound op */
+            ASTNode *rhs = parse_expression(p);
+            ASTNode *n = make_node_col(AST_INDEX_ASSIGN, t->line, t->col);
+            n->data.index_assign.target = target->data.index.target;
+            n->data.index_assign.index = target->data.index.index;
+            n->data.index_assign.expr = rhs;
+            memcpy(n->data.index_assign.compound_op, cop, 4);
+            free(target);
+            p_end_statement(p);   /* #351: this path missed the #326 check */
+            return n;
+        }
+    }
     p_end_statement(p);
-    return expr;
+    return target;
 }
 
 ASTNode* parse(TokenList *tl) {

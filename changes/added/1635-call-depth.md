@@ -1,0 +1,1 @@
+- Configure live VM frames before evaluation with `--max-call-depth` or `eigs_state_set_max_call_depth`. The default stays at 4096.

@@ -62,7 +62,7 @@ PR #1158 (head `8cc1f2d`, 26 checks, all green):
     not a symlink or a submodule;
   - it is outside `tests/` and `changes/`, and it is not `CHANGELOG.md`.
 
-  Anything else is code (#1777). The merge queue runs every lane whatever
+  Anything else is code (#1777). The merge queue runs the tier 1 suites whatever
   the PR's scope, so a PR-stage skip is never the last check on a merge
   through the queue. The Protection ruleset lets an administrator bypass the
   queue; then only the PR-stage checks have run, and there a lane skips only
@@ -71,7 +71,8 @@ PR #1158 (head `8cc1f2d`, 26 checks, all green):
   build each run the complete suite against their own binary.
 - The HTTP+net ASan binary runs the complete suite across weight-balanced
   shards. The required aggregator verifies coverage and the leak tally.
-- `macos-latest` runs on the PR; `macos-15-intel` runs nightly.
+- The required `macos / macos-latest` check reports on Ubuntu. Both native
+  macOS suites run nightly.
 - Differential, compiler, doc, and gate self-tests continue on their existing
   jobs. The separate playground workflow builds real wasm32 on every PR.
 - `observer oracle (floor)` is required. Like the differentials, it runs on
@@ -219,14 +220,16 @@ nothing to check for drift (#1275).
 with PyYAML and requires a top-level `jobs:` mapping. An unloadable file is
 red by name. A missing PyYAML, or zero files, is red — a skip is not a pass.
 A load does not prove GitHub's workflow schema accepts the file. Linux legs
-get `python3-yaml` from `.devcontainer/Dockerfile`; the macOS job installs
+get `python3-yaml` from `.devcontainer/Dockerfile`; each macOS suite installs
 PyYAML and fails the job if the import fails, so the load runs there too.
 The suite runs the live `tools/workflow_yaml_check.sh` as `[99zd]`.
 
 ## Main lane (the merge queue) — the full matrix
 
-Everything above runs in full: macOS (`macos-latest`), every variant job on the
-complete suite, `linux / clang` on the complete suite. [99i] is now cheap enough
+Every Linux variant runs its complete suite, including `linux / clang`.
+The required release check exercises the nightly failure paths on Ubuntu.
+Native capacity is shared across queue entries, so the queue allocates no
+macOS runners. [99i] is now cheap enough
 to run in each suite, as well as in its required CI job.
 
 This is the real exit gate, and it runs **in the merge queue** (`merge_group`)
@@ -283,7 +286,7 @@ macOS jobs are reserved for `all`. Unknown choices are rejected by the
 dispatch API and the workflow validates the value again before doing work.
 
 - **What runs.** A dispatch with the default `lanes=all` runs every heavy worker, including
-  the ASan shards, both TSan variants, the native macOS suite, valgrind, the
+  the ASan shards, both TSan variants, the native arm64 macOS suite, valgrind, the
   bench gate, the extension suites and the db lane. A focused lane runs only
   the population declared for that choice; `fuzz` uses the server/extensions
   worker containing the curated ASan fuzz smoke.
@@ -291,7 +294,7 @@ dispatch API and the workflow validates the value again before doing work.
     with `main` for the candidate-base comparison on undeclared rows.
   - The changed-gate self-tests select what the branch changes against `main`.
 - **When.** Dispatch on an integration branch before it is queued, and again
-  after a rebase that pulls in a lot. The queue still runs everything on the
+  after a rebase that pulls in a lot. The queue still runs all tier 1 checks on the
   candidate commit, so a dispatch is never a substitute for it.
 - **Which `ci.yml` runs.** The dispatched ref's own copy, with its own
   `tools/ci_tier_check.sh`. What follows holds for `main`'s text. A branch that
@@ -346,7 +349,9 @@ after an edit outside that function. Local GCC 13 and 14 builds missed the
 effect. Use the hosted job to check the candidate under the pinned toolchain.
 
 `bench/check_regression.sh --vs` compares every row with the named
-pre-number-model runtime. Declared rows use their `max_ci` bounds.
+pre-number-model runtime. Its commit must be the first parent of the
+earliest addition of `tests/phase2/cost_expect.txt` on the first-parent
+history of `origin/main`. Declared rows use their `max_ci` bounds.
 Undeclared rows must also pass against the candidate base, which is the
 merge-base on dispatch and `merge_group.base_sha` in the queue.
 
@@ -385,6 +390,13 @@ the PR checkout, commit its files, and run
 
 ## Nightly (`.github/workflows/nightly.yml`)
 
+- `macos-latest` builds with Apple Clang and runs the full suite, compiler
+  guard, shell portability controls, LSP build and gfx sanitizer controls.
+  A full CI dispatch also runs the native suite.
+- Both macOS release dry runs and the Linux release dry run use the release
+  action. Release inputs also select the Linux dry run on PRs and in the queue.
+  A full dispatch exercises all three platforms. The required release check
+  runs `tools/nightly_macos_check.py` on Ubuntu to test failure reporting.
 - `macos-15-intel`, the full suite — the 35-minute job that used to set the PR
   wall clock. The job also runs sections `[42a]` and `[131]` through the section
   planner under macOS Bash 3.2 and checks the unchecked-status controls on
@@ -504,7 +516,8 @@ a status the harness discarded internally.
 ```bash
 bash tools/section_plan.sh --chunks
 bash tools/section_plan.sh --shards 3 --check
-bash tools/section_plan.sh --shard-owner 3 --section '[88]'
+bash tools/section_plan.sh --shards 6 --check
+bash tools/section_plan.sh --shard-owner 6 --section '[88]'
 bash tools/section_plan.sh --skip-audit
 bash tools/section_plan.sh --selftest
 EIGS_SUITE_SHARD=2/3 bash tests/run_all_tests.sh
@@ -730,41 +743,21 @@ real runner over planted sections to check these rules:
 argument; fast, so a runner change runs it) and
 `tests/test_golden_bless.sh --selftest` (`--bless`).
 
-## The ASan suite runs in shards
+## Parallel full suites
 
-Measured on the first real PR run of this change (run 34962403732, head
-25ade7e): **21.1 min wall, 27 checks green** — down from 35, but over the bar.
-The whole critical path was one job:
+The server and live PostgreSQL workers each split the full
+suite three ways. Each job builds its own variant in isolation. The server
+parts also divide the ancillary work. Part 1 owns JIT and embedding, part 2
+owns the amalgamation and display checks, and part 3 owns portability,
+LSP, DAP and fuzzing. The sanitizer matrix runs six parts because its
+instrumented suite takes longer. All four matrices disable fail-fast and
+feed their existing required aggregators.
 
-| Job | min |
-|---|---|
-| `asan + ubsan / core and LSP` | **19.0** (build 4.7 + suite 13.9) |
-| `linux / gcc` | 9.5 |
-| `macos / macos-latest` | 9.4 |
-| `asan + ubsan / HTTP and model` | 7.8 |
-| everything else | ≤ 6.2 |
-
-The leak-tally gate must cover the **full** suite, so the current HTTP+net
-ASan build runs it in parallel shards. In the original core-only measurement,
-with ~2 min of queue and a 4.7-min ASan build in front,
-`queue + build + 13.9/N` gives 20.6 / 13.7 / **11.3** / 10.2 for N = 1/2/3/4.
-N=2 clears 15 by 1.3 min, which is inside runner noise; N=3 clears it by 3.7;
-past N=3 the *build* dominates and a fourth shard buys 1.1 min for another 4.7
-build-minutes. **N = 3.**
-
-**Historical core-only shard measurement: 13.4 min wall on run 35020270020 (head c4c23ae), then 15.0 min on
-run 35036548663 (head 418d62d) — 35 → 21.1 → 13.4 → 15.0.** The regression was
-not the split: the runner-measured weights worked, and the three suite steps
-came in at 290 / 285 / 278 s against a predicted 319 / 272 / 272. It was the
-job-level LSP step, hard-wired to shard 1, jumping from 1.5 s to 267 s (see
-below). With both extras' owners derived, the predicted lane is **~11.5–12.5
-min**, with the critical path moving off shard 1.
-
-The historical lower bound was one section, not the arithmetic: `[137]` (the ext_gfx
-ASan/LSan corpus) costs **319 s of the 862 s** the whole sharded suite takes on
-the runner — 37% — and a section is indivisible, so no N can put the slowest
-shard below 319 s. N=4 would not help. Splitting `[137]` itself is the next
-lever if this lane ever needs to be faster.
+The `[suite-shards]` check in `tools/ci_tier_check.sh` requires all three
+parts and the suite step in both extension matrices. The runner checks
+that its planned chunks actually ran. The sanitizer aggregator additionally
+checks receipts and the combined leak tally. Run the partition check for
+both sizes when changing the planner or weights.
 
 **`[137]` now runs once per CI run, in `linux / gcc` (#2320).** It never ran
 the lane's own binary. `tests/test_asan_gfx.sh` compiles its own gcc ASan+UBSan
@@ -822,15 +815,15 @@ unavailable row and names each missing requirement.
 set identity rather than a belief:
 
 ```bash
-tools/section_plan.sh --shards 3 --check     # union == full, pairwise disjoint
-tools/section_plan.sh --shards 3 --shard 2   # that shard's plan line
-EIGS_SUITE_SHARD=2/3 bash tests/run_all_tests.sh
+tools/section_plan.sh --shards 6 --check     # union == full, pairwise disjoint
+tools/section_plan.sh --shards 6 --shard 2   # that shard's plan line
+EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 ```
 
 The aggregator `asan + ubsan (full suite)` — a ruleset-required check (see
 **Platform tiers**), and still that name — checks everything no shard can do for itself: it
-requires every matrix leg green, re-runs `--shards 3 --check`, requires one
-**receipt** per shard carrying that shard's `PLAN: shard=k/3 …` line, **sums the LeakSanitizer tallies and requires 0**,
+requires every matrix leg green, re-runs `--shards 6 --check`, requires one
+**receipt** per shard carrying that shard's `PLAN: shard=k/6 …` line, **sums the LeakSanitizer tallies and requires 0**,
 and requires exactly one claimant for each job-level ASan extra. Splitting the job must not
 split the gate.
 
@@ -840,9 +833,9 @@ Each shard builds `asan-server` once. Two checks run outside the suite
 and use that build. Their steps print the owning shard.
 
 - `tools/gc_traversal_check.py --variant asan-server` runs on the lightest
-  shard by predicted weight (`tools/section_plan.sh --shard-owner 3`).
+  shard by predicted weight (`tools/section_plan.sh --shard-owner 6`).
 - The LSP behaviour test runs on the shard that owns [88]
-  (`tools/section_plan.sh --shard-owner 3 --section '[88]'`). Section [88]
+  (`tools/section_plan.sh --shard-owner 6 --section '[88]'`). Section [88]
   builds and tests the release `src/eigenlsp`. The separate sanitizer step
   sets `LSP_ASAN_VARIANT=asan-server` so `tests/test_lsp_asan.sh` can link
   the LSP and its arming test against the shard's existing runtime objects.
@@ -927,7 +920,7 @@ Zig invokes its own compiler, so its recipes pass the flags explicitly.
 Historical builds run outside the guard, including the formatter incumbent
 and the phase 2 self-test tag. The bench job also supplies the shared
 standard through `CC` for the queue base and named reference.
-In `phase2.yml`, CI builds the v0.46.0 anchor, named reference and tag
+In `phase2.yml`, CI builds the v0.46.0 anchor and tag
 profiles before installing the guard. It then guards all builds from the
 current checkout, including the observation shim compiled by the builtin probes.
 
@@ -946,8 +939,8 @@ The fix copies Rust (tiers plus a merge queue), CPython and Go:
   a merge, and they are evaluated **in the merge queue**. On `pull_request`,
   the cheap tier runs the build, gcc release suite, gate self-tests and
   contributor precheck, warning/LSP compile checks, and documentation gates.
-  Required heavy names still report success, but their only PR step says
-  `deferred to merge queue`; a missing required check would hang the PR.
+  Required heavy checks print their deferral on PRs. The macOS sentinel
+  points to nightly and the other deferred checks point to the merge queue.
 - **The merge queue.** A PR that passed the fast PR lane joins GitHub's merge
   queue. The queue builds a candidate commit (current `main` + the PRs queued
   ahead of it + this PR) and runs the **full main lane** on it (the
@@ -957,12 +950,13 @@ The fix copies Rust (tiers plus a merge queue), CPython and Go:
   workflow that produces a required check (`ci.yml`, `codeql.yml`,
   `pages.yml`) triggers on `merge_group`.
 - **Heavy required lanes** — ASan/UBSan shards, both TSan variants, every
-  extension suite (HTTP server, gfx, zlib, net, and database), macOS, valgrind,
+  extension suite (HTTP server, gfx, zlib, net, and database), valgrind,
   and the instruction-count benchmark run in the merge queue, not on pushes
   to `main` and not on PRs. Aggregated workers are skipped before runner allocation;
   the always-running required aggregator prints the PR deferral and requires
-  every worker to succeed in the queue. The macOS required name is reported
-  by an Ubuntu aggregator on PRs, so deferral consumes no macOS runner.
+  every worker to succeed in the queue.
+- **macOS** keeps its required name on an Ubuntu sentinel for PRs and queue
+  candidates. The native CI worker runs only on an all-lanes dispatch.
 - **The post-merge push run** is now one short attestation/publication job.
   The README badge reads this run. It is green only when the exact main SHA has
   a successful completed `merge_group` run of `ci.yml`; a direct push without
@@ -973,7 +967,7 @@ The fix copies Rust (tiers plus a merge queue), CPython and Go:
   `workflow_dispatch`, or a successful Release run (`workflow_run`), never from
   a queue candidate that may still be rejected.
 - **Tier 2** — slow and port lanes, in `.github/workflows/nightly.yml`
-  (today `macos-15-intel` and the full valgrind corpus). They never colour
+  (both native macOS suites and the full valgrind corpus). They never colour
   `main`; a nightly failure on the default branch opens or appends to one tracking issue.
 
 ### The source of truth: `.github/required-checks.txt`
@@ -1015,7 +1009,8 @@ exits 2.
   on a manual run. A dispatch-only condition on a required job still fails
   `[required-run]` below. The checker strips the top-level
   `(github.event_name != 'push') && (...)` wrapper on `ci.yml` jobs and
-  allows the listed heavy workers to defer on PRs. Step conditions may also
+  allows the listed heavy workers to defer on PRs. The macOS worker has
+  a separate dispatch-only check. Step conditions may also
   compare `github.event_name` with `'pull_request'` using `==` or `!=`, or read
   `github.event.pull_request.*` (empty on push and in the queue alike).
   Outside these exceptions a condition may read only the `github`
@@ -1035,6 +1030,10 @@ exits 2.
   is red. The `select` step of every self-test worker, the changed-gate
   selection, is pinned once, by a hash of the step with its shard's name taken
   out, so a new shard's worker needs no pin of its own.
+- `[dispatch-macos]`, `[macos-sentinel]` and `[macos-nightly]` check the manual
+  worker selector, required Ubuntu notice, both nightly suites and their
+  report dependencies. The self-test restores queue allocation and removes
+  arm64 from the report failure condition. Both changes must fail.
 - `[heavy-deferral]` / `[heavy-on-pr]` / `[heavy-no-merge-work]` — every
   enumerated heavy required job has exactly one PR step printing `deferred to
   merge queue`, every other step excludes PRs, and real work remains for the
@@ -1242,11 +1241,11 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
 | `linux / gcc` | 1 | release suite on every code event |
 | `linux / clang` | 1 | clang `-Werror` build and PR LSP compile check; full suite in the queue/main lane |
-| `macos / macos-latest` | 1 | required aggregator; PR deferral on Ubuntu, native full-suite worker in the queue/main lane |
+| `macos / macos-latest` | 1 | Ubuntu sentinel on PRs and in the queue, native verdict on dispatch all |
 | `extensions (http+net+gfx suite; embed/lsp/jit-smoke)` | 1 | **aggregator** |
-| `extensions / server (http+net+gfx) and ancillary checks`, `/ gfx suite`, `/ zlib suite`, `/ net suite` | 1, via the aggregator | workers |
+| `extensions / server (http+net+gfx) and ancillary checks / k/3`, `/ zlib suite` | 1, via the aggregator | workers |
 | `asan + ubsan (full suite)` | 1 | **aggregator**; also re-derives shard coverage and sums the leak tally |
-| `asan + ubsan / shard k/3 (http+net+gfx build)` | 1, via the aggregator | workers |
+| `asan + ubsan / shard k/6 (http+net+gfx build)` | 1, via the aggregator | workers |
 | `db extension (postgres service)` | 1 | gate |
 | `jit differential (…)`, `replay differential (…)` | 1 | gates |
 | `freestanding profile (symbol gate + smoke)` | 1 | gate |
@@ -1256,13 +1255,13 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `tsan-http (race gate over ext_http)` | 1 | gate: sections `0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n` under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
 | `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it |
+| `nightly / macos-latest full suite` | **2** (`nightly.yml`) | arm64 full suite (#2963) |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |
 | `nightly / read dev image`, `nightly / gate self-tests (plants)`, `nightly / gate self-tests (rows)` | **2** (`nightly.yml`) | select the image and calibrate every checker |
 | `nightly / valgrind (full corpus, JIT off)` | **2** (`nightly.yml`) | slow; the PR and main lanes run the smoke spread |
 
-No required check is absent on pull requests: heavy checks report the
-canonical successful deferral, then run their real suites on the candidate
-commit in the merge queue before it can land.
+All required checks report on pull requests. Deferred suites run on the
+queue candidate, except for native macOS coverage, which runs nightly.
 
 The `valgrind` and `bench` jobs use the image selected by `dev-image`. The
 precheck runs `tools/dev_image_jobs.py` to check both jobs' container settings
@@ -1288,7 +1287,7 @@ file:
 | `Scorecard analysis` (`scorecard.yml`) | advisory | runs on push, schedule and `branch_protection_rule`, never on a PR; a posture score |
 | `Analyze (python)`, `Analyze (javascript-typescript)` | advisory | CodeQL *default setup* (a GitHub app, not a workflow file) over the repo's non-C code; the C analysis that blocks is `Analyze C` |
 | `issue-triage / …` (`issue-triage.yml`), `release.yml` jobs | advisory | not triggered by PRs or pushes to `main` |
-| `phase2 (MAP rows + lib differential)` (`phase2.yml`) | advisory | every pull request to `main`, every push to `main`, or `workflow_dispatch` (never the merge queue); `tools/phase2_ci.sh` compares the named pre-number-model runtime and checks the MAP rows of every landed round and the stdlib int differential |
+| `phase2 (MAP + builtins + readers)` (`phase2.yml`) | advisory | every pull request to `main`, every push to `main`, or `workflow_dispatch` (never the merge queue); `tools/phase2_ci.sh` checks the landed MAP rows, matched builtin profiles and C readers |
 
 ## Coverage on pull requests
 

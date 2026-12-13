@@ -10,7 +10,7 @@
 #include "vm.h"   /* EigsChunk layout: the cycle collector traverses
                    * fn -> chunk -> env_cache / functions[] edges */
 #include <pthread.h>
-#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32) && !defined(__CYGWIN__)
 #include <sys/uio.h>   /* writev: eprint's line and newline in one write */
 #endif
 
@@ -103,10 +103,8 @@ void eigs_record_first_error(int line, const char *msg) {
     eigs_record_first_error_at(line, -1, 0, msg);
 }
 
-/* Structured error payload: set by `throw` so catch can bind the thrown
- * value (dict/list/...) instead of a stringified copy. NULL for plain
- * runtime errors. Owned ref; consumed by vm_take_error_value, cleared
- * by eigs_clear_error_value on the uncaught path. */
+/* An owned throw or a runtime diagnostic captured before frame unwind.
+ * A handler takes ownership. Replacement and uncaught cleanup release it. */
 void eigs_clear_error_value(void) {
     if (g_error_value) {
         val_decref(g_error_value);
@@ -140,7 +138,7 @@ FILE *eigs_diag_stream(void) {
 #if !EIGENSCRIPT_FREESTANDING
 static pthread_mutex_t g_stderr_write_mu = PTHREAD_MUTEX_INITIALIZER;
 #endif
-#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32) && !defined(__CYGWIN__)
 
 /* Every byte of the iovecs to fd, resuming after a short write or EINTR. */
 static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
@@ -165,12 +163,12 @@ static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
 #endif
 
 /* Serialize the entire line, including retries after short writes, even
- * past PIPE_BUF. Only eprint takes this lock. Return -1 with errno on error. */
-int eigs_stderr_write_line(const char *s, size_t len) {
+ * past PIPE_BUF. eprint and ewrite share this lock. Return -1 with errno on error. */
+int eigs_stderr_write(const char *s, size_t len, int newline) {
     int rc;
 #if !EIGENSCRIPT_FREESTANDING
     int saved_errno;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__CYGWIN__)
     struct iovec iov[2] = {
         { .iov_base = (void *)s, .iov_len = len },
         { .iov_base = (void *)"\n", .iov_len = 1 },
@@ -178,11 +176,11 @@ int eigs_stderr_write_line(const char *s, size_t len) {
 #endif
     pthread_mutex_lock(&g_stderr_write_mu);
     fflush(stderr);   /* earlier stdio stderr output first */
-#ifdef _WIN32
-    rc = fwrite(s, 1, len, stderr) != len || fputc('\n', stderr) == EOF ||
+#if defined(_WIN32) || defined(__CYGWIN__)
+    rc = fwrite(s, 1, len, stderr) != len || (newline && fputc('\n', stderr) == EOF) ||
          fflush(stderr) == EOF ? -1 : 0;
 #else
-    rc = stderr_writev_all(STDERR_FILENO, iov, 2);
+    rc = stderr_writev_all(STDERR_FILENO, iov, newline ? 2 : 1);
 #endif
     saved_errno = errno;
     pthread_mutex_unlock(&g_stderr_write_mu);
@@ -190,7 +188,7 @@ int eigs_stderr_write_line(const char *s, size_t len) {
 #else
     for (size_t i = 0; i < len; i++)
         if (putc((unsigned char)s[i], stderr) == EOF) return -1;
-    rc = putc('\n', stderr) == EOF || fflush(stderr) == EOF ? -1 : 0;
+    rc = (newline && putc('\n', stderr) == EOF) || fflush(stderr) == EOF ? -1 : 0;
 #endif
     return rc;
 }
@@ -3030,14 +3028,14 @@ int eigs_opt_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, con
     return eigs_magnitude_arg(v, lo, hi, out, who);
 }
 
-/* buffer_read_f64 is the renamed data boundary; callers that need exact
- * bytes or indices instead call the corresponding checked conversion. */
+/* A scalar read transports a double. The slot writer canonicalizes NaNs. */
 double buffer_read_f64(const Value *buffer, int64_t index) {
-    double x = buffer->data.buffer.data[index];
-    /* #1417: a strict NaN scalar read retains the first NaN diagnostic and
-     * INVALID flag. Do this before the generic nonfinite refusal; callers
-     * must stop before reading a later infinity. The finite-only refusal in
-     * non-strict mode and the infinity refusal remain unchanged. */
+    return buffer->data.buffer.data[index];
+}
+
+/* PCM, audio, byte and index conversions retain the #1417 diagnostic. */
+double buffer_conversion_f64(const Value *buffer, int64_t index) {
+    double x = buffer_read_f64(buffer, index);
     if (g_strict_arithmetic && x != x && !g_has_error) {
         g_math_flags |= EIGS_MATH_INVALID;
         eigs_strict_nan_raise(NULL);
@@ -3058,7 +3056,7 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
     /* #1417: exact byte/index reads share the data boundary's first-NaN
      * diagnostic and INVALID flag. Stop before converting its stand-in or
      * reading a later cell; non-strict nonfinite inputs still refuse (N13). */
-    double cell = buffer_read_f64(buffer, index);
+    double cell = buffer_conversion_f64(buffer, index);
     if (g_has_error) return 0;
     Value v = { .type = VAL_FLOAT };
     VAL_F64_RAW(&v) = cell;

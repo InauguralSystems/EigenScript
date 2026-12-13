@@ -52,6 +52,7 @@ EigsState *eigs_state_new(void) {
     st->obs_compile_pending = 1;
     /* R2.2: IEEE arithmetic by default; strict is an explicit per-state trap.
      * Keep the existing flag parser and its nonzero aliases. */
+    st->max_call_depth = VM_DEFAULT_FRAMES;
     st->strict_arithmetic = eigs_env_flag_default("EIGS_STRICT", 0);
 #ifdef EIGS_IC_HITCOUNT
     st->ic_helper_only = getenv("EIGS_IC_HELPER_ONLY") != NULL;

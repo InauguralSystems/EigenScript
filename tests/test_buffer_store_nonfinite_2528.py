@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Buffer stores of inf, -inf and nan at index 0, 0.0 and -2.0 are refused (#2528).
+"""Buffer stores of inf, -inf and nan at index 0, 0.0 and -2.0 preserve the value (#2528).
 
 Each case is its own program, run with the JIT on and off, in the EIGS_STRICT
-states listed for its value (unset, 0 and 1 where none is listed). A refused
-non-finite store raises `value` and leaves the old cell.
+states listed for its value (unset, 0 and 1 where none is listed).
 """
 import os, pathlib, subprocess, sys, tempfile
 from buffer_store_programs import HOT, OSR, hot_store, loop_store
 
 EIGS = pathlib.Path(sys.argv[1]).resolve()
-REFUSED = '["value", "buffer store: expected a finite number"]'
 # Arithmetic traps under EIGS_STRICT=1, so -1e999 and 1e999 - 1e999 are not run in
 # that state.
 ALL, NOT_STRICT = (None, "0", "1"), (None, "0")
@@ -52,10 +50,10 @@ with tempfile.TemporaryDirectory() as tmp:
             check(root, f"b[{index}] is {value}",
                   f"b is buf_from_list of ([5.0, 6.0])\ntry:\n    b[{index}] is ({value})\n    print of \"stored\"\n"
                   f"catch e:\n    print of [e.kind, e.message]\nprint of [b[0], b[1]]\n",
-                  REFUSED + "\n[5.0, 6.0]\n", states)
+                  f"stored\n[{shown}, 6.0]\n", states)
             check(root, f"hot b[{index}] is {value}",
                   hot_store(index, value),
-                  REFUSED + "\n[7.5, 6.0]\n", states)
+                  f"stored\n[{shown}, 6.0]\n", states)
     # The message names the bad index (0.5, 1e999, 2.0) for the values 1.5 and 1e999.
     for value in ("1.5", "1e999"):
         for index, message in (("0.5", "index must be an integer, got 0.5"), ("1e999", "index must be an integer, got inf"),
@@ -68,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for index in INDEXES:
             check(root, f"loop b[{index}] is {value}",
                   loop_store(index, value),
-                  REFUSED + "\n[7.5, 6.0]\n", states, OSR)
+                  f"stored\n[{shown}, 6.0]\n", states, OSR)
     for value in FINITE:
         for index in INDEXES:
             check(root, f"finite hot b[{index}] is {value}",

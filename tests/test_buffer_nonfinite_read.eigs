@@ -1,6 +1,3 @@
-# #1417 opt-out boxed-accessor exact-output fixture for an optional AOT mirror.
-# The five infinity operators use buf_get-boxed operands, not the original
-# issue's direct indexed operands; direct AOT parity remains pending.
 big is buffer of 4
 big[0] is 1e300
 big[1] is 1e300
@@ -8,40 +5,30 @@ big[2] is 1e300
 big[3] is 1e300
 matrix is reshape of [big, 2, 2]
 infs is matmul of [matrix, matrix]
-# These operands exercise the shared runtime scalar-read accessor contract.
-# They do not establish direct indexed-operator or strict diagnostic/flag
-# parity with ouroboros's separate unboxed-number optimizer.
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of ((buf_get of [infs, 0]) > 1e308)
 catch e:
     print of e.kind
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of ((buf_get of [infs, 0]) / (buf_get of [infs, 1]))
 catch e:
     print of e.kind
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of ((buf_get of [infs, 0]) % 3)
 catch e:
     print of e.kind
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of ((buf_get of [infs, 0]) * 0.5 > 1e308)
 catch e:
     print of e.kind
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of ((buf_get of [infs, 0]) + 0 > 1e308)
 catch e:
     print of e.kind
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of (buf_get of [infs, 0])
 catch e:
     print of e.kind
-# N13 / R1.6c: the final get_at reader refuses non-finite buffer cells.
 try:
     print of (get_at of [infs, 0])
 catch e:
@@ -62,7 +49,6 @@ try:
     print of nans[0]
 catch e:
     print of e.kind
-# N13 / R1.6d: final data reader refuses the raw nonfinite payload.
 try:
     print of (buf_get of [nans, 0])
 catch e:
@@ -75,14 +61,11 @@ try:
     print of (gather of [nans, [0]])[0]
 catch e:
     print of e.kind
-# R2.2 N11: matmul setup sets INVALID; N13 reader refusals preserve it.
 print of (math_flags of null).invalid
 
-# Buffer indices require finite exact data before any integer conversion.
 source is buffer of 1
 source[0] is 7
 source_matrix is reshape of [source, 1, 1]
-# N5 / R1.6d: index-buffer elements must be finite exact integers.
 try:
     print of (gather of [source_matrix, nans])[0]
 catch e:
@@ -93,5 +76,9 @@ try:
 catch e:
     print of e.kind
 print of target[0]
-# R2.2 N11: matmul setup sets INVALID; N13 reader refusals preserve it.
 print of (math_flags of null).invalid
+
+# Direct indexed operators exercise the VM and optional AOT paths.
+cells is buf_from_list of [infs[0], nans[0], 2, 3]
+for i in [0, 1]:
+    print of [cells[i] > 1, cells[i] / cells[2], cells[i] % 3, cells[i] * 0.5, cells[i] + 0]
