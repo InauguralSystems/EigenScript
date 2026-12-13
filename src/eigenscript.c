@@ -2146,7 +2146,8 @@ Value *observer_slot_trajectory(const ObserverSlot *s) {
     if (vc == OBSERVER_WINDOW_N && s->v_cap == OBSERVER_WINDOW_N) {
         Value *prior = make_list_heap(OBSERVER_WINDOW_N / 2);
         for (int i = OBSERVER_WINDOW_N / 2 - 1; i >= 0; i--)
-            list_append_owned(prior, make_float(s->v_raw[obs_prior_index(s, i)]));
+            list_append_owned(prior, observer_number_value((ObserverNumber){
+                .value = s->v_raw[obs_prior_index(s, i)] }));
         dict_set_owned(out, "prior_raw", prior);
     }
     dict_set_owned(out, "exact", exact); dict_set_owned(out, "values", values);
