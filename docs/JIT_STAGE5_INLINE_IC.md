@@ -192,7 +192,7 @@ examples/tests for `__loop_iterations__` before changing semantics).
   after the `type == VAL_DICT` check — `testb $1, module_ns(%rdi)`,
   bailing to the helper when set. The helper routes through
   `dict_get_hashed` / `dict_set_hashed`, which project the module's
-  current binding. The interpreter's `dict_get_cached` /
+  current binding. The interpreter's `vm_dict_slot_cached` /
   `dict_set_cached` / `dict_set_cached_immediate` carry the mirror of
   that guard, so the inline path and the interpreter agree by
   construction; `tools/jit_diff.sh` is the differential.
