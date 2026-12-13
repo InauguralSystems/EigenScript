@@ -1059,9 +1059,10 @@ static int observer_slot_raw_nonvanishing(const ObserverSlot *s) {
  * product r^3, independent of phase. Require consistent contraction
  * across the entire available history (10 to 15 steps). Degenerate
  * matrices, roundoff and unmodelled motion retain the mean test. */
-static double obs_hankel3(const double *x) {
-    return x[0]*(x[2]*x[4] - x[3]*x[3]) - x[1]*(x[1]*x[4] - x[2]*x[3])
-         + x[2]*(x[1]*x[3] - x[2]*x[2]);
+/* Determinant of three columns of consecutive steps. */
+static double obs_det3(const double *u, const double *v, const double *w) {
+    return u[0] * (v[1]*w[2] - v[2]*w[1]) - v[0] * (u[1]*w[2] - u[2]*w[1])
+         + w[0] * (u[1]*v[2] - u[2]*v[1]);
 }
 
 static int obs_prior_index(const ObserverSlot *s, int back) {
@@ -1086,16 +1087,23 @@ static int obs_modulated_decay(const ObserverSlot *s) {
     }
     if (!isfinite(peak) || !peak) return 0;
     for (int i = 0; i < n; i++) x[i] /= peak;
-    double newer = obs_hankel3(x);
+    double newer = obs_det3(x, x+1, x+2);
     if (!(fabs(newer) > 1e-9)) return 0;
-    double next = obs_hankel3(x + 1);
+    double next = obs_det3(x+1, x+2, x+3);
     if (!(fabs(next) > 1e-9)) return 0;
-    double ratio = newer / next;
-    if (!(ratio > 0 && ratio < 1 - 1e-6)) return 0;
-    for (int i = 1; i <= n - 5; i++) {
-        double older = obs_hankel3(x + i);
-        if (!(fabs(newer - older * ratio) <= 1e-4 * fabs(newer))) return 0;
-        newer = older;
+    /* A shrinking product alone can mask one growing mode. Solve
+     * d[k] = a d[k-1] + b d[k-2] + c d[k-3] by Cramer's rule and
+     * apply the cubic Jury test: all roots must lie inside the unit
+     * circle. Confirm the fit beyond the three equations used. */
+    double c = newer / next;
+    if (!(c > 0 && c < 1 - 1e-6)) return 0;
+    double a = obs_det3(x, x+2, x+3) / next;
+    double b = obs_det3(x+1, x, x+3) / next;
+    if (!(1 - a - b - c > 1e-6 && 1 + a - b + c > 1e-6 &&
+          1 + b + a*c - c*c > 1e-6)) return 0;
+    for (int i = 3; i < n - 3; i++) {
+        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
+        if (!(fabs(x[i] - fit) <= 1e-4)) return 0;
     }
     return 1;
 }
@@ -1680,7 +1688,17 @@ static int obs_contracting_swing(const ObserverSlot *s) {
         a = b;
         b = c;
     }
-    return alternating || damped;
+    if (damped) return 1;
+    if (!alternating) return 0;
+    /* A shrinking transient can approach a permanent two-cycle. Use
+     * three same-parity magnitudes to extrapolate its residual by
+     * Aitken delta-squared. A reciprocal tail leaves about half its
+     * current magnitude; a near-constant swing leaves nearly all. */
+    double small = fabs(observer_slot_vr_get(s, 0));
+    double mid = fabs(observer_slot_vr_get(s, 2));
+    double large = fabs(observer_slot_vr_get(s, 4));
+    double curvature = (large - mid) - (mid - small);
+    return curvature <= 0 || 3 * (mid - small) * (mid - small) >= small * curvature;
 }
 
 static int obs_num_oscillating(const ObserverSlot *s) {
@@ -2118,7 +2136,7 @@ Value *observer_slot_trajectory(const ObserverSlot *s) {
         list_append_owned(dh, make_float(observer_slot_window_get(s, (size_t)i)));
     dict_set_owned(out, "kind", make_str("trajectory"));
     dict_set_owned(out, "rel", rel); dict_set_owned(out, "raw", raw);
-    if (numeric && vc == OBSERVER_WINDOW_N && s->v_cap == OBSERVER_WINDOW_N) {
+    if (vc == OBSERVER_WINDOW_N && s->v_cap == OBSERVER_WINDOW_N) {
         Value *prior = make_list_heap(OBSERVER_WINDOW_N / 2);
         for (int i = OBSERVER_WINDOW_N / 2 - 1; i >= 0; i--)
             list_append_owned(prior, make_float(s->v_raw[obs_prior_index(s, i)]));

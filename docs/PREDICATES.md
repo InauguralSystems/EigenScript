@@ -394,17 +394,21 @@ mean absolute steps in the newer and older halves. For same-sign steps a
 non-shrinking mean can indicate runaway growth. Modulation can reverse
 that comparison even as the envelope decays (#1891). At ten steps, the
 observer also checks up to five preceding same-direction steps, carried
-in `prior_raw` on full numeric trajectory snapshots. Missing history
+in `prior_raw` whenever a snapshot holds a full numeric history. Missing history
 counts as zero. For steps of the form `c r^k (1 + m cos(w k + phase))`,
-successive three-by-three Hankel determinants have ratio `r^3`. A
-consistent ratio below one vetoes divergence. The check requires a
-relative fit within 0.0001 and skips near-singular data. Irregular
+successive three-by-three Hankel determinants have ratio `r^3`. The ratio alone
+cannot detect growth in a single mode. The observer fits a third-order
+recurrence and uses the cubic Jury stability criterion to require all
+three roots inside the unit circle. The fit must hold within 0.0001
+of the peak step. Near-singular fits fall back to the mean test. Irregular
 modulation and short histories can still fool the half-window test.
 
 On strictly alternating steps, persistent non-shrinking two-step
 progress of both the even and odd subsequences in the same direction
-indicates divergence (#1755). Strictly shrinking alternating steps and
-a damped sinusoid with consistently contracting two-by-two determinants
+indicates divergence (#1755). For shrinking alternating steps, Aitken’s
+delta-squared estimate on same-parity magnitudes checks for a persistent
+swing. An apparent residual above two thirds of the latest magnitude
+can still signal oscillation. A contracting alternation and a damped sinusoid with consistently contracting two-by-two determinants
 are excluded from oscillation. A sampled cycle can span a fractional
 number of periods. Two reversals and net travel at most 35% of the path
 can therefore signal oscillation above the deadband (#1751).

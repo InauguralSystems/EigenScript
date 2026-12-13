@@ -64,4 +64,24 @@ for index in range of 300:
     sensor is 100.0 + 0.001 * (seed / 1073741824.0 - 1.0)
     if index >= 20:
         assert of [converged of sensor, f"small noise at {index}"]
+# A shrinking transient can hide a persistent cycle or a growing mode.
+trend is 1000000.0
+for index in range of 301:
+    swing is (1 - 2 * (index % 2)) * (1.0 + 1.0 / (index + 1))
+    if index >= 20:
+        assert of [oscillating of swing, "nonzero limiting swing"]
+    trend is trend + (pow of [1.05, index]) + 0.84 * (pow of [0.94, index]) * (cos of (2.0 * index))
+    if index >= 15:
+        assert of [diverging of trend, "growing trend under damped modulation"]
+
+# The ten most recent steps alone fit a modulated decay. Older steps
+# contradict the fit and must survive a change of binding type.
+mixed is 1000000.0
+for index in range of 20:
+    mixed is mixed + 1
+for index in range of 10:
+    mixed is mixed + (pow of [0.94, index]) * (1.0 + 0.84 * (cos of (2.0 * index + 2)))
+mixed is "s"
+assert of [(report_value of mixed) == "diverging", "prior history"]
+assert of [(classify of (trajectory of mixed)) == (report_value of mixed), "mixed snapshot"]
 print of "OBSERVER_VERDICTS_PASS"
