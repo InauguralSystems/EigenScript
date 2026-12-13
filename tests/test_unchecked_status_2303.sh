@@ -76,14 +76,14 @@ TRAP_LINE="trap '__eigs_unchecked_status \"\$?\" \"\$BASH_COMMAND\" \"\${#BASH_S
 [ "$(grep -cxF "$TRAP_LINE" "$T/tests/run_full.sh")" -eq 1 ] \
     || { echo "INSTRUMENT ERROR: the runner preamble does not install the ERR trap exactly once"; exit 2; }
 FRAG="$T/tests/sections/zz-2303-plant.sh"
-plant() {   # plant <statement>... (a PASS row and a blank line follow them)
-    {
-        echo 'echo "[zz2303] unchecked 126/127 plant (#2303)"'
-        for s in "$@"; do printf '%s\n' "$s"; done
-        echo 'TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1)); echo "  PASS: the check after the plant"'
-        echo 'echo ""'
-    } > "$FRAG"
+plant_section() {   # <label> <statement>... (a PASS row and a blank line follow them)
+    local s
+    printf 'echo "[%s] unchecked 126/127 plant (#2303)"\n' "$1"; shift
+    for s in "$@"; do printf '%s\n' "$s"; done
+    echo 'TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1)); echo "  PASS: the check after the plant"'
+    echo 'echo ""'
 }
+plant() { plant_section zz2303 "$@" > "$FRAG"; }
 plant_tail() {   # plant_tail <last statement> <statement>...: the fragment ends on <last statement>
     local last="$1"; shift
     plant "$@" && printf '%s\n' "$last" >> "$FRAG"
@@ -146,6 +146,53 @@ STOP_LINE='  FAIL: zz-2303-plant.sh returned 127; the suite stops here'
 # Checked statements are the row's own business, and a plain nonzero status
 # (1) is not a command that could not run.
 CHECKED=("$P_PATH 2>/dev/null || true" "if $P_LAUNCH 2>/dev/null; then :; fi" "! $P_NOEXEC 2>/dev/null" 'false')
+CHECKED+=('false | cat' "( $P_PATH ) || :" "$P_PATH | cat || :")
+# The condition can start on a different line from the "if".
+CHECKED+=('if' "    $P_PATH | cat" 'then :; fi' 'if' "    ( $P_PATH )" 'then :; fi')
+
+# A skipped pipeline earlier on the same line has no stage statuses.
+CHECKED+=("false && : | cat; $P_PATH | cat || :" "true || : | cat; $P_PATH | cat || :")
+
+# #2788: one statement per section. The hook can see a bare name on bash 5
+# even when the ERR trap misses it, so also exercise a path in each position.
+# Count ALL failure lines: eval and variable expansion can report the same
+# missing command twice under different names.
+COMPOUNDS=('missing_pipe_plant | cat' "$P_PATH | cat" '( missing_subshell_plant )' "( $P_PATH )"
+           "eval '$P_PATH'" 'NOPE_CMD=undefined_variable_plant; $NOPE_CMD'
+           "$P_PATH | missing_final_plant" "false && : | cat || :; $P_PATH | cat")
+plant_compounds() {
+    local i
+    # All labels start with zz2303/, so one section plan runs them all.
+    for i in "${!COMPOUNDS[@]}"; do
+        # A longer, successful pipeline must not replay the preceding
+        # failure while bash is still setting up the new stages.
+        case "${COMPOUNDS[i]}" in
+            *'| cat') plant_section "zz2303/$i" "${COMPOUNDS[i]}" ': | cat | cat | cat' ;;
+            *)        plant_section "zz2303/$i" "${COMPOUNDS[i]}" ;;
+        esac
+    done
+}
+expect_compounds() {  # <path> [additional failures] [additional following checks]
+    local runner=$1 i n checks section
+    for i in "${!COMPOUNDS[@]}"; do
+        if [ "$(grep -cF "  FAIL: [zz2303/$i] " <<< "$OUT")" -eq 1 ] \
+           && grep -q "^  FAIL: \[zz2303/$i\] .*exit 127" <<< "$OUT"; then
+            ok "$runner: ${COMPOUNDS[i]} fails its section exactly once"
+        else
+            section=$(sed -n "/^\[zz2303\/$i\] /,/^  PASS: the check after the plant/p" <<< "$OUT")
+            bad "$runner: ${COMPOUNDS[i]} (expected exactly one failure in [zz2303/$i])" "${section:-$OUT}"
+        fi
+    done
+    n=$((${#COMPOUNDS[@]} + ${2:-0}))
+    checks=$((${#COMPOUNDS[@]} + ${3:-0}))
+    if [ "$RC" -eq 1 ] && [ "$(grep -c '^  FAIL:' <<< "$OUT")" -eq "$n" ] \
+       && grep -q "RESULTS: [0-9]*/[0-9]* passed, $n failed," <<< "$OUT" \
+       && [ "$(grep -cxF '  PASS: the check after the plant' <<< "$OUT")" -eq "$checks" ]; then
+        ok "$runner: the summary counts all $n failures, and every following check ran"
+    else
+        bad "$runner: wrong failure tally or early exit (rc=$RC)" "$OUT"
+    fi
+}
 
 # ---- sourced path: one plant per run --------------------------------------
 plant ':'
@@ -160,6 +207,8 @@ plant "$P_BARE"
 run_full; expect_bare_red "bare-name plant (sourced): an undefined command fails its section once on bash $RUN_MAJOR"
 plant "${CHECKED[@]}"
 run_full; expect_green "checked controls (sourced): || true, an if condition, ! and a plain exit 1 stay green"
+plant_compounds > "$FRAG"
+run_full; expect_compounds sourced
 plant "${READS[@]}"
 run_full; expect_green "read captures (sourced): a 127 and a 126 capture whose status is read (same line, next statement) are green"
 plant "$P_UNREAD"
@@ -188,8 +237,15 @@ fi
 if plan_cases; then
     plant ':' "${CHECKED[@]}" "${READS[@]}"
     run_plan; expect_green "control (section plan): an unplanted fragment, the checked statements and the read captures are green"
-    plant_tail "$P_END" "$P_PATH" "$P_LAUNCH" "$P_BARE" "$P_UNREAD"
+    # Share the existing plan. Its last section has the five failures
+    # checked below, one PASS, and must still end with the unread capture.
+    {
+        plant_compounds
+        plant_section zz2303 "$P_PATH" "$P_LAUNCH" "$P_BARE" "$P_UNREAD"
+        printf '%s\n' "$P_END"
+    } > "$FRAG"
     run_plan
+    expect_compounds "section plan" 5 1
     expect_red "path plant (section plan): a missing path-named command fails its section" "$P_PATH" 127
     expect_red "launcher plant (section plan): timeout exec'ing a missing command fails its section" "$P_LAUNCH" 127
     expect_bare_red "bare-name plant (section plan): an undefined command fails its section once on bash $RUN_MAJOR"

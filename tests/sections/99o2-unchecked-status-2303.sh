@@ -31,7 +31,7 @@ if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   *)
     TOTAL=$((TOTAL + 1))
     UST_OUT=$("$BASH" "$TESTS_DIR/test_unchecked_status_2303.sh" --selftest --sourced-only 2>&1); UST_RC=$?
-    if [ "$UST_RC" -eq 0 ] && grep -qx 'unchecked-status selftest: 14 passed, 0 failed' <<< "$UST_OUT" \
+    if [ "$UST_RC" -eq 0 ] && grep -qx 'unchecked-status selftest: 23 passed, 0 failed' <<< "$UST_OUT" \
        && grep -q '^unchecked-status selftest: runner bash major 3,' <<< "$UST_OUT"; then
         PASS=$((PASS + 1)); echo "  PASS: on bash 3.2 the planted 126/127 statements fail their section, and pass with the trap gutted"
     else
