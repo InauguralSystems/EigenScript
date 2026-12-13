@@ -231,6 +231,13 @@ cannot: a per-target differential flamegraph on every PR, and a history
 that is not a checked-in `baseline.txt`. It is a profiler and a record, not a
 second merge gate; the `bench` job stays the authority.
 
+These three scripts print their results without elapsed times by default.
+Reading the clock and formatting a changing value added enough noise to
+hide a small regression in the [dev-image calibration](design/bench-2757.md).
+For an interactive timing, pass `time` after the filename, as in
+`src/eigenscript tests/bench_idxset.eigs time`. Leave that argument off
+when comparing instruction counts.
+
 The lane also runs one **real consumer**: the DMG emulator on Blargg's
 `cpu_instrs` for 2 M cycles, JIT on and off, fetched at a commit pinned in the
 workflow. The in-repo `bench_dmg_shape` flatters the JIT about 10x against the
