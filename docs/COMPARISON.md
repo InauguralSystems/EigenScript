@@ -407,6 +407,14 @@ is `tests/phase2/builtins/builtins/http_post.eigs`.
 
 ## Functions
 
+The default limit is 4096 live VM frames, including the module, callback
+entries and bridges that push a frame. Frameless operations do not count.
+Hosted native builds accept `--max-call-depth N` before the script or
+`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
+1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
+A refused push raises a catchable `limit` error. Sandbox work and byte
+limits apply independently.
+
 Python:
 
 ```python

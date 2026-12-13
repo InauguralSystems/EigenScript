@@ -580,7 +580,8 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
         /* #728: a builtin can spawn while the caller thunk is running.
          * Recheck the MT gate before entering another thunk. */
         if (g_vm_multithreaded) return 1;
-        if (g_vm.frame_count >= VM_FRAMES_MAX) return 1;
+        if (!vm_native_room(fn_chunk) || g_vm.frame_count >= eigs_current->state->max_call_depth ||
+            g_vm.frame_count >= g_vm.frame_capacity) return 1;
         if (g_native_call_depth >= JIT_NATIVE_CALL_DEPTH_MAX) return 1;
 
         int caller_idx = g_vm.frame_count - 1;

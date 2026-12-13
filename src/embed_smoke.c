@@ -723,6 +723,10 @@ int main(void) {
 
         EigsState *strict = eigs_state_new();
         CHECK(strict != NULL, "#1394 create staged strict state");
+        CHECK(!eigs_state_set_max_call_depth(strict, 0) &&
+              !eigs_state_set_max_call_depth(strict, -1) &&
+              !eigs_state_set_max_call_depth(strict, 32769) &&
+              eigs_state_set_max_call_depth(strict, 1), "configure a module-only state");
         eigs_state_set_strict(strict, -1); /* every nonzero value enables */
         CHECK(eigs_thread_switch(strict) != NULL, "#1394 switch to strict state");
         EigsValue *early = eigs_value_new_num(1);
@@ -738,6 +742,13 @@ int main(void) {
         CHECK(eigs_state_init_runtime(strict) == 0, "#1394 init staged strict state");
         CHECK(eigs_get_global("early_global") == NULL && eigs_get_global("early_fn") == NULL,
               "early binding attempts left no bindings");
+        const char *nested_call = "define depth_probe(n) as:\n    return len of ([n, n])\ndepth_probe of 2";
+        EigsValue *depth_result = eigs_eval_string(nested_call);
+        CHECK(!depth_result && eigs_has_error() && !strcmp(eigs_last_error_kind(), "limit"),
+              "module consumes the only permitted frame");
+        eigs_value_release(depth_result);
+        eigs_clear_error();
+        CHECK(!eigs_state_set_max_call_depth(strict, 8), "depth freezes at first evaluation");
         EigsValue *strict_result = eigs_eval_string("abs of \"x\"");
         CHECK(strict_result == NULL && eigs_has_error(),
               "#1394 strict state rejects abs(string)");
@@ -745,6 +756,9 @@ int main(void) {
         eigs_clear_error();
 
         CHECK(eigs_thread_switch(st) != NULL, "#1394 switch to non-strict state");
+        depth_result = eigs_eval_string(nested_call);
+        CHECK(depth_result && !eigs_has_error(), "other state keeps its own frame limit");
+        eigs_value_release(depth_result);
         EigsValue *soft_result = eigs_eval_string("abs of \"x\"");
         CHECK(soft_result == NULL && eigs_has_error(),
               "#2502 guards raise with arithmetic off");

@@ -102,6 +102,12 @@ out:
     return st;
 }
 
+int eigs_state_set_max_call_depth(EigsState *st, int depth) {
+    if (!st || depth < 1 || depth > VM_FRAMES_MAX || st->obs_exec_started) return 0;
+    st->max_call_depth = depth;
+    return 1;
+}
+
 void eigs_state_set_strict(EigsState *st, int enabled) {
     if (st) {
         st->strict_arithmetic = enabled != 0;

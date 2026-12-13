@@ -965,6 +965,7 @@ struct EigsState {
     int             obs_eval_retains_code;
     /* EIGS_STRICT controls only the opt-in IEEE arithmetic trap. */
     int             strict_arithmetic;
+    int             max_call_depth;
     /* Presence flags sampled before state publication, shared by all attachments. */
 #ifdef EIGS_IC_HITCOUNT
     int             ic_helper_only;
