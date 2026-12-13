@@ -2293,7 +2293,7 @@ char* value_to_string(Value *v);
  * `str of`, all three JSON encoders, the SIGUSR1 observer dump — so a copy
  * with a different precision cannot reappear. Needs 32 bytes. */
 void eigs_num_text(char *buf, size_t nbuf, double n);
-void eigs_int_text(char *buf, size_t nbuf, int64_t i);   /* #1758 R1.2a: exact digits */
+int eigs_int_text(char *buf, size_t nbuf, int64_t i);   /* exact digits, snprintf return contract */
 void eigs_json_escape_string(strbuf *out, const char *s);
 /* #880: decode a JSON string body (s[*pos] = first byte after the opening
  * quote) into `out`, leaving *pos past the closing quote. Returns whether
