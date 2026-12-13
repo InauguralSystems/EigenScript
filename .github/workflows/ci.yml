@@ -72,7 +72,7 @@ concurrency:
 # precheck, and docs gates. Heavy variants report their required names with a
 # quick deferral; merge queue candidates run their full suites.
 # The HTTP+net ASan build runs in six shards there, and its aggregator
-# checks their union, receipts and leak tally. macos-15-intel stays nightly.
+# checks their union, receipts and leak tally. Native macOS runs nightly and on full dispatch.
 # Every job here is required or a worker of a required aggregator (#1264).
 
 jobs:
@@ -249,10 +249,8 @@ jobs:
           set -o pipefail
           bash tools/gfx137_once.sh scope "$GFX137_BASE" "$GFX137_HEAD" | tee -a "$GITHUB_OUTPUT"
 
-  # Exercise the exact action used by release.yml before a tag exists. The
-  # scope classifier selects every PR changing the release workflow, its CI
-  # dependency sources/action, ci.yml itself, or tests/run_all_tests.sh; merge
-  # groups and pushes use the same classifier on their own candidate diff.
+  # Release inputs select the Linux recipe on PRs and queue candidates.
+  # Both macOS recipes run nightly and in explicit full dispatches.
   release-dry-run-worker:
     name: release dry-run / ${{ matrix.label }}
     env:
@@ -269,6 +267,28 @@ jobs:
         include:
           - os: ubuntu-22.04
             label: linux-x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build and test without creating a tag or release
+        uses: ./.github/actions/release-build
+        with:
+          label: ${{ matrix.label }}
+          runner: ${{ matrix.os }}
+
+  release-macos-dispatch:
+    name: release dry-run / ${{ matrix.label }}
+    env:
+      CI_DISPATCH_LANES: all
+    needs: scope
+    if: github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - os: macos-15-intel
             label: macos-x86_64
           - os: macos-latest
@@ -285,7 +305,7 @@ jobs:
     name: release build/test dry-run (no tag or release)
     env:
       CI_DISPATCH_LANES: all
-    needs: [scope, release-dry-run-worker]
+    needs: [scope, release-dry-run-worker, release-macos-dispatch]
     if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -297,9 +317,16 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           WORKER_RESULT: ${{ needs.release-dry-run-worker.result }}
+          MACOS_RESULT: ${{ needs.release-macos-dispatch.result }}
+          SELECTED_LANE: ${{ inputs.lanes }}
         run: |
           test "$SCOPE_RESULT" = success
           test "$WORKER_RESULT" = success
+          if [ "$SELECTED_LANE" = all ]; then
+            test "$MACOS_RESULT" = success
+          else
+            test "$MACOS_RESULT" = skipped
+          fi
           echo "release build/test recipe passed; this job has no write permission and created no tag or release"
       - name: Not selected by release inputs
         if: needs.scope.outputs.release != 'true'
@@ -1127,118 +1154,50 @@ jobs:
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
-  # macOS exercises the BSD/clang toolchain and (on arm64) the non-x86 JIT
-  # fallback. Runs natively — a Linux container image can't host these.
+  # Full dispatches use exactly the nightly recipe. Native runners have a
+  # separate, small concurrency limit shared by all merge candidates.
   build-and-test-macos-worker:
-    name: macos suite / ${{ matrix.os }} / ${{ matrix.part }}
+    name: macos suite / ${{ matrix.os }}
     env:
       CI_DISPATCH_LANES: all
     needs: scope
-    if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    if: github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'
     runs-on: ${{ matrix.os }}
-    # Intel completed the gfx gate and 540 compiler audit calls but reached
-    # 30 minutes in the audit's fault controls (#1130). Keep the full suite.
     timeout-minutes: 45
-    # macos-15-intel runs ONLY in .github/workflows/nightly.yml (#1264). On the
-    # main lane it hit this job's 45-minute timeout on nearly every push, which
-    # GitHub reports as `cancelled`, so main CI had not finished green since
-    # 2026-09-16 even when every other check passed (01e2b4a: 6126/6126). A lane
-    # that is red by default hides real regressions; Intel-mac-only shapes can
-    # lag a day, and nightly files a tracking issue when they appear.
     strategy:
-      fail-fast: false
       matrix:
         os: ["macos-latest"]
-        part: [1/3, 2/3, 3/3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Install compiler guard
-        run: |
-          { lscpu 2>/dev/null | grep -m1 'Model name:' || sysctl -n machdep.cpu.brand_string 2>/dev/null || echo 'CPU: unknown'; }; echo "CC=${CC:-unset}"; seen=; for c in ${CC:-} gcc cc clang; do case " $seen " in *" $c "*) continue ;; esac; seen="$seen $c"; if command -v "$c" >/dev/null 2>&1; then printf '%s: ' "$c"; "$c" --version 2>&1 | sed -n 1p; elif [ "$c" != clang ]; then echo "$c: missing"; fi; done
-          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
-          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
-          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+      - uses: ./.github/actions/macos-suite
 
-      - if: needs.scope.outputs.code == 'true'
-        name: Shell harness portability controls
-        shell: bash
-        run: |
-          result=$(mktemp)
-          rc=0
-          bash tests/test_ci_portability.sh > "$result" 2>&1 || rc=$?
-          cat "$result"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          [ "$(grep -cx 'ci-portability: checks=25 failures=0' "$result")" -eq 1 ]
-          rc=0
-          bash tests/test_ci_portability.sh --no-cleanup-deferral > "$result" 2>&1 || rc=$?
-          cat "$result"
-          [ "$rc" -eq 1 ]
-          grep -qxF 'FAIL: cleanup deferral fault abandoned READY child after delivered signal and matching trap exit' "$result"
-          ! grep -q '^ci-portability: checks=' "$result"
-
-      # The YAML loader behind suite section [99zd]
-      # (tools/workflow_yaml_check.sh). Linux legs get python3-yaml from the
-      # dev image (.devcontainer/Dockerfile). This runner does not. A failed
-      # install fails the job: the gate loads every workflow, and a missing
-      # loader is red, not a skip.
-      - if: needs.scope.outputs.code == 'true'
-        name: Install PyYAML (the workflow-YAML gate's loader arm)
-        run: |
-          set -u
-          python3 -c 'import yaml' 2>/dev/null \
-            || python3 -m pip install --user --break-system-packages pyyaml \
-            || python3 -m pip install --user pyyaml
-          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
-
-      - if: needs.scope.outputs.code == 'true'
-        name: Build
-        run: |
-          clang --version
-          . tools/float_int_capture.sh
-          CC=clang ./build.sh
-          python3 -B tools/float_int_targets.py
-
-      - if: needs.scope.outputs.code == 'true'
-        name: Verify binary
-        run: ./src/eigenscript --version
-
-      # Use Apple Clang before the sanitizer toolchain changes PATH.
-      # Section [88] can otherwise build the LSP first and leave no compile to trace.
-      # Linux LSP coverage lives in the extensions job; this leg exists
-      # because the LSP build had macOS-only link failures nothing surfaced.
-      - if: needs.scope.outputs.code == 'true'
-        name: Compile-check LSP (macOS)
-        run: |
-          clang --version
-          . tools/float_int_capture.sh
-          make lsp CC=clang
-          python3 -B tools/float_int_targets.py
-
-      # Use upstream LLVM's LSan runtime for the gfx gate, independently
-      # of the default Apple Clang used for the interpreter build.
-      # LLVM 20 deadlocks before main on macOS 26.4+ (llvm-project#182943).
-      # The fix was backported to LLVM 22 (llvm-project#188913). The gate's
-      # bounded executable control and intentional leak still verify it.
-      - if: needs.scope.outputs.code == 'true'
-        name: Install shared release test dependencies
-        run: bash tools/install_release_test_dependencies.sh macos '${{ matrix.os }}'
-
-      - if: needs.scope.outputs.code == 'true'
-        name: Verify gfx sanitizer controls
-        run: |
-          test "$(command -v clang)" = "$GITHUB_WORKSPACE/tools/cc-guard-bin/clang"
-          bash tests/test_asan_gfx.sh --toolchain-only
-
-      # The worker is allocated only for the merge queue/main lane.
-      - if: needs.scope.outputs.code == 'true'
-        name: Run test suite ([99i] included)
+  # Keep the ruleset name stable. Every candidate must demonstrate that
+  # failures in all three native lanes reach the nightly issue reporter.
+  build-and-test-macos:
+    name: macos / macos-latest
+    env:
+      CI_DISPATCH_LANES: all
+    needs: [scope, build-and-test-macos-worker]
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check nightly macOS coverage and failure reporting
         env:
-          EIGS_SUITE_SHARD: ${{ matrix.part }}
-        run: cd tests && bash run_all_tests.sh
-
-      - name: Require compiler guard activity
-        if: (!cancelled()) && needs.scope.outputs.code == 'true'
-        run: bash tools/cc_guard.sh --report
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          MACOS_RESULT: ${{ needs.build-and-test-macos-worker.result }}
+          SELECTED_LANE: ${{ inputs.lanes }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          if [ "$SELECTED_LANE" = all ]; then
+            test "$MACOS_RESULT" = success
+          else
+            test "$MACOS_RESULT" = skipped
+          fi
+          /usr/bin/python3 tools/nightly_macos_check.py
 
   # Build the server (http+net) variant and run the suite against it: the
   # suite's probe-gated HTTP sections ([44]-[45]) silently skip on the
@@ -1254,36 +1213,6 @@ jobs:
   # .github/required-checks.txt and the ruleset synced from it (#2202).
   # Each worker still checks out on docs-only changes; its code steps skip.
   # A failed/cancelled/skipped worker is never an aggregate success.
-  # The required macOS check runs on an Ubuntu sentinel for PRs so a deferral
-  # never occupies the repository's narrow macOS concurrency. The native worker
-  # is skipped before runner allocation on PRs and is mandatory everywhere else.
-  build-and-test-macos:
-    name: macos / macos-latest
-    env:
-      CI_DISPATCH_LANES: all
-    needs: [scope, build-and-test-macos-worker]
-    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Deferred on pull requests
-        if: github.event_name == 'pull_request'
-        run: echo "deferred to merge queue"
-      - name: Require the native macOS suite
-        if: github.event_name != 'pull_request'
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-          CODE: ${{ needs.scope.outputs.code }}
-          MACOS_RESULT: ${{ needs.build-and-test-macos-worker.result }}
-        run: |
-          set -euo pipefail
-          [ "$SCOPE_RESULT" = success ]
-          case "$CODE" in true|false) ;; *) exit 1;; esac
-          [ "$MACOS_RESULT" = success ]
-          echo "macOS suite complete (code=$CODE)"
-
   extensions:
     name: extensions (http+net+gfx suite; embed/lsp/jit-smoke)
     env:

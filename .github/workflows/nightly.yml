@@ -1,30 +1,8 @@
 name: nightly
 
-# The slow lanes, moved off the PR path (#1160).
-#
-# Measured on PR #1158 (26 checks, all green): 35 min wall, ~200 machine-min.
-# The wall clock was set by ONE job — `macos / macos-15-intel`, 35 min — and a
-# contributor waited all of it. Intel-mac-only shapes are real and worth
-# catching, but they can lag a day; they do not need to gate a pull request.
-#
-# What runs here:
-#   * all gate self-tests (changed gates also run on pull requests)
-#   * macos-15-intel, the full suite (the 35-min job, off the PR lane)
-#   * valgrind over the WHOLE runnable .eigs corpus, not the fixed smoke spread
-#     the PR lane runs
-# What each lane's relationship to `main` actually is — stated exactly, because
-# round 1 claimed both of these also ran on main and only one does:
-#   * macos-15-intel runs ONLY here (#1264). It used to run on every push to
-#     `main` too, where it hit its 45-minute timeout on nearly every push and
-#     kept main CI from ever finishing green.
-#   * the FULL valgrind corpus runs ONLY here. `main` and the PR lane both run
-#     tests/valgrind_smoke.sh WITHOUT --full, i.e. the fixed smoke spread. So
-#     this nightly IS the sole owner of the full-corpus pass — which is the
-#     reason the tracking-issue job below exists.
-#
-# On the default branch, a failure opens or appends to a single
-# tracking issue (see the `report` job). That is the difference between "the
-# slow lanes moved" and "the slow lanes stopped being read".
+# The full native macOS suite, release recipes, all gate self-tests and
+# full valgrind corpus run independently of the merge queue. Report every
+# failure on the default branch, including a skipped or cancelled lane.
 
 on:
   schedule:
@@ -41,6 +19,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  macos-arm:
+    name: nightly / macos-latest full suite
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/macos-suite
+
   macos-intel:
     name: nightly / macos-15-intel full suite
     runs-on: macos-15-intel
@@ -83,9 +69,7 @@ jobs:
       - name: Verify gfx sanitizer controls
         run: bash tests/test_asan_gfx.sh --toolchain-only
 
-      # The FULL suite, [99i] included: this lane has the wall clock for it,
-      # and unlike the ten PR-lane jobs it is the only one running here, so
-      # the audit is not being repeated. [99zd] loads every workflow; this
+      # [99zd] loads every workflow. This
       # runner has no PyYAML. A failed install fails the job.
       - name: Install PyYAML (the workflow-YAML gate's loader arm)
         run: |
@@ -220,7 +204,7 @@ jobs:
 
   report:
     name: nightly / tracking issue on failure
-    needs: [macos-intel, valgrind-full, gate-selftests, release-dry-run]
+    needs: [macos-arm, macos-intel, valgrind-full, gate-selftests, release-dry-run]
     # always(), not !cancelled() (#2713): a nightly cancelled by hand is still
     # a run without verdicts from lanes only it runs, so it must still report.
     if: always()
@@ -242,6 +226,7 @@ jobs:
           RUN_REF: ${{ github.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARM_RESULT: ${{ needs.macos-arm.result }}
           MAC_RESULT: ${{ needs.macos-intel.result }}
           VG_RESULT: ${{ needs.valgrind-full.result }}
           ST_RESULT: ${{ needs.gate-selftests.result }}
@@ -250,13 +235,14 @@ jobs:
           set -euo pipefail
           TITLE="nightly lane: macos-15-intel / valgrind-full failures"
           failed=""
+          [ "$ARM_RESULT" = success ] || failed="$failed macos-latest($ARM_RESULT)"
           [ "$MAC_RESULT" = success ] || failed="$failed macos-15-intel($MAC_RESULT)"
           [ "$VG_RESULT" = success ] || failed="$failed valgrind-full($VG_RESULT)"
           [ "$ST_RESULT" = success ] || failed="$failed gate-selftests($ST_RESULT)"
           [ "$RELEASE_RESULT" = success ] || failed="$failed release-dry-run($RELEASE_RESULT)"
 
           if [ "$RUN_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
-            echo "Nightly $RUN_REF: macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT"
+            echo "Nightly $RUN_REF: macos-latest=$ARM_RESULT macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT"
             exit 0
           fi
 
@@ -272,16 +258,17 @@ jobs:
                   --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
 
           if [ -z "$failed" ]; then
-            echo "nightly green (macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT)"
+            echo "nightly green (macos-latest=$ARM_RESULT macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT)"
             if [ -n "$num" ]; then
               gh issue comment "$num" --repo "$REPO" \
-                --body "Nightly GREEN again: macos-15-intel=$MAC_RESULT, valgrind-full=$VG_RESULT, gate-selftests=$ST_RESULT, release-dry-run=$RELEASE_RESULT. Run: $RUN_URL"
+                --body "Nightly GREEN again: macos-latest=$ARM_RESULT macos-15-intel=$MAC_RESULT, valgrind-full=$VG_RESULT, gate-selftests=$ST_RESULT, release-dry-run=$RELEASE_RESULT. Run: $RUN_URL"
             fi
             exit 0
           fi
 
           BODY="Nightly lane failed:$failed
 
+          macos-latest: \`$ARM_RESULT\`
           macos-15-intel: \`$MAC_RESULT\`
           valgrind-full: \`$VG_RESULT\`
           gate-selftests: \`$ST_RESULT\`
@@ -289,7 +276,7 @@ jobs:
 
           Run: $RUN_URL
 
-          These lanes moved off the PR path in #1160 and are tier 2 (#1264): they never colour \`main\`. \`macos-15-intel\` runs HERE ONLY; the FULL valgrind corpus runs HERE ONLY (the PR lane and \`main\` both run the smoke spread), so a red \`valgrind-full\` is a finding nothing else will report. This thread exists so a nightly failure between main pushes is not silent."
+          The native macOS suites, release dry runs, full valgrind corpus and gate self-tests report here. Follow the run link for the failing jobs."
 
           if [ -n "$num" ]; then
             # Reopen first: a closed thread that starts failing again is the
@@ -320,7 +307,7 @@ jobs:
 
       # The report step must not be the thing that turns a red nightly green.
       - name: Fail the run when a nightly lane failed
-        if: needs.macos-intel.result != 'success' || needs.valgrind-full.result != 'success' || needs.gate-selftests.result != 'success' || needs.release-dry-run.result != 'success'
+        if: needs.macos-arm.result != 'success' || needs.macos-intel.result != 'success' || needs.valgrind-full.result != 'success' || needs.gate-selftests.result != 'success' || needs.release-dry-run.result != 'success'
         run: |
-          echo "macos-intel=${{ needs.macos-intel.result }} valgrind-full=${{ needs.valgrind-full.result }} gate-selftests=${{ needs.gate-selftests.result }} release-dry-run=${{ needs.release-dry-run.result }}"
+          echo "macos-arm=${{ needs.macos-arm.result }} macos-intel=${{ needs.macos-intel.result }} valgrind-full=${{ needs.valgrind-full.result }} gate-selftests=${{ needs.gate-selftests.result }} release-dry-run=${{ needs.release-dry-run.result }}"
           exit 1

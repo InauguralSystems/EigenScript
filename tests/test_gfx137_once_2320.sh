@@ -403,10 +403,10 @@ plant "a lane runs the suite through make test, undeferred" ci C1 \
 plant "absence: the owner defers in the queue too" ci C1 \
     "matrix.cc == 'clang' && 'linux-clang' ||" "'linux-clang' ||"
 plant "a native macOS lane defers" ci C3 \
-    "    name: macos suite / \${{ matrix.os }} / \${{ matrix.part }}
+    "    name: macos suite / \${{ matrix.os }}
     env:
       CI_DISPATCH_LANES: all
-" "    name: macos suite / \${{ matrix.os }} / \${{ matrix.part }}
+" "    name: macos suite / \${{ matrix.os }}
     env:
       CI_DISPATCH_LANES: all
       EIGS_GFX137_DEFER: database

@@ -172,7 +172,10 @@ for jid, j in ci.items():
     if raw is None or not declared or any(x not in LANES for x in declared) or len(set(declared)) != len(declared):
         V("dispatch-declaration", f"ci.yml:{jid}: CI_DISPATCH_LANES must declare one or more unique lanes from {LANES!r}; got {raw!r}")
         continue
-    if jid == "scope":
+    if jid in ("build-and-test-macos-worker", "release-macos-dispatch"):
+        if declared != ["all"] or cond(j.get("if", "")) != "github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'":
+            V("dispatch-macos", f"ci.yml:{jid}: native runners require a full dispatch")
+    elif jid == "scope":
         if tuple(declared) != LANES:
             V("dispatch-scope", f"ci.yml:scope must run for every lane so validation cannot be skipped; got {declared!r}")
     else:
@@ -193,13 +196,13 @@ for jid in mac_jobs:
 # report a real, successful check on a PR, but may do no more than print the
 # canonical deferral.  Workers behind aggregators are skipped before runner
 # allocation on PRs; the aggregator is what owns the required check name.
-HEAVY = {"build-and-test-macos", "extensions", "database", "sanitizers",
+HEAVY = {"extensions", "database", "sanitizers",
          "valgrind", "tsan", "tsan-http", "bench"}
-HEAVY_WORKERS = {"build-and-test-macos-worker", "extensions-http", "extensions-zlib",
+HEAVY_WORKERS = {"extensions-http", "extensions-zlib",
                  "database-worker", "sanitizers-core", "tsan-core"}
 # A green matrix covers only the legs GitHub created. The runner witnesses
 # each leg's chunks, but cannot see a missing sibling or a duplicate index.
-for jid in ("build-and-test-macos-worker", "extensions-http", "database-worker"):
+for jid in ("extensions-http", "database-worker"):
     worker = ci.get(jid, {})
     matrix = worker.get("strategy", {}).get("matrix", {})
     parts = ["1/3", "2/3", "3/3"]
@@ -726,13 +729,12 @@ PY
     # Give each suite a different wiring fault and require a diagnostic
     # naming that worker, independent of any other tier violation.
     sed -e '/^  database-worker:$/,/^  database:$/s/part: .*/part: [1\/3, 2\/3]/' \
-        -e '/^  build-and-test-macos-worker:$/,/^  build-and-test-macos:$/s/part: .*/part: [1\/3, 1\/3, 3\/3]/' \
         -e '/^  extensions-http:$/,/^  extensions-zlib:$/s/EIGS_SUITE_SHARD: .*/EIGS_SUITE_SHARD: 1\/3/' \
         "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml" || return 1
     rc=0
     CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     local worker
-    for worker in database-worker build-and-test-macos-worker extensions-http; do
+    for worker in database-worker extensions-http; do
         if [ "$rc" -ne 1 ] || ! grep -Fq "FAIL [suite-shards] ci.yml:$worker:" "$out"; then
             cat "$out"
             echo "ci-tier: SELFTEST FAIL — missing shard diagnostic for $worker"
@@ -1194,15 +1196,17 @@ for path, job in [(Path(".github/actions/zz_nested/action.yaml"), caller),
         want.append(f"{job} {path} step 1 (./tools/zz_missing)")
     (actions / path.parent).mkdir(parents=True)
     (actions / path).write_text(yaml.safe_dump({"runs": {"using": "composite", "steps": steps}}))
+# Both release callers must surface all three faults in the shared action.
+want += [site.replace(caller, "ci.yml:release-macos-dispatch") for site in want if site.startswith(caller)]
 (tmp / "want").write_text("".join(site + "\n" for site in sorted(want)))
 PY
     CI_TIER_ACTION_ROOT="$tmp/actions" CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
     sed -nE -e 's/^FAIL \[always\] (.*): `if:` names a status function but no top-level .*/\1/p' \
         -e 's/^FAIL \[always\] (.*): cannot read local action .*: missing action.yml or action.yaml$/\1/p' "$out" \
         | LC_ALL=C sort > "$tmp/got"
-    if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" || [ "$(grep -c '^FAIL ' "$out")" -ne 7 ]; then
+    if [ "$rc" -ne 1 ] || ! diff -u "$tmp/want" "$tmp/got" || [ "$(grep -c '^FAIL ' "$out")" -ne 10 ]; then
         cat "$out"
-        echo "ci-tier: SELFTEST FAIL — expected a rejection at each of the seven workflow and local action sites"
+        echo "ci-tier: SELFTEST FAIL — expected a rejection at each of the ten workflow and local action sites"
         exit 1
     fi
     echo "ci-tier: SELFTEST OK — 7 workflow and local action plants each failed at the expected site"
