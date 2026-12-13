@@ -69,32 +69,14 @@ _eigen_log is log
 _eigen_divide is divide
 _eigen_max is max
 
-# num_type and f64_from_bits are Phase 2 builtins (#1758); until #1776 lands,
-# tools/phase2_lib_diff.sh runs this source on origin/main as well (design 9.5),
-# so they are detected rather than assumed. Without them every numeric step is
-# inexact and the observer-only IEEE constants below are unreachable sentinels:
-# that runtime raises on a NaN result and never yields an infinity.
-# With them, the constants do not raise or change arithmetic flags.
-_eigen_num_type is null
-_eigen_obs_inf is null
-_eigen_obs_neg_inf is null
-_eigen_obs_nan is null
-try:
-    _eigen_num_type is num_type
-    _eigen_obs_inf is f64_from_bits of 0x7ff0000000000000
-    _eigen_obs_neg_inf is f64_from_bits of 0xfff0000000000000
-    _eigen_obs_nan is f64_from_bits of 0x7ff8000000000000
-catch _eigen_missing_phase2_builtin:
-    _eigen_num_type is null
-
-# Capture the native log2 used by the observer. Older reference runtimes
-# used by the stdlib differential only have natural log.
-_default_log10 is null
-try:
-    _eigen_log2 is log2
-    _default_log10 is log10
-catch _eigen_missing_log_base_builtin:
-    _eigen_log2 is (x) => _eigen_divide of [_eigen_log of x, 0.6931471805599453]
+# Construct observer constants from bits so importing the module leaves
+# arithmetic flags unchanged.
+_eigen_num_type is num_type
+_eigen_obs_inf is f64_from_bits of 0x7ff0000000000000
+_eigen_obs_neg_inf is f64_from_bits of 0xfff0000000000000
+_eigen_obs_nan is f64_from_bits of 0x7ff8000000000000
+_eigen_log2 is log2
+_default_log10 is log10
 
 # ============================================================
 # Tokenizer
@@ -306,7 +288,7 @@ define _eigen_escape(source, pos, line, fstring) as:
 # spans that could overflow, give it a complete, normalized JSON number so
 # its only value error is a result outside the finite range.
 define _eigen_decimal(source, start, point, exponent, endpos) as:
-    if (exponent == endpos and point - start < 309) or _eigen_num_type == null:
+    if exponent == endpos and point - start < 309:
         return _eigen_num of (source[start:endpos])
     loop while start < point and source[start] == "0":
         start += 1
@@ -1610,9 +1592,7 @@ define _eigen_numeric_step(current, previous) as:
     if previous == _eigen_obs_neg_inf:
         return [_eigen_obs_inf, 0.0]
 
-    local exact is false
-    if _eigen_num_type != null:
-        exact is (_eigen_num_type of current) == "int" and (_eigen_num_type of previous) == "int"
+    local exact is (_eigen_num_type of current) == "int" and (_eigen_num_type of previous) == "int"
     if exact:
         if (previous > 0) and (current < (0x8000000000000000 + previous)):
             exact is false
@@ -2231,17 +2211,8 @@ _default_atan is atan
 _default_atan2 is atan2
 _default_log is _eigen_log
 _default_exp is exp
-# log1p/expm1 (#2652) are newer than the named reference runtime that
-# tools/phase2_lib_diff.sh also runs this source on, so they are detected,
-# like num_type above, and bound only where the host has them.
-_default_expm1 is null
-_default_log1p is null
-try:
-    _default_expm1 is expm1
-    _default_log1p is log1p
-catch _eigen_missing_libm_builtin:
-    _default_expm1 is null
-    _default_log1p is null
+_default_expm1 is expm1
+_default_log1p is log1p
 _default_sqrt is sqrt
 _default_pow is pow
 _default_pi is pi
@@ -2326,12 +2297,10 @@ define _make_default_env as:
     _default_env_set_local of [env, "atan2", _default_atan2]
     _default_env_set_local of [env, "log", _default_log]
     _default_env_set_local of [env, "exp", _default_exp]
-    if _default_log10 != null:
-        _default_env_set_local of [env, "log2", _eigen_log2]
-        _default_env_set_local of [env, "log10", _default_log10]
-    if _default_expm1 != null:
-        _default_env_set_local of [env, "expm1", _default_expm1]
-        _default_env_set_local of [env, "log1p", _default_log1p]
+    _default_env_set_local of [env, "log2", _eigen_log2]
+    _default_env_set_local of [env, "log10", _default_log10]
+    _default_env_set_local of [env, "expm1", _default_expm1]
+    _default_env_set_local of [env, "log1p", _default_log1p]
     _default_env_set_local of [env, "sqrt", _default_sqrt]
     _default_env_set_local of [env, "pow", _default_pow]
     _default_env_set_local of [env, "pi", _default_pi]

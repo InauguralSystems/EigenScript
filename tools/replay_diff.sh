@@ -49,6 +49,9 @@ elif command -v gtimeout >/dev/null 2>&1; then TMO="gtimeout 300"; fi
 # (tests/suite_program_env.sh: the suite's, jit_diff's and the Phase 2
 # differential's), so a fail-soft test is replayed past its first strict raise.
 export EIGS_TEST_DIR="$ROOT/tests"
+# Set defaults before the shared policy applies per-program conditions.
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
 . "$ROOT/tests/suite_program_env.sh" || exit 1
 corpus_dir() { printf '%s' "${REPLAY_DIFF_CORPUS:-$ROOT/tests}"; }
 eig_bin()    { printf '%s' "${REPLAY_DIFF_EIG:-./eigenscript}"; }
@@ -99,6 +102,7 @@ if [ "${1:-}" = "--selftest" ]; then
     # boundary control is a genuine replay refusal, not a printed string.
     cat > "$T/eig" <<W
 #!/usr/bin/env bash
+[ "\${DISPLAY+x}\${WAYLAND_DISPLAY+x}\${XAUTHORITY+x}:\${SDL_VIDEODRIVER-}:\${SDL_AUDIODRIVER-}" = :dummy:dummy ] || exit 42
 case "\$1" in
   *test_boundary_crash.eigs) if [ -n "\${EIGS_REPLAY:-}" ]; then echo "Error test_boundary_crash.eigs:1: recv: not replayable under EIGS_REPLAY (subprocess/concurrency boundary; see docs/TRACE.md)" >&2; kill -SEGV \$\$; fi ;;
   *test_both_crash.eigs) echo same; kill -SEGV \$\$ ;;

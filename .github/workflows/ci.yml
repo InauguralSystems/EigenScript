@@ -2244,13 +2244,17 @@ jobs:
             base=$(python3 -c 'import json,os; print((json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("merge_group") or {}).get("base_sha") or "")')
             [ -n "$base" ] || { echo "merge_group event without base_sha"; exit 1; }
             git fetch --no-tags --depth=1 origin "$base"
-          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --no-tags --unshallow origin main
-            else git fetch --no-tags origin main; fi
+          fi
+          # The reference reader needs the declaration's first parent on main,
+          # including when the queue checked out only its synthetic commit.
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+          else
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             base=$(git merge-base origin/main HEAD)
             echo "dispatch: the merge-base of $GITHUB_REF with origin/main ($(git rev-parse origin/main)) is $base"
-          else
-            git fetch --no-tags --depth=1 origin main
           fi
           echo "baseline: $base"
           git worktree add /tmp/main-ref "$base"
