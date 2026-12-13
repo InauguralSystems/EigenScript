@@ -80,8 +80,8 @@ int g_trace_enabled_storage = 0;
 void trace_line(int line) { (void)line; }
 /* #410: the back-edge abort poll bakes &g_vm_abort_flag (vm.c). Never NULL
  * there; the smoke stub mirrors the sentinel shape. */
-static volatile int g_smoke_abort_never = 0;
-volatile int *g_vm_abort_flag = &g_smoke_abort_never;
+static volatile int g_smoke_abort = 0;
+volatile int *g_vm_abort_flag = &g_smoke_abort;
 
 /* Stage 5d computes the dict-cache hash at compile time via
  * env_hash_name (eigenscript.c). The smoke binary never reaches the
@@ -799,9 +799,9 @@ static int run_reader_bail_cases(void) {
  * removing that poll still terminates after four iterations and fails the
  * value/advance assertions, without a timing race or an unbounded loop. The
  * state's default and the executing thread's scope deliberately disagree.
- * The OSR entry includes NULL/POP before the tested INNER loop header: the
- * scanner hands a back-edge targeting the OSR entry to the interpreter, so
- * testing that boundary would not exercise an emitted back-edge at all. */
+ * OSR at 2 enters just before an inner loop. OSR at 4 starts on the loop
+ * header itself and must include the back-edge but leave the trailing NULL
+ * for the interpreter (#267). Executing that NULL would change sp. */
 static int run_exit_cases(void) {
     int rc = 0, rows = 0, bailed = 0, completed = 0;
     EigsState *state = calloc(1, sizeof *state);
@@ -823,50 +823,54 @@ static int run_exit_cases(void) {
     Value *constants[] = {&limit};
     uint8_t code[] = {OP_NULL, OP_POP, OP_NULL, OP_POP,
                       OP_NUM_ONE, OP_ADD, OP_DUP, OP_CONST, 0, 0,
-                      OP_LT, OP_JUMP_IF_FALSE, 3, 0, OP_JUMP_BACK, 13, 0};
+                      OP_LT, OP_JUMP_IF_FALSE, 3, 0, OP_JUMP_BACK, 13, 0,
+                      OP_NULL};
     EigsChunk chunk = {0};
     chunk.constants = constants;
     chunk.const_count = 1;
     chunk.exec_count = 1;
-    for (int osr = 0; osr < 2; osr++) {
+    for (int entry = 0; entry <= 4; entry += 2) {
+        int osr = entry != 0;
+        int slot = entry == 4;
         chunk.code = code + (osr ? 0 : 4);
-        chunk.code_len = osr ? sizeof code : sizeof code - 4;
-        int entry = osr ? 2 : 0;
-        if (osr) jit_try_compile_chunk_osr(&chunk, entry, 0);
+        chunk.code_len = sizeof code - (osr ? 0 : 4) - (entry == 4 ? 0 : 1);
+        if (osr) jit_try_compile_chunk_osr(&chunk, entry, slot);
         else jit_try_compile_chunk(&chunk);
-        void *thunk = osr ? chunk.jit_osr[0].code : chunk.jit_code;
-        if (!thunk || (osr ? chunk.jit_osr[0].state : chunk.jit_state) != 2) {
-            fprintf(stderr, "FAIL native_exit %s did not compile\n", osr ? "osr" : "entry");
+        void *thunk = osr ? chunk.jit_osr[slot].code : chunk.jit_code;
+        if (!thunk || (osr ? chunk.jit_osr[slot].state : chunk.jit_state) != 2) {
+            fprintf(stderr, "FAIL native_exit entry=%d did not compile\n", entry);
             rc = 1;
             continue;
         }
-        for (int row = 0; row < 3; row++) {
-            int stop = row == 1;
-            thread->exit_scope = stop ? &stopped : &open;
+        for (int row = 0; row < 4; row++) {
+            int stop = row == 1 || row == 3;
+            g_smoke_abort = row == 3;
+            thread->exit_scope = row == 1 ? &stopped : &open;
             state->exit_scope = row == 2 ? &stopped : &open;
             vm->sp = vm->frame_count = 1;
             vm->stack[0] = slot_from_f64(0);
             vm->frames[0].chunk = &chunk;
             vm->frames[0].ip = chunk.code + entry;
-            chunk.jit_advance = chunk.jit_osr[0].advance = -99;
+            chunk.jit_advance = chunk.jit_osr[slot].advance = -99;
             jit_call(thunk);
+            g_smoke_abort = 0;
             rows++;
-            int advance = osr ? chunk.jit_osr[0].advance : chunk.jit_advance;
-            int other = osr ? chunk.jit_advance : chunk.jit_osr[0].advance;
-            int want_advance = (stop ? 10 : 13) + (osr ? 2 : 0);
+            int advance = osr ? chunk.jit_osr[slot].advance : chunk.jit_advance;
+            int other = osr ? chunk.jit_advance : chunk.jit_osr[slot].advance;
+            int want_advance = (stop ? 10 : 13) + (entry == 2 ? 2 : 0);
             int ok = vm->sp == 1 && SLOT_F64_RAW(vm->stack[0]) == (stop ? 1 : 4) &&
                      advance == want_advance && other == -99 &&
                      vm->frames[0].ip == chunk.code + entry;
             if (!ok) {
-                fprintf(stderr, "FAIL native_exit %s row=%d sp=%d value=%g advance=%d other=%d\n",
-                        osr ? "osr" : "entry", row, vm->sp, SLOT_F64_RAW(vm->stack[0]), advance, other);
+                fprintf(stderr, "FAIL native_exit entry=%d row=%d sp=%d value=%g advance=%d other=%d\n",
+                        entry, row, vm->sp, SLOT_F64_RAW(vm->stack[0]), advance, other);
                 rc = 1;
             }
             if (ok && stop) bailed++;
             if (ok && !stop) completed++;
         }
     }
-    if (rows != 6 || bailed != 2 || completed != 4) rc = 1;
+    if (rows != 12 || bailed != 6 || completed != 6) rc = 1;
     printf("JIT native_exit: rows=%d backedge=%d completed=%d status=%s\n",
            rows, bailed, completed, rc ? "FAIL" : "PASS");
     jit_unregister_chunk(&chunk);

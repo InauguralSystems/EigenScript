@@ -900,6 +900,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * the target or bail with jit_advance = target. */
             *has_bail_op = 1;
             if (stop_after_backedge) {
+                /* Include the edge itself, never the enclosing continuation. */
+                last_good = i;
                 *stop_op = OP_JUMP_BACK; *stop_offset = i; break;
             }
             /* Stack TOS at the jump target is whatever the predecessor

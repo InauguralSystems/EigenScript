@@ -1,0 +1,1 @@
+- Keep a hot loop’s own backedge in its x86-64 OSR thunk, preserving the existing exit and abort checks and the interpreter boundary after the loop.
