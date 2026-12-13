@@ -172,6 +172,7 @@ typedef enum {
  * are preserved. This is a representation boundary, not a strict-mode trap. */
 EigsValue     *eigs_value_new_num(double n);
 EigsValue     *eigs_value_new_int(int64_t n);      /* exact signed int64 */
+EigsValue     *eigs_value_new_string_len(const char *s, size_t len);
 EigsValue     *eigs_value_new_string(const char *s);
 EigsValue     *eigs_value_new_null(void);
 EigsValue     *eigs_value_new_bool(int b);         /* #1637: the true/false value */
@@ -188,6 +189,7 @@ double         eigs_value_as_num(EigsValue *v);     /* wrong type: sentinel + er
 int64_t        eigs_value_as_int(EigsValue *v, int *ok);
 int            eigs_value_is_int(EigsValue *v);    /* kind only, like lua_isinteger */
 int            eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
+const char    *eigs_value_as_string_len(EigsValue *v, size_t *len);
 const char    *eigs_value_as_string(EigsValue *v);  /* NULL if not str; borrowed */
 
 int            eigs_value_list_len(EigsValue *v);   /* wrong type: 0 + error */

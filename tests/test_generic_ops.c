@@ -194,6 +194,13 @@ static int seeded(uint32_t seed) {
 int main(int argc, char **argv) {
  EigsState *st = eigs_open();
  if (!st) return 2;
+ const char bytes[] = {'a', 0, 'b'};
+ EigsValue *binary = eigs_value_new_string_len(bytes, sizeof bytes);
+ size_t size = 0;
+ const char *data = eigs_value_as_string_len(binary, &size);
+ if (!data || size != sizeof bytes || memcmp(data, bytes, size) || eigs_value_as_string(binary))
+     fail("embed", "binary string round trip");
+ eigs_value_release(binary);
  if (argc > 1) {
      char *end = NULL;
      errno = 0;

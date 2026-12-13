@@ -273,6 +273,7 @@ Value* builtin_md5(Value *arg) {
 
 #if !EIGENSCRIPT_FREESTANDING
 Value* builtin_md5_file(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "md5_file")) return make_null();
     if (!arg || arg->type != VAL_STR) {              /* #511 */
         rt_error(EK_TYPE, 0, "md5_file requires a string path");
 /* fs:CHANNEL the rt_error above raised UNCONDITIONALLY (#511 made this
