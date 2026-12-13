@@ -429,8 +429,15 @@ void chunk_disassemble(EigsChunk *chunk, const char *label) {
                     }
                     else if (v->type == VAL_INT)
                         fprintf(stderr, " (%lld)", (long long)VAL_I64_RAW(v));
-                    else if (v->type == VAL_STR)
-                        fprintf(stderr, " (\"%s\")", v->data.str);
+                    else if (v->type == VAL_STR) {
+                        fprintf(stderr, " (\"");
+                        size_t len = val_str_len(v);
+                        for (size_t j = 0; j < len; j++) {
+                            if (v->data.str[j]) putc(v->data.str[j], stderr);
+                            else fprintf(stderr, "\\x00");
+                        }
+                        fprintf(stderr, "\")");
+                    }
                 }
                 i += 2;
             }

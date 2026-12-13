@@ -53,6 +53,62 @@ for name in ('num env_get path_dir path_base path_ext try_parse eval mkdir ls lo
     cases[name] = [('s', None)]
 for name in 'regex_match regex_find path_join rename scan_ints scan_int_tokens'.split():
     cases[name] = [('[s, "a"]', None), ('["a", s]', None)]
+def available(name):
+    # The API index includes unavailable extension groups. Require an explicit
+    # capability diagnostic before omitting a group on this profile.
+    with tempfile.TemporaryDirectory() as td:
+        probe = Path(td)/'probe.eigs'
+        probe.write_text(f'print of (type of {name})\n')
+        result = subprocess.run([binary, probe], capture_output=True, cwd=td,
+                                env={k:v for k,v in os.environ.items() if not k.startswith('EIGS_')})
+        if result.returncode:
+            assert b'capability unavailable' in result.stderr, result.stderr
+            return False
+        assert result.stdout == b'builtin\n', result
+        return True
+
+def refused(name, *args):
+    cases[name] = [(arg, None) for arg in args]
+
+cases['chr'].append(('[0, s]', None))
+refused('classify', '[{}, s]')
+for name, prefix in [('nearest_in_range', '[], 0, 0, 1, 1, 1'), ('nearest_in_range_all', '[], 1, 1, 1')]:
+    refused(name, f'[{prefix}, s]', f'[{prefix}, "x", s]', f'[{prefix}, "x", "y", s]')
+for name in ('store_count', 'store_query', 'store_drop'):
+    refused(name, '[{}, s]')
+for name in ('store_get', 'store_delete'):
+    refused(name, '[{}, s, "k"]', '[{}, "c", s]')
+refused('store_update', '[{}, s, "k", {}]', '[{}, "c", s, {}]')
+refused('store_put', '[{}, s, {}]')
+if available('gfx_open'):
+    for name in ('gfx_title', 'gfx_blend_mode', 'gfx_font_close', 'gfx_text_height'):
+        refused(name, 's')
+    refused('gfx_open', '[1, 1, s]')
+    refused('gfx_font_open', '[s, 12]')
+    refused('gfx_text', '[0, 0, s, 0, 0, 0]', '[0, 0, "x", 0, 0, 0, s]')
+    for name in ('gfx_text_width', 'gfx_text_ink'):
+        refused(name, 's', '["x", s]')
+    refused('audio_music_play', '[s, 0]')
+if available('db_execute'):
+    for name in ('db_execute', 'db_query_json', 'db_query_value'):
+        refused(name, 's', '["select $1", s]')
+if available('net_dial'):
+    refused('net_dial', '[s, 80]')
+if available('http_route'):
+    for name in ('http_route', 'http_route_authed'):
+        refused(name, '[s, "/", "x"]', '["GET", s, "x"]',
+                '["GET", "/", s, "x"]', '["GET", "/", "code", s]')
+    refused('http_static', '[s, "."]', '["/", s]')
+    refused('http_early_bind', '[8080, s]')
+    refused('http_post', '[s, "{}", ""]', '["http://localhost", s, ""]')
+    refused('http_fetch', '{"url": "http://" + s}', '{"url": "http://localhost", "method": s}',
+            '{"url": "http://localhost", "headers": {"X": s}}')
+    refused('http_response_header', '[s, "v"]', '["X", s]')
+    for name in ('http_cors', 'http_request_header', 'shared_has', 'shared_get', 'shared_delete'):
+        refused(name, 's')
+    refused('shared_incr', '[s, 1]')
+    refused('shared_set', '[s, 1]')
+
 
 lines = [r'z is chr of 0', r's is "a" + z + "b"', r'assert of [s == "a\x00b" and s == "a\0b" and z == "\u{0}", "literals"]']
 for name, rows in cases.items():
@@ -73,6 +129,12 @@ lines.extend([
     r'assert of [(text_builder_to_string of builder) == "a\0b\0\n", "text builder"]',
     r'assert of [(json_path of ["{\"k\":\"a\\u0000b\"}", "k"]) == s, "json_path"]',
     r'assert of [(exec_capture of ["printf", "a\\0b"])[1] == s, "subprocess output"]',
+    'db is store_open of "bytes.db"',
+    'store_put of [db, "c", {"_id": "k", "data": s}]',
+    'store_close of db',
+    'db is store_open of "bytes.db"',
+    'assert of [(store_get of [db, "c", "k"]).data == s, "persistent bytes"]',
+    'store_close of db',
     'try:', '    throw of s', 'catch payload:', '    assert of [payload == s, "throw"]',
 ])
 for instruction in ('d[s]', 'd[s] is 2', r'd is {"a\0b": 3}'):

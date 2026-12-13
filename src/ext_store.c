@@ -312,11 +312,19 @@ static Value* store_json_parse_string(const char *s, int *pos) {
                 case 'r': strbuf_append_char(&buf, '\r'); break;
                 case 't': strbuf_append_char(&buf, '\t'); break;
                 case '/': strbuf_append_char(&buf, '/'); break;
-                case 'u':
-                    if (strncmp(s + *pos, "u0000", 5)) { strbuf_free(&buf); return NULL; }
-                    strbuf_append_char(&buf, 0);
+                case 'u': {
+                    /* Decode every control escape emitted by eigs_json_escape_bytes. */
+                    const char *digits = "0123456789abcdef";
+                    const char *hex = s + *pos;
+                    if (strncmp(hex, "u00", 3) || (hex[3] != '0' && hex[3] != '1')
+                            || !hex[4] || !strchr(digits, hex[4])) {
+                        strbuf_free(&buf);
+                        return NULL;
+                    }
+                    strbuf_append_char(&buf, (char)((hex[3] - '0') * 16 + (strchr(digits, hex[4]) - digits)));
                     *pos += 4;
                     break;
+                }
                 default: strbuf_free(&buf); return NULL;  /* invalid escape */
             }
         } else {

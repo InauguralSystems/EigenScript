@@ -4391,6 +4391,8 @@ char* value_to_string(Value *v) {
                 char *s = value_to_string(item);
                 if (list_elem_type(v, i) == VAL_STR)
                     eigs_json_escape_bytes(&out, s, val_str_len(item));
+                else if (item && item->type == VAL_TEXT_BUILDER && strlen(s) != item->data.text_builder.len)
+                    eigs_json_escape_bytes(&out, s, item->data.text_builder.len);
                 else
                     strbuf_append(&out, s);
                 free(s);
@@ -4417,6 +4419,8 @@ char* value_to_string(Value *v) {
                 char *vs = value_to_string(item);
                 if (dict_value_type(v, i) == VAL_STR)
                     eigs_json_escape_bytes(&out, vs, val_str_len(item));
+                else if (item && item->type == VAL_TEXT_BUILDER && strlen(vs) != item->data.text_builder.len)
+                    eigs_json_escape_bytes(&out, vs, item->data.text_builder.len);
                 else
                     strbuf_append(&out, vs);
                 free(vs);

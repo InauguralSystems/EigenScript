@@ -1779,6 +1779,7 @@ Value* builtin_gfx_text_ink(Value *arg) {
  * height under the ACTIVE text renderer: TTF font height when active,
  * the bitmap glyph height (7 * scale) otherwise. */
 Value* builtin_gfx_text_height(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_text_height")) return make_null();
     STRICT_LIST_MAX(arg, 1, "gfx_text_height");
     Value *handle = is_font_handle(arg) ? arg : text_handle(arg, 0);
     FONT_LOCK();
