@@ -6,15 +6,11 @@
 # the next caller jumping into munmap'd memory (SEGV at scale). Fixed by gating
 # JIT compilation off while multithreaded.
 #
-# Each worker calls the shared `helper` enough times to cross the JIT threshold;
-# many workers run sequentially so compilation lands on a worker. No closure
-# cycle, so this is leak-clean (distinct from the still-open MT cycle-GC gap).
+# The workers share a helper and run sequentially. Their combined call count
+# crosses the threshold, but the multithreaded guard keeps them interpreted.
 #
-# The JIT-purposed code (helper, worker and the main-thread `check`, which is
-# the chunk that compiles here) writes FLOAT literals: the JIT refuses int code
-# until R5 (docs/design/phase2-numbers.md section 3), and with ints nothing in
-# this file compiled. Its int twin returns at R5 (round plan, Round 5
-# obligations).
+# Suite [100] and TSan also run a twin with integer literals. Check that
+# the main-thread check function compiles in both programs.
 
 define helper(x) as:
     return (x * 3.0) + 1.0

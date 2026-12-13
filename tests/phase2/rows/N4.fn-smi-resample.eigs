@@ -1,0 +1,28 @@
+# ROW: N4.fn-smi-resample
+# ITEMS: N4
+# EXPECT-RC: 0
+# SHAPE: F
+# WITNESS: fn weight
+# OPS: DIV CALL INDEX_GET SUB MUL
+samples is buffer of 3
+samples[0] is 1.0
+samples[1] is 2.0
+define weight(a, b) as:
+    p is a / b
+    if b != 0:
+        whole is floor of p
+        p is samples[whole] * (p - whole)
+    return p
+for i in range of 80:
+    weight of [7, 4]
+print of (f64_to_bytes of (weight of [0, -3]))
+print of (math_flags of null).underflow
+tiny is 1e-300 / 1e20
+print of [weight of [tiny, 100000], (math_flags of null).underflow]
+try:
+    weight of [1, 0]
+catch e:
+    print of e.kind
+print of (math_flags of null).overflow
+r is weight of [-7, 4]
+print of [r, num_type of r]

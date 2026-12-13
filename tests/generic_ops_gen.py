@@ -60,7 +60,7 @@ Not claimed:
 - A lane whose suite binary is not a make variant.
 - Code both paths reach is compared with itself by C rows: generic_equality,
   ordered_comparison (the shared ordered comparison),
-  vm_number_compare, values_equal_op, vm_int_arith, eigs_math_result,
+  vm_number_compare, values_equal_op, vm_int_arith, vm_int_mod, eigs_math_result,
   slot_truthy, vm_bit_operand, and eigs_bit_shift. Program rows hold those.
 - The sign and payload of NaN results (every NaN prints ``nan``).
 - Whether the C rows' OSR tier compiles (its expression has no loop).

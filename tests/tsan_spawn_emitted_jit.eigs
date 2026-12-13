@@ -11,9 +11,7 @@
 # while main's native frame is still live.
 # Keep `hot` ineligible for the frameless leaf-accessor fast path: the local
 # makes calls enter the ordinary chunk.
-# Every literal and argument is a FLOAT: the JIT refuses int code until R5
-# (design phase2-numbers.md section 3). Its int twin returns at R5 (round
-# plan, R5).
+# TSan applies the same control and native-return checks to the integer twin.
 define hot(v) as:
     local doubled is v * 2.0
     return doubled + 1.0

@@ -2,21 +2,27 @@
 # can be omitted under #2423. Run both valid descents, then try the same
 # shape without a default and check for the early rejection.
 n is {"d": 0.0}
-define g(A, Q is null) as:
+# The default prologue itself is interpreted. Pass both bound slots to
+# the function whose short call must fail below, so the forced-JIT check
+# exercises its GET_LOCAL of the trailing parameter at every depth.
+define required(A, Q) as:
     if Q == 1.0:
+        return A
+    return Q
+
+define g(A, Q is null) as:
+    if (required of [A, Q]) != null:
         return 0.0
     n.d is n.d + 1.0
     if n.d > 3000.0:
         return 0.0
-    local args is [A]
-    return g of (args)
+    local nested is [A]
+    return g of (nested)
 
 g of ([1])
 n.d is 0.0
 g of ([1])
 assert of [n.d == 3001.0, "defaulted descent"]
-define required(A, Q) as:
-    return Q
 msg is null
 try:
     required of ([1])  # lint: allow W026

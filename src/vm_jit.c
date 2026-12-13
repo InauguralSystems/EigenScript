@@ -98,7 +98,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
          * never let a store consume that entry. */
         if (__builtin_expect(target && target != g_builtin_env &&
                              target->binding_version == ic->target_ver, 1)) {
-            env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+            vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(02);
 #endif
@@ -145,7 +145,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
                          ic->starting_ver == start->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
-        env_store_slot(start, ic->slot_idx, s);   /* + assign_counts */
+        vm_store_cached_slot(start, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(03);
 #endif
@@ -178,7 +178,7 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
                          ic->starting_ver == target->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
-        env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+        vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(04);
 #endif
@@ -441,10 +441,8 @@ void jit_helper_observe_name_post(EigsChunk *chunk, int name_idx) {
     int isnum = observer_slot_is_numeric(s);   /* #1758: a float or an int */
     if (!isnum && !obs_slot_observable(s)) return;
     const char *name = chunk->const_interns[name_idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-    int oidx = -1, odepth = 0;
-    Env *oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
+    int oidx = -1;
+    Env *oe = vm_observe_binding(chunk, name_idx, frame->env, &oidx);
     if (oe && oidx >= 0 && g_unobserved_depth != 0) {
         if (isnum) observer_slot_sample_numeric_gated(oe, oidx, s);
         else       observer_slot_sample_gated(oe, oidx, obs_slot_value(s));
@@ -549,42 +547,7 @@ void jit_helper_index_set(void) {
  * mutates sp net -1). */
 
 int jit_helper_index_get(void) {
-    EigsSlot idx_s = g_vm.stack[g_vm.sp - 1];
-    EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
-    g_vm.sp -= 2;
-    if (slot_is_f64(idx_s) && slot_is_ptr(tgt_s)) {
-        Value *target = slot_as_ptr(tgt_s);
-        int i, _ok = vm_index_is_int(SLOT_F64_RAW(idx_s), &i);
-        if (target->type == VAL_LIST) {
-            if (_ok && vm_index_resolve(&i, target->data.list.count)) {
-                EigsSlot r = slot_read_owned(list_slot(target, i));
-                slot_decref(tgt_s);
-                vm_push_slot(r);
-            } else {
-                if (!_ok) rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
-                else vm_raise_index_range(g_vm.current_line, "index",
-                        eigs_slot_number(idx_s, __func__), "list length", target->data.list.count);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-        if (target->type == VAL_BUFFER) {
-            if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
-                double v = buffer_read_f64(target, i);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_from_f64(v));
-            } else {
-                if (!_ok) rt_error_got_float(EK_VALUE, g_vm.current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
-                else vm_raise_index_range(g_vm.current_line, "buffer index",
-                        eigs_slot_number(idx_s, __func__), "length", target->data.buffer.count);
-                slot_decref(tgt_s);
-                vm_push_slot(slot_null());
-            }
-            return g_has_error;
-        }
-    }
-    return vm_index_get_slow(tgt_s, idx_s);
+    return vm_index_get();
 }
 
 /* The return codes and resume offsets are specified in jit.h. The
@@ -715,7 +678,12 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
         vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
     }
     if (result != arg) val_decref(arg);
-    vm_push(result);
+    /* After borrow compensation we own the result. Canonicalize int
+     * results just as container stores do: floor and other producers of
+     * small indices then feed both arithmetic and indexing as SMIs.
+     * A wide integer retains its box and its owned reference. */
+    if (result->type == VAL_INT) vm_push_slot(eigs_slot_adopt(result));
+    else vm_push(result);
     /* A builtin such as spawn can turn a formerly single-threaded state into
      * a multithreaded one while this thunk is already executing. Import a
      * worker's exit before allowing native execution to continue. */
@@ -870,4 +838,84 @@ void eigs_jit_get_layout(EigsJitLayout *out) {
 #else
     (void)out;
 #endif
+}
+
+/* R5: a wide counter can cross an entire native loop. Keep exact integer
+ * arithmetic on the thunk's helper path. On int64 overflow the interpreter
+ * must execute the operator to report its source line. Neither a guard nor
+ * overflow consumes either operand. */
+int jit_helper_integer_pair(int op) {
+    EigsSlot a = g_vm.stack[g_vm.sp - 2], b = g_vm.stack[g_vm.sp - 1];
+    EigsSlot result;
+    int64_t ai, bi, ri;
+    if ((op == OP_ADD || op == OP_SUB || op == OP_MUL) &&
+        slot_int_value(a, &ai) && slot_int_value(b, &bi)) {
+        if (op == OP_ADD ? __builtin_add_overflow(ai, bi, &ri) :
+            op == OP_SUB ? __builtin_sub_overflow(ai, bi, &ri) :
+                           __builtin_mul_overflow(ai, bi, &ri)) return 0;
+        result = slot_from_int(ri);
+    } else if (op == OP_MOD || op == OP_BAND || op == OP_BOR ||
+               op == OP_BXOR || op == OP_SHL || op == OP_SHR) {
+        if (!slot_is_smi(a) || !slot_is_smi(b)) return 0;
+        int64_t x = slot_smi_val(a), y = slot_smi_val(b), r;
+        switch (op) {
+        case OP_MOD:
+            if (!y) return 0;
+            g_vm.stack[g_vm.sp - 2] = vm_int_mod(x, y);
+            g_vm.sp--;
+            return 1;
+        case OP_BAND: r = x & y; break;
+        case OP_BOR:  r = x | y; break;
+        case OP_BXOR: r = x ^ y; break;
+        default:
+            r = eigs_bit_shift(x, y, op == OP_SHR);
+            /* A boxed result must not reach the immediate POP peephole. */
+            if (r < SLOT_SMI_MIN || r > SLOT_SMI_MAX) return 0;
+            break;
+        }
+        g_vm.stack[g_vm.sp - 2] = slot_from_int(r);
+        g_vm.sp--;
+        return 1;
+    } else {
+        /* Every SMI is exactly representable in binary64. Never round a
+         * boxed integer to compare it. Leave unordered inputs to the VM. */
+        double x, y;
+        if (slot_is_smi(a)) {
+            x = (double)slot_smi_val(a);
+            /* True division always returns a float. Divide the converted
+             * operands so zero over a negative integer keeps its sign. */
+            if (op == OP_DIV && slot_is_smi(b)) y = (double)slot_smi_val(b);
+            else if (!slot_f64_value(b, &y)) return 0;
+        } else if (slot_is_smi(b) && slot_f64_value(a, &x)) y = (double)slot_smi_val(b);
+        else return 0;
+        if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV) {
+            /* Only use immediates. Let the VM handle boxed float identity,
+             * strict errors, non-finite results and underflow flags. */
+            if (slot_is_ptr(a) || slot_is_ptr(b) || !isfinite(x) || !isfinite(y) ||
+                (op == OP_DIV && y == 0.0)) return 0;
+            double r = op == OP_ADD ? x + y : op == OP_SUB ? x - y :
+                       op == OP_MUL ? x * y : x / y;
+            if (!isfinite(r) || ((op == OP_MUL || op == OP_DIV) && r == 0.0 &&
+                                  x != 0.0 && y != 0.0)) return 0;
+            result = slot_from_f64(r);
+        } else {
+            if (isnan(x) || isnan(y)) return 0;
+            int truth;
+            switch (op) {
+            case OP_EQ: truth = x == y; break;
+            case OP_NE: truth = x != y; break;
+            case OP_LT: truth = x <  y; break;
+            case OP_GT: truth = x >  y; break;
+            case OP_LE: truth = x <= y; break;
+            case OP_GE: truth = x >= y; break;
+            default: return 0;
+            }
+            result = slot_from_bool(truth);
+        }
+    }
+    g_vm.stack[g_vm.sp - 2] = result;
+    g_vm.sp--;
+    slot_decref(a);
+    slot_decref(b);
+    return 1;
 }

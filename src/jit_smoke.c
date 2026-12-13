@@ -15,6 +15,7 @@
 #include "vm.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,9 +56,15 @@ void *eigs_jit_load_eigs_current(void) { return eigs_current; }
 __thread EigsThread *eigs_current = NULL;
 
 /* Stage 4c references &free_value as an immediate in the decref emitter,
- * so the linker needs a definition. All fixture values are immediate,
- * so neither this stub nor the possible-root hook is invoked. */
+ * so the linker needs a definition. Synthetic heap values keep a
+ * fixture reference throughout the native call. */
 void free_value(Value *v) { (void)v; }
+/* A wide integer literal must retain the existing constant, never
+ * allocate a new box while generating the thunk. */
+Value *make_int(int64_t n) {
+    fprintf(stderr, "unexpected allocation of int %" PRId64 " in JIT smoke\n", n);
+    abort();
+}
 /* #728: the decref tail also bakes &gc_note_possible_root (the #307
  * possible-cycle-root hook arm). Lives in eigenscript.c for real. */
 void gc_note_possible_root(Value *v) { (void)v; }
@@ -73,8 +80,8 @@ int g_trace_enabled_storage = 0;
 void trace_line(int line) { (void)line; }
 /* #410: the back-edge abort poll bakes &g_vm_abort_flag (vm.c). Never NULL
  * there; the smoke stub mirrors the sentinel shape. */
-static volatile int g_smoke_abort_never = 0;
-volatile int *g_vm_abort_flag = &g_smoke_abort_never;
+static volatile int g_smoke_abort = 0;
+volatile int *g_vm_abort_flag = &g_smoke_abort;
 
 /* Stage 5d computes the dict-cache hash at compile time via
  * env_hash_name (eigenscript.c). The smoke binary never reaches the
@@ -144,7 +151,14 @@ int jit_helper_iter_next(void) {
         vm->stack[vm->sp++] = slot_from_f64(reader_receipt.status ? 0 : 42);
     return reader_receipt.status;
 }
+/* The emission tests require actual inline execution. A helper exit is
+ * deliberately a bail so it cannot substitute for an inline result. */
+int jit_helper_integer_pair(int op) { (void)op; return 0; }
+/* The buffer fixtures count helper calls without touching the stack.
+ * This distinguishes actual native reads/stores from helper fallbacks. */
+static int buffer_calls = -1;
 int jit_helper_index_get(void) {
+    if (buffer_calls >= 0) { buffer_calls++; return 0; }
     VM *vm = eigs_current->vm;
     reader_receipt.calls++;
     if (reader_receipt.kind != 0 || vm->sp != 2 ||
@@ -155,8 +169,10 @@ int jit_helper_index_get(void) {
     vm->stack[vm->sp++] = slot_from_f64(reader_receipt.status ? 0 : 42);
     return reader_receipt.status;
 }
+void jit_helper_index_set(void) {
+    if (buffer_calls >= 0) buffer_calls++;
+}
 /* Remaining Stage 4q/4v helpers are linker-immediate stubs. */
-void jit_helper_index_set(void) {}
 int jit_helper_loop_stall_check(uint16_t counter_depth) { (void)counter_depth; return 1; }
 int jit_helper_loop_cap_check(uint16_t counter_depth) { (void)counter_depth; return 1; }
 void jit_helper_loop_enter(uint16_t counter_depth) { (void)counter_depth; }
@@ -583,6 +599,94 @@ static int run_index_bail_cases(void) {
 #endif
 }
 
+#if EIGS_JIT_ENABLED
+static int run_buffer_cases(VM *vm) {
+    /* A negative position means the helper must receive the original
+     * operands. The 2^32 index catches narrowing before checking bounds. */
+    const struct {
+        EigsSlot index, value;
+        int position;
+        double converted;
+    } cases[] = {
+        {slot_from_int(1), slot_from_int(SLOT_SMI_MIN), 1, (double)SLOT_SMI_MIN},
+        {slot_from_int(-2), slot_from_f64(-1.25), 0, -1.25},
+        {slot_from_f64(-1.0), slot_from_int(SLOT_SMI_MAX), 1, (double)SLOT_SMI_MAX},
+        {slot_from_f64(0.0), slot_from_f64(-0.0), 0, -0.0},
+        {slot_from_int(-3), slot_from_int(1), -1, 0},
+        {slot_from_int(2), slot_from_int(1), -1, 0},
+        {slot_from_int(INT64_C(1) << 32), slot_from_int(1), -1, 0},
+        {slot_from_int(-(INT64_C(1) << 32)), slot_from_int(1), -1, 0},
+        {slot_from_f64(4294967296.0), slot_from_int(1), -1, 0},
+        {slot_from_f64(-0x1p63), slot_from_int(1), -1, 0},
+        {slot_from_f64(0.5), slot_from_int(1), -1, 0},
+        {slot_from_f64(NAN), slot_from_int(1), -1, 0},
+        {slot_true(), slot_from_int(1), -1, 0},
+        {slot_from_int(0), slot_from_f64(INFINITY), -1, INFINITY},
+        {slot_from_int(0), slot_from_f64(NAN), -1, NAN},
+        {slot_from_int(0), slot_true(), -1, -INFINITY},
+    };
+    int rc = 0, rows = 0;
+    for (int store = 0; store < 2; store++) {
+        uint8_t code[] = {OP_NULL, OP_POP, OP_NULL, OP_POP,
+                          store ? OP_INDEX_SET : OP_INDEX_GET};
+        EigsChunk chunk = {0};
+        chunk.code = code;
+        chunk.code_len = sizeof code;
+        chunk.exec_count = 1;
+        for (int osr = 0; osr < 2; osr++) {
+            int entry = osr ? 2 : 0;
+            if (osr) jit_try_compile_chunk_osr(&chunk, entry, 0);
+            else jit_try_compile_chunk(&chunk);
+            void *thunk = osr ? chunk.jit_osr[0].code : chunk.jit_code;
+            if (!thunk || (osr ? chunk.jit_osr[0].state : chunk.jit_state) != 2) {
+                fprintf(stderr, "FAIL: buffer store=%d osr=%d did not compile\n", store, osr);
+                rc = 1;
+                continue;
+            }
+            for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+                int pos = cases[k].position;
+                double cells[] = {-0.0, 7.75}, expected[2];
+                /* A non-finite write must not overwrite a good cell.
+                 * A non-finite read must not become an immediate slot. */
+                if (!store && !isfinite(cases[k].converted)) cells[0] = cases[k].converted;
+                memcpy(expected, cells, sizeof cells);
+                if (store && pos >= 0) expected[pos] = cases[k].converted;
+                Value buffer = {.type = VAL_BUFFER, .refcount = 2};
+                buffer.data.buffer.count = 2;
+                buffer.data.buffer.data = cells;
+                EigsSlot operands[] = {slot_from_heap(&buffer), cases[k].index, cases[k].value};
+                vm->sp = 2 + store;
+                memcpy(vm->stack, operands, vm->sp * sizeof *operands);
+                vm->frame_count = 1;
+                vm->frames[0].chunk = &chunk;
+                vm->frames[0].ip = code + entry;
+                buffer_calls = 0;
+                jit_call(thunk);
+                int ok = memcmp(cells, expected, sizeof cells) == 0;
+                if (pos < 0) {
+                    ok &= buffer_calls == 1 && buffer.refcount == 2 && vm->sp == 2 + store &&
+                          memcmp(vm->stack, operands, (2 + store) * sizeof *operands) == 0;
+                } else {
+                    EigsSlot result = store ? cases[k].value : slot_from_f64(expected[pos]);
+                    ok &= buffer_calls == 0 && buffer.refcount == 1 && vm->sp == 1 &&
+                          vm->stack[0].u == result.u;
+                }
+                rows++;
+                if (!ok) {
+                    fprintf(stderr, "FAIL: buffer store=%d osr=%d row=%zu calls=%d sp=%d\n",
+                            store, osr, k, buffer_calls, vm->sp);
+                    rc = 1;
+                }
+            }
+        }
+        jit_unregister_chunk(&chunk);
+    }
+    buffer_calls = -1;
+    if (!rc) printf("Buffer access smoke: %d rows passed.\n", rows);
+    return rc;
+}
+#endif
+
 /* Each prefix has only its reader as a bailout opcode, including the OSR
  * slice at offset 2. A later LINE and immediate push witness continuation;
  * ITER_NEXT also has an in-prefix exhaustion target distinct from error. */
@@ -677,6 +781,7 @@ static int run_reader_bail_cases(void) {
         }
         jit_unregister_chunk(&chunk);
     }
+    rc |= run_buffer_cases(vm);
     jit_thread_destroy(thread);
     eigs_current = NULL;
     free(vm); free(thread); free(state);
@@ -694,9 +799,9 @@ static int run_reader_bail_cases(void) {
  * removing that poll still terminates after four iterations and fails the
  * value/advance assertions, without a timing race or an unbounded loop. The
  * state's default and the executing thread's scope deliberately disagree.
- * The OSR entry includes NULL/POP before the tested INNER loop header: the
- * scanner hands a back-edge targeting the OSR entry to the interpreter, so
- * testing that boundary would not exercise an emitted back-edge at all. */
+ * OSR at 2 enters just before an inner loop. OSR at 4 starts on the loop
+ * header itself and must include the back-edge but leave the trailing NULL
+ * for the interpreter (#267). Executing that NULL would change sp. */
 static int run_exit_cases(void) {
     int rc = 0, rows = 0, bailed = 0, completed = 0;
     EigsState *state = calloc(1, sizeof *state);
@@ -718,50 +823,54 @@ static int run_exit_cases(void) {
     Value *constants[] = {&limit};
     uint8_t code[] = {OP_NULL, OP_POP, OP_NULL, OP_POP,
                       OP_NUM_ONE, OP_ADD, OP_DUP, OP_CONST, 0, 0,
-                      OP_LT, OP_JUMP_IF_FALSE, 3, 0, OP_JUMP_BACK, 13, 0};
+                      OP_LT, OP_JUMP_IF_FALSE, 3, 0, OP_JUMP_BACK, 13, 0,
+                      OP_NULL};
     EigsChunk chunk = {0};
     chunk.constants = constants;
     chunk.const_count = 1;
     chunk.exec_count = 1;
-    for (int osr = 0; osr < 2; osr++) {
+    for (int entry = 0; entry <= 4; entry += 2) {
+        int osr = entry != 0;
+        int slot = entry == 4;
         chunk.code = code + (osr ? 0 : 4);
-        chunk.code_len = osr ? sizeof code : sizeof code - 4;
-        int entry = osr ? 2 : 0;
-        if (osr) jit_try_compile_chunk_osr(&chunk, entry, 0);
+        chunk.code_len = sizeof code - (osr ? 0 : 4) - (entry == 4 ? 0 : 1);
+        if (osr) jit_try_compile_chunk_osr(&chunk, entry, slot);
         else jit_try_compile_chunk(&chunk);
-        void *thunk = osr ? chunk.jit_osr[0].code : chunk.jit_code;
-        if (!thunk || (osr ? chunk.jit_osr[0].state : chunk.jit_state) != 2) {
-            fprintf(stderr, "FAIL native_exit %s did not compile\n", osr ? "osr" : "entry");
+        void *thunk = osr ? chunk.jit_osr[slot].code : chunk.jit_code;
+        if (!thunk || (osr ? chunk.jit_osr[slot].state : chunk.jit_state) != 2) {
+            fprintf(stderr, "FAIL native_exit entry=%d did not compile\n", entry);
             rc = 1;
             continue;
         }
-        for (int row = 0; row < 3; row++) {
-            int stop = row == 1;
-            thread->exit_scope = stop ? &stopped : &open;
+        for (int row = 0; row < 4; row++) {
+            int stop = row == 1 || row == 3;
+            g_smoke_abort = row == 3;
+            thread->exit_scope = row == 1 ? &stopped : &open;
             state->exit_scope = row == 2 ? &stopped : &open;
             vm->sp = vm->frame_count = 1;
             vm->stack[0] = slot_from_f64(0);
             vm->frames[0].chunk = &chunk;
             vm->frames[0].ip = chunk.code + entry;
-            chunk.jit_advance = chunk.jit_osr[0].advance = -99;
+            chunk.jit_advance = chunk.jit_osr[slot].advance = -99;
             jit_call(thunk);
+            g_smoke_abort = 0;
             rows++;
-            int advance = osr ? chunk.jit_osr[0].advance : chunk.jit_advance;
-            int other = osr ? chunk.jit_advance : chunk.jit_osr[0].advance;
-            int want_advance = (stop ? 10 : 13) + (osr ? 2 : 0);
+            int advance = osr ? chunk.jit_osr[slot].advance : chunk.jit_advance;
+            int other = osr ? chunk.jit_advance : chunk.jit_osr[slot].advance;
+            int want_advance = (stop ? 10 : 13) + (entry == 2 ? 2 : 0);
             int ok = vm->sp == 1 && SLOT_F64_RAW(vm->stack[0]) == (stop ? 1 : 4) &&
                      advance == want_advance && other == -99 &&
                      vm->frames[0].ip == chunk.code + entry;
             if (!ok) {
-                fprintf(stderr, "FAIL native_exit %s row=%d sp=%d value=%g advance=%d other=%d\n",
-                        osr ? "osr" : "entry", row, vm->sp, SLOT_F64_RAW(vm->stack[0]), advance, other);
+                fprintf(stderr, "FAIL native_exit entry=%d row=%d sp=%d value=%g advance=%d other=%d\n",
+                        entry, row, vm->sp, SLOT_F64_RAW(vm->stack[0]), advance, other);
                 rc = 1;
             }
             if (ok && stop) bailed++;
             if (ok && !stop) completed++;
         }
     }
-    if (rows != 6 || bailed != 2 || completed != 4) rc = 1;
+    if (rows != 12 || bailed != 6 || completed != 6) rc = 1;
     printf("JIT native_exit: rows=%d backedge=%d completed=%d status=%s\n",
            rows, bailed, completed, rc ? "FAIL" : "PASS");
     jit_unregister_chunk(&chunk);
@@ -852,16 +961,24 @@ static int run_bool_cases(void) {
  * operand slots and sp untouched and resume AT the opcode, so the interpreter
  * (the oracle) re-executes it. Finite controls must complete natively. */
 #if EIGS_JIT_ENABLED
-static int nan_smoke_rows;
-static int nan_smoke_row(const char *name, uint8_t op, int arity,
+static int numeric_smoke_rows;
+static int numeric_smoke_row(const char *name, uint8_t op, int arity,
                          EigsSlot a, EigsSlot b, uint64_t constant_bits,
                          int bail, EigsSlot result) {
     int rc = 0;
     uint8_t code[] = {OP_NULL, OP_POP, OP_NUM_ZERO, OP_POP, op, 0, 0, 0};
-    int end = op == OP_CONST ? 7 : 5;
+    int end = op == OP_CONST || op == OP_INT_CONST ? 7 : 5;
     code[end++] = OP_TRUE; /* completion witness after the tested opcode */
     Value constant = {.type = VAL_FLOAT};
-    memcpy(&VAL_F64_RAW(&constant), &constant_bits, sizeof constant_bits);
+    if (op == OP_INT_CONST) {
+        constant.type = VAL_INT;
+        constant.refcount = 1;
+        memcpy(&VAL_I64_RAW(&constant), &constant_bits, sizeof constant_bits);
+    } else {
+        memcpy(&VAL_F64_RAW(&constant), &constant_bits, sizeof constant_bits);
+    }
+    if (op == OP_INT_CONST && constant_bits == INT64_MAX)
+        result = slot_from_heap(&constant);
     Value *constants[] = {&constant};
     for (int osr = 0; osr < 2; osr++) {
         EigsChunk chunk = {0};
@@ -875,7 +992,7 @@ static int nan_smoke_row(const char *name, uint8_t op, int arity,
         else jit_try_compile_chunk(&chunk);
         void *thunk = osr ? chunk.jit_osr[0].code : chunk.jit_code;
         if (!thunk || (osr ? chunk.jit_osr[0].state : chunk.jit_state) != 2) {
-            fprintf(stderr, "FAIL nan_%s %s did not compile\n", name, osr ? "osr" : "entry");
+            fprintf(stderr, "FAIL numeric_%s %s did not compile\n", name, osr ? "osr" : "entry");
             rc = 1;
         } else {
             VM *vm = eigs_current->vm;
@@ -891,7 +1008,7 @@ static int nan_smoke_row(const char *name, uint8_t op, int arity,
             /* A CONST-only prefix has no fallible opcode: its advance is
              * initialized at compile time, not written by the thunk. Preserve
              * that ABI; the pushed constant/TRUE slots witness execution. */
-            if (op != OP_CONST)
+            if (arity != 0)
                 chunk.jit_advance = chunk.jit_osr[0].advance = -99;
             else if (osr) chunk.jit_advance = -99;
             else chunk.jit_osr[0].advance = -99;
@@ -907,20 +1024,25 @@ static int nan_smoke_row(const char *name, uint8_t op, int arity,
                       vm->stack[0].u == before[0].u &&
                       vm->stack[1].u == result.u && vm->stack[2].u == SLOT_TRUE_BITS;
             }
+            if (op == OP_INT_CONST) {
+                int wide = constant_bits == INT64_MAX;
+                ok &= constant.refcount == 1 + wide;
+                if (wide) constant.refcount = 1; /* drop the synthetic stack owner */
+            }
             if (!ok) {
-                fprintf(stderr, "FAIL nan_%s %s bail=%d advance=%d sp=%d value=%016llx\n",
+                fprintf(stderr, "FAIL numeric_%s %s bail=%d advance=%d sp=%d value=%016llx\n",
                         name, osr ? "osr" : "entry", bail, advance, vm->sp,
                         (unsigned long long)vm->stack[1].u);
                 rc = 1;
             }
         }
-        nan_smoke_rows++;
+        numeric_smoke_rows++;
         jit_unregister_chunk(&chunk);
     }
     return rc;
 }
 #endif
-static int run_nan_cases(void) {
+static int run_numeric_cases(void) {
 #if EIGS_JIT_ENABLED
     int rc = 0;
     EigsState *state = calloc(1, sizeof *state);
@@ -942,24 +1064,24 @@ static int run_nan_cases(void) {
     EigsSlot rhs[] = {ninf, inf, inf, zero};
     double finite[] = {3.5, -0.5, 3.0, 0.75};
     for (int i = 0; i < 4; i++) {
-        rc |= nan_smoke_row("arithmetic", arith[i], 2, lhs[i], rhs[i], 0, 1, zero);
-        rc |= nan_smoke_row("arithmetic_control", arith[i], 2, one, two, 0, 0, slot_from_f64(finite[i]));
+        rc |= numeric_smoke_row("arithmetic", arith[i], 2, lhs[i], rhs[i], 0, 1, zero);
+        rc |= numeric_smoke_row("arithmetic_control", arith[i], 2, one, two, 0, 0, slot_from_f64(finite[i]));
     }
-    rc |= nan_smoke_row("neg", OP_NEG, 1, nan, zero, 0, 1, zero);
-    rc |= nan_smoke_row("neg_control", OP_NEG, 1, one, zero, 0, 0, slot_from_f64(-1.5));
+    rc |= numeric_smoke_row("neg", OP_NEG, 1, nan, zero, 0, 1, zero);
+    rc |= numeric_smoke_row("neg_control", OP_NEG, 1, one, zero, 0, 0, slot_from_f64(-1.5));
     /* R2.2: non-finites still bail for status/strict handling, while the
      * complete finite f64 range is native after clamp retirement (R21-1). */
-    rc |= nan_smoke_row("neg", OP_NEG, 1, inf, zero, 0, 1, zero);
-    rc |= nan_smoke_row("neg", OP_NEG, 1, ninf, zero, 0, 1, zero);
-    rc |= nan_smoke_row("neg_control", OP_NEG, 1, slot_from_f64(1.5e308), zero, 0, 0, slot_from_f64(-1.5e308));
-    rc |= nan_smoke_row("neg_control", OP_NEG, 1, zero, zero, 0, 0, slot_from_f64(-0.0));
-    rc |= nan_smoke_row("neg_control", OP_NEG, 1, slot_from_f64(-0.0), zero, 0, 0, zero);
+    rc |= numeric_smoke_row("neg", OP_NEG, 1, inf, zero, 0, 1, zero);
+    rc |= numeric_smoke_row("neg", OP_NEG, 1, ninf, zero, 0, 1, zero);
+    rc |= numeric_smoke_row("neg_control", OP_NEG, 1, slot_from_f64(1.5e308), zero, 0, 0, slot_from_f64(-1.5e308));
+    rc |= numeric_smoke_row("neg_control", OP_NEG, 1, zero, zero, 0, 0, slot_from_f64(-0.0));
+    rc |= numeric_smoke_row("neg_control", OP_NEG, 1, slot_from_f64(-0.0), zero, 0, 0, zero);
     uint8_t compare[] = {OP_EQ, OP_NE, OP_LT, OP_GT, OP_LE, OP_GE};
     int truth[] = {0, 1, 1, 0, 1, 0};
     for (int i = 0; i < 6; i++) {
-        rc |= nan_smoke_row("compare", compare[i], 2, nan, two, 0, 1, zero);
-        rc |= nan_smoke_row("compare", compare[i], 2, one, nan, 0, 1, zero);
-        rc |= nan_smoke_row("compare_control", compare[i], 2, one, two, 0, 0, slot_from_bool(truth[i]));
+        rc |= numeric_smoke_row("compare", compare[i], 2, nan, two, 0, 1, zero);
+        rc |= numeric_smoke_row("compare", compare[i], 2, one, nan, 0, 1, zero);
+        rc |= numeric_smoke_row("compare_control", compare[i], 2, one, two, 0, 0, slot_from_bool(truth[i]));
     }
     static const uint64_t constants[] = {
         0xFFF8000000000000ULL, 0xFFF9000000000001ULL, 0xFFFA000000000005ULL,
@@ -968,12 +1090,43 @@ static int run_nan_cases(void) {
         0x7FF0000000000001ULL, 0xFFF0000000000001ULL, 0x7FF8000000000000ULL
     };
     for (unsigned i = 0; i < sizeof constants / sizeof constants[0]; i++)
-        rc |= nan_smoke_row("const", OP_CONST, 0, zero, zero, constants[i], 0, nan);
-    rc |= nan_smoke_row("const_control", OP_CONST, 0, zero, zero, 0x8000000000000000ULL, 0, slot_from_f64(-0.0));
-    rc |= nan_smoke_row("const_control", OP_CONST, 0, zero, zero, inf.u, 0, inf);
-    if (nan_smoke_rows != 92) rc = 1;
+        rc |= numeric_smoke_row("const", OP_CONST, 0, zero, zero, constants[i], 0, nan);
+    rc |= numeric_smoke_row("const_control", OP_CONST, 0, zero, zero, 0x8000000000000000ULL, 0, slot_from_f64(-0.0));
+    rc |= numeric_smoke_row("const_control", OP_CONST, 0, zero, zero, inf.u, 0, inf);
+    if (numeric_smoke_rows != 92) rc = 1;
     printf("JIT NaN: rows=%d arithmetic=16 neg=14 compare=36 const=26 status=%s\n",
-           nan_smoke_rows, rc ? "FAIL" : "PASS");
+           numeric_smoke_rows, rc ? "FAIL" : "PASS");
+    /* #1758: the same entry and OSR controls distinguish native success
+     * from interpreter fallback even when their final answers agree. */
+    int start = numeric_smoke_rows;
+    EigsSlot lo = slot_from_int(SLOT_SMI_MIN), hi = slot_from_int(SLOT_SMI_MAX);
+    EigsSlot pos = slot_from_int(1), neg = slot_from_int(-1);
+    EigsSlot iz = slot_from_int(0);
+    rc |= numeric_smoke_row("zero", OP_INT_ZERO, 0, iz, iz, 0, 0, iz);
+    rc |= numeric_smoke_row("one", OP_INT_ONE, 0, iz, iz, 0, 0, pos);
+    rc |= numeric_smoke_row("small", OP_INT_CONST, 0, iz, iz, SLOT_SMI_MAX, 0, hi);
+    rc |= numeric_smoke_row("wide", OP_INT_CONST, 0, iz, iz, INT64_MAX, 0, iz);
+    rc |= numeric_smoke_row("add", OP_ADD, 2, lo, hi, 0, 0, neg);
+    rc |= numeric_smoke_row("sub", OP_SUB, 2, neg, hi, 0, 0, lo);
+    rc |= numeric_smoke_row("mul", OP_MUL, 2, slot_from_int(1LL << 46),
+                            slot_from_int(-2), 0, 0, lo);
+    rc |= numeric_smoke_row("add_box", OP_ADD, 2, hi, pos, 0, 1, iz);
+    rc |= numeric_smoke_row("sub_box", OP_SUB, 2, lo, pos, 0, 1, iz);
+    rc |= numeric_smoke_row("mul_box", OP_MUL, 2, lo, neg, 0, 1, iz);
+    rc |= numeric_smoke_row("mul_overflow", OP_MUL, 2, hi, hi, 0, 1, iz);
+    rc |= numeric_smoke_row("mixed", OP_ADD, 2, one, pos, 0, 1, iz);
+    rc |= numeric_smoke_row("mixed_rev", OP_SUB, 2, pos, two, 0, 1, iz);
+    rc |= numeric_smoke_row("bool", OP_EQ, 2, pos, slot_true(), 0, 1, iz);
+    rc |= numeric_smoke_row("null", OP_NE, 2, slot_null(), lo, 0, 1, iz);
+    const uint8_t cmp[] = {OP_EQ, OP_NE, OP_LT, OP_GT, OP_LE, OP_GE};
+    const int less[] = {0, 1, 1, 0, 1, 0};
+    const int same[] = {1, 0, 0, 0, 1, 1};
+    for (int k = 0; k < 6; k++) {
+        rc |= numeric_smoke_row("signed", cmp[k], 2, lo, hi, 0, 0, slot_from_bool(less[k]));
+        rc |= numeric_smoke_row("equal", cmp[k], 2, lo, lo, 0, 0, slot_from_bool(same[k]));
+    }
+    if (numeric_smoke_rows - start != 54) rc = 1;
+    printf("JIT SMI: rows=%d status=%s\n", numeric_smoke_rows - start, rc ? "FAIL" : "PASS");
     jit_thread_destroy(thread); eigs_current = NULL;
     free(vm); free(thread); free(state);
     return rc;
@@ -1049,7 +1202,7 @@ int main(int argc, char **argv) {
     rc |= run_reader_bail_cases();
     rc |= run_exit_cases();
     rc |= run_bool_cases();
-    rc |= run_nan_cases();
+    rc |= run_numeric_cases();
     if (rc == 0) printf("\nJIT smoke: all cases passed.\n");
     return rc;
 }

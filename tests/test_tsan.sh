@@ -11,6 +11,8 @@ WERROR_FLAGS_FILE="$(dirname "$0")/../tools/werror_flags.txt"
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 EIGS="$TESTS_DIR/../src/eigenscript"
+. "$TESTS_DIR/jit_fixture.sh" || exit 1
+trap jit_fixture_cleanup EXIT
 export TSAN_OPTIONS="halt_on_error=0 exitcode=0"
 PASS=0; FAIL=0
 
@@ -46,7 +48,7 @@ LAST_RC=0
 RUN_OUTPUT=""
 tsan_warnings() {
     local out
-    if [ "${1##*/}" = "tsan_spawn_emitted_jit.eigs" ]; then
+    if [ -n "${2:-}" ]; then
         out=$(timeout "$TSAN_RUN_TIMEOUT" setarch -R env EIGS_JIT_STATS=1 EIGS_JIT_HOT=1 "$EIGS" "$1" 2>&1)
     elif [ "${1##*/}" = "tsan_close_blocked.eigs" ]; then
         # #1152: the TSan build's close_channel waits until two receivers are
@@ -359,25 +361,41 @@ fi
 echo "=== concurrency slice must be race-free ==="
 SLICE="test_concurrent test_spawn_parallel test_chan_dict_xthread test_spawn_gc \
        test_channel_nb test_spawn_channel_exit test_spawn_args \
-       test_spawn_jit test_spawn_jit_warm test_obs_mt_race \
-       tsan_no_yield_race tsan_sandbox_snapshot_race tsan_mt_clear_respawn \
+       test_spawn_jit test_spawn_jit_int test_spawn_jit_warm test_spawn_jit_warm_int test_obs_mt_race \
+       tsan_no_yield_race tsan_sandbox_snapshot_race tsan_mt_clear_respawn tsan_mt_clear_respawn_int \
        tsan_transfer_buffer_race tsan_message_buffer_copy tsan_dict_readers"
 for t in $SLICE; do
-    f="$TESTS_DIR/$t.eigs"
-    [ -f "$f" ] || continue
-    tsan_warnings "$f"
+    jit_fixture_path "$t" || exit 1
+    f=$JIT_FIXTURE_PATH
+    case "${t%_int}" in
+        test_spawn_jit) witness=check ;;
+        test_spawn_jit_warm) witness=helper ;;
+        tsan_mt_clear_respawn) witness=hot ;;
+        *) witness= ;;
+    esac
+    if [ ! -f "$f" ]; then
+        echo "  FAIL: $t fixture missing ($f)"; FAIL=$((FAIL + 1)); continue
+    fi
+    tsan_warnings "$f" "$witness"
     w=$WARNINGS
     if [ "$LAST_RC" -eq 124 ]; then
         # A race-free program that stops making progress is a liveness bug —
         # fail in minutes, loudly, instead of hanging to the job timeout.
         echo "  FAIL: $t HUNG (killed after ${TSAN_RUN_TIMEOUT}s) — liveness bug"
         FAIL=$((FAIL + 1))
-    elif [ "$w" -eq 0 ]; then
-        echo "  PASS: $t race-free"; PASS=$((PASS + 1))
-    else
+    elif [ "$w" -ne 0 ]; then
         echo "  FAIL: $t reported $w ThreadSanitizer warning(s)"
         tsan_report <<< "$RUN_OUTPUT"
         FAIL=$((FAIL + 1))
+    elif [ -n "$witness" ] && {
+         [ "$LAST_RC" -ne 0 ] || ! grep -q '^All tests passed$' <<< "$RUN_OUTPUT" ||
+         { [ "$JIT_BACKEND" != none ] && ! jit_fixture_witness "$witness" <<< "$RUN_OUTPUT"; }
+    }; then
+        echo "  FAIL: $t failed its result or JIT witness (rc=$LAST_RC)"
+        printf '%s\n' "$RUN_OUTPUT"
+        FAIL=$((FAIL + 1))
+    else
+        echo "  PASS: $t race-free"; PASS=$((PASS + 1))
     fi
 done
 
@@ -418,18 +436,21 @@ echo "=== declared concurrency shapes must be race-free (#1152) ==="
 # shrinking its coverage.
 SHAPE_FIXTURES="tsan_fanin3 tsan_close_blocked tsan_nested_spawn \
 tsan_worker_throw tsan_worker_exit tsan_worker_tasks tsan_worker_eval \
-tsan_spawn_emitted_jit gc_mt_workers gc_mt_main gc_mt_readers"
-SHAPE_DECLARED=11
+tsan_spawn_emitted_jit tsan_spawn_emitted_jit_int gc_mt_workers gc_mt_main gc_mt_readers"
+SHAPE_DECLARED=12
 SHAPE_EXAMINED=0
 for t in $SHAPE_FIXTURES; do
     SHAPE_EXAMINED=$((SHAPE_EXAMINED + 1))
-    f="$TESTS_DIR/$t.eigs"
+    jit_fixture_path "$t" || exit 1
+    f=$JIT_FIXTURE_PATH
+    witness=
+    if [ "${t%_int}" = tsan_spawn_emitted_jit ]; then witness=spawner; fi
     if [ ! -f "$f" ]; then
         echo "  FAIL: $t fixture missing ($f)"; FAIL=$((FAIL + 1)); continue
     fi
     expected_rc=0
     if [ "$t" = tsan_worker_exit ]; then expected_rc=5; fi
-    tsan_warnings "$f"
+    tsan_warnings "$f" "$witness"
     if [ "$LAST_RC" -eq 124 ]; then
         echo "  FAIL: $t HUNG (killed after ${TSAN_RUN_TIMEOUT}s)"; FAIL=$((FAIL + 1))
     elif [ "$WARNINGS" -ne 0 ]; then
@@ -448,22 +469,22 @@ for t in $SHAPE_FIXTURES; do
         # The witness is counted under the channel mutex: each counted
         # receiver is inside pthread_cond_wait when close sets `closed`.
         echo "  FAIL: $t missing the blocked-receiver witness; output='$RUN_OUTPUT'"; FAIL=$((FAIL + 1))
-    elif [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" != none ] &&
+    elif [ "$witness" = spawner ] && [ "$JIT_BACKEND" != none ] &&
          ! grep -Eq '\[jit\].*compiled=[1-9][0-9]*' <<< "$RUN_OUTPUT"; then
         echo "  FAIL: $t did not compile emitted JIT code"; FAIL=$((FAIL + 1))
-    elif [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" != none ] &&
+    elif [ "$witness" = spawner ] && [ "$JIT_BACKEND" != none ] &&
          ! grep -Eq '^spawner_control[[:space:]]+81[[:space:]]+yes[[:space:]]+[0-9.]+%[[:space:]]+[0-9]+[[:space:]]' <<< "$RUN_OUTPUT"; then
         # Control: the same body after only warm calls must end at a byte
         # offset, or RET on the spawner row would not prove anything.
         echo "  FAIL: $t control row does not end warm calls at a byte offset"; FAIL=$((FAIL + 1))
-    elif [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" != none ] &&
+    elif [ "$witness" = spawner ] && [ "$JIT_BACKEND" != none ] &&
          ! grep -Eq '^spawner[[:space:]]+81[[:space:]]+yes[[:space:]]+[0-9.]+%[[:space:]]+RET[[:space:]]' <<< "$RUN_OUTPUT"; then
         # RET is the native-return sentinel, written by execution. Warm calls
         # leave a byte offset (the control row), so RET here means the last,
         # spawning call ran natively through spawn to its RETURN.
         echo "  FAIL: $t missing the spawn-in-native-caller witness (spawner RET)"; FAIL=$((FAIL + 1))
     else
-        if [ "$t" = tsan_spawn_emitted_jit ] && [ "$JIT_BACKEND" = none ]; then
+        if [ "$witness" = spawner ] && [ "$JIT_BACKEND" = none ]; then
             echo "  SKIP: $t emitted-code checks: this build has no JIT backend (jit-backend=$JIT_BACKEND)"
         fi
         echo "  PASS: $t TSan-clean and exited $expected_rc"; PASS=$((PASS + 1))

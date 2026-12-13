@@ -7,8 +7,8 @@ define g(A, Q) as:
     n.d is n.d + 1.0
     if n.d > 3000.0:
         return g of (A)  # lint: allow W026
-    local args is [A]
-    return g of [args, null]
+    local nested is [A]
+    return g of [nested, null]
 
 caught is 0
 for round in [1, 2, 3]:

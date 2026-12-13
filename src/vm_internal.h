@@ -94,6 +94,14 @@ Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
     return env;
 }
 
+/* Floor remainder has the divisor's sign. The caller has ruled out
+ * zero. Avoid INT64_MIN % -1, which overflows the machine quotient. */
+static inline EigsSlot vm_int_mod(int64_t ai, int64_t bi) {
+    int64_t ir = bi == -1 ? 0 : ai % bi;
+    if (ir != 0 && ((ir < 0) != (bi < 0))) ir += bi;
+    return slot_from_int(ir);
+}
+
 /* Both iterable types are heap pointers. Read that common case directly
  * on each iteration and retain the normal slot checks for other values. */
 static inline Value *vm_iter_source(const Value *state) {
@@ -400,33 +408,27 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
     dict_set_hashed(dict, key, h, val);
 }
 
-/* Slot-aware dict set: for the DMG register-write hot path. If the dict
- * cache hits and the existing slot is an exclusive untracked VAL_FLOAT,
- * mutate data.num in place — no allocation, no refcount churn. Returns
- * 1 if the in-place fast path fired; 0 means the caller must materialize
- * and call dict_set_cached. */
+/* A cached numeric property write can keep the original RHS on the
+ * stack. Neither immediate kind owns a reference. Release the previous
+ * field, which can be a heap value, only after replacing it. */
 static inline __attribute__((always_inline)) int
-dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) {
+dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, EigsSlot rhs) {
 #ifdef EIGS_IC_HITCOUNT
     eigs_ic_last_dict_hit = 0;
 #endif
+    if (!slot_is_smi(rhs) && !slot_is_f64(rhs)) return 0;
     if (__builtin_expect(dict->module_ns != 0, 0))
         return 0;                     /* #1057: never in-place on a mirror */
     DictCacheEntry *ce = dict_cache_probe(dict, h);
     if (ce && ce->index < dict->data.dict.used &&
         dict_cached_key_is(dict, ce->index, key)) {
-        /* Slot storage (#1665 arm D B10): a cache hit is a plain
-         * slot store of the already-guarded immediate, whatever the
-         * field held before (the old occupant is released). */
+        dict_value_set_slot_owned(dict, ce->index, rhs);
 #ifdef EIGS_IC_HITCOUNT
-        int result = dict_value_rewrite_f64(dict, ce->index, num);
         EIGS_IC_HIT(30);
         EIGS_IC_HIT(16);
         eigs_ic_last_dict_hit = 1;
-        return result;
-#else
-        return dict_value_rewrite_f64(dict, ce->index, num);
 #endif
+        return 1;
     }
     return 0;
 }
@@ -453,6 +455,11 @@ static inline Env *env_resolve_store(Env *start, const char *name, uint32_t h,
  * as a name store does. Runtime bookkeeping stores pass count_assignment=0. */
 static inline __attribute__((always_inline)) void vm_store_local_slot(Env *e, int slot, EigsSlot tos,
                                        int count_assignment) {
+    if (!slot_is_heap(tos) && !slot_is_heap(e->values[slot])) {
+        e->values[slot] = tos;
+        if (count_assignment && e->assign_counts) e->assign_counts[slot]++;
+        return;
+    }
     if (slot_is_f64(tos)) {
         EigsSlot ex_s = e->values[slot];
         if (slot_is_heap(ex_s)) {
@@ -470,6 +477,41 @@ static inline __attribute__((always_inline)) void vm_store_local_slot(Env *e, in
     slot_decref(e->values[slot]);
     e->values[slot] = tos;
     if (count_assignment && e->assign_counts) e->assign_counts[slot]++;
+}
+
+/* A cached name rebind can use the local writer when both values are
+ * immediate and the state is single-threaded. Heap values keep the name
+ * rebind's reference semantics, and shared values stay under #1171's hold. */
+static inline void vm_store_cached_slot(Env *e, int slot, EigsSlot tos) {
+    if (!g_vm_multithreaded && !slot_is_heap(tos) && !slot_is_heap(e->values[slot]))
+        vm_store_local_slot(e, slot, tos, 1);
+    else
+        env_store_slot(e, slot, tos);
+}
+
+/* Like GET_NAME, reuse the immediately preceding store's cache only
+ * while both versions match. A cache miss still performs the full lookup,
+ * including stores that resolved through a deeper lexical scope. */
+static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int *slot) {
+    EnvIC *ic = &chunk->env_ic[idx];
+    /* A shared scope can grow under the environment lock. Leave its
+     * binding_version and lookup to the locked chain walk. */
+    if (!g_vm_multithreaded && ic->starting_env == start &&
+        ic->starting_ver == start->binding_version) {
+        Env *target = ic->walk_depth ? start->parent : start;
+        if (target && target->binding_version == ic->target_ver) {
+#ifdef EIGS_IC_HITCOUNT
+            EIGS_IC_HIT(31);
+#endif
+            *slot = ic->slot_idx;
+            return target;
+        }
+    }
+    const char *name = chunk->const_interns[idx];
+    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
+    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
+    int depth;
+    return env_resolve_chain(start, name, h, slot, &depth);
 }
 
 /* #1063: record a slot write on the prev/history tape. The table is keyed by
@@ -528,7 +570,7 @@ static inline __attribute__((always_inline)) EigsSlot vm_local_property_get_owne
     return vm_property_get_owned(target, chunk, idx, line);
 }
 
-/* Borrow target and the top stack slot. A cached float store can leave an
+/* Borrow target and the top stack slot. A cached numeric store can leave an
  * immediate in place; otherwise the stack owns any box the store needs.
  * A null receiver silently skips assignment. Return whether the immediate
  * store fired for the caller's tier-specific cache counter. */
@@ -538,7 +580,7 @@ static inline __attribute__((always_inline)) int vm_property_set(Value *target, 
     if (target && target->type == VAL_DICT) {
         uint32_t h = vm_property_hash(chunk, idx, key);
         EigsSlot rhs = g_vm.stack[g_vm.sp - 1];
-        if (slot_is_f64(rhs) && dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(rhs)))
+        if (dict_set_cached_immediate(target, key, h, rhs))
             return 1;
         dict_set_cached(target, key, h, vm_slot_lift(g_vm.sp - 1));
     } else {
@@ -607,6 +649,50 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
+/* Resolve a borrowed list or buffer index without allocating or raising.
+ * SMIs fit int64 even after adding a C-sized length. Narrow only after
+ * checking the normalized position. The original slot remains intact for
+ * the generic path to diagnose a refusal, including large boxed integers. */
+static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
+    int len;
+    if (target->type == VAL_LIST) len = target->data.list.count;
+    else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
+    else return 0;
+
+    if (slot_is_smi(index)) {
+        int64_t pos = slot_smi_val(index);
+        if (pos < 0) pos += len;
+        if (pos < 0 || pos >= len) return 0;
+        *out = (int)pos;
+        return 1;
+    }
+    double d;
+    return slot_f64_value(index, &d) && vm_index_is_int(d, out) &&
+           vm_index_resolve(out, len);
+}
+
+/* Interpreter dispatch and native helper both consume the receiver and
+ * subscript. Retain a borrowed list element before dropping its container. */
+static inline __attribute__((always_inline)) int vm_index_get(void) {
+    EigsSlot idx = g_vm.stack[g_vm.sp - 1];
+    EigsSlot tgt = g_vm.stack[g_vm.sp - 2];
+    g_vm.sp -= 2;
+    if (slot_is_ptr(tgt)) {
+        Value *target = slot_as_ptr(tgt);
+        int i = 0;
+        if (vm_container_index(target, idx, &i)) {
+            EigsSlot result = target->type == VAL_LIST
+                ? slot_read_owned(list_slot(target, i))
+                : slot_from_f64(buffer_read_f64(target, i));
+            slot_decref(tgt);
+            slot_decref(idx);
+            vm_push_slot(result);
+            return g_has_error;
+        }
+    }
+    return vm_index_get_slow(tgt, idx);
+}
+
 /* A buffer cell takes a finite number; a refused store leaves it (#2528). */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
     if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;
@@ -627,27 +713,22 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
         EigsSlot val_s = g_vm.stack[g_vm.sp - 1];
         EigsSlot idx_s = g_vm.stack[g_vm.sp - 2];
         EigsSlot tgt_s = g_vm.stack[g_vm.sp - 3];
-        if (slot_is_f64(idx_s) && slot_is_f64(val_s) && slot_is_ptr(tgt_s)) {
+        if ((slot_is_smi(val_s) || slot_is_f64(val_s)) && slot_is_ptr(tgt_s)) {
             Value *container = slot_as_ptr(tgt_s);
-            if (container->type == VAL_BUFFER || container->type == VAL_LIST) {
-                int buffer = container->type == VAL_BUFFER;
-                int count = buffer ? container->data.buffer.count : container->data.list.count;
-                double index = SLOT_F64_RAW(idx_s);
-                int i = 0;   /* #1775: GCC -O1 cannot prove vm_index_is_int set i. */
-                if (!vm_index_is_int(index, &i)) {
-                    rt_error_got_float(EK_VALUE, line, "index must be an integer", index);
-                } else if (!vm_index_resolve(&i, count)) {
-                    vm_raise_index_range(line, buffer ? "buffer index" : "index",
-                                      eigs_slot_number(idx_s, __func__),
-                                      buffer ? "length" : "list length", count);
-                } else if (buffer) {
-                    buffer_store_f64(container, i, SLOT_F64_RAW(val_s));
+            int i = 0;
+            if (vm_container_index(container, idx_s, &i)) {
+                if (container->type == VAL_LIST) {
+                    /* Both immediate kinds own no reference. */
+                    list_set_slot_owned(container, i, val_s);
                 } else {
-                    list_set_f64(container, i, SLOT_F64_RAW(val_s));
+                    double n = slot_is_smi(val_s) ? (double)slot_smi_val(val_s)
+                                                  : SLOT_F64_RAW(val_s);
+                    buffer_store_f64(container, i, n);
                 }
                 g_vm.sp -= 2;
                 g_vm.stack[g_vm.sp - 1] = val_s;
-                slot_decref(tgt_s);   /* index and value are immediate */
+                slot_decref(tgt_s);
+                slot_decref(idx_s);
                 return;
             }
         }

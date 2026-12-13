@@ -730,12 +730,19 @@ result).**
 | `eigenscript.c:slot_from_value` | not-a-classifier | the adopting Value-to-slot writer (R1.2): it reads a Value, not a slot, and writes the bits; a `VAL_INT` box becomes an SMI inside [-2^47, 2^47) (its box released) and stays a heap slot outside it (2.1) (D3) |
 | `eigenscript.c:slot_to_value` | smi-arm | the one SMI boxer: a fresh owned `make_int` preserves the exact value (R1.3); an unknown tag refuses (D1) |
 | `ext_store.c:store_json_encode_slot` | smi-arm | an int is written as its exact digits (design 7) (D1) |
+| `jit.c:emit_buffer_operand` | guarded | The emitted tag check precedes SMI sign extension. Other slots must be finite binary64 values. |
+| `jit.c:emit_dict_number_check_rsi` | guarded | A dictionary cache hit copies a float or SMI between slots unchanged. Heap values and other tags use the helper. |
+| `jit.c:emit_smi_binop` | guarded | Both operand tags are SMI before signed payload arithmetic or comparison. Overflow leaves the original slots for the interpreter. |
+| `jit.c:jit_compile_to_thunk/OP_INDEX_GET` | guarded | The shared INDEX_GET/SET emitter checks the heap tag and buffer type before reading either the count or the data pointer. |
+| `jit.c:jit_compile_to_thunk/OP_INT_CONST` | guarded | Canonical integer constants need a counted reference only outside the SMI range. The same decision controls POP. |
 | `jit.c:jit_compile_to_thunk/OP_EQ` | not-a-classifier | writes the bool result bits (D3) |
 | `jit.c:jit_compile_to_thunk/OP_NEG` | not-a-classifier | the NOT arm writes bool result bits (D3) |
 | `jit.c:jit_compile_to_thunk/OP_NULL` | not-a-classifier | the constant arm writes null and bool bits (D3) |
 | `embed_smoke.c:main` | guarded | C smoke fixture checks a known result-list slot with slot_is_bool before reading its bool payload (R1.6z-D1) |
 | `jit_smoke.c:run_bool_cases` | not-a-classifier | test harness: expected bool bits (D3) |
-| `jit_smoke.c:nan_smoke_row` | not-a-classifier | R2.1 test harness: compares the emitted completion sentinel with expected bool bits; synthetic slot/advance assertions, not a runtime classifier (D3) |
+| `jit_smoke.c:run_buffer_cases` | not-a-classifier | The smoke fixture checks that the smallest and largest immediates store exactly as doubles. |
+| `jit_smoke.c:run_numeric_cases` | not-a-classifier | Builds the minimum and maximum immediate integers for entry and OSR execution tests. |
+| `jit_smoke.c:numeric_smoke_row` | not-a-classifier | R2.1 test harness: compares the emitted completion sentinel with expected bool bits; synthetic slot/advance assertions, not a runtime classifier (D3) |
 | `jit_smoke.c:run_index_bail_cases` | guarded | test harness: an exact null test of a result (D3) |
 | `trace.c:trace_source_replay` | guarded | source-size metadata requires `VAL_INT` before the exact int reader; a rejected float is read only for main's unchanged diagnostic (sync #5, #1885) (D1) |
 | `trace.c:write_slot` | smi-arm | v9 retains R1.3's exact int digits and float point/exponent markers; an unknown tag refuses (D1) |
@@ -759,17 +766,20 @@ result).**
 | `value_slot.h:slot_smi_val` | smi-arm | an SMI's int, sign-extending bit 47 without a right shift (2.1) (D1) |
 | `value_slot.h:slot_true` | not-a-classifier | constructor (D3) |
 | `value_slot.h:slot_truthy_immediate` | smi-arm | an int is truthy when it is not 0, like a double (D1) |
-| `vm.c:#define ARITH_FAST` | guarded | an int is not a float (`slot_f64_value`): the arm's slow path pops it through `slot_bridge_unwrap`; R1.3 gives that path int arithmetic (D1) |
+| `vm.c:vm_run_ex/CASE(MOD)` | smi-arm | two SMIs and a nonzero divisor use the operator API’s floor remainder helper. All other pairs still enter the full operator, including the zero-divisor diagnostic (D1) |
+| `vm.c:#define ARITH_FAST` | smi-arm | two SMIs use checked `vm_int_arith` directly. Float pairs can reuse a box. Boxed integers and mixed pairs use the remaining numeric arms (D1) |
 | `vm.c:#define GENERIC_CMP` | smi-arm | two SMIs and two floats compare inline; every other equality pair goes to `generic_equality`, and every other ordered pair goes to `ordered_comparison` (D1) |
 | `vm.c:generic_equality` | smi-arm | exact and floating numbers are compared by value; every non-number pair is borrowed by `values_equal_op` after conversion to Values (D1) |
 | `vm.c:#define INT_BINOP_R` | smi-arm | two exact integer slots (`slot_int_value`: an SMI or a boxed int) take the int64 result inline; every other pair goes to the generic export (D1) |
 | `vm.c:#define INT_ARITH` | smi-arm | two exact integer slots use checked int64 arithmetic; the result is an SMI when it fits and an owned int box otherwise, and overflow raises (R1.3) (D1) |
 | `vm.c:#define READ_SLICE_BOUND` | smi-arm | an int bound is its value when a C `int` holds it, else a value error (D1) |
 | `vm.c:ordered_comparison` | smi-arm | the shared ordered slow path handles strings, exact and floating numbers, unordered results, and type errors; pointer payloads are read only after both operands are proved strings (D1) |
+| `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. SMIs convert exactly to binary64 for true division, mixed arithmetic and mixed comparison. Overflow or a refused pair leaves both slots intact. |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
-| `vm_jit.c:jit_helper_index_get` | guarded | an int index skips the fast path: the slow path lifts it through `slot_to_value` (D1) |
+| `vm_internal.h:vm_index_get` | smi-arm | Both tiers borrow the heap target after a tag check, read a valid list or buffer slot without boxing, then drop the target and index. Refusals use the original slots for diagnostics (D2) |
+| `vm_internal.h:vm_container_index` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
 | `vm.c:vm_index_get_slow` | guarded | both operands materialize through `slot_to_value`; the dictionary arm boxes every non-null field, including an SMI (D3) |
-| `vm_internal.h:vm_index_set` | guarded | an int index or value skips the float fast path. The boxed path transfers the three owned slots through `slot_bridge_unwrap` (D1) |
+| `vm_internal.h:vm_index_set` | smi-arm | Lists preserve the immediate value kind and buffers convert an SMI exactly to double. The fallback transfers all three owned slots through `slot_bridge_unwrap` (D1) |
 | `vm_jit.c:jit_helper_iter_next` | guarded | state must be a pointer; index and snapshot metadata use the exact checked iterator readers, matching CASE(ITER_NEXT) (R1.3) (D1) |
 | `vm_jit.c:jit_helper_local_idx_dot_get` | guarded | as `jit_helper_dot_get` (D3) |
 | `vm.c:loop_counter_load` | smi-arm | private stack counters use slot_int_value: an SMI or a boxed int is exact; any non-int is an internal error (sync 10 #1906) (D1) |
@@ -787,15 +797,15 @@ result).**
 | `vm.c:vm_number_compare` | smi-arm | int and cross-kind comparisons use exact N2 order, without double rounding (R1.3) (D1) |
 | `vm_internal.h:vm_iter_source` | guarded | the interpreter and JIT helper borrow the source pointer only after a heap tag check. Other slots pass through `list_get_ref`, which returns NULL for an SMI or float, preserves null and bool singletons and refuses reserved tags (D2) |
 | `vm_internal.h:vm_iter_index` | smi-arm | index metadata accepts an exact int in the C-int range, otherwise exhausts without narrowing (R1.3) (D1) |
-| `vm_internal.h:vm_property_set` | guarded | an int skips the cached float store and `vm_slot_lift` boxes it for the generic store (D1) |
+| `vm_internal.h:dict_set_cached_immediate` | smi-arm | An immediate float or SMI needs no retained reference. The cache hit replaces the field and releases the previous slot. |
 | `vm.c:vm_run_ex/CASE(ITER_NEXT)` | guarded | S9-K1-C: a proven SMI position is overwritten in place with its next exact int; a float or heap slot uses the owning writer, preserving raw-bytecode support and releasing the replaced reference (D3) |
 | `vm_internal.h:vm_iter_limit` | smi-arm | int snapshot metadata clamps the live length; negative snapshots exhaust and oversized positive snapshots keep the live length (R1.3) (D1) |
 | `vm.c:slot_truthy` | smi-arm | an int is truthy when it is not 0; a reserved tag refuses instead of being dereferenced (D1) |
 | `vm.c:slot_type_name` | smi-arm | an SMI reached the final `return "num"` by accident. R1.1 adds the explicit SMI arm ("num", (B)) and aborts on a reserved tag (D1 since R1.1) |
 | `vm.c:vm_borrow_scan` | guarded | compares heap slots with the result pointer; an SMI is not heap (D2) |
 | `vm.c:vm_builtin_name_for` | guarded | skips every non-heap slot (D2) |
-| `vm.c:vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL` | guarded | bails unless both operands are floats, so the generic call computes an int or mixed operation (4.5) (D1) |
-| `vm.c:vm_leaf_accessor_exec/OP_INDEX_GET` | guarded | bails on an int index; the generic call indexes (4.5) (D1) |
+| `vm.c:vm_leaf_accessor_exec/OP_ADD|OP_SUB|OP_MUL` | smi-arm | Two SMIs with an SMI result compute in place. Overflow, a result that needs a box, boxed int operands and mixed arithmetic bail before any effect (§4.5) (D1) |
+| `vm.c:vm_leaf_accessor_exec/OP_LOCAL_IDX_GET|OP_INDEX_GET` | smi-arm | Borrow through the same checked index resolver as the other tiers. A bad index or nonfinite buffer cell bails before diagnostics (§4.5) (D2) |
 | `vm.c:vm_leaf_accessor_exec/OP_LOCAL_DOT_GET` | guarded | a non-pointer target bails (`return 0`); a non-null field is borrowed as its bits, an SMI included (D2) |
 | `vm_internal.h:vm_local_is_null` | guarded | exact null test (D3) |
 | `vm_internal.h:vm_local_lift` | guarded | a non-pointer, non-null slot goes through `slot_to_value` (compile-forced) and is boxed on purpose (D2) |
@@ -804,16 +814,15 @@ result).**
 | `vm.c:vm_run_ex/CASE(DISPATCH)` | smi-arm | an int key is its exact value; a key outside C `int` raises `index_range` under main #1849/#2032, after N5's exact int64 check; the result returns through `slot_bridge_unwrap` (D1) |
 | `vm.c:vm_run_ex/CASE(DOT_GET)` | guarded | exact null test of a field (D3) |
 | `vm.c:vm_run_ex/CASE(INT_CONST)` | not-a-classifier | int literal producer: a constant in the SMI range is emitted through `slot_from_int`; an out-of-range int borrows its constant-pool box into the stack with an owned reference (R1.3) (D3) |
-| `vm.c:vm_run_ex/CASE(INDEX_GET)` | guarded | an int index skips the fast path: the slow path lifts it through `slot_to_value` (D1) |
 | `vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_GET)` | guarded | exact null test of a field (D3) |
-| `vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_SET)` | guarded | an int value: `vm_slot_lift` boxes it (D1) |
 | `vm.c:vm_run_ex/CASE(NEG)` | smi-arm | a float or an int other than INT64_MIN is negated inline; INT64_MIN and non-numbers go to `eigs_op_unary`, where INT64_MIN raises value (R1.3) (D1) |
 | `vm.c:vm_run_ex/CASE(SLICE_GET)` | guarded | as DESTRUCTURE_UNPACK (D2) |
 | `vm_internal.h:vm_slot_lift` | smi-arm | an SMI is boxed through `slot_to_value`; a reserved tag refuses (R1.3) (D1) |
 | `vm.c:vm_slot_query_lock` | guarded | only a pointer slot can name the module-namespace dict whose authoritative environment is synchronized before the observer hold; immediates need no namespace refresh (D2) |
 | `vm.c:vm_slot_query_view_locked` | guarded | as `observer_entropy_now`: a bool or a non-number pointer is sampled; a number (SMI, double or boxed int) keeps the entropy recorded at assignment (D2) |
 | `vm.c:vm_slot_value_opaque_locked` | guarded | only a pointer can be a fn or builtin; an SMI answers "not opaque", which is right (D2) |
-| `vm_internal.h:vm_store_local_slot` | guarded | an int skips the in-place float store; the generic swap stores the SMI (D1) |
+| `vm_internal.h:vm_store_cached_slot` | guarded | single-threaded immediate-to-immediate stores preserve the whole slot, including SMI bits. Other writes retain the shared name writer (D3) |
+| `vm_internal.h:vm_store_local_slot` | guarded | immediate pairs need no reference transfer. Only float assignments can overwrite an exclusive float box in place (D1) |
 | `vm.c:eigs_op_binary` | smi-arm | exported generic binary operations preserve exact integers, bitwise operands and mixed comparison (D1) |
 | `vm.c:eigs_op_unary` | smi-arm | exported negation and complement handle exact integers; truthiness handles every slot kind (D1) |
 <!-- slot-table:end -->
@@ -1102,6 +1111,12 @@ so read wall time as secondary.
 1. **Check order: float first.** It costs the float path +2 Ir (5% of the
    isolated op). SMI-first costs floats +6. Float-first keeps every existing
    float program within 2 Ir per arithmetic op.
+   R5 revisited this order in the full VM. In the
+   [hosted comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49042495983)
+   the SMI pair check first lowered interpreter instruction counts on all
+   eight workloads tested, including `scalar_loop` (52,777,209 to 45,377,209)
+   and `unobserved_armed_loop` (1,002,538,286 to 960,538,298).
+   The interpreter now uses that order and shares the checked integer writer.
 2. **Overflow check: the shifted add (D)** is 6 Ir cheaper on the int path
    than a range check on the sum (B). Put both payloads in the top 48 bits
    and let the hardware overflow flag fire exactly when the sum leaves 48
@@ -1202,6 +1217,23 @@ missed (§2.7):
 | BAND/BOR/BXOR/SHL/SHR (3716-3768), BNOT (3819-3830) | double operands, cvttsd2si, op, cvtsi2sd: a **double** result | N8 makes bitwise results ints. Round 1: **the scanner refuses these opcodes** (the op interprets) until round 5 emits SMI results. |
 | MOD (3511-3585) | `call fmod`, which truncates toward zero | N4 makes `%` floor modulo (sign of the divisor), so fmod is wrong for mixed-sign floats (`-7.5 % 2` gives -1.5; Lua gives 0.5). Round 1: **the scanner refuses MOD** (§8 R1.3; the MAP's `N4.fn-floor-mod` witness expects it); round 5 may emit the floor correction. |
 
+In R5 the JIT uses `jit_helper_integer_pair` for MOD, BAND, BOR, BXOR,
+SHL and SHR. Both operands and the result must be SMIs, so `last_imm`
+remains valid. MOD follows the divisor's sign and shifts use
+`eigs_bit_shift`. A zero divisor or a wide shift result resumes at the
+original opcode. BNOT still stops the scanner. The existing float and
+boxed operand controls for the binary operators now check runtime guards.
+
+True division converts both SMI operands to binary64 before dividing.
+The same helper accepts mixed pairs of an SMI and an immediate float.
+Division by zero, non-finite values and underflow to zero resume in the
+interpreter for strict errors and math flags. After borrow compensation,
+`jit_helper_call` adopts an integer builtin result with `eigs_slot_adopt`.
+A small result from `floor` can then serve as both an arithmetic operand and
+a buffer index. A wide integer keeps its owned box. The `N8.fn-smi-bitwise`,
+`N3.fn-smi-mixed`, `N4.fn-div-float` and `N4.fn-smi-resample` rows check
+that a successful call reaches the native return in both JIT tiers.
+
 ### 4.3 For round 2 (N11/N12)
 
 R2.1 keeps `max_normal_bits = EIGS_NUM_MAX`: the existing result check clears
@@ -1229,14 +1261,31 @@ bound. STOP-R21-1's 80-call reproducer is also an ordinary tier-agreement test
 threshold 1 must all print `false` in R2.1. R2.2 re-declares all three as
 `true` in the same commit as the bound and clamp changes (RULING R21-1).
 
-### 4.4 For round 5 (recorded so it is not rediscovered)
+### 4.4 Round 5 integer execution
 
-An int fast path must bail when its result leaves the SMI range. A boxed
-result is a heap push, and `last_imm = 1` on ADD (4366) would then skip its
-decref at the following POP: one leak per iteration (the #231 shape).
-`jit_smoke` needs SMI rows for every guard above, each with a value that
-differs only in the tag bits, so a guard that compared the wrong bits would
-fail. The jit skill's wide-bit rule applies.
+On x86-64, the JIT emits integer literals and handles pairs of small
+integers inline for addition, subtraction, multiplication and all six
+comparisons. Shifting the signed 48-bit payloads left by 16 makes signed
+overflow detect exactly when the result leaves the immediate range. For
+multiplication only one factor stays scaled.
+
+A result outside that range takes the same helper as a boxed input.
+The helper checks int64 arithmetic before touching either slot. If the
+result exceeds int64, the interpreter resumes at the operator so it can
+raise with the original line. A mixed comparison can convert a small
+integer exactly to a double. Large integer comparisons stay with the VM.
+
+The emitter clears `last_imm` after ADD, SUB and MUL because the helper can
+produce a box. A following POP must release it (#231). An integer constant
+outside the immediate range borrows the chunk's box at compile time and
+acquires a reference on each execution. The decision to acquire that
+reference also controls the POP optimization.
+
+The standalone smoke tests execute both entry and OSR thunks. Their
+integer helper refuses every request, so passing arithmetic controls
+require inline code and a refusal exposes the original operand slots.
+The numeric suite checks the real helper by counting past 2^53 and
+requiring native progress through the loop.
 
 ### 4.5 The leaf evaluator (`vm_leaf_accessor_exec`, #366)
 
@@ -1287,6 +1336,14 @@ leaf off under trace (the tape records every line, and the leaf skips
 | `ADD`/`SUB`/`MUL` (1933) | both operands through `slot_as_double`; `r = a op b`; the underflow flag for MUL (#1079); `slot_from_num(num_guard(r))` | stops compiling (R1.1). Reads with `slot_f64_value` and **bails unless both operands are floats**, so an int or mixed operation runs on the generic path with N2/N3/(A) semantics. Round 5 adds int arms whose overflow bails (never raises inside the leaf: the generic path raises with the caller's line). R2.2 deletes `num_guard` here with the others |
 | `RETURN` (1957) | increfs the result, pops args and fn, pushes the result | unchanged (`slot_incref` ignores an SMI) |
 | `default` (1966) | unreachable; returns 0 | unchanged |
+
+**Round 5.** The scanner and evaluator now admit `INT_ZERO`, `INT_ONE`,
+`INT_CONST` and the fused `LOCAL_IDX_GET` on a parameter. The mini-stack
+borrows a large integer literal from its chunk until return. It can resolve
+an SMI index or compute an SMI sum, difference or product without allocating.
+An out-of-bounds index, nonfinite buffer cell, mixed arithmetic, a result
+that would require a box or an integer overflow sends the whole expression
+back to the generic path. Only the generic path can raise at a source line.
 
 **Its witness.** No counter exists for the leaf. The design uses the hot-chunk
 table instead of adding one (§9.2): both generic call paths count an entry
@@ -3450,36 +3507,102 @@ their measured increment is shared VM/helper code generation, including an
 out-of-line `slot_from_int`. Interpreter int/slot paths are therefore part of
 R5's recovery obligation; each row retains its measured bound and component.
 
-Until then a check that needs EMITTED code for an int program cannot fire,
-so its fixture runs a float program instead. Each such fixture gets its int
-twin back when R5 compiles ints:
-- `tests/tsan_spawn_emitted_jit.eigs` (TSan shape fixture, R1.3 CI fix).
-  It races a spawn against emitted JIT code, and its row requires
-  `[jit] compiled>=1` and `hot`'s native RET after 80 warm calls. The R1.2
-  version multiplied ints and stopped compiling at R1.3. It now writes float
-  literals and float arguments. At R5 the int version returns beside it as
-  its own `SHAPE_FIXTURES` row with the same witness, and `SHAPE_DECLARED`
-  grows by one.
-- Five more JIT-purposed fixtures (#1858, the R1.3 hardening round). Each
-  compiled less, or nothing, once int literals were refused. Each now writes
-  floats in the code its JIT purpose needs. Each int twin returns at R5 beside
-  its float version, run by the same row:
-  - `tests/test_spawn_jit.eigs` (suite [100] and the TSan slice). The
-    main-thread `check`, the shared `helper` and `worker` count in floats.
-  - `tests/test_underarity_1661_repro.eigs` and
-    `tests/test_underarity_1661_trycatch.eigs` (suite [0fd], in all three tiers,
-    the forced-JIT tier included). `g` compares, counts and returns floats.
-  - `tests/tsan_mt_clear_respawn.eigs` (the TSan slice). `hot`, its argument,
-    and the module's two loops (OSR after each join) count in floats.
-  - `tests/test_spawn_jit_warm.eigs` (suite [129] and the TSan slice). `helper`,
-    `warm`, `worker` and `gmul` are floats, so `helper`'s thunk runs to its
-    return again.
+#### R5 measurement of integer paths (#1758)
 
-  The compile counts (`EIGS_JIT_STATS`, summed over threads) were 1, 1, 1, 4
-  and 1 on main 94657581. The tip before the change compiled 0, 0, 0, 2 and 1;
-  after it, 1, 1, 1, 4 and 1. These rows assert no JIT witness of their own
-  (#1858's second Done-when), so another refusal would again pass them
-  silently.
+[Hosted run 49045023247](https://github.com/InauguralSystems/EigenScript/actions/runs/49045023247)
+built the source at `1d295262` (measurement branch `fd060e3c`) in the
+pinned dev image. The [branch comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49045023247/job/150860261717)
+ran `tools/phase2_cost.sh` against `99ea5ca6`, which has the same runtime
+and build files as `8ed0b824`. It checked output equivalence too. The
+[declaration check](https://github.com/InauguralSystems/EigenScript/actions/runs/49045023247/job/150860261714)
+measured against the pre-number-model reference `1c2890b3`. Each
+difference below uses two instruction counts from the same job.
+
+The [first comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632)
+recovered 29 rows. Three remained above +0.3%. Passing small built-in
+integer results back to the JIT as immediate slots and handling integer
+true division there kept the resampling loop in native code. Reusing
+numeric dictionary cache hits for both local and stack receivers
+recovered the DMG workloads. The declaration check flagged the remaining
+three ceilings as stale. All 32 rows now use fewer instructions than both
+references, so none needs a temporary declaration. The hosted gate checks
+each against both baselines. `bash tools/phase2_cost.sh --final` checks
+that the cost and observer ledgers are empty.
+
+| Workload | Tier | Change vs branch base | Reference Ir | Candidate Ir | Change vs reference | Declaration |
+|---|---|---:|---:|---:|---:|---|
+| `bench/alloc_heavy.eigs` | jit | -21.4001% | 1156194011 | 1103619776 | -4.5472% | recovered |
+| `bench/alloc_heavy.eigs` | off | -12.8715% | 1366724201 | 1229757489 | -10.0215% | recovered |
+| `bench/conservative_observed_loop.eigs` | jit | -21.0916% | 78137397 | 53785255 | -31.1658% | recovered |
+| `bench/conservative_observed_loop.eigs` | off | -16.6256% | 93968920 | 70716494 | -24.7448% | recovered |
+| `bench/conservative_unobserved_loop.eigs` | jit | -21.8413% | 63585627 | 52215124 | -17.8822% | recovered |
+| `bench/conservative_unobserved_loop.eigs` | off | -16.7904% | 79637107 | 69586364 | -12.6207% | recovered |
+| `bench/dict_ops.eigs` | jit | -4.6672% | 100701863 | 95829356 | -4.8385% | recovered |
+| `bench/dict_ops.eigs` | off | -2.3138% | 104665859 | 101679106 | -2.8536% | recovered |
+| `bench/observed_loop.eigs` | jit | -13.4639% | 43976353 | 37573744 | -14.5592% | recovered |
+| `bench/observed_loop.eigs` | off | -8.7539% | 62227840 | 56924915 | -8.5218% | recovered |
+| `bench/observer_gate_soft_keyword.eigs` | jit | -13.4400% | 44138129 | 37650867 | -14.6976% | recovered |
+| `bench/observer_gate_soft_keyword.eigs` | off | -8.7430% | 62389865 | 57002412 | -8.6351% | recovered |
+| `bench/scalar_loop.eigs` | jit | -40.9451% | 32636198 | 28153405 | -13.7356% | recovered |
+| `bench/scalar_loop.eigs` | off | -21.6184% | 46101990 | 41338747 | -10.3320% | recovered |
+| `bench/string_build.eigs` | jit | -0.6073% | 65068407 | 64422401 | -0.9928% | recovered |
+| `bench/string_build.eigs` | off | -3.1780% | 68437236 | 65382540 | -4.4635% | recovered |
+| `bench/unobserved_armed_loop.eigs` | jit | -44.6641% | 561430370 | 546211255 | -2.7108% | recovered |
+| `bench/unobserved_armed_loop.eigs` | off | -13.9447% | 872009102 | 862739409 | -1.0630% | recovered |
+| `bench/unobserved_loop.eigs` | jit | -13.4606% | 43986015 | 37583901 | -14.5549% | recovered |
+| `bench/unobserved_loop.eigs` | off | -8.7524% | 62237265 | 56935062 | -8.5193% | recovered |
+| `tests/bench_buf_mix.eigs` | jit | -65.6208% | 391665774 | 345296292 | -11.8390% | recovered |
+| `tests/bench_buf_mix.eigs` | off | -32.0925% | 822131973 | 689137771 | -16.1767% | recovered |
+| `tests/bench_buf_resample.eigs` | jit | -58.8808% | 534767771 | 404723410 | -24.3179% | recovered |
+| `tests/bench_buf_resample.eigs` | off | -16.9103% | 923228083 | 822303713 | -10.9317% | recovered |
+| `tests/bench_dmg_shape.eigs` | jit | -61.6778% | 1343741535 | 1217532077 | -9.3924% | recovered |
+| `tests/bench_dmg_shape.eigs` | off | -29.1608% | 2531404595 | 2237733137 | -11.6011% | recovered |
+| `tests/bench_idxset.eigs` | jit | -64.8882% | 98442201 | 88093161 | -10.5128% | recovered |
+| `tests/bench_idxset.eigs` | off | -38.6700% | 249834625 | 154426543 | -38.1885% | recovered |
+| `tests/bench_pcm_codec.eigs` | jit | -63.7747% | 215955734 | 211791317 | -1.9284% | recovered |
+| `tests/bench_pcm_codec.eigs` | off | -30.2964% | 521563678 | 411435903 | -21.1149% | recovered |
+| `tests/bench_perf.eigs` | jit | -25.6230% | 263897478 | 226739860 | -14.0803% | recovered |
+| `tests/bench_perf.eigs` | off | -13.4310% | 302000692 | 271652221 | -10.0491% | recovered |
+
+The [integer](https://github.com/InauguralSystems/EigenScript/blob/fd060e3c/r5-int.eigs)
+and [float](https://github.com/InauguralSystems/EigenScript/blob/fd060e3c/r5-float.eigs)
+controls alternate list and buffer stores and reads with leaf fetches for
+20,000 rounds. They use the same loop and differ in the subscript and
+stored value literals. Cachegrind counted the following instructions.
+
+| Control | Tier | Branch base Ir | Candidate Ir | Change |
+|---|---|---:|---:|---:|
+| Integer | jit | 147546350 | 82094189 | -44.36% |
+| Integer | off | 159604950 | 94398578 | -40.85% |
+| Float | jit | 79393797 | 75665154 | -4.70% |
+| Float | off | 98320968 | 96839103 | -1.51% |
+
+#### JIT fixture coverage
+
+R5 runs the float fixtures below and their integer twins (#1858).
+`tests/jit_fixture.sh` makes the twins by changing only integral decimal
+literals to integers. Both versions keep the same function names, calls and
+control flow. On builds with a JIT backend each row checks its own
+`EIGS_JIT_HOT` table.
+- `tests/tsan_spawn_emitted_jit.eigs` (TSan shape fixture, R1.3 CI fix).
+  The final call of `spawner` reaches a native return while the otherwise
+  identical `spawner_control` finishes at a byte offset. Each twin has a
+  separate row in `SHAPE_FIXTURES`.
+- Five more JIT-purposed fixtures (#1858, the R1.3 hardening round). Each
+  compiled less, or nothing, once int literals were refused. The assertions
+  use the named function so unrelated compiled chunks cannot satisfy them.
+  - `tests/test_spawn_jit.eigs` (suite [100] and the TSan slice). The
+    main-thread `check` must have a nonempty compiled prefix after workers join.
+  - `tests/test_underarity_1661_repro.eigs` and
+    `tests/test_underarity_1661_trycatch.eigs` (suite [0fd]). Both run in
+    all three tiers. The forced-JIT run checks that the functions reading
+    the trailing parameter compiled. In the first fixture the interpreted
+    default prologue forwards the bound slots to `required`. In the second
+    fixture the recursive function `g` reads both parameters directly.
+  - `tests/tsan_mt_clear_respawn.eigs` (the TSan slice). The `hot` function
+    must reach a native return and the module must compile a loop via OSR.
+  - `tests/test_spawn_jit_warm.eigs` (suite [129] and the TSan slice).
+    `helper` must reach a native return during warmup.
 
 ### Risks across both rounds
 

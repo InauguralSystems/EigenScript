@@ -1,0 +1,1 @@
+- The interpreter and x86-64 JIT keep immediate integer dictionary fields in slots on a cache hit. Module namespace writes still update the live binding.

@@ -1,0 +1,22 @@
+# ROW: N5.leaf-smi-refusal
+# ITEMS: N5
+# EXPECT-RC: 0
+# SHAPE: L
+# WITNESS: leaf-gen fixed nth
+# OPS: LOCAL_IDX_GET INDEX_GET
+define fixed(b) as:
+    return b[0]
+define nth(b, i) as:
+    return b[i]
+p is buf_from_list of ([1e308])
+g is buf_from_list of ([1e308])
+sgd_update of [p, g, 1e308]
+try:
+    print of (fixed of p)
+catch e:
+    print of [e.kind, e.line, e.message]
+for i in [-1, 4294967296, 9007199254740993]:
+    try:
+        print of (nth of [p, i])
+    catch e:
+        print of [e.kind, e.line, e.message]

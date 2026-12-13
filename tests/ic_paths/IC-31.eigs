@@ -1,0 +1,5 @@
+# The observer must read the slot selected by the preceding cached store.
+x is 1
+x is x + 1
+x is x + 1
+print of (converged of x)

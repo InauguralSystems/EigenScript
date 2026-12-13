@@ -82,12 +82,10 @@ gates (design §9.2).
     the guard or the scanner's refusal of that op). Ops after a stop are not
     listed. `phase2_check.sh` requires the union over all `L`/`F`/`O` rows to
     cover every JIT-emitter and leaf-evaluator arm that holds a numeric site (the
-    inventory file's `## Numeric arms` lists them: 15 emitter arms and 5 leaf
-    arms today).
-  - The witnesses state round 1's expectation. The JIT and the leaf bail on
-    an int that meets an arithmetic, comparison, bitwise or index op, or on
-    an int literal, until round 5, so such a row's witness is a `-stop` or
-    `leaf-gen`: the guard fired and the interpreter produced the output. An
+    inventory file's `## Numeric arms` lists them).
+  - The witnesses follow the paths in the current round. A `-stop` or
+    `leaf-gen` row checks a guard or fallback. In R5, leaf indexing and
+    SMI arithmetic with an immediate result must run framelessly. An
     int that only moves (into a local, a field, a list element or a module
     binding) passes through the JIT's C helpers and the leaf's borrows, so
     those rows' witnesses are native, as are the float rows'.
@@ -127,7 +125,7 @@ gates (design §9.2).
 - `N1.leaf-int-literal` [R1.3] `define big(x) as: return 9007199254740993 / define one(x) as: return 1 / print of [big of 0, one of 0]`
   -> `[9007199254740993, 1]`
   tag: `[9007199254740992, 1]` (probed main, all three tiers)
-  shape: L  witness: leaf-gen big one (the leaf scanner refuses `OP_INT_CONST` and `OP_INT_ONE`)  ops: INT_CONST INT_ONE
+  shape: L  witness: leaf big one  ops: INT_CONST INT_ONE
 - `N1.leaf-float-literal` [R1.7] `define onef(x) as: return 1.0 / define zerof(x) as: return 0.0 / define halff(x) as: return 0.5 / print of [onef of 7, zerof of 7, halff of 7]`
   -> `[1.0, 0.0, 0.5]` (the leaf's `NUM_ONE`, `NUM_ZERO` and `CONST` keep their float meaning)
   tag: `[1, 0, 0.5]` (probed main)
@@ -143,11 +141,15 @@ gates (design §9.2).
 - `N1.fn-int-literal` [R1.3] `define g(a) as: warm is 0.5 / t is a + 1 / return t * 2`, called 60 times with `9007199254740992`; print the last result
   -> `18014398509481986`
   tag: `18014398509481984` (probed main)
-  shape: F  witness: fn-stop g INT_ONE (the JIT scanner refuses the new opcode)  ops: INT_ONE
+  shape: F  witness: fn g  ops: INT_ONE ADD INT_CONST MUL
 - `N1.fn-dot-fields` [R1.3] `define setx(p, q) as: p.x is q / return p.x`, called 60 times with `[{"x": 1}, 9007199254740993]` (a fresh dict each time); print the last result
   -> `9007199254740993` (the field store and load take their C helpers for a non-double and the thunk runs on)
   tag: `9007199254740992` (probed main)
   shape: F  witness: fn setx (witness probed main, with a double: `setx 60 yes ... RET`)  ops: LOCAL_DOT_SET LOCAL_DOT_GET
+- `N1.fn-smi-dot` [R1.3] R5 changes fields in a local dictionary and its global mirror among immediate integers, a float, a list and a wide integer.
+  -> The returned value and stored field keep their kind and exact value. A separate owner retains the list after the field changes.
+  tag: the wide integer has no exact binary64 representation
+  shape: F  witness: fn update  ops: LOCAL_DOT_GET LOCAL_DOT_SET DOT_SET DOT_GET
 - `ctl.N1.fn-int-truthiness` (control) `define truth(a) as: if a: return 1 / return 2`, called 60 times with `0`; `print of [truth of 0.0, truth of 5, truth of 0]` (the int call is LAST, so `EIGS_JIT_HOT` records it)
   -> `[2, 1, 2]` on both (0 and 0.0 are falsy)
   shape: F  witness: fn-stop truth JUMP_IF_FALSE (an SMI condition fails the bool and number checks)  ops: JUMP_IF_FALSE
@@ -165,7 +167,7 @@ gates (design §9.2).
 - `N1.osr-int-counter` [R1.3] `define count(n) as: i is 9007199254740990 / k is 0.0 / loop while true: (i is i + 1 / k is k + 1.0 / if k >= n: return i)`; `print of (count of 10.0)`
   -> `9007199254741000`
   tag: `9007199254740992`: the double counter stalls at 2^53 (probed main)
-  shape: O  witness: osr-stop count INT_ONE (the OSR scanner stops at the literal `1`, the body's first int op)  ops: INT_ONE
+  shape: O  witness: osr count  ops: INT_ONE ADD
 
 ### N2
 - `N2.sort-by-exact` [R1.3] numeric key callbacks return both int and float keys around 2^53, with a stable equal-key pair
@@ -218,7 +220,7 @@ gates (design §9.2).
 - `N3.leaf-mul-exact` [R1.3] `define sq(x) as: return x * x / print of (sq of 94906267)`
   -> `9007199515875289`
   tag: `9007199515875288` (probed main; the critic's gdb probe shows the leaf computed it there)
-  shape: L  witness: leaf-gen sq (an SMI operand makes the leaf's MUL bail)  ops: MUL
+  shape: L  witness: leaf-gen sq (the exact product requires a box)  ops: MUL
 - `N3.leaf-add-exact` [R1.3] `define add2(a, b) as: return a + b / print of (add2 of [9007199254740992, 1])`
   -> `9007199254740993`
   tag: `9007199254740992` (probed main)
@@ -226,18 +228,22 @@ gates (design §9.2).
 - `ctl.N3.leaf-float` (control) `define sqf(x) as: return x * x / print of (sqf of 1.5)`
   -> `2.25` on both
   shape: L  witness: leaf sqf (witness probed main: no entries normally, 1 under trace)  ops: MUL
-- `N3.fn-arith-exact` [R1.3] `define f(a, b) as: t is a * ( / b) / u is t + a / return u - b`, called 60 times with `[94906267, 94906267]`; print the last result; the operator-line stamp precedes the int guard fallback
+- `N3.fn-arith-exact` [R1.3] `define f(a, b) as: t is a * ( / b) / u is t + a / return u - b`, called 60 times with `[94906267, 94906267]`; print the last result; the operator-line stamp precedes the exact wide product
   -> `9007199515875289`
   tag: `9007199515875288` (probed main)
-  shape: F  witness: fn-stop f MUL  ops: BINARY_LINE MUL
+  shape: F  witness: fn f  ops: BINARY_LINE MUL ADD SUB
+- `N3.fn-smi-mixed` [R1.7] R5 combines a small integer and a float in both operand orders in one hot function.
+  -> all four operations produce floats. Division underflow still sets the sticky flag.
+  tag: `num_type` undefined.
+  shape: F  witness: fn mixed  ops: ADD SUB MUL DIV
 - `N3.osr-sum-exact` [R1.3] `define total(n, step) as: acc is 9007199254740000 / i is 0.0 / loop while true: (acc is acc + step / i is i + 1.0 / if i >= n: return acc)`; `print of (total of [1000.0, 1])`
   -> `9007199254741000`
   tag: `9007199254740992`: the double sum stalls at 2^53 (probed main)
-  shape: O  witness: osr-stop total ADD (a boxed int and an SMI fail ADD's operand guard)  ops: ADD
+  shape: O  witness: osr total  ops: ADD
 - `N3.osr-module-sum` [R1.3] module-level `acc is 9007199254740000 / step is 1 / i is 0.0 / loop while true: (acc is acc + step / i is i + 1.0 / if i >= 1000.0: (print of acc / return acc))`
   -> `9007199254741000`
   tag: `9007199254740992` (probed main)
-  shape: O  witness: osr-stop <module> ADD (module-level OSR; a boxed int fails ADD's operand guard)  ops: ADD
+  shape: O  witness: osr <module>  ops: ADD
 - `ctl.N3.osr-float` (control) `define totalf(n) as: acc is 0.5 / i is 0.0 / loop while true: (acc is acc + ( / 1.5) / i is i + 1.0 / if i >= n: return acc)`; `print of (totalf of 100.0)`; the addition spans physical lines (#1425)
   -> `150.5` on both
   shape: O  witness: osr totalf (the sole in-body return must follow both operator-line markers)  ops: BINARY_LINE ADD BINARY_LINE_END CONST NUM_ONE GE JUMP_IF_FALSE SET_LOCAL POP
@@ -267,11 +273,11 @@ gates (design §9.2).
 - `A.fn-add-overflow` [R1.3] `define inc(a) as: warm is 0.5 / t is a + 1 / return t`, called 60 times with small ints, then `{try print of (inc of 9223372036854775807) catch}`, printing `e.kind`
   -> `value`
   tag: `9.223372036854776e+18`, no raise (probed main)
-  shape: F  witness: fn-stop inc INT_ONE  ops: INT_ONE
+  shape: F  witness: fn-stop inc ADD  ops: INT_ONE ADD
 - `A.osr-double-overflow` [R1.3] `define dbl(n, two) as: x is two / i is 1.0 / loop while true: (x is x * two / i is i + 1.0 / if i >= n: return x)`; `{try print of (dbl of [63.0, 2]) catch}`, printing `e.kind`
   -> `value` (2^63 overflows on the 63rd doubling)
   tag: `9.223372036854776e+18`, no raise (probed main)
-  shape: O  witness: osr-stop dbl MUL (two SMIs fail MUL's operand guard)  ops: MUL
+  shape: O  witness: osr-stop dbl MUL (the final doubling exceeds int64)  ops: MUL
 
 ### B
 - `B.type-of-both-num` [R1.3] `print of [type of 3, type of 3.0, (type of 3) == (type of 3.0), num_type of 3]`
@@ -307,11 +313,15 @@ gates (design §9.2).
 - `N4.fn-floor-mod` [R1.4] `define m(a, b) as: t is a % b / return t`, called 60 times with `[-7, 3]`; `print of [r, m of [-7.5, 2]]`
   -> `[2, 0.5]` (floor modulo for an int and a float)
   tag: `[-1, -1.5]` (probed main)
-  shape: F  witness: fn-stop m MOD (the JIT scanner refuses MOD in round 1)  ops: MOD
+  shape: F  witness: fn-stop m MOD (the final float dividend requires a VM fallback)  ops: MOD
 - `N4.fn-div-float` [R1.7] `define d(a, b) as: t is a / b / return t`, called 60 times with `[6, 2]`; print the last result
   -> `3.0`
   tag: `3` (probed main)
-  shape: F  witness: fn-stop d DIV (SMI operands fail DIV's operand guard)  ops: DIV
+  shape: F  witness: fn d  ops: DIV
+- `N4.fn-smi-resample` [R2.2] A hot function weights a buffer sample by the fractional part of an integer ratio. The result of `floor` serves as both a subscript and a subtraction operand. The last call uses `[-7, 4]`.
+  -> zero over a negative divisor preserves the sign bit. Underflow and infinity set the corresponding flags. The last result is `[0.5, "float"]`.
+  tag: `num_type` undefined.
+  shape: F  witness: fn weight  ops: DIV CALL INDEX_GET SUB MUL
 
 - `N4.fn-floordiv` [R1.4] a multi-statement `d(a, b)` returns `a // b`, called 60 times with `[-7.5, 2]`; print the value and kind
   -> `[-4, "float"]` (R1.4 float text)
@@ -407,10 +417,22 @@ gates (design §9.2).
 - `N5.leaf-buffer-index` [R1.7] `define bat(b, i) as: return b[i] / b is buffer of 3 / print of (bat of [b, 1])`
   -> `0.0` (a buffer element is an f64, Q2)
   tag: `0` (probed main)
-  shape: L  witness: leaf-gen bat (an SMI index makes the leaf's INDEX_GET bail in round 1)  ops: INDEX_GET
+  shape: L  witness: leaf bat  ops: INDEX_GET
 - `ctl.N5.leaf-float-index` (control) `define nth(xs, i) as: return xs[i] / print of (nth of [[10, 20, 30], 1.0])`
   -> `20` on both (an integral float index converts, N5)
   shape: L  witness: leaf nth (witness probed main: no entries normally, 1 under trace)  ops: INDEX_GET
+- `N5.leaf-smi-index` [R1.7] R5 checks a literal subscript, a computed negative subscript and a boxed value read out of a temporary list.
+  -> `[9, 9007199254740993, "int"]`
+  tag: `num_type` undefined.
+  shape: L  witness: leaf first last  ops: LOCAL_IDX_GET INT_ZERO INT_ONE INT_CONST ADD SUB MUL INDEX_GET
+- `N5.leaf-smi-refusal` [R1.7] Out-of-bounds integers and nonfinite buffer cells require generic evaluation, including a fused literal index.
+  -> `value` at lines 8 and 10, then `index_range` at line 10 naming 4294967296 and 9007199254740993.
+  tag: the integer past 2^53 is rounded.
+  shape: L  witness: leaf-gen fixed nth  ops: LOCAL_IDX_GET INDEX_GET
+- `N5.fn-smi-index` [R1.7] R5 checks indexed writes and reads in a hot function, including mixed index and value kinds, negative positions, invalid stores and exact large-index diagnostics.
+  -> list cells retain integer values and buffer cells hold floats. Refused stores leave the previous contents intact.
+  tag: `num_type` undefined.
+  shape: F  witness: fn put_get  ops: INDEX_SET INDEX_GET
 - `N5.osr-index-set` [R1.3] `define fill(big, n) as: xs is [0, 0, 0, 0] / i is 0.0 / loop while true: (xs[i] is big / i is i + 1.0 / if i >= n: return xs)`; `print of (fill of [9007199254740993, 4.0])` (the critic's `osr_ret`)
   -> `[9007199254740993, 9007199254740993, 9007199254740993, 9007199254740993]` (an integral float index converts, N5; the int is stored exactly)
   tag: four times `9007199254740992` (probed main)
@@ -451,6 +473,10 @@ gates (design §9.2).
   tag: n/a (a C test of new embed functions), so it is a gate
 
 ### N8
+- `N8.fn-smi-bitwise` [R1.5] R5 runs signed floor modulo and the five binary bitwise operators on small integers in one hot function. Float and boxed operands still stop at the guarded opcode.
+  -> zero divisors raise `value`, negative shift counts reverse direction, a count of 64 gives zero and wide results retain all 64 bits.
+  tag: `num_type` undefined.
+  shape: F  witness: fn bits  ops: MOD BAND BOR BXOR SHL SHR
 - `ctl.N8.refuse-band` (control) a hot function applies `a & b` to float operands 6.0 and 3.0
   -> `2` on both; the JIT scanner refuses this opcode at R1.3.
   shape: F  witness: fn-stop f BAND  ops: BAND
@@ -486,11 +512,11 @@ gates (design §9.2).
 - `N8.fn-bitwise` [R1.5] `define b(a, c) as: t is a & c / return t`, called 60 times with `[9007199254740993, 9007199254740993]`; print the last result
   -> `9007199254740993`
   tag: `9007199254740992` (probed main)
-  shape: F  witness: fn-stop b BAND (the JIT scanner refuses the bitwise ops in round 1)  ops: BAND
+  shape: F  witness: fn-stop b BAND (the boxed integers require a VM fallback)  ops: BAND
 - `N8.fn-bitwise-all` [R1.5] `define bits(a, c) as: o is a | c / x is a ^ c / l is a << 1 / r is a >> 1 / n is ~a / return [o, x, l, r, n]`, called 60 times with `[9007199254740993, 2]`; print the last result
   -> `[9007199254740995, 9007199254740995, 18014398509481986, 4503599627370496, -9007199254740994]`
   tag: `[9007199254740994, 9007199254740994, 18014398509481984, 4503599627370496, -9007199254740992]` (probed main)
-  shape: F  witness: fn-stop bits BOR (the scanner refuses the bitwise ops)  ops: BOR
+  shape: F  witness: fn-stop bits BOR (the boxed left operand requires a VM fallback)  ops: BOR
 
 ### N9
 Names, operands and operations follow the decided [#1758 comment 6304880619](https://github.com/InauguralSystems/EigenScript/issues/1758#issuecomment-6304880619); Rust std is the oracle.

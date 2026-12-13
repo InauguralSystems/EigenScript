@@ -1,0 +1,12 @@
+# ROW: N5.leaf-smi-index
+# ITEMS: N5
+# EXPECT-RC: 0
+# SHAPE: L
+# WITNESS: leaf first last
+# OPS: LOCAL_IDX_GET INT_ZERO INT_ONE INT_CONST ADD SUB MUL INDEX_GET
+define first(xs) as:
+    return xs[0]
+define last(xs, k) as:
+    return xs[k * 2 + 0 - 1]
+v is last of [[8, 9007199254740993], 0]
+print of [first of ([9, 10]), v, num_type of v]

@@ -71,8 +71,8 @@ def called_counters(owner):
     return ids
 
 
-owners = {n: {key for key, ids in counters.items() if n in ids} for n in range(1, 31)}
-for n in range(1, 31):
+owners = {n: {key for key, ids in counters.items() if n in ids} for n in range(1, 32)}
+for n in range(1, 32):
     siblings = set()
     for owner in owners[n]:
         siblings.update(counters[owner])

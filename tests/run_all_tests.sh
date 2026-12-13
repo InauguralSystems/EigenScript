@@ -40,6 +40,7 @@ export EIGS_TEST_DIR="$TESTS_DIR"
 . "$TESTS_DIR/gfx_headless.sh" || exit 1
 . "$TESTS_DIR/timeout_select.sh" || exit 1
 . "$TESTS_DIR/diagnostic_capture.sh" || exit 1
+. "$TESTS_DIR/jit_fixture.sh" || exit 1
 cd "$TESTS_DIR/../src" || { echo "cannot cd to src"; exit 1; }
 
 # Shard and changed-sections modes (EIGS_SUITE_SHARD / EIGS_SUITE_CHANGED).
@@ -533,7 +534,7 @@ export CHILD_LEDGER
 # per aborted run. The runner has no other EXIT trap — `trap ... EXIT` REPLACES
 # rather than accumulates, so if one is ever added it must call this too. (The
 # ERR trap installed before [0] is a different signal; see #2303 below.)
-trap 'rm -f "${CHILD_LEDGER:-}" "$CHILD_LEDGER.skips" "${UNDEFINED_COMMAND_LEDGER:-}"; suite_diagnostic_cleanup' EXIT
+trap 'rm -f "${CHILD_LEDGER:-}" "$CHILD_LEDGER.skips" "${UNDEFINED_COMMAND_LEDGER:-}"; suite_diagnostic_cleanup; jit_fixture_cleanup' EXIT
 # A command that does not exist fails its section (hq#58). In statement
 # position bash only prints "x: command not found", sets $? = 127 and runs the
 # next line, so [1a7]'s `run_test ...` (a helper defined nowhere) skipped its
@@ -788,8 +789,11 @@ derive_count() {
 check_eigs_suite() {
     local test_name="$1"
     local file="$2"
-    local marker="$3"
+    local marker="$3" witness="${4:-}"
     local out rc n=1 program
+    if [ -n "$witness" ]; then
+        local -x EIGS_JIT_HOT=1
+    fi
     # Absolute operands expose subdirectory fixtures to invocation discovery;
     # existing test basenames retain their original tests-relative resolution.
     case "$file" in /*) program="$file" ;; *) program="../tests/$file" ;; esac
@@ -805,7 +809,9 @@ check_eigs_suite() {
         # instead of folding into the generic rc path — and let the suite continue.
         FAIL=$((FAIL + n))
         echo "  FAIL: $test_name (timed out after ${EIGS_TEST_TIMEOUT}s — runaway in $file)"
-    elif rc_ok "$rc" "$out" && echo "$out" | grep -q "$marker"; then
+    elif rc_ok "$rc" "$out" && echo "$out" | grep -q "$marker" &&
+         { [ -z "$witness" ] || [ "$JIT_BACKEND" = jit-backend=none ] ||
+           jit_fixture_witness "$witness" <<< "$out"; }; then
         PASS=$((PASS + n))
         echo "  PASS: $test_name"
     else
@@ -5387,7 +5393,9 @@ echo ""
 # worker exits (its per-thread JIT code arena is munmap'd at detach). Crashed
 # (SEGV) at scale before the fix; gated rc_ok so a regression (crash) fails.
 echo "[100] Worker-Thread JIT Lifetime (#296)"
-check_eigs_suite "shared chunk JIT-compiled on a worker, many workers" test_spawn_jit.eigs "All tests passed"
+check_eigs_suite "main check after worker joins (float)" test_spawn_jit.eigs "All tests passed" check
+jit_fixture_path test_spawn_jit_int || exit 1
+check_eigs_suite "main check after worker joins (int)" "$JIT_FIXTURE_PATH" "All tests passed" check
 
 # [101] Threaded cycle-GC: env<->closure cycles created on worker threads must be
 # reclaimed at exit (per-state lock-guarded collector registry; collection runs
@@ -6273,7 +6281,9 @@ echo ""
 # the OSR site); workers interpret. Values pinned here; race-freedom is
 # gated by test_tsan.sh (same program in its slice).
 echo "[129] Warm-Thunk MT Invocation Gate (#728)"
-check_eigs_suite "warm thunk not entered by workers, exact results" test_spawn_jit_warm.eigs "All tests passed"
+check_eigs_suite "warm thunk not entered by workers, exact results (float)" test_spawn_jit_warm.eigs "All tests passed" helper
+jit_fixture_path test_spawn_jit_warm_int || exit 1
+check_eigs_suite "warm thunk not entered by workers, exact results (int)" "$JIT_FIXTURE_PATH" "All tests passed" helper
 echo ""
 
 # [130] JIT decref runs the #307 cycle-root hook (#728). A cycle whose
@@ -7172,9 +7182,9 @@ else
         bash -c '
             . "$EIGS_TEST_DIR/suite_program_env.sh" || exit 1
             PASS=0; FAIL=0; TOTAL=0; LEAKED=0
-            check_eigs_suite "$1" "$2" "__SELFTEST_MARKER_NEVER_PRINTED__" "$3"
+            check_eigs_suite "$1" "$2" "__SELFTEST_MARKER_NEVER_PRINTED__"
             echo "SELFTEST_DELTAS PASS=$PASS FAIL=$FAIL TOTAL=$TOTAL"
-        ' _ "$SELFTEST_NAME" "$SELFTEST_FIXTURE" "$SELFTEST_COUNT" 2>&1 )
+        ' _ "$SELFTEST_NAME" "$SELFTEST_FIXTURE" 2>&1 )
     SELFTEST_ORC=$?
     export -fn check_eigs_suite rc_ok lsan_classify lsan_classify_name
     if [ "$SELFTEST_ORC" = "124" ]; then

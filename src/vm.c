@@ -876,9 +876,7 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
     /* Integer % follows the divisor sign, paired with phase2 floor //. */
     if (op == EIGS_OP_MOD && ia && ib) {
         if (bi == 0) { rt_error(EK_VALUE, op_line(), "modulo by zero"); return slot_from_int(0); }
-        ir = bi == -1 ? 0 : ai % bi;
-        if (ir != 0 && ((ir < 0) != (bi < 0))) ir += bi;
-        return slot_from_int(ir);
+        return vm_int_mod(ai, bi);
     }
     /* Mixed/float % uses phase2 floor modulo and the IEEE result writer. */
     if (op == EIGS_OP_MOD) return slot_from_f64(eigs_math_result(vm_floor_mod(ad, bd)));
@@ -1150,12 +1148,19 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
         case OP_LINE: case OP_BINARY_LINE:
             ip += 4;   /* #630: 32-bit operand */
             break;
-        case OP_CONST: {
+        case OP_CONST: case OP_INT_CONST: {
             uint16_t idx = read_u16(ip); ip += 2;
-            /* Scanner guarantees VAL_FLOAT. */
-            mini[msp++] = slot_from_f64(VAL_F64_RAW(c->constants[idx]));
+            /* The scanner checked the numeric kind. Borrow the chunk's
+             * box for a large integer, so even a later bail owns nothing. */
+            mini[msp++] = eigs_container_slot(c->constants[idx]);
             break;
         }
+        case OP_INT_ZERO:
+            mini[msp++] = slot_from_int(0);
+            break;
+        case OP_INT_ONE:
+            mini[msp++] = slot_from_int(1);
+            break;
         case OP_NUM_ZERO:
             mini[msp++] = slot_from_f64(0.0);
             break;
@@ -1191,23 +1196,24 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             }
             break;
         }
-        case OP_INDEX_GET: {
-            EigsSlot idx_s = mini[--msp];
-            EigsSlot tgt_s = mini[--msp];
-            double idx_d;
-            /* slot_f64_value: immediate OR boxed VAL_FLOAT index — a for-in
-             * loop variable arrives as a heap num, same as ARITH_FAST.
-             * #1758: an int index is not a float: bail, and the generic call
-             * indexes with it (design 4.5; round 5 adds the SMI index). */
-            if (!slot_f64_value(idx_s, &idx_d) || !slot_is_ptr(tgt_s)) return 0;
+        case OP_LOCAL_IDX_GET: case OP_INDEX_GET: {
+            EigsSlot idx_s, tgt_s;
+            if (ip[-1] == OP_LOCAL_IDX_GET) {
+                /* A literal subscript on a parameter is normally fused. */
+                tgt_s = args[read_u16(ip)];
+                idx_s = slot_from_int(read_u16(ip + 2));
+                ip += 4;
+            } else {
+                idx_s = mini[--msp];
+                tgt_s = mini[--msp];
+            }
+            if (!slot_is_ptr(tgt_s)) return 0;
             Value *target = slot_as_ptr(tgt_s);
-            int i;
-            if (!vm_index_is_int(idx_d, &i)) return 0;
+            int i = 0;
+            if (!vm_container_index(target, idx_s, &i)) return 0;
             if (target->type == VAL_LIST) {
-                if (!vm_index_resolve(&i, target->data.list.count)) return 0;
-                mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow, no incref */
-            } else if (target->type == VAL_BUFFER) {
-                if (!vm_index_resolve(&i, target->data.buffer.count)) return 0;
+                mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow */
+            } else {
                 /* R1.6d-D1: this speculative evaluator has no callee frame
                  * and skips OP_LINE. Every non-finite cell must fall back
                  * before a reader can raise, so the generic call diagnoses
@@ -1215,16 +1221,27 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
                 double raw = target->data.buffer.data[i];
                 if (!isfinite(raw)) return 0;
                 mini[msp++] = slot_from_f64(buffer_read_f64(target, i));
-            } else {
-                return 0;
             }
             break;
         }
         case OP_ADD: case OP_SUB: case OP_MUL: {
+            if (slot_is_smi(mini[msp - 2]) && slot_is_smi(mini[msp - 1])) {
+                /* Sums and differences of 48-bit operands fit int64. A
+                 * product may overflow. Retry generically for any result
+                 * needing an owned box or a source-located diagnostic. */
+                int64_t x = slot_smi_val(mini[msp - 2]);
+                int64_t y = slot_smi_val(mini[msp - 1]);
+                int64_t n;
+                if (ip[-1] == OP_ADD) n = x + y;
+                else if (ip[-1] == OP_SUB) n = x - y;
+                else if (__builtin_mul_overflow(x, y, &n)) return 0;
+                if (n < SLOT_SMI_MIN || n > SLOT_SMI_MAX) return 0;
+                msp--;
+                mini[msp - 1] = slot_from_int(n);
+                break;
+            }
             double a, b;
-            /* #1758: both operands must be floats. An int or mixed operation
-             * bails, so the generic path computes it with the caller's line
-             * (design 4.5; round 5 adds int arms whose overflow bails). */
+            /* Mixed arithmetic and integer boxes use the generic path. */
             if (!slot_f64_value(mini[msp - 2], &a) ||
                 !slot_f64_value(mini[msp - 1], &b))
                 return 0;
@@ -2135,10 +2152,14 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
             } \
         } \
     } while(0)
+    /* Both flags are plain fields of the current thread. Test them together
+     * on the common path, then unwind first and recheck the sandbox flag
+     * before charging the next instruction, including a catch handler. */
     #define DISPATCH() do { \
-        CHECK_ERROR(); \
-        if (__builtin_expect(g_sandbox_active, 0) && \
-            !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+        if (__builtin_expect((g_has_error | g_sandbox_active) != 0, 0)) { \
+            CHECK_ERROR(); \
+            if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+        } \
         goto *dispatch_table[*ip++]; \
     } while(0)
     #define CASE(op) lbl_##op
@@ -2213,14 +2234,19 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
      * refcount and heap-num results are emitted as immediates. */
 #define NUM_REUSE(v) ((v)->type == VAL_FLOAT && (v)->refcount == 1)
 
-    /* Stack-top fast path: read two slots, extract doubles from either
-     * immediate or heap VAL_FLOAT form, compute. Result is wrapped as a
-     * heap Value (via make_float or in-place NUM_REUSE). Immediates aren't
-     * emitted until B-3 audits every vm_peek caller for immediate-safe
-     * refcount handling. */
+    /* Two immediate integers need neither the float/box probes nor a
+     * release. Keep vm_int_arith's overflow check and result writer: even
+     * two SMIs can multiply beyond int64. The float path below also handles
+     * heap floats and can reuse a uniquely owned box. */
 #define ARITH_FAST(OP, UF) do { \
     EigsSlot _bs = g_vm.stack[g_vm.sp - 1]; \
     EigsSlot _as = g_vm.stack[g_vm.sp - 2]; \
+    if (slot_is_smi(_as) && slot_is_smi(_bs)) { \
+        g_vm.stack[g_vm.sp - 2] = vm_int_arith(slot_smi_val(_as), slot_smi_val(_bs), \
+                                              (#OP)[0], current_line); \
+        g_vm.sp--; \
+        DISPATCH(); \
+    } \
     double _ad, _bd; \
     if (__builtin_expect(slot_f64_value(_as, &_ad) & slot_f64_value(_bs, &_bd), 1)) { \
         double _r = eigs_math_result(_ad OP _bd); \
@@ -2252,9 +2278,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     } \
 } while(0)
 
-    /* Float first, then exact integer slots. A small integer result is an
-     * SMI; only a result outside the SMI range allocates. This is the basic
-     * interpreter producer (§2.1); native JIT/leaf int paths remain R5. */
+    /* Integer pairs with at least one heap box still take the checked
+     * interpreter path. Both references are released even on overflow. */
 #define INT_ARITH(OP) do { \
     EigsSlot _as = g_vm.stack[g_vm.sp - 2], _bs = g_vm.stack[g_vm.sp - 1]; \
     int64_t _ai, _bi; \
@@ -2304,6 +2329,11 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(MOD): {
         EigsSlot b = g_vm.stack[g_vm.sp - 1], a = g_vm.stack[g_vm.sp - 2];
+        if (slot_is_smi(a) && slot_is_smi(b) && slot_smi_val(b) != 0) {
+            g_vm.stack[g_vm.sp - 2] = vm_int_mod(slot_smi_val(a), slot_smi_val(b));
+            g_vm.sp--;
+            DISPATCH();
+        }
         EigsSlot r = eigs_op_binary(EIGS_OP_MOD, a, b);
         slot_decref(a); slot_decref(b); g_vm.stack[g_vm.sp - 2] = r; g_vm.sp--; DISPATCH();
     }
@@ -2539,7 +2569,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             /* A GET_NAME cache may target the sealed builtin layer. */
             if (__builtin_expect(target && target != g_builtin_env &&
                                  target->binding_version == ic->target_ver, 1)) {
-                env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+                vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
                 EIGS_IC_HIT(06);
 #endif
@@ -2595,7 +2625,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->starting_ver == start->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == start->binding_version, 1)) {
-            env_store_slot(start, ic->slot_idx, s);   /* + assign_counts (#1171) */
+            vm_store_cached_slot(start, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(07);
 #endif
@@ -2644,7 +2674,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->starting_ver == target->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == target->binding_version, 1)) {
-            env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+            vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(08);
 #endif
@@ -3229,43 +3259,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     }
 
     CASE(INDEX_GET): {
-        /* Slot-aware: an immediate-num index never materializes. */
-        EigsSlot idx_s = g_vm.stack[g_vm.sp - 1];
-        EigsSlot tgt_s = g_vm.stack[g_vm.sp - 2];
-        g_vm.sp -= 2;
-        if (slot_is_f64(idx_s) && slot_is_ptr(tgt_s)) {
-            Value *target = slot_as_ptr(tgt_s);
-            int i, _ok = vm_index_is_int(SLOT_F64_RAW(idx_s), &i);
-            if (target->type == VAL_LIST) {
-                if (_ok && vm_index_resolve(&i, target->data.list.count)) {
-                    EigsSlot r = slot_read_owned(list_slot(target, i));
-                    slot_decref(tgt_s);
-                    vm_push_slot(r);
-                } else {
-                    if (!_ok) rt_error_got_float(EK_VALUE, current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
-                    else vm_raise_index_range(current_line, "index", eigs_slot_number(idx_s, __func__),
-                                           "list length", target->data.list.count);
-                    slot_decref(tgt_s);
-                    vm_push_slot(slot_null());
-                }
-                DISPATCH();
-            }
-            if (target->type == VAL_BUFFER) {
-                if (_ok && vm_index_resolve(&i, target->data.buffer.count)) {
-                    double v = buffer_read_f64(target, i);
-                    slot_decref(tgt_s);
-                    vm_push_slot(slot_from_f64(v));
-                } else {
-                    if (!_ok) rt_error_got_float(EK_VALUE, current_line, "index must be an integer", SLOT_F64_RAW(idx_s));
-                    else vm_raise_index_range(current_line, "buffer index", eigs_slot_number(idx_s, __func__),
-                                           "length", target->data.buffer.count);
-                    slot_decref(tgt_s);
-                    vm_push_slot(slot_null());
-                }
-                DISPATCH();
-            }
-        }
-        (void)vm_index_get_slow(tgt_s, idx_s);
+        (void)vm_index_get();
         DISPATCH();
     }
 
@@ -3440,12 +3434,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     const char *key = chunk->const_interns[name_idx];
                     uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
                     if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-                    /* Immediate-num + exclusive-num-slot fast path:
-                     * mutate the existing dict slot's data.num in place
-                     * and leave the stack slot as an immediate (no lift). */
                     EigsSlot tos = g_vm.stack[g_vm.sp - 1];
-                    if (slot_is_f64(tos) &&
-                        dict_set_cached_immediate(dict, key, h, SLOT_F64_RAW(tos))) {
+                    if (dict_set_cached_immediate(dict, key, h, tos)) {
 #ifdef EIGS_IC_HITCOUNT
                         EIGS_IC_HIT_IF_LAST(29);
 #endif
@@ -3946,10 +3936,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             int isnum = observer_slot_is_numeric(s);   /* #1758: a float or an int */
             if (isnum || obs_slot_observable(s)) {
                 const char *name = chunk->const_interns[name_idx];
-                uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-                if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-                int oidx = -1, odepth = 0;
-                Env *oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
+                int oidx = -1;
+                Env *oe = vm_observe_binding(chunk, name_idx, frame->env, &oidx);
                 if (oe && oidx >= 0 && g_unobserved_depth != 0) {
                     eigs_obs_count_call();
                     if (isnum) observer_slot_sample_numeric_gated(oe, oidx, s);

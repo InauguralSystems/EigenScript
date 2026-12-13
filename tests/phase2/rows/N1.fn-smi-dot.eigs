@@ -1,0 +1,19 @@
+# ROW: N1.fn-smi-dot
+# ITEMS: N1
+# EXPECT-RC: 0
+# SHAPE: F
+# WITNESS: fn update
+# OPS: LOCAL_DOT_GET LOCAL_DOT_SET DOT_SET DOT_GET
+mirror is {"x": 0}
+define update(p, q) as:
+    p.x is q
+    mirror.x is p.x
+    return mirror.x
+d is {"x": 0}
+for i in range of 80:
+    update of [d, i]
+saved is ["held"]
+for v in [140737488355327, -140737488355328, 3.5, 0, saved, 1, 9007199254740993, -7]:
+    got is update of [d, v]
+    print of [got, d.x]
+print of saved
