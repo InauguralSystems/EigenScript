@@ -421,12 +421,12 @@ gates (design §9.2).
 - `ctl.N5.leaf-float-index` (control) `define nth(xs, i) as: return xs[i] / print of (nth of [[10, 20, 30], 1.0])`
   -> `20` on both (an integral float index converts, N5)
   shape: L  witness: leaf nth (witness probed main: no entries normally, 1 under trace)  ops: INDEX_GET
-- `N5.leaf-smi-index` [R1.7] R5 checks a literal subscript, a computed negative subscript and a boxed value read out of a temporary list.
-  -> `[9, 9007199254740993, "int"]`
+- `N5.leaf-smi-index` [R1.7] R5 checks a literal subscript, a computed negative subscript and a boxed value read out of a temporary list. Both leaf paths also read negative infinity from a buffer (#2444).
+  -> `[9, 9007199254740993, "int"]`, then `-inf` twice.
   tag: `num_type` undefined.
   shape: L  witness: leaf first last  ops: LOCAL_IDX_GET INT_ZERO INT_ONE INT_CONST ADD SUB MUL INDEX_GET
-- `N5.leaf-smi-refusal` [R1.7] Non-finite cells pass through fused and dynamic indices. Out-of-bounds integers still require generic evaluation.
-  -> `-inf` twice, then `index_range` at line 10 naming 4294967296 and 9007199254740993.
+- `N5.leaf-smi-refusal` [R1.7] Out-of-bounds integers require generic evaluation for literal and dynamic indices.
+  -> `index_range` at line 8 naming 1, then at line 10 naming 4294967296 and 9007199254740993.
   tag: the integer past 2^53 is rounded.
   shape: L  witness: leaf-gen fixed nth  ops: LOCAL_IDX_GET INDEX_GET
 - `N5.fn-smi-index` [R1.7] R5 checks indexed writes and reads in a hot function, including mixed index and value kinds, negative positions, invalid stores and exact large-index diagnostics.
