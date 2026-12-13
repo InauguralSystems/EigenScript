@@ -15,7 +15,10 @@ page does not publish them.
   it builds the candidate, the base commit it lands on and
   the named pre-number-model commit (`bash tools/phase2_cost_reference.sh
   --fetch-name`) on the **same runner** with the same C dialect and diffs their `Ir`, so there is no
-  cross-machine baseline to drift. The rows it judges are the workload-and-tier
+  cross-machine baseline to drift. Before building, run the reader without
+  arguments to verify the name. It needs first-parent history on
+  `origin/main` through the parent of the first addition of
+  `tests/phase2/cost_expect.txt`. The rows it judges are the workload-and-tier
   rows `bash bench/check_regression.sh --list-vs` prints, and
   `python3 tools/phase2_cost_declarations.py --row WORKLOAD TIER
   BASE_IR CANDIDATE_IR` gives each verdict. A row declared in

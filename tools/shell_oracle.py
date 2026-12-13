@@ -1619,7 +1619,7 @@ def composed_items():
             for w in range(len(O5_WRAPPERS)) for c in range(len(O5_CONSTRUCTS))]
 
 
-def composed_findings(mod=ST, locale="C"):
+def composed_findings(mod=ST, locale="C", jobs=None):
     """O5 for every composed program bash accepts: bash must read the marker
     line as code, and so must the tokenizer."""
     F, kept = [], 0
@@ -1641,7 +1641,7 @@ def composed_findings(mod=ST, locale="C"):
             return f"{name}: O5 the tokenizer reads the marker line as a command; bash reads it as data"
         return ""
 
-    with concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count() or 2)) as ex:
+    with concurrent.futures.ThreadPoolExecutor(jobs or min(8, os.cpu_count() or 2)) as ex:
         for r in ex.map(one, composed_items()):
             if r is None:
                 continue
@@ -1850,6 +1850,42 @@ def check_mutants(derived, edges, flags):
     return []
 
 
+def tokenizer_verdict(plant, ran, coprocs, fixed):
+    name, old, new, expect = plant
+    mod = load_mutant(old, new)
+    found = check_incidents(mod)
+    found += [f"R {t!r}: {e}" for t, e in robustness(mod)]
+    found += EX.run(O7_SEEDS, O7_N, mod=mod, cache=ran)[0]
+    found += coproc_execution(coprocs, mod)
+    if not expect <= _oracles_of(found):
+        # the quick oracles did not show every one named: ask the corpus
+        # and the composed programs too (each asks bash thousands of times)
+        found += run_corpus(fixed, mod=mod, jobs=1)[0]
+        found += composed_findings(mod, jobs=1)[0]
+    tags = _oracles_of(found)
+    if found and expect <= tags:
+        return (True, f"  PASS: plant {name} caught by {','.join(sorted(tags))} "
+                      f"({len(found)} findings)")
+    else:
+        return (False, f"  FAIL: plant {name} caught by {sorted(tags) or 'nothing'}; "
+                       f"expected at least {sorted(expect)}")
+
+
+
+def consumer_verdict(plant, ran):
+    name, module, edits, check = plant
+    source = mutated_source(module, edits)
+    readers = {"deriver": lambda: {"derived": EX.deriver_reader(source)},
+               "edges": lambda: {"edges": EX.edges_reader(source)},
+               "flags": lambda: {"flags": EX.flags_reader(source)}}[check]()
+    found = [f for f in EX.run(O7_SEEDS, O7_N, role=False, cache=ran, **readers)[0]
+             if f" O7 {check}: " in f]
+    if found:
+        return (True, f"  PASS: consumer plant {name} caught by O7 ({len(found)} findings)")
+    else:
+        return (False, f"  FAIL: consumer plant {name}: O7 found nothing")
+
+
 def selftest():
     sys.stdout.reconfigure(line_buffering=True)   # a timed-out run still shows its progress
     if not BASH or not DASH:
@@ -1962,37 +1998,21 @@ def selftest():
         rc = 1
         print("  FAIL: locale changes the findings")
 
-    for name, old, new, expect in PLANTS:
-        mod = load_mutant(old, new)
-        found = check_incidents(mod)
-        found += [f"R {t!r}: {e}" for t, e in robustness(mod)]
-        found += EX.run(O7_SEEDS, O7_N, mod=mod, cache=ran)[0]
-        found += coproc_execution(coprocs, mod)
-        if not expect <= _oracles_of(found):
-            # the quick oracles did not show every one named: ask the corpus
-            # and the composed programs too (each asks bash thousands of times)
-            found += run_corpus(fixed, mod=mod)[0]
-            found += composed_findings(mod)[0]
-        tags = _oracles_of(found)
-        if found and expect <= tags:
-            print(f"  PASS: plant {name} caught by {','.join(sorted(tags))} "
-                  f"({len(found)} findings)")
-        else:
-            rc = 1
-            print(f"  FAIL: plant {name} caught by {sorted(tags) or 'nothing'}; "
-                  f"expected at least {sorted(expect)}")
-    for name, module, edits, check in CONSUMER_PLANTS:
-        source = mutated_source(module, edits)
-        readers = {"deriver": lambda: {"derived": EX.deriver_reader(source)},
-                   "edges": lambda: {"edges": EX.edges_reader(source)},
-                   "flags": lambda: {"flags": EX.flags_reader(source)}}[check]()
-        found = [f for f in EX.run(O7_SEEDS, O7_N, role=False, cache=ran, **readers)[0]
-                 if f" O7 {check}: " in f]
-        if found:
-            print(f"  PASS: consumer plant {name} caught by O7 ({len(found)} findings)")
-        else:
-            rc = 1
-            print(f"  FAIL: consumer plant {name}: O7 found nothing")
+    # Robustness uses SIGALRM, so plants need separate main threads.
+    # Keep each inner corpus serial and report results in declaration order.
+    cores = getattr(os, "process_cpu_count", os.cpu_count)() or 1
+    if hasattr(os, "sched_getaffinity"):
+        cores = min(cores, len(os.sched_getaffinity(0)))
+    with concurrent.futures.ProcessPoolExecutor(min(8, cores)) as pool:
+        # Each submission gets a private copy of the baseline observations.
+        results = [pool.submit(tokenizer_verdict, plant, ran, coprocs, fixed)
+                   for plant in PLANTS]
+        results.extend(pool.submit(consumer_verdict, plant, ran) for plant in CONSUMER_PLANTS)
+        for result in results:
+            ok, line = result.result()
+            print(line)
+            if not ok:
+                rc = 1
     print(f"shell-oracle selftest: {'OK' if rc == 0 else 'FAILED'}")
     return rc
 

@@ -2349,10 +2349,10 @@ written earlier (R1.1, R1.2) that goes live, or by code R1.3 adds:
      on #1758).
      Consumer hashes that relied on double rounding now raise
      ((A)); they move to the N9 wrapping builtins. The stdlib's own
-     real-valued formulas must not: `tools/phase2_lib_diff.sh` (§9.5, #1848)
-     runs every exported lib function with int arguments on the named
-     pre-number-model commit (`tests/phase2/cost_reference.txt`) and the
-     branch, from R1.3 in every round.
+     real-valued formulas must not raise on ordinary inputs (§9.5).
+     The bench gate checks `tests/phase2/cost_reference.txt` against the first
+     parent of the oldest commit adding `tests/phase2/cost_expect.txt` on
+     the first-parent line of `origin/main`.
 4. **R1.4, N4.** `//` (token, parser, `OP_IDIV` appended,
    `op_name`/`op_stack_effect`/obs marker/ABI test), `//=` beside `/=` (Q6),
    `%` floor modulo for ints and floats, int division by zero raises,
@@ -4000,7 +4000,7 @@ fails if a round named here has neither rows nor its mechanical gates.)
   run (the calibration's file list) prints `RESTRICTED` and exits 3, never
   PASS.
   The calibration is a `tools/selftests.d/` row (`phase2_check.py
-  --selftest`, which builds v0.46.0 and the four planted binaries itself):
+  --selftest`, which builds v0.46.0 and the four planted binaries from one reported Git tree of the working candidate):
   it runs when the checker or its fixtures change, and nightly, never on
   every suite or CI run (docs/PRINCIPLES.md 5: a check proves it fires once,
   when it is written or changed).
@@ -4151,57 +4151,13 @@ tag recording continues to use v0.46.0.
 The int-fuzz sweep, if kept, is only a crash sweep: each builtin fed ints
 in numeric slots must raise or return, never crash.
 
-### 9.5 `tools/phase2_lib_diff.sh <named-commit-binary> <branch-binary>` (#1848, from R1.3)
+### 9.5 Library coverage
 
-A real-valued stdlib formula can compute in int64 through an int literal of
-its own and an int argument: `rest_energy of 103` (an int speed of light)
-and `poisson_pmf of [21, 5.0]` (an int `k!` denominator) raised where main
-answered. A grep cannot find the second kind, so this is a differential.
-- **Population:** every tracked `lib/*.eigs` module's import namespace (its
-  `fn` keys), checked against the modules' column-0 `define` lines in both
-  directions. A function is called once, through its own module, or through
-  a module that re-exports it when its own cannot be imported alone (`ui`'s
-  `ui_w_*` fragments). `lib/pkg.eigs` is the one declared non-library module
-  (importing it runs the `--pkg` CLI); any other unexamined module fails.
-- **Same input:** both binaries run a copy of the branch's `lib/` under a
-  scratch project root, so only the runtime differs.
-- **Calls, the stated range:** every int n in [-3, 110]; arity 1 calls f(n),
-  arity k >= 2 the diagonal and, per position, n there with 1 elsewhere.
-- **Verdict:** a call is listed when main completes it and the branch raises
-  or never reaches it. For #2764, the sweep pins 18 calls where
-  `int_vector_new` or `int_vector_filled` forwards a negative count to
-  `buffer`, or `tensor.ones` forwards a negative dimension to `zeros`.
-  Each must succeed on the named reference and raise `value` on the branch
-  with the constructor and offending size or shape in the message. Every
-  other listed function must be integer-domain and declared in
-  `tests/phase2/lib_int_domain.txt` with its reason (decision (A)). An
-  undeclared function or a declaration no call needs fails the check.
-- At R1.3: 889 functions, 281,331 calls; `probability.factorial` is the one
-  declaration. `rest_energy`, `poisson_pmf`/`poisson_cdf` and
-  `fmt_num`/`fmt_percent` were fixed (a float constant, a float `k!`
-  denominator, a float scale factor). The fixed `poisson_pmf` is
-  byte-identical to main on 888 points and within 1.3e-13 of SciPy's
-  `poisson.pmf` (the oracle). Calibration: the int `SPEED_OF_LIGHT` planted
-  back lists `rest_energy` UNDECLARED; a declaration for `permutations` is
-  STALE.
-- **R1.4, N4 successful value changes.** The original OK/RAISE differential
-  cannot see a changed successful remainder. The same tool now derives a
-  conservative modulo-user/named-caller closure from the tracked module
-  source (including private helpers), and compares JSON result values for
-  its exported functions, ignoring only numeric-kind differences. Every
-  changed function needs an `N4:` reason in
-  `tests/phase2/lib_floor_mod.txt`; an unused declaration is STALE. The
-  integer-domain raise declarations remain independent and unchanged.
-  Negative boundary probes (-7 and -719469) reach weekday and civil-era
-  boundaries missed by [-3, 110]. Typed probes cover the meta-interpreter's
-  source/AST entry points, accepted negative numeric checksum buffers, and
-  supervision's negative heartbeat observer feed as well as its return.
-  The closure is conservative by name, not a full resolver; the release
-  census reviews dynamic dispatch and caller domains separately. Successful
-  values outside that closure remain outside this extra N4 comparison.
-- **Range boundary:** ints at most 110 keep a polynomial of degree 9 in the
-  caller's own ints inside int64, so a listed call points at the library.
-  A literal that overflows only for larger arguments is not seen.
+After #1776 landed, the integer sweep against the old runtime was retired.
+It missed the string path in `validate.is_alpha` and required compatibility
+code just to load the new library. The predicate suite exercises both
+answers. The module tests pin factorial and permutation overflow and
+the meta-interpreter’s signed remainder alongside the host operator tests.
 
 ---
 

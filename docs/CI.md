@@ -348,7 +348,9 @@ after an edit outside that function. Local GCC 13 and 14 builds missed the
 effect. Use the hosted job to check the candidate under the pinned toolchain.
 
 `bench/check_regression.sh --vs` compares every row with the named
-pre-number-model runtime. Declared rows use their `max_ci` bounds.
+pre-number-model runtime. Its commit must be the first parent of the
+earliest addition of `tests/phase2/cost_expect.txt` on the first-parent
+history of `origin/main`. Declared rows use their `max_ci` bounds.
 Undeclared rows must also pass against the candidate base, which is the
 merge-base on dispatch and `merge_group.base_sha` in the queue.
 
@@ -932,7 +934,7 @@ Zig invokes its own compiler, so its recipes pass the flags explicitly.
 Historical builds run outside the guard, including the formatter incumbent
 and the phase 2 self-test tag. The bench job also supplies the shared
 standard through `CC` for the queue base and named reference.
-In `phase2.yml`, CI builds the v0.46.0 anchor, named reference and tag
+In `phase2.yml`, CI builds the v0.46.0 anchor and tag
 profiles before installing the guard. It then guards all builds from the
 current checkout, including the observation shim compiled by the builtin probes.
 
@@ -1299,7 +1301,7 @@ file:
 | `Scorecard analysis` (`scorecard.yml`) | advisory | runs on push, schedule and `branch_protection_rule`, never on a PR; a posture score |
 | `Analyze (python)`, `Analyze (javascript-typescript)` | advisory | CodeQL *default setup* (a GitHub app, not a workflow file) over the repo's non-C code; the C analysis that blocks is `Analyze C` |
 | `issue-triage / …` (`issue-triage.yml`), `release.yml` jobs | advisory | not triggered by PRs or pushes to `main` |
-| `phase2 (MAP rows + lib differential)` (`phase2.yml`) | advisory | every pull request to `main`, every push to `main`, or `workflow_dispatch` (never the merge queue); `tools/phase2_ci.sh` compares the named pre-number-model runtime and checks the MAP rows of every landed round and the stdlib int differential |
+| `phase2 (MAP + builtins + readers)` (`phase2.yml`) | advisory | every pull request to `main`, every push to `main`, or `workflow_dispatch` (never the merge queue); `tools/phase2_ci.sh` checks the landed MAP rows, matched builtin profiles and C readers |
 
 ## Coverage on pull requests
 

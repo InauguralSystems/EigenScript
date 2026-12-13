@@ -108,8 +108,6 @@ define _fmt_num_exact(value, decimals) as:
 
 define fmt_num(value, decimals) as:
     # N6: integer inputs keep their exact digits, including int64 endpoints.
-    # Inspect the existing rendering so this library also runs on the main
-    # double-only reference runtime (which has no num_type builtin).
     value_text is str of value
     # R2.5/N6: nonfinite floats use the shared Python-repr words; fixed
     # decimal padding applies only to finite numbers.
