@@ -2041,7 +2041,9 @@ jobs:
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: HTTP sections under TSan (setarch -R, halt_on_error=1)
         env:
-          TSAN_OPTIONS: halt_on_error=1
+          # The suppressions file holds one entry: lock-order reports inside
+          # libdbus, which SDL drives during [99s]'s gfx rows (#2425).
+          TSAN_OPTIONS: halt_on_error=1 suppressions=${{ github.workspace }}/tests/tsan_suppressions.txt
           # [45c] left out: its RSS gate deliberately skips sanitizer builds.
           EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n 99s
         run: |

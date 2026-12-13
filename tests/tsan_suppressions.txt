@@ -1,0 +1,9 @@
+# ThreadSanitizer suppressions for the tsan-http lane (#2425).
+#
+# SDL initialises and shuts down D-Bus on Linux even under the dummy video
+# driver. libdbus takes two of its own mutexes in both orders between those
+# calls, and TSan reports a lock-order inversion whose every frame below the
+# builtin is inside the uninstrumented system library. EigenScript holds no
+# lock across those calls. The entry matches only deadlock reports with a
+# libdbus frame; data races are not suppressed.
+deadlock:libdbus-1.so
