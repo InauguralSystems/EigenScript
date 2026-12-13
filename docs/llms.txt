@@ -693,6 +693,11 @@ print of (buf_get of [(recv of c), 0])    # the BUFFER copied
 
 ## Lists, dicts, control flow (quick shapes)
 
+Field and index assignments accept a name or a parenthesized expression
+followed by one or more accesses. Both `(f of obj).n is 5` and
+`(f of xs)[0] += 1` evaluate the call once and mutate the returned container.
+
+
 ```eigenscript fragment x=1
 xs is [1, 2, 3]
 append of [xs, 4]                       # in-place

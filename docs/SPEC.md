@@ -254,6 +254,11 @@ inner
 outer
 ```
 
+
+Field and index assignments accept a name or a parenthesized expression
+followed by one or more accesses. Both `(f of obj).n is 5` and
+`(f of xs)[0] += 1` evaluate the call once and mutate the returned container.
+
 Compound assignment operators update in place: `+= -= *= /= //= %= &= |= ^=
 <<= >>=`. They work on plain names, dict fields, and indexed elements.
 
