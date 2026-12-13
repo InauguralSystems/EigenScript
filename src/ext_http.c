@@ -1720,7 +1720,11 @@ static Value *fetch_exchange(FetchRequest *r, const char *fn) {
     for (int hops = 0; ; hops++) {
         FetchAnswer a = {0};
         char *next = NULL;
-        if (hops) r->timeout_ms = (long)ceil((deadline - monotonic_now()) * 1000);
+        /* A positive fraction of a millisecond still buys one millisecond.
+         * Never pass zero to curl, where it would disable the deadline. */
+        if (hops && !FLOAT_TO_INT_TRUNC_CHECKED_RANGE(
+                ceil((deadline - monotonic_now()) * 1000.0), long, 1, 300000, &r->timeout_ms))
+            r->timeout_ms = 0;
         int code = r->timeout_ms > 0 ? fetch_hop(r, &a, &next) : 28;
         Value *result;
         if (a.limit == 1) result = http_nondet_error(fn, EK_LIMIT, "the answer's headers are longer than 65536 bytes");
