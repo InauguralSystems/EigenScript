@@ -614,16 +614,33 @@ __eigs_deferred_status() {   # <the next command's text>: the pending judgement
 # verbatim, never re-evaluate any part of a command.
 __eigs_compound_status() {   # status, next line, kind, number of stages
     local status=$1 end=$2 cmd
-    cmd=$(python3 - "$TESTS_DIR/../tools" "$__EIGS_PREV_FILE" "$__EIGS_PREV_LINE" "$end" "$3" "$4" "$((__EIGS_STEP - __EIGS_LINE_START))" <<'PY'
+    cmd=$(python3 - "$TESTS_DIR/../tools" "$__EIGS_PREV_FILE" "$__EIGS_PREV_LINE" \
+        "$end" "$3" "$4" "${__EIGS_LINE_COMMANDS[@]}" <<'PY'
 from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
-from _shell_tokens import tokenize
+from _shell_tokens import ShellLexError, simple_commands, tokenize
 text = Path(sys.argv[2]).read_text() + "\n"
 start, end = map(int, sys.argv[3:5])
 pipeline = sys.argv[5] == "pipeline"
-width, position = map(int, sys.argv[6:8])
-commands = 0
+width = int(sys.argv[6])
+
+def words(tokens):
+    return [tuple(w.text for w in cmd if w.role != "reserved") for cmd in simple_commands(tokens)]
+
+# DEBUG emits actual simple commands, without reserved words, with the exit
+# status at their entry. A short-circuited branch contributes no events.
+events = []
+if pipeline:
+    for event in sys.argv[7:]:
+        status, _, command = event.partition(":")
+        try:
+            parsed = words(tokenize(command))
+        except ShellLexError:
+            parsed = []
+        events.append((int(status), parsed[0] if parsed else ()))
+cursor = 0
+before = ""
 group = []
 checks = 0
 candidate = ""
@@ -645,18 +662,23 @@ for t in tokenize(text):
         if group:
             stages = 1 + sum(w.kind == "op" and w.text in ("|", "|&") for w in group)
             if pipeline:
-                # DEBUG sees each stage. Select the completed pipeline, even
-                # if the same line has another, differently guarded pipeline.
-                if group[0].line <= start <= group[-1].line:
-                    commands += stages
-                match = stages == width and group[0].line <= start <= group[-1].line
+                on_line = group[0].line <= start <= group[-1].line
+                match = on_line and stages == width
+                executed = False
+                if on_line and cursor < len(events):
+                    rc = events[cursor][0]
+                    skipped = (before == "&&" and rc != 0) or (before == "||" and rc == 0)
+                    if not skipped and words(group) == [w for _, w in events[cursor:cursor+stages]]:
+                        cursor += stages
+                        executed = cursor == len(events)
             else:
                 match = group[0].line >= start and group[0].text == "(" and any(w.text == ")" for w in group)
             guarded = checks or t.text in ("&&", "||", "&") or any(w.role == "reserved" and w.text == "!" for w in group)
             if match:
                 candidate = "checked" if guarded else " ".join(text[group[0].start:group[-1].end].splitlines())
-                if pipeline and commands >= position:
+                if pipeline and executed:
                     break
+        before = t.text
         group = []
     else:
         group.append(t)
@@ -681,15 +703,17 @@ __eigs_hook_reported() {
     [ "${row%%$'\t'*}" -ge "$1" ]
 }
 __eigs_before_command() {
-    local cmd=$1 file=$2 line=$3 i
-    shift 3
+    local cmd=$1 file=$2 line=$3 previous=$4 i
+    shift 4
     # Inherit DEBUG across the source boundary only, never into helpers.
     if [ "$file" != "$0" ] && [[ $- == *T* ]]; then set +T; fi
     if [ -n "$__EIGS_DEFER_CMD" ]; then
         __eigs_deferred_status "$cmd"
         __EIGS_DEFER_CMD=
     fi
-    if [ "$#" -gt 1 ]; then
+    # If the last stage exits 126/127, ERR owns this failure. Let it
+    # tally the hook row once even if an earlier stage failed too.
+    if [ "$#" -gt 1 ] && [ "${!#}" != 126 ] && [ "${!#}" != 127 ]; then
         # Bash 5 keeps the previous pipeline's vector throughout the next
         # pipeline's setup. Don't consume it again at each stage.
         for ((i=1; i<$#; i++)); do
@@ -702,12 +726,17 @@ __eigs_before_command() {
                     break ;;
             esac
         done
-    elif [ "${BASH_VERSINFO[0]}" -eq 3 ] &&
+    elif [ "$#" -eq 1 ] && [ "${BASH_VERSINFO[0]}" -eq 3 ] &&
          { [ "$line" != "$__EIGS_PREV_LINE" ] || [ "$cmd" != "$__EIGS_PREV_CMD" ]; }; then
         case "$1" in 126|127) __eigs_compound_status "$1" "$line" subshell 1 ;; esac
     fi
     if [ "$file" = "$0" ]; then file=$__EIGS_RUNNER; fi
-    if [ "$line" != "$__EIGS_PREV_LINE" ]; then __EIGS_LINE_START=$__EIGS_STEP; fi
+    # Keep only the current line. A one-line loop can revisit it indefinitely.
+    if [ "$line" != "$__EIGS_PREV_LINE" ] || [ "$file" != "$__EIGS_PREV_FILE" ] ||
+       [ "${#__EIGS_LINE_COMMANDS[@]}" -ge 128 ]; then
+        __EIGS_LINE_COMMANDS=()
+    fi
+    __EIGS_LINE_COMMANDS+=("$previous:$cmd")
     __EIGS_PREV_FILE=$file; __EIGS_PREV_LINE=$line; __EIGS_PREV_CMD=$cmd
     __EIGS_STEP=$((__EIGS_STEP + 1))
 }
@@ -943,7 +972,8 @@ echo ""
 record_binary_fingerprint
 # From here on an unchecked 126/127 fails its section (#2303/#2304; above).
 __EIGS_DEFER_CMD= __EIGS_PREV_CMD= __EIGS_PREV_LINE=0 __EIGS_STEP=0 __EIGS_ERR_STEP=-1 __EIGS_PIPE_STEP=-1
-trap '__eigs_before_command "$BASH_COMMAND" "${BASH_SOURCE[0]}" "$LINENO" "${PIPESTATUS[@]}"' DEBUG
+__EIGS_LINE_COMMANDS=()
+trap '__eigs_before_command "$BASH_COMMAND" "${BASH_SOURCE[0]}" "$LINENO" "$?" "${PIPESTATUS[@]}"' DEBUG
 trap '__eigs_unchecked_status "$?" "$BASH_COMMAND" "${#BASH_SOURCE[@]}"' ERR
 
 echo "[0] Opcode ABI Guard"

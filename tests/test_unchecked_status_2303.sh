@@ -150,12 +150,16 @@ CHECKED+=('false | cat' "( $P_PATH ) || :" "$P_PATH | cat || :")
 # The condition can start on a different line from the "if".
 CHECKED+=('if' "    $P_PATH | cat" 'then :; fi' 'if' "    ( $P_PATH )" 'then :; fi')
 
+# A skipped pipeline earlier on the same line has no stage statuses.
+CHECKED+=("false && : | cat; $P_PATH | cat || :" "true || : | cat; $P_PATH | cat || :")
+
 # #2788: one statement per section. The hook can see a bare name on bash 5
 # even when the ERR trap misses it, so also exercise a path in each position.
 # Count ALL failure lines: eval and variable expansion can report the same
 # missing command twice under different names.
 COMPOUNDS=('missing_pipe_plant | cat' "$P_PATH | cat" '( missing_subshell_plant )' "( $P_PATH )"
-           "eval '$P_PATH'" 'NOPE_CMD=undefined_variable_plant; $NOPE_CMD')
+           "eval '$P_PATH'" 'NOPE_CMD=undefined_variable_plant; $NOPE_CMD'
+           "$P_PATH | missing_final_plant" "false && : | cat || :; $P_PATH | cat")
 plant_compounds() {
     local i
     # All labels start with zz2303/, so one section plan runs them all.
