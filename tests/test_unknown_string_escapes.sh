@@ -58,6 +58,10 @@ for prefix in '' f; do
     check_reject "$prefix"'"a\u{110000}"' "$column" "$scalar"
     check_reject "$prefix"'"a\u{100000041}"' "$column" "$scalar"
 
+    for nul in '\0' '\x00' '\u{0}'; do
+        check_accept "($prefix\"a${nul}b\" == (str_from_bytes of [97, 0, 98]))" true
+        check_accept "(len of $prefix\"a${nul}b\")" 3
+    done
     check_accept "$prefix"'"a\nb\tc\rd\\e\"f"' $'a\nb\tc\rd\\e"f'
     check_accept "$prefix"'"\x41\x7eF"' 'A~F'
     check_accept "$prefix"'"\\xff"' '\xff'

@@ -218,7 +218,7 @@ try:
 catch e:
     c_chr3 is 1
 assert of [c_chr3 == 1, "chr fraction raises (no silent truncation)"]
-assert of [(chr of 0) == "\0", "chr of 0 is NUL"]
+assert of [(ord of (chr of 0)) == 0, "chr of 0 is NUL"]
 assert of [(ord of (chr of 0)) == 0, "NUL round trip"]
 c_chr5 is 0
 try:

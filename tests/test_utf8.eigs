@@ -66,8 +66,8 @@ check of ["0x10000 is 4 bytes", len of (utf8_encode of 65536), 4]
 check of ["0x10FFFF is 4 bytes", len of (utf8_encode of 1114111), 4]
 # Exercise the scalar and list encoders independently; a dropped middle
 # element must not turn an invalid list into a shorter successful string.
-check of ["U+0000 scalar", utf8_encode of 0, "\0"]
-check of ["U+0000 in list", utf8_from_codepoints of ([72, 0, 105]), "H\0i"]
+check of ["U+0000 scalar", utf8_encode of 0, (chr of 0)]
+check of ["U+0000 in list", utf8_from_codepoints of ([72, 0, 105]), ("H" + (chr of 0) + "i")]
 for cp in [0x110000, 0xD800, 0xDFFF, -1, 0x80 + 0.5]:
     caught is null
     try:

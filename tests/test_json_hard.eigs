@@ -236,7 +236,7 @@ catch err_u4:
     high_nonlow_err is 1
 assert of [high_nonlow_err == 1, "JH77 high surrogate + non-low escape raises"]
 
-assert of [(json_decode of "\"a\\u0000b\"") == "a\0b", "JH78 escaped NUL round trip"]
+assert of [(json_decode of "\"a\\u0000b\"") == ("a" + (chr of 0) + "b"), "JH78 escaped NUL round trip"]
 guard_kind of [(_) => (json_decode of "{\"a\\u0000b\":1}"), "value", "dict keys refuse NUL"]
 
 # --- #724: malformed \\u escapes raise (exactly four hex digits, RFC 8259) ---

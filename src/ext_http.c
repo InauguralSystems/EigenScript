@@ -953,6 +953,7 @@ static Value *response_header_error(ErrKind kind, const char *rule) {
 }
 
 Value* builtin_http_response_header(Value *arg) {
+    if (reject_nul_args(arg, 0, 2, "http_response_header")) return make_null();
     if (!http_server_or_raise("http_response_header")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count != 2)
         return response_header_error(EK_TYPE, "requires [name, value] (exactly two strings)");
@@ -975,6 +976,7 @@ Value* builtin_http_response_header(Value *arg) {
         if ((c < 32 && c != '\t') || c > 126)
             return response_header_error(EK_VALUE, "value requires visible ASCII, space or tab; no CR/LF/NUL");
     }
+    /* Only validated name and value bytes reach the C header registry. */
     if (is_runtime_response_header_name(name->data.str))
         return response_header_error(EK_VALUE, "runtime-owned header name is refused");
     pthread_mutex_lock(&g_server.response_mu);
