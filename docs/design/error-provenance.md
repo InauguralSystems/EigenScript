@@ -36,8 +36,9 @@ chain. Wrapping is deliberate and preserves the original structured value.
 
 ### Where frames live
 
-Keep errors as ordinary dictionaries. At the transition into a matching
-handler, before unwinding destroys the stack, a built-in error becomes:
+Keep errors as ordinary dictionaries. When dispatch resumes after a native
+raise, it snapshots the diagnostic before unwinding to a handler or returning
+a task failure to the scheduler. A built-in error then has this shape.
 
 ```eigenscript
 {
@@ -57,7 +58,7 @@ handler, before unwinding destroys the stack, a built-in error becomes:
 the value can outlive its handler, cross functions, and travel through tasks.
 Order is innermost first, matching the human stack and PR #2173's JSON schema.
 The top-level location equals the first frame when present. Dictionary/frame
-allocation remains lazy and occurs only once an error selects a handler.
+allocation happens on the error path, after native message annotations.
 
 User-thrown strings, lists, numbers, and unrelated dictionaries remain
 unchanged. A dictionary is provenance-bearing only if the runtime created it
@@ -146,9 +147,8 @@ emitter uses the same cycle/depth guard as program traversal.
 
 The implementation must add no field to `Value`, per-call allocation, frame
 copy, reference-count operation, branch in ordinary opcode dispatch or
-function entry/return, and no tape record for successful execution. Frames are
-copied only after an error selects a handler, beside today's lazy catch-value
-construction. Cause validation/retention occurs only inside `throw`, already an
+function entry/return, and no tape record for successful execution. Frame capture runs only on the error path, including failures
+that a cooperative task must deliver to a joiner. Cause validation/retention occurs only inside `throw`, already an
 error path; uncaught output snapshots only as needed. Thus non-error execution
 has **zero additional instructions, allocations, bytes per value, and tape
 records**, not merely amortized or predicted-not-taken cost.
