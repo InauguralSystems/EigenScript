@@ -38,7 +38,11 @@ define op7(c) as:
 
 table is [op0, op1, op2, op3, op4, op5, op6, op7]
 
-t0 is monotonic_ms of null
+# Pass time for interactive timings. Formatting wall time changes the
+# instruction count even on identical builds (#2757).
+timed is (args of null) == ["time"]
+if timed:
+    t0 is monotonic_ms of null
 steps is 0
 unobserved:
     loop while steps < 500000:
@@ -49,5 +53,8 @@ unobserved:
         ctx.cycles is ctx.cycles + cyc
         ctx.pc is (pc + 1) % 65536
         steps is steps + 1
-t1 is monotonic_ms of null
-print of f"dmg-shape 500k steps: {t1 - t0}ms  cycles={ctx.cycles} a={ctx.a} b={ctx.b}"
+if timed:
+    t1 is monotonic_ms of null
+    print of f"dmg-shape 500k steps: {t1 - t0}ms  cycles={ctx.cycles} a={ctx.a} b={ctx.b}"
+else:
+    print of f"dmg-shape 500k steps: cycles={ctx.cycles} a={ctx.a} b={ctx.b}"
