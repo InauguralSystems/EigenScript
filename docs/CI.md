@@ -71,7 +71,7 @@ PR #1158 (head `8cc1f2d`, 26 checks, all green):
   build each run the complete suite against their own binary.
 - The HTTP+net ASan binary runs the complete suite across weight-balanced
   shards. The required aggregator verifies coverage and the leak tally.
-- `macos-latest` runs on the PR; `macos-15-intel` runs nightly.
+- `macos-latest` runs in the queue; `macos-15-intel` runs nightly.
 - Differential, compiler, doc, and gate self-tests continue on their existing
   jobs. The separate playground workflow builds real wasm32 on every PR.
 - `observer oracle (floor)` is required. Like the differentials, it runs on
@@ -504,7 +504,8 @@ a status the harness discarded internally.
 ```bash
 bash tools/section_plan.sh --chunks
 bash tools/section_plan.sh --shards 3 --check
-bash tools/section_plan.sh --shard-owner 3 --section '[88]'
+bash tools/section_plan.sh --shards 6 --check
+bash tools/section_plan.sh --shard-owner 6 --section '[88]'
 bash tools/section_plan.sh --skip-audit
 bash tools/section_plan.sh --selftest
 EIGS_SUITE_SHARD=2/3 bash tests/run_all_tests.sh
@@ -730,41 +731,21 @@ real runner over planted sections to check these rules:
 argument; fast, so a runner change runs it) and
 `tests/test_golden_bless.sh --selftest` (`--bless`).
 
-## The ASan suite runs in shards
+## Parallel full suites
 
-Measured on the first real PR run of this change (run 34962403732, head
-25ade7e): **21.1 min wall, 27 checks green** — down from 35, but over the bar.
-The whole critical path was one job:
+The server, live PostgreSQL and native macOS workers each split the full
+suite three ways. Each job builds its own variant in isolation. The server
+parts also divide the ancillary work. Part 1 owns JIT and embedding, part 2
+owns the amalgamation and display checks, and part 3 owns portability,
+LSP, DAP and fuzzing. The sanitizer matrix runs six parts because its
+instrumented suite takes longer. All four matrices disable fail-fast and
+feed their existing required aggregators.
 
-| Job | min |
-|---|---|
-| `asan + ubsan / core and LSP` | **19.0** (build 4.7 + suite 13.9) |
-| `linux / gcc` | 9.5 |
-| `macos / macos-latest` | 9.4 |
-| `asan + ubsan / HTTP and model` | 7.8 |
-| everything else | ≤ 6.2 |
-
-The leak-tally gate must cover the **full** suite, so the current HTTP+net
-ASan build runs it in parallel shards. In the original core-only measurement,
-with ~2 min of queue and a 4.7-min ASan build in front,
-`queue + build + 13.9/N` gives 20.6 / 13.7 / **11.3** / 10.2 for N = 1/2/3/4.
-N=2 clears 15 by 1.3 min, which is inside runner noise; N=3 clears it by 3.7;
-past N=3 the *build* dominates and a fourth shard buys 1.1 min for another 4.7
-build-minutes. **N = 3.**
-
-**Historical core-only shard measurement: 13.4 min wall on run 35020270020 (head c4c23ae), then 15.0 min on
-run 35036548663 (head 418d62d) — 35 → 21.1 → 13.4 → 15.0.** The regression was
-not the split: the runner-measured weights worked, and the three suite steps
-came in at 290 / 285 / 278 s against a predicted 319 / 272 / 272. It was the
-job-level LSP step, hard-wired to shard 1, jumping from 1.5 s to 267 s (see
-below). With both extras' owners derived, the predicted lane is **~11.5–12.5
-min**, with the critical path moving off shard 1.
-
-The historical lower bound was one section, not the arithmetic: `[137]` (the ext_gfx
-ASan/LSan corpus) costs **319 s of the 862 s** the whole sharded suite takes on
-the runner — 37% — and a section is indivisible, so no N can put the slowest
-shard below 319 s. N=4 would not help. Splitting `[137]` itself is the next
-lever if this lane ever needs to be faster.
+The `[suite-shards]` check in `tools/ci_tier_check.sh` requires all three
+parts and the suite step in each non-sanitizer matrix. The runner checks
+that its planned chunks actually ran. The sanitizer aggregator additionally
+checks receipts and the combined leak tally. Run the partition check for
+both sizes when changing the planner or weights.
 
 **`[137]` now runs once per CI run, in `linux / gcc` (#2320).** It never ran
 the lane's own binary. `tests/test_asan_gfx.sh` compiles its own gcc ASan+UBSan
@@ -822,15 +803,15 @@ unavailable row and names each missing requirement.
 set identity rather than a belief:
 
 ```bash
-tools/section_plan.sh --shards 3 --check     # union == full, pairwise disjoint
-tools/section_plan.sh --shards 3 --shard 2   # that shard's plan line
-EIGS_SUITE_SHARD=2/3 bash tests/run_all_tests.sh
+tools/section_plan.sh --shards 6 --check     # union == full, pairwise disjoint
+tools/section_plan.sh --shards 6 --shard 2   # that shard's plan line
+EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 ```
 
 The aggregator `asan + ubsan (full suite)` — a ruleset-required check (see
 **Platform tiers**), and still that name — checks everything no shard can do for itself: it
-requires every matrix leg green, re-runs `--shards 3 --check`, requires one
-**receipt** per shard carrying that shard's `PLAN: shard=k/3 …` line, **sums the LeakSanitizer tallies and requires 0**,
+requires every matrix leg green, re-runs `--shards 6 --check`, requires one
+**receipt** per shard carrying that shard's `PLAN: shard=k/6 …` line, **sums the LeakSanitizer tallies and requires 0**,
 and requires exactly one claimant for each job-level ASan extra. Splitting the job must not
 split the gate.
 
@@ -840,9 +821,9 @@ Each shard builds `asan-server` once. Two checks run outside the suite
 and use that build. Their steps print the owning shard.
 
 - `tools/gc_traversal_check.py --variant asan-server` runs on the lightest
-  shard by predicted weight (`tools/section_plan.sh --shard-owner 3`).
+  shard by predicted weight (`tools/section_plan.sh --shard-owner 6`).
 - The LSP behaviour test runs on the shard that owns [88]
-  (`tools/section_plan.sh --shard-owner 3 --section '[88]'`). Section [88]
+  (`tools/section_plan.sh --shard-owner 6 --section '[88]'`). Section [88]
   builds and tests the release `src/eigenlsp`. The separate sanitizer step
   sets `LSP_ASAN_VARIANT=asan-server` so `tests/test_lsp_asan.sh` can link
   the LSP and its arming test against the shard's existing runtime objects.
@@ -1242,11 +1223,11 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
 | `linux / gcc` | 1 | release suite on every code event |
 | `linux / clang` | 1 | clang `-Werror` build and PR LSP compile check; full suite in the queue/main lane |
-| `macos / macos-latest` | 1 | required aggregator; PR deferral on Ubuntu, native full-suite worker in the queue/main lane |
+| `macos / macos-latest` | 1 | required aggregator; PR deferral on Ubuntu, native full-suite workers in the queue/main lane |
 | `extensions (http+net+gfx suite; embed/lsp/jit-smoke)` | 1 | **aggregator** |
-| `extensions / server (http+net+gfx) and ancillary checks`, `/ gfx suite`, `/ zlib suite`, `/ net suite` | 1, via the aggregator | workers |
+| `extensions / server (http+net+gfx) and ancillary checks / k/3`, `/ zlib suite` | 1, via the aggregator | workers |
 | `asan + ubsan (full suite)` | 1 | **aggregator**; also re-derives shard coverage and sums the leak tally |
-| `asan + ubsan / shard k/3 (http+net+gfx build)` | 1, via the aggregator | workers |
+| `asan + ubsan / shard k/6 (http+net+gfx build)` | 1, via the aggregator | workers |
 | `db extension (postgres service)` | 1 | gate |
 | `jit differential (…)`, `replay differential (…)` | 1 | gates |
 | `freestanding profile (symbol gate + smoke)` | 1 | gate |

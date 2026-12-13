@@ -1134,7 +1134,7 @@ selftest() {
         env SP_SHARD_MUTATE=drop "$0" --root "$SP_ROOT" --shards 3 --check --quiet
     expect_red 'shard_check: duplicate chunk makes shards OVERLAP' 'shards OVERLAP' \
         env SP_SHARD_MUTATE=dup "$0" --root "$SP_ROOT" --shards 3 --check --quiet
-    sed 's/^  ASAN_SHARDS: 3$/  ASAN_SHARDS: 4/' "$CI_FILE" > "$dir/bad-ci.yml"
+    sed 's/^  ASAN_SHARDS: [0-9][0-9]*$/  ASAN_SHARDS: 0/' "$CI_FILE" > "$dir/bad-ci.yml"
     expect_red 'shard_count_sync: changed ASAN_SHARDS disagrees with matrix and /N' 'shard count disagrees' \
         "$0" --root "$SP_ROOT" --ci-file "$dir/bad-ci.yml" --shards 3 --check --quiet
     expect_ok 'control: skip audit examines emitters and routes above floors' "$0" --root "$SP_ROOT" --skip-audit

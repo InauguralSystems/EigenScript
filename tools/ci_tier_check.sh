@@ -197,6 +197,23 @@ HEAVY = {"build-and-test-macos", "extensions", "database", "sanitizers",
          "valgrind", "tsan", "tsan-http", "bench"}
 HEAVY_WORKERS = {"build-and-test-macos-worker", "extensions-http", "extensions-zlib",
                  "database-worker", "sanitizers-core", "tsan-core"}
+# A green matrix covers only the legs GitHub created. The runner witnesses
+# each leg's chunks, but cannot see a missing sibling or a duplicate index.
+for jid in ("build-and-test-macos-worker", "extensions-http", "database-worker"):
+    worker = ci.get(jid, {})
+    matrix = worker.get("strategy", {}).get("matrix", {})
+    parts = ["1/3", "2/3", "3/3"]
+    if matrix.get("part") != parts or "exclude" in matrix or "include" in matrix:
+        V("suite-shards", f"ci.yml:{jid}: expected all parts {parts} exactly once")
+    suite = [st for st in worker.get("steps", []) if "bash run_all_tests.sh" in st.get("run", "")]
+    if (len(suite) != 1 or suite[0].get("if") != "needs.scope.outputs.code == 'true'" or
+            suite[0].get("env", {}).get("EIGS_SUITE_SHARD") != "${{ matrix.part }}"):
+        V("suite-shards", f"ci.yml:{jid}: every part must run its suite shard")
+    for st in worker.get("steps", []):
+        condition = str(st.get("if", ""))
+        if "matrix.part" in condition and condition not in {
+                f"needs.scope.outputs.code == 'true' && matrix.part == '{k}'" for k in parts}:
+            V("suite-shards", f"ci.yml:{jid}: unknown part selector {condition}")
 if len(ci) != int(os.environ["CT_AWK"]) or not ci:
     V("vacuous", f"ci.yml: the loader sees {len(ci)} jobs, awk sees {os.environ['CT_AWK']}")
 counts = {"required": 0, "worker": 0}
@@ -706,6 +723,22 @@ PY
         echo "ci-tier: SELFTEST FAIL — merge_group deferral plant was not rejected as heavy-deferral + event-condition"
         return 1
     fi
+    # Give each suite a different wiring fault and require a diagnostic
+    # naming that worker, independent of any other tier violation.
+    sed -e '/^  database-worker:$/,/^  database:$/s/part: .*/part: [1\/3, 2\/3]/' \
+        -e '/^  build-and-test-macos-worker:$/,/^  build-and-test-macos:$/s/part: .*/part: [1\/3, 1\/3, 3\/3]/' \
+        -e '/^  extensions-http:$/,/^  extensions-zlib:$/s/EIGS_SUITE_SHARD: .*/EIGS_SUITE_SHARD: 1\/3/' \
+        "$WF_DIR/ci.yml" > "$tmp/workflows/ci.yml" || return 1
+    rc=0
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    local worker
+    for worker in database-worker build-and-test-macos-worker extensions-http; do
+        if [ "$rc" -ne 1 ] || ! grep -Fq "FAIL [suite-shards] ci.yml:$worker:" "$out"; then
+            cat "$out"
+            echo "ci-tier: SELFTEST FAIL — missing shard diagnostic for $worker"
+            return 1
+        fi
+    done
     echo "ci-tier: SELFTEST OK — a heavy suite deferred on merge_group/push-only work is rejected"
 }
 plant_dispatch_contracts() {
