@@ -174,8 +174,8 @@ static int parent_directory(char *dir) {
     return 1;
 }
 
-/* The nearest eigs.json is the project boundary, for both package lookup
- * and root-relative paths. No cwd or one-parent fallback participates. */
+/* The nearest eigs.json is the root for root-relative paths. The sibling
+ * package lookup below never changes that root. */
 static char *project_directory(const char *base) {
     char *dir = realpath(base, NULL);
     if (!dir) return NULL;
@@ -218,13 +218,11 @@ char *eigs_file_resolve_message(const char *operation, const char *base,
     return message;
 }
 
-/* Phase 0c: walk from `base` upward looking for
+/* Walk from `base` upward looking for
  *   <dir>/eigs_modules/<name>/<name>.eigs
- * at each level. Stop at the project root (a directory containing
- * eigs.json) — its eigs_modules/ is checked once, then we don't go
- * higher. Only fires for bare `<name>.eigs` requests (no slashes); the
- * resolver's existing chain still handles paths with directory
- * components. Bounded to 64 levels for safety. */
+ * at each level through the nearest eigs.json, with one final sibling
+ * lookup for flat installations. Only fires for bare `<name>.eigs` requests
+ * (no slashes). Bounded to 64 levels for safety. */
 static int try_eigs_modules_walk(const char *base, const char *path,
                                   char *resolved, size_t resolved_cap) {
     if (!base || !base[0] || !path) return 0;
@@ -238,18 +236,31 @@ static int try_eigs_modules_walk(const char *base, const char *path,
     name[plen - 5] = '\0';
 
     char cur[4096];
+    if (strlen(base) >= sizeof(cur)) return 0;
     snprintf(cur, sizeof(cur), "%s", base);
 
+    int siblings = 0;
     for (int i = 0; i < 64; i++) {
         char candidate[8192];
-        snprintf(candidate, sizeof(candidate),
-                 "%.3000s/eigs_modules/%.500s/%.500s.eigs",
-                 cur, name, name);
+        snprintf(candidate, sizeof(candidate), "%s/eigs_modules/%s/%s", cur, name, path);
         if (try_resolve_path(candidate, resolved, resolved_cap)) return 1;
+        if (siblings) return 0;
 
         char marker[4400];
-        snprintf(marker, sizeof(marker), "%.4000s/eigs.json", cur);
-        if (access(marker, F_OK) == 0) return 0;
+        snprintf(marker, sizeof(marker), "%s/eigs.json", cur);
+        if (access(marker, F_OK) == 0) {
+            /* A package's own manifest ends the walk, but --pkg installs
+             * its dependencies alongside it in the consuming project.
+             * Probe that one directory without resuming the upward walk. */
+            if (!parent_directory(cur)) return 0;
+            const char *leaf = strrchr(cur, '/');
+            if (!leaf || strcmp(leaf + 1, "eigs_modules") != 0) return 0;
+            if (!parent_directory(cur)) return 0;
+            snprintf(marker, sizeof(marker), "%s/eigs.json", cur);
+            if (access(marker, F_OK) != 0) return 0;
+            siblings = 1;
+            continue;
+        }
 
         if (!parent_directory(cur)) return 0;
     }

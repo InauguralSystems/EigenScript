@@ -1061,6 +1061,8 @@ containing directory. A function retains its defining file's directory through
 embedding host is executing `eigs_eval_file`. The complete chain is in
 [SPEC, Modules](SPEC.md#modules).
 
+An installed package can import sibling packages from the app's flat
+`eigs_modules` directory while retaining its own root for relative paths.
 When `import` finds a package in the `eigs_modules` walk, it checks the
 package's [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
 An incompatible version or missing extension raises `io` before the

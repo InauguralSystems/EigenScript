@@ -117,6 +117,31 @@ static void check_requires(strbuf *errors, const char *name, Value *req) {
     }
 }
 
+/* --pkg check and import read a package's own manifest directly, without
+ * loading lib/pkg.eigs. A dependency must be in just one group (#2213). */
+static void check_manifest(strbuf *errors, const char *name, Value *manifest) {
+    EigsView deps_view, dev_view, req_view;
+    Value *deps = dict_get_view(manifest, "deps", &deps_view);
+    Value *dev = dict_get_view(manifest, "dev_deps", &dev_view);
+    if ((deps && deps->type != VAL_DICT) || (dev && dev->type != VAL_DICT)) {
+        strbuf_append_fmt(errors, "package %s: deps and dev_deps must be objects", name);
+        return;
+    }
+    if (deps && dev) {
+        DICT_FOR_EACH(dev, i) {
+            const char *key = dev->data.dict.keys[i];
+            int found;
+            dict_get_slot(deps, key, &found);
+            if (found) {
+                strbuf_append_fmt(errors, "package %s: %s appears in both deps and dev_deps", name, key);
+                return;
+            }
+        }
+    }
+    Value *req = dict_get_view(manifest, "requires", &req_view);
+    if (req) check_requires(errors, name, req);
+}
+
 char *eigs_package_requirements_error(const char *name, const char *path) {
     struct stat st;
     int found = lstat(path, &st);
@@ -139,9 +164,7 @@ char *eigs_package_requirements_error(const char *name, const char *path) {
         if (!manifest || manifest->type != VAL_DICT) {
             strbuf_append_fmt(&errors, "package %s: invalid eigs.json", name);
         } else {
-            EigsView view;
-            Value *req = dict_get_view(manifest, "requires", &view);
-            if (req) check_requires(&errors, name, req);
+            check_manifest(&errors, name, manifest);
         }
         if (manifest) val_decref(manifest);
     }

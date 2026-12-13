@@ -5,26 +5,24 @@
 # Vendoring-first package manager: eigs_modules/<leaf>/<leaf>.eigs is
 # a checked-out git tree at a pinned commit. Layout:
 #
-#   ./eigs.json        manifest (name, version, deps keyed by <owner>/<name>)
+#   ./eigs.json        manifest (name, version, deps and dev_deps keyed by <owner>/<name>)
 #   ./eigs.lock.json   resolved commit SHAs + content hashes
 #   ./eigs_modules/<leaf>/   one directory per dep, a git checkout
 #
 # Subcommands:
-#   --pkg add <owner>/<name> <git-url> [tag]   add to manifest + clone + lock
-#   --pkg install                              stage, check requirements, activate
+#   --pkg add [--dev] <owner>/<name> <git-url> [tag]   add to manifest + clone + lock
+#   --pkg install [--no-dev]                   stage, check requirements, activate
 #   --pkg check <name> <directory>             check requirements (in the runtime)
 #   --pkg update [<owner>/<name>]              re-resolve tag and re-lock
-#   --pkg verify                               check requirements and tree hashes
+#   --pkg verify [--no-dev]                    check requirements and tree hashes
 #   --pkg list                                 print installed deps
 #
 # Naming: package identifiers are always namespaced — `<owner>/<name>`.
 # This reserves namespace at the manifest layer from day one (no land
 # rush on bare names like `tensor`). The on-disk dir and the user-
 # visible `import <name>` form stay flat (the leaf, just `<name>`) for
-# now: two packages sharing a leaf can't coexist yet, but disk-level
-# nesting + scoped imports can land later without breaking any
-# existing manifest. Names accept alphanumerics + `-`, `_`, `.`; neither
-# part may start with `-` or `.`, and `.`/`..` are reserved.
+# now: two packages sharing a leaf cannot be installed together.
+# Names accept alphanumerics plus `-`, `_`, `.`; neither part may start with `-` or `.`, and `.`/`..` are reserved.
 #
 # Design intent:
 #   - The tool is the only thing that touches the network.
@@ -237,36 +235,77 @@ define validate_manifest_names(names) as:
 
 # ---- Manifest helpers ------------------------------------------------
 
-define read_manifest() as:
-    if not (file_exists of MANIFEST_PATH):
-        return {"name": "", "version": "0.0.0", "deps": {}}
-    text is read_text of MANIFEST_PATH
-    if text == "":
-        return {"name": "", "version": "0.0.0", "deps": {}}
-    parsed is json_decode of text
+define read_manifest(path is MANIFEST_PATH) as:
+    local parsed is {}
+    if file_exists of path:
+        parsed is json_decode of (read_text of path)
     if (type of parsed) != "dict":
-        throw of "eigs.json is malformed (not a JSON object)"
-    if (not (has_key of [parsed, "name"])):
+        throw of f"{path} is malformed (not a JSON object)"
+    if not (has_key of [parsed, "name"]):
         parsed.name is ""
-    if (not (has_key of [parsed, "version"])):
+    if not (has_key of [parsed, "version"]):
         parsed.version is "0.0.0"
-    if (not (has_key of [parsed, "deps"])):
-        parsed.deps is {}
+    for field in ["deps", "dev_deps"]:
+        if not (has_key of [parsed, field]):
+            parsed[field] is {}
+        if (type of parsed[field]) != "dict":
+            throw of f"{path}: {field} must be an object"
+        validate_manifest_names of (keys of parsed[field])
+    for name in (keys of parsed.dev_deps):
+        if has_key of [parsed.deps, name]:
+            throw of f"{path}: {name} appears in both deps and dev_deps"
     return parsed
+
+define direct_deps(manifest) as:
+    local deps is {}
+    for name in (keys of manifest.deps):
+        deps[name] is manifest.deps[name]
+    for name in (keys of manifest.dev_deps):
+        deps[name] is manifest.dev_deps[name]
+    return deps
+
+define claim_leaf(leaves, name) as:
+    local leaf is pkg_leaf of name
+    local other is leaves[leaf]
+    if other != null and other != name:
+        throw of f"package leaf collision: {other} and {name} both use eigs_modules/{leaf}"
+    leaves[leaf] is name
+    return leaf
+
+# Direct add/update replace a checkout. Protect transitive packages
+# already occupying a directory, even if absent from the root manifest.
+define check_leaves(deps, lock) as:
+    local leaves is {}
+    for name in (keys of deps):
+        claim_leaf of [leaves, name]
+    for name in (keys of lock):
+        local leaf is pkg_leaf of name
+        if leaves[leaf] != null and (is_dir of (MODULES_DIR + "/" + leaf)):
+            claim_leaf of [leaves, name]
+
+define lock_entry(spec, commit, tree, dev) as:
+    local entry is {"git": spec.git}
+    if spec.tag != null and spec.tag != "":
+        entry.tag is spec.tag
+    entry.commit is commit
+    entry.tree is tree
+    if dev:
+        entry.dev is true
+    return entry
 
 define write_manifest(manifest) as:
     encoded is json_encode of manifest
     write_text of [MANIFEST_PATH, encoded + "\n"]
 
-define read_lockfile() as:
-    if not (file_exists of LOCKFILE_PATH):
+define read_lockfile(path is LOCKFILE_PATH) as:
+    if not (file_exists of path):
         return {}
-    text is read_text of LOCKFILE_PATH
+    text is read_text of path
     if text == "":
         return {}
     parsed is json_decode of text
     if (type of parsed) != "dict":
-        return {}
+        throw of f"{path} must be a JSON object"
     return parsed
 
 define write_lockfile(lock) as:
@@ -276,14 +315,14 @@ define write_lockfile(lock) as:
 # ---- Subcommands -----------------------------------------------------
 
 define cmd_list() as:
-    manifest is read_manifest of null
-    deps is manifest.deps
+    manifest is read_manifest of []
+    deps is direct_deps of manifest
     names is keys of deps
     n is len of names
     if n == 0:
         print of "No dependencies in eigs.json."
         return 0
-    lock is read_lockfile of null
+    lock is read_lockfile of []
     suffix is "y"
     if n != 1:
         suffix is "ies"
@@ -301,6 +340,8 @@ define cmd_list() as:
         if (has_key of [lock, name]):
             short_commit is lock[name].commit[0:8]
             marker is "  [locked @ " + short_commit + "]"
+        if has_key of [manifest.dev_deps, name]:
+            marker is marker + "  [dev]"
         print of f"  {name}  {git_url}  {tag}{marker}"
     return 0
 
@@ -351,9 +392,11 @@ define fetch_dep(name, git_url, tag) as:
     return {"commit": commit, "tree": tree, "branch": git_current_branch of target}
 
 define cmd_add(arg_list) as:
-    if (len of arg_list) < 2:
-        print of "Usage: eigenscript --pkg add <owner>/<name> <git-url> [tag]"
-        return 1
+    local dev is (len of arg_list) > 0 and arg_list[0] == "--dev"
+    if dev:
+        arg_list is arg_list[1:]
+    if (len of arg_list) < 2 or (len of arg_list) > 3:
+        throw of "Usage: eigenscript --pkg add [--dev] <owner>/<name> <git-url> [tag]"
     name is arg_list[0]
     err is validate_pkg_name of name
     if err != "":
@@ -369,29 +412,25 @@ define cmd_add(arg_list) as:
 
     # Write manifest first — the source-of-truth update is what makes
     # `add` recoverable if the network step fails (re-run `install`).
-    manifest is read_manifest of null
-    if (not (has_key of [manifest, "deps"])):
-        manifest.deps is {}
-    # An omitted tag is recorded as omitted — the manifest carries the
-    # REQUESTED ref, the lockfile carries the resolved commit. Writing a
-    # guessed branch here is what made the old failure unrecoverable.
-    if tag == "":
-        manifest.deps[name] is {"git": git_url}
+    manifest is read_manifest of []
+    local spec is {"git": git_url}
+    if tag != "":
+        spec.tag is tag
+    if dev or (has_key of [manifest.dev_deps, name]):
+        dev is true
+        dict_remove of [manifest.deps, name]
+        manifest.dev_deps[name] is spec
     else:
-        manifest.deps[name] is {"git": git_url, "tag": tag}
+        manifest.deps[name] is spec
+    lock is read_lockfile of []
+    check_leaves of [direct_deps of manifest, lock]
     write_manifest of manifest
 
     fetched is fetch_dep of [name, git_url, tag]
     if (len of (keys of fetched)) == 0:
         throw of f"fetch failed for {name}"
 
-    lock is read_lockfile of null
-    if tag == "":
-        lock[name] is {"git": git_url,
-                       "commit": fetched.commit, "tree": fetched.tree}
-    else:
-        lock[name] is {"git": git_url, "tag": tag,
-                       "commit": fetched.commit, "tree": fetched.tree}
+    lock[name] is lock_entry of [spec, fetched.commit, fetched.tree, dev]
     write_lockfile of lock
 
     shown is tag
@@ -404,27 +443,162 @@ define cmd_add(arg_list) as:
     print of f"Added {name} -> {git_url} @ {shown} ({fetched.commit[0:8]})"
     return 0
 
-# Reproduce eigs_modules/ from manifest + lockfile. For each dep:
-#  - if the lockfile pins a commit, re-clone at the manifest tag and
-#    `git checkout` the pinned commit (so a force-pushed tag can't
-#    sneak a different tree past the lockfile);
-#  - otherwise, fall back to the manifest tag and record the resolved
-#    commit so subsequent installs are reproducible.
-# The complete replacement is built in a sibling staging directory.  Only
-# after every clone, checkout and hash succeeds do we rename it into place.
-# A killed clone therefore cannot expose a partial package tree.
-define cmd_install() as:
-    manifest is read_manifest of null
-    deps is manifest.deps
-    names is keys of deps
-    n is len of names
-    if n == 0:
+# ---- Shared install / verify walk -----------------------------------
+# Visit production roots first. A name on the current path is a cycle;
+# a finished name is a shared dependency whose pin must still agree.
+# Keep the original project lock separate from new selections. A pin
+# chosen on the first path must never override another parent's pin.
+# Remember equivalent refs so moving either tag cannot change a
+# successful locked install. A new ref must still be resolved once.
+define matches_ref(entry, spec) as:
+    if entry.git == spec.git and entry.tag == spec.tag:
+        return true
+    if entry.aliases != null:
+        for ref in entry.aliases:
+            if ref.git == spec.git and ref.tag == spec.tag:
+                return true
+    return false
+
+define remember_ref(entry, spec) as:
+    if not (matches_ref of [entry, spec]):
+        if entry.aliases == null:
+            entry.aliases is []
+        append of [entry.aliases, {"git": spec.git, "tag": spec.tag}]
+
+define requested_commit(graph, name, spec, parent_lock) as:
+    local pin is parent_lock[name]
+    if pin == null:
+        local prior is graph.lock[name]
+        if prior != null and (matches_ref of [prior, spec]):
+            pin is prior
+    if pin == null:
+        return ""
+    if (type of pin.commit) != "str" or pin.commit == "":
+        throw of f"invalid lockfile commit for {name}"
+    return pin.commit
+
+# A second tag can name the very same commit. Compare commits, never
+# tag strings. A temporary checkout is needed only for an unpinned,
+# additional request, and only during install (verify stays offline).
+# Even an identical tag may now point elsewhere if the first parent
+# supplied its own lock and the second parent has no pin.
+define check_shared(graph, name, parent, spec, pin) as:
+    local prior is graph.selected[name]
+    if pin == "":
+        if graph.verify:
+            throw of f"verify failed: unlocked ref for {name} required by {parent}"
+        local probe is graph.dir + "/.compare"
+        if not (run_git of (clone_args of [spec.git, probe, spec.tag])):
+            throw of f"install failed: cannot resolve {name} for {parent}"
+        pin is git_head_commit of probe
+        rmtree of probe
+    if prior.commit != pin:
+        local first is graph.parents[name]
+        throw of f"conflicting pins for {name}: {first} requires {prior.commit}, {parent} requires {pin}"
+
+    if not graph.verify:
+        remember_ref of [prior, spec]
+
+define stage_package(name, target, spec, pin, dev) as:
+    if not (run_git of (clone_args of [spec.git, target, spec.tag])):
+        throw of f"install failed: clone for {name} failed"
+    if pin != "" and (git_head_commit of target) != pin:
+        if not (run_git of ["-C", target, "fetch", "--depth", "1", "origin", pin]):
+            throw of f"install failed: fetch of locked commit for {name} failed"
+        if not (run_git of ["-C", target, "checkout", pin]):
+            throw of f"install failed: checkout of locked commit for {name} failed"
+    local current is git_head_commit of target
+    local tree is git_tree_hash of target
+    if current == "" or tree == "" or (pin != "" and current != pin):
+        throw of f"install failed: cannot confirm commit and tree for {name}"
+    local old_target is MODULES_DIR + "/" + (pkg_leaf of name)
+    if is_dir of old_target:
+        if not (copy_directory_mode of [old_target, target]):
+            throw of f"install failed: could not set directory permissions for {name}"
+    print of f"  staged {name} @ {current[0:8]}"
+    return lock_entry of [spec, current, tree, dev]
+
+# Check requirements even on a drifted tree, counting each failure once.
+define verify_package(name, target, entry) as:
+    local compatible is requirements_met of [name, target]
+    if entry == null:
+        print of f"  MISSING LOCK: {name} (run --pkg install)"
+        return false
+    local head is git_head_commit of target
+    if head == "":
+        print of f"  MISSING: {name} (run --pkg install)"
+        return false
+    if head != entry.commit:
+        print of f"  COMMIT DRIFT: {name} HEAD={head[0:8]} locked={entry.commit[0:8]}"
+        return false
+    if not (git_worktree_clean of target):
+        print of f"  TREE DRIFT: {name} working tree was edited"
+        return false
+    if has_key of [entry, "tree"]:
+        local tree is git_tree_hash of target
+        if tree != entry.tree:
+            print of f"  TREE HASH DRIFT: {name} tree={tree[0:8]} locked={entry.tree[0:8]}"
+            return false
+    if compatible:
+        print of f"  ok  {name}  {head[0:8]}"
+    return compatible
+
+define visit_deps(graph, parent, deps, pins, dev) as:
+    for name in (keys of deps):
+        if graph.active[name]:
+            throw of f"dependency cycle: {parent} requires {name} again"
+        local leaf is claim_leaf of [graph.leaves, name]
+        local target is graph.dir + "/" + leaf
+        local spec is deps[name]
+        local pin is requested_commit of [graph, name, spec, pins]
+        if has_key of [graph.selected, name]:
+            check_shared of [graph, name, parent, spec, pin]
+            continue
+        local entry is graph.lock[name]
+        if graph.verify:
+            if not (verify_package of [name, target, entry]):
+                graph.failed += 1
+                continue
+            if not (matches_ref of [entry, spec]):
+                throw of f"verify failed: unlocked ref for {name} required by {parent}"
+            if pin != "" and entry.commit != pin:
+                throw of f"verify failed: {parent} requires {name} at {pin}, locked at {entry.commit}"
+        else:
+            entry is stage_package of [name, target, spec, pin, dev]
+            if not (requirements_met of [name, target]):
+                graph.failed += 1
+                continue
+
+        graph.selected[name] is entry
+        graph.parents[name] is parent
+        graph.active[name] is true
+        local child is read_manifest of (target + "/" + MANIFEST_PATH)
+        if len of child.deps:
+            local child_lock is read_lockfile of (target + "/" + LOCKFILE_PATH)
+            visit_deps of [graph, name, child.deps, child_lock, dev]
+        graph.active[name] is false
+
+define resolve_packages(manifest, directory, verify, no_dev) as:
+    local graph is {"dir": directory, "verify": verify, "lock": read_lockfile of [],
+                    "leaves": {}, "parents": {}, "active": {}, "selected": {}, "failed": 0}
+    local root is manifest.name or "project"
+    # Complete runtime paths first. Any shared child is then recorded
+    # as runtime regardless of the order of keys in the root manifest.
+    visit_deps of [graph, root, manifest.deps, {}, false]
+    if not no_dev:
+        visit_deps of [graph, root, manifest.dev_deps, {}, true]
+    if graph.failed != 0:
+        if verify:
+            throw of f"verify failed for {graph.failed} package(s)"
+        throw of f"install failed: runtime requirements unmet for {graph.failed} package(s)"
+    return graph
+
+define cmd_install(no_dev) as:
+    local manifest is read_manifest of []
+    if not manifest.deps and not manifest.dev_deps:
         print of "No dependencies in eigs.json — nothing to install."
         return 0
 
-    validate_manifest_names of names
-
-    lock is read_lockfile of null
     stage_result is exec_capture of ["mktemp", "-d", ".eigs_modules.install.XXXXXX"]
     if stage_result[0] != 0:
         throw of "install failed: could not create staging directory"
@@ -447,71 +621,27 @@ define cmd_install() as:
         rmtree of stage_dir
         throw of "install failed: could not set staging directory permissions"
     rmtree of mode_template
-    local incompatible is 0
-    for i in range of n:
-        name is names[i]
-        spec is deps[name]
-        git_url is spec.git
-        tag is spec.tag
-
-        target is stage_dir + "/" + (pkg_leaf of name)
-        old_target is MODULES_DIR + "/" + (pkg_leaf of name)
-
-        # Clone with depth 1 at the tag, then if we have a locked
-        # commit, fetch that specific commit and check it out.
-        ok is run_git of (clone_args of [git_url, target, tag])   # #879
-        if not ok:
-            rmtree of stage_dir
-            throw of f"install failed: clone for {name} failed"
-
-        locked_commit is ""
-        if (has_key of [lock, name]):
-            locked_entry is lock[name]
-            if (has_key of [locked_entry, "commit"]):
-                locked_commit is locked_entry.commit
-
-        if locked_commit != "":
-            # Re-fetch the exact pinned commit. A tag move would
-            # otherwise be invisible.
-            ok2 is run_git of ["-C", target, "fetch", "--depth", "1", "origin", locked_commit]
-            if not ok2:
-                rmtree of stage_dir
-                throw of f"install failed: fetch of locked commit for {name} failed"
-            ok3 is run_git of ["-C", target, "checkout", locked_commit]
-            if not ok3:
-                rmtree of stage_dir
-                throw of f"install failed: checkout of locked commit for {name} failed"
-
-        # Check the pinned checkout, which can differ from the cloned tag.
-        # Continue staging so one run reports every incompatible package.
-        if not (requirements_met of [name, target]):
-            incompatible += 1
-            continue
-
-        # git clone already gives a new package directory plain-mkdir
-        # permissions.  A replacement keeps the mode administrators assigned
-        # to its previous directory; checkout-created file modes are untouched.
-        if is_dir of old_target:
-            if not (copy_directory_mode of [old_target, target]):
-                rmtree of stage_dir
-                throw of f"install failed: could not set directory permissions for {name}"
-
-        current is git_head_commit of target
-        current_tree is git_tree_hash of target
-        if locked_commit == "":
-            lock[name] is {"git": git_url, "tag": tag,
-                           "commit": current, "tree": current_tree}
-        else:
-            # Refresh the tree hash too — older lockfiles (pre-1c) may
-            # not have one, so backfill on first install after upgrade.
-            entry is lock[name]
-            entry.tree is current_tree
-            lock[name] is entry
-        print of f"  staged {name} @ {current[0:8]}"
-
-    if incompatible != 0:
+    # The empty production graph of a dev-only project must also replace
+    # the active tree on --no-dev. Keep skipped pins for the next full run.
+    try:
+        graph is resolve_packages of [manifest, stage_dir, false, no_dev]
+        lock is graph.selected
+        local count is len of lock
+        if no_dev:
+            for name in (keys of graph.lock):
+                local old is graph.lock[name]
+                if lock[name] == null:
+                    if old.dev:
+                        lock[name] is old
+                elif lock[name].commit == old.commit:
+                    # A shared checkout may have aliases requested only
+                    # by a development dependency skipped on this run.
+                    remember_ref of [lock[name], old]
+                    for ref in (old.aliases or []):
+                        remember_ref of [lock[name], ref]
+    catch err:
         rmtree of stage_dir
-        throw of f"install failed: runtime requirements unmet for {incompatible} package(s)"
+        throw of err
 
     # POSIX rename cannot replace a non-empty directory.  Preserve the old
     # tree under a sibling name first, activate the fully-built tree, then
@@ -536,77 +666,21 @@ define cmd_install() as:
         rmtree of backup_dir
 
     write_lockfile of lock
-    print of f"Installed {n} package(s)."
+    print of f"Installed {count} package(s)."
     return 0
 
-# Check requirements even on a drifted tree. Report lockfile or tree
-# failures independently, counting each failed package only once.
-# Exits nonzero (via throw) if any package fails.
-define cmd_verify() as:
-    manifest is read_manifest of null
-    deps is manifest.deps
-    names is keys of deps
-    n is len of names
-    if n == 0:
-        print of "No dependencies in eigs.json — nothing to verify."
-        return 0
-
-    validate_manifest_names of names
-
-    lock is read_lockfile of null
-    failed is 0
-    for i in range of n:
-        name is names[i]
-        target is MODULES_DIR + "/" + (pkg_leaf of name)
-        local compatible is requirements_met of [name, target]
-        if (not (has_key of [lock, name])):
-            print of f"  MISSING LOCK: {name} (run --pkg install)"
-            failed is failed + 1
-            continue
-        entry is lock[name]
-
-        # Module dir present?
-        head is git_head_commit of target
-        if head == "":
-            print of f"  MISSING: {name} (run --pkg install)"
-            failed is failed + 1
-            continue
-
-        # Commit pinned by lockfile?
-        if head != entry.commit:
-            print of f"  COMMIT DRIFT: {name} HEAD={head[0:8]} locked={entry.commit[0:8]}"
-            failed is failed + 1
-            continue
-
-        # Working tree clean?
-        if (not (git_worktree_clean of target)):
-            print of f"  TREE DRIFT: {name} working tree was edited"
-            failed is failed + 1
-            continue
-
-        # Tree hash matches (catches case where lockfile pre-dates 1c)?
-        if (has_key of [entry, "tree"]):
-            current_tree is git_tree_hash of target
-            if current_tree != entry.tree:
-                print of f"  TREE HASH DRIFT: {name} tree={current_tree[0:8]} locked={entry.tree[0:8]}"
-                failed is failed + 1
-                continue
-        if not compatible:
-            failed is failed + 1
-            continue
-        print of f"  ok  {name}  {entry.commit[0:8]}"
-
-    if failed != 0:
-        throw of f"verify failed for {failed} package(s)"
-    print of f"Verified {n} package(s)."
+define cmd_verify(no_dev) as:
+    local manifest is read_manifest of []
+    local graph is resolve_packages of [manifest, MODULES_DIR, true, no_dev]
+    print of f"Verified {len of graph.selected} package(s)."
     return 0
 
 # Re-resolve the manifest tag to its current HEAD, overwriting the
 # lockfile entry. With no arg, updates every dep; with a name, just
 # that one. The manifest is unchanged — only the lockfile moves.
 define cmd_update(arg_list) as:
-    manifest is read_manifest of null
-    deps is manifest.deps
+    manifest is read_manifest of []
+    deps is direct_deps of manifest
     names is keys of deps
     if (len of arg_list) >= 1:
         only is arg_list[0]
@@ -618,9 +692,8 @@ define cmd_update(arg_list) as:
         print of "No dependencies in eigs.json — nothing to update."
         return 0
 
-    validate_manifest_names of names
-
-    lock is read_lockfile of null
+    lock is read_lockfile of []
+    check_leaves of [deps, lock]
     updated is 0
     for i in range of n:
         name is names[i]
@@ -636,8 +709,7 @@ define cmd_update(arg_list) as:
         fetched is fetch_dep of [name, git_url, tag]
         if (len of (keys of fetched)) == 0:
             throw of f"update: fetch failed for {name}"
-        lock[name] is {"git": git_url, "tag": tag,
-                       "commit": fetched.commit, "tree": fetched.tree}
+        lock[name] is lock_entry of [spec, fetched.commit, fetched.tree, has_key of [manifest.dev_deps, name]]
         updated is updated + 1
         if prev_commit == fetched.commit:
             print of f"  unchanged  {name}  {fetched.commit[0:8]}"
@@ -655,11 +727,11 @@ define print_usage() as:
     print of "Usage: eigenscript --pkg <subcommand> [args]"
     print of ""
     print of "Subcommands:"
-    print of "  add <owner>/<name> <git-url> [tag]   add to manifest"
-    print of "  install                              stage from lock, check requirements, activate"
+    print of "  add [--dev] <owner>/<name> <git-url> [tag]   add to manifest"
+    print of "  install [--no-dev]                   stage from lock, check requirements, activate"
     print of "  check <name> <directory>             check runtime requirements"
     print of "  update [<owner>/<name>]              re-resolve tag"
-    print of "  verify                               check requirements and tree hashes"
+    print of "  verify [--no-dev]                    check requirements and tree hashes"
     print of "  list                                 print installed deps"
     print of ""
     print of "Package identifiers are <owner>/<name> (e.g. 'alice/tensor')."
@@ -683,13 +755,17 @@ if subcommand == "list":
     cmd_list of null
 elif subcommand == "add":
     cmd_add of rest
-elif subcommand == "install":
-    cmd_install of null
-elif subcommand == "verify":
-    cmd_verify of null
+elif subcommand == "install" or subcommand == "verify":
+    if (len of rest) > 1 or ((len of rest) == 1 and rest[0] != "--no-dev"):
+        throw of f"Usage: eigenscript --pkg {subcommand} [--no-dev]"
+    if subcommand == "install":
+        cmd_install of ((len of rest) == 1)
+    else:
+        cmd_verify of ((len of rest) == 1)
 elif subcommand == "update":
     cmd_update of rest
 elif subcommand == "help" or subcommand == "--help" or subcommand == "-h":
+    read_manifest of []
     print_usage of null
 else:
     print of f"error: unknown subcommand '{subcommand}'"
