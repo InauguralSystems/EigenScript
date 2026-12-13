@@ -3389,7 +3389,7 @@ fractional after clamping to [0,4].
 
 For a single frame, set `EIGS_GFX_DUMP` to a fresh directory.
 `gfx_present` writes the back buffer to `frame.ppm` before presenting.
-It refuses to overwrite a file. Sandbox and replay skip the write.
+It refuses to overwrite a file. Sandbox, tape recording and replay skip the write.
 Set `EIGS_GFX_READY=one-frame` to leave `ui.app_loop` after that presentation.
 
 Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`

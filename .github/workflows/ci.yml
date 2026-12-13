@@ -856,7 +856,11 @@ jobs:
 
       - name: Capture GUI examples and verify RGB control
         if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
-        run: bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
+        run: |
+          # The container's checkout belongs to another user; the sweep reads
+          # its population with git ls-files.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
 
       - name: Upload GUI frames for visual review
         if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'

@@ -1213,8 +1213,12 @@ static int gfx_dump_frame(const char *dir) {
     char path[4096];
     int n = snprintf(path, sizeof path, "%s/frame.ppm", dir);
     if (n < 0 || (size_t)n >= sizeof path) return 0;
-    FILE *out = fopen(path, "wbx");
-    if (!out) return 0;
+    /* A new file only (O_EXCL), with its mode pinned rather than left to
+     * 0666 & ~umask (the same rule as xfopen_write). */
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (fd < 0) return 0;
+    FILE *out = fdopen(fd, "wb");
+    if (!out) { close(fd); remove(path); return 0; }
     Uint32 *row = malloc((size_t)w * sizeof *row);
     int ok = row && fprintf(out, "P6\n%d %d\n255\n", w, h) > 0;
     for (int y = 0; ok && y < h; ++y) {
@@ -1244,8 +1248,13 @@ static int gfx_dump_frame(const char *dir) {
 Value* builtin_gfx_present(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_present");
     if (g_renderer) {
+        /* The capture is a host side effect with an observable failure, and
+         * gfx_present records nothing on the tape. It is skipped while a
+         * tape records as well as while one replays, so a replay can never
+         * take a branch the recording did not (#1717). */
         const char *dir = getenv("EIGS_GFX_DUMP");
-        if (dir && *dir && !g_sandbox_active && !g_replay_enabled && !gfx_dump_frame(dir))
+        if (dir && *dir && !g_sandbox_active && !g_trace_enabled && !g_replay_enabled &&
+            !gfx_dump_frame(dir))
             rt_error(EK_IO, 0, "gfx_present: cannot create frame.ppm in capture directory");
         p_SDL_RenderPresent(g_renderer);
     }
