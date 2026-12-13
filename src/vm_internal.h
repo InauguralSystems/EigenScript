@@ -477,6 +477,35 @@ static inline __attribute__((always_inline)) void vm_store_local_slot(Env *e, in
     if (count_assignment && e->assign_counts) e->assign_counts[slot]++;
 }
 
+/* A cached name rebind can use the local writer when both values are
+ * immediate and the state is single-threaded. Heap values keep the name
+ * rebind's reference semantics, and shared values stay under #1171's hold. */
+static inline void vm_store_cached_slot(Env *e, int slot, EigsSlot tos) {
+    if (!g_vm_multithreaded && !slot_is_heap(tos) && !slot_is_heap(e->values[slot]))
+        vm_store_local_slot(e, slot, tos, 1);
+    else
+        env_store_slot(e, slot, tos);
+}
+
+/* Like GET_NAME, reuse the immediately preceding store's cache only
+ * while both versions match. A cache miss still performs the full lookup,
+ * including stores that resolved through a deeper lexical scope. */
+static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int *slot) {
+    EnvIC *ic = &chunk->env_ic[idx];
+    if (ic->starting_env == start && ic->starting_ver == start->binding_version) {
+        Env *target = ic->walk_depth ? start->parent : start;
+        if (target && target->binding_version == ic->target_ver) {
+            *slot = ic->slot_idx;
+            return target;
+        }
+    }
+    const char *name = chunk->const_interns[idx];
+    uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
+    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
+    int depth;
+    return env_resolve_chain(start, name, h, slot, &depth);
+}
+
 /* #1063: record a slot write on the prev/history tape. The table is keyed by
  * POINTER identity and a query presents chunk->const_interns[idx]; local_names
  * is interned at chunk build (compiler.c) so the two keys coincide -- a

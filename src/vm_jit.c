@@ -98,7 +98,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
          * never let a store consume that entry. */
         if (__builtin_expect(target && target != g_builtin_env &&
                              target->binding_version == ic->target_ver, 1)) {
-            env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+            vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(02);
 #endif
@@ -145,7 +145,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
                          ic->starting_ver == start->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
-        env_store_slot(start, ic->slot_idx, s);   /* + assign_counts */
+        vm_store_cached_slot(start, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(03);
 #endif
@@ -178,7 +178,7 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
                          ic->starting_ver == target->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
-        env_store_slot(target, ic->slot_idx, s);   /* + assign_counts */
+        vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
         EIGS_IC_HIT(04);
 #endif
@@ -441,10 +441,8 @@ void jit_helper_observe_name_post(EigsChunk *chunk, int name_idx) {
     int isnum = observer_slot_is_numeric(s);   /* #1758: a float or an int */
     if (!isnum && !obs_slot_observable(s)) return;
     const char *name = chunk->const_interns[name_idx];
-    uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-    if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-    int oidx = -1, odepth = 0;
-    Env *oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
+    int oidx = -1;
+    Env *oe = vm_observe_binding(chunk, name_idx, frame->env, &oidx);
     if (oe && oidx >= 0 && g_unobserved_depth != 0) {
         if (isnum) observer_slot_sample_numeric_gated(oe, oidx, s);
         else       observer_slot_sample_gated(oe, oidx, obs_slot_value(s));

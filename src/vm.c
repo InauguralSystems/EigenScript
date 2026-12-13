@@ -2573,7 +2573,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             /* A GET_NAME cache may target the sealed builtin layer. */
             if (__builtin_expect(target && target != g_builtin_env &&
                                  target->binding_version == ic->target_ver, 1)) {
-                env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+                vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
                 EIGS_IC_HIT(06);
 #endif
@@ -2629,7 +2629,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->starting_ver == start->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == start->binding_version, 1)) {
-            env_store_slot(start, ic->slot_idx, s);   /* + assign_counts (#1171) */
+            vm_store_cached_slot(start, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(07);
 #endif
@@ -2678,7 +2678,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->starting_ver == target->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == target->binding_version, 1)) {
-            env_store_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
+            vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(08);
 #endif
@@ -3944,10 +3944,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             int isnum = observer_slot_is_numeric(s);   /* #1758: a float or an int */
             if (isnum || obs_slot_observable(s)) {
                 const char *name = chunk->const_interns[name_idx];
-                uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-                if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-                int oidx = -1, odepth = 0;
-                Env *oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
+                int oidx = -1;
+                Env *oe = vm_observe_binding(chunk, name_idx, frame->env, &oidx);
                 if (oe && oidx >= 0 && g_unobserved_depth != 0) {
                     eigs_obs_count_call();
                     if (isnum) observer_slot_sample_numeric_gated(oe, oidx, s);
