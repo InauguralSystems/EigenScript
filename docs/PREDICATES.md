@@ -414,7 +414,7 @@ number of periods. Two reversals and net travel at most 35% of the path
 can therefore signal oscillation above the deadband (#1751).
 
 **Noise and settlement (#1753).** Below the convergence tolerance, an
-inexact raw swing vetoes settlement only if the raw steps repeat to
+inexact raw swing vetoes settlement if step magnitudes stay fixed or the raw steps repeat to
 floating precision for at least two cycles. Exact-integer swings keep
 their veto. Noise can satisfy the tolerance and also oscillate in
 Hardy's sense. Use `converged of x` for a tolerance-based stop. The

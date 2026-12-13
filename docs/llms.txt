@@ -275,7 +275,7 @@ false
   window suppresses improvement. Alternation can diverge when both parities
   keep advancing. A contracting envelope can suppress a motion verdict.
   Under the convergence band, irregular float noise can converge even
-  when `report` says `oscillating`. Repeating swings retain their veto. An all-exact int64 step window
+  when `report` says `oscillating`. Fixed-size steps and repeating swings retain their raw veto. An all-exact int64 step window
   uses zero raw noise floor. Float or mixed windows keep the floating noise
   floor. Finite windows cannot prove a limit; slow divergence can fit their
   bands. See docs/PREDICATES.md for citations and residuals.

@@ -1771,13 +1771,20 @@ static int obs_num_improving(const ObserverSlot *s) {
 
 /* #1753: below the settle tolerance, a chance excess of recent
  * variation is weak evidence against settlement. Keep the #422 veto
- * for a recurring swing (two or more cycles), independently of the
+ * for fixed-size steps or recurring swings, independently of the
  * Hardy oscillation predicate. Exact steps retain their raw veto. */
 static int obs_swing_veto(const ObserverSlot *s, int all_zero) {
     if (!observer_slot_raw_oscillating(s)) return 0;
     if (!all_zero || observer_slot_all_exact(s)) return 1;
     size_t n = obs_v_count(s);
     double eps = observer_slot_noise_floor(s);
+    /* A fixed-step random walk has a persistent magnitude even
+     * when its signs never repeat (#2407 quiet-jitter controls). */
+    double magnitude = fabs(observer_slot_vr_get(s, 0));
+    size_t same = 1;
+    while (same < n && fabs(fabs(observer_slot_vr_get(s, same)) - magnitude) <= eps)
+        same++;
+    if (same == n) return 1;
     for (size_t period = 2; period <= n / 2; period++) {
         size_t i = period;
         for (; i < n; i++)

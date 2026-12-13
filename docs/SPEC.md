@@ -2118,7 +2118,7 @@ raw steps, including two-step advances on both parities of an alternating
 run. For modulated decay the default window can consult five earlier raw
 steps (`prior_raw` in a full numeric trajectory). Contracting swings can
 suppress oscillation. Below the convergence band, an inexact raw swing
-vetoes settlement only when it repeats within floating-point noise for
+vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
 at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.
 
