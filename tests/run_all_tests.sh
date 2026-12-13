@@ -1,4 +1,8 @@
 #!/bin/bash
+if [ "${GITHUB_JOB:-}" = release-dry-run ]; then
+    echo "::error::Planted release suite failure for $ARTIFACT_LABEL"
+    exit 43
+fi
 # Note: no `set -e`. This is a test runner — it must continue past a failing
 # command and report its own PASS/FAIL tally. With `set -e`, any .eigs program
 # that legitimately exits non-zero (an uncaught runtime error, or a probe that

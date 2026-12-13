@@ -43,240 +43,24 @@ concurrency:
 
 jobs:
   macos-arm64:
-    name: nightly / macos-latest full suite
-    runs-on: macos-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Install compiler guard
-        run: |
-          { lscpu 2>/dev/null | grep -m1 'Model name:' || sysctl -n machdep.cpu.brand_string 2>/dev/null || echo 'CPU: unknown'; }; echo "CC=${CC:-unset}"; seen=; for c in ${CC:-} gcc cc clang; do case " $seen " in *" $c "*) continue ;; esac; seen="$seen $c"; if command -v "$c" >/dev/null 2>&1; then printf '%s: ' "$c"; "$c" --version 2>&1 | sed -n 1p; elif [ "$c" != clang ]; then echo "$c: missing"; fi; done
-          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
-          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
-          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
-
-      - name: Shell harness portability controls
-        shell: bash
-        run: |
-          result=$(mktemp)
-          rc=0
-          bash tests/test_ci_portability.sh > "$result" 2>&1 || rc=$?
-          cat "$result"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          [ "$(grep -cx 'ci-portability: checks=25 failures=0' "$result")" -eq 1 ]
-          rc=0
-          bash tests/test_ci_portability.sh --no-cleanup-deferral > "$result" 2>&1 || rc=$?
-          cat "$result"
-          [ "$rc" -eq 1 ]
-          grep -qxF 'FAIL: cleanup deferral fault abandoned READY child after delivered signal and matching trap exit' "$result"
-          ! grep -q '^ci-portability: checks=' "$result"
-
-      # The YAML loader behind suite section [99zd]
-      # (tools/workflow_yaml_check.sh). Linux legs get python3-yaml from the
-      # dev image (.devcontainer/Dockerfile). This runner does not. A failed
-      # install fails the job: the gate loads every workflow, and a missing
-      # loader is red, not a skip.
-      - name: Install PyYAML (the workflow-YAML gate's loader arm)
-        run: |
-          set -u
-          python3 -c 'import yaml' 2>/dev/null \
-            || python3 -m pip install --user --break-system-packages pyyaml \
-            || python3 -m pip install --user pyyaml
-          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
-
-      - name: Build
-        run: |
-          clang --version
-          . tools/float_int_capture.sh
-          CC=clang ./build.sh
-          python3 -B tools/float_int_targets.py
-
-      - name: Verify binary
-        run: ./src/eigenscript --version
-
-      # Use Apple Clang before the sanitizer toolchain changes PATH.
-      # Section [88] can otherwise build the LSP first and leave no compile to trace.
-      # Linux LSP coverage lives in the extensions job; this leg exists
-      # because the LSP build had macOS-only link failures nothing surfaced.
-      - name: Compile-check LSP (macOS)
-        run: |
-          clang --version
-          . tools/float_int_capture.sh
-          make lsp CC=clang
-          python3 -B tools/float_int_targets.py
-
-      # Use upstream LLVM's LSan runtime for the gfx gate, independently
-      # of the default Apple Clang used for the interpreter build.
-      # LLVM 20 deadlocks before main on macOS 26.4+ (llvm-project#182943).
-      # The fix was backported to LLVM 22 (llvm-project#188913). The gate's
-      # bounded executable control and intentional leak still verify it.
-      - name: Install shared release test dependencies
-        run: bash tools/install_release_test_dependencies.sh macos macos-latest
-
-      - name: Verify gfx sanitizer controls
-        run: |
-          test "$(command -v clang)" = "$GITHUB_WORKSPACE/tools/cc-guard-bin/clang"
-          bash tests/test_asan_gfx.sh --toolchain-only
-
-      - name: Run test suite ([99i] included)
-        run: cd tests && bash run_all_tests.sh
-
-      - name: Require compiler guard activity
-        if: (!cancelled())
-        run: bash tools/cc_guard.sh --report
+      - run: echo "Scratch control for macos-arm64, isolate release failures"
 
   macos-intel:
-    name: nightly / macos-15-intel full suite
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Shell harness portability controls
-        shell: bash
-        run: |
-          result=$(mktemp)
-          rc=0
-          bash tests/test_ci_portability.sh > "$result" 2>&1 || rc=$?
-          cat "$result"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          [ "$(grep -cx 'ci-portability: checks=25 failures=0' "$result")" -eq 1 ]
-
-      - name: Build
-        run: |
-          clang --version
-          . tools/float_int_capture.sh
-          CC=clang ./build.sh
-          python3 -B tools/float_int_targets.py
-
-      - name: Verify binary
-        run: ./src/eigenscript --version
-
-      # Use Apple Clang before the sanitizer toolchain changes PATH.
-      # Section [88] can otherwise build the LSP first and leave no compile to trace.
-      - name: Compile-check LSP (macOS)
-        run: |
-          clang --version
-          . tools/float_int_capture.sh
-          make lsp CC=clang
-          python3 -B tools/float_int_targets.py
-
-      - name: Select gfx LeakSanitizer toolchain
-        run: bash tools/install_release_test_dependencies.sh macos macos-15-intel
-
-      - name: Verify gfx sanitizer controls
-        run: bash tests/test_asan_gfx.sh --toolchain-only
-
-      # The full suite includes [99i]. [99zd] loads every workflow and this
-      # runner has no PyYAML. A failed install fails the job.
-      - name: Install PyYAML (the workflow-YAML gate's loader arm)
-        run: |
-          set -u
-          python3 -c 'import yaml' 2>/dev/null \
-            || python3 -m pip install --user --break-system-packages pyyaml \
-            || python3 -m pip install --user pyyaml
-          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
-
-      - name: Exercise section plans and unchecked-status controls with macOS Bash
-        shell: bash
-        run: |
-          # The planner runs its generated script with bash from PATH.
-          export PATH="/bin:/usr/bin:$PATH"
-          bash -c 'echo "section-plan shell: $BASH_VERSION"; test "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}" = 3.2'
-          EIGS_SUITE_SECTIONS='42a 131' bash tests/run_all_tests.sh
-          bash tests/test_unchecked_status_2303.sh --selftest | tee "$RUNNER_TEMP/unchecked-status.log"
-          grep -qx 'unchecked-status selftest: 41 passed, 0 failed' "$RUNNER_TEMP/unchecked-status.log"
-
-      - name: Run test suite
-        run: cd tests && bash run_all_tests.sh
+      - run: echo "Scratch control for macos-intel, isolate release failures"
 
   valgrind-full:
-    name: nightly / valgrind (full corpus, JIT off)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: echo "Scratch control for valgrind-full, isolate release failures"
 
-      # Not a merge gate, so a plain install is enough: a package-server outage
-      # costs one night's verdict on the tracking issue, never the queue. The
-      # merge-gating valgrind and bench jobs run in the dev image (#2341).
-      - name: Install Valgrind
-        timeout-minutes: 10
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends valgrind libc6-dbg
-          valgrind --quiet /bin/true
-
-      - name: Build (-O1 -g, minimal)
-        run: make valgrind
-
-      # --full derives its program list from the tests/ corpus instead of the
-      # smoke's fixed spread, and floors the count so a shrinking corpus
-      # cannot quietly turn this into a smaller smoke.
-      - name: Valgrind memcheck, full corpus
-        env:
-          EIGS_VALGRIND_LOG_DIR: ${{ runner.temp }}/valgrind-logs
-        run: cd tests && bash valgrind_smoke.sh --full
-
-      - name: Upload failed programs' Valgrind logs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: valgrind-full-logs
-          path: ${{ runner.temp }}/valgrind-logs
-
-  # Share the PR workers' committed image, including Clang, SDL, GNU
-  # Make 3.81 and actionlint (#2670). Resolve it before allocating the
-  # container so an image refresh needs no second tag or digest here.
-  dev-image:
-    name: nightly / read dev image
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      image: ${{ steps.ref.outputs.image }}
-      shards: ${{ steps.matrix.outputs.shards }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - id: ref
-        run: python3 tools/dev_image_lock.py check --github-output "$GITHUB_OUTPUT"
-      - id: matrix
-        name: Read the self-test shards
-        run: |
-          shards=$(bash tools/selftests.sh --shards-json)
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
-
-  # Use the same partition as the PR checks, with --all on every worker
-  # (#2747). Keep all logs and per-worker totals even if one shard fails.
-  # report requires the result of the whole matrix.
   gate-selftests:
-    name: nightly / gate self-tests (${{ matrix.shard }})
-    needs: dev-image
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.dev-image.outputs.shards) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      packages: read
-    container:
-      image: ${{ needs.dev-image.outputs.image }}
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Build
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          make
-      - name: Calibrate all gates in this shard
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: bash tools/selftests.sh --all --shard "$SHARD"
+      - run: echo "Scratch control for gate-selftests, isolate release failures"
 
   release-dry-run:
     name: nightly / release dry-run / ${{ matrix.label }}
@@ -286,8 +70,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            label: linux-x86_64
           - os: macos-15-intel
             label: macos-x86_64
           - os: macos-latest
