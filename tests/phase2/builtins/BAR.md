@@ -1289,3 +1289,7 @@ produce opaque RGB [255, 0, 128]. The font probe opens the CI DejaVu Sans
 face at 16.0 pixels, checks that the handle measures a positive height and
 closes it. A fractional size, zero and a size above 65535 each raise
 `value`. Neither builtin exists at the base or at v0.46.0.
+
+## INT2484 exact conversion
+
+Round c checks whole floats, signed integers, the low endpoint and a fractional refusal. The tag and pre-change runtime lack `to_int`.

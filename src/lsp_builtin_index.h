@@ -349,6 +349,7 @@ static const char *builtin_docs[][2] = {
     {"text_builder_to_string", "text_builder_to_string — builtin; see docs/BUILTINS.md"},
     {"thread_join", "thread_join — builtin; see docs/BUILTINS.md"},
     {"throw", "throw — builtin; see docs/BUILTINS.md"},
+    {"to_int", "to_int of x — exact int64 conversion, with the bitwise operand rule."},
     {"token_name", "token_name of id → string name of token type (for display)"},
     {"trim", "trim — builtin; see docs/BUILTINS.md"},
     {"try_parse", "try_parse of string → true if valid EigenScript syntax, false if not."},
