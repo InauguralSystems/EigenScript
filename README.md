@@ -1001,6 +1001,14 @@ and suggests `make server`.
 
 ## Embedding
 
+The default limit is 4096 live VM frames, including the module, callback
+entries and bridges that push a frame. Frameless operations do not count.
+Hosted native builds accept `--max-call-depth N` before the script or
+`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
+1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
+A refused push raises a catchable `limit` error. Sandbox work and byte
+limits apply independently.
+
 EigenScript can be embedded in a C/C++ host. The public API is in
 `src/eigs_embed.h` — opaque handles for the interpreter and per-thread
 context, REPL-style source eval, error retrieval, ref-counted value
@@ -1391,13 +1399,3 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget flags use `true`/`false`: for example, `button.visible is false` hides a button and `button.enabled is true` permits interaction. Checkbox, toggle, and toggle-button `value` fields are also booleans; numeric values and selection indices remain numeric. See [`docs/UI.md`](docs/UI.md).
-
-### VM call depth
-
-The default limit is 4096 live VM frames, including the module, callback
-entries and bridges that push a frame. Frameless operations do not count.
-Hosted native builds accept `--max-call-depth N` before the script or
-`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
-1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
-A refused push raises a catchable `limit` error. Sandbox work and byte
-limits apply independently.

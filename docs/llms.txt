@@ -105,6 +105,14 @@ a loop are compile errors.
 
 ## Definitions and the implicit `n`
 
+The default limit is 4096 live VM frames, including the module, callback
+entries and bridges that push a frame. Frameless operations do not count.
+Hosted native builds accept `--max-call-depth N` before the script or
+`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
+1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
+A refused push raises a catchable `limit` error. Sandbox work and byte
+limits apply independently.
+
 ```eigenscript
 define add(a, b) as:
     return a + b
@@ -1276,13 +1284,3 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget-state contract (#1653): binary fields (`visible`, `enabled`, interaction flags, expansion/collapse flags, and checkbox/toggle/toggle-button `value`) are bools written as `true`/`false` and read by truthiness. Numeric values, selection indices, bitmasks, and explicit `null` sentinels are not coerced to bool. Boolean-valued public constructors/setters reject numeric arguments before UI effects.
-
-### VM call depth
-
-The default limit is 4096 live VM frames, including the module, callback
-entries and bridges that push a frame. Frameless operations do not count.
-Hosted native builds accept `--max-call-depth N` before the script or
-`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
-1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
-A refused push raises a catchable `limit` error. Sandbox work and byte
-limits apply independently.

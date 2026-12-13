@@ -1182,6 +1182,14 @@ is `tests/phase2/builtins/builtins/http_post.eigs`.
 
 ## Functions
 
+The default limit is 4096 live VM frames, including the module, callback
+entries and bridges that push a frame. Frameless operations do not count.
+Hosted native builds accept `--max-call-depth N` before the script or
+`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
+1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
+A refused push raises a catchable `limit` error. Sandbox work and byte
+limits apply independently.
+
 `define name(params) as:` introduces a function. `return` exits with a
 value; falling off the end returns `null`. Parameters are separated by
 commas, in `define` and in lambdas alike: `define f(a b)` and `(a b) => e`
@@ -3508,13 +3516,3 @@ sentinels remain readable; new writes of those payloads refuse.
 ### UI boolean state
 
 The standard UI library represents binary widget state with `true` and `false` and reads it by truthiness. Numeric values, selection indices, bitmasks, and `null` absence sentinels remain distinct. Constructors and setters reject `0` and `1` for a boolean field; a number assigned to a field directly is read by truthiness. See [UI widget state](UI.md).
-
-### VM call depth
-
-The default limit is 4096 live VM frames, including the module, callback
-entries and bridges that push a frame. Frameless operations do not count.
-Hosted native builds accept `--max-call-depth N` before the script or
-`eigs_state_set_max_call_depth(state, N)` before first evaluation, from
-1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
-A refused push raises a catchable `limit` error. Sandbox work and byte
-limits apply independently.
