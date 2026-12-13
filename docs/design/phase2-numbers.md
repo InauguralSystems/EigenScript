@@ -3503,6 +3503,74 @@ their measured increment is shared VM/helper code generation, including an
 out-of-line `slot_from_int`. Interpreter int/slot paths are therefore part of
 R5's recovery obligation; each row retains its measured bound and component.
 
+#### R5 measurement of integer paths (#1758)
+
+[Hosted run 49043967632](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632)
+built the source at `a60751f6` (measurement branch `23ab781c`) in the
+pinned dev image. The [branch comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632/job/150856784104)
+ran `tools/phase2_cost.sh` against `99ea5ca6`, which has the same runtime
+and build files as `378ede03`. It checked output equivalence too. The
+[declaration check](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632/job/150856784068)
+measured against the pre-number-model reference `1c2890b3` and caught the
+old ceilings as stale. Each difference below uses the two instruction
+counts from the same job.
+
+A row leaves the ledger only when both comparisons are within +0.3%.
+The hosted gate then compares it against both baselines on every run.
+Rows still above +0.3% stay in `tests/phase2/cost_expect.txt`, with their
+maximum set to the measured delta plus 0.2 points rounded up to 0.1.
+A remaining declaration still blocks release.
+
+| Workload | Tier | Change vs branch base | Reference Ir | Candidate Ir | Change vs reference | Declaration |
+|---|---|---:|---:|---:|---:|---|
+| `bench/alloc_heavy.eigs` | jit | -21.3834% | 1156194011 | 1103854267 | -4.5269% | recovered |
+| `bench/alloc_heavy.eigs` | off | -12.8725% | 1366724201 | 1229742489 | -10.0226% | recovered |
+| `bench/conservative_observed_loop.eigs` | jit | -21.1136% | 78137397 | 53770228 | -31.1850% | recovered |
+| `bench/conservative_observed_loop.eigs` | off | -16.8378% | 93968920 | 70536483 | -24.9364% | recovered |
+| `bench/conservative_unobserved_loop.eigs` | jit | -21.8637% | 63585627 | 52200125 | -17.9058% | recovered |
+| `bench/conservative_unobserved_loop.eigs` | off | -17.0056% | 79637107 | 69406381 | -12.8467% | recovered |
+| `bench/dict_ops.eigs` | jit | -4.5906% | 100701863 | 95906328 | -4.7621% | recovered |
+| `bench/dict_ops.eigs` | off | -2.3830% | 104665859 | 101607088 | -2.9224% | recovered |
+| `bench/observed_loop.eigs` | jit | -13.4984% | 43976353 | 37558745 | -14.5933% | recovered |
+| `bench/observed_loop.eigs` | off | -9.0424% | 62227840 | 56744932 | -8.8110% | recovered |
+| `bench/observer_gate_soft_keyword.eigs` | jit | -13.4745% | 44138129 | 37635840 | -14.7317% | recovered |
+| `bench/observer_gate_soft_keyword.eigs` | off | -9.0312% | 62389865 | 56822401 | -8.9237% | recovered |
+| `bench/scalar_loop.eigs` | jit | -40.9766% | 32636198 | 28138381 | -13.7817% | recovered |
+| `bench/scalar_loop.eigs` | off | -21.8459% | 46101990 | 41218747 | -10.5923% | recovered |
+| `bench/string_build.eigs` | jit | -0.6135% | 65068407 | 64418380 | -0.9990% | recovered |
+| `bench/string_build.eigs` | off | -3.2447% | 68437236 | 65337522 | -4.5293% | recovered |
+| `bench/unobserved_armed_loop.eigs` | jit | -44.6641% | 561430370 | 546211209 | -2.7108% | recovered |
+| `bench/unobserved_armed_loop.eigs` | off | -13.9447% | 872009102 | 862739426 | -1.0630% | recovered |
+| `bench/unobserved_loop.eigs` | jit | -13.4953% | 43986015 | 37568874 | -14.5890% | recovered |
+| `bench/unobserved_loop.eigs` | off | -9.0409% | 62237265 | 56755051 | -8.8086% | recovered |
+| `tests/bench_buf_mix.eigs` | jit | -65.7495% | 391665774 | 344003192 | -12.1692% | recovered |
+| `tests/bench_buf_mix.eigs` | off | -32.0925% | 822131973 | 689137645 | -16.1768% | recovered |
+| `tests/bench_buf_resample.eigs` | jit | -28.7580% | 534767771 | 701210470 | +31.1243% | retained |
+| `tests/bench_buf_resample.eigs` | off | -16.9103% | 923228083 | 822303686 | -10.9317% | recovered |
+| `tests/bench_dmg_shape.eigs` | jit | -41.3049% | 1343741271 | 1864746465 | +38.7727% | retained |
+| `tests/bench_dmg_shape.eigs` | off | -19.5533% | 2531409173 | 2541233063 | +0.3881% | retained |
+| `tests/bench_idxset.eigs` | jit | -65.0337% | 98437336 | 87742756 | -10.8644% | recovered |
+| `tests/bench_idxset.eigs` | off | -38.7029% | 249834840 | 154326608 | -38.2285% | recovered |
+| `tests/bench_pcm_codec.eigs` | jit | -63.8602% | 215955734 | 211291435 | -2.1598% | recovered |
+| `tests/bench_pcm_codec.eigs` | off | -30.2964% | 521563678 | 411435822 | -21.1149% | recovered |
+| `tests/bench_perf.eigs` | jit | -25.6507% | 263897964 | 226663794 | -14.1093% | recovered |
+| `tests/bench_perf.eigs` | off | -13.5015% | 301996075 | 271395823 | -10.1327% | recovered |
+
+The [integer](https://github.com/InauguralSystems/EigenScript/blob/23ab781c/r5-int.eigs)
+and [float](https://github.com/InauguralSystems/EigenScript/blob/23ab781c/r5-float.eigs)
+controls alternate list and buffer stores and reads with leaf fetches for
+20,000 rounds. They use the same loop and differ in the subscript and
+stored value literals. Cachegrind counted the following instructions.
+
+| Control | Tier | Branch base Ir | Candidate Ir | Change |
+|---|---|---:|---:|---:|
+| Integer | jit | 147546350 | 82079066 | -44.37% |
+| Integer | off | 159604950 | 94318515 | -40.91% |
+| Float | jit | 79393797 | 75650058 | -4.72% |
+| Float | off | 98320968 | 96779040 | -1.57% |
+
+#### JIT fixture coverage
+
 R5 runs the float fixtures below and their integer twins (#1858).
 `tests/jit_fixture.sh` makes the twins by changing only integral decimal
 literals to integers. Both versions keep the same function names, calls and
