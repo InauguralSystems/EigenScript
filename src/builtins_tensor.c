@@ -1507,8 +1507,8 @@ Value* builtin_tensor_norm(Value *arg) {
         double s = 0.0;
         for (int i = 0; i < n; i++) {
             double x = buffer_read_f64(arg, i);
-            if (g_has_error) return make_null();
             s = eigs_math_result(s + eigs_math_result(x * x));
+            if (g_has_error) return make_null();
         }
         return make_float(eigs_math_result(sqrt(s)));
     }
@@ -1537,8 +1537,10 @@ Value* builtin_tensor_norm(Value *arg) {
         return make_null();
     }
     double s = 0.0;
-    for (int i = 0; i < total; i++) s = eigs_math_result(s + eigs_math_result(flat[i] * flat[i]));
+    for (int i = 0; i < total && !g_has_error; i++)
+        s = eigs_math_result(s + eigs_math_result(flat[i] * flat[i]));
     free(flat);
+    if (g_has_error) return make_null();
     return make_float(eigs_math_result(sqrt(s)));
 }
 
