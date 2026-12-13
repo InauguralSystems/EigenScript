@@ -1,6 +1,10 @@
-dict_ops 109825928
-observed_loop 59530737
-scalar_loop 44561062
-string_build 74906689
-unobserved_loop 59536974
-unobserved_armed_loop 514322736
+alloc_heavy 1064148077
+conservative_observed_loop 54828913
+conservative_unobserved_loop 53254045
+dict_ops 92042779
+observed_loop 37712513
+observer_gate_soft_keyword 37785043
+scalar_loop 28317069
+string_build 61685409
+unobserved_armed_loop 564374849
+unobserved_loop 37722253
