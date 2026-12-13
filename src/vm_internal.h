@@ -453,6 +453,11 @@ static inline Env *env_resolve_store(Env *start, const char *name, uint32_t h,
  * as a name store does. Runtime bookkeeping stores pass count_assignment=0. */
 static inline __attribute__((always_inline)) void vm_store_local_slot(Env *e, int slot, EigsSlot tos,
                                        int count_assignment) {
+    if (!slot_is_heap(tos) && !slot_is_heap(e->values[slot])) {
+        e->values[slot] = tos;
+        if (count_assignment && e->assign_counts) e->assign_counts[slot]++;
+        return;
+    }
     if (slot_is_f64(tos)) {
         EigsSlot ex_s = e->values[slot];
         if (slot_is_heap(ex_s)) {

@@ -718,6 +718,14 @@ static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
     return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
 }
 
+/* Floor remainder has the divisor's sign. The caller has ruled out
+ * zero. Avoid INT64_MIN % -1, which overflows the machine quotient. */
+static inline EigsSlot vm_int_mod(int64_t ai, int64_t bi) {
+    int64_t ir = bi == -1 ? 0 : ai % bi;
+    if (ir != 0 && ((ir < 0) != (bi < 0))) ir += bi;
+    return slot_from_int(ir);
+}
+
 /* The one slow path for ordered operators.  The export and every ordered
  * GENERIC_CMP pair other than its two-SMI and two-double fast paths come
  * here.  It borrows both operands. */
@@ -876,9 +884,7 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b) {
     /* Integer % follows the divisor sign, paired with phase2 floor //. */
     if (op == EIGS_OP_MOD && ia && ib) {
         if (bi == 0) { rt_error(EK_VALUE, op_line(), "modulo by zero"); return slot_from_int(0); }
-        ir = bi == -1 ? 0 : ai % bi;
-        if (ir != 0 && ((ir < 0) != (bi < 0))) ir += bi;
-        return slot_from_int(ir);
+        return vm_int_mod(ai, bi);
     }
     /* Mixed/float % uses phase2 floor modulo and the IEEE result writer. */
     if (op == EIGS_OP_MOD) return slot_from_f64(eigs_math_result(vm_floor_mod(ad, bd)));
@@ -2327,6 +2333,11 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(MOD): {
         EigsSlot b = g_vm.stack[g_vm.sp - 1], a = g_vm.stack[g_vm.sp - 2];
+        if (slot_is_smi(a) && slot_is_smi(b) && slot_smi_val(b) != 0) {
+            g_vm.stack[g_vm.sp - 2] = vm_int_mod(slot_smi_val(a), slot_smi_val(b));
+            g_vm.sp--;
+            DISPATCH();
+        }
         EigsSlot r = eigs_op_binary(EIGS_OP_MOD, a, b);
         slot_decref(a); slot_decref(b); g_vm.stack[g_vm.sp - 2] = r; g_vm.sp--; DISPATCH();
     }
