@@ -597,7 +597,10 @@ Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty
 `sum` remains int zero (C2). `sign_extend` sign-extends the low bits of its
 value, as its row in BUILTINS.md says.
 
-Counts and indices are ints. `floor`, `ceil` and half-away-from-zero `round`
+Counts and indices are ints. `to_int of x` returns an int unchanged or converts
+a whole float exactly to int64. Fractions, infinities, NaN and out-of-range
+floats raise `value` in every mode. Other types raise `type_mismatch`.
+`floor`, `ceil` and half-away-from-zero `round`
 return an int when the result fits int64. `min`/`max` return the winning
 argument with its kind; the first ordering-equivalent argument wins a tie
 (R22-1). Any NaN argument
