@@ -245,6 +245,7 @@ Value* builtin_net_accept(Value *arg) {
  * timeout. The connect runs nonblocking + poll so the timeout is real;
  * the socket is restored to blocking afterward (recv/send poll first). */
 Value* builtin_net_dial(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "net_dial")) return make_null();
     if (!net_require_list(arg, 2, 3, "net_dial")) return make_null();
     Value *host = list_get_view(arg, 0, &(EigsView){{0}});
     if (!host || host->type != VAL_STR) {

@@ -265,7 +265,7 @@ define _eigen_escape(source, pos, line, fstring) as:
     if esc == "\\" or esc == "\"" or (fstring and (esc == "{" or esc == "}")):
         return [esc, endpos]
     if esc == "0":
-        _eigen_throw of f"parse error line {line}: a string cannot hold a NUL byte yet"
+        return [_eigen_chr of 0, endpos]
     if esc != "x" and esc != "u":
         local shown is "\\" + esc
         if esc != "" and ((ord of esc) < 32 or (ord of esc) > 126):
@@ -293,8 +293,6 @@ define _eigen_escape(source, pos, line, fstring) as:
             break
     if (esc == "x" and endpos - first != 2) or (esc == "u" and (first == endpos or (_eigen_char_at of [source, endpos]) != "}")):
         _eigen_throw of (f"parse error line {line}: " + syntax)
-    if value == 0:
-        _eigen_throw of f"parse error line {line}: a string cannot hold a NUL byte yet"
     if esc == "x":
         return [_eigen_chr of value, endpos]
     if value > 0x10ffff or (value >= 0xd800 and value <= 0xdfff):

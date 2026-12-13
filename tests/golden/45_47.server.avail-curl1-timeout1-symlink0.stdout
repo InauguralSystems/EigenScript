@@ -67,7 +67,7 @@
   PASS: HS34 a headers argument of the wrong shape raises instead of dropping
   PASS: HS33 tape keeps recording after the first request
   PASS: HS33 a later request's records reach the tape
-  PASS: HS33a http_request_body raises and records value for NUL at the start, middle or end
+  PASS: HS33a http_request_body preserves and records NUL at the start, middle or end
   PASS: HS35 every callable route slot raises; every valid body still registers
   PASS: HS35 no callable slot registers silently
   PASS: HS35 an uncaught callable body aborts before http_serve (rc=1)

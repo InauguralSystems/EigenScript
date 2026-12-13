@@ -1,10 +1,6 @@
 #!/bin/bash
 echo "PLAN: $(awk '/^run "/ { n++ } END { print n+0 }' "$0")"
-# #1590: explicit strict mode rejects nonnumeric list-backed byte elements,
-# EIGS_STRICT=0 retains the exact compatibility conversion, and both preserve
-# str_from_bytes' terminating numeric NUL contract. Probe codec availability
-# so the zlib CI suite automatically exercises the codec rows.
-
+# All modes validate the full byte sequence, even after a zero byte.
 set -u
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 EIGS="${EIGS_BIN:-$(cd "$TESTS_DIR/.." && pwd)/src/eigenscript}"
@@ -56,10 +52,10 @@ run "numeric-only bytes remain accepted" unset 0 "[AB]" \
     'print of f"[{str_from_bytes of [65, 66]}]"'
 run "empty byte list remains accepted" 1 0 "[]" \
     'print of f"[{str_from_bytes of []}]"'
-run "genuine numeric NUL still terminates" unset 0 "[A]" \
-    'print of f"[{str_from_bytes of [65, 0, 66]}]"'
-run "elements after numeric NUL are not inspected" 1 0 "[A]" \
-    'print of f"[{str_from_bytes of [65, 0, "not converted"]}]"'
+run "numeric NUL counts as a byte" unset 0 "3" \
+    'print of (len of (str_from_bytes of [65, 0, 66]))'
+run "elements after numeric NUL are validated" 1 1 "str_from_bytes: expected numeric byte values" \
+    'print of (str_from_bytes of [65, 0, "not converted"])'
 run "strict non-list diagnostic is unchanged" 1 1 \
     "str_from_bytes: expected a list or buffer of byte values" \
     'print of (str_from_bytes of 42)'
@@ -68,8 +64,8 @@ run "arithmetic-off rejects a non-list" 0 1 "str_from_bytes: expected a list or 
 
 run "numeric buffer conversion remains accepted" unset 0 "[AB]" \
     'print of f"[{str_from_bytes of (buf_from_list of [65, 66])}]"'
-run "numeric buffer NUL remains a terminator" 1 0 "[A]" \
-    'print of f"[{str_from_bytes of (buf_from_list of [65, 0, 66])}]"'
+run "numeric buffer NUL counts as a byte" 1 0 "3" \
+    'print of (len of (str_from_bytes of (buf_from_list of [65, 0, 66])))'
 
 echo "STRICT_BYTE_CONVERSION: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
