@@ -1,0 +1,67 @@
+# #1580. Use a fresh slot for each rescaling.
+define trace_shape(shape, k) as:
+    words is ""
+    for i in range of 80:
+        if shape == 0:
+            v is 5.0 + 3.0 * (pow of [0.9, i])
+        if shape == 1:
+            v is 3.0 + 2.0 * (pow of [0.9, i]) * (cos of (0.7 * i))
+        if shape == 2:
+            v is 1.0 + 0.5 * i
+        if shape == 3:
+            v is 1.0 - 2.0 * (i % 2)
+        x is k * v
+        words is words + (report of x) + " "
+    return words
+
+define first_rest(k) as:
+    settled is -1
+    calm is -1
+    for j in range of 400:
+        i is j + 1
+        x is k * (pow of [0.85, i])
+        if settled == -1 and (converged of x):
+            settled is i
+        if calm == -1 and (stable of x):
+            calm is i
+    return [settled, calm]
+
+for kind in range of 4:
+    baseline is trace_shape of [kind, 1.0]
+    for factor in [1000.0, 0.001]:
+        assert of [(trace_shape of [kind, factor]) == baseline, f"scale {factor}, shape {kind}"]
+
+assert of [(first_rest of 1.0) == [84, 70], "unit decay"]
+assert of [(first_rest of 1000.0) == [126, 112], "large decay"]
+assert of [(first_rest of 0.001) == [41, 27], "small decay"]
+
+define drift(direction) as:
+    for i in range of 201:
+        x is direction * (i + 3 * (1 - 2 * (i % 2)))
+    assert of [(diverging of x) and not (oscillating of x), "alternating drift"]
+    return report of x
+
+assert of [(drift of 1) == "diverging", "positive drift"]
+assert of [(drift of -1) == "diverging", "negative drift"]
+
+for index in range of 401:
+    wave is sin of index
+    if index >= 11:
+        assert of [oscillating of wave, f"sine at {index}"]
+
+tail is 1.0
+g is 1.0
+for index in range of 120:
+    tail is tail - 0.001 * g * (1.0 + 0.84 * (cos of (2.0 * index)))
+    g is g * 0.94
+    if index >= 99:
+        assert of [converged of tail, f"modulated decay at {index}"]
+        assert of [(classify of (trajectory of tail)) == (report of tail), "snapshot"]
+
+seed is 1
+for index in range of 300:
+    seed is (seed * 16807) % 2147483647
+    sensor is 100.0 + 0.001 * (seed / 1073741824.0 - 1.0)
+    if index >= 20:
+        assert of [converged of sensor, f"small noise at {index}"]
+print of "OBSERVER_VERDICTS_PASS"

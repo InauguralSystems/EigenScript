@@ -2113,7 +2113,13 @@ any non-finite value in the current window suppresses improvement.
 Both-int displacements that fit int64 are exact. If every step in a window
 is exact, incumbent raw-motion tests use zero noise floor. Otherwise the
 floating noise floor applies. The relative steps `r` also serve the
-incumbent oscillation/divergence/equilibrium tests and numeric `how`.
+oscillation and equilibrium tests and numeric `how`. Divergence uses
+raw steps, including two-step advances on both parities of an alternating
+run. For modulated decay the default window can consult five earlier raw
+steps (`prior_raw` in a full numeric trajectory). Contracting swings can
+suppress oscillation. Below the convergence band, an inexact raw swing
+vetoes settlement only when it repeats within floating-point noise for
+at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.
 
 For non-numeric bindings

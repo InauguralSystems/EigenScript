@@ -974,7 +974,8 @@ static ObserverNumber observer_slot_value_get(const ObserverSlot *s, size_t back
 static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int n) {
     if (!s->v_rel && s->v_cap > n) n = s->v_cap;
     double *nv = xcalloc((size_t)n, sizeof(double));
-    double *nr = xcalloc((size_t)n, sizeof(double));
+    /* Keep the preceding half-window for envelope estimation only. */
+    double *nr = xcalloc((size_t)n + OBSERVER_WINDOW_N / 2, sizeof(double));
     uint8_t *ne = xcalloc((size_t)n, sizeof(uint8_t));
     ObserverNumber *nx = xcalloc((size_t)n + 1, sizeof(*nx));
     int cnt = s->v_rel ? s->v_window_count : 0;
@@ -1003,32 +1004,8 @@ static inline void observer_slot_v_ensure(ObserverSlot *s, int n) {
         observer_slot_v_grow(s, n);
 }
 
-/* #422 raw-step structure tests. Both require a FULL window and steps above
- * the fp-noise floor (a settled double wobbles by ULPs whose signs are
- * meaningless — 4·ε·(1+|v|) scales the floor to the value's magnitude), and
- * both hinge on the same question the relative channel cannot ask: are the
- * raw steps NON-VANISHING (recent-half mean magnitude not below the
- * older-half mean)? Non-vanishing same-sign steps sum without bound →
- * diverging, no matter how large |v| already is; non-vanishing
- * sign-alternating steps are a perpetual oscillation, no matter how small
- * the deadband-relative step. A damped (decaying-step) trajectory fails
- * non-vanishing and falls through to the relative verdicts — converging
- * approaches stay 'converged'.
- * #674: the bar is "not shrinking", not "shrinking slower than 2x per
- * half-window". The old 0.5 factor admitted any geometric decay with ratio
- * r^half ≥ 0.5 (r ≳ 0.871 for a 10-window) as "non-vanishing", so a
- * monotone approach to zero — every real iterative solver — read
- * 'diverging'. A geometric decay's steps DO vanish (their sum converges);
- * only non-shrinking steps (a linear runaway's constant Δv, a polynomial
- * or geometric runaway's growing Δv) sum without bound. The 1e-9 slack
- * absorbs fp rounding in the two half-sums for exactly-constant steps. */
-/* #861: the raw tests run on PARTIAL windows too, from 4 samples (2+2 after
- * the half split). The motion bands have always been early-warning — the
- * entropy trajectory predicates fired from 3 samples — and requiring a full
- * 10-window here would mean a 6-step monotone runaway answers `diverging`
- * false where the old semantics said true. The full-window requirement
- * stays where it belongs: on the REST bands, which certify. */
-
+/* #422/#861: raw motion starts at four steps. Relative steps alone
+ * lose both additive runaways and small cycles around large offsets. */
 /* #1758 O1/#1830: exactness is one property of the active step window.
  * Partial raw tests and full-window settled tests share this definition. */
 static int observer_slot_all_exact(const ObserverSlot *s) {
@@ -1051,7 +1028,7 @@ static double obs_fmax(double a, double b) {
     return a > b ? a : b;
 }
 
-/* Relative steps use a fixed floor, including for replayed histories. */
+/* #1580: one fixed 0.001 floor per step, including replayed histories. */
 static double obs_floor_scale(const ObserverSlot *s) {
     (void)s;
     return OBSERVER_SCALE_DEFAULT;
@@ -1076,13 +1053,81 @@ static int observer_slot_raw_nonvanishing(const ObserverSlot *s) {
     return recent >= older * (1.0 - 1e-9);
 }
 
+/* #1891. For d[k] = c r^k (1 + m cos(w k + phase)), the three
+ * exponential modes have bases r, r exp(iw), r exp(-iw). Advancing
+ * the 3x3 Hankel matrix by one multiplies its determinant by their
+ * product r^3, independent of phase. Require consistent contraction
+ * across the entire available history (10 to 15 steps). Degenerate
+ * matrices, roundoff and unmodelled motion retain the mean test. */
+static double obs_hankel3(const double *x) {
+    return x[0]*(x[2]*x[4] - x[3]*x[3]) - x[1]*(x[1]*x[4] - x[2]*x[3])
+         + x[2]*(x[1]*x[3] - x[2]*x[2]);
+}
+
+static int obs_prior_index(const ObserverSlot *s, int back) {
+    int half = OBSERVER_WINDOW_N / 2;
+    return OBSERVER_WINDOW_N + (s->v_window_head + half - 1 - back) % half;
+}
+
+static int obs_modulated_decay(const ObserverSlot *s) {
+    if (s->v_cap != OBSERVER_WINDOW_N || obs_v_count(s) != OBSERVER_WINDOW_N) return 0;
+    double x[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2];
+    int n = OBSERVER_WINDOW_N;
+    double peak = 0.0;
+    for (int i = 0; i < n; i++) {
+        x[i] = observer_slot_vr_get(s, i);
+        if (fabs(x[i]) > peak) peak = fabs(x[i]);
+    }
+    for (int i = 0; i < OBSERVER_WINDOW_N / 2; i++) {
+        double d = s->v_raw[obs_prior_index(s, i)];
+        if (!d || !!signbit(d) != !!signbit(x[0])) break;
+        x[n++] = d;
+        if (fabs(d) > peak) peak = fabs(d);
+    }
+    if (!isfinite(peak) || !peak) return 0;
+    for (int i = 0; i < n; i++) x[i] /= peak;
+    double newer = obs_hankel3(x);
+    if (!(fabs(newer) > 1e-9)) return 0;
+    double next = obs_hankel3(x + 1);
+    if (!(fabs(next) > 1e-9)) return 0;
+    double ratio = newer / next;
+    if (!(ratio > 0 && ratio < 1 - 1e-6)) return 0;
+    for (int i = 1; i <= n - 5; i++) {
+        double older = obs_hankel3(x + i);
+        if (!(fabs(newer - older * ratio) <= 1e-4 * fabs(newer))) return 0;
+        newer = older;
+    }
+    return 1;
+}
+
+/* #1755: with strictly alternating steps, compare each parity with
+ * itself. Both subsequences must advance in the same direction, with
+ * non-shrinking two-step displacements on each parity. */
+static int obs_alternating_runaway(const ObserverSlot *s) {
+    size_t n = obs_v_count(s);
+    if (n < 6 || n < (size_t)observer_slot_window(s)) return 0;
+    double prev = observer_slot_vr_get(s, 0), last[2] = {0};
+    double floor_eps = observer_slot_noise_floor(s);
+    for (size_t i = 1; i < n; i++) {
+        double d = observer_slot_vr_get(s, i), pair = prev + d;
+        if (!(prev * d < 0 && fabs(pair) > floor_eps) ||
+            (i > 1 && !!signbit(pair) != !!signbit(last[(i-1)%2])) ||
+            (i > 2 && fabs(pair) * (1 - 1e-9) > fabs(last[i%2]))) return 0;
+        last[i%2] = pair;
+        prev = d;
+    }
+    return 1;
+}
+
 static int observer_slot_raw_diverging(const ObserverSlot *s) {
-    if (!observer_slot_raw_nonvanishing(s)) return 0;
     size_t cnt = obs_v_count(s);
+    if (cnt < 4) return 0;
     double first = observer_slot_vr_get(s, 0);
+    if (first * observer_slot_vr_get(s, 1) < 0) return obs_alternating_runaway(s);
+    if (!observer_slot_raw_nonvanishing(s)) return 0;
     for (size_t i = 1; i < cnt; i++)
         if (observer_slot_vr_get(s, i) * first <= 0.0) return 0;
-    return 1;
+    return !obs_modulated_decay(s);
 }
 
 static int observer_slot_raw_oscillating(const ObserverSlot *s) {
@@ -1156,6 +1201,8 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
                             obs_floor_scale(s));
         int h = s->v_window_head;
         s->v_rel[h] = raw / scale;
+        if (s->v_cap == OBSERVER_WINDOW_N)
+            s->v_raw[OBSERVER_WINDOW_N + h % (OBSERVER_WINDOW_N / 2)] = s->v_raw[h];
         s->v_raw[h] = raw;
         s->v_exact[h] = (uint8_t)exact;
         s->last_step_int = delta;
@@ -1552,9 +1599,9 @@ static int obs_num_rel_oscillating(const ObserverSlot *s) {
  * oscillation from drift is that the path folds back on itself: net travel
  * is small against path length. Full window, motion above the fp floor
  * (non-vanishing — a damped approach falls through to the settle bands),
- * at least 2 direction reversals, and |net| <= 0.3 x path. The 0.3 bound:
- * a pure sampled sinusoid nets ~0 over any full window; a drift-with-
- * wiggle nets ~its path and stays out. */
+ * at least 2 direction reversals and limited net travel. A partial
+ * period can leave appreciable net motion (up to 0.345 of the sampled
+ * path for sin(n) over ten steps). */
 static int obs_num_bounded_oscillating(const ObserverSlot *s) {
     size_t cnt = obs_v_count(s);
     if (cnt < (size_t)observer_slot_window(s)) return 0;
@@ -1583,7 +1630,7 @@ static int obs_num_bounded_oscillating(const ObserverSlot *s) {
         }
     }
     if (path <= floor_eps) return 0;
-    return (reversals >= 2 && fabs(net) <= 0.3 * path) ? 1 : 0;
+    return (reversals >= 2 && fabs(net) <= 0.35 * path) ? 1 : 0;
 }
 
 /* The W+1 retained input values are authoritative for the standard tests.
@@ -1609,11 +1656,39 @@ static int obs_num_opposite_inf(const ObserverSlot *s) {
     return 0;
 }
 
+/* Strictly contracting alternation, or a damped sinusoid. For the
+ * latter, successive 2x2 Hankel determinants scale by r^2. */
+static int obs_contracting_swing(const ObserverSlot *s) {
+    size_t n = obs_v_count(s);
+    if (n < 6 || n < (size_t)observer_slot_window(s)) return 0;
+    double a = observer_slot_vr_get(s, 0), b = observer_slot_vr_get(s, 1);
+    int alternating = a*b < 0 && fabs(a) < fabs(b)*(1 - 1e-9);
+    int damped = 1;
+    double prev = 0, ratio = 0;
+    for (size_t i = 2; i < n; i++) {
+        double c = observer_slot_vr_get(s, i);
+        alternating &= b*c < 0 && fabs(b) < fabs(c)*(1 - 1e-9);
+        double det = b*b - a*c;
+        if (!(det > 0)) damped = 0;
+        if (damped && i == 3) {
+            ratio = prev / det;
+            damped = ratio > 0 && ratio < 1 - 1e-6;
+        }
+        if (i > 3 && !(fabs(prev - ratio*det) <= 1e-6*prev)) damped = 0;
+        if (!damped && !alternating) return 0;
+        prev = det;
+        a = b;
+        b = c;
+    }
+    return alternating || damped;
+}
+
 static int obs_num_oscillating(const ObserverSlot *s) {
     if (isnan(s->last_value)) return 0;
     if (isinf(s->last_value)) return obs_num_opposite_inf(s);
-    return obs_num_rel_oscillating(s) || observer_slot_raw_oscillating(s)
-        || obs_num_bounded_oscillating(s);
+    if (!(obs_num_rel_oscillating(s) || observer_slot_raw_oscillating(s)
+          || obs_num_bounded_oscillating(s))) return 0;
+    return !obs_alternating_runaway(s) && !obs_contracting_swing(s);
 }
 
 /* Divergence: a non-finite position, or the #422 raw test: non-vanishing
@@ -1676,20 +1751,34 @@ static int obs_num_improving(const ObserverSlot *s) {
         && !(n >= full && obs_num_reference_expanding(w, n));
 }
 
-/* Converged, the incumbent's test (v0.47.0, restored by the Round 3 reveal,
- * #1758 RULING R30R-2, #2407) on this build's observations: a full window of
- * relative steps (each taken relative to the larger of the two values it
- * joins and of the scale, an exact-integer step exactly), every one under
- * dh_zero, and the window neither raw-diverging nor raw-oscillating (a
- * linear runaway's relative steps vanish while its raw steps do not). A
- * window holding a value that is not finite is refused. */
+/* #1753: below the settle tolerance, a chance excess of recent
+ * variation is weak evidence against settlement. Keep the #422 veto
+ * for a recurring swing (two or more cycles), independently of the
+ * Hardy oscillation predicate. Exact steps retain their raw veto. */
+static int obs_swing_veto(const ObserverSlot *s, int all_zero) {
+    if (!observer_slot_raw_oscillating(s)) return 0;
+    if (!all_zero || observer_slot_all_exact(s)) return 1;
+    size_t n = obs_v_count(s);
+    double eps = observer_slot_noise_floor(s);
+    for (size_t period = 2; period <= n / 2; period++) {
+        size_t i = period;
+        for (; i < n; i++)
+            if (fabs(observer_slot_vr_get(s, i) - observer_slot_vr_get(s, i-period)) > eps)
+                break;
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+/* A full finite window of relative steps under dh_zero, with raw
+ * guards for persistent drift and repeating swings. */
 static int obs_num_converged(const ObserverSlot *s) {
     if (obs_v_count(s) < (size_t)observer_slot_window(s)
         || !obs_num_finite_window(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
     if (!all_zero) return 0;
-    if (observer_slot_raw_diverging(s) || observer_slot_raw_oscillating(s)) return 0;
+    if (observer_slot_raw_diverging(s) || obs_swing_veto(s, all_zero)) return 0;
     return 1;
 }
 
@@ -1742,10 +1831,9 @@ static int obs_num_equilibrium(const ObserverSlot *s) {
 static int obs_num_stable(const ObserverSlot *s) {
     size_t N = (size_t)observer_slot_window(s);
     if (obs_v_count(s) < N || !obs_num_finite_window(s)) return 0;
-    if (observer_slot_raw_diverging(s) || observer_slot_raw_oscillating(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
-    if (!all_small) return 0;
+    if (!all_small || observer_slot_raw_diverging(s) || obs_swing_veto(s, all_zero)) return 0;
     for (size_t i = 0; i + 1 < N; i++) {
         double a = observer_slot_v_get(s, i);
         double b = observer_slot_v_get(s, i + 1);
@@ -2030,6 +2118,12 @@ Value *observer_slot_trajectory(const ObserverSlot *s) {
         list_append_owned(dh, make_float(observer_slot_window_get(s, (size_t)i)));
     dict_set_owned(out, "kind", make_str("trajectory"));
     dict_set_owned(out, "rel", rel); dict_set_owned(out, "raw", raw);
+    if (numeric && vc == OBSERVER_WINDOW_N && s->v_cap == OBSERVER_WINDOW_N) {
+        Value *prior = make_list_heap(OBSERVER_WINDOW_N / 2);
+        for (int i = OBSERVER_WINDOW_N / 2 - 1; i >= 0; i--)
+            list_append_owned(prior, make_float(s->v_raw[obs_prior_index(s, i)]));
+        dict_set_owned(out, "prior_raw", prior);
+    }
     dict_set_owned(out, "exact", exact); dict_set_owned(out, "values", values);
     dict_set_owned(out, "dh", dh);
     dict_set_owned(out, "entropy", numeric ? make_null() : make_float(s ? s->ent_entropy : 0.0));
@@ -2109,6 +2203,16 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
             out->v_raw[j] = observer_number(d).value;
             if (slot_as_bool(e) && !out->v_exact[j]) goto bad;
             out->v_exact[j] = (uint8_t)slot_as_bool(e);
+        }
+    }
+    EIGS_VIEW(pv);
+    Value *prior = dict_get_view(dict, "prior_raw", &pv);
+    if (prior && n == OBSERVER_WINDOW_N && out->v_window_count == n) {
+        if (prior->type != VAL_LIST || prior->data.list.count != n / 2) goto bad;
+        for (int i = 0; i < n / 2; i++) {
+            EigsSlot d = list_slot(prior, n / 2 - 1 - i);
+            if (!observer_slot_is_numeric(d)) goto bad;
+            out->v_raw[obs_prior_index(out, i)] = observer_number(d).value;
         }
     }
     out->v_last = (uint8_t)current_numeric;
