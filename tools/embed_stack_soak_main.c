@@ -106,6 +106,19 @@ int main(int argc, char **argv) {
     EigsState *st = eigs_open();
     if (!st) { fprintf(stderr, "eigs_open failed\n"); return 2; }
 
+    if (argc == 3 && !strcmp(argv[1], "source")) {
+        FILE *in = fopen(argv[2], "rb");
+        static char source[3000000];
+        if (!in) return 2;
+        size_t n = fread(source, 1, sizeof(source), in);
+        fclose(in);
+        if (!n || n == sizeof(source)) return 2;
+        EigsValue *v = eigs_eval_string(source);
+        int failed = !v || eigs_has_error();
+        if (v) eigs_value_release(v);
+        eigs_close(st);
+        return failed;
+    }
     if (argc > 1 && strcmp(argv[1], "depth-guard") == 0) {
         int rc = guard_probe();
         eigs_close(st);
