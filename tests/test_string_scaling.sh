@@ -28,7 +28,7 @@
 #
 # `len of` is covered by bench/str_len_scaling.sh, NOT by this gate (#1192).
 # That gate counts instructions (cachegrind Ir) per `len of s` call on a string of 20,000 and of 160,000 characters, in both execution tiers, and fails when the per-call cost at the longer length is more than 1.10 times that at the shorter.
-# It runs in the `bench` merge-queue job on the release binary only, because EIGS_STR_LEN_CHECK (asan, valgrind, poison) makes `len of` O(n) BY DESIGN.
+# It runs in the `bench` merge-queue job on the release binary only.
 # Here `len of` stays out of the timed loop on purpose; the timing attempt that put it in the loop is recorded in #1192.
 # Its timings are kept out of the `s[i]` ratio so neither operation's cost dilutes the other's.
 #
@@ -55,10 +55,8 @@ SELFTEST=0
 # unhealthy one, and still rejects the n^1.58 shape -- which the selftest
 # pins, so the number cannot drift upward without a row going red.
 #
-# THE ASAN ROW IS NOT NOISE. EIGS_STR_LEN_CHECK (asan, valgrind and poison --
-# see the Makefile) re-derives every cached length with strlen(3) at every
-# read, which is the O(n) index #1183 removed, so those builds really are
-# nearer the quadratic shape and their readings are systematically higher.
+# Before #2740 the ASan length check called strlen at each read.
+# It now checks the sentinel at the cached byte offset in constant time.
 # An earlier cut tried to DECLINE them, probing for the check by grepping the
 # binary for the diagnostic string val_str_len() prints. A blind critic
 # relinked the ordinary release objects with an object carrying that string

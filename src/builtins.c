@@ -147,10 +147,23 @@ static size_t rendered_len(Value *v, const char *text) {
     return strlen(text);
 }
 
+/* Keep a line in one hosted stdio call. The freestanding HAL exposes
+ * putc, which can carry zeroes even when fputs cannot. */
+static int stdout_bytes(const char *s, size_t len) {
+#if EIGENSCRIPT_FREESTANDING
+    for (size_t i = 0; i < len; i++)
+        if (putc((unsigned char)s[i], stdout) == EOF) return -1;
+    return 0;
+#else
+    return fwrite(s, 1, len, stdout) == len ? 0 : -1;
+#endif
+}
+
 Value* builtin_print(Value *arg) {
     char *s = value_to_string(arg);
     size_t len = rendered_len(arg, s);
-    int failed = fwrite(s, 1, len, stdout) != len || fputc('\n', stdout) == EOF || fflush(stdout) == EOF;
+    s[len] = '\n';  /* reuse the owned render buffer's trailing sentinel */
+    int failed = stdout_bytes(s, len + 1) < 0 || fflush(stdout) == EOF;
     int saved_errno = errno;
     free(s);
     if (failed) rt_error(EK_IO, 0, "print: stdout write failed: %s", strerror(saved_errno));
@@ -177,7 +190,7 @@ Value* builtin_eprint(Value *arg) {
 /* write of value — output without trailing newline */
 Value* builtin_write(Value *arg) {
     char *s = value_to_string(arg);
-    fwrite(s, 1, rendered_len(arg, s), stdout);
+    stdout_bytes(s, rendered_len(arg, s));
     free(s);
     return make_null();
 }

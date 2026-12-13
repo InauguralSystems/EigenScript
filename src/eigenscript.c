@@ -188,7 +188,9 @@ int eigs_stderr_write_line(const char *s, size_t len) {
     pthread_mutex_unlock(&g_stderr_write_mu);
     errno = saved_errno;
 #else
-    rc = fwrite(s, 1, len, stderr) != len || fprintf(stderr, "\n") < 0 || fflush(stderr) == EOF ? -1 : 0;
+    for (size_t i = 0; i < len; i++)
+        if (putc((unsigned char)s[i], stderr) == EOF) return -1;
+    rc = putc('\n', stderr) == EOF || fflush(stderr) == EOF ? -1 : 0;
 #endif
     return rc;
 }
@@ -505,7 +507,7 @@ double observer_settledness_dh(double dH) {
     return 1.0 - r;
 }
 
-/* Shannon entropy over a NUL-terminated byte string (256-bin frequency count). */
+/* Shannon entropy over a counted byte string (256-bin frequency count). */
 static double entropy_of_bytes(const char *sp, size_t len) {
     size_t freq[256] = {0};
     for (size_t i = 0; i < len; i++) freq[(unsigned char)sp[i]]++;
@@ -2078,7 +2080,7 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
     Value *dh = dict_get_view(dict, "dh", &dv), *ex = dict_get_view(dict, "exact", &ev);
     Value *xs = dict_get_view(dict, "values", &xv), *numeric = dict_get_view(dict, "numeric", &nv);
     Value *observed = dict_get_view(dict, "observed", &ov), *win = dict_get_view(dict, "window", &wv);
-    if (!kind || kind->type != VAL_STR || strcmp(kind->data.str, "trajectory") ||
+    if (!kind || kind->type != VAL_STR || val_str_has_nul(kind) || strcmp(kind->data.str, "trajectory") ||
         !rel || rel->type != VAL_LIST || !raw || raw->type != VAL_LIST ||
         !dh || dh->type != VAL_LIST || (numeric && numeric->type != VAL_BOOL) ||
         (observed && observed->type != VAL_BOOL)) return 0;
