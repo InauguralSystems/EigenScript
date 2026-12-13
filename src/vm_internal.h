@@ -500,6 +500,9 @@ static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int
         ic->starting_ver == start->binding_version) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (target && target->binding_version == ic->target_ver) {
+#ifdef EIGS_IC_HITCOUNT
+            EIGS_IC_HIT(31);
+#endif
             *slot = ic->slot_idx;
             return target;
         }

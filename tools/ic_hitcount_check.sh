@@ -25,7 +25,7 @@ awk -F'|' '
 ' "$TABLE" >"$TMP/rows"
 python3 tools/ic_hitcount_siblings.py >"$TMP/siblings"
 examined=$(awk 'END { print NR }' "$TMP/rows")
-[ "$examined" -eq 30 ] || { echo "FAIL: expected 30 corrected hit rows, got $examined" >&2; exit 1; }
+[ "$examined" -eq 31 ] || { echo "FAIL: expected 31 corrected hit rows, got $examined" >&2; exit 1; }
 
 hit=0
 failed=0
