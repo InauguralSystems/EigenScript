@@ -900,12 +900,14 @@ See [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
 
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 exactly `status` (int), `headers` (lower-case names, duplicate values joined
-with `", "`) and `body` (complete text). Optional keys are `method`,
+with `", "`), `body` (complete string) and `url` (final URL). Optional keys
+are `method`, `redirect` (`"follow"` by default, `"manual"` or `"error"`),
 `headers` (dict), `body` (string) and `timeout` (finite seconds 0.001–300,
 default 15). GET/HEAD require an empty body. Invalid arguments raise before
 I/O/tape; exchange failures and limits raise rather
-than returning a partial answer. Statuses 4xx/5xx are answers; redirects are
-not followed. `http_post` shares the exchange and keeps its JSON-header
+than returning a partial answer. Statuses 4xx/5xx are answers; both clients
+follow up to 20 redirects within the timeout. Use `"manual"` to inspect
+a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
 input and body-only result. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
 raises `value` before sending. See [outbound HTTP](BUILTINS.md#outbound-http)
@@ -923,13 +925,11 @@ does not produce a 500. See [the response rules](BUILTINS.md#per-worker-code-rou
 `http_request_header of "origin"` returns a list of all matching header values
 from this request's server-framed head, in order. Names ignore ASCII case;
 only spaces and tabs at the value's ends are trimmed. A name must be a string
-of 1–64 RFC token bytes. Request lines, bodies, malformed lines and
-continuations are not fields; only CR LF ends a line, and without a framed
-empty line there are no fields. Outside the answering thread the call raises
+of 1–64 RFC token bytes. Request lines and bodies are not fields.
+Malformed fields and continuations are refused before routing. Outside the answering thread the call raises
 `value`. Called functions, cooperative tasks and auth source see the same
 request; a spawned thread does not. `http_request_headers` returns the request
-line and header lines through the empty line without the body; if no empty
-line was found, it keeps the old request text up to NUL or end.
+line and header lines through the empty line without the body.
 All request readers (`http_request_body`, `http_session_id`,
 `http_request_headers` and `http_request_header`) raise catchable `value`
 errors when the calling thread is not answering a request, including the

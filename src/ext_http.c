@@ -27,13 +27,11 @@
 #define EIGENSCRIPT_VERSION "dev"
 #endif
 
-/* Phase 2.75 — HTTP nondet capture.
+/* HTTP nondeterminism.
  *
  * Both incoming request state (request_body, session_id, request_headers)
- * and outgoing response data (http_post) are nondeterministic from the
- * script's perspective. The TRACE_NONDET_RET wrapper (defined in trace.h)
- * records each return value on the tape as an `N` record and, during
- * Phase 3 replay, serves the recorded value back. */
+ * and outgoing responses (http_fetch and http_post) are nondeterministic.
+ * Record one result per call so replay needs neither the network nor curl. */
 
 /* ================================================================
  * HTTP GLOBALS
@@ -1038,7 +1036,7 @@ static int http_url_is_allowed(const char *url) {
     return strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0;
 }
 
-/* Outbound client: one exchange behind both public builtins. This is the
+/* Outbound client: one redirect policy behind both public builtins. This is the
  * public libcurl ABI, not its header: option numbers are stable enum values.
  * See docs/BUILTINS.md for the introduction releases and runtime dependency. */
 typedef struct FetchSlist { char *data; struct FetchSlist *next; } FetchSlist;
@@ -1132,6 +1130,7 @@ enum {
     FETCH_CURLOPT_TIMEOUT_MS = 155,
     FETCH_CURLOPT_HTTP_CONTENT_DECODING = 158,
     FETCH_CURLOPT_PATH_AS_IS = 234,
+    FETCH_CURLINFO_REDIRECT_URL = 0x10001f,
     FETCH_CURLINFO_RESPONSE_CODE = 0x200002
 };
 #define FETCH_HEADER_LIMIT 65536u
@@ -1150,6 +1149,8 @@ typedef struct {
     FetchHeader *headers;
     size_t header_count;
     int own_headers, post;
+    enum { FETCH_FOLLOW, FETCH_MANUAL, FETCH_ERROR } redirect;
+    int crossed_origin, dropped_body;
 } FetchRequest;
 
 static void fetch_request_clear(FetchRequest *r) {
@@ -1178,26 +1179,30 @@ static int fetch_name_cmp(const void *a, const void *b) {
     const FetchHeader *hb = *(const FetchHeader *const *)b;
     return strcasecmp(ha->name, hb->name);
 }
-static int fetch_url_valid(FetchRequest *r, const char *fn) {
+static const char *fetch_url_problem(FetchRequest *r) {
     size_t start = strncmp(r->url, "http://", 7) == 0 ? 7 :
                    strncmp(r->url, "https://", 8) == 0 ? 8 : 0;
-    if (!start) return fetch_error(fn, EK_VALUE, "url must begin http:// or https://");
+    if (!start || start > r->url_len) return "url must begin http:// or https://";
     for (size_t i = 0; i < r->url_len; i++) {
         unsigned char c = (unsigned char)r->url[i];
         if (c < 0x21 || c > 0x7e)
-            return fetch_error(fn, EK_VALUE, "url must contain only visible ASCII");
+            return "url must contain only visible ASCII";
     }
     size_t end = start;
     while (end < r->url_len && !strchr("/?#", r->url[end])) end++;
-    if (end == start) return fetch_error(fn, EK_VALUE, "url authority must not be empty");
+    if (end == start) return "url authority must not be empty";
     for (size_t i = start; i < end; i++) {
         unsigned char c = (unsigned char)r->url[i];
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
               (c >= '0' && c <= '9') || strchr(".-_:[]", c)))
-            return fetch_error(fn, EK_VALUE, "url authority has a forbidden character");
+            return "url authority has a forbidden character";
     }
     r->authority_end = end;
-    return 1;
+    return NULL;
+}
+static int fetch_url_valid(FetchRequest *r, const char *fn) {
+    const char *problem = fetch_url_problem(r);
+    return !problem || fetch_error(fn, EK_VALUE, problem);
 }
 static int fetch_headers_valid(FetchRequest *r, const char *fn) {
     size_t total = 0;
@@ -1277,6 +1282,14 @@ static int fetch_request_dict(Value *arg, FetchRequest *r) {
                 const char *name = v->data.dict.keys[j];
                 r->headers[r->header_count++] = (FetchHeader){name, value->data.str, strlen(name), val_str_len(value)};
             }
+        } else if (!strcmp(k, "redirect")) {
+            if (v->type != VAL_STR) return fetch_error(fn, EK_TYPE, "redirect must be a string");
+            const char *mode = v->data.str;
+            if (val_str_len(v) != strlen(mode) ||
+                (strcmp(mode, "follow") && strcmp(mode, "manual") && strcmp(mode, "error")))
+                return fetch_error(fn, EK_VALUE, "redirect must be follow, manual or error");
+            r->redirect = !strcmp(mode, "manual") ? FETCH_MANUAL :
+                          !strcmp(mode, "error") ? FETCH_ERROR : FETCH_FOLLOW;
         } else if (!strcmp(k, "timeout")) {
             if (!val_is_number(v)) return fetch_error(fn, EK_TYPE, "timeout must be an int or a float");
             EigsNum n;
@@ -1323,7 +1336,9 @@ static int fetch_replay(const char *fn, Value **out) {
         EIGS_VIEW(sv); EIGS_VIEW(hv); EIGS_VIEW(bv);
         Value *s = dict_get_view(v, "status", &sv), *h = dict_get_view(v, "headers", &hv), *b = dict_get_view(v, "body", &bv);
         int64_t code;
-        valid = v->data.dict.count == 3 && s && s->type == VAL_INT &&
+        EIGS_VIEW(uv);
+        Value *url = dict_get_view(v, "url", &uv);
+        valid = v->data.dict.count == 4 && url && url->type == VAL_STR && s && s->type == VAL_INT &&
                 eigs_int_arg_range(s, 200, 999, &code, fn) && h && h->type == VAL_DICT && b && b->type == VAL_STR;
         if (valid) DICT_FOR_EACH(h, i) { if (dict_value_type(h, i) != VAL_STR) { valid = 0; break; } }
     }
@@ -1373,11 +1388,11 @@ typedef struct {
     char *body, *headers;
     size_t body_len, body_room, header_len, header_bytes, header_lines;
     size_t exchange_lines; /* every header line of the exchange; never reset */
-    int status, final_complete, limit;
+    int status, final_complete, limit, bad_location;
     int mid_block; /* 0 when the next line opens a block: the first line, or one after an empty line */
     int said;      /* the status the block's status line says, or -1 when it says none */
     int unsaid;    /* the final block's status line did not say the library's status */
-    void *easy;    /* the call's own handle, asked for the code at a block's empty line */
+    void *easy;    /* the hop's own handle, asked for the code at a block's empty line */
 } FetchAnswer;
 
 static size_t fetch_body_write(char *bytes, size_t size, size_t count, void *opaque) {
@@ -1530,39 +1545,110 @@ static int fetch_header_line(FetchSlist **head, FetchSlist **tail, const FetchHe
     return ok;
 }
 
-static Value *fetch_exchange(FetchRequest *r, const char *fn) {
-    Value *replayed;
-    if (fetch_replay(fn, &replayed)) return replayed;
-    pthread_once(&fetch_config_once, fetch_read_config);
-    if (!fetch_body_limit_valid)
-        return http_nondet_error(fn, EK_VALUE,
-            "EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647");
-    pthread_once(&fetch_curl_once, fetch_load_curl);
-    if (!fetch_curl.lib) return http_nondet_error(fn, EK_IO, "could not load the curl library");
-    if (fetch_curl.init_error) return fetch_curl_error(fn, fetch_curl.init_error);
+static int fetch_redirect_status(int status) {
+    return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+}
+
+/* Keep the original list intact for its owner. Neither set of fields can
+ * come back on a later hop, even if the chain returns to the first URL. */
+static int fetch_omit(const FetchRequest *r, const char *name) {
+    return (r->crossed_origin && (!strcasecmp(name, "Authorization") ||
+            !strcasecmp(name, "Proxy-Authorization") || !strcasecmp(name, "Cookie") ||
+            !strcasecmp(name, "Host"))) ||
+           (r->dropped_body && (!strcasecmp(name, "Content-Type") ||
+            !strcasecmp(name, "Content-Encoding") || !strcasecmp(name, "Content-Language") ||
+            !strcasecmp(name, "Content-Location")));
+}
+
+/* Compare the scheme and host case-insensitively, with an implicit port
+ * equal to the explicit default. Skip colons inside an IPv6 literal. */
+static size_t fetch_origin(const FetchRequest *r, unsigned long *port) {
+    size_t end = r->authority_end;
+    *port = r->url[4] == 's' ? 443 : 80;
+    size_t i = end;
+    while (i && r->url[i-1] >= '0' && r->url[i-1] <= '9') i--;
+    if (!i || r->url[i-1] != ':') return end;
+    if (i < end) *port = strtoul(r->url + i, NULL, 10);
+    return i - 1;
+}
+
+static int fetch_advance(FetchRequest *r, int status, const char *url) {
+    FetchRequest next = *r;
+    next.url = url;
+    next.url_len = strlen(url);
+    if (fetch_url_problem(&next)) return 0;
+    unsigned long from, to;
+    size_t n = fetch_origin(r, &from), m = fetch_origin(&next, &to);
+    if (n != m || from != to || strncasecmp(r->url, url, n)) next.crossed_origin = 1;
+    if (((status == 301 || status == 302) && !strcmp(r->method, "POST")) ||
+        (status == 303 && strcmp(r->method, "HEAD"))) {
+        next.method = "GET";
+        next.body = "";
+        next.body_len = 0;
+        next.dropped_body = 1;
+    }
+    *r = next;
+    return 1;
+}
+
+/* curl can escape spaces or repair a missing authority during resolution.
+ * Check the original field as well as the resolved URL. Only the final
+ * block is in headers, so CONNECT, interim fields and trailers cannot steer
+ * the request. Reject ambiguous destinations. */
+static int fetch_location_valid(const FetchAnswer *a) {
+    int seen = 0;
+    for (size_t pos = 0; pos < a->header_len; ) {
+        const char *line = a->headers + pos;
+        const char *end = memchr(line, '\n', a->header_len - pos);
+        if (!end) break;
+        pos = (size_t)(end - a->headers) + 1;
+        if (end - line < 9 || strncasecmp(line, "Location:", 9)) continue;
+        if (seen++) return 0;
+        const char *p = line + 9;
+        if (end > p && end[-1] == '\r') end--;
+        while (p < end && (*p == ' ' || *p == '\t')) p++;
+        while (end > p && (end[-1] == ' ' || end[-1] == '\t')) end--;
+        for (const char *q = p; q < end; q++)
+            if (*q < 0x21 || *q > 0x7e) return 0;
+        const char *q = p;
+        while (q < end && !strchr(":/?#", *q)) q++;
+        if (q < end && *q == ':') {
+            FetchRequest target = {.url = p, .url_len = (size_t)(end - p)};
+            if (fetch_url_problem(&target)) return 0;
+        } else if (end - p >= 2 && p[0] == '/' && p[1] == '/') {
+            if (end - p == 2 || strchr("/?#", p[2])) return 0;
+        }
+    }
+    return 1;
+}
+
+/* A fresh handle keeps the answer limits and connection local to a hop.
+ * Copy the resolved Location before cleanup releases curl's storage. */
+static int fetch_hop(FetchRequest *r, FetchAnswer *a, char **next) {
     void *easy = fetch_curl.easy_init();
-    if (!easy) return fetch_curl_error(fn, 2); /* CURLE_FAILED_INIT */
-    FetchAnswer a = {0};
-    a.easy = easy;
+    if (!easy) return 2; /* CURLE_FAILED_INIT */
+    a->easy = easy;
     FetchSlist *head = NULL, *tail = NULL;
     int code = 0, host = -1, content_type = 0, user_agent = 0, accept = 0;
     for (size_t i = 0; i < r->header_count; i++) {
+        if (fetch_omit(r, r->headers[i].name)) continue;
         if (!strcasecmp(r->headers[i].name, "Host")) host = (int)i;
         if (!strcasecmp(r->headers[i].name, "Content-Type")) content_type = 1;
         if (!strcasecmp(r->headers[i].name, "User-Agent")) user_agent = 1;
         if (!strcasecmp(r->headers[i].name, "Accept")) accept = 1;
     }
     if (!fetch_line(&head, &tail, "Expect:") ||
-        (!content_type && !r->post && !fetch_line(&head, &tail, "Content-Type:"))) { code = 27; goto done; }
+        (!content_type && (!r->post || r->dropped_body) && !fetch_line(&head, &tail, "Content-Type:"))) { code = 27; goto done; }
     /* Clear curl's generated Host first, then emit the caller's spelling.
      * All other generated fields are supplied in this list too, so they
      * cannot precede this Host in curl's earlier, generated-field block. */
     if (host >= 0 && (!fetch_line(&head, &tail, "Host:") || !fetch_header_line(&head, &tail, &r->headers[host]))) { code = 27; goto done; }
     for (size_t i = 0; i < r->header_count; i++)
-        if ((int)i != host && !fetch_header_line(&head, &tail, &r->headers[i])) { code = 27; goto done; }
+        if ((int)i != host && !fetch_omit(r, r->headers[i].name) &&
+            !fetch_header_line(&head, &tail, &r->headers[i])) { code = 27; goto done; }
     if ((!user_agent && !fetch_line(&head, &tail, "User-Agent: EigenScript/" EIGENSCRIPT_VERSION)) ||
         (!accept && !fetch_line(&head, &tail, "Accept: */*")) ||
-        (!content_type && r->post && !fetch_line(&head, &tail, "Content-Type: application/x-www-form-urlencoded"))) { code = 27; goto done; }
+        (!content_type && !r->dropped_body && r->post && !fetch_line(&head, &tail, "Content-Type: application/x-www-form-urlencoded"))) { code = 27; goto done; }
     if (!strcmp(r->method, "POST") || !strcmp(r->method, "PUT") ||
         !strcmp(r->method, "PATCH") || (!strcmp(r->method, "DELETE") && r->body_len)) {
         char length[64];
@@ -1590,9 +1676,9 @@ static Value *fetch_exchange(FetchRequest *r, const char *fn) {
     if (fetch_ca_dir) FETCH_SET(CAPATH, fetch_ca_dir);
     FETCH_SET(HTTPHEADER, head);
     FETCH_SET(WRITEFUNCTION, fetch_body_write);
-    FETCH_SET(WRITEDATA, &a);
+    FETCH_SET(WRITEDATA, a);
     FETCH_SET(HEADERFUNCTION, fetch_header_write);
-    FETCH_SET(HEADERDATA, &a);
+    FETCH_SET(HEADERDATA, a);
     if (!strcmp(r->method, "HEAD")) FETCH_SET(NOBODY, 1L);
     else if (!strcmp(r->method, "POST") || !strcmp(r->method, "PUT") || !strcmp(r->method, "PATCH") || r->body_len) {
         FETCH_SET(POSTFIELDSIZE, (long)r->body_len);
@@ -1604,39 +1690,84 @@ static Value *fetch_exchange(FetchRequest *r, const char *fn) {
     if (!code) {
         long status = 0;
         code = fetch_curl.easy_getinfo(easy, FETCH_CURLINFO_RESPONSE_CODE, &status);
-        if (!code && a.final_complete) a.status = (int)status;
+        if (!code && a->final_complete) a->status = (int)status;
+        if (!code && r->redirect == FETCH_FOLLOW && fetch_redirect_status(a->status)) {
+            if (!fetch_location_valid(a)) { a->bad_location = 1; goto done; }
+            char *resolved = NULL;
+            code = fetch_curl.easy_getinfo(easy, FETCH_CURLINFO_REDIRECT_URL, &resolved);
+            if (!code && resolved) *next = xstrdup(resolved);
+        }
     }
 done:
     fetch_curl.easy_cleanup(easy);
     fetch_curl.slist_free_all(head);
-    Value *result;
-    if (a.limit == 1) result = http_nondet_error(fn, EK_LIMIT, "the answer's headers are longer than 65536 bytes");
-    else if (a.limit == 3) result = http_nondet_error(fn, EK_LIMIT, "the answer has more than 4096 header lines");
-    else if (a.limit == 2) {
-        char text[128];
-        snprintf(text, sizeof text, "the answer's body is longer than %zu bytes (EIGS_HTTP_FETCH_MAX_BODY)", fetch_body_limit);
-        result = http_nondet_error(fn, EK_LIMIT, text);
-    } else if (a.unsaid) result = http_nondet_error(fn, EK_IO, "the answer ended early");
-    else if (code) result = fetch_curl_error(fn, code);
-    else if (!a.final_complete) result = http_nondet_error(fn, EK_IO, "the answer ended early");
-    else {
-        Value *body = a.body ? make_str_owned_len(a.body, a.body_len) : make_str("");
-        a.body = NULL;
-        if (r->post) result = body;
-        else {
-            result = make_dict(0);
-            dict_set_owned(result, "status", make_int(a.status));
-            dict_set_owned(result, "headers", fetch_answer_headers(&a));
-            dict_set_owned(result, "body", body);
-        }
-        if (__builtin_expect(g_trace_enabled, 0)) trace_nondet_value(fn, result);
-    }
-    free(a.body);
-    free(a.headers);
-    return result;
+    return code;
 }
 
-/* http_fetch of request -> {status, headers, body}; one HTTP exchange. */
+static Value *fetch_exchange(FetchRequest *r, const char *fn) {
+    Value *replayed;
+    if (fetch_replay(fn, &replayed)) return replayed;
+    pthread_once(&fetch_config_once, fetch_read_config);
+    if (!fetch_body_limit_valid)
+        return http_nondet_error(fn, EK_VALUE,
+            "EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647");
+    pthread_once(&fetch_curl_once, fetch_load_curl);
+    if (!fetch_curl.lib) return http_nondet_error(fn, EK_IO, "could not load the curl library");
+    if (fetch_curl.init_error) return fetch_curl_error(fn, fetch_curl.init_error);
+    const char *bad_url = "a redirect leads to a URL this call cannot fetch";
+    double deadline = monotonic_now() + r->timeout_ms / 1000.0;
+    char *owned_url = NULL;
+    for (int hops = 0; ; hops++) {
+        FetchAnswer a = {0};
+        char *next = NULL;
+        if (hops) r->timeout_ms = (long)ceil((deadline - monotonic_now()) * 1000);
+        int code = r->timeout_ms > 0 ? fetch_hop(r, &a, &next) : 28;
+        Value *result;
+        if (a.limit == 1) result = http_nondet_error(fn, EK_LIMIT, "the answer's headers are longer than 65536 bytes");
+        else if (a.limit == 3) result = http_nondet_error(fn, EK_LIMIT, "the answer has more than 4096 header lines");
+        else if (a.limit == 2) {
+            char text[128];
+            snprintf(text, sizeof text, "the answer's body is longer than %zu bytes (EIGS_HTTP_FETCH_MAX_BODY)", fetch_body_limit);
+            result = http_nondet_error(fn, EK_LIMIT, text);
+        } else if (a.unsaid) result = http_nondet_error(fn, EK_IO, "the answer ended early");
+        else if (a.bad_location || (code == 3 && hops)) result = http_nondet_error(fn, EK_IO, bad_url);
+        else if (code) result = fetch_curl_error(fn, code);
+        else if (!a.final_complete) result = http_nondet_error(fn, EK_IO, "the answer ended early");
+        else if (r->redirect == FETCH_ERROR && fetch_redirect_status(a.status))
+            result = http_nondet_error(fn, EK_IO, "the answer is a redirect and redirect is \"error\"");
+        else if (next) {
+            if (hops == 20) result = http_nondet_error(fn, EK_LIMIT, "more than 20 redirects");
+            else if (!fetch_advance(r, a.status, next)) result = http_nondet_error(fn, EK_IO, bad_url);
+            else {
+                free(owned_url);
+                owned_url = next;
+                next = NULL;
+                result = NULL;
+            }
+        } else {
+            Value *body = a.body ? make_str_owned_len(a.body, a.body_len) : make_str("");
+            a.body = NULL;
+            if (r->post) result = body;
+            else {
+                result = make_dict(0);
+                dict_set_owned(result, "status", make_int(a.status));
+                dict_set_owned(result, "headers", fetch_answer_headers(&a));
+                dict_set_owned(result, "body", body);
+                dict_set_owned(result, "url", make_str(r->url));
+            }
+            if (__builtin_expect(g_trace_enabled, 0)) trace_nondet_value(fn, result);
+        }
+        free(a.body);
+        free(a.headers);
+        free(next);
+        if (result) {
+            free(owned_url);
+            return result;
+        }
+    }
+}
+
+/* http_fetch of request -> {status, headers, body, url}; follows redirects by default. */
 Value *builtin_http_fetch(Value *arg) {
     FetchRequest r = {0};
     int ok = fetch_request_dict(arg, &r);
@@ -1645,7 +1776,7 @@ Value *builtin_http_fetch(Value *arg) {
     return out;
 }
 
-/* http_post of [url, headers, body] -> response body string; POST through http_fetch's exchange. */
+/* http_post of [url, headers, body] -> response body string; starts with POST and follows redirects. */
 Value *builtin_http_post(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "http_post");
     if (reject_nul_args(arg, 0, 2, "http_post")) return make_null();
@@ -1775,27 +1906,21 @@ Value *builtin_http_request_header(Value *arg) {
     if (tls_request_head_end >= 0) {
         const char *p = tls_request_headers;
         const char *end = p + tls_request_head_end;
-        int first = 1;
-        while (p < end) {
-            const char *line = p, *colon = NULL;
-            /* Only CR LF ends a line. Both reads stay inside the framed
-             * head, even for malformed lines and arbitrarily long names. */
-            while (p + 1 < end && !(p[0] == '\r' && p[1] == '\n')) {
-                if (*p == ':' && !colon) colon = p;
-                p++;
-            }
-            const char *eol = p;
-            p += 2;
-            if (first) { first = 0; continue; }  /* never a field */
-            if (eol == line) break;  /* the empty line; `end` is just past it: either stop alone would do */
-            if (!colon || (size_t)(colon - line) != n) continue;
+        /* The request reader guarantees CRLF framing and a token followed
+         * by a colon on every field line. Skip the request line and stop
+         * before the empty line, keeping the body outside the scan. */
+        p = memchr(p, '\n', (size_t)(end - p));
+        while (p && ++p < end && *p != '\r') {
+            const char *line = p;
+            p = memchr(line, '\n', (size_t)(end - line));
+            if (!p) break;
+            const char *eol = p - 1;
+            if ((size_t)(eol - line) <= n || line[n] != ':') continue;
             size_t i = 0;
             while (i < n && request_header_lower((unsigned char)line[i]) ==
                             request_header_lower((unsigned char)arg->data.str[i])) i++;
-            /* Equal to a validated token proves the WHOLE field name is a
-             * token too. Invalid/continuation lines cannot match. */
             if (i != n) continue;
-            const char *value = colon + 1;
+            const char *value = line + n + 1;
             while (value < eol && (*value == ' ' || *value == '\t')) value++;
             while (eol > value && (eol[-1] == ' ' || eol[-1] == '\t')) eol--;
             list_append_owned(values, make_str_len(value, (size_t)(eol - value)));

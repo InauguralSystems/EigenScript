@@ -544,6 +544,15 @@ server-db: build/server-db/eigenscript
 	$(call RELINK,server-db)
 	@echo "EigenScript $(VERSION) (server: http+net+db) built. Binary: $$(du -sh build/server-db/eigenscript | cut -f1)"
 
+# Python loads the driver into an unsanitized process. Keep the runtime's
+# defines and optimization, and discard unrelated runtime entry points.
+.PHONY: http-status-driver
+http-status-driver:
+	$(CC) $(WERROR_FLAGS) $(filter -D% -O% -U%,$(FLAGS_$(HTTP_VARIANT))) -I$(SRC_DIR) \
+	    -shared -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections \
+	    -Wl,$(if $(filter Darwin,$(shell uname -s)),-dead_strip,--gc-sections) \
+	    tests/http_fetch_status.c -o "$(HTTP_DRIVER)"
+
 server: build/server/eigenscript
 	$(call RELINK,server)
 	@echo "EigenScript $(VERSION) (server: http+net) built. Binary: $$(du -sh build/server/eigenscript | cut -f1)"
