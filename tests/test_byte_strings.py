@@ -92,8 +92,11 @@ if available('gfx_open'):
 if available('db_execute'):
     for name in ('db_execute', 'db_query_json', 'db_query_value'):
         refused(name, 's', '["select $1", s]')
-if available('net_dial'):
+cases['vm_run_bytecode'] = [('[1, [0, 0, 0, 40], [s]]', 's')]
+network = available('net_dial')
+if network:
     refused('net_dial', '[s, 80]')
+    cases['net_send'] = [('[client, s]', '3')]
 if available('http_route'):
     for name in ('http_route', 'http_route_authed'):
         refused(name, '[s, "/", "x"]', '["GET", s, "x"]',
@@ -111,6 +114,10 @@ if available('http_route'):
 
 
 lines = [r'z is chr of 0', r's is "a" + z + "b"', r'assert of [s == "a\x00b" and s == "a\0b" and z == "\u{0}", "literals"]']
+if network:
+    lines.extend(['listener is net_listen of 0',
+                  'client is net_dial of ["127.0.0.1", net_port of listener]',
+                  'peer is net_accept of [listener, 2000]'])
 for name, rows in cases.items():
     assert name in names, name
     for i, (arg, expected) in enumerate(rows):
@@ -120,6 +127,10 @@ for name, rows in cases.items():
                           'catch err:', f'    assert of [err.kind == "value", "{name} {i}"]'])
         else:
             lines.append(f'assert of [({expr}) == ({expected}), "{name} {i}"]')
+
+if network:
+    lines.extend(['assert of [(str_from_bytes of (net_recv of [peer, 3, 2000])) == s, "net_send bytes"]',
+                  'net_close of peer', 'net_close of client', 'net_close of listener'])
 
 lines.extend([
     'd is {"a": 1}',
