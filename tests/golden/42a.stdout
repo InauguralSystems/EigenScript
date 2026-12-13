@@ -365,11 +365,11 @@ STRICT: 129 passed, 0 failed
   PASS: binop '+' chain bomb (clean rc=1, no crash)
   PASS: binop '&' chain bomb (clean rc=1, no crash)
   PASS: logical 'and' chain bomb (clean rc=1, no crash)
-  PASS: 300-arm chain: plain mode has the bounded PARSE diagnostic (rc=1, errors=8, stderr_lines=12)
-  PASS: 300-arm chain: --lint has the bounded PARSE diagnostic (rc=1, errors=8, stderr_lines=12)
-  PASS: two 200-arm chains: arm depth does not leak across statements (rc=1, compile_errors=14, parse_diagnostics=0, stderr_lines=2)
-  PASS: 14,000-arm chain: plain mode stays bounded (rc=1, errors=8, stderr_lines=12)
-  PASS: 14,000-arm chain: --lint stays bounded (rc=1, errors=8, stderr_lines=12)
+  PASS: 1025-arm chain: plain (rc=1, errors=1, stderr_lines=2)
+  PASS: 1025-arm chain: lint (rc=1, errors=1, stderr_lines=2)
+  PASS: two 1000-arm chains lint independently
+  PASS: 14,000-arm chain: plain mode stays bounded (rc=1, errors=1, stderr_lines=2)
+  PASS: 14,000-arm chain: --lint stays bounded (rc=1, errors=1, stderr_lines=2)
 ## test_builtin_overflow.sh
   PASS: str_replace expansion overflow → catchable (rc=0)
   PASS: str_replace normal correctness (rc=0)

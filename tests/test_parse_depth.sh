@@ -40,11 +40,7 @@ check_no_crash "binop '+' chain bomb"      "x is 1$(printf '+1%.0s' $(seq 1 1000
 check_no_crash "binop '&' chain bomb"      "x is 1$(printf '&1%.0s' $(seq 1 100000))"
 check_no_crash "logical 'and' chain bomb"  "x is 1$(printf ' and 1%.0s' $(seq 1 100000))"
 
-# --- #926: an elif chain recurses in C despite being syntactically flat ----
-# Charge the shared parser budget before descending into the next arm. The
-# bound must stop the chain with the same small diagnostic set at 300 arms and
-# at the historical 14,000-arm stack-exhaustion input; a guard deletion must
-# therefore fail by the exact-count/ceiling assertions below, not by a crash.
+# A chain is flat. Its own bound protects downstream tree walkers.
 gen_elif_chain() {
     local arms="$1" file="$2" i
     {
@@ -86,57 +82,26 @@ check_elif_contract() {
     fi
 }
 
-check_lint_no_parse_diagnostics() {
-    local name="$1" file="$2" want_compile_errors="$3"
-    local rc stderr_lines compile_errors parse_diagnostics
-    "$BIN" --lint "$file" >"$ELIF_TMP/stdout" 2>"$ELIF_TMP/stderr"
-    rc=$?
-    stderr_lines=$(awk 'END { print NR + 0 }' "$ELIF_TMP/stderr")
-    compile_errors=$(awk '
-        match($0, /[0-9]+ compile error\(s\) \[E004\]/) {
-            value = substr($0, RSTART, RLENGTH)
-            sub(/ compile error\(s\) \[E004\]/, "", value)
-            count = value + 0
-        }
-        END { print count + 0 }
-    ' "$ELIF_TMP/stderr")
-    parse_diagnostics=$(awk '/Parse error line|parse error\(s\) \[E002\]/ { count++ } END { print count + 0 }' "$ELIF_TMP/stderr")
-    if [ "$rc" -eq 1 ] && [ "$compile_errors" -eq "$want_compile_errors" ] &&
-       [ "$parse_diagnostics" -eq 0 ]; then
-        echo "  PASS: $name (rc=$rc, compile_errors=$compile_errors, parse_diagnostics=0, stderr_lines=$stderr_lines)"
-    else
-        echo "  FAIL: $name (rc=$rc, compile_errors=$compile_errors, parse_diagnostics=$parse_diagnostics, stderr_lines=$stderr_lines, wanted rc=1, compile_errors=$want_compile_errors, parse_diagnostics=0)"
-        sed -n '1,3p' "$ELIF_TMP/stderr" | sed 's/^/    /'
-        FAILURES=$((FAILURES + 1))
-    fi
-}
-
 ELIF_TMP=$(mktemp -d /tmp/eigs_elif_XXXXXX)
-gen_elif_chain 300 "$ELIF_TMP/c300.eigs"
-check_elif_contract "300-arm chain: plain mode has the bounded PARSE diagnostic" plain \
-    "$ELIF_TMP/c300.eigs" 8 12
-check_elif_contract "300-arm chain: --lint has the bounded PARSE diagnostic" lint \
-    "$ELIF_TMP/c300.eigs" 8 12
+gen_elif_chain 1025 "$ELIF_TMP/over.eigs"
+for mode in plain lint; do
+    check_elif_contract "1025-arm chain: $mode" "$mode" "$ELIF_TMP/over.eigs" 1 3
+done
+gen_elif_chain 1000 "$ELIF_TMP/chain.eigs"
+cat "$ELIF_TMP/chain.eigs" "$ELIF_TMP/chain.eigs" > "$ELIF_TMP/two.eigs"
+if "$BIN" --lint "$ELIF_TMP/two.eigs" >"$ELIF_TMP/stdout" 2>"$ELIF_TMP/stderr"; then
+    echo "  PASS: two 1000-arm chains lint independently"
+else
+    echo "  FAIL: two 1000-arm chains"
+    FAILURES=$((FAILURES + 1))
+fi
 
-# A second chain must start with the statement-entry depth, not the first
-# chain's charged depth. Current lint compiles these sub-bound chains, so this
-# asserts exactly two compiler refusals and no parser-stage diagnostic.
-gen_elif_chain 200 "$ELIF_TMP/c200.eigs"
-cat "$ELIF_TMP/c200.eigs" "$ELIF_TMP/c200.eigs" > "$ELIF_TMP/two_chains.eigs"
-check_lint_no_parse_diagnostics \
-    "two 200-arm chains: arm depth does not leak across statements" \
-    "$ELIF_TMP/two_chains.eigs" 14
-
-# Keep the original crash-length reproducer in the runner regression. The
-# short RED pass used for the TDD gate sets this to 0 because the unguarded
-# historical parser can exhaust the local shell's C stack; the 300-arm case
-# above still fails by assertion for the missing guard.
 if [ "${EIGS_PARSE_DEPTH_RUN_LONG:-1}" -eq 1 ]; then
     gen_elif_chain 14000 "$ELIF_TMP/c14000.eigs"
     check_elif_contract "14,000-arm chain: plain mode stays bounded" plain \
-        "$ELIF_TMP/c14000.eigs" 8 12
+        "$ELIF_TMP/c14000.eigs" 1 3
     check_elif_contract "14,000-arm chain: --lint stays bounded" lint \
-        "$ELIF_TMP/c14000.eigs" 8 12
+        "$ELIF_TMP/c14000.eigs" 1 3
 fi
 
 rm -rf "$ELIF_TMP"

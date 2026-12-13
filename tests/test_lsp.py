@@ -339,9 +339,7 @@ def main():
               "syntax error: indent too deep (max 64 levels)"
               for x in (d or [])))
 
-    # --- #1342: a PARSE_MAX_DEPTH guard must be the recorded diagnostic ---
-    # parse_block is reached by an elif chain plus nested try blocks. Indent
-    # alone stops at 64, which is not enough; the chain below is.
+    # Structural limits must record the offending real token for lint and LSP.
     def lint_errors(src):
         with tempfile.NamedTemporaryFile("w", suffix=".eigs", delete=False) as tf:
             tf.write(src)
@@ -363,15 +361,15 @@ def main():
           len(paren_err) == 1
           and paren_err[0].get("message") == "expression nesting too deep"
           and paren_err[0].get("line") == 1
-          and paren_err[0].get("column") == 134)
+          and paren_err[0].get("column") == 206)
     if not (len(paren_err) == 1 and paren_err[0].get("message") == "expression nesting too deep"):
         print("    got:", paren_err[:2])
     r = converse([INIT, did_open(paren_src), SHUTDOWN, EXIT])
     d = diagnostics(r)
     check("#1342 LSP publishes expression nesting too deep, not the cascade",
           bool(d) and d[0].get("message") == "syntax error: expression nesting too deep"
-          and d[0]["range"]["start"] == {"line": 0, "character": 133}
-          and d[0]["range"]["end"] == {"line": 0, "character": 134})
+          and d[0]["range"]["start"] == {"line": 0, "character": 205}
+          and d[0]["range"]["end"] == {"line": 0, "character": 206})
 
     minus_src = "x is " + ("-" * 300) + "1\n"
     minus_err = lint_errors(minus_src)
@@ -402,8 +400,8 @@ def main():
           and both_err[0].get("message") == "f-string nesting too deep (max 64 levels)"
           and len(real_both_err) == 1
           and real_both_err[0].get("message") == "expression nesting too deep"
-          and real_both_err[0].get("column") == 134)
-    if not (len(real_both_err) == 1 and real_both_err[0].get("column") == 134):
+          and real_both_err[0].get("column") == 206)
+    if not (len(real_both_err) == 1 and real_both_err[0].get("column") == 206):
         print("    got:", real_both_err[:2])
     r = converse([INIT, did_open(both_src), SHUTDOWN, EXIT])
     d = diagnostics(r)
@@ -411,32 +409,21 @@ def main():
           bool(d) and d[0].get("message") ==
           "syntax error: f-string nesting too deep (max 64 levels)")
 
-    # 240 if/elif arms, then 20 nested try blocks in the last arm.
-    block_lines = ["x is 1", "if x == 0:", "    y is 0"]
-    for i in range(1, 240):
-        block_lines += ["elif x == %d:" % i, "    y is 0"]
-    block_lines.pop()
-
-    def nest_try(ind, k):
-        if k == 0:
-            return [ind + "y is 2"]
-        return ([ind + "try:"] + nest_try(ind + "    ", k - 1)
-                + [ind + "catch e:", ind + "    y is 3"])
-
-    block_src = "\n".join(block_lines + nest_try("    ", 20)) + "\n"
+    # Flat elif arms have their own budget independent of block nesting.
+    block_src = "if false:\n    pass\n" + "elif false:\n    pass\n" * 1024
     block_err = lint_errors(block_src)
-    check("#1342 block nesting records block nesting too deep",
+    check("#1342 branch limit records the first excess arm",
           len(block_err) == 1
-          and block_err[0].get("message") == "block nesting too deep"
-          and block_err[0].get("line") == 498)
-    if not (len(block_err) == 1 and block_err[0].get("message") == "block nesting too deep"):
+          and block_err[0].get("message") == "too many elif branches"
+          and block_err[0].get("line") == 2049)
+    if not (len(block_err) == 1 and block_err[0].get("message") == "too many elif branches"):
         print("    got:", block_err[:2])
     r = converse([INIT, did_open(block_src), SHUTDOWN, EXIT])
     d = diagnostics(r)
-    check("#1342 LSP publishes block nesting too deep",
-          bool(d) and d[0].get("message") == "syntax error: block nesting too deep"
-          and d[0]["range"]["start"] == {"line": 497, "character": 72}
-          and d[0]["range"]["end"] == {"line": 497, "character": 73})
+    check("#1342 LSP publishes too many elif branches",
+          bool(d) and d[0].get("message") == "syntax error: too many elif branches"
+          and d[0]["range"]["start"] == {"line": 2048, "character": 0}
+          and d[0]["range"]["end"] == {"line": 2048, "character": 4})
 
     # --- error on line 3 maps to 0-based line 2 ---
     r = converse([INIT, did_open("a is 1\nb is 2\nif b\n    print of a\n"), SHUTDOWN, EXIT])

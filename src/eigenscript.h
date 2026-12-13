@@ -145,7 +145,7 @@ static inline int eigs_name_is_reserved(const char *name) {
  * array the JIT's %r12 (fn_env->values) cache points at — a use-after-free the
  * re-entrant sandbox_run/vm_execute churn turns into "cannot index num" (#291). */
 #define ENV_LOOP_BIND_HEADROOM 2
-#define MAX_LIST        1024
+#define MAX_LIST        100000
 #define MAX_PARAMS      16
 #define MAX_MATCH_CASES 64
 
@@ -211,6 +211,7 @@ typedef struct {
     int literal_capacity;
     int *line_depths;            /* -1: blank/literal/continuation; <-1: comment */
     int line_depth_count;
+    int indent_exceeded;
 } TokenList;
 
 typedef struct LexLiteralSpan {

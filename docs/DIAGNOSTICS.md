@@ -36,7 +36,7 @@ diagnostics:
 | `'when <n>' requires a variable name` | The occurrence qualifier addresses a binding's history, so its operand must be a name. |
 | `'<word> is ...' is an interrogative, not an assignment` | A question word cannot be assigned with `is`, and the statement's result is discarded (#869). |
 | `constant pool exceeds 65536 entries in one chunk` | The pool index is a u16. Split the unit. |
-| `expression nesting too deep to compile (limit N)` | The compiler bounds its own recursion so a deep expression cannot overflow the C stack. **An f-string costs about two levels per interpolation** — the lexer desugars it into a `+` chain — so a long one reaches the limit with nothing nested-looking in the source. Split the expression (#912). |
+| `expression nesting too deep to compile (limit N)` | The compiler bounds recursive descent at 128 nodes. Flat conditional chains and successive calls in the last argument of an argument list use iterative emission. **An f-string costs about two levels per interpolation** — the lexer desugars it into a `+` chain — so a long one reaches the limit with nothing nested-looking in the source. Split the expression (#912). |
 | `bytecode loop offset too large` | A loop body whose back-edge does not fit a u16 operand. |
 
 Each is reported once per compile even where the underlying guard trips
