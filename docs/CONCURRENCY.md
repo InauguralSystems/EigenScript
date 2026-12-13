@@ -198,7 +198,7 @@ bound C-stack use. The final two executable rows pin both limits explicitly.
 Two kinds are not in the table: `null` and a builtin have no mutable state, so there is nothing to observe. A **store
 handle** and a **thread handle** are ordinary `VAL_DICT` values containing an
 id and its slot generation (`builtin_spawn` in `src/builtins.c` and
-`store_open_impl` in `src/ext_store.c` construct them). Sending one therefore
+`builtin_store_open` in `src/ext_store.c` construct them). Sending one therefore
 runs through the `VAL_DICT` arm of `chan_clone_rec` in `src/eigenscript.c`: the
 receiver gets a newly rebuilt dict whose numeric id and generation fields still
 name the same resource in the process handle table. The dict copies; the
@@ -407,7 +407,7 @@ the bar, but indistinguishable from a handle that was never valid, and a user
 debugging a recycled handle needs to be told it was recycled.
 
 **Every store builtin refuses a handle it cannot resolve.** `store_get`,
-`store_query`, `store_count`, `store_list`-style readers included — not just
+`store_query`, `store_count`, `store_collections` readers included — not just
 the writers. Round 1 added the generation check and `store_get` still turned
 the failed resolve into a silent `null`, so the ABA moved from "returns the
 wrong record" to "returns nothing", both at exit status 0. Both are the class

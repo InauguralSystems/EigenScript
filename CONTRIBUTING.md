@@ -16,15 +16,31 @@ from source requires a C build toolchain (including a C compiler such as GCC or
 Clang) and Make.
 
 Contributors running the checks need Bash, the C build toolchain, Make, Python 3
-with PyYAML (`apt install python3-yaml`, or
-`python3 -m pip install --user pyyaml`), Git, and standard Unix shell and build
+with PyYAML and the GitHub Markdown parser
+(`python3 -m pip install --user pyyaml cmarkgfm==2025.10.22`), Git, and standard Unix shell and build
 utilities. Those utilities must include a SHA-256 implementation: either
 `sha256sum` or `shasum`. The suite must run from a Git checkout because its
 change selection and several gates inspect repository history and tracked
 files. Basic Markdown and command-line familiarity are sufficient.
 
 The repository's [prepared devcontainer and Codespaces environment](.devcontainer/)
-provides these contributor prerequisites.
+provides the build tools and PyYAML. In that image, install the parser with
+`python3 -m pip install --break-system-packages cmarkgfm==2025.10.22`.
+
+### Inline names in documentation
+
+Run `python3 tools/doc_spans.py` after editing `docs/*.md` or removing a
+source name. Each inline span contributes its first identifier, including
+the callee in a call. A word anywhere in a C source or header counts, even
+in a comment. This checks spelling, not API availability. Use
+`src/eigenscript --api` to confirm a builtin.
+
+Each line of `tools/doc_spans.txt` pins a file's minimum count followed by
+its exceptions (library functions, example variables, tools and historical
+names). Check the rendered Markdown before lowering a floor. Add an
+exception only after verifying why the name belongs outside the runtime.
+For the pairing fixture, compare the inline code elements outside preformatted
+blocks with `gh api markdown -f mode=gfm -f text="$(cat tools/doc_spans_fixture.md)"`.
 
 ## Making Changes
 

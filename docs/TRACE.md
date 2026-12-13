@@ -771,8 +771,8 @@ The contract now:
   on the planted bug alike), so the class is closed by construction and
   gated structurally: `tests/test_trace_mt.sh`'s `close-count-toctou`
   rows fail on any count read inside `eigs_close`, or on the bare counter
-  gaining a second caller. A host that used the fine-grained `state_new` /
-  `state_destroy` API, or that wants the tape closed while states remain,
+  gaining a second caller. A host that used the fine-grained `eigs_state_new` /
+  `eigs_state_destroy` API, or that wants the tape closed while states remain,
   calls `eigs_trace_shutdown` (docs/EMBEDDING.md).
 - **One record per sink call.** `sink_flush` splits the emit window at
   every newline, under the tape lock, so an embedder's callback receives
@@ -1059,8 +1059,8 @@ in-run time travel.
   which existed only to make scanning an unbounded array survivable.
 - **`when <n>` addresses an occurrence, and needs its own storage** (#868).
   The pruning above is exactly what makes a loop body unaddressable: the
-  surviving entry for a line assigned N times is the Nth, so `what is x at
-  <body line>` answers the last iteration and the other N-1 are gone. That
+  surviving entry for a line assigned N times is the Nth, so
+  `what is x at <body line>` answers the last iteration and the other N-1 are gone. That
   is correct for a line-keyed question and useless for the question people
   actually ask ("what was `x` on iteration 2"). Source lines are the wrong
   address space for it — not injective over executions, and shifted by any

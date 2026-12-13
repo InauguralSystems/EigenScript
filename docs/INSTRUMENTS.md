@@ -148,7 +148,7 @@ The following gaps are kept together and ranked by the consequence of the decisi
 1. **Required merge verdicts:** `dev-image`, `werror-audit`, `freestanding`, the Linux/macOS worker and sanitizer/Valgrind/TSan jobs, extension and database jobs, `install-smoke`, and CodeQL. Their useful plants belong at the narrower checker or suite device, rather than as a second job-level copy; no cheap independent job-level plant is known.
 2. **Release, deployment, and security verdicts:** Docker build, Pages build/playground/deploy, release tag/build/release, and Scorecard analysis. These primarily attest external services or artifact assembly; no cheap representative plant is known.
 3. **Advisory, nightly, and triage verdicts:** issue triage/audit and nightly macOS/Valgrind/report. They do not decide the ordinary source merge, and no cheap representative plant is known.
-4. **Unplanted static checker rows:** none. Re-derive this list with `awk -F '|' '$6 ~ /no plants/ && $2 ~ /`tools\// {sub(/^[[:space:]]*`tools\//, "", $2); sub(/`.*/, "", $2); print $2}' docs/INSTRUMENTS.md`; an enclosing caller’s plants never count for one of these detectors.
+4. **Unplanted static checker rows:** none. Re-derive this list with ``awk -F '|' '$6 ~ /no plants/ && $2 ~ /`tools\// {sub(/^[[:space:]]*`tools\//, "", $2); sub(/`.*/, "", $2); print $2}' docs/INSTRUMENTS.md``; an enclosing caller’s plants never count for one of these detectors.
 
 ## Devices deciding beyond validated resolution
 
