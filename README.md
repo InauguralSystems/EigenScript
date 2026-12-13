@@ -63,8 +63,7 @@ The request readers `http_request_body`, `http_session_id`,
 errors outside the answering thread, including the main program outside a
 route and threads spawned by a route. Called functions, cooperative tasks
 and route auth source on the answering thread share its request.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
@@ -286,9 +285,8 @@ accepted. Fractions and numbers outside int64 raise `value`. Non-string
 operands or a nonnumeric start raise `type_mismatch` in every mode.
 
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
-for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
-For example, `"\x48\u{20AC}"` is `"H€"`. Strings cannot contain a NUL
-byte. In f-strings, `\{` and `\}` produce literal braces.
+for one byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
+For example, `"\x48\u{20AC}"` is `"H€"`. Strings hold all bytes. `\0`, `\x00` and `\u{0}` each produce one zero byte. In f-strings, `\{` and `\}` produce literal braces.
 
 ```eigenscript check
 # Variables
@@ -501,7 +499,9 @@ oscillating
 
 Trajectory states: `converged`, `stable`, `equilibrium`, `oscillating`,
 `improving`, `diverging` — handy for convergence detection, instability
-alerts, or debugging without writing logging code.
+alerts, or debugging without writing logging code. For noisy measurements,
+test `converged of x` directly. A signal within tolerance can still read
+`oscillating` in a report.
 
 The everyday payoff before any theory: `loop while not converged` supplies a
 fixed 0.1%-relative step test over the last ten steps and remembers the trajectory. It is not a
@@ -674,8 +674,7 @@ NaN is unequal to everything, including itself and through lists, dicts and
 buffers. Comparison never raises or changes math flags. Buffer reductions
 and mixed list operations use IEEE arithmetic. `write_bytes` requires exact bytes in 0..255
 (N5/Q1). A raised read stops subsequent work. Byte consumers raise `type_mismatch` for a nonnumeric element in every
-`EIGS_STRICT` state. `str_from_bytes` stops at numeric NUL, without
-inspecting later elements; byte codecs consume the complete list.
+`EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
 A builtin documented only as `name of null` accepts `null` or `[]`. Other values raise `type_mismatch` before any I/O, state change or tape record.
 

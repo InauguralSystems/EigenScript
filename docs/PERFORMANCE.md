@@ -14,7 +14,7 @@ page does not publish them.
   job) compares `Ir`. CI runs it as `--vs <base build> <named reference build>`:
   it builds the candidate, the base commit it lands on and
   the named pre-number-model commit (`bash tools/phase2_cost_reference.sh
-  --fetch-name`) on the **same runner** and diffs their `Ir`, so there is no
+  --fetch-name`) on the **same runner** with the same C dialect and diffs their `Ir`, so there is no
   cross-machine baseline to drift. The rows it judges are the workload-and-tier
   rows `bash bench/check_regression.sh --list-vs` prints, and
   `python3 tools/phase2_cost_declarations.py --row WORKLOAD TIER
@@ -138,31 +138,12 @@ walked straight through it — including one that was quadratic on four
 invocations in five. A gate that re-rolls until it likes the answer has a
 different false-negative rate than the one it reports.
 
-**It measures every build, including the ones it is mildly pessimistic
-about.** `EIGS_STR_LEN_CHECK` (on in asan, valgrind and poison builds)
-re-derives every cached length with `strlen(3)` at every read — that check
-*is* the O(n) index the fix removed, so those builds genuinely sit nearer the
-quadratic shape and read 2.35–2.50 under load rather than ~2.0. An earlier cut
-tried to DECLINE them by grepping the binary for the diagnostic string the
-check prints; a critic relinked the ordinary release objects with that string
-in a non-allocated `.ident` section — `.text` byte-for-byte identical — and
-the gate skipped a perfectly good release binary and reported `SKIPPED`.
-Content presence is not evidence of compiled behaviour, the flag has no
-behavioural signature other than the timing this gate measures, and a gate
-that can be talked into skipping is worse than one that is mildly pessimistic,
-because `SKIPPED` reads like good news. So the band accommodates both build
-families honestly and the release lane stays the authority.
-
-What it does NOT cover, stated exactly, because the list was once wrong. It
-measures the SHAPE of the growth for **one operation — indexing** — and not
-absolute cost; a change making every string operation uniformly 10x slower
-passes. **`len of` is not covered and cannot be by this gate**: putting the
-call in the timed loop does catch a `len of`-only regression (3.68 against
-2.06 healthy), but `EIGS_STR_LEN_CHECK` makes `len of` O(n) by design in the
-asan, valgrind and poison builds, which then read 2.56–2.98 under load against
-a 2.90 threshold — 2 false reds in 5, with the lowest unhealthy reading at
-3.36. No threshold separates those, so the coverage and the sanitizer lanes
-cannot both be had from one gate. It is covered instead by `bench/str_len_scaling.sh` ([#1192](https://github.com/InauguralSystems/EigenScript/issues/1192)), an instruction-count gate run only on the release build.
+The scaling test measures indexing on every build. In sanitizer, valgrind and
+poison builds, `EIGS_STR_LEN_CHECK` checks the trailing sentinel at the stored
+byte count. Interior zero bytes are valid, so `strlen` cannot verify that count.
+The test measures growth with input size. A uniform slowdown at all sizes
+can pass. The separate release instruction-count gate for `len of` is
+`bench/str_len_scaling.sh` ([#1192](https://github.com/InauguralSystems/EigenScript/issues/1192)), an instruction-count gate run only on the release build.
 
 ## The observer overhead, measured
 

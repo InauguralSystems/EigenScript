@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 GUARD = ROOT / "tools/release_main_guard.sh"
 REVIEW_GUARD = ROOT / "tools/release_review_guard.sh"
@@ -50,26 +52,35 @@ def review_guard(repo: Path, tag: str):
 
 
 def distribution_checks(release_path: Path, dockerfile_path: Path) -> int:
-    release = release_path.read_text()
-    dockerfile = dockerfile_path.read_text()
+    steps = yaml.safe_load(release_path.read_text())["jobs"]["release"]["steps"]
     problems = []
-    release_job = release.split("\n  release:\n", 1)[-1]
-    if ("uses: actions/checkout@" not in release_job or
-            "ref: ${{ needs.tag.outputs.tag }}" not in release_job):
-        problems.append("release job does not check out the tagged LICENSE")
-    if "            LICENSE\n" not in release.split("files: |", 1)[-1]:
-        problems.append("release upload list does not include LICENSE")
-    checksum = release.split("name: Generate CHECKSUMS", 1)[-1].split(
-        "name: Attest build provenance", 1)[0]
-    if "sha256sum eigenscript-* LICENSE > CHECKSUMS" not in checksum:
+
+    def inputs(action):
+        matches = [step["with"] for step in steps if step.get("uses", "").startswith(action + "@")]
+        return matches[0] if len(matches) == 1 else {}
+
+    checkout = inputs("actions/checkout")
+    commands = [step.get("run", "").strip() for step in steps]
+    if (checkout.get("ref") != "${{ needs.tag.outputs.tag }}" or
+            checkout.get("path") != "source" or "cp source/LICENSE LICENSE" not in commands):
+        problems.append("release job does not isolate the tagged LICENSE")
+    upload = inputs("softprops/action-gh-release").get("files", "").splitlines()
+    if upload != ["eigenscript-*", "LICENSE", "CHECKSUMS", "attestation.sigstore.json"]:
+        problems.append("release upload list does not include LICENSE or changed its asset set")
+    if "sha256sum eigenscript-* LICENSE > CHECKSUMS" not in [
+            line.strip() for script in commands for line in script.splitlines()]:
         problems.append("CHECKSUMS does not cover LICENSE")
-    attestation = release.split("name: Attest build provenance", 1)[-1].split(
-        "name: Stage attestation bundle", 1)[0]
-    if ("subject-path: |" not in attestation or
-            "          LICENSE\n" not in attestation):
+    attest = inputs("actions/attest-build-provenance").get("subject-path", "")
+    if attest.splitlines() != ["eigenscript-*", "LICENSE"]:
         problems.append("build provenance does not cover LICENSE")
+
+    # Require the last filesystem change in the final stage to install the license.
+    instructions = [line.strip() for line in dockerfile_path.read_text().splitlines()
+                    if line.strip() and not line.lstrip().startswith("#")]
+    writes = [line for line in instructions
+              if line.split()[0].upper() in {"FROM", "RUN", "COPY", "ADD"}]
     expected_copy = "COPY --from=builder /src/LICENSE /usr/share/doc/eigenscript/LICENSE"
-    if expected_copy not in dockerfile:
+    if not writes or writes[-1] != expected_copy:
         problems.append("final Docker stage does not install LICENSE at the standard path")
     for problem in problems:
         print(f"RED: {problem}")
@@ -142,6 +153,26 @@ def main() -> int:
         check(docker_result.returncode == 1 and
               "final Docker stage does not install LICENSE" in docker_result.stdout,
               "removing LICENSE from the final Docker stage is RED")
+        expected = "COPY --from=builder /src/LICENSE /usr/share/doc/eigenscript/LICENSE"
+        for plant in ("# " + expected, expected + "\nRUN rm -f /usr/share/doc/eigenscript/LICENSE"):
+            docker_plant.write_text(docker_text.replace(expected, plant))
+            check(distribution_checks(RELEASE_WORKFLOW, docker_plant) == 1,
+                  f"invalid final license instruction is RED ({plant.splitlines()[-1]})")
+        checksum = "sha256sum eigenscript-* LICENSE > CHECKSUMS"
+        release_plant.write_text(release_text.replace(
+            checksum, "sha256sum eigenscript-* > CHECKSUMS # " + checksum))
+        check(distribution_checks(release_plant, DOCKERFILE) == 1,
+              "a checksum comment cannot supply LICENSE")
+
+        steps = yaml.safe_load(release_text)["jobs"]["release"]["steps"]
+        checkout = next(s["with"]["path"] for s in steps if "actions/checkout@" in s.get("uses", ""))
+        patterns = next(s["with"]["files"] for s in steps if "files" in s.get("with", {}))
+        stage = root / "stage"
+        (stage / checkout).mkdir(parents=True)
+        (stage / checkout / "eigenscript-plant.txt").touch()
+        (stage / "eigenscript-linux").touch()
+        binaries = {p.name for pattern in patterns.splitlines() for p in stage.glob(pattern)}
+        check(binaries == {"eigenscript-linux"}, "upload glob excludes a repository-root plant")
         remote = root / "remote.git"
         work = root / "work"
         subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True)

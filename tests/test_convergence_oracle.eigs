@@ -177,8 +177,8 @@ EXPECT_VALUE_OK is 25
 # unmoved). Since #861 routes both surfaces through one numeric classifier,
 # EXPECT_E and EXPECT_V are identical BY CONSTRUCTION — a divergence between
 # them means the unification broke.
-EXPECT_E is ["", "converged", "converged", "converged", "converged", "converged", "converged", "oscillating", "converged", "stable", "stable", "stable", "stable", "diverging", "diverging", "diverging", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "converged", "oscillating", "converged", "converged", "converged"]
-EXPECT_V is ["", "converged", "converged", "converged", "converged", "converged", "converged", "oscillating", "converged", "stable", "stable", "stable", "stable", "diverging", "diverging", "diverging", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "converged", "oscillating", "converged", "converged", "converged"]
+EXPECT_E is ["", "converged", "converged", "converged", "converged", "converged", "converged", "moving", "converged", "stable", "stable", "stable", "stable", "diverging", "diverging", "diverging", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "converged", "oscillating", "converged", "converged", "converged"]
+EXPECT_V is ["", "converged", "converged", "converged", "converged", "converged", "converged", "moving", "converged", "stable", "stable", "stable", "stable", "diverging", "diverging", "diverging", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "oscillating", "converged", "oscillating", "converged", "converged", "converged"]
 
 fp is 0
 fn is 0

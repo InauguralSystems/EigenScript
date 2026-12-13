@@ -278,6 +278,7 @@ static void db_emit_json_value(strbuf *sb, unsigned int oid, int isnull,
 
 /* ---- DB query builtins ---- */
 Value* builtin_db_query_value(Value *arg) {
+    if (reject_nul_args(arg, 0, INT_MAX, "db_query_value")) return make_null();
     if (replay_blocks("db_query_value", "database")) return make_null();
     /* Run a SQL query and return row 0 col 0, typed by its SQL type (#887).
      * Usage: db_query_value of "SELECT COUNT(*) FROM table"
@@ -335,6 +336,7 @@ Value* builtin_db_query_value(Value *arg) {
 }
 
 Value* builtin_db_execute(Value *arg) {
+    if (reject_nul_args(arg, 0, INT_MAX, "db_execute")) return make_null();
     if (replay_blocks("db_execute", "database")) return make_null();
     /* Run a SQL command with optional params. Returns "ok"; raises on failure.
      * Usage: db_execute of "INSERT INTO ..." (no params)
@@ -355,6 +357,7 @@ Value* builtin_db_execute(Value *arg) {
 }
 
 Value* builtin_db_query_json(Value *arg) {
+    if (reject_nul_args(arg, 0, INT_MAX, "db_query_json")) return make_null();
     if (replay_blocks("db_query_json", "database")) return make_null();
     /* Run SQL and return all rows as a JSON array of objects, each value
      * carrying its SQL type (#887).

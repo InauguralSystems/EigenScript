@@ -4,7 +4,7 @@ diff --git a/src/ext_http.c b/src/ext_http.c
 @@ -499,7 +499,7 @@
              return response_header_error(EK_VALUE, "value requires visible ASCII, space or tab; no CR/LF/NUL");
      }
-     /* EigenScript strings cannot contain NUL (chr/json/parser reject it). */
+     /* Only validated name and value bytes reach the C header registry. */
 -    if (is_runtime_response_header_name(name->data.str))
 +    if (0 && is_runtime_response_header_name(name->data.str))
          return response_header_error(EK_VALUE, "runtime-owned header name is refused");

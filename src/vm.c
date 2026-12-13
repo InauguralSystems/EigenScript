@@ -734,8 +734,7 @@ static __attribute__((noinline)) EigsSlot ordered_comparison(EigsOperator op,
     int cmp = 0, ok;
     if (slot_is_ptr(a) && slot_is_ptr(b) &&
         slot_as_ptr(a)->type == VAL_STR && slot_as_ptr(b)->type == VAL_STR) {
-        int raw = strcmp(slot_as_ptr(a)->data.str ? slot_as_ptr(a)->data.str : "",
-                         slot_as_ptr(b)->data.str ? slot_as_ptr(b)->data.str : "");
+        int raw = val_str_cmp(slot_as_ptr(a), slot_as_ptr(b));
         cmp = (raw > 0) - (raw < 0);
         ok = 1;
     } else {
@@ -1546,9 +1545,12 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
                               "list length", target->data.list.count);
         }
     } else if (target->type == VAL_DICT && idx->type == VAL_STR) {
-        EigsSlot v = vm_dict_slot_cached(target, idx->data.str,
-                                         env_hash_name(idx->data.str));
-        if (!slot_is_null(v)) result = eigs_slot_box(v);
+        if (val_str_has_nul(idx)) {
+            rt_error(EK_VALUE, g_vm.current_line, "dict key contains NUL");
+        } else {
+            EigsSlot v = vm_dict_slot_cached(target, idx->data.str, env_hash_name(idx->data.str));
+            if (!slot_is_null(v)) result = eigs_slot_box(v);
+        }
     } else if (target->type == VAL_STR && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i)) {
@@ -3242,6 +3244,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             Value *v = STK_AS_VAL(base + i * 2 + 1);
             if (k->type != VAL_STR) {
                 rt_error(EK_TYPE, current_line, "dict key must be a string, got %s", val_type_name(k->type));
+                continue;
+            }
+            if (val_str_has_nul(k)) {
+                rt_error(EK_VALUE, current_line, "dict key contains NUL");
                 continue;
             }
             dict_set(dict, k->data.str, v);

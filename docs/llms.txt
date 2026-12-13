@@ -272,8 +272,10 @@ false
   and ten-step patience, with the reference boundedness approximation.
   The first finite value is a baseline, never an improvement; non-finite
   values never become best, and any non-finite value still in the current
-  window suppresses improvement. Other three numeric predicates retain
-  their incumbent relative/raw-step rules. An all-exact int64 step window
+  window suppresses improvement. Alternation can diverge when both parities
+  keep advancing. A contracting envelope can suppress a motion verdict.
+  Under the convergence band, irregular float noise can converge even
+  when `report` says `oscillating`. Fixed-size steps and repeating swings retain their raw veto. An all-exact int64 step window
   uses zero raw noise floor. Float or mixed windows keep the floating noise
   floor. Finite windows cannot prove a limit; slow divergence can fit their
   bands. See docs/PREDICATES.md for citations and residuals.
@@ -383,8 +385,7 @@ false
   follow the same arithmetic rule as lists. `write_bytes`, `str_from_bytes`, `f64_from_bytes`, `inflate` and `buf_from_pcm16le` require exact bytes in 0..255
   (N5/Q1); raw copies, serialization and buffer-only work areas preserve representation.
   `str_from_bytes` and `inflate` (a `make zlib` build) reject a non-numeric
-  list element with a builtin-named `type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` stops at numeric NUL without inspecting later
-  elements; byte codecs consume the complete list.
+  list element with a builtin-named `type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
 Bitwise operators and `bit_*` builtins return ints, including when an
 operand is an integral float. They use Lua 5.4's 64-bit shift rules: `>>`
@@ -433,9 +434,9 @@ print of [1.0 // 0.1, 1 // 0.1, 1e-300 // -1e300, y, num_type of y]
   tighter than `and`, which binds tighter than `or`. Thus `not 1 < 2` means
   `not (1 < 2)`. Arithmetic unary `-` and bitwise unary `~` bind more tightly.
 - Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. `\xNN`
-  writes one nonzero byte from two hex digits. `\u{X...}` encodes a
-  Unicode scalar value as UTF-8 (`\u{20AC}` gives `€`). The lexer rejects
-  NUL, surrogates and values above U+10FFFF.
+  writes one byte from two hex digits. `\u{X...}` encodes a
+  Unicode scalar value as UTF-8 (`\u{20AC}` gives `€`). The escapes `\0`, `\x00` and `\u{0}` produce one NUL byte. The lexer rejects
+  surrogates and values above U+10FFFF.
 - F-strings interpolate expressions as in `f"step {i}: {report of x}"`.
   Each `{…}` converts with the builtin `str`, even if you rebind `str`.
   Use `\{` and `\}` for literal braces.
@@ -885,7 +886,7 @@ exactly `status` (int), `headers` (lower-case names, duplicate values joined
 with `", "`) and `body` (complete text). Optional keys are `method`,
 `headers` (dict), `body` (string) and `timeout` (finite seconds 0.001–300,
 default 15). GET/HEAD require an empty body. Invalid arguments raise before
-I/O/tape; exchange failures, limits and NUL in a complete body raise rather
+I/O/tape; exchange failures and limits raise rather
 than returning a partial answer. Statuses 4xx/5xx are answers; redirects are
 not followed. `http_post` shares the exchange and keeps its JSON-header
 input and body-only result. Pass `""` for no caller headers. Non-empty header
@@ -916,8 +917,7 @@ All request readers (`http_request_body`, `http_session_id`,
 `http_request_headers` and `http_request_header`) raise catchable `value`
 errors when the calling thread is not answering a request, including the
 main program outside a route and threads spawned by a route.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
@@ -1061,8 +1061,7 @@ load_file of "lib/list.eigs"             # bare names: filter of [xs, fn]
 ```
 
 After `import utf8`, use `utf8.utf8_validate` for strict RFC 3629 input.
-The encoders raise `value` for unencodable code points, including U+0000
-while strings cannot hold NUL. `json_encode` requires valid UTF-8 in
+The encoders raise `value` for unencodable code points. U+0000 encodes as one byte. `json_encode` requires valid UTF-8 in
 each string and object key.
 
 Source-tree binaries resolve the repository standard library relative to the

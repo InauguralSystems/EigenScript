@@ -2959,6 +2959,7 @@ static Value *tensor_save_io_error(const char *path, int err, int short_write) {
 
 Value* builtin_tensor_save(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "tensor_save");
+    if (reject_nul_args(arg, 1, 2, "tensor_save")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "tensor_save", "[tensor, path]", make_bool(0));
     EIGS_VIEW(tensor_view);
@@ -3092,6 +3093,7 @@ static void tensor_load_record_verdict(uint32_t rows, uint32_t cols) {
 }
 
 Value* builtin_tensor_load(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "tensor_load")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "tensor_load", "a path string", make_null());
 
     if (__builtin_expect(g_replay_enabled, 0)) {

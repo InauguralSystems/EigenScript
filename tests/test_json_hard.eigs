@@ -236,15 +236,8 @@ catch err_u4:
     high_nonlow_err is 1
 assert of [high_nonlow_err == 1, "JH77 high surrogate + non-low escape raises"]
 
-# --- #724: an escaped NUL code point raises ---
-# Strings are C-terminated (EMBEDDING.md) and cannot carry a 0x00 byte;
-# before the fix this silently truncated the decoded string.
-nul_err is 0
-try:
-    u5 is json_decode of "\"a\\u0000b\""
-catch err_u5:
-    nul_err is 1
-assert of [nul_err == 1, "JH78 escaped NUL raises instead of truncating"]
+assert of [(json_decode of "\"a\\u0000b\"") == ("a" + (chr of 0) + "b"), "JH78 escaped NUL round trip"]
+guard_kind of [(_) => (json_decode of "{\"a\\u0000b\":1}"), "value", "dict keys refuse NUL"]
 
 # --- #724: malformed \\u escapes raise (exactly four hex digits, RFC 8259) ---
 garbage_hex_err is 0
@@ -306,7 +299,7 @@ closed_nl is json_decode of "\"a\\n\""
 assert of [closed_nl == "a\n", "JH106 trailing \\n escape before closing quote decodes"]
 
 len_obj is "{\"k\": \"x\\ude00y\", \"k2\": \"v2\"}"
-len_arr is "[\"a\\u0000b\", 42]"
+len_arr is "[\"a\\ud800b\", 42]"
 len_hex is "{\"k\": \"\\uzzzz\", \"k2\": \"ok\"}"
 len_before is "{\"k0\": \"v0\", \"k\": \"x\\ude00y\"}"
 guard_kind of [(_) => (json_path of [len_obj, "k"]), "value", "json_path refuses repaired JSON"]

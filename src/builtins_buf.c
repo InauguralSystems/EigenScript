@@ -333,10 +333,8 @@ Value* builtin_buf_from_list(Value *arg) {
     return v;
 }
 
-/* Strict list-byte validation shared by text and codec conversion. Text
- * conversion stops at its first numeric NUL, so later elements are not part
- * of that conversion; codec conversion consumes the complete list. */
-static int strict_numeric_byte_list(Value *arg, const char *who, int nul_ends) {
+/* Validate the entire list, including bytes following zero. */
+static int strict_numeric_byte_list(Value *arg, const char *who) {
     if (!arg || arg->type != VAL_LIST) return 1;
     for (int i = 0; i < arg->data.list.count; i++) {
         EIGS_VIEW(item_view);
@@ -348,9 +346,8 @@ static int strict_numeric_byte_list(Value *arg, const char *who, int nul_ends) {
             return 0;
         }
         if (val_is_number(item)) {
-            uint8_t byte = eigs_byte_arg(item, who);
+            (void)eigs_byte_arg(item, who);
             if (g_has_error) return 0;
-            if (nul_ends && byte == 0) break;
         }
     }
     return 1;
@@ -359,8 +356,7 @@ static int strict_numeric_byte_list(Value *arg, const char *who, int nul_ends) {
 /* str_from_bytes of <list|buffer of byte ints> → string of those raw bytes.
  * Reconstructs a native string from its bytes (the inverse of an `ord` loop);
  * the list form of scalar `chr` (chr of n == str_from_bytes of [n] for
- * 1..255). EigenScript strings are NUL-terminated, so a 0 byte ends the
- * string; binary data that may contain NUL must stay in a buffer.
+ * 0..255), including leading, interior and trailing zeroes.
  * Surfaced by tidelog's CBOR text-string decoder. */
 Value* builtin_str_from_bytes(Value *arg) {
     int n = 0;
@@ -371,7 +367,7 @@ Value* builtin_str_from_bytes(Value *arg) {
     } else {
         ARG_GUARD(1, "str_from_bytes", "a list or buffer of byte values", make_str(""));
     }
-    if (!strict_numeric_byte_list(arg, "str_from_bytes", 1)) return make_null();
+    if (!strict_numeric_byte_list(arg, "str_from_bytes")) return make_null();
     char *s = xcalloc((size_t)(n > 0 ? n : 0) + 1, 1);
     int len = 0;
     for (int i = 0; i < n; i++) {
@@ -382,13 +378,12 @@ Value* builtin_str_from_bytes(Value *arg) {
             b = eigs_slot_byte(list_slot(arg, i), "str_from_bytes");
         }
         if (g_has_error) { free(s); return make_null(); }
-        if (b == 0) break;            /* C-string terminates at NUL */
         s[len++] = (char)b;
     }
     s[len] = '\0';
     /* #965: the xcalloc above is an uncharged producer — wrap with the
      * charging copy constructor, not make_str_owned. */
-    Value *r = make_str(s);
+    Value *r = make_str_len(s, len);
     free(s);
     return r;
 }
@@ -493,7 +488,7 @@ static int zlib_bytes_arg(Value *arg, const char *who,
                  who, val_type_name(arg ? arg->type : VAL_NULL));
         return 0;
     }
-    if (!strict_numeric_byte_list(arg, who, 0)) return 0;
+    if (!strict_numeric_byte_list(arg, who)) return 0;
     unsigned char *b = xmalloc((size_t)(n > 0 ? n : 1));
     for (int i = 0; i < n; i++) {
         uint8_t byte = 0;

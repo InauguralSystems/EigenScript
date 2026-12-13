@@ -17,3 +17,4 @@ tests/tsan_observer_query_race.eigs | alternate oracle: tests/test_tsan.sh obser
 tests/sanitizer_diagnostic.py | shared classifier adapter imported by three suite drivers and exercised directly by tests/test_generator_classifier.py in section 70g2
 tests/io_failure_2487.py | shared I/O fault injection helper imported by the store and trace drivers in sections 71e and 71f
 tools/install_ci_actionlint.sh | .devcontainer/Dockerfile runs this at image build time for both PR and nightly workers. The enrolment checker does not traverse Dockerfile COPY and RUN.
+tools/observer_verdict_grid.py | manual two-binary comparison for #1891 requiring a separately built baseline, including interleaved performance measurements
