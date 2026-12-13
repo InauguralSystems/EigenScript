@@ -3153,7 +3153,7 @@ static void vm_desc_error(char *why, size_t whyn, const char *message) {
  * `off` skips the leading ABI-revision stamp: 1 at the top level (where
  * vm_desc_abi_error has already validated it), 0 for nested descriptors, which
  * carry no stamp. After the offset the layout is:
- *   [ code, constants, functions?, param_count?, name?, local_names? ]
+ *   [ code, constants, functions?, param_count?, name?, local_names?, first_default? ]
  *   - code        : list of byte ints (opcodes + little-endian operands; 16-bit
  *                   except OP_LINE's, which is 32-bit since #630)
  *   - constants   : constant pool (ordinary values; sandbox mode restricts it
@@ -3166,6 +3166,9 @@ static void vm_desc_error(char *why, size_t whyn, const char *message) {
  *   - local_names : (optional) names for local slots in slot order; the count
  *                   sizes the call frame, and the first param_count are the
  *                   parameter names OP_CLOSURE binds.
+ *   - first_default : (optional) index of the first trailing default, or
+ *                   param_count when omitted. The producer emits the actual
+ *                   initializers with OP_DEFAULT_PARAM.
  * The minimal form is code+constants (a flat module chunk).
  *
  * In sandbox mode every arm below spends the ONE DescVerify allowance and
@@ -3177,9 +3180,9 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
         return NULL;
     }
     int n = desc->data.list.count - off;
-    Value *d[6] = {NULL, NULL, NULL, NULL, NULL, NULL};
-    EigsView d_views[6] = {{{0}}, {{0}}, {{0}}, {{0}}, {{0}}, {{0}}};
-    for (int i = 0; i < n && i < 6; i++)
+    Value *d[7] = {NULL};
+    EigsView d_views[7] = {0};
+    for (int i = 0; i < n && i < 7; i++)
         d[i] = slot_view(list_slot(desc, off + i), &d_views[i]);
     Value *code = d[0], *consts = d[1];
     if (!code || code->type != VAL_LIST || !consts || consts->type != VAL_LIST) {
@@ -3268,7 +3271,23 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
                       ? builtin_c_int(d[3], "vm_run_bytecode") : 0;
     if (g_has_error) { chunk_free(chunk); return NULL; }
     chunk->param_count = param_count;
-    chunk->first_default = param_count;        /* no defaults */
+    /* Call arity is checked before the default prologue can run (#2423).
+     * Existing descriptors have no optional arguments. */
+    chunk->first_default = param_count;
+    if (n >= 7) {
+        int64_t first = 0;
+        if (!d[6] || !val_is_number(d[6])) {
+            chunk_free(chunk);
+            vm_desc_error(why, whyn, "descriptor first_default must be a number");
+            return NULL;
+        }
+        if (!eigs_int_arg_range(d[6], 0, param_count, &first,
+                                "vm_run_bytecode first_default")) {
+            chunk_free(chunk);
+            return NULL;
+        }
+        chunk->first_default = (int)first;
+    }
 
     /* local-slot names; local_count sizes the call frame (max with param_count) */
     if (n >= 6 && d[5] && d[5]->type == VAL_LIST && d[5]->data.list.count > 0) {
