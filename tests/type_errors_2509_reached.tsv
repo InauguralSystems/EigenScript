@@ -1011,6 +1011,10 @@ throw	whole	-	string	throw of "zz_census_2509"
 throw	whole	-	number	throw of 0
 throw	whole	-	dict	throw of {"a": 1}
 throw	whole	-	list	throw of []
+to_int	whole	-	string	to_int of "zz_census_2509"
+to_int	whole	-	number	to_int of 0
+to_int	whole	-	dict	to_int of {"a": 1}
+to_int	whole	-	list	to_int of []
 token_name	whole	-	string	token_name of "zz_census_2509"
 token_name	whole	-	number	token_name of 0
 token_name	whole	-	dict	token_name of {"a": 1}

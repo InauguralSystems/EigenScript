@@ -2181,6 +2181,13 @@ Value* builtin_atan2(Value *arg) {
     return make_float(eigs_math_result_named(atan2(eigs_arithmetic_float(y, __func__), eigs_arithmetic_float(x, __func__)), "atan2"));
 }
 
+/* to_int of x — exact int64 conversion, with the bitwise operand rule. */
+static Value* builtin_to_int(Value *arg) {
+    int64_t value = eigs_int_arg(arg, "to_int");
+    if (g_has_error) return make_null();
+    return make_int(value);
+}
+
 Value* builtin_floor(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "floor", "a number", make_float(0));
     EigsNum n = eigs_arithmetic_number(arg, "floor");
@@ -3611,7 +3618,7 @@ static const char *SANDBOX_ALLOW[] = {
     "fround", "f64_bits", "f64_from_bits",
     /* bit ops */
     "bit_and", "bit_not", "bit_or", "bit_shl", "bit_shr", "bit_xor",
-    "popcount", "ctz", "clz",
+    "popcount", "ctz", "clz", "to_int",
     /* list / sequence (operate on the value handed in) */
     "append", "concat", "contains", "copy_into", "get_at", "index_of", "len",
     "list_contains", "list_index_of", "list_insert_at", "list_remove_at",
@@ -7140,6 +7147,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "acos", make_builtin(builtin_acos));
     env_set_local_owned(env, "atan", make_builtin(builtin_atan));
     env_set_local_owned(env, "atan2", make_builtin(builtin_atan2));
+    env_set_local_owned(env, "to_int", make_builtin(builtin_to_int));
     env_set_local_owned(env, "floor", make_builtin(builtin_floor));
     env_set_local_owned(env, "ceil", make_builtin(builtin_ceil));
     env_set_local_owned(env, "round", make_builtin(builtin_round));

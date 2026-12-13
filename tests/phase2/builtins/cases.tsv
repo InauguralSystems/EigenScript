@@ -271,6 +271,7 @@ text_builder_append	text_builder_append	-	-
 text_builder_append_line	text_builder_append_line	-	-
 thread_join	thread_join	-	-
 throw	throw	-	-
+to_int	to_int	-	-
 token_name	token_name	-	-
 try_recv	try_recv	-	-
 type	type	-	-
