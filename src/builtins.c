@@ -511,6 +511,14 @@ Value* builtin_len(Value *arg) {
 }
 
 Value* builtin_str(Value *arg) {
+    /* #1855: keep the formatter's length. Scanning a temporary heap copy
+     * made the cost of short integers depend on heap alignment. */
+    if (arg && arg->type == VAL_INT) {
+        char buf[32];   /* at most 20 characters including the sign */
+        int n = eigs_int_text(buf, sizeof buf, eigs_int_arg(arg, "str"));
+        if (n > 0 && (size_t)n < sizeof buf)
+            return make_str_len(buf, (size_t)n);
+    }
     char *s = value_to_string(arg);
     /* #965: value_to_string builds list/dict text in a strbuf whose payload
      * is already charged (reserve growth + finish shortfall) — take ownership

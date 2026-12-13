@@ -2176,8 +2176,8 @@ jobs:
   # Performance regression gate (#398). Wall-clock flakes on shared runners, so
   # the gate compares deterministic cachegrind instruction counts (Ir) of THIS
   # commit against its queue base and the named pre-number-model commit. All
-  # builds share one container on one runner, so the differences are never
-  # machine noise. Cachegrind is in the dev image, not fetched at start (#2341).
+  # builds share one pinned toolchain on one runner. Record its versions
+  # alongside the measurements so a compiler change is visible (#2719).
   bench:
     name: bench (instruction-count regression gate)
     env:
@@ -2210,7 +2210,11 @@ jobs:
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: Build this commit
-        run: ./build.sh
+        run: |
+          "${CC:-gcc}" --version
+          python3 -c 'import os; print(os.confstr("CS_GNU_LIBC_VERSION"))'
+          valgrind --version
+          ./build.sh
 
       # `len of` a string is O(1) (#1192): Ir per call at two string lengths,
       # no wall clock. This job is its declared lane because the binary is the
