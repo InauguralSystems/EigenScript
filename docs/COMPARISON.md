@@ -1414,3 +1414,7 @@ sentinels remain readable; new writes of those payloads refuse.
 ### UI state booleans
 
 Like Python, Lua, Go, and Rust, EigenScript's UI library uses boolean values for two-state widget fields rather than numeric `0`/`1` flags. Unlike permissive legacy conventions, public boolean-valued UI constructor and setter arguments reject numbers.
+
+Field and index assignments accept a name or a parenthesized expression
+followed by one or more accesses. Both `(f of obj).n is 5` and
+`(f of xs)[0] += 1` evaluate the call once and mutate the returned container.
