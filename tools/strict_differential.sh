@@ -971,6 +971,7 @@ arithmetic|numerical_grad|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    
 arithmetic|numerical_grad_rows|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    return 1.0\nm is reshape of [b, 1, 1]\nprint of (numerical_grad_rows of [f, m, [0], 0.01])|arithmetic: non-finite arithmetic result
 arithmetic|numerical_grad_cols|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    return 1.0\nm is reshape of [b, 1, 1]\nprint of (numerical_grad_cols of [f, m, [0], 0.01])|arithmetic: non-finite arithmetic result
 guard|tensor_load|print of (tensor_load of 42)
+guard|realpath|print of (realpath of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
