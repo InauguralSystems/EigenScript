@@ -47,7 +47,8 @@ def parse(markdown):
 # suffixes significant: e.g. a bare call to burst still needs a source word.
 # These references can vary between a PR branch and its merge group.
 EXACT = {
-    "CI.md": {"-std=gnu17", "sha_pinning_required"},  # compiler and GitHub Actions
+    "CI.md": {"sha_pinning_required",
+              *(TOOLS / "werror_flags.txt").read_text(encoding="utf-8").split()},
     "PREDICATES.md": {  # tools/observer_oracle/corpus.json checkpoints
         "burst@144", "burst@149", "noise_below_s1@100", "noise_below_s1@300",
         "noise_below_s2@300", "noise_tiny_s3@300",
