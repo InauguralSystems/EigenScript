@@ -2290,6 +2290,12 @@ int values_equal(Value *a, Value *b);
  * builtin in the message. */
 int values_equal_op(Value *a, Value *b, const char *op);
 char* value_to_string(Value *v);
+/* Byte count of the owned rendering returned by value_to_string. */
+static inline size_t rendered_len(const Value *v, const char *text) {
+    if (v && v->type == VAL_STR) return val_str_len(v);
+    if (v && v->type == VAL_TEXT_BUILDER) return v->data.text_builder.len;
+    return strlen(text);
+}
 /* #875: THE number->text rule. Every producer of number text calls this —
  * `str of`, all three JSON encoders, the SIGUSR1 observer dump — so a copy
  * with a different precision cannot reappear. Needs 32 bytes. */

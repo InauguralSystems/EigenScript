@@ -833,8 +833,7 @@ static Value *http_route_register(Value *arg, int requires_auth) {
     EIGS_VIEW(payload_view);
     Value *payload = list_get_view(arg, explicit_kind ? 3 : 2, &payload_view);
     r->payload = value_to_string(payload);
-    r->payload_len = payload->type == VAL_STR ? val_str_len(payload) :
-                     payload->type == VAL_TEXT_BUILDER ? payload->data.text_builder.len : strlen(r->payload);
+    r->payload_len = rendered_len(payload, r->payload);
 
     r->requires_auth = requires_auth;
     g_server.route_count++;
@@ -3115,9 +3114,7 @@ static int route_authenticate(int fd, RouteResponse *response) {
         return 0;
     }
     char *auth_str = value_to_string(auth_result);
-    size_t auth_len = auth_result && auth_result->type == VAL_STR ?
-        val_str_len(auth_result) : auth_result && auth_result->type == VAL_TEXT_BUILDER ?
-        auth_result->data.text_builder.len : strlen(auth_str);
+    size_t auth_len = rendered_len(auth_result, auth_str);
     if (auth_result) val_decref(auth_result);  /* vm_execute returns an owned ref */
     if (auth_len) {
         send_response(fd, 401, "Unauthorized", "application/json",
@@ -3275,9 +3272,7 @@ static void handle_request(int fd) {
                     ct = "text/plain";
                 int status = response.status ? response.status : 200;
                 send_response_with(fd, status, route_status_phrase(status), ct,
-                                   result_str, result && result->type == VAL_STR ? val_str_len(result) :
-                                   result && result->type == VAL_TEXT_BUILDER ? result->data.text_builder.len :
-                                   strlen(result_str), 1, "", &response);
+                                   result_str, rendered_len(result, result_str), 1, "", &response);
                 free(result_str);
                 free_tokenlist(&tl);
                 free_ast(ast);  /* compile_ast does not own it */

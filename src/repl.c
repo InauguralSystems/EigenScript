@@ -103,9 +103,7 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
     if (result && result->type != VAL_NULL) {
         char *s = value_to_string(result);
         fputs("=> ", stdout);
-        size_t len = result->type == VAL_STR ? val_str_len(result) :
-                     result->type == VAL_TEXT_BUILDER ? result->data.text_builder.len : strlen(s);
-        fwrite(s, 1, len, stdout);
+        fwrite(s, 1, rendered_len(result, s), stdout);
         fputc('\n', stdout);
         free(s);
     }

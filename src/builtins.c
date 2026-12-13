@@ -141,12 +141,6 @@ const char* val_type_name(ValType t);
 int dict_has(Value *dict, const char *key);
 void dict_remove(Value *dict, const char *key);
 
-static size_t rendered_len(Value *v, const char *text) {
-    if (v && v->type == VAL_STR) return val_str_len(v);
-    if (v && v->type == VAL_TEXT_BUILDER) return v->data.text_builder.len;
-    return strlen(text);
-}
-
 /* Keep a line in one hosted stdio call. The freestanding HAL exposes
  * putc, which can carry zeroes even when fputs cannot. */
 static int stdout_bytes(const char *s, size_t len) {
