@@ -7,6 +7,8 @@
 # #1160: a generated section-plan runner lives outside tests/, so it has to be
 # told where tests/ is. Unset — every ordinary invocation — this resolves from
 # $0 exactly as before.
+__EIGS_RUNNER=$0
+case "$__EIGS_RUNNER" in /*) ;; *) __EIGS_RUNNER="$PWD/$0" ;; esac
 TESTS_DIR="${EIGS_PLAN_TESTS_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 # The suite, not just the makes it happens to invoke, owns the tree while it
 # runs (#1986).  Pass this shell's PID to the normal holder: its polling loop
@@ -553,7 +555,7 @@ trap 'rm -f "${CHILD_LEDGER:-}" "$CHILD_LEDGER.skips" "${UNDEFINED_COMMAND_LEDGE
 UNDEFINED_COMMAND_LEDGER=$(mktemp "${TMPDIR:-/tmp}/eigs_undefined_cmds.XXXXXX") || exit 1
 UNDEFINED_COMMAND_SEEN=0
 command_not_found_handle() {
-    builtin printf '%s\t%s\n' "${__EIGS_SEC_LABEL:-(no section)}" "$1" >> "$UNDEFINED_COMMAND_LEDGER"
+    builtin printf '%s\t%s\t%s\n' "$__EIGS_STEP" "${__EIGS_SEC_LABEL:-(no section)}" "$1" >> "$UNDEFINED_COMMAND_LEDGER"
     builtin printf '%s: command not found (in section %s)\n' "$1" "${__EIGS_SEC_LABEL:-(none)}" >&2
     return 127
 }
@@ -563,7 +565,7 @@ __eigs_undefined_commands_tally() {
     rows=$(wc -l < "$UNDEFINED_COMMAND_LEDGER" | tr -d ' ')
     [ "$rows" -gt "$UNDEFINED_COMMAND_SEEN" ] || return 0
     sed -n "$((UNDEFINED_COMMAND_SEEN + 1)),\$p" "$UNDEFINED_COMMAND_LEDGER" |
-        while IFS=$'\t' read -r __uc_section __uc_name; do
+        while IFS=$'\t' read -r __uc_step __uc_section __uc_name; do
             builtin printf '  FAIL: %s ran a command that does not exist: %s (exit 127; its checks did not run)\n' \
                 "$__uc_section" "$__uc_name"
         done
@@ -580,35 +582,19 @@ __eigs_undefined_commands_tally() {
 # negated), plus one rule of ours for an assignment, which is how a capture's
 # status is taken (#2322): `X=$(cmd); rc=$?`, or `X=$(cmd)` with `rc=$?` as
 # the next statement, is checked. An assignment that ends 126/127 is judged
-# just before the next command runs, by a one-shot DEBUG trap that disarms
-# itself: if that command's text reads `$?` (or `${?}`) the status was taken
-# and nothing is counted; any other command, or the end of the fragment (the
-# runner's own `.`/seam lines are not reads), fails the section once, under
-# the label the assignment ran in. Every other statement is judged at once.
-#   The mechanism is an ERR trap because bash 3.2 has it: it is installed just
-# before the first section, so the sourced runner and the EIGS_SUITE_SECTIONS
-# plan runner (which inlines the fragments) both carry it. No errtrace (-E):
-# the trap does not run inside functions, subshells or command substitutions,
-# so a failure there counts only when it decides the status of a statement at
-# section level. The DEBUG trap is set only while a judgement is pending, and
-# bash (3.2 and 5, measured) neither runs it inside a function or a subshell
-# nor lets it change `$?`. Residual: a pipeline stage before the last is not
-# seen (no pipefail); bash 3.2 does not run ERR for a `( ... )` compound at
-# all; a statement run through `eval` reports twice; bash 3.2 also fires ERR
-# twice for `command X` exiting 126 or 127, so it prints and counts two FAILs
-# for that statement (the run still fails); the read is judged on the
-# next command's TEXT, so a `$?` anywhere in it counts, while a `( ... )`
-# subshell or a function that reads `$?` only in its body does not; and a
-# missing command named through a variable that the hook also recorded is
-# reported twice.
-#   Re-reports of a status are not new failures and are skipped: the fragment
-# loop's own `.` (it returns the fragment's last status), the plan runner's
-# seam replay `(exit "$__eigs_chunk_status")`, and a bare name the hook above
-# recorded for THIS command (bash >= 4; the newest ledger row names a word of
-# the command). A row recorded earlier, from a checked context, does not hide
-# a later command's own failure. On bash >= 4 the hook fails a bare undefined
-# name even inside a capture whose status is read (hq58: that name is a bug
-# wherever it runs).
+# before the next command by DEBUG. The read is judged on that command's
+# text, so a read only inside a function or subshell is not recognized.
+# ERR runs at section level only (no errtrace), and DEBUG runs before
+# simple commands, including ERR's action. Its event number distinguishes
+# the hook and trap reporting the same failure, and an eval replay, from
+# two separate failures even on the same line.
+#
+# On bash 3.2 a ( ... ) command gets neither DEBUG nor ERR in the parent.
+# Its final status is visible at the next simple command. Adjacent subshells
+# without a simple command between them expose only the last status. A
+# pipeline followed immediately by a subshell can similarly lose PIPESTATUS.
+# Neither case is a reason to set pipefail: it changes checked pipelines'
+# verdicts when grep -q exits early (#1122).
 __eigs_status_fail() {   # <section label> <command text> <status>
     FAIL=$((FAIL + 1)); TOTAL=$((TOTAL + 1))
     builtin printf '  FAIL: %s ran a command that could not run: %s (exit %s, status unchecked; its checks did not run)\n' \
@@ -621,24 +607,132 @@ __eigs_deferred_status() {   # <the next command's text>: the pending judgement
     esac
     __eigs_status_fail "$__EIGS_DEFER_LABEL" "$__EIGS_DEFER_CMD" "$__EIGS_DEFER_STATUS"
 }
+# #2788. DEBUG sees the pipeline's status vector even if the last stage
+# succeeded. Bash 3.2 also leaves a bare subshell's status there, without
+# delivering ERR. Only on 126/127, use the suite lexer to tell a standalone
+# statement from a checked one. Read the running plan or sourced fragment
+# verbatim, never re-evaluate any part of a command.
+__eigs_compound_status() {   # status, next line, kind, number of stages
+    local status=$1 end=$2 cmd
+    cmd=$(python3 - "$TESTS_DIR/../tools" "$__EIGS_PREV_FILE" "$__EIGS_PREV_LINE" "$end" "$3" "$4" "$((__EIGS_STEP - __EIGS_LINE_START))" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from _shell_tokens import tokenize
+text = Path(sys.argv[2]).read_text() + "\n"
+start, end = map(int, sys.argv[3:5])
+pipeline = sys.argv[5] == "pipeline"
+width, position = map(int, sys.argv[6:8])
+commands = 0
+group = []
+checks = 0
+candidate = ""
+for t in tokenize(text):
+    if t.line > max(start, end):
+        break
+    # A condition list may span several lines or a chain of commands.
+    if t.role == "reserved":
+        if t.text in ("if", "elif", "while", "until"):
+            checks += 1
+        elif t.text in ("then", "do") and checks:
+            checks -= 1
+        if t.text in ("then", "do", "else", "{"):
+            group = []
+            continue
+    if t.kind == "newline" and group and group[-1].text in ("|", "|&"):
+        continue
+    if t.kind == "newline" or (t.kind == "op" and t.text in (";", ";;", "&&", "||", "&")):
+        if group:
+            stages = 1 + sum(w.kind == "op" and w.text in ("|", "|&") for w in group)
+            if pipeline:
+                # DEBUG sees each stage. Select the completed pipeline, even
+                # if the same line has another, differently guarded pipeline.
+                if group[0].line <= start <= group[-1].line:
+                    commands += stages
+                match = stages == width and group[0].line <= start <= group[-1].line
+            else:
+                match = group[0].line >= start and group[0].text == "(" and any(w.text == ")" for w in group)
+            guarded = checks or t.text in ("&&", "||", "&") or any(w.role == "reserved" and w.text == "!" for w in group)
+            if match:
+                candidate = "checked" if guarded else " ".join(text[group[0].start:group[-1].end].splitlines())
+                if pipeline and commands >= position:
+                    break
+        group = []
+    else:
+        group.append(t)
+print(candidate)
+PY
+    ) || { builtin printf '  FAIL: cannot inspect status at %s:%s\n' "$__EIGS_PREV_FILE" "$__EIGS_PREV_LINE"; exit 1; }
+    # Do not mark a stale vector as the result of the new pipeline: its
+    # width can differ, and the new pipeline has not finished yet.
+    case "$cmd" in ''|*__eigs_chunk_status*) return 0 ;; esac
+    if [ "$3" = pipeline ]; then __EIGS_PIPE_STEP=$__EIGS_STEP; fi
+    [ "$cmd" != checked ] || return 0
+    __eigs_hook_reported "$((__EIGS_STEP - $4 + 1))" || __eigs_status_fail "${__EIGS_SEC_LABEL:-(no section)}" "$cmd" "$status"
+}
+# A hook inherits the DEBUG sequence number of the statement that launched
+# it. Match that event (or a stage of this pipeline), not the spelling of a
+# command: a variable-named command and the expanded name can differ.
+__eigs_hook_reported() {
+    local seen=$UNDEFINED_COMMAND_SEEN row
+    __eigs_undefined_commands_tally
+    [ "$UNDEFINED_COMMAND_SEEN" -gt "$seen" ] || return 1
+    row=$(tail -n 1 "$UNDEFINED_COMMAND_LEDGER")
+    [ "${row%%$'\t'*}" -ge "$1" ]
+}
+__eigs_before_command() {
+    local cmd=$1 file=$2 line=$3 i
+    shift 3
+    # Inherit DEBUG across the source boundary only, never into helpers.
+    if [ "$file" != "$0" ] && [[ $- == *T* ]]; then set +T; fi
+    if [ -n "$__EIGS_DEFER_CMD" ]; then
+        __eigs_deferred_status "$cmd"
+        __EIGS_DEFER_CMD=
+    fi
+    if [ "$#" -gt 1 ]; then
+        # Bash 5 keeps the previous pipeline's vector throughout the next
+        # pipeline's setup. Don't consume it again at each stage.
+        for ((i=1; i<$#; i++)); do
+            case "${!i}" in
+                126|127)
+                    if [ "$__EIGS_STEP" -gt "$__EIGS_ERR_STEP" ] &&
+                       [ "$((__EIGS_STEP - __EIGS_PIPE_STEP))" -ge "$#" ]; then
+                        __eigs_compound_status "${!i}" "$line" pipeline "$#"
+                    fi
+                    break ;;
+            esac
+        done
+    elif [ "${BASH_VERSINFO[0]}" -eq 3 ] &&
+         { [ "$line" != "$__EIGS_PREV_LINE" ] || [ "$cmd" != "$__EIGS_PREV_CMD" ]; }; then
+        case "$1" in 126|127) __eigs_compound_status "$1" "$line" subshell 1 ;; esac
+    fi
+    if [ "$file" = "$0" ]; then file=$__EIGS_RUNNER; fi
+    if [ "$line" != "$__EIGS_PREV_LINE" ]; then __EIGS_LINE_START=$__EIGS_STEP; fi
+    __EIGS_PREV_FILE=$file; __EIGS_PREV_LINE=$line; __EIGS_PREV_CMD=$cmd
+    __EIGS_STEP=$((__EIGS_STEP + 1))
+}
 __eigs_unchecked_status() {   # <status> <command text> <BASH_SOURCE depth>
+    # The ERR action itself gets a DEBUG event. With no intervening
+    # command eval reports the inner status again (on bash 3.2 also
+    # "command", with the prior handler's last BASH_COMMAND).
+    local previous=$__EIGS_ERR_STEP lhs
+    __EIGS_ERR_STEP=$__EIGS_STEP
     case "$1" in 126|127) ;; *) return 0 ;; esac
+    if [ "$((__EIGS_STEP - previous))" -eq 1 ]; then
+        [ "${BASH_VERSINFO[0]}" -eq 3 ] && return 0
+        case "$2" in eval\ *) return 0 ;; esac
+    fi
     [ "${__EIGS_SOURCING_FRAGMENT:-0}" = 1 ] && [ "$3" -le 1 ] && return 0
     case "$2" in *__eigs_chunk_status*) return 0 ;; esac
-    local seen=$UNDEFINED_COMMAND_SEEN newest lhs
-    __eigs_undefined_commands_tally
-    if [ "$UNDEFINED_COMMAND_SEEN" -gt "$seen" ]; then
-        newest=$(tail -n 1 "$UNDEFINED_COMMAND_LEDGER"); newest=${newest#*$'\t'}
-        case " ${2//[!A-Za-z0-9_.+-]/ } " in *" $newest "*) return 0 ;; esac
-    fi
+    # DEBUG already stepped once for the ERR action.
+    __eigs_hook_reported "$((__EIGS_STEP - 1))" && return 0
     lhs=${2%%=*}; lhs=${lhs%+}; lhs=${lhs%%\[*}
     case "$2" in *=*) ;; *) lhs=- ;; esac
     case "$lhs" in
         ''|[0-9]*|*[!A-Za-z0-9_]*) __eigs_status_fail "${__EIGS_SEC_LABEL:-(no section)}" "$2" "$1" ;;
-        *)  # An assignment: judge it at the next command. The trap must be the
-            # LAST command this handler runs, or it fires inside the handler.
+        *)  # An assignment: judge it at the next command.
             __EIGS_DEFER_LABEL=${__EIGS_SEC_LABEL:-(no section)}; __EIGS_DEFER_CMD=$2; __EIGS_DEFER_STATUS=$1
-            trap '__eigs_deferred_status "$BASH_COMMAND"; trap - DEBUG' DEBUG ;;
+            ;;
     esac
 }
 bash() {
@@ -848,6 +942,8 @@ echo ""
 # Record the binary fingerprint at suite start; every section seam re-checks it.
 record_binary_fingerprint
 # From here on an unchecked 126/127 fails its section (#2303/#2304; above).
+__EIGS_DEFER_CMD= __EIGS_PREV_CMD= __EIGS_PREV_LINE=0 __EIGS_STEP=0 __EIGS_ERR_STEP=-1 __EIGS_PIPE_STEP=-1
+trap '__eigs_before_command "$BASH_COMMAND" "${BASH_SOURCE[0]}" "$LINENO" "${PIPESTATUS[@]}"' DEBUG
 trap '__eigs_unchecked_status "$?" "$BASH_COMMAND" "${#BASH_SOURCE[@]}"' ERR
 
 echo "[0] Opcode ABI Guard"
@@ -7711,8 +7807,10 @@ for __eigs_section_file in "$TESTS_DIR"/sections/*.sh; do
     # Unchecked on purpose (#2303): under `. f || exit 1` every statement of f
     # is in a checked context, and bash >= 4 then never runs the ERR trap.
     __EIGS_SOURCING_FRAGMENT=1
+    set -T
     . "$__eigs_section_file"
     __eigs_section_rc=$?
+    set +T
     __EIGS_SOURCING_FRAGMENT=0
     if [ "$__eigs_section_rc" -ne 0 ]; then
         builtin printf '  FAIL: %s returned %s; the suite stops here\n' "${__eigs_section_file##*/}" "$__eigs_section_rc"

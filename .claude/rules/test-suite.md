@@ -27,15 +27,18 @@ paths:
   undefined name. A checked status is the row's own business: an if/while
   condition, `||`/`&&`, `!`, and, for an assignment (a capture), `$?` read
   by the very next command (`X=$(cmd); rc=$?`, or `rc=$?` as the next
-  statement), which is judged by a one-shot DEBUG trap before that command
+  statement), which is judged by the DEBUG trap before that command
   runs. Any other next command, or the end of the fragment, fails it once. A
   command that is not an assignment is judged at once, so a row that expects
   126 or 127 from one takes it with `|| rc=$?`. The read is judged on the
   next command's TEXT: a `$?` read only inside a `( ... )` subshell or a
   called function's body is not seen. On bash >= 4 a bare undefined name
-  fails through the hook even inside a capture whose status is read. On bash
-  3.2, `command X` exiting 126 or 127 fires ERR twice and is printed and
-  counted as two FAILs; the run still fails. This is a known limit of the tally.
+  fails through the hook even inside a capture whose status is read.
+  The runner also checks earlier stages of an unchecked pipeline and, on
+  Bash 3.2, a standalone subshell (#2788). It reads `PIPESTATUS` before the
+  next simple command. Put an explicit status check between adjacent
+  subshells or between a pipeline and a subshell. Bash can overwrite the
+  earlier status before the parent shell sees another command.
 - **Never re-implement the sanitizer-tolerance decision — source
   `tests/lsan_classify.sh`.** "Is this nonzero exit only a leak report?" was
   open-coded at three sites and drifted at all three: #945/#953
