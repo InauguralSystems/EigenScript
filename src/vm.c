@@ -2152,10 +2152,14 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
             } \
         } \
     } while(0)
+    /* Both flags are plain fields of the current thread. Test them together
+     * on the common path, then unwind first and recheck the sandbox flag
+     * before charging the next instruction, including a catch handler. */
     #define DISPATCH() do { \
-        CHECK_ERROR(); \
-        if (__builtin_expect(g_sandbox_active, 0) && \
-            !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+        if (__builtin_expect((g_has_error | g_sandbox_active) != 0, 0)) { \
+            CHECK_ERROR(); \
+            if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+        } \
         goto *dispatch_table[*ip++]; \
     } while(0)
     #define CASE(op) lbl_##op
