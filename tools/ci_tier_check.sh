@@ -163,6 +163,8 @@ dispatch = W["ci.yml"][0].get("workflow_dispatch", {}).get("inputs", {}).get("la
 LANES = ("all", "asan", "tsan", "fuzz", "linux")
 if dispatch.get("type") != "choice" or dispatch.get("default") != "all" or tuple(dispatch.get("options") or ()) != LANES:
     V("dispatch-input", f"ci.yml: workflow_dispatch.inputs.lanes must be the choice {LANES!r} with default 'all'; got {dispatch!r}")
+MAC_WORKER = "build-and-test-macos-worker"
+MAC_DISPATCH = "github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'"
 dispatch_jobs = {lane: [] for lane in LANES}
 for jid, j in ci.items():
     if jid == "promote-main-image":
@@ -178,7 +180,10 @@ for jid, j in ci.items():
     else:
         expected = "github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'" + \
                    "".join(f" || inputs.lanes == '{x}'" for x in declared if x != "all")
-        if expected not in cond(j.get("if", "")):
+        if jid == MAC_WORKER:
+            if declared != ["all"] or cond(j.get("if", "")) != MAC_DISPATCH:
+                V("dispatch-macos", f"ci.yml:{jid}: native suite must run only on dispatch all")
+        elif expected not in cond(j.get("if", "")):
             V("dispatch-gate", f"ci.yml:{jid}: job if does not contain its declared selector `{expected}`")
     for lane in LANES:
         if lane == "all" or lane in declared: dispatch_jobs[lane].append(jid)
@@ -189,13 +194,36 @@ mac_jobs = [jid for jid, j in ci.items() if "macos" in str(j.get("runs-on", ""))
 for jid in mac_jobs:
     if (ci[jid].get("env") or {}).get("CI_DISPATCH_LANES") != "all":
         V("dispatch-macos", f"ci.yml:{jid}: macOS runners are dispatchable only in lane 'all'")
+# The native macOS suite moved to nightly. Only an explicit all-lanes
+# dispatch runs the CI worker. PRs and queue candidates get the same sentinel.
+mac = ci.get("build-and-test-macos", {})
+steps = mac.get("steps") or []
+if (MAC_WORKER not in ci or MAC_WORKER not in needs(mac) or mac.get("runs-on") != "ubuntu-latest"
+        or "!cancelled()" not in cond(mac.get("if", ""))
+        or len(steps) != 2 or cond(steps[0].get("if")) != "github.event_name != 'workflow_dispatch'"
+        or steps[0].get("run") != 'echo "Native macOS suite moved to nightly"'
+        or cond(steps[1].get("if")) != "github.event_name == 'workflow_dispatch'"
+        or steps[1].get("env", {}).get("MACOS_RESULT") != "${{ needs.build-and-test-macos-worker.result }}"
+        or '[ "$MACOS_RESULT" = success ]' not in steps[1].get("run", "")):
+    V("macos-sentinel", "ci.yml: require the Ubuntu nightly notice and the dispatch worker verdict")
+nightly = W.get("nightly.yml", ({}, {}, {}))[1]
+report = nightly.get("report", {})
+for lane, os_name in (("macos-arm64", "macos-latest"), ("macos-intel", "macos-15-intel")):
+    job = nightly.get(lane, {})
+    if ("if" in job or job.get("runs-on") != os_name or job.get("continue-on-error")
+            or not any(st.get("run") == "cd tests && bash run_all_tests.sh"
+                       and not st.get("continue-on-error") and "if" not in st for st in job.get("steps", []))
+            or lane not in needs(report) or cond(report.get("if")) != "always()"
+            or not any(f"needs.{lane}.result != 'success'" in cond(st.get("if", ""))
+                       for st in report.get("steps", []))):
+        V("macos-nightly", f"nightly.yml:{lane}: require full suite and failure propagation through report")
 # These are deliberately expensive main-lane checks.  Their required jobs must
 # report a real, successful check on a PR, but may do no more than print the
 # canonical deferral.  Workers behind aggregators are skipped before runner
 # allocation on PRs; the aggregator is what owns the required check name.
-HEAVY = {"build-and-test-macos", "extensions", "database", "sanitizers",
+HEAVY = {"extensions", "database", "sanitizers",
          "valgrind", "tsan", "tsan-http", "bench"}
-HEAVY_WORKERS = {"build-and-test-macos-worker", "extensions-http", "extensions-zlib",
+HEAVY_WORKERS = {"extensions-http", "extensions-zlib",
                  "database-worker", "sanitizers-core", "tsan-core"}
 if len(ci) != int(os.environ["CT_AWK"]) or not ci:
     V("vacuous", f"ci.yml: the loader sees {len(ci)} jobs, awk sees {os.environ['CT_AWK']}")
@@ -680,6 +708,31 @@ dispatch_table() {
     local file="${1:-$WF_DIR/ci.yml}" label="${2:-current}"
     python3 "$ROOT/tools/ci_tier_conditions.py" "$file" "$label"
 }
+plant_macos() {
+    local tmp out rc
+    tmp=$(mktemp -d); out="$tmp/out"
+    trap 'rm -rf "$tmp"' RETURN
+    cp -R "$WF_DIR" "$tmp/workflows"
+    python3 - "$tmp/workflows" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+ci = root / "ci.yml"
+ci.write_text(ci.read_text().replace("github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'",
+                                     "github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'"))
+nightly = root / "nightly.yml"
+nightly.write_text(nightly.read_text().replace("needs.macos-arm64.result != 'success' || ", ""))
+PY
+    rc=0
+    CI_TIER_WF_DIR="$tmp/workflows" bash "$0" >"$out" 2>&1 || rc=$?
+    if [ "$rc" -ne 1 ] || ! grep -q 'FAIL \[dispatch-macos\]' "$out" || ! grep -q 'FAIL \[macos-nightly\]' "$out"; then
+        cat "$out"
+        echo "ci-tier: SELFTEST FAIL — macOS queue allocation or lost nightly failure went undetected"
+        return 1
+    fi
+    echo "ci-tier: SELFTEST OK — macOS queue allocation and lost nightly failure are rejected"
+}
+
 plant_merge_deferral() {
     local tmp out rc
     tmp=$(mktemp -d); out="$tmp/out"
@@ -1239,6 +1292,7 @@ case "${1:-}" in
     "") check ;;
     --selftest)
         check &&
+            plant_macos &&
             plant_merge_deferral &&
             plant_dispatch_contracts &&
             plant_unverified_ci_main &&
