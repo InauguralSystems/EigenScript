@@ -75,5 +75,19 @@ if [ "${miss_count:-0}" -ne 0 ]; then
     echo "FAIL: IC-01 rose on the miss-only witness" >&2
     failed=$((failed + 1))
 fi
+# The native cache accepts two kinds of receivers. A local-only fixture
+# cannot establish that a stack receiver reaches the same cache hit.
+"$BIN" tests/ic_paths/stack-dot.eigs >"$TMP/out" 2>"$TMP/dump"
+if ! grep -qx '199' "$TMP/out"; then
+    echo "FAIL: stack receiver did not preserve the assigned value" >&2
+    failed=$((failed + 1))
+fi
+for id in IC-27 IC-28; do
+    count=$(awk -v id="$id" '$1 == "IC-HITCOUNT" && $2 == id { print $3 }' "$TMP/dump")
+    if [ "${count:-0}" -eq 0 ]; then
+        echo "FAIL: no $id hit with a stack receiver" >&2
+        failed=$((failed + 1))
+    fi
+done
 printf 'examined=%s hit=%s failed=%s sibling_assertions=%s\n' "$examined" "$hit" "$failed" "$sibling_assertions"
 [ "$failed" -eq 0 ]

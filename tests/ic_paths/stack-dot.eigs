@@ -1,0 +1,9 @@
+# The receiver lives at module scope. Every property read and write in
+# this function uses DOT_GET or DOT_SET, never a local property opcode.
+shared is {"x": 0}
+define replace(x) as:
+    shared.x is x
+    return shared.x
+for i in range of 200:
+    last is replace of i
+print of last
