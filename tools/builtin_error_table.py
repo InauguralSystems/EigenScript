@@ -159,7 +159,7 @@ def instrumentation(binary):
     q = subprocess.run(['bash', '-c', '. "$1"; gfx_binary_instrumentation "$2"',
                         'instrumentation', str(ROOT/'tools/gfx_address_space.sh'), str(binary)],
                        text=True, capture_output=True, check=True)
-    assert q.stdout.strip() in ('asan', 'ordinary'), q
+    assert q.stdout.strip() in ('asan', 'tsan', 'ordinary'), q
     return q.stdout.strip()
 
 def run(binary, source, work, strict, driver='dummy', tape=None):
@@ -172,11 +172,11 @@ def run(binary, source, work, strict, driver='dummy', tape=None):
         env[tape] = str(work / 'call.tape')
     script = work / 'program.eigs'
     script.write_text(source)
-    is_asan = instrumentation(binary) == 'asan'
+    instrumented = instrumentation(binary) != 'ordinary'
     def limits():
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        # ASan needs its shadow address space. Release gfx calls retain the suite cap.
-        if not is_asan and sys.platform != 'darwin':
+        # Each sanitizer needs its shadow address space. Release gfx calls retain the suite cap.
+        if not instrumented and sys.platform != 'darwin':
             resource.setrlimit(resource.RLIMIT_AS, (1500000 * 1024, 1500000 * 1024))
     lint = subprocess.run([str(binary), '--lint', '--json', str(script)], cwd=work, env=env,
                           text=True, capture_output=True, timeout=15, preexec_fn=limits)
