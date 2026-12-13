@@ -27,6 +27,7 @@ typedef struct {
     char *path;
     char *kind;
     char *payload;
+    size_t payload_len;
     int requires_auth;
 } Route;
 

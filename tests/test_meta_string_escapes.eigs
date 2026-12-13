@@ -37,7 +37,7 @@ for prefix in ["", "f"]:
     for bad in ["\\x4", "\\xfg", "\\u{d800}", "\\u{110000}", "\\u{}", "\\u{12", "\\u12"]:
         check of ["meta rejects " + bad, contains of [unknown_escape_message of (quote + bad + "\""), "parse error line 1"], true]
     for nul in ["\\0", "\\x00", "\\u{000}"]:
-        check of ["meta rejects " + nul, contains of [unknown_escape_message of (quote + nul + "\""), "cannot hold a NUL byte"], true]
+        check of ["meta accepts " + nul, eigen.eigen_run of (quote + nul + "\""), chr of 0]
 
 local nested is "f\"{f\"\\u{7b}{2}\\u{7d}\"}\""
 check of ["nested f-string scalar braces", eigen.eigen_run of nested, "{2}"]

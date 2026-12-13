@@ -116,15 +116,6 @@ def fetch(source, cases):
             require(actual == expected, f'{path}: got {actual!r}, want {expected!r}')
 
 
-def accepted(source):
-    with tempfile.TemporaryDirectory(prefix='static-accepted-') as directory:
-        path = program(Path(directory), source + 'print of "REGISTERED"\n')
-        result = subprocess.run([EIGS, str(path)], capture_output=True, text=True, timeout=10)
-        clean(result.stdout + result.stderr)
-        require(result.returncode == 0 and not result.stderr and result.stdout == 'REGISTERED\n',
-                f'rc={result.returncode} output={result.stdout!r} stderr={result.stderr!r}')
-
-
 def refusal(source, kind, message, before=''):
     with tempfile.TemporaryDirectory(prefix='static-refusal-') as directory:
         path = program(Path(directory), before + 'try:\n' +
@@ -167,53 +158,51 @@ with tempfile.TemporaryDirectory(prefix='static-prefixes-') as directory:
         ('s1', 'relative', "http_static: prefix must begin with '/'")]:
         row('SP2356-' + name, lambda p=prefix, m=message: refusal(registration(p), 'value', m))
     forbidden_reason = "must not contain '?', '#', bytes at or below 0x20, or 0x7F"
-    for prefix, name in [('/s?x', 'question'), ('/s#x', 'fragment'), ('/s x', 'space'),
-                         ('/s\x1fx', 'control'), ('/s\x7fx', 'delete')]:
-        message = f"http_static: prefix '{prefix}' {forbidden_reason}"
-        row('SP2363-' + name, lambda p=prefix, m=message:
-            refusal(registration(p), 'value', m))
 
-    def later_segment():
-        # The rows above put the byte in the first segment of the prefix.
-        for prefix in ['/a/b?c', '/a/b c', '/a/b/c#']:
-            refusal(registration(prefix), 'value',
-                    f"http_static: prefix '{prefix}' {forbidden_reason}")
-    row('SP2363-later-segment', later_segment)
-
-    def every_control_byte():
-        # The rows above take one control byte. Each of 0x01 to 0x1F is refused;
-        # a string of this language cannot hold a NUL.
-        for byte in range(1, 0x20):
-            source = f'http_static of ["/s" + (chr of {byte}) + "x", "{FILES}"]\n'
-            refusal(source, 'value', f"http_static: prefix '/s{chr(byte)}x' {forbidden_reason}")
-    row('SP2363-every-control-byte', every_control_byte)
-
-    for prefix, name, byte in [
-        ('/a\\b', 'backslash', 0x5c), ('/a"b', 'quote', 0x22),
-        ('/a<b', 'less-than', 0x3c), ('/a>b', 'greater-than', 0x3e),
-        ('/a^b', 'caret', 0x5e), ('/a`b', 'backtick', 0x60),
-        ('/a{b', 'left-brace', 0x7b), ('/a}b', 'right-brace', 0x7d),
-        ('/café', 'utf8', 0xc3),
-    ]:
-        row('SP2820-' + name, lambda p=prefix, b=byte: refusal(registration(p), 'value',
-            f'http_static: prefix contains byte 0x{b:02X}, which a URL client rewrites'))
-
-    def non_ascii_boundaries():
-        for byte in [0x80, 0xff]:
-            source = f'http_static of ["/a/" + (chr of {byte}), "{FILES}"]\n'
-            refusal(source, 'value',
-                    f'http_static: prefix contains byte 0x{byte:02X}, which a URL client rewrites')
-    row('SP2820-non-ascii-boundaries', non_ascii_boundaries)
+    def byte_positions():
+        # Feed raw file bytes, including non-UTF-8, through read_text. NUL
+        # cannot be represented in a prefix yet (#2740). Each fresh table
+        # can accommodate a batch of sixteen successes.
+        base = b'/ab/cd'
+        positions = range(1, len(base) + 1)
+        count = 0
+        for pos in positions:
+            for first in range(1, 256, 16):
+                source, expected = '', []
+                for byte in range(first, min(first + 16, 256)):
+                    raw = base[:pos] + bytes([byte]) + base[pos:]
+                    file = Path(directory) / f'input-{byte}'
+                    file.write_bytes(raw)
+                    source += (f'try:\n    http_static of [read_text of "{file}", "{FILES}"]\n'
+                               '    print of "OK"\ncatch e:\n'
+                               '    print of (json_encode of [e.kind, e.message])\n')
+                    if byte <= 32 or byte in b'?#\x7f':
+                        why = f"http_static: prefix '{raw.decode()}' {forbidden_reason}"
+                    elif byte >= 128 or byte in b'"<>\\^`{}':
+                        why = f'http_static: prefix contains byte 0x{byte:02X}, which a URL client rewrites'
+                    elif b'//' in raw:
+                        # #2490 also refuses whole dot segments. Insertion
+                        # beside letters cannot create one. A final / is legal.
+                        why = f"http_static: prefix '{raw.decode()}' must not hold an empty segment ('//')"
+                    else:
+                        why = None
+                    expected.append((raw, ['value', why] if why else 'OK'))
+                script = program(Path(directory), source)
+                result = subprocess.run([EIGS, str(script)], capture_output=True, timeout=10)
+                clean((result.stdout + result.stderr).decode())
+                lines = result.stdout.decode().splitlines()
+                require(result.returncode == 0 and not result.stderr and len(lines) == len(expected),
+                        f'position {pos} batch {first}: {result!r}')
+                for line, (raw, want) in zip(lines, expected):
+                    got = line if line == 'OK' else json.loads(line)
+                    require(got == want, f'{raw!r}: {got!r}, want {want!r}')
+                    count += 1
+        require(count == 255 * len(positions) == 1530, f'incomplete matrix: {count}')
+        print(f'Prefix matrix: 255 bytes x {len(positions)} positions = {count} prefixes')
+    row('SP2426-byte-positions', byte_positions)
 
     row('SP2820-encoded-utf8', lambda: fetch(registration('/caf%C3%A9'),
         [('/caf%C3%A9/a.txt', (200, 'first'))]))
-
-    def other_bytes_register():
-        # Bytes the rule does not name are still accepted: a percent sign, a
-        # plus, the byte after the space (0x21), and the byte before DEL (0x7E).
-        for prefix in ['/a%41b', '/a+b', '/a!b', '/a~b']:
-            accepted(registration(prefix))
-    row('SP2363-other-bytes-register', other_bytes_register)
 
     # #2490: WHATWG dot segments include percent-spelled dots, but only
     # complete one- or two-dot segments; all other dot-bearing names survive.
@@ -280,13 +269,22 @@ with tempfile.TemporaryDirectory(prefix='static-prefixes-') as directory:
     row('SP2357-seventeenth', lambda: refusal(registration('/p16'), 'limit',
         'http_static: prefix table full (max 16 prefixes)', sixteen))
     # Confinement, missing files, segment boundaries and the freeze apply to BOTH roots.
+    os.mkfifo(Path(directory) / 'pipe')
+    for root in (FILES, OTHER):
+        (root / 'pipe-link').symlink_to('../pipe')
+        (root / 'up').symlink_to('..')
+        (root / 'inside').symlink_to('a.txt')
+        (root / 'broken').symlink_to('../absent')
+
     def safety():
         with server(two + 'http_route of ["GET", "/s1x/a.txt", "route"]\n' +
                     'http_route of ["GET", "/s2x/a.txt", "route"]\n' +
                     'http_route of ["GET", "/frozen", "code", '
                     '"try:\\n    http_static of [\\\"/late\\\", \\\".\\\"]\\ncatch e:\\n    return e.kind"]\n') as port:
             for prefix in ['/s1', '/s2']:
-                for suffix, status in [('/escape', 403), ('/../secret', 403), ('//a.txt', 403), ('/missing', 404)]:
+                for suffix in ['/pipe-link', '/../pipe', '/up/pipe', '/escape', '/inside',
+                               '/../secret', '/../absent', '/broken', '/missing', '//a.txt']:
+                    status = 403 if suffix == '//a.txt' else 404
                     actual = request(port, prefix + suffix)
                     require(actual[0] == status, f'{prefix + suffix}: {actual!r}')
                 require(request(port, prefix + 'x/a.txt') == (200, 'route'), 'segment boundary')

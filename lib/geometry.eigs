@@ -653,30 +653,55 @@ define circles_intersect(c1x, c1y, c1r, c2x, c2y, c2r) as:
     return true
 
 # Returns list of intersection points (0, 1, or 2 points)
+# Keep the roundoff in a sum and a square (TwoSum and Dekker split).
+# At tangency even the sign of d² - (r1 ± r2)² can be lost in one double.
+define _circle_sum(x, y) as:
+    local z is x + y
+    local b is z - x
+    return [z, (x - (z - b)) + (y - b)]
+
+define _circle_square(pair) as:
+    local x is pair[0]
+    local t is 134217729.0 * x
+    local hi is t - (t - x)
+    local lo is x - hi
+    local sq is x * x
+    local err is ((hi * hi - sq) + 2.0 * hi * lo) + lo * lo
+    return [sq, err + 2.0 * x * pair[1] + pair[1] * pair[1]]
+
+define _circle_gap(distance_sq, radii) as:
+    local r_sq is _circle_square of radii
+    local gap is _circle_sum of [distance_sq[0], -r_sq[0]]
+    return gap[0] + (gap[1] + (distance_sq[1] - r_sq[1]))
+
 define circle_intersection_points(c1x, c1y, c1r, c2x, c2y, c2r) as:
-    dx is c2x - c1x
-    dy is c2y - c1y
-    d is sqrt of (dx * dx + dy * dy)
-    if d < _EPS:
+    local x is _circle_sum of [1.0 * c2x, -1.0 * c1x]
+    local y is _circle_sum of [1.0 * c2y, -1.0 * c1y]
+    local xx is _circle_square of x
+    local yy is _circle_square of y
+    local ds is _circle_sum of [xx[0], yy[0]]
+    ds[1] is ds[1] + (xx[1] + yy[1])
+    if ds[0] == 0:
         return []
-    if d > c1r + c2r + _EPS:
+    local total is _circle_sum of [1.0 * c1r, 1.0 * c2r]
+    local diff is _circle_sum of [1.0 * c1r, -1.0 * c2r]
+    local outer is 0.0 - (_circle_gap of [ds, total])
+    local inner is _circle_gap of [ds, diff]
+    if outer < 0 or inner < 0:
         return []
-    diff is c1r - c2r
-    if diff < 0:
-        diff is 0 - diff
-    if d + _EPS < diff:
-        return []
-    a is (c1r * c1r - c2r * c2r + d * d) / (2 * d)
-    h_sq is c1r * c1r - a * a
-    if h_sq < 0:
-        h_sq is 0
-    h is sqrt of h_sq
-    mx is c1x + a * dx / d
-    my is c1y + a * dy / d
-    if h < _EPS:
+    # Factor both the projection and the chord height. Subtracting a²
+    # from the larger radius squared loses the entire small-circle chord.
+    local d is sqrt of ds[0]
+    local a is 0.5 * (d + (diff[0] / d) * total[0])
+    local ux is x[0] / d
+    local uy is y[0] / d
+    local mx is c1x + a * ux
+    local my is c1y + a * uy
+    if outer == 0 or inner == 0:
         return [[mx, my]]
-    ox is h * dy / d
-    oy is h * dx / d
+    local h is 0.5 * (sqrt of outer) * ((sqrt of inner) / d)
+    local ox is h * uy
+    local oy is h * ux
     return [[mx + ox, my - oy], [mx - ox, my + oy]]
 
 # Is point inside circle?

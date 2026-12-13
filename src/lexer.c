@@ -141,7 +141,6 @@ static const char *lex_string_escape(const char *p, strbuf *buf, int fstring,
             unknown_escape_message(unknown, sizeof(unknown), kind);
             error = unknown;
     }
-    if (!error && value == 0) error = "a string cannot hold a NUL byte yet";
     if (error) {
         EIGS_DIAG("Syntax error line %d:%d: %s\n", *line, *col + 1, error);
         lexer_error_at(source, *line, *col, error);
@@ -159,7 +158,7 @@ static const char *lex_string_escape(const char *p, strbuf *buf, int fstring,
     return next;
 }
 
-static void tok_add(TokenList *tl, TokType type, EigsNum number, const char *str, int line, int col) {
+static void tok_add_len(TokenList *tl, TokType type, EigsNum number, const char *str, size_t len, int line, int col) {
     if (tl->count >= tl->capacity) {
         tl->capacity *= 2;
         tl->tokens = xrealloc_array(tl->tokens, tl->capacity, sizeof(Token));
@@ -167,14 +166,20 @@ static void tok_add(TokenList *tl, TokType type, EigsNum number, const char *str
     Token *t = &tl->tokens[tl->count++];
     t->type = type;
     t->number = number;
-    t->str_val = str ? xstrdup(str) : NULL;
+    t->str_len = len;
+    t->str_val = str ? xmalloc(len + 1) : NULL;
+    if (str) memcpy(t->str_val, str, len + 1);
     t->line = line;
     t->col = col;
     /* Default span: exact for str-valued tokens (identifiers, keywords);
      * numbers and strings overwrite this with their true source length at
      * the emission site, since their lexeme differs from str_val. */
-    t->len = str ? (int)strlen(str) : 1;
+    t->len = str ? (int)len : 1;
     t->synth = 0;
+}
+
+static void tok_add(TokenList *tl, TokType type, EigsNum number, const char *str, int line, int col) {
+    tok_add_len(tl, type, number, str, str ? strlen(str) : 0, line, col);
 }
 
 static void literal_span_add(TokenList *tl, size_t start, size_t end) {
@@ -747,7 +752,8 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                     /* Emit accumulated literal and + operator */
                     if (buf.len > 0 || !has_segments) {
                         if (has_segments) tok_add_synth(&tl, TOK_PLUS, NULL, tok_line, tok_col);
-                        tok_add_synth(&tl, TOK_STR, buf.data, tok_line, tok_col);
+                        tok_add_len(&tl, TOK_STR, (EigsNum){0}, buf.data, buf.len, tok_line, tok_col);
+                        tl.tokens[tl.count - 1].synth = 1;
                         has_segments = 1;
                     }
                     buf.len = 0;
@@ -817,7 +823,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                          * the post-`}` column sent LSP rename edits onto
                          * the closing quote). */
                         Token *it = &inner.tokens[ti];
-                        tok_add(&tl, it->type, it->number, it->str_val, it->line, it->col);
+                        tok_add_len(&tl, it->type, it->number, it->str_val, it->str_len, it->line, it->col);
                         tl.tokens[tl.count - 1].len = it->len;
                         tl.tokens[tl.count - 1].synth = it->synth;
                     }
@@ -833,7 +839,8 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
             /* Emit trailing literal */
             if (buf.len > 0) {
                 if (has_segments) tok_add_synth(&tl, TOK_PLUS, NULL, tok_line, tok_col);
-                tok_add_synth(&tl, TOK_STR, buf.data, tok_line, tok_col);
+                tok_add_len(&tl, TOK_STR, (EigsNum){0}, buf.data, buf.len, tok_line, tok_col);
+                tl.tokens[tl.count - 1].synth = 1;
             } else if (!has_segments) {
                 /* empty f-string: f"" */
                 tok_add_synth(&tl, TOK_STR, "", tok_line, tok_col);
@@ -869,7 +876,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                 EIGS_DIAG("Syntax error line %d: unterminated string\n", tok_line);
                 lexer_error_at(caret_source, tok_line, tok_col, "unterminated string");
             }
-            tok_add(&tl, TOK_STR, (EigsNum){0}, buf.data, tok_line, tok_col);
+            tok_add_len(&tl, TOK_STR, (EigsNum){0}, buf.data, buf.len, tok_line, tok_col);
             tl.tokens[tl.count - 1].len = (int)(p - str_start);  /* true source span */
             if (layout) literal_span_add(&tl, (size_t)(str_start - source),
                                          (size_t)(p - source));

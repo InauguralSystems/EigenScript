@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="eigs-float-int-types-") as scratch:
     for label, body, accepted, diagnostic in cases:
         source.write_text('#include "float_int.h"\nint f(double x) { ' + body + ' }\n')
         command = [*shlex.split(os.environ.get("CC", "cc")), *flags,
-                   "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                   "-Wall", "-Wextra", "-Werror",
                    "-I" + str(root / "src"), "-fsyntax-only", str(source)]
         result = subprocess.run(command, capture_output=True, text=True)
         if ((result.returncode == 0) != accepted or

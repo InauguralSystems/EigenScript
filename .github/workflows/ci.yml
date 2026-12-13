@@ -2259,6 +2259,12 @@ jobs:
           fi
           echo "baseline: $base"
           git worktree add /tmp/main-ref "$base"
+          # Historical recipes predate the guard. Use the candidate dialect
+          # for both reference builds so compiler defaults cannot shift Ir.
+          standard=$(tr ' ' '\n' < tools/werror_flags.txt | grep '^-std=')
+          export CC="${CC:-gcc} $standard"
+          echo "reference builds: CC=$CC"
+          PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/tools/cc-guard-bin/*$' | paste -sd: -)
           /tmp/main-ref/build.sh
           named=$(bash tools/phase2_cost_reference.sh --fetch-name)
           git fetch --no-tags --depth=1 origin "$named"

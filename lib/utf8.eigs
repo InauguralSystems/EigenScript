@@ -19,7 +19,7 @@
 #   utf8_from_codepoints of cps   # list of codepoints -> UTF-8 string
 #
 # Byte writing comes from `str_from_bytes` (any byte 0..255 as a list) and
-# `chr` (a single byte 1..255) — see #435 for the history: encode was
+# `chr` (a single byte 0..255) — see #435 for the history: encode was
 # originally omitted on the mistaken belief no high byte was constructible.
 
 # ---- _u8_lead_len: sequence length a lead byte begins (0 = not a lead) ----

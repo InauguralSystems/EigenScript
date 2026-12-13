@@ -69,9 +69,6 @@ define _b64_decode(text, alphabet, name) as:
         if bits >= 8:
             bits -= 8
             local byte is pending >> bits
-            # #2740 will let strings carry zero bytes.
-            if byte == 0:
-                throw of {"kind": "value", "message": f"{name}: the decoded bytes hold a NUL byte, which text cannot carry"}
             text_builder_append of [out, chr of byte]
             pending is pending & ((1 << bits) - 1)
         i += 1

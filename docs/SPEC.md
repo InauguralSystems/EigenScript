@@ -193,7 +193,7 @@ EigenScript is dynamically typed. The runtime types are:
 | type label | description | literal |
 |---|---|---|
 | `num` | signed int64 or 64-bit float | `42`, `3.14` |
-| `str` | immutable byte string | `"text"` |
+| `str` | immutable byte string, including NUL | `"text"` |
 | `list` | mutable ordered sequence | `[1, 2, 3]` |
 | `dict` | mutable string-keyed map | `{"k": 1}` |
 | `buffer` | flat mutable array of nums | `buffer of 8`, `zeros of 8` |
@@ -466,8 +466,7 @@ Numeric conversion arguments (indices, counts, bytes, durations, stored or encod
   `type_mismatch`; a sentinel for valid-but-absent input is unchanged.
   Int overflow and int `// 0`/`% 0` raise in every `EIGS_STRICT` state.
   Byte consumers such as `str_from_bytes` and the `zlib_*` forms likewise
-  reject a nonnumeric list element with a builtin-named `type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` ends at a numeric byte that
-  converts to NUL, so elements after that terminator are not inspected.
+  reject a nonnumeric list element with a builtin-named `type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 - **Integer bitwise ops act on int64, exact past 2^32.** `&` `|` `^` `~` `<<`
   `>>` and their `bit_*` builtin forms interpret operands as 64-bit integers, so
   `1 << 40` is exact where an f64 mantissa alone would not help. An operand that
@@ -494,6 +493,14 @@ Ints are exact throughout int64; floats follow IEEE arithmetic. Bigint
 and decimal arithmetic remain library needs rather than additional core kinds.
 
 ## Strings
+
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
 
 Strings are immutable. `+` concatenates (both operands must be strings
 — there is no implicit coercion). `len of s` gives the length. Strings
@@ -526,8 +533,10 @@ encodes a Unicode scalar value as UTF-8 and requires at least one hex
 digit. For example, `"\xff"` contains the single byte 255 and `"\u{ff}"`
 contains the two UTF-8 bytes of `ÿ`. The lexer rejects surrogate values
 (U+D800 through U+DFFF), values above U+10FFFF, malformed escapes and
-unknown escapes. It also rejects `\0`, `\x00` and `\u{0}` because strings
-cannot hold a NUL byte.
+unknown escapes. `\0`, `\x00` and `\u{0}` each produce the same byte as
+`chr of 0`. Strings preserve all byte values. A dictionary key or a C string
+argument such as a path, environment name, subprocess argument, POSIX
+regular expression or its subject raises `value` on an embedded NUL.
 
 F-strings interpolate expressions inside `{}`. Use `\{` and `\}` for
 literal braces. For example, `f"\x41da paid \u{20AC}{2}"` renders as
@@ -589,7 +598,10 @@ Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty
 `sum` remains int zero (C2). `sign_extend` sign-extends the low bits of its
 value, as its row in BUILTINS.md says.
 
-Counts and indices are ints. `floor`, `ceil` and half-away-from-zero `round`
+Counts and indices are ints. `to_int of x` returns an int unchanged or converts
+a whole float exactly to int64. Fractions, infinities, NaN and out-of-range
+floats raise `value` in every mode. Other types raise `type_mismatch`.
+`floor`, `ceil` and half-away-from-zero `round`
 return an int when the result fits int64. `min`/`max` return the winning
 argument with its kind; the first ordering-equivalent argument wins a tie
 (R22-1). Any NaN argument
@@ -666,11 +678,11 @@ UTF-8-by-construction is deliberately **not** adopted: it would ripple through
 the VM, JIT, AOT, and every tool, for a bill this scale doesn't need.
 
 `utf8_validate` checks RFC 3629, including shortest forms and the Unicode scalar
-range. The scalar and list encoders raise `value` for surrogates, out-of-range
-code points and U+0000 while strings cannot hold NUL. JSON encoding raises
+range. The scalar and list encoders raise `value` for surrogates and out-of-range
+code points. U+0000 encodes as one byte. JSON encoding raises
 `value` for invalid UTF-8 in a string or dictionary key.
 `chr of [codepoint, "utf8"]` encodes one scalar for the UTF-8 library.
-The single-number form of `chr` writes one raw byte in 1–255.
+The single-number form of `chr` writes one raw byte in 0–255.
 
 ## Booleans, comparison, and logic
 
@@ -2113,7 +2125,13 @@ any non-finite value in the current window suppresses improvement.
 Both-int displacements that fit int64 are exact. If every step in a window
 is exact, incumbent raw-motion tests use zero noise floor. Otherwise the
 floating noise floor applies. The relative steps `r` also serve the
-incumbent oscillation/divergence/equilibrium tests and numeric `how`.
+oscillation and equilibrium tests and numeric `how`. Divergence uses
+raw steps, including two-step advances on both parities of an alternating
+run. For modulated decay the default window can consult five earlier raw
+steps (`prior_raw` in a full numeric trajectory). Contracting swings can
+suppress oscillation. Below the convergence band, an inexact raw swing
+vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
+at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.
 
 For non-numeric bindings
@@ -3213,8 +3231,7 @@ Request-local request and response state is not inherited; outbound HTTP remains
 is not answering a request, including the main program outside a route and
 threads spawned by a route. Called functions, cooperative tasks and route
 auth source on the answering thread see the same request.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
@@ -3295,8 +3312,13 @@ segment (`//`) or a complete dot segment (`.`, `..`, or their
 case-insensitive `%2e` spellings) also raises `value`, naming the prefix
 and segment; a refused call registers nothing (#2490). Segments split only
 at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal.
-The longest prefix matching at a segment boundary serves the request, retaining
-folder confinement and returning 404 for a missing file without fallback.
+The longest matching segment prefix selects the folder without fallback.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive

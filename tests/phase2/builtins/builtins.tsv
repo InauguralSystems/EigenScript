@@ -270,6 +270,7 @@ text_builder_append	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 text_builder_append_line	builtins.c	other	-	-	c	-	release	-	-	no	yes
 thread_join	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 throw	builtins.c	other	-	-	c	-	release	-	-	no	yes
+to_int	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 token_name	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 try_recv	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 type	builtins.c	other	-	-	c	-	release	-	-	no	no

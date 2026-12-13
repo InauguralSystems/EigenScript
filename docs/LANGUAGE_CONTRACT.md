@@ -207,13 +207,14 @@ examples (executed by the suite).
   operate bytewise. A multi-byte UTF-8 sequence is therefore split by
   byte-offset operations — this is the documented consequence of the byte
   model, not a bug.
+- A NUL in a dict key, path, environment name, subprocess argument or POSIX regex pattern or subject raises `value`.
 - Strings are immutable; comparison (`==`, `<`) is bytewise.
 - String literals and f-strings recognize `\n`, `\t`, `\r`, `\\` and `\"`.
   `\xNN` inserts one byte from two hexadecimal digits. `\u{X...}` inserts
   the UTF-8 encoding of a Unicode scalar value written in hexadecimal.
   Malformed escapes, surrogates (U+D800 through U+DFFF) and values above
-  U+10FFFF are lex errors. Strings cannot hold a NUL byte, so `\0`, `\x00`
-  and `\u{0}` are lex errors too. F-strings also recognize `\{` and `\}`
+  U+10FFFF are lex errors. All 256 byte values are valid. `\0`, `\x00`
+  and `\u{0}` encode a single zero byte. F-strings also recognize `\{` and `\}`
   for literal braces. Unknown escapes are lex errors.
 
 Unicode-correct length, indexing, and iteration are intentionally **out of

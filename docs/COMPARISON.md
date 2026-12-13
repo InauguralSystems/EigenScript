@@ -117,13 +117,21 @@ EigenScript names its absence value consistently: `type of null` returns `"null"
 | self-inspection | none | none | none | macros | interrogatives + observer |
 
 Like Rust, EigenScript checks that `\u{X...}` denotes a Unicode scalar value
-and encodes it as UTF-8. EigenScript's `\xNN` writes a single nonzero byte
+and encodes it as UTF-8. EigenScript's `\xNN` writes a single byte
 even above ASCII. For example, `"\xff"` has length one and `"\u{ff}"` has
 length two. These escapes work in ordinary strings and f-strings.
 
 Like Python, EigenScript's `read_text`, `read_bytes`, and `read_bytes_buf`
 raise a catchable `io` error carrying the path and operating-system reason for
 missing, unreadable, and directory paths. Empty files return empty values.
+
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
 
 EigenScript strings count bytes. As with Python's strict UTF-8 decoder,
 `utf8.utf8_validate` rejects overlong forms and encoded surrogates.
@@ -275,7 +283,10 @@ Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty
 `sum` remains int zero (C2). `sign_extend` sign-extends the low bits of its
 value, as its row in BUILTINS.md says.
 
-Counts and indices are ints. `floor`, `ceil` and half-away-from-zero `round`
+Counts and indices are ints. `to_int of x` returns an int unchanged or converts
+a whole float exactly to int64. Fractions, infinities, NaN and out-of-range
+floats raise `value` in every mode. Other types raise `type_mismatch`.
+`floor`, `ceil` and half-away-from-zero `round`
 return an int when the result fits int64. `min`/`max` return the winning
 argument with its kind; the first ordering-equivalent argument wins a tie
 (R22-1). Any NaN argument
@@ -610,8 +621,7 @@ declared data boundaries and association contracts. Mixed buffer/list tensor ope
 numeric byte/sample/device conversions also normalize reads and stop on the
 first error. `write_bytes`, `str_from_bytes`, `f64_from_bytes`, `inflate` and `buf_from_pcm16le` require exact bytes in 0..255 (N5/Q1).
 Raw copies, typed serialization and buffer-only work areas preserve their data.
-`type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` stops at numeric NUL and does not inspect later
-elements, while compression codecs consume and validate the complete list.
+`type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
 One place EigenScript is louder than NumPy: an out-of-range index in `gather`
 **raises** rather than answering a stand-in, on both containers — NumPy's
@@ -1005,6 +1015,11 @@ diverging
 false
 ```
 
+A series can also diverge while alternating. EigenScript checks whether
+both even and odd samples keep advancing in the same direction. For a
+noisy plateau, use the tolerance predicate `converged of x` directly,
+since oscillation takes precedence in a report.
+
 ## Before / after: porting checklist
 
 Transformations you will apply constantly when porting Python code:
@@ -1177,8 +1192,7 @@ ends a line. `http_request_headers` returns the request head without its body.
 thread, including the main program outside a route and threads spawned by a
 route. Called functions, cooperative tasks and route auth source on the
 answering thread share its request.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
@@ -1205,8 +1219,14 @@ Header names/values are validated and a rejected registration prevents server
 startup. See [HTTP builtin rules](BUILTINS.md#optional-http-extension) for the full
 limits and reserved names (#1128, #1129).
 `http_static` adds folders at absolute path-segment prefixes, normalizing
-trailing slashes. The longest matching segment prefix serves the request;
-invalid or duplicate prefixes raise `value`, and exceeding the registration
+trailing slashes. The longest matching segment prefix selects the folder.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
+Invalid or duplicate prefixes raise `value`, and exceeding the registration
 limit raises `limit`. Invalid prefixes include an empty segment (`//`) or
 a complete dot segment (`.`, `..`, or their case-insensitive `%2e` spellings),
 checked after trailing slashes are dropped. Segments split only at `/`;

@@ -4,13 +4,14 @@
 usage: reveal_restored_check.py BINARY [--table PATH]
 
 The Round 3 reveal (#1758, RULING R30R-2) decided which tests ship; the
-answers a build must give after that decision are frozen in
+answers at that decision are frozen in
 tests/phase2/reveal_restored_expected.json (built from the reveal's raw log by
 tools/reveal_restored_table.py). This takes every reading of the three sets
 (tools/observer_oracle/corpus.json, tools/observer_oracle/hcal/corpus.json,
 tests/phase2/reveal_h1/corpus.json, whose sha256 is checked before it is read)
 with score.py's `measure` in its four execution tiers (interp/straight,
-interp/loop, jit/loop, osr/loop) and compares each with the table.
+interp/loop, jit/loop, osr/loop) and compares each with the table plus the explicit
+post-reveal changes in observer_changes.tsv.
 
 It prints, for each population and predicate, how many readings it compared
 and how many differ, then each differing key. Exit 0 only when the keys of
@@ -67,6 +68,25 @@ def load_table(path):
     return pops
 
 
+def apply_changes(table):
+    """Keep the historical evidence untouched. Each change pins all four tiers."""
+    path = os.path.join(ROOT, "tests", "phase2", "observer_changes.tsv")
+    with open(path) as changes:
+        seen = set()
+        for line in changes:
+            if line.startswith("#"):
+                continue
+            pop, pred, answer, keys = line.rstrip().split("\t")
+            for key in keys.split():
+                cell = table.get(pop, {}).get(key, {})
+                if (pred not in cell or answer not in ("true", "false")
+                        or (pop, pred, key) in seen or cell[pred] == (answer == "true")):
+                    raise HarnessError(f"invalid post-reveal change: {pop} {key} {pred} {answer}")
+                seen.add((pop, pred, key))
+                cell[pred] = answer == "true"
+    print(f"post-reveal changes: {len(seen)} answers pinned")
+
+
 def load(path, sha):
     if sha is not None:
         with open(path, "rb") as f:
@@ -99,6 +119,7 @@ def main(argv):
     if not (os.path.isfile(binary) and os.access(binary, os.X_OK)):
         raise HarnessError(f"binary not found or not executable: {binary}")
     table = load_table(table_path)
+    apply_changes(table)
     _, caps, _ = score.capabilities(binary)
     print(f"reveal restored check: {binary}, table {table_path}, capabilities"
           f" {','.join(c for c in sorted(caps) if caps[c]) or 'none'}")

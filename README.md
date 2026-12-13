@@ -63,8 +63,7 @@ The request readers `http_request_body`, `http_session_id`,
 errors outside the answering thread, including the main program outside a
 route and threads spawned by a route. Called functions, cooperative tasks
 and route auth source on the answering thread share its request.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
@@ -84,7 +83,14 @@ leave the store unchanged. See
 [the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching
-path-segment prefix serves each request. Static prefixes drop trailing
+path-segment prefix selects the folder.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
+Static prefixes drop trailing
 slashes, then refuse an empty segment (`//`) or a complete dot segment
 (`.`, `..`, or their case-insensitive `%2e` spellings), raising `value`
 and registering nothing. Segments split only at `/`; other dotted names
@@ -270,10 +276,17 @@ Functions with two or more parameters raise a catchable `value` error
 if a required argument is missing. Declare optional parameters with a
 default, for example `define add(a, b is 0) as:`.
 
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
+
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
-for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
-For example, `"\x48\u{20AC}"` is `"H€"`. Strings cannot contain a NUL
-byte. In f-strings, `\{` and `\}` produce literal braces.
+for one byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
+For example, `"\x48\u{20AC}"` is `"H€"`. Strings hold all bytes. `\0`, `\x00` and `\u{0}` each produce one zero byte. In f-strings, `\{` and `\}` produce literal braces.
 
 ```eigenscript check
 # Variables
@@ -486,7 +499,9 @@ oscillating
 
 Trajectory states: `converged`, `stable`, `equilibrium`, `oscillating`,
 `improving`, `diverging` — handy for convergence detection, instability
-alerts, or debugging without writing logging code.
+alerts, or debugging without writing logging code. For noisy measurements,
+test `converged of x` directly. A signal within tolerance can still read
+`oscillating` in a report.
 
 The everyday payoff before any theory: `loop while not converged` supplies a
 fixed 0.1%-relative step test over the last ten steps and remembers the trajectory. It is not a
@@ -663,8 +678,7 @@ elements in every `EIGS_STRICT` state (N13). The buffer reductions, mixed
 buffer/list materialization and numeric byte or sample conversions retain
 their declared data boundaries. `write_bytes` requires exact bytes in 0..255
 (N5/Q1). A raised read stops subsequent work. Byte consumers raise `type_mismatch` for a nonnumeric element in every
-`EIGS_STRICT` state. `str_from_bytes` stops at numeric NUL, without
-inspecting later elements; byte codecs consume the complete list.
+`EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
 A builtin documented only as `name of null` accepts `null` or `[]`. Other values raise `type_mismatch` before any I/O, state change or tape record.
 
@@ -674,7 +688,10 @@ Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty
 `sum` remains int zero (C2). `sign_extend` sign-extends the low bits of its
 value, as its row in BUILTINS.md says.
 
-Counts and indices are ints. `floor`, `ceil` and half-away-from-zero `round`
+Counts and indices are ints. `to_int of x` returns an int unchanged or converts
+a whole float exactly to int64. Fractions, infinities, NaN and out-of-range
+floats raise `value` in every mode. Other types raise `type_mismatch`.
+`floor`, `ceil` and half-away-from-zero `round`
 return an int when the result fits int64. `min`/`max` return the winning
 argument with its kind; the first ordering-equivalent argument wins a tie
 (R22-1). Any NaN argument

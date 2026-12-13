@@ -14,6 +14,7 @@
 #include "ext_http_internal.h"
 #include "ext_names.h"
 #include "state.h"
+#include "vendor/llhttp/llhttp.h"
 #include "trace.h"
 #include "fsutil.h"
 #include <pthread.h>
@@ -526,145 +527,7 @@ static void stop_init_responder(Server *s) {
     }
 }
 
-/* Startup is liveness-only: ordinary requests receive a retryable 503.
- * Capacity is HTTP_MAX_CONCURRENT_CONNS — the same number the serving
- * accept loop sheds at. The listener is always polled; at capacity a
- * newcomer is accepted and answered with the init 503 immediately, never
- * queued behind stallers. Each in-flight client keeps a 1s read budget so
- * a fragmented request line can still complete; a client that never sends
- * a complete request line is answered 503 at that deadline. Handoff and
- * destruction stop accepting, then reply to every already-accepted fd. */
-#define HTTP_INIT_MAX_CLIENTS HTTP_MAX_CONCURRENT_CONNS
-#define HTTP_INIT_CLIENT_SEC  1.0
-
-typedef struct {
-    int fd;
-    char *line;
-    size_t used;
-    size_t cap;
-    double deadline;
-} InitConn;
-
-static void init_conn_reply(Server *s, InitConn *c, int complete) {
-    char empty[] = "";
-    char *line = c->line ? c->line : empty;
-    char *method = line, *path = strchr(line, ' '), *version = NULL;
-    if (path) { *path++ = '\0'; version = strchr(path, ' '); }
-    if (version) *version++ = '\0';
-    tls_suppress_body = strcmp(method, "HEAD") == 0;
-    int live = complete && path && version && s->liveness_path &&
-        (strcmp(method, "GET") == 0 || tls_suppress_body) &&
-        strcmp(path, s->liveness_path) == 0 &&
-        (strncmp(version, "HTTP/1.1\r\n", 10) == 0 ||
-         strncmp(version, "HTTP/1.0\r\n", 10) == 0);
-    tls_write_nowait = 1;
-    send_response_full(c->fd, live ? 200 : 503,
-                       live ? "OK" : "Service Unavailable", "text/plain",
-                       live ? "OK" : "Server initializing\n", live ? 2 : 20,
-                       1, live ? "" : "Retry-After: 1\r\n");
-    tls_write_nowait = 0;
-    free(c->line);
-    close(c->fd);
-    c->line = NULL;
-    c->fd = -1;
-    tls_suppress_body = 0;
-}
-
-static void init_conn_open(Server *s, InitConn *c, int fd) {
-    size_t line_cap = s->liveness_path ? strlen(s->liveness_path) + 128 : 8192;
-    if (line_cap < 8192) line_cap = 8192;
-    c->fd = fd;
-    c->line = xmalloc(line_cap);
-    c->used = 0;
-    c->cap = line_cap;
-    c->deadline = monotonic_now() + HTTP_INIT_CLIENT_SEC;
-    c->line[0] = '\0';
-}
-
-/* 1 = request line complete or buffer full (reply), -1 = peer gone (reply),
- * 0 = keep waiting. */
-static int init_conn_read(InitConn *c) {
-    if (c->used + 1 >= c->cap) return 1;
-    ssize_t n = recv(c->fd, c->line + c->used, c->cap - 1 - c->used, 0);
-    if (n <= 0) return -1;
-    c->used += (size_t)n;
-    c->line[c->used] = '\0';
-    return strstr(c->line, "\r\n") ? 1 : 0;
-}
-
-static void init_conn_shed(Server *s, int fd) {
-    /* Capacity shed does not read the request, so HEAD and GET must produce
-     * the same wire image: 503, Retry-After, Content-Length 0, no body.
-     * The write is non-blocking: a peer that is not reading is closed. */
-    (void)s;
-    tls_write_nowait = 1;
-    tls_suppress_body = 1;
-    send_response_full(fd, 503, "Service Unavailable", "text/plain",
-                       "", 0, 1, "Retry-After: 1\r\n");
-    tls_write_nowait = 0;
-    tls_suppress_body = 0;
-    close(fd);
-}
-
-static void *init_responder(void *arg) {
-    Server *s = arg;
-    eigs_http_active = s;
-    InitConn *clients = xmalloc_array((size_t)HTTP_INIT_MAX_CLIENTS, sizeof(InitConn));
-    struct pollfd *pfds = xmalloc_array((size_t)HTTP_INIT_MAX_CLIENTS + 1, sizeof(struct pollfd));
-    int n = 0;
-    for (;;) {
-        if (__atomic_load_n(&s->init_stop, __ATOMIC_ACQUIRE)) {
-            /* Shutdown ends accepting only. Every already-accepted fd still
-             * gets an honest startup response; none is silently dropped. */
-            for (int i = 0; i < n; i++) {
-                int complete = clients[i].line && strstr(clients[i].line, "\r\n") != NULL;
-                init_conn_reply(s, &clients[i], complete);
-            }
-            break;
-        }
-        int np = 0;
-        pfds[np].fd = s->early_bind_fd;
-        pfds[np].events = POLLIN;
-        int li = np++;
-        for (int i = 0; i < n; i++) {
-            pfds[np].fd = clients[i].fd;
-            pfds[np].events = POLLIN;
-            np++;
-        }
-        int pr = poll(pfds, (nfds_t)np, 50);
-        if (__atomic_load_n(&s->init_stop, __ATOMIC_ACQUIRE)) continue;
-        int base = li + 1;
-        double now = monotonic_now();
-        for (int i = n - 1; i >= 0; i--) {
-            int complete = 0, dead = 0;
-            if (pr > 0 && (pfds[base + i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
-                int r = init_conn_read(&clients[i]);
-                if (r < 0) dead = 1;
-                else if (r > 0) complete = 1;
-            }
-            if (complete || dead || now >= clients[i].deadline) {
-                init_conn_reply(s, &clients[i], complete);
-                clients[i] = clients[n - 1];
-                n--;
-            }
-        }
-        if (pr > 0 && li >= 0 && (pfds[li].revents & POLLIN)) {
-            int conn = accept(s->early_bind_fd, NULL, NULL);
-            if (conn >= 0) {
-                if (n < HTTP_INIT_MAX_CLIENTS) {
-                    init_conn_open(s, &clients[n], conn);
-                    n++;
-                } else {
-                    init_conn_shed(s, conn);
-                }
-            }
-        }
-    }
-    free(clients);
-    free(pfds);
-    eigs_http_active = NULL;
-    return NULL;
-}
+static void *init_responder(void *arg);
 
 /* ================================================================
  * HTTP BUILTINS
@@ -736,6 +599,17 @@ static int http_path_segments_valid(const char *path, size_t len,
     return 1;
 }
 
+#define METHOD_NAME(num, name, wire) #wire,
+static const char *const http_methods[] = { HTTP_METHOD_MAP(METHOD_NAME) };
+#undef METHOD_NAME
+#define METHOD_COUNT (sizeof http_methods / sizeof http_methods[0])
+
+static int known_method(const char *method) {
+    for (size_t i = 0; i < METHOD_COUNT; i++)
+        if (!strcmp(method, http_methods[i])) return 1;
+    return 0;
+}
+
 static Value *http_route_register(Value *arg, int requires_auth) {
     /* #356: registration failures must raise — the return value is never
      * checked, so a silent make_null() means the route just never exists. */
@@ -787,6 +661,7 @@ static Value *http_route_register(Value *arg, int requires_auth) {
     {
         const char *names[3] = {"method", "path", "kind"};
         int n = arg->data.list.count >= 4 ? 3 : 2;
+        if (reject_nul_args(arg, 0, n, "http_route")) return make_null();
         for (int i = 0; i < n; i++) {
             if (list_get_view(arg, i, &(EigsView){{0}})->type != VAL_STR) {
                 rt_error(EK_TYPE, 0, "http_route: %s must be a string", names[i]);
@@ -795,6 +670,8 @@ static Value *http_route_register(Value *arg, int requires_auth) {
         }
         if (arg->data.list.count >= 4) {
             Value *kind = list_get_view(arg, 2, &(EigsView){{0}});
+            if (strcmp(kind->data.str, "static") && reject_nul_args(arg, 3, 4, "http_route"))
+                return make_null();
             if (strcmp(kind->data.str, "code") == 0 &&
                 list_get_view(arg, 3, &(EigsView){{0}})->type != VAL_STR) {
                 rt_error(EK_TYPE, 0, "http_route: a code route's source must be a string");
@@ -804,6 +681,11 @@ static Value *http_route_register(Value *arg, int requires_auth) {
     }
 
     const char *who = requires_auth ? "http_route_authed" : "http_route";
+    const char *method = list_get_view(arg, 0, &(EigsView){{0}})->data.str;
+    if (!known_method(method)) {
+        rt_error(EK_VALUE, 0, "%s: unknown HTTP method '%s'", who, method);
+        return make_null();
+    }
     const char *path = list_get_view(arg, 1, &(EigsView){{0}})->data.str;
     if (!path[0] || path[0] != '/') {
         rt_error(EK_VALUE, 0, "%s: path '%s' must be nonempty and begin with '/'", who, path);
@@ -825,22 +707,12 @@ static Value *http_route_register(Value *arg, int requires_auth) {
     r->method = method_s;
     r->path = path_s;
 
-    if (arg->data.list.count >= 4) {
-        char *kind_s = value_to_string(list_get_view(arg, 2, &(EigsView){{0}}));
-        char *payload_s = value_to_string(list_get_view(arg, 3, &(EigsView){{0}}));
-        r->kind = kind_s;
-        r->payload = payload_s;
-    } else {
-        Value *handler = list_get_view(arg, 2, &(EigsView){{0}});
-        if (handler->type == VAL_STR) {
-            r->kind = xstrdup("static");
-            r->payload = xstrdup(handler->data.str);
-        } else {
-            r->kind = xstrdup("static");
-            char *s = value_to_string(handler);
-            r->payload = s;
-        }
-    }
+    int explicit_kind = arg->data.list.count >= 4;
+    r->kind = explicit_kind ? xstrdup(list_get_ref(arg, 2)->data.str) : xstrdup("static");
+    EIGS_VIEW(payload_view);
+    Value *payload = list_get_view(arg, explicit_kind ? 3 : 2, &payload_view);
+    r->payload = value_to_string(payload);
+    r->payload_len = rendered_len(payload, r->payload);
 
     r->requires_auth = requires_auth;
     g_server.route_count++;
@@ -861,6 +733,7 @@ Value* builtin_http_route_authed(Value *arg) {
 
 Value* builtin_http_static(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "http_static");
+    if (reject_nul_args(arg, 0, 2, "http_static")) return make_null();
     if (http_config_frozen("http_static")) return make_null();
     ARG_GUARD(arg->type != VAL_LIST || arg->data.list.count < 2 ||
               list_get_view(arg, 0, &(EigsView){{0}})->type != VAL_STR ||
@@ -958,6 +831,7 @@ static Value *response_header_error(ErrKind kind, const char *rule) {
 }
 
 Value* builtin_http_response_header(Value *arg) {
+    if (reject_nul_args(arg, 0, 2, "http_response_header")) return make_null();
     if (!http_server_or_raise("http_response_header")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count != 2)
         return response_header_error(EK_TYPE, "requires [name, value] (exactly two strings)");
@@ -980,7 +854,7 @@ Value* builtin_http_response_header(Value *arg) {
         if ((c < 32 && c != '\t') || c > 126)
             return response_header_error(EK_VALUE, "value requires visible ASCII, space or tab; no CR/LF/NUL");
     }
-    /* EigenScript strings cannot contain NUL (chr/json/parser reject it). */
+    /* Only validated name and value bytes reach the C header registry. */
     if (is_runtime_response_header_name(name->data.str))
         return response_header_error(EK_VALUE, "runtime-owned header name is refused");
     pthread_mutex_lock(&g_server.response_mu);
@@ -1004,6 +878,7 @@ Value* builtin_http_response_header(Value *arg) {
 }
 
 Value* builtin_http_early_bind(Value *arg) {
+    if (reject_nul_args(arg, 0, 2, "http_early_bind")) return make_null();
     if (!http_server_or_raise("http_early_bind")) return make_null();
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "http_early_bind: not replayable under EIGS_REPLAY "
@@ -1389,7 +1264,6 @@ static int fetch_request_dict(Value *arg, FetchRequest *r) {
             else if (!strcmp(k, "body")) { r->body = v->data.str; r->body_len = val_str_len(v); }
             else {
                 r->method = v->data.str;
-                /* Text cannot embed NUL; keep the length guard explicit here. */
                 if (val_str_len(v) != strlen(r->method)) return fetch_error(fn, EK_VALUE, "invalid method");
             }
         } else if (!strcmp(k, "headers")) {
@@ -1745,7 +1619,6 @@ done:
     } else if (a.unsaid) result = http_nondet_error(fn, EK_IO, "the answer ended early");
     else if (code) result = fetch_curl_error(fn, code);
     else if (!a.final_complete) result = http_nondet_error(fn, EK_IO, "the answer ended early");
-    else if (a.body_len && memchr(a.body, '\0', a.body_len)) result = http_nondet_error(fn, EK_VALUE, "the answer holds a NUL byte, which text cannot carry");
     else {
         Value *body = a.body ? make_str_owned_len(a.body, a.body_len) : make_str("");
         a.body = NULL;
@@ -1775,6 +1648,7 @@ Value *builtin_http_fetch(Value *arg) {
 /* http_post of [url, headers, body] -> response body string; POST through http_fetch's exchange. */
 Value *builtin_http_post(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "http_post");
+    if (reject_nul_args(arg, 0, 2, "http_post")) return make_null();
     /* These legacy defaults are decided first, before header/body validation. */
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         TRACE_NONDET_TAKE("http_post");
@@ -1822,16 +1696,21 @@ Value *builtin_http_post(Value *arg) {
         r.headers = n ? xcalloc(n, sizeof *r.headers) : NULL;
         for (size_t i = 0, j = 0; i < n; i++) {
             EIGS_VIEW(kv); EIGS_VIEW(vv);
-            char *name, *value;
+            char *name;
+            Value *key = NULL, *field;
             if (parsed->type == VAL_DICT) {
-                while (j < (size_t)parsed->data.dict.used && !parsed->data.dict.keys[j]) j++;  /* to `used`: n counts live keys (#2482) */
+                while (j < (size_t)parsed->data.dict.used && !parsed->data.dict.keys[j]) j++;
                 name = xstrdup(parsed->data.dict.keys[j]);
-                value = value_to_string(dict_value_get_view(parsed, (int)j++, &vv));
+                field = dict_value_get_view(parsed, (int)j++, &vv);
             } else {
-                name = value_to_string(list_get_view(parsed, (int)(i * 2), &kv));
-                value = value_to_string(list_get_view(parsed, (int)(i * 2 + 1), &vv));
+                key = list_get_view(parsed, (int)(i * 2), &kv);
+                name = value_to_string(key);
+                field = list_get_view(parsed, (int)(i * 2 + 1), &vv);
             }
-            r.headers[r.header_count++] = (FetchHeader){name, value, strlen(name), strlen(value)};
+            char *value = value_to_string(field);
+            r.headers[r.header_count++] = (FetchHeader){name, value,
+                key && key->type == VAL_STR ? val_str_len(key) : strlen(name),
+                field->type == VAL_STR ? val_str_len(field) : strlen(value)};
         }
         val_decref(parsed);
     }
@@ -1847,10 +1726,6 @@ Value* builtin_http_request_body(Value *arg) {
         rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
         return make_null();
     }
-    /* Check only on read: a route may ignore the body or catch the error. */
-    if (memchr(tls_request_body.data, '\0', tls_request_body.len))
-        return http_nondet_error("http_request_body", EK_VALUE,
-                                 "the body holds a NUL byte, which text cannot carry");
     TRACE_NONDET_RET("http_request_body",
                      make_str_len(tls_request_body.data, tls_request_body.len));
 }
@@ -1995,6 +1870,7 @@ static SharedStore *shared_store_or_raise(const char *name) {
 
 Value* builtin_shared_set(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "shared_set");
+    if (reject_nul_args(arg, 0, 1, "shared_set")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "shared_set", "[key, value]", make_null());
     Value *key_v = list_get_view(arg, 0, &(EigsView){{0}});
@@ -2050,6 +1926,7 @@ Value* builtin_shared_set(Value *arg) {
  * exactly and int64 overflow raises without mutating the counter (A). */
 Value* builtin_shared_incr(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "shared_incr");
+    if (reject_nul_args(arg, 0, 1, "shared_incr")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "shared_incr", "[key, delta]", make_null());
     Value *key_v = list_get_view(arg, 0, &(EigsView){{0}});
@@ -2139,6 +2016,7 @@ Value* builtin_shared_incr(Value *arg) {
 }
 
 Value* builtin_shared_get(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_get")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_get", "a string key", make_null());
     SharedStore *s = shared_store_or_raise("shared_get");
     if (!s) return make_null();
@@ -2154,6 +2032,7 @@ Value* builtin_shared_get(Value *arg) {
 }
 
 Value* builtin_shared_has(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_has")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_has", "a string key", make_bool(0));
     SharedStore *s = shared_store_or_raise("shared_has");
     if (!s) return make_bool(0);
@@ -2164,6 +2043,7 @@ Value* builtin_shared_has(Value *arg) {
 }
 
 Value* builtin_shared_delete(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_delete")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_delete", "a string key", make_int(0));
     SharedStore *s = shared_store_or_raise("shared_delete");
     if (!s) return make_int(0);
@@ -2281,14 +2161,14 @@ static int write_all(int fd, const char *data, size_t len) {
 static int send_response_with(int fd, int status, const char *status_text,
                               const char *content_type, const char *body,
                               long body_len, int cache_cors, const char *extra,
-                              const RouteResponse *response) {
+                              const RouteResponse *response, const char *allow) {
     /* Size from actual fields, with 512 bytes for fixed literals, integer
      * formatting and the final NUL. No fixed header buffer: even sixteen
      * maximum-size custom fields plus an arbitrarily long CORS origin fit.
      * Copy the snapshot under the mutex; never hold a config lock over I/O. */
     pthread_mutex_lock(&g_server.response_mu);
     const char *origin = cache_cors ? g_server.cors_origin : NULL;
-    size_t cap = 512 + strlen(status_text) + strlen(extra) +
+    size_t cap = 512 + (allow ? 2 * strlen(allow) : 0) + strlen(status_text) + strlen(extra) +
                  (content_type ? strlen(content_type) : 0) +
                  (origin ? strlen(origin) : 0) + (response ? response->bytes : 0);
     for (int i = 0; i < g_server.response_header_count; i++) {
@@ -2303,8 +2183,8 @@ static int send_response_with(int fd, int status, const char *status_text,
         used += (size_t)snprintf(header + used, cap - used,
                                 "Content-Type: %s\r\nContent-Length: %ld\r\n",
                                 content_type, body_len);
-    if (status == 204 && !response)
-        used += (size_t)snprintf(header + used, cap - used, "Allow: GET, HEAD, OPTIONS\r\n");
+    if (allow)
+        used += (size_t)snprintf(header + used, cap - used, "Allow: %s\r\n", allow);
     if (cache_cors)
         used += (size_t)snprintf(header + used, cap - used, "Cache-Control: %s\r\n",
                                 route_header_value(response, "Cache-Control", "no-cache"));
@@ -2315,7 +2195,7 @@ static int send_response_with(int fd, int status, const char *status_text,
                                 "Access-Control-Allow-Headers: %s\r\n",
                                 route_header_value(response, "Access-Control-Allow-Origin", origin),
                                 route_header_value(response, "Access-Control-Allow-Methods",
-                                    status == 204 && !response ? "GET, HEAD, OPTIONS" : "GET, POST, OPTIONS"),
+                                    status == 204 && allow ? allow : "GET, POST, OPTIONS"),
                                 route_header_value(response, "Access-Control-Allow-Headers", "Content-Type"));
     used += (size_t)snprintf(header + used, cap - used, "Connection: close\r\n%s", extra);
     for (int i = 0; i < g_server.response_header_count; i++) {
@@ -2354,7 +2234,7 @@ static int send_response_full(int fd, int status, const char *status_text,
                               const char *content_type, const char *body,
                               long body_len, int cache_cors, const char *extra) {
     return send_response_with(fd, status, status_text, content_type, body, body_len,
-                              cache_cors, extra, NULL);
+                              cache_cors, extra, NULL, NULL);
 }
 
 static const char *route_status_phrase(int status) {
@@ -2458,46 +2338,25 @@ static void send_file(int fd, const char *filepath) {
     close(file_fd);
 }
 
-static int path_is_under_root(const char *path, const char *root) {
-    size_t root_len = strlen(root);
-    return strncmp(path, root, root_len) == 0 &&
-           (path[root_len] == '/' || path[root_len] == '\0');
-}
-
-static int open_static_file_confined(const char *static_dir, const char *rel,
-                                     char *resolved_path, size_t resolved_cap,
-                                     int *out_fd) {
-    char filepath[4096];
-    snprintf(filepath, sizeof(filepath), "%s/%s", static_dir, rel);
-
-    char *real_root = realpath(static_dir, NULL);
-    if (!real_root) return 0;
-
-    int file_fd = open(filepath, O_RDONLY | O_CLOEXEC);
-    if (file_fd < 0) {
-        free(real_root);
-        return 0;
+/* Each lookup takes exactly one component relative to an already opened
+ * directory. Never follow a link, even at the leaf. O_NONBLOCK also lets
+ * send_open_file reject a FIFO inside the tree without waiting for a writer. */
+static int open_static_file_confined(const char *directory, char *rel) {
+    int dir = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    while (dir >= 0) {
+        char *slash = strchr(rel, '/');
+        if (slash) *slash = '\0';
+        int next = -1;
+        if (*rel && strcmp(rel, "..") != 0)
+            next = openat(dir, rel, O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
+                          (slash ? O_DIRECTORY : O_NONBLOCK));
+        close(dir);
+        if (!slash) return next;
+        *slash = '/';
+        rel = slash + 1;
+        dir = next;
     }
-
-    char fd_link[64];
-    snprintf(fd_link, sizeof(fd_link), "/proc/self/fd/%d", file_fd);
-    ssize_t n = readlink(fd_link, resolved_path, resolved_cap - 1);
-    if (n < 0 || (size_t)n >= resolved_cap) {
-        close(file_fd);
-        free(real_root);
-        return -1;
-    }
-    resolved_path[n] = '\0';
-
-    int confined = path_is_under_root(resolved_path, real_root);
-    free(real_root);
-    if (!confined) {
-        close(file_fd);
-        return -1;
-    }
-
-    *out_fd = file_fd;
-    return 1;
+    return -1;
 }
 
 static void generate_session_id(char *buf, int len) {
@@ -2517,8 +2376,8 @@ static void generate_session_id(char *buf, int len) {
 /* ================================================================
  * THE DOOR (#2370): every request is read through llhttp
  *
- * One place reads a request. The loop in handle_request reads the socket and
- * hands each read to door_feed, which gives the bytes to llhttp (v9.4.4,
+ * The init responder and the serving workers both hand each socket
+ * read to door_feed, which gives the bytes to llhttp (v9.4.4,
  * src/vendor/llhttp/, strict, no leniency flag) and keeps beside it the rules
  * of #2370 that are ours:
  *
@@ -2545,7 +2404,6 @@ static void generate_session_id(char *buf, int len) {
  * request.
  * ================================================================ */
 
-#include "vendor/llhttp/llhttp.h"
 
 #define HTTP_DEFAULT_MAX_HEAD 65536L
 static long g_http_max_head = 0;
@@ -2979,6 +2837,132 @@ static const char *door_status_text(int status) {
     }
 }
 
+static void door_refuse(int fd, const Door *d, int verdict) {
+    const char *m = d->why ? d->why : door_status_text(verdict);
+    send_response(fd, verdict, door_status_text(verdict), "text/plain", m, (long)strlen(m));
+}
+
+/* Startup is liveness-only: ordinary requests receive a retryable 503.
+ * Capacity is HTTP_MAX_CONCURRENT_CONNS — the same number the serving
+ * accept loop sheds at. The listener is always polled; at capacity a
+ * newcomer is accepted and answered with the init 503 immediately, never
+ * queued behind stallers. Each admitted client has one second to finish.
+ * Handoff and destruction drain pending clients with a retryable 503. */
+#define HTTP_INIT_MAX_CLIENTS HTTP_MAX_CONCURRENT_CONNS
+#define HTTP_INIT_CLIENT_SEC  1.0
+
+typedef struct {
+    int fd;
+    Door *door;  /* stable address: llhttp holds pointers into this object */
+    double deadline;
+} InitConn;
+
+static void init_conn_reply(Server *s, InitConn *c, int verdict) {
+    Door *d = c->door;
+    tls_suppress_body = d->parser.method == HTTP_HEAD;
+    tls_write_nowait = 1;
+    if (verdict && verdict != DOOR_SERVE) {
+        door_refuse(c->fd, d, verdict);
+    } else {
+        int live = verdict == DOOR_SERVE && s->liveness_path &&
+            (d->parser.method == HTTP_GET || tls_suppress_body) &&
+            d->url_len == strlen(s->liveness_path) &&
+            !memcmp(d->head + d->url_off, s->liveness_path, d->url_len);
+        send_response_full(c->fd, live ? 200 : 503,
+                           live ? "OK" : "Service Unavailable", "text/plain",
+                           live ? "OK" : "Server initializing\n", live ? 2 : 20,
+                           1, live ? "" : "Retry-After: 1\r\n");
+    }
+    tls_write_nowait = 0;
+    door_free(d);
+    free(d);
+    close(c->fd);
+    tls_suppress_body = 0;
+}
+
+static void init_conn_open(InitConn *c, int fd) {
+    c->fd = fd;
+    c->door = xmalloc(sizeof *c->door);
+    door_init(c->door, (uint64_t)http_max_head(), (uint64_t)http_max_body(), http_max_body_total());
+    c->deadline = monotonic_now() + HTTP_INIT_CLIENT_SEC;
+}
+
+static void init_conn_shed(Server *s, int fd) {
+    /* Capacity shed does not read the request, so HEAD and GET must produce
+     * the same wire image: 503, Retry-After, Content-Length 0, no body.
+     * The write is non-blocking: a peer that is not reading is closed. */
+    (void)s;
+    tls_write_nowait = 1;
+    tls_suppress_body = 1;
+    send_response_full(fd, 503, "Service Unavailable", "text/plain",
+                       "", 0, 1, "Retry-After: 1\r\n");
+    tls_write_nowait = 0;
+    tls_suppress_body = 0;
+    close(fd);
+}
+
+static void *init_responder(void *arg) {
+    Server *s = arg;
+    eigs_http_active = s;
+    InitConn *clients = xmalloc_array((size_t)HTTP_INIT_MAX_CLIENTS, sizeof(InitConn));
+    struct pollfd *pfds = xmalloc_array((size_t)HTTP_INIT_MAX_CLIENTS + 1, sizeof(struct pollfd));
+    int n = 0;
+    for (;;) {
+        if (__atomic_load_n(&s->init_stop, __ATOMIC_ACQUIRE)) {
+            /* Shutdown ends accepting only. Every already-accepted fd still
+             * gets an honest startup response; none is silently dropped. */
+            for (int i = 0; i < n; i++) {
+                init_conn_reply(s, &clients[i], 0);
+            }
+            break;
+        }
+        int np = 0;
+        pfds[np].fd = s->early_bind_fd;
+        pfds[np].events = POLLIN;
+        int li = np++;
+        for (int i = 0; i < n; i++) {
+            pfds[np].fd = clients[i].fd;
+            pfds[np].events = POLLIN;
+            np++;
+        }
+        int pr = poll(pfds, (nfds_t)np, 50);
+        if (__atomic_load_n(&s->init_stop, __ATOMIC_ACQUIRE)) continue;
+        int base = li + 1;
+        double now = monotonic_now();
+        for (int i = n - 1; i >= 0; i--) {
+            InitConn *c = &clients[i];
+            int verdict = 0;
+            if (pr > 0 && (pfds[base + i].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
+                char buf[8192];
+                ssize_t got = recv(c->fd, buf, sizeof buf, MSG_DONTWAIT);
+                if (got > 0) verdict = door_feed(c->door, buf, (size_t)got);
+                else if (!got || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK))
+                    verdict = 400;
+            }
+            if (verdict || now >= c->deadline) {
+                init_conn_reply(s, c, verdict ? verdict : 408);
+                clients[i] = clients[n - 1];
+                n--;
+            }
+        }
+        if (pr > 0 && li >= 0 && (pfds[li].revents & POLLIN)) {
+            int conn = accept(s->early_bind_fd, NULL, NULL);
+            if (conn >= 0) {
+                if (n < HTTP_INIT_MAX_CLIENTS) {
+                    init_conn_open(&clients[n], conn);
+                    n++;
+                } else {
+                    init_conn_shed(s, conn);
+                }
+            }
+        }
+    }
+    free(clients);
+    free(pfds);
+    eigs_http_active = NULL;
+    return NULL;
+}
+
 /* Time limits: 10 s for the head from the first read (EIGS_HTTP_HEADER_TIMEOUT)
  * and a least rate looked at when bytes arrive (EIGS_HTTP_HEADER_MIN_RATE,
  * after a grace of 2 s); for the whole request 5 s without a byte and 30 s in
@@ -3070,7 +3054,7 @@ static int route_authenticate(int fd, RouteResponse *response) {
         if (idx >= 0) {
             int jpos = 0;
             Value *parsed = eigs_json_parse_root(srv->shared[idx].json, &jpos);   /* #777 */
-            if (parsed && parsed->type == VAL_STR) {
+            if (parsed && parsed->type == VAL_STR && !val_str_has_nul(parsed)) {
                 auth_src = xstrdup(parsed->data.str);
             } else invalid_shared_auth = 1;
             val_decref(parsed);
@@ -3113,16 +3097,50 @@ static int route_authenticate(int fd, RouteResponse *response) {
         return 0;
     }
     char *auth_str = value_to_string(auth_result);
+    size_t auth_len = rendered_len(auth_result, auth_str);
     if (auth_result) val_decref(auth_result);  /* vm_execute returns an owned ref */
-    if (auth_str[0] != '\0') {
+    if (auth_len) {
         send_response(fd, 401, "Unauthorized", "application/json",
-                      auth_str, strlen(auth_str));
+                      auth_str, auth_len);
         free(auth_str);
         return 0;
     }
     free(auth_str);
     return 1;
 }
+
+/* Registration and the implicit methods use the same finite vocabulary.
+ * Keep the list sorted and unique, even for repeated registrations. */
+typedef struct {
+    const char *names[METHOD_COUNT];
+    size_t count;
+} MethodSet;
+
+static void method_add(MethodSet *set, const char *method) {
+    size_t i = 0;
+    while (i < set->count && strcmp(set->names[i], method) < 0) i++;
+    if (i < set->count && !strcmp(set->names[i], method)) return;
+    memmove(set->names + i + 1, set->names + i, (set->count - i) * sizeof *set->names);
+    set->names[i] = method;
+    set->count++;
+}
+
+#define METHOD_ROOM(num, name, wire) + sizeof(#wire ", ")
+static void method_reply(int fd, MethodSet *set, int options) {
+    method_add(set, "OPTIONS");
+    char allow[1 HTTP_METHOD_MAP(METHOD_ROOM)];
+    size_t used = 0;
+    for (size_t i = 0; i < set->count; i++)
+        used += (size_t)snprintf(allow + used, sizeof allow - used, "%s%s",
+                                 i ? ", " : "", set->names[i]);
+    static const char body[] = "{\"error\": \"method_not_allowed\"}";
+    if (options)
+        send_response_with(fd, 204, "No Content", NULL, NULL, 0, 1, "", NULL, allow);
+    else
+        send_response_with(fd, 405, "Method Not Allowed", "application/json",
+                           body, sizeof body - 1, 1, "", NULL, allow);
+}
+#undef METHOD_ROOM
 
 static void handle_request(int fd) {
     RouteResponse response = {0};
@@ -3134,18 +3152,16 @@ static void handle_request(int fd) {
     char *rbuf = xmalloc(HTTP_READ_ROOM);   /* charged apart: it outlives door_free */
     __atomic_add_fetch(&g_http_body_in_flight, (long)HTTP_READ_ROOM, __ATOMIC_RELAXED);
     char *path = NULL;
-    char method[32] = {0};
 
     int verdict = door_read(fd, &door, rbuf);
     if (verdict < 0) goto done;               /* nothing was sent: no answer */
     if (verdict != DOOR_SERVE) {
         /* A refusal, before any route, auth source or static file. */
-        const char *m = door.why ? door.why : door_status_text(verdict);
-        send_response(fd, verdict, door_status_text(verdict), "text/plain", m, (long)strlen(m));
+        door_refuse(fd, &door, verdict);
         goto done;
     }
 
-    snprintf(method, sizeof method, "%s", llhttp_method_name((llhttp_method_t)door.parser.method));
+    const char *method = llhttp_method_name((llhttp_method_t)door.parser.method);
     /* The route identity is the target's path; its `?...` is request data
      * (lib/url.eigs parse_query decodes the query string). */
     path = xmalloc(door.url_len + 1);
@@ -3154,19 +3170,10 @@ static void handle_request(int fd) {
     char *qmark = strchr(path, '?');
     if (qmark) *qmark = '\0';
 
-    if (strcmp(method, "OPTIONS") == 0) {
-        /* Proper preflight: advertise the methods this server handles and
-         * mirror CORS headers when configured. 204 No Content is the more
-         * RFC-correct reply for an empty-body preflight. */
+    tls_suppress_body = !strcmp(method, "HEAD");
+    if (!strcmp(method, "OPTIONS") && !strcmp(path, "*")) {
         send_response_full(fd, 204, "No Content", NULL, NULL, 0, 1, "");
         goto done;
-    }
-
-    /* HEAD: route as if it were GET, but suppress the body in send_response. */
-    int is_head = (strcmp(method, "HEAD") == 0);
-    if (is_head) {
-        memcpy(method, "GET", 4);
-        tls_suppress_body = 1;
     }
 
     char sess_id[64];
@@ -3175,6 +3182,92 @@ static void handle_request(int fd) {
     tls_request_body = (RequestBody){door.body ? door.body : "", door.body_len};
     tls_request_headers = door.head;
     tls_request_head_end = (int)door.head_len;
+
+    MethodSet methods = {0};
+    Route *selected = NULL;
+    for (int i = 0; i < g_server.route_count; i++) {
+        Route *r = &g_server.routes[i];
+        if (strcmp(r->path, path)) continue;
+        if (!strcmp(r->method, method)) {
+            selected = r;
+            break;
+        }
+        method_add(&methods, r->method);
+        if (!strcmp(r->method, "GET")) {
+            method_add(&methods, "HEAD");
+            if (!selected && tls_suppress_body) selected = r;
+        }
+    }
+    if (selected) {
+        Route *r = selected;
+        if (r->requires_auth && !route_authenticate(fd, &response)) goto done;
+        if (strcmp(r->kind, "file") == 0) {
+            send_file(fd, r->payload);
+        } else if (strcmp(r->kind, "code") == 0) {
+            /* Code routes evaluate against the worker state's global env
+             * (g_global_env), not the spawning state's. The worker was
+             * spun up in http_conn_thread with a fresh stdlib but no
+             * startup-defined globals — concurrent requests don't race
+             * on script state and mutations don't leak across requests. */
+            route_response_clear(&response);
+            TokenList tl = tokenize(r->payload);
+            ASTNode *ast = parse(&tl);
+            Env *req_env = env_new(g_global_env);
+            EigsChunk *req_chunk = compile_ast(ast, req_env, r->payload, "<embed>");
+            Value *result = vm_execute(req_chunk, req_env);
+            /* #2622: a code-route evaluation is the request worker's
+             * whole run. Drain spawn workers before choosing or sending
+             * its response, just as main.c does before choosing the
+             * process exit status. Besides preserving their failures,
+             * this waits for a worker that outlives the route body. */
+            handle_table_drain(eigs_current_state());
+            if (eigs_state_exit_requested(eigs_current_state(), &g_exit_code))
+                g_exit_requested = 1;
+            int unobserved_task_error = task_any_unobserved_error();
+            int unobserved_spawn_error = __atomic_load_n(
+                &eigs_current_state()->spawn_err_count, __ATOMIC_RELAXED) > 0;
+            chunk_free(req_chunk);
+            if (!g_exit_requested &&
+                (g_has_error || unobserved_task_error ||
+                 unobserved_spawn_error || g_parse_errors)) {
+                /* #1140: an uncaught error in the route source is a 500,
+                 * not `200 null`. The body is generic: the error text can
+                 * carry paths, connection details or interpolated values,
+                 * and any caller (unauthenticated on http_route) would
+                 * read it. The detail stays on the server's stderr. An
+                 * `exit` in the route is an unwind, not an error, so it
+                 * keeps its old answer. */
+                static const char body500[] = "{\"error\": \"internal error\"}";
+                route_response_clear(&response);
+                send_response(fd, 500, "Internal Server Error", "application/json",
+                              body500, (long)(sizeof body500 - 1));
+                env_decref(req_env);
+                free_tokenlist(&tl);
+                free_ast(ast);
+                if (result) val_decref(result);
+                goto done;
+            }
+            char *result_str = value_to_string(result);
+            env_decref(req_env);
+
+            const char *ct = "application/json";
+            if (result_str[0] != '{' && result_str[0] != '[')
+                ct = "text/plain";
+            int status = response.status ? response.status : 200;
+            send_response_with(fd, status, route_status_phrase(status), ct,
+                               result_str, rendered_len(result, result_str), 1, "", &response, NULL);
+            free(result_str);
+            free_tokenlist(&tl);
+            free_ast(ast);  /* compile_ast does not own it */
+            if (result) val_decref(result);  /* vm_execute returns an owned ref */
+        } else {
+            const char *ct = "application/json";
+            if (r->payload[0] != '{' && r->payload[0] != '[')
+                ct = "text/plain";
+            send_response(fd, 200, "OK", ct, r->payload, r->payload_len);
+        }
+        goto done;
+    }
 
     const StaticRoot *static_root = NULL;
     for (int i = 0; i < g_server.static_count; i++) {
@@ -3186,106 +3279,28 @@ static void handle_request(int fd) {
             (path[pfx_len] == '/' || path[pfx_len] == '\0'))
             static_root = root;
     }
-    if (static_root) {
-        const char *rel = path + static_root->prefix_len;
-        if (rel[0] == '/') rel++;
-        if (rel[0] == '/') {
-            send_response(fd, 403, "Forbidden", "text/plain", "Forbidden", 9);
-            goto done;
+    if (!static_root || (strcmp(method, "GET") && !tls_suppress_body)) {
+        if (static_root) {
+            method_add(&methods, "GET");
+            method_add(&methods, "HEAD");
         }
-
-        char resolved_path[4096];
-        int static_fd = -1;
-        int open_status = open_static_file_confined(static_root->directory, rel,
-                                                    resolved_path, sizeof(resolved_path),
-                                                    &static_fd);
-        if (open_status == 0) {
-            send_404(fd, path);
-            goto done;
-        }
-        if (open_status < 0) {
-            send_response(fd, 403, "Forbidden", "text/plain", "Forbidden", 9);
-            goto done;
-        }
-        send_open_file(fd, static_fd, resolved_path);
-        close(static_fd);
+        if (methods.count) method_reply(fd, &methods, !strcmp(method, "OPTIONS"));
+        else send_404(fd, path);
         goto done;
     }
-
-    for (int i = 0; i < g_server.route_count; i++) {
-        Route *r = &g_server.routes[i];
-        if (strcmp(r->method, method) == 0 && strcmp(r->path, path) == 0) {
-            if (r->requires_auth && !route_authenticate(fd, &response)) goto done;
-            if (strcmp(r->kind, "file") == 0) {
-                send_file(fd, r->payload);
-            } else if (strcmp(r->kind, "code") == 0) {
-                /* Code routes evaluate against the worker state's global env
-                 * (g_global_env), not the spawning state's. The worker was
-                 * spun up in http_conn_thread with a fresh stdlib but no
-                 * startup-defined globals — concurrent requests don't race
-                 * on script state and mutations don't leak across requests. */
-                route_response_clear(&response);
-                TokenList tl = tokenize(r->payload);
-                ASTNode *ast = parse(&tl);
-                Env *req_env = env_new(g_global_env);
-                EigsChunk *req_chunk = compile_ast(ast, req_env, r->payload, "<embed>");
-                Value *result = vm_execute(req_chunk, req_env);
-                /* #2622: a code-route evaluation is the request worker's
-                 * whole run. Drain spawn workers before choosing or sending
-                 * its response, just as main.c does before choosing the
-                 * process exit status. Besides preserving their failures,
-                 * this waits for a worker that outlives the route body. */
-                handle_table_drain(eigs_current_state());
-                if (eigs_state_exit_requested(eigs_current_state(), &g_exit_code))
-                    g_exit_requested = 1;
-                int unobserved_task_error = task_any_unobserved_error();
-                int unobserved_spawn_error = __atomic_load_n(
-                    &eigs_current_state()->spawn_err_count, __ATOMIC_RELAXED) > 0;
-                chunk_free(req_chunk);
-                if (!g_exit_requested &&
-                    (g_has_error || unobserved_task_error ||
-                     unobserved_spawn_error || g_parse_errors)) {
-                    /* #1140: an uncaught error in the route source is a 500,
-                     * not `200 null`. The body is generic: the error text can
-                     * carry paths, connection details or interpolated values,
-                     * and any caller (unauthenticated on http_route) would
-                     * read it. The detail stays on the server's stderr. An
-                     * `exit` in the route is an unwind, not an error, so it
-                     * keeps its old answer. */
-                    static const char body500[] = "{\"error\": \"internal error\"}";
-                    route_response_clear(&response);
-                    send_response(fd, 500, "Internal Server Error", "application/json",
-                                  body500, (long)(sizeof body500 - 1));
-                    env_decref(req_env);
-                    free_tokenlist(&tl);
-                    free_ast(ast);
-                    if (result) val_decref(result);
-                    goto done;
-                }
-                char *result_str = value_to_string(result);
-                env_decref(req_env);
-
-                const char *ct = "application/json";
-                if (result_str[0] != '{' && result_str[0] != '[')
-                    ct = "text/plain";
-                int status = response.status ? response.status : 200;
-                send_response_with(fd, status, route_status_phrase(status), ct,
-                                   result_str, strlen(result_str), 1, "", &response);
-                free(result_str);
-                free_tokenlist(&tl);
-                free_ast(ast);  /* compile_ast does not own it */
-                if (result) val_decref(result);  /* vm_execute returns an owned ref */
-            } else {
-                const char *ct = "application/json";
-                if (r->payload[0] != '{' && r->payload[0] != '[')
-                    ct = "text/plain";
-                send_response(fd, 200, "OK", ct, r->payload, strlen(r->payload));
-            }
-            goto done;
-        }
+    char *rel = path + static_root->prefix_len;
+    if (*rel == '/') rel++;
+    if (*rel == '/') {
+        send_response(fd, 403, "Forbidden", "text/plain", "Forbidden", 9);
+        goto done;
     }
-
-    send_404(fd, path);
+    int static_fd = open_static_file_confined(static_root->directory, rel);
+    if (static_fd < 0) {
+        send_404(fd, path);
+        goto done;
+    }
+    send_open_file(fd, static_fd, rel);
+    close(static_fd);
 done:
     route_response_clear(&response);
     tls_response = NULL;
@@ -3503,6 +3518,7 @@ void http_serve_blocking(int port) {
 
 /* http_cors of origin — configure CORS. Pass "*" for wildcard, null to disable. */
 static Value* builtin_http_cors(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "http_cors")) return make_null();
     if (!http_server_or_raise("http_cors")) return make_null();
     if (!arg || arg->type == VAL_NULL) {
         pthread_mutex_lock(&g_server.response_mu);

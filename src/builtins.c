@@ -141,9 +141,23 @@ const char* val_type_name(ValType t);
 int dict_has(Value *dict, const char *key);
 void dict_remove(Value *dict, const char *key);
 
+/* Keep a line in one hosted stdio call. The freestanding HAL exposes
+ * putc, which can carry zeroes even when fputs cannot. */
+static int stdout_bytes(const char *s, size_t len) {
+#if EIGENSCRIPT_FREESTANDING
+    for (size_t i = 0; i < len; i++)
+        if (putc((unsigned char)s[i], stdout) == EOF) return -1;
+    return 0;
+#else
+    return fwrite(s, 1, len, stdout) == len ? 0 : -1;
+#endif
+}
+
 Value* builtin_print(Value *arg) {
     char *s = value_to_string(arg);
-    int failed = printf("%s\n", s) < 0 || fflush(stdout) == EOF;
+    size_t len = rendered_len(arg, s);
+    s[len] = '\n';  /* reuse the owned render buffer's trailing sentinel */
+    int failed = stdout_bytes(s, len + 1) < 0 || fflush(stdout) == EOF;
     int saved_errno = errno;
     free(s);
     if (failed) rt_error(EK_IO, 0, "print: stdout write failed: %s", strerror(saved_errno));
@@ -160,7 +174,7 @@ Value* builtin_print(Value *arg) {
  * (docs/TRACE.md). */
 Value* builtin_eprint(Value *arg) {
     char *s = value_to_string(arg);
-    int failed = eigs_stderr_write_line(s) < 0;
+    int failed = eigs_stderr_write_line(s, rendered_len(arg, s)) < 0;
     int saved_errno = errno;
     free(s);
     if (failed) rt_error(EK_IO, 0, "eprint: stderr write failed: %s", strerror(saved_errno));
@@ -170,7 +184,7 @@ Value* builtin_eprint(Value *arg) {
 /* write of value — output without trailing newline */
 Value* builtin_write(Value *arg) {
     char *s = value_to_string(arg);
-    fputs(s, stdout);
+    stdout_bytes(s, rendered_len(arg, s));
     free(s);
     return make_null();
 }
@@ -224,7 +238,7 @@ Value* builtin_join(Value *arg) {
      * still names this builtin. */
     STRICT_REQUIRE(sep_val && sep_val->type != VAL_STR, "join", "a string separator");
     const char *sep = (sep_val && sep_val->type == VAL_STR) ? sep_val->data.str : "";
-    size_t sep_len = strlen(sep);
+    size_t sep_len = sep_val ? val_str_len(sep_val) : 0;
 
     /* First pass: compute total length */
     int count = list->data.list.count;
@@ -236,8 +250,9 @@ Value* builtin_join(Value *arg) {
     size_t *lengths = xmalloc_array(count, sizeof(size_t));
     size_t total = 0;
     for (int i = 0; i < count; i++) {
-        parts[i] = value_to_string(BUILTIN_LIST_VIEW(list, i));
-        lengths[i] = strlen(parts[i]);
+        Value *item = BUILTIN_LIST_VIEW(list, i);
+        parts[i] = value_to_string(item);
+        lengths[i] = rendered_len(item, parts[i]);
         total += lengths[i];
         if (i > 0) total += sep_len;
     }
@@ -271,7 +286,7 @@ Value* builtin_join(Value *arg) {
     free(lengths);
 
     /* #965: total+1 was charged above — take ownership, no second charge. */
-    return make_str_owned(result);
+    return make_str_owned_len(result, total);
 }
 
 /* Growth chokepoint for every text_builder op (append/append_line/extend):
@@ -298,10 +313,11 @@ static int text_builder_reserve(Value *builder, size_t extra) {
     return 1;
 }
 
-static void text_builder_append_raw(Value *builder, const char *s, int count_part) {
+static void text_builder_append_raw(Value *builder, const char *s, size_t n, int count_part) {
     if (!builder || builder->type != VAL_TEXT_BUILDER || !s) return;
-    size_t n = strlen(s);
+    int self = s == builder->data.text_builder.data;
     if (!text_builder_reserve(builder, n)) return;
+    if (self) s = builder->data.text_builder.data;
     memcpy(builder->data.text_builder.data + builder->data.text_builder.len, s, n);
     builder->data.text_builder.len += n;
     builder->data.text_builder.data[builder->data.text_builder.len] = '\0';
@@ -311,15 +327,15 @@ static void text_builder_append_raw(Value *builder, const char *s, int count_par
 static void text_builder_append_value(Value *builder, Value *value) {
     if (!builder || builder->type != VAL_TEXT_BUILDER) return;
     if (value && value->type == VAL_STR) {
-        text_builder_append_raw(builder, value->data.str, 1);
+        text_builder_append_raw(builder, value->data.str, val_str_len(value), 1);
         return;
     }
     if (value && value->type == VAL_TEXT_BUILDER) {
-        text_builder_append_raw(builder, value->data.text_builder.data, 1);
+        text_builder_append_raw(builder, value->data.text_builder.data, value->data.text_builder.len, 1);
         return;
     }
     char *s = value_to_string(value);
-    text_builder_append_raw(builder, s, 1);
+    text_builder_append_raw(builder, s, strlen(s), 1);
     free(s);
 }
 
@@ -347,7 +363,7 @@ Value* builtin_text_builder_append_line(Value *arg) {
     ARG_GUARD(!builder || builder->type != VAL_TEXT_BUILDER, "text_builder_append_line",
               "a text builder as its first argument", make_null());
     text_builder_append_value(builder, BUILTIN_LIST_VIEW(arg, 1));
-    text_builder_append_raw(builder, "\n", 1);
+    text_builder_append_raw(builder, "\n", 1, 1);
     return builder;
 }
 
@@ -356,7 +372,10 @@ Value* builtin_text_builder_to_string(Value *arg) {
     /* The final copy duplicates the (charge-bounded) buffer — charge it too. */
     if (!sandbox_charge(arg->data.text_builder.len + 1)) return make_null();
     /* #965: charged just above — take ownership of the duplicate. */
-    return make_str_owned(xstrdup(arg->data.text_builder.data ? arg->data.text_builder.data : ""));
+    size_t len = arg->data.text_builder.len;
+    char *copy = xmalloc(len + 1);
+    memcpy(copy, arg->data.text_builder.data ? arg->data.text_builder.data : "", len + 1);
+    return make_str_owned_len(copy, len);
 }
 
 /* #1758 N8: the bit_* builtins share Lua's exact int64 bit patterns and
@@ -527,7 +546,7 @@ Value* builtin_str(Value *arg) {
      * charges it there. */
     if (arg && (arg->type == VAL_LIST || arg->type == VAL_DICT))
         return make_str_owned(s);
-    Value *v = make_str(s);
+    Value *v = make_str_len(s, rendered_len(arg, s));
     free(s);
     return v;
 }
@@ -738,6 +757,10 @@ Value* builtin_assert(Value *arg) {
     if (arg->data.list.count >= 2) {
         Value *msg = BUILTIN_LIST_VIEW(arg, 1);
         if (!is_truthy(cond)) {
+            if (val_str_has_nul(msg)) {
+                rt_error(EK_VALUE, 0, "assert: message contains NUL");
+                return make_null();
+            }
             char *msg_str = value_to_string(msg);
             rt_error(EK_ASSERT, 0, "ASSERT FAIL: %s", msg_str);
             free(msg_str);
@@ -763,7 +786,13 @@ Value* builtin_throw(Value *arg) {
     if (g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return make_null();
     }
-    char *msg = value_to_string(arg);
+    char *msg;
+    if (val_str_has_nul(arg)) {
+        strbuf text;
+        strbuf_init(&text);
+        eigs_json_escape_bytes(&text, arg->data.str, val_str_len(arg));
+        msg = strbuf_finish(&text);
+    } else msg = value_to_string(arg);
     snprintf(g_error_msg, sizeof(g_error_msg), "%s", msg);
     snprintf(g_error_raw, sizeof(g_error_raw), "%s", msg);
     g_error_kind = (int)EK_USER;
@@ -821,6 +850,7 @@ Value* builtin_values(Value *arg) {
 
 Value* builtin_has_key(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "has_key");
+    if (reject_nul_args(arg, 1, 2, "has_key")) return make_null();
     ARG_GUARD(arg->type != VAL_LIST || arg->data.list.count < 2, "has_key", "[dict, key]", make_bool(0));
     Value *d = list_get_ref(arg, 0);
     Value *key = BUILTIN_LIST_VIEW(arg, 1);
@@ -886,7 +916,7 @@ Value* builtin_classify(Value *arg) {
         t = slot_view(list_slot(arg, 0), &t_view);
         if (arg->data.list.count >= 2) {
             Value *ch = BUILTIN_LIST_VIEW(arg, 1);
-            if (!ch || ch->type != VAL_STR ||
+            if (!ch || ch->type != VAL_STR || val_str_has_nul(ch) ||
                 (strcmp(ch->data.str, "value") != 0 &&
                  strcmp(ch->data.str, "entropy") != 0)) {
                 rt_error(EK_VALUE, 0,
@@ -1000,9 +1030,8 @@ Value* builtin_num_type(Value *arg) {
 
 /* Data serialization must report malformed bytes, including a truncated final
  * character. Diagnostic JSON is allowed to repair text for display. */
-static int json_encode_string(strbuf *out, const char *s) {
+static int json_encode_string(strbuf *out, const char *s, size_t len) {
     const unsigned char *bytes = (const unsigned char *)s;
-    size_t len = strlen(s);
     for (size_t i = 0; i < len;) {
         if (bytes[i] < 0x80) {
             i++;
@@ -1015,7 +1044,7 @@ static int json_encode_string(strbuf *out, const char *s) {
         }
         i += (size_t)width;
     }
-    eigs_json_escape_string(out, s);
+    eigs_json_escape_bytes(out, s, len);
     return 0;
 }
 
@@ -1052,9 +1081,9 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             break;
         }
         case VAL_STR:
-            return json_encode_string(out, v->data.str);
+            return json_encode_string(out, v->data.str, val_str_len(v));
         case VAL_TEXT_BUILDER:
-            return json_encode_string(out, v->data.text_builder.data ? v->data.text_builder.data : "");
+            return json_encode_string(out, v->data.text_builder.data ? v->data.text_builder.data : "", v->data.text_builder.len);
         case VAL_BOOL:   /* #1637: JSON's own literals; json_decode gives the bool back */
             strbuf_append(out, v->data.boolean ? "true" : "false");
             break;
@@ -1075,7 +1104,7 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             DICT_FOR_EACH(v, i) {
                 if (!first) strbuf_append_char(out, ',');
                 first = 0;
-                if (json_encode_string(out, v->data.dict.keys[i]) != 0)
+                if (json_encode_string(out, v->data.dict.keys[i], strlen(v->data.dict.keys[i])) != 0)
                     return -1;
                 strbuf_append_char(out, ':');
                 if (eigs_json_encode_value(BUILTIN_DICT_VALUE_VIEW(v, i), out, depth + 1) != 0)
@@ -1163,7 +1192,7 @@ static __thread int g_json_parse_err = 0;
 
 /* #724: recoverable-parse flag — a SECOND channel, parallel to
  * g_json_parse_err, for conditions the parser can repair in place: an
- * unpaired surrogate, an escaped NUL, or a malformed \u escape inside a
+ * unpaired surrogate or a malformed \u escape inside a
  * string. Those denote one bad scalar, not a broken document, so the parser
  * substitutes U+FFFD and keeps going. The split matters: the #495
  * propagation checks in eigs_json_parse_array/object abort the container
@@ -1246,7 +1275,7 @@ static int eigs_json_read_hex4(const char *s, int *pos, unsigned int *out) {
  * document unusable — JSON requires a CR to be escaped, so a Windows client's
  * text arrived with literal backslash-r in it and produced a bogus syntax
  * error and zero real diagnostics. */
-int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out) {
+static int decode_string_body(const char *s, int *pos, strbuf *out, int allow_nul) {
     int lossless = 1;
     while (s[*pos] && s[*pos] != '"') {
         if (s[*pos] == '\\') {
@@ -1312,8 +1341,8 @@ int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out) {
                         g_json_parse_recoverable = 1;
                         lossless = 0;
                         strbuf_append_scalar(out, 0xFFFD);
-                    } else if (cp == 0) {
-                        /* #724: NUL cannot live in a C-terminated string
+                    } else if (cp == 0 && !allow_nul) {
+                        /* LSP/DAP still use C strings: NUL cannot live in a C-terminated string
                          * (EMBEDDING.md) — strict raise + lenient U+FFFD. */
                         g_json_parse_recoverable = 1;
                         lossless = 0;
@@ -1338,16 +1367,20 @@ int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out) {
     return lossless;
 }
 
+int eigs_json_decode_string_body(const char *s, int *pos, strbuf *out) {
+    return decode_string_body(s, pos, out, 0);
+}
+
 static Value* eigs_json_parse_string(const char *s, int *pos) {
     if (s[*pos] != '"') { g_json_parse_err = 1; return NULL; }   /* #495 */
     (*pos)++;
     strbuf buf;
     strbuf_init(&buf);
-    eigs_json_decode_string_body(s, pos, &buf);
+    decode_string_body(s, pos, &buf, 1);
     /* #965: decode payload charged (reserve growth + finish shortfall) —
      * take ownership. */
-    Value *v = make_str_owned(strbuf_finish(&buf));
-    return v;
+    size_t len = buf.len;
+    return make_str_owned_len(strbuf_finish(&buf), len);
 }
 
 /* #557: RFC 8259 §6 number grammar — [ minus ] int [ frac ] [ exp ].
@@ -1461,7 +1494,7 @@ static Value* eigs_json_parse_object(const char *s, int *pos) {
     while (s[*pos]) {
         eigs_json_skip_ws(s, pos);
         Value *key = eigs_json_parse_string(s, pos);
-        if (!key || g_json_parse_err) {           /* #495: bad/absent key */
+        if (!key || val_str_has_nul(key) || g_json_parse_err) {           /* #495: bad/absent key */
             if (key) val_decref(key);
             g_json_parse_err = 1;
             return dict;
@@ -1521,6 +1554,7 @@ Value* eigs_json_parse_value(const char *s, int *pos) {
 }
 
 Value* builtin_json_decode(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "json_decode")) return make_null();
     if (!arg || arg->type != VAL_STR) {
         rt_error(EK_TYPE, 0, "json_decode requires a string, got %s",
                 arg ? val_type_name(arg->type) : "null");
@@ -1552,7 +1586,7 @@ Value* builtin_coalesce(Value *arg) {
         return arg ? arg : make_null();
     ValType type = list_elem_type(arg, 0);
     if (type == VAL_NULL) return list_get_return(arg, 1);
-    if (type == VAL_STR && list_get_ref(arg, 0)->data.str[0] == '\0')
+    if (type == VAL_STR && !val_str_len(list_get_ref(arg, 0)))
         return list_get_return(arg, 1);
     return list_get_return(arg, 0);
 }
@@ -1560,8 +1594,12 @@ Value* builtin_coalesce(Value *arg) {
 /* Escape a string for safe embedding in JSON (keys and values).
  * Shared across builtins.c, eigenscript.c, ext_store.c. */
 void eigs_json_escape_string(strbuf *out, const char *s) {
+    eigs_json_escape_bytes(out, s, strlen(s));
+}
+
+void eigs_json_escape_bytes(strbuf *out, const char *s, size_t len) {
     strbuf_append_char(out, '"');
-    for (const char *c = s; *c; c++) {
+    for (const char *c = s; c < s + len; c++) {
         switch (*c) {
             case '"':  strbuf_append_n(out, "\\\"", 2); break;
             case '\\': strbuf_append_n(out, "\\\\", 2); break;
@@ -1594,7 +1632,7 @@ Value* builtin_json_build(Value *arg) {
     for (int i = 0; i + 1 < count; i += 2) {
         if (i > 0) strbuf_append_n(&out, ", ", 2);
         char *key = value_to_string(BUILTIN_LIST_VIEW(arg, i));
-        eigs_json_escape_string(&out, key);
+        eigs_json_escape_bytes(&out, key, rendered_len(BUILTIN_LIST_VIEW(arg, i), key));
         free(key);
         strbuf_append_n(&out, ": ", 2);
         Value *val = BUILTIN_LIST_VIEW(arg, i + 1);
@@ -1612,10 +1650,10 @@ Value* builtin_json_build(Value *arg) {
         } else if (val->type == VAL_BOOL) {   /* #1637: a JSON boolean, not the string "true" */
             strbuf_append(&out, val->data.boolean ? "true" : "false");
         } else if (val->type == VAL_STR) {
-            eigs_json_escape_string(&out, val->data.str);
+            eigs_json_escape_bytes(&out, val->data.str, val_str_len(val));
         } else {
             char *vs = value_to_string(val);
-            eigs_json_escape_string(&out, vs);
+            eigs_json_escape_bytes(&out, vs, rendered_len(val, vs));
             free(vs);
         }
     }
@@ -1632,12 +1670,20 @@ Value* builtin_json_build(Value *arg) {
 
 Value* builtin_str_lower(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "str_lower", "a string", make_str(""));
-    char *s = xstrdup(arg->data.str);
-    for (char *c = s; *c; c++)
+    Value *out = make_str_len(arg->data.str, val_str_len(arg));
+    char *s = out->data.str;
+    for (char *c = s; c < s + val_str_len(out); c++)
         if (*c >= 'A' && *c <= 'Z') *c += 'a' - 'A';
-    Value *r = make_str(s);
-    free(s);
-    return r;
+    return out;
+}
+
+/* Search a half-open byte range, including zeroes. */
+static const char *find_bytes(const char *p, const char *end, const char *needle, size_t n) {
+    if (!n) return p;
+    if (n > (size_t)(end - p)) return NULL;
+    for (; p <= end - n; p++)
+        if (*p == needle[0] && !memcmp(p, needle, n)) return p;
+    return NULL;
 }
 
 /* #316: the string predicates reject non-string operands outright. The old
@@ -1648,7 +1694,7 @@ Value* builtin_contains(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "contains", "[haystack, needle]", make_bool(0));
     Value *h = BUILTIN_LIST_VIEW(arg, 0), *n = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!h || h->type != VAL_STR || !n || n->type != VAL_STR, "contains", "two strings", make_bool(0));
-    return make_bool(strstr(h->data.str, n->data.str) != NULL);
+    return make_bool(find_bytes(h->data.str, h->data.str + val_str_len(h), n->data.str, val_str_len(n)) != NULL);
 }
 
 Value* builtin_starts_with(Value *arg) {
@@ -1656,7 +1702,7 @@ Value* builtin_starts_with(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "starts_with", "[string, prefix]", make_bool(0));
     Value *s = BUILTIN_LIST_VIEW(arg, 0), *p = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!s || s->type != VAL_STR || !p || p->type != VAL_STR, "starts_with", "two strings", make_bool(0));
-    return make_bool(strncmp(s->data.str, p->data.str, val_str_len(p)) == 0);
+    return make_bool(val_str_len(p) <= val_str_len(s) && memcmp(s->data.str, p->data.str, val_str_len(p)) == 0);
 }
 
 Value* builtin_split(Value *arg) {
@@ -1686,35 +1732,29 @@ Value* builtin_split(Value *arg) {
      * mid-build before the post-run result-scan could refuse it (blind
      * round, 2026-08-17). Count parts first (cheap strstr scan), charge
      * once, then build. */
-    size_t dlen0 = strlen(delim);
-    size_t in_len = strlen(str);
+    size_t dlen = arg->type == VAL_LIST && arg->data.list.count >= 2
+        ? val_str_len(BUILTIN_LIST_VIEW(arg, 1)) : 1;
+    size_t in_len = val_str_len(arg->type == VAL_STR ? arg : BUILTIN_LIST_VIEW(arg, 0));
+    const char *end = str + in_len, *p = str, *found;
     size_t n_parts = 1;
-    if (dlen0 > 0) {
-        const char *pc = str;
-        const char *fc;
-        while ((fc = strstr(pc, delim)) != NULL) { n_parts++; pc = fc + dlen0; }
+    while (dlen && (found = find_bytes(p, end, delim, dlen))) {
+        n_parts++;
+        p = found + dlen;
     }
     if (!sandbox_charge(in_len + n_parts * (sizeof(Value) + sizeof(Value *))))
         return make_null();
     Value *list = make_list(0);
-    size_t dlen = strlen(delim);
-    /* #965: in_len + per-part overhead was charged above, so every piece
-     * wraps with make_str_owned (a make_str copy would charge it twice). */
-    if (dlen == 0) {
-        list_append_owned(list, make_str_owned(xstrdup(str)));
-        return list;
-    }
-    const char *p = str;
-    const char *found;
-    while ((found = strstr(p, delim)) != NULL) {
-        size_t seg_len = (size_t)(found - p);
-        char *seg = xmalloc(seg_len + 1);
-        memcpy(seg, p, seg_len);
-        seg[seg_len] = '\0';
-        list_append_owned(list, make_str_owned(seg));
+    p = str;
+    for (;;) {
+        found = dlen ? find_bytes(p, end, delim, dlen) : NULL;
+        size_t len = (size_t)((found ? found : end) - p);
+        char *seg = xmalloc(len + 1);
+        memcpy(seg, p, len);
+        seg[len] = 0;
+        list_append_owned(list, make_str_owned_len(seg, len));
+        if (!found) break;
         p = found + dlen;
     }
-    list_append_owned(list, make_str_owned(xstrdup(p)));
     return list;
 }
 
@@ -1727,6 +1767,7 @@ Value* builtin_split(Value *arg) {
  * first byte are skipped. */
 Value* builtin_scan_ints(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "scan_ints");
+    if (reject_nul_args(arg, 0, 2, "scan_ints")) return make_null();
     const char *str = NULL;
     char comment_marker = '\0';
 
@@ -1797,6 +1838,7 @@ Value* builtin_scan_ints(Value *arg) {
  * use value=0. */
 Value* builtin_scan_int_tokens(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "scan_int_tokens");
+    if (reject_nul_args(arg, 0, 2, "scan_int_tokens")) return make_null();
     const char *str = NULL;
     char comment_marker = '\0';
 
@@ -1895,14 +1937,9 @@ Value* builtin_trim(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "trim", "a string", make_str(""));
     const char *s = arg->data.str;
     while (*s && (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r')) s++;
-    int len = strlen(s);
+    size_t len = val_str_len(arg) - (size_t)(s - arg->data.str);
     while (len > 0 && (s[len-1] == ' ' || s[len-1] == '\t' || s[len-1] == '\n' || s[len-1] == '\r')) len--;
-    char *r = xmalloc(len + 1);
-    memcpy(r, s, len);
-    r[len] = '\0';
-    Value *result = make_str(r);
-    free(r);
-    return result;
+    return make_str_len(s, len);
 }
 
 /* Upper bound on a str_replace result, beyond which it raises rather than
@@ -1925,12 +1962,14 @@ Value* builtin_str_replace(Value *arg) {
     if (BUILTIN_LIST_VIEW(arg, 0)->type == VAL_STR) str = BUILTIN_LIST_VIEW(arg, 0)->data.str;
     if (BUILTIN_LIST_VIEW(arg, 1)->type == VAL_STR) old_s = BUILTIN_LIST_VIEW(arg, 1)->data.str;
     if (BUILTIN_LIST_VIEW(arg, 2)->type == VAL_STR) new_s = BUILTIN_LIST_VIEW(arg, 2)->data.str;
-    size_t old_len = strlen(old_s), new_len = strlen(new_s), str_len = strlen(str);
-    if (old_len == 0) return make_str(str);
+    size_t old_len = val_str_len(BUILTIN_LIST_VIEW(arg, 1));
+    size_t new_len = val_str_len(BUILTIN_LIST_VIEW(arg, 2));
+    size_t str_len = val_str_len(BUILTIN_LIST_VIEW(arg, 0));
+    if (old_len == 0) return make_str_len(str, str_len);
     /* Count occurrences to size buffer */
     size_t count = 0;
     const char *p = str;
-    while ((p = strstr(p, old_s)) != NULL) { count++; p += old_len; }
+    while ((p = find_bytes(p, str + str_len, old_s, old_len)) != NULL) { count++; p += old_len; }
     /* result_len = str_len + count*(new_len - old_len), computed in size_t.
      * The old int form overflowed count*(new_len-old_len) to a small positive
      * value, undersized the malloc, then overran it. Cap the expansion with a
@@ -1954,8 +1993,8 @@ Value* builtin_str_replace(Value *arg) {
     char *result = xmalloc(result_len + 1);
     char *dst = result;
     p = str;
-    while (*p) {
-        if (strncmp(p, old_s, old_len) == 0) {
+    while (p < str + str_len) {
+        if ((size_t)(str + str_len - p) >= old_len && memcmp(p, old_s, old_len) == 0) {
             memcpy(dst, new_s, new_len);
             dst += new_len;
             p += old_len;
@@ -1965,19 +2004,18 @@ Value* builtin_str_replace(Value *arg) {
     }
     *dst = '\0';
     /* #965: result_len+1 was charged above — take ownership, no second charge. */
-    return make_str_owned(result);
+    return make_str_owned_len(result, result_len);
 }
 
 
 /* ==== BUILTIN: str_upper ==== */
 Value* builtin_str_upper(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_STR, "str_upper", "a string", make_str(""));
-    char *s = xstrdup(arg->data.str);
-    for (char *c = s; *c; c++)
+    Value *out = make_str_len(arg->data.str, val_str_len(arg));
+    char *s = out->data.str;
+    for (char *c = s; c < s + val_str_len(out); c++)
         if (*c >= 'a' && *c <= 'z') *c -= 'a' - 'A';
-    Value *r = make_str(s);
-    free(s);
-    return r;
+    return out;
 }
 
 /* ==== BUILTIN: char_at ==== */
@@ -1999,7 +2037,7 @@ Value* builtin_char_at(Value *arg) {
      * the same shape `substr` uses below. Not a type mistake. */
     if (idx < 0 || idx >= len) return make_str("");
     char buf[2] = { str_val->data.str[idx], '\0' };
-    return make_str(buf);
+    return make_str_len(buf, 1);
 }
 
 /* ==== BUILTIN: ends_with ==== */
@@ -2009,11 +2047,11 @@ Value* builtin_ends_with(Value *arg) {
     Value *sv = BUILTIN_LIST_VIEW(arg, 0), *xv = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!sv || sv->type != VAL_STR || !xv || xv->type != VAL_STR, "ends_with", "two strings", make_bool(0));
     const char *str = sv->data.str, *suffix = xv->data.str;
-    int slen = strlen(str), xlen = strlen(suffix);
+    size_t slen = val_str_len(sv), xlen = val_str_len(xv);
     /* fs:ANSWER a suffix longer than the string is not a suffix of it; 0 is
      * the predicate's answer, not a stand-in for a rejected argument. */
     if (xlen > slen) return make_bool(0);
-    return make_bool(strcmp(str + slen - xlen, suffix) == 0);
+    return make_bool(memcmp(str + slen - xlen, suffix, xlen) == 0);
 }
 
 /* ==== BUILTIN: substr ==== */
@@ -2046,20 +2084,16 @@ Value* builtin_substr(Value *arg) {
      * rlen+1 overflowed the allocation (SIGABRT). start < slen here, so
      * slen - start is a safe positive bound. */
     if (rlen > slen - start) rlen = slen - start;
-    char *buf = xmalloc(rlen + 1);
-    memcpy(buf, str_val->data.str + start, rlen);
-    buf[rlen] = '\0';
-    Value *r = make_str(buf);
-    free(buf);
-    return r;
+    return make_str_len(str_val->data.str + start, rlen);
 }
 
 /* ==== BUILTIN: index_of ==== */
-/* index_of of [haystack, needle] → first index, or -1. Non-string operands
+/* index_of of [haystack, needle, start=0] → first byte index at or after start, or -1.
+ * Non-string operands
  * raise type_mismatch in every EIGS_STRICT state (#2502), never a
  * fold-to-"" false positive at index 0 (#316). */
 Value* builtin_index_of(Value *arg) {
-    STRICT_LIST_MAX(arg, 2, "index_of");
+    STRICT_LIST_MAX(arg, 3, "index_of");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "index_of", "[haystack, needle]", make_int(-1));
     Value *h = BUILTIN_LIST_VIEW(arg, 0), *n = BUILTIN_LIST_VIEW(arg, 1);
@@ -2069,12 +2103,19 @@ Value* builtin_index_of(Value *arg) {
      * type_mismatch in every EIGS_STRICT state; -1 is only the miss below. */
     ARG_GUARD(!h || h->type != VAL_STR || !n || n->type != VAL_STR,
               "index_of", "two strings", make_int(-1));
-    const char *p = strstr(h->data.str, n->data.str);
-    /* fs:ANSWER the needle is genuinely not in the haystack — -1 is
-     * index_of's documented miss, and the one -1 here that is a RESULT
-     * rather than a rejected argument. */
-    if (!p) return make_int(-1);
-    return make_int((p - h->data.str));
+    int64_t start = arg->data.list.count == 3
+        ? eigs_int_arg(BUILTIN_LIST_VIEW(arg, 2), "index_of") : 0;
+    if (g_has_error) return make_null();
+    size_t len = val_str_len(h), width = val_str_len(n);
+    if (start < 0) start = 0;
+    /* Bound the scan by cached lengths. Even measuring the suffix on
+     * every call would make a delimiter scanner quadratic. */
+    if ((uint64_t)start <= len) {
+        const char *found = find_bytes(h->data.str + start, h->data.str + len, n->data.str, width);
+        if (found) return make_int(found - h->data.str);
+    }
+    /* fs:ANSWER the requested range contains no match. */
+    return make_int(-1);
 }
 
 /* ================================================================
@@ -2132,6 +2173,13 @@ Value* builtin_atan2(Value *arg) {
     Value *x = BUILTIN_LIST_VIEW(arg, 1);
     ARG_GUARD(!y || !val_is_number(y) || !x || !val_is_number(x), "atan2", "two numbers", make_float(0));
     return make_float(eigs_math_result_named(atan2(eigs_arithmetic_float(y, __func__), eigs_arithmetic_float(x, __func__)), "atan2"));
+}
+
+/* to_int of x — exact int64 conversion, with the bitwise operand rule. */
+static Value* builtin_to_int(Value *arg) {
+    int64_t value = eigs_int_arg(arg, "to_int");
+    if (g_has_error) return make_null();
+    return make_int(value);
 }
 
 Value* builtin_floor(Value *arg) {
@@ -2404,6 +2452,7 @@ Value* builtin_args(Value *arg) {
 /* path_join of [a, b] → "a/b" */
 Value* builtin_path_join(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "path_join");
+    if (reject_nul_args(arg, 0, 2, "path_join")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "path_join", "[a, b]", make_str(""));
     Value *a = BUILTIN_LIST_VIEW(arg, 0);
     Value *b = BUILTIN_LIST_VIEW(arg, 1);
@@ -2426,6 +2475,7 @@ Value* builtin_path_join(Value *arg) {
 
 /* path_dir of "a/b/c.txt" → "a/b" */
 Value* builtin_path_dir(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "path_dir")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "path_dir", "a string", make_str(""));
     const char *s = arg->data.str;
     const char *last = strrchr(s, '/');
@@ -2442,6 +2492,7 @@ Value* builtin_path_dir(Value *arg) {
 
 /* path_base of "a/b/c.txt" → "c.txt" */
 Value* builtin_path_base(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "path_base")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "path_base", "a string", make_str(""));
     const char *s = arg->data.str;
     const char *last = strrchr(s, '/');
@@ -2450,6 +2501,7 @@ Value* builtin_path_base(Value *arg) {
 
 /* path_ext of "a/b/c.txt" → ".txt" */
 Value* builtin_path_ext(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "path_ext")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "path_ext", "a string", make_str(""));
     const char *base = strrchr(arg->data.str, '/');
     const char *s = base ? base + 1 : arg->data.str;
@@ -2480,6 +2532,7 @@ static Value* json_path_obj_view(Value *obj, const char *key, EigsView *view) {
 
 Value* builtin_json_path(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "json_path");
+    if (reject_nul_args(arg, 0, 2, "json_path")) return make_null();
     /* json_path of [json_string, "dot.path"] -> value as string, or "" */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "json_path", "[json_string, path]", make_str(""));
     ARG_GUARD(list_elem_type(arg, 0) != VAL_STR || list_elem_type(arg, 1) != VAL_STR,
@@ -2578,7 +2631,7 @@ Value* builtin_json_path(Value *arg) {
     /* fs:ANSWER the walk ended on nothing — no value at that path */
     if (!current) { val_decref(root); return make_str(""); }
     if (current->type == VAL_STR) {
-        Value *r = make_str(current->data.str);
+        Value *r = make_str_len(current->data.str, val_str_len(current));
         val_decref(root);
         return r;
     }
@@ -2633,6 +2686,7 @@ const char *eigs_current_file_dir(void) {
 
 
 Value* builtin_env_get(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "env_get")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "env_get", "a string name", make_str(""));
     const char *val = getenv(arg->data.str);
     TRACE_NONDET_RET("env_get", make_str(val ? val : ""));
@@ -2758,10 +2812,10 @@ Value* builtin_secure_equals(Value *arg) {
     ARG_GUARD(!a || !b || a->type != VAL_STR || b->type != VAL_STR, "secure_equals", "two strings", make_bool(0));
     const char *sa = a->data.str ? a->data.str : "";
     const char *sb = b->data.str ? b->data.str : "";
-    size_t la = strlen(sa), lb = strlen(sb);
+    size_t la = val_str_len(a), lb = val_str_len(b);
     size_t n = la > lb ? la : lb;
     /* volatile accumulator so the compiler cannot turn this into an early-out */
-    volatile unsigned char diff = (unsigned char)(la ^ lb);
+    volatile unsigned char diff = (unsigned char)(la != lb);
     for (size_t i = 0; i < n; i++) {
         unsigned char ca = i < la ? (unsigned char)sa[i] : 0;
         unsigned char cb = i < lb ? (unsigned char)sb[i] : 0;
@@ -2780,9 +2834,10 @@ Value* builtin_secure_equals(Value *arg) {
 
 /* ==== BUILTIN: chr ==== */
 /* chr of byte → one raw byte; chr of [codepoint, "utf8"] → encoded scalar.
- * Strings cannot currently hold a NUL in either form (#2740). */
+ * Both forms encode zero as a single NUL byte (#2740). */
 Value* builtin_chr(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "chr");
+    if (reject_nul_args(arg, 1, 2, "chr")) return make_null();
     int utf8 = arg && arg->type == VAL_LIST;
     EIGS_VIEW(scalar_view);
     if (utf8) {
@@ -2799,10 +2854,7 @@ Value* builtin_chr(Value *arg) {
     }
     int64_t num = eigs_int_arg(arg, "chr");
     if (g_has_error) return make_null();
-    if (num == 0) {
-        rt_error(EK_VALUE, 0, "chr of 0: strings are NUL-terminated and cannot hold a NUL byte (use a buffer for binary with NULs)");
-        return make_null();
-    }
+    if (num == 0) return make_str_len("", 1);
     if (utf8) {
         if (num < 0 || num > 0x10FFFF || (num >= 0xD800 && num <= 0xDFFF)) {
             rt_error(EK_VALUE, 0, "chr: %lld is outside the Unicode scalar range", (long long)num);
@@ -2813,8 +2865,8 @@ Value* builtin_chr(Value *arg) {
         strbuf_append_scalar(&out, (unsigned int)num);
         return make_str_owned(strbuf_finish(&out));
     }
-    if (num < 1 || num > 255) {
-        rt_error(EK_VALUE, 0, "chr requires an integer byte in 1..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
+    if (num < 0 || num > 255) {
+        rt_error(EK_VALUE, 0, "chr requires an integer byte in 0..255 (got %lld); for a codepoint use utf8_encode (lib/utf8.eigs)", (long long)num);
         return make_null();
     }
     char buf[2] = { (char)(int)num, '\0' };
@@ -2868,7 +2920,7 @@ Value* builtin_ord(Value *arg) {
               "ord", "a string", make_float(-1));
     /* fs:ANSWER an empty string has no first byte, so -1 is ord's documented
      * result for it, not a rejected argument. */
-    if (arg->data.str[0] == '\0') return make_int(-1);
+    if (!val_str_len(arg)) return make_int(-1);
     return make_int((unsigned char)arg->data.str[0]);
 }
 
@@ -2876,6 +2928,7 @@ Value* builtin_ord(Value *arg) {
 /* try_parse of string → true if valid EigenScript syntax, false if not.
  * Tokenizes and parses without executing. Suppresses parse diagnostics. */
 Value* builtin_try_parse(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "try_parse")) return make_null();
     /* The wrong-TYPE half is a mistake; the parse-FAILED half below is the
      * documented answer. Phase A's writeup used `try_parse of "!!!"` as its
      * example of a 0 that is an answer — that is the string path, which is
@@ -2914,6 +2967,7 @@ Value* builtin_try_parse(Value *arg) {
 /* ==== BUILTIN: eval ==== */
 /* eval of code_string — execute EigenScript code and return result */
 Value* builtin_eval(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "eval")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "eval", "a source string", make_null());
     const char *src = arg->data.str;
     if (!src || !src[0]) return make_null();
@@ -3204,6 +3258,10 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
         return NULL;
     }
 
+    if (val_str_has_nul(d[4])) {
+        vm_desc_error(why, whyn, "function name contains NUL");
+        return NULL;
+    }
     const char *name = (n >= 5 && d[4] && d[4]->type == VAL_STR) ? d[4]->data.str
                                                                  : "<bootstrap>";
     EigsChunk *chunk = chunk_new(name);
@@ -3304,6 +3362,11 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
         chunk->local_names = xcalloc(lc, sizeof(char *));
         for (int i = 0; i < lc; i++) {
             Value *nm = BUILTIN_LIST_VIEW(d[5], i);
+            if (val_str_has_nul(nm)) {
+                vm_desc_error(why, whyn, "local name contains NUL");
+                chunk_free(chunk);
+                return NULL;
+            }
             chunk->local_names[i] = env_intern_name((nm && nm->type == VAL_STR) ? nm->data.str : "");
         }
         chunk->local_count = lc;
@@ -3549,7 +3612,7 @@ static const char *SANDBOX_ALLOW[] = {
     "fround", "f64_bits", "f64_from_bits",
     /* bit ops */
     "bit_and", "bit_not", "bit_or", "bit_shl", "bit_shr", "bit_xor",
-    "popcount", "ctz", "clz",
+    "popcount", "ctz", "clz", "to_int",
     /* list / sequence (operate on the value handed in) */
     "append", "concat", "contains", "copy_into", "get_at", "index_of", "len",
     "list_contains", "list_index_of", "list_insert_at", "list_remove_at",
@@ -3681,6 +3744,7 @@ static Value *sandbox_finish_run(Value *out) {
  * "does it run?" rung for a self-hosted compiler validating generated code. */
 Value* builtin_sandbox_run(Value *arg) {
     STRICT_LIST_MAX(arg, 4, "sandbox_run");
+    if (reject_nul_args(arg, 0, 1, "sandbox_run")) return make_null();
     /* #915: same descriptor hazard as vm_run_bytecode. Unexploitable TODAY only
      * because the sandbox env is a sealed root (parent == NULL), so a descriptor
      * cannot reach a host binding's slot — that is the sandbox's defence, not
@@ -5998,6 +6062,7 @@ void handle_table_drain(EigsState *st) {
    using torus distance. Keys default to "px", "py", "active" if not provided. */
 Value* builtin_nearest_in_range(Value *arg) {
     STRICT_LIST_MAX(arg, 9, "nearest_in_range");
+    if (reject_nul_args(arg, 6, 9, "nearest_in_range")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 6) {
         rt_error(EK_TYPE, 0, "nearest_in_range requires [entities, x, y, range, world_w, world_h]");
         return make_null();
@@ -6143,6 +6208,7 @@ Value* builtin_nearest_in_range(Value *arg) {
    pointer chases through 6-key dicts. */
 Value* builtin_nearest_in_range_all(Value *arg) {
     STRICT_LIST_MAX(arg, 7, "nearest_in_range_all");
+    if (reject_nul_args(arg, 4, 7, "nearest_in_range_all")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 4) {
         rt_error(EK_TYPE, 0, "nearest_in_range_all requires [entities, range, world_w, world_h]");
         return make_null();
@@ -6559,8 +6625,8 @@ static int sort_cmp_num(const void *a, const void *b) {
 }
 
 static int sort_cmp_str(const void *a, const void *b) {
-    return strcmp(slot_as_ptr(*(const EigsSlot *)a)->data.str,
-                  slot_as_ptr(*(const EigsSlot *)b)->data.str);
+    return val_str_cmp(slot_as_ptr(*(const EigsSlot *)a),
+                       slot_as_ptr(*(const EigsSlot *)b));
 }
 
 Value* builtin_sort(Value *arg) {
@@ -7075,6 +7141,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "acos", make_builtin(builtin_acos));
     env_set_local_owned(env, "atan", make_builtin(builtin_atan));
     env_set_local_owned(env, "atan2", make_builtin(builtin_atan2));
+    env_set_local_owned(env, "to_int", make_builtin(builtin_to_int));
     env_set_local_owned(env, "floor", make_builtin(builtin_floor));
     env_set_local_owned(env, "ceil", make_builtin(builtin_ceil));
     env_set_local_owned(env, "round", make_builtin(builtin_round));

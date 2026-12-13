@@ -425,6 +425,7 @@ int eigs_api_dump(FILE *out, int json) {
         }
         fprintf(out, "\n]}\n");
     } else {
+        fprintf(out, "signature index_of of [haystack, needle, start=0]\n");
         fprintf(out, "type-label null null\n");
         for (int i = 0; i < core->count; i++)
             if (!api_skip_core_name(core->names[i]))
@@ -883,7 +884,8 @@ static void e003_walk(ASTNode *n, E003 *e, LintContext *ctx, int mode) {
                     return;
                 }
                 if (strcmp(l->data.ident.name, "load_file") == 0) {
-                    if (r && r->type == AST_STR) e003_load(e, r->data.str);
+                    if (r && r->type == AST_STR && strlen(r->data.str) == r->str_len)
+                        e003_load(e, r->data.str);
                     else e->dynamic = 1;
                     return;
                 }
@@ -1226,7 +1228,7 @@ static int eigs_json_allows(Value *codes, const char *code) {
     for (int i = 0; i < codes->data.list.count; i++) {
         if (list_elem_type(codes, i) != VAL_STR) continue;
         Value *c = list_get_ref(codes, i);
-        if (c &&
+        if (c && !val_str_has_nul(c) &&
             (strcmp(c->data.str, code) == 0 || strcmp(c->data.str, "all") == 0))
             return 1;
     }

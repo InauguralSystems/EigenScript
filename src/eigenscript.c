@@ -10,7 +10,7 @@
 #include "vm.h"   /* EigsChunk layout: the cycle collector traverses
                    * fn -> chunk -> env_cache / functions[] edges */
 #include <pthread.h>
-#if !EIGENSCRIPT_FREESTANDING
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
 #include <sys/uio.h>   /* writev: eprint's line and newline in one write */
 #endif
 
@@ -139,6 +139,8 @@ FILE *eigs_diag_stream(void) {
 
 #if !EIGENSCRIPT_FREESTANDING
 static pthread_mutex_t g_stderr_write_mu = PTHREAD_MUTEX_INITIALIZER;
+#endif
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
 
 /* Every byte of the iovecs to fd, resuming after a short write or EINTR. */
 static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
@@ -164,22 +166,31 @@ static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
 
 /* Serialize the entire line, including retries after short writes, even
  * past PIPE_BUF. Only eprint takes this lock. Return -1 with errno on error. */
-int eigs_stderr_write_line(const char *s) {
+int eigs_stderr_write_line(const char *s, size_t len) {
     int rc;
 #if !EIGENSCRIPT_FREESTANDING
     int saved_errno;
+#ifndef _WIN32
     struct iovec iov[2] = {
-        { .iov_base = (void *)s, .iov_len = strlen(s) },
+        { .iov_base = (void *)s, .iov_len = len },
         { .iov_base = (void *)"\n", .iov_len = 1 },
     };
+#endif
     pthread_mutex_lock(&g_stderr_write_mu);
     fflush(stderr);   /* earlier stdio stderr output first */
+#ifdef _WIN32
+    rc = fwrite(s, 1, len, stderr) != len || fputc('\n', stderr) == EOF ||
+         fflush(stderr) == EOF ? -1 : 0;
+#else
     rc = stderr_writev_all(STDERR_FILENO, iov, 2);
+#endif
     saved_errno = errno;
     pthread_mutex_unlock(&g_stderr_write_mu);
     errno = saved_errno;
 #else
-    rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;
+    for (size_t i = 0; i < len; i++)
+        if (putc((unsigned char)s[i], stderr) == EOF) return -1;
+    rc = putc('\n', stderr) == EOF || fflush(stderr) == EOF ? -1 : 0;
 #endif
     return rc;
 }
@@ -496,12 +507,10 @@ double observer_settledness_dh(double dH) {
     return 1.0 - r;
 }
 
-/* Shannon entropy over a NUL-terminated byte string (256-bin frequency count). */
-static double entropy_of_cstr(const char *sp) {
-    if (!sp || !sp[0]) return 0.0;
-    int freq[256] = {0};
-    int len = 0;
-    for (const char *c = sp; *c; c++) { freq[(unsigned char)*c]++; len++; }
+/* Shannon entropy over a counted byte string (256-bin frequency count). */
+static double entropy_of_bytes(const char *sp, size_t len) {
+    size_t freq[256] = {0};
+    for (size_t i = 0; i < len; i++) freq[(unsigned char)sp[i]]++;
     if (len == 0) return 0.0;
     double h = 0.0;
     for (int i = 0; i < 256; i++) {
@@ -554,7 +563,7 @@ static double compute_entropy_impl(Value *v) {
         /* #1758 R1.2a (design 7): an int's entropy is its double's; it joins
          * the numeric channel when ints exist (R1.3). */
         case VAL_INT: return entropy_of_num((double)VAL_I64_RAW(v));
-        case VAL_STR:      return entropy_of_cstr(v->data.str);
+        case VAL_STR:      return entropy_of_bytes(v->data.str, val_str_len(v));
         case VAL_LIST: {
             if (v->data.list.count == 0) return 0.0;
             double sum = 0.0;
@@ -699,7 +708,7 @@ static int observer_eq_within_budget(Value *v, size_t *units, int depth) {
                 return 0;
         }
     } else if (v->type == VAL_STR) {
-        if (!observer_eq_charge(units, strlen(v->data.str))) return 0;
+        if (!observer_eq_charge(units, val_str_len(v))) return 0;
     } else if (v->type == VAL_BUFFER) {
         if (!observer_eq_charge(units, (size_t)v->data.buffer.count)) return 0;
     } else if (v->type == VAL_TEXT_BUILDER) {
@@ -735,7 +744,7 @@ static int values_equal_for_observation(Value *a, Value *b, int depth) {
     switch (a->type) {
         case VAL_FLOAT: return VAL_F64_RAW(a) == VAL_F64_RAW(b);
         case VAL_INT: return VAL_I64_RAW(a) == VAL_I64_RAW(b);
-        case VAL_STR: return strcmp(a->data.str, b->data.str) == 0;
+        case VAL_STR: return val_str_cmp(a, b) == 0;
         case VAL_NULL: return 1;
         case VAL_BOOL: return a->data.boolean == b->data.boolean;
         case VAL_LIST:
@@ -974,7 +983,8 @@ static ObserverNumber observer_slot_value_get(const ObserverSlot *s, size_t back
 static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int n) {
     if (!s->v_rel && s->v_cap > n) n = s->v_cap;
     double *nv = xcalloc((size_t)n, sizeof(double));
-    double *nr = xcalloc((size_t)n, sizeof(double));
+    /* Keep the preceding half-window for envelope estimation only. */
+    double *nr = xcalloc((size_t)n + OBSERVER_WINDOW_N / 2, sizeof(double));
     uint8_t *ne = xcalloc((size_t)n, sizeof(uint8_t));
     ObserverNumber *nx = xcalloc((size_t)n + 1, sizeof(*nx));
     int cnt = s->v_rel ? s->v_window_count : 0;
@@ -1003,32 +1013,8 @@ static inline void observer_slot_v_ensure(ObserverSlot *s, int n) {
         observer_slot_v_grow(s, n);
 }
 
-/* #422 raw-step structure tests. Both require a FULL window and steps above
- * the fp-noise floor (a settled double wobbles by ULPs whose signs are
- * meaningless — 4·ε·(1+|v|) scales the floor to the value's magnitude), and
- * both hinge on the same question the relative channel cannot ask: are the
- * raw steps NON-VANISHING (recent-half mean magnitude not below the
- * older-half mean)? Non-vanishing same-sign steps sum without bound →
- * diverging, no matter how large |v| already is; non-vanishing
- * sign-alternating steps are a perpetual oscillation, no matter how small
- * the deadband-relative step. A damped (decaying-step) trajectory fails
- * non-vanishing and falls through to the relative verdicts — converging
- * approaches stay 'converged'.
- * #674: the bar is "not shrinking", not "shrinking slower than 2x per
- * half-window". The old 0.5 factor admitted any geometric decay with ratio
- * r^half ≥ 0.5 (r ≳ 0.871 for a 10-window) as "non-vanishing", so a
- * monotone approach to zero — every real iterative solver — read
- * 'diverging'. A geometric decay's steps DO vanish (their sum converges);
- * only non-shrinking steps (a linear runaway's constant Δv, a polynomial
- * or geometric runaway's growing Δv) sum without bound. The 1e-9 slack
- * absorbs fp rounding in the two half-sums for exactly-constant steps. */
-/* #861: the raw tests run on PARTIAL windows too, from 4 samples (2+2 after
- * the half split). The motion bands have always been early-warning — the
- * entropy trajectory predicates fired from 3 samples — and requiring a full
- * 10-window here would mean a 6-step monotone runaway answers `diverging`
- * false where the old semantics said true. The full-window requirement
- * stays where it belongs: on the REST bands, which certify. */
-
+/* #422/#861: raw motion starts at four steps. Relative steps alone
+ * lose both additive runaways and small cycles around large offsets. */
 /* #1758 O1/#1830: exactness is one property of the active step window.
  * Partial raw tests and full-window settled tests share this definition. */
 static int observer_slot_all_exact(const ObserverSlot *s) {
@@ -1051,7 +1037,7 @@ static double obs_fmax(double a, double b) {
     return a > b ? a : b;
 }
 
-/* Relative steps use a fixed floor, including for replayed histories. */
+/* #1580: one fixed 0.001 floor per step, including replayed histories. */
 static double obs_floor_scale(const ObserverSlot *s) {
     (void)s;
     return OBSERVER_SCALE_DEFAULT;
@@ -1076,13 +1062,89 @@ static int observer_slot_raw_nonvanishing(const ObserverSlot *s) {
     return recent >= older * (1.0 - 1e-9);
 }
 
+/* #1891. For d[k] = c r^k (1 + m cos(w k + phase)), the three
+ * exponential modes have bases r, r exp(iw), r exp(-iw). Advancing
+ * the 3x3 Hankel matrix by one multiplies its determinant by their
+ * product r^3, independent of phase. Require consistent contraction
+ * across the entire available history (10 to 15 steps). Degenerate
+ * matrices, roundoff and unmodelled motion retain the mean test. */
+/* Determinant of three columns of consecutive steps. */
+static double obs_det3(const double *u, const double *v, const double *w) {
+    return u[0] * (v[1]*w[2] - v[2]*w[1]) - v[0] * (u[1]*w[2] - u[2]*w[1])
+         + w[0] * (u[1]*v[2] - u[2]*v[1]);
+}
+
+static int obs_prior_index(const ObserverSlot *s, int back) {
+    int half = OBSERVER_WINDOW_N / 2;
+    return OBSERVER_WINDOW_N + (s->v_window_head + half - 1 - back) % half;
+}
+
+static int obs_modulated_decay(const ObserverSlot *s) {
+    if (s->v_cap != OBSERVER_WINDOW_N || obs_v_count(s) != OBSERVER_WINDOW_N) return 0;
+    double x[OBSERVER_WINDOW_N + OBSERVER_WINDOW_N / 2];
+    int n = OBSERVER_WINDOW_N;
+    double peak = 0.0;
+    for (int i = 0; i < n; i++) {
+        x[i] = observer_slot_vr_get(s, i);
+        if (fabs(x[i]) > peak) peak = fabs(x[i]);
+    }
+    for (int i = 0; i < OBSERVER_WINDOW_N / 2; i++) {
+        double d = s->v_raw[obs_prior_index(s, i)];
+        if (!d || !!signbit(d) != !!signbit(x[0])) break;
+        x[n++] = d;
+        if (fabs(d) > peak) peak = fabs(d);
+    }
+    if (!isfinite(peak) || !peak) return 0;
+    for (int i = 0; i < n; i++) x[i] /= peak;
+    double newer = obs_det3(x, x+1, x+2);
+    if (!(fabs(newer) > 1e-9)) return 0;
+    double next = obs_det3(x+1, x+2, x+3);
+    if (!(fabs(next) > 1e-9)) return 0;
+    /* A shrinking product alone can mask one growing mode. Solve
+     * d[k] = a d[k-1] + b d[k-2] + c d[k-3] by Cramer's rule and
+     * apply the cubic Jury test: all roots must lie inside the unit
+     * circle. Confirm the fit beyond the three equations used. */
+    double c = newer / next;
+    if (!(c > 0 && c < 1 - 1e-6)) return 0;
+    double a = obs_det3(x, x+2, x+3) / next;
+    double b = obs_det3(x+1, x, x+3) / next;
+    if (!(1 - a - b - c > 1e-6 && 1 + a - b + c > 1e-6 &&
+          1 + b + a*c - c*c > 1e-6)) return 0;
+    for (int i = 3; i < n - 3; i++) {
+        double fit = a*x[i+1] + b*x[i+2] + c*x[i+3];
+        if (!(fabs(x[i] - fit) <= 1e-4)) return 0;
+    }
+    return 1;
+}
+
+/* #1755: with strictly alternating steps, compare each parity with
+ * itself. Both subsequences must advance in the same direction, with
+ * non-shrinking two-step displacements on each parity. */
+static int obs_alternating_runaway(const ObserverSlot *s) {
+    size_t n = obs_v_count(s);
+    if (n < 6 || n < (size_t)observer_slot_window(s)) return 0;
+    double prev = observer_slot_vr_get(s, 0), last[2] = {0};
+    double floor_eps = observer_slot_noise_floor(s);
+    for (size_t i = 1; i < n; i++) {
+        double d = observer_slot_vr_get(s, i), pair = prev + d;
+        if (!(prev * d < 0 && fabs(pair) > floor_eps) ||
+            (i > 1 && !!signbit(pair) != !!signbit(last[(i-1)%2])) ||
+            (i > 2 && fabs(pair) * (1 - 1e-9) > fabs(last[i%2]))) return 0;
+        last[i%2] = pair;
+        prev = d;
+    }
+    return 1;
+}
+
 static int observer_slot_raw_diverging(const ObserverSlot *s) {
-    if (!observer_slot_raw_nonvanishing(s)) return 0;
     size_t cnt = obs_v_count(s);
+    if (cnt < 4) return 0;
     double first = observer_slot_vr_get(s, 0);
+    if (first * observer_slot_vr_get(s, 1) < 0) return obs_alternating_runaway(s);
+    if (!observer_slot_raw_nonvanishing(s)) return 0;
     for (size_t i = 1; i < cnt; i++)
         if (observer_slot_vr_get(s, i) * first <= 0.0) return 0;
-    return 1;
+    return !obs_modulated_decay(s);
 }
 
 static int observer_slot_raw_oscillating(const ObserverSlot *s) {
@@ -1156,6 +1218,8 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
                             obs_floor_scale(s));
         int h = s->v_window_head;
         s->v_rel[h] = raw / scale;
+        if (s->v_cap == OBSERVER_WINDOW_N)
+            s->v_raw[OBSERVER_WINDOW_N + h % (OBSERVER_WINDOW_N / 2)] = s->v_raw[h];
         s->v_raw[h] = raw;
         s->v_exact[h] = (uint8_t)exact;
         s->last_step_int = delta;
@@ -1552,9 +1616,9 @@ static int obs_num_rel_oscillating(const ObserverSlot *s) {
  * oscillation from drift is that the path folds back on itself: net travel
  * is small against path length. Full window, motion above the fp floor
  * (non-vanishing — a damped approach falls through to the settle bands),
- * at least 2 direction reversals, and |net| <= 0.3 x path. The 0.3 bound:
- * a pure sampled sinusoid nets ~0 over any full window; a drift-with-
- * wiggle nets ~its path and stays out. */
+ * at least 2 direction reversals and limited net travel. A partial
+ * period can leave appreciable net motion (up to 0.345 of the sampled
+ * path for sin(n) over ten steps). */
 static int obs_num_bounded_oscillating(const ObserverSlot *s) {
     size_t cnt = obs_v_count(s);
     if (cnt < (size_t)observer_slot_window(s)) return 0;
@@ -1583,7 +1647,7 @@ static int obs_num_bounded_oscillating(const ObserverSlot *s) {
         }
     }
     if (path <= floor_eps) return 0;
-    return (reversals >= 2 && fabs(net) <= 0.3 * path) ? 1 : 0;
+    return (reversals >= 2 && fabs(net) <= 0.35 * path) ? 1 : 0;
 }
 
 /* The W+1 retained input values are authoritative for the standard tests.
@@ -1609,11 +1673,49 @@ static int obs_num_opposite_inf(const ObserverSlot *s) {
     return 0;
 }
 
+/* Strictly contracting alternation, or a damped sinusoid. For the
+ * latter, successive 2x2 Hankel determinants scale by r^2. */
+static int obs_contracting_swing(const ObserverSlot *s) {
+    size_t n = obs_v_count(s);
+    if (n < 6 || n < (size_t)observer_slot_window(s)) return 0;
+    double a = observer_slot_vr_get(s, 0), b = observer_slot_vr_get(s, 1);
+    int alternating = a*b < 0 && fabs(a) < fabs(b)*(1 - 1e-9);
+    int damped = 1;
+    double prev = 0, ratio = 0;
+    for (size_t i = 2; i < n; i++) {
+        double c = observer_slot_vr_get(s, i);
+        alternating &= b*c < 0 && fabs(b) < fabs(c)*(1 - 1e-9);
+        double det = b*b - a*c;
+        if (!(det > 0)) damped = 0;
+        if (damped && i == 3) {
+            ratio = prev / det;
+            damped = ratio > 0 && ratio < 1 - 1e-6;
+        }
+        if (i > 3 && !(fabs(prev - ratio*det) <= 1e-6*prev)) damped = 0;
+        if (!damped && !alternating) return 0;
+        prev = det;
+        a = b;
+        b = c;
+    }
+    if (damped) return 1;
+    if (!alternating) return 0;
+    /* A shrinking transient can approach a permanent two-cycle. Use
+     * three same-parity magnitudes to extrapolate its residual by
+     * Aitken delta-squared. A reciprocal tail leaves about half its
+     * current magnitude; a near-constant swing leaves nearly all. */
+    double small = fabs(observer_slot_vr_get(s, 0));
+    double mid = fabs(observer_slot_vr_get(s, 2));
+    double large = fabs(observer_slot_vr_get(s, 4));
+    double curvature = (large - mid) - (mid - small);
+    return curvature <= 0 || 3 * (mid - small) * (mid - small) >= small * curvature;
+}
+
 static int obs_num_oscillating(const ObserverSlot *s) {
     if (isnan(s->last_value)) return 0;
     if (isinf(s->last_value)) return obs_num_opposite_inf(s);
-    return obs_num_rel_oscillating(s) || observer_slot_raw_oscillating(s)
-        || obs_num_bounded_oscillating(s);
+    if (!(obs_num_rel_oscillating(s) || observer_slot_raw_oscillating(s)
+          || obs_num_bounded_oscillating(s))) return 0;
+    return !obs_alternating_runaway(s) && !obs_contracting_swing(s);
 }
 
 /* Divergence: a non-finite position, or the #422 raw test: non-vanishing
@@ -1676,20 +1778,41 @@ static int obs_num_improving(const ObserverSlot *s) {
         && !(n >= full && obs_num_reference_expanding(w, n));
 }
 
-/* Converged, the incumbent's test (v0.47.0, restored by the Round 3 reveal,
- * #1758 RULING R30R-2, #2407) on this build's observations: a full window of
- * relative steps (each taken relative to the larger of the two values it
- * joins and of the scale, an exact-integer step exactly), every one under
- * dh_zero, and the window neither raw-diverging nor raw-oscillating (a
- * linear runaway's relative steps vanish while its raw steps do not). A
- * window holding a value that is not finite is refused. */
+/* #1753: below the settle tolerance, a chance excess of recent
+ * variation is weak evidence against settlement. Keep the #422 veto
+ * for fixed-size steps or recurring swings, independently of the
+ * Hardy oscillation predicate. Exact steps retain their raw veto. */
+static int obs_swing_veto(const ObserverSlot *s, int all_zero) {
+    if (!observer_slot_raw_oscillating(s)) return 0;
+    if (!all_zero || observer_slot_all_exact(s)) return 1;
+    size_t n = obs_v_count(s);
+    double eps = observer_slot_noise_floor(s);
+    /* A fixed-step random walk has a persistent magnitude even
+     * when its signs never repeat (#2407 quiet-jitter controls). */
+    double magnitude = fabs(observer_slot_vr_get(s, 0));
+    size_t same = 1;
+    while (same < n && fabs(fabs(observer_slot_vr_get(s, same)) - magnitude) <= eps)
+        same++;
+    if (same == n) return 1;
+    for (size_t period = 2; period <= n / 2; period++) {
+        size_t i = period;
+        for (; i < n; i++)
+            if (fabs(observer_slot_vr_get(s, i) - observer_slot_vr_get(s, i-period)) > eps)
+                break;
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+/* A full finite window of relative steps under dh_zero, with raw
+ * guards for persistent drift and repeating swings. */
 static int obs_num_converged(const ObserverSlot *s) {
     if (obs_v_count(s) < (size_t)observer_slot_window(s)
         || !obs_num_finite_window(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
     if (!all_zero) return 0;
-    if (observer_slot_raw_diverging(s) || observer_slot_raw_oscillating(s)) return 0;
+    if (observer_slot_raw_diverging(s) || obs_swing_veto(s, all_zero)) return 0;
     return 1;
 }
 
@@ -1742,10 +1865,9 @@ static int obs_num_equilibrium(const ObserverSlot *s) {
 static int obs_num_stable(const ObserverSlot *s) {
     size_t N = (size_t)observer_slot_window(s);
     if (obs_v_count(s) < N || !obs_num_finite_window(s)) return 0;
-    if (observer_slot_raw_diverging(s) || observer_slot_raw_oscillating(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
-    if (!all_small) return 0;
+    if (!all_small || observer_slot_raw_diverging(s) || obs_swing_veto(s, all_zero)) return 0;
     for (size_t i = 0; i + 1 < N; i++) {
         double a = observer_slot_v_get(s, i);
         double b = observer_slot_v_get(s, i + 1);
@@ -2030,6 +2152,13 @@ Value *observer_slot_trajectory(const ObserverSlot *s) {
         list_append_owned(dh, make_float(observer_slot_window_get(s, (size_t)i)));
     dict_set_owned(out, "kind", make_str("trajectory"));
     dict_set_owned(out, "rel", rel); dict_set_owned(out, "raw", raw);
+    if (vc == OBSERVER_WINDOW_N && s->v_cap == OBSERVER_WINDOW_N) {
+        Value *prior = make_list_heap(OBSERVER_WINDOW_N / 2);
+        for (int i = OBSERVER_WINDOW_N / 2 - 1; i >= 0; i--)
+            list_append_owned(prior, observer_number_value((ObserverNumber){
+                .value = s->v_raw[obs_prior_index(s, i)] }));
+        dict_set_owned(out, "prior_raw", prior);
+    }
     dict_set_owned(out, "exact", exact); dict_set_owned(out, "values", values);
     dict_set_owned(out, "dh", dh);
     dict_set_owned(out, "entropy", numeric ? make_null() : make_float(s ? s->ent_entropy : 0.0));
@@ -2066,12 +2195,13 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
     if (!dict || dict->type != VAL_DICT) return 0;
     EIGS_VIEW(kv); EIGS_VIEW(rv); EIGS_VIEW(bv); EIGS_VIEW(dv);
     EIGS_VIEW(ev); EIGS_VIEW(xv); EIGS_VIEW(nv); EIGS_VIEW(ov); EIGS_VIEW(wv);
+    EIGS_VIEW(pv);
     Value *kind = dict_get_view(dict, "kind", &kv);
     Value *rel = dict_get_view(dict, "rel", &rv), *raw = dict_get_view(dict, "raw", &bv);
     Value *dh = dict_get_view(dict, "dh", &dv), *ex = dict_get_view(dict, "exact", &ev);
     Value *xs = dict_get_view(dict, "values", &xv), *numeric = dict_get_view(dict, "numeric", &nv);
     Value *observed = dict_get_view(dict, "observed", &ov), *win = dict_get_view(dict, "window", &wv);
-    if (!kind || kind->type != VAL_STR || strcmp(kind->data.str, "trajectory") ||
+    if (!kind || kind->type != VAL_STR || val_str_has_nul(kind) || strcmp(kind->data.str, "trajectory") ||
         !rel || rel->type != VAL_LIST || !raw || raw->type != VAL_LIST ||
         !dh || dh->type != VAL_LIST || (numeric && numeric->type != VAL_BOOL) ||
         (observed && observed->type != VAL_BOOL)) return 0;
@@ -2109,6 +2239,15 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
             out->v_raw[j] = observer_number(d).value;
             if (slot_as_bool(e) && !out->v_exact[j]) goto bad;
             out->v_exact[j] = (uint8_t)slot_as_bool(e);
+        }
+    }
+    Value *prior = dict_get_view(dict, "prior_raw", &pv);
+    if (prior && n == OBSERVER_WINDOW_N && out->v_window_count == n) {
+        if (prior->type != VAL_LIST || prior->data.list.count != n / 2) goto bad;
+        for (int i = 0; i < n / 2; i++) {
+            EigsSlot d = list_slot(prior, n / 2 - 1 - i);
+            if (!observer_slot_is_numeric(d)) goto bad;
+            out->v_raw[obs_prior_index(out, i)] = observer_number(d).value;
         }
     }
     out->v_last = (uint8_t)current_numeric;
@@ -3033,7 +3172,7 @@ Value* make_str(const char *s) {
     return v;
 }
 
-/* make_str for a caller that already knows the length (n == strlen(s)) —
+/* make_str for a caller that already knows the length (excluding the sentinel) —
  * skips the re-measure. Same charging contract as make_str. */
 Value* make_str_len(const char *s, size_t n) {
     if (!sandbox_charge(n + 1)) { /* raised; proceed like make_list */ }
@@ -3057,7 +3196,7 @@ Value* make_str_owned(char *s) {
 }
 
 /* make_str_owned for a producer that already knows the length it built
- * (n == strlen(s)) — the VM's concat and slice both do, and re-measuring
+ * (excluding the sentinel) — the VM's concat and slice both do, and re-measuring
  * their own output is exactly the O(n) scan #1183 is removing. */
 Value* make_str_owned_len(char *s, size_t n) {
     Value *v = xcalloc(1, sizeof(Value));
@@ -3733,6 +3872,10 @@ void dict_set_owned(Value *dict, const char *key, Value *val) {
 }
 
 const char *dict_assignment_key(Value *dict, Value *key, int line) {
+    if (val_str_has_nul(key)) {
+        rt_error(EK_VALUE, line, "dict key contains NUL");
+        return NULL;
+    }
     if (dict && dict->type == VAL_DICT && key && key->type == VAL_STR)
         return key->data.str;
     rt_error(EK_TYPE, line, "cannot index %s for assignment",
@@ -3767,7 +3910,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
         case VAL_INT: return make_int(VAL_I64_RAW(v));
         case VAL_NULL: return make_null();
         case VAL_BOOL: return make_bool(v->data.boolean);
-        case VAL_STR:  return make_str(v->data.str);
+        case VAL_STR:  return make_str_len(v->data.str, val_str_len(v));
         case VAL_LIST: {
             int n = v->data.list.count;
             Value *out = make_list_heap(n > 0 ? n : 1);
@@ -3969,7 +4112,7 @@ int is_truthy(Value *v) {
         case VAL_NULL: return 0;
         case VAL_FLOAT: return VAL_F64_RAW(v) != 0.0;
         case VAL_INT: return VAL_I64_RAW(v) != 0;   /* #1758 R1.2a */
-        case VAL_STR: return v->data.str && v->data.str[0] != '\0';
+        case VAL_STR: return val_str_len(v) != 0;
         case VAL_LIST: return v->data.list.count > 0;
         case VAL_FN: return 1;
         case VAL_BUILTIN: return 1;
@@ -4161,7 +4304,7 @@ static int values_equal_impl(Value *a, Value *b, int depth, const char *op) {
     switch (a->type) {
         case VAL_FLOAT: return VAL_F64_RAW(a) == VAL_F64_RAW(b);
         case VAL_INT:  return VAL_I64_RAW(a) == VAL_I64_RAW(b);   /* #1758 R1.2a: both ints */
-        case VAL_STR:  return strcmp(a->data.str, b->data.str) == 0;
+        case VAL_STR:  return val_str_cmp(a, b) == 0;
         case VAL_NULL: return 1;
         case VAL_BOOL: return a->data.boolean == b->data.boolean;
         case VAL_LIST: {
@@ -4360,7 +4503,12 @@ char* value_to_string(Value *v) {
             eigs_int_text(buf, sizeof(buf), VAL_I64_RAW(v));
             return xstrdup(buf);
         }
-        case VAL_STR: return xstrdup(v->data.str);
+        case VAL_STR: {
+            size_t n = val_str_len(v);
+            char *copy = xmalloc(n + 1);
+            memcpy(copy, v->data.str, n + 1);
+            return copy;
+        }
         case VAL_LIST: {
             strbuf out;
             strbuf_init(&out);
@@ -4372,7 +4520,9 @@ char* value_to_string(Value *v) {
                 Value *item = list_get_view(v, i, &item_view);
                 char *s = value_to_string(item);
                 if (list_elem_type(v, i) == VAL_STR)
-                    eigs_json_escape_string(&out, s);
+                    eigs_json_escape_bytes(&out, s, val_str_len(item));
+                else if (item && item->type == VAL_TEXT_BUILDER && strlen(s) != item->data.text_builder.len)
+                    eigs_json_escape_bytes(&out, s, item->data.text_builder.len);
                 else
                     strbuf_append(&out, s);
                 free(s);
@@ -4395,9 +4545,12 @@ char* value_to_string(Value *v) {
                 eigs_json_escape_string(&out, v->data.dict.keys[i]);
                 strbuf_append_n(&out, ": ", 2);
                 EIGS_VIEW(item_view);
-                char *vs = value_to_string(dict_value_get_view(v, i, &item_view));
+                Value *item = dict_value_get_view(v, i, &item_view);
+                char *vs = value_to_string(item);
                 if (dict_value_type(v, i) == VAL_STR)
-                    eigs_json_escape_string(&out, vs);
+                    eigs_json_escape_bytes(&out, vs, val_str_len(item));
+                else if (item && item->type == VAL_TEXT_BUILDER && strlen(vs) != item->data.text_builder.len)
+                    eigs_json_escape_bytes(&out, vs, item->data.text_builder.len);
                 else
                     strbuf_append(&out, vs);
                 free(vs);
@@ -4415,7 +4568,12 @@ char* value_to_string(Value *v) {
             snprintf(buf, sizeof(buf), "<buffer:%d>", v->data.buffer.count);
             return xstrdup(buf);
         case VAL_TEXT_BUILDER:
-            return xstrdup(v->data.text_builder.data ? v->data.text_builder.data : "");
+        {
+            size_t len = v->data.text_builder.len;
+            char *copy = xmalloc(len + 1);
+            memcpy(copy, v->data.text_builder.data ? v->data.text_builder.data : "", len + 1);
+            return copy;
+        }
         case VAL_BOOL: return xstrdup(v->data.boolean ? "true" : "false");
     }
     return xstrdup("?");
