@@ -3509,69 +3509,73 @@ R5's recovery obligation; each row retains its measured bound and component.
 
 #### R5 measurement of integer paths (#1758)
 
-[Hosted run 49043967632](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632)
-built the source at `a60751f6` (measurement branch `23ab781c`) in the
-pinned dev image. The [branch comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632/job/150856784104)
+[Hosted run 49045023247](https://github.com/InauguralSystems/EigenScript/actions/runs/49045023247)
+built the source at `1d295262` (measurement branch `fd060e3c`) in the
+pinned dev image. The [branch comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49045023247/job/150860261717)
 ran `tools/phase2_cost.sh` against `99ea5ca6`, which has the same runtime
-and build files as `378ede03`. It checked output equivalence too. The
-[declaration check](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632/job/150856784068)
-measured against the pre-number-model reference `1c2890b3` and caught the
-old ceilings as stale. Each difference below uses the two instruction
-counts from the same job.
+and build files as `8ed0b824`. It checked output equivalence too. The
+[declaration check](https://github.com/InauguralSystems/EigenScript/actions/runs/49045023247/job/150860261714)
+measured against the pre-number-model reference `1c2890b3`. Each
+difference below uses two instruction counts from the same job.
 
-A row leaves the ledger only when both comparisons are within +0.3%.
-The hosted gate then compares it against both baselines on every run.
-Rows still above +0.3% stay in `tests/phase2/cost_expect.txt`, with their
-maximum set to the measured delta plus 0.2 points rounded up to 0.1.
-A remaining declaration still blocks release.
+The [first comparison](https://github.com/InauguralSystems/EigenScript/actions/runs/49043967632)
+recovered 29 rows. Three remained above +0.3%. Passing small built-in
+integer results back to the JIT as immediate slots and handling integer
+true division there kept the resampling loop in native code. Reusing
+numeric dictionary cache hits for both local and stack receivers
+recovered the DMG workloads. The declaration check flagged the remaining
+three ceilings as stale. All 32 rows now use fewer instructions than both
+references, so none needs a temporary declaration. The hosted gate checks
+each against both baselines. `bash tools/phase2_cost.sh --final` checks
+that the cost and observer ledgers are empty.
 
 | Workload | Tier | Change vs branch base | Reference Ir | Candidate Ir | Change vs reference | Declaration |
 |---|---|---:|---:|---:|---:|---|
-| `bench/alloc_heavy.eigs` | jit | -21.3834% | 1156194011 | 1103854267 | -4.5269% | recovered |
-| `bench/alloc_heavy.eigs` | off | -12.8725% | 1366724201 | 1229742489 | -10.0226% | recovered |
-| `bench/conservative_observed_loop.eigs` | jit | -21.1136% | 78137397 | 53770228 | -31.1850% | recovered |
-| `bench/conservative_observed_loop.eigs` | off | -16.8378% | 93968920 | 70536483 | -24.9364% | recovered |
-| `bench/conservative_unobserved_loop.eigs` | jit | -21.8637% | 63585627 | 52200125 | -17.9058% | recovered |
-| `bench/conservative_unobserved_loop.eigs` | off | -17.0056% | 79637107 | 69406381 | -12.8467% | recovered |
-| `bench/dict_ops.eigs` | jit | -4.5906% | 100701863 | 95906328 | -4.7621% | recovered |
-| `bench/dict_ops.eigs` | off | -2.3830% | 104665859 | 101607088 | -2.9224% | recovered |
-| `bench/observed_loop.eigs` | jit | -13.4984% | 43976353 | 37558745 | -14.5933% | recovered |
-| `bench/observed_loop.eigs` | off | -9.0424% | 62227840 | 56744932 | -8.8110% | recovered |
-| `bench/observer_gate_soft_keyword.eigs` | jit | -13.4745% | 44138129 | 37635840 | -14.7317% | recovered |
-| `bench/observer_gate_soft_keyword.eigs` | off | -9.0312% | 62389865 | 56822401 | -8.9237% | recovered |
-| `bench/scalar_loop.eigs` | jit | -40.9766% | 32636198 | 28138381 | -13.7817% | recovered |
-| `bench/scalar_loop.eigs` | off | -21.8459% | 46101990 | 41218747 | -10.5923% | recovered |
-| `bench/string_build.eigs` | jit | -0.6135% | 65068407 | 64418380 | -0.9990% | recovered |
-| `bench/string_build.eigs` | off | -3.2447% | 68437236 | 65337522 | -4.5293% | recovered |
-| `bench/unobserved_armed_loop.eigs` | jit | -44.6641% | 561430370 | 546211209 | -2.7108% | recovered |
-| `bench/unobserved_armed_loop.eigs` | off | -13.9447% | 872009102 | 862739426 | -1.0630% | recovered |
-| `bench/unobserved_loop.eigs` | jit | -13.4953% | 43986015 | 37568874 | -14.5890% | recovered |
-| `bench/unobserved_loop.eigs` | off | -9.0409% | 62237265 | 56755051 | -8.8086% | recovered |
-| `tests/bench_buf_mix.eigs` | jit | -65.7495% | 391665774 | 344003192 | -12.1692% | recovered |
-| `tests/bench_buf_mix.eigs` | off | -32.0925% | 822131973 | 689137645 | -16.1768% | recovered |
-| `tests/bench_buf_resample.eigs` | jit | -28.7580% | 534767771 | 701210470 | +31.1243% | retained |
-| `tests/bench_buf_resample.eigs` | off | -16.9103% | 923228083 | 822303686 | -10.9317% | recovered |
-| `tests/bench_dmg_shape.eigs` | jit | -41.3049% | 1343741271 | 1864746465 | +38.7727% | retained |
-| `tests/bench_dmg_shape.eigs` | off | -19.5533% | 2531409173 | 2541233063 | +0.3881% | retained |
-| `tests/bench_idxset.eigs` | jit | -65.0337% | 98437336 | 87742756 | -10.8644% | recovered |
-| `tests/bench_idxset.eigs` | off | -38.7029% | 249834840 | 154326608 | -38.2285% | recovered |
-| `tests/bench_pcm_codec.eigs` | jit | -63.8602% | 215955734 | 211291435 | -2.1598% | recovered |
-| `tests/bench_pcm_codec.eigs` | off | -30.2964% | 521563678 | 411435822 | -21.1149% | recovered |
-| `tests/bench_perf.eigs` | jit | -25.6507% | 263897964 | 226663794 | -14.1093% | recovered |
-| `tests/bench_perf.eigs` | off | -13.5015% | 301996075 | 271395823 | -10.1327% | recovered |
+| `bench/alloc_heavy.eigs` | jit | -21.4001% | 1156194011 | 1103619776 | -4.5472% | recovered |
+| `bench/alloc_heavy.eigs` | off | -12.8715% | 1366724201 | 1229757489 | -10.0215% | recovered |
+| `bench/conservative_observed_loop.eigs` | jit | -21.0916% | 78137397 | 53785255 | -31.1658% | recovered |
+| `bench/conservative_observed_loop.eigs` | off | -16.6256% | 93968920 | 70716494 | -24.7448% | recovered |
+| `bench/conservative_unobserved_loop.eigs` | jit | -21.8413% | 63585627 | 52215124 | -17.8822% | recovered |
+| `bench/conservative_unobserved_loop.eigs` | off | -16.7904% | 79637107 | 69586364 | -12.6207% | recovered |
+| `bench/dict_ops.eigs` | jit | -4.6672% | 100701863 | 95829356 | -4.8385% | recovered |
+| `bench/dict_ops.eigs` | off | -2.3138% | 104665859 | 101679106 | -2.8536% | recovered |
+| `bench/observed_loop.eigs` | jit | -13.4639% | 43976353 | 37573744 | -14.5592% | recovered |
+| `bench/observed_loop.eigs` | off | -8.7539% | 62227840 | 56924915 | -8.5218% | recovered |
+| `bench/observer_gate_soft_keyword.eigs` | jit | -13.4400% | 44138129 | 37650867 | -14.6976% | recovered |
+| `bench/observer_gate_soft_keyword.eigs` | off | -8.7430% | 62389865 | 57002412 | -8.6351% | recovered |
+| `bench/scalar_loop.eigs` | jit | -40.9451% | 32636198 | 28153405 | -13.7356% | recovered |
+| `bench/scalar_loop.eigs` | off | -21.6184% | 46101990 | 41338747 | -10.3320% | recovered |
+| `bench/string_build.eigs` | jit | -0.6073% | 65068407 | 64422401 | -0.9928% | recovered |
+| `bench/string_build.eigs` | off | -3.1780% | 68437236 | 65382540 | -4.4635% | recovered |
+| `bench/unobserved_armed_loop.eigs` | jit | -44.6641% | 561430370 | 546211255 | -2.7108% | recovered |
+| `bench/unobserved_armed_loop.eigs` | off | -13.9447% | 872009102 | 862739409 | -1.0630% | recovered |
+| `bench/unobserved_loop.eigs` | jit | -13.4606% | 43986015 | 37583901 | -14.5549% | recovered |
+| `bench/unobserved_loop.eigs` | off | -8.7524% | 62237265 | 56935062 | -8.5193% | recovered |
+| `tests/bench_buf_mix.eigs` | jit | -65.6208% | 391665774 | 345296292 | -11.8390% | recovered |
+| `tests/bench_buf_mix.eigs` | off | -32.0925% | 822131973 | 689137771 | -16.1767% | recovered |
+| `tests/bench_buf_resample.eigs` | jit | -58.8808% | 534767771 | 404723410 | -24.3179% | recovered |
+| `tests/bench_buf_resample.eigs` | off | -16.9103% | 923228083 | 822303713 | -10.9317% | recovered |
+| `tests/bench_dmg_shape.eigs` | jit | -61.6778% | 1343741535 | 1217532077 | -9.3924% | recovered |
+| `tests/bench_dmg_shape.eigs` | off | -29.1608% | 2531404595 | 2237733137 | -11.6011% | recovered |
+| `tests/bench_idxset.eigs` | jit | -64.8882% | 98442201 | 88093161 | -10.5128% | recovered |
+| `tests/bench_idxset.eigs` | off | -38.6700% | 249834625 | 154426543 | -38.1885% | recovered |
+| `tests/bench_pcm_codec.eigs` | jit | -63.7747% | 215955734 | 211791317 | -1.9284% | recovered |
+| `tests/bench_pcm_codec.eigs` | off | -30.2964% | 521563678 | 411435903 | -21.1149% | recovered |
+| `tests/bench_perf.eigs` | jit | -25.6230% | 263897478 | 226739860 | -14.0803% | recovered |
+| `tests/bench_perf.eigs` | off | -13.4310% | 302000692 | 271652221 | -10.0491% | recovered |
 
-The [integer](https://github.com/InauguralSystems/EigenScript/blob/23ab781c/r5-int.eigs)
-and [float](https://github.com/InauguralSystems/EigenScript/blob/23ab781c/r5-float.eigs)
+The [integer](https://github.com/InauguralSystems/EigenScript/blob/fd060e3c/r5-int.eigs)
+and [float](https://github.com/InauguralSystems/EigenScript/blob/fd060e3c/r5-float.eigs)
 controls alternate list and buffer stores and reads with leaf fetches for
 20,000 rounds. They use the same loop and differ in the subscript and
 stored value literals. Cachegrind counted the following instructions.
 
 | Control | Tier | Branch base Ir | Candidate Ir | Change |
 |---|---|---:|---:|---:|
-| Integer | jit | 147546350 | 82079066 | -44.37% |
-| Integer | off | 159604950 | 94318515 | -40.91% |
-| Float | jit | 79393797 | 75650058 | -4.72% |
-| Float | off | 98320968 | 96779040 | -1.57% |
+| Integer | jit | 147546350 | 82094189 | -44.36% |
+| Integer | off | 159604950 | 94398578 | -40.85% |
+| Float | jit | 79393797 | 75665154 | -4.70% |
+| Float | off | 98320968 | 96839103 | -1.51% |
 
 #### JIT fixture coverage
 
