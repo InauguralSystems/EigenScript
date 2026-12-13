@@ -1646,9 +1646,8 @@ Buffer kernels can retain non-finite data. Scalar indexing and iteration
 raise `value` when that data is read, in every `EIGS_STRICT` state (N13).
 
 ```eigenscript
-p is buf_from_list of ([1e308])
-g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 try:
     print of p[0]
 catch e:
@@ -1665,12 +1664,12 @@ everything, even itself; infinities compare by sign; signed zeros are equal.
 Equality never raises or changes math flags, in every `EIGS_STRICT` state.
 
 ```eigenscript
-p is buf_from_list of ([1e308])
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
 print of (p == p)
 print of (p == g)
-sgd_update of [p, p, 1.0]
+buf_set_bits of [p, 0, 0x7FF8000000000000]
 print of (p == p)
 ```
 ```output

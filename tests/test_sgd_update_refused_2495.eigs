@@ -88,6 +88,10 @@ for fn in [sgd_update_rows, sgd_update_cols]:
     nonfinite of ["repeated list index", fn, [[[0.0]], [[-1e308]], [0, 0], 1], [[inf]], [[1e308]]]
     nonfinite of ["repeated buffer index", fn, [buffer of [1, 1], reshape of [buf_from_list of ([-1e308]), 1, 1], [0, 0], 1], [inf], [1e308]]
 
+# The gradient for row 1 is the updated first parameter row.
+shared is [0.0]
+nonfinite of ["gradient alias", sgd_update, [[shared, [-1e308]], [[-1e308], shared], 1], [[1e308], [neg_inf]], [[1e308], [-1e308]]]
+
 # Finite controls, including a successful partial update of a matrix.
 check_step of ["1-D", sgd_update, [[10, 20, 30], [1, 2, 3], 0.5], "ok", [9.5, 19.0, 28.5]]
 check_step of ["2-D", sgd_update, [[[1, 2], [3, 4]], [[1, 1], [2, 2]], 0.5], "ok", [[0.5, 1.5], [2.0, 3.0]]]
