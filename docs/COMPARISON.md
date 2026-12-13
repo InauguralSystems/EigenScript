@@ -1414,3 +1414,12 @@ sentinels remain readable; new writes of those payloads refuse.
 ### UI state booleans
 
 Like Python, Lua, Go, and Rust, EigenScript's UI library uses boolean values for two-state widget fields rather than numeric `0`/`1` flags. Unlike permissive legacy conventions, public boolean-valued UI constructor and setter arguments reject numbers.
+
+### Rethrowing a caught error
+
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.

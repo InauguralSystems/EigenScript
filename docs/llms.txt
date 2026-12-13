@@ -795,8 +795,8 @@ Sandbox execution does not update shared temporal history: assignment values, na
 **Integer floor division and integer modulo by zero raise** a catchable
 `value` error. Float arithmetic instead produces IEEE infinity or NaN by
 default; `EIGS_STRICT=1` opts into trapping non-finite arithmetic results.
-A runtime error is caught as a dict with `kind`, `message`, `line` and `file`.
-A value you `throw of` is caught exactly as thrown: `throw of "boom"` binds the
+A caught runtime error has `kind`, `message`, `line`, `file` and `frames`.
+An ordinary payload is caught unchanged: `throw of "boom"` binds the
 string `"boom"`, so `"caught: " + err` works for your own string throws and
 raises for a runtime error. When the error may be either, check
 `type of err` first: a string throw is a `str`, a runtime error is a `dict`
@@ -1276,3 +1276,12 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget-state contract (#1653): binary fields (`visible`, `enabled`, interaction flags, expansion/collapse flags, and checkbox/toggle/toggle-button `value`) are bools written as `true`/`false` and read by truthiness. Numeric values, selection indices, bitmasks, and explicit `null` sentinels are not coerced to bool. Boolean-valued public constructors/setters reject numeric arguments before UI effects.
+
+### Rethrowing a caught error
+
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.

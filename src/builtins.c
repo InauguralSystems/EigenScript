@@ -752,17 +752,16 @@ assert_check:
 }
 
 Value* builtin_throw(Value *arg) {
-    /* g_error_msg always carries the stringified form (uncaught
-     * printing, traces); g_error_value preserves the thrown value
-     * itself so `catch e` binds a dict/list/string/... unchanged —
-     * user throws do NOT get the #406 {kind, message, line} wrapping.
-     * Kind/line are still stamped for host/embed introspection. */
+    /* The catch binding owns the payload independently of its display.
+     * Only an explicit wrapper needs a new dictionary for its own frames. */
     /* The sandbox error latch holds a C call's first diagnostic until a catch
      * consumes it (#2538). Do not let this direct error writer replace a prior
      * allocation refusal. */
     if (g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return make_null();
     }
+    Value *payload = vm_throw_payload(arg);
+    if (!payload) return make_null();
     char *msg = value_to_string(arg);
     snprintf(g_error_msg, sizeof(g_error_msg), "%s", msg);
     snprintf(g_error_raw, sizeof(g_error_raw), "%s", msg);
@@ -772,10 +771,7 @@ Value* builtin_throw(Value *arg) {
     if (g_sandbox_active) g_sandbox_error_latched = 1;
     g_has_error = 1;
     eigs_clear_error_value();
-    if (arg) {
-        val_incref(arg);
-        g_error_value = arg;
-    }
+    g_error_value = payload;
     if (!vm_error_has_handler() && !(eigs_current && g_sandbox_active)) {
         /* #407 residual: defer to CHECK_ERROR for the caret excerpt when
          * the VM is live — mirrors rt_error. */

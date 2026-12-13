@@ -689,7 +689,7 @@ static void sched_fatal_detached_death(TaskScheduler *s, Task *t) {
 static void sched_finish(TaskScheduler *s, Task *t, Value *r) {
     if (g_has_error) {
         t->has_error = 1;
-        t->error_value = vm_task_take_error();  /* the {kind,message,line} dict */
+        t->error_value = vm_task_take_error();  /* transfer the caught payload */
         g_has_error = 0;
         /* #493: a worker that dies of an uncaught error must fail the process
          * if nothing ever joins it. Main (task 0) already propagates its own

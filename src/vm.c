@@ -1722,24 +1722,133 @@ void vm_borrow_compensate(Value *arg, Value *result, int caller_owns_arg,
  * runtime error has any catcher within *this* vm_run invocation; if not,
  * vm_run unwinds and returns with g_has_error still set so the C caller
  * (a re-entrant vm_run, or main) observes the failure. */
-/* Catch-binding: if `throw` stashed a structured error value (dict,
- * list, string, ...), the catch variable binds that value — ownership
- * of the stash's ref transfers to the stack. Built-in runtime errors
- * bind a {kind, message, file, line} dict (#406): kind from the closed
- * ErrKind vocabulary, the unchanged location-free message, and line 1-based.
- * Built lazily here so the uncaught path never allocates. */
+/* A snapshot owns strings, never pointers into chunks or suspended tasks. */
+static Value *error_frames(void) {
+    int count = eigs_current && eigs_current->vm ? g_vm.frame_count : 0;
+    Value *frames = make_list(count);
+    for (int i = count - 1; i >= 0; --i) {
+        CallFrame *f = &g_vm.frames[i];
+        EigsChunk *c = f->chunk;
+        int line = 0;
+        if (i == count - 1) line = vm_current_line();
+        else if (c && f->ip && f->ip > c->code) {
+            ptrdiff_t off = f->ip - c->code - 1;
+            if (off < c->lines_len) line = c->lines[off];
+        }
+        Value *row = make_dict(3);
+        dict_set_owned(row, "file", make_str(c && c->src && c->src->file ? c->src->file : "<native>"));
+        dict_set_owned(row, "line", make_int(line));
+        dict_set_owned(row, "function", make_str(c && c->name ? c->name : "?"));
+        list_append_owned(frames, row);
+    }
+    return frames;
+}
+
+static Value *error_field(Value *d, const char *key, ValType type) {
+    if (!d || d->type != VAL_DICT) return NULL;
+    EIGS_VIEW(view);
+    Value *v = dict_get_view(d, key, &view);
+    /* Only return stable heap references, never a numeric view. */
+    return v && v != &view.v && v->type == type ? v : NULL;
+}
+
+static int error_location(Value *d) {
+    if (!error_field(d, "file", VAL_STR)) return -1;
+    EIGS_VIEW(view);
+    Value *line = dict_get_view(d, "line", &view);
+    if (!line || line->type != VAL_INT) return -1;
+    int64_t n = eigs_int_arg(line, __func__);
+    return n >= 0 && n <= INT_MAX ? (int)n : -1;
+}
+
+#define ERROR_CHAIN_MAX 32
+/* Only a wrapper or a previously captured error opts in. A plain user
+ * dictionary with kind and message is still an arbitrary thrown value. */
+static int error_chain(Value *d, Value **chain, int allow_wrapper) {
+    if (!error_field(d, "kind", VAL_STR) || !error_field(d, "message", VAL_STR)) return 0;
+    int count = 0;
+    while (d) {
+        if (count == ERROR_CHAIN_MAX) return -1;
+        for (int i = 0; i < count; ++i) if (chain[i] == d) return -1;
+        if (!error_field(d, "kind", VAL_STR) || !error_field(d, "message", VAL_STR)) return -1;
+        int has_frames, has_cause;
+        dict_get_slot(d, "frames", &has_frames);
+        dict_get_slot(d, "cause", &has_cause);
+        if (!count && !has_frames && !has_cause) return 0;
+        chain[count++] = d;
+        Value *frames = error_field(d, "frames", VAL_LIST);
+        if (frames) {
+            if (error_location(d) < 0) return -1;
+            for (int i = 0; i < frames->data.list.count; ++i) {
+                Value *row = list_get_ref(frames, i);
+                if (error_location(row) < 0 || !error_field(row, "function", VAL_STR)) return -1;
+            }
+        } else if (has_frames || !allow_wrapper || count != 1) return -1;
+        d = error_field(d, "cause", VAL_DICT);
+        if (has_cause && !d) return -1;
+    }
+    return count;
+}
+
+/* Return an owned payload. Copy a fresh wrapper before adding provenance
+ * because other references can still observe the caller's dictionary. */
+Value *vm_throw_payload(Value *arg) {
+    Value *chain[ERROR_CHAIN_MAX];
+    int n = error_chain(arg, chain, 1);
+    if (n < 0) {
+        rt_error(EK_VALUE, 0, "invalid error frames or cause chain (maximum 32 errors)");
+        return NULL;
+    }
+    if (!n || error_field(arg, "frames", VAL_LIST)) {
+        val_incref(arg);
+        return arg;
+    }
+    Value *d = make_dict(arg->data.dict.count + 3);
+    for (int i = 0; i < arg->data.dict.count; ++i)
+        dict_set_owned(d, arg->data.dict.keys[i], dict_value_get_owned(arg, i));
+    dict_set_owned(d, "file", make_str(vm_current_file()));
+    dict_set_owned(d, "line", make_int(vm_current_line()));
+    dict_set_owned(d, "frames", error_frames());
+    return d;
+}
+
+int vm_print_error_chain(FILE *out, Value *error) {
+    Value *chain[ERROR_CHAIN_MAX];
+    int n = error_chain(error, chain, 0);
+    for (int i = n - 1; i >= 0; --i) {
+        Value *d = chain[i];
+        if (i != n - 1) fputs("Caused by:\n", out);
+        fprintf(out, "%s: %s\n", error_field(d, "kind", VAL_STR)->data.str,
+                error_field(d, "message", VAL_STR)->data.str);
+        Value *frames = error_field(d, "frames", VAL_LIST);
+        for (int j = 0; j < frames->data.list.count; ++j) {
+            Value *row = list_get_ref(frames, j);
+            fprintf(out, "  at %s (%s:%d)\n", error_field(row, "function", VAL_STR)->data.str,
+                    error_field(row, "file", VAL_STR)->data.str, error_location(row));
+        }
+    }
+    return n > 0;
+}
+
+/* Transfer the thrown value or the snapshot saved before unwinding.
+ * A task boundary can also request a diagnostic outside dispatch. */
 static Value *vm_take_error_value(void) {
     if (g_error_value) {
         Value *v = g_error_value;
         g_error_value = NULL;
         return v;
     }
-    Value *d = make_dict(4);
+    Value *d = make_dict(5);
     dict_set_owned(d, "kind", make_str(err_kind_name((ErrKind)g_error_kind)));
     dict_set_owned(d, "message", make_str(g_error_raw));
     dict_set_owned(d, "line", make_int(g_error_line));
     dict_set_owned(d, "file", make_str(g_error_file));
+    dict_set_owned(d, "frames", error_frames());
     return d;
+}
+
+void vm_capture_error(void) {
+    if (!g_error_value) g_error_value = vm_take_error_value();
 }
 
 /* Live source line for error stamping — rt_error uses this when a raise
@@ -1875,6 +1984,7 @@ void vm_print_json_error(FILE *out, int error_col, int error_span) {
 static void vm_error_flush_pending(EigsChunk *chunk, const uint8_t *ip) {
     if (!g_error_print_pending) return;
     g_error_print_pending = 0;
+    if (!g_json_diagnostics && vm_print_error_chain(stderr, g_error_value)) return;
     long error_off = -1;
     int error_col = 0, error_span = 0;
     if (chunk && ip && chunk->cols) {
