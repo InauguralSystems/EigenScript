@@ -42,8 +42,8 @@ if [ "${1:-}" = "--selftest" ]; then
 A=$(taskset -c 0 ./eigenscript x.eigs)
 B=$(bash -c './eigenscript x.eigs')
 C=$(stdbuf -o L env FOO=1 "$EIGS" x.eigs)
-D=$(eval './eigenscript x.eigs')
-E=$(taskset 1 /bin/bash -c './eigenscript x.eigs | cat'); rc=$?
+D=$(eval -- './eigenscript x.eigs')
+E=$(taskset 1 /bin/bash -c -- './eigenscript x.eigs | cat'); rc=$?
 F=$(sh -c './eigenscript x.eigs; echo done'); rc=$?
 G=$(env timeout -k 1 30 bash -c 'exec "$EIGS" x.eigs')
 H=$(timeout "$LIMIT" setarch -R env DEBUG=1 "$EIGS" x.eigs)
@@ -198,9 +198,8 @@ fi
 # runs when it is a command word. #2789 uses a closed list of launchers:
 # tools/_shell_wrappers.py's WRAPPERS, gtimeout, taskset (mask or CPU list),
 # setarch -R, the three suite helpers below, and literal bash/sh/dash -c or
-# eval programs.
-# Only the command operand counts. Other launchers, array dispatch, arbitrary
-# function bodies and dynamically constructed shell programs are out of scope.
+# eval programs. Only the command operand counts. Other launchers, array
+# dispatch, arbitrary function bodies and computed programs are out of scope.
 CAPTURE_SITES_FLOOR="${CAPTURE_SITES_FLOOR:-200}"
 # The reviewed exemptions: NAME|reason, one per line. An entry without a
 # reason, or one that names no refused capture (stale), fails. The --selftest
@@ -340,7 +339,8 @@ def command_runs(words, depth, loc):
                         break
                 i += 1
             continue
-        if name == "setarch" and i < len(words) and ST.unquote(words[i].text) in ("-R", "--addr-no-randomize"):
+        if (name == "setarch" and i < len(words)
+                and ST.unquote(words[i].text) in ("-R", "--addr-no-randomize")):
             i += 1
             continue
         if name == "taskset":
@@ -352,12 +352,14 @@ def command_runs(words, depth, loc):
                 return []   # e.g. -p queries an existing process
             i += 1          # affinity mask or CPU list
             continue
-        if name in ("bash", "sh", "dash") and i + 1 < len(words) and ST.unquote(words[i].text) == "-c":
-            program = words[i + 1:i + 2]   # later words set $0, $1, ...
-        elif word == "eval":
-            program = words[i:]
-        else:
+        if name in ("bash", "sh", "dash") and i < len(words) and ST.unquote(words[i].text) == "-c":
+            i += 1
+        elif word != "eval":
             return []
+        if i < len(words) and ST.unquote(words[i].text) == "--":
+            i += 1
+        # eval joins every operand. For -c, later words set $0, $1, ...
+        program = words[i:] if word == "eval" else words[i:i + 1]
         expansions = []
         source = " ".join(ST.unquote(w.text, expansions) for w in program)
         return [] if expansions else scan_body(source, depth, loc)
