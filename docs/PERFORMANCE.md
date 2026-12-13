@@ -51,7 +51,9 @@ an improvement past the threshold also fails, as "stale baseline, run `--update`
 because a one-sided check against a checked-in number decays with every
 improvement that lands without one (measured 2026-09-20: 6-36% stale on every
 workload, so a +30% regression would have passed). The self-test plants that
-direction too: a 2x-stale baseline must fail.
+direction too. Missing, extra and duplicate rows fail before profiling.
+The inventory covers the top-level `bench/*.eigs` glob. Nested fixtures and
+concurrency experiments are outside that population.
 
 ## Complexity shape, and why it needed its own gate
 
@@ -151,7 +153,7 @@ can pass. The separate release instruction-count gate for `len of` is
 ## The observer overhead, measured
 
 `observed_loop` and `unobserved_loop` contain the same arithmetic, with the
-second spelling the loop inside `unobserved:`. On 2026-10-01, Callgrind n=5
+second spelling the loop inside `unobserved:`. On main at `6ec0ce67` (GCC 14.2, Valgrind 3.24, Linux x86-64), Callgrind n=5
 versus n=5 runs were byte-for-byte stable within each arm; the medians are
 below. The observer gate shipped in #915 on 2026-08-23, but that change alone
 did not make this workload's overhead negligible: read-free assignments still
@@ -165,9 +167,9 @@ negative difference is fixed instruction-layout noise, not observer cost).
 <!-- observer-ir:start -->
 | workload | Callgrind median `Ir` (n=5) | Cachegrind baseline `Ir` |
 |---|---:|---:|
-| `observed_loop` | 60,459,942 | 59,530,737 |
-| `unobserved_loop` | 60,465,939 | 59,536,974 |
-| observed overhead | -0.01% | -0.01% |
+| `observed_loop` | 37,409,560 | 37,712,513 |
+| `unobserved_loop` | 37,419,228 | 37,722,253 |
+| observed overhead | -0.03% | -0.03% |
 
 There remains one narrow use for `unobserved:`. The gate deliberately stays
 open when static analysis cannot resolve a computed `load_file` path. In a
@@ -176,9 +178,9 @@ Callgrind n=5 medians are:
 
 | workload | Callgrind median `Ir` (n=5) |
 |---|---:|
-| `conservative_observed_loop` | 101,455,371 |
-| `conservative_unobserved_loop` | 88,260,898 |
-| instruction reduction | 13.0% |
+| `conservative_observed_loop` | 54,525,619 |
+| `conservative_unobserved_loop` | 52,950,728 |
+| instruction reduction | 2.9% |
 
 Use the keyword only when profiling identifies observer bookkeeping in such a
 conservatively gated program; it is not a default hot-loop optimization.
