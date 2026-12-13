@@ -139,6 +139,10 @@ tokens, and raises `value` naming any integer token outside int64.
 
 ### Strings
 
+Strings preserve all bytes, including NUL. Dictionary keys, paths, environment
+names, subprocess arguments, POSIX regex patterns and subjects, and other
+C string inputs raise `value` on an embedded NUL.
+
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `str_lower` | `str_lower of s` | Convert ASCII A–Z to lowercase. Other bytes pass through. Unicode case mapping belongs in a package. |
@@ -154,7 +158,7 @@ tokens, and raises `value` naming any integer token outside int64.
 | `scan_int_tokens` | `scan_int_tokens of string` or `scan_int_tokens of [string, string comment_marker]` | Token rows `[text, line, col, start, end, is_int, value]`; all numeric fields are ints. Integer text beyond int64 raises `value` naming the token (C3). |
 | `trim` | `trim of s` | Strip leading/trailing whitespace. |
 | `str_replace` | `str_replace of [s, old, new]` | Replace all occurrences of old with new. |
-| `chr` | `chr of byte`, `chr of [codepoint, "utf8"]` | The byte form writes one raw byte in 1–255. The UTF-8 form encodes one Unicode scalar. Fractions, out-of-range inputs, UTF-8 surrogates and NUL raise `value`. |
+| `chr` | `chr of byte`, `chr of [codepoint, "utf8"]` | The byte form writes one raw byte in 0–255. The UTF-8 form encodes one Unicode scalar. Fractions, out-of-range inputs, and UTF-8 surrogates raise `value`. |
 | `ord` | `ord of s` | First byte of `s` as an int (0–255); an empty string answers int `-1`. |
 | `join` | `join of [list, sep]` | Concatenate list elements with separator (C-backed, O(n)). |
 | `text_builder_new` | `text_builder_new of null` | Create a native growable text builder |
@@ -362,7 +366,7 @@ For serialization: reconstruct strings/floats from raw bytes (the inverse of an
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `str_from_bytes` | `str_from_bytes of <list\|buffer>` | Input bytes follow N5, then 0..255; fractions/out-of-range bytes raise `value`. Build a string from raw byte values (0–255) — the list form of `chr` (`chr of n` == `str_from_bytes of ([n])` for 1–255), inverting an `ord`-over-bytes loop. Strings are NUL-terminated: a numeric byte that converts to `0` ends conversion, and later elements are not inspected — keep NUL-bearing binary in a buffer. |
+| `str_from_bytes` | `str_from_bytes of <list\|buffer>` | Input bytes follow N5, then 0..255; fractions/out-of-range bytes raise `value`. Build a string from raw byte values (0–255) — the list form of `chr` (`chr of n` == `str_from_bytes of ([n])` for 0–255), inverting an `ord`-over-bytes loop. Conversion preserves all bytes including zero. |
 | `f64_to_bytes` | `f64_to_bytes of x` | An integer input first converts to nearest f64 (Q2). List of 8 ints: the big-endian IEEE-754 encoding of double `x` (network byte order, portable across host endianness). |
 | `f64_from_bytes` | `f64_from_bytes of <list\|buffer>` | Input bytes follow N5, then 0..255; fractions/out-of-range bytes raise `value`. Decode a double from the first 8 big-endian IEEE-754 bytes; the input must contain at least 8 bytes. Inverse of `f64_to_bytes`. A `NaN` bit pattern produces canonical NaN and sets `math_flags.invalid`; `EIGS_STRICT=1` raises a `value` error (#971, R2.2). |
 
@@ -397,7 +401,7 @@ Requires the `zlib` build (`make zlib`, `-DEIGENSCRIPT_EXT_ZLIB=1
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `json_encode` | `json_encode of value` | Serialize value to JSON string. Malformed UTF-8 in a string value or object key raises `value`. Raises on a value nested deeper than 200 levels — which includes any **cyclic** value (`dict_set of [d, "self", d]`, `append of [a, a]`), since a cycle has no depth. Catchable. |
-| `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, an escaped NUL, and malformed `\u` escapes raise. The documented operation can report `value`. |
+| `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, NUL in keys, and malformed `\u` escapes raise. The documented operation can report `value`. |
 | `json_build` | `json_build of [k1, v1, k2, v2, ...]` | Build JSON object from key-value pairs. `json_build of null` is `{}`. |
 | `json_path` | `json_path of [json string, path string]` | Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Valid JSON `false`, `null`, and absent keys keep their documented answers; an absent value returns `""`. |
 
@@ -827,9 +831,7 @@ head announces. Bytes after the request are never read as a request; the server
 answers one request on a connection and closes it. An upgrade request is served
 as an ordinary request; the server never changes protocol.
 
-The server accepts a body containing a NUL byte. Reading it with
-`http_request_body` raises `value`. A code route can catch the error and
-choose its response. If the error escapes the route, the server answers `500`.
+Request and answer bodies preserve every byte, including NUL.
 
 **What the server refuses.** Before any route, auth source or static file, with
 the headers `http_response_header` registered, and the connection closed:
@@ -929,7 +931,7 @@ axis. Three controls bound it:
 | `http_response_header` | `http_response_header of [name, value]` | Register before `http_serve`, including before or after `http_early_bind`; returns `"response header registered"`. Both arguments must be strings. Name: RFC 7230 token, **1–64 bytes**. Value: **0–1024 bytes**, visible ASCII, space or tab only; **no CR/LF/NUL**. Runtime-owned and runtime-emitted names (`Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `Cache-Control`, `Retry-After`, `Allow`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`) are refused case-insensitively. An existing name is **replaced case-insensitively**, including at capacity; at most **16** distinct headers. Every violation raises a loud error naming the builtin and rule; a rejected registration prevents `http_serve` from starting even if caught. Registered headers accompany **every** response: routes (string/file/code/authed), static files, HEAD, OPTIONS, errors, load shedding, init 503s and optional liveness 200s. Registration leaves Content-Type, Content-Length, status and body bytes unchanged. A code route may replace a registered header's value for its own response with `http_respond`; the registered spelling and position stay fixed. Registration is deterministic configuration and adds no tape records |
 | `http_respond` | `http_respond of response` | Set this request's optional status, headers and cookies; returns `null`. The body stays the code route's final value. See [Per-worker code routes](#per-worker-code-routes) for validation, merging and response order (#2351) |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
-| `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). A NUL byte anywhere in the body raises `value` with `http_request_body: the body holds a NUL byte, which text cannot carry`. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
+| `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). NUL bytes are preserved. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
 | `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
@@ -1029,7 +1031,7 @@ begin `http_fetch: ` and name the broken rule. All other messages are exact:
 | Answer headers exceed their limit | `limit` | `http_fetch: the answer's headers are longer than 65536 bytes` |
 | Answer has more header lines than its limit | `limit` | `http_fetch: the answer has more than 4096 header lines` |
 | Answer body exceeds its limit | `limit` | `http_fetch: the answer's body is longer than N bytes (EIGS_HTTP_FETCH_MAX_BODY)` |
-| Complete, within-limit body contains a NUL byte | `value` | `http_fetch: the answer holds a NUL byte, which text cannot carry` |
+
 
 Here N is the library's error number or the configured body limit, as
 appropriate. Examples of other library errors include an invalid port (3),
@@ -1071,8 +1073,7 @@ The limits are:
   block are trailer lines: they count, and they are never in the result.
 - **Request headers:** 65,536 bytes, counted as described above.
 
-An earlier library error wins over a limit not yet crossed. A NUL in the
-body is checked last, after completeness and the answer limits.
+An earlier library error wins over a limit not yet crossed.
 
 The curl library has limits of its own on an answer's headers. From release
 8.3.0 it allows 300 KB of header bytes in one transfer, and it counts status

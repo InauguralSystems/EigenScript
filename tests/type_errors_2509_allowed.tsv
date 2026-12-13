@@ -243,3 +243,4 @@ write	whole	-	string	write of "zz_census_2509"	ANY: `write of value`
 zeros	whole	-	number	zeros of 0	KIND: `zeros of n` or `zeros of [rows, cols]`
 zeros_like	whole	-	list	zeros_like of []	KIND: `zeros_like of t`
 zeros_like	whole	-	number	zeros_like of 0	KIND: `zeros_like of t`
+chr	whole	-	number	chr of 0	ANY: `chr of byte`

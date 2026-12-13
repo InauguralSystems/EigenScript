@@ -117,7 +117,7 @@ EigenScript names its absence value consistently: `type of null` returns `"null"
 | self-inspection | none | none | none | macros | interrogatives + observer |
 
 Like Rust, EigenScript checks that `\u{X...}` denotes a Unicode scalar value
-and encodes it as UTF-8. EigenScript's `\xNN` writes a single nonzero byte
+and encodes it as UTF-8. EigenScript's `\xNN` writes a single byte
 even above ASCII. For example, `"\xff"` has length one and `"\u{ff}"` has
 length two. These escapes work in ordinary strings and f-strings.
 
@@ -618,8 +618,7 @@ declared data boundaries and association contracts. Mixed buffer/list tensor ope
 numeric byte/sample/device conversions also normalize reads and stop on the
 first error. `write_bytes`, `str_from_bytes`, `f64_from_bytes`, `inflate` and `buf_from_pcm16le` require exact bytes in 0..255 (N5/Q1).
 Raw copies, typed serialization and buffer-only work areas preserve their data.
-`type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` stops at numeric NUL and does not inspect later
-elements, while compression codecs consume and validate the complete list.
+`type_mismatch` error in every `EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
 One place EigenScript is louder than NumPy: an out-of-range index in `gather`
 **raises** rather than answering a stand-in, on both containers — NumPy's
@@ -1185,8 +1184,7 @@ ends a line. `http_request_headers` returns the request head without its body.
 thread, including the main program outside a route and threads spawned by a
 route. Called functions, cooperative tasks and route auth source on the
 answering thread share its request.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing

@@ -568,7 +568,7 @@ static void check_dup_keys(ASTNode *node, LintContext *ctx) {
             for (int j = i + 1; j < node->data.dict.count; j++) {
                 ASTNode *kj = node->data.dict.keys[j];
                 if (kj->type != AST_STR) continue;
-                if (strcmp(ki->data.str, kj->data.str) == 0) {
+                if (ki->str_len == kj->str_len && !memcmp(ki->data.str, kj->data.str, ki->str_len)) {
                     lint_warn(ctx, kj->line, "W010", "duplicate dict key '%s'", ki->data.str);
                 }
             }
@@ -2710,7 +2710,7 @@ static void w018_check_binop(ASTNode *n, LintContext *ctx, W018Scope *sc) {
     if (!obj || obj->type != AST_IDENT || !obj->data.ident.name) return;
     if (!w018_scope_has(sc, obj->data.ident.name)) return;
     const char *lit = str->data.str;
-    if (!lit || w018_valid_kind(lit)) return;       /* valid kind → silent */
+    if (!lit || strlen(lit) != str->str_len || w018_valid_kind(lit)) return;       /* valid kind → silent */
     const char *sugg = w018_near_miss(lit);
     if (!sugg) return;                              /* far off → custom kind */
     lint_warn(ctx, n->line, "W018",

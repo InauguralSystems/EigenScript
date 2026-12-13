@@ -1348,8 +1348,7 @@ else
         fail "HS33 later request missing from tape" "no 'A zz=3' record"
     fi
 
-    # #2369: only reading a NUL-bearing body raises. Exercise the untraced
-    # /echo route and a traced route that catches and returns the error.
+    # #2740: compare both traced and untraced echo responses byte for byte.
     if python3 - "$PORT" "$PORT3" "$TAPE3" <<'PY'
 import http.client
 import json
@@ -1358,9 +1357,6 @@ import sys
 from pathlib import Path
 
 plain, traced = map(int, sys.argv[1:3])
-error = ["value", "http_request_body: the body holds a NUL byte, which text cannot carry"]
-caught_answer = (200, json.dumps(error, separators=(",", ":")).encode())
-
 def request(port, path, body=None):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
@@ -1374,9 +1370,9 @@ expected = []
 for body in (b"\0abcd", b"ab\0cd", b"abcd\0"):
     caught = request(traced, "/read", body)
     uncaught = request(plain, "/echo", body)
-    if caught != caught_answer or uncaught[0] != 500:
+    if caught != (200, body) or uncaught != (200, body):
         sys.exit(f"{body!r}: caught {caught!r}, uncaught {uncaught!r}")
-    expected.append(error)
+    expected.append(body.decode())
 if request(traced, "/ignore", b"ab\0cd") != (200, b"42"):
     sys.exit("a route ignoring the body did not return its own answer")
 for body in (b"abcd", b""):
@@ -1389,11 +1385,11 @@ for _ in range(2):
     request(traced, "/hit")
 data = Path(sys.argv[3]).read_bytes()
 records = re.findall(rb"^N [0-9]+ http_request_body=(.*)$", data, re.MULTILINE)
-if [json.loads(record) for record in records] != expected:
+if [json.loads(record.replace(rb"\x00", rb"\u0000")) for record in records] != expected:
     sys.exit(f"expected one tape record per read: {records!r}")
 PY
     then
-        ok "HS33a http_request_body raises and records value for NUL at the start, middle or end"
+        ok "HS33a http_request_body preserves and records NUL at the start, middle or end"
     else
         fail "HS33a NUL in a request body"
     fi

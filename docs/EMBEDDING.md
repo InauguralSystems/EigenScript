@@ -378,6 +378,7 @@ embed API refuses it too: `eigs_set_global`, `eigs_get_global` and
 ```c
 EigsValue *eigs_value_new_num(double n);
 EigsValue *eigs_value_new_int(int64_t n);
+EigsValue *eigs_value_new_string_len(const char *s, size_t len);
 EigsValue *eigs_value_new_string(const char *s);
 EigsValue *eigs_value_new_null(void);
 EigsValue *eigs_value_new_bool(int b);           /* true/false (#1637) */
@@ -402,6 +403,7 @@ double        eigs_value_as_num(EigsValue *v);     /* wrong type: sentinel + err
 int64_t       eigs_value_as_int(EigsValue *v, int *ok); /* ok may be NULL */
 int           eigs_value_is_int(EigsValue *v);     /* int kind only; pure predicate */
 int           eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
+const char   *eigs_value_as_string_len(EigsValue *v, size_t *len);
 const char   *eigs_value_as_string(EigsValue *v);  /* NULL if wrong type; borrowed pointer */
 int           eigs_value_list_len(EigsValue *v);   /* wrong type: 0 + error */
 EigsValue    *eigs_value_list_get(EigsValue *v, int i);    /* counted ref */
@@ -465,9 +467,14 @@ inclusive. A negative count returns `NULL` with a pending `value` error, and
 a count above the cap returns `NULL` with a pending `limit` error. Inspect the
 error on the attached state with `eigs_last_error_kind()`.
 
-Buffers are the binary carrier across the host boundary: the script-side
-`buffer of n` value (a flat mutable array of nums), NUL-safe end to end —
-strings are C-terminated and cannot carry a 0x00 byte. A host moving raw
+`eigs_value_new_string_len` copies exactly `len` bytes, including NUL.
+A null pointer is valid only for zero length. `eigs_value_as_string_len`
+borrows the bytes while the value is alive and stores their count in
+`*len` if supplied. A non-string returns NULL and length zero.
+`eigs_value_as_string` returns NULL for a string containing NUL.
+The original constructor accepts a C string.
+
+Buffers offer shared mutable storage. A host moving raw
 bytes stores 0..255 per element. There is no copy at the boundary: pass a
 host-built buffer to script (`eigs_set_global`) and the script's
 `buf_set` mutations are visible back through `eigs_value_buffer_get` —

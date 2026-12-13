@@ -626,6 +626,7 @@ extern Value *builtin_read_bytes_buf(Value *arg);
 
 /* gfx_font_open of [path, pixels] — open a TrueType font from traced bytes. */
 Value* builtin_gfx_font_open(Value *arg) {
+    if (reject_nul_args(arg, 0, 8, "gfx_font_open")) return make_null();
     STRICT_LIST_MAX(arg, 2, "gfx_font_open");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count != 2 ||
               list_elem_type(arg, 0) != VAL_STR || !gfx_nums(arg, 1, 2),
@@ -687,6 +688,7 @@ Value* builtin_gfx_font_open(Value *arg) {
 
 /* gfx_font_close of font — release the font and its backing bytes. */
 Value* builtin_gfx_font_close(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_font_close")) return make_null();
     ARG_GUARD(!is_font_handle(arg), "gfx_font_close", "a font handle", make_null());
     FONT_LOCK();
     GfxFont **link = font_link(arg);
@@ -697,6 +699,7 @@ Value* builtin_gfx_font_close(Value *arg) {
 
 /* gfx_open of [width, height, title] */
 Value* builtin_gfx_open(Value *arg) {
+    if (reject_nul_args(arg, 0, 8, "gfx_open")) return make_null();
     STRICT_LIST_MAX(arg, 3, "gfx_open");
     /* #1007: the arg-list SHAPE, converted out of its #971 deferral marker. A wrong
      * arity used to answer the same 0 the missing-libSDL2 path answers,
@@ -875,6 +878,7 @@ Value* builtin_gfx_clear(Value *arg) {
 
 /* gfx_blend_mode of mode */
 Value* builtin_gfx_blend_mode(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_blend_mode")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "gfx_blend_mode", "a string mode", make_null());
     int mode;
     if (strcmp(arg->data.str, "alpha") == 0) mode = MY_SDL_BLENDMODE_BLEND;
@@ -1328,6 +1332,7 @@ Value* builtin_gfx_delay(Value *arg) {
 
 /* gfx_title of "new title" */
 Value* builtin_gfx_title(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_title")) return make_null();
     /* Split: the STRING requirement is an argument guard, `!g_window` is
      * environment state and stays soft. */
     ARG_GUARD(!arg || arg->type != VAL_STR, "gfx_title", "string title",
@@ -1475,6 +1480,7 @@ static void *explicit_font(Value *handle, const char *who) {
 
 /* gfx_text of [x, y, text, r, g, b] or [x, y, text, r, g, b, scale_or_font] */
 Value* builtin_gfx_text(Value *arg) {
+    if (reject_nul_args(arg, 0, 8, "gfx_text")) return make_null();
     STRICT_LIST_MAX(arg, 7, "gfx_text");
     Value *handle = text_handle(arg, 6);
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 6
@@ -1572,6 +1578,7 @@ Value* builtin_gfx_text(Value *arg) {
  * routes through this so proportional text doesn't break centering (#593).
  * Works without an open window (layout can be computed before gfx_open). */
 Value* builtin_gfx_text_width(Value *arg) {
+    if (reject_nul_args(arg, 0, 8, "gfx_text_width")) return make_null();
     STRICT_LIST_MAX(arg, 2, "gfx_text_width");
     const char *text = NULL;
     int scale = 1;
@@ -1722,6 +1729,7 @@ static int position_ttf_ink(TextInk *ink, double x, double y) {
  * [left, top, right, bottom] at the given origin (default 0, 0), exclusive
  * on the right and bottom. A string with no ink has four zero edges. */
 Value* builtin_gfx_text_ink(Value *arg) {
+    if (reject_nul_args(arg, 0, 8, "gfx_text_ink")) return make_null();
     STRICT_LIST_MAX(arg, 4, "gfx_text_ink");
     int n = arg && arg->type == VAL_LIST ? arg->data.list.count : 0;
     Value *handle = text_handle(arg, 1);
@@ -2409,6 +2417,7 @@ Value* builtin_audio_stream_close(Value *arg) {
  * SDL setup; a readable but undecodable file raises io after setup. Returns
  * false when SDL/mixer/device setup or playback itself fails. */
 Value* builtin_audio_music_play(Value *arg) {
+    if (reject_nul_args(arg, 0, 8, "audio_music_play")) return make_null();
     STRICT_LIST_MAX(arg, 2, "audio_music_play");
     /* #1007: both #971 deferral markers converted. Above load_sdl2(), the [135] rule. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 1

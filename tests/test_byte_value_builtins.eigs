@@ -23,8 +23,8 @@ buf_set of [buf, 0, 67]
 buf_set of [buf, 1, 66]
 buf_set of [buf, 2, 65]
 assert_eq of [str_from_bytes of buf, "CBA", "buffer -> str"]
-# NUL terminates (strings are C-terminated; binary with NUL belongs in a buffer).
-assert_eq of [len of (str_from_bytes of [65, 0, 66]), 1, "NUL terminates str"]
+# A zero byte is data.
+assert_eq of [len of (str_from_bytes of [65, 0, 66]), 3, "NUL counts as a byte"]
 
 # ---- f64_to_bytes: big-endian IEEE-754, matches RFC 8949 Appendix A ----
 HEXD is ["0","1","2","3","4","5","6","7","8","9","a","b","c","d","e","f"]

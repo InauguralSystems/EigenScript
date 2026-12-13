@@ -213,7 +213,7 @@ static uint32_t const_hash_value(const Value *v) {
         return (uint32_t)bits ^ 0x9e3779b9u;   /* kind is part of a constant's key */
     }
     uint32_t h = 2166136261u;    /* FNV-1a */
-    for (const char *p = v->data.str; *p; p++) {
+    for (const char *p = v->data.str, *end = p + val_str_len(v); p < end; p++) {
         h ^= (unsigned char)*p;
         h *= 16777619u;
     }
@@ -229,7 +229,7 @@ static int const_equal(const Value *a, const Value *b) {
     if (a->type == VAL_INT && b->type == VAL_INT)
         return VAL_I64_RAW(a) == VAL_I64_RAW(b);
     if (a->type == VAL_STR && b->type == VAL_STR)
-        return strcmp(a->data.str, b->data.str) == 0;
+        return val_str_cmp(a, b) == 0;
     return 0;
 }
 
@@ -297,7 +297,7 @@ static int chunk_add_constant_ex(EigsChunk *chunk, Value *val, int dedup) {
     }
     val_incref(val);
     chunk->constants[chunk->const_count] = val;
-    if (val->type == VAL_STR) {
+    if (val->type == VAL_STR && !val_str_has_nul(val)) {
         chunk->const_interns[chunk->const_count] = env_intern_name(val->data.str);
         /* #297: precompute the name hash here (compile time, single-threaded)
          * instead of lazily caching it on first use in the VM name handlers —
@@ -744,6 +744,10 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
                            } else if (chunk->constants[operand]->type != VAL_STR) {
                                WHY("name constant index %d is not a string at offset %d",
                                    operand, i);
+                               ok = 0;
+                           }
+                           else if (val_str_has_nul(chunk->constants[operand])) {
+                               WHY("name contains NUL at offset %d", i);
                                ok = 0;
                            }
                            /* #1322: source cannot spell the f-string
@@ -1476,7 +1480,7 @@ int chunk_scan_static_loads(const EigsChunk *chunk,
                 int sidx = chunk->code[j + 1] | (chunk->code[j + 2] << 8);
                 if (sidx < 0 || sidx >= chunk->const_count) return 1;
                 Value *k = chunk->constants ? chunk->constants[sidx] : NULL;
-                if (!k || k->type != VAL_STR || !k->data.str) return 1;
+                if (!k || k->type != VAL_STR || !k->data.str || val_str_has_nul(k)) return 1;
                 int c = chunk_skip_lines(chunk, chunk_step_ip(chunk, j));
                 if (c + 2 >= chunk->code_len || chunk->code[c] != OP_CALL) return 1;
                 int argc = chunk->code[c + 1] | (chunk->code[c + 2] << 8);

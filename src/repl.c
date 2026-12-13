@@ -102,7 +102,11 @@ static int repl_eval_buffer(Env *env, strbuf *input, int *failed) {
     /* Print non-null results */
     if (result && result->type != VAL_NULL) {
         char *s = value_to_string(result);
-        printf("=> %s\n", s);
+        fputs("=> ", stdout);
+        size_t len = result->type == VAL_STR ? val_str_len(result) :
+                     result->type == VAL_TEXT_BUILDER ? result->data.text_builder.len : strlen(s);
+        fwrite(s, 1, len, stdout);
+        fputc('\n', stdout);
         free(s);
     }
     if (result) val_decref(result);

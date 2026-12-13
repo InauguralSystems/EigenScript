@@ -787,6 +787,7 @@ static Value *http_route_register(Value *arg, int requires_auth) {
     {
         const char *names[3] = {"method", "path", "kind"};
         int n = arg->data.list.count >= 4 ? 3 : 2;
+        if (reject_nul_args(arg, 0, n, "http_route")) return make_null();
         for (int i = 0; i < n; i++) {
             if (list_get_view(arg, i, &(EigsView){{0}})->type != VAL_STR) {
                 rt_error(EK_TYPE, 0, "http_route: %s must be a string", names[i]);
@@ -795,6 +796,8 @@ static Value *http_route_register(Value *arg, int requires_auth) {
         }
         if (arg->data.list.count >= 4) {
             Value *kind = list_get_view(arg, 2, &(EigsView){{0}});
+            if (strcmp(kind->data.str, "static") && reject_nul_args(arg, 3, 4, "http_route"))
+                return make_null();
             if (strcmp(kind->data.str, "code") == 0 &&
                 list_get_view(arg, 3, &(EigsView){{0}})->type != VAL_STR) {
                 rt_error(EK_TYPE, 0, "http_route: a code route's source must be a string");
@@ -825,22 +828,13 @@ static Value *http_route_register(Value *arg, int requires_auth) {
     r->method = method_s;
     r->path = path_s;
 
-    if (arg->data.list.count >= 4) {
-        char *kind_s = value_to_string(list_get_view(arg, 2, &(EigsView){{0}}));
-        char *payload_s = value_to_string(list_get_view(arg, 3, &(EigsView){{0}}));
-        r->kind = kind_s;
-        r->payload = payload_s;
-    } else {
-        Value *handler = list_get_view(arg, 2, &(EigsView){{0}});
-        if (handler->type == VAL_STR) {
-            r->kind = xstrdup("static");
-            r->payload = xstrdup(handler->data.str);
-        } else {
-            r->kind = xstrdup("static");
-            char *s = value_to_string(handler);
-            r->payload = s;
-        }
-    }
+    int explicit_kind = arg->data.list.count >= 4;
+    r->kind = explicit_kind ? xstrdup(list_get_ref(arg, 2)->data.str) : xstrdup("static");
+    EIGS_VIEW(payload_view);
+    Value *payload = list_get_view(arg, explicit_kind ? 3 : 2, &payload_view);
+    r->payload = value_to_string(payload);
+    r->payload_len = payload->type == VAL_STR ? val_str_len(payload) :
+                     payload->type == VAL_TEXT_BUILDER ? payload->data.text_builder.len : strlen(r->payload);
 
     r->requires_auth = requires_auth;
     g_server.route_count++;
@@ -860,6 +854,7 @@ Value* builtin_http_route_authed(Value *arg) {
 }
 
 Value* builtin_http_static(Value *arg) {
+    if (reject_nul_args(arg, 0, 2, "http_static")) return make_null();
     STRICT_LIST_MAX(arg, 2, "http_static");
     if (http_config_frozen("http_static")) return make_null();
     ARG_GUARD(arg->type != VAL_LIST || arg->data.list.count < 2 ||
@@ -980,7 +975,6 @@ Value* builtin_http_response_header(Value *arg) {
         if ((c < 32 && c != '\t') || c > 126)
             return response_header_error(EK_VALUE, "value requires visible ASCII, space or tab; no CR/LF/NUL");
     }
-    /* EigenScript strings cannot contain NUL (chr/json/parser reject it). */
     if (is_runtime_response_header_name(name->data.str))
         return response_header_error(EK_VALUE, "runtime-owned header name is refused");
     pthread_mutex_lock(&g_server.response_mu);
@@ -1004,6 +998,7 @@ Value* builtin_http_response_header(Value *arg) {
 }
 
 Value* builtin_http_early_bind(Value *arg) {
+    if (reject_nul_args(arg, 0, 2, "http_early_bind")) return make_null();
     if (!http_server_or_raise("http_early_bind")) return make_null();
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "http_early_bind: not replayable under EIGS_REPLAY "
@@ -1389,7 +1384,6 @@ static int fetch_request_dict(Value *arg, FetchRequest *r) {
             else if (!strcmp(k, "body")) { r->body = v->data.str; r->body_len = val_str_len(v); }
             else {
                 r->method = v->data.str;
-                /* Text cannot embed NUL; keep the length guard explicit here. */
                 if (val_str_len(v) != strlen(r->method)) return fetch_error(fn, EK_VALUE, "invalid method");
             }
         } else if (!strcmp(k, "headers")) {
@@ -1745,7 +1739,6 @@ done:
     } else if (a.unsaid) result = http_nondet_error(fn, EK_IO, "the answer ended early");
     else if (code) result = fetch_curl_error(fn, code);
     else if (!a.final_complete) result = http_nondet_error(fn, EK_IO, "the answer ended early");
-    else if (a.body_len && memchr(a.body, '\0', a.body_len)) result = http_nondet_error(fn, EK_VALUE, "the answer holds a NUL byte, which text cannot carry");
     else {
         Value *body = a.body ? make_str_owned_len(a.body, a.body_len) : make_str("");
         a.body = NULL;
@@ -1774,6 +1767,7 @@ Value *builtin_http_fetch(Value *arg) {
 
 /* http_post of [url, headers, body] -> response body string; POST through http_fetch's exchange. */
 Value *builtin_http_post(Value *arg) {
+    if (reject_nul_args(arg, 0, 2, "http_post")) return make_null();
     STRICT_LIST_MAX(arg, 3, "http_post");
     /* These legacy defaults are decided first, before header/body validation. */
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
@@ -1822,16 +1816,21 @@ Value *builtin_http_post(Value *arg) {
         r.headers = n ? xcalloc(n, sizeof *r.headers) : NULL;
         for (size_t i = 0, j = 0; i < n; i++) {
             EIGS_VIEW(kv); EIGS_VIEW(vv);
-            char *name, *value;
+            char *name;
+            Value *key = NULL, *field;
             if (parsed->type == VAL_DICT) {
-                while (j < (size_t)parsed->data.dict.used && !parsed->data.dict.keys[j]) j++;  /* to `used`: n counts live keys (#2482) */
+                while (j < (size_t)parsed->data.dict.used && !parsed->data.dict.keys[j]) j++;
                 name = xstrdup(parsed->data.dict.keys[j]);
-                value = value_to_string(dict_value_get_view(parsed, (int)j++, &vv));
+                field = dict_value_get_view(parsed, (int)j++, &vv);
             } else {
-                name = value_to_string(list_get_view(parsed, (int)(i * 2), &kv));
-                value = value_to_string(list_get_view(parsed, (int)(i * 2 + 1), &vv));
+                key = list_get_view(parsed, (int)(i * 2), &kv);
+                name = value_to_string(key);
+                field = list_get_view(parsed, (int)(i * 2 + 1), &vv);
             }
-            r.headers[r.header_count++] = (FetchHeader){name, value, strlen(name), strlen(value)};
+            char *value = value_to_string(field);
+            r.headers[r.header_count++] = (FetchHeader){name, value,
+                key && key->type == VAL_STR ? val_str_len(key) : strlen(name),
+                field->type == VAL_STR ? val_str_len(field) : strlen(value)};
         }
         val_decref(parsed);
     }
@@ -1847,10 +1846,6 @@ Value* builtin_http_request_body(Value *arg) {
         rt_error(EK_VALUE, 0, "http_request_body: no request is being answered");
         return make_null();
     }
-    /* Check only on read: a route may ignore the body or catch the error. */
-    if (memchr(tls_request_body.data, '\0', tls_request_body.len))
-        return http_nondet_error("http_request_body", EK_VALUE,
-                                 "the body holds a NUL byte, which text cannot carry");
     TRACE_NONDET_RET("http_request_body",
                      make_str_len(tls_request_body.data, tls_request_body.len));
 }
@@ -1994,6 +1989,7 @@ static SharedStore *shared_store_or_raise(const char *name) {
 }
 
 Value* builtin_shared_set(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_set")) return make_null();
     STRICT_LIST_MAX(arg, 2, "shared_set");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "shared_set", "[key, value]", make_null());
@@ -2049,6 +2045,7 @@ Value* builtin_shared_set(Value *arg) {
  * Returns the new value on success. Ints add
  * exactly and int64 overflow raises without mutating the counter (A). */
 Value* builtin_shared_incr(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_incr")) return make_null();
     STRICT_LIST_MAX(arg, 2, "shared_incr");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "shared_incr", "[key, delta]", make_null());
@@ -2139,6 +2136,7 @@ Value* builtin_shared_incr(Value *arg) {
 }
 
 Value* builtin_shared_get(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_get")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_get", "a string key", make_null());
     SharedStore *s = shared_store_or_raise("shared_get");
     if (!s) return make_null();
@@ -2154,6 +2152,7 @@ Value* builtin_shared_get(Value *arg) {
 }
 
 Value* builtin_shared_has(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_has")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_has", "a string key", make_bool(0));
     SharedStore *s = shared_store_or_raise("shared_has");
     if (!s) return make_bool(0);
@@ -2164,6 +2163,7 @@ Value* builtin_shared_has(Value *arg) {
 }
 
 Value* builtin_shared_delete(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "shared_delete")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "shared_delete", "a string key", make_int(0));
     SharedStore *s = shared_store_or_raise("shared_delete");
     if (!s) return make_int(0);
@@ -3070,7 +3070,7 @@ static int route_authenticate(int fd, RouteResponse *response) {
         if (idx >= 0) {
             int jpos = 0;
             Value *parsed = eigs_json_parse_root(srv->shared[idx].json, &jpos);   /* #777 */
-            if (parsed && parsed->type == VAL_STR) {
+            if (parsed && parsed->type == VAL_STR && !val_str_has_nul(parsed)) {
                 auth_src = xstrdup(parsed->data.str);
             } else invalid_shared_auth = 1;
             val_decref(parsed);
@@ -3113,10 +3113,12 @@ static int route_authenticate(int fd, RouteResponse *response) {
         return 0;
     }
     char *auth_str = value_to_string(auth_result);
+    size_t auth_len = auth_result && auth_result->type == VAL_STR ?
+        val_str_len(auth_result) : strlen(auth_str);
     if (auth_result) val_decref(auth_result);  /* vm_execute returns an owned ref */
-    if (auth_str[0] != '\0') {
+    if (auth_len) {
         send_response(fd, 401, "Unauthorized", "application/json",
-                      auth_str, strlen(auth_str));
+                      auth_str, auth_len);
         free(auth_str);
         return 0;
     }
@@ -3270,7 +3272,7 @@ static void handle_request(int fd) {
                     ct = "text/plain";
                 int status = response.status ? response.status : 200;
                 send_response_with(fd, status, route_status_phrase(status), ct,
-                                   result_str, strlen(result_str), 1, "", &response);
+                                   result_str, result && result->type == VAL_STR ? val_str_len(result) : strlen(result_str), 1, "", &response);
                 free(result_str);
                 free_tokenlist(&tl);
                 free_ast(ast);  /* compile_ast does not own it */
@@ -3279,7 +3281,7 @@ static void handle_request(int fd) {
                 const char *ct = "application/json";
                 if (r->payload[0] != '{' && r->payload[0] != '[')
                     ct = "text/plain";
-                send_response(fd, 200, "OK", ct, r->payload, strlen(r->payload));
+                send_response(fd, 200, "OK", ct, r->payload, r->payload_len);
             }
             goto done;
         }
@@ -3503,6 +3505,7 @@ void http_serve_blocking(int port) {
 
 /* http_cors of origin — configure CORS. Pass "*" for wildcard, null to disable. */
 static Value* builtin_http_cors(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "http_cors")) return make_null();
     if (!http_server_or_raise("http_cors")) return make_null();
     if (!arg || arg->type == VAL_NULL) {
         pthread_mutex_lock(&g_server.response_mu);
