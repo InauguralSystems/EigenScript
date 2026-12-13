@@ -401,12 +401,12 @@ def limits(binary, folder):
 
 
 TOKEN = set("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-# A string of this language cannot hold a NUL (chr of 0 raises), so the sweep starts at 1.
-SWEEP_CHARS = [chr(c) for c in range(1, 128)] + ['\u0080', '\u00e9', '\u00ff', '\u754c', '\U0001f600']
+# Include NUL in values and cookies. Names are dict keys, which reject it before dispatch.
+SWEEP_CHARS = [chr(c) for c in range(128)] + ['\u0080', '\u00e9', '\u00ff', '\u754c', '\U0001f600']
 
 
 def alphabet(binary, folder):
-    """Every character from 0x01 to 0x7F and five beyond, at each place of a header
+    """Every representable character from 0x00 to 0x7F and five beyond, at each place of a header
     name, a header value and a cookie: taken exactly when the Decision's rule takes it."""
     def value_ok(ch, place):
         return '!' <= ch <= '~' or (ch in ' \t' and place == 'middle')
@@ -416,12 +416,13 @@ def alphabet(binary, folder):
     for ch in SWEEP_CHARS:
         code = ord(ch)
         for place, text in (('start', ch + 'X'), ('middle', 'X' + ch + 'Y'), ('end', 'X' + ch)):
-            groups['name'].append(({'headers': {text: f'n{code}{place}'}}, ch in TOKEN))
+            if code != 0:
+                groups['name'].append(({'headers': {text: f'n{code}{place}'}}, ch in TOKEN))
         for place, build in places.items():
             text = build(ch)
             groups['value'].append(({'headers': {f'V-{code}-{place}': text}}, value_ok(ch, place)))
             groups['cookie'].append(({'cookies': [text]}, value_ok(ch, place)))
-    want = {'name': (396, 231), 'value': (528, 378), 'cookie': (528, 378)}
+    want = {'name': (396, 231), 'value': (532, 378), 'cookie': (532, 378)}
     with server(binary, folder) as port:
         for group, cases in groups.items():
             taken = [call for call, ok in cases if ok]

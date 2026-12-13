@@ -367,6 +367,10 @@ has, so `eigenscript prog.eigs > out.log 2>&1` keeps one thread's `print`
 and `eprint` lines in program order, and a failed write raises `io`. The
 output block below is stdout only; the `eprint` line went to stderr.
 
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
+
 ```eigenscript
 print of "result: 42"
 r is eprint of "note: this line goes to stderr"

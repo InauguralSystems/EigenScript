@@ -51,6 +51,10 @@ eprint	whole	-	dict	eprint of {"a": 1}	ANY: `eprint of value`
 eprint	whole	-	list	eprint of []	ANY: `eprint of value`
 eprint	whole	-	number	eprint of 0	ANY: `eprint of value`
 eprint	whole	-	string	eprint of "zz_census_2509"	ANY: `eprint of value`
+ewrite	whole	-	dict	ewrite of {"a": 1}	ANY: `ewrite of value`
+ewrite	whole	-	list	ewrite of []	ANY: `ewrite of value`
+ewrite	whole	-	number	ewrite of 0	ANY: `ewrite of value`
+ewrite	whole	-	string	ewrite of "zz_census_2509"	ANY: `ewrite of value`
 exe_path	whole	-	list	exe_path of []	KIND: `exe_path of null`
 exp	whole	-	list	exp of []	KIND: `exp of t`
 exp	whole	-	number	exp of 0	KIND: `exp of t`

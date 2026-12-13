@@ -2436,7 +2436,7 @@ FILE *eigs_diag_stream(void);
     FILE *diag_out = eigs_diag_stream();             \
     if (diag_out) fprintf(diag_out, __VA_ARGS__);    \
 } while (0)
-int eigs_stderr_write_line(const char *s, size_t len);
+int eigs_stderr_write(const char *s, size_t len, int newline);
 int vm_current_line(void);             /* live source line (vm.c); 0 without a VM */
 const char *vm_current_file(void);      /* stable source identity or <native> */
 void eigs_record_first_error(int line, const char *msg);

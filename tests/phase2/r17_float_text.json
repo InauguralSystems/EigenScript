@@ -4313,6 +4313,12 @@
       "branch_sha256": "60b60ebd3643766a41b71804030735fa4e1596ce17de6dca5d4cfab722457b9d",
       "source_sha256": "0ac1f4a2bd4cc4fee37f146f027885001f2e5fd68d3894635670fe5c2601a9b1"
     },
+    "tests/phase2/builtins/builtins/ewrite.branch": {
+      "ruling": "RAW1636",
+      "anchor": "81a9e3ade15a802f56b2354a09986167c4c6964d",
+      "branch_sha256": "60b60ebd3643766a41b71804030735fa4e1596ce17de6dca5d4cfab722457b9d",
+      "source_sha256": "5dc7894ff5447eb960f499980b9146205538f4510697890e6dc1ab9686a3c82b"
+    },
     "tests/phase2/builtins/builtins/gfx_text_ink.branch": {
       "ruling": "GFX2695",
       "anchor": "9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4",
