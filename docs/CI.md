@@ -534,7 +534,25 @@ builds a PATH farm or changes `HOME`.
 
 Every row records its verdict, exit code, elapsed seconds and candidate call
 counts. A command that exits zero without a candidate call fails. A timeout
-is `HANG` with rc 124 or 137. The floor is read from completed records,
+is `HANG` with rc 124 or 137. A leading `skip` status counts in
+`consumer_skips`. An unresolved skip fails the row. Replay the retained
+log with `bash tools/consumer_acceptance.sh --check-skips <consumer> <log>`.
+The output gives the raw count and a failure reason separated by `|`.
+
+DMG's CI omits the aggregate CPU instruction ROM while running eleven
+individual ROMs and four timing ROMs. If that is the only skip and the
+unchanged CI command passes all 15, the harness follows the
+[DMG instructions](https://github.com/InauguralSystems/DMG/blob/980ac621634a3a56a5c9cc5c37477f8a187cbdb8/tests/blargg_ci_skip.txt)
+and runs the CPU instruction suite in aggregate mode in the same checkout. The extra run shares the row's
+`CA_TIMEOUT` budget and has its own 3,600-second cap. On slow hosts allow
+time for both commands. The harness checks one successful candidate call
+with the aggregate ROM and 260,000,000-cycle budget, plus the suite's
+status, cycle count and memory bound. A passing row retains
+`consumer_skips=1` and adds `covered_skip=cpu:cpu_instrs`. Both commands'
+output and the harness's `CA-DMG` lines must stay together for replay.
+A standalone aggregate log cannot cover a skip from another run.
+
+The floor is read from completed records,
 including the target record, before that target is marked `INCOMPLETE`.
 Traps are then installed before the first candidate hash, tree inspection,
 git metadata, scratch and shim setup;

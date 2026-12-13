@@ -298,15 +298,21 @@ interrupted() {
 }
 # The shim uses an absolute candidate and log path, so the consumer can change cwd.
 make_shim() {
-  local name="$1" target="$2" path="$SHIM/$1" qtarget qlog qname
+  local name="$1" target="$2" path="$SHIM/$1" qtarget qlog qname qdmg
   printf -v qtarget '%q' "$target"
   printf -v qlog '%q' "$CALL_LOG"
   printf -v qname '%q' "$name"
-  cat > "$path" <<SHIM
+  printf -v qdmg '%q' "$ECO/DMG"
+  cat > "$path" <<SHIM || return 1
 #!/usr/bin/env bash
 target=$qtarget
 log=$qlog
 name=$qname
+if [ "\$name" = dmg-eigenscript ]; then
+  root=$qdmg
+  [[ \$# == 4 && \$1 == "\$root/dmg.eigs" && \$2 == "\$root/roms/cpu_instrs.gb" &&
+     \$3 == --cycles && \$4 == 260000000 ]] || { printf '%s|1|call\n' "\$name" >> "\$log"; exit 1; }
+fi
 kind=probe
 for arg in "\$@"; do case "\$arg" in -*) ;; *) kind=call ;; esac; done
 if [ "\$target" = missing ]; then printf '%s|127|%s\n' "\$name" "\$kind" >> "\$log"; exit 127; fi
@@ -444,6 +450,10 @@ consumer_skip_check() {
   if [ ! -f "$log" ] || [ ! -r "$log" ]; then
     echo '0|skip-accounting:unreadable-log'; return 2
   fi
+  if [ "$name" = DMG ]; then
+    python3 "$HERE/tools/_consumer_dmg.py" "$log"
+    return $?
+  fi
   LC_ALL=C awk -v consumer="$name" '
     {
       line = tolower($0)
@@ -458,6 +468,59 @@ consumer_skip_check() {
     }
   ' "$log"
 }
+# Run each command in its own bounded session. Counts accumulate in row(),
+# but CALL_LOG describes only this command, including any failed calls.
+run_row_command() {
+  local v _rc _kind
+  : > "$CALL_LOG" || { rc=1; return; }
+  ( cd "$ECO/$name" && exec "${session[@]}" env PATH="$SHIM:$PATH" \
+      "${SELECTOR_ENV[@]}" EIGS_DIR="$OVERLAY" EIGENSCRIPT_DIR="$OVERLAY" \
+      timeout --kill-after=2s "$@" ) < /dev/null >> "$log" 2>&1 &
+  ACTIVE=$!
+  wait "$ACTIVE" && rc=0 || rc=$?
+  stop_row_group
+  while IFS='|' read -r v _rc _kind; do
+    if [ "$_rc" -eq 127 ]; then
+      case "$v" in
+        eigenscript-full) [ -n "$FULL" ] || missing_variant="$v" ;;
+        eigenscript-gfx) [ -n "$GFX" ] || missing_variant="$v" ;;
+        eigenscript-server) [ -n "$SERVER" ] || missing_variant="$v" ;;
+        eigenscript-server-db) [ -n "$SERVER_DB" ] || missing_variant="$v" ;;
+        eigenscript*) missing_variant="$v" ;;
+      esac
+    fi
+    [ "$_kind" = call ] || continue
+    calls=$((calls+1))
+    if [ "$_rc" -eq 0 ]; then ok=$((ok+1)); else fail=$((fail+1)); fi
+  done < "$CALL_LOG"
+}
+
+dmg_inputs_match() {
+  [ "$(sha256sum "$candidate" | awk '{print $1}')" = "$CAND_SHA" ] || return 1
+  [ "$source_commit" != fixture:DMG ] || return 0
+  [ "$(git -C "$ECO/DMG" rev-parse HEAD)" = "$source_commit" ] &&
+    git -C "$ECO/DMG" diff --quiet "$source_commit" -- dmg.eigs roms/cpu_instrs.gb tests/run_blargg_cpu_instrs_suite.sh
+}
+
+# DMG tests/blargg_ci_skip.txt directs this separate run. Use the same
+# counting shim, but require the exact aggregate ROM and cycle budget.
+run_dmg_aggregate() {
+  local remaining rom_call=invalid
+  if ! make_shim dmg-eigenscript "$candidate" || ! dmg_inputs_match; then
+    echo 'FAIL: DMG aggregate shim or input verification' >> "$log"; rc=1; return
+  fi
+  remaining=$((10#$row_budget - ($(date +%s) - start)))
+  if [ "$remaining" -le 0 ]; then rc=124; return; fi
+  run_row_command "$remaining" bash -eu -c '
+    for var in "${!BLARGG_CPU_INSTRS_@}"; do unset "$var"; done
+    export EIGENSCRIPT="$1" BLARGG_CPU_INSTRS_MODE=aggregate
+    export BLARGG_CPU_INSTRS_AGGREGATE_TIMEOUT_SECONDS=3600
+    exec bash tests/run_blargg_cpu_instrs_suite.sh
+  ' _ "$SHIM/dmg-eigenscript"
+  if [ "$(cat "$CALL_LOG")" = 'dmg-eigenscript|0|call' ] && dmg_inputs_match; then rom_call=ok; fi
+  printf '\nCA-DMG aggregate rc=%s rom_call=%s\n' "$rc" "$rom_call" >> "$log" || rc=1
+}
+
 row() {
   local i="$1" name="${NAMES[i]}" pin="${PINS[i]}" cmd="${CMDS[i]}" kind="${KINDS[i]}" source_commit="${SOURCE_COMMITS[i]}" source_dirty="${SOURCE_DIRTY[i]}" source_intended="${SOURCE_INTENDED[i]}" source_selector="${SOURCE_SELECTORS[i]}"
   local verdict=PASS rc=- dur=0 calls=0 ok=0 fail=0 skips=0 prereq="" v log start end missing_variant="" actual mutated="" skip_result="" skip_problem="" skip_rc=0 failed_job=""
@@ -471,34 +534,21 @@ row() {
   fi
   log="$WORK/$name.log"
   : > "$log"
-  : > "$CALL_LOG"
   if [ "$kind" = missing-inventory ] || [ -z "$cmd" ]; then verdict=UNRUNNABLE; prereq="$kind"
   elif v="$(unsupported_variant "$ECO/$name" "$cmd")" && [ -n "$v" ]; then verdict=UNRUNNABLE; prereq="variant:$v"
   elif v="$(probe_prereq "$name" "$cmd" "$candidate")" && [ -n "$v" ]; then verdict=UNRUNNABLE; prereq="$v"
   elif ! build_overlay "$WORK/tree-$i"; then verdict=FAIL; prereq=overlay-build
   else
     start="$(date +%s)"
-    ( cd "$ECO/$name" && exec "${session[@]}" env PATH="$SHIM:$PATH" \
-        "${SELECTOR_ENV[@]}" EIGS_DIR="$OVERLAY" EIGENSCRIPT_DIR="$OVERLAY" \
-        timeout --kill-after=2s "$row_budget" bash -e -o pipefail -c "$cmd" ) < /dev/null > "$log" 2>&1 &
-    ACTIVE=$!
-    wait "$ACTIVE" && rc=0 || rc=$?
-    stop_row_group
-    end="$(date +%s)"; dur=$((end-start))
-    while IFS='|' read -r v _rc _kind; do
-      if [ "$_rc" -eq 127 ]; then
-        case "$v" in
-          eigenscript-full) [ -n "$FULL" ] || missing_variant="$v" ;;
-          eigenscript-gfx) [ -n "$GFX" ] || missing_variant="$v" ;;
-          eigenscript-server) [ -n "$SERVER" ] || missing_variant="$v" ;;
-          eigenscript-server-db) [ -n "$SERVER_DB" ] || missing_variant="$v" ;;
-          eigenscript*) missing_variant="$v" ;;
-        esac
+    run_row_command "$row_budget" bash -e -o pipefail -c "$cmd"
+    if [ "$name" = DMG ]; then
+      printf '\nCA-DMG primary rc=%s cand_ok=%s\n' "$rc" "$ok" >> "$log" || rc=1
+      if [ "$rc" -eq 0 ] && [ -z "$missing_variant" ] && ! replaced_runtime_slot &&
+          python3 "$HERE/tools/_consumer_dmg.py" "$log" --primary; then
+        run_dmg_aggregate
       fi
-      [ "$_kind" = call ] || continue
-      calls=$((calls+1))
-      if [ "$_rc" -eq 0 ]; then ok=$((ok+1)); else fail=$((fail+1)); fi
-    done < "$CALL_LOG"
+    fi
+    end="$(date +%s)"; dur=$((end-start))
     skip_result="$(consumer_skip_check "$name" "$log")" || skip_rc=$?
     [ "$skip_rc" -le 1 ] || skip_result='0|skip-accounting:reader-failed'
     IFS='|' read -r skips skip_problem <<< "${skip_result:-0|skip-accounting:reader-failed}"
@@ -541,6 +591,9 @@ row() {
   fi
   if [ -n "$mutated" ]; then verdict=FAIL; prereq="candidate-mutated:$mutated"; fi
   local line="row|$name|$pin|$verdict|$rc|$dur|cand_calls=$calls|cand_ok=$ok|cand_fail=$fail|consumer_skips=$skips|selectors_overridden=${SELECTORS:-none}"
+  if [ "$name" = DMG ] && [ "$verdict" = PASS ] && [ "$skips" = 1 ]; then
+    line="$line|covered_skip=cpu:cpu_instrs"
+  fi
   [ -z "$prereq" ] || line="$line|prereq=$prereq"
   line="$line|source_commit=$source_commit|source_dirty=$source_dirty|source_intended=$source_intended|source_selector=$source_selector|row_budget_s=$row_budget|row_budget_kind=$budget_kind"
   echo "$line" | tee -a "$BODY"
