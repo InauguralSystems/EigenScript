@@ -61,8 +61,7 @@ Out of scope:
   host (reading `~/.ssh/id_rsa`, deleting files, etc.). If the threat is
   "malicious script", the fix is "do not run malicious scripts".
 - **The destination of an outbound request.** `http_fetch` and `http_post`
-  accept only HTTP(S) URLs and refuse URL credentials; `http_get` retains its
-  separate URL-prefix check. There is no
+  accept only HTTP(S) URLs and refuse URL credentials. There is no
   loopback, link-local, or private-range blocklist. A script that builds a URL
   out of request data is therefore an SSRF pivot — reaching `127.0.0.1` or
   `169.254.169.254` is the script's decision, and the script is trusted.
