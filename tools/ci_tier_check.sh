@@ -1070,7 +1070,7 @@ cases = [
     ("ci.yml", "sanitizers", cancel, "(!cancelled() && needs.sanitizers-core.result != 'failure')"),
     ("ci.yml", "database", cancel, "(!cancelled() && success())"),
     ("pages.yml", "playground", cancel, "(!cancelled() && needs.build.result == 'success')"),
-    ("ci.yml", "build-and-test-linux", selector, "(failure()) && " + selector),
+    ("ci.yml", "linux-gcc", selector, "(failure()) && " + selector),
     ("ci.yml", "tsan", cancel, "(!cancelled() && false)"),
     ("ci.yml", "gate-selftests", cancel, "(!cancelled() && needs.gate-selftests-plants.result != 'failure')"),
     ("ci.yml", "gate-selftests", cancel, "(!(!cancelled()))"),

@@ -53,7 +53,7 @@ static_checks() {
     python3 - "$1" "$2" <<'PY'
 import itertools, os, re, sys, yaml
 ci_path, allow_path = sys.argv[1:3]
-OWNER_JOB, OWNER_COMBO = "build-and-test-linux", {"cc": "gcc"}
+OWNER_JOB = "build-and-test-linux"
 out = {f"C{i}": [] for i in range(1, 8)}
 def bad(c, m): out[c].append(m)
 wf = yaml.safe_load(open(ci_path))
@@ -133,7 +133,8 @@ def runners(rows):   # a sharded job runs [137] in ONE of its shards: count the 
     seen = []
     for jid, c, sh, cont, d in rows:
         if cont and not d:
-            k = (jid,) if sh else (jid, tuple(sorted(c.items())))
+            # Each compiler has its own suite, even in a shared matrix.
+            k = (jid, c.get("cc")) if sh else (jid, tuple(sorted(c.items())))
             if k not in seen: seen.append(k)
     return seen
 produced = set()
@@ -148,8 +149,16 @@ try:
     rows = scenario("merge_group"); note(rows)
     r = runners(rows)
     if len(r) != 1: bad("C1", f"merge queue: {len(r)} Linux container lane(s) run [137] undeferred, want exactly 1: {r}")
-    elif r[0] != (OWNER_JOB, tuple(sorted(OWNER_COMBO.items()))): bad("C1", f"merge queue: [137] runs in {r[0]}, not the owner {OWNER_JOB} {OWNER_COMBO}")
-    want_owner = name(OWNER_JOB, jobs.get(OWNER_JOB, {}), OWNER_COMBO)
+    elif r[0] != (OWNER_JOB, "gcc"): bad("C1", f"merge queue: [137] runs in {r[0]}, not GCC")
+    aggregate = jobs.get("linux-gcc", {})
+    want_owner = aggregate.get("name")
+    if aggregate.get("needs") != OWNER_JOB or not any(
+            st.get("env", {}).get("RESULT") == "${{ needs.build-and-test-linux.result }}" and
+            st.get("run") == 'test "$RESULT" = success' and "if" not in st
+            for st in aggregate.get("steps", [])):
+        bad("C1", "linux-gcc does not require every release worker to succeed")
+    parts = sorted(c.get("part", "") for jid, c, sh, cont, d in rows if jid == OWNER_JOB and c.get("cc") == "gcc" and not d)
+    if parts != ["1/3", "2/3", "3/3"]: bad("C1", f"incomplete GCC partition: {parts}")
     if owners and owners != {want_owner}: bad("C1", f"allowlist names owner(s) {sorted(owners)}, but the queue's runner is {want_owner!r}")
     for jid, c, sh, cont, d in rows:
         if not cont and d: bad("C3", f"native lane {name(jid, jobs[jid], c)} defers [137] ({d!r}); its toolchain is not covered anywhere else")
@@ -166,8 +175,10 @@ try:
     # C4: pull requests
     for gfx, want_run in (("true", True), (None, True), ("", True), ("false", False)):
         rows = scenario("pull_request", gfx=gfx); note(rows)
-        own = [d for jid, c, sh, cont, d in rows if jid == OWNER_JOB and c == OWNER_COMBO]
-        if len(own) != 1: bad("C4", f"PR gfx137={gfx!r}: the owner's suite step ran {len(own)} time(s)"); continue
+        gcc = [(c.get("part"), d) for jid, c, sh, cont, d in rows if jid == OWNER_JOB and c.get("cc") == "gcc"]
+        if sorted(p for p, d in gcc) != parts: bad("C4", f"PR gfx137={gfx!r}: incomplete GCC partition")
+        own = list({d for p, d in gcc})
+        if len(own) != 1: bad("C4", f"PR gfx137={gfx!r}: GCC parts have {len(own)} distinct deferral policies"); continue
         if want_run and own[0]: bad("C4", f"PR gfx137={gfx!r}: the owner defers [137] as {own[0]!r}; it must run it (fail closed)")
         if not want_run and not own[0]: bad("C4", f"PR gfx137={gfx!r}: the owner runs [137]; a scoped-out PR must defer it, named")
         if not want_run and own[0] and own[0] not in allow: bad("C4", f"PR gfx137=false: deferral {own[0]!r} is not allowlisted")
@@ -198,6 +209,9 @@ si = next((i for i, s in enumerate(steps) if "run_all_tests.sh" in str(s.get("ru
 ri = next((i for i, s in enumerate(steps) if "tools/gfx137_once.sh receipt" in str(s.get("run", ""))), None)
 if si is None or ri is None: bad("C7", f"{OWNER_JOB}: no {'suite' if si is None else 'receipt'} step")
 else:
+    if ((steps[si].get("env") or {}).get("EIGS_SUITE_SHARD") != "${{ matrix.part }}" or
+        (steps[ri].get("env") or {}).get("GFX137_PART") != "${{ matrix.part }}"):
+        bad("C7", "the suite and receipt must use the same matrix part")
     tee = re.search(r"tee\s+(\S+)", str(steps[si].get("run", "")))
     if ri < si: bad("C7", "the receipt step runs before the suite")
     elif not tee or tee.group(1) not in str(steps[ri].get("run", "")): bad("C7", "the receipt step does not read the log the suite step tees")
@@ -338,6 +352,22 @@ receipt_checks() {
     rck 1 linux-clang     "$W/def.log"
     rck 1 extensions-zlib "$W/ran.log"
     rck 1 ""              "$W/no-such.log"
+    # Fix the planner answer in a disposable tree so the receipt checks do
+    # not depend on which part happens to own [137] under the measured weights.
+    local d="$W/parts/tools"
+    mkdir -p "$d"
+    cp "$tool" "$d/gfx137_once.sh"
+    tool="$d/gfx137_once.sh"
+    printf '%s\n' '[ "$*" = "--shard-owner 3 --section [137] --quiet" ] || exit 2' 'echo 2' > "$d/section_plan.sh"
+    printf '  SECTION PLAN: PLAN: shard=2/3 bearing=1 chunks=1\n' > "$W/owner.log"
+    printf '  SECTION PLAN: PLAN: shard=1/3 bearing=1 chunks=1\n' > "$W/other.log"
+    GFX137_PART=2/3 rck 1 "" "$W/owner.log"
+    GFX137_PART=1/3 rck 0 "" "$W/other.log"
+    GFX137_PART=3/3 rck 1 "" "$W/other.log"
+    cat "$W/ran.log" >> "$W/owner.log"
+    cat "$W/ran.log" >> "$W/other.log"
+    GFX137_PART=2/3 rck 0 "" "$W/owner.log"
+    GFX137_PART=1/3 rck 1 "" "$W/other.log"
     if [ -z "$why" ]; then echo "ok C11 (owner needs one ran line; a deferring lane needs its own deferral)"; else echo "bad C11:$why"; fi
 }
 
