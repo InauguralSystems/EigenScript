@@ -1203,10 +1203,52 @@ Value* builtin_gfx_read(Value *arg) {
     TRACE_NONDET_RECORD("gfx_read", out);
 }
 
+/* Read packed ARGB as integers, independent of host byte order. Stream
+ * one scanline at a time so scratch space does not grow with height. */
+static int gfx_dump_frame(const char *dir) {
+    int w, h;
+    if (!p_SDL_GetRendererOutputSize || !p_SDL_RenderReadPixels ||
+        p_SDL_GetRendererOutputSize(g_renderer, &w, &h) != 0 ||
+        w <= 0 || h <= 0 || w > INT_MAX / 4) return 0;
+    char path[4096];
+    int n = snprintf(path, sizeof path, "%s/frame.ppm", dir);
+    if (n < 0 || (size_t)n >= sizeof path) return 0;
+    FILE *out = fopen(path, "wbx");
+    if (!out) return 0;
+    Uint32 *row = malloc((size_t)w * sizeof *row);
+    int ok = row && fprintf(out, "P6\n%d %d\n255\n", w, h) > 0;
+    for (int y = 0; ok && y < h; ++y) {
+        SDL_Rect rect = {0, y, w, 1};
+        if (p_SDL_RenderReadPixels(g_renderer, &rect, MY_SDL_PIXELFORMAT_ARGB8888,
+                                   row, w * 4) != 0) {
+            ok = 0;
+            break;
+        }
+        /* Left-to-right packing never overwrites the next source pixel. */
+        unsigned char *rgb = (unsigned char *)row;
+        for (int x = 0; x < w; ++x) {
+            Uint32 px = row[x];
+            rgb[3*x] = (unsigned char)(px >> 16);
+            rgb[3*x+1] = (unsigned char)(px >> 8);
+            rgb[3*x+2] = (unsigned char)px;
+        }
+        ok = fwrite(rgb, 3, w, out) == (size_t)w;
+    }
+    free(row);
+    if (fclose(out) != 0) ok = 0;
+    if (!ok) remove(path);
+    return ok;
+}
+
 /* gfx_present of null — flip buffer to screen */
 Value* builtin_gfx_present(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_present");
-    if (g_renderer) p_SDL_RenderPresent(g_renderer);
+    if (g_renderer) {
+        const char *dir = getenv("EIGS_GFX_DUMP");
+        if (dir && *dir && !g_sandbox_active && !g_replay_enabled && !gfx_dump_frame(dir))
+            rt_error(EK_IO, 0, "gfx_present: cannot create frame.ppm in capture directory");
+        p_SDL_RenderPresent(g_renderer);
+    }
     return make_null(); /* fs:VOID gfx_present answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
