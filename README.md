@@ -501,7 +501,9 @@ oscillating
 
 Trajectory states: `converged`, `stable`, `equilibrium`, `oscillating`,
 `improving`, `diverging` — handy for convergence detection, instability
-alerts, or debugging without writing logging code.
+alerts, or debugging without writing logging code. For noisy measurements,
+test `converged of x` directly. A signal within tolerance can still read
+`oscillating` in a report.
 
 The everyday payoff before any theory: `loop while not converged` supplies a
 fixed 0.1%-relative step test over the last ten steps and remembers the trajectory. It is not a

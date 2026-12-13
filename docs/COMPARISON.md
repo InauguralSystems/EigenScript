@@ -1016,6 +1016,11 @@ diverging
 false
 ```
 
+A series can also diverge while alternating. EigenScript checks whether
+both even and odd samples keep advancing in the same direction. For a
+noisy plateau, use the tolerance predicate `converged of x` directly,
+since oscillation takes precedence in a report.
+
 ## Before / after: porting checklist
 
 Transformations you will apply constantly when porting Python code:

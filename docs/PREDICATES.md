@@ -83,13 +83,15 @@ every reading). This table is the record of that day, printed from
 | `equilibrium` | 1 standard parity FAIL; 2 vs INC PASS; 3 safety PASS; 4 trivial floor FAIL; 5 unit invariance PASS; 6 existing gates PASS | FAIL | FAIL | the incumbent (v0.47.0) | yes |
 
 R3 is Round 3's build and R3-STD the arm of the standard tests (#1758); a
-rule the record does not evaluate for a predicate is not listed. `ships` is what this release
-answers with: for `converged` and `stable` that is v0.47.0's test (each of the
+rule the record does not evaluate for a predicate is not listed. `ships` records the reveal decision: for `converged` and `stable` that is v0.47.0's test (each of the
 last ten relative steps under the band, no raw runaway or swing; #2407), and
 v0.47.0's refusal of a value at or above 1e308 is not restored, because 1e308
 is a finite number. `tests/phase2/reveal_restored_expected.json` holds the
 5,712 answers this decision implies on the reveal's three sets, and
-`tools/observer_oracle/reveal_restored_check.py` holds the build to them.
+`tools/observer_oracle/reveal_restored_check.py` checks all four runtime arms against
+those answers plus the subsequent changes pinned in
+`tests/phase2/observer_changes.tsv`. The historical oracle floor remains
+an exact measurement of the v0.46.0 anchor.
 
 **`equilibrium` on held-out data (#2406).** On H1 (738 readings), Round 3's
 build scored a balanced accuracy of 0.5581 for `equilibrium` (47 true
@@ -355,15 +357,15 @@ stability; they do decide stability for the bounded NaN-containing snapshot exce
 `r = Δv / max(|v|, |v_prev|, scale)`, and the characteristic scale is
 `scale = 0.001`. "Raw runaway" and "raw swing" are the incumbent raw tests
 below (`diverging` and `oscillating`'s raw halves): non-vanishing raw steps
-of one sign, or non-vanishing raw steps that alternate.
+of one sign, a drift on both parities, or persistent raw alternation.
 
 | band | fires when | source |
 |---|---|---|
 | `converged` | full finite window, every `\|r\| < 0.001`, no raw runaway or swing | v0.47.0's `obs_num_converged`, restored by the reveal (RULING R30R-2, #2407); `tools/reveal_restored_reference.py` is its independent reference |
 | `stable` | full finite window, every `\|r\| < 0.01`, no two steps in a row of opposite sign both above 0.001, no raw runaway or swing | v0.47.0's `obs_num_stable`, restored the same way |
 | `improving` | a significant new running lower best in the last `W` steps; finite current window; not `reference.py:diverging`, nor a full window with `reference.py:_expanding` | D2, `standard.py:d2_improving`; [Keras EarlyStopping, v3.6.0](https://github.com/keras-team/keras/blob/v3.6.0/keras/src/callbacks/early_stopping.py), `mode='min'`, running `best` and patience, with the registered relative `min_delta` |
-| `diverging` | incumbent non-vanishing same-sign raw steps, or the infinity rule below | #422/#674/#1891, `obs_num_diverging` |
-| `oscillating` | incumbent relative sign flips, non-vanishing raw alternation, or window-scale folding | #422/#1044, `obs_num_oscillating` |
+| `diverging` | non-vanishing same-sign steps without detected decay, alternating drift, or the infinity rule below | #422/#674/#1891, `obs_num_diverging` |
+| `oscillating` | relative sign flips, non-vanishing raw alternation, or window-scale folding, excluding alternating drift and detected contraction | #422/#1044, `obs_num_oscillating` |
 | `equilibrium` | incumbent near-zero relative-step mean and variance, excluding raw oscillation and a one-direction raw trend; on held-out data a yes is right about two times in three and a no says little (balanced accuracy 0.5581, above) | #1899, `obs_num_equilibrium` |
 
 **D2's history.** The binding keeps `best` and `since` across the whole
@@ -387,21 +389,42 @@ so a moving exact-int counter's unit steps are a raw runaway and it cannot
 settle merely because its magnitude is large. A window containing even one
 inexact step keeps the floating noise floor.
 
-**Modulated raw steps (#1891).** The historical half-window mean rule is
-kept. With only `N = 10` samples, it cannot separate a slowly modulated decay
-from a modulated constant-envelope runaway, so replacing it would merely move
-silent wrong answers between the two classes. Measurements on the real binary
-used steps `c*E^k*(1+m*cos(w*k+θ))`, 16 phases, both signs, and checkpoints
-4–60. The false-`diverging` rates for decay were 0.4% at `E=0.9, m=0.3,
-w=2`; 19.5% at `E=0.94, m=0.84, w=2` (the #1891 class); 45.0% at
-`E=0.99, m=0.84, w=2`; and 49.3% at `E=0.999, m=0.84, w=2`. For runaways,
-`G=1` (constant envelope), `m=0.3` or `0.84`, `w=2` read `diverging` on
-50.0% of reads, while `G=1.05, m=0.84, w=2` read `diverging` on 73.1%.
-These scored disagreements are the documented residual, not waived oracle
-floor losses. More observer memory than `N = 10` is the open direction on
-#1891.
+**Raw trends and swings.** Starting at four steps, the raw test compares
+mean absolute steps in the newer and older halves. For same-sign steps a
+non-shrinking mean can indicate runaway growth. Modulation can reverse
+that comparison even as the envelope decays (#1891). At ten steps, the
+observer also checks up to five preceding same-direction steps, carried
+in `prior_raw` whenever a snapshot holds a full numeric history. Missing history
+counts as zero. For steps of the form `c r^k (1 + m cos(w k + phase))`,
+successive three-by-three Hankel determinants have ratio `r^3`. The ratio alone
+cannot detect growth in a single mode. The observer fits a third-order
+recurrence and uses the cubic Jury stability criterion to require all
+three roots inside the unit circle. The fit must hold within 0.0001
+of the peak step. Near-singular fits fall back to the mean test. Irregular
+modulation and short histories can still fool the half-window test.
 
-`converged` and `stable` refuse a raw runaway or swing; `improving` does not
+On strictly alternating steps, persistent non-shrinking two-step
+progress of both the even and odd subsequences in the same direction
+indicates divergence (#1755). For shrinking alternating steps, Aitken’s
+delta-squared estimate on same-parity magnitudes checks for a persistent
+swing. An apparent residual above two thirds of the latest magnitude
+can still signal oscillation. A contracting alternation and a damped sinusoid with consistently contracting two-by-two determinants
+are excluded from oscillation. A sampled cycle can span a fractional
+number of periods. Two reversals and net travel at most 35% of the path
+can therefore signal oscillation above the deadband (#1751).
+
+**Noise and settlement (#1753).** Below the convergence tolerance, an
+inexact raw swing vetoes settlement if step magnitudes stay fixed or the raw steps repeat to
+floating precision for at least two cycles. Exact-integer swings keep
+their veto. Noise can satisfy the tolerance and also oscillate in
+Hardy's sense. Use `converged of x` for a tolerance-based stop. The
+higher-priority `report` can still say `oscillating`. In the oracle,
+`noise_below_s1@100`, `noise_below_s1@300`, `noise_below_s2@300` and
+`noise_tiny_s3@300` miss Hardy oscillation because the raw swing test
+depends on the draw. At `burst@144` and `burst@149` the short window
+cannot see both reversals of the 30-sample cycle.
+
+`converged` and `stable` refuse a raw runaway or a swing meeting the veto above; `improving` does not
 inherit those vetoes. Verdicts can overlap with a motion predicate; `report`
 keeps its priority `oscillating → diverging → improving → converged →
 equilibrium → stable → moving`. A true `converged` predicate can therefore
@@ -410,6 +433,11 @@ coexist with `report == "improving"`. `converged` implies `stable`;
 
 **The relative signal.** The observer records
 `r = Δv / max(\|v\|, \|v_prev\|, scale)` alongside each raw displacement.
+Every verdict that uses a scale uses the same fixed floor of 0.001.
+The per-step comparison is Python’s
+`math.isclose(v, v_prev, rel_tol=t, abs_tol=0.001·t)` with strict `<`
+instead of `<=`, where t is 0.001 for `converged` and 0.01 for `stable`.
+`diverging` is a raw test and uses no such scale.
 This is the signal for `converged`, `stable`, the incumbent
 motion/equilibrium tests, numeric `how`, and the stall backstop. Below the
 scale the tolerances become absolute (`|Δv| < 0.001·scale` for
@@ -434,7 +462,7 @@ limitations, not acceptance exceptions. The numbers are those of
   and reading after each assignment from `x_0` through `x_n`.
   A finite window cannot decide an infinite limit.
   The incumbent diverging test misses harmonic 60/300/2000, log 300,
-  sqrt 300, Hardy XXIV.5 and the upward sawtooth.
+  and sqrt 300.
 - One zero step in the window hides a same-sign runaway from the raw guard:
   `x is 1000000.0` twice, then `x is x + 200.0` in a bare
   `loop while not converged`, exits as `converged` after nine steps
@@ -464,8 +492,7 @@ limitations, not acceptance exceptions. The numbers are those of
   50 comparisons whose windows hold no such value, none changed. No rule
   that was tested replaced it (a floor that follows the binding's largest
   past value removed all seven, and cost more accuracy against the labels
-  than the experiment allowed), so the scale stays absolute and #1580 is
-  open.
+  than the experiment allowed), so the scale stays absolute (#1580).
 - A one-step pause alone does not fill the convergence window. The
   `ieee_nan_recover@13 stable` label disagreement is a windowed-band
   residual: the NaN leaves the window at 14 and `stable` first holds at 20;
@@ -840,7 +867,7 @@ otherwise monotone descent.
 
 ## Overlaps and report priority
 
-On numeric bindings, `converged` and `stable` refuse a raw runaway or swing,
+On numeric bindings, `converged` and `stable` refuse a raw runaway or a swing meeting the veto above,
 so they never hold together with the raw half of `diverging` or
 `oscillating`; they can hold together with `improving`.
 D2 can remain true for ten steps after a significant lower best, including
@@ -1110,9 +1137,13 @@ Seidel's residual pinned at `equilibrium` forever, `loop while not
 converged` running to the cap on a solved system) was the dead zone.
 `dynamics/solve.eigs`' solvers exit through the predicate itself.
 
-### Mid-swing samples read `oscillating`, then certify
+### Mid-swing readings
 
-A residual swinging toward its limit (PageRank power iteration) reads
+A convergent alternation that still reads `oscillating` is a finite-window
+error against Hardy §62. The contraction checks above catch regular
+decays but can miss irregular ones.
+
+A residual swinging toward its limit (PageRank power iteration) can read
 `oscillating` while the swings dominate and certifies once a full window
 sits under the deadband. The pre-#861 flicker — a single spurious
 `equilibrium` at iteration 2, requiring a debounce-and-hold recipe — came
