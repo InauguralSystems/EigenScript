@@ -425,8 +425,8 @@ gates (design §9.2).
   -> `[9, 9007199254740993, "int"]`
   tag: `num_type` undefined.
   shape: L  witness: leaf first last  ops: LOCAL_IDX_GET INT_ZERO INT_ONE INT_CONST ADD SUB MUL INDEX_GET
-- `N5.leaf-smi-refusal` [R1.7] Out-of-bounds integers and nonfinite buffer cells require generic evaluation, including a fused literal index.
-  -> `value` at lines 8 and 10, then `index_range` at line 10 naming 4294967296 and 9007199254740993.
+- `N5.leaf-smi-refusal` [R1.7] Non-finite cells pass through fused and dynamic indices. Out-of-bounds integers still require generic evaluation.
+  -> `-inf` twice, then `index_range` at line 10 naming 4294967296 and 9007199254740993.
   tag: the integer past 2^53 is rounded.
   shape: L  witness: leaf-gen fixed nth  ops: LOCAL_IDX_GET INDEX_GET
 - `N5.fn-smi-index` [R1.7] R5 checks indexed writes and reads in a hot function, including mixed index and value kinds, negative positions, invalid stores and exact large-index diagnostics.
@@ -595,7 +595,7 @@ output below.
 - `N12.nan-payload-tags` [R2.1/R2.4] for every tag-spelling payload `p` in `0xFFF8000000000000, 0xFFF9000000000001, 0xFFFA000000000005, 0xFFFB000000001000, 0xFFFF000000000000`, `x is f64_from_bits of p`, stored in a variable, a list, a dict and a buffer; print `[type of x, x == x, f64_bits of x]` for each
   -> `["num", false, 9221120237041090560]` five times
   tag: undefined. **Plant 2's named check**, run under the plant build with ASan.
-  RULING R24-2: the buffer float is reconstructed with `f64_from_bits of (buf_get_bits of [b, 0])`; ordinary `buf_get` and `b[0]` reads are separately tried and must raise `value`. All five expected transcript lines stay unchanged; the five N13 buffer-read rows remain frozen.
+  RULING R24-2 amended by #2444: ordinary reads and explicit reconstruction both return canonical NaNs.
 - `N12.payload-through-ints` [R2.4] `i is 9218868437227405313 / b is buffer of 1 / buf_set_bits of [b, 0, i] / print of [f64_bits of (f64_from_bits of i), buf_get_bits of [b, 0]]`
   -> `[9221120237041090560, 9218868437227405313]`. Ints and buffer bits keep the payload; a float does not.
   RULING R24-1: the setter returns null like `buf_set`; retain the buffer instead of composing the placeholder calls. Names, subject-first argument order, expected output and meaning are decided; no alias is added.
@@ -795,8 +795,8 @@ output below.
 - `gate.N11.embed-buffer-get-raw` [R1.6z] `tests/phase2/embed_buffer_get_raw.c` through `tools/phase2_readers.sh` (`release embed_buffer_get_raw`): set/get NaNs, both infinities and negative zero by memcmp; reads a payload NaN stored by `buf_set_bits`, with no error or flag change in strict modes 0/1. R2.4 explicitly amends the prior raw-NaN promise: public double crossings canonicalize NaNs, preserve every non-NaN bit and leave raw buffer storage unchanged on reads. Historical gate name and 36-check invocation remain; mechanical gate, compiled outside timed rows.
 
 ### N13
-- `N13.vm-buffer-index-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through index; get_at oracle R1.6d-D1: value error, finite-number message (strict NaN first diagnostic/INVALID), line 2 in every execution tier. Sixty finite calls warm the function.
-- `N13.vm-buffer-local-index-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through local-index; get_at oracle R1.6d-D1: value error, finite-number message (strict NaN first diagnostic/INVALID), line 2 in every execution tier. Sixty finite calls warm the function.
-- `N13.vm-buffer-leaf-index-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through leaf-index; get_at oracle R1.6d-D1: value error, finite-number message (strict NaN first diagnostic/INVALID), line 2 in every execution tier. Sixty finite calls warm the function.
-- `N13.vm-buffer-iter-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through iter (128 cells with a backedge; nonfinite copied to final cell); get_at oracle R1.6d-D1: value error, finite-number message (strict NaN first diagnostic/INVALID), line 3 in every execution tier. Sixty finite calls warm the function.
-- `N13.vm-buffer-int-index-data` [R1.6z] Dynamic integer index exercises the boxed slow INDEX_GET arm on NaN and both infinities stored by `buf_set_bits`; same get_at error contract at line 2, strict modes 0/1 and all execution tiers.
+- `N13.vm-buffer-index-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through index; ordinary reads preserve the stored IEEE value in every execution tier (#2444). Sixty finite calls warm the function.
+- `N13.vm-buffer-local-index-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through local-index; ordinary reads preserve the stored IEEE value in every execution tier (#2444). Sixty finite calls warm the function.
+- `N13.vm-buffer-leaf-index-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through leaf-index; ordinary reads preserve the stored IEEE value in every execution tier (#2444). Sixty finite calls warm the function.
+- `N13.vm-buffer-iter-data` [R1.6z] NaN and both infinities stored by `buf_set_bits` through iter (128 cells with a backedge; nonfinite copied to final cell); ordinary reads preserve the stored IEEE value in every execution tier (#2444). Sixty finite calls warm the function.
+- `N13.vm-buffer-int-index-data` [R1.6z] Dynamic integer index exercises the boxed slow INDEX_GET arm on NaN and both infinities stored by `buf_set_bits`; same IEEE result as get_at, strict modes 0/1 and all execution tiers.

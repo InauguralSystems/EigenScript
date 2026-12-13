@@ -80,20 +80,12 @@ milestone when an issue is filed against them.
   the taint.
   ([#971](https://github.com/InauguralSystems/EigenScript/issues/971))
 
-- **Decided (#1417): normalize non-finite buffer elements on scalar reads.**
-  Kernels and persistence may retain raw IEEE infinity or NaN in the unboxed
-  work area. At the time of #1417, the scalar read boundary saturated infinity at
-  ±`1e308`; NaN raised in strict mode or collapsed to `0` and set
-  `math_flags.invalid` under `EIGS_STRICT=0`. Phase 2 superseded those
-  answers: the current `buffer_read_f64` boundary rejects non-finite values.
-  The [owner decision](https://github.com/InauguralSystems/EigenScript/issues/1417#issuecomment-5955582205)
-  includes structural equality and scalar reductions. Direct indexed-operator
-  parity with ouroboros AOT remains unresolved and requires its own mirror,
-  runtime pin migration and validation. `tests/test_buffer_nonfinite_read.eigs`
-  and its exact-output sibling cover boxed `buf_get` operands and scalar
-  accessor/index paths under `EIGS_STRICT=0`; the optional AOT mirror does not
-  establish the original direct indexed operators or strict diagnostics/flags.
-  ([#1417](https://github.com/InauguralSystems/EigenScript/issues/1417))
+- **Decided (#1417, #2444): preserve IEEE values on buffer reads and writes.**
+  Scalar access, iteration and copies retain infinities and NaNs. Arithmetic
+  traps apply to results, and conversions remain checked. The fixture
+  `tests/test_buffer_nonfinite_read.eigs` covers direct indexed operators
+  and boxed reads. The optional AOT comparison awaits the ouroboros runtime
+  pin migration.
 
 - **Flip `EIGS_STRICT` to the default?** — **DECIDED 2026-09-28: flipped
   ([#1361](https://github.com/InauguralSystems/EigenScript/issues/1361));

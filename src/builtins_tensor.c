@@ -257,8 +257,8 @@ static int tensor_dims(Value *v, int *rows, int *cols, TensorReadMode mode) {
 /* --- Tensor helper: flatten nested list to double* (caller must free) ---
  * #1416 callers (kept explicit so strict_differential can enumerate them):
  * matmul (two operands), matmul_at (two), matmul_bt (two), softmax,
- * log_softmax, relu, leaky_relu, and tensor_save. The caller selects the
- * numeric reader: arithmetic accepts IEEE values; storage stays finite-only. */
+ * log_softmax, relu, leaky_relu, and tensor_save. Both modes accept IEEE
+ * cells. Storage also preserves the dimensions of empty tensors. */
 static double* tensor_to_flat(Value *v, int *rows, int *cols,
                               const char *who,
                               TensorReadMode mode) {
@@ -317,8 +317,7 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
     if (ndim == 1) {
         for (int i = 0; i < *cols; i++) {
             EIGS_VIEW(cell);
-            out[i] = mode == TENSOR_ARITHMETIC ? eigs_arithmetic_float(list_get_view(v, i, &cell), who)
-                                : eigs_float_arg(list_get_view(v, i, &cell), who);
+            out[i] = eigs_arithmetic_float(list_get_view(v, i, &cell), who);
             if (g_has_error) { free(out); return NULL; }
         }
     } else {
@@ -328,8 +327,7 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
             int rc = row ? row->data.list.count : 0;
             for (int c = 0; c < *cols && c < rc; c++) {
                 EIGS_VIEW(cell);
-                out[r * (*cols) + c] = mode == TENSOR_ARITHMETIC ? eigs_arithmetic_float(list_get_view(row, c, &cell), who)
-                                                    : eigs_float_arg(list_get_view(row, c, &cell), who);
+                out[r * (*cols) + c] = eigs_arithmetic_float(list_get_view(row, c, &cell), who);
                 if (g_has_error) { free(out); return NULL; }
             }
         }
@@ -471,13 +469,6 @@ static double op_pow(double a, double b) {
 /* #1093: materialise a buffer as the nested-list tensor of the same shape, so
  * a MIXED buffer/list pair falls back to the list path (and yields a list). */
 static Value* buf_as_tensor_list(Value *b) {
-    /* This is an arithmetic consumer, not generic tensor transport. Read
-     * the source through N13 before materializing: pure float constructors
-     * must not be relied on for the first-NaN diagnostic or early stop. */
-    for (int i = 0; i < b->data.buffer.count; ++i) {
-        (void)buffer_read_f64(b, i);
-        if (g_has_error) return make_null();
-    }
     if (b->data.buffer.rows > 0)
         return flat_to_tensor_2d(b->data.buffer.data,
                                  b->data.buffer.rows, b->data.buffer.cols);
@@ -595,12 +586,12 @@ static Value* tensor_elementwise(Value *a, Value *b, BinOpFn fn) {
     if (a->type == VAL_BUFFER && b->type == VAL_BUFFER)
         return buf_elementwise(a, b, fn);
     if (a->type == VAL_BUFFER && val_is_number(b)) {
-        double scalar = eigs_float_arg(b, __func__);
+        double scalar = eigs_arithmetic_float(b, __func__);
         if (g_has_error) return make_null();
         return buf_scalar_elementwise(a, scalar, fn, 1);
     }
     if (val_is_number(a) && b->type == VAL_BUFFER) {
-        double scalar = eigs_float_arg(a, __func__);
+        double scalar = eigs_arithmetic_float(a, __func__);
         if (g_has_error) return make_null();
         return buf_scalar_elementwise(b, scalar, fn, 0);
     }
@@ -1199,11 +1190,12 @@ Value* builtin_tensor_scatter_add(Value *arg) {
                     rt_error(EK_TYPE, 0, "scatter_add: value %d is %s (expected a number)", i, val_type_name(vt));
                     return make_null();
                 }
-                v = eigs_slot_float(list_slot(values, i), "scatter_add");
+                EIGS_VIEW(cell);
+                v = eigs_arithmetic_float(list_get_view(values, i, &cell), "scatter_add");
             } else if (values->type == VAL_BUFFER) {
                 v = values->data.buffer.data[i];
             } else {
-                v = eigs_float_arg(values, "scatter_add");
+                v = eigs_arithmetic_float(values, "scatter_add");
             }
             /* N5 has established int64 exactness; check bounds before narrowing. */
             int index_limit = per_row ? cols : dst->data.buffer.count;
@@ -1225,13 +1217,11 @@ Value* builtin_tensor_scatter_add(Value *arg) {
                 }
                 return make_null();
             }
-            if (per_row) {
-                if (pass) {
-                    int64_t at = (int64_t)i * cols + idx;
-                    d[at] = eigs_math_result(d[at] + v);
-                }
-            } else {
-                if (pass) d[idx] = eigs_math_result(d[idx] + v);
+            if (pass || g_strict_arithmetic) {
+                int64_t at = per_row ? (int64_t)i * cols + idx : idx;
+                double next = eigs_math_result(d[at] + v);
+                if (g_has_error) return make_null();
+                if (pass) d[at] = next;
             }
         }
     }
@@ -2003,7 +1993,7 @@ Value* builtin_tensor_shape(Value *arg) {
 /* ==== BUILTIN: numerical_grad ==== */
 static double numerical_loss(Value *loss_fn, Value *arg, const char *who,
                              int *loss_valid) {
-    if (!*loss_valid) return 0.0;
+    if (!*loss_valid || g_has_error) { *loss_valid = 0; return 0.0; }
     Value *loss = call_eigs_fn(loss_fn, arg);
     if (loss && val_is_number(loss)) {
         double result = eigs_float_arg(loss, who);
@@ -2017,6 +2007,23 @@ static double numerical_loss(Value *loss_fn, Value *arg, const char *who,
     return 0.0;
 }
 
+/* Always restore the perturbed cell, including on a callback or math error. */
+static double buffer_gradient(double *cell, double eps, Value *fn, Value *arg,
+                              const char *who, int *valid) {
+    double saved = *cell;
+    double plus = eigs_math_result(saved + eps);
+    if (g_has_error) { *valid = 0; return 0.0; }
+    *cell = plus;
+    double lp = numerical_loss(fn, arg, who, valid);
+    if (!g_has_error) *cell = eigs_math_result(saved - eps);
+    double lm = numerical_loss(fn, arg, who, valid);
+    *cell = saved;
+    if (g_has_error) { *valid = 0; return 0.0; }
+    double result = eigs_math_result((lp - lm) / (2.0 * eps));
+    if (g_has_error) *valid = 0;
+    return result;
+}
+
 /* A loss callback is arbitrary user code.  Validate the complete loop-bound
  * invariant before using any slot after it returns, not merely the cell that
  * was just perturbed.  For matrix rows, also validate the parent shape and
@@ -2025,6 +2032,7 @@ static double numerical_loss(Value *loss_fn, Value *arg, const char *who,
 /* Store a checked arithmetic perturbation and return its exact IEEE value
  * for restoration checks after an arbitrary callback. Transport is pure. */
 static double gradient_perturb(Value *container, int index, double value) {
+    if (g_has_error) return value;
     list_set_f64(container, index, value);
     double stored = value;
     list_get_f64(container, index, &stored);
@@ -2123,13 +2131,9 @@ Value* builtin_numerical_grad(Value *arg) {
         if (!grad) return make_null();
         Value *bnul = make_null();
         for (int i = 0; i < param->data.buffer.count; i++) {
-            double old_val = param->data.buffer.data[i];
-            param->data.buffer.data[i] = old_val + eps;
-            double loss_plus = numerical_loss(loss_fn, bnul, "numerical_grad", &loss_valid);
-            param->data.buffer.data[i] = old_val - eps;
-            double loss_minus = numerical_loss(loss_fn, bnul, "numerical_grad", &loss_valid);
-            param->data.buffer.data[i] = old_val;
-            grad->data.buffer.data[i] = (loss_plus - loss_minus) / (2.0 * eps);
+            grad->data.buffer.data[i] = buffer_gradient(&param->data.buffer.data[i], eps,
+                    loss_fn, bnul, "numerical_grad", &loss_valid);
+            if (!loss_valid) break;
         }
         val_decref(bnul);
         if (!loss_valid) { val_decref(grad); return make_null(); }
@@ -2147,7 +2151,8 @@ Value* builtin_numerical_grad(Value *arg) {
         Value *grad = make_list(len);
         for (int i = 0; i < len; i++) {
             EigsSlot old_slot = slot_read_owned(list_slot(param, i));
-            double old_val = eigs_slot_float(list_slot(param, i), __func__);
+            EIGS_VIEW(cell);
+            double old_val = eigs_arithmetic_float(list_get_view(param, i, &cell), __func__);
             double written = gradient_perturb(param, i, eigs_math_result(old_val + eps));
             double lp = numerical_loss(loss_fn, nul, "numerical_grad", &loss_valid);
             if (!gradient_container_unchanged(param, len, NULL, 0, -1, i, old_slot, written)) {
@@ -2186,7 +2191,8 @@ list_grad_failed:
         unfinished_grad_row = grad_row;
         for (int c = 0; c < cols; c++) {
             EigsSlot old_slot = slot_read_owned(list_slot(row, c));
-            double old_val = eigs_slot_float(list_slot(row, c), __func__);
+            EIGS_VIEW(cell);
+            double old_val = eigs_arithmetic_float(list_get_view(row, c, &cell), __func__);
             val_incref(row);
             double written = gradient_perturb(row, c, eigs_math_result(old_val + eps));
             double lp = numerical_loss(loss_fn, nul, "numerical_grad", &loss_valid);
@@ -2463,17 +2469,13 @@ Value* builtin_numerical_grad_rows(Value *arg) {
         Value *bgrad = make_buffer_like(matrix);
         if (!bgrad) { free(row_snapshot); return make_null(); }
         Value *bnul = make_null();
-        for (int ri = 0; ri < nidx; ri++) {
+        for (int ri = 0; ri < nidx && loss_valid; ri++) {
             int r = row_snapshot[ri];
             for (int c = 0; c < bcols; c++) {
                 int64_t k = (int64_t)r * bcols + c;
-                double old_val = matrix->data.buffer.data[k];
-                matrix->data.buffer.data[k] = old_val + eps;
-                double loss_plus = numerical_loss(loss_fn, bnul, "numerical_grad_rows", &loss_valid);
-                matrix->data.buffer.data[k] = old_val - eps;
-                double loss_minus = numerical_loss(loss_fn, bnul, "numerical_grad_rows", &loss_valid);
-                matrix->data.buffer.data[k] = old_val;
-                bgrad->data.buffer.data[k] = (loss_plus - loss_minus) / (2.0 * eps);
+                bgrad->data.buffer.data[k] = buffer_gradient(&matrix->data.buffer.data[k], eps,
+                        loss_fn, bnul, "numerical_grad_rows", &loss_valid);
+                if (!loss_valid) break;
             }
         }
         free(row_snapshot);
@@ -2519,7 +2521,8 @@ Value* builtin_numerical_grad_rows(Value *arg) {
 
         for (int c = 0; c < cols && c < row->data.list.count; c++) {
             EigsSlot old_slot = slot_read_owned(list_slot(row, c));
-            double old_val = eigs_slot_float(list_slot(row, c), __func__);
+            EIGS_VIEW(cell);
+            double old_val = eigs_arithmetic_float(list_get_view(row, c, &cell), __func__);
             val_incref(row);
             double written = gradient_perturb(row, c, eigs_math_result(old_val + eps));
             double loss_plus = numerical_loss(loss_fn, nul, "numerical_grad_rows", &loss_valid);
@@ -2689,17 +2692,13 @@ Value* builtin_numerical_grad_cols(Value *arg) {
         Value *bgrad = make_buffer_like(matrix);
         if (!bgrad) { free(col_snapshot); return make_null(); }
         Value *bnul = make_null();
-        for (int ci = 0; ci < nidx; ci++) {
+        for (int ci = 0; ci < nidx && loss_valid; ci++) {
             int col = col_snapshot[ci];
             for (int r = 0; r < brows; r++) {
                 int64_t k = (int64_t)r * bcols + col;
-                double old_val = matrix->data.buffer.data[k];
-                matrix->data.buffer.data[k] = old_val + eps;
-                double loss_plus = numerical_loss(loss_fn, bnul, "numerical_grad_cols", &loss_valid);
-                matrix->data.buffer.data[k] = old_val - eps;
-                double loss_minus = numerical_loss(loss_fn, bnul, "numerical_grad_cols", &loss_valid);
-                matrix->data.buffer.data[k] = old_val;
-                bgrad->data.buffer.data[k] = (loss_plus - loss_minus) / (2.0 * eps);
+                bgrad->data.buffer.data[k] = buffer_gradient(&matrix->data.buffer.data[k], eps,
+                        loss_fn, bnul, "numerical_grad_cols", &loss_valid);
+                if (!loss_valid) break;
             }
         }
         free(col_snapshot);
@@ -2746,7 +2745,8 @@ Value* builtin_numerical_grad_cols(Value *arg) {
             int row_len = row->data.list.count;
 
             EigsSlot old_slot = slot_read_owned(list_slot(row, col));
-            double old_val = eigs_slot_float(list_slot(row, col), __func__);
+            EIGS_VIEW(cell);
+            double old_val = eigs_arithmetic_float(list_get_view(row, col, &cell), __func__);
             val_incref(row);
             /* +eps */
             double written = gradient_perturb(row, col, eigs_math_result(old_val + eps));
@@ -3192,17 +3192,7 @@ Value* builtin_tensor_load(Value *arg) {
     if (total && (int)fread(data, sizeof(double), total, f) != total) {
         free(data); fclose(f); return file_recorded_error(EK_IO, "tensor_load", arg->data.str, "short tensor payload");
     }
-    /* #971: the file is untrusted bytes, so a NaN pattern is reachable
-     * here. flat_to_tensor_* retains it through make_float; checking first lets the strict raise
-     * name tensor_load. */
-    for (int i = 0; i < total; i++) {
-        data[i] = eigs_math_result_named(data[i], "tensor_load");
-        if (g_has_error) {
-            free(data); fclose(f); tensor_load_record_verdict(0, 0);
-            return make_null();
-        }
-    }
-
+    /* Tensor payloads are doubles. The list writer canonicalizes NaNs. */
     /* R3 (#2529): read the legacy observer bytes to detect truncation. The
      * values are discarded, so scratch space need not grow with the tensor. */
     if (has_observer) {

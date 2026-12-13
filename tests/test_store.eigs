@@ -136,14 +136,7 @@ nb[2] is 1e300
 nb[3] is 1e300
 nm is reshape of [nb, 2, 2]
 np is matmul of [nm, nm]
-# R1.6d-D1/R1.6z: the scalar read boundary refuses the raw infinity
-# before the distinct N13 store writer gets its own chance to refuse it.
-nonfinite_index_refused is false
-try:
-    np[0]
-catch e:
-    nonfinite_index_refused is e.kind == "value" and e.message == "buffer_read_f64: expected a finite number"
-assert_eq of [nonfinite_index_refused, true, "matmul overflow is refused at the scalar read boundary"]
+assert_eq of [str of np[0], "inf", "ordinary reads preserve infinity before encoding"]
 nonfinite_count is store_count of [db2, "blobs"]
 nonfinite_put_refused is false
 try:

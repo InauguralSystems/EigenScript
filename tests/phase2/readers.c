@@ -780,8 +780,11 @@ static void container_and_buffer(void) {
         if (k == 5) check(rc && i == INT64_C(9007199254740992), "buffer index is stored rounded float");
         if (k == 6) check(rc && i == INT64_MIN, "buffer index int64 lower edge");
         reset_error(); f = buffer_read_f64(&buf, k);
+        check(!g_has_error && (f == cells[k] || (isnan(f) && isnan(cells[k]))),
+              "IEEE buffer transport");
+        f = buffer_conversion_f64(&buf, k);
         check(k < 8 ? !g_has_error && f == cells[k] : g_has_error && g_error_kind == EK_VALUE,
-              "buffer_read_f64 finite data and nonfinite refusal");
+              "buffer_conversion_f64 finite data and nonfinite refusal");
     }
         int saved_arithmetic = g_strict_arithmetic;
     unsigned saved_flags = g_math_flags;
@@ -790,13 +793,13 @@ static void container_and_buffer(void) {
         g_strict_arithmetic = arithmetic;
         g_math_flags = 0;
         reset_error();
-        f = buffer_read_f64(&buf, 8);
+        f = buffer_conversion_f64(&buf, 8);
         check(g_has_error && g_error_kind == EK_VALUE && f == 0.0,
-              "buffer_read_f64 NaN refusal in both modes");
+              "buffer_conversion_f64 NaN refusal in both modes");
         check(g_math_flags == (arithmetic ? EIGS_MATH_INVALID : 0),
-              "buffer_read_f64 strict NaN retains INVALID only");
+              "buffer_conversion_f64 strict NaN retains INVALID only");
         check(strstr(g_error_raw, arithmetic ? "not a number" : "expected a finite number") != NULL,
-              "buffer_read_f64 strict NaN retains its diagnostic");
+              "buffer_conversion_f64 strict NaN retains its diagnostic");
       }
     }
     g_strict_arithmetic = saved_arithmetic;

@@ -30,7 +30,7 @@ def main():
     eigs = Path(sys.argv[1]).resolve()
     env = {k: v for k, v in os.environ.items() if not k.startswith("EIGS_")}
     env.update(EIGS_DUMP_BC="1", EIGS_JIT_DEBUG="1")
-    expected = '["value", "buffer store: expected a finite number"]\n[7.5, 6.0]\n'
+    expected = 'stored\n[inf, 6.0]\n'
     failures = 0
     with TemporaryDirectory() as tmp:
         program = Path(tmp) / "store.eigs"

@@ -1944,8 +1944,8 @@ static inline int64_t eigs_bit_shift(int64_t a, int64_t count, int right) {
     return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
 }
 
-/* Final buffer readers refuse non-finite payloads; byte/index reads also
- * require exactness. IEEE arithmetic does not relax these data boundaries. */
+/* #2444: transport is lossless. Only conversions require finite cells. */
+double buffer_conversion_f64(const Value *buffer, int64_t index);
 double buffer_read_f64(const Value *buffer, int64_t index);
 int buffer_byte_at(const Value *buffer, int64_t index, uint8_t *out, const char *who);
 int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char *who);

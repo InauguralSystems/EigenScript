@@ -970,10 +970,77 @@ and `buf_set_bits` (R24-1). Wrong-type and out-of-range reports keep the
 separately decided API contract. The four direct double crossings and the
 actual opaque-handle/callback paths are covered by `tests/phase2/embed_nan.c`.
 
-VM indexing and iteration use the finite data boundary, matching `get_at`
-(R1.6d-D1): lenient NaN and every infinity raise `value`; strict NaN keeps
-its first diagnostic and INVALID flag. Speculative leaf evaluation bails
-before raising, preserving the callee's error kind, message and source line.
+**R1.6d-D1 amended by #2444.** Reading or writing a double transports it.
+VM index dispatch, local and leaf accessors, JIT helpers, iteration, `get_at`,
+`buf_get` and scalar `gather` read through `buffer_read_f64`. An all-ones
+exponent can still take the JIT helper path. The returned slot canonicalizes
+NaNs. Neither the read nor IEEE equality traps or sets arithmetic flags.
+
+The following table covers the numeric reader inventory, including helpers
+reached indirectly. Each rule concerns the named positions. Integer indices,
+dimensions, bounds, byte values and counts always use checked conversion.
+Pass-through accepts infinities and NaNs in every mode. Arithmetic accepts
+them as operands and raises on a non-finite result only with `EIGS_STRICT=1`.
+Conversion requires a finite number in every mode.
+
+| Builtins | Position | Rule |
+|---|---|---|
+| `abs`, `acos`, `asin`, `atan`, `ceil`, `cos`, `exp`, `expm1`, `floor`, `fround`, `leaky_relu`, `log`, `log1p`, `log2`, `log10`, `log_softmax`, `negative`, `relu`, `round`, `sin`, `softmax`, `sqrt`, `tan` | number or tensor elements | Arithmetic |
+| `add`, `atan2`, `divide`, `dot`, `matmul`, `matmul_at`, `matmul_bt`, `multiply`, `pow`, `subtract`, `buf_dot` | left operand | Arithmetic |
+| `add`, `atan2`, `divide`, `dot`, `matmul`, `matmul_at`, `matmul_bt`, `multiply`, `pow`, `subtract`, `buf_dot` | right operand | Arithmetic |
+| `mean`, `norm`, `sum`, `buf_peak`, `buf_resample_linear` | input cells | Arithmetic |
+| `min`, `max`, `sort`, `sort_by`, `num_copy`, `f64_bits` | numbers or comparison keys | Pass-through |
+| `buf_get`, `get_at`, `gather`, `buf_get_bits` | selected cells or raw bits | Pass-through |
+| `buf_set`, `set_at`, `buf_fill`, `buf_from_list`, `copy_into`, `stream_write`, `tensor_save`, `tensor_load`, `reshape`, `buf_copy`, `buf_deinterleave` | stored or copied doubles | Pass-through |
+| `buf_get`, `buf_get_bits`, `buf_set`, `get_at`, `set_at`, `gather`, `scatter_add` | indices | Conversion |
+| `buf_mix`, `buf_scale_range`, `buf_dot`, `buf_peak`, `buf_fill`, `buf_copy`, `copy_into` | offsets and lengths | Conversion |
+| `buf_mix` | source cells | Arithmetic |
+| `buf_mix`, `buf_scale_range`, `scatter_add` | destination cells | Arithmetic |
+| `buf_mix`, `buf_scale_range` | gain | Conversion |
+| `scatter_add` | increments | Arithmetic |
+| `sgd_update`, `sgd_update_rows`, `sgd_update_cols`, `numerical_grad`, `numerical_grad_rows`, `numerical_grad_cols` | selected parameters | Arithmetic |
+| `sgd_update`, `sgd_update_rows`, `sgd_update_cols` | gradient cells | Arithmetic |
+| `sgd_update`, `sgd_update_rows`, `sgd_update_cols` | learning rate | Conversion |
+| `numerical_grad`, `numerical_grad_rows`, `numerical_grad_cols` | step | Conversion |
+| `numerical_grad`, `numerical_grad_rows`, `numerical_grad_cols` | callback loss | Conversion |
+| `sgd_update_rows`, `sgd_update_cols`, `numerical_grad_rows`, `numerical_grad_cols` | row or column indices | Conversion |
+| `audio_envelope`, `audio_gain`, `audio_mix`, `audio_play`, `audio_play_loop`, `audio_stream_push`, `buf_to_pcm16le` | samples | Conversion |
+| `audio_gain`, `audio_music_volume`, `audio_volume`, `audio_envelope`, `audio_noise`, `audio_saw`, `audio_sine`, `audio_square`, `audio_sweep` | gain, volume or envelope parameters | Conversion |
+| `audio_noise`, `audio_saw`, `audio_sine`, `audio_square`, `audio_sweep` | duration or frequency | Conversion |
+| `buf_from_pcm16le`, `f64_from_bytes`, `inflate`, `net_send`, `ppu_render_frame`, `str_from_bytes`, `write_bytes`, `gfx_fb` | encoded input bytes | Conversion |
+| `f64_from_bytes` | decoded result | Arithmetic |
+| `f64_to_bytes` | number to encode | Conversion |
+| `db_execute`, `db_query_json`, `db_query_value`, `json_build`, `json_path`, `json_encode`, `store_put` | encoded numeric values | Conversion |
+| `store_get`, `store_query` | record identifiers or numeric query fields | Conversion |
+| `gfx_circle`, `gfx_clear`, `gfx_clip`, `gfx_fb`, `gfx_font_open`, `gfx_line`, `gfx_open`, `gfx_point`, `gfx_polygon`, `gfx_read`, `gfx_rect`, `gfx_rrect`, `gfx_text`, `gfx_text_height`, `gfx_text_ink`, `gfx_text_width` | geometry, size and drawing parameters | Conversion |
+| `exec_capture`, `gfx_delay`, `http_fetch`, `net_accept`, `net_dial`, `net_recv`, `recv_timeout`, `task_sleep`, `usleep` | time or size limits | Conversion |
+| `channel`, `dispatch`, `record_history` | capacity, selector or history setting | Conversion |
+| `nearest_in_range`, `nearest_in_range_all` | positions and range | Conversion |
+| `random_normal` | scale | Conversion |
+| `random_normal` | generated samples | Arithmetic |
+| `shared_incr` | increment | Conversion |
+| `shared_incr` | updated value | Arithmetic |
+
+Direct readers follow the same rules. `tensor_to_flat`, shaped gather,
+slices, channel clones, reshape, buffer copies, deinterleave and binary
+tensor I/O copy doubles. Raw buffer copies preserve payload bits. Boxing
+a double in a list or returning it through the embed getter canonicalizes
+NaNs. The VM store, its helper, the embed setter and the list-to-buffer
+path accept IEEE values. The bit accessors preserve the entire word.
+
+Reductions read cells directly or through recursive flattening. The unary,
+element-wise, matrix and softmax kernels, the resampler, scatter, SGD and
+finite differences compute on the stored doubles. Mixed operations first
+materialize the equivalent list. Strict updates check results before writes.
+Repeated indices, repeated parameter rows, gradient rows shared with parameters,
+scatter from the destination and overlapping mix windows can observe earlier
+writes. A gradient callback sees a temporary perturbation which is restored
+before returning or propagating an error.
+
+`buffer_conversion_f64` keeps the strict NaN diagnostic and INVALID flag
+for PCM, audio and the index and byte readers, including byte writers and
+network, graphics and codec inputs. JSON and store encoding keep their own
+finite checks.
 
 ### 2.7 Every meaning change coincides with a token change
 
@@ -1059,7 +1126,7 @@ catches a miss:
     value (N13); the internal casts left are the #1746 residue (R2.6);
     **2026-11-20 (#2444, step one):** Scalar math, its existing list forms and
     list `sum`/`mean`/`norm` now use arithmetic readers that accept non-finite
-    values; conversion readers and stored buffer-cell reads retain N13.
+    values. Step two extends this to buffers (§2.6a). Only conversions retain N13.
   - the sort comparators and `min`/`max` (Q8, decided): `sort` and `sort_by`
     order floats by IEEE 754 `totalOrder`, the canonical NaN after +inf;
     `min` and `max` propagate NaN. Gate: `N11.sort-total-order`,
@@ -1341,7 +1408,7 @@ leaf off under trace (the tape records every line, and the leaf skips
 `INT_CONST` and the fused `LOCAL_IDX_GET` on a parameter. The mini-stack
 borrows a large integer literal from its chunk until return. It can resolve
 an SMI index or compute an SMI sum, difference or product without allocating.
-An out-of-bounds index, nonfinite buffer cell, mixed arithmetic, a result
+An out-of-bounds index, mixed arithmetic, a result
 that would require a box or an integer overflow sends the whole expression
 back to the generic path. Only the generic path can raise at a source line.
 
@@ -1389,10 +1456,9 @@ of i) == i` for every `i` that is not a non-canonical NaN pattern, and
 payload fidelity goes through ints (N12: "Ints are never NaN-canonicalized").
 
 **Buffers** hold raw doubles and are not slots, so a buffer element may hold
-any payload. Ordinary float reads (`buf_get`, indexing, iteration) refuse
-non-finite cells per R1.6z-D1. To read a non-finite cell as a float, use
-`f64_from_bits of (buf_get_bits of [b, i])`, which canonicalizes it in the
-slot (RULING R24-2). Reading it through the new bits accessor (N12: "Buffer
+any payload. R24-2 as amended by #2444 makes ordinary reads (`buf_get`,
+indexing, iteration) canonicalize a NaN in the returned slot just like
+`f64_from_bits of (buf_get_bits of [b, i])`. Reading it through the new bits accessor (N12: "Buffer
 elements are also readable and writable as bits") returns the stored bits
 exactly as an int. That is the path the bar critic found missing: payload
 `0x7FF0...01` came back canonical through every route on the prototype.

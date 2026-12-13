@@ -76,9 +76,9 @@ def read_tables(directory):
                         head = f"{builtin}: '{r['path'].strip(chr(34))}': "
                         assert message.startswith(head) and len(message) > len(head) and '@' not in message.replace('@FILE@', ''), f"{builtin}/{r['id']}/{check}: prefix must include fixed text and extend beyond @FILE@"
             if builtin == 'tensor_load':
-                # File-error checks replay exactly; cap/nonfinite verdicts hit the replay boundary.
+                # File-error checks replay exactly; cap verdicts hit the replay boundary.
                 must_tape = r['path_kind'] == 'string' and all(
-                    first_check(r, s) not in (None, 'cap', 'nonfinite') for s in range(len(STATES)))
+                    first_check(r, s) not in (None, 'cap') for s in range(len(STATES)))
                 assert type(r.get('tape')) is bool and r['tape'] == must_tape, f"{builtin}/{r['id']}: tape must be {must_tape}"
     return tables
 

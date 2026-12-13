@@ -291,7 +291,7 @@ Value* builtin_stream_write(Value *arg) {
         return make_null();
     }
     if (!th->stream_write_errno) {
-        double val = eigs_float_arg(arg, "stream_write");
+        double val = eigs_arithmetic_float(arg, "stream_write");
         if (g_has_error) return make_null();
         errno = 0;
         if (fwrite(&val, sizeof(double), 1, th->stream_file) != 1)
