@@ -533,9 +533,6 @@ Value* builtin_load_file(Value *arg) {
     /* A parse error in the loaded file must surface, not be silently run as a
      * partial/incorrect AST. Direct execution aborts on g_parse_errors; mirror
      * that here (and match builtin_eval) by raising a catchable runtime error.
-     * Without this, malformed statements a module can't parse — e.g. an
-     * expression-rooted lvalue like `(call).field is x` — were silently accepted
-     * and their effect dropped (the load_file half of liferaft FINDINGS F1).
      * Save/restore g_parse_errors so a recovered (try/catch'd) load doesn't
      * perturb a caller's count. */
     int saved_errors = g_parse_errors;
