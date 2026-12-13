@@ -1995,7 +1995,7 @@ Value* builtin_tensor_shape(Value *arg) {
 /* ==== BUILTIN: numerical_grad ==== */
 static double numerical_loss(Value *loss_fn, Value *arg, const char *who,
                              int *loss_valid) {
-    if (!*loss_valid || g_has_error) { *loss_valid = 0; return 0.0; }
+    if (!*loss_valid) return 0.0;
     Value *loss = call_eigs_fn(loss_fn, arg);
     if (loss && val_is_number(loss)) {
         double result = eigs_float_arg(loss, who);
@@ -2018,7 +2018,7 @@ static double buffer_gradient(double *cell, double eps, Value *fn, Value *arg,
     *cell = plus;
     double lp = numerical_loss(fn, arg, who, valid);
     if (!g_has_error) *cell = eigs_math_result(saved - eps);
-    double lm = numerical_loss(fn, arg, who, valid);
+    double lm = g_has_error ? 0.0 : numerical_loss(fn, arg, who, valid);
     *cell = saved;
     if (g_has_error) { *valid = 0; return 0.0; }
     double result = eigs_math_result((lp - lm) / (2.0 * eps));
@@ -2033,8 +2033,13 @@ static double buffer_gradient(double *cell, double eps, Value *fn, Value *arg,
  * callback's replacement row. */
 /* Store a checked arithmetic perturbation and return its exact IEEE value
  * for restoration checks after an arbitrary callback. Transport is pure. */
-static double gradient_perturb(Value *container, int index, double value) {
-    if (g_has_error) return value;
+static double gradient_perturb(Value *container, int index, double value, int *valid) {
+    if (g_has_error) {
+        /* A strict math trap suppresses the loss call. A pre-existing
+         * allocation refusal retains the #2623 callback contract. */
+        if (!isfinite(value)) *valid = 0;
+        return value;
+    }
     list_set_f64(container, index, value);
     double stored = value;
     list_get_f64(container, index, &stored);
@@ -2155,13 +2160,13 @@ Value* builtin_numerical_grad(Value *arg) {
             EigsSlot old_slot = slot_read_owned(list_slot(param, i));
             EIGS_VIEW(cell);
             double old_val = eigs_arithmetic_float(list_get_view(param, i, &cell), __func__);
-            double written = gradient_perturb(param, i, eigs_math_result(old_val + eps));
+            double written = gradient_perturb(param, i, eigs_math_result(old_val + eps), &loss_valid);
             double lp = numerical_loss(loss_fn, nul, "numerical_grad", &loss_valid);
             if (!gradient_container_unchanged(param, len, NULL, 0, -1, i, old_slot, written)) {
                 slot_decref(old_slot);
                 goto list_grad_failed;
             }
-            written = gradient_perturb(param, i, eigs_math_result(old_val - eps));
+            written = gradient_perturb(param, i, eigs_math_result(old_val - eps), &loss_valid);
             double lm = numerical_loss(loss_fn, nul, "numerical_grad", &loss_valid);
             if (!gradient_container_unchanged(param, len, NULL, 0, -1, i, old_slot, written)) {
                 slot_decref(old_slot);
@@ -2196,12 +2201,12 @@ list_grad_failed:
             EIGS_VIEW(cell);
             double old_val = eigs_arithmetic_float(list_get_view(row, c, &cell), __func__);
             val_incref(row);
-            double written = gradient_perturb(row, c, eigs_math_result(old_val + eps));
+            double written = gradient_perturb(row, c, eigs_math_result(old_val + eps), &loss_valid);
             double lp = numerical_loss(loss_fn, nul, "numerical_grad", &loss_valid);
             if (!gradient_container_unchanged(row, cols, param, rows, r, c, old_slot, written)) {
                 slot_decref(old_slot); val_decref(row); goto matrix_grad_failed;
             }
-            written = gradient_perturb(row, c, eigs_math_result(old_val - eps));
+            written = gradient_perturb(row, c, eigs_math_result(old_val - eps), &loss_valid);
             double lm = numerical_loss(loss_fn, nul, "numerical_grad", &loss_valid);
             if (!gradient_container_unchanged(row, cols, param, rows, r, c, old_slot, written)) {
                 slot_decref(old_slot); val_decref(row); goto matrix_grad_failed;
@@ -2526,12 +2531,12 @@ Value* builtin_numerical_grad_rows(Value *arg) {
             EIGS_VIEW(cell);
             double old_val = eigs_arithmetic_float(list_get_view(row, c, &cell), __func__);
             val_incref(row);
-            double written = gradient_perturb(row, c, eigs_math_result(old_val + eps));
+            double written = gradient_perturb(row, c, eigs_math_result(old_val + eps), &loss_valid);
             double loss_plus = numerical_loss(loss_fn, nul, "numerical_grad_rows", &loss_valid);
             if (!gradient_container_unchanged(row, row_len, matrix, rows, r, c, old_slot, written)) {
                 slot_decref(old_slot); val_decref(row); goto rows_grad_failed;
             }
-            written = gradient_perturb(row, c, eigs_math_result(old_val - eps));
+            written = gradient_perturb(row, c, eigs_math_result(old_val - eps), &loss_valid);
             double loss_minus = numerical_loss(loss_fn, nul, "numerical_grad_rows", &loss_valid);
             if (!gradient_container_unchanged(row, row_len, matrix, rows, r, c, old_slot, written)) {
                 slot_decref(old_slot); val_decref(row); goto rows_grad_failed;
@@ -2751,13 +2756,13 @@ Value* builtin_numerical_grad_cols(Value *arg) {
             double old_val = eigs_arithmetic_float(list_get_view(row, col, &cell), __func__);
             val_incref(row);
             /* +eps */
-            double written = gradient_perturb(row, col, eigs_math_result(old_val + eps));
+            double written = gradient_perturb(row, col, eigs_math_result(old_val + eps), &loss_valid);
             double loss_plus = numerical_loss(loss_fn, nul, "numerical_grad_cols", &loss_valid);
             if (!gradient_container_unchanged(row, row_len, matrix, rows, r, col, old_slot, written)) {
                 slot_decref(old_slot); val_decref(row); goto cols_grad_failed;
             }
             /* -eps */
-            written = gradient_perturb(row, col, eigs_math_result(old_val - eps));
+            written = gradient_perturb(row, col, eigs_math_result(old_val - eps), &loss_valid);
             double loss_minus = numerical_loss(loss_fn, nul, "numerical_grad_cols", &loss_valid);
             if (!gradient_container_unchanged(row, row_len, matrix, rows, r, col, old_slot, written)) {
                 slot_decref(old_slot); val_decref(row); goto cols_grad_failed;

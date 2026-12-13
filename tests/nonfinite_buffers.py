@@ -68,15 +68,19 @@ def check(runner, tier, state, value, answers):
         src += [setup, 'try:', '    ' + call, '    print of "ok"', 'catch e:',
                 '    print of e.kind', 'print of [d[0], d[1]]']
         wanted += ['value', before] if strict else ['ok', after]
-    src += ['define loss(x) as:', '    return 1.0']
+    src += ['calls is [0]', 'define loss(x) as:', '    calls[0] += 1', '    return 1.0']
     for suffix in ('', '_rows', '_cols'):
         for setup, index in [('[[1.0, v]]', '[0][1]'), ('reshape of [vals, 1, 2]', '[1]')]:
             indices = {'': '', '_rows': ', [0]', '_cols': ', [1]'}[suffix]
-            src += ['p is ' + setup, 'try:',
+            src += ['calls[0] is 0', 'p is ' + setup, 'try:',
                     f'    g is numerical_grad{suffix} of [loss, p{indices}, 0.01]',
                     '    print of g' + index, 'catch e:', '    print of e.kind',
-                    'print of p' + index]
-            wanted += ['value' if strict else '0.0', value]
+                    'print of p' + index, 'print of calls[0]']
+            # The finite prefix contributes two calls unless only column 1
+            # was selected. A strict trap skips both calls for the last cell.
+            prefix_calls = 0 if suffix == '_cols' else 2
+            wanted += ['value' if strict else '0.0', value,
+                       str(prefix_calls + (0 if strict else 2))]
     if not strict:
         for fn, power in [('log2', 8), ('log10', 1000)]:
             src += [f'logs is math.{fn} of (buf_from_list of [0, -1, {power}])',
