@@ -423,6 +423,15 @@ print of [1.0 // 0.1, 1 // 0.1, 1e-300 // -1e300, y, num_type of y]
 [9.0, 9.0, -1.0, 9.0, "float"]
 ```
 
+### Rethrowing a caught error
+
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
+
 ### Ask Your Code
 
 Bindings retain their observed assignment history. Programs that never

@@ -799,8 +799,8 @@ Sandbox execution does not update shared temporal history: assignment values, na
 **Integer floor division and integer modulo by zero raise** a catchable
 `value` error. Float arithmetic instead produces IEEE infinity or NaN by
 default; `EIGS_STRICT=1` opts into trapping non-finite arithmetic results.
-A runtime error is caught as a dict with `kind`, `message`, `line` and `file`.
-A value you `throw of` is caught exactly as thrown: `throw of "boom"` binds the
+A caught runtime error has `kind`, `message`, `line`, `file` and `frames`.
+An ordinary payload is caught unchanged: `throw of "boom"` binds the
 string `"boom"`, so `"caught: " + err` works for your own string throws and
 raises for a runtime error. When the error may be either, check
 `type of err` first: a string throw is a `str`, a runtime error is a `dict`
@@ -842,6 +842,15 @@ catch err:
 thrown: boom
 runtime: division by zero
 ```
+
+### Rethrowing a caught error
+
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
 
 ## Python/JS habits that do not work
 

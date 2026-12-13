@@ -784,17 +784,16 @@ assert_check:
 }
 
 Value* builtin_throw(Value *arg) {
-    /* g_error_msg always carries the stringified form (uncaught
-     * printing, traces); g_error_value preserves the thrown value
-     * itself so `catch e` binds a dict/list/string/... unchanged —
-     * user throws do NOT get the #406 {kind, message, line} wrapping.
-     * Kind/line are still stamped for host/embed introspection. */
+    /* The catch binding owns the payload independently of its display.
+     * Only an explicit wrapper needs a new dictionary for its own frames. */
     /* The sandbox error latch holds a C call's first diagnostic until a catch
      * consumes it (#2538). Do not let this direct error writer replace a prior
      * allocation refusal. */
     if (g_sandbox_active && g_sandbox_error_latched && g_has_error) {
         return make_null();
     }
+    Value *payload = vm_throw_payload(arg);
+    if (!payload) return make_null();
     char *msg;
     if (val_str_has_nul(arg)) {
         strbuf text;
@@ -810,10 +809,7 @@ Value* builtin_throw(Value *arg) {
     if (g_sandbox_active) g_sandbox_error_latched = 1;
     g_has_error = 1;
     eigs_clear_error_value();
-    if (arg) {
-        val_incref(arg);
-        g_error_value = arg;
-    }
+    g_error_value = payload;
     if (!vm_error_has_handler() && !(eigs_current && g_sandbox_active)) {
         /* #407 residual: defer to CHECK_ERROR for the caret excerpt when
          * the VM is live — mirrors rt_error. */
@@ -4144,8 +4140,8 @@ Value* builtin_sandbox_run(Value *arg) {
     } else if (g_has_error) {
         /* #406: surface the failure structurally on the result dict so the
          * graded ladder can discriminate (sandbox denial vs type error vs
-         * parse) without re-running outside the sandbox. Same shape as a
-         * catch binding: {kind, message, line}. */
+         * parse) without re-running outside the sandbox. Keep the sandbox result compact. Live catch
+         * bindings also retain frame snapshots. */
         Value *ev = make_dict(4);
         dict_set_owned(ev, "kind", make_str(err_kind_name((ErrKind)g_error_kind)));
         dict_set_owned(ev, "message", make_str(g_error_raw));
