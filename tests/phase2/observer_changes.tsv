@@ -1,0 +1,39 @@
+# Post-reveal answers (#1751, #1753, #1755, #1891). Each must differ from Round 3.
+# population	predicate	answer	checkpoints
+calibration	converged	true	issue1891_damped_cosine@102 issue1891_damped_cosine@115 issue1891_damped_cosine@118 issue1891_row63@10 ml_plateau@200
+calibration	converged	true	noise_below_s1@200
+calibration	stable	true	issue1891_damped_cosine@102 issue1891_damped_cosine@115 issue1891_damped_cosine@118 issue1891_row63@10 ml_plateau@200
+calibration	stable	true	noise_below_s1@200
+calibration	oscillating	false	alt_inv_n@2000 alt_inv_n@60 alt_series_ln2@60 cos_fixed_point@10 damped_osc_0.9@20
+calibration	oscillating	false	hardy_xxiv5@200 hardy_xxiv5@60 logistic_2.8@10 sawtooth_up@200
+calibration	oscillating	true	sin_n@300
+calibration	diverging	true	hardy_xxiv5@200 hardy_xxiv5@60 sawtooth_up@200
+calibration	diverging	false	issue1891_damped_cosine@102 issue1891_damped_cosine@115 issue1891_damped_cosine@118 issue1891_row63@10
+hcal	oscillating	false	f05_0@24 f05_0@48 f05_2@34 f05_3@24 f05_3@49
+hcal	oscillating	false	f05_4@19 f05_4@39 f05_5@46 f05_5@92 f05_6@18
+hcal	oscillating	false	f05_6@36 f05_7@29 f05_7@58 f11_0@10 f11_0@17
+hcal	oscillating	false	f11_1@10 f11_1@13 f11_2@10 f11_2@11 f11_2@12
+hcal	oscillating	false	f11_3@12 f11_3@25 f11_4@169 f11_4@338 f11_5@11
+hcal	oscillating	false	f11_5@22 f11_6@136 f11_6@68 f11_7@10 f11_7@15
+H1	converged	true	f08_0_0@150 f08_0_0@50 f08_0_1@150 f08_0_2@150 f08_0_2@300
+H1	converged	true	f08_0_2@50 f08_0_3@150 f08_0_3@300 f08_0_4@150 f08_0_4@300
+H1	converged	true	f08_0_5@300 f08_0_6@150 f08_0_7@150 f08_0_7@300 f08_0_7@50
+H1	converged	true	f08_1_0@50 f08_1_1@150 f08_1_1@50 f08_1_2@300 f08_1_2@50
+H1	converged	true	f08_1_3@300 f08_1_3@50 f08_1_4@50 f08_1_5@300 f08_1_5@50
+H1	converged	true	f08_1_6@300 f08_1_6@50 f08_1_7@150 f08_1_7@300 f08_1_7@50
+H1	converged	true	f08_2_0@50 f08_2_3@50 f15_f15b_8_x0.001@150 f15_f15b_8_x0.001@50 f15_f15b_8_x1000@150
+H1	converged	true	f15_f15b_8_x1000@50 f15b_8@150 f15b_8@50
+H1	stable	true	f08_0_0@150 f08_0_0@50 f08_0_1@150 f08_0_2@150 f08_0_2@300
+H1	stable	true	f08_0_2@50 f08_0_3@150 f08_0_3@300 f08_0_4@150 f08_0_4@300
+H1	stable	true	f08_0_5@300 f08_0_6@150 f08_0_7@150 f08_0_7@300 f08_0_7@50
+H1	stable	true	f08_1_0@50 f08_1_1@150 f08_1_1@50 f08_1_2@300 f08_1_2@50
+H1	stable	true	f08_1_3@300 f08_1_3@50 f08_1_4@50 f08_1_5@300 f08_1_5@50
+H1	stable	true	f08_1_6@300 f08_1_6@50 f08_1_7@150 f08_1_7@300 f08_1_7@50
+H1	stable	true	f08_2_0@50 f08_2_3@50 f15_f15b_8_x0.001@150 f15_f15b_8_x0.001@50 f15_f15b_8_x1000@150
+H1	stable	true	f15_f15b_8_x1000@50 f15b_8@150 f15b_8@50
+H1	oscillating	true	f10_0_1@300 f10_1_2@50 f10_2_3@300 f10_2_4@150 f15_f15b_4_x0.001@300
+H1	oscillating	true	f15_f15b_4_x1000@300 f15b_4@300
+H1	oscillating	false	f12_3@20 f12_4@100 f12_4@20 f12_4@500 f12_5@20
+H1	oscillating	false	f12_6@20 f12_7@100 f12_7@20 f12_7@500
+H1	diverging	true	f12_3@20 f12_4@100 f12_4@20 f12_4@500 f12_5@20
+H1	diverging	true	f12_6@20 f12_7@100 f12_7@20 f12_7@500

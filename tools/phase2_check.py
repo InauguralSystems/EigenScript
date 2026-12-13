@@ -1698,7 +1698,11 @@ def selftest(out):
         d = tempfile.mkdtemp(prefix='eigs-p2tag-')
         _PLANT_DIR.append(d)
         subprocess.run('git -C %s archive %s | tar -x -C %s' % (ROOT, TAG, d), shell=True, check=True)
-        r = subprocess.run(['make'], cwd=d, capture_output=True)
+        # The archived tag predates the candidate's compiler policy.
+        path = os.pathsep.join(p for p in os.environ['PATH'].split(os.pathsep)
+                               if not p.rstrip('/').endswith('/tools/cc-guard-bin'))
+        r = subprocess.run(['make'], cwd=d, capture_output=True,
+                           env={**os.environ, 'PATH': path})
         tag = os.path.join(d, 'src', 'eigenscript')
         if r.returncode != 0 or not os.access(tag, os.X_OK):
             out('phase2-check: FAIL: the %s build failed (make rc=%d)' % (TAG, r.returncode))

@@ -5,6 +5,25 @@ where, why, and what a contributor should expect to wait for.
 
 The [instrument register](INSTRUMENTS.md) records each deciding device’s baseline, validation, resolution, population, blind spots, and next improvement.
 
+## Action pins and release authority
+
+Pin external actions to full commit SHAs, including actions called from
+composites. GitHub exposes enforcement in Settings → Actions → General
+under Actions permissions. Read `sha_pinning_required` from the repository
+Actions permissions API to verify the effective setting (#2343). A clean
+workflow scan alone cannot establish that GitHub enforces it.
+
+The release job checks out the tag under `source/` and copies only LICENSE
+to the workspace root alongside downloaded binaries. Its checksums,
+attestations and upload patterns therefore exclude checkout files.
+
+The ancestry and review checks from #2217 apply to workflows that invoke
+them. Older selectable workflows may omit them. Until #2294 is resolved,
+keep release cuts on hold. A trusted publisher must control tag creation,
+release writes and registry writes independently of the selected revision.
+Protecting a new job with an environment alone leaves old jobs that request
+write access with their own workflow token outside that environment.
+
 ## The measurement that forced the split
 
 PR #1158 (head `8cc1f2d`, 26 checks, all green):
@@ -885,7 +904,7 @@ with the roster printed), so a new section cannot silently unbalance a shard.
 
 ## [99i]: one flags home and a compiler guard
 
-`tools/werror_flags.txt` holds the warning-error flags. The Makefile
+`tools/werror_flags.txt` holds the warning-error flags and the GNU C17 pin (`-std=gnu17`). The Makefile
 reads it into `WERROR_FLAGS` and puts it in `CFLAGS` and every variant flag
 bundle, including those consumed by Python build checks. Recipes using a
 bundle do not repeat it; direct recipes add it once. Shell scripts source
@@ -899,13 +918,17 @@ bypasses the guard. It uses Git's explicit safe-directory setting in CI.
 The required `werror audit` job and suite section [99i] run this small check
 directly; there is no cache.
 
-CI prepends `tools/cc-guard-bin` to `PATH` in each compiling job. The linked
+CI prepends `tools/cc-guard-bin` to `PATH` for guarded builds. The linked
 `gcc`, `cc`, `clang` and `emcc` wrappers inspect the actual argv of every C
-compile, reject a missing trio flag, and then execute the first real compiler
+compile, reject a missing warning flag or a final standard other than GNU C17, and then execute the first real compiler
 later on `PATH`. Each job requires a nonzero `CC_GUARD_LOG` count. This
 compiler boundary covers commands assembled by Make, shell, Python and suite
 children without guessing their source syntax. `make lsp` generates both LSP
-index headers and compiles `eigenlsp.c` with the trio in its flag bundle.
+index headers and compiles `eigenlsp.c` with the shared flags.
+Zig invokes its own compiler, so its recipes pass the flags explicitly.
+Historical builds run outside the guard, including the formatter incumbent
+and the phase 2 self-test tag. The bench job also supplies the shared
+standard through `CC` for the queue base and named reference.
 In `phase2.yml`, CI builds the v0.46.0 anchor and tag
 profiles before installing the guard. It then guards all builds from the
 current checkout, including the observation shim compiled by the builtin probes.

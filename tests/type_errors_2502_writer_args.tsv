@@ -39,7 +39,7 @@ fill	arg1:number->string
 gather	arg2:list-element->string
 has_key	arg2:string->number
 hex	arg2:number->string
-index_of	arg2:string->number
+index_of	arg3:number->string
 join	arg2:string->number
 json_path	arg2:string->number
 list_contains	NO_WRONG_TYPE

@@ -14,7 +14,7 @@ page does not publish them.
   job) compares `Ir`. CI runs it as `--vs <base build> <named reference build>`:
   it builds the candidate, the base commit it lands on and
   the named pre-number-model commit (`bash tools/phase2_cost_reference.sh
-  --fetch-name`) on the **same runner** and diffs their `Ir`, so there is no
+  --fetch-name`) on the **same runner** with the same C dialect and diffs their `Ir`, so there is no
   cross-machine baseline to drift. Before building, run the reader without
   arguments to verify the name. It needs first-parent history on
   `origin/main` through the parent of the first addition of
@@ -216,9 +216,8 @@ Its self-test independently changes a Callgrind measurement and a
 
 The first `spawn` flips the runtime interpreter-only (the #297 JIT/OSR/IC gates),
 trading single-thread peak throughput for parallelism — the multithreaded perf
-cliff. It is documented as a contract in
-[docs/CONCURRENCY.md](CONCURRENCY.md#the-multithreaded-performance-cliff); a
-dedicated spawn/channel bench workload is future work here.
+cliff. See the [serial loop timings with and without an unjoined worker](CONCURRENCY.md#the-multithreaded-performance-cliff)
+for the two commands, machine and measurement conditions.
 
 ## CodSpeed: the hosted twin of the Ir gate
 

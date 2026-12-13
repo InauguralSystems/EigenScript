@@ -1,0 +1,15 @@
+# Pass "spawn" to keep multithreaded mode active for the same serial loop.
+define idle() as:
+    return 0
+
+define loop_sum(n) as:
+    s is 0
+    i is 0
+    loop while i < n:
+        s is s + (i % 7)
+        i is i + 1
+    return s
+
+if (args of null) == ["spawn"]:
+    held is spawn of idle  # lint: allow W001
+print of (loop_sum of 3000000)

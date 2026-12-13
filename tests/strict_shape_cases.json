@@ -1951,7 +1951,8 @@
     "name": "index_of",
     "args": [
       "\"abc\"",
-      "\"b\""
+      "\"b\"",
+      "1"
     ],
     "setup": "",
     "valid_assert": "shape_result == 1",

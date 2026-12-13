@@ -495,6 +495,14 @@ and decimal arithmetic remain library needs rather than additional core kinds.
 
 ## Strings
 
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
+
 Strings are immutable. `+` concatenates (both operands must be strings
 — there is no implicit coercion). `len of s` gives the length. Strings
 support indexing, negative indexing, and half-open slicing `s[start:end]`.
@@ -2116,7 +2124,13 @@ any non-finite value in the current window suppresses improvement.
 Both-int displacements that fit int64 are exact. If every step in a window
 is exact, incumbent raw-motion tests use zero noise floor. Otherwise the
 floating noise floor applies. The relative steps `r` also serve the
-incumbent oscillation/divergence/equilibrium tests and numeric `how`.
+oscillation and equilibrium tests and numeric `how`. Divergence uses
+raw steps, including two-step advances on both parities of an alternating
+run. For modulated decay the default window can consult five earlier raw
+steps (`prior_raw` in a full numeric trajectory). Contracting swings can
+suppress oscillation. Below the convergence band, an inexact raw swing
+vetoes settlement when its steps have fixed magnitude or repeat within floating-point noise for
+at least two cycles. Oscillation can still take priority in a report.
 See [PREDICATES.md](PREDICATES.md) for the cited rules and their residuals.
 
 For non-numeric bindings
