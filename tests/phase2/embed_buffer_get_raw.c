@@ -32,17 +32,15 @@ int main(void) {
         }
         eigs_value_release(b);
         g_math_flags = 0;
-        EigsValue *r = eigs_eval_string("p is buf_from_list of ([1e308])\n"
-            "g is buf_from_list of ([1e308])\nsgd_update of [p, g, 1e308]\n"
-            "sgd_update of [p, p, 1.0]\np\n");
-        check(r && !eigs_has_error(), "program stores a NaN through SGD");
+        EigsValue *r = eigs_eval_string("p is buffer of 1\n"
+            "buf_set_bits of [p, 0, 0x7FF8000000000042]\np\n");
+        check(r && !eigs_has_error(), "program stores a payload NaN through buf_set_bits");
         if (r) {
-            double stored = ((Value *)r)->data.buffer.data[0];
             unsigned flags = g_math_flags;
             double got = eigs_value_buffer_get(r, 0);
             uint64_t canonical_nan = UINT64_C(0x7ff8000000000000);
-            check(isnan(stored) && memcmp(&canonical_nan, &got, sizeof got) == 0 &&
-                  memcmp(&stored, &((Value *)r)->data.buffer.data[0], sizeof stored) == 0,
+            check(memcmp(&canonical_nan, &got, sizeof got) == 0 &&
+                  memcmp(&bits[1], &((Value *)r)->data.buffer.data[0], sizeof(double)) == 0,
                   "program NaN returns canonical without rewriting raw storage");
             check(!eigs_has_error() && flags == g_math_flags, "program getter no side effects");
             eigs_value_release(r);

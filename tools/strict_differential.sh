@@ -814,7 +814,7 @@ arithmetic|fround|print of (fround of 1e39)|fround: non-finite arithmetic result
 arithmetic|sqrt|print of (sqrt of -1)|sqrt: argument out of domain
 arithmetic|log|print of (log of 0)|log: argument out of domain
 arithmetic|exp|print of (exp of 999999)|exp: non-finite arithmetic result
-arithmetic|negative|local p is buf_from_list of ([1e308])\nsgd_update of [p, p, 1e308]\nsgd_update of [p, p, 1.0]\nprint of (negative of p)|negative: result is not a number
+arithmetic|negative|local p is buffer of 1\nbuf_set_bits of [p, 0, 9221120237041090560]\nprint of (negative of p)|negative: result is not a number
 guard|min|print of (min of [])|min: expected at least one number
 guard|min|print of (min of ([]))|min: expected at least one number
 guard|max|print of (max of [])|max: expected at least one number
@@ -960,6 +960,9 @@ guard|gfx_polygon|print of (gfx_polygon of 42)
 guard|gfx_font_open|print of (gfx_font_open of 42)
 guard|gfx_font_close|print of (gfx_font_close of 42)
 guard|audio_stream_push|print of (audio_stream_push of [0.1, "x", 0.2])|audio samples: element 1 is str, expected a number
+arithmetic|sgd_update|p is [1.0]\nsgd_update of [p, [1e400], 0.5]\nprint of p[0]|arithmetic: non-finite arithmetic result
+arithmetic|sgd_update_rows|p is [[1.0]]\nsgd_update_rows of [p, [[1e400]], [0], 0.5]\nprint of p[0][0]|arithmetic: non-finite arithmetic result
+arithmetic|sgd_update_cols|p is [[1.0]]\nsgd_update_cols of [p, [[1e400]], [0], 0.5]\nprint of p[0][0]|arithmetic: non-finite arithmetic result
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"

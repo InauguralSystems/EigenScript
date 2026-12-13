@@ -2216,35 +2216,27 @@ matrix_grad_failed:
     return make_null();
 }
 
-/* #2495: one cell of an SGD step, `param - lr * grad`. Every loop below goes over its cells twice.
- *
- * With write == 0 the two cells are read through the finite-only readers, which raise on a cell that
- * is not a finite number, and the result is computed, which raises under EIGS_STRICT=1 when it is
- * not finite. Nothing is written, so a step that refuses one of its cells has changed none.
- *
- * With write == 1 a float cell is read as it is. Every cell passed the first pass, so a float that
- * is not finite here is a result this same step wrote and reads again: the cells alias (a row or a
- * column named twice, the same row object twice in the parameter, a gradient row that is a parameter
- * row). The arithmetic goes on from it by the IEEE rules instead of raising halfway through the writes.
- *
- * Returns 0 when something raised. What is left: under EIGS_STRICT=1, when the cells alias, the
- * second pass computes from cells this step already wrote, and a result that is not finite there
- * raises with the cells written until then left written (#2444). An undo log would close that, and
- * was withdrawn: it grows with the number of writes, which a caller inside sandbox_run controls and
- * the sandbox budget does not see. */
+/* #2495, #2444: the cells are arithmetic operands. Only the learning rate
+ * uses the finite-only reader. In strict mode check all selected results
+ * before writing any of them. Check again during the write pass because a
+ * repeated index or aliased row can read a result written earlier in that
+ * pass. If that raises, the earlier writes stand. */
 static int sgd_cell(Value *prow, int pi, Value *grow, int gi, double lr, const char *who, int write) {
-    double pv, gv;
-    if (!write || !list_get_f64(prow, pi, &pv)) {
-        pv = eigs_slot_float(list_slot(prow, pi), who);
-        if (g_has_error) return 0;
-    }
-    if (!write || !list_get_f64(grow, gi, &gv)) {
-        gv = eigs_slot_float(list_slot(grow, gi), who);
-        if (g_has_error) return 0;
-    }
+    EIGS_VIEW(cell);
+    double pv = eigs_arithmetic_float(list_get_view(prow, pi, &cell), who);
+    if (g_has_error) return 0;
+    double gv = eigs_arithmetic_float(list_get_view(grow, gi, &cell), who);
+    if (g_has_error) return 0;
     double out = eigs_math_result(pv - lr * gv);
     if (g_has_error) return 0;
     if (write) list_set_f64(prow, pi, out);
+    return 1;
+}
+
+static int sgd_buffer_cell(double *param, double grad, double lr, int write) {
+    double out = eigs_math_result(*param - lr * grad);
+    if (g_has_error) return 0;
+    if (write) *param = out;
     return 1;
 }
 
@@ -2380,8 +2372,10 @@ Value* builtin_sgd_update(Value *arg) {
     if (param->type == VAL_BUFFER && grad->type == VAL_BUFFER) {
         int len = param->data.buffer.count < grad->data.buffer.count
                 ? param->data.buffer.count : grad->data.buffer.count;
-        for (int i = 0; i < len; i++)
-            param->data.buffer.data[i] -= lr * grad->data.buffer.data[i];
+        for (int write = !g_strict_arithmetic; write < 2; write++)
+            for (int i = 0; i < len; i++)
+                if (!sgd_buffer_cell(&param->data.buffer.data[i], grad->data.buffer.data[i], lr, write))
+                    return make_null();
         return list_get_return(arg, 0);
     }
     ARG_GUARD(param->type != VAL_LIST || grad->type != VAL_LIST,
@@ -2393,14 +2387,14 @@ Value* builtin_sgd_update(Value *arg) {
         /* 1D */
         int len = param->data.list.count < grad->data.list.count
                 ? param->data.list.count : grad->data.list.count;
-        for (int write = 0; write < 2; write++)
+        for (int write = !g_strict_arithmetic; write < 2; write++)
             for (int i = 0; i < len; i++)
                 if (!sgd_cell(param, i, grad, i, lr, __func__, write)) return make_null();
     } else {
         /* 2D */
         int rows = param->data.list.count < grad->data.list.count
                  ? param->data.list.count : grad->data.list.count;
-        for (int write = 0; write < 2; write++) {
+        for (int write = !g_strict_arithmetic; write < 2; write++) {
             for (int r = 0; r < rows; r++) {
                 Value *pr = list_get_ref(param, r);
                 Value *gr = list_get_ref(grad, r);
@@ -2604,13 +2598,19 @@ Value* builtin_sgd_update_rows(Value *arg) {
         if (!snapshot_flat_indices(row_indices, row_limit, "sgd_update_rows", "row",
                                    &row_snapshot, &nidx))
             return make_null();
-        if (grad->data.buffer.rows < brows) brows = grad->data.buffer.rows;
         if (grad->data.buffer.cols < bcols) bcols = grad->data.buffer.cols;
-        for (int ri = 0; ri < nidx; ri++) {
-            int r = row_snapshot[ri];
-            for (int c = 0; c < bcols; c++)
-                matrix->data.buffer.data[(int64_t)r * matrix->data.buffer.cols + c] -=
-                    lr * grad->data.buffer.data[(int64_t)r * grad->data.buffer.cols + c];
+        for (int write = !g_strict_arithmetic; write < 2; write++) {
+            for (int ri = 0; ri < nidx; ri++) {
+                int r = row_snapshot[ri];
+                for (int c = 0; c < bcols; c++) {
+                    double *p = &matrix->data.buffer.data[(int64_t)r * matrix->data.buffer.cols + c];
+                    double g = grad->data.buffer.data[(int64_t)r * grad->data.buffer.cols + c];
+                    if (!sgd_buffer_cell(p, g, lr, write)) {
+                        free(row_snapshot);
+                        return make_null();
+                    }
+                }
+            }
         }
         free(row_snapshot);
         return list_get_return(arg, 0);
@@ -2625,7 +2625,7 @@ Value* builtin_sgd_update_rows(Value *arg) {
                                "sgd_update_rows", "row", &row_snapshot, &nidx))
         return make_null();
 
-    for (int write = 0; write < 2; write++) {
+    for (int write = !g_strict_arithmetic; write < 2; write++) {
         for (int ri = 0; ri < nidx; ri++) {
             int r = row_snapshot[ri];
             Value *mrow = list_get_ref(matrix, r);
@@ -2821,11 +2821,18 @@ Value* builtin_sgd_update_cols(Value *arg) {
             return make_null();
         int brows = matrix->data.buffer.rows;
         if (grad->data.buffer.rows < brows) brows = grad->data.buffer.rows;
-        for (int ci = 0; ci < nidx; ci++) {
-            int col = col_snapshot[ci];
-            for (int r = 0; r < brows; r++)
-                matrix->data.buffer.data[(int64_t)r * matrix->data.buffer.cols + col] -=
-                    lr * grad->data.buffer.data[(int64_t)r * grad->data.buffer.cols + col];
+        for (int write = !g_strict_arithmetic; write < 2; write++) {
+            for (int ci = 0; ci < nidx; ci++) {
+                int col = col_snapshot[ci];
+                for (int r = 0; r < brows; r++) {
+                    double *p = &matrix->data.buffer.data[(int64_t)r * matrix->data.buffer.cols + col];
+                    double g = grad->data.buffer.data[(int64_t)r * grad->data.buffer.cols + col];
+                    if (!sgd_buffer_cell(p, g, lr, write)) {
+                        free(col_snapshot);
+                        return make_null();
+                    }
+                }
+            }
         }
         free(col_snapshot);
         return list_get_return(arg, 0);
@@ -2854,7 +2861,7 @@ Value* builtin_sgd_update_cols(Value *arg) {
         return make_null();
     }
 
-    for (int write = 0; write < 2; write++) {
+    for (int write = !g_strict_arithmetic; write < 2; write++) {
         for (int ci = 0; ci < nidx; ci++) {
             int col = col_snapshot[ci];
             for (int r = 0; r < rows; r++) {

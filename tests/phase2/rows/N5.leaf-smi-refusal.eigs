@@ -8,9 +8,8 @@ define fixed(b) as:
     return b[0]
 define nth(b, i) as:
     return b[i]
-p is buf_from_list of ([1e308])
-g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 try:
     print of (fixed of p)
 catch e:

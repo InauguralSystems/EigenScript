@@ -11,6 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
   global serial
   serial+=1; program=root/f"{serial:02d}-{name}.eigs"; program.write_text(source)
   env=os.environ.copy(); env.pop("EIGS_TRACE",None); env.pop("EIGS_REPLAY",None)
+  env.pop("EIGS_STRICT",None)  # An unset row must not inherit the caller's setting.
   if env_extra: env.update(env_extra)
   q=subprocess.run([str(EIGS),str(program)],env=env,input=stdin_bytes if stdin_bytes is not None else b"",stdout=subprocess.PIPE,stderr=subprocess.PIPE)
   if hard_diagnostic(q.stdout+q.stderr): q.returncode=125
@@ -235,20 +236,20 @@ with tempfile.TemporaryDirectory() as tmp:
    expected=model_sgd(pm,gm)
    for strict in (None,"0","1"):
     sgd_rows+=1; env={} if strict is None else {"EIGS_STRICT":strict}
-    before=execute("sgd-before",f"p is {params}\nprint of p\n").stdout
-    q=execute(f"sgd-{pn}-{gn}-{strict or 'unset'}",f"p is {params}\ntry:\n    sgd_update of [p, {grad}, 0.5]\n    print of [\"ok\", p]\ncatch e:\n    print of [e.kind, e.message]\nprint of p\n",env)
-    lines=q.stdout.splitlines(); unchanged=bool(lines) and lines[-1]+b"\n"==before
+    call=f"sgd_update of [p, {grad}, 0.5]"
+    cells="print of [v for v in p]\n"  # Printing a buffer directly shows only its size (#2530).
     if expected:
+     q=execute(f"sgd-{pn}-{gn}-{strict or 'unset'}",f"p is {params}\n"+cells+caught(call)+cells,env)
      kind,msg=expected; wanted=f'["{kind}", "{msg}"]'.encode()
-     ok=q.returncode==0 and clean(q) and wanted in q.stdout and unchanged
+     lines=q.stdout.splitlines()
+     ok=q.returncode==0 and clean(q) and len(lines)==3 and lines[1]==wanted and lines[0]==lines[2]
     else:
      # The exact cells after the update, not only that the call answered.
-     shown="[v for v in p]"
-     q=execute(f"sgd-ok-{pn}-{gn}-{strict or 'unset'}",f"p is {params}\nsgd_update of [p, {grad}, 0.5]\nprint of {shown}\n",env)
+     q=execute(f"sgd-ok-{pn}-{gn}-{strict or 'unset'}",f"p is {params}\n{call}\n"+cells,env)
      try: got=json.loads(q.stdout)
      except ValueError: got=None
      ok=q.returncode==0 and clean(q) and got==step(numbers(params),numbers(grad),0.5)
-    check(f"sgd generated {pn}/{gn} strict={strict or 'unset'}",ok,repr((expected,q.returncode,q.stdout,q.stderr,before)))
+    check(f"sgd generated {pn}/{gn} strict={strict or 'unset'}",ok,repr((expected,q.returncode,q.stdout,q.stderr)))
  # params and grad the same object: every accepted shape, against the same model.
  for pn,params,pm in shape_cases:
   if model_sgd(pm,pm) is not None: continue

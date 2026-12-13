@@ -1,93 +1,101 @@
 load_file of "lib/test.eigs"
 
-# #2495: an SGD step reads every cell before it writes one. The finite-only readers raise on a cell
-# that is not finite; before the fix the loop wrote on, so the refused parameter cell became
-# `0 - lr * grad` and every later cell was updated. Each `refused` row below holds the WHOLE parameter
-# after the caught raise, every cell's value and every cell's kind (`==` alone takes 20 and 20.0 for
-# equal), and fails when the call returns instead of raising.
+# #2495, #2444: check the whole parameter, including int vs float and signed
+# zero. Stringifying the cells also lets NaNs compare equal for this test.
+define cells(param) as:
+    if (type of param) == "buffer":
+        return str of [f64_from_bits of (buf_get_bits of [param, i]) for i in range of (buf_len of param)]
+    return str of param
+
+define check_step(label, fn, args, kind, expected) as:
+    if fn == sgd_update_rows:
+        label is "rows " + label
+    elif fn == sgd_update_cols:
+        label is "cols " + label
+    local after is cells of expected
+    local outcome is "ok"
+    try:
+        fn of args
+    catch e:
+        outcome is e.kind
+        if kind == "arithmetic" and e.kind == "value" and (index_of of [e.message, "arithmetic:"]) == 0:
+            outcome is "arithmetic"
+    assert_eq of [outcome, kind, label + " outcome"]
+    assert_eq of [cells of args[0], after, label + " parameter"]
+
+strict is (env_get of "EIGS_STRICT") == "1"
+define nonfinite(label, fn, args, ieee, partial is null) as:
+    if strict:
+        # Capture the original parameter before the call, unless a repeated
+        # write overflows only on the second visit to the same cell.
+        check_step of [label, fn, args, "arithmetic", partial or args[0]]
+    else:
+        check_step of [label, fn, args, "ok", ieee]
+
 inf is 1e400
+neg_inf is f64_from_bits of 0xfff0000000000000
+nan is f64_from_bits of 0x7ff8000000000000
 
-define kinds_of(v) as:
-    if (type of v) == "list":
-        return [kinds_of of c for c in v]
-    return num_type of v
+# #2547: untouched cells, missing gradient partners, and argument errors
+# that precede any calculation, even with a non-finite parameter.
+check_step of ["unselected row", sgd_update_rows, [[[inf], [1.0]], [[1.0], [1.0]], [1], 0.5], "ok", [[inf], [0.5]]]
+check_step of ["unselected column", sgd_update_cols, [[[inf, 1.0]], [[1.0, 1.0]], [1], 0.5], "ok", [[inf, 0.5]]]
+check_step of ["no paired cell", sgd_update_rows, [[[inf]], [[]], [0], 0.5], "ok", [[inf]]]
+for fn in [sgd_update_rows, sgd_update_cols]:
+    check_step of ["bad index", fn, [[[inf]], [[1.0]], [5], 0.5], "index_range", [[inf]]]
+    check_step of ["bool rate", fn, [[[inf]], [[1.0]], [0], true], "type_mismatch", [[inf]]]
+    check_step of ["infinite rate", fn, [[[1]], [[1.0]], [0], inf], "value", [[1]]]
+    nonfinite of ["selected cell", fn, [[[inf]], [[1.0]], [0], 0.5], [[inf]]]
+check_step of ["NaN rate", sgd_update, [[1], [1.0], nan], "value", [1]]
 
-define refused(label, step, param, expected) as:
-    local kinds_before is kinds_of of param
-    try:
-        step of param
-        assert_true of [false, label + ": the step did not raise"]
-    catch e:
-        assert_true of [e.kind == "value", label + ": kind " + (str of e.kind)]
-    assert_true of [param == expected, label + ": the parameter after the raise is " + (str of param)]
-    assert_true of [(kinds_of of param) == kinds_before, label + ": the kinds after the raise are " + (str of (kinds_of of param))]
+# A failure at the end of a step must leave even its first cell intact.
+nonfinite of ["first parameter", sgd_update, [[inf, 20, 30], [1, 1, 1], 1], [inf, 19.0, 29.0]]
+nonfinite of ["last parameter", sgd_update, [[10, 20, inf], [1, 1, 1], 1], [9.0, 19.0, inf]]
+nonfinite of ["middle gradient", sgd_update, [[10, 20, 30], [1, inf, 1], 1], [9.0, neg_inf, 29.0]]
+nonfinite of ["last gradient", sgd_update, [[10.5, 20.5, 30.5], [1, 1, inf], 1], [9.5, 19.5, neg_inf]]
 
-# sgd_update, 1-D: a parameter cell that is not finite, first and last; a gradient cell that is not.
-refused of ["1-D, first parameter cell", (p) => sgd_update of [p, [1, 1, 1], 0.1], [inf, 20, 30], [inf, 20, 30]]
-refused of ["1-D, last parameter cell", (p) => sgd_update of [p, [1, 1, 1], 0.1], [10, 20, inf], [10, 20, inf]]
-refused of ["1-D, middle gradient cell", (p) => sgd_update of [p, [1, inf, 1], 0.1], [10, 20, 30], [10, 20, 30]]
-refused of ["1-D, last gradient cell", (p) => sgd_update of [p, [1, 1, inf], 0.1], [10.5, 20.5, 30.5], [10.5, 20.5, 30.5]]
+# Run the same 2x2 step through the three list and buffer implementations.
+# Supply non-finite cells through the raw bits API to isolate the operation.
+define matrix(a, b, c, d) as:
+    local buf is buffer of [2, 2]
+    local entries is [a, b, c, d]
+    for i in range of 4:
+        buf_set_bits of [buf, i, f64_bits of entries[i]]
+    return buf
 
-# sgd_update, 2-D: the refused cell in the last row, so that the rows before it were once written.
-refused of ["2-D, parameter cell in the last row", (p) => sgd_update of [p, [[1, 1], [1, 1]], 0.1], [[1, 2], [3, inf]], [[1, 2], [3, inf]]]
-refused of ["2-D, gradient cell in the last row", (p) => sgd_update of [p, [[1, 1], [1, inf]], 0.1], [[1, 2], [3, 4]], [[1, 2], [3, 4]]]
+define update_args(fn, p, g) as:
+    if fn == sgd_update:
+        return [p, g, 1]
+    return [p, g, [0, 1], 1]
 
-# sgd_update_rows and sgd_update_cols.
-refused of ["rows, gradient cell in the second listed row", (p) => sgd_update_rows of [p, [[1, 1], [1, inf]], [0, 1], 0.1], [[1, 2], [3, 4]], [[1, 2], [3, 4]]]
-refused of ["rows, parameter cell", (p) => sgd_update_rows of [p, [[1, 1], [1, 1]], [0, 1], 0.1], [[1, 2], [inf, 4]], [[1, 2], [inf, 4]]]
-refused of ["cols, gradient cell in the last row", (p) => sgd_update_cols of [p, [[1, 1], [1, inf]], [0, 1], 0.1], [[1, 2], [3, 4]], [[1, 2], [3, 4]]]
-refused of ["cols, parameter cell", (p) => sgd_update_cols of [p, [[1, 1], [1, 1]], [0, 1], 0.1], [[1, 2], [3, inf]], [[1, 2], [3, inf]]]
+for fn in [sgd_update, sgd_update_rows, sgd_update_cols]:
+    for v in [inf, neg_inf, nan]:
+        nonfinite of ["list parameter " + (str of v), fn, update_args of [fn, [[1, 2], [3, v]], [[1, 1], [1, 1]]], [[0.0, 1.0], [2.0, v]]]
+        nonfinite of ["buffer parameter " + (str of v), fn, update_args of [fn, matrix of [1, 2, 3, v], matrix of [1, 1, 1, 1]], [0.0, 1.0, 2.0, v]]
+    nonfinite of ["list gradient", fn, update_args of [fn, [[1, 2], [3, 4]], [[1, 1], [1, inf]]], [[0.0, 1.0], [2.0, neg_inf]]]
+    nonfinite of ["buffer gradient", fn, update_args of [fn, matrix of [1, 2, 3, 4], matrix of [1, 1, 1, inf]], [0.0, 1.0, 2.0, neg_inf]]
+    nonfinite of ["buffer overflow", fn, update_args of [fn, matrix of [1, 2, 3, 1e308], matrix of [1, 1, 1, -1e308]], [0.0, 1.0, 2.0, inf]]
 
-# A cell the step updates twice: the same row object twice in a parameter, an index list that names a
-# row or a column twice. A cell that is not finite BEFORE the step is refused before any update, here
-# too, because every cell is read before the first is written.
-shared is [1e400, 5]
-refused of ["2-D, the same row object twice, a cell that is not finite", (p) => sgd_update of [p, [[1, 1], [1, 1]], 1], [shared, shared], [[inf, 5], [inf, 5]]]
-refused of ["rows, one row index twice, a gradient cell that is not finite", (p) => sgd_update_rows of [p, [[1, inf], [1, 1]], [0, 0], 1], [[10, 20], [1, 2]], [[10, 20], [1, 2]]]
-refused of ["cols, one column index twice, a cell that is not finite", (p) => sgd_update_cols of [p, [[1, 1], [1, 1]], [0, 0], 1], [[10, 20], [inf, 2]], [[10, 20], [inf, 2]]]
+# Aliasing: a bad initial result is still caught before any update. A
+# second update can instead overflow only after the first one is written.
+shared is [inf, 5]
+nonfinite of ["shared infinite row", sgd_update, [[shared, shared], [[1, 1], [1, 1]], 1], [[inf, 3.0], [inf, 3.0]]]
+nonfinite of ["twice, infinite gradient", sgd_update_rows, [[[10, 20], [1, 2]], [[1, inf], [1, 1]], [0, 0], 1], [[8.0, neg_inf], [1, 2]]]
+nonfinite of ["twice, infinite parameter", sgd_update_cols, [[[10, 20], [inf, 2]], [[1, 1], [1, 1]], [0, 0], 1], [[8.0, 20], [inf, 2]]]
+shared is [0.0]
+nonfinite of ["shared row", sgd_update, [[shared, shared], [[-1e308], [-1e308]], 1], [[inf], [inf]], [[1e308], [1e308]]]
+for fn in [sgd_update_rows, sgd_update_cols]:
+    nonfinite of ["repeated list index", fn, [[[0.0]], [[-1e308]], [0, 0], 1], [[inf]], [[1e308]]]
+    nonfinite of ["repeated buffer index", fn, [buffer of [1, 1], reshape of [buf_from_list of ([-1e308]), 1, 1], [0, 0], 1], [inf], [1e308]]
 
-# A result the step itself wrote is not refused when the step reads that cell again: 1e308 - 1 * (0 -
-# 1e308) is inf by the IEEE rules, the second update of the cell goes on from it, and the step ends.
-# (Raising at the second read would leave the first update written.) The next step is the one that
-# refuses the cell, before any update.
-define completes(label, step, param, expected) as:
-    try:
-        step of param
-    catch e:
-        assert_true of [false, label + ": the step raised " + (str of e)]
-    assert_true of [param == expected, label + ": the parameter after the step is " + (str of param)]
+# The gradient for row 1 is the updated first parameter row.
+shared is [0.0]
+nonfinite of ["gradient alias", sgd_update, [[shared, [-1e308]], [[-1e308], shared], 1], [[1e308], [neg_inf]], [[1e308], [-1e308]]]
 
-twice is [1e308, 5]
-tied is [twice, twice]
-completes of ["the same row object twice, a result that is not finite", (p) => sgd_update of [p, [[0 - 1e308, 1], [0 - 1e308, 1]], 1], tied, [[inf, 3.0], [inf, 3.0]]]
-refused of ["the step after it", (p) => sgd_update of [p, [[1, 1], [1, 1]], 1], tied, [[inf, 3.0], [inf, 3.0]]]
-again is [[1e308, 5], [1, 2]]
-completes of ["one row index twice, a result that is not finite", (p) => sgd_update_rows of [p, [[0 - 1e308, 1], [1, 1]], [0, 0], 1], again, [[inf, 3.0], [1, 2]]]
-assert_true of [(num_type of again[1][0]) == "int", "one row index twice: the row the step does not name keeps its kind"]
-col2 is [[1e308, 5], [1, 2]]
-completes of ["one column index twice, a result that is not finite", (p) => sgd_update_cols of [p, [[0 - 1e308, 1], [1, 1]], [0, 0], 1], col2, [[inf, 5], [-1.0, 2]]]
-assert_true of [(num_type of col2[0][1]) == "int", "one column index twice: the column the step does not name keeps its kind"]
-
-# A refused step keeps each cell's kind too: the ints are still ints.
-k is [inf, 20, 30]
-try:
-    sgd_update of [k, [1, 1, 1], 0.1]
-    assert_true of [false, "kinds: the step did not raise"]
-catch e:
-    assert_true of [(num_type of k[1]) == "int" and (num_type of k[2]) == "int", "kinds after the raise"]
-
-# The steps that do not raise are what they were.
-a is [10, 20, 30]
-sgd_update of [a, [1, 2, 3], 0.5]
-assert_true of [a == [9.5, 19.0, 28.5], "1-D step: " + (str of a)]
-m is [[1, 2], [3, 4]]
-sgd_update of [m, [[1, 1], [2, 2]], 0.5]
-assert_true of [m == [[0.5, 1.5], [2.0, 3.0]], "2-D step: " + (str of m)]
-mr is [[1, 2], [3, 4]]
-sgd_update_rows of [mr, [[1, 1], [2, 2]], [1], 0.5]
-assert_true of [mr == [[1, 2], [2.0, 3.0]], "rows step: " + (str of mr)]
-mc is [[1, 2], [3, 4]]
-sgd_update_cols of [mc, [[1, 1], [2, 2]], [1], 0.5]
-assert_true of [mc == [[1, 1.5], [3, 3.0]], "cols step: " + (str of mc)]
+# Finite controls, including a successful partial update of a matrix.
+check_step of ["1-D", sgd_update, [[10, 20, 30], [1, 2, 3], 0.5], "ok", [9.5, 19.0, 28.5]]
+check_step of ["2-D", sgd_update, [[[1, 2], [3, 4]], [[1, 1], [2, 2]], 0.5], "ok", [[0.5, 1.5], [2.0, 3.0]]]
+check_step of ["subset", sgd_update_rows, [[[1, 2], [3, 4]], [[1, 1], [2, 2]], [1], 0.5], "ok", [[1, 2], [2.0, 3.0]]]
+check_step of ["subset", sgd_update_cols, [[[1, 2], [3, 4]], [[1, 1], [2, 2]], [1], 0.5], "ok", [[1, 1.5], [3, 3.0]]]
 
 test_summary of null

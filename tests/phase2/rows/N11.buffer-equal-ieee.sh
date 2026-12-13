@@ -4,7 +4,7 @@
 # SHAPE: S
 # WITNESS: none
 # OPS:
-# R1.6z-D1: sgd_update stores infinities and NaN in real program buffers.
+# R1.6z-D1: buf_set_bits stores infinities and NaN in real program buffers.
 set -eu
 for strict in 0 1; do
     EIGS_STRICT=$strict "$1" "$(dirname "$0")/../fixtures/r16z-buffer-equal.eigs"

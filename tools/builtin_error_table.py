@@ -482,7 +482,10 @@ def selftest(tables, binary):
             victim.pop('fixture', None)
             victim.update(header=[], payload_bytes=0, observer_bytes=0, raw_bytes='78')
         elif edit[0] in ('message', 'exact', 'prefix', 'reason'):
-            answer = victim['errors'][first_check(victim, 0)]
+            # Some checks only raise under strict arithmetic (#2444).
+            check = next(filter(None, (first_check(victim, i) for i in range(len(STATES)))), None)
+            assert check, f'{name}: no diagnostic to mutate'
+            answer = victim['errors'][check]
             answer['message'] = edit[1]
             if edit[0] != 'message': answer['match'] = edit[0]
             if len(edit) == 3: answer['why'] = edit[2]

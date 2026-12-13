@@ -219,12 +219,6 @@ Counts in [BUILTINS.md](BUILTINS.md) count each table line once per answer kind 
 - `shaped22-shaped21-lr-dict`: params buffer (2x2; `reshape of [buf_from_list of ([1.5,2.5,3.5,4.5]),2,2]`), grad buffer (2x1; `reshape of [buf_from_list of ([1.5,2.5]),2,1]`), lr dict (-; `{"x": 1}`).
 - `shaped22-shaped21-lr-buffer`: params buffer (2x2; `reshape of [buf_from_list of ([1.5,2.5,3.5,4.5]),2,2]`), grad buffer (2x1; `reshape of [buf_from_list of ([1.5,2.5]),2,1]`), lr buffer (unshaped:2; `buf_from_list of ([1.5, 2.5])`).
 - `shaped22-shaped21-lr-number`: params buffer (2x2; `reshape of [buf_from_list of ([1.5,2.5,3.5,4.5]),2,2]`), grad buffer (2x1; `reshape of [buf_from_list of ([1.5,2.5]),2,1]`), lr number (-; `0.5`).
-- `2495-params`: params list (flat:2; `[1.5, inf]`), grad list (flat:2; `[1.5, 2.5]`), lr number (-; `0.5`); setup `inf is 1e400`.
-- `2495-grad`: params list (flat:2; `[1.5, 2.5]`), grad list (flat:2; `[1.5, inf]`), lr number (-; `0.5`); setup `inf is 1e400`.
-- `2495-params-lr-null`: params list (flat:2; `[1.5, inf]`), grad list (flat:2; `[1.5, 2.5]`), lr null (-; `null`); setup `inf is 1e400`.
-- `2495-later-row-params`: params list (rows:2x2; `[[1.5,2.5],[3.5,inf]]`), grad list (rows:2x2; `[[1.5,2.5],[3.5,4.5]]`), lr number (-; `0.5`); setup `inf is 1e400`.
-- `2495-grad-lr-null`: params list (flat:2; `[1.5, 2.5]`), grad list (flat:2; `[1.5, inf]`), lr null (-; `null`); setup `inf is 1e400`.
-- `2495-later-row-grad`: params list (rows:2x2; `[[1.5,2.5],[3.5,4.5]]`), grad list (rows:2x2; `[[1.5,2.5],[3.5,inf]]`), lr number (-; `0.5`); setup `inf is 1e400`.
 - `later-shape-149`: params list (rows:2[2, 2]; `[[1.5,2.5],[3.5,4.5]]`), grad list (rows:2[2, 1]; `[[1.5,2.5],[3.5]]`), lr number (-; `0.5`).
 - `later-shape-150`: params list (rows:1[2]; `[[1.5,2.5]]`), grad list (rows:2[2, 2]; `[[1.5,2.5],[3.5,4.5]]`), lr number (-; `0.5`).
 - `census-empty-grad`: params list (flat:0; `[]`), grad list (flat:1; `[2]`), lr number (-; `0.5`).
@@ -233,6 +227,15 @@ Counts in [BUILTINS.md](BUILTINS.md) count each table line once per answer kind 
 
 - `empty-empty-lr-null`: params list (flat:0; `[]`), grad list (flat:0; `[]`), lr null (-; `null`).
 - `empty-empty-lr-number`: params list (flat:0; `[]`), grad list (flat:0; `[]`), lr number (-; `0.5`).
+
+### `ok/ok/value (unset/0/1)`; writes `[true, true, false]`
+
+- `2495-params`: params list (flat:2; `[1.5, inf]`), grad list (flat:2; `[1.5, 2.5]`), lr number (-; `0.5`); setup `inf is 1e400`.
+- `2495-grad`: params list (flat:2; `[1.5, 2.5]`), grad list (flat:2; `[1.5, inf]`), lr number (-; `0.5`); setup `inf is 1e400`.
+- `2495-params-lr-null`: params list (flat:2; `[1.5, inf]`), grad list (flat:2; `[1.5, 2.5]`), lr null (-; `null`); setup `inf is 1e400`.
+- `2495-later-row-params`: params list (rows:2x2; `[[1.5,2.5],[3.5,inf]]`), grad list (rows:2x2; `[[1.5,2.5],[3.5,4.5]]`), lr number (-; `0.5`); setup `inf is 1e400`.
+- `2495-grad-lr-null`: params list (flat:2; `[1.5, 2.5]`), grad list (flat:2; `[1.5, inf]`), lr null (-; `null`); setup `inf is 1e400`.
+- `2495-later-row-grad`: params list (rows:2x2; `[[1.5,2.5],[3.5,4.5]]`), grad list (rows:2x2; `[[1.5,2.5],[3.5,inf]]`), lr number (-; `0.5`); setup `inf is 1e400`.
 
 <a id="audio_music_play"></a>
 

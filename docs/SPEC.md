@@ -420,7 +420,7 @@ The census separately classifies explicitly any-valued positions and valid
 values that reach a documented non-type error. Bools rejected by numeric argument
 contracts raise at any list or dictionary depth.
 
-Numeric conversion arguments (indices, counts, bytes, durations, stored or encoded numbers) and a buffer's stored cells refuse non-finite values in every state; scalar math, its list forms and list reductions are arithmetic positions.
+Numeric conversion arguments (indices, counts, bytes, durations, stored or encoded numbers) and ordinary scalar reads of buffer cells refuse non-finite values in every state. Scalar math, its list forms, list reductions and SGD cell updates are arithmetic positions.
 
 
   ```eigenscript
@@ -3045,6 +3045,15 @@ the numbers agree element for element with the equivalent list.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
 See [tensor file limits](BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
+
+`sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
+place. Only selected cells with a corresponding gradient enter the
+calculation. For lists and buffers alike, the default and `EIGS_STRICT=0`
+store IEEE results, including infinity and NaN. With `EIGS_STRICT=1`, a
+non-finite result raises `value` before any write unless a repeated index
+or shared row lets a later calculation read an earlier write. The learning
+rate must be finite (`null` selects 0.01).
+
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 
 `read_text`, `read_bytes`, and `read_bytes_buf` follow Python's exception
@@ -3427,9 +3436,8 @@ Buffer kernels can retain non-finite data. Scalar indexing and iteration
 raise `value` when that data is read, in every `EIGS_STRICT` state (N13).
 
 ```eigenscript
-p is buf_from_list of ([1e308])
-g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 try:
     print of p[0]
 catch e:
@@ -3446,12 +3454,12 @@ everything, even itself; infinities compare by sign; signed zeros are equal.
 Equality never raises or changes math flags, in every `EIGS_STRICT` state.
 
 ```eigenscript
-p is buf_from_list of ([1e308])
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
 print of (p == p)
 print of (p == g)
-sgd_update of [p, p, 1.0]
+buf_set_bits of [p, 0, 0x7FF8000000000000]
 print of (p == p)
 ```
 ```output

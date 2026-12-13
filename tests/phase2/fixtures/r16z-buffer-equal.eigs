@@ -1,18 +1,13 @@
-# SGD's raw buffer kernel stores -inf, then -inf - -inf stores NaN.
-define payload(kind) as:
-    local p is buf_from_list of ([1e308])
-    local g is buf_from_list of ([1e308])
-    if kind == "inf":
-        g[0] is -1e308
-    sgd_update of [p, g, 1e308]
-    if kind == "nan":
-        sgd_update of [p, p, 1.0]
+# Inject raw cells without setting arithmetic flags before the comparison.
+define payload(bits) as:
+    local p is buffer of 1
+    buf_set_bits of [p, 0, bits]
     return p
-nan_a is payload of "nan"
-nan_b is payload of "nan"
-inf_a is payload of "inf"
-inf_b is payload of "inf"
-neg_inf is payload of "-inf"
+nan_a is payload of 0x7FF8000000000000
+nan_b is payload of 0x7FF8000000000000
+inf_a is payload of 0x7FF0000000000000
+inf_b is payload of 0x7FF0000000000000
+neg_inf is payload of 0xFFF0000000000000
 finite is buf_from_list of ([1e308])
 negzero is buf_from_list of ([-1.0])
 buf_scale_range of [negzero, 0, 1, 0.0]

@@ -615,6 +615,15 @@ Scalar `softmax` / `log_softmax` are the one-element row: finite input gives
 `1.0` / `0.0`, non-finite input gives NaN. `tensor_save` remains a storage
 boundary: non-finite list elements raise in every strict state before a
 file is written (#2444).
+
+`sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
+place. Only selected cells with a corresponding gradient enter the
+calculation. For lists and buffers alike, the default and `EIGS_STRICT=0`
+store IEEE results, including infinity and NaN. With `EIGS_STRICT=1`, a
+non-finite result raises `value` before any write unless a repeated index
+or shared row lets a later calculation read an earlier write. The learning
+rate must be finite (`null` selects 0.01).
+
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 
 read_text, read_bytes, and read_bytes_buf use Python-style failure semantics:
@@ -1182,9 +1191,8 @@ Buffer kernels can retain non-finite data. Scalar indexing and iteration
 raise `value` when that data is read, in every `EIGS_STRICT` state (N13).
 
 ```eigenscript
-p is buf_from_list of ([1e308])
-g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 try:
     print of p[0]
 catch e:
@@ -1201,12 +1209,12 @@ everything, even itself; infinities compare by sign; signed zeros are equal.
 Equality never raises or changes math flags, in every `EIGS_STRICT` state.
 
 ```eigenscript
-p is buf_from_list of ([1e308])
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
 g is buf_from_list of ([1e308])
-sgd_update of [p, g, 1e308]
 print of (p == p)
 print of (p == g)
-sgd_update of [p, p, 1.0]
+buf_set_bits of [p, 0, 0x7FF8000000000000]
 print of (p == p)
 ```
 ```output
