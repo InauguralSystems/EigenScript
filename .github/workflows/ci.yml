@@ -2027,6 +2027,17 @@ jobs:
         name: ThreadSanitizer build (http+net+gfx)
         run: make tsan-http
 
+      # [99s] runs the strict shape differential, whose GFX rows refuse a
+      # Linux host without SDL, SDL_mixer and SDL_ttf (the gfx extension loads
+      # them at run time). This job runs on the bare runner, not the dev image,
+      # so it installs the runtime libraries itself (#2425).
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: GFX runtime libraries for [99s]
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsdl2-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0 fonts-dejavu-core
+
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: HTTP sections under TSan (setarch -R, halt_on_error=1)
         env:
