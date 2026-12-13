@@ -45,8 +45,8 @@ static int builtin_host_c_int(const Value *v, const char *who) {
 /* ==== BUILTIN: match — regex match, return list of groups ==== */
 /* match of [string, pattern] -> [full_match, group1, ...] or [] */
 Value* builtin_match(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "match")) return make_null();
     STRICT_LIST_MAX(arg, 2, "regex_match");
+    if (reject_nul_args(arg, 0, 2, "match")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "regex_match requires [string, pattern]");
         return make_list(0);
@@ -104,8 +104,8 @@ Value* builtin_match(Value *arg) {
 /* ==== BUILTIN: match_all — find all matches of pattern ==== */
 /* match_all of [string, pattern] -> [match1, match2, ...] */
 Value* builtin_match_all(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "match_all")) return make_null();
     STRICT_LIST_MAX(arg, 2, "regex_find");
+    if (reject_nul_args(arg, 0, 2, "match_all")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "regex_find requires [string, pattern]");
         return make_list(0);
@@ -144,8 +144,8 @@ Value* builtin_match_all(Value *arg) {
 /* ==== BUILTIN: regex_replace — replace all matches ==== */
 /* regex_replace of [string, pattern, replacement] -> string */
 Value* builtin_regex_replace(Value *arg) {
-    if (reject_nul_args(arg, 0, 3, "regex_replace")) return make_null();
     STRICT_LIST_MAX(arg, 3, "regex_replace");
+    if (reject_nul_args(arg, 0, 3, "regex_replace")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "regex_replace requires [string, pattern, replacement]");
         /* fs:CHANNEL the rt_error above already raised on g_has_error (it is
@@ -237,8 +237,8 @@ int eigs_stream_finish(const char *operation) {
 }
 
 Value* builtin_stream_open(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "stream_open")) return make_null();
     STRICT_LIST_MAX(arg, 2, "stream_open");
+    if (reject_nul_args(arg, 0, 1, "stream_open")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "stream_open", "[path, count]", make_bool(0));
     EIGS_VIEW(path_val_view);
@@ -692,8 +692,8 @@ Value *file_io_error(const char *fn, const char *path, int err);
  * a temp file, then atomically swap it in). Returns true on success; I/O
  * failure raises EK_IO. */
 Value* builtin_rename(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "rename")) return make_null();
     STRICT_LIST_MAX(arg, 2, "rename");
+    if (reject_nul_args(arg, 0, 2, "rename")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "rename", "[old_path, new_path]", make_bool(0));
     EIGS_VIEW(from_view);
@@ -979,8 +979,8 @@ static int replay_reader_size(const char *fn, Value *v, long long *out) {
 /* read_text of "path" → file contents as string; I/O failure raises EK_IO. */
 /* read_bytes of path — read binary file, return list of byte values (0-255) */
 Value* builtin_read_bytes(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "read_bytes")) return make_null();
     STRICT_LIST_MAX(arg, 2, "read_bytes");
+    if (reject_nul_args(arg, 0, 1, "read_bytes")) return make_null();
     Value *path;
     long long cap;
     const char *guard = reader_cap_parse("read_bytes", arg, &path, &cap);
@@ -1062,8 +1062,8 @@ Value* builtin_read_bytes(Value *arg) {
  * unbounded fs->RAM amplifier while blocking no realistic asset.
  * Missing/unopenable files raise EK_IO, like the other file readers. */
 Value* builtin_read_bytes_buf(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "read_bytes_buf")) return make_null();
     STRICT_LIST_MAX(arg, 2, "read_bytes_buf");
+    if (reject_nul_args(arg, 0, 1, "read_bytes_buf")) return make_null();
     /* Deterministic argument parse, BEFORE the tape boundary: a bad call
      * shape takes the same path live and under replay, consuming no N
      * record either way. */
@@ -1147,8 +1147,8 @@ Value* builtin_read_bytes_buf(Value *arg) {
 }
 
 Value* builtin_read_text(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "read_text")) return make_null();
     STRICT_LIST_MAX(arg, 2, "read_text");
+    if (reject_nul_args(arg, 0, 1, "read_text")) return make_null();
     Value *path;
     long long cap;
     const char *guard = reader_cap_parse("read_text", arg, &path, &cap);
@@ -1240,8 +1240,8 @@ Value* builtin_read_line(Value *arg) {
 /* ==== BUILTIN: write_text ==== */
 /* write_text of ["path", text] → true on success; I/O failure raises EK_IO. */
 Value* builtin_write_text(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "write_text")) return make_null();
     STRICT_LIST_MAX(arg, 2, "write_text");
+    if (reject_nul_args(arg, 0, 1, "write_text")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "write_text", "[path, text]", make_bool(0));
     EIGS_VIEW(path_val_view);
@@ -1496,8 +1496,8 @@ Value* builtin_random_hex(Value *arg) {
  * so it can carry CBOR / arbitrary binary. Surfaced by tidelog's append-only
  * log (write_text opens its target in truncate mode). */
 Value* builtin_write_bytes(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "write_bytes")) return make_null();
     STRICT_LIST_MAX(arg, 3, "write_bytes");
+    if (reject_nul_args(arg, 0, 1, "write_bytes")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "write_bytes", "[path, data] (optionally [path, data, append])", make_int(0));
     EIGS_VIEW(path_val_view);

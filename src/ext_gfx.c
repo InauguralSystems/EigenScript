@@ -626,8 +626,8 @@ extern Value *builtin_read_bytes_buf(Value *arg);
 
 /* gfx_font_open of [path, pixels] — open a TrueType font from traced bytes. */
 Value* builtin_gfx_font_open(Value *arg) {
-    if (reject_nul_args(arg, 0, 8, "gfx_font_open")) return make_null();
     STRICT_LIST_MAX(arg, 2, "gfx_font_open");
+    if (reject_nul_args(arg, 0, 8, "gfx_font_open")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count != 2 ||
               list_elem_type(arg, 0) != VAL_STR || !gfx_nums(arg, 1, 2),
               "gfx_font_open", "[string path, number pixels]", make_null());
@@ -699,8 +699,8 @@ Value* builtin_gfx_font_close(Value *arg) {
 
 /* gfx_open of [width, height, title] */
 Value* builtin_gfx_open(Value *arg) {
-    if (reject_nul_args(arg, 0, 8, "gfx_open")) return make_null();
     STRICT_LIST_MAX(arg, 3, "gfx_open");
+    if (reject_nul_args(arg, 0, 8, "gfx_open")) return make_null();
     /* #1007: the arg-list SHAPE, converted out of its #971 deferral marker. A wrong
      * arity used to answer the same 0 the missing-libSDL2 path answers,
      * so "you called it wrong" and "this machine has no SDL" were the
@@ -1480,8 +1480,8 @@ static void *explicit_font(Value *handle, const char *who) {
 
 /* gfx_text of [x, y, text, r, g, b] or [x, y, text, r, g, b, scale_or_font] */
 Value* builtin_gfx_text(Value *arg) {
-    if (reject_nul_args(arg, 0, 8, "gfx_text")) return make_null();
     STRICT_LIST_MAX(arg, 7, "gfx_text");
+    if (reject_nul_args(arg, 0, 8, "gfx_text")) return make_null();
     Value *handle = text_handle(arg, 6);
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 6
               || !gfx_nums(arg, 0, 2)
@@ -1578,8 +1578,8 @@ Value* builtin_gfx_text(Value *arg) {
  * routes through this so proportional text doesn't break centering (#593).
  * Works without an open window (layout can be computed before gfx_open). */
 Value* builtin_gfx_text_width(Value *arg) {
-    if (reject_nul_args(arg, 0, 8, "gfx_text_width")) return make_null();
     STRICT_LIST_MAX(arg, 2, "gfx_text_width");
+    if (reject_nul_args(arg, 0, 8, "gfx_text_width")) return make_null();
     const char *text = NULL;
     int scale = 1;
     Value *handle = text_handle(arg, 1);
@@ -1729,8 +1729,8 @@ static int position_ttf_ink(TextInk *ink, double x, double y) {
  * [left, top, right, bottom] at the given origin (default 0, 0), exclusive
  * on the right and bottom. A string with no ink has four zero edges. */
 Value* builtin_gfx_text_ink(Value *arg) {
-    if (reject_nul_args(arg, 0, 8, "gfx_text_ink")) return make_null();
     STRICT_LIST_MAX(arg, 4, "gfx_text_ink");
+    if (reject_nul_args(arg, 0, 8, "gfx_text_ink")) return make_null();
     int n = arg && arg->type == VAL_LIST ? arg->data.list.count : 0;
     Value *handle = text_handle(arg, 1);
     int packed = n >= 1 && n != 3 && list_elem_type(arg, 0) == VAL_STR &&
@@ -1779,8 +1779,8 @@ Value* builtin_gfx_text_ink(Value *arg) {
  * height under the ACTIVE text renderer: TTF font height when active,
  * the bitmap glyph height (7 * scale) otherwise. */
 Value* builtin_gfx_text_height(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "gfx_text_height")) return make_null();
     STRICT_LIST_MAX(arg, 1, "gfx_text_height");
+    if (reject_nul_args(arg, 0, 1, "gfx_text_height")) return make_null();
     Value *handle = is_font_handle(arg) ? arg : text_handle(arg, 0);
     FONT_LOCK();
     if (handle) {
@@ -2418,8 +2418,8 @@ Value* builtin_audio_stream_close(Value *arg) {
  * SDL setup; a readable but undecodable file raises io after setup. Returns
  * false when SDL/mixer/device setup or playback itself fails. */
 Value* builtin_audio_music_play(Value *arg) {
-    if (reject_nul_args(arg, 0, 8, "audio_music_play")) return make_null();
     STRICT_LIST_MAX(arg, 2, "audio_music_play");
+    if (reject_nul_args(arg, 0, 8, "audio_music_play")) return make_null();
     /* #1007: both #971 deferral markers converted. Above load_sdl2(), the [135] rule. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 1
               || list_elem_type(arg, 0) != VAL_STR,

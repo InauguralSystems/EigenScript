@@ -2951,8 +2951,8 @@ static Value *tensor_save_io_error(const char *path, int err, int short_write) {
 }
 
 Value* builtin_tensor_save(Value *arg) {
-    if (reject_nul_args(arg, 1, 2, "tensor_save")) return make_null();
     STRICT_LIST_MAX(arg, 2, "tensor_save");
+    if (reject_nul_args(arg, 1, 2, "tensor_save")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "tensor_save", "[tensor, path]", make_bool(0));
     EIGS_VIEW(tensor_view);

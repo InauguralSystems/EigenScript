@@ -849,8 +849,8 @@ Value* builtin_values(Value *arg) {
 }
 
 Value* builtin_has_key(Value *arg) {
-    if (reject_nul_args(arg, 1, 2, "has_key")) return make_null();
     STRICT_LIST_MAX(arg, 2, "has_key");
+    if (reject_nul_args(arg, 1, 2, "has_key")) return make_null();
     ARG_GUARD(arg->type != VAL_LIST || arg->data.list.count < 2, "has_key", "[dict, key]", make_bool(0));
     Value *d = list_get_ref(arg, 0);
     Value *key = BUILTIN_LIST_VIEW(arg, 1);
@@ -1766,8 +1766,8 @@ Value* builtin_split(Value *arg) {
  * non-empty string, lines whose first non-whitespace character matches its
  * first byte are skipped. */
 Value* builtin_scan_ints(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "scan_ints")) return make_null();
     STRICT_LIST_MAX(arg, 2, "scan_ints");
+    if (reject_nul_args(arg, 0, 2, "scan_ints")) return make_null();
     const char *str = NULL;
     char comment_marker = '\0';
 
@@ -1837,8 +1837,8 @@ Value* builtin_scan_ints(Value *arg) {
  * same pass. Invalid integer tokens keep their text/span, set is_int=0, and
  * use value=0. */
 Value* builtin_scan_int_tokens(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "scan_int_tokens")) return make_null();
     STRICT_LIST_MAX(arg, 2, "scan_int_tokens");
+    if (reject_nul_args(arg, 0, 2, "scan_int_tokens")) return make_null();
     const char *str = NULL;
     char comment_marker = '\0';
 
@@ -2451,8 +2451,8 @@ Value* builtin_args(Value *arg) {
 
 /* path_join of [a, b] → "a/b" */
 Value* builtin_path_join(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "path_join")) return make_null();
     STRICT_LIST_MAX(arg, 2, "path_join");
+    if (reject_nul_args(arg, 0, 2, "path_join")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "path_join", "[a, b]", make_str(""));
     Value *a = BUILTIN_LIST_VIEW(arg, 0);
     Value *b = BUILTIN_LIST_VIEW(arg, 1);
@@ -2531,8 +2531,8 @@ static Value* json_path_obj_view(Value *obj, const char *key, EigsView *view) {
 }
 
 Value* builtin_json_path(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "json_path")) return make_null();
     STRICT_LIST_MAX(arg, 2, "json_path");
+    if (reject_nul_args(arg, 0, 2, "json_path")) return make_null();
     /* json_path of [json_string, "dot.path"] -> value as string, or "" */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "json_path", "[json_string, path]", make_str(""));
     ARG_GUARD(list_elem_type(arg, 0) != VAL_STR || list_elem_type(arg, 1) != VAL_STR,
@@ -2836,8 +2836,8 @@ Value* builtin_secure_equals(Value *arg) {
 /* chr of byte → one raw byte; chr of [codepoint, "utf8"] → encoded scalar.
  * Both forms encode zero as a single NUL byte (#2740). */
 Value* builtin_chr(Value *arg) {
-    if (reject_nul_args(arg, 1, 2, "chr")) return make_null();
     STRICT_LIST_MAX(arg, 2, "chr");
+    if (reject_nul_args(arg, 1, 2, "chr")) return make_null();
     int utf8 = arg && arg->type == VAL_LIST;
     EIGS_VIEW(scalar_view);
     if (utf8) {
@@ -3743,8 +3743,8 @@ static Value *sandbox_finish_run(Value *out) {
  * are caught (not propagated). Returns {"ok": true/false, "result": value} — the graded
  * "does it run?" rung for a self-hosted compiler validating generated code. */
 Value* builtin_sandbox_run(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "sandbox_run")) return make_null();
     STRICT_LIST_MAX(arg, 4, "sandbox_run");
+    if (reject_nul_args(arg, 0, 1, "sandbox_run")) return make_null();
     /* #915: same descriptor hazard as vm_run_bytecode. Unexploitable TODAY only
      * because the sandbox env is a sealed root (parent == NULL), so a descriptor
      * cannot reach a host binding's slot — that is the sandbox's defence, not
@@ -6061,8 +6061,8 @@ void handle_table_drain(EigsState *st) {
    Iterates entities (list of dicts), finds nearest active entity within range
    using torus distance. Keys default to "px", "py", "active" if not provided. */
 Value* builtin_nearest_in_range(Value *arg) {
-    if (reject_nul_args(arg, 6, 9, "nearest_in_range")) return make_null();
     STRICT_LIST_MAX(arg, 9, "nearest_in_range");
+    if (reject_nul_args(arg, 6, 9, "nearest_in_range")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 6) {
         rt_error(EK_TYPE, 0, "nearest_in_range requires [entities, x, y, range, world_w, world_h]");
         return make_null();
@@ -6207,8 +6207,8 @@ Value* builtin_nearest_in_range(Value *arg) {
    becomes pure arithmetic on contiguous doubles instead of cache-missing
    pointer chases through 6-key dicts. */
 Value* builtin_nearest_in_range_all(Value *arg) {
-    if (reject_nul_args(arg, 4, 7, "nearest_in_range_all")) return make_null();
     STRICT_LIST_MAX(arg, 7, "nearest_in_range_all");
+    if (reject_nul_args(arg, 4, 7, "nearest_in_range_all")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 4) {
         rt_error(EK_TYPE, 0, "nearest_in_range_all requires [entities, range, world_w, world_h]");
         return make_null();

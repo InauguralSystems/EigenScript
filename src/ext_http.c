@@ -853,8 +853,8 @@ Value* builtin_http_route_authed(Value *arg) {
 }
 
 Value* builtin_http_static(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "http_static")) return make_null();
     STRICT_LIST_MAX(arg, 2, "http_static");
+    if (reject_nul_args(arg, 0, 2, "http_static")) return make_null();
     if (http_config_frozen("http_static")) return make_null();
     ARG_GUARD(arg->type != VAL_LIST || arg->data.list.count < 2 ||
               list_get_view(arg, 0, &(EigsView){{0}})->type != VAL_STR ||
@@ -1768,8 +1768,8 @@ Value *builtin_http_fetch(Value *arg) {
 
 /* http_post of [url, headers, body] -> response body string; POST through http_fetch's exchange. */
 Value *builtin_http_post(Value *arg) {
-    if (reject_nul_args(arg, 0, 2, "http_post")) return make_null();
     STRICT_LIST_MAX(arg, 3, "http_post");
+    if (reject_nul_args(arg, 0, 2, "http_post")) return make_null();
     /* These legacy defaults are decided first, before header/body validation. */
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         TRACE_NONDET_TAKE("http_post");
@@ -1990,8 +1990,8 @@ static SharedStore *shared_store_or_raise(const char *name) {
 }
 
 Value* builtin_shared_set(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "shared_set")) return make_null();
     STRICT_LIST_MAX(arg, 2, "shared_set");
+    if (reject_nul_args(arg, 0, 1, "shared_set")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "shared_set", "[key, value]", make_null());
     Value *key_v = list_get_view(arg, 0, &(EigsView){{0}});
@@ -2046,8 +2046,8 @@ Value* builtin_shared_set(Value *arg) {
  * Returns the new value on success. Ints add
  * exactly and int64 overflow raises without mutating the counter (A). */
 Value* builtin_shared_incr(Value *arg) {
-    if (reject_nul_args(arg, 0, 1, "shared_incr")) return make_null();
     STRICT_LIST_MAX(arg, 2, "shared_incr");
+    if (reject_nul_args(arg, 0, 1, "shared_incr")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "shared_incr", "[key, delta]", make_null());
     Value *key_v = list_get_view(arg, 0, &(EigsView){{0}});
