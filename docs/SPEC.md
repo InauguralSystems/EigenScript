@@ -493,6 +493,14 @@ and decimal arithmetic remain library needs rather than additional core kinds.
 
 ## Strings
 
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
+
 Strings are immutable. `+` concatenates (both operands must be strings
 — there is no implicit coercion). `len of s` gives the length. Strings
 support indexing, negative indexing, and half-open slicing `s[start:end]`.
@@ -3290,8 +3298,13 @@ segment (`//`) or a complete dot segment (`.`, `..`, or their
 case-insensitive `%2e` spellings) also raises `value`, naming the prefix
 and segment; a refused call registers nothing (#2490). Segments split only
 at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal.
-The longest prefix matching at a segment boundary serves the request, retaining
-folder confinement and returning 404 for a missing file without fallback.
+The longest matching segment prefix selects the folder without fallback.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive

@@ -46,6 +46,7 @@
   PASS: R5-frozen-http_route
   PASS: R5-frozen-http_route_authed
   PASS: R5-frozen-http_static
+  PASS: R2-parser-handoff
   PASS: R1-init-page-baseline
   PASS: R1-init-static-baseline
   PASS: R2-live-get-baseline
@@ -135,4 +136,4 @@
   SKIP: R2-init-shed-nonblocking: requires Linux and cc for accept SO_SNDBUF interposer
   SKIP: R2-init-reply-nonblocking: requires Linux and cc for accept SO_SNDBUF interposer
   PASS: SETUP-and-response-matrix
-HTTP_READINESS: 134 passed, 0 failed
+HTTP_READINESS: 135 passed, 0 failed

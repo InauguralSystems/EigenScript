@@ -347,7 +347,10 @@ def judge(data, d, r, label):
                 f'{label}: refusal without the registered header')
         return
     if not has_route(d):
-        want = 204 if d.method == 'OPTIONS' else 404
+        path = d.target.split(b'?', 1)[0]
+        want = 405 if path == b'/v' else 404
+        if d.method == 'OPTIONS' and path in (b'/v', b'*'):
+            want = 204
         require(status == want, f'{label}: no route, status {status}, want {want}')
         return
     require(status == 200, f'{label}: status {status} body {body[:200]!r}, reference served')

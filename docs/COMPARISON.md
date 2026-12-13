@@ -125,6 +125,14 @@ Like Python, EigenScript's `read_text`, `read_bytes`, and `read_bytes_buf`
 raise a catchable `io` error carrying the path and operating-system reason for
 missing, unreadable, and directory paths. Empty files return empty values.
 
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
+
 EigenScript strings count bytes. As with Python's strict UTF-8 decoder,
 `utf8.utf8_validate` rejects overlong forms and encoded surrogates.
 `utf8.utf8_encode` and `utf8.utf8_from_codepoints` raise `value` on an
@@ -1200,8 +1208,14 @@ Header names/values are validated and a rejected registration prevents server
 startup. See [HTTP builtin rules](BUILTINS.md#optional-http-extension) for the full
 limits and reserved names (#1128, #1129).
 `http_static` adds folders at absolute path-segment prefixes, normalizing
-trailing slashes. The longest matching segment prefix serves the request;
-invalid or duplicate prefixes raise `value`, and exceeding the registration
+trailing slashes. The longest matching segment prefix selects the folder.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
+Invalid or duplicate prefixes raise `value`, and exceeding the registration
 limit raises `limit`. Invalid prefixes include an empty segment (`//`) or
 a complete dot segment (`.`, `..`, or their case-insensitive `%2e` spellings),
 checked after trailing slashes are dropped. Segments split only at `/`;
