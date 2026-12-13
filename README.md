@@ -1290,10 +1290,7 @@ b is buffer of 1
 print of [f64_bits of -0.0, f64_from_bits of 4607182418800017408.0]
 print of (buf_set_bits of [b, 0.0, 9218868437227405313])
 print of [buf_get_bits of [b, 0], f64_bits of (f64_from_bits of (buf_get_bits of [b, 0]))]
-try:
-    buf_get of [b, 0]
-catch e:
-    print of e.kind
+print of (f64_bits of (buf_get of [b, 0]))
 try:
     f64_from_bits of 0.5
 catch e:
@@ -1303,7 +1300,7 @@ catch e:
 [-9223372036854775808, 1.0]
 null
 [9218868437227405313, 9221120237041090560]
-value
+9221120237041090560
 value
 ```
 
