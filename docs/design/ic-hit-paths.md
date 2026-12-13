@@ -34,7 +34,7 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-30 | src/vm_internal.h: dict_cache_probe — `ce[0].dict == dict && ce[0].hash == h` | dot | helper primitive | per-thread cache | same | `IC-30` | `tools/ic_hitcount_check.sh` (`EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs` (both ways)) | IC-14 IC-16 — nested cached helper hit |
 | IC-14 | src/vm_internal.h: vm_dict_slot_cached — `return dict_value_slot(dict, ce->index);` | dot | helper | TLS cache; container publication policy | same | `IC-14` | `tools/ic_hitcount_check.sh` (test_jit_paths dict reads) | IC-30 — nested cached helper hit |
 | IC-15 | src/vm_internal.h: dict_set_cached — `dict_value_set_owned(dict, ce->index, val)` | dot | helper | TLS cache; container publication policy | same | `IC-15` | `tools/ic_hitcount_check.sh` (test_jit_paths heap field write) | IC-30 — nested cached helper hit |
-| IC-16 | src/vm_internal.h: dict_set_cached_immediate — `dict_value_rewrite_f64(dict, ce->index, num);` | dot | helper | TLS cache; container publication policy | same | `IC-16` | `tools/ic_hitcount_check.sh` (all_paths numeric dot write) | IC-30 — nested cached helper hit |
+| IC-16 | src/vm_internal.h: dict_set_cached_immediate — `dict_value_set_slot_owned(dict, ce->index, rhs);` | dot | helper | TLS cache; container publication policy | same | `IC-16` | `tools/ic_hitcount_check.sh` (all_paths numeric dot write) | IC-30 — nested cached helper hit |
 | IC-17 | src/vm_jit.c: jit_helper_local_dot_get — `vm_local_property_get_owned` | dot | helper | JIT entry excluded after MT; TLS cache | same | `IC-17` | `tools/ic_hitcount_check.sh` (all_paths/native local dot) | IC-14 IC-30 — nested cached helper hit |
 | IC-18 | src/vm_jit.c: jit_helper_local_idx_dot_get — `vm_dict_slot_cached(dict, key, h)` | dot | helper | JIT entry excluded after MT; TLS cache | same | `IC-18` | `tools/ic_hitcount_check.sh` (all_paths/native fused dot) | IC-14 IC-30 — nested cached helper hit |
 | IC-19 | src/vm_jit.c: jit_helper_dot_get — `vm_property_get_owned` | dot | helper | JIT entry excluded after MT; TLS cache | same | `IC-19` | `tools/ic_hitcount_check.sh` (test_jit_paths dot) | IC-14 IC-30 — nested cached helper hit |
@@ -46,8 +46,8 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-25 | src/vm.c: CASE(LOCAL_DOT_SET) — `vm_property_set` | dot | interpreter | TLS cache; container publication policy | same | `IC-25` | `tools/ic_hitcount_check.sh` (all_paths/interpreter) | IC-05 IC-06 IC-13 IC-14 IC-16 IC-24 IC-26 IC-29 IC-30 — shared witness setup/continuation |
 | IC-26 | src/vm.c: CASE(LOCAL_IDX_DOT_GET) — `vm_dict_slot_cached(dict, key, h)` | dot | interpreter | TLS cache; container publication policy | same | `IC-26` | `tools/ic_hitcount_check.sh` (all_paths/interpreter fused get) | IC-05 IC-06 IC-13 IC-14 IC-16 IC-24 IC-25 IC-29 IC-30 — shared witness setup/continuation |
 | IC-29 | src/vm.c: CASE(LOCAL_IDX_DOT_SET) — `dict_set_cached_immediate(dict, key, h, ...)` | dot | interpreter | TLS cache; container publication policy | same | `IC-29` | `tools/ic_hitcount_check.sh` (all_paths/interpreter fused set) | IC-05 IC-06 IC-13 IC-14 IC-16 IC-24 IC-25 IC-26 IC-30 — shared witness setup/continuation |
-| IC-27 | src/jit.c: emitted LOCAL_DOT_GET — `emit_dict_cache_probe(w, slot, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | `IC-27` | `tools/ic_hitcount_check.sh` (all_paths/native) | IC-18 IC-28 — shared witness setup/continuation |
-| IC-28 | src/jit.c: emitted LOCAL_DOT_SET — `emit_dict_cache_probe(w, slot, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | `IC-28` | `tools/ic_hitcount_check.sh` (all_paths/native) | IC-18 IC-27 — shared witness setup/continuation |
+| IC-27 | src/jit.c: emitted LOCAL_DOT_GET and DOT_GET — `emit_dict_cache_probe(w, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | `IC-27` | `tools/ic_hitcount_check.sh` (all_paths/native) | IC-18 IC-28 — shared witness setup/continuation |
+| IC-28 | src/jit.c: emitted LOCAL_DOT_SET and DOT_SET — `emit_dict_cache_probe(w, h, key, ...)` | dot | emitted | native entry excluded after MT; TLS cache | same, but an indirect spawn relies on native bail | `IC-28` | `tools/ic_hitcount_check.sh` (all_paths/native) | IC-18 IC-27 — shared witness setup/continuation |
 
 `tests/ic_paths/IC-NN.eigs` is the one-process proof program for each corrected row. The runner lexically derives C function boundaries and source-level calls, following inline wrappers to the first counter-bearing function. It never combines dumps. The `also-raises` cell records legitimate co-hits from a nested cached helper or from the shared witness's setup/continuation; every other derived sibling must remain zero. Existing fixtures are reused through those program paths. `tests/ic_paths/indirect_spawn.eigs` is the native continuation that crosses a spawn reached through `eval`; the equivalent callback boundary is what also makes `must_not_yield`, `sort_by`, and `map` material. The original 30 rows were individually planted at its cache-hit arm; emitted rows used an INT3 after their guards. The exact edit, clean control, attributable signal, return code, and restoration for every row are recorded in [`ic-hit-paths-plants.txt`](ic-hit-paths-plants.txt).
 
@@ -141,8 +141,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_internal.h:        dict_value_set_owned(dict, ce->index, val); | IC-15,IC-20
     src/vm_internal.h:    if (ce && ce->index < dict->data.dict.used && | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm_internal.h:        dict_cached_key_is(dict, ce->index, key)) { | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
-    src/vm_internal.h:        int result = dict_value_rewrite_f64(dict, ce->index, num); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
-    src/vm_internal.h:        return dict_value_rewrite_f64(dict, ce->index, num); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
+    src/vm_internal.h:        dict_value_set_slot_owned(dict, ce->index, rhs); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm_internal.h:    if (!g_vm_multithreaded && ic->starting_env == start && | IC-31
     src/vm_internal.h:        ic->starting_ver == start->binding_version) { | IC-31
     src/vm_internal.h:        Env *target = ic->walk_depth ? start->parent : start; | IC-31
@@ -212,6 +211,5 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-10,IC-11,IC-12
     src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver)); | IC-10,IC-11,IC-12
     src/jit.c:            w = emit_mov_disp32_rax_to_r9d(w, (int32_t)offsetof(EnvIC, slot_idx)); | IC-10,IC-11,IC-12
-    src/jit.c:            if (g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2) { | IC-27
-    src/jit.c:            if (g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2) { | IC-28
+    src/jit.c:            int inline_hit = g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2; | IC-27,IC-28
 <!-- IC-POPULATION-END -->

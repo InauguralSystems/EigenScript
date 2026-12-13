@@ -146,10 +146,10 @@ gates (design §9.2).
   -> `9007199254740993` (the field store and load take their C helpers for a non-double and the thunk runs on)
   tag: `9007199254740992` (probed main)
   shape: F  witness: fn setx (witness probed main, with a double: `setx 60 yes ... RET`)  ops: LOCAL_DOT_SET LOCAL_DOT_GET
-- `N1.fn-smi-dot` [R1.3] R5 keeps one dictionary hot while changing its field among immediate integers, a float, a list and a wide integer.
+- `N1.fn-smi-dot` [R1.3] R5 changes fields in a local dictionary and its global mirror among immediate integers, a float, a list and a wide integer.
   -> The returned value and stored field keep their kind and exact value. A separate owner retains the list after the field changes.
   tag: the wide integer has no exact binary64 representation
-  shape: F  witness: fn update  ops: LOCAL_DOT_GET LOCAL_DOT_SET
+  shape: F  witness: fn update  ops: LOCAL_DOT_GET LOCAL_DOT_SET DOT_SET DOT_GET
 - `ctl.N1.fn-int-truthiness` (control) `define truth(a) as: if a: return 1 / return 2`, called 60 times with `0`; `print of [truth of 0.0, truth of 5, truth of 0]` (the int call is LAST, so `EIGS_JIT_HOT` records it)
   -> `[2, 1, 2]` on both (0 and 0.0 are falsy)
   shape: F  witness: fn-stop truth JUMP_IF_FALSE (an SMI condition fails the bool and number checks)  ops: JUMP_IF_FALSE
