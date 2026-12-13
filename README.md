@@ -676,7 +676,10 @@ Empty `min`/`max` raises `value` in both call forms (R1.6b-D2); empty
 `sum` remains int zero (C2). `sign_extend` sign-extends the low bits of its
 value, as its row in BUILTINS.md says.
 
-Counts and indices are ints. `floor`, `ceil` and half-away-from-zero `round`
+Counts and indices are ints. `to_int of x` returns an int unchanged or converts
+a whole float exactly to int64. Fractions, infinities, NaN and out-of-range
+floats raise `value` in every mode. Other types raise `type_mismatch`.
+`floor`, `ceil` and half-away-from-zero `round`
 return an int when the result fits int64. `min`/`max` return the winning
 argument with its kind; the first ordering-equivalent argument wins a tie
 (R22-1). Any NaN argument
@@ -849,7 +852,9 @@ Pure EigenScript libraries under `lib/`:
 | `lib/set.eigs` | `set_from`, `union`, `intersect`, `difference`, `is_subset`, `set_equal` |
 | `lib/log.eigs` | `log_debug`, `log_info`, `log_warn`, `log_error`, `log_level` |
 | `lib/validate.eigs` | `is_number`, `is_email`, `in_range`, `is_one_of`, `validate_all` |
-| `lib/http.eigs` | `route_get`, `route_post`, `parse_query`, `json_response` |
+| `lib/http.eigs` | `route_get`, `route_post`, `json_response` |
+| `lib/url.eigs` | `quote`, `unquote`, `quote_plus`, `unquote_plus`, `urlencode`, `parse_query` |
+| `lib/base64.eigs` | `b64encode`, `b64decode`, `urlsafe_b64encode`, `urlsafe_b64decode` |
 | `lib/queue.eigs` | `enqueue`, `dequeue`, `push`, `pop`, `pq_push`, `pq_pop` |
 | `lib/state.eigs` | `sm_new`, `sm_add_transition`, `sm_send`, `sm_state`, `sm_history` |
 | `lib/template.eigs` | `render`, `render_file`, `render_each`, `fill` |

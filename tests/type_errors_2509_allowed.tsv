@@ -226,6 +226,7 @@ text_builder_append_line	pos	1	dict	text_builder_append_line of [tb, {"a": 1}]	A
 text_builder_append_line	pos	1	list	text_builder_append_line of [tb, []]	ANY: `text_builder_append_line of [builder, value]`
 text_builder_append_line	pos	1	number	text_builder_append_line of [tb, 0]	ANY: `text_builder_append_line of [builder, value]`
 text_builder_new	whole	-	list	text_builder_new of []	KIND: `text_builder_new of null`
+to_int	whole	-	number	to_int of 0	KIND: `to_int of x`
 token_name	whole	-	number	token_name of 0	ANY: `token_name of id`
 trim	whole	-	string	trim of "zz_census_2509"	KIND: `trim of s`
 try_parse	whole	-	string	try_parse of "zz_census_2509"	KIND: `try_parse of code_string`

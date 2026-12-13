@@ -270,6 +270,7 @@ text_builder_append	-	release
 text_builder_append_line	-	release
 thread_join	-	release
 throw	-	release
+to_int	-	release
 token_name	-	release
 try_recv	-	release
 type	-	release

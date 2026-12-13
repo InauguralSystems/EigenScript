@@ -64,6 +64,8 @@ mode is re-inventing what already ships (see "Before you hand-roll" below).
 | fixed-size integer vectors (buffer-backed) | `int_vector.int_vector_new`, `int_vector_from_list` | `lib/int_vector.eigs` |
 | a GUI (windows, widgets, charts) | `ui.panel`, `ui.button`, `ui.app_loop` + `ui_w_*` families | `lib/ui*.eigs` |
 | synthesize / play audio | `audio.play_note`, `note_freq`, `play_chord` | `lib/audio.eigs` |
+| encode or decode Base64 | `base64.b64encode`, `b64decode`, `urlsafe_b64encode`, `urlsafe_b64decode` | `lib/base64.eigs` |
+| escape a URL component or read and write form data | `url.quote`, `unquote`, `quote_plus`, `unquote_plus`, `urlencode`, `parse_query` | `lib/url.eigs` |
 | HTTP server helpers | `http.route_get`, `start_server` | `lib/http.eigs` |
 | physics / chemistry / biology / engineering / earth-science formulae | STEM shelf | `lib/physics.eigs` etc. |
 | 2D/3D geometry (triangles, polygons, hull) | `geometry.triangle_area`, `convex_hull`, `point_in_polygon` | `lib/geometry.eigs` |
@@ -1163,6 +1165,51 @@ Message levels: debug < info < warn < error. The `silent` threshold suppresses e
 
 A decimal string is an optional leading `-`, at most one `.`, and at least one digit (`0`, `-1`, `.5`, `1.`). A dot with no digit (`.` and `-.`) is not a number, and `is_integer` does not treat it as zero.
 
+### lib/base64.eigs — Base64
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `b64encode` | `b64encode of data` | Encode with the RFC 4648 standard alphabet (`+` and `/`) |
+| `b64decode` | `b64decode of text` | Decode the standard alphabet |
+| `urlsafe_b64encode` | `urlsafe_b64encode of data` | Encode with the URL-safe alphabet (`-` and `_`) |
+| `urlsafe_b64decode` | `urlsafe_b64decode of text` | Decode the URL-safe alphabet |
+
+Encoders accept a string, buffer or list of integer bytes (0–255) and include
+`=` padding when needed. Both decoders require that padding. They raise
+`value` for whitespace, characters outside their own alphabet, misplaced
+padding or data after padding. Unused low bits in the last digit are ignored.
+For example, both `YQ==` and `YR==` decode to `a`.
+
+### lib/url.eigs — URL components and form data
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `quote` | `quote of [s, safe]` | Escape bytes, leaving `/` safe by default. A space becomes `%20` |
+| `unquote` | `unquote of s` | Decode percent escapes and keep literal `+` |
+| `quote_plus` | `quote_plus of [s, safe]` | Escape a form field. The default safe set is empty and a space becomes `+` |
+| `unquote_plus` | `unquote_plus of s` | Read literal `+` as space and decode percent escapes |
+| `urlencode` | `urlencode of pairs` | Join form-encoded name/value pairs with `&` |
+| `parse_query` | `parse_query of qs` | Return an ordered list of decoded name/value pairs |
+
+Both quoting functions accept a string, buffer or list of bytes. ASCII letters,
+digits and `-._~` always pass through, as do ASCII characters in the optional `safe`
+string. Other escaped bytes use uppercase hex. Pass `""` as the second argument
+to `quote` to escape a slash inside a path segment. Decoding preserves bytes
+without interpreting UTF-8. A malformed `%` escape raises `value` with its
+byte offset.
+
+Give `urlencode` a list of pairs to preserve duplicate keys, or a dictionary
+to use its key order. Keys are strings. Values are strings or numbers, with
+numbers formatted by `str`. Pass the query without its leading `?` to
+`url.parse_query`. It skips empty fields, splits each field at its first
+`=` before decoding and keeps blank names and values. A missing `=` gives
+an empty value. For example, `x=a+b&x=%2B&flag` yields
+`[["x", "a b"], ["x", "+"], ["flag", ""]]`.
+
+Until strings can hold NUL (#2740), decoding a NUL byte with either module
+raises `value` to prevent silent truncation. A byte list or buffer can still
+supply a zero byte for encoding.
+
 ### lib/http.eigs — HTTP Server Helpers
 
 Build with `make server` for routing and serving. For outbound requests use
@@ -1176,7 +1223,6 @@ headers and body and supports record and replay.
 | `json_response` | `json_response of data` | Build JSON response |
 | `text_response` | `text_response of string` | Build text response |
 | `error_response` | `error_response of [code, msg]` | Return a JSON body containing the code and message; sets no status or headers. In a code route it still answers 200 unless the route sets a status with `http_respond` |
-| `parse_query` | `parse_query of string` | Parse query string |
 | `start_server` | `start_server of port` | Bind and serve |
 
 ### lib/queue.eigs — Queue, Stack, and Priority Queue
