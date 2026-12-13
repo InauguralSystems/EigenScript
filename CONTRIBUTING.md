@@ -89,17 +89,18 @@ the short version:
 - **Your PR** runs the complete suite on gcc, clang, and each extension
   variant. The HTTP+net ASan build runs the complete suite in shards, with
   leak detection on and an aggregator that checks their coverage.
-- **Merging to `main`** reruns the same complete variant matrix in the merge
-  queue, then on the main push.
-- **Nightly** runs `macos-15-intel` and a full-corpus valgrind pass, and files
-  a tracking issue if either goes red.
+- **Merging to `main`** runs the tier 1 matrix in the merge queue. The required
+  macOS check points to nightly on both PRs and queue candidates.
+- **Nightly** runs the full suites on `macos-latest` (arm64) and
+  `macos-15-intel` plus full-corpus valgrind. Failures on the default branch
+  open or update a tracking issue.
 
 Locally, `cd tests && bash run_all_tests.sh` runs the complete suite. To
 reproduce a sanitizer shard's suite selection:
 
 ```bash
-bash tools/section_plan.sh --shards 3 --check
-EIGS_SUITE_SHARD=2/3 bash tests/run_all_tests.sh
+bash tools/section_plan.sh --shards 6 --check
+EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 ```
 
 ## Code Style

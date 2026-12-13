@@ -31,7 +31,7 @@ jobs = nightly["jobs"]
 release = jobs["release-dry-run"]
 require(release["runs-on"] == "${{ matrix.os }}" and
         release["strategy"]["fail-fast"] is False, "release runner or fail-fast changed")
-require(jobs["macos-arm"]["runs-on"] == "macos-latest", "wrong native runner")
+require(jobs["macos-arm64"]["runs-on"] == "macos-latest", "wrong native runner")
 report = jobs["report"]
 require(report["if"] == "always()" and report["permissions"]["issues"] == "write",
         "report must run after failure and be able to update issues")
@@ -53,21 +53,23 @@ with tempfile.TemporaryDirectory() as d:
     for label, runner in [("native", "macos-latest"), ("macos-arm64", "macos-latest"),
                           ("macos-x86_64", "macos-15-intel")]:
         native = label == "native"
-        key = "macos-arm" if native else "release-dry-run"
+        key = "macos-arm64" if native else "release-dry-run"
         job = jobs[key]
         check_step(job)
-        action = "./.github/actions/" + ("macos-suite" if native else "release-build")
-        call, = [st for st in job["steps"] if st.get("uses") == action]
-        check_step(call)
-        if not native:
+        if native:
+            steps = job["steps"]
+        else:
+            action = "./.github/actions/release-build"
+            call, = [st for st in job["steps"] if st.get("uses") == action]
+            check_step(call)
             require({"os": runner, "label": label} in job["strategy"]["matrix"]["include"]
                     and call["with"] == {"label": "${{ matrix.label }}", "runner": "${{ matrix.os }}"},
                     f"missing release leg {label}")
             (root / f"eigenscript-{label}").touch()
-        steps = yaml.safe_load(Path(action, "action.yml").read_text())["runs"]["steps"]
+            steps = yaml.safe_load(Path(action, "action.yml").read_text())["runs"]["steps"]
         suite, = [st for st in steps if "bash run_all_tests.sh" in st.get("run", "")]
         check_step(suite)
-        require(suite["shell"] == "bash" and key in report["needs"] and
+        require(suite.get("shell", "bash") == "bash" and key in report["needs"] and
                 f"needs.{key}.result != 'success'" in verdict["if"].split(" || "),
                 f"{key} must fail the nightly run")
         result = "ARM_RESULT" if native else "RELEASE_RESULT"

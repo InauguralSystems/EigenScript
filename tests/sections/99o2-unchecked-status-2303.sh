@@ -22,7 +22,7 @@ esac
 # shell's version, so it must measure this shell. The row reads the child's
 # exit status and its pinned summary itself. A self-test is calibration, not a
 # per-PR cost (hq RULES section 4), so the row runs on bash 3.2 except on the
-# pull_request and merge_group events: nightly's macos-15-intel suite, a
+# pull_request and merge_group events: both nightly macOS suites, a
 # lanes=all dispatch and a local macOS run all take it.
 if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
   case "${GITHUB_EVENT_NAME:-}" in
