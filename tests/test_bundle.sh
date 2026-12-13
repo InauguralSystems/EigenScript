@@ -233,5 +233,43 @@ IA=$(cd / && HOME="$FAKE_HOME" "$APP/out2" --replay 2>&1)
     || fail "replay stays byte-identical with an installed stdlib present" \
             "recorded: $REC_OUT / replayed: $IA"
 
+# ---- 12. #2176: the greeter package has its own manifest, so its import
+# of a sibling needs the app's project boundary even after extraction.
+mkdir -p "$APP/eigs_modules/greetingword"
+echo 'word is "hello"' > "$APP/eigs_modules/greetingword/greetingword.eigs"
+echo '{}' > "$APP/eigs_modules/greeter/eigs.json"
+cat > "$APP/eigs_modules/greeter/greeter.eigs" <<'EOF'
+import greetingword
+define greet(n) as:
+    return greetingword.word + " " + n
+EOF
+echo '{"name":"bundle-test-project"}' > "$APP/eigs.json"
+cat > "$APP/flat.eigs" <<'EOF'
+import greeter
+print of greeter.greet of "sibling"
+EOF
+if "$EIGS" --bundle "$APP/flat.eigs" "$APP/flat" >/dev/null; then
+    OUT=$(cd / && "$APP/flat" 2>&1); RC=$?
+    LC_ALL=C grep -aFq 'bundle-test-project' "$APP/flat"; FOUND=$?
+    if [ "$RC" -eq 0 ] && [ "$OUT" = "hello sibling" ] && [ "$FOUND" -eq 1 ]; then
+        ok "bundled package imports a sibling from the app"
+    else
+        fail "bundled package imports a sibling from the app" "rc=$RC, manifest grep=$FOUND: $OUT"
+    fi
+else
+    fail "bundle builds with a flat dependency tree"
+fi
+rm "$APP/eigs.json"
+if "$EIGS" --bundle "$APP/flat.eigs" "$APP/no-root" >/dev/null; then
+    OUT=$(cd / && "$APP/no-root" 2>&1); RC=$?
+    if [ "$RC" -eq 1 ] && [[ "$OUT" == *"cannot read 'greetingword.eigs"* ]]; then
+        ok "bundle does not invent an app root for sibling imports"
+    else
+        fail "bundle does not invent an app root for sibling imports" "rc=$RC: $OUT"
+    fi
+else
+    fail "bundle builds without an app manifest"
+fi
+
 echo "BUNDLE: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

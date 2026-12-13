@@ -3,7 +3,7 @@
  * ================================================================
  * `eigenscript --bundle app.eigs out [--with-tape tape]` copies the
  * running runtime binary and appends an archive: the script, the
- * adjacent eigs_modules/ tree (if any), the stdlib lib/ modules, and
+ * adjacent eigs_modules/ tree and project marker (if any), the stdlib, and
  * optionally a trace tape. The result is one executable that runs on
  * a machine with no EigenScript checkout — and with a tape attached,
  * `out --replay` is a self-replaying reproducer (an executable bug
@@ -295,12 +295,21 @@ int eigs_bundle_create(const char *argv0, const char *script,
     /* 2. the adjacent eigs_modules/ tree (whole tree: dependency
      * analysis can't see dynamic imports, and the superset is cheap) */
     if (ok) {
-        char sdir[4096], mods[4600];
+        char sdir[4096], adjacent[4600];
         snprintf(sdir, sizeof(sdir), "%s", script);
         char *slash = strrchr(sdir, '/');
         if (slash) *slash = '\0'; else snprintf(sdir, sizeof(sdir), ".");
-        snprintf(mods, sizeof(mods), "%.4000s/eigs_modules", sdir);
-        ok = emit_tree(out, mods, "eigs_modules", &count, 0);
+        snprintf(adjacent, sizeof(adjacent), "%s/eigs_modules", sdir);
+        ok = emit_tree(out, adjacent, "eigs_modules", &count, 0);
+
+        /* #2176: packages with their own manifest can only find siblings
+         * under an app root. Preserve the boundary without publishing the
+         * app's repository URLs or other manifest contents. */
+        snprintf(adjacent, sizeof(adjacent), "%s/eigs.json", sdir);
+        if (ok && strcmp(base, "eigs.json") != 0 && access(adjacent, F_OK) == 0) {
+            ok = emit_entry_header(out, "eigs.json", 2) && fwrite("{}", 1, 2, out) == 2;
+            if (ok) count++;
+        }
     }
 
     /* 3. the stdlib, so `import json` works on a bare machine */

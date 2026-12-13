@@ -70,7 +70,9 @@ If the application and a test helper both depend on the same library,
 the library is installed once and stays available with `--no-dev`.
 Only packages reachable exclusively through development dependencies
 get the `"dev": true` lock marker. Installing with `--no-dev` preserves
-existing development pins in the lockfile.
+existing development pins in the lockfile. When the project declares
+development dependencies, this partial install keeps skipped pins marked
+as development entries until a full install can drop unused ones.
 
 Each package has **one commit per project**. For a transitive dependency,
 the installer uses the requiring package's committed lockfile pin when

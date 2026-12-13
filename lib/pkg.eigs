@@ -450,12 +450,16 @@ define cmd_add(arg_list) as:
 # chosen on the first path must never override another parent's pin.
 # Remember equivalent refs so moving either tag cannot change a
 # successful locked install. A new ref must still be resolved once.
+define same_ref(entry, spec) as:
+    # clone_args treats missing, null and empty tags as the default branch.
+    return entry.git == spec.git and (entry.tag or "") == (spec.tag or "")
+
 define matches_ref(entry, spec) as:
-    if entry.git == spec.git and entry.tag == spec.tag:
+    if same_ref of [entry, spec]:
         return true
     if entry.aliases != null:
         for ref in entry.aliases:
-            if ref.git == spec.git and ref.tag == spec.tag:
+            if same_ref of [ref, spec]:
                 return true
     return false
 
@@ -627,12 +631,15 @@ define cmd_install(no_dev) as:
         graph is resolve_packages of [manifest, stage_dir, false, no_dev]
         lock is graph.selected
         local count is len of lock
-        if no_dev:
+        if no_dev and manifest.dev_deps:
             for name in (keys of graph.lock):
                 local old is graph.lock[name]
                 if lock[name] == null:
-                    if old.dev:
-                        lock[name] is old
+                    # Moving a root with add --dev does not visit its
+                    # children. Their old markers can still say runtime.
+                    # Retain skipped pins until a full walk can prune them.
+                    old.dev is true
+                    lock[name] is old
                 elif lock[name].commit == old.commit:
                     # A shared checkout may have aliases requested only
                     # by a development dependency skipped on this run.

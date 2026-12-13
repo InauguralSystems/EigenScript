@@ -83,6 +83,37 @@ class PackageGraph(unittest.TestCase):
         self.assertEqual(manifest['dev_deps'], {'org/kit': spec})
         self.assertIs(json.loads(self.lock.read_text())['org/kit']['dev'], True)
 
+    def test_move_runtime_graph_to_dev(self):
+        child = self.source('child')
+        parent = self.source('parent', deps={'org/child': child})
+        self.manifest.write_text(json.dumps({'deps': {'org/parent': parent}}))
+        self.pkg('install')
+        original = json.loads(self.lock.read_text())['org/child']['commit']
+        self.pkg('add', '--dev', 'org/parent', parent['git'], 'main')
+        commit(self.root / 'child', 'value is 0\n')
+        self.pkg('install', '--no-dev')
+        self.assertFalse(list(self.modules.iterdir()))
+        saved = json.loads(self.lock.read_text())['org/child']
+        self.assertIs(saved['dev'], True)
+        self.assertEqual(saved['commit'], original)
+        self.pkg('install')
+        self.assertEqual(git(self.modules / 'child', 'rev-parse', 'HEAD'), original)
+        self.pkg('verify')
+
+    def test_default_branch_spellings(self):
+        spec = self.source('kit')
+        original = git(self.root / 'kit', 'rev-parse', 'HEAD')
+        for tag in ('', None, 'omitted'):
+            request = {'git': spec['git']}
+            if tag != 'omitted':
+                request['tag'] = tag
+            self.manifest.write_text(json.dumps({'deps': {'org/kit': request}}))
+            self.pkg('install')
+            self.pkg('verify')
+            self.assertEqual(git(self.modules / 'kit', 'rev-parse', 'HEAD'), original)
+            if tag == '':
+                commit(self.root / 'kit', 'value is 0\n')
+
     def test_duplicate_root_entry(self):
         spec = self.source('kit')
         deps = {'org/kit': spec}
