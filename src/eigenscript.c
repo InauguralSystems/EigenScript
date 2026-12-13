@@ -1140,7 +1140,9 @@ static Value *observer_number_value(ObserverNumber n) {
 ObsSnapshot observer_slot_snapshot(const ObserverSlot *s) {
     ObsSnapshot out = {0};
     if (!s) return out;
-    out.numeric = s->v_used && s->v_last;
+    /* Interrogatives read entropy. Numeric predicates still consume the
+     * value window directly, as they do in the incumbent. */
+    out.numeric = 0;
     out.ent_entropy = s->ent_entropy;
     out.ent_dH = s->ent_dH;
     out.ent_last_entropy = s->ent_last_entropy;
@@ -1225,8 +1227,9 @@ static void observer_slot_update_e_locked(Env *e, int idx, double new_entropy) {
 static inline void observer_slot_update_numeric_locked(Env *e, int idx, EigsSlot num) {
     ObserverSlot *s = env_obs_slot(e, idx);
     if (!s) return;
+    /* Record both channels, counting this assignment only once. */
+    observer_slot_update_e_locked(e, idx, entropy_of_num(observer_number(num).value));
     observer_slot_record_num(s, num);
-    s->used = 1; s->obs_age++;
     val_decref(s->eq_last); s->eq_last = NULL; s->eq_identity_last = NULL;
     s->eq_window_count = s->eq_window_head = s->eq_seen = 0;
 }
@@ -1965,7 +1968,7 @@ Value *observer_slot_trajectory(const ObserverSlot *s) {
     Value *out = make_dict(16);
     int numeric = s && s->v_last && s->v_used;
     int vc = s ? (int)obs_v_count(s) : 0;
-    int dc = s && !numeric ? (int)obs_dh_count(s) : 0;
+    int dc = s ? (int)obs_dh_count(s) : 0;
     Value *rel = make_list_heap(vc + 1), *raw = make_list_heap(vc + 1);
     Value *exact = make_list_heap(vc + 1), *values = make_list_heap(vc + 2);
     Value *dh = make_list_heap(dc + 1);
@@ -1984,9 +1987,9 @@ Value *observer_slot_trajectory(const ObserverSlot *s) {
     dict_set_owned(out, "rel", rel); dict_set_owned(out, "raw", raw);
     dict_set_owned(out, "exact", exact); dict_set_owned(out, "values", values);
     dict_set_owned(out, "dh", dh);
-    dict_set_owned(out, "entropy", numeric ? make_null() : make_float(s ? s->ent_entropy : 0.0));
-    dict_set_owned(out, "dH", numeric ? make_null() : make_float(s ? s->ent_dH : 0.0));
-    dict_set_owned(out, "last_entropy", numeric ? make_null() : make_float(s ? s->ent_last_entropy : 0.0));
+    dict_set_owned(out, "entropy", make_float(s ? s->ent_entropy : 0.0));
+    dict_set_owned(out, "dH", make_float(s ? s->ent_dH : 0.0));
+    dict_set_owned(out, "last_entropy", make_float(s ? s->ent_last_entropy : 0.0));
     dict_set_owned(out, "last_value", s && s->v_used ?
         observer_number_value((ObserverNumber){s->last_value, s->last_int, s->last_is_int}) : make_null());
     dict_set_owned(out, "best", s && s->best_used ? make_float(s->best) : make_null());
