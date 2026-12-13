@@ -1988,6 +1988,8 @@ static const struct {
     {"file_exists",          TK_BOOL_, REPLAY_CHECKED},
     {"getcwd",               TK_STR_, REPLAY_CHECKED},
     {"gfx_font_open",        TK_STR_, REPLAY_CHECKED},
+    /* gfx_present has no input to record. Its optional filesystem
+     * capture (EIGS_GFX_DUMP) is skipped while recording and replaying. */
     {"gfx_read",             TK_LIST_ | TK_NULL_, REPLAY_FINITE},
     {"gfx_ticks",            TK_NUM_, REPLAY_FINITE},
     {"http_fetch",           TK_DICT_ | TK_LIST_, REPLAY_CHECKED},

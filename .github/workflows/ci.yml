@@ -891,6 +891,22 @@ jobs:
       - name: Verify binary
         run: ./src/eigenscript --version
 
+      - name: Capture GUI examples and verify RGB control
+        if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
+        run: |
+          # The container's checkout belongs to another user; the sweep reads
+          # its population with git ls-files.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
+
+      - name: Upload GUI frames for visual review
+        if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ui-frames
+          path: ${{ runner.temp }}/ui-frames
+          if-no-files-found: error
+
       # #1609: this job owns real-renderer coverage for the release profile.
       # The image installs SDL2, and [132] and [133] FAIL here when no
       # renderer opened rather than skipping or printing a NOTE
