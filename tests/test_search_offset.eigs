@@ -1,0 +1,16 @@
+# #2346: byte offsets and the shared numeric argument contract.
+for row in [
+    ["a{{b{{c", "{{", 2, 4], ["abc", "a", -1, 0],
+    ["éx", "x", 1, 2], ["éx", "\xA9", 1, 1],
+    ["abc", "", 3, 3], ["abc", "", 4, -1],
+    ["abc", "a", 4, -1], ["aaa", "aa", 1.0, 1]
+]:
+    assert of [(index_of of [row[0], row[1], row[2]]) == row[3], "offset search"]
+for bad in [[1, "a", 0, "type_mismatch"], ["a", 1, 0, "type_mismatch"], ["a", "", "1", "type_mismatch"], ["abc", "", 0.5, "value"]]:
+    local kind is ""
+    try:
+        index_of of [bad[0], bad[1], bad[2]]
+    catch err:
+        kind is err.kind
+    assert of [kind == bad[3], "offset error"]
+print of "OFFSET SEARCH OK"

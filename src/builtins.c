@@ -2055,11 +2055,12 @@ Value* builtin_substr(Value *arg) {
 }
 
 /* ==== BUILTIN: index_of ==== */
-/* index_of of [haystack, needle] → first index, or -1. Non-string operands
+/* index_of of [haystack, needle, start=0] → first byte index at or after start, or -1.
+ * Non-string operands
  * raise type_mismatch in every EIGS_STRICT state (#2502), never a
  * fold-to-"" false positive at index 0 (#316). */
 Value* builtin_index_of(Value *arg) {
-    STRICT_LIST_MAX(arg, 2, "index_of");
+    STRICT_LIST_MAX(arg, 3, "index_of");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "index_of", "[haystack, needle]", make_int(-1));
     Value *h = BUILTIN_LIST_VIEW(arg, 0), *n = BUILTIN_LIST_VIEW(arg, 1);
@@ -2069,12 +2070,22 @@ Value* builtin_index_of(Value *arg) {
      * type_mismatch in every EIGS_STRICT state; -1 is only the miss below. */
     ARG_GUARD(!h || h->type != VAL_STR || !n || n->type != VAL_STR,
               "index_of", "two strings", make_int(-1));
-    const char *p = strstr(h->data.str, n->data.str);
-    /* fs:ANSWER the needle is genuinely not in the haystack — -1 is
-     * index_of's documented miss, and the one -1 here that is a RESULT
-     * rather than a rejected argument. */
-    if (!p) return make_int(-1);
-    return make_int((p - h->data.str));
+    int64_t start = arg->data.list.count == 3
+        ? eigs_int_arg(BUILTIN_LIST_VIEW(arg, 2), "index_of") : 0;
+    if (g_has_error) return make_null();
+    size_t len = val_str_len(h), width = val_str_len(n);
+    if (start < 0) start = 0;
+    /* Bound the scan by cached lengths. Even measuring the suffix on
+     * every call would make a delimiter scanner quadratic. */
+    if ((uint64_t)start <= len && width <= len - (size_t)start) {
+        const char *hay = h->data.str, *needle = n->data.str;
+        for (size_t i = (size_t)start; i <= len - width; i++) {
+            if (!width || (hay[i] == needle[0] && !memcmp(hay + i, needle, width)))
+                return make_int((int64_t)i);
+        }
+    }
+    /* fs:ANSWER the requested range contains no match. */
+    return make_int(-1);
 }
 
 /* ================================================================

@@ -495,6 +495,14 @@ and decimal arithmetic remain library needs rather than additional core kinds.
 
 ## Strings
 
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
+
 Strings are immutable. `+` concatenates (both operands must be strings
 — there is no implicit coercion). `len of s` gives the length. Strings
 support indexing, negative indexing, and half-open slicing `s[start:end]`.

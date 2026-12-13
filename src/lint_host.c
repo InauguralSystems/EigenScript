@@ -425,6 +425,7 @@ int eigs_api_dump(FILE *out, int json) {
         }
         fprintf(out, "\n]}\n");
     } else {
+        fprintf(out, "signature index_of of [haystack, needle, start=0]\n");
         fprintf(out, "type-label null null\n");
         for (int i = 0; i < core->count; i++)
             if (!api_skip_core_name(core->names[i]))

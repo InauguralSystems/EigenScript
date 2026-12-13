@@ -1212,8 +1212,8 @@
     "file": "src/builtins.c",
     "category": "fixed",
     "minimum": 2,
-    "maximum": 2,
-    "reason": "Consumes the first two tuple operands; trailing operands have no role.",
+    "maximum": 3,
+    "reason": "Accepts two strings and an optional starting byte offset.",
     "public_names": [
       "index_of"
     ],
