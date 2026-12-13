@@ -137,7 +137,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import importlib.util
-from itertools import repeat
 import json
 import os
 import re
@@ -1851,39 +1850,40 @@ def check_mutants(derived, edges, flags):
     return []
 
 
-def plant_verdict(plant, ran, coprocs, fixed):
-    """Each process receives its own copy of the baseline observations."""
-    if len(plant) == 4:  # tokenizer edits carry one replacement and the expected oracles
-        name, old, new, expect = plant
-        mod = load_mutant(old, new)
-        found = check_incidents(mod)
-        found += [f"R {t!r}: {e}" for t, e in robustness(mod)]
-        found += EX.run(O7_SEEDS, O7_N, mod=mod, cache=ran)[0]
-        found += coproc_execution(coprocs, mod)
-        if not expect <= _oracles_of(found):
-            # the quick oracles did not show every one named: ask the corpus
-            # and the composed programs too (each asks bash thousands of times)
-            found += run_corpus(fixed, mod=mod, jobs=1)[0]
-            found += composed_findings(mod, jobs=1)[0]
-        tags = _oracles_of(found)
-        if found and expect <= tags:
-            return (True, f"  PASS: plant {name} caught by {','.join(sorted(tags))} "
-                          f"({len(found)} findings)")
-        else:
-            return (False, f"  FAIL: plant {name} caught by {sorted(tags) or 'nothing'}; "
-                           f"expected at least {sorted(expect)}")
+def tokenizer_verdict(plant, ran, coprocs, fixed):
+    name, old, new, expect = plant
+    mod = load_mutant(old, new)
+    found = check_incidents(mod)
+    found += [f"R {t!r}: {e}" for t, e in robustness(mod)]
+    found += EX.run(O7_SEEDS, O7_N, mod=mod, cache=ran)[0]
+    found += coproc_execution(coprocs, mod)
+    if not expect <= _oracles_of(found):
+        # the quick oracles did not show every one named: ask the corpus
+        # and the composed programs too (each asks bash thousands of times)
+        found += run_corpus(fixed, mod=mod, jobs=1)[0]
+        found += composed_findings(mod, jobs=1)[0]
+    tags = _oracles_of(found)
+    if found and expect <= tags:
+        return (True, f"  PASS: plant {name} caught by {','.join(sorted(tags))} "
+                      f"({len(found)} findings)")
     else:
-        name, module, edits, check = plant
-        source = mutated_source(module, edits)
-        readers = {"deriver": lambda: {"derived": EX.deriver_reader(source)},
-                   "edges": lambda: {"edges": EX.edges_reader(source)},
-                   "flags": lambda: {"flags": EX.flags_reader(source)}}[check]()
-        found = [f for f in EX.run(O7_SEEDS, O7_N, role=False, cache=ran, **readers)[0]
-                 if f" O7 {check}: " in f]
-        if found:
-            return (True, f"  PASS: consumer plant {name} caught by O7 ({len(found)} findings)")
-        else:
-            return (False, f"  FAIL: consumer plant {name}: O7 found nothing")
+        return (False, f"  FAIL: plant {name} caught by {sorted(tags) or 'nothing'}; "
+                       f"expected at least {sorted(expect)}")
+
+
+
+def consumer_verdict(plant, ran):
+    name, module, edits, check = plant
+    source = mutated_source(module, edits)
+    readers = {"deriver": lambda: {"derived": EX.deriver_reader(source)},
+               "edges": lambda: {"edges": EX.edges_reader(source)},
+               "flags": lambda: {"flags": EX.flags_reader(source)}}[check]()
+    found = [f for f in EX.run(O7_SEEDS, O7_N, role=False, cache=ran, **readers)[0]
+             if f" O7 {check}: " in f]
+    if found:
+        return (True, f"  PASS: consumer plant {name} caught by O7 ({len(found)} findings)")
+    else:
+        return (False, f"  FAIL: consumer plant {name}: O7 found nothing")
 
 
 def selftest():
@@ -2004,8 +2004,12 @@ def selftest():
     if hasattr(os, "sched_getaffinity"):
         cores = min(cores, len(os.sched_getaffinity(0)))
     with concurrent.futures.ProcessPoolExecutor(min(8, cores)) as pool:
-        for ok, line in pool.map(plant_verdict, PLANTS + CONSUMER_PLANTS,
-                                 repeat(ran), repeat(coprocs), repeat(fixed)):
+        # Each submission gets a private copy of the baseline observations.
+        results = [pool.submit(tokenizer_verdict, plant, ran, coprocs, fixed)
+                   for plant in PLANTS]
+        results.extend(pool.submit(consumer_verdict, plant, ran) for plant in CONSUMER_PLANTS)
+        for result in results:
+            ok, line = result.result()
             print(line)
             if not ok:
                 rc = 1
