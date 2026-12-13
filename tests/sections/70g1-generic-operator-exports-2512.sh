@@ -31,8 +31,9 @@
 # (the bench gate holds it).
 #
 # Seeded rows (#2531), interpreter only, strict unset, seeds 2531, 7 and
-# 104729. Each compares 128 draws x 28 numeric cases with independent VM
-# dispatch (source map and shared helpers in test_generic_ops.c). In addition
+# 104729. Each compares 128 draws x 29 numeric cases with independent VM
+# dispatch (source map and shared helpers in test_generic_ops.c). Integer %
+# uses two SMIs and a nonzero divisor. Both paths share vm_int_mod. In addition
 # it checks the export against an independent byte-vector model for == and !=
 # on strings, lists, dicts and flat buffers, and + on strings. Eight draws per
 # length 0..16, each equal and unequal, yield 2,448 modeled answers. These
@@ -71,7 +72,7 @@ else
         for seed in 2531 7 104729; do
             TOTAL=$((TOTAL + 1))
             out=$(env -u EIGS_STRICT EIGS_JIT_OFF=1 ../build/$variant/test_generic_ops "$seed" 2>&1); rc=$?
-            expected="PASS: seeded operator exports seed=$seed examined=3584 modeled=2448"
+            expected="PASS: seeded operator exports seed=$seed examined=3712 modeled=2448"
             if rc_ok "$rc" "$out" && [ "$out" = "$expected" ]; then
                 PASS=$((PASS + 1)); echo "  $out"
             else

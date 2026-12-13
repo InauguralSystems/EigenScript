@@ -51,12 +51,14 @@ static void numeric_pairs(const char *a, const char *b) {
     compare_binary(EIGS_OP_GE, a, b, ">=");
 }
 
-/* Source map at 99ea5ca, src/vm.c (the macro names survive line moves):
- *   + - *  ARITH_FAST and INT_ARITH, 2221-2289 (vm_int_arith shared)
- *   & | ^ << >>  INT_BINOP_R, 2313-2331 (eigs_bit_shift shared)
- *   - not ~  NEG, NOT and BNOT, 2335-2378 (slot_truthy shared)
- *   == != < <= > >=  GENERIC_CMP, 2388-2409 (two SMIs or two floats)
- *   / // %  DIV, IDIV and MOD, 2293-2309 delegate, excluded here.
+/* Source map at ec678c5e, src/vm.c (the macro names survive line moves):
+ *   + - *  ARITH_FAST and INT_ARITH, 2241-2293 (vm_int_arith shared)
+ *   / //  DIV and IDIV, 2318-2328 delegate, excluded here.
+ *   %  MOD, 2330-2339 bypasses the export for two SMIs with nonzero
+ *      divisor (vm_int_mod shared). All other pairs delegate.
+ *   & | ^ << >>  INT_BINOP_R, 2343-2361 (eigs_bit_shift shared)
+ *   - not ~  NEG, NOT and BNOT, 2365-2408 (slot_truthy shared)
+ *   == != < <= > >=  GENERIC_CMP, 2418-2439 (two SMIs or two floats)
  * The operands below take those inline routes. No mixed-number or boxed
  * comparisons. Wide multiplication still uses INT_ARITH. Always run with
  * the JIT off so this classification is about interpreter dispatch. */
@@ -66,6 +68,8 @@ static void numbers(int *ints, int *floats) {
     snprintf(a, sizeof a, "%d", (int)(draw() % 2000001) - 1000000);
     snprintf(b, sizeof b, "%d", (int)(draw() % 161) - 80);
     numeric_pairs(a, b);
+    /* Keep the draw stream and the other operators' zero cases intact. */
+    compare_binary(EIGS_OP_MOD, a, strcmp(b, "0") ? b : "1", "%");
     compare_binary(EIGS_OP_BAND, a, b, "&");
     compare_binary(EIGS_OP_BOR, a, b, "|");
     compare_binary(EIGS_OP_BXOR, a, b, "^");
@@ -96,7 +100,7 @@ static void numbers(int *ints, int *floats) {
     *floats += examined - before;
 }
 
-/* In src/vm.c:2270-2275 and 2398-2402, string + and nonnumeric ==/!=
+/* In src/vm.c:2295-2300 and 2427-2431, string + and nonnumeric ==/!=
  * delegate to the export. Use independent ASCII vectors as the model.
  * Each maps injectively to a string, list of ints, dict of index to int
  * or flat buffer. Equal inputs build distinct allocations. */
