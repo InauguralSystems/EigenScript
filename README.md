@@ -591,6 +591,13 @@ silently change an answer. Before it raised, wrapping a call in
 predicate could not become true, and the stall backstop that would have
 ended the loop is gated on the same depth.
 
+### Generated source
+
+List and dict literals accept up to 100000 elements or entries. Grouping
+parentheses nest up to 200 deep. Flat conditional chains can contain
+1024 arms. Pass a large list as one value with parentheses, as in
+`len of ([1, 2])`.
+
 ### Tensor Math
 
 ```eigenscript fragment input='zeros of [1, 8]'

@@ -682,6 +682,8 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                     snprintf(msg, sizeof(msg), "indent too deep (max %d levels)",
                              MAX_INDENT);
                     lexer_error_at(caret_source, line, col, msg);
+                    tl.indent_exceeded = 1;
+                    break; /* no valid token stream can follow a missing INDENT */
                 } else {
                     indent_top++;
                     indent_stack[indent_top] = spaces;

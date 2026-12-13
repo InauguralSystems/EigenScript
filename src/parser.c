@@ -8,7 +8,10 @@
 const char* tok_type_name(TokType t);
 
 
+typedef struct { ASTNode *expr; int end, chain_depth; } Group;
 typedef struct {
+    Group *groups;
+    int base, group_end, limit, arms;
     TokenList *tl;
     int pos;
 } Parser;
@@ -253,6 +256,7 @@ static int p_dunder_error(Token *t) {
 }
 
 static void p_expect(Parser *p, TokType type) {
+    if (p->limit) return;
     if (p_cur(p)->type != type) {
         if (p_report_error(p_cur(p), 0)) {
             p_advance(p);
@@ -346,29 +350,6 @@ static void p_skip_newlines(Parser *p) {
     while (p_cur(p)->type == TOK_NEWLINE) p_advance(p);
 }
 
-/* Drain the unread tail of an elif chain after the depth guard refuses it.
- * Token-level skipping keeps the parser from re-reading every remaining arm
- * as a separate malformed statement and leaves the cursor after the chain. */
-static void p_skip_elif_tail(Parser *p) {
-    for (;;) {
-        TokType t = p_cur(p)->type;
-        if (t != TOK_ELIF && t != TOK_ELSE) return;
-        p_advance(p);
-        while (p_cur(p)->type != TOK_NEWLINE && p_cur(p)->type != TOK_EOF)
-            p_advance(p);
-        p_skip_newlines(p);
-        if (p_cur(p)->type == TOK_INDENT) {
-            int level = 0;
-            do {
-                if (p_cur(p)->type == TOK_INDENT) level++;
-                else if (p_cur(p)->type == TOK_DEDENT) level--;
-                p_advance(p);
-            } while (level > 0 && p_cur(p)->type != TOK_EOF);
-        }
-        if (t == TOK_ELSE) return;
-    }
-}
-
 ASTNode* make_node_col(ASTType type, int line, int col) {
     ASTNode *n = xcalloc(1, sizeof(ASTNode));
     n->type = type;
@@ -393,6 +374,7 @@ static void set_name_hash(ASTNode *node, const char *name) {
 
 /* Recursively free an AST tree. */
 void free_ast(ASTNode *node) {
+next_node:
     if (!node) return;
     switch (node->type) {
         case AST_STR:
@@ -420,6 +402,13 @@ void free_ast(ASTNode *node) {
             free_ast(node->data.cond.cond);
             for (int i = 0; i < node->data.cond.if_count; i++) free_ast(node->data.cond.if_body[i]);
             if (node->data.cond.if_body) free(node->data.cond.if_body);
+            if (node->data.cond.else_count == 1) {
+                ASTNode *next = node->data.cond.else_body[0];
+                free(node->data.cond.else_body);
+                free(node);
+                node = next;
+                goto next_node;
+            }
             for (int i = 0; i < node->data.cond.else_count; i++) free_ast(node->data.cond.else_body[i]);
             if (node->data.cond.else_body) free(node->data.cond.else_body);
             break;
@@ -594,8 +583,7 @@ static int chain_too_deep(Parser *p);
  * bridge macro from eigenscript.h. */
 
 static ASTNode** parse_block(Parser *p, int *count) {
-    /* Grown on demand — a fixed MAX_STMTS cap here silently DROPPED every
-     * statement past 4096 (including a block's `return`), rc=0 (#327). */
+    /* The statement vector grows independently of nesting depth. */
     int cap = 16;
     ASTNode **stmts = xmalloc_array(cap, sizeof(ASTNode*));
     *count = 0;
@@ -724,6 +712,73 @@ static ASTNode* parse_sibling_expression(Parser *p, int *max_depth) {
     if (g_parse_depth > *max_depth) *max_depth = g_parse_depth;
     g_parse_depth = saved_depth;
     return n;
+}
+
+/* Resolve deeply grouped expressions from the inside out. A cached child
+ * contributes a primary to its parent without retaining the precedence
+ * parser's C frames. Lambda parameter lists are not expressions. */
+static ASTNode *parse_group(Parser *p) {
+    int start = p->pos;
+    if (p->groups) {
+        if (start > p->group_end || start < p->base) return parse_expression(p);
+        Group *g = &p->groups[start - p->base];
+        if (g->expr) {
+            ASTNode *expr = g->expr;
+            g->expr = NULL;
+            /* Parentheses need no AST node. Operators inside them still
+             * consume the same tree-depth budget as ungrouped chains. */
+            g_parse_depth += g->chain_depth;
+            p->pos = g->end;
+            return expr;
+        }
+        return parse_expression(p);
+    }
+    int depth = 1, peak = 1, end = start;
+    for (; end < p->tl->count; end++) {
+        TokType type = p->tl->tokens[end].type;
+        if (type == TOK_LPAREN && ++depth > peak) peak = depth;
+        if (type == TOK_RPAREN && --depth == 0) break;
+        if (type == TOK_EOF || type == TOK_NEWLINE) break;
+        if (peak > 200) {
+            Token *bad = &p->tl->tokens[end];
+            EIGS_DIAG("Parse error line %d: expression nesting too deep\n", bad->line);
+            p_record_tok_error(bad, "E002", "expression nesting too deep");
+            g_parse_errors++;
+            p->limit = 1;
+            p->pos = p->tl->count - 1;
+            return make_node(AST_NULL, bad->line);
+        }
+    }
+    if (peak < 8 || depth) return parse_expression(p);
+    p->base = start;
+    p->group_end = end;
+    p->groups = xcalloc((size_t)(end - start + 1), sizeof(Group));
+    int *opens = xmalloc_array(peak, sizeof(int));
+    int before = g_parse_errors;
+    for (int i = start; i < end && g_parse_errors == before; i++) {
+        TokType type = p->tl->tokens[i].type;
+        if (type == TOK_LPAREN) opens[depth++] = i + 1;
+        if (type != TOK_RPAREN) continue;
+        int child = opens[--depth];
+        if (p->tl->tokens[i+1].type == TOK_ARROW) continue;
+        p->pos = child;
+        int saved = g_parse_depth;
+        ASTNode *expr = parse_expression(p);
+        int chain_depth = g_parse_depth - saved;
+        g_parse_depth = saved;
+        if (p->pos != i) {
+            free_ast(expr);
+            break;
+        }
+        p->groups[child - start] = (Group){expr, i, chain_depth};
+    }
+    free(opens);
+    p->pos = p->limit ? p->tl->count - 1 : start;
+    ASTNode *result = p->limit ? make_node(AST_NULL, p_cur(p)->line) : parse_expression(p);
+    for (int i = 0; i <= end - start; i++) free_ast(p->groups[i].expr);
+    free(p->groups);
+    p->groups = NULL;
+    return result;
 }
 
 static ASTNode* parse_primary(Parser *p) {
@@ -941,7 +996,7 @@ static ASTNode* parse_primary(Parser *p) {
 
         /* Regular grouping */
         p_advance(p);
-        ASTNode *expr = parse_expression(p);
+        ASTNode *expr = parse_group(p);
         p_expect(p, TOK_RPAREN);
         /* #355: parens make any expression — including a literal list —
          * a single call argument; the compiler's spread check honors it. */
@@ -1000,7 +1055,8 @@ static ASTNode* parse_primary(Parser *p) {
             return n;
         }
 
-        ASTNode **elems = xmalloc_array(MAX_LIST, sizeof(ASTNode*));
+        int capacity = 8;
+        ASTNode **elems = xmalloc_array(capacity, sizeof(ASTNode*));
         int count = 0;
         elems[count++] = first;
         while (p_cur(p)->type == TOK_COMMA) {
@@ -1012,7 +1068,13 @@ static ASTNode* parse_primary(Parser *p) {
                 EIGS_DIAG("Parse error line %d: list literal exceeds %d elements\n", p_cur(p)->line, MAX_LIST);
                 p_record_tok_error(p_cur(p), "E002", msg);
                 g_parse_errors++;
+                p->limit = 1;
+                p->pos = p->tl->count - 1;
                 break;
+            }
+            if (count == capacity) {
+                capacity *= 2;
+                elems = xrealloc_array(elems, capacity, sizeof(ASTNode*));
             }
             elems[count++] = parse_sibling_expression(p, &max_depth);
         }
@@ -1033,8 +1095,9 @@ static ASTNode* parse_primary(Parser *p) {
     /* Dict literal: {"key": value, ...} */
     if (t->type == TOK_LBRACE) {
         p_advance(p);
-        ASTNode **keys = xmalloc_array(MAX_LIST, sizeof(ASTNode*));
-        ASTNode **vals = xmalloc_array(MAX_LIST, sizeof(ASTNode*));
+        int capacity = 8;
+        ASTNode **keys = xmalloc_array(capacity, sizeof(ASTNode*));
+        ASTNode **vals = xmalloc_array(capacity, sizeof(ASTNode*));
         int count = 0;
         int max_depth = g_parse_depth;
         if (p_cur(p)->type != TOK_RBRACE) {
@@ -1051,7 +1114,14 @@ static ASTNode* parse_primary(Parser *p) {
                     EIGS_DIAG("Parse error line %d: dict literal exceeds %d entries\n", p_cur(p)->line, MAX_LIST);
                     p_record_tok_error(p_cur(p), "E002", msg);
                     g_parse_errors++;
+                    p->limit = 1;
+                    p->pos = p->tl->count - 1;
                     break;
+                }
+                if (count == capacity) {
+                    capacity *= 2;
+                    keys = xrealloc_array(keys, capacity, sizeof(ASTNode*));
+                    vals = xrealloc_array(vals, capacity, sizeof(ASTNode*));
                 }
                 keys[count] = parse_sibling_expression(p, &max_depth);
                 p_expect(p, TOK_COLON);
@@ -1175,6 +1245,8 @@ static ASTNode* parse_unary(Parser *p) {
                 p_cur(p)->line);
         p_record_tok_error(p_cur(p), "E002", "expression nesting too deep");
         g_parse_errors++;
+        p->limit = 1;
+        p->pos = p->tl->count - 1;
         return make_node(AST_NULL, p_cur(p)->line);
     }
     g_parse_depth++;
@@ -1410,6 +1482,8 @@ static ASTNode* parse_expression(Parser *p) {
                 p_cur(p)->line);
         p_record_tok_error(p_cur(p), "E002", "expression nesting too deep");
         g_parse_errors++;
+        p->limit = 1;
+        p->pos = p->tl->count - 1;
         return make_node(AST_NULL, p_cur(p)->line);
     }
     g_parse_depth++;
@@ -1423,8 +1497,7 @@ static ASTNode* parse_statement_inner(Parser *p);
 static ASTNode* parse_statement(Parser *p) {
     /* Release any chain-charged depth (chain_too_deep) accumulated while
      * parsing this statement, so the bound is per-statement, not cumulative
-     * across a whole function body. The elif desugaring charges at its
-     * recursion site and is released by this same statement boundary. */
+     * across a whole function body. Each conditional arm also starts at the same enclosing depth. */
     int saved_depth = g_parse_depth;
     ASTNode *r = parse_statement_inner(p);
     g_parse_depth = saved_depth;
@@ -1660,48 +1733,39 @@ static ASTNode* parse_statement_inner(Parser *p) {
     }
 
     if (t->type == TOK_IF) {
-        p_advance(p);
-        ASTNode *cond = parse_expression(p);
-        p_expect(p, TOK_COLON);
-        p_skip_newlines(p);
-        int if_count;
-        ASTNode **if_body = parse_block(p, &if_count);
-        ASTNode **else_body = NULL;
-        int else_count = 0;
-        p_skip_newlines(p);
-        if (p_cur(p)->type == TOK_ELIF) {
-            /* Treat elif as: else { if ... } — rewrite token and recurse.
-             * This is syntactically flat but recurses once per arm in C, so
-             * deliberately charge one level on the shared budget before the
-             * descent. The pre-charge makes chain_too_deep's live guard test
-             * the depth the next arm's condition actually parses at; undo its
-             * normal successful increment so one arm, not two, is retained.
-             * Per-arm save/restore is rejected: a chain nested in each body
-             * would restart from the block baseline and multiply the budgets,
-             * reopening the C-stack exhaustion this guard closes. */
-            g_parse_depth++;
-            if (chain_too_deep(p)) {
-                p_skip_elif_tail(p);
-            } else {
-                g_parse_depth--;
-                p_cur(p)->type = TOK_IF;
-                else_body = xmalloc(sizeof(ASTNode*));
-                else_body[0] = parse_statement(p);
-                else_count = 1;
+        ASTNode *head = NULL, *arm = NULL;
+        int depth = g_parse_depth, saved_arms = p->arms;
+        do {
+            g_parse_depth = depth;
+            if (++p->arms > 1024) {
+                p_record_tok_error(p_cur(p), "E002", "too many elif branches");
+                EIGS_DIAG("Parse error line %d: too many elif branches\n", p_cur(p)->line);
+                g_parse_errors++;
+                p->limit = 1;
+                p->pos = p->tl->count - 1;
+                break;
             }
-        } else if (p_cur(p)->type == TOK_ELSE) {
-            p_advance(p);
+            ASTNode *next = make_node(AST_IF, p_advance(p)->line);
+            if (arm) {
+                arm->data.cond.else_body = xmalloc(sizeof(ASTNode*));
+                arm->data.cond.else_body[0] = next;
+                arm->data.cond.else_count = 1;
+            } else head = next;
+            arm = next;
+            arm->data.cond.cond = parse_expression(p);
             p_expect(p, TOK_COLON);
             p_skip_newlines(p);
-            else_body = parse_block(p, &else_count);
+            arm->data.cond.if_body = parse_block(p, &arm->data.cond.if_count);
+            p_skip_newlines(p);
+        } while (p_cur(p)->type == TOK_ELIF);
+        if (p_match(p, TOK_ELSE)) {
+            p_expect(p, TOK_COLON);
+            p_skip_newlines(p);
+            arm->data.cond.else_body = parse_block(p, &arm->data.cond.else_count);
         }
-        ASTNode *n = make_node(AST_IF, t->line);
-        n->data.cond.cond = cond;
-        n->data.cond.if_body = if_body;
-        n->data.cond.if_count = if_count;
-        n->data.cond.else_body = else_body;
-        n->data.cond.else_count = else_count;
-        return n;
+        g_parse_depth = depth;
+        p->arms = saved_arms;
+        return head;
     }
 
     if (t->type == TOK_LOOP) {
@@ -2035,7 +2099,7 @@ static ASTNode* parse_statement_inner(Parser *p) {
 }
 
 ASTNode* parse(TokenList *tl) {
-    Parser p;
+    Parser p = {0};
     p.tl = tl;
     p.pos = 0;
     g_parse_depth = 0;  /* reset depth guard for this parse */
@@ -2046,6 +2110,7 @@ ASTNode* parse(TokenList *tl) {
     ASTNode **stmts = xmalloc_array(cap, sizeof(ASTNode*));
     int count = 0;
 
+    if (tl->indent_exceeded) p.pos = tl->count - 1;
     p_skip_newlines(&p);
 
     while (p_cur(&p)->type != TOK_EOF) {
