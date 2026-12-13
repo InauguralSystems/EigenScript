@@ -1,1 +1,1 @@
-Retire the integer-only library comparison and test permutation overflow and signed remainder directly.
+- Library checks and builtin bindings changed without changing the supported API.
