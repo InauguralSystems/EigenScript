@@ -1,18 +1,12 @@
-Expose init-response writes to the default SIGPIPE disposition by bypassing
-the per-send safeguard. The former process-wide SIG_IGN setup was retired in
-#1607; removing its old initialization line no longer plants this defect.
-
 diff --git a/src/ext_http.c b/src/ext_http.c
 --- a/src/ext_http.c
 +++ b/src/ext_http.c
-@@ -2208,8 +2208,8 @@
-      * the single responder thread. Partial / EAGAIN is failure: the caller
-      * closes. Serving-path writes stay blocking. */
+@@ -2136,7 +2136,7 @@
+         tls_write_deadline = monotonic_now() + HTTP_RESPONSE_WRITE_DEADLINE_SEC;
      while (len) {
--        ssize_t n = eigs_send_no_sigpipe(fd, data, len,
--                                       tls_write_nowait ? MSG_DONTWAIT : 0);
-+        ssize_t n = send(fd, data, len,
-+                         tls_write_nowait ? MSG_DONTWAIT : 0);
+         if (!tls_write_nowait && monotonic_now() >= tls_write_deadline) return 0;
+-        ssize_t n = eigs_send_no_sigpipe(fd, data, len, MSG_DONTWAIT);
++        ssize_t n = send(fd, data, len, MSG_DONTWAIT);
          if (n < 0 && errno == EINTR) continue;
-         if (n <= 0) return 0;
-         data += n;
+         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !tls_write_nowait) {
+             double left = tls_write_deadline - monotonic_now();
