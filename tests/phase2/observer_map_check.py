@@ -21,7 +21,7 @@ ROWS = (
     'O2.nan-all-false', 'O2.inf-alternating-oscillates',
     'O2.harmonic-not-converged', 'O2.report-noisy-loss',
     'O2.noisy-loss-improving-count', 'O2.nan-report-undefined',
-    'O1.where-is-value', 'O4.how-infinite-step',
+    'O1.where-is-value', 'O4.how-infinite-step', 'O4.why-is-displacement',
 )
 CONTROL = 'O2.counter-pause-not-converged'
 
