@@ -270,6 +270,14 @@ Functions with two or more parameters raise a catchable `value` error
 if a required argument is missing. Declare optional parameters with a
 default, for example `define add(a, b is 0) as:`.
 
+`index_of of [s, needle, start]` searches from byte `start` (default zero)
+and returns the absolute byte index of the first match or -1.
+Negative starts clamp to zero. A start past the end misses even for an
+empty needle, which otherwise matches at the start position. A start
+inside a UTF-8 sequence is a valid byte offset. Integral floats are
+accepted. Fractions and numbers outside int64 raise `value`. Non-string
+operands or a nonnumeric start raise `type_mismatch` in every mode.
+
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
 for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
 For example, `"\x48\u{20AC}"` is `"H€"`. Strings cannot contain a NUL

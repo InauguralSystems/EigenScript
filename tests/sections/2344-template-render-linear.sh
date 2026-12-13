@@ -6,3 +6,5 @@ EIGS_JIT_OFF=1 EIGS_STRICT=0 check_eigs_suite "template render matches frozen or
     "test_template_render_linear.eigs" \
     "TEMPLATE ORACLE: 20 inputs and 29524 strings, zero differences"
 echo ""
+check_eigs_suite "index_of byte offsets" "test_search_offset.eigs" "OFFSET SEARCH OK"
+EIGS_STRICT=0 check_eigs_suite "index_of byte offsets (strict=0)" "test_search_offset.eigs" "OFFSET SEARCH OK"

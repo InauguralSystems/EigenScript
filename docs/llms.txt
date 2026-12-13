@@ -848,6 +848,13 @@ Each left-hand form below is a parse error or a runtime error. Use the right sid
 - `x in xs` -> `list_contains of [xs, x]`; for a dict key `has_key of [d, k]`;
   for a substring `contains of [s, sub]` (`contains` and `index_of` take
   strings only)
+- `index_of of [s, needle, start]` searches from byte `start` (default zero)
+  and returns the absolute byte index of the first match or -1.
+  Negative starts clamp to zero. A start past the end misses even for an
+  empty needle, which otherwise matches at the start position. A start
+  inside a UTF-8 sequence is a valid byte offset. Integral floats are
+  accepted. Fractions and numbers outside int64 raise `value`. Non-string
+  operands or a nonnumeric start raise `type_mismatch` in every mode.
 - `f"{x:.2f}"` -> no format specs in f-strings; `import format` then
   `format.fmt_num of [x, 2]`
 - `True`, `False`, `None` -> `true`, `false`, `null`

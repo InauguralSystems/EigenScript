@@ -24,34 +24,28 @@
 # injection path where a user-supplied value could reference another
 # variable.
 define render(tmpl, vars) as:
-    "" + tmpl
-    # Split both delimiters in native code, then rebuild the first-close
-    # semantics while collecting output.  key_parts matters for nested
-    # openers: in "{{a{{b}}", the key is "a{{b".
+    # Consume the first close after each opener. Further openers inside
+    # the key are literal text. Copy each span only when emitting it.
     local result_parts is []
-    if (index_of of [tmpl, "}}"]) < 0:
+    local cursor is 0
+    loop while true:
+        local opening is index_of of [tmpl, "{{", cursor]
+        if opening < 0:
+            break
+        local closing is index_of of [tmpl, "}}", opening + 2]
+        if closing < 0:
+            break
+        append of [result_parts, tmpl[cursor:opening]]
+        local key is tmpl[opening + 2:closing]
+        local val is tmpl[opening:closing + 2]
+        for var_i in range of (len of vars):
+            if vars[var_i][0] == key:
+                val is str of vars[var_i][1]
+        append of [result_parts, val]
+        cursor is closing + 2
+    if cursor == 0:
         return tmpl
-    local open_parts is split of [tmpl, "{{"]
-    append of [result_parts, open_parts[0]]
-    local key_parts is []
-    for part in list_slice of [open_parts, 1, len of open_parts]:
-        local close_parts is split of [part, "}}"]
-        append of [key_parts, close_parts[0]]
-        if (len of close_parts) > 1:
-            local key is join of [key_parts, "{{"]
-            local val is "{{" + key + "}}"
-            for var_i in range of (len of vars):
-                if vars[var_i][0] == key:
-                    val is str of vars[var_i][1]
-            append of [result_parts, val]
-            append of [result_parts, close_parts[1]]
-            for close_part in list_slice of [close_parts, 2, len of close_parts]:
-                append of [result_parts, "}}"]
-                append of [result_parts, close_part]
-            key_parts is []
-    if (len of key_parts) > 0:
-        append of [result_parts, "{{"]
-        append of [result_parts, join of [key_parts, "{{"]]
+    append of [result_parts, tmpl[cursor:]]
     return join of [result_parts, ""]
 
 # ---- render_file: load a template file and render it ----

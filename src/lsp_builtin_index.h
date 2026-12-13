@@ -188,7 +188,7 @@ static const char *builtin_docs[][2] = {
     {"i8_wrapping_add", "i8_wrapping_add of [a, b] — i8 wrapping add; N5 operands, int result"},
     {"i8_wrapping_mul", "i8_wrapping_mul of [a, b] — i8 wrapping mul; N5 operands, int result"},
     {"i8_wrapping_sub", "i8_wrapping_sub of [a, b] — i8 wrapping sub; N5 operands, int result"},
-    {"index_of", "index_of of [haystack, needle] → first index, or -1. Non-string operands"},
+    {"index_of", "index_of of [haystack, needle, start=0] → first byte index at or after start, or -1."},
     {"inflate", "inflate — builtin; see docs/BUILTINS.md"},
     {"is_dir", "is_dir of path — true if the path names a directory, false otherwise."},
     {"is_file", "is_file — builtin; see docs/BUILTINS.md"},
