@@ -150,13 +150,13 @@ try:
     r = runners(rows)
     if len(r) != 1: bad("C1", f"merge queue: {len(r)} Linux container lane(s) run [137] undeferred, want exactly 1: {r}")
     elif r[0] != (OWNER_JOB, "gcc"): bad("C1", f"merge queue: [137] runs in {r[0]}, not GCC")
-    aggregate = jobs.get("linux-gcc", {})
+    aggregate = jobs.get("release-matrix", {})
     want_owner = aggregate.get("name")
     if aggregate.get("needs") != OWNER_JOB or not any(
             st.get("env", {}).get("RESULT") == "${{ needs.build-and-test-linux.result }}" and
             st.get("run") == 'test "$RESULT" = success' and "if" not in st
             for st in aggregate.get("steps", [])):
-        bad("C1", "linux-gcc does not require every release worker to succeed")
+        bad("C1", "release-matrix does not require every release worker to succeed")
     parts = sorted(c.get("part", "") for jid, c, sh, cont, d in rows if jid == OWNER_JOB and c.get("cc") == "gcc" and not d)
     if parts != ["1/3", "2/3", "3/3"]: bad("C1", f"incomplete GCC partition: {parts}")
     if owners and owners != {want_owner}: bad("C1", f"allowlist names owner(s) {sorted(owners)}, but the queue's runner is {want_owner!r}")

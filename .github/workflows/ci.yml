@@ -953,7 +953,7 @@ jobs:
 
   # GitHub reports one result for the entire matrix. Both compilers are
   # required, so a clang failure also prevents the GCC aggregate passing.
-  linux-gcc:
+  release-matrix:
     name: linux / gcc
     env:
       CI_DISPATCH_LANES: linux
