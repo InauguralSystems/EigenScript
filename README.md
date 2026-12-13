@@ -578,6 +578,13 @@ silently change an answer. Before it raised, wrapping a call in
 predicate could not become true, and the stall backstop that would have
 ended the loop is gated on the same depth.
 
+### Generated source
+
+List and dict literals accept up to 100000 elements or entries. Grouping
+parentheses nest up to 200 deep. Flat conditional chains can contain
+1024 arms. Pass a large list as one value with parentheses, as in
+`len of ([1, 2])`.
+
 ### Tensor Math
 
 ```eigenscript fragment input='zeros of [1, 8]'
@@ -1388,10 +1395,3 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget flags use `true`/`false`: for example, `button.visible is false` hides a button and `button.enabled is true` permits interaction. Checkbox, toggle, and toggle-button `value` fields are also booleans; numeric values and selection indices remain numeric. See [`docs/UI.md`](docs/UI.md).
-
-### Generated source
-
-List and dict literals accept up to 100000 elements or entries. Grouping
-parentheses nest up to 200 deep. Flat conditional chains can contain
-1024 arms. Pass a large list as one value with parentheses, as in
-`len of ([1, 2])`.

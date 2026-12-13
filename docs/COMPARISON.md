@@ -493,6 +493,11 @@ propagate a NaN in any argument position and use the same order for zeros.
 
 ## Lists: map / filter / comprehension
 
+List and dict literals accept up to 100000 elements or entries. Grouping
+parentheses nest up to 200 deep. Flat conditional chains can contain
+1024 arms. Pass a large list as one value with parentheses, as in
+`len of ([1, 2])`.
+
 Python:
 
 ```python
@@ -1412,10 +1417,3 @@ sentinels remain readable; new writes of those payloads refuse.
 ### UI state booleans
 
 Like Python, Lua, Go, and Rust, EigenScript's UI library uses boolean values for two-state widget fields rather than numeric `0`/`1` flags. Unlike permissive legacy conventions, public boolean-valued UI constructor and setter arguments reject numbers.
-
-### Generated source
-
-List and dict literals accept up to 100000 elements or entries. Grouping
-parentheses nest up to 200 deep. Flat conditional chains can contain
-1024 arms. Pass a large list as one value with parentheses, as in
-`len of ([1, 2])`.

@@ -8,7 +8,7 @@
 const char* tok_type_name(TokType t);
 
 
-typedef struct { ASTNode *expr; int end; } Group;
+typedef struct { ASTNode *expr; int end, chain_depth; } Group;
 typedef struct {
     Group *groups;
     int base, group_end, limit, arms;
@@ -350,29 +350,6 @@ static void p_skip_newlines(Parser *p) {
     while (p_cur(p)->type == TOK_NEWLINE) p_advance(p);
 }
 
-/* Drain the unread tail of an elif chain after the depth guard refuses it.
- * Token-level skipping keeps the parser from re-reading every remaining arm
- * as a separate malformed statement and leaves the cursor after the chain. */
-static void p_skip_elif_tail(Parser *p) {
-    for (;;) {
-        TokType t = p_cur(p)->type;
-        if (t != TOK_ELIF && t != TOK_ELSE) return;
-        p_advance(p);
-        while (p_cur(p)->type != TOK_NEWLINE && p_cur(p)->type != TOK_EOF)
-            p_advance(p);
-        p_skip_newlines(p);
-        if (p_cur(p)->type == TOK_INDENT) {
-            int level = 0;
-            do {
-                if (p_cur(p)->type == TOK_INDENT) level++;
-                else if (p_cur(p)->type == TOK_DEDENT) level--;
-                p_advance(p);
-            } while (level > 0 && p_cur(p)->type != TOK_EOF);
-        }
-        if (t == TOK_ELSE) return;
-    }
-}
-
 ASTNode* make_node_col(ASTType type, int line, int col) {
     ASTNode *n = xcalloc(1, sizeof(ASTNode));
     n->type = type;
@@ -606,8 +583,7 @@ static int chain_too_deep(Parser *p);
  * bridge macro from eigenscript.h. */
 
 static ASTNode** parse_block(Parser *p, int *count) {
-    /* Grown on demand — a fixed MAX_STMTS cap here silently DROPPED every
-     * statement past 4096 (including a block's `return`), rc=0 (#327). */
+    /* The statement vector grows independently of nesting depth. */
     int cap = 16;
     ASTNode **stmts = xmalloc_array(cap, sizeof(ASTNode*));
     *count = 0;
@@ -749,6 +725,9 @@ static ASTNode *parse_group(Parser *p) {
         if (g->expr) {
             ASTNode *expr = g->expr;
             g->expr = NULL;
+            /* Parentheses need no AST node. Operators inside them still
+             * consume the same tree-depth budget as ungrouped chains. */
+            g_parse_depth += g->chain_depth;
             p->pos = g->end;
             return expr;
         }
@@ -785,12 +764,13 @@ static ASTNode *parse_group(Parser *p) {
         p->pos = child;
         int saved = g_parse_depth;
         ASTNode *expr = parse_expression(p);
+        int chain_depth = g_parse_depth - saved;
         g_parse_depth = saved;
         if (p->pos != i) {
             free_ast(expr);
             break;
         }
-        p->groups[child - start] = (Group){expr, i};
+        p->groups[child - start] = (Group){expr, i, chain_depth};
     }
     free(opens);
     p->pos = p->limit ? p->tl->count - 1 : start;
@@ -1761,7 +1741,8 @@ static ASTNode* parse_statement_inner(Parser *p) {
                 p_record_tok_error(p_cur(p), "E002", "too many elif branches");
                 EIGS_DIAG("Parse error line %d: too many elif branches\n", p_cur(p)->line);
                 g_parse_errors++;
-                p_skip_elif_tail(p);
+                p->limit = 1;
+                p->pos = p->tl->count - 1;
                 break;
             }
             ASTNode *next = make_node(AST_IF, p_advance(p)->line);
