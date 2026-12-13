@@ -48,6 +48,8 @@ def dispatch_table(path, label):
         out = []
         for jid, job in jobs.items():
             c = conditions[jid]
+            if event != "workflow_dispatch" and "github.event_name == 'workflow_dispatch'" in c:
+                continue
             if event == "push" and "github.event_name != 'push'" in c:
                 continue
             if event != "push" and "github.event_name == 'push'" in c:
