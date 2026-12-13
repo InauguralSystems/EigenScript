@@ -193,101 +193,36 @@ live_case cfg-entropy-es-below es_below
 live_case cfg-entropy-es-above es_above
 live_case cfg-entropy-report-partial rp_part
 
-# R32-3: the fold's start values, bracketed. The trajectory is one value,
-# one bump and nine returns. The pairs were built for Round 3's window
-# diameter test (converged: bump <= dh_zero * max(|x|, scale); stable: bump / 2
-# <= dh_small * max(|midrange|, scale)), each bump 2e-8 (relative) either side
-# of the threshold. The reveal reverted that test (#1758, RULING R30R-2;
-# #2407): converged and stable compare each relative step, bump / max(|x|,
-# |x + bump|, scale), with the threshold, and they refuse a strong up-and-down
-# pair. So the dh_zero pair now reads converged on both sides and the
-# dh_small pair moving on both sides; the labels below are the restored
-# test's (tools/reveal_restored_reference.py). The window is pinned exactly:
-# ten repeats do not fill the window, eleven do.
-cat > dz_in.eigs <<'EOF'
-x is 1.0
-x is 1.00099999998
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-print of (report of x)
-EOF
-cat > dz_out.eigs <<'EOF'
-x is 1.0
-x is 1.00100000002
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-print of (report of x)
-EOF
-cat > ds_in.eigs <<'EOF'
-x is 1.0
-x is 1.02020202
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-print of (report of x)
-EOF
-cat > ds_out.eigs <<'EOF'
-x is 1.0
-x is 1.0202020204040405
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-print of (report of x)
-EOF
-cat > sc_in.eigs <<'EOF'
-x is 0.0
-x is 9.999999799999999e-07
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-print of (report of x)
-EOF
-cat > sc_out.eigs <<'EOF'
-x is 0.0
-x is 1.00000002e-06
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-print of (report of x)
-EOF
+# R32-3: bracket the fixed defaults using relative steps (#2429). The
+# first two samples set the step, then nine assignments fill the window.
+# A dh_zero probe returns to its start. A dh_small probe holds its endpoint
+# because a strong reversal by itself rules out stable.
+step_case() {
+    tail_value=$2
+    if [ "${4:-}" = hold ]; then tail_value=$3; fi
+    {
+        printf 'x is %s\n' "$2" "$3"
+        for i in 1 2 3 4 5 6 7 8 9; do
+            printf 'x is %s\n' "$tail_value"
+        done
+        printf 'print of (report of x)\n'
+    } > "$1.eigs"
+    "$bin" --lint --json "$1.eigs" > "$1.lint"
+    EIGS_TRACE="$1.tape" "$bin" "$1.eigs" > "$1.record"
+    install_case "$1" "$1"
+}
+
+# For a rise from 1 to y, r = (y - 1) / y, so y = 1 / (1 - r).
+# Use r = threshold +/- 1e-8. Below the scale floor the bump is
+# r * 0.001, here with the original tighter scale margin of 2e-11.
+step_case cfg-start-dh-zero-in   1.0 1.001000990990981
+step_case cfg-start-dh-zero-out  1.0 1.001001011011021
+step_case cfg-start-dh-small-in  1.0 1.0101009998979807 hold
+step_case cfg-start-dh-small-out 1.0 1.0101010203040508 hold
+step_case cfg-start-scale-in     0.0 9.999999799999999e-07
+step_case cfg-start-scale-out    0.0 1.00000002e-06
+
+# Ten repeats do not fill the window, eleven do.
 cat > w10.eigs <<'EOF'
 x is 1.0
 x is 2.0
@@ -317,33 +252,20 @@ x is 2.0
 x is 2.0
 print of (report of x)
 EOF
-cat > dzx.eigs <<'EOF'
-x is 1.0
-x is 1.0010000002104689
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-x is 1.0
-print of (report of x)
-EOF
-for program in dz_in dz_out ds_in ds_out sc_in sc_out w10 w11 dzx; do
+for program in w10 w11; do
     "$bin" --lint --json "$program.eigs" > "$program.lint"
     EIGS_TRACE="$program.tape" "$bin" "$program.eigs" > "$program.record"
 done
-install_case cfg-start-dh-zero-in dz_in
-install_case cfg-start-dh-zero-out dz_out
-install_case cfg-start-dh-small-in ds_in
-install_case cfg-start-dh-small-out ds_out
-install_case cfg-start-scale-in sc_in
-install_case cfg-start-scale-out sc_out
 install_case cfg-start-window-short w10
 install_case cfg-start-window-full w11
-install_case cfg-install-exact-none dzx
+
+# The old dzx pair varied a tape override, retired in #2915. Vary the
+# initial sample by one binary64 step either side of 499.5. At 499.5
+# the relative step is precisely 1 / 1000, outside the strict deadband.
+step_case cfg-install-exact-below 499.50000000000006 500.0
+step_case cfg-install-exact-equal 499.5              500.0
+step_case cfg-install-exact-none  499.49999999999994 500.0
+
 # R32-4: the entropy constant to 1e-8 (relative). Two strings of five and
 # six letters, 5267 and 5049 bytes: entropy 0.1 - 2.8e-10 and 0.1 + 6.6e-10
 # (the counts are
@@ -421,136 +343,18 @@ live_case cfg-entropy-dict-es-below dict_es_lt
 printf 'print of (get_observer_thresholds of null)\n' > thresholds.eigs
 live_case cfg-thresholds-builtin thresholds
 
-# R32-5: the fold's start values at exact equality, built for Round 3's
-# diameter test: with the window at zero its thresholds were the products
-# dh_zero * scale and dh_small * scale, and the bump equals the product or is
-# the next double above it; at |x| = 1000 and a midrange of 100 they were
-# dh_zero * 1000 = 1.0 and dh_small * 100 = 1.0. Under the restored test
-# (#2407) each relative step is compared with the threshold, so these
-# products no longer mark the boundary and each pair reads the same label on
-# both sides; the labels are the restored test's
-# (tools/reveal_restored_reference.py).
-cat > xp_eq.eigs <<'EOF'
-x is 0.0
-x is 1e-06
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-print of (report of x)
-EOF
-cat > xp_gt.eigs <<'EOF'
-x is 0.0
-x is 1.0000000000000002e-06
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-print of (report of x)
-EOF
-cat > xq_eq.eigs <<'EOF'
-x is 0.0
-x is 2e-05
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-print of (report of x)
-EOF
-cat > xq_gt.eigs <<'EOF'
-x is 0.0
-x is 2.0000000000000005e-05
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-x is 0.0
-print of (report of x)
-EOF
-cat > xz_eq.eigs <<'EOF'
-x is 1000.0
-x is 1001.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-print of (report of x)
-EOF
-cat > xz_gt.eigs <<'EOF'
-x is 1000.0
-x is 1001.0000000000001
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-x is 1000.0
-print of (report of x)
-EOF
-cat > xs_eq.eigs <<'EOF'
-x is 99.0
-x is 101.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-print of (report of x)
-EOF
-cat > xs_gt.eigs <<'EOF'
-x is 99.0
-x is 101.00000000000001
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-x is 99.0
-print of (report of x)
-EOF
-for program in xp_eq xp_gt xq_eq xq_gt xz_eq xz_gt xs_eq xs_gt; do
-    "$bin" --lint --json "$program.eigs" > "$program.lint"
-    EIGS_TRACE="$program.tape" "$bin" "$program.eigs" > "$program.record"
-done
-install_case cfg-start-zero-scale-equal xp_eq
-install_case cfg-start-zero-scale-above xp_gt
-install_case cfg-start-small-scale-equal xq_eq
-install_case cfg-start-small-scale-above xq_gt
-install_case cfg-start-zero-1000-equal xz_eq
-install_case cfg-start-zero-1000-above xz_gt
-install_case cfg-start-small-100-equal xs_eq
-install_case cfg-start-small-100-above xs_gt
+# R32-5: exercise strict equality as well as both sides (+/- 1e-8).
+# Below scale the denominator is 0.001. For the large trajectories,
+# hold the larger endpoint fixed at 1000 or 100 and vary the start.
+step_case cfg-start-zero-scale-below  0.0 9.9999e-7
+step_case cfg-start-zero-scale-equal  0.0 1e-6
+step_case cfg-start-zero-scale-above  0.0 1.00001e-6
+step_case cfg-start-small-scale-below 0.0 9.99999e-6 hold
+step_case cfg-start-small-scale-equal 0.0 1e-5 hold
+step_case cfg-start-small-scale-above 0.0 1.000001e-5 hold
+step_case cfg-start-zero-1000-below   999.00001 1000.0
+step_case cfg-start-zero-1000-equal   999.0     1000.0
+step_case cfg-start-zero-1000-above   998.99999 1000.0
+step_case cfg-start-small-100-below   99.000001 100.0 hold
+step_case cfg-start-small-100-equal   99.0      100.0 hold
+step_case cfg-start-small-100-above   98.999999 100.0 hold

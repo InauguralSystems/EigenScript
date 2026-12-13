@@ -755,9 +755,11 @@ output below.
   -> `true` on both binaries. #1754 (Hardy §62): iid noise has no limit and does not tend to +-inf, so it oscillates. This replaces the R0 row `O2.noise-not-oscillating`, whose expected `false` contradicted the decided definition and which could not fail on the tag (it prints `true`)
 
 ### O3
-- `O3.ocfg-no-hlow` [R3.2] (sh row) steps 22 recorded trajectories
-  at the fixed observer defaults and runs 18 live entropy and threshold
-  cases, including equality at 0.1 and the adjacent double below it.
+- `O3.ocfg-no-hlow` [R3.2] (sh row) steps 28 recorded trajectories
+  at the fixed observer defaults. They bracket the relative-step cutoffs
+  for convergence and stability, including equality at each cutoff.
+  The row also runs 18 live entropy and threshold cases, including
+  equality at 0.1 and the adjacent double below it.
   -> Each label, exit status and first diagnostic is pinned in all four
   tiers by the row transcript. The twelve entropy mutations must each
   change their selected case while preserving the flat trajectory control.
