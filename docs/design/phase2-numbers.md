@@ -774,7 +774,7 @@ result).**
 | `vm.c:#define INT_ARITH` | smi-arm | two exact integer slots use checked int64 arithmetic; the result is an SMI when it fits and an owned int box otherwise, and overflow raises (R1.3) (D1) |
 | `vm.c:#define READ_SLICE_BOUND` | smi-arm | an int bound is its value when a C `int` holds it, else a value error (D1) |
 | `vm.c:ordered_comparison` | smi-arm | the shared ordered slow path handles strings, exact and floating numbers, unordered results, and type errors; pointer payloads are read only after both operands are proved strings (D1) |
-| `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. Only an SMI converts to binary64 for mixed arithmetic or comparison here. Overflow or a refused pair leaves both slots intact. |
+| `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. SMIs convert exactly to binary64 for true division, mixed arithmetic and mixed comparison. Overflow or a refused pair leaves both slots intact. |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
 | `vm_internal.h:vm_index_get` | smi-arm | Both tiers borrow the heap target after a tag check, read a valid list or buffer slot without boxing, then drop the target and index. Refusals use the original slots for diagnostics (D2) |
 | `vm_internal.h:vm_container_index` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
@@ -1224,11 +1224,15 @@ remains valid. MOD follows the divisor's sign and shifts use
 original opcode. BNOT still stops the scanner. The existing float and
 boxed operand controls for the binary operators now check runtime guards.
 
-For mixed arithmetic, an SMI and an immediate float can produce a finite
-float in the helper. Division by zero, non-finite values and underflow to
-zero resume in the interpreter for strict errors and math flags. The
-`N8.fn-smi-bitwise` and `N3.fn-smi-mixed` rows check that a successful
-call reaches the native return in both JIT tiers.
+True division converts both SMI operands to binary64 before dividing.
+The same helper accepts mixed pairs of an SMI and an immediate float.
+Division by zero, non-finite values and underflow to zero resume in the
+interpreter for strict errors and math flags. After borrow compensation,
+`jit_helper_call` adopts an integer builtin result with `eigs_slot_adopt`.
+A small result from `floor` can then serve as both an arithmetic operand and
+a buffer index. A wide integer keeps its owned box. The `N8.fn-smi-bitwise`,
+`N3.fn-smi-mixed`, `N4.fn-div-float` and `N4.fn-smi-resample` rows check
+that a successful call reaches the native return in both JIT tiers.
 
 ### 4.3 For round 2 (N11/N12)
 

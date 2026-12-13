@@ -317,7 +317,11 @@ gates (design §9.2).
 - `N4.fn-div-float` [R1.7] `define d(a, b) as: t is a / b / return t`, called 60 times with `[6, 2]`; print the last result
   -> `3.0`
   tag: `3` (probed main)
-  shape: F  witness: fn-stop d DIV (SMI operands fail DIV's operand guard)  ops: DIV
+  shape: F  witness: fn d  ops: DIV
+- `N4.fn-smi-resample` [R2.2] A hot function weights a buffer sample by the fractional part of an integer ratio. The result of `floor` serves as both a subscript and a subtraction operand. The last call uses `[-7, 4]`.
+  -> zero over a negative divisor preserves the sign bit. Underflow and infinity set the corresponding flags. The last result is `[0.5, "float"]`.
+  tag: `num_type` undefined.
+  shape: F  witness: fn weight  ops: DIV CALL INDEX_GET SUB MUL
 
 - `N4.fn-floordiv` [R1.4] a multi-statement `d(a, b)` returns `a // b`, called 60 times with `[-7.5, 2]`; print the value and kind
   -> `[-4, "float"]` (R1.4 float text)

@@ -678,7 +678,12 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
         vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
     }
     if (result != arg) val_decref(arg);
-    vm_push(result);
+    /* After borrow compensation we own the result. Canonicalize int
+     * results just as container stores do: floor and other producers of
+     * small indices then feed both arithmetic and indexing as SMIs.
+     * A wide integer retains its box and its owned reference. */
+    if (result->type == VAL_INT) vm_push_slot(eigs_slot_adopt(result));
+    else vm_push(result);
     /* A builtin such as spawn can turn a formerly single-threaded state into
      * a multithreaded one while this thunk is already executing. Import a
      * worker's exit before allowing native execution to continue. */
@@ -875,11 +880,16 @@ int jit_helper_integer_pair(int op) {
         /* Every SMI is exactly representable in binary64. Never round a
          * boxed integer to compare it. Leave unordered inputs to the VM. */
         double x, y;
-        if (slot_is_smi(a) && slot_f64_value(b, &y)) x = (double)slot_smi_val(a);
-        else if (slot_is_smi(b) && slot_f64_value(a, &x)) y = (double)slot_smi_val(b);
+        if (slot_is_smi(a)) {
+            x = (double)slot_smi_val(a);
+            /* True division always returns a float. Divide the converted
+             * operands so zero over a negative integer keeps its sign. */
+            if (op == OP_DIV && slot_is_smi(b)) y = (double)slot_smi_val(b);
+            else if (!slot_f64_value(b, &y)) return 0;
+        } else if (slot_is_smi(b) && slot_f64_value(a, &x)) y = (double)slot_smi_val(b);
         else return 0;
         if (op == OP_ADD || op == OP_SUB || op == OP_MUL || op == OP_DIV) {
-            /* Only mix immediates. Let the VM handle boxed float identity,
+            /* Only use immediates. Let the VM handle boxed float identity,
              * strict errors, non-finite results and underflow flags. */
             if (slot_is_ptr(a) || slot_is_ptr(b) || !isfinite(x) || !isfinite(y) ||
                 (op == OP_DIV && y == 0.0)) return 0;
