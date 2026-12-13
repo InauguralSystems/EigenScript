@@ -788,23 +788,9 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             }
             i += 7; ops++; non_line_ops++;
             *has_bail_op = 1;
-        } else if (op == OP_DOT_GET) {
-            /* Stage 4q-f: 3-byte op [op][name_idx:16]. Pop target, push
-             * target.name — sp neutral. Helper needs chunk pointer. */
-            if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
-            if (!chunk->const_interns || name_idx >= chunk->const_count) {
-                *stop_op = op; *stop_offset = i; break;
-            }
-            i += 3; ops++; non_line_ops++;
-            *has_bail_op = 1;
-        } else if (op == OP_DOT_SET) {
-            /* Stage 5g: 3-byte op [op][name_idx:16]. Pop value + target,
-             * push value back (net sp -1) — helper runs CASE(DOT_SET)
-             * verbatim. Was the last unsupported op in the DMG main
-             * loop. Pushed value type is opaque (vm_push bridge), so
-             * the OP_POP peephole chain breaks (default last_imm = 0). */
+        } else if (op == OP_DOT_GET || op == OP_DOT_SET) {
+            /* Both stack-receiver ops use a 16-bit name index. A cache
+             * miss can return a heap value or raise from the helper. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
                                            ((uint16_t)chunk->code[i + 2] << 8));
@@ -2163,11 +2149,9 @@ static uint8_t *emit_mov_rdx_to_r8_mem(uint8_t *w) {
     *w++ = 0x49; *w++ = 0x89; *w++ = 0x10; return w;
 }
 
-/* Stage 5d: shared dict-cache-hit guard prefix for LOCAL_DOT_GET/SET.
- *
- * Mirrors vm_local_lift + the dict_get_cached hit test:
- *   slot = fn_env->values[slot]            (%r12 env cache)
- *   slot is heap ptr && target->type == VAL_DICT
+/* Shared dict-cache guard for stack and local dot reads and writes.
+ * The caller loads the receiver slot into %rdi. Check that:
+ *   slot is heap ptr && target->type == VAL_DICT && !target->module_ns
  *   ce = &vm_dict_cache[(h ^ (u32)target) & mask]
  *   ce->dict == target && ce->hash == h && ce->index < count
  *   keys[ce->index] == key                 (interned pointer equality;
@@ -2181,10 +2165,8 @@ static uint8_t *emit_mov_rdx_to_r8_mem(uint8_t *w) {
  * Phase 5: %rbx now holds &EigsThread.vm (heap), so the probe loads
  * tls_base into %rsi via `mov %fs:0, %rsi` and addresses
  * g_dict_cache_tpoff off that. */
-static uint8_t *emit_dict_cache_probe(uint8_t *w, uint16_t slot,
-                                      uint32_t h, const char *key,
+static uint8_t *emit_dict_cache_probe(uint8_t *w, uint32_t h, const char *key,
                                       uint8_t **slow_p, int *slow_n) {
-    w = emit_mov_disp32_r12_to_rdi(w, (int32_t)slot * 8);
     w = emit_mov_rdi_rsi(w);
     w = emit_shr_48_rsi(w);
     w = emit_cmp_imm32_esi(w, 0xFFFB);
@@ -3265,20 +3247,18 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_p, w);
             i += 5;
-        } else if (op == OP_LOCAL_DOT_GET) {
-            /* Stage 5d: inline the dict-cache-hit + untracked-num path
-             * of CASE(LOCAL_DOT_GET); anything else (immediate/non-dict
-             * local, cache miss, strcmp-equal key, non-num or observed
-             * field) routes to the Stage 4m helper, which repopulates
-             * the dict cache so the next iteration hits inline. The hit
-             * path pushes the field's immediate-number slot bits as loaded
-             * (#1665 arm D B10), so there is no incref/decref or
-             * allocation. Guards precede all
-             * mutation (the fast path mutates nothing but the stack). */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 3] |
-                                           ((uint16_t)chunk->code[i + 4] << 8));
+        } else if (op == OP_LOCAL_DOT_GET || op == OP_LOCAL_DOT_SET ||
+                   op == OP_DOT_GET || op == OP_DOT_SET) {
+            /* All four opcodes use the same cache, key and numeric-slot
+             * guards. A local receiver is borrowed, a stack receiver is
+             * consumed. On a miss the helper still owns the entire op. */
+            int local = op == OP_LOCAL_DOT_GET || op == OP_LOCAL_DOT_SET;
+            int store = op == OP_DOT_SET || op == OP_LOCAL_DOT_SET;
+            int width = local ? 5 : 3;
+            uint16_t slot = local ? (uint16_t)(chunk->code[i + 1] |
+                                               (chunk->code[i + 2] << 8)) : 0;
+            uint16_t name_idx = (uint16_t)(chunk->code[i + width - 2] |
+                                           (chunk->code[i + width - 1] << 8));
             if (!jit_reserve(&bail_table, 1)) {
                 goto finish_emission;
             }
@@ -3288,51 +3268,73 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 h = env_hash_name(key);
                 if (chunk->const_hashes) chunk->const_hashes[name_idx] = h;
             }
-            uint8_t *slow_p[10];
-            int slow_n = 0;
 #ifdef EIGS_JIT_CHECKED
-            w = emit_checked_local(w, slot, JIT_CHECKED_SITE(op, i), chunk);
+            if (local) w = emit_checked_local(w, slot, JIT_CHECKED_SITE(op, i), chunk);
 #endif
             uint8_t *done_p = NULL;
-            /* Defensive: the shl $4 in the probe hard-codes the entry
-             * size; fall back to helper-only emission if it ever moves. */
-            if (g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2) {
-                w = emit_dict_cache_probe(w, slot, h, key, slow_p, &slow_n);
-                /* The field must be an immediate number: its slot bits ARE
-                 * the stack encoding, so they are pushed as loaded (no
-                 * refcount, no allocation). Anything else -> helper. */
+            int inline_hit = g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2;
+#ifdef EIGS_IC_HITCOUNT
+            if (eigs_current->state->ic_helper_only) inline_hit = 0;
+#endif
+            if (inline_hit) {
+                uint8_t *slow_p[10]; /* probe (8), field (1), new value (1) */
+                int slow_n = 0;
+                int32_t target = g_layout.off_stack - (store ? 16 : 8);
+                w = local ? emit_mov_disp32_r12_to_rdi(w, (int32_t)slot * 8)
+                          : emit_load_stack_to_rdi(w, target);
+                w = emit_dict_cache_probe(w, h, key, slow_p, &slow_n);
                 w = emit_mov_rax_rsi(w);
                 w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
-                w = emit_store_rax_at_stack(w, g_layout.off_stack);
-                w = emit_inc_ecx(w);
+                if (store) {
+                    w = emit_load_stack_to_rdx(w, g_layout.off_stack - 8);
+                    w = emit_mov_rdx_rsi(w);
+                    w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
+                    /* Both old and new fields are immediate. */
+                    w = emit_mov_rdx_to_r8_mem(w);
+                    if (!local) {
+                        w = emit_store_rdx_at_disp_stack(w, target);
+                        w = emit_dec_ecx(w);
+                    }
+                } else {
+                    w = emit_store_rax_at_stack(w, local ? g_layout.off_stack : target);
+                    if (local) w = emit_inc_ecx(w);
+                }
+                if (!local) {
+                    /* A dictionary that survives the decrement can be
+                     * part of a cycle. Include the #307 collector hook. */
+                    int bail = 0;
+                    w = emit_decref_tail_rdi(w, &bail, 1);
+                    if (bail) goto finish_emission;
+                }
 #ifdef EIGS_IC_HITCOUNT
-                w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[EIGS_IC_27]);
+                int counter = store ? EIGS_IC_28 : EIGS_IC_27;
+                w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[counter]);
                 w = emit_incl_disp32_rax(w, 0);
 #endif
                 w = emit_jmp_rel32(w, &done_p);
                 for (int k = 0; k < slow_n; k++) patch_rel32(slow_p[k], w);
             }
-            /* Slow path / fallback: Stage 4m out-of-line call to
-             *   jit_helper_local_dot_get(chunk, slot, name_idx).
-             * chunk arrives in %rdi via %r14 (has_bail_op forces load);
-             * slot in %esi, name_idx in %edx. Same sp sync/reload as 4k/4l. */
+            /* Sync sp and call helper(chunk, [slot,] name_idx). */
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
             w = emit_mov_r14_rdi(w);
-            w = emit_mov_imm32_esi(w, (uint32_t)slot);
-            w = emit_mov_imm32_edx(w, (uint32_t)name_idx);
+            w = emit_mov_imm32_esi(w, local ? slot : name_idx);
+            if (local) w = emit_mov_imm32_edx(w, name_idx);
             w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_helper_local_dot_get);
+            uintptr_t helper = local
+                ? (store ? (uintptr_t)&jit_status_local_dot_set : (uintptr_t)&jit_helper_local_dot_get)
+                : (store ? (uintptr_t)&jit_status_dot_set : (uintptr_t)&jit_status_dot_get);
+            w = emit_movabs_rax(w, (uint64_t)helper);
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_test_rax_rax(w);
+            w = emit_cmp_imm8_eax(w, 0);
             uint8_t *ok_p;
             w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 5 - entry_offset));
+            w = emit_mov_imm32_r13d(w, (uint32_t)(i + width - entry_offset));
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_p, w);
             if (done_p) patch_rel32(done_p, w);
-            i += 5;
+            i += width;
         } else if (op == OP_LOCAL_IDX_DOT_GET) {
             /* Stage 4v: out-of-line call to
              *   jit_helper_local_idx_dot_get(chunk, slot, list_idx, name_idx).
@@ -3369,128 +3371,6 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
             patch_rel32(ok_p, w);
             i += 7;
-        } else if (op == OP_DOT_GET) {
-            /* Stage 4q-f: out-of-line call to
-             *   jit_helper_dot_get(chunk, name_idx).
-             * chunk via %r14 → %rdi, name_idx in %esi. Helper pops 1,
-             * pushes 1 — sp neutral. Sync %ecx → g_vm.sp before call so
-             * helper sees TOS; reload after to keep cache honest. */
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
-            if (!jit_reserve(&bail_table, 1)) {
-                goto finish_emission;
-            }
-            w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
-            w = emit_mov_r14_rdi(w);
-            w = emit_mov_imm32_esi(w, (uint32_t)name_idx);
-            w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_status_dot_get);
-            w = emit_call_rax(w);
-            w = emit_pop_rcx(w);
-            w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_cmp_imm8_eax(w, 0);
-            uint8_t *ok_p;
-            w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 3 - entry_offset));
-            w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            patch_rel32(ok_p, w);
-            i += 3;
-        } else if (op == OP_DOT_SET) {
-            /* Stage 5g: out-of-line call to
-             *   jit_helper_dot_set(chunk, name_idx).
-             * Helper pops 2, pushes 1 (net sp -1) — sync %ecx → g_vm.sp
-             * before, reload after; chunk via %r14. Same wire-up as
-             * OP_DOT_GET. */
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 1] |
-                                           ((uint16_t)chunk->code[i + 2] << 8));
-            if (!jit_reserve(&bail_table, 1)) {
-                goto finish_emission;
-            }
-            w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
-            w = emit_mov_r14_rdi(w);
-            w = emit_mov_imm32_esi(w, (uint32_t)name_idx);
-            w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_status_dot_set);
-            w = emit_call_rax(w);
-            w = emit_pop_rcx(w);
-            w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_cmp_imm8_eax(w, 0);
-            uint8_t *ok_p;
-            w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 3 - entry_offset));
-            w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            patch_rel32(ok_p, w);
-            i += 3;
-        } else if (op == OP_LOCAL_DOT_SET) {
-            /* Stage 5d: inline the dict_set_cached_immediate path of
-             * CASE(LOCAL_DOT_SET) — cache hit where the existing field
-             * and the incoming TOS are both immediate numbers: store the
-             * TOS bits into the slot (#1665 arm D B10). No refcounts, no
-             * allocation, sp and TOS untouched. Everything else (cache
-             * miss, non-num field, heap TOS, non-dict target) routes to
-             * the Stage 4q-d helper. Guards precede the single mutating
-             * store. */
-            uint16_t slot = (uint16_t)(chunk->code[i + 1] |
-                                       ((uint16_t)chunk->code[i + 2] << 8));
-            uint16_t name_idx = (uint16_t)(chunk->code[i + 3] |
-                                           ((uint16_t)chunk->code[i + 4] << 8));
-            if (!jit_reserve(&bail_table, 1)) {
-                goto finish_emission;
-            }
-            const char *key = chunk->const_interns[name_idx];
-            uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-            if (h == 0) {
-                h = env_hash_name(key);
-                if (chunk->const_hashes) chunk->const_hashes[name_idx] = h;
-            }
-            uint8_t *slow_p[13];
-            int slow_n = 0;
-            uint8_t *done_p = NULL;
-#ifdef EIGS_JIT_CHECKED
-            w = emit_checked_local(w, slot, JIT_CHECKED_SITE(op, i), chunk);
-#endif
-            if (g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2) {
-                w = emit_dict_cache_probe(w, slot, h, key, slow_p, &slow_n);
-                /* existing field: an immediate number (nothing to release). */
-                w = emit_mov_rax_rsi(w);
-                w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
-                /* TOS must be an immediate num (already guarded on the stack). */
-                w = emit_load_stack_to_rdx(w, g_layout.off_stack - 8);
-                w = emit_mov_rdx_rsi(w);
-                w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
-                /* vals[index] = tos bits (%r8 = &vals[index] from the probe). */
-                w = emit_mov_rdx_to_r8_mem(w);
-#ifdef EIGS_IC_HITCOUNT
-                w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&eigs_ic_hitcount[EIGS_IC_28]);
-                w = emit_incl_disp32_rax(w, 0);
-#endif
-                w = emit_jmp_rel32(w, &done_p);
-                for (int k = 0; k < slow_n; k++) patch_rel32(slow_p[k], w);
-            }
-            /* Slow path / fallback: Stage 4q-d out-of-line call to
-             *   jit_helper_local_dot_set(chunk, slot, name_idx).
-             * Mirrors LOCAL_DOT_GET wire-up: chunk via %r14, slot in
-             * %esi, name_idx in %edx. Helper reads g_vm.stack[sp-1] —
-             * sync %ecx → g_vm.sp before call. sp is unchanged on
-             * return; reload %ecx for safety (matches existing pattern,
-             * keeps the cache in sync if helper internals ever change). */
-            w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
-            w = emit_mov_r14_rdi(w);
-            w = emit_mov_imm32_esi(w, (uint32_t)slot);
-            w = emit_mov_imm32_edx(w, (uint32_t)name_idx);
-            w = emit_push_rcx(w);
-            w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_status_local_dot_set);
-            w = emit_call_rax(w);
-            w = emit_pop_rcx(w);
-            w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
-            w = emit_cmp_imm8_eax(w, 0);
-            uint8_t *ok_p;
-            w = emit_je_rel32(w, &ok_p);
-            w = emit_mov_imm32_r13d(w, (uint32_t)(i + 5 - entry_offset));
-            w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
-            patch_rel32(ok_p, w);
-            if (done_p) patch_rel32(done_p, w);
-            i += 5;
         } else if (op == OP_OBSERVE_ASSIGN) {
             /* Stage 4o used to emit an out-of-line call to
              *   jit_helper_observe_assign(chunk, name_idx)
