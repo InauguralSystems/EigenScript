@@ -83,7 +83,14 @@ leave the store unchanged. See
 [the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching
-path-segment prefix serves each request. Static prefixes drop trailing
+path-segment prefix selects the folder.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
+Static prefixes drop trailing
 slashes, then refuse an empty segment (`//`) or a complete dot segment
 (`.`, `..`, or their case-insensitive `%2e` spellings), raising `value`
 and registering nothing. Segments split only at `/`; other dotted names
