@@ -2,3 +2,4 @@
 # the closest visual match (# comments, indentation blocks, strings,
 # numbers). Remove once a real grammar is upstreamed to github/linguist.
 *.eigs linguist-language=Python
+tests/hosted_stderr.sh text eol=lf
