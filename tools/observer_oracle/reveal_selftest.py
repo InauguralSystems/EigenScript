@@ -3741,25 +3741,25 @@ _round5_visible_copy_data = json.loads(r'''{
   ],
   "references": [
     {
-      "bytes": 58365,
-      "committed_git_blob_sha1": "3258f5a1177fd843f927b7a672e7ca32febbe507",
+      "bytes": 60766,
+      "committed_git_blob_sha1": "0709a027585e4230b8509a4a1241ebf2481d749c",
       "leaf": "corpus.json",
       "population": "calibration",
-      "sha256": "e3f5e94e97bd28972480977a5ff21173221e878ab784abc7f4ed5459bedfefe4"
+      "sha256": "9728294b6558a9733c249bc1f26175e2bc30d6d66a530b7a737c5ce0bf093a01"
     },
     {
-      "bytes": 149936,
-      "committed_git_blob_sha1": "24e897f114f6882a16276560759eeaba910de265",
+      "bytes": 157933,
+      "committed_git_blob_sha1": "8b60872ab29720ccd630762f0cc1b8cc671ef843",
       "leaf": "labels.json",
       "population": "calibration",
-      "sha256": "de4d61390cde512f5bfec01d51cceb28c3cf17db8758fbac38b72cd8891cd5cb"
+      "sha256": "bb58d7c3bdcca0927e328f1fd7e46652809807c1e38cc0594fa9ed9563067826"
     },
     {
-      "bytes": 18679,
-      "committed_git_blob_sha1": "50c14acd40d283c55c77305c0943e680a4f79641",
+      "bytes": 19451,
+      "committed_git_blob_sha1": "bb64634431673cf82bff96ebd5cbe09a0cfedc83",
       "leaf": "certificate.json",
       "population": "calibration",
-      "sha256": "5a3840c0a1d7a3078ff808614c4199ad9d768dedba84d6110bf4ffc0c56cd7a5"
+      "sha256": "6a57326f05822e57ee9938ceb82259f894524bf83b8c2efb0d5a1891196443b2"
     },
     {
       "bytes": 38734,

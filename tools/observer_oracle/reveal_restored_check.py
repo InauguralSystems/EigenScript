@@ -6,7 +6,7 @@ usage: reveal_restored_check.py BINARY [--table PATH]
 The Round 3 reveal (#1758, RULING R30R-2) decided which tests ship; the
 answers at that decision are frozen in
 tests/phase2/reveal_restored_expected.json (built from the reveal's raw log by
-tools/reveal_restored_table.py). This takes every reading of the three sets
+tools/reveal_restored_table.py). This takes every reveal-era reading of the three sets
 (tools/observer_oracle/corpus.json, tools/observer_oracle/hcal/corpus.json,
 tests/phase2/reveal_h1/corpus.json, whose sha256 is checked before it is read)
 with score.py's `measure` in its four execution tiers (interp/straight,
@@ -126,6 +126,11 @@ def main(argv):
     fail, lines = 0, []
     for name, path, sha in CORPORA:
         corpus = load(path, sha)
+        if name == "calibration":
+            # Exclude only the post-reveal additions. Deriving membership from
+            # the expected keys would hide missing entries in the table.
+            later = {"float_count_2p50", "float_count_2p52", "float_count_2p53_by2"}
+            corpus["rows"] = [r for r in corpus["rows"] if r["id"] not in later]
         res = score.measure(binary, corpus, caps)
         score.check_witnessed(res)
         got, want = readings(res), table[name]
