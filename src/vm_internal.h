@@ -222,7 +222,9 @@ static inline int vm_native_room(const EigsChunk *chunk) {
     return chunk->code_len <= (g_vm.slot_capacity - g_vm.sp) / 2;
 }
 
-static inline int vm_reserve_slot(void) {
+/* Every VM has the initial slot window. Keep its push check a constant
+ * comparison and leave the sandbox accounting to the growth path. */
+static __attribute__((noinline, cold)) int vm_reserve_extended_slot(void) {
     if (g_vm.sp < g_vm.slot_capacity) return 1;
     if (g_vm.sp >= VM_STACK_MAX) {
         rt_error(EK_LIMIT, 0, "VM stack overflow");
@@ -236,7 +238,7 @@ static inline int vm_reserve_slot(void) {
 }
 
 static inline void vm_push(Value *v) {
-    if (!vm_reserve_slot()) {
+    if (g_vm.sp >= VM_DEFAULT_SLOTS && !vm_reserve_extended_slot()) {
         val_decref(v);
         return;
     }
@@ -305,7 +307,7 @@ static inline Value *vm_peek(int distance) {
 /* Raw slot push: bypasses slot_bridge_wrap, used by opcodes that emit
  * immediates directly (post-arith, post-cmp, NEG/NOT/BNOT, DUP, etc.). */
 static inline void vm_push_slot(EigsSlot s) {
-    if (!vm_reserve_slot()) {
+    if (g_vm.sp >= VM_DEFAULT_SLOTS && !vm_reserve_extended_slot()) {
         slot_decref(s);
         return;
     }
