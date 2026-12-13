@@ -53,3 +53,33 @@ every other build. Require INC and R3 to match the tagged H1-judge.log
 at printed precision. A second party must recompute the table from the
 sealed readings with its own script and agree at that precision. Post
 both outputs on #1758 and record the table in docs/PREDICATES.md.
+
+## Reproduction
+
+Fetch the tags phase2-r3-reveal and phase2-r3-final. From this branch run
+`python3 reports/round3_loo/table.py` with Python 3.12. It checks the seals,
+the populations and all INC/R3 disagreements against the tag. It reads the
+TSV directly. Each line records the six Boolean outputs in the header's
+order after the judge checked tier agreement. No binary or network is
+needed for this calculation.
+
+The capture command was `python3 -I /path/to/capture.py /new/output/path`
+from a clean phase2-r3-final worktree with v0.47.0 and the three experiment
+commits fetched. The tag supplies the instrument tree including its copy of
+plants.py. The manifest checks all ten measurement files, the generated
+programs and the three set files against the tag. The checked-in TSV is
+the input for replication. Rebuilding a binary can change its informational
+hash. Do not replace the record with a new capture.
+
+All five distinct builds retained all 1,872 floor verdicts without a tier
+split. INC, R3 and O1 exited 0. The other two exited 1 at the capability
+gate in all four tiers.
+
+* INT missed converged (expected false), stable (false) and diverging
+  (true) on int64_count at 10 and 60, for 24 wrong answers.
+* O2 missed oscillating (true) and diverging (false) on
+  ieee_inf_alternating at 20 and 41, for 16 wrong answers.
+
+The three checks for f14_7 are the only absent INC checkpoints. Removing
+the integer path changes converged and stable there. The two unchanged
+mechanisms reuse R3's floor and capability results as well as its readings.
