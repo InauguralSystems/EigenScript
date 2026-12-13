@@ -864,7 +864,28 @@ def global_cap_cases(directory):
                 for_each_holder(rows, one, 'global-cap cases')
 
 
+def parser_handoff(directory):
+    with server(directory, delay=3, header_timeout=1,
+                extra='http_route of ["GET", "/livez", "route"]\n') as (port, proc, log):
+        for early in (True, False):
+            if not early:
+                wait_ready(lambda: 'accepting on pre-bound' in log.read_text(), proc)
+            line = b'GET /livez HTTP/1.1\r\n'
+            for data, want in [(line + b'Host: x\r\n\r\n', 200), (line, 408),
+                               (line + b'bogus\r\n\r\n', 400),
+                               (b'GET /livez HTTP/1.1\nHost: x\n\n', 400)]:
+                with socket.create_connection(('127.0.0.1', port), 3) as peer:
+                    peer.sendall(data)
+                    got = recv_http(peer, timeout=7)
+                require(got.status == want, f'early={early} {data!r}: {got}, want {want}')
+                if want == 200:
+                    require(got.body == (b'OK' if early else b'route'), repr(got))
+                if early:
+                    require('Starting HTTP server' not in log.read_text(), 'missed init window')
+
+
 def live_cases(directory):
+    run_check('R2-parser-handoff', lambda: parser_handoff(directory))
     baseline = {}
     for headers in [False, True]:
         with server(directory, headers) as (port, proc, log):

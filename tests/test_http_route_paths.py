@@ -1,11 +1,13 @@
 """Live route registration contract (#2819), including authenticated routes."""
 import json
+import socket
+from http_readiness import recv_http
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-from test_http_door import clean, exchange, require, server
+from test_http_door import clean, count_of, exchange, require, route, server
 
 ROOT = Path(__file__).resolve().parents[1]
 EIGS = str(Path(sys.argv[1]).resolve()) if len(sys.argv) > 1 else str(ROOT / 'src/eigenscript')
@@ -51,7 +53,8 @@ def refusal(who, path, reason, expression=None, method='GET'):
                          '    print of (json_encode of [e.kind, e.message])\n')
         result = subprocess.run([EIGS, str(script)], capture_output=True, text=True, timeout=10)
         clean(result.stdout + result.stderr)
-        want = ['value', f"{who}: path '{path}' {reason}"]
+        want = ['value', f"{who}: path '{path}' {reason}" if reason else
+                f"{who}: unknown HTTP method '{method}'"]
         require(result.returncode == 0 and not result.stderr and result.stdout.startswith('['),
                 f'rc={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}; want {want!r}')
         require(json.loads(result.stdout) == want, f'got {result.stdout!r}, want {want!r}')
@@ -70,7 +73,90 @@ def fetch(who, source, cases):
                         f'{who} {path}: got {answer!r}, want {(status, body)!r}')
 
 
+METHODS = ('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS')
+
+
+def dispatch():
+    with tempfile.TemporaryDirectory(prefix='method-') as tmp:
+        folder = Path(tmp)
+        (folder / 'file').write_text('file')
+        (folder / 'up').write_text('GET')
+        (folder / 'a.txt').write_text('shadowed')
+        auth = 'shared_incr of ["auth", 1]\nif (http_request_header of "x-key") == ["yes"]:\n    return ""\n"deny"'
+        source = ('http_cors of "*"\n' +
+                  'shared_set of ["require_auth", ' + json.dumps(auth) + ']\n' +
+                  f'http_static of ["/s", "{folder}"]\n' +
+                  route('POST', '/auth', 'shared_incr of ["served", 1]\n"ok"', True))
+        routes = {'/p': ['POST'], '/g': ['GET'], '/b': ['POST', 'GET'],
+                  '/s/up': ['POST'], '/s/a.txt': ['GET'], '/h': ['HEAD'],
+                  '/hg': ['GET', 'HEAD'], '/o': ['OPTIONS']}
+        for path, methods in routes.items():
+            for method in methods:
+                source += registration('http_route', path, method, method)
+        for who in ('http_route', 'http_route_authed'):
+            for method in METHODS:
+                source += registration(who, '/' + who, method=method)
+        with server(EIGS, folder, routes=source) as port:
+            def ask(method, path, key=False):
+                header = 'X-Key: yes\r\n' if key else ''
+                with socket.create_connection(('127.0.0.1', port), 3) as peer:
+                    peer.sendall(f'{method} {path} HTTP/1.1\r\nHost: h\r\n{header}\r\n'.encode())
+                    return recv_http(peer, head=method == 'HEAD')
+
+            checks = 0
+            for path in [*routes, '/none', '/s/file', '/auth']:
+                registered = set(routes.get(path, []))
+                if path == '/auth':
+                    registered.add('POST')
+                supported = registered.copy()
+                if path.startswith('/s/'):
+                    supported.add('GET')
+                if 'GET' in supported:
+                    supported.add('HEAD')
+                if supported:
+                    supported.add('OPTIONS')
+                allow = [', '.join(sorted(supported))]
+                for key in ([False, True] if path == '/auth' else [False]):
+                    for method in METHODS:
+                        got = ask(method, path, key)
+                        checks += 1
+                        label = f'{method} {path} key={key}: {got}'
+                        if not supported:
+                            status = 404
+                        elif method not in supported:
+                            status = 405
+                        elif method == 'OPTIONS' and method not in registered:
+                            status = 204
+                        elif path == '/auth' and not key:
+                            status = 401
+                        else:
+                            status = 200
+                        require(got.status == status, label)
+                        require(got.headers.get('allow') == (allow if status in (204, 405) else None), label)
+                        cors = allow if status == 204 else ['GET, POST, OPTIONS']
+                        require(got.headers.get('access-control-allow-methods') == cors, label)
+                        require(got.headers.get('x-door') == ['2370'], label)
+                        if method == 'HEAD' or status == 204:
+                            require(not got.body, label)
+                        elif status == 405:
+                            require(got.body == b'{"error": "method_not_allowed"}', label)
+                        if status == 200:
+                            handler = method if method in registered else 'GET'
+                            body = {'/auth': 'ok', '/s/file': 'file'}.get(path, handler)
+                            require(got.headers.get('content-length') == [str(len(body))], label)
+                            if method != 'HEAD':
+                                require(got.body == body.encode(), label)
+            require(checks == 84, f'method matrix: {checks}')
+            require(count_of(port) == (1, 2), 'unexpected route or auth executions')
+            star = ask('OPTIONS', '*')
+            require(star.status == 204 and 'allow' not in star.headers, repr(star))
+            require(ask('GET', '/s/missing').status == 404, 'missing static file')
+
+
+row('method-dispatch', dispatch)
 for who in ['http_route', 'http_route_authed']:
+    for bad in ('get', 'FROB'):
+        row(f'{who}-method-{bad}', lambda w=who, m=bad: refusal(w, '/ok', None, method=m))
     for path in ['', 'rel']:
         row(f'{who}-absolute-{path!r}', lambda w=who, p=path:
             refusal(w, p, "must be nonempty and begin with '/'"))

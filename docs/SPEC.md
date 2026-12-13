@@ -3295,8 +3295,13 @@ segment (`//`) or a complete dot segment (`.`, `..`, or their
 case-insensitive `%2e` spellings) also raises `value`, naming the prefix
 and segment; a refused call registers nothing (#2490). Segments split only
 at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal.
-The longest prefix matching at a segment boundary serves the request, retaining
-folder confinement and returning 404 for a missing file without fallback.
+The longest matching segment prefix selects the folder without fallback.
+Exact routes take precedence over static files. Static prefixes serve only
+`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
+depth with the same 404 as a missing file. A known path with an unsupported
+method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
+204 with the same list, or 404 for an unknown path. Both `http_route` and
+`http_route_authed` raise `value` for an unknown or lowercase HTTP method.
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
