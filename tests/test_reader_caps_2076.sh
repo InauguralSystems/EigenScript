@@ -24,7 +24,7 @@ reject_ok() {
 }
 
 # Real large files, generated outside the tree.  Avoid sparse-file and GNU
-# userland assumptions because this section also runs in the macOS merge queue.
+# userland assumptions because this section also runs in the nightly macOS suites.
 python3 - "$TMP/default.bin" "$TMP/large.bin" <<'PY'
 import pathlib, sys
 pathlib.Path(sys.argv[1]).write_bytes(b'x' * (10 * 1024 * 1024 + 1))

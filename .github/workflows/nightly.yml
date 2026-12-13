@@ -9,7 +9,8 @@ name: nightly
 #
 # What runs here:
 #   * all gate self-tests (changed gates also run on pull requests)
-#   * macos-15-intel, the full suite (the 35-min job, off the PR lane)
+#   * full native suites on macos-latest (arm64, also CI dispatch all)
+#     and macos-15-intel (#2963)
 #   * valgrind over the WHOLE runnable .eigs corpus, not the fixed smoke spread
 #     the PR lane runs
 # What each lane's relationship to `main` actually is — stated exactly, because
@@ -41,6 +42,89 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  macos-arm64:
+    name: nightly / macos-latest full suite
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install compiler guard
+        run: |
+          { lscpu 2>/dev/null | grep -m1 'Model name:' || sysctl -n machdep.cpu.brand_string 2>/dev/null || echo 'CPU: unknown'; }; echo "CC=${CC:-unset}"; seen=; for c in ${CC:-} gcc cc clang; do case " $seen " in *" $c "*) continue ;; esac; seen="$seen $c"; if command -v "$c" >/dev/null 2>&1; then printf '%s: ' "$c"; "$c" --version 2>&1 | sed -n 1p; elif [ "$c" != clang ]; then echo "$c: missing"; fi; done
+          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
+          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+
+      - name: Shell harness portability controls
+        shell: bash
+        run: |
+          result=$(mktemp)
+          rc=0
+          bash tests/test_ci_portability.sh > "$result" 2>&1 || rc=$?
+          cat "$result"
+          [ "$rc" -eq 0 ] || exit "$rc"
+          [ "$(grep -cx 'ci-portability: checks=25 failures=0' "$result")" -eq 1 ]
+          rc=0
+          bash tests/test_ci_portability.sh --no-cleanup-deferral > "$result" 2>&1 || rc=$?
+          cat "$result"
+          [ "$rc" -eq 1 ]
+          grep -qxF 'FAIL: cleanup deferral fault abandoned READY child after delivered signal and matching trap exit' "$result"
+          ! grep -q '^ci-portability: checks=' "$result"
+
+      # The YAML loader behind suite section [99zd]
+      # (tools/workflow_yaml_check.sh). Linux legs get python3-yaml from the
+      # dev image (.devcontainer/Dockerfile). This runner does not. A failed
+      # install fails the job: the gate loads every workflow, and a missing
+      # loader is red, not a skip.
+      - name: Install PyYAML (the workflow-YAML gate's loader arm)
+        run: |
+          set -u
+          python3 -c 'import yaml' 2>/dev/null \
+            || python3 -m pip install --user --break-system-packages pyyaml \
+            || python3 -m pip install --user pyyaml
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__)'
+
+      - name: Build
+        run: |
+          clang --version
+          . tools/float_int_capture.sh
+          CC=clang ./build.sh
+          python3 -B tools/float_int_targets.py
+
+      - name: Verify binary
+        run: ./src/eigenscript --version
+
+      # Use Apple Clang before the sanitizer toolchain changes PATH.
+      # Section [88] can otherwise build the LSP first and leave no compile to trace.
+      # Linux LSP coverage lives in the extensions job; this leg exists
+      # because the LSP build had macOS-only link failures nothing surfaced.
+      - name: Compile-check LSP (macOS)
+        run: |
+          clang --version
+          . tools/float_int_capture.sh
+          make lsp CC=clang
+          python3 -B tools/float_int_targets.py
+
+      # Use upstream LLVM's LSan runtime for the gfx gate, independently
+      # of the default Apple Clang used for the interpreter build.
+      # LLVM 20 deadlocks before main on macOS 26.4+ (llvm-project#182943).
+      # The fix was backported to LLVM 22 (llvm-project#188913). The gate's
+      # bounded executable control and intentional leak still verify it.
+      - name: Install shared release test dependencies
+        run: bash tools/install_release_test_dependencies.sh macos macos-latest
+
+      - name: Verify gfx sanitizer controls
+        run: |
+          test "$(command -v clang)" = "$GITHUB_WORKSPACE/tools/cc-guard-bin/clang"
+          bash tests/test_asan_gfx.sh --toolchain-only
+
+      - name: Run test suite ([99i] included)
+        run: cd tests && bash run_all_tests.sh
+
+      - name: Require compiler guard activity
+        if: (!cancelled())
+        run: bash tools/cc_guard.sh --report
+
   macos-intel:
     name: nightly / macos-15-intel full suite
     runs-on: macos-15-intel
@@ -83,9 +167,7 @@ jobs:
       - name: Verify gfx sanitizer controls
         run: bash tests/test_asan_gfx.sh --toolchain-only
 
-      # The FULL suite, [99i] included: this lane has the wall clock for it,
-      # and unlike the ten PR-lane jobs it is the only one running here, so
-      # the audit is not being repeated. [99zd] loads every workflow; this
+      # The full suite includes [99i]. [99zd] loads every workflow and this
       # runner has no PyYAML. A failed install fails the job.
       - name: Install PyYAML (the workflow-YAML gate's loader arm)
         run: |
@@ -220,7 +302,7 @@ jobs:
 
   report:
     name: nightly / tracking issue on failure
-    needs: [macos-intel, valgrind-full, gate-selftests, release-dry-run]
+    needs: [macos-arm64, macos-intel, valgrind-full, gate-selftests, release-dry-run]
     # always(), not !cancelled() (#2713): a nightly cancelled by hand is still
     # a run without verdicts from lanes only it runs, so it must still report.
     if: always()
@@ -242,21 +324,24 @@ jobs:
           RUN_REF: ${{ github.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARM_RESULT: ${{ needs.macos-arm64.result }}
           MAC_RESULT: ${{ needs.macos-intel.result }}
           VG_RESULT: ${{ needs.valgrind-full.result }}
           ST_RESULT: ${{ needs.gate-selftests.result }}
           RELEASE_RESULT: ${{ needs.release-dry-run.result }}
         run: |
           set -euo pipefail
+          # Keep the original lookup title so existing threads are reused.
           TITLE="nightly lane: macos-15-intel / valgrind-full failures"
           failed=""
+          [ "$ARM_RESULT" = success ] || failed="$failed macos-latest($ARM_RESULT)"
           [ "$MAC_RESULT" = success ] || failed="$failed macos-15-intel($MAC_RESULT)"
           [ "$VG_RESULT" = success ] || failed="$failed valgrind-full($VG_RESULT)"
           [ "$ST_RESULT" = success ] || failed="$failed gate-selftests($ST_RESULT)"
           [ "$RELEASE_RESULT" = success ] || failed="$failed release-dry-run($RELEASE_RESULT)"
 
           if [ "$RUN_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
-            echo "Nightly $RUN_REF: macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT"
+            echo "Nightly $RUN_REF: macos-latest=$ARM_RESULT macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT"
             exit 0
           fi
 
@@ -272,16 +357,17 @@ jobs:
                   --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
 
           if [ -z "$failed" ]; then
-            echo "nightly green (macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT)"
+            echo "nightly green (macos-latest=$ARM_RESULT macos-15-intel=$MAC_RESULT valgrind-full=$VG_RESULT gate-selftests=$ST_RESULT release-dry-run=$RELEASE_RESULT)"
             if [ -n "$num" ]; then
               gh issue comment "$num" --repo "$REPO" \
-                --body "Nightly GREEN again: macos-15-intel=$MAC_RESULT, valgrind-full=$VG_RESULT, gate-selftests=$ST_RESULT, release-dry-run=$RELEASE_RESULT. Run: $RUN_URL"
+                --body "Nightly GREEN again: macos-latest=$ARM_RESULT macos-15-intel=$MAC_RESULT, valgrind-full=$VG_RESULT, gate-selftests=$ST_RESULT, release-dry-run=$RELEASE_RESULT. Run: $RUN_URL"
             fi
             exit 0
           fi
 
           BODY="Nightly lane failed:$failed
 
+          macos-latest (arm64): \`$ARM_RESULT\`
           macos-15-intel: \`$MAC_RESULT\`
           valgrind-full: \`$VG_RESULT\`
           gate-selftests: \`$ST_RESULT\`
@@ -289,7 +375,7 @@ jobs:
 
           Run: $RUN_URL
 
-          These lanes moved off the PR path in #1160 and are tier 2 (#1264): they never colour \`main\`. \`macos-15-intel\` runs HERE ONLY; the FULL valgrind corpus runs HERE ONLY (the PR lane and \`main\` both run the smoke spread), so a red \`valgrind-full\` is a finding nothing else will report. This thread exists so a nightly failure between main pushes is not silent."
+          Both native macOS suites (#2963) and full valgrind are tier 2 (#1264): they never colour \`main\`. \`macos-15-intel\` runs HERE ONLY; the FULL valgrind corpus runs HERE ONLY (the PR lane and \`main\` both run the smoke spread), so a red \`valgrind-full\` is a finding nothing else will report. This thread exists so a nightly failure between main pushes is not silent."
 
           if [ -n "$num" ]; then
             # Reopen first: a closed thread that starts failing again is the
@@ -320,7 +406,7 @@ jobs:
 
       # The report step must not be the thing that turns a red nightly green.
       - name: Fail the run when a nightly lane failed
-        if: needs.macos-intel.result != 'success' || needs.valgrind-full.result != 'success' || needs.gate-selftests.result != 'success' || needs.release-dry-run.result != 'success'
+        if: needs.macos-arm64.result != 'success' || needs.macos-intel.result != 'success' || needs.valgrind-full.result != 'success' || needs.gate-selftests.result != 'success' || needs.release-dry-run.result != 'success'
         run: |
-          echo "macos-intel=${{ needs.macos-intel.result }} valgrind-full=${{ needs.valgrind-full.result }} gate-selftests=${{ needs.gate-selftests.result }} release-dry-run=${{ needs.release-dry-run.result }}"
+          echo "macos-arm64=${{ needs.macos-arm64.result }} macos-intel=${{ needs.macos-intel.result }} valgrind-full=${{ needs.valgrind-full.result }} gate-selftests=${{ needs.gate-selftests.result }} release-dry-run=${{ needs.release-dry-run.result }}"
           exit 1
