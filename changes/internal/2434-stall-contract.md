@@ -1,0 +1,1 @@
+- Test the stall rule at the quiet threshold, with numeric peaks, entropy changes and missing bindings. Track the 74 remaining edits from the original mutation sweep.

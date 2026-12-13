@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """R31-4 through R31-9: bare loops stall on qualifying window signals.
 
-Each subject is the final assignment in its loop. Plain bookkeeping must
-not replace the global observer alias. The harmonic case is measured only:
+The stall reader uses the last observed binding. The probes switch that
+binding for one iteration just before a stall. The harmonic case is measured only:
 its exit is a documented residual, not an acceptance threshold.
 """
 import argparse
@@ -120,7 +120,45 @@ def _lit(xs):
     return "[" + ", ".join(repr(x) for x in xs) + "]"
 
 
+# #2434: each window ends in a nonquiet step and has at least four
+# significant reversals. The amplitude test compares the largest magnitude
+# in the newest floor(n/2) samples with the largest in the rest. Keep the
+# expected stall iteration explicit, independent of the implementation.
+PEAKS = {
+    # An equal peak at the very newest sample, then one at the split.
+    "peak-smi-tie": ([2, 0, 2, -1, 0, -2], 100),
+    "peak-smi-split": ([2, 0, 2, 0, 1, -1], 200),
+    # The larger peak is lost if both integers are converted to double.
+    "peak-boxed": ([2**53 + 1, 0, 2**53, 0, 2**53, 0], 200),
+    # Split a partial ring at three recent values, not five. The older
+    # peak of the full ring below would be lost by dropping its first value.
+    "peak-mixed-prefix": ([1, 0.5, 2, 0.5, -0.5, 1, -0.5], 200),
+    "peak-mixed-oldest": ([1.5, 0, 0.5, -0.5, -1, 0, 0.5, 0.5, -0.5, 0, 1], 200),
+    "peak-mixed-tie": ([0.5, 1, -0.5, 0.5, 1, -1, 0, 1, 0.5, -0.5, 0], 100),
+}
+
+
+def probe(values):
+    # Preload x up to its final sample. The independent additive runaway y
+    # contributes 99 quiet steps without converging. At 100, x either earns
+    # the last count or resets the streak and y needs 100 more iterations.
+    init = ["x is %r" % v for v in values[:-1]] + ["y is 1000000"]
+    return ("\n".join(init),
+            "if counter == 100:\n    x is %r\nelse:\n    y is y + 200" % values[-1])
+
+
 CASES = {
+    **{case: probe(values) for case, (values, _) in PEAKS.items()},
+    "first-sample": probe([1]),
+    "quiet-below": probe([1.0, 0.999000001]),
+    "quiet-above": ("x is 1.0",
+                    "if counter > 105:\n    x is x\nelse:\n    x is x * 0.99899999"),
+    "dropped-slot": ("define sample(a) as:\n    local v is a + 1\n    return v\nx is 1000000",
+                     "if counter == 100:\n    sample of counter\nelse:\n    x is x + 200"),
+    "entropy-quiet": ('x is "a"',
+                      'if counter > 100:\n    x is "a"\nelse:\n    x is ["a", "b"][counter % 2]'),
+    "entropy-after-nan": ('x is 0.0 / 0\nx is "a"',
+                          'if counter > 100:\n    x is "a"\nelse:\n    x is ["a", "ab"][counter % 2]'),
     "int-mixed-window": ("vals is [10000000000000000, 10000000000000001]\ni is 0\nx is 10000000000000000.0", "i is 1 - i\nx is vals[i]"),
     "int-mixed-wrap": ("n is 0\nvals is [10000000000000000, 10000000000000001]\ni is 0\nx is 0.9", "n is n + 1\ny is 0.5 + (x - 0.5) * 0.5\nif n >= 10:\n    i is 1 - i\n    y is vals[i]\nif n >= 99:\n    y is 20000000000000000 + i\nif n == 101:\n    y is 20000000000000000.0\nx is y"),
     "int-overflow-one-inexact": ("a is 0 - 4600000000000000000\nb is a + 10000\nvals is [a, b]\ni is 0\nn is 0\nx is b\nx is a\nx is b\nx is a\nx is b\nx is a\nx is b\nx is a\nx is b\nx is a",
@@ -169,7 +207,7 @@ TIERS = {"off": {"EIGS_JIT_OFF": "1"}, "default": {},
 def program(case):
     init, step = CASES[case]
     body = "\n".join("    " + line for line in step.splitlines())
-    return ("counter is 0\n" + init + "\nloop while not converged:  # lint: allow W014 -- x is assigned last\n"
+    return ("counter is 0\n" + init + "\nloop while not converged:  # lint: allow W014 -- test the last observed binding\n"
             "    counter is counter + 1\n" + body + "\n"
             "print of [counter, __loop_exit__, report of x, converged of x]\n")
 
@@ -178,6 +216,26 @@ def correct(case, value):
     if case == "harmonic":
         return True  # R31-2 requests a measurement, without a requirement.
     count, reason, report, certified = value
+    if case in PEAKS:
+        return count == PEAKS[case][1] and reason == "stalled" and report == "oscillating" and certified is False
+    if case in ("first-sample", "dropped-slot"):
+        # Neither a first finite sample (no step) nor a local whose frame
+        # has returned has a quiet step. Either must reset the 99-step streak.
+        return count == 200 and reason == "stalled" and certified is False
+    if case == "quiet-below":
+        # A relative step of 0.999999 times dh_zero still qualifies.
+        return count == 100 and reason == "stalled" and certified is False
+    if case == "quiet-above":
+        # At 1.00001 times dh_zero, 105 shrinking steps must not stall.
+        # Holding x constant for ten more steps fills the converged window.
+        return count == 115 and reason == "normal" and certified is True
+    if case == "entropy-quiet":
+        # The contents change but both strings have zero entropy.
+        return count == 100 and reason == "stalled" and certified is False
+    if case == "entropy-after-nan":
+        # Changing entropy takes priority over a stale numeric NaN. After
+        # the alternating strings stop, ten equal reassignments converge.
+        return count == 110 and reason == "normal" and certified is True
     if case == "int-mixed-window":
         # The float-to-integer first step is inexact at ring index 0; the next nine
         # boxed-integer unit steps are exact.  At test 10 the mixed full window
