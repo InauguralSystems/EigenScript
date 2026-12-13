@@ -29,6 +29,12 @@ for inside in [False, True]:
     chain = ''.join(d + ('el' if i else '') + f'if x == {i}:\n{d}    print of {i}\n'
                     for i in range(1000))
     check(start + chain + ('f of 999' if inside else ''), 999)
+# An inner expression contributes to its enclosing group's depth even
+# when the parser has already cached the inner tree.
+check('x is ' + '(' * 200 + '1' + (' + 1' * 200 + ')') * 200,
+      diagnostic='expression nesting too deep')
+check('if false:\n    pass\n' + 'elif false:\n    pass\n' * 1022 +
+      'elif true:\n    if true:\n        print of 1', diagnostic='too many elif branches')
 for count in [200, 201]:
     check('print of ' + '(' * count + '1' + ')' * count, 1,
           'nesting too deep' if count > 200 else None)
