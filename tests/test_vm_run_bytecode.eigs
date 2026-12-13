@@ -275,6 +275,34 @@ catch es348:
 assert_eq of [sl348, 1, "SET_LOCAL out-of-range slot raises (#348)"]
 assert_eq of [vm_run_bytecode of [ABI, [GET_LOCAL,255,255, RETURN], []], null, "GET_LOCAL out-of-range reads null (missing-param semantics)"]
 
+# #2423: the arity check runs before a nested function's prologue.
+# The trailing descriptor field gives the number of required parameters.
+DEFAULT_PARAM is 78
+default_code is [DEFAULT_PARAM,1,0,7,0, CONST,0,0, SET_LOCAL,1,0, POP, GET_LOCAL,1,0, RETURN]
+default_fn is [default_code, [42], [], 2, "choose", ["a","b"], 1]
+one_arg is [CLOSURE,0,0, CONST,0,0, CALL,1,0, RETURN]
+two_args is [CLOSURE,0,0, CONST,0,0, CONST,1,0, CALL,2,0, RETURN]
+no_args is [CLOSURE,0,0, CALL,0,0, RETURN]
+omitted is [ABI, one_arg, [7], [default_fn]]
+assert_eq of [vm_run_bytecode of omitted, 42, "descriptor: omitted trailing default runs"]
+assert_eq of [(sandbox_run of [omitted, 1000])["result"], 42, "sandbox: same default prologue"]
+assert_eq of [vm_run_bytecode of [ABI, two_args, [7,99], [default_fn]], 99, "descriptor: supplied value skips default"]
+assert_eq of [vm_run_bytecode of [ABI, two_args, [7,null], [default_fn]], null, "descriptor: explicit null skips default"]
+assert_bad_descriptor of [[ABI, no_args, [], [default_fn]], "callee takes at least 1", "descriptor: required argument still required"]
+required_fn is [default_code, [42], [], 2, "choose", ["a","b"]]
+assert_bad_descriptor of [[ABI, one_arg, [7], [required_fn]], "callee takes 2", "descriptor: absent field still requires every argument"]
+all_optional_code is [DEFAULT_PARAM,0,0,7,0, CONST,0,0, SET_LOCAL,0,0, POP, DEFAULT_PARAM,1,0,7,0, GET_LOCAL,0,0, SET_LOCAL,1,0, POP, GET_LOCAL,1,0, RETURN]
+all_optional is [all_optional_code, [33], [], 2, "optional", ["a","b"], 0]
+assert_eq of [vm_run_bytecode of [ABI, no_args, [], [all_optional]], 33, "descriptor: defaults can start at slot zero"]
+assert_eq of [vm_run_bytecode of [ABI, one_arg, [7], [all_optional]], 7, "descriptor: later default sees earlier argument"]
+all_required is [default_code, [42], [], 2, "required", ["a","b"], 2]
+assert_bad_descriptor of [[ABI, one_arg, [7], [all_required]], "callee takes 2", "descriptor: param_count means no defaults"]
+for bad_first in [-1, 3, 1.5, true, null, 9007199254740993]:
+    bad_default is [default_code, [42], [], 2, "bad", ["a","b"], bad_first]
+    bad_call is [ABI, two_args, [7,99], [bad_default]]
+    assert_bad_descriptor of [bad_call, "first_default", "descriptor: invalid first_default"]
+    assert_eq of [(sandbox_run of [bad_call, 1000])["ok"], false, "sandbox: invalid first_default"]
+
 # --- #630/#704: OP_LINE's operand is 32-bit, and that width IS the ABI ---
 # #630 widened this operand from 16 to 32 bits. No opcode number changed, so
 # nothing here failed — this file emitted no OP_LINE at all — and the break
