@@ -541,14 +541,24 @@ void eigs_observer_dump(Env *leaf, const CallFrame *frame);
 void callframe_release(CallFrame *f);
 
 /* ---- VM State ---- */
-#define VM_STACK_MAX  65536
-#define VM_FRAMES_MAX 4096
+/* Hosted VMs reserve stable addresses so saved C pointers and native
+ * displacements survive growth. The OS supplies pages on first write. */
+#define VM_DEFAULT_FRAMES 4096
+#define VM_DEFAULT_SLOTS 65536
+#if EIGENSCRIPT_FREESTANDING || defined(__EMSCRIPTEN__)
+#define VM_FRAMES_MAX VM_DEFAULT_FRAMES
+#else
+#define VM_FRAMES_MAX 32768
+#endif
+#define VM_STACK_MAX (VM_FRAMES_MAX * 16)
 
 typedef struct VM {
     EigsSlot   stack[VM_STACK_MAX];
     int        sp;
     CallFrame  frames[VM_FRAMES_MAX];
     int        frame_count;
+    int        frame_capacity;
+    int        slot_capacity;
     /* Native callers can nest vm_execute while no bytecode frame is live
      * (for example a builtin task entry invoking a user callback). */
     int        execute_depth;

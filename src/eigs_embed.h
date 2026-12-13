@@ -69,6 +69,9 @@ EigsThread *eigs_thread_attach(EigsState *st);
  * or eigs_open, but must precede that state's first evaluation. Each is
  * null-safe. Never call a setter concurrently with evaluation of its
  * state. */
+/* Configure the simultaneous frame limit before execution. Returns 1
+ * on success, 0 for invalid limits or a state that has started running. */
+int         eigs_state_set_max_call_depth(EigsState *st, int depth);
 void        eigs_state_set_strict(EigsState *st, int enabled);
 void        eigs_state_set_strict_arithmetic(EigsState *st, int enabled);
 

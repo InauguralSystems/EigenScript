@@ -216,9 +216,28 @@ static inline Value *slot_bridge_unwrap(EigsSlot s) {
     return slot_as_ptr(s);
 }
 
-static inline void vm_push(Value *v) {
+/* Thunks write slots directly. One instruction consumes at least one byte
+ * and can produce at most two slots. Let dispatch grow at the boundary. */
+static inline int vm_native_room(const EigsChunk *chunk) {
+    return chunk->code_len <= (g_vm.slot_capacity - g_vm.sp) / 2;
+}
+
+static inline int vm_reserve_slot(void) {
+    if (g_vm.sp < g_vm.slot_capacity) return 1;
     if (g_vm.sp >= VM_STACK_MAX) {
         rt_error(EK_LIMIT, 0, "VM stack overflow");
+        return 0;
+    }
+    int next = g_vm.slot_capacity ? g_vm.slot_capacity : VM_DEFAULT_SLOTS;
+    while (next <= g_vm.sp) next *= 2;
+    if (!sandbox_charge((size_t)(next - g_vm.slot_capacity) * sizeof(EigsSlot))) return 0;
+    g_vm.slot_capacity = next;
+    return 1;
+}
+
+static inline void vm_push(Value *v) {
+    if (!vm_reserve_slot()) {
+        val_decref(v);
         return;
     }
     g_vm.stack[g_vm.sp++] = slot_bridge_wrap(v);
@@ -286,8 +305,8 @@ static inline Value *vm_peek(int distance) {
 /* Raw slot push: bypasses slot_bridge_wrap, used by opcodes that emit
  * immediates directly (post-arith, post-cmp, NEG/NOT/BNOT, DUP, etc.). */
 static inline void vm_push_slot(EigsSlot s) {
-    if (g_vm.sp >= VM_STACK_MAX) {
-        rt_error(EK_LIMIT, 0, "VM stack overflow");
+    if (!vm_reserve_slot()) {
+        slot_decref(s);
         return;
     }
     g_vm.stack[g_vm.sp++] = s;
