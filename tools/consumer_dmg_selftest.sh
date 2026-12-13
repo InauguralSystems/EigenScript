@@ -25,6 +25,16 @@ for label in individual_{01..11} instr_timing mem_timing mem_timing_2 interrupt_
 done
 echo 'Blargg CI gate: passed=15/15 wall=10.8s'
 echo 'PASS: Blargg CI gate'
+echo 'PASS: planted render fault caught'
+echo 'FAIL: (plant probe, must fail) — 1/256 memory cells diverge (first: DF40+0)'
+echo 'PASS: planted mem fault caught'
+echo 'FAIL: (plant probe, must fail) — 1 disasm rows diverge (first: #1)'
+echo 'PASS: planted disasm fault caught'
+echo 'FAIL: (plant probe, must fail) — 64/24576 tile pixels diverge (first: tile 0)'
+echo 'PASS: planted tiles fault caught'
+echo 'FAIL: (plant probe, must fail) — 1 OAM rows diverge (first: #0)'
+echo 'PASS: planted OAM fault caught'
+echo 'PASS: debugger UI oracle'
 case "$FAULT" in
   primary-failure) exit 17 ;;
   forged-primary) sed -n '/^CA-DMG /,$p' "$GOOD" ;;
@@ -84,6 +94,13 @@ reject() {
 }
 run none 'PASS|0'
 reject other "$GOOD" 1
+for edit in '/^PASS: planted mem fault caught/d' 's/planted tiles fault/planted mem fault/' \
+            '/^FAIL: .*disasm rows/p' 's/1 OAM rows/1 unknown row/' '/^PASS: debugger UI oracle/d' \
+            's/^PASS: planted render fault caught/FAIL: genuine error/'; do
+  sed "$edit" "$GOOD" > "$root/bad"
+  reject DMG "$root/bad" 1
+done
+echo 'PASS: replay rejects incomplete or mismatched debugger UI probes and real failures'
 for edit in '/^CA-DMG primary/,$d' '/^CA-DMG aggregate/d' 's/cpu:cpu_instrs/cpu:other/' \
             's/cand_ok=15/cand_ok=14/' 's/individual_01/individual_02/' 's/passed=15/passed=14/' 's/mode=aggregate/mode=all/' \
             's/rom=cpu_instrs/rom=other/' 's/cycles=200000000/cycles=0/' 's/7000/70000/g' \

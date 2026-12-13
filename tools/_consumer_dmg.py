@@ -14,12 +14,36 @@ TIMING = {"instr_timing", "mem_timing", "mem_timing_2", "interrupt_time"}
 ROM = re.compile(r"ok: rom=(\w+)( budget=120000000)? cycles=[1-9][0-9]* rss_kb=([1-9][0-9]{0,4})")
 
 
+# DMG's UI oracle deliberately corrupts each panel. Only its complete
+# sequence of diagnostics, adjacent catches and final pass can explain FAILs.
+UI_PROBES = (("1/256 memory cells", "mem"), ("1 disasm rows", "disasm"),
+             ("64/24576 tile pixels", "tiles"), ("1 OAM rows", "OAM"))
+
+
+def ui_probes_passed(lines):
+    failures = [i for i, line in enumerate(lines) if line.startswith("FAIL:")]
+    if not failures:
+        return "PASS: debugger UI oracle" not in lines
+    if len(failures) != len(UI_PROBES) or not failures[0]:
+        return False
+    start = failures[0]
+    end = start + 2 * len(UI_PROBES)
+    if (end >= len(lines) or lines[start - 1] != "PASS: planted render fault caught"
+            or lines[end] != "PASS: debugger UI oracle" or lines.count(lines[end]) != 1
+            or "PASS: Blargg CI gate" not in lines[:start]):
+        return False
+    for i, (panel, name) in enumerate(UI_PROBES):
+        probe, caught = lines[start + 2 * i:start + 2 * i + 2]
+        prefix = f"FAIL: (plant probe, must fail) — {panel} diverge (first: "
+        if not probe.startswith(prefix) or not probe.endswith(")") or caught != f"PASS: planted {name} fault caught":
+            return False
+    return True
+
+
 def primary_passed(lines):
     """DMG's CI gate runs eleven individual instruction ROMs and four timing ROMs."""
     seen = set()
     for line in lines:
-        if line.startswith("FAIL:"):
-            return False
         if line.startswith("ok: rom="):
             match = ROM.fullmatch(line)
             if not match:
@@ -31,7 +55,7 @@ def primary_passed(lines):
     summaries = [s for s in lines if s.startswith("Blargg CI gate: passed=")]
     return (seen == INDIVIDUAL | TIMING and len(summaries) == 1
             and re.fullmatch(r"Blargg CI gate: passed=15/15 wall=[0-9]+\.[0-9]s", summaries[0])
-            and lines.count("PASS: Blargg CI gate") == 1)
+            and lines.count("PASS: Blargg CI gate") == 1 and ui_probes_passed(lines))
 
 
 def aggregate_passed(lines):
@@ -48,7 +72,7 @@ def aggregate_passed(lines):
 
 
 def check(path, primary_only):
-    lines = path.read_bytes().decode("latin1").split("\n")
+    lines = path.read_bytes().decode("utf-8", "surrogateescape").split("\n")
     if not lines[-1]:
         lines.pop()
     skips = [s for s in lines if SKIP.match(s)]
