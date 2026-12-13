@@ -847,7 +847,7 @@ Pure EigenScript libraries under `lib/`:
 | `lib/set.eigs` | `set_from`, `union`, `intersect`, `difference`, `is_subset`, `set_equal` |
 | `lib/log.eigs` | `log_debug`, `log_info`, `log_warn`, `log_error`, `log_level` |
 | `lib/validate.eigs` | `is_number`, `is_email`, `in_range`, `is_one_of`, `validate_all` |
-| `lib/http.eigs` | `http_get`, `http_post_json`, `route_get`, `parse_query`, `json_response` |
+| `lib/http.eigs` | `route_get`, `route_post`, `parse_query`, `json_response` |
 | `lib/queue.eigs` | `enqueue`, `dequeue`, `push`, `pop`, `pq_push`, `pq_pop` |
 | `lib/state.eigs` | `sm_new`, `sm_add_transition`, `sm_send`, `sm_state`, `sm_history` |
 | `lib/template.eigs` | `render`, `render_file`, `render_each`, `fill` |

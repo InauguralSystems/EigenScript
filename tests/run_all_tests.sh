@@ -3058,21 +3058,6 @@ else
 fi
 echo ""
 
-# [43d] HTTP client URL safety
-echo "[43d/47] HTTP Client Security"
-HCS_OUTPUT=$(./eigenscript ../tests/test_http_client_security.eigs 2>&1); HCS_OUTPUT_RC=$?
-if rc_ok "$HCS_OUTPUT_RC" "$HCS_OUTPUT" && echo "$HCS_OUTPUT" | grep -q "All http client security tests passed"; then
-    TOTAL=$((TOTAL + 1))
-    PASS=$((PASS + 1))
-    echo "  PASS: all HTTP client security checks"
-else
-    TOTAL=$((TOTAL + 1))
-    FAIL=$((FAIL + 1))
-    echo "  FAIL: HTTP client security tests"
-    echo "$HCS_OUTPUT" | grep -iE "assert|error|FAIL" | head -5
-fi
-echo ""
-
 # [44] HTTP extension builtins. Each HTTP sublabel owns its transcript,
 # including an explicit availability transcript on hosted release builds.
 # Keep the planner's original HTTP group atomic: the sibling labels share

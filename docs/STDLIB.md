@@ -64,7 +64,7 @@ mode is re-inventing what already ships (see "Before you hand-roll" below).
 | fixed-size integer vectors (buffer-backed) | `int_vector.int_vector_new`, `int_vector_from_list` | `lib/int_vector.eigs` |
 | a GUI (windows, widgets, charts) | `ui.panel`, `ui.button`, `ui.app_loop` + `ui_w_*` families | `lib/ui*.eigs` |
 | synthesize / play audio | `audio.play_note`, `note_freq`, `play_chord` | `lib/audio.eigs` |
-| HTTP client / server helpers | `http.http_get`, `route_get`, `start_server` | `lib/http.eigs` |
+| HTTP server helpers | `http.route_get`, `start_server` | `lib/http.eigs` |
 | physics / chemistry / biology / engineering / earth-science formulae | STEM shelf | `lib/physics.eigs` etc. |
 | 2D/3D geometry (triangles, polygons, hull) | `geometry.triangle_area`, `convex_hull`, `point_in_polygon` | `lib/geometry.eigs` |
 | run/record a lab experiment with observer feedback | `lab.new_experiment`, `record`, `find_outliers` | `lib/lab.eigs` |
@@ -1163,15 +1163,14 @@ Message levels: debug < info < warn < error. The `silent` threshold suppresses e
 
 A decimal string is an optional leading `-`, at most one `.`, and at least one digit (`0`, `-1`, `.5`, `1.`). A dot with no digit (`.` and `-.`) is not a number, and `is_integer` does not treat it as zero.
 
-### lib/http.eigs — HTTP Client and Server Helpers
+### lib/http.eigs — HTTP Server Helpers
 
-Requires full build for server builtins. Client uses `exec_capture` + `curl`.
-Client helpers only allow `http://` and `https://` URLs; rejected URLs return `[-1, ""]`.
+Build with `make server` for routing and serving. For outbound requests use
+[`http_fetch`](BUILTINS.md#outbound-http), which returns the response status,
+headers and body and supports record and replay.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `http_get` | `http_get of url` | GET request |
-| `http_post_json` | `http_post_json of [url, data]` | POST JSON |
 | `route_get` | `route_get of [path, body]` | Register GET route with a literal body (not a callback — see `http_route`) |
 | `route_post` | `route_post of [path, body]` | Register POST route with a literal body (not a callback — see `http_route`) |
 | `json_response` | `json_response of data` | Build JSON response |
