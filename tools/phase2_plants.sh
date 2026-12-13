@@ -26,15 +26,11 @@
 # that wraps instead of raising (Part D), and a population scan that writes noise
 # to stderr or an unparsed line to stdout (the critic's class); and #1775's
 # plant, the missing return that makes the -O0 amalgamation warn.
-# R3.1 added eleven observer plants; eight remain. The reveal (#1758, RULING
-# R30R-2) reverted Round 3's converged/stable tests (#2407), so three retired
-# with them (reverted by the reveal (RULING R30R-2)): Round 3's absolute
-# settled tolerance and the incumbent converged band, whose code is gone or is
-# now the shipped code, and the SMI exact-flag plant, whose named row reads
-# the same with or without the flag under the restored test (the raw swing
-# refuses both settled tests; run on #2407's tree: SURVIVED). The
-# frozen-answer check tools/observer_oracle/reveal_restored_check.py holds the
-# int64 answers (its int-as-doubles plant).
+# R3.1 added eleven observer plants. Two retired with the Round 3
+# converged/stable tests (#2407). The SMI exact-flag plant now uses
+# the type of the displacement, independent of the settled tests (#2430).
+# The frozen-answer check tools/observer_oracle/reveal_restored_check.py
+# holds the int64 answers (its int-as-doubles plant).
 # Each first runs its named MAP check on
 # an unmodified archive. The named assertion, four tiers, JIT witness and
 # finite control then run on the mutant and its assertion-deleted twin.
@@ -80,7 +76,7 @@ while [ $# -gt 0 ]; do
                 only_seen="$only_seen$only_id "
                 case "$only_id" in
                     1|2|3-json|3-store|5|6|7|overflow-wrap|stderr-noise|stdout-noise|return-type|\
-                    r31-zero-floor|r31-jit-inline-double|\
+                    r31-zero-floor|r31-smi-exact|r31-jit-inline-double|\
                     r31-nan-diverging|r31-inf-sign|r31-improving-incumbent|\
                     r31-nan-report|r31-where-entropy|r31-how-infinite|\
                     r312-stall-quiet|r312-stall-nonfinite|r312-stall-diverging|\
@@ -161,7 +157,7 @@ EXPECTED_STALL=10
 ocfg_plants=0; ocfg_killed=0; ocfg_survived=0; ocfg_broken=0; ocfg_green=0; ocfg_transverse=0; ocfg_available=0
 EXPECTED_OCFG=12
 PRISTINE="$WORK/observer-pristine"
-EXPECTED_PLANTS=19
+EXPECTED_PLANTS=20
 # Every plant tree starts as a copy of one built pristine tree (#2378, #2580).
 # Before, the core and stall plants each archived REF into a tree of their own
 # and built it from nothing, one at a time; the observer greens shared one
@@ -207,7 +203,7 @@ seed_tree() {   # seed_tree DIR: DIR becomes a copy of the built pristine tree
     pristine_tree || return 1
     mkdir -p "$1" && cp -a "$PRISTINE/." "$1/" || { echo "  copying the pristine tree to $1 failed"; return 1; }
 }
-EXPECTED_OBSERVER=8
+EXPECTED_OBSERVER=9
 
 # One registered concept has two production sites. The second edit
 # retains the same exactly-once anchor requirement as the primary edit.
@@ -573,6 +569,15 @@ run_observer_plant r31-zero-floor src/eigenscript.c \
     '    (void)observer_slot_all_exact; /* PLANT: keep the helper referenced */
     return 4.0 * DBL_EPSILON * (1.0 + fabs(s->last_value));' \
     O2.int-down-counter-2p53
+
+# O2's alternating unit swing is oscillating even without the flag.
+# O4 observes it directly: the step from 1 to 4 must print 3, not 3.0.
+run_observer_plant r31-smi-exact src/eigenscript.c \
+    '        int exact = v.is_int && s->last_is_int &&' \
+    '        int exact = v.is_int && s->last_is_int &&
+            (v.integer < SLOT_SMI_MIN || v.integer > SLOT_SMI_MAX ||
+             s->last_int < SLOT_SMI_MIN || s->last_int > SLOT_SMI_MAX) &&' \
+    O4.why-is-displacement
 
 # Reproduce the former inline double writer at its JIT-only private sample
 # site. The shared recorder still maintains the new authoritative W+1

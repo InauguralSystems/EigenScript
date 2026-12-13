@@ -731,7 +731,7 @@ output below.
   -> `[9007199254741052, false, false, true, false]` (#1830's int mechanism at the signal: an exact step has a zero noise floor in the incumbent `raw_diverging`, so the unit steps are non-vanishing motion and both settled tests refuse the window; since the reveal (RULING R30R-2, #2407) Round 3's absolute settled tolerance for an all-exact window is reverted, and this answer is the restored test's)
   tag: `[9007199254740992, true, true, false, true]` (doubles: 2^53 + 1 rounds back to 2^53; run, R3.0). Branch base: `[9007199254741052, true, true, false, false]`
 - `O2.int-smi-alternating` [R3.1, invariant] `x is 1000000`, then 20 times `x is 2000001 - x` (SMI-range ints alternating 1000000/1000001); `print of [x, converged of x, stable of x, oscillating of x, diverging of x]`
-  -> `[1000000, false, false, true, false]`. Base-green on `968d9fe4` and the tag (the incumbent's raw guard reads the unit swing as motion); under R3-STD it held only through the exact flag on SMI pairs (the plant "exact flag for boxed ints only" read `[1000000, true, true, true, false]`, RULING R30-4 item 4). Since the reveal (RULING R30R-2, #2407) the restored converged/stable tests refuse the unit swing as a raw oscillation with or without the flag, so the row holds either way and that plant is retired (reverted by the reveal (RULING R30R-2))
+  -> `[1000000, false, false, true, false]`. Base-green on `968d9fe4` and the tag (the incumbent's raw guard reads the unit swing as motion); under R3-STD it held only through the exact flag on SMI pairs (the plant "exact flag for boxed ints only" read `[1000000, true, true, true, false]`, RULING R30-4 item 4). Since the reveal (RULING R30R-2, #2407) the restored converged/stable tests refuse the unit swing as a raw oscillation with or without the flag, so the row holds either way and the plant now targets `O4.why-is-displacement` (#2430)
   tag: `[1000000, false, false, true, false]` (run, R3.0r5, all three tiers; the branch base and the trace tier print the same)
 - `O2.int-down-counter-2p53` [R3.1] `x is 9007199254740992`, 60 times `x is x - 1`; `print of [x, converged of x, stable of x, diverging of x, equilibrium of x]`
   -> `[9007199254740932, false, false, true, false]` (the same mechanism, falling; ints run interpreted in every tier until R5)
@@ -755,9 +755,11 @@ output below.
   -> `true` on both binaries. #1754 (Hardy §62): iid noise has no limit and does not tend to +-inf, so it oscillates. This replaces the R0 row `O2.noise-not-oscillating`, whose expected `false` contradicted the decided definition and which could not fail on the tag (it prints `true`)
 
 ### O3
-- `O3.ocfg-no-hlow` [R3.2] (sh row) steps 22 recorded trajectories
-  at the fixed observer defaults and runs 18 live entropy and threshold
-  cases, including equality at 0.1 and the adjacent double below it.
+- `O3.ocfg-no-hlow` [R3.2] (sh row) steps 28 recorded trajectories
+  at the fixed observer defaults. They bracket the relative-step cutoffs
+  for convergence and stability, including equality at each cutoff.
+  The row also runs 18 live entropy and threshold cases, including
+  equality at 0.1 and the adjacent double below it.
   -> Each label, exit status and first diagnostic is pinned in all four
   tiers by the row transcript. The twelve entropy mutations must each
   change their selected case while preserving the flat trajectory control.
@@ -766,7 +768,7 @@ output below.
 
 ### O4
 - `O4.why-is-displacement` [R3.1] `x is 1 / x is 4 / print of (why is x)`
-  -> `3`: an int, because Δv fits int64 (Q5, decided)
+  -> `3`: an int, because Δv fits int64 (Q5, decided). Clearing exactness for small-integer pairs makes this print `3.0` instead (#2430)
   tag: `-0.2780719051126377`, a dH (run, R3.0; the branch base prints the same)
 - `O4.why-int-exact` [R3.1] `x` 2^53 then 2^53 + 1; `y` 2^62 then INT64_MAX; `z` INT64_MIN (`(-9223372036854775807 - 1)`) then INT64_MAX; `print of [why is x, why is y, why is z]`, then the three `num_type`s
   -> `[1, 4611686018427387903, 1.8446744073709552e+19]`, `["int", "int", "float"]` (exact where the difference fits int64; INT64_MIN -> INT64_MAX does not, so a float)

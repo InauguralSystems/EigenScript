@@ -1,0 +1,1 @@
+- The observer regression tests now exercise both sides of the relative-step thresholds. Runtime behavior is unchanged.
