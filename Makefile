@@ -736,7 +736,7 @@ fsync-test-hooks: build/test/eigenscript_fsync_hooks
 # build.sh suite lanes. No runtime objects or variant alias are involved.
 build/test/test_float_int: tests/test_float_int.c src/float_int.c src/float_int.h Makefile tools/werror_flags.txt
 	@mkdir -p $(@D)
-	$(CC) -std=gnu11 -Wall -Wextra $(WERROR_FLAGS) -O1 -g \
+	$(CC) -Wall -Wextra $(WERROR_FLAGS) -O1 -g \
 		-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all \
 		-I$(SRC_DIR) -o $@ $< src/float_int.c -lm
 
@@ -1073,7 +1073,7 @@ freestanding-libc-diff-riscv:
 # checks the freestanding link and its kernel/compiler-runtime disposition.
 freestanding-env-version-riscv32:
 	python3 -m ziglang cc -target riscv32-linux-musl -O2 -static \
-		-Wno-atomic-alignment -DEIGENSCRIPT_EXT_HTTP=0 \
+		$(WERROR_FLAGS) -Wno-atomic-alignment -DEIGENSCRIPT_EXT_HTTP=0 \
 		-DEIGENSCRIPT_EXT_DB=0 \
 		-o /tmp/eigenscript-riscv32 $(SOURCES) -lm -lpthread
 	printf '%s\n' '#!/bin/sh' 'exec qemu-riscv32 /tmp/eigenscript-riscv32 "$$@"' > /tmp/eigenscript-riscv32-qemu

@@ -11,8 +11,8 @@ import sys
 import tempfile
 
 HOME = 'tools/werror_flags.txt'
-FLAGS = ('-Werror=switch', '-Werror=comment', '-Werror=misleading-indentation')
-LITERAL = re.compile(r'-Werror=(?:switch|comment|misleading-indentation)(?![\w-])')
+FLAGS = ('-Werror=switch', '-Werror=comment', '-Werror=misleading-indentation', '-std=gnu17')
+LITERAL = re.compile(r'--?std=[\w+.-]+|-Werror=(?:switch|comment|misleading-indentation)(?![\w-])')
 ABS_CC = re.compile(r'(?<![\w/])/(?:[\w.+-]+/)*(?:gcc|cc|clang|emcc)(?=\s|["\']|$)')
 CHECK = 'tools/werror_switch_check.sh'
 GUARD = 'tools/cc_guard.sh'
@@ -21,13 +21,13 @@ GUARD = 'tools/cc_guard.sh'
 def check(files, home):
     errors = []
     if home.split() != list(FLAGS):
-        errors.append('home must hold exactly the three whole warning flags')
+        errors.append('home must hold exactly the three warning flags and GNU C17')
     for path, source in files.items():
         if path == CHECK:
             continue
         for number, line in enumerate(source.splitlines(), 1):
             if path not in (HOME, GUARD) and LITERAL.search(line):
-                errors.append(f'{path}:{number}: literal warning flag outside home')
+                errors.append(f'{path}:{number}: literal compiler flag outside home')
             if path != HOME and not line.lstrip().startswith('#') and ABS_CC.search(line):
                 errors.append(f'{path}:{number}: absolute compiler path bypasses guard')
     return errors
@@ -37,6 +37,8 @@ def selftest():
     good = ' '.join(FLAGS)
     cases = [('missing home flag', {}, good.replace(FLAGS[1], ''), True),
              ('switch-enum is not switch', {}, good.replace(FLAGS[0], '-Werror=switch-enum'), True),
+             ('missing standard', {}, good.replace(FLAGS[-1], ''), True),
+             ('literal standard', {'tools/probe.sh': 'cc -std=gnu11 a.c'}, good, True),
              ('literal in Python', {'tools/probe.py': f'cc {FLAGS[0]} -c a.c'}, good, True),
              ('absolute compiler', {'tools/probe.sh': '/usr/bin/cc -c a.c'}, good, True),
              ('honest text', {'Makefile': '$(CC) $(CFLAGS) -c a.c'}, good, False)]
@@ -54,7 +56,10 @@ def selftest():
         rsp = root/'rsp'; rsp.write_text(f'-c\n{probe}\n')
         runs = [('compile without trio', ['-c', str(probe)], True),
                 ('link only', ['a.o', '-o', 'a'], False),
-                ('compile with trio', [*FLAGS, '-c', str(probe)], False),
+                ('missing standard', [*FLAGS[:-1], str(probe)], True),
+                ('later override', [*FLAGS, '-std=gnu11', str(probe)], True),
+                ('home wins', ['-std=gnu11', *FLAGS, str(probe)], False),
+                ('compile with home', [*FLAGS, '-c', str(probe)], False),
                 ('stdin -x c without trio', ['-x', 'c', '-'], True),
                 ('switch-enum only', ['-Werror=switch-enum', *FLAGS[1:], '-c', str(probe)], True),
                 ('preprocess only', ['-E', str(probe)], False),
@@ -78,7 +83,7 @@ def selftest():
         if p.returncode == 0 or 'examined=0' not in p.stderr:
             sys.exit('SELFTEST FAIL: zero guard count')
         print('SELFTEST PASS: zero guard count')
-    print('SELFTEST: 15 cases passed')
+    print(f'SELFTEST: {len(cases) + len(runs) + 2} cases passed')
 
 
 if sys.argv[1] == '--selftest':

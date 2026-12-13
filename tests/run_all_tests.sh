@@ -979,7 +979,7 @@ trap '__eigs_unchecked_status "$?" "$BASH_COMMAND" "${#BASH_SOURCE[@]}"' ERR
 echo "[0] Opcode ABI Guard"
 check_binary_fingerprint
 TOTAL=$((TOTAL + 1))
-OP_ABI_OUT=$(${CC:-gcc} -std=c11 $WERROR_FLAGS -I. \
+OP_ABI_OUT=$(${CC:-gcc} $WERROR_FLAGS -I. \
     -DEIGENSCRIPT_EXT_HTTP=0 \
     -DEIGENSCRIPT_EXT_DB=0 \
     -c ../tests/test_opcode_abi.c -o /tmp/eigs_opcode_abi.o 2>&1)

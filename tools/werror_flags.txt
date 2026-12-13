@@ -1,1 +1,1 @@
--Werror=switch -Werror=comment -Werror=misleading-indentation
+-Werror=switch -Werror=comment -Werror=misleading-indentation -std=gnu17
