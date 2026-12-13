@@ -81,6 +81,7 @@ examples are `tests/phase2/rows/N6.float-repr.eigs` and
 |------|-----------|-------------|
 | `print` | `print of value` | Output value to stdout with newline |
 | `eprint` | `eprint of value` | Output value to stderr with newline. The rendering, the newline and the `null` result are `print`'s; the line goes to the already-open stderr stream and is flushed, and no pathname is opened (#1636). A failed write raises `io`, `eprint: stderr write failed: <reason>`. Each call is flushed, as `print` flushes stdout, so with `> log 2>&1` alternating `print`/`eprint` lines keep program order; text from `write` stays buffered until the next `print` or `flush of null`, so flush it before an `eprint` that must follow it. Lines from different threads are ordered only by the program's own synchronization. A line written while another thread is inside `try_parse`, `sandbox_run` or a `--json` parse, which suppress only their own front-end diagnostics, still reaches stderr. Like `print`, it is not recorded on the trace tape: replay runs it again. Not available inside `sandbox_run`. |
+| `ewrite` | `ewrite of value` | Render as `write` does and flush the existing stderr stream without adding a newline. Returns `null`, raises `io` on failure and runs live during replay. |
 | `len` | `len of value` | Exact int length of string, list, dict, buffer or text builder |
 | `str` | `str of value` | Convert to string representation |
 | `num` | `num of number_or_text` | Numbers retain their kind. Strings must contain complete numeric-literal text (N10), with an optional sign and surrounding ASCII whitespace. Decimal integer text fitting int64 gives an int. A point/exponent or decimal overflow gives a float. Hex values below 2^64 give a two's-complement int64. Hex values of 2^64 or more (before applying the sign), partial/empty text, separators, 0b/0o, hex floats, inf and nan raise `value` in every `EIGS_STRICT` state. Every other kind raises `type_mismatch`. |
@@ -139,6 +140,10 @@ tokens, and raises `value` naming any integer token outside int64.
 
 ### Strings
 
+Strings preserve all bytes, including NUL. Dictionary keys, paths, environment
+names, subprocess arguments, POSIX regex patterns and subjects, and other
+C string inputs raise `value` on an embedded NUL.
+
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `str_lower` | `str_lower of s` | Convert ASCII A–Z to lowercase. Other bytes pass through. Unicode case mapping belongs in a package. |
@@ -154,7 +159,7 @@ tokens, and raises `value` naming any integer token outside int64.
 | `scan_int_tokens` | `scan_int_tokens of string` or `scan_int_tokens of [string, string comment_marker]` | Token rows `[text, line, col, start, end, is_int, value]`; all numeric fields are ints. Integer text beyond int64 raises `value` naming the token (C3). |
 | `trim` | `trim of s` | Strip leading/trailing whitespace. |
 | `str_replace` | `str_replace of [s, old, new]` | Replace all occurrences of old with new. |
-| `chr` | `chr of byte`, `chr of [codepoint, "utf8"]` | The byte form writes one raw byte in 1–255. The UTF-8 form encodes one Unicode scalar. Fractions, out-of-range inputs, UTF-8 surrogates and NUL raise `value`. |
+| `chr` | `chr of byte`, `chr of [codepoint, "utf8"]` | The byte form writes one raw byte in 0–255. The UTF-8 form encodes one Unicode scalar. Fractions, out-of-range inputs, and UTF-8 surrogates raise `value`. |
 | `ord` | `ord of s` | First byte of `s` as an int (0–255); an empty string answers int `-1`. |
 | `join` | `join of [list, sep]` | Concatenate list elements with separator (C-backed, O(n)). |
 | `text_builder_new` | `text_builder_new of null` | Create a native growable text builder |
@@ -323,7 +328,7 @@ Compact typed arrays of doubles with O(1) indexed access. Iterable with
 | `buf_deinterleave` | `buf_deinterleave of [src, channel, nch, count?]` | Channel/count arguments follow N5. Every `nch`-th sample starting at index `channel` into a NEW buffer (interleaved channel split). `count` is optional by omission and then defaults to the full available tail; a `count` that is given must be a number, so an explicit `null` raises `type_mismatch` like a string or list (#2467). Bad `channel`/`nch` raise `value`, count overrun raises `index_range` (#602) |
 | `buf_resample_linear` | `buf_resample_linear of [src, dst_len]` | Destination length follows N5. Endpoint-inclusive **linear** resample into a NEW buffer: `pos = i*(n-1)/(dst_len-1)`, lerp between the floor/ceil neighbors — bit-identical to DeslanStudio's interpreted `ab_resample_linear` (#603). The kernel is linear interpolation, **not** Fourier/sinc resampling (the consumer-documented divergence from `scipy.signal.resample`; no anti-aliasing). `dst_len` 0 → empty buffer; empty `src` with `dst_len > 0` raises `value` |
 | `read_bytes_buf` | `read_bytes_buf of path` / `read_bytes_buf of [path, max_bytes]` | Read binary file as a buffer. The default cap is 10 MiB; `max_bytes` raises it up to the shared 512 MiB hard ceiling. An over-cap `io` error names the size, active cap, and `[path, max_bytes]` escape. (A buffer stores one double per byte, so the ceiling bounds worst-case amplification.) Missing, unreadable, and directory paths raise `io` with the path and OS reason; an empty file returns an empty buffer. The cap follows N5: integral floats convert; fractions raise `value`. Byte data remains float buffer storage (Q2). |
-| `write_bytes` | `write_bytes of [path, <list\|buffer> {, append}]` | Write raw bytes to a file. Binary-clean (NUL written verbatim, unlike `write_text`). `append` (default 0): 0 truncates, nonzero appends. Returns bytes written; I/O failure raises `io` with the path and OS reason. Trace-recorded result. Every byte follows N5 then 0..255; fractions and out-of-range bytes raise `value` before I/O or replay. The written count is an int. |
+| `write_bytes` | `write_bytes of [path, <list\|buffer> {, append}]` | Write raw bytes to a file. Binary-clean (NUL written verbatim, as in `write_text`). `append` (default 0): 0 truncates, nonzero appends. Returns bytes written; I/O failure raises `io` with the path and OS reason. Trace-recorded result. Every byte follows N5 then 0..255; fractions and out-of-range bytes raise `value` before I/O or replay. The written count is an int. |
 | `rename` | `rename of [old, new]` | Rename/replace a file. Atomic on POSIX (`rename(2)`) — a crash leaves either the old or the new file whole, never a mix; basis for crash-safe swaps. Returns `true`; I/O failure raises `io` with both paths and the OS reason. Trace-recorded result. |
 | `remove_file` | `remove_file of path` | Delete a file. Returns `true`; I/O failure raises `io` with the path and OS reason. Trace-recorded result. |
 | `dot` | `dot of [a, b]` | Dot product of float buffers, returning a float; summation association is unspecified. Non-finite input cells raise `value` in every `EIGS_STRICT` state (N13). |
@@ -362,7 +367,7 @@ For serialization: reconstruct strings/floats from raw bytes (the inverse of an
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `str_from_bytes` | `str_from_bytes of <list\|buffer>` | Input bytes follow N5, then 0..255; fractions/out-of-range bytes raise `value`. Build a string from raw byte values (0–255) — the list form of `chr` (`chr of n` == `str_from_bytes of ([n])` for 1–255), inverting an `ord`-over-bytes loop. Strings are NUL-terminated: a numeric byte that converts to `0` ends conversion, and later elements are not inspected — keep NUL-bearing binary in a buffer. |
+| `str_from_bytes` | `str_from_bytes of <list\|buffer>` | Input bytes follow N5, then 0..255; fractions/out-of-range bytes raise `value`. Build a string from raw byte values (0–255) — the list form of `chr` (`chr of n` == `str_from_bytes of ([n])` for 0–255), inverting an `ord`-over-bytes loop. Conversion preserves all bytes including zero. |
 | `f64_to_bytes` | `f64_to_bytes of x` | An integer input first converts to nearest f64 (Q2). List of 8 ints: the big-endian IEEE-754 encoding of double `x` (network byte order, portable across host endianness). |
 | `f64_from_bytes` | `f64_from_bytes of <list\|buffer>` | Input bytes follow N5, then 0..255; fractions/out-of-range bytes raise `value`. Decode a double from the first 8 big-endian IEEE-754 bytes; the input must contain at least 8 bytes. Inverse of `f64_to_bytes`. A `NaN` bit pattern produces canonical NaN and sets `math_flags.invalid`; `EIGS_STRICT=1` raises a `value` error (#971, R2.2). |
 
@@ -397,7 +402,7 @@ Requires the `zlib` build (`make zlib`, `-DEIGENSCRIPT_EXT_ZLIB=1
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `json_encode` | `json_encode of value` | Serialize value to JSON string. Malformed UTF-8 in a string value or object key raises `value`. Raises on a value nested deeper than 200 levels — which includes any **cyclic** value (`dict_set of [d, "self", d]`, `append of [a, a]`), since a cycle has no depth. Catchable. |
-| `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, an escaped NUL, and malformed `\u` escapes raise. The documented operation can report `value`. |
+| `json_decode` | `json_decode of s` | Parse JSON string to value. Integer text fitting int64 decodes exactly as int; decimal overflow, a point or exponent produces float (N14). Uses the same 200-level nesting limit as `json_encode`. `\uXXXX` surrogate pairs are combined into one code point; unpaired surrogates, NUL in keys, and malformed `\u` escapes raise. The documented operation can report `value`. |
 | `json_build` | `json_build of [k1, v1, k2, v2, ...]` | Build JSON object from key-value pairs. `json_build of null` is `{}`. |
 | `json_path` | `json_path of [json string, path string]` | Extract nested values as text, with exact int64 digits (N14). A document that `json_decode` rejects raises a catchable `value` error naming the position in every `EIGS_STRICT` state. Valid JSON `false`, `null`, and absent keys keep their documented answers; an absent value returns `""`. |
 
@@ -847,9 +852,7 @@ head announces. Bytes after the request are never read as a request; the server
 answers one request on a connection and closes it. An upgrade request is served
 as an ordinary request; the server never changes protocol.
 
-The server accepts a body containing a NUL byte. Reading it with
-`http_request_body` raises `value`. A code route can catch the error and
-choose its response. If the error escapes the route, the server answers `500`.
+Request and answer bodies preserve every byte, including NUL.
 
 **What the server refuses.** Before any route, auth source or static file, with
 the headers `http_response_header` registered, and the connection closed:
@@ -949,7 +952,7 @@ axis. Three controls bound it:
 | `http_response_header` | `http_response_header of [name, value]` | Register before `http_serve`, including before or after `http_early_bind`; returns `"response header registered"`. Both arguments must be strings. Name: RFC 7230 token, **1–64 bytes**. Value: **0–1024 bytes**, visible ASCII, space or tab only; **no CR/LF/NUL**. Runtime-owned and runtime-emitted names (`Content-Length`, `Content-Type`, `Transfer-Encoding`, `Connection`, `Cache-Control`, `Retry-After`, `Allow`, `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`) are refused case-insensitively. An existing name is **replaced case-insensitively**, including at capacity; at most **16** distinct headers. Every violation raises a loud error naming the builtin and rule; a rejected registration prevents `http_serve` from starting even if caught. Registered headers accompany **every** response: routes (string/file/code/authed), static files, HEAD, OPTIONS, errors, load shedding, init 503s and optional liveness 200s. Registration leaves Content-Type, Content-Length, status and body bytes unchanged. A code route may replace a registered header's value for its own response with `http_respond`; the registered spelling and position stay fixed. Registration is deterministic configuration and adds no tape records |
 | `http_respond` | `http_respond of response` | Set this request's optional status, headers and cookies; returns `null`. The body stays the code route's final value. See [Per-worker code routes](#per-worker-code-routes) for validation, merging and response order (#2351) |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
-| `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). A NUL byte anywhere in the body raises `value` with `http_request_body: the body holds a NUL byte, which text cannot carry`. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
+| `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). NUL bytes are preserved. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
 | `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
@@ -1049,7 +1052,7 @@ begin `http_fetch: ` and name the broken rule. All other messages are exact:
 | Answer headers exceed their limit | `limit` | `http_fetch: the answer's headers are longer than 65536 bytes` |
 | Answer has more header lines than its limit | `limit` | `http_fetch: the answer has more than 4096 header lines` |
 | Answer body exceeds its limit | `limit` | `http_fetch: the answer's body is longer than N bytes (EIGS_HTTP_FETCH_MAX_BODY)` |
-| Complete, within-limit body contains a NUL byte | `value` | `http_fetch: the answer holds a NUL byte, which text cannot carry` |
+
 
 Here N is the library's error number or the configured body limit, as
 appropriate. Examples of other library errors include an invalid port (3),
@@ -1091,8 +1094,7 @@ The limits are:
   block are trailer lines: they count, and they are never in the result.
 - **Request headers:** 65,536 bytes, counted as described above.
 
-An earlier library error wins over a limit not yet crossed. A NUL in the
-body is checked last, after completeness and the answer limits.
+An earlier library error wins over a limit not yet crossed.
 
 The curl library has limits of its own on an answer's headers. From release
 8.3.0 it allows 300 KB of header bytes in one transfer, and it counts status

@@ -64,6 +64,10 @@ the program's own synchronization (`thread_join`, a channel, a wait as above);
 neither capture nor replay promises a total order across threads that do not
 synchronize.
 
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
+
 Two environment variables control it:
 
 | Variable | Effect |
@@ -485,8 +489,8 @@ Notes on the families:
   configuration is checked after the replay seam, so replay raises the recorded
   error even when the variable is now unset or valid. `http_post` records its
   body string, or the same error-list shape with its own message prefix. Both
-  calls record `["value", message]` for a NUL byte in a complete response body
-  within the limits. Neither successful result can be confused with an error list.
+  calls preserve NUL bytes using the existing \x00 escape. The result
+  type distinguishes a successful response from an error list.
   Large values use the existing `C` continuations; the format version does
   not change. Argument-only refusals precede the tape seam and write no
   record; replay raises them again from the arguments. `http_post`'s two
@@ -496,9 +500,7 @@ Notes on the families:
   an unservable record raises and never falls back to live I/O.
   `http_respond` reads only program values and sets the current response;
   it writes no tape record. On the answering thread, `http_request_body`
-  records the body string (with `C` continuations for large bodies). If the
-  body contains a NUL byte, the call writes one `N` record containing
-  `["value", "http_request_body: the body holds a NUL byte, which text cannot carry"]`.
+  records the body string (with `C` continuations for large bodies). Embedded zeroes use the same escape.
   Each returning `http_request_header` call records its whole list in one
   `N` record (with `C` continuations for a large list). Argument and request
   context refusals precede the tape seam and write no record (#2373).

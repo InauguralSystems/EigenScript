@@ -63,8 +63,7 @@ The request readers `http_request_body`, `http_session_id`,
 errors outside the answering thread, including the main program outside a
 route and threads spawned by a route. Called functions, cooperative tasks
 and route auth source on the answering thread share its request.
-`http_request_body` raises a catchable `value` error if the request body
-contains a NUL byte.
+`http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
 See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
@@ -286,9 +285,8 @@ accepted. Fractions and numbers outside int64 raise `value`. Non-string
 operands or a nonnumeric start raise `type_mismatch` in every mode.
 
 Strings and f-strings accept `\n`, `\t`, `\r`, `\\` and `\"`. Use `\xNN`
-for one nonzero byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
-For example, `"\x48\u{20AC}"` is `"H€"`. Strings cannot contain a NUL
-byte. In f-strings, `\{` and `\}` produce literal braces.
+for one byte or `\u{X...}` for a Unicode scalar encoded as UTF-8.
+For example, `"\x48\u{20AC}"` is `"H€"`. Strings hold all bytes. `\0`, `\x00` and `\u{0}` each produce one zero byte. In f-strings, `\{` and `\}` produce literal braces.
 
 ```eigenscript check
 # Variables
@@ -368,6 +366,10 @@ returns `null`, as `print` does. It writes to the stderr the program already
 has, so `eigenscript prog.eigs > out.log 2>&1` keeps one thread's `print`
 and `eprint` lines in program order, and a failed write raises `io`. The
 output block below is stdout only; the `eprint` line went to stderr.
+
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
 
 ```eigenscript
 print of "result: 42"
@@ -680,8 +682,7 @@ elements in every `EIGS_STRICT` state (N13). The buffer reductions, mixed
 buffer/list materialization and numeric byte or sample conversions retain
 their declared data boundaries. `write_bytes` requires exact bytes in 0..255
 (N5/Q1). A raised read stops subsequent work. Byte consumers raise `type_mismatch` for a nonnumeric element in every
-`EIGS_STRICT` state. `str_from_bytes` stops at numeric NUL, without
-inspecting later elements; byte codecs consume the complete list.
+`EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
 A builtin documented only as `name of null` accepts `null` or `[]`. Other values raise `type_mismatch` before any I/O, state change or tape record.
 
@@ -1391,3 +1392,7 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget flags use `true`/`false`: for example, `button.visible is false` hides a button and `button.enabled is true` permits interaction. Checkbox, toggle, and toggle-button `value` fields are also booleans; numeric values and selection indices remain numeric. See [`docs/UI.md`](docs/UI.md).
+
+Field and index assignments accept a name or a parenthesized expression
+followed by one or more accesses. Both `(f of obj).n is 5` and
+`(f of xs)[0] += 1` evaluate the call once and mutate the returned container.

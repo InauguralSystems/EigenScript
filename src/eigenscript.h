@@ -192,6 +192,7 @@ typedef struct {
     TokType type;
     EigsNum number;
     char *str_val;
+    size_t str_len; /* decoded bytes, independent of source span */
     int line;
     int col;    /* 0-based column offset */
     int len;    /* source lexeme length (for spans: semantic tokens, hover) */
@@ -239,6 +240,7 @@ typedef struct EnvInternRef EnvInternRef;
 
 struct ASTNode {
     ASTType type;
+    size_t str_len; /* AST_STR only */
     int line;
     int col;    /* 0-based column offset */
     uint32_t name_hash; /* cached hash for identifier/name-bearing nodes */
@@ -529,7 +531,7 @@ struct Value {
          * below; reads stay spelled `v->data.str` at all ~270 sites. */
         char *const str;
         /* The same pointer as `str` (offset 0, identical type — pinned by the
-         * _Static_assert under this struct) plus its cached strlen. Writing
+         * _Static_assert under this struct) plus its byte count. Writing
          * this member and reading `str` is union type-punning, which both GCC
          * and Clang document as supported when the access goes through the
          * union object, as it does everywhere here. */
@@ -679,31 +681,30 @@ static inline void eigs_env_park_mark(Env *e, int poison) {
 #endif
 
 /* Install a VAL_STR payload. `s` is adopted (the Value frees
- * it) and `n` MUST equal strlen(s). This is the ONLY way to write the payload
+ * it) and `n` counts payload bytes excluding the trailing sentinel. This is the ONLY way to write the payload
  * — `v->data.str` is const, so the compiler refuses the alternative. */
 static inline void val_str_set(Value *v, char *s, size_t n) {
     v->data.strv.ptr = s;
     v->data.strv.len = n;
 }
 
-/* Cached byte length of a VAL_STR payload — O(1).
- *
- * EIGS_STR_LEN_CHECK (on in every asan/poison/valgrind build, so the whole
- * suite runs under it) re-derives the length and aborts on a mismatch. A
- * cached length that is too LARGE is a silent out-of-bounds read, which is
- * strictly worse than the slow path it replaced; this turns that into a
- * loud failure at the first read of the bad Value. */
+/* The trailing sentinel is outside the payload. Interior zeroes are data. */
 static inline size_t val_str_len(const Value *v) {
 #ifdef EIGS_STR_LEN_CHECK
-    if (v->data.strv.ptr ? strlen(v->data.strv.ptr) != v->data.strv.len
-                         : v->data.strv.len != 0) {
-        fprintf(stderr, "FATAL: cached string length is wrong (#1183): ptr=%p cached=%zu actual=%zu\n",
-                (const void *)v->data.strv.ptr, v->data.strv.len,
-                v->data.strv.ptr ? strlen(v->data.strv.ptr) : (size_t)0);
+    if (v->data.str ? v->data.str[v->data.strv.len] != 0 : v->data.strv.len != 0)
         abort();
-    }
 #endif
     return v->data.strv.len;
+}
+
+static inline int val_str_cmp(const Value *a, const Value *b) {
+    size_t n = val_str_len(a), m = val_str_len(b);
+    int cmp = memcmp(a->data.str, b->data.str, n < m ? n : m);
+    return cmp ? cmp : (n > m) - (n < m);
+}
+
+static inline int val_str_has_nul(const Value *v) {
+    return v && v->type == VAL_STR && strlen(v->data.str) != val_str_len(v);
 }
 
 /* Window length for the per-Value dH ring buffer. Predicates require
@@ -1846,9 +1847,9 @@ Value* make_float_permanent(double n);
 Value* make_int(int64_t n);   /* owned, unpooled int box; slots canonicalize small ints */
 void recycle_intermediate(Value *v);
 Value* make_str(const char *s);
-Value* make_str_len(const char *s, size_t n);   /* #1183: caller knows strlen(s) */
+Value* make_str_len(const char *s, size_t n);   /* #1183: explicit payload length */
 Value* make_str_owned(char *s);
-Value* make_str_owned_len(char *s, size_t n);   /* #1183: caller knows strlen(s) */
+Value* make_str_owned_len(char *s, size_t n);   /* #1183: explicit payload length */
 Value* make_null(void);
 /* #1637: the immortal true/false singletons (refcount no-ops, like null). */
 Value* make_bool(int b);
@@ -2289,11 +2290,18 @@ int values_equal(Value *a, Value *b);
  * builtin in the message. */
 int values_equal_op(Value *a, Value *b, const char *op);
 char* value_to_string(Value *v);
+/* Byte count of the owned rendering returned by value_to_string. */
+static inline size_t rendered_len(const Value *v, const char *text) {
+    if (v && v->type == VAL_STR) return val_str_len(v);
+    if (v && v->type == VAL_TEXT_BUILDER) return v->data.text_builder.len;
+    return strlen(text);
+}
 /* #875: THE number->text rule. Every producer of number text calls this —
  * `str of`, all three JSON encoders, the SIGUSR1 observer dump — so a copy
  * with a different precision cannot reappear. Needs 32 bytes. */
 void eigs_num_text(char *buf, size_t nbuf, double n);
 int eigs_int_text(char *buf, size_t nbuf, int64_t i);   /* exact digits, snprintf return contract */
+void eigs_json_escape_bytes(strbuf *out, const char *s, size_t len);
 void eigs_json_escape_string(strbuf *out, const char *s);
 /* #880: decode a JSON string body (s[*pos] = first byte after the opening
  * quote) into `out`, leaving *pos past the closing quote. Returns whether
@@ -2370,6 +2378,22 @@ int err_kind_from_name(const char *name, ErrKind *out);
 const char* eigs_predicate_name(unsigned kind);
 void rt_error(ErrKind kind, int line, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
+/* Reject zeroes before calling an interface that consumes C strings.
+ * A scalar is position zero. Only inspect the specified arguments, never
+ * payloads (e.g. write_text's second argument) or arbitrary nested lists. */
+static inline int reject_nul_args(Value *arg, int first, int end, const char *who) {
+    if (!arg) return 0;
+    int count = arg->type == VAL_LIST ? arg->data.list.count : 1;
+    for (int i = first; i < count && i < end; i++) {
+        Value *v = arg->type == VAL_LIST ? list_get_ref(arg, i) : arg;
+        if (val_str_has_nul(v)) {
+            rt_error(EK_VALUE, 0, "%s: argument %d contains NUL", who, i + 1);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void rt_error_no_int_rep(int line, const char *who, double value);
 void rt_error_got_float(ErrKind kind, int line, const char *expected, double value);
 /* File provenance is retained by the executing chunk, including closures. */
@@ -2412,7 +2436,7 @@ FILE *eigs_diag_stream(void);
     FILE *diag_out = eigs_diag_stream();             \
     if (diag_out) fprintf(diag_out, __VA_ARGS__);    \
 } while (0)
-int eigs_stderr_write_line(const char *s);
+int eigs_stderr_write(const char *s, size_t len, int newline);
 int vm_current_line(void);             /* live source line (vm.c); 0 without a VM */
 const char *vm_current_file(void);      /* stable source identity or <native> */
 void eigs_record_first_error(int line, const char *msg);

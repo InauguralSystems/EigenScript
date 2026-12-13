@@ -1293,3 +1293,8 @@ closes it. A fractional size, zero and a size above 65535 each raise
 ## INT2484 exact conversion
 
 Round c checks whole floats, signed integers, the low endpoint and a fractional refusal. The tag and pre-change runtime lack `to_int`.
+
+## RAW1636
+
+The new round c row for `ewrite` follows the result contract of `eprint`.
+Both return null. The stderr stream test checks the separate output bytes.

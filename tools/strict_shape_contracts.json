@@ -557,11 +557,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "3c1ae1be6865ec230b22004469d8485b35ddfaa0ba5c1dd5a347f0acb9508eff"
+      "4965c34931e5c017aad83240eef32d9637b9a2f8515c109b54f2a048114a0ca4"
     ],
     "source_sha256": {
       "builtin_md5_file": [
-        "3c1ae1be6865ec230b22004469d8485b35ddfaa0ba5c1dd5a347f0acb9508eff"
+        "4965c34931e5c017aad83240eef32d9637b9a2f8515c109b54f2a048114a0ca4"
       ]
     }
   },
@@ -661,11 +661,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "4cf207881dd2dd1bbc61735eb3ffa36eaad8a5acd8d918cda47413a6d99ff2b6"
+      "b5f8681ab3d166d20afcbc878ea56c6e06be4fd2b584385c2c7f314acf547629"
     ],
     "source_sha256": {
       "builtin_db_execute": [
-        "4cf207881dd2dd1bbc61735eb3ffa36eaad8a5acd8d918cda47413a6d99ff2b6"
+        "b5f8681ab3d166d20afcbc878ea56c6e06be4fd2b584385c2c7f314acf547629"
       ],
       "db_build_query": [
         "5781874e0f84f785f5d7fc56a3ec858561e023357c4b860a72b6f820b4693aea"
@@ -687,11 +687,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "e95fd32ee88cbcb6b32fee954dbcf9718bca4962947d7e5ec923b62ef9d6325d"
+      "f492f50ce312f9344f896936bbff0dcbf4ddd8aa05375ba3d8b5c8b74e055781"
     ],
     "source_sha256": {
       "builtin_db_query_json": [
-        "e95fd32ee88cbcb6b32fee954dbcf9718bca4962947d7e5ec923b62ef9d6325d"
+        "f492f50ce312f9344f896936bbff0dcbf4ddd8aa05375ba3d8b5c8b74e055781"
       ],
       "db_build_query": [
         "5781874e0f84f785f5d7fc56a3ec858561e023357c4b860a72b6f820b4693aea"
@@ -713,11 +713,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "57429b5195fcbfed06b39ef5ba9c9a3ad42639e47162a1609c746110bf298ac4"
+      "ef9f49abad8e346c27fe1c10daa61586d174abed3f04614380781ec9db9cf3f1"
     ],
     "source_sha256": {
       "builtin_db_query_value": [
-        "57429b5195fcbfed06b39ef5ba9c9a3ad42639e47162a1609c746110bf298ac4"
+        "ef9f49abad8e346c27fe1c10daa61586d174abed3f04614380781ec9db9cf3f1"
       ],
       "db_build_query": [
         "5781874e0f84f785f5d7fc56a3ec858561e023357c4b860a72b6f820b4693aea"
@@ -799,14 +799,43 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "be9d841225a9dd74f271e80309ac62343095fa1e34181d3d4e1eb16bc802db67"
+      "9ffb728bdbc295635fad1de3e951d07db29511ff925571dd3d240a14d1b8833e"
     ],
     "source_sha256": {
       "builtin_eprint": [
-        "be9d841225a9dd74f271e80309ac62343095fa1e34181d3d4e1eb16bc802db67"
+        "9ffb728bdbc295635fad1de3e951d07db29511ff925571dd3d240a14d1b8833e"
+      ],
+      "stderr_output": [
+        "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
       ],
       "value_to_string": [
-        "541c34dfd1dbe93f2ca39b800321afb116be9c74d7d8e35b297502a157a2e1fd"
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+      ]
+    }
+  },
+  {
+    "function": "builtin_ewrite",
+    "file": "src/builtins.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Transitive helper consumes whole value/list/tensor/byte or sample data; no fixed tuple maximum. Same shape as print (#1636): the whole argument is rendered.",
+    "public_names": [
+      "ewrite"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "cbf964480badb460ca498d5c6dfee14549eec1f85ef5d282fca167a46fedf523"
+    ],
+    "source_sha256": {
+      "builtin_ewrite": [
+        "cbf964480badb460ca498d5c6dfee14549eec1f85ef5d282fca167a46fedf523"
+      ],
+      "stderr_output": [
+        "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
+      ],
+      "value_to_string": [
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
       ]
     }
   },
@@ -822,11 +851,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "7814f2bb43b8dce29b6bfa35c4c28337ecb1f5aea918a2881f69bb8312706f05"
+      "2ccf0a268006827bf02d6f73fbb424dc6b763e24f83c649ea957c870c1c39b67"
     ],
     "source_sha256": {
       "builtin_exec_capture": [
-        "7814f2bb43b8dce29b6bfa35c4c28337ecb1f5aea918a2881f69bb8312706f05"
+        "2ccf0a268006827bf02d6f73fbb424dc6b763e24f83c649ea957c870c1c39b67"
       ],
       "eigs_list_float": [
         "b2a4c2d694e7b0e66e6f5b0f13b5df946ace858226f059f88a4af52bcbfc0f93"
@@ -1128,11 +1157,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "1042f3877bdb491ddd524b7ef6f0bb170f582742a120ceb063c2ad89cd98a10e"
+      "6c9e1e91a442609091a414c58533635c96f341e63db7eef8d9e6fa0a21f1f93d"
     ],
     "source_sha256": {
       "builtin_http_early_bind": [
-        "1042f3877bdb491ddd524b7ef6f0bb170f582742a120ceb063c2ad89cd98a10e"
+        "6c9e1e91a442609091a414c58533635c96f341e63db7eef8d9e6fa0a21f1f93d"
       ],
       "eigs_int_arg_range": [
         "6c64833ddf01abc9ae34c664470f2f9bdb3d6196a4c240aea29df622cfdeb288"
@@ -1163,11 +1192,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "bc481d7bd9d04ff2be656c446fb28192dadec7d0af6f0a69a786461c60c21bc9"
+      "e3f697b22e021e380d0a63f252a9a4c41738af7c6e7b31dbfc1f36144920b3bc"
     ],
     "source_sha256": {
       "builtin_http_response_header": [
-        "bc481d7bd9d04ff2be656c446fb28192dadec7d0af6f0a69a786461c60c21bc9"
+        "e3f697b22e021e380d0a63f252a9a4c41738af7c6e7b31dbfc1f36144920b3bc"
       ]
     }
   },
@@ -1225,7 +1254,7 @@
     "category": "unary_data",
     "minimum": null,
     "maximum": null,
-    "reason": "Whole list is byte data; strict element type validation does not impose a tuple arity. Text consumes through numeric NUL; codecs consume the complete list. R1.6d review: Q1 validates all compressed input bytes; the complete list remains byte data rather than a fixed tuple.",
+    "reason": "Whole list is byte data; strict element type validation does not impose a tuple arity. Text and codecs consume every byte, including zero. R1.6d review: Q1 validates all compressed input bytes; the complete list remains byte data rather than a fixed tuple.",
     "public_names": [
       "inflate"
     ],
@@ -1243,10 +1272,10 @@
         "a3fc2607ff39bc3c2f9e41a02467c751cb5b171ddf2e46c829c267143a5f2950"
       ],
       "strict_numeric_byte_list": [
-        "6867eca46540aef55a5be7472507ab2547ad3a48c5756c942027d58a7438ab0b"
+        "2f429871ec78e13afe38c363e9a7ece471abc11cdf33cfb02653e658bdb0cdec"
       ],
       "zlib_bytes_arg": [
-        "8c966dfa58791ec6da82c4649e718a4ecbd4af86481d9e200fb08c69a4c2484f"
+        "00e392cd03e9ce5208982f2cd2cb315c847dadfde2205035ae3e1314294fe34f"
       ],
       "zlib_inflate_impl": [
         "39c9ed3051f3b2bce8578f00f212463c209ce29ddb530ba531802253ef7b4c96"
@@ -1277,11 +1306,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "9be15e0529f10468e7c08633b1caf63d1f51b0ed3f813289d42cc232cd9669ff"
+      "9a004e66e4d36a9a4c0aed1f01c061df4d977c31a5cd01e5fb21ecd7826bdef7"
     ],
     "source_sha256": {
       "builtin_json_build": [
-        "9be15e0529f10468e7c08633b1caf63d1f51b0ed3f813289d42cc232cd9669ff"
+        "9a004e66e4d36a9a4c0aed1f01c061df4d977c31a5cd01e5fb21ecd7826bdef7"
       ]
     }
   },
@@ -1304,7 +1333,7 @@
         "85168159f829668b1438e36d4e6bbc2a73a2da4f1c134e8139499855a5250eea"
       ],
       "eigs_json_encode_value": [
-        "62cd1289e2d0b237d4ea27ed0ed2e6e5202627e19db3927b556dfaa7f5fa3fed"
+        "4311b648c54eb643e4542b468e4867b55b017dc022b449a832b51ce27c04f49f"
       ]
     }
   },
@@ -1450,11 +1479,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "99c72ef100788a85d8efbb8550a7030188a2a03ef3fb32b0aa05a39a1198ac4b"
+      "b71898215e91351fa51b6240bbd6200e89925a78ec569a6b7552c9dc54e8327c"
     ],
     "source_sha256": {
       "builtin_ls": [
-        "99c72ef100788a85d8efbb8550a7030188a2a03ef3fb32b0aa05a39a1198ac4b"
+        "b71898215e91351fa51b6240bbd6200e89925a78ec569a6b7552c9dc54e8327c"
       ]
     }
   },
@@ -1631,11 +1660,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "05a2c97b1c37c0a3b8d25288b84adb9850803b99421232cdc601662d74662833"
+      "633968d08f09dec3669c313785aea633cd1743289e734e14433f2536e4b3fb8b"
     ],
     "source_sha256": {
       "builtin_net_dial": [
-        "05a2c97b1c37c0a3b8d25288b84adb9850803b99421232cdc601662d74662833"
+        "633968d08f09dec3669c313785aea633cd1743289e734e14433f2536e4b3fb8b"
       ],
       "eigs_list_int_range": [
         "890b2394e8acf3972d7046eb0ad5aec3b8ea161fc315818f9cab0a7f617d6ad8"
@@ -1772,14 +1801,14 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "f5dca9f11e0c4cee680a747e2a6af8f32baa59e2b15f8b305e546c74847e2cca"
+      "1cd51201db4aa9a3062e90730a0cca29b5a5c8b9d1fe66bd0426478125233819"
     ],
     "source_sha256": {
       "builtin_print": [
-        "f5dca9f11e0c4cee680a747e2a6af8f32baa59e2b15f8b305e546c74847e2cca"
+        "1cd51201db4aa9a3062e90730a0cca29b5a5c8b9d1fe66bd0426478125233819"
       ],
       "value_to_string": [
-        "541c34dfd1dbe93f2ca39b800321afb116be9c74d7d8e35b297502a157a2e1fd"
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
       ]
     }
   },
@@ -2227,17 +2256,17 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "cc016e29abee89952727aa969d82ce12e41f2f7fb1ff34dc426accd3b21e5bcd"
+      "1ead59f4c3393f2624676ac70a58c854d490833e2dbbc3e37886e44abf9615c9"
     ],
     "source_sha256": {
       "builtin_str": [
-        "cc016e29abee89952727aa969d82ce12e41f2f7fb1ff34dc426accd3b21e5bcd"
+        "1ead59f4c3393f2624676ac70a58c854d490833e2dbbc3e37886e44abf9615c9"
       ],
       "eigs_int_arg": [
         "b5e9982c8e65facbde9ebdf2a5a486fc1b4572a1d93fa0ac0912b0e0eccc8d21"
       ],
       "value_to_string": [
-        "541c34dfd1dbe93f2ca39b800321afb116be9c74d7d8e35b297502a157a2e1fd"
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
       ]
     }
   },
@@ -2247,23 +2276,23 @@
     "category": "unary_data",
     "minimum": null,
     "maximum": null,
-    "reason": "Whole list is byte data; strict element type validation does not impose a tuple arity. Text consumes through numeric NUL; codecs consume the complete list. R1.6d review: Q1 validates byte cells through the existing NUL termination boundary; no tuple limit.",
+    "reason": "Whole list is byte data; strict element type validation does not impose a tuple arity. Text and codecs consume every byte, including zero. R1.6d review: Q1 validates the full byte list; no tuple limit.",
     "public_names": [
       "str_from_bytes"
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "b038f331d1de71baf8f863a07e202547e5f1a0dbd96e837508d56ceaabd93743"
+      "76d91ea58d534f7fc9495d5ef88de7fba421f8d0f9db910a34cf796459545c59"
     ],
     "source_sha256": {
       "buffer_byte_at": [
         "954a4c009acced1938aa3c2b2aad8010e57b8d4c73372cc98d1500deaad3a9cd"
       ],
       "builtin_str_from_bytes": [
-        "b038f331d1de71baf8f863a07e202547e5f1a0dbd96e837508d56ceaabd93743"
+        "76d91ea58d534f7fc9495d5ef88de7fba421f8d0f9db910a34cf796459545c59"
       ],
       "strict_numeric_byte_list": [
-        "6867eca46540aef55a5be7472507ab2547ad3a48c5756c942027d58a7438ab0b"
+        "2f429871ec78e13afe38c363e9a7ece471abc11cdf33cfb02653e658bdb0cdec"
       ]
     }
   },
@@ -2458,11 +2487,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "20098920175328124e6d65d0eafea23a8798044941c57140b2b871b1df81af2a"
+      "f8939adbe059ef1cc76318c0005a2b2d2c3b3620933b12313214b5f3735eeab0"
     ],
     "source_sha256": {
       "builtin_tensor_load": [
-        "20098920175328124e6d65d0eafea23a8798044941c57140b2b871b1df81af2a"
+        "f8939adbe059ef1cc76318c0005a2b2d2c3b3620933b12313214b5f3735eeab0"
       ]
     }
   },
@@ -2956,14 +2985,14 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "927d788becf453c6de9496ff42c316972601c3e28e007fe3a86fb6a3e8fc059c"
+      "28424b2673275c08dec4ce6a8c3dbee5063c65caea609b35b1eed1248429163d"
     ],
     "source_sha256": {
       "builtin_throw": [
-        "927d788becf453c6de9496ff42c316972601c3e28e007fe3a86fb6a3e8fc059c"
+        "28424b2673275c08dec4ce6a8c3dbee5063c65caea609b35b1eed1248429163d"
       ],
       "value_to_string": [
-        "541c34dfd1dbe93f2ca39b800321afb116be9c74d7d8e35b297502a157a2e1fd"
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
       ]
     }
   },
@@ -3048,14 +3077,14 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "df9046f4cdc7e9431a3b4c81e7c9752d9bb7520af99660223fb3e9b6f586171b"
+      "13558b62d03cd15383cbaa8904c5716c478495de11421936bced50aa32ce96f9"
     ],
     "source_sha256": {
       "builtin_write": [
-        "df9046f4cdc7e9431a3b4c81e7c9752d9bb7520af99660223fb3e9b6f586171b"
+        "13558b62d03cd15383cbaa8904c5716c478495de11421936bced50aa32ce96f9"
       ],
       "value_to_string": [
-        "541c34dfd1dbe93f2ca39b800321afb116be9c74d7d8e35b297502a157a2e1fd"
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
       ]
     }
   },

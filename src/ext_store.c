@@ -199,7 +199,7 @@ static int store_json_encode(Value *v, strbuf *out) {
             break;
         }
         case VAL_STR:
-            eigs_json_escape_string(out, v->data.str);
+            eigs_json_escape_bytes(out, v->data.str, val_str_len(v));
             break;
         case VAL_BOOL:
             strbuf_append(out, v->data.boolean ? "true" : "false");
@@ -312,6 +312,19 @@ static Value* store_json_parse_string(const char *s, int *pos) {
                 case 'r': strbuf_append_char(&buf, '\r'); break;
                 case 't': strbuf_append_char(&buf, '\t'); break;
                 case '/': strbuf_append_char(&buf, '/'); break;
+                case 'u': {
+                    /* Decode every control escape emitted by eigs_json_escape_bytes. */
+                    const char *digits = "0123456789abcdef";
+                    const char *hex = s + *pos;
+                    if (strncmp(hex, "u00", 3) || (hex[3] != '0' && hex[3] != '1')
+                            || !hex[4] || !strchr(digits, hex[4])) {
+                        strbuf_free(&buf);
+                        return NULL;
+                    }
+                    strbuf_append_char(&buf, (char)((hex[3] - '0') * 16 + (strchr(digits, hex[4]) - digits)));
+                    *pos += 4;
+                    break;
+                }
                 default: strbuf_free(&buf); return NULL;  /* invalid escape */
             }
         } else {
@@ -321,7 +334,7 @@ static Value* store_json_parse_string(const char *s, int *pos) {
     }
     if (s[*pos] != '"') { strbuf_free(&buf); return NULL; }  /* unterminated */
     (*pos)++;
-    Value *v = make_str(buf.data);
+    Value *v = make_str_len(buf.data, buf.len);
     strbuf_free(&buf);
     return v;
 }
@@ -416,7 +429,7 @@ static Value* store_buffer_from_tag(Value *dict) {
         Value *e = list_get_view(body, i, &(EigsView){{0}});
         if (!e) return NULL;
         if (val_is_number(e)) continue;
-        if (e->type == VAL_STR && store_nonfinite_sentinel(e->data.str, NULL)) continue;
+        if (e->type == VAL_STR && !val_str_has_nul(e) && store_nonfinite_sentinel(e->data.str, NULL)) continue;
         return NULL;
     }
 
@@ -447,7 +460,7 @@ static Value* store_json_parse_object(const char *s, int *pos) {
     while (1) {
         store_json_skip_ws(s, pos);
         Value *key = store_json_parse_string(s, pos);
-        if (!key) { val_decref(dict); return NULL; }
+        if (!key || val_str_has_nul(key)) { if (key) val_decref(key); val_decref(dict); return NULL; }
         if (strcmp(key->data.str, STORE_SHAPE_TAG) == 0) shape_key_count++;
         store_json_skip_ws(s, pos);
         if (s[*pos] != ':') { val_decref(key); val_decref(dict); return NULL; }  /* require colon */
@@ -1116,6 +1129,7 @@ void store_drain_handle(EigsState *st, void *ptr) {
 
 /* store_open(path) -> handle dict */
 static Value* builtin_store_open(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "store_open")) return make_null();
     if (!arg || arg->type != VAL_STR) {
         rt_error(EK_TYPE, 0, "store_open requires a string path\n");
         return make_null();
@@ -1319,6 +1333,7 @@ fail:
 /* store_put([handle, collection, record]) -> key string */
 static Value* builtin_store_put(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "store_put");
+    if (reject_nul_args(arg, 1, 3, "store_put")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_put requires [handle, collection, record]\n");
         return make_null();
@@ -1343,6 +1358,10 @@ static Value* builtin_store_put(Value *arg) {
      * id, or changing the caller's record. Refusal must precede all of them. */
     char key_buf[STORE_MAX_KEY_LEN];
     Value *id_val = store_dict_get_view(record, "_id", &(EigsView){{0}});
+    if (val_str_has_nul(id_val)) {
+        rt_error(EK_VALUE, 0, "store_put: id contains NUL");
+        return make_null();
+    }
     int automatic_id = !(id_val && id_val->type == VAL_STR && id_val->data.str[0] != '\0');
     if (!automatic_id) {
         strncpy(key_buf, id_val->data.str, STORE_MAX_KEY_LEN - 1);
@@ -1372,6 +1391,7 @@ static Value* builtin_store_put(Value *arg) {
 /* store_get([handle, collection, key]) -> record dict or null */
 static Value* builtin_store_get(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "store_get");
+    if (reject_nul_args(arg, 1, 3, "store_get")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_get requires [handle, collection, key]\n");
         return make_null();
@@ -1507,6 +1527,7 @@ static int store_tombstone(Store *store, const StoreLoc *loc) {
 /* store_delete([handle, collection, key]) -> 1 or 0 */
 static Value* builtin_store_delete(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "store_delete");
+    if (reject_nul_args(arg, 1, 3, "store_delete")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_delete requires [handle, collection, key]\n");
         /* fs:CHANNEL the arity/type failure is already signalled by the
@@ -1561,6 +1582,7 @@ static Value* builtin_store_delete(Value *arg) {
 /* store_query([handle, collection]) -> list of all records */
 static Value* builtin_store_query(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "store_query");
+    if (reject_nul_args(arg, 1, 3, "store_query")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_query requires [handle, collection]\n");
         return make_list(0);
@@ -1614,6 +1636,7 @@ static Value* builtin_store_query(Value *arg) {
 /* store_count([handle, collection]) -> number */
 static Value* builtin_store_count(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "store_count");
+    if (reject_nul_args(arg, 1, 3, "store_count")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_count requires [handle, collection]\n");
         /* fs:CHANNEL the arity/type failure is already signalled by the
@@ -1667,6 +1690,7 @@ static Value* builtin_store_count(Value *arg) {
 /* store_update([handle, collection, key, record]) -> 1 or 0 */
 static Value* builtin_store_update(Value *arg) {
     STRICT_LIST_MAX(arg, 4, "store_update");
+    if (reject_nul_args(arg, 1, 3, "store_update")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 4) {
         rt_error(EK_TYPE, 0, "store_update requires [handle, collection, key, record]\n");
         /* fs:CHANNEL the arity/type failure is already signalled by the
@@ -1768,6 +1792,7 @@ static Value* builtin_store_collections(Value *arg) {
 /* store_drop([handle, collection]) -> 1 or 0 */
 static Value* builtin_store_drop(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "store_drop");
+    if (reject_nul_args(arg, 1, 3, "store_drop")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_drop requires [handle, collection]\n");
         /* fs:CHANNEL the arity/type failure is already signalled by the

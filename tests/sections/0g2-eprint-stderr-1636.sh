@@ -11,3 +11,10 @@ else
     printf '%s\n' "$EPRINT_1636_OUT" | sed 's/^/      /'
 fi
 echo ""
+
+TOTAL=$((TOTAL + 1))
+if bash "$TESTS_DIR/hosted_stderr.sh" "$EIGS"; then
+    PASS=$((PASS + 1)); echo "  PASS: partial stderr writes and replay"
+else
+    FAIL=$((FAIL + 1)); echo "  FAIL: partial stderr writes and replay"
+fi

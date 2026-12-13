@@ -151,4 +151,25 @@ define ev_fn() as:
     return [d.n, rows]
 assert_eq of [ev_fn of null, [3001, [{"x": 9001}, {"x": 10}]], "compound dot in a hot fn loop"]
 
+define ev_identity(x) as:
+    ev_calls += 1
+    return x
+ev_dict is {"n": 1}
+ev_list is [1]
+(ev_identity of ev_dict).n is 5
+(ev_identity of (ev_list))[0] is 5
+assert_eq of [[ev_dict.n, ev_list[0]], [5, 5], "store through returned containers"]
+ev_calls is 0
+(ev_identity of ev_dict).n += 1
+assert_eq of [ev_calls, 1, "read and write use the same returned dict"]
+(ev_identity of ev_list)[0] += 2
+assert_eq of [ev_calls, 2, "read and write use the same returned list"]
+assert_eq of [[ev_dict.n, ev_list[0]], [6, 7], "compound stores through calls"]
+ev_error is null
+try:
+    (ev_identity of 1).y is 5
+catch err:
+    ev_error is [err.kind, err.message]
+assert_eq of [ev_error, ["type_mismatch", "cannot set field 'y' on num"], "scalar call result"]
+
 test_summary of null

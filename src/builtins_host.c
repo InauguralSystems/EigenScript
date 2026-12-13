@@ -46,6 +46,7 @@ static int builtin_host_c_int(const Value *v, const char *who) {
 /* match of [string, pattern] -> [full_match, group1, ...] or [] */
 Value* builtin_match(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "regex_match");
+    if (reject_nul_args(arg, 0, 2, "match")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "regex_match requires [string, pattern]");
         return make_list(0);
@@ -104,6 +105,7 @@ Value* builtin_match(Value *arg) {
 /* match_all of [string, pattern] -> [match1, match2, ...] */
 Value* builtin_match_all(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "regex_find");
+    if (reject_nul_args(arg, 0, 2, "match_all")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "regex_find requires [string, pattern]");
         return make_list(0);
@@ -143,6 +145,7 @@ Value* builtin_match_all(Value *arg) {
 /* regex_replace of [string, pattern, replacement] -> string */
 Value* builtin_regex_replace(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "regex_replace");
+    if (reject_nul_args(arg, 0, 3, "regex_replace")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "regex_replace requires [string, pattern, replacement]");
         /* fs:CHANNEL the rt_error above already raised on g_has_error (it is
@@ -235,6 +238,7 @@ int eigs_stream_finish(const char *operation) {
 
 Value* builtin_stream_open(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "stream_open");
+    if (reject_nul_args(arg, 0, 1, "stream_open")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "stream_open", "[path, count]", make_bool(0));
     EIGS_VIEW(path_val_view);
@@ -331,6 +335,7 @@ int file_io_replay(const char *fn, Value **out);
 /* #585/#1885: replay is side-effect-free: TAKE precedes mkdir(2), as it does
  * for every replayable filesystem mutation. */
 Value* builtin_mkdir(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "mkdir")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "mkdir", "a string path", make_bool(0));
     Value *replayed = NULL;
     if (file_io_replay("mkdir", &replayed)) return replayed;
@@ -368,6 +373,7 @@ static int ls_entry_cmp(const void *a, const void *b) {
  * Matches `LC_ALL=C ls -1` default behavior: hidden entries (starting with '.')
  * are excluded and names are sorted bytewise. */
 Value* builtin_ls(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "ls")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "ls", "a string path", make_list(0));
     /* #585: builds its return (a list) via readdir, so under EIGS_REPLAY the
      * TAKE short-circuits before opendir — the recorded listing is served and
@@ -452,6 +458,7 @@ static char *recorded_file_directory(const char *path) {
 
 
 Value* builtin_load_file(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "load_file")) return make_null();
     if (!arg || arg->type != VAL_STR) {
         rt_error(EK_TYPE, 0, "load_file requires a string path argument");
         return make_null();
@@ -533,9 +540,6 @@ Value* builtin_load_file(Value *arg) {
     /* A parse error in the loaded file must surface, not be silently run as a
      * partial/incorrect AST. Direct execution aborts on g_parse_errors; mirror
      * that here (and match builtin_eval) by raising a catchable runtime error.
-     * Without this, malformed statements a module can't parse — e.g. an
-     * expression-rooted lvalue like `(call).field is x` — were silently accepted
-     * and their effect dropped (the load_file half of liferaft FINDINGS F1).
      * Save/restore g_parse_errors so a recovered (try/catch'd) load doesn't
      * perturb a caller's count. */
     int saved_errors = g_parse_errors;
@@ -638,6 +642,7 @@ Value* builtin_load_file(Value *arg) {
 }
 
 Value* builtin_file_exists(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "file_exists")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "file_exists", "a string path", make_bool(0));
     /* #585: fs-dependent read — taped so replay serves the recorded answer.
      * TAKE short-circuits before the fopen probe under EIGS_REPLAY. */
@@ -655,6 +660,7 @@ Value* builtin_file_exists(Value *arg) {
 /* is_dir of path — true if the path names a directory, false otherwise.
  * The directory check is recorded for replay (#576). */
 Value* builtin_is_dir(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "is_dir")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "is_dir", "a string path", make_bool(0));
     struct stat st;
     TRACE_NONDET_RET("is_dir",
@@ -668,6 +674,7 @@ Value* builtin_is_dir(Value *arg) {
  * non-regular non-directory class passed both and read as "", so /dev/null
  * compiled to the empty program. Taped like is_dir. */
 Value* builtin_is_file(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "is_file")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "is_file", "a string path", make_bool(0));
     struct stat st;
     TRACE_NONDET_RET("is_file",
@@ -683,6 +690,7 @@ Value *file_io_error(const char *fn, const char *path, int err);
  * failure raises EK_IO. */
 Value* builtin_rename(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "rename");
+    if (reject_nul_args(arg, 0, 2, "rename")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "rename", "[old_path, new_path]", make_bool(0));
     EIGS_VIEW(from_view);
@@ -706,6 +714,7 @@ Value* builtin_rename(Value *arg) {
 
 /* remove_file of path — delete a file. Returns true on success; I/O failure raises. */
 Value* builtin_remove_file(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "remove_file")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "remove_file", "a string path", make_bool(0));
     Value *replayed = NULL;
     if (file_io_replay("remove_file", &replayed)) return replayed;
@@ -759,12 +768,14 @@ static Value *sync_path(Value *arg, const char *fn, int want_directory) {
 
 /* file_sync of path — flush a regular file's data and metadata to storage. */
 Value* builtin_file_sync(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "file_sync")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "file_sync", "a string path", make_bool(0));
     return sync_path(arg, "file_sync", 0);
 }
 
 /* dir_sync of path — flush directory-entry changes to storage. */
 Value* builtin_dir_sync(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "dir_sync")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_STR, "dir_sync", "a string path", make_bool(0));
     return sync_path(arg, "dir_sync", 1);
 }
@@ -966,6 +977,7 @@ static int replay_reader_size(const char *fn, Value *v, long long *out) {
 /* read_bytes of path — read binary file, return list of byte values (0-255) */
 Value* builtin_read_bytes(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "read_bytes");
+    if (reject_nul_args(arg, 0, 1, "read_bytes")) return make_null();
     Value *path;
     long long cap;
     const char *guard = reader_cap_parse("read_bytes", arg, &path, &cap);
@@ -1048,6 +1060,7 @@ Value* builtin_read_bytes(Value *arg) {
  * Missing/unopenable files raise EK_IO, like the other file readers. */
 Value* builtin_read_bytes_buf(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "read_bytes_buf");
+    if (reject_nul_args(arg, 0, 1, "read_bytes_buf")) return make_null();
     /* Deterministic argument parse, BEFORE the tape boundary: a bad call
      * shape takes the same path live and under replay, consuming no N
      * record either way. */
@@ -1132,6 +1145,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
 
 Value* builtin_read_text(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "read_text");
+    if (reject_nul_args(arg, 0, 1, "read_text")) return make_null();
     Value *path;
     long long cap;
     const char *guard = reader_cap_parse("read_text", arg, &path, &cap);
@@ -1151,7 +1165,7 @@ Value* builtin_read_text(Value *arg) {
         }
         return replayed;
     }
-    FILE *f = fopen(path->data.str, "r");
+    FILE *f = fopen(path->data.str, "rb");
     if (!f) return file_io_error("read_text", path->data.str, errno);
     if (file_is_directory(f)) {
         fclose(f);
@@ -1177,7 +1191,7 @@ Value* builtin_read_text(Value *arg) {
         }
         char *buf = xmalloc(nread + 1);
         memcpy(buf, stream, nread); buf[nread] = '\0'; free(stream);
-        Value *result = make_str(buf); free(buf);
+        Value *result = make_str_len(buf, nread); free(buf);
         TRACE_NONDET_RECORD("read_text", result);
     }
     if ((long long)len > cap) {
@@ -1190,7 +1204,7 @@ Value* builtin_read_text(Value *arg) {
     size_t read = fread(buf, 1, len, f);
     fclose(f);
     buf[read] = '\0';
-    Value *result = make_str(buf);
+    Value *result = make_str_len(buf, read);
     free(buf);
     TRACE_NONDET_RECORD("read_text", result);
 }
@@ -1215,7 +1229,7 @@ Value* builtin_read_line(Value *arg) {
         free(line);
         TRACE_NONDET_RECORD("read_line", make_null());
     }
-    Value *v = make_str(line);
+    Value *v = make_str_len(line, (size_t)n);
     free(line);
     TRACE_NONDET_RECORD("read_line", v);
 }
@@ -1224,6 +1238,7 @@ Value* builtin_read_line(Value *arg) {
 /* write_text of ["path", text] → true on success; I/O failure raises EK_IO. */
 Value* builtin_write_text(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "write_text");
+    if (reject_nul_args(arg, 0, 1, "write_text")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "write_text", "[path, text]", make_bool(0));
     EIGS_VIEW(path_val_view);
@@ -1235,7 +1250,7 @@ Value* builtin_write_text(Value *arg) {
               "write_text", "two strings", make_bool(0));
     Value *replayed = NULL;
     if (file_io_replay("write_text", &replayed)) return replayed;
-    FILE *f = xfopen_write(path_val->data.str, "w");
+    FILE *f = xfopen_write(path_val->data.str, "wb");
     /* Both arguments were accepted by the guards above; a NULL FILE* is
      * xfopen_write failing (missing directory, permissions, sandbox), which
      * raises EK_IO with the path and the OS reason, as the header says (#1668). */
@@ -1267,10 +1282,10 @@ Value* builtin_write_text(Value *arg) {
  *
  * Always returns a 2-item list. Returns [-1, ""] on failure. */
 
-static Value* exec_capture_result(int code, const char *text) {
+static Value* exec_capture_result(int code, const char *text, size_t len) {
     Value *result = make_list(2);
     list_append_owned(result, make_int(code));
-    list_append_owned(result, make_str(text));
+    list_append_owned(result, make_str_len(text, len));
     return result;
 }
 
@@ -1285,7 +1300,7 @@ Value* builtin_exec_capture(Value *arg) {
      * every EIGS_STRICT state. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 1,
               "exec_capture", "[command, ...] or [[command, ...], timeout]",
-              exec_capture_result(-1, ""));
+              exec_capture_result(-1, "", 0));
     /* fs:CHANNEL replay refuses the exec; the refusal belongs to the replay
      * layer and [-1, ""] is exec_capture's documented "did not run". #1072:
      * after the argument guard, so a wrong-typed call errs the same way in
@@ -1309,23 +1324,24 @@ Value* builtin_exec_capture(Value *arg) {
         val_decref(milliseconds);
         if (!ok || g_has_error) return make_null();
     }
-    if (replay_blocks("exec_capture", "subprocess/concurrency")) return exec_capture_result(-1, "");
+    if (replay_blocks("exec_capture", "subprocess/concurrency")) return exec_capture_result(-1, "", 0);
     ARG_GUARD(cmd_list->data.list.count < 1,
-              "exec_capture", "a non-empty command list", exec_capture_result(-1, ""));
+              "exec_capture", "a non-empty command list", exec_capture_result(-1, "", 0));
 
     int total = cmd_list->data.list.count;
+    if (reject_nul_args(cmd_list, 0, total, "exec_capture")) return make_null();
 
     /* Build argv array */
     char **argv = xmalloc_array((size_t)total + 1, sizeof(char*));
     /* fs:ANSWER the allocation failed, so no command was run — a resource
      * outcome, not an argument the caller got wrong. */
-    if (!argv) return exec_capture_result(-1, "");
+    if (!argv) return exec_capture_result(-1, "", 0);
     for (int i = 0; i < total; i++) {
         EIGS_VIEW(v_view);
         Value *v = list_get_view(cmd_list, i, &v_view);
         if (!v || v->type != VAL_STR) {
             free(argv);
-            ARG_GUARD(1, "exec_capture", "a list of strings", exec_capture_result(-1, ""));
+            ARG_GUARD(1, "exec_capture", "a list of strings", exec_capture_result(-1, "", 0));
         }
         argv[i] = v->data.str;
     }
@@ -1339,7 +1355,7 @@ Value* builtin_exec_capture(Value *arg) {
     int pipefd[2];
     /* fs:ANSWER pipe() failed (fd exhaustion), so the child was never
      * started — resource state, not a bad argument. */
-    if (pipe(pipefd) != 0) { free(argv); return exec_capture_result(-1, ""); }
+    if (pipe(pipefd) != 0) { free(argv); return exec_capture_result(-1, "", 0); }
     (void)fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
     (void)fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
 
@@ -1348,7 +1364,7 @@ Value* builtin_exec_capture(Value *arg) {
         close(pipefd[0]); close(pipefd[1]);
         free(argv);
         /* fs:ANSWER fork() failed, so nothing ran. Resource state. */
-        return exec_capture_result(-1, "");
+        return exec_capture_result(-1, "", 0);
     }
 
     if (pid == 0) {
@@ -1392,7 +1408,7 @@ Value* builtin_exec_capture(Value *arg) {
         waitpid(pid, NULL, 0);
         /* fs:ANSWER the output buffer could not be allocated, so the child
      * was killed and there is no capture to report. Resource state. */
-        return exec_capture_result(-1, "");
+        return exec_capture_result(-1, "", 0);
     }
 
     int timed_out = 0;
@@ -1441,7 +1457,7 @@ Value* builtin_exec_capture(Value *arg) {
         exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     }
 
-    Value *result = exec_capture_result(exit_code, buf);
+    Value *result = exec_capture_result(exit_code, buf, len);
     free(buf);
     return result;
 }
@@ -1475,9 +1491,10 @@ Value* builtin_random_hex(Value *arg) {
  * number of bytes written; I/O failure raises EK_IO. Unlike write_text this is
  * binary-clean — NUL bytes are written verbatim, not treated as terminators —
  * so it can carry CBOR / arbitrary binary. Surfaced by tidelog's append-only
- * log (write_text is truncate-mode and NUL-truncating). */
+ * log (write_text opens its target in truncate mode). */
 Value* builtin_write_bytes(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "write_bytes");
+    if (reject_nul_args(arg, 0, 1, "write_bytes")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "write_bytes", "[path, data] (optionally [path, data, append])", make_int(0));
     EIGS_VIEW(path_val_view);

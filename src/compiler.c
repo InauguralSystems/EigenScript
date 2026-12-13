@@ -2226,7 +2226,9 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
     }
 
     case AST_STR: {
-        int idx = add_string_constant(c, node->data.str);
+        Value *literal = make_str_len(node->data.str, node->str_len);
+        int idx = check_const_index(chunk_add_constant(c->chunk, literal));
+        val_decref(literal);
         emit_op_u16(c, OP_CONST, (uint16_t)idx, node->line);
         break;
     }
@@ -4021,7 +4023,7 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
                      arg->data.list.count == 1 && arg->data.list.elems[0] &&
                      arg->data.list.elems[0]->type == AST_STR)
                 lit = arg->data.list.elems[0];
-            if (!lit || !lit->data.str) return 1;
+            if (!lit || !lit->data.str || strlen(lit->data.str) != lit->str_len) return 1;
             obs_gate_note_load(lit->data.str, 0, L);
             return 0;
         }

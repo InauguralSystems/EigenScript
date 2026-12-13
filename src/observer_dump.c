@@ -31,11 +31,11 @@ static void obs_dump_value(EigsSlot s, char *buf, size_t nbuf) {
             case VAL_STR: {
                 size_t o = 0, i;
                 buf[o++] = '"';
-                for (i = 0; i < 100 && v->data.str[i] && o + 2 < nbuf; i++) {
+                for (i = 0; i < 100 && i < val_str_len(v) && o + 2 < nbuf; i++) {
                     unsigned char c = (unsigned char)v->data.str[i];
                     buf[o++] = (c >= 32 && c < 127) ? (char)c : ' ';
                 }
-                if (v->data.str[i] && o + 5 <= nbuf) { memcpy(buf + o, "...", 3); o += 3; }
+                if (i < val_str_len(v) && o + 5 <= nbuf) { memcpy(buf + o, "...", 3); o += 3; }
                 if (o + 2 > nbuf) o = nbuf - 2;
                 buf[o++] = '"'; buf[o] = 0;
                 break;
