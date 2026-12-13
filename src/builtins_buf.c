@@ -795,7 +795,7 @@ Value* builtin_buf_fill(Value *arg) {
         return make_null();
     EIGS_VIEW(cell);
     Value *value = list_get_view(arg, 3, &cell);
-    if (!val_is_number(value)) {
+    if (!value || !val_is_number(value)) {
         rt_error(EK_TYPE, 0, "buf_fill: value must be a number");
         return make_null();
     }
