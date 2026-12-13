@@ -753,23 +753,17 @@ split the gate.
 
 ### The two ASan checks that are not suite sections
 
-`gc_traversal_check.py --variant asan-http` and the LSP behaviour test are job-level
-steps, not sections, so somebody has to own them — and "it runs somewhere" is
-how a check goes missing when a job is split. They were pinned to shard 1,
-which is **by construction the heaviest shard**, so they landed on the critical
-path every time: on run 35036548663 shard 1 was 14.1 min of a 15.0 min lane.
+Each shard builds `asan-server` once. Two checks run outside the suite
+and use that build. Their steps print the owning shard.
 
-Both owners are **derived** now, and printed by the step that asks:
-
-- the collector check (5 s) goes to the **lightest** shard by predicted weight
-  (`tools/section_plan.sh --shard-owner 3`);
-- the LSP behaviour test goes to **whichever shard runs section [88]**
-  (`--shard-owner 3 --section '[88]'`), and that is not a preference. [88]
-  builds `eigenlsp` under ASan through `tests/aux_binary.sh`, so on that shard
-  the step is a no-op rebuild. Measured: **1.5 s** on run 35020270020, where
-  shard 1 happened to carry [88] — and **267 s** on run 35036548663, where the
-  CI-measured weights had moved [88] to shard 3 and shard 1 had to build
-  `eigenlsp` from scratch. Same step, same code, 180× apart.
+- `tools/gc_traversal_check.py --variant asan-server` runs on the lightest
+  shard by predicted weight (`tools/section_plan.sh --shard-owner 3`).
+- The LSP behaviour test runs on the shard that owns [88]
+  (`tools/section_plan.sh --shard-owner 3 --section '[88]'`). Section [88]
+  builds and tests the release `src/eigenlsp`. The separate sanitizer step
+  sets `LSP_ASAN_VARIANT=asan-server` so `tests/test_lsp_asan.sh` can link
+  the LSP and its arming test against the shard's existing runtime objects.
+  `tests/test_lsp_asan_reuse_2277.sh` checks that the variants match.
 
 Each shard's receipt records which extras it claimed, and the aggregator
 requires **exactly one** claimant for each. A derived owner that nobody turns

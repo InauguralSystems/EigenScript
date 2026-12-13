@@ -88,7 +88,7 @@ run_checks() {
     local ci=$1 mk=$2 script=$3 v run out rc log d
     # C1
     run=$(step_field "$ci" "$BUILD_STEP" run)
-    v=$(printf '%s\n' "$run" | sed -n 's/^make \([a-z][a-z-]*\)[[:space:]]*$/\1/p' | head -1)
+    v=$(printf '%s\n' "$run" | sed -n 's/^make -j"[$]jobs" \([a-z][a-z-]*\)[[:space:]]*$/\1/p' | head -1)
     local lspv lsprun
     lspv=$(step_field "$ci" "$LSP_STEP_PREFIX" env.LSP_ASAN_VARIANT)
     lsprun=$(step_field "$ci" "$LSP_STEP_PREFIX" run)
