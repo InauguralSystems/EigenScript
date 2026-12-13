@@ -1225,7 +1225,15 @@ headers and body and supports record and replay.
 
 ### lib/queue.eigs — Queue, Stack, and Priority Queue
 
-All structures are immutable — operations return new structures.
+All operations mutate the original structure. Enqueue and both pushes return
+that structure. In each pop result, `rest` is the same object, so aliases see
+the change. Empty pops and peeks give a null item. Use `queue_size`,
+`stack_size`, `pq_size` and the corresponding `_empty` predicates.
+
+The FIFO uses two stacks. Each item moves between stacks at most once,
+giving amortised O(1) queue and stack ends. The binary min-heap sifts along
+one path for O(log n) push and pop. Equal priorities come out in insertion
+order, even when the items themselves cannot be compared.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|

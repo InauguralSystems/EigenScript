@@ -1,0 +1,43 @@
+load_file of "lib/test.eigs"
+load_file of "lib/queue.eigs"
+
+q is queue_new of null
+enqueue of [q, 1]
+enqueue of [q, 2]
+assert_eq of [peek of q, 1, "FIFO front"]
+enqueue of [q, 3]
+assert_eq of [queue_size of q, 3, "size across both stacks"]
+for expected in [1, 2, 3, null]:
+    assert_eq of [(dequeue of q)[0], expected, "FIFO across refill"]
+assert_true of [queue_empty of q, "empty queue"]
+
+s is stack_new of null
+push of [s, 1]
+push of [s, 2]
+assert_eq of [stack_peek of s, 2, "stack top"]
+assert_eq of [(pop of s)[0], 2, "LIFO"]
+assert_eq of [stack_size of s, 1, "pop mutates"]
+assert_eq of [(pop of s)[0], 1, "last item"]
+assert_true of [stack_empty of s, "empty stack"]
+
+pq is pq_new of null
+pq_push of [pq, 3, "first"]
+pq_push of [pq, 1, "minimum"]
+pq_push of [pq, 3, "second"]
+pq_push of [pq, 3, "third"]
+assert_eq of [pq_peek of pq, "minimum", "min at root"]
+for expected in ["minimum", "first", "second", "third", null]:
+    assert_eq of [(pq_pop of pq)[0], expected, "stable ties"]
+seed_random of 2733
+priorities is []
+for k in range of 1000:
+    priority is random_int of [0, 9999]
+    append of [priorities, priority]
+    pq_push of [pq, priority, priority]
+assert_eq of [pq_size of pq, 1000, "push mutates"]
+ordered is []
+for k in range of 1000:
+    append of [ordered, (pq_pop of pq)[0]]
+assert_eq of [ordered, sort of priorities, "random priorities match sort"]
+assert_true of [pq_empty of pq, "drained heap"]
+test_summary of null

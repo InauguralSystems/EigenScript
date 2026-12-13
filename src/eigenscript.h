@@ -299,6 +299,7 @@ typedef enum {
     /* #1758: an exact int64. Stack/container slots use an SMI when it fits;
      * the Value API and out-of-SMI values use make_int (design 2.1). */
     VAL_INT,
+    VAL_BYTES,
 } ValType;
 
 typedef struct Value Value;
@@ -541,6 +542,7 @@ struct Value {
         BuiltinFn builtin;
         /* count is live entries; used includes order-array tombstones. */
         struct { char **keys; EigsSlot *vals; int count; int used; int capacity; EnvHash hash; EnvInternRef *intern_refs; } dict;
+        struct { uint8_t *data; int count; } bytes;
         struct { double *data; int count; int rows, cols; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */
         struct { char *data; size_t len; size_t cap; int parts; } text_builder;
     } data;
@@ -1848,6 +1850,7 @@ Value* make_float_permanent(double n);
 Value* make_int(int64_t n);   /* owned, unpooled int box; slots canonicalize small ints */
 void recycle_intermediate(Value *v);
 Value* make_str(const char *s);
+Value *make_bytes(int count, const void *source);
 Value* make_str_len(const char *s, size_t n);   /* #1183: explicit payload length */
 Value* make_str_owned(char *s);
 Value* make_str_owned_len(char *s, size_t n);   /* #1183: explicit payload length */

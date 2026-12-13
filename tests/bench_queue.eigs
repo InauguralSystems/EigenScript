@@ -1,0 +1,12 @@
+# Run under callgrind with 1000 and 2000 as the argument.
+load_file of "lib/queue.eigs"
+sizes is args of null
+count is 1000
+if (len of sizes) > 0:
+    count is num of sizes[0]
+heap is pq_new of null
+for k in range of count:
+    pq_push of [heap, count - k, k]
+for k in range of count:
+    pq_pop of heap
+print of (pq_size of heap)

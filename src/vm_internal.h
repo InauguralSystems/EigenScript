@@ -670,6 +670,16 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
+static inline void vm_local_byte_get(Value *target, int i, int line) {
+    if ((unsigned)i < (unsigned)target->data.bytes.count) {
+        vm_push_slot(slot_from_int(target->data.bytes.data[i]));
+    } else {
+        rt_error(EK_INDEX, line, "byte_buffer index %d out of range (length %d)",
+                 i, target->data.bytes.count);
+        vm_push_slot(slot_null());
+    }
+}
+
 /* Resolve a borrowed list or buffer index without allocating or raising.
  * SMIs fit int64 even after adding a C-sized length. Narrow only after
  * checking the normalized position. The original slot remains intact for
@@ -677,6 +687,7 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
 static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
     int len;
     if (target->type == VAL_LIST) len = target->data.list.count;
+    else if (target->type == VAL_BYTES) len = target->data.bytes.count;
     else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
     else return 0;
 
@@ -704,6 +715,7 @@ static inline __attribute__((always_inline)) int vm_index_get(void) {
         if (vm_container_index(target, idx, &i)) {
             EigsSlot result = target->type == VAL_LIST
                 ? slot_read_owned(list_slot(target, i))
+                : target->type == VAL_BYTES ? slot_from_int(target->data.bytes.data[i])
                 : slot_from_f64(buffer_read_f64(target, i));
             slot_decref(tgt);
             slot_decref(idx);
@@ -740,6 +752,9 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
                 if (container->type == VAL_LIST) {
                     /* Both immediate kinds own no reference. */
                     list_set_slot_owned(container, i, val_s);
+                } else if (container->type == VAL_BYTES) {
+                    uint8_t b = eigs_slot_elem_byte(val_s, "byte_buffer");
+                    if (!g_has_error) container->data.bytes.data[i] = b;
                 } else {
                     double n = slot_is_smi(val_s) ? (double)slot_smi_val(val_s)
                                                   : SLOT_F64_RAW(val_s);
@@ -775,6 +790,19 @@ static inline __attribute__((always_inline)) void vm_index_set(int line) {
         } else {
             vm_raise_index_range(line, "index", eigs_number_arg(idx, __func__),
                               "list length", target->data.list.count);
+        }
+    } else if (target->type == VAL_BYTES && val_is_number(idx)) {
+        int i;
+        if (!vm_subscript_index_is_int(idx, &i)) {
+            rt_error(EK_VALUE, line, "byte_buffer index must be an integer");
+        } else if (!vm_index_resolve(&i, target->data.bytes.count)) {
+            vm_raise_index_range(line, "byte_buffer index", eigs_number_arg(idx, __func__),
+                                 "length", target->data.bytes.count);
+        } else if (!val_is_number(val)) {
+            rt_error(EK_TYPE, line, "byte_buffer requires a number");
+        } else {
+            uint8_t b = eigs_elem_byte(val, "byte_buffer");
+            if (!g_has_error) target->data.bytes.data[i] = b;
         }
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;

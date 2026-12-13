@@ -995,6 +995,7 @@ static Value *make_iter_state(Value *iterable) {
      * exactly the indices 0..N-1 that existed at entry, read live. */
     int snap = 0;
     if (iterable && iterable->type == VAL_LIST)        snap = iterable->data.list.count;
+    else if (iterable && iterable->type == VAL_BYTES) snap = iterable->data.bytes.count;
     else if (iterable && iterable->type == VAL_BUFFER) snap = iterable->data.buffer.count;
     Value *slen = make_int(snap);
     list_append(state, slen);
@@ -1613,6 +1614,15 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
             vm_raise_index_range(g_vm.current_line, "string index", eigs_number_arg(idx, __func__),
                               "length", (int)val_str_len(target));
         }
+    } else if (target->type == VAL_BYTES && val_is_number(idx)) {
+        int i;
+        if (!vm_subscript_index_is_int(idx, &i))
+            rt_error(EK_VALUE, g_vm.current_line, "byte_buffer index must be an integer");
+        else if (vm_index_resolve(&i, target->data.bytes.count))
+            result = make_int(target->data.bytes.data[i]);
+        else
+            vm_raise_index_range(g_vm.current_line, "byte_buffer index", eigs_number_arg(idx, __func__),
+                                 "length", target->data.bytes.count);
     } else if (target->type == VAL_BUFFER && val_is_number(idx)) {
         int i;
         if (!vm_subscript_index_is_int(idx, &i))
@@ -3538,8 +3548,12 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Value *target = vm_local_lift(e, slot);
         if (target) {
             int i = (int)idx;
+            if (target->type == VAL_BYTES) {
+                vm_local_byte_get(target, i, current_line);
+                DISPATCH();
+            }
             if (target->type == VAL_BUFFER) {
-                /* DMG hot path: mem[addr] — emit immediate, skip make_float. */
+                /* Emit a numeric immediate without boxing the element. */
                 if (i < target->data.buffer.count) {
                     vm_push_slot(slot_from_f64(buffer_read_f64(target, i)));
                 } else {
@@ -3677,7 +3691,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(ITER_SETUP): {
         Value *iterable = vm_pop();
-        if (iterable && iterable->type != VAL_LIST && iterable->type != VAL_BUFFER) {
+        if (iterable && iterable->type != VAL_LIST && iterable->type != VAL_BUFFER && iterable->type != VAL_BYTES) {
             rt_error(EK_TYPE, current_line, "'for' requires a list or buffer, got %s",
                 val_type_name(iterable->type));
         }
@@ -3706,6 +3720,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Value *iterable = vm_iter_source(state);
         int len = 0;
         if (iterable && iterable->type == VAL_LIST) len = iterable->data.list.count;
+        else if (iterable && iterable->type == VAL_BYTES) len = iterable->data.bytes.count;
         else if (iterable && iterable->type == VAL_BUFFER) len = iterable->data.buffer.count;
         /* #491: cap by the entry-time snapshot (items[2]) so a body that
          * appends can't extend the loop; min() with the live length keeps a
@@ -3726,7 +3741,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 list_bump_smi(state, 1);
             else
                 list_set_int(state, 1, (int64_t)idx + 1);
-            if (iterable->type == VAL_BUFFER) {
+            if (iterable->type == VAL_BYTES) {
+                vm_push_slot(slot_from_int(iterable->data.bytes.data[idx]));
+            } else if (iterable->type == VAL_BUFFER) {
                 /* Push number immediate directly — skip make_float + immediate-
                  * promote round-trip through vm_push. */
                 vm_push_slot(slot_from_f64(buffer_read_f64(iterable, idx)));
@@ -4189,6 +4206,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             else if (v && v->type == VAL_BOOL) { result = make_bool(v->data.boolean); }
             else if (v && v->type == VAL_STR) { result = make_int(val_str_len(v)); }
             else if (v && v->type == VAL_LIST) { result = make_int(v->data.list.count); }
+            else if (v && v->type == VAL_BYTES) { result = make_int(v->data.bytes.count); }
             else if (v && v->type == VAL_BUFFER) { result = make_int(v->data.buffer.count); }
             else { result = make_float(0); }
             break;
@@ -4200,6 +4218,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 v->type == VAL_DICT ? "dict" :
                 v->type == VAL_FN ? "function" :
                 v->type == VAL_BUILTIN ? "builtin" :
+                v->type == VAL_BYTES ? "byte_buffer" :
                 v->type == VAL_BUFFER ? "buffer" :
                 v->type == VAL_BOOL ? "bool" :
                 v->type == VAL_NULL ? "null" : "unknown");
@@ -4464,6 +4483,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         switch (target->type) {
             case VAL_LIST:   len = target->data.list.count; break;
             case VAL_STR:    len = (int)val_str_len(target); break;
+            case VAL_BYTES: len = target->data.bytes.count; break;
             case VAL_BUFFER: len = target->data.buffer.count; break;
             /* Not sliceable. Enumerated rather than covered by a `default:`
              * so -Werror=switch forces a new ValType to choose here. */
@@ -4596,6 +4616,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             buf[n] = '\0';
             /* #1183: n is the slice length by construction. */
             result = make_str_owned_len(buf, (size_t)n);
+        } else if (target->type == VAL_BYTES) {
+            result = make_bytes(n, target->data.bytes.data + start);
         } else {
             /* VAL_BUFFER */
             /* As with every other raw buffer producer, charge the newly
