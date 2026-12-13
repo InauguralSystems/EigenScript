@@ -3147,7 +3147,7 @@ static void handle_request(int fd) {
 
     snprintf(method, sizeof method, "%s", llhttp_method_name((llhttp_method_t)door.parser.method));
     /* The route identity is the target's path; its `?...` is request data
-     * (lib/http.eigs parse_query reads it from the head). */
+     * (lib/url.eigs parse_query decodes the query string). */
     path = xmalloc(door.url_len + 1);
     memcpy(path, door.head + door.url_off, door.url_len);
     path[door.url_len] = '\0';
