@@ -2956,14 +2956,23 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "28424b2673275c08dec4ce6a8c3dbee5063c65caea609b35b1eed1248429163d"
+      "8d8f3f11ac2b419b46eaba862928adfba1e6579e2e0177a672bfe62e84df5461"
     ],
     "source_sha256": {
       "builtin_throw": [
-        "28424b2673275c08dec4ce6a8c3dbee5063c65caea609b35b1eed1248429163d"
+        "8d8f3f11ac2b419b46eaba862928adfba1e6579e2e0177a672bfe62e84df5461"
+      ],
+      "error_chain": [
+        "ff234a5dea1b5c3fba5771c1ddd6608319ae9d4b3758a809e770814fb5c97d95"
+      ],
+      "error_field": [
+        "7847b13325ada97eecb5f00a59d9af18c07c5d8722b6f3b28d9d705ed9321a88"
       ],
       "value_to_string": [
         "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+      ],
+      "vm_throw_payload": [
+        "adb2b0331b27afaa1631fc9ab6ea68cd2d470693f769211c24298c2d0c24803d"
       ]
     }
   },
