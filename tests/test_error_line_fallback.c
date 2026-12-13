@@ -209,10 +209,8 @@ int main(void) {
     check(strncmp(g_error_msg, "Error <native>:110: probe 7", 23) == 0,
           "#1434 a raise after an eval whose task ran in the scheduler reports the stamp (110)");
 
-    /* #1417: the second iterator read follows a body on a different line.
-     * It must raise at the owning header before another binding/body write.
-     * Two ordinary host-buffer elements exercise both successful iteration
-     * and the later strict NaN read without manufacturing bytecode. */
+    /* #2444: iteration transports a host NaN without trapping. A strict
+     * arithmetic consumer must still report its own source line. */
     int nf_saved_arithmetic = g_strict_arithmetic;
     unsigned nf_saved_flags = g_math_flags;
     eigs_clear_error();
@@ -242,15 +240,12 @@ int main(void) {
     eigs_value_buffer_set(nf_output, 1, 0.0);
     g_math_flags = 0;
     ev = eigs_eval_string("nf_header_for of [nf_header_input, nf_header_output]\n");
-    check(!ev && eigs_has_error() && eigs_last_error_line() == 2,
-          "#1417 later for-buffer read raises at header line 2, not body line 4");
-    check(eigs_last_error_kind() && !strcmp(eigs_last_error_kind(), "value") &&
-          eigs_last_error_message() && strstr(eigs_last_error_message(), "not a number") &&
-          g_math_flags == EIGS_MATH_INVALID,
-          "#1417 for iteration retains the first strict NaN diagnostic");
-    check(eigs_value_buffer_get(nf_output, 0) == 3.0 &&
-          eigs_value_buffer_get(nf_output, 1) == 1.0,
-          "#1417 failed for read does not execute another body write");
+    check(ev && !eigs_has_error() && eigs_value_as_num(ev) == 2.0,
+          "#2444 both strict for iterations complete");
+    check(g_math_flags == 0, "#2444 transport leaves math flags clear");
+    check(isnan(eigs_value_buffer_get(nf_output, 0)) &&
+          eigs_value_buffer_get(nf_output, 1) == 2.0,
+          "#2444 second iteration stores NaN and updates count");
     eigs_value_release(ev);
     eigs_clear_error();
 
@@ -269,8 +264,8 @@ int main(void) {
     eigs_value_buffer_set(nf_input, 1, NAN);
     g_math_flags = 0;
     ev = eigs_eval_string("nf_header_comp of nf_header_input\n");
-    check(!ev && eigs_has_error() && eigs_last_error_line() == 2,
-          "#1417 later comprehension read raises at header line 2, not element line 3");
+    check(!ev && eigs_has_error() && eigs_last_error_line() == 3,
+          "#2444 strict comprehension addition traps at element line 3");
     check(eigs_last_error_kind() && !strcmp(eigs_last_error_kind(), "value") &&
           eigs_last_error_message() && strstr(eigs_last_error_message(), "not a number") &&
           g_math_flags == EIGS_MATH_INVALID,

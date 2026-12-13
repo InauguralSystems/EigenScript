@@ -182,11 +182,9 @@ break_stmt  = 'break'
 
 continue_stmt = 'continue'
 
-; dot/index assignment targets must be rooted at an IDENT
-; ({"a":1}.k is 2 is a parse error; xs[0].a is 9 works)
-dot_assign_stmt   = ident_chain '.' IDENT assign_op expression
-index_assign_stmt = ident_chain '[' expression ']' assign_op expression
-ident_chain       = IDENT { '[' expression ']' | '.' IDENT }
+dot_assign_stmt   = target_chain '.' IDENT assign_op expression
+index_assign_stmt = target_chain '[' expression ']' assign_op expression
+target_chain      = ( IDENT | '(' expression ')' ) { '[' expression ']' | '.' IDENT }
 
 destructure_stmt  = '[' IDENT { ',' IDENT } ']' 'is' expression
                   ; the RHS list length must equal the pattern length

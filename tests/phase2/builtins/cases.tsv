@@ -69,6 +69,7 @@ dispatch	dispatch	-	-
 divide	divide	-	-
 dot	dot	-	-
 eprint	eprint	-	-
+ewrite	ewrite	-	-
 exec_capture	exec_capture	-	-
 exit	exit	-	-
 exp	exp	-	-

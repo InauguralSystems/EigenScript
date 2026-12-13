@@ -92,8 +92,11 @@ if available('gfx_open'):
 if available('db_execute'):
     for name in ('db_execute', 'db_query_json', 'db_query_value'):
         refused(name, 's', '["select $1", s]')
-if available('net_dial'):
+cases['vm_run_bytecode'] = [('[1, [0, 0, 0, 40], [s]]', 's')]
+network = available('net_dial')
+if network:
     refused('net_dial', '[s, 80]')
+    cases['net_send'] = [('[client, s]', '3')]
 if available('http_route'):
     for name in ('http_route', 'http_route_authed'):
         refused(name, '[s, "/", "x"]', '["GET", s, "x"]',
@@ -111,6 +114,10 @@ if available('http_route'):
 
 
 lines = [r'z is chr of 0', r's is "a" + z + "b"', r'assert of [s == "a\x00b" and s == "a\0b" and z == "\u{0}", "literals"]']
+if network:
+    lines.extend(['listener is net_listen of 0',
+                  'client is net_dial of ["127.0.0.1", net_port of listener]',
+                  'peer is net_accept of [listener, 2000]'])
 for name, rows in cases.items():
     assert name in names, name
     for i, (arg, expected) in enumerate(rows):
@@ -120,6 +127,10 @@ for name, rows in cases.items():
                           'catch err:', f'    assert of [err.kind == "value", "{name} {i}"]'])
         else:
             lines.append(f'assert of [({expr}) == ({expected}), "{name} {i}"]')
+
+if network:
+    lines.extend(['assert of [(str_from_bytes of (net_recv of [peer, 3, 2000])) == s, "net_send bytes"]',
+                  'net_close of peer', 'net_close of client', 'net_close of listener'])
 
 lines.extend([
     'd is {"a": 1}',
@@ -162,7 +173,7 @@ with tempfile.TemporaryDirectory() as td:
                       f'assert of [x == (str_from_bytes of (read_bytes of "{path}")), "reader {i}"]',
                       f'write_text of ["{d}/output{i}", x]', 'print of x'])
         expected += raw + b'\n'
-    lines.extend(['print of f"a{z}b"', 'print of s[:]', 'eprint of s', 'write of s', 'flush of null'])
+    lines.extend(['print of f"a{z}b"', 'print of s[:]', 'ewrite of s', 'eprint of s', 'write of s', 'flush of null'])
     expected += data + b'\n' + data + b'\n' + data
     program.write_text('\n'.join(lines) + '\n')
     env = {k:v for k,v in os.environ.items() if not k.startswith('EIGS_')}
@@ -170,7 +181,7 @@ with tempfile.TemporaryDirectory() as td:
     for key in ('EIGS_TRACE', 'EIGS_REPLAY'):
         result = subprocess.run([binary, program], env={**env, key:str(tape)}, input=data + b"\n" if key == "EIGS_TRACE" else b"", cwd=d, capture_output=True, timeout=30)
         assert result.returncode == 0, result.stderr
-        assert result.stdout == expected and result.stderr == data + b'\n', result
+        assert result.stdout == expected and result.stderr == data + data + b'\n', result
         if key == 'EIGS_TRACE':
             for i in range(4):
                 source = d/f'input{i}'

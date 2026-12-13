@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+#include <sys/mman.h>
+#endif
 
 /* #262 slot-keyed observer shadow. Off unless EIGS_OBS_SHADOW is set;
  * -1 = not yet probed. When on, every observe site records the binding's
@@ -615,17 +618,65 @@ void eigs_ic_hitcount_dump(void) {
 
 /* ---- VM helpers ---- */
 
-static void vm_init(void) {
+#ifdef EIGS_MEASURE_STACK
+static _Thread_local int peak_slots, peak_frames;
+static void vm_measure_stack(void) {
+    if (g_vm.sp > peak_slots) peak_slots = g_vm.sp;
+    if (g_vm.frame_count > peak_frames) peak_frames = g_vm.frame_count;
+}
+#else
+#define vm_measure_stack() ((void)0)
+#endif
+
+static int vm_init(void) {
     if (eigs_current->vm == NULL) {
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+        void *storage = mmap(NULL, sizeof(VM), PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (storage == MAP_FAILED) {
+            rt_error(EK_LIMIT, 0, "cannot reserve VM stack");
+            return 0;
+        }
+        eigs_current->vm = storage;
+#else
         eigs_current->vm = xcalloc(1, sizeof(VM));
+#endif
+        g_vm.frame_capacity = VM_DEFAULT_FRAMES;
+        g_vm.slot_capacity = VM_DEFAULT_SLOTS;
         eigs_current->vm->owner = eigs_current;
         eigs_current->loop_exit_reason = "normal";
     }
+    return 1;
+}
+
+/* Native entry bails to the interpreter at a capacity boundary. Account
+ * for each extension before exposing its slots to either execution tier. */
+static int vm_reserve_call(int line) {
+    int limit = eigs_current->state->max_call_depth;
+    if (g_vm.frame_count >= limit) {
+        rt_error(EK_LIMIT, line, "call stack overflow");
+        return 0;
+    }
+    if (g_vm.frame_count >= g_vm.frame_capacity) {
+        int next = g_vm.frame_capacity ? g_vm.frame_capacity * 2 : VM_DEFAULT_FRAMES;
+        if (next > limit) next = limit;
+        if (!sandbox_charge((size_t)(next - g_vm.frame_capacity) * sizeof(CallFrame))) return 0;
+        g_vm.frame_capacity = next;
+    }
+    return 1;
 }
 
 void vm_thread_destroy(EigsThread *th) {
     if (th && th->vm) {
+#ifdef EIGS_MEASURE_STACK
+        fprintf(stderr, "VM peak: %d frames (%zu bytes each), %d slots (%zu bytes each)\n",
+                peak_frames, sizeof(CallFrame), peak_slots, sizeof(EigsSlot));
+#endif
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+        munmap(th->vm, sizeof(VM));
+#else
         free(th->vm);
+#endif
         th->vm = NULL;
     }
 }
@@ -1213,12 +1264,6 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             if (target->type == VAL_LIST) {
                 mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow */
             } else {
-                /* R1.6d-D1: this speculative evaluator has no callee frame
-                 * and skips OP_LINE. Every non-finite cell must fall back
-                 * before a reader can raise, so the generic call diagnoses
-                 * the indexed expression with the same kind/message/line. */
-                double raw = target->data.buffer.data[i];
-                if (!isfinite(raw)) return 0;
                 mini[msp++] = slot_from_f64(buffer_read_f64(target, i));
             }
             break;
@@ -2126,6 +2171,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
         goto vm_resume_dispatch;
     }
 
+    if (!vm_reserve_call(g_vm.current_line)) return make_null();
     base_frame = g_vm.frame_count; /* track entry point for re-entrant returns */
     /* Module-level slot promotion (Part B) AND nested entries from builtins
      * (e.g. call_eigs_fn, eval): if the chunk allocated slots past env->count
@@ -2318,6 +2364,7 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
      * on the common path, then unwind first and recheck the sandbox flag
      * before charging the next instruction, including a catch handler. */
     #define DISPATCH() do { \
+        vm_measure_stack(); \
         if (__builtin_expect((g_has_error | g_sandbox_active) != 0, 0)) { \
             CHECK_ERROR(); \
             if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
@@ -2978,7 +3025,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 if (chunk->jit_osr[osr_free].state == 2)
                     osr_hit = osr_free;
             }
-            if (osr_hit >= 0 && chunk->jit_osr[osr_hit].code) {
+            if (osr_hit >= 0 && chunk->jit_osr[osr_hit].code && vm_native_room(chunk)) {
             frame->ip = ip;
             jit_call(chunk->jit_osr[osr_hit].code);
             if (chunk->jit_osr[osr_hit].advance == -1) {
@@ -3207,8 +3254,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
             /* Save current frame and push new one */
             frame->ip = ip;
-            if (g_vm.frame_count >= VM_FRAMES_MAX) {
-                rt_error(EK_LIMIT, current_line, "call stack overflow");
+            if (!vm_reserve_call(current_line)) {
                 env_decref(call_env);
                 slot_decref(callee_s);
                 vm_push(make_null());
@@ -3248,7 +3294,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
              * attack surface (and removes any "the native tier disagrees
              * with the interpreter's guard on attacker-supplied bytecode"
              * class). */
-            if (fn_chunk->jit_code && !g_vm_multithreaded && !g_task_sched &&
+            if (fn_chunk->jit_code && vm_native_room(fn_chunk) && !g_vm_multithreaded && !g_task_sched &&
                 !g_sandbox_active) {
                 jit_call(fn_chunk->jit_code);
                 if (fn_chunk->jit_advance == -1) {
@@ -4862,8 +4908,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             slot_decref(arg_s);
 
             frame->ip = ip;
-            if (g_vm.frame_count >= VM_FRAMES_MAX) {
-                rt_error(EK_LIMIT, current_line, "call stack overflow");
+            if (!vm_reserve_call(current_line)) {
                 env_decref(call_env);
                 slot_decref(table_s);
                 vm_push(make_null());
@@ -4885,7 +4930,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (fn_chunk->jit_state == 0 && !g_vm_multithreaded && !g_task_sched &&
                 !g_sandbox_active)
                 jit_try_compile_chunk(fn_chunk);
-            if (fn_chunk->jit_code && !g_vm_multithreaded && !g_task_sched &&
+            if (fn_chunk->jit_code && vm_native_room(fn_chunk) && !g_vm_multithreaded && !g_task_sched &&
                 !g_sandbox_active) {   /* #873, #940: see the OP_CALL hook */
                 jit_call(fn_chunk->jit_code);
                 if (fn_chunk->jit_advance == -1) {
@@ -5070,7 +5115,7 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * creating thread. */
     if (!g_obs_exec_started) obs_flag_store(obs_exec_started, 1);
 
-    vm_init();
+    if (!vm_init()) return make_null();
     /* Only the OUTERMOST vm_execute drives the scheduler; a nested call
      * (eval/dispatch/import/comparator) runs to completion on the C stack and
      * may not suspend (enforced at CASE(CALL) via base_frame). Do not infer

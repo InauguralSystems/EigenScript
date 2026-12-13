@@ -5,7 +5,7 @@
 # WITNESS: leaf-gen fixed nth
 # OPS: LOCAL_IDX_GET INDEX_GET
 define fixed(b) as:
-    return b[0]
+    return b[1]
 define nth(b, i) as:
     return b[i]
 p is buffer of 1
@@ -14,7 +14,7 @@ try:
     print of (fixed of p)
 catch e:
     print of [e.kind, e.line, e.message]
-for i in [-1, 4294967296, 9007199254740993]:
+for i in [4294967296, 9007199254740993]:
     try:
         print of (nth of [p, i])
     catch e:

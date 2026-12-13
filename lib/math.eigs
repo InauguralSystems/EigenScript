@@ -137,9 +137,5 @@ define argmin(items) as:
     return best_idx
 
 # Export the host builtins through 'import math' as well as their global names.
-# The named pre-number-model runtime used by the stdlib differential lacks both.
-try:
-    local log2 is log2
-    local log10 is log10
-catch _missing_log_base_builtin:
-    null
+local log2 is log2
+local log10 is log10

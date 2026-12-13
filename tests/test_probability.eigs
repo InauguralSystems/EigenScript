@@ -44,6 +44,14 @@ assert_eq of [probability.permutations of [10, 3], 720, "P(10,3) = 720"]
 assert_eq of [probability.permutations of [5, 0], 1, "P(5,0) = 1"]
 assert_eq of [probability.permutations of [5, 5], 120, "P(5,5) = 120"]
 
+assert_eq of [probability.permutations of [20, 20], 2432902008176640000, "P(20,20) stays exact"]
+permutation_overflow is false
+try:
+    probability.permutations of [21, 21]
+catch e:
+    permutation_overflow is e.kind == "value"
+assert_true of [permutation_overflow, "P(21,21) raises on integer overflow"]
+
 # ---- Binomial Distribution ----
 print of "--- Binomial ---"
 # B(10, 3, 0.5) = C(10,3) * 0.5^3 * 0.5^7 = 120/1024 ~ 0.1172

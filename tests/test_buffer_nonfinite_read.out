@@ -1,17 +1,19 @@
-value
-value
-value
-value
-value
-value
-value
-value
-value
-value
-value
-value
+true
+nan
+nan
+true
+true
+inf
+inf
+inf
+nan
+nan
+nan
+nan
 true
 value
 value
 0.0
 true
+[true, inf, nan, inf, inf]
+[false, nan, nan, nan, nan]

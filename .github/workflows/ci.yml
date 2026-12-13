@@ -70,9 +70,9 @@ concurrency:
 
 # Pull requests run the release suite plus build, lint/LSP, self-test,
 # precheck, and docs gates. Heavy variants report their required names with a
-# quick deferral; merge queue candidates run their full suites.
+# quick deferral. Queue candidates run the heavy suites except native macOS.
 # The HTTP+net ASan build runs in three shards there, and its aggregator
-# checks their union, receipts and leak tally. macos-15-intel stays nightly.
+# checks their union, receipts and leak tally. Both native macOS suites run nightly.
 # Every job here is required or a worker of a required aggregator (#1264).
 
 jobs:
@@ -177,10 +177,10 @@ jobs:
   # run_all_tests.sh, which the linux legs still run in full.
   #
   # NOTE: every expensive REQUIRED JOB still runs on a PR, but only its
-  # canonical "deferred to merge queue" step does work. A required check that
+  # deferral step does work (nightly for macOS, queue otherwise). A required check that
   # is absent never reports and blocks the merge forever. Expensive workers of
   # aggregators may skip before runner allocation; the required aggregator
-  # reports the success and requires the workers in the merge queue.
+  # requires its workers wherever their suites run.
   scope:
     if: (github.event_name != 'push') && (true)
     name: scope
@@ -1127,6 +1127,8 @@ jobs:
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
 
+  # Automatic native coverage lives in nightly.yml. Keep the full manual
+  # dispatch available for targeted verification without using queue slots.
   # macOS exercises the BSD/clang toolchain and (on arm64) the non-x86 JIT
   # fallback. Runs natively — a Linux container image can't host these.
   build-and-test-macos-worker:
@@ -1134,17 +1136,9 @@ jobs:
     env:
       CI_DISPATCH_LANES: all
     needs: scope
-    if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    if: github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'
     runs-on: ${{ matrix.os }}
-    # Intel completed the gfx gate and 540 compiler audit calls but reached
-    # 30 minutes in the audit's fault controls (#1130). Keep the full suite.
     timeout-minutes: 45
-    # macos-15-intel runs ONLY in .github/workflows/nightly.yml (#1264). On the
-    # main lane it hit this job's 45-minute timeout on nearly every push, which
-    # GitHub reports as `cancelled`, so main CI had not finished green since
-    # 2026-09-16 even when every other check passed (01e2b4a: 6126/6126). A lane
-    # that is red by default hides real regressions; Intel-mac-only shapes can
-    # lag a day, and nightly files a tracking issue when they appear.
     strategy:
       fail-fast: false
       matrix:
@@ -1228,7 +1222,6 @@ jobs:
           test "$(command -v clang)" = "$GITHUB_WORKSPACE/tools/cc-guard-bin/clang"
           bash tests/test_asan_gfx.sh --toolchain-only
 
-      # The worker is allocated only for the merge queue/main lane.
       - if: needs.scope.outputs.code == 'true'
         name: Run test suite ([99i] included)
         run: cd tests && bash run_all_tests.sh
@@ -1236,6 +1229,35 @@ jobs:
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
+
+  # Preserve the required name on Ubuntu for PRs and queue candidates.
+  # Only an all-lanes dispatch needs a successful native worker.
+  build-and-test-macos:
+    name: macos / macos-latest
+    env:
+      CI_DISPATCH_LANES: all
+    needs: [scope, build-and-test-macos-worker]
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Native macOS suite moved to nightly
+        if: github.event_name != 'workflow_dispatch'
+        run: echo "Native macOS suite moved to nightly"
+      - name: Require the native macOS suite
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+          MACOS_RESULT: ${{ needs.build-and-test-macos-worker.result }}
+        run: |
+          set -euo pipefail
+          [ "$SCOPE_RESULT" = success ]
+          case "$CODE" in true|false) ;; *) exit 1;; esac
+          [ "$MACOS_RESULT" = success ]
+          echo "macOS suite complete (code=$CODE)"
 
   # Build the server (http+net) variant and run the suite against it: the
   # suite's probe-gated HTTP sections ([44]-[45]) silently skip on the
@@ -1251,36 +1273,6 @@ jobs:
   # .github/required-checks.txt and the ruleset synced from it (#2202).
   # Each worker still checks out on docs-only changes; its code steps skip.
   # A failed/cancelled/skipped worker is never an aggregate success.
-  # The required macOS check runs on an Ubuntu sentinel for PRs so a deferral
-  # never occupies the repository's narrow macOS concurrency. The native worker
-  # is skipped before runner allocation on PRs and is mandatory everywhere else.
-  build-and-test-macos:
-    name: macos / macos-latest
-    env:
-      CI_DISPATCH_LANES: all
-    needs: [scope, build-and-test-macos-worker]
-    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Deferred on pull requests
-        if: github.event_name == 'pull_request'
-        run: echo "deferred to merge queue"
-      - name: Require the native macOS suite
-        if: github.event_name != 'pull_request'
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-          CODE: ${{ needs.scope.outputs.code }}
-          MACOS_RESULT: ${{ needs.build-and-test-macos-worker.result }}
-        run: |
-          set -euo pipefail
-          [ "$SCOPE_RESULT" = success ]
-          case "$CODE" in true|false) ;; *) exit 1;; esac
-          [ "$MACOS_RESULT" = success ]
-          echo "macOS suite complete (code=$CODE)"
-
   extensions:
     name: extensions (http+net+gfx suite; embed/lsp/jit-smoke)
     env:
@@ -2244,13 +2236,17 @@ jobs:
             base=$(python3 -c 'import json,os; print((json.load(open(os.environ["GITHUB_EVENT_PATH"])).get("merge_group") or {}).get("base_sha") or "")')
             [ -n "$base" ] || { echo "merge_group event without base_sha"; exit 1; }
             git fetch --no-tags --depth=1 origin "$base"
-          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --no-tags --unshallow origin main
-            else git fetch --no-tags origin main; fi
+          fi
+          # The reference reader needs the declaration's first parent on main,
+          # including when the queue checked out only its synthetic commit.
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
+          else
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             base=$(git merge-base origin/main HEAD)
             echo "dispatch: the merge-base of $GITHUB_REF with origin/main ($(git rev-parse origin/main)) is $base"
-          else
-            git fetch --no-tags --depth=1 origin main
           fi
           echo "baseline: $base"
           git worktree add /tmp/main-ref "$base"

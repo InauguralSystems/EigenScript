@@ -965,6 +965,7 @@ struct EigsState {
     int             obs_eval_retains_code;
     /* EIGS_STRICT controls only the opt-in IEEE arithmetic trap. */
     int             strict_arithmetic;
+    int             max_call_depth;
     /* Presence flags sampled before state publication, shared by all attachments. */
 #ifdef EIGS_IC_HITCOUNT
     int             ic_helper_only;
@@ -1945,8 +1946,8 @@ static inline int64_t eigs_bit_shift(int64_t a, int64_t count, int right) {
     return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
 }
 
-/* Final buffer readers refuse non-finite payloads; byte/index reads also
- * require exactness. IEEE arithmetic does not relax these data boundaries. */
+/* #2444: transport is lossless. Only conversions require finite cells. */
+double buffer_conversion_f64(const Value *buffer, int64_t index);
 double buffer_read_f64(const Value *buffer, int64_t index);
 int buffer_byte_at(const Value *buffer, int64_t index, uint8_t *out, const char *who);
 int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char *who);
@@ -2438,7 +2439,7 @@ FILE *eigs_diag_stream(void);
     FILE *diag_out = eigs_diag_stream();             \
     if (diag_out) fprintf(diag_out, __VA_ARGS__);    \
 } while (0)
-int eigs_stderr_write_line(const char *s, size_t len);
+int eigs_stderr_write(const char *s, size_t len, int newline);
 int vm_current_line(void);             /* live source line (vm.c); 0 without a VM */
 const char *vm_current_file(void);      /* stable source identity or <native> */
 void eigs_record_first_error(int line, const char *msg);

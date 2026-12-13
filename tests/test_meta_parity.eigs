@@ -53,6 +53,8 @@ check of ["null-bound var", eigen_run of "x is null\nx", null]
 check of ["normal var", eigen_run of "y is 42\ny", 42]
 
 # --- R2.2: float division gives infinity; int modulo still raises ---
+check of ["negative dividend", eigen_run of "return -7 % 3", 2]
+check of ["negative divisor", eigen_run of "return 7 % -3", -2]
 div0_caught is 0
 try:
     r is eigen_run of "5 / 0"

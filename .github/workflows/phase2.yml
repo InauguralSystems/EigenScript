@@ -1,7 +1,7 @@
 name: phase2
 
 # #1758: landed MAP rows, the pre-registered builtin table on matched
-# capability profiles, the C readers and the stdlib differential. The shared
+# capability profiles and the C readers. The shared
 # phase2_check.py helper derives the complete declared MAP prefix by default.
 # R3.1 implements arm R3-STD under R31-1; R3.2 lands the four-field O cfg.
 on:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   phase2:
-    name: phase2 (MAP + builtins + readers + lib)
+    name: phase2 (MAP + builtins + readers)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -40,7 +40,7 @@ jobs:
     env:
       DATABASE_URL: postgres://eigs:eigs_test@127.0.0.1:5432/eigs_test
     steps:
-      # Full history provides the tag; the cost reference is fetched by name.
+      # Full history provides the tag and frozen builtin pin.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
@@ -54,22 +54,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libpq-dev zlib1g-dev libsdl2-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0
-      - name: Build the historical reference profiles
+      - name: Build the tag profiles
         run: |
           set -euo pipefail
           export XDG_CACHE_HOME="$RUNNER_TEMP/cache"
           make --no-print-directory observer-anchor
           anchor="$XDG_CACHE_HOME/eigs-oracle-anchor/$(sha256sum tools/observer_oracle/build_anchor.sh | cut -d' ' -f1)/src/eigenscript"
           echo "PHASE2_ANCHOR=$anchor" >> "$GITHUB_ENV"
-          named=$(bash tools/phase2_cost_reference.sh --fetch-name)
-          git fetch --no-tags --depth=1 origin "$named"
-          bash tools/phase2_cost_reference.sh >/dev/null
-          echo "named reference: building $named"
-          mkdir -p "$RUNNER_TEMP/named-reference" "$RUNNER_TEMP/tag-profiles"
-          git archive "$named" | tar -x -C "$RUNNER_TEMP/named-reference"
+          mkdir -p "$RUNNER_TEMP/tag-profiles"
           git archive v0.46.0 | tar -x -C "$RUNNER_TEMP/tag-profiles"
-          make -C "$RUNNER_TEMP/named-reference" > "$RUNNER_TEMP/named-reference-build.log" 2>&1 \
-            || { tail -n 50 "$RUNNER_TEMP/named-reference-build.log"; echo "::error::the named reference build failed"; exit 1; }
           # The table uses matching capability builds; a capability-unavailable
           # transcript is a failure, including on the tag (ruling A3).
           for profile in server zlib db; do
@@ -100,10 +93,10 @@ jobs:
             printf -v "BRANCH_BIN_${profile^^}" '%s' "$PWD/build/$target/eigenscript"
             export "BRANCH_BIN_${profile^^}"
           done
-          # Restore the release alias before the MAP and library checks.
+          # Restore the release alias before the MAP and builtin checks.
           make build
           bash tools/phase2_ci.sh --through R3.2 \
-            "$PHASE2_ANCHOR" "$RUNNER_TEMP/named-reference/src/eigenscript" src/eigenscript
+            "$PHASE2_ANCHOR" src/eigenscript
 
       - name: R2.3 encoder failure and no-mutation proofs
         run: |

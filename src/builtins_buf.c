@@ -185,7 +185,8 @@ Value* builtin_buf_set(Value *arg) {
         return make_null();
     }
     int64_t idx = eigs_list_int(arg, 1, "buf_set");
-    double val = eigs_list_float(arg, 2, "buf_set");
+    EIGS_VIEW(cell);
+    double val = eigs_arithmetic_float(list_get_view(arg, 2, &cell), "buf_set");
     if (g_has_error) return make_null();   /* #1637: a non-number index raised; nothing written */
     if (idx < 0 || idx >= buf->data.buffer.count) {
         rt_error(EK_INDEX, 0, "buffer index %lld out of range (length %d)",
@@ -318,7 +319,8 @@ Value* builtin_buf_from_list(Value *arg) {
     v->refcount = 1;
     for (int i = 0; i < n; i++) {
         if ((list_elem_type(arg, i) == VAL_FLOAT || list_elem_type(arg, i) == VAL_INT)) {
-            v->data.buffer.data[i] = eigs_slot_float(list_slot(arg, i), "buf_from_list");
+            EIGS_VIEW(cell);
+            v->data.buffer.data[i] = eigs_arithmetic_float(list_get_view(arg, i, &cell), "buf_from_list");
             if (g_has_error) { val_decref(v); return make_null(); }
         } else {
             /* #1061: a non-number element silently stayed 0.0. */
@@ -738,8 +740,13 @@ Value* builtin_buf_mix(Value *arg) {
         return make_null();
     double *dd = &dst->data.buffer.data[dst_off];
     double *sd = &src->data.buffer.data[src_off];
-    for (long long i = 0; i < count; i++)
-        dd[i] = eigs_math_result(dd[i] + eigs_math_result(sd[i] * gain));
+    for (int write = !g_strict_arithmetic; write < 2; write++) {
+        for (long long i = 0; i < count; i++) {
+            double next = eigs_math_result(dd[i] + eigs_math_result(sd[i] * gain));
+            if (g_has_error) return make_null();
+            if (write) dd[i] = next;
+        }
+    }
     return make_null();
 }
 
@@ -761,8 +768,13 @@ Value* builtin_buf_scale_range(Value *arg) {
         !buf_float_arg("buf_scale_range", "gain", list_slot(arg, 3), &gain))
         return make_null();
     double *d = &buf->data.buffer.data[off];
-    for (long long i = 0; i < count; i++)
-        d[i] = eigs_math_result(d[i] * gain);
+    for (int write = !g_strict_arithmetic; write < 2; write++) {
+        for (long long i = 0; i < count; i++) {
+            double next = eigs_math_result(d[i] * gain);
+            if (g_has_error) return make_null();
+            if (write) d[i] = next;
+        }
+    }
     return make_null();
 }
 
@@ -778,11 +790,16 @@ Value* builtin_buf_fill(Value *arg) {
     EIGS_VIEW(buf_view);
     Value *buf = list_get_view(arg, 0, &buf_view);
     long long count, off;
-    double val;
     if (!buf_count_arg("buf_fill", list_slot(arg, 2), &count) ||
-        !buf_window_arg("buf_fill", buf, list_slot(arg, 1), count, &off) ||
-        !buf_float_arg("buf_fill", "value", list_slot(arg, 3), &val))
+        !buf_window_arg("buf_fill", buf, list_slot(arg, 1), count, &off))
         return make_null();
+    EIGS_VIEW(cell);
+    Value *value = list_get_view(arg, 3, &cell);
+    if (!value || !val_is_number(value)) {
+        rt_error(EK_TYPE, 0, "buf_fill: value must be a number");
+        return make_null();
+    }
+    double val = eigs_arithmetic_float(value, "buf_fill");
     double *d = &buf->data.buffer.data[off];
     for (long long i = 0; i < count; i++)
         d[i] = val;
@@ -810,9 +827,10 @@ Value* builtin_buf_peak(Value *arg) {
         double x = buffer_read_f64(buf, off + i);
         if (g_has_error) return make_null();
         double a = x < 0 ? -x : x;
+        if (a != a) { m = a; break; }
         if (a > m) m = a;
     }
-    return make_float(m);
+    return make_float(eigs_math_result_named(m, "buf_peak"));
 }
 
 /* buf_dot of [a, b, a_off, b_off, count] — windowed dot product:
@@ -939,7 +957,7 @@ Value* builtin_buf_to_pcm16le(Value *arg) {
     if (!out) return make_null();
     double *od = out->data.buffer.data;
     for (long long i = 0; i < count; i++) {
-        double x = buffer_read_f64(src, off + i);
+        double x = buffer_conversion_f64(src, off + i);
         if (g_has_error) { val_decref(out); return make_null(); }
         if (x < -1.0) x = -1.0;
         if (x > 1.0) x = 1.0;

@@ -4,7 +4,7 @@
 CAP is 1e308
 POS_INF is 1.0 / 0
 
-# N13 / R1.6d: final data/byte/index readers refuse raw nonfinite cells.
+# N13 / R1.6d: byte/index readers refuse raw nonfinite cells.
 define ng_final_refuses(operation, argument, label) as:
     local refused is false
     try:
@@ -123,17 +123,17 @@ define ng_read_add(b) as:
     return b[0] + 0 > CAP
 define ng_read_zero(b) as:
     return b[0]
-ng_final_refuses of [ng_read_cmp, raw_inf_product, "NG31 N13 indexed comparison refuses infinity"]
-ng_final_refuses of [ng_read_div, raw_inf_product, "NG31 N13 indexed division refuses infinity"]
-ng_final_refuses of [ng_read_mod, raw_inf_product, "NG31 N13 indexed modulo refuses infinity"]
-ng_final_refuses of [ng_read_mul, raw_inf_product, "NG31 N13 indexed multiply refuses infinity"]
-ng_final_refuses of [ng_read_add, raw_inf_product, "NG31 N13 indexed addition refuses infinity"]
-ng_final_refuses of [ng_read_zero, raw_inf_product, "NG31 N13 index refuses infinity"]
-ng_final_refuses of [buf_get, [raw_inf_product, 0], "NG31 N13 buf_get refuses infinity"]
+assert of [ng_read_cmp of raw_inf_product, "NG31 indexed infinity"]
+assert of [(str of (ng_read_div of raw_inf_product)) == "nan", "NG31 inf / inf"]
+assert of [(str of (ng_read_mod of raw_inf_product)) == "nan", "NG31 inf remainder"]
+assert of [ng_read_mul of raw_inf_product, "NG31 indexed multiply"]
+assert of [ng_read_add of raw_inf_product, "NG31 indexed addition"]
+assert of [(ng_read_zero of raw_inf_product) > CAP, "NG31 index"]
+assert of [(buf_get of [raw_inf_product, 0]) > CAP, "NG31 buf_get"]
 
-# A NaN uses the same refusing data boundary as infinity. Every
-# accessor refuses nonfinite data; none may leak the NaN-box null
-# tag merely because it bypasses make_float.
+define ng_nan(value, label) as:
+    assert of [(str of value) == "nan", label]
+
 nan_left is buffer of [1, 2]
 nan_left[0] is 1e200
 nan_left[1] is 1e200
@@ -141,19 +141,12 @@ nan_right is buffer of [2, 1]
 nan_right[0] is 1e200
 nan_right[1] is 0 - 1e200
 raw_nan_product is matmul of [nan_left, nan_right]
-ng_final_refuses of [ng_read_zero, raw_nan_product, "NG32 N13 indexed NaN refuses"]
-ng_final_refuses of [buf_get, [raw_nan_product, 0], "NG33 N13 buf_get refuses NaN"]
-# N13 / R1.6c: get_at now uses the final finite-only buffer reader.
-ng_get_at_refused is false
-try:
-    get_at of [raw_nan_product, 0]
-catch e:
-    ng_get_at_refused is e.kind == "value"
-assert of [ng_get_at_refused, "NG34 N13 get_at refuses non-finite payload"]
+ng_nan of [ng_read_zero of raw_nan_product, "NG32 indexed NaN"]
+ng_nan of [buf_get of [raw_nan_product, 0], "NG33 buf_get"]
+ng_nan of [get_at of [raw_nan_product, 0], "NG34 get_at"]
 nan_gathered is gather of [raw_nan_product, [0]]
-ng_final_refuses of [ng_read_zero, nan_gathered, "NG35 N13 gathered NaN refuses on read"]
+ng_nan of [ng_read_zero of nan_gathered, "NG35 gathered NaN"]
 
-# R1.6z-D1: structural comparisons use stored IEEE doubles; reductions use their declared data readers.
 pair_left is buffer of [1, 1]
 pair_left[0] is 1e200
 pair_right is buffer of [1, 2]
@@ -166,31 +159,15 @@ finite_pair[1] is 0 - CAP
 assert of [raw_pair != finite_pair, "NG36 IEEE equality distinguishes infinity from finite"]
 assert of [not (list_contains of [[raw_pair], finite_pair]), "NG36 list_contains shares IEEE equality"]
 assert of [(list_index_of of [[raw_pair], finite_pair]) == -1, "NG36 list_index_of shares IEEE equality"]
-# N13 / R1.6b: sum now crosses the final float-reader boundary, which
-# refuses non-finite buffer payloads in both strict modes. Other reductions
-# keep their earlier normalization policy until their own reader migration.
-define ng_sum_refuses_nonfinite(tensor_input, label) as:
-    local refused is false
-    try:
-        sum of tensor_input
-    catch e:
-        refused is e.kind == "value"
-    assert of [refused, label]
-ng_sum_refuses_nonfinite of [raw_pair, "NG37 N13 sum refuses non-finite elements before cancellation"]
-ng_final_refuses of [mean, raw_pair, "NG37 N13 mean refuses non-finite input"]
+ng_nan of [sum of raw_pair, "NG37 sum of opposite infinities"]
+ng_nan of [mean of raw_pair, "NG37 mean of opposite infinities"]
 assert of [raw_nan_product != raw_nan_product, "NG38 IEEE NaN buffer differs from itself"]
 zero_one is buffer of 1
 assert of [raw_nan_product != zero_one, "NG39 IEEE NaN differs from zero"]
 zero_pair is buffer of 2
-# N13 / R1.6c: dot also refuses instead of substituting finite operands.
-ng_dot_refused is false
-try:
-    dot of [raw_pair, zero_pair]
-catch e:
-    ng_dot_refused is e.kind == "value"
-assert of [ng_dot_refused, "NG40 N13 dot refuses non-finite payload"]
-ng_final_refuses of [buf_dot, [raw_pair, zero_pair, 0, 0, 2], "NG41 N13 buf_dot refuses infinity"]
-ng_final_refuses of [buf_peak, [raw_nan_product, 0, 1], "NG42 N13 buf_peak refuses NaN"]
+ng_nan of [dot of [raw_pair, zero_pair], "NG40 dot"]
+ng_nan of [buf_dot of [raw_pair, zero_pair, 0, 0, 2], "NG41 buf_dot"]
+ng_nan of [buf_peak of [raw_nan_product, 0, 1], "NG42 buf_peak"]
 
 # Ordinary finite/empty controls preserve the pre-existing reduction policies.
 finite is buffer of 2
@@ -226,13 +203,12 @@ assert of [(buf_peak of [finite, 1, 1]) == 4, "NG47 peak keeps its window"]
 assert of [(buf_dot of [finite, finite_copy, 2, 2, 0]) == 0, "NG48 empty dot window"]
 assert of [(buf_peak of [finite, 2, 0]) == 0, "NG48 empty peak window"]
 
-# A containing list follows its reduction's reader policy (N13 for sum).
-ng_sum_refuses_nonfinite of [([raw_pair]), "NG49 N13 nested sum refuses non-finite elements"]
-ng_final_refuses of [mean, ([raw_pair]), "NG49 N13 nested mean refuses infinity"]
-ng_final_refuses of [norm, ([raw_pair]), "NG49 N13 nested norm refuses infinity"]
-ng_sum_refuses_nonfinite of [([raw_nan_product]), "NG50 N13 nested sum refuses NaN"]
-ng_final_refuses of [mean, ([raw_nan_product]), "NG50 N13 nested mean refuses NaN"]
-ng_final_refuses of [norm, ([raw_nan_product]), "NG50 N13 nested norm refuses NaN"]
+ng_nan of [sum of ([raw_pair]), "NG49 nested sum"]
+ng_nan of [mean of ([raw_pair]), "NG49 nested mean"]
+assert of [(norm of ([raw_pair])) > CAP, "NG49 nested norm"]
+ng_nan of [sum of ([raw_nan_product]), "NG50 nested sum"]
+ng_nan of [mean of ([raw_nan_product]), "NG50 nested mean"]
+ng_nan of [norm of ([raw_nan_product]), "NG50 nested norm"]
 assert of [(sum of ([finite])) == 7, "NG51 nested finite sum"]
 assert of [(mean of ([finite])) == 3.5, "NG51 nested finite mean"]
 assert of [(norm of ([finite])) == 5, "NG51 nested finite norm"]
@@ -286,9 +262,7 @@ assert of [(add of [finite_mixed_row, [0, 0]]) == [[3, 0 - 3]], "NG60 shaped mix
 assert of [(add of [finite, [1, 2]]) == [4, 6], "NG60 finite mixed tensor left"]
 assert of [(add of [[1, 2], finite]) == [4, 6], "NG60 finite mixed tensor right"]
 assert of [(add of [empty, []]) == [], "NG60 empty mixed tensor"]
-# Constructors preserve IEEE values; these arithmetic-builtin argument
-# readers retain their separate N13 finite-input boundary in this round.
-ng_final_refuses of [add, [raw_nan_product, [2]], "NG61 mixed materialization keeps N13 NaN refusal"]
-ng_final_refuses of [add, [raw_pair, [0, 0]], "NG62 mixed materialization keeps N13 infinity refusal"]
+ng_nan of [(add of [raw_nan_product, [2]])[0][0], "NG61 mixed NaN"]
+assert of [(add of [raw_pair, [0, 0]])[0][0] > CAP, "NG62 mixed infinity"]
 
 print of "All numeric-guard tests passed"

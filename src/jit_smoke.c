@@ -1144,7 +1144,8 @@ static int run_checked_local_plant(void) {
 #if EIGS_JIT_ENABLED
     EigsState state = {0};
     EigsThread thread = {0};
-    VM vm = {0};
+    /* Keep the reserved VM arrays off the native stack in this one-shot probe. */
+    static VM vm;
     Env env = {0};
     EigsSlot values[2] = {slot_null(), slot_null()};
     uint8_t code[] = {OP_NULL, OP_POP, OP_GET_LOCAL, 1, 0};

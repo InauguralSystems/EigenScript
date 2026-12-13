@@ -238,17 +238,14 @@ run "SM46 strict: valid nested path still resolves"     1 0 "x"  'print of (json
 
 # --- R2.2 / N11: IEEE NaN sources stay NaN unless strict is opted in ---
 # Keep every pre-existing scalar, list and buffer scenario. Arithmetic sets
-# INVALID on NaN; finite-only buffer readers still refuse without flag writes.
+# INVALID on NaN; buffer reads preserve the value without flag writes.
 run "SM47 non-strict pow(-8, 0.5) is NaN" 0 0 "nan" 'print of (pow of [0 - 8, 0.5])'
 # N10: invalid literal text raises even under EIGS_STRICT=0.
 run "SM48 N10 opt-out num nan refuses grammar" 0 1 "num: expected complete numeric-literal text" 'num of "nan"'
 run "SM49a non-strict matmul(inf-inf) LIST path keeps NaN + invalid" 0 0 "[nan] true" \
 'local r is matmul of [[[1e200, 1e200]], [[1e200], [0 - 1e200]]]
 print of f"{r} {(math_flags of null).invalid}"'
-# #1417 applies the same scalar-read rule to buffer and list results. The
-# kernel may retain a raw NaN internally; indexed data reads refuse it in
-# every strict mode (R1.6d-D1/N13), without adding a reader-side flag write.
-run "SM49b opt-out matmul(inf-inf) BUFFER read refuses" 0 1 "buffer_read_f64: expected a finite number" \
+run "SM49b opt-out matmul(inf-inf) BUFFER propagates NaN" 0 0 "nan true" \
 'local m1 is buffer of [1, 2]
 m1[0] is 1e200
 m1[1] is 1e200
@@ -259,7 +256,7 @@ local r is matmul of [m1, m2]
 print of f"{r[0]} {(math_flags of null).invalid}"'
 # #1131: canonicalization must visit every NaN and preserve intervening
 # finite results. On ARM the kernel's invalid-operation NaNs are positive.
-run "SM49c opt-out matmul buffer refuses each NaN and preserves finite neighbor" 0 0 "value 2e+200 value true" \
+run "SM49c opt-out matmul buffer returns each NaN and preserves finite neighbor" 0 0 "nan 2e+200 nan true" \
 'local a is buffer of [1, 2]
 a[0] is 1e200
 a[1] is 1e200
@@ -347,8 +344,8 @@ m is [[1.0]]
 print of (numerical_grad_cols of [bad, m, [0], 0.001])"
 run "SM58 N10 strict num inf refuses grammar" 1 1 "num: expected complete numeric-literal text" 'print of (num of "inf")'
 run "SM59 strict: pow with an integer exponent is defined"      1 0 "-8"     'print of (pow of [0 - 2, 3])'
-run "SM60 strict: tensor_load of NaN bytes raises, named" 1 1 "tensor_load: result is not a number" \
-'write_bytes of ["/tmp/eigs_strict_nan_$$.tensor", [1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 248, 127, 0, 0, 0, 0, 0, 0, 4, 64]]
+run "SM60 strict: tensor_load reads NaN and a finite neighbor" 1 0 "[nan, 2.5]" \
+'write_bytes of ["/tmp/eigs_strict_nan_$$.tensor", [1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 248, 127, 0, 0, 0, 0, 0, 0, 4, 64]]
 print of (tensor_load of "/tmp/eigs_strict_nan_$$.tensor")'
 rm -f "/tmp/eigs_strict_nan_$$.tensor"
 # The interpreter and the JIT must agree: the JIT bails to the interpreter on

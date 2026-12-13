@@ -81,6 +81,7 @@ examples are `tests/phase2/rows/N6.float-repr.eigs` and
 |------|-----------|-------------|
 | `print` | `print of value` | Output value to stdout with newline |
 | `eprint` | `eprint of value` | Output value to stderr with newline. The rendering, the newline and the `null` result are `print`'s; the line goes to the already-open stderr stream and is flushed, and no pathname is opened (#1636). A failed write raises `io`, `eprint: stderr write failed: <reason>`. Each call is flushed, as `print` flushes stdout, so with `> log 2>&1` alternating `print`/`eprint` lines keep program order; text from `write` stays buffered until the next `print` or `flush of null`, so flush it before an `eprint` that must follow it. Lines from different threads are ordered only by the program's own synchronization. A line written while another thread is inside `try_parse`, `sandbox_run` or a `--json` parse, which suppress only their own front-end diagnostics, still reaches stderr. Like `print`, it is not recorded on the trace tape: replay runs it again. Not available inside `sandbox_run`. |
+| `ewrite` | `ewrite of value` | Render as `write` does and flush the existing stderr stream without adding a newline. Returns `null`, raises `io` on failure and runs live during replay. |
 | `len` | `len of value` | Exact int length of string, list, dict, buffer or text builder |
 | `str` | `str of value` | Convert to string representation |
 | `num` | `num of number_or_text` | Numbers retain their kind. Strings must contain complete numeric-literal text (N10), with an optional sign and surrounding ASCII whitespace. Decimal integer text fitting int64 gives an int. A point/exponent or decimal overflow gives a float. Hex values below 2^64 give a two's-complement int64. Hex values of 2^64 or more (before applying the sign), partial/empty text, separators, 0b/0o, hex floats, inf and nan raise `value` in every `EIGS_STRICT` state. Every other kind raises `type_mismatch`. |
@@ -99,8 +100,7 @@ Float arithmetic preserves IEEE NaN and infinity by default, without a
 `1e308` clamp. `/` returns float: nonzero divided by zero gives signed
 infinity; `0 / 0` and float `% 0` give NaN. Int `// 0` and `% 0` still
 raise `value`. Reassignment and `unobserved` use the same arithmetic.
-`EIGS_STRICT=1` traps non-finite arithmetic results. Non-finite buffer data
-readers and exact integer/byte conversion rules retain their own refusals.
+`EIGS_STRICT=1` traps non-finite arithmetic results. Byte and index conversions retain their own checks.
 
 Counts, byte codes and indices (`len`, `ord`, `index_of`, `list_index_of`),
 `range` elements, channel/thread handle id and generation fields, `spawn`'s
@@ -118,9 +118,9 @@ tokens, and raises `value` naming any integer token outside int64.
 | `append` | `append of [list, item]` | Append item to list (mutates list) |
 | `concat` | `concat of [a, b]` | Concatenate two lists into new list |
 | `range` | `range of n` or `range of [start, end]` | Generate int elements for [0..n), [start..end), or [start..end) by step. Every bound/step follows N5: integral floats convert, fractions raise `value`, then C int bounds and the existing element cap apply. |
-| `set_at` | `set_at of [list, index, value]` | Set element at index (mutates list); negative indices count from the end, like `[]`. Also takes a **buffer** in the first position — `set_at of [buf, i, v]`, or `set_at of [shaped_buf, row, col, v]` — where a non-number value is refused (`cannot store str in a buffer`). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
-| `get_at` | `get_at of [list, index]` | Get element at index; negative indices count from the end, like `[]`. Also takes a **buffer**: `get_at of [buf, i]`, or `get_at of [shaped_buf, row, col]`. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). Buffer elements must be finite; non-finite cells raise `value` in every `EIGS_STRICT` state (N13). |
-| `copy_into` | `copy_into of [dest, offset, src]` | Copy src elements into dest starting at offset — a list into a list, or a buffer / list of numbers into a buffer. Returns dest. Wrong arity, a non-number offset (the doc used to list `[dest, src, offset]`, the code has always read `[dest, offset, src]`), a bad type, or a non-number element bound for a buffer RAISES (#1069; it silently returned null). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
+| `set_at` | `set_at of [list, index, value]` | Infinity and NaN pass through. Set element at index (mutates list); negative indices count from the end, like `[]`. Also takes a **buffer** in the first position — `set_at of [buf, i, v]`, or `set_at of [shaped_buf, row, col, v]` — where a non-number value is refused (`cannot store str in a buffer`). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
+| `get_at` | `get_at of [list, index]` | Get element at index; negative indices count from the end, like `[]`. Also takes a **buffer**: `get_at of [buf, i]`, or `get_at of [shaped_buf, row, col]`. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). Buffer reads preserve IEEE values. |
+| `copy_into` | `copy_into of [dest, offset, src]` | Infinity and NaN pass through. Copy src elements into dest starting at offset — a list into a list, or a buffer / list of numbers into a buffer. Returns dest. Wrong arity, a non-number offset (the doc used to list `[dest, src, offset]`, the code has always read `[dest, offset, src]`), a bad type, or a non-number element bound for a buffer RAISES (#1069; it silently returned null). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
 | `list_slice` | `list_slice of [list, start, end]` | New list with the elements of [start, end) — dual of `copy_into`. Negative indices count from the end, like `[]`; bounds then clamp to [0, len]. `start >= end` gives `[]`. Clamped integer bounds remain valid. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
 | `num_copy` | `num_copy of number` | Create an independent numeric copy, preserving int/float kind and every int64 bit; a non-number raises `type_mismatch`. |
 | `hex` | `hex of n` or `hex of [n, nibbles]` | Exact uppercase hex digits for any non-negative int64. Value and optional nibble count follow N5; fractions raise, integral floats convert. Width clamps to 0..16, never truncating digits. |
@@ -310,18 +310,18 @@ Compact typed arrays of doubles with O(1) indexed access. Iterable with
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `buffer` | `buffer of count` | Create a zero-filled buffer of the given size, or use `buffer of [rows, cols]` for a shaped buffer. The count and dimensions must be exact int64 values under N5. A negative count or dimension raises `value`. A requested total above 10,000,000 elements raises `limit` before allocation. For a zero-element shape, a dimension above the C `int` maximum raises `value` because the buffer stores each dimension as a C `int`. |
-| `buf_get` | `buf_get of [buf, index]` | The index follows N5; the returned element is float. Non-finite cells raise `value` in every `EIGS_STRICT` state (N13). Out-of-range raises `index_range` (#502 — folding to 0 was indistinguishable from a real stored 0), matching the `buf[i]` operator. |
+| `buf_get` | `buf_get of [buf, index]` | Infinity and NaN pass through. The index follows N5; the returned element is float. Out-of-range raises `index_range` (#502 — folding to 0 was indistinguishable from a real stored 0), matching the `buf[i]` operator. |
 | `buf_get_bits` | `buf_get_bits of [buf, index]` | Return a cell's raw IEEE bits as signed int64, preserving every NaN payload. Index validation mirrors `buf_get`: N5, then `index_range` for negative/out-of-range indices. Wrong types or missing arguments raise `type_mismatch` in every `EIGS_STRICT` state (N12, R24-1). |
-| `buf_set` | `buf_set of [buf, index, value]` | The index follows N5; stored values convert to float (Q2). Write element and return `null`. |
+| `buf_set` | `buf_set of [buf, index, value]` | Infinity and NaN pass through. The index follows N5; stored values convert to float (Q2). Write element and return `null`. |
 | `buf_set_bits` | `buf_set_bits of [buf, index, bits]` | Store exact int64 bits verbatim and return `null`. Index and bits follow N5 (integral floats in int64 range accepted; fractions, non-finite inputs and out-of-range floats raise `value`). Index validation mirrors `buf_set`; negative/out-of-range indices raise `index_range`. Wrong types or missing arguments raise `type_mismatch` in every `EIGS_STRICT` state (N12, R24-1). |
 | `buf_len` | `buf_len of buf` | Returns an integer count. Return buffer element count. |
-| `buf_from_list` | `buf_from_list of list` | Integer cells convert to float storage (Q2). Convert numeric list to buffer. A non-list argument (a number, string, `null`, dict or bool) raises `type_mismatch` in every `EIGS_STRICT` state, as does a non-number element; `buf_from_list of [1]` passes the number 1, so write `buf_from_list of ([1])` for a one-element list (#2467) |
+| `buf_from_list` | `buf_from_list of list` | Infinity and NaN pass through. Integer cells convert to float storage (Q2). Convert numeric list to buffer. A non-list argument (a number, string, `null`, dict or bool) raises `type_mismatch` in every `EIGS_STRICT` state, as does a non-number element; `buf_from_list of [1]` passes the number 1, so write `buf_from_list of ([1])` for a one-element list (#2467) |
 | `buf_copy` | `buf_copy of [src, src_off, dst, dst_off, count]` | Offsets/counts follow N5; fractions raise `value`. Bulk copy between buffers (`memmove`, overlap-safe). Out-of-range windows / negative count raise (`index_range`/`value`); count 0 is a no-op |
-| `buf_mix` | `buf_mix of [dst, src, dst_off, src_off, count, gain]` | Offsets/counts follow N5; fractions raise `value`. In-place mix: `dst[dst_off+i] += src[src_off+i] * gain` over the window — the audio mix-down kernel (#597). VM-identical arithmetic (byte-equal to the interpreted loop); same-buffer overlap runs forward in index order. Bad windows raise |
-| `buf_scale_range` | `buf_scale_range of [b, off, count, gain]` | Offsets/counts follow N5; fractions raise `value`. In-place multiply over a window: `b[off+i] *= gain` (fades, normalize). Bad windows raise |
-| `buf_fill` | `buf_fill of [b, off, count, value]` | Offsets/counts follow N5; fractions raise `value`. Bulk store over a window: `b[off+i] = value`. Bad windows raise |
-| `buf_peak` | `buf_peak of [b, off, count]` | Offsets/counts follow N5; fractions raise `value`. Max absolute value over a window (normalize/meter scans); 0 for an empty window. Bad windows raise |
-| `buf_dot` | `buf_dot of [a, b, a_off, b_off, count]` | Offsets/counts follow N5; fractions raise `value`. Windowed dot product: sum of `a[a_off+i] * b[b_off+i]` (YIN autocorrelation). Like `dot`, summation order/association is **unspecified** (backends may reassociate); non-finite input cells raise `value` in every `EIGS_STRICT` state (N13). Bad windows raise |
+| `buf_mix` | `buf_mix of [dst, src, dst_off, src_off, count, gain]` | IEEE arithmetic applies to cells, including NaN propagation. Offsets/counts follow N5; fractions raise `value`. In-place mix: `dst[dst_off+i] += src[src_off+i] * gain` over the window — the audio mix-down kernel (#597). VM-identical arithmetic (byte-equal to the interpreted loop); same-buffer overlap runs forward in index order. Bad windows raise |
+| `buf_scale_range` | `buf_scale_range of [b, off, count, gain]` | IEEE arithmetic applies to cells, including NaN propagation. Offsets/counts follow N5; fractions raise `value`. In-place multiply over a window: `b[off+i] *= gain` (fades, normalize). Bad windows raise |
+| `buf_fill` | `buf_fill of [b, off, count, value]` | Infinity and NaN pass through. Offsets/counts follow N5; fractions raise `value`. Bulk store over a window: `b[off+i] = value`. Bad windows raise |
+| `buf_peak` | `buf_peak of [b, off, count]` | IEEE arithmetic applies to cells, including NaN propagation. Offsets/counts follow N5; fractions raise `value`. Max absolute value over a window (normalize/meter scans); 0 for an empty window. Bad windows raise |
+| `buf_dot` | `buf_dot of [a, b, a_off, b_off, count]` | IEEE arithmetic applies to cells, including NaN propagation. Offsets/counts follow N5; fractions raise `value`. Windowed dot product: sum of `a[a_off+i] * b[b_off+i]` (YIN autocorrelation). Like `dot`, summation order/association is **unspecified** (backends may reassociate). Bad windows raise |
 | `buf_from_pcm16le` | `buf_from_pcm16le of [bytes, byte_off, count]` | Input bytes follow N5, then 0..255. Offsets/counts follow N5. Decode `count` little-endian signed 16-bit PCM samples starting at `byte_off` into a NEW float buffer: `v = b0 + 256*b1`, two's-complement fold at 32768, `v / 32767` — bit-identical to the interpreted per-sample loop it replaces (#602, the WAV-import kernel). Bad windows raise |
 | `buf_to_pcm16le` | `buf_to_pcm16le of [floats, off, count]` | Offsets/counts follow N5. Encode `count` samples into a NEW byte buffer (2 bytes/sample, LE): clamp to [-1, 1], `round(x*32767)`, two's complement via +65536 — bit-identical to the interpreted write loop (#602). Bad windows raise |
 | `buf_deinterleave` | `buf_deinterleave of [src, channel, nch, count?]` | Channel/count arguments follow N5. Every `nch`-th sample starting at index `channel` into a NEW buffer (interleaved channel split). `count` is optional by omission and then defaults to the full available tail; a `count` that is given must be a number, so an explicit `null` raises `type_mismatch` like a string or list (#2467). Bad `channel`/`nch` raise `value`, count overrun raises `index_range` (#602) |
@@ -330,7 +330,7 @@ Compact typed arrays of doubles with O(1) indexed access. Iterable with
 | `write_bytes` | `write_bytes of [path, <list\|buffer> {, append}]` | Write raw bytes to a file. Binary-clean (NUL written verbatim, as in `write_text`). `append` (default 0): 0 truncates, nonzero appends. Returns bytes written; I/O failure raises `io` with the path and OS reason. Trace-recorded result. Every byte follows N5 then 0..255; fractions and out-of-range bytes raise `value` before I/O or replay. The written count is an int. |
 | `rename` | `rename of [old, new]` | Rename/replace a file. Atomic on POSIX (`rename(2)`) — a crash leaves either the old or the new file whole, never a mix; basis for crash-safe swaps. Returns `true`; I/O failure raises `io` with both paths and the OS reason. Trace-recorded result. |
 | `remove_file` | `remove_file of path` | Delete a file. Returns `true`; I/O failure raises `io` with the path and OS reason. Trace-recorded result. |
-| `dot` | `dot of [a, b]` | Dot product of float buffers, returning a float; summation association is unspecified. Non-finite input cells raise `value` in every `EIGS_STRICT` state (N13). |
+| `dot` | `dot of [a, b]` | IEEE arithmetic applies to cells, including NaN propagation. Dot product of float buffers, returning a float; summation association is unspecified. IEEE values are accepted. |
 | `file_sync` | `file_sync of path` | Flush a regular file's data and metadata with `fsync(2)`. A missing path or non-file raises `io`. Trace-recorded; replay returns the recorded result without opening or syncing the path. |
 | `dir_sync` | `dir_sync of path` | Flush directory-entry changes with `fsync(2)`. A missing path or non-directory raises `io`. Trace-recorded; replay returns the recorded result without opening or syncing the path. |
 
@@ -372,10 +372,7 @@ For serialization: reconstruct strings/floats from raw bytes (the inverse of an
 
 Buffers also support direct indexing (`buf[i]`, `buf[i] is val`) and
 compound assignment (`buf[i] += val`).
-Ordinary `buf_get`, indexing and iteration refuse non-finite cells under
-N13 in every `EIGS_STRICT` state. Reconstruct such a cell explicitly with
-`f64_from_bits of (buf_get_bits of [buf, index])`; that float has canonical
-NaN bits even when the stored payload differs (R24-2). The buffer bits
+Ordinary reads return the stored float with canonical NaNs (R24-2). The buffer bits
 accessors retain `buf_get`/`buf_set` strict surplus-argument validation.
 
 ### Compression
@@ -538,7 +535,7 @@ has the shared 10,000,000-element limit.
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `stream_open` | `stream_open of ["path", count]` | Open file, write header for an integral `count` from 1 through 10,000,000 float64 values. Fractional counts raise `value` (N5); integral floats convert. Integral counts outside the cap raise a catchable `limit` error naming the path and cap, including under `EIGS_STRICT=0`. Returns `true` on success. Each thread owns one stream. Opening another closes the first before opening the replacement. A file error on the old stream, opening the file, or writing its header raises `io` with the failing path and system reason, leaving no stream open. |
-| `stream_write` | `stream_write of value` | Append one float64 to the open stream. Numeric inputs convert to float storage (Q2). Returns `true` on success and raises `value` if no stream is open. A short write raises `io` with the path and system reason. Further writes raise that first failure without writing. |
+| `stream_write` | `stream_write of value` | Infinity and NaN pass through. Append one float64 to the open stream. Numeric inputs convert to float storage (Q2). Returns `true` on success and raises `value` if no stream is open. A short write raises `io` with the path and system reason. Further writes raise that first failure without writing. |
 | `stream_close` | `stream_close of null` | Release the stream. Returns `true` on success and raises `value` if no stream is open. A prior write failure or a failed flush or close raises `io` with the path and first system reason. At thread end an unclosed stream closes automatically. A failure prints the path and reason on stderr and gives the CLI status 1 unless the program requested `exit of N`. |
 
 `load_file` and `import` resolve an absolute path as-is; otherwise they try the
@@ -605,7 +602,7 @@ automatically at exit.
 
 ## Scalar Math
 
-Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIGS_STRICT` unset or `0`, results follow IEEE 754 and C libm. With `EIGS_STRICT=1`, a non-finite result raises through the existing arithmetic or domain trap, while a finite result answers. `floor`, `ceil` and `round` return a non-finite result as a float when arithmetic traps are off. List `sum`, `mean` and `norm` accumulate doubles from left to right (the squares for `norm`); an all-int `sum` retains checked int64 arithmetic. `min`, `max` and `num_copy` pass values through without arithmetic flags in all three states. Scalar buffer reads and buffer reductions retain their finite-only data boundary.
+Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIGS_STRICT` unset or `0`, results follow IEEE 754 and C libm. With `EIGS_STRICT=1`, a non-finite result raises through the existing arithmetic or domain trap, while a finite result answers. `floor`, `ceil` and `round` return a non-finite result as a float when arithmetic traps are off. List `sum`, `mean` and `norm` accumulate doubles from left to right (the squares for `norm`); an all-int `sum` retains checked int64 arithmetic. `min`, `max` and `num_copy` pass values through without arithmetic flags in all three states. Scalar buffer reads preserve IEEE values. Buffer reductions use the arithmetic rule.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
@@ -706,8 +703,8 @@ in a buffer first converts it to float and can round it.
 | `matmul` | `matmul of [a, b]` | Matrix multiplication. Two shaped buffers multiply on the flat data and give a buffer; a 1-D left operand gives a 1-D result. Mixed list/buffer operands give a list. Non-finite elements take part in IEEE products and sums (`inf * 0` and an accumulation reaching `inf - inf` give NaN), in the same tiled kernel order with no fused multiply-add. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises a catchable `value` error naming `matmul` on a non-finite result (#971, #2444, R2.2). Kernels may retain raw non-finite values in buffer storage. Indexing and iteration, like `get_at`, refuse stored NaN and infinity with `value` in every `EIGS_STRICT` state (N13). Under `EIGS_STRICT=1` a NaN keeps the first-NaN diagnostic and INVALID flag; the interpreter, JIT and leaf fallback agree on the error source line. |
 | `matmul_at` | `matmul_at of [a, b]` | `aᵀ·b` without materialising the transpose: `a` is `(m × k)`, `b` is `(m × n)`, result `(k × n)` — the weight gradient `dW = Xᵀ·dY` of a linear layer. Buffers and nested lists; byte-identical to `matmul` of the explicitly transposed operand (same tiled kernel order, no fused multiply-add). Two 1-D operands give their `(k × n)` outer product. Non-finite elements take part in IEEE products and sums (`inf * 0` gives NaN). With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `arithmetic` on a non-finite result. Shape/type/size errors raise like `matmul` (#973, #2444). |
 | `matmul_bt` | `matmul_bt of [a, b]` | `a·bᵀ`: `a` is `(m × k)`, `b` is `(n × k)`, result `(m × n)` — the input gradient `dX = dY·Wᵀ`. A 1-D left operand is a row vector and yields a 1-D result, as for `matmul`. Non-finite elements take part in IEEE products and sums (`inf * 0` gives NaN), in the same tiled kernel order with no fused multiply-add. With `EIGS_STRICT` unset or `0`, IEEE results and arithmetic flags are retained; `EIGS_STRICT=1` raises `value` naming `arithmetic` on a non-finite result (#973, #2444). |
-| `gather` | `gather of [matrix, indices, dim]` | N5 exact indices (integral floats accepted; fractions raise `value`). Selected list cells retain their numeric kind; buffer elements are floats. Gather one element per row: `out[i] = matrix[i][indices[i]]`. `matrix` may be a nested list or shaped buffer, and `indices` may be a list or buffer; a nested-list `matrix` gives a list and a shaped-buffer `matrix` gives a buffer. `gather of [vec, i]` on a 1-D tensor returns element `i`. An **out-of-range index raises `index_range`** — in every form, list or buffer (#973/#1093, settled at integration: there is no element there, and `scatter_add` raises on the same index). Per-row selection raises `type_mismatch` with the row index if a selected list element is not a list or the input buffer has only one dimension. An argument that is not a list (`gather of "s"`, a number, `null`, a dict or a bool) raises `type_mismatch` in every state. |
-| `scatter_add` | `scatter_add of [dst, indices, values]` | N5 exact indices (fractions raise `value`). The gradient of `gather`, accumulated **in place** into the buffer `dst` (returned). A shaped `[rows × cols]` dst does `dst[i][indices[i]] += values[i]` per row; a 1-D dst does the flat `dst[indices[j]] += values[j]`. `values` is a buffer, a list of numbers, or one number broadcast to every index; repeats accumulate. Lengths must line up exactly — a non-scalar `values` shorter or longer than `indices`, or a per-row `dst` whose row count differs from the index count, raises `value` rather than truncating (a dropped gradient entry is a silent wrong number). Every index is validated **before** anything is written, so a raise (`index_range`, `value`, or `type_mismatch` for a non-buffer dst / non-numeric index or value) leaves `dst` untouched (#973) |
+| `gather` | `gather of [matrix, indices, dim]` | Infinity and NaN pass through. N5 exact indices (integral floats accepted; fractions raise `value`). Selected list cells retain their numeric kind; buffer elements are floats. Gather one element per row: `out[i] = matrix[i][indices[i]]`. `matrix` may be a nested list or shaped buffer, and `indices` may be a list or buffer; a nested-list `matrix` gives a list and a shaped-buffer `matrix` gives a buffer. `gather of [vec, i]` on a 1-D tensor returns element `i`. An **out-of-range index raises `index_range`** — in every form, list or buffer (#973/#1093, settled at integration: there is no element there, and `scatter_add` raises on the same index). Per-row selection raises `type_mismatch` with the row index if a selected list element is not a list or the input buffer has only one dimension. An argument that is not a list (`gather of "s"`, a number, `null`, a dict or a bool) raises `type_mismatch` in every state. |
+| `scatter_add` | `scatter_add of [dst, indices, values]` | IEEE arithmetic applies to cells, including NaN propagation. N5 exact indices (fractions raise `value`). The gradient of `gather`, accumulated **in place** into the buffer `dst` (returned). A shaped `[rows × cols]` dst does `dst[i][indices[i]] += values[i]` per row; a 1-D dst does the flat `dst[indices[j]] += values[j]`. `values` is a buffer, a list of numbers, or one number broadcast to every index; repeats accumulate. Lengths must line up exactly — a non-scalar `values` shorter or longer than `indices`, or a per-row `dst` whose row count differs from the index count, raises `value` rather than truncating (a dropped gradient entry is a silent wrong number). Every index is validated **before** anything is written, so a raise (`index_range`, `value`, or `type_mismatch` for a non-buffer dst / non-numeric index or value) leaves `dst` untouched (#973) |
 
 Buffer arithmetic stops at its first raised kernel result and releases its partial output; later elements are not read (#1417).
 
@@ -715,9 +712,9 @@ Buffer arithmetic stops at its first raised kernel result and releases its parti
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `mean` | `mean of t` | Non-finite buffer cells raise `value` in every `EIGS_STRICT` state (N13). Average of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`mean: argument 2 is a bool, which mean does not take there`) (#1649/#2112). |
-| `sum` | `sum of t` | Sum of all elements (list, nested list or buffer). An all-int input returns an exact int and raises `value` on int64 overflow. A float anywhere in a nested input makes the reduction float from the start; buffers produce floats and refuse non-finite elements with `value` in every `EIGS_STRICT` state (N13). Under `EIGS_STRICT=1` the first NaN sets `math_flags.invalid` and raises "not a number" before reading later elements (#1417). An empty list returns int `0`. A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`sum: argument 2 is a bool, which sum does not take there`) (#1649/#2112). |
-| `norm` | `norm of t` | Euclidean norm of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its flattened index and type. |
+| `mean` | `mean of t` | IEEE values are accepted. Average of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`mean: argument 2 is a bool, which mean does not take there`) (#1649/#2112). |
+| `sum` | `sum of t` | Sum of all elements (list, nested list or buffer). An all-int input returns an exact int and raises `value` on int64 overflow. A float anywhere in a nested input makes the reduction float from the start; buffers produce floats with the same IEEE arithmetic rule as lists. An empty list returns int `0`. A non-number element raises an error naming its zero-based flattened index and type, in either call form; a bool directly in the top-level list raises naming its 1-based position instead (`sum: argument 2 is a bool, which sum does not take there`) (#1649/#2112). |
+| `norm` | `norm of t` | IEEE arithmetic applies to cells, including NaN propagation. Euclidean norm of all elements (list, nested list or buffer; an empty buffer or list is `0.0`). A non-number element raises an error naming its flattened index and type. |
 
 ### Construction
 
@@ -737,10 +734,21 @@ even with zero columns. This also applies to files saved by earlier versions.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
-| `tensor_save` | `tensor_save of [tensor, "path"]` | Save a list or buffer tensor to a binary file and answer `true`. Empty tensors round-trip within those limits, including matrices with zero columns. Ragged rows raise `value` before the file is opened. A file that cannot be opened, written or closed raises a catchable `io` error with the system's reason; what was written before the failure is left on disk, as `write_text` leaves it. An over-cap tensor raises a catchable `limit` error before opening the file, including under `EIGS_STRICT=0`. |
-| `tensor_load` | `tensor_load of "path"` | Load a binary tensor. A zero-column matrix returns one empty list per row. <!-- error-table:tensor_load --><a id="errors-tensor_load"></a>Lines (31 total, 3 states): `io` 9, `limit` 3, `ok` 5, `type_mismatch` 6, `value` 9, nothing written. [Every line](builtin-errors.md#tensor_load).<!-- /error-table --> |
+| `tensor_save` | `tensor_save of [tensor, "path"]` | Infinity and NaN pass through. Save a list or buffer tensor to a binary file and answer `true`. Empty tensors round-trip within those limits, including matrices with zero columns. Ragged rows raise `value` before the file is opened. A file that cannot be opened, written or closed raises a catchable `io` error with the system's reason; what was written before the failure is left on disk, as `write_text` leaves it. An over-cap tensor raises a catchable `limit` error before opening the file, including under `EIGS_STRICT=0`. |
+| `tensor_load` | `tensor_load of "path"` | Infinity and NaN pass through. Load a binary tensor. A zero-column matrix returns one empty list per row. <!-- error-table:tensor_load --><a id="errors-tensor_load"></a>Lines (31 total, 3 states): `io` 9, `limit` 3, `ok` 5, `type_mismatch` 6, `value` 8, nothing written. [Every line](builtin-errors.md#tensor_load).<!-- /error-table --> |
+
+The values in `scatter_add`, `buf_mix` and `buf_scale_range` are arithmetic
+operands. Gains must be finite. Strict mode checks results before writing.
+Repeated scatter indices, a values buffer shared with the destination and
+overlapping mix windows can read earlier writes. Those writes stand if a
+later operation raises. For example, scattering a buffer containing
+`[1, 2]` into itself at indices `[1, 0]` produces `[4.0, 3.0]`.
 
 ### Gradients & SGD
+
+All three numerical gradient functions accept non-finite parameter cells.
+The step and callback loss must be finite. A strict arithmetic trap restores
+the perturbed cell before the error reaches the caller.
 
 All three SGD functions update `params` in place and return it. For each
 selected pair of cells they compute `p - lr * g` using IEEE arithmetic,
@@ -1654,8 +1662,7 @@ Buffer construction and `reshape` check dimensions before narrowing to C integer
 `buf_set`, `buf_fill` and `buf_from_list` convert stored integers to float (Q2).
 `buf_to_pcm16le` retains its clamp and half-away-from-zero rounding.
 
-`mean`, `norm`, `buf_get`, `buf_peak`, `buf_dot` and byte/PCM codec input
-readers refuse non-finite buffer cells with `value` in every `EIGS_STRICT` state (N13).
+Byte and PCM codecs refuse non-finite cells in every mode (N13).
 
 `gfx_fb` palette values and `ppu_render_frame` memory bytes use the Q1 byte
 reader: exact integers in 0..255. Fractions and out-of-range values raise
@@ -1663,19 +1670,21 @@ reader: exact integers in 0..255. Fractions and out-of-range values raise
 
 ### Stored buffer data boundary
 
-Buffer kernels can retain non-finite data. Scalar indexing and iteration
-raise `value` when that data is read, in every `EIGS_STRICT` state (N13).
+A buffer holds any double. Reading or writing a cell, iterating, copying
+and saving a tensor preserve infinities and NaNs in every mode. A scalar
+read canonicalizes a NaN without changing the stored bits or math flags.
+Buffer arithmetic follows the list rule. It returns IEEE results by default
+and with `EIGS_STRICT=0`. With `EIGS_STRICT=1`, a non-finite result raises
+`value`. Conversions to bytes, indices, PCM samples and JSON still reject
+non-finite values in every mode.
 
 ```eigenscript
 p is buffer of 1
 buf_set_bits of [p, 0, 0xFFF0000000000000]
-try:
-    print of p[0]
-catch e:
-    print of e.kind
+print of p[0]
 ```
 ```output
-value
+-inf
 ```
 
 ### Buffer equality

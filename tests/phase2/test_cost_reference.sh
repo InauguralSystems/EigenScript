@@ -27,4 +27,40 @@ check_fail relative 'exactly 40 lowercase hex' "$(printf '%s' "$valid" | cut -c1
 check_fail noncommit 'not a commit of this clone' '0000000000000000000000000000000000000000'
 head=$(git -C "$root" rev-parse HEAD)
 check_fail model 'already holds tests/phase2/cost_expect.txt' "$head"
+# A real transport is needed to exercise shallow boundaries.
+set -e
+seed="$tmp/seed"
+git init -q -b main "$seed"
+git -C "$seed" config user.name test
+git -C "$seed" config user.email test@example.invalid
+mkdir -p "$seed/tools" "$seed/tests/phase2"
+cp "$reader" "$seed/tools/"
+commit() { git -C "$seed" add . && git -C "$seed" commit -q --allow-empty -m "$1"; }
+commit root
+older=$(git -C "$seed" rev-parse HEAD)
+commit reference
+ref=$(git -C "$seed" rev-parse HEAD)
+: > "$seed/tests/phase2/cost_expect.txt"
+commit declarations
+commit tip
+git -C "$seed" checkout -qb side "$older"
+commit unrelated
+side=$(git -C "$seed" rev-parse HEAD)
+git -C "$seed" checkout -q main
+git clone -q "file://$seed" "$tmp/full"
+git clone -q --depth=1 "file://$seed" "$tmp/shallow"
+git -C "$tmp/shallow" fetch -q --depth=1 origin "$ref"
+printf '%s\n' "$ref" > "$tmp/name"
+set +e
+reader="$tmp/full/tools/phase2_cost_reference.sh"
+check_fail divergent "$side.*$ref" "$side"
+check_fail ancestor "$older.*$ref" "$older"
+reader="$tmp/shallow/tools/phase2_cost_reference.sh"
+check_fail insufficient-history 'first parent' "$ref"
+git -C "$tmp/shallow" remote remove origin || exit 1
+check_fail no-remote 'origin/main' "$ref"
+reader="$tmp/full/tools/phase2_cost_reference.sh"
+git -C "$tmp/full" fetch -q --depth=1 origin "$ref" || exit 1
+actual=$(PHASE2_COST_REFERENCE_FILE="$tmp/name" "$reader") && [ "$actual" = "$ref" ] || exit 1
+echo 'PASS: shallow at reference'; pass=$((pass+1))
 echo "cost-reference-selftest: $pass passed, 0 failed"

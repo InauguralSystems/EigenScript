@@ -1,0 +1,1 @@
+- Buffers and binary tensors preserve infinity and NaN. Buffer arithmetic follows the list rule and traps non-finite results with `EIGS_STRICT=1`. Byte, audio, index and JSON conversions still require finite values (#2444).

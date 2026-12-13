@@ -164,6 +164,15 @@ Value* builtin_print(Value *arg) {
     return make_null();
 }
 
+static Value* stderr_output(Value *arg, int newline, const char *name) {
+    char *s = value_to_string(arg);
+    int failed = eigs_stderr_write(s, rendered_len(arg, s), newline) < 0;
+    int saved_errno = errno;
+    free(s);
+    if (failed) rt_error(EK_IO, 0, "%s: stderr write failed: %s", name, strerror(saved_errno));
+    return make_null();
+}
+
 /* eprint of value — print's line, written and flushed to stderr (#1636).
  * Same rendering, newline and null result as print, on the already-open
  * stderr stream. Never a pathname: write_text of ["/dev/stderr", s] opens
@@ -173,12 +182,12 @@ Value* builtin_print(Value *arg) {
  * a merged log. Untraced: replay re-executes it live, exactly like print
  * (docs/TRACE.md). */
 Value* builtin_eprint(Value *arg) {
-    char *s = value_to_string(arg);
-    int failed = eigs_stderr_write_line(s, rendered_len(arg, s)) < 0;
-    int saved_errno = errno;
-    free(s);
-    if (failed) rt_error(EK_IO, 0, "eprint: stderr write failed: %s", strerror(saved_errno));
-    return make_null();
+    return stderr_output(arg, 1, "eprint");
+}
+
+/* ewrite of value — render and flush stderr without adding a newline */
+Value* builtin_ewrite(Value *arg) {
+    return stderr_output(arg, 0, "ewrite");
 }
 
 /* write of value — output without trailing newline */
@@ -4272,7 +4281,7 @@ Value* builtin_copy_into(Value *arg) {
                              it ? val_type_name(it->type) : "null", i);
                     return make_null();
                 }
-                double value = eigs_float_arg(it, "copy_into");
+                double value = eigs_arithmetic_float(it, "copy_into");
                 if (g_has_error) return make_null();
                 dest->data.buffer.data[offset + i] = value;
             }
@@ -4564,7 +4573,7 @@ Value* builtin_set_at(Value *arg) {
                      val_type_name(val ? val->type : VAL_NULL));
             return make_null();
         }
-        double value = eigs_float_arg(val, "set_at");
+        double value = eigs_arithmetic_float(val, "set_at");
         if (g_has_error) return make_null();
         buf->data.buffer.data[off] = value;
         /* Direct child of the arg vector — the borrow protocol (#720,
@@ -6876,6 +6885,7 @@ const char *const eigs_no_arg_builtins[] = {
 static const struct { const char *name; unsigned mask; const char *why; } k_bool_policy[] = {
     {"print",          BA_ANY,  "renders any value"},
     {"eprint",         BA_ANY,  "renders any value"},
+    {"ewrite",         BA_ANY,  "renders any value"},
     {"write",          BA_ANY,  "renders any value"},
     {"str",            BA_ANY,  "converts any value to text (\"true\"/\"false\")"},
     {"type",           BA_ANY,  "names any value's type (null is named null)"},
@@ -7077,6 +7087,7 @@ void register_builtins(Env *env) {
 
     env_set_local_owned(env, "print", make_builtin(builtin_print));
     env_set_local_owned(env, "eprint", make_builtin(builtin_eprint));
+    env_set_local_owned(env, "ewrite", make_builtin(builtin_ewrite));
     env_set_local_owned(env, "write", make_builtin(builtin_write));
     env_set_local_owned(env, "flush", make_builtin(builtin_flush));
     env_set_local_owned(env, "usleep", make_builtin(builtin_usleep));

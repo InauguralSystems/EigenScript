@@ -12,12 +12,10 @@ for kind in ["nan", "infinity"]:
         assert_true of [first.v != first.v, "historical NaN remains non-reflexive"]
     else:
         assert_true of [first.v == first.v, "historical infinity remains reflexive"]
-    refused is false
-    try:
-        first.v[0]
-    catch e:
-        refused is e.kind == "value"
-    assert_true of [refused, kind + " historical payload still obeys finite readers"]
+    expected_bits is 0x7FF0000000000000
+    if kind == "nan":
+        expected_bits is 0x7FF8000000000000
+    assert_eq of [f64_bits of first.v[0], expected_bits, kind + " historical payload survives indexing"]
     second is store_get of [s, "c", "2"]
     assert_eq of [second.v, 7, kind + " finite neighbor remains readable"]
     assert_eq of [store_count of [s, "c"], 2, kind + " all historical rows remain present"]

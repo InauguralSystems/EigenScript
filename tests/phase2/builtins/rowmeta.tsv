@@ -69,6 +69,7 @@ dispatch	main	release
 divide	-	release
 dot	-	release
 eprint	-	release
+ewrite	-	release
 exec_capture	-	release
 exit	-	release
 exp	-	release
