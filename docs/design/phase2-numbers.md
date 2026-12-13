@@ -765,6 +765,7 @@ result).**
 | `value_slot.h:slot_smi_val` | smi-arm | an SMI's int, sign-extending bit 47 without a right shift (2.1) (D1) |
 | `value_slot.h:slot_true` | not-a-classifier | constructor (D3) |
 | `value_slot.h:slot_truthy_immediate` | smi-arm | an int is truthy when it is not 0, like a double (D1) |
+| `vm.c:vm_run_ex/CASE(MOD)` | smi-arm | two SMIs and a nonzero divisor use the operator API’s floor remainder helper. All other pairs still enter the full operator, including the zero-divisor diagnostic (D1) |
 | `vm.c:#define ARITH_FAST` | smi-arm | two SMIs use checked `vm_int_arith` directly. Float pairs can reuse a box. Boxed integers and mixed pairs use the remaining numeric arms (D1) |
 | `vm.c:#define GENERIC_CMP` | smi-arm | two SMIs and two floats compare inline; every other equality pair goes to `generic_equality`, and every other ordered pair goes to `ordered_comparison` (D1) |
 | `vm.c:generic_equality` | smi-arm | exact and floating numbers are compared by value; every non-number pair is borrowed by `values_equal_op` after conversion to Values (D1) |
@@ -820,7 +821,8 @@ result).**
 | `vm.c:vm_slot_query_lock` | guarded | only a pointer slot can name the module-namespace dict whose authoritative environment is synchronized before the observer hold; immediates need no namespace refresh (D2) |
 | `vm.c:vm_slot_query_view_locked` | guarded | as `observer_entropy_now`: a bool or a non-number pointer is sampled; a number (SMI, double or boxed int) keeps the entropy recorded at assignment (D2) |
 | `vm.c:vm_slot_value_opaque_locked` | guarded | only a pointer can be a fn or builtin; an SMI answers "not opaque", which is right (D2) |
-| `vm_internal.h:vm_store_local_slot` | guarded | an int skips the in-place float store; the generic swap stores the SMI (D1) |
+| `vm_internal.h:vm_store_cached_slot` | guarded | single-threaded immediate-to-immediate stores preserve the whole slot, including SMI bits. Other writes retain the shared name writer (D3) |
+| `vm_internal.h:vm_store_local_slot` | guarded | immediate pairs need no reference transfer. Only float assignments can overwrite an exclusive float box in place (D1) |
 | `vm.c:eigs_op_binary` | smi-arm | exported generic binary operations preserve exact integers, bitwise operands and mixed comparison (D1) |
 | `vm.c:eigs_op_unary` | smi-arm | exported negation and complement handle exact integers; truthiness handles every slot kind (D1) |
 <!-- slot-table:end -->
