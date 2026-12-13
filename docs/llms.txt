@@ -615,6 +615,15 @@ Scalar `softmax` / `log_softmax` are the one-element row: finite input gives
 `1.0` / `0.0`, non-finite input gives NaN. `tensor_save` remains a storage
 boundary: non-finite list elements raise in every strict state before a
 file is written (#2444).
+
+`sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
+place. Only selected cells with a corresponding gradient enter the
+calculation. For lists and buffers alike, the default and `EIGS_STRICT=0`
+store IEEE results, including infinity and NaN. With `EIGS_STRICT=1`, a
+non-finite result raises `value` before any write unless a repeated index
+or shared row lets a later calculation read an earlier write. The learning
+rate must be finite (`null` selects 0.01).
+
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 
 read_text, read_bytes, and read_bytes_buf use Python-style failure semantics:

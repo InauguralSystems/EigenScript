@@ -1,1 +1,6 @@
-- `sgd_update`, `sgd_update_rows` and `sgd_update_cols` read every cell before they write one, so a list cell of the parameter or of the gradient that is not finite raises `value` before any update. It raised after the step had overwritten that cell and gone on updating the cells after it (#2495).
+- With `EIGS_STRICT=1`, `sgd_update`, `sgd_update_rows` and `sgd_update_cols`
+  raise `value` on a non-finite result before writing any parameter. Repeated
+  indices or shared rows can still leave earlier writes in place. Only
+  selected cells with a matching gradient enter the calculation. A boolean
+  learning rate raises `type_mismatch` and an out-of-range index raises
+  `index_range` before arithmetic in every mode (#2495, #2547).

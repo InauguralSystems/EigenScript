@@ -601,7 +601,7 @@ automatically at exit.
 
 ## Scalar Math
 
-Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIGS_STRICT` unset or `0`, results follow IEEE 754 and C libm. With `EIGS_STRICT=1`, a non-finite result raises through the existing arithmetic or domain trap, while a finite result answers. `floor`, `ceil` and `round` return a non-finite result as a float when arithmetic traps are off. List `sum`, `mean` and `norm` accumulate doubles from left to right (the squares for `norm`); an all-int `sum` retains checked int64 arithmetic. `min`, `max` and `num_copy` pass values through without arithmetic flags in all three states. Buffer cell reads and buffer reductions retain their finite-only data boundary.
+Scalar arithmetic and its existing list forms accept infinity and NaN. With `EIGS_STRICT` unset or `0`, results follow IEEE 754 and C libm. With `EIGS_STRICT=1`, a non-finite result raises through the existing arithmetic or domain trap, while a finite result answers. `floor`, `ceil` and `round` return a non-finite result as a float when arithmetic traps are off. List `sum`, `mean` and `norm` accumulate doubles from left to right (the squares for `norm`); an all-int `sum` retains checked int64 arithmetic. `min`, `max` and `num_copy` pass values through without arithmetic flags in all three states. Scalar buffer reads and buffer reductions retain their finite-only data boundary.
 
 | Name | Signature | Description |
 |------|-----------|-------------|
@@ -737,14 +737,28 @@ even with zero columns. This also applies to files saved by earlier versions.
 
 ### Gradients & SGD
 
+All three SGD functions update `params` in place and return it. For each
+selected pair of cells they compute `p - lr * g` using IEEE arithmetic,
+including when either cell holds infinity or NaN. With `EIGS_STRICT` unset
+or `0`, they store the result. With `EIGS_STRICT=1`, a non-finite result
+raises `value` before any write. The exception is when a later calculation
+reads a cell written earlier in the same step. A repeated index, a repeated
+row object or a gradient row shared with `params` can then leave a partial
+update.
+
+In every mode a boolean learning rate raises `type_mismatch`, a non-finite
+rate raises `value`, and `null` selects 0.01. The row and column variants
+check the learning rate and indices before computing any updates. They
+ignore infinity and NaN outside the selected pairs.
+
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `numerical_grad` | `numerical_grad of [loss_fn, params, eps]` | Central finite-difference gradient. `params` is a 1-D/2-D list **or a shaped buffer** (#973: each element is perturbed in place and restored; the gradient comes back with the parameter's shape). O(params) forward passes — the gradient-check oracle for `lib/autograd.eigs`, not a training path. |
 | `numerical_grad_rows` | `numerical_grad_rows of [loss_fn, params, rows, eps]` | Gradient for specific rows. Every row index must be in `[0, row_count)`; otherwise raises `index_range` before perturbing any parameter. |
 | `numerical_grad_cols` | `numerical_grad_cols of [loss_fn, params, cols, eps]` | Gradient for specific columns. Every column index must be in `[0, column_count)`; otherwise raises `index_range` before perturbing any parameter. |
-| `sgd_update` | `sgd_update of [params, grad, lr]` | In-place SGD: params -= lr * grad. <!-- error-table:sgd_update --><a id="errors-sgd_update"></a>Lines (152 total, 3 states): `type_mismatch` 61, `value` 81, nothing written; `ok` 10, some wrote. [Every line](builtin-errors.md#sgd_update).<!-- /error-table --> |
-| `sgd_update_rows` | `sgd_update_rows of [params, grad, rows, lr]` | SGD for specific rows. `params` and `grad` are both lists of rows or both buffers, and a buffer `params` is 2-D. A list with a buffer (either way round), or a 1-D buffer `params`, raises `type_mismatch` naming both kinds (`got a list params and a 2-D buffer grad`), in every strictness state, before the learning rate, the cells or the row shapes are read. A list `params` or `grad` whose elements are not lists raises `type_mismatch` (`expected parameter and gradient matrices with list rows`). `rows` is a list or buffer of indices. A buffer `grad` with too few rows is the index case below. Every row index must exist in both `params` and `grad` (`[0, min(params_rows, grad_rows))`); otherwise raises `index_range` before any update. A list cell that is not finite raises `value` before any update. Under `EIGS_STRICT=1`, when cells alias (an index named twice, one row object twice, a `grad` row that is a `params` row), a result that is not finite can raise after cells were written. |
-| `sgd_update_cols` | `sgd_update_cols of [params, grad, cols, lr]` | SGD for specific columns. `params` and `grad` are both lists of rows or both buffers, and a buffer `params` is 2-D. A list with a buffer (either way round), or a 1-D buffer `params`, raises `type_mismatch` naming both kinds (`got a list params and a 2-D buffer grad`), in every strictness state, before the learning rate, the cells or the row shapes are read. A list `params` or `grad` whose elements are not lists raises `type_mismatch` (`expected parameter and gradient matrices with list rows`). `cols` is a list or buffer of indices. A buffer `grad` with too few columns is the index case below. Every column index must exist in both `params` and `grad` (`[0, min(params_cols, grad_cols))`); otherwise raises `index_range` before any update. A list cell that is not finite raises `value` before any update. Under `EIGS_STRICT=1`, when cells alias (an index named twice, one row object twice, a `grad` row that is a `params` row), a result that is not finite can raise after cells were written. |
+| `sgd_update` | `sgd_update of [params, grad, lr]` | Update matching list or buffer shapes in place using the SGD rules above. <!-- error-table:sgd_update --><a id="errors-sgd_update"></a>Lines (152 total, 3 states): `type_mismatch` 61, `value` 81, nothing written; `ok` 16, some wrote. [Every line](builtin-errors.md#sgd_update).<!-- /error-table --> |
+| `sgd_update_rows` | `sgd_update_rows of [params, grad, rows, lr]` | SGD for specific rows. `params` and `grad` are both lists of rows or both buffers, and a buffer `params` is 2-D. A list with a buffer (either way round), or a 1-D buffer `params`, raises `type_mismatch` naming both kinds (`got a list params and a 2-D buffer grad`), in every strictness state, before the learning rate, the cells or the row shapes are read. A list `params` or `grad` whose elements are not lists raises `type_mismatch` (`expected parameter and gradient matrices with list rows`). `rows` is a list or buffer of indices. A buffer `grad` with too few rows is the index case below. Every row index must exist in both `params` and `grad` (`[0, min(params_rows, grad_rows))`); otherwise raises `index_range` before any update. Apply the SGD arithmetic rules above only to selected rows, across columns present in both rows. |
+| `sgd_update_cols` | `sgd_update_cols of [params, grad, cols, lr]` | SGD for specific columns. `params` and `grad` are both lists of rows or both buffers, and a buffer `params` is 2-D. A list with a buffer (either way round), or a 1-D buffer `params`, raises `type_mismatch` naming both kinds (`got a list params and a 2-D buffer grad`), in every strictness state, before the learning rate, the cells or the row shapes are read. A list `params` or `grad` whose elements are not lists raises `type_mismatch` (`expected parameter and gradient matrices with list rows`). `cols` is a list or buffer of indices. A buffer `grad` with too few columns is the index case below. Every column index must exist in both `params` and `grad` (`[0, min(params_cols, grad_cols))`); otherwise raises `index_range` before any update. Apply the SGD arithmetic rules above only to selected columns, across rows present in both matrices. |
 
 ## Tokenizer Introspection
 

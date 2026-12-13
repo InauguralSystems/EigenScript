@@ -566,6 +566,15 @@ integer conversion raises `limit`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
 See [tensor file limits](BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
+
+`sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
+place. Only selected cells with a corresponding gradient enter the
+calculation. For lists and buffers alike, the default and `EIGS_STRICT=0`
+store IEEE results, including infinity and NaN. With `EIGS_STRICT=1`, a
+non-finite result raises `value` before any write unless a repeated index
+or shared row lets a later calculation read an earlier write. The learning
+rate must be finite (`null` selects 0.01).
+
 For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
 `matmul`, `matmul_at`, and `matmul_bt` round each multiplication to binary64
 before adding it to the accumulator, in ascending inner-index order, on both
