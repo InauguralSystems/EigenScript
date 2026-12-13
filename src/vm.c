@@ -718,14 +718,6 @@ static __attribute__((noinline)) EigsSlot generic_equality(EigsOperator op,
     return slot_from_bool(op == EIGS_OP_EQ ? eq : !eq);
 }
 
-/* Floor remainder has the divisor's sign. The caller has ruled out
- * zero. Avoid INT64_MIN % -1, which overflows the machine quotient. */
-static inline EigsSlot vm_int_mod(int64_t ai, int64_t bi) {
-    int64_t ir = bi == -1 ? 0 : ai % bi;
-    if (ir != 0 && ((ir < 0) != (bi < 0))) ir += bi;
-    return slot_from_int(ir);
-}
-
 /* The one slow path for ordered operators.  The export and every ordered
  * GENERIC_CMP pair other than its two-SMI and two-double fast paths come
  * here.  It borrows both operands. */

@@ -94,6 +94,14 @@ Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
     return env;
 }
 
+/* Floor remainder has the divisor's sign. The caller has ruled out
+ * zero. Avoid INT64_MIN % -1, which overflows the machine quotient. */
+static inline EigsSlot vm_int_mod(int64_t ai, int64_t bi) {
+    int64_t ir = bi == -1 ? 0 : ai % bi;
+    if (ir != 0 && ((ir < 0) != (bi < 0))) ir += bi;
+    return slot_from_int(ir);
+}
+
 /* Both iterable types are heap pointers. Read that common case directly
  * on each iteration and retain the normal slot checks for other values. */
 static inline Value *vm_iter_source(const Value *state) {

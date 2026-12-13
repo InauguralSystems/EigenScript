@@ -856,10 +856,9 @@ int jit_helper_integer_pair(int op) {
         switch (op) {
         case OP_MOD:
             if (!y) return 0;
-            /* SMI division cannot overflow. Floor modulo follows y's sign. */
-            r = x % y;
-            if (r && ((r < 0) != (y < 0))) r += y;
-            break;
+            g_vm.stack[g_vm.sp - 2] = vm_int_mod(x, y);
+            g_vm.sp--;
+            return 1;
         case OP_BAND: r = x & y; break;
         case OP_BOR:  r = x | y; break;
         case OP_BXOR: r = x ^ y; break;
