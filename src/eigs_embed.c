@@ -405,6 +405,16 @@ static double embed_f64(double number) {
 
 EigsValue *eigs_value_new_num(double n)         { return make_float(embed_f64(n)); }
 EigsValue *eigs_value_new_int(int64_t n)        { return make_int(n); }
+static void embed_value_error(ErrKind kind, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+EigsValue *eigs_value_new_string_len(const char *s, size_t len) {
+    if (!s && len) {
+        embed_value_error(EK_VALUE, "eigs_value_new_string_len: NULL with nonzero length");
+        return NULL;
+    }
+    return make_str_len(s ? s : "", len);
+}
+
 EigsValue *eigs_value_new_string(const char *s) { return make_str(s ? s : ""); }
 EigsValue *eigs_value_new_null(void)            { return make_null(); }
 EigsValue *eigs_value_new_bool(int b)           { return make_bool(b != 0); }
@@ -438,8 +448,6 @@ EigsValueType eigs_value_type(EigsValue *v) {
  * #1322's embed_refuse_reserved does. A thread with no attached state has no
  * error channel (eigs_has_error answers 0 there), so it gets the sentinel
  * alone rather than a write through a NULL eigs_current. */
-static void embed_value_error(ErrKind kind, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
 static void embed_value_error(ErrKind kind, const char *fmt, ...) {
     if (!eigs_current) return;
     char msg[160];
@@ -499,7 +507,13 @@ int eigs_value_is_int(EigsValue *v) {
     return v && v->type == VAL_INT;
 }
 
+const char *eigs_value_as_string_len(EigsValue *v, size_t *len) {
+    if (len) *len = v && v->type == VAL_STR ? val_str_len(v) : 0;
+    return v && v->type == VAL_STR ? v->data.str : NULL;
+}
+
 const char *eigs_value_as_string(EigsValue *v) {
+    if (val_str_has_nul(v)) return NULL;
     return (v && v->type == VAL_STR) ? v->data.str : NULL;
 }
 

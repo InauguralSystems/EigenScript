@@ -59,7 +59,7 @@ SEED = 2361
 DRAWS = 1000
 # Each text has 6 encoder calls, 5 reverse calls and 3 raw URL decoder
 # calls. The two Base64 decoders also get a separate alphabet population.
-TEXTS = 1 + 255 + DRAWS
+TEXTS = 1 + 256 + DRAWS
 MALFORMED = re.compile(rb"%(?![0-9A-Fa-f]{2})")
 
 
@@ -74,8 +74,6 @@ def raw_url(name, text):
     bad = MALFORMED.search(text)
     if bad:
         return "value", f"byte {bad.start()}"
-    if b"%00" in text:  # #2740
-        return "value", "NUL"
     if name == "parse_query":
         return query(text)
     if name == "unquote_plus":
@@ -90,16 +88,16 @@ def decode64(name, text):
         text = text.translate(bytes.maketrans(b"-_", b"+/"))
     try:
         result = base64.b64decode(text, validate=True)
-        return ("value", "NUL") if b"\0" in result else result  # #2740
+        return result
     except binascii.Error:
         return "value", ""
 
 
 def generated():
     rng = random.Random(SEED)
-    texts = [b""] + [bytes([i]) for i in range(1, 256)]
+    texts = [b""] + [bytes([i]) for i in range(256)]
     for _ in range(DRAWS):
-        texts.append(bytes(rng.randrange(1, 256) for _ in range(rng.randrange(201))))
+        texts.append(bytes(rng.randrange(256) for _ in range(rng.randrange(201))))
     for s in texts:
         for prefix, encode in (("", base64.b64encode), ("urlsafe_", base64.urlsafe_b64encode)):
             encoded = encode(s)
@@ -141,11 +139,11 @@ FIXED = [
     ("urlsafe_b64decode", [], TYPE, "list"),
     ("b64decode", b"-_8=", VALUE, "text"),
     ("urlsafe_b64decode", b"+/8=", VALUE, "text"),
-    ("b64decode", b"AGE=", ("value", "NUL"), "text"),  # #2740
-    ("unquote", b"%00", ("value", "NUL"), "text"),  # #2740
-    ("parse_query", b"a=%00", ("value", "NUL"), "text"),  # #2740
-    ("unquote_plus", b"+%00", ("value", "NUL"), "text"),  # #2740
-    ("urlsafe_b64decode", b"AGE=", ("value", "NUL"), "text"),  # #2740
+    ("b64decode", b"AGE=", b"\0a", "text"),
+    ("unquote", b"%00", b"\0", "text"),
+    ("parse_query", b"a=%00", [[b"a", b"\0"]], "text"),
+    ("unquote_plus", b"+%00", b" \0", "text"),
+    ("urlsafe_b64decode", b"AGE=", b"\0a", "text"),
     ("quote", [0, 255], b"%00%FF", "list"),
     ("quote_plus", [0, 32, 255], b"%00+%FF", "buffer"),
     ("quote", b"a b&c=d/+~*", b"a%20b%26c%3Dd/%2B~%2A", "text"),
@@ -187,8 +185,6 @@ def check(row, actual):
         kind, detail = want
         if len(actual) == 2 and actual[0] == kind:
             message = bytes(actual[1]).decode("latin-1")
-            if detail == "NUL":  # #2740
-                return message == f"{name}: the decoded bytes hold a NUL byte, which text cannot carry"
             return message.startswith(name + ":") and (not detail or re.search(detail + r"\b", message))
         return False
     if name == "parse_query":

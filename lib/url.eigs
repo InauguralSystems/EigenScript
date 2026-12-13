@@ -69,8 +69,6 @@ define _url_unquote(s, plus, name, offset) as:
         if hi < 0 or lo < 0:
             throw of {"kind": "value", "message": f"{name}: the % at byte {offset + i} is not followed by two hex digits"}
         local byte is hi * 16 + lo
-        if byte == 0:  # #2740
-            throw of {"kind": "value", "message": f"{name}: the decoded bytes hold a NUL byte, which text cannot carry"}
         text_builder_append of [out, chr of byte]
         i += 3
     return text_builder_to_string of out

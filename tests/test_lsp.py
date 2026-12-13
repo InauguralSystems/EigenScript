@@ -1260,15 +1260,9 @@ def main():
               "end": {"line": 1, "character": 6},
           })
 
-    # A hex NUL in an f-string points to the source backslash, even after a
-    # multi-byte scalar (the server advertises UTF-8 byte positions).
     r = converse([INIT, did_open('\nx is f"é\\x00"'), SHUTDOWN, EXIT])
-    d = diagnostics(r)
-    check("#2739 LSP reports the NUL escape at its backslash",
-          any(x.get("code") == "E002" and x.get("severity") == 1
-              and x.get("message") == "syntax error: a string cannot hold a NUL byte yet"
-              and x.get("range", {}).get("start") == {"line": 1, "character": 9}
-              for x in (d or [])))
+    check("#2740 LSP accepts hex NUL in an f-string",
+          not any(x.get("severity") == 1 for x in diagnostics(r)))
 
     # --- #943: an earlier newly-recorded lexer error pre-empts a later one ---
     # This is an intentional behavior change: the line-1 `!` is the first

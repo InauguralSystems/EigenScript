@@ -10,7 +10,7 @@
 #include "vm.h"   /* EigsChunk layout: the cycle collector traverses
                    * fn -> chunk -> env_cache / functions[] edges */
 #include <pthread.h>
-#if !EIGENSCRIPT_FREESTANDING
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
 #include <sys/uio.h>   /* writev: eprint's line and newline in one write */
 #endif
 
@@ -139,6 +139,8 @@ FILE *eigs_diag_stream(void) {
 
 #if !EIGENSCRIPT_FREESTANDING
 static pthread_mutex_t g_stderr_write_mu = PTHREAD_MUTEX_INITIALIZER;
+#endif
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
 
 /* Every byte of the iovecs to fd, resuming after a short write or EINTR. */
 static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
@@ -164,22 +166,31 @@ static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
 
 /* Serialize the entire line, including retries after short writes, even
  * past PIPE_BUF. Only eprint takes this lock. Return -1 with errno on error. */
-int eigs_stderr_write_line(const char *s) {
+int eigs_stderr_write_line(const char *s, size_t len) {
     int rc;
 #if !EIGENSCRIPT_FREESTANDING
     int saved_errno;
+#ifndef _WIN32
     struct iovec iov[2] = {
-        { .iov_base = (void *)s, .iov_len = strlen(s) },
+        { .iov_base = (void *)s, .iov_len = len },
         { .iov_base = (void *)"\n", .iov_len = 1 },
     };
+#endif
     pthread_mutex_lock(&g_stderr_write_mu);
     fflush(stderr);   /* earlier stdio stderr output first */
+#ifdef _WIN32
+    rc = fwrite(s, 1, len, stderr) != len || fputc('\n', stderr) == EOF ||
+         fflush(stderr) == EOF ? -1 : 0;
+#else
     rc = stderr_writev_all(STDERR_FILENO, iov, 2);
+#endif
     saved_errno = errno;
     pthread_mutex_unlock(&g_stderr_write_mu);
     errno = saved_errno;
 #else
-    rc = fprintf(stderr, "%s\n", s) < 0 || fflush(stderr) == EOF ? -1 : 0;
+    for (size_t i = 0; i < len; i++)
+        if (putc((unsigned char)s[i], stderr) == EOF) return -1;
+    rc = putc('\n', stderr) == EOF || fflush(stderr) == EOF ? -1 : 0;
 #endif
     return rc;
 }
@@ -499,12 +510,10 @@ double observer_settledness_dh(double dH) {
     return 1.0 - r;
 }
 
-/* Shannon entropy over a NUL-terminated byte string (256-bin frequency count). */
-static double entropy_of_cstr(const char *sp) {
-    if (!sp || !sp[0]) return 0.0;
-    int freq[256] = {0};
-    int len = 0;
-    for (const char *c = sp; *c; c++) { freq[(unsigned char)*c]++; len++; }
+/* Shannon entropy over a counted byte string (256-bin frequency count). */
+static double entropy_of_bytes(const char *sp, size_t len) {
+    size_t freq[256] = {0};
+    for (size_t i = 0; i < len; i++) freq[(unsigned char)sp[i]]++;
     if (len == 0) return 0.0;
     double h = 0.0;
     for (int i = 0; i < 256; i++) {
@@ -557,7 +566,7 @@ static double compute_entropy_impl(Value *v) {
         /* #1758 R1.2a (design 7): an int's entropy is its double's; it joins
          * the numeric channel when ints exist (R1.3). */
         case VAL_INT: return entropy_of_num((double)VAL_I64_RAW(v));
-        case VAL_STR:      return entropy_of_cstr(v->data.str);
+        case VAL_STR:      return entropy_of_bytes(v->data.str, val_str_len(v));
         case VAL_LIST: {
             if (v->data.list.count == 0) return 0.0;
             double sum = 0.0;
@@ -702,7 +711,7 @@ static int observer_eq_within_budget(Value *v, size_t *units, int depth) {
                 return 0;
         }
     } else if (v->type == VAL_STR) {
-        if (!observer_eq_charge(units, strlen(v->data.str))) return 0;
+        if (!observer_eq_charge(units, val_str_len(v))) return 0;
     } else if (v->type == VAL_BUFFER) {
         if (!observer_eq_charge(units, (size_t)v->data.buffer.count)) return 0;
     } else if (v->type == VAL_TEXT_BUILDER) {
@@ -738,7 +747,7 @@ static int values_equal_for_observation(Value *a, Value *b, int depth) {
     switch (a->type) {
         case VAL_FLOAT: return VAL_F64_RAW(a) == VAL_F64_RAW(b);
         case VAL_INT: return VAL_I64_RAW(a) == VAL_I64_RAW(b);
-        case VAL_STR: return strcmp(a->data.str, b->data.str) == 0;
+        case VAL_STR: return val_str_cmp(a, b) == 0;
         case VAL_NULL: return 1;
         case VAL_BOOL: return a->data.boolean == b->data.boolean;
         case VAL_LIST:
@@ -2195,7 +2204,7 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
     Value *dh = dict_get_view(dict, "dh", &dv), *ex = dict_get_view(dict, "exact", &ev);
     Value *xs = dict_get_view(dict, "values", &xv), *numeric = dict_get_view(dict, "numeric", &nv);
     Value *observed = dict_get_view(dict, "observed", &ov), *win = dict_get_view(dict, "window", &wv);
-    if (!kind || kind->type != VAL_STR || strcmp(kind->data.str, "trajectory") ||
+    if (!kind || kind->type != VAL_STR || val_str_has_nul(kind) || strcmp(kind->data.str, "trajectory") ||
         !rel || rel->type != VAL_LIST || !raw || raw->type != VAL_LIST ||
         !dh || dh->type != VAL_LIST || (numeric && numeric->type != VAL_BOOL) ||
         (observed && observed->type != VAL_BOOL)) return 0;
@@ -3166,7 +3175,7 @@ Value* make_str(const char *s) {
     return v;
 }
 
-/* make_str for a caller that already knows the length (n == strlen(s)) —
+/* make_str for a caller that already knows the length (excluding the sentinel) —
  * skips the re-measure. Same charging contract as make_str. */
 Value* make_str_len(const char *s, size_t n) {
     if (!sandbox_charge(n + 1)) { /* raised; proceed like make_list */ }
@@ -3190,7 +3199,7 @@ Value* make_str_owned(char *s) {
 }
 
 /* make_str_owned for a producer that already knows the length it built
- * (n == strlen(s)) — the VM's concat and slice both do, and re-measuring
+ * (excluding the sentinel) — the VM's concat and slice both do, and re-measuring
  * their own output is exactly the O(n) scan #1183 is removing. */
 Value* make_str_owned_len(char *s, size_t n) {
     Value *v = xcalloc(1, sizeof(Value));
@@ -3866,6 +3875,10 @@ void dict_set_owned(Value *dict, const char *key, Value *val) {
 }
 
 const char *dict_assignment_key(Value *dict, Value *key, int line) {
+    if (val_str_has_nul(key)) {
+        rt_error(EK_VALUE, line, "dict key contains NUL");
+        return NULL;
+    }
     if (dict && dict->type == VAL_DICT && key && key->type == VAL_STR)
         return key->data.str;
     rt_error(EK_TYPE, line, "cannot index %s for assignment",
@@ -3900,7 +3913,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
         case VAL_INT: return make_int(VAL_I64_RAW(v));
         case VAL_NULL: return make_null();
         case VAL_BOOL: return make_bool(v->data.boolean);
-        case VAL_STR:  return make_str(v->data.str);
+        case VAL_STR:  return make_str_len(v->data.str, val_str_len(v));
         case VAL_LIST: {
             int n = v->data.list.count;
             Value *out = make_list_heap(n > 0 ? n : 1);
@@ -4102,7 +4115,7 @@ int is_truthy(Value *v) {
         case VAL_NULL: return 0;
         case VAL_FLOAT: return VAL_F64_RAW(v) != 0.0;
         case VAL_INT: return VAL_I64_RAW(v) != 0;   /* #1758 R1.2a */
-        case VAL_STR: return v->data.str && v->data.str[0] != '\0';
+        case VAL_STR: return val_str_len(v) != 0;
         case VAL_LIST: return v->data.list.count > 0;
         case VAL_FN: return 1;
         case VAL_BUILTIN: return 1;
@@ -4294,7 +4307,7 @@ static int values_equal_impl(Value *a, Value *b, int depth, const char *op) {
     switch (a->type) {
         case VAL_FLOAT: return VAL_F64_RAW(a) == VAL_F64_RAW(b);
         case VAL_INT:  return VAL_I64_RAW(a) == VAL_I64_RAW(b);   /* #1758 R1.2a: both ints */
-        case VAL_STR:  return strcmp(a->data.str, b->data.str) == 0;
+        case VAL_STR:  return val_str_cmp(a, b) == 0;
         case VAL_NULL: return 1;
         case VAL_BOOL: return a->data.boolean == b->data.boolean;
         case VAL_LIST: {
@@ -4493,7 +4506,12 @@ char* value_to_string(Value *v) {
             eigs_int_text(buf, sizeof(buf), VAL_I64_RAW(v));
             return xstrdup(buf);
         }
-        case VAL_STR: return xstrdup(v->data.str);
+        case VAL_STR: {
+            size_t n = val_str_len(v);
+            char *copy = xmalloc(n + 1);
+            memcpy(copy, v->data.str, n + 1);
+            return copy;
+        }
         case VAL_LIST: {
             strbuf out;
             strbuf_init(&out);
@@ -4505,7 +4523,9 @@ char* value_to_string(Value *v) {
                 Value *item = list_get_view(v, i, &item_view);
                 char *s = value_to_string(item);
                 if (list_elem_type(v, i) == VAL_STR)
-                    eigs_json_escape_string(&out, s);
+                    eigs_json_escape_bytes(&out, s, val_str_len(item));
+                else if (item && item->type == VAL_TEXT_BUILDER && strlen(s) != item->data.text_builder.len)
+                    eigs_json_escape_bytes(&out, s, item->data.text_builder.len);
                 else
                     strbuf_append(&out, s);
                 free(s);
@@ -4528,9 +4548,12 @@ char* value_to_string(Value *v) {
                 eigs_json_escape_string(&out, v->data.dict.keys[i]);
                 strbuf_append_n(&out, ": ", 2);
                 EIGS_VIEW(item_view);
-                char *vs = value_to_string(dict_value_get_view(v, i, &item_view));
+                Value *item = dict_value_get_view(v, i, &item_view);
+                char *vs = value_to_string(item);
                 if (dict_value_type(v, i) == VAL_STR)
-                    eigs_json_escape_string(&out, vs);
+                    eigs_json_escape_bytes(&out, vs, val_str_len(item));
+                else if (item && item->type == VAL_TEXT_BUILDER && strlen(vs) != item->data.text_builder.len)
+                    eigs_json_escape_bytes(&out, vs, item->data.text_builder.len);
                 else
                     strbuf_append(&out, vs);
                 free(vs);
@@ -4548,7 +4571,12 @@ char* value_to_string(Value *v) {
             snprintf(buf, sizeof(buf), "<buffer:%d>", v->data.buffer.count);
             return xstrdup(buf);
         case VAL_TEXT_BUILDER:
-            return xstrdup(v->data.text_builder.data ? v->data.text_builder.data : "");
+        {
+            size_t len = v->data.text_builder.len;
+            char *copy = xmalloc(len + 1);
+            memcpy(copy, v->data.text_builder.data ? v->data.text_builder.data : "", len + 1);
+            return copy;
+        }
         case VAL_BOOL: return xstrdup(v->data.boolean ? "true" : "false");
     }
     return xstrdup("?");

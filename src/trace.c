@@ -2723,7 +2723,7 @@ static Value *parse_value_p(const char **p) {
             char *kbuf = malloc(kcap);
             if (!kbuf) { val_decref(dict); return NULL; }
             int n = unescape_string(&q, kbuf, (int)kcap);
-            if (n < 0) { free(kbuf); val_decref(dict); return NULL; }
+            if (n < 0 || (size_t)n != strlen(kbuf)) { free(kbuf); val_decref(dict); return NULL; }
             *p = q;
             skip_ws(p);
             if (**p != ':') { free(kbuf); val_decref(dict); return NULL; }
@@ -3334,18 +3334,19 @@ void trace_line(int line) {
 /* Strings get quoted + truncated. \, ", \n, \r escaped so the tape is
  * one event per text line. Truncation marker is a trailing '…' (UTF-8
  * ellipsis) inside the closing quote. */
-static void write_string(const char *s) {
+static void write_string(const char *s, size_t len) {
     if (!s) { tp_puts("\"\""); return; }
     tp_putc('"');
     int written = 0;
-    for (const char *p = s; *p && written < TRACE_STR_MAX; p++) {
+    for (const char *p = s; p < s + len && written < TRACE_STR_MAX; p++) {
         unsigned char c = (unsigned char)*p;
         if (c == '"' || c == '\\') { tp_putc('\\'); tp_putc(c); written += 2; }
         else if (c == '\n')        { tp_puts("\\n"); written += 2; }
         else if (c == '\r')        { tp_puts("\\r"); written += 2; }
+        else if (!c)               { tp_puts("\\x00"); written += 4; }
         else                       { tp_putc(c);    written += 1; }
     }
-    if ((int)strlen(s) > TRACE_STR_MAX) tp_puts("…");
+    if (len > TRACE_STR_MAX) tp_puts("…");
     tp_putc('"');
 }
 
@@ -3395,7 +3396,7 @@ static void write_value_ptr(Value *v) {
         case VAL_FLOAT:       write_float(VAL_F64_RAW(v)); break;
         case VAL_INT:         write_int(VAL_I64_RAW(v)); break;
         case VAL_NULL:         tp_puts("null"); break;
-        case VAL_STR:          write_string(v->data.str); break;
+        case VAL_STR:          write_string(v->data.str, val_str_len(v)); break;
         case VAL_LIST:         tp_printf("<list:%d>", v->data.list.count); break;
         case VAL_DICT:         tp_printf("<dict:%d>", v->data.dict.count); break;
         case VAL_FN:           tp_puts("<fn>"); break;
