@@ -268,8 +268,8 @@ dispatch API and the workflow validates the value again before doing work.
   bench gate, the extension suites and the db lane. A focused lane runs only
   the population declared for that choice; `fuzz` uses the server/extensions
   worker containing the curated ASan fuzz smoke.
-  - The bench gate measures the branch against its merge-base with `main`, so
-    the branch is charged for its own changes, as the queue will measure them.
+  - The [bench gate](#benchmark-references) uses the branch's merge-base
+    with `main` for the candidate-base comparison on undeclared rows.
   - The changed-gate self-tests select what the branch changes against `main`.
 - **When.** Dispatch on an integration branch before it is queued, and again
   after a rebase that pulls in a lot. The queue still runs everything on the
@@ -310,6 +310,26 @@ GitHub reads the trigger from the dispatched ref's own copy of `ci.yml`. A
 branch whose copy predates the trigger is refused with HTTP 422, "Workflow
 does not have 'workflow_dispatch' trigger" (measured on a stale branch). So
 rebase or merge `main` into a long-lived branch before its first dispatch.
+
+### Benchmark references
+
+To measure a change before opening a PR, push a scratch branch to the
+repository and run `gh workflow run ci.yml --ref <branch> -f lanes=linux`.
+In the `bench` job, **Build this commit** prints the compiler selected by
+`build.sh` (`CC` defaults to `gcc`), glibc and Valgrind versions before the
+build. All three builds use the [pinned dev image](#the-shared-dev-image).
+The Ubuntu runner hosts the container. Its system compiler has no part in
+the build.
+
+Local instruction counts can miss a regression. In [#2719](https://github.com/InauguralSystems/EigenScript/issues/2719),
+the former hosted GCC 15 build changed register allocation in `vm_run_ex`
+after an edit outside that function. Local GCC 13 and 14 builds missed the
+effect. Use the hosted job to check the candidate under the pinned toolchain.
+
+`bench/check_regression.sh --vs` compares every row with the named
+pre-number-model runtime. Declared rows use their `max_ci` bounds.
+Undeclared rows must also pass against the candidate base, which is the
+merge-base on dispatch and `merge_group.base_sha` in the queue.
 
 ## The shared dev image
 
