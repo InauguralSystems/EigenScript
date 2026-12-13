@@ -193,18 +193,14 @@ same_2d of ["multiply buf-scalar", (multiply of [M, 2.5]), multiply of [Mb, 2.5]
 same_2d of ["add scalar-buf", (add of [0.25, M]), add of [0.25, Mb]]
 same_2d of ["divide scalar-buf", (divide of [1.0, M]), divide of [1.0, Mb]]
 # R2.2: zero division produces infinity on both paths. The list exposes
-# the IEEE value; the buffer's finite-only scalar reader still refuses it.
+# the same IEEE value is visible in both containers.
 z is buffer of 2
 z[0] is 3.0
 zero_list is divide of [[1.0, 1.0], [3.0, 0.0]]
 zero_buffer is divide of [(vec_buf of [1.0, 1.0]), z]
 assert_eq of [len of zero_buffer, len of zero_list, "divide by zero element: length"]
-zero_read_refused is false
-try:
-    unused_zero_cell is zero_buffer[1]
-catch e:
-    zero_read_refused is e.kind == "value"
-assert_eq of [zero_list[0] == zero_buffer[0] and zero_list[1] == (1.0 / 0) and zero_read_refused, true, "IEEE zero division preserves buffer read refusal"]
+assert_eq of [zero_list[0] == zero_buffer[0] and zero_list[1] == (1.0 / 0) and zero_buffer[1] == zero_list[1], true, "IEEE zero division agrees across containers"]
+
 # Settled at integration (#973 vs #1093): the four arithmetic builtins have
 # ONE buffer path, and it is the shared `tensor_elementwise` algebra — so the
 # answers below are the LIST answers, container for container, rather than the

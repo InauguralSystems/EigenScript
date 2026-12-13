@@ -273,19 +273,13 @@ def check_table(runner, table, answers, tiers):
 def boundaries(runner, tiers, unchanged_only=False):
     examined = 0
     for value, tier, state in itertools.product(NF, tiers, STATES):
-        path = runner.scratch / 'must-not-exist.tensor'
-        if path.exists():
-            path.unlink()
         source = ('operand is [' + expr(value) + ', 0.0]\n'
-                  'before is [f64_bits of operand[0], f64_bits of operand[1]]\n'
-                  'try:\n    tensor_save of [operand, "@SCRATCH@/must-not-exist.tensor"]\n'
-                  '    print of "answered"\ncatch caught:\n    print of [caught.kind, caught.message]\n'
-                  'print of before\nprint of [f64_bits of operand[0], f64_bits of operand[1]]\n')
+                  'tensor_save of [operand, "@SCRATCH@/roundtrip.tensor"]\n'
+                  'loaded is tensor_load of "@SCRATCH@/roundtrip.tensor"\n'
+                  'print of [f64_bits of loaded[0], f64_bits of loaded[1]]\n')
         ok, actual, _ = runner.run(source, state, tier)
-        expected = ['["value", "tensor_save: expected a finite number"]',
-                    json.dumps([bits(value), 0]), json.dumps([bits(value), 0])]
         runner.check('boundary/tensor_save/' + value + '/' + tier + '/' + str(state),
-                     ok and actual.splitlines() == expected and not path.exists(), actual)
+                     ok and actual == json.dumps([bits(value), 0]), actual)
         examined += 1
     # A raw buffer with inf is available in every state. The arithmetic
     # result is additionally checked in unset/s0; s1 must raise at its writer,
@@ -299,10 +293,9 @@ def boundaries(runner, tiers, unchanged_only=False):
                       'catch caught:\n    print of [caught.kind, caught.message]\n'
                       'print of [buf_get_bits of [operand, 0], buf_get_bits of [operand, 1]]\n')
             ok, actual, _ = runner.run(source, state, tier)
-            message = ('relu: non-finite arithmetic result (infinity)'
-                       if source_name == 'relu-result' and state == '1'
-                       else 'buffer_read_f64: expected a finite number')
-            expected = [json.dumps(['value', message]), json.dumps([bits('inf'), 0])]
+            answer = (json.dumps(['value', 'relu: non-finite arithmetic result (infinity)'])
+                      if source_name == 'relu-result' and state == '1' else 'inf')
+            expected = [answer, json.dumps([bits('inf'), 0])]
             runner.check('boundary/index/' + source_name + '/' + tier + '/' + str(state),
                          ok and actual.splitlines() == expected, actual)
             examined += 1

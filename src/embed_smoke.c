@@ -1162,6 +1162,11 @@ int main(void) {
             CHECK(g_math_flags == 0, "R1.6z-D1 equality leaves math flags alone");
             eigs_value_release(r);
             eigs_clear_error();
+            r = eigs_eval_string("(pow of [[1, 1], nf_raw]) == [1.0, 1.0]");
+            CHECK(r && eigs_value_as_bool(r) && !eigs_has_error() && !g_math_flags,
+                  "#2444 pow of one produces finite results for NaN and infinity");
+            eigs_value_release(r);
+            eigs_clear_error();
         }
         eigs_state_set_strict(st, 1);
         const char *nf_reads[] = {
@@ -1198,7 +1203,7 @@ int main(void) {
             "exp of nf_prefix",
             "divide of [nf_raw, nf_finite]", "pow of [nf_raw, nf_finite]",
             "divide of [nf_raw, [1, 1]]", "divide of [[1, 1], nf_raw]",
-            "pow of [nf_raw, [1, 1]]", "pow of [[1, 1], nf_raw]",
+            "pow of [nf_raw, [1, 1]]",
             "add of [nf_shaped, [[0, 0]]]", "add of [[[0, 0]], nf_shaped]",
             "add of [[[nf_raw], [nf_later]], [[[0, 0]], [[0, 0]]]]",
             "add of [[[[0, 0]], [[0, 0]]], [[nf_raw], [nf_later]]]"
@@ -1380,6 +1385,11 @@ int main(void) {
         CHECK(r != NULL && eigs_value_as_num(r) == 3.0 && !eigs_has_error(),
               "#1417 finite leaf accessor remains usable");
         eigs_value_release(r);
+        g_math_flags = 0;
+        r = eigs_eval_string("nf_first of [nf_raw, 0]");
+        CHECK(r && isnan(eigs_value_as_num(r)) && !eigs_has_error() && !g_math_flags,
+              "#2444 strict leaf indexing preserves NaN without setting flags");
+        eigs_value_release(r);
         FILE *nf_capture = tmpfile();
         int nf_stderr = dup(STDERR_FILENO);
         CHECK(nf_capture != NULL && nf_stderr >= 0,
@@ -1389,9 +1399,9 @@ int main(void) {
             int nf_redirected = dup2(fileno(nf_capture), STDERR_FILENO);
             CHECK(nf_redirected >= 0, "#1417 capture leaf diagnostic");
             if (nf_redirected >= 0) {
-                r = eigs_eval_string("nf_first of [nf_raw, 0]\n");
+                r = eigs_eval_string("nf_first of [nf_raw, 99]\n");
                 CHECK(r == NULL && eigs_has_error(),
-                      "#1417 strict NaN leaf raises");
+                      "#1417 out-of-bounds leaf raises");
                 CHECK(eigs_last_error_line() == 2,
                       "#1417 leaf error retains indexed callee line");
                 eigs_value_release(r);

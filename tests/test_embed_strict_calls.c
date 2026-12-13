@@ -143,13 +143,26 @@ static const Fourth fourth_cases[] = {
  {"multiply-overflow","1e308 * 10.0",1},{"sum-overflow","sum of [1e308, 1e308]",1},
  {"norm-overflow","norm of [1e308, 1e308]",1},{"exp-overflow","exp of 1000",1},
  {"log-negative","log of -1",1},{"asin-domain","asin of 2",1},
- {"acos-domain","acos of 2",1},{"buffer-nan-read","buf_get of [b, 0]",1}
+ {"acos-domain","acos of 2",1},{"buffer-nan-add","(buf_get of [b, 0]) + 0.0",1}
 };
 static void run_fourth(void) {
     for (unsigned i=0; i < sizeof fourth_cases / sizeof fourth_cases[0]; i++) {
         EigsState *st=eigs_open(); if (!st) { failures++; return; }
         eigs_state_set_strict_arithmetic(st,1);
-        if (i==19) { EigsValue *b=eigs_value_new_buffer(1); eigs_value_buffer_set(b,0,NAN); eigs_set_global("b",b); eigs_value_release(b); }
+        if (!strcmp(fourth_cases[i].name, "buffer-nan-add")) {
+            EigsValue *b = eigs_value_new_buffer(1);
+            eigs_value_buffer_set(b, 0, NAN);
+            eigs_set_global("b", b);
+            eigs_value_release(b);
+            /* #2444: strict arithmetic traps at addition, never at transport. */
+            EigsValue *cell = eigs_eval_string("buf_get of [b, 0]");
+            if (!cell || eigs_has_error() || !isnan(eigs_value_as_num(cell))) {
+                puts("FAIL: strict buffer read must preserve NaN");
+                failures++;
+            }
+            eigs_value_release(cell);
+            eigs_clear_error();
+        }
         EigsValue *v=eigs_eval_string(fourth_cases[i].src);
         int seen=eigs_has_error()!=0;
         if (seen != fourth_cases[i].error) { printf("FAIL: fourth %s want-error=%d seen=%d\n",fourth_cases[i].name,fourth_cases[i].error,seen); failures++; }

@@ -693,10 +693,9 @@ static inline __attribute__((always_inline)) int vm_index_get(void) {
     return vm_index_get_slow(tgt, idx);
 }
 
-/* A buffer cell takes a finite number; a refused store leaves it (#2528). */
+/* Storage preserves all double values, including non-finite ones. */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
-    if (__builtin_expect(isfinite(n), 1)) buf->data.buffer.data[i] = n;
-    else rt_error(EK_VALUE, 0, "buffer store: expected a finite number");
+    buf->data.buffer.data[i] = n;
 }
 static inline void buffer_store_number(Value *buf, int i, const Value *val) {
     if (val->type == VAL_INT) buf->data.buffer.data[i] = (double)VAL_I64_RAW(val);

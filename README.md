@@ -121,8 +121,8 @@ Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 words, not JSON literals: JSON decoding of `1e400` (including a nested
 number) raises `value` in every `EIGS_STRICT` state. Source exponent literals
 use binary64 floats, so source `1e400` and default `num of "1e400"` remain
-`inf`; JSON applies its separate finite-number rule. Ordinary non-finite
-buffer reads still raise; use the explicit bits APIs to inspect raw cells. Replay accepts IEEE tape tokens only when the
+`inf`; JSON applies its separate finite-number rule. Buffer reads preserve non-finite
+values. Use the bits APIs to inspect raw NaN payloads. Replay accepts IEEE tape tokens only when the
 recorded source can produce them: finite random, clock, byte and sample
 domains refuse non-finite values by name; normal samples may overflow to
 infinity, while reader sizes retain their exact-integer checks. A float `at`
@@ -634,9 +634,8 @@ non-finite. `relu` of `-inf` still answers `0.0`. `softmax` uses
 first-maximum scan `m` and `s = sum(exp(x - m))`, without a fallback or
 probability floor. Thus `log_softmax` of `[0, -1000]` is `[0.0, -1000.0]`.
 Scalar `softmax` / `log_softmax` are the one-element row: finite input gives
-`1.0` / `0.0`, non-finite input gives NaN. `tensor_save` remains a storage
-boundary: non-finite list elements raise in every strict state before a
-file is written (#2444).
+`1.0` / `0.0`, non-finite input gives NaN. `tensor_save` and `tensor_load` preserve
+infinities and NaNs in all modes (#2444).
 
 EigenScript has exact signed int64 values and IEEE-754 float64 numbers.
 Decimal integer literals fitting int64 are exact; a point, exponent or
@@ -676,11 +675,8 @@ print of (log of 0)
 ```
 
 NaN is unequal to everything, including itself and through lists, dicts and
-buffers; comparing it never raises or changes math flags. `sum`, `get_at`,
-indexing, iteration, `dot` and `write_bytes` still refuse non-finite buffer
-elements in every `EIGS_STRICT` state (N13). The buffer reductions, mixed
-buffer/list materialization and numeric byte or sample conversions retain
-their declared data boundaries. `write_bytes` requires exact bytes in 0..255
+buffers. Comparison never raises or changes math flags. Buffer reductions
+and mixed list operations use IEEE arithmetic. `write_bytes` requires exact bytes in 0..255
 (N5/Q1). A raised read stops subsequent work. Byte consumers raise `type_mismatch` for a nonnumeric element in every
 `EIGS_STRICT` state. `str_from_bytes` validates and preserves every byte, including zero.
 
@@ -748,8 +744,8 @@ releases its partial output and does not read later elements (#1417).
 An all-int `sum` returns an exact int, while a
 float anywhere in a nested input selects float addition for the entire
 reduction. A buffer selects float addition too. An empty list's sum is int
-zero, in both call forms. `sum` refuses non-finite buffer elements with a
-`value` error in every `EIGS_STRICT` state (N13). Under `EIGS_STRICT=1`, it stops at the first NaN with a "not a number" diagnostic and sets `math_flags.invalid`; later elements are not read (#1417).
+zero, in both call forms. Buffer reductions use IEEE arithmetic. A non-finite
+result raises `value` only with `EIGS_STRICT=1`.
 
 ```eigenscript
 exact is sum of [9007199254740993, 1]
@@ -1241,8 +1237,8 @@ Tensor sizes and indices follow N5: an integral float is accepted and a
 fraction raises `value`. With an index vector, `gather` raises `type_mismatch` at
 the first selected position that has no matrix row. `gather` keeps the selected list cell's int/float
 kind, and `add`, `subtract`, `multiply`, `negative` and all-int `sum` keep ints on all-int lists; buffer elements and other numeric tensor calculations are floats. `shape`
-returns integer dimension counts. `mean` and `norm` refuse non-finite buffer
-cells with `value` in every `EIGS_STRICT` state.
+returns integer dimension counts. `mean` and `norm` use the same arithmetic
+rule on lists and buffers.
 
 ```eigenscript
 g is gather of [[[1, 2], [3, 4]], [1.0, 0]]
@@ -1261,8 +1257,8 @@ Buffer sizes, indices, offsets and counts follow N5. Byte inputs to
 `str_from_bytes`, `f64_from_bytes`, `inflate` and `buf_from_pcm16le` must be
 exact integers in 0..255; fractions and out-of-range bytes raise `value`.
 `buf_len`, `f64_to_bytes` and `inflate` return integer counts or bytes;
-buffer storage and scalar buffer reads are floats. `buf_get`, `buf_peak`,
-`buf_dot` and the byte/PCM codecs refuse non-finite input cells with `value`.
+buffer storage and scalar buffer reads are floats. Byte and PCM codecs
+refuse non-finite input cells with `value`.
 
 `buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
 count raises `type_mismatch` in every `EIGS_STRICT` state; see
@@ -1308,19 +1304,14 @@ indices raise `index_range`.
 Float NaNs, including [embedded host doubles](docs/EMBEDDING.md),
 canonicalize to `0x7FF8000000000000`. Bit inspection and reconstruction
 leave `math_flags` unchanged and do not trap non-finite representations.
-Ordinary `buf_get`, indexing and iteration keep N13 refusal in every strict
-mode. Reconstruct a non-finite cell explicitly with
-`f64_from_bits of (buf_get_bits of [buffer, index])` (R24-2).
+Ordinary reads preserve IEEE values and canonicalize NaNs (R24-2).
 
 ```eigenscript
 b is buffer of 1
 print of [f64_bits of -0.0, f64_from_bits of 4607182418800017408.0]
 print of (buf_set_bits of [b, 0.0, 9218868437227405313])
 print of [buf_get_bits of [b, 0], f64_bits of (f64_from_bits of (buf_get_bits of [b, 0]))]
-try:
-    buf_get of [b, 0]
-catch e:
-    print of e.kind
+print of (f64_bits of (buf_get of [b, 0]))
 try:
     f64_from_bits of 0.5
 catch e:
@@ -1330,25 +1321,27 @@ catch e:
 [-9223372036854775808, 1.0]
 null
 [9218868437227405313, 9221120237041090560]
-value
+9221120237041090560
 value
 ```
 
 ### Stored buffer data boundary
 
-Buffer kernels can retain non-finite data. Scalar indexing and iteration
-raise `value` when that data is read, in every `EIGS_STRICT` state (N13).
+A buffer holds any double. Reading or writing a cell, iterating, copying
+and saving a tensor preserve infinities and NaNs in every mode. A scalar
+read canonicalizes a NaN without changing the stored bits or math flags.
+Buffer arithmetic follows the list rule. It returns IEEE results by default
+and with `EIGS_STRICT=0`. With `EIGS_STRICT=1`, a non-finite result raises
+`value`. Conversions to bytes, indices, PCM samples and JSON still reject
+non-finite values in every mode.
 
 ```eigenscript
 p is buffer of 1
 buf_set_bits of [p, 0, 0xFFF0000000000000]
-try:
-    print of p[0]
-catch e:
-    print of e.kind
+print of p[0]
 ```
 ```output
-value
+-inf
 ```
 
 ### Buffer equality

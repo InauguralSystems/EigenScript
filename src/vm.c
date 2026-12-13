@@ -1213,12 +1213,6 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             if (target->type == VAL_LIST) {
                 mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow */
             } else {
-                /* R1.6d-D1: this speculative evaluator has no callee frame
-                 * and skips OP_LINE. Every non-finite cell must fall back
-                 * before a reader can raise, so the generic call diagnoses
-                 * the indexed expression with the same kind/message/line. */
-                double raw = target->data.buffer.data[i];
-                if (!isfinite(raw)) return 0;
                 mini[msp++] = slot_from_f64(buffer_read_f64(target, i));
             }
             break;

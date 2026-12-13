@@ -81,12 +81,13 @@ expect_bits_error of [(unused) => buf_get_bits of ([bits_buffer]), "type_mismatc
 expect_bits_error of [(unused) => buf_set_bits of [bits_buffer, 0], "type_mismatch", "bits setter rejects missing payload"]
 assert_eq of [buf_get_bits of [bits_buffer, 0], 0x3FF0000000000000, "rejected calls leave stored bits unchanged"]
 
-# R24-2: raw reconstruction leaves the accepted N13 ordinary-read refusal intact.
+# #2444: ordinary reads canonicalize NaNs and preserve the underlying bits.
 for nonfinite_bits in [0x7FF8000000000042, 0x7FF0000000000000, 0xFFF0000000000000]:
     buf_set_bits of [bits_buffer, 0, nonfinite_bits]
-    expect_bits_error of [(unused) => buf_get of [bits_buffer, 0], "value", "N13 buf_get refuses non-finite data"]
-    expect_bits_error of [(unused) => bits_buffer[0], "value", "N13 indexing refuses non-finite data"]
-    expect_bits_error of [(unused) => first_buffer_cell of bits_buffer, "value", "N13 iteration refuses non-finite data"]
-    assert_eq of [buf_get_bits of [bits_buffer, 0], nonfinite_bits, "ordinary refusal preserves raw payload"]
+    expected_bits is f64_bits of (f64_from_bits of nonfinite_bits)
+    assert_eq of [f64_bits of (buf_get of [bits_buffer, 0]), expected_bits, "buf_get preserves IEEE value"]
+    assert_eq of [f64_bits of bits_buffer[0], expected_bits, "indexing preserves IEEE value"]
+    assert_eq of [f64_bits of (first_buffer_cell of bits_buffer), expected_bits, "iteration preserves IEEE value"]
+    assert_eq of [buf_get_bits of [bits_buffer, 0], nonfinite_bits, "reads preserve raw payload"]
 
 test_summary of null

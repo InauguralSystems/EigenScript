@@ -3030,14 +3030,14 @@ int eigs_opt_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, con
     return eigs_magnitude_arg(v, lo, hi, out, who);
 }
 
-/* buffer_read_f64 is the renamed data boundary; callers that need exact
- * bytes or indices instead call the corresponding checked conversion. */
+/* A scalar read transports a double. The slot writer canonicalizes NaNs. */
 double buffer_read_f64(const Value *buffer, int64_t index) {
-    double x = buffer->data.buffer.data[index];
-    /* #1417: a strict NaN scalar read retains the first NaN diagnostic and
-     * INVALID flag. Do this before the generic nonfinite refusal; callers
-     * must stop before reading a later infinity. The finite-only refusal in
-     * non-strict mode and the infinity refusal remain unchanged. */
+    return buffer->data.buffer.data[index];
+}
+
+/* PCM, audio, byte and index conversions retain the #1417 diagnostic. */
+double buffer_conversion_f64(const Value *buffer, int64_t index) {
+    double x = buffer_read_f64(buffer, index);
     if (g_strict_arithmetic && x != x && !g_has_error) {
         g_math_flags |= EIGS_MATH_INVALID;
         eigs_strict_nan_raise(NULL);
@@ -3058,7 +3058,7 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
     /* #1417: exact byte/index reads share the data boundary's first-NaN
      * diagnostic and INVALID flag. Stop before converting its stand-in or
      * reading a later cell; non-strict nonfinite inputs still refuse (N13). */
-    double cell = buffer_read_f64(buffer, index);
+    double cell = buffer_conversion_f64(buffer, index);
     if (g_has_error) return 0;
     Value v = { .type = VAL_FLOAT };
     VAL_F64_RAW(&v) = cell;

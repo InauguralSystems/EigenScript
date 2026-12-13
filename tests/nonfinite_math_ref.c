@@ -38,6 +38,9 @@ int main(void) {
         NEXT("subtract", a - b);
         NEXT("multiply", a * b);
         NEXT("divide", a / b);
+        NEXT("dot", a*a + b*b);
+        NEXT("buf_dot", a*a + b*b);
+        NEXT("buf_peak", isnan(a) || isnan(b) ? NAN : fmax(fabs(a), fabs(b)));
         else if (strcmp(name, "sum") == 0 || strcmp(name, "mean") == 0) {
             r = 0.0;
             r += a; r += b;

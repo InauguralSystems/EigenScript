@@ -10,3 +10,7 @@ define last(xs, k) as:
     return xs[k * 2 + 0 - 1]
 v is last of [[8, 9007199254740993], 0]
 print of [first of ([9, 10]), v, num_type of v]
+p is buffer of 1
+buf_set_bits of [p, 0, 0xFFF0000000000000]
+print of (first of p)
+print of (last of [p, 0])

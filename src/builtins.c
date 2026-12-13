@@ -4285,7 +4285,7 @@ Value* builtin_copy_into(Value *arg) {
                              it ? val_type_name(it->type) : "null", i);
                     return make_null();
                 }
-                double value = eigs_float_arg(it, "copy_into");
+                double value = eigs_arithmetic_float(it, "copy_into");
                 if (g_has_error) return make_null();
                 dest->data.buffer.data[offset + i] = value;
             }
@@ -4577,7 +4577,7 @@ Value* builtin_set_at(Value *arg) {
                      val_type_name(val ? val->type : VAL_NULL));
             return make_null();
         }
-        double value = eigs_float_arg(val, "set_at");
+        double value = eigs_arithmetic_float(val, "set_at");
         if (g_has_error) return make_null();
         buf->data.buffer.data[off] = value;
         /* Direct child of the arg vector — the borrow protocol (#720,

@@ -2486,8 +2486,8 @@ static uint8_t *emit_commit_binop(uint8_t *w, int32_t off_stack,
     return w;
 }
 
-/* Reject non-finite buffer cells on read and non-finite operands on
- * write (#2528). All non-float tags also have an all-ones exponent. */
+/* Route all-ones exponents through the helper on both reads and writes.
+ * This includes tagged slots and NaNs that require canonicalization. */
 static uint8_t *emit_buffer_finite_rax(uint8_t *w, uint8_t **slow) {
     w = emit_mov_rax_rsi(w);
     w = emit_exponent_rsi(w);

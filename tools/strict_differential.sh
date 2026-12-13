@@ -840,7 +840,7 @@ guard|log_softmax|print of (log_softmax of [[], ["x"]])|log_softmax: expected a 
 guard|relu|print of (relu of [[], ["x"]])|relu: expected a tensor containing only numbers
 guard|leaky_relu|print of (leaky_relu of [[], ["x"]])|leaky_relu: expected a tensor containing only numbers
 guard|tensor_save|print of (tensor_save of [[[], ["x"]], "@TMP@/bad.tensor"])|tensor_save: expected a tensor containing only numbers
-arithmetic|tensor_load|write_bytes of ["@TMP@/nan.tensor", [1, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 248, 127, 0, 0, 0, 0, 0, 0, 4, 64]]\nprint of (tensor_load of "@TMP@/nan.tensor")|tensor_load: result is not a number
+arithmetic|dot|b is buf_from_list of ([1e400])\nprint of (dot of [b, b])|arithmetic: non-finite arithmetic result
 guard|numerical_grad|define bad(_) as:\n    return "bad"\np is [1.0]\nprint of (numerical_grad of [bad, p, 0.001])|numerical_grad: expected loss function to return a number
 guard|numerical_grad_rows|define bad(_) as:\n    return "bad"\nm is [[1.0]]\nprint of (numerical_grad_rows of [bad, m, [0], 0.001])|numerical_grad_rows: expected loss function to return a number
 guard|numerical_grad_cols|define bad(_) as:\n    return "bad"\nm is [[1.0]]\nprint of (numerical_grad_cols of [bad, m, [0], 0.001])|numerical_grad_cols: expected loss function to return a number
@@ -883,7 +883,7 @@ guard|write_bytes|print of (write_bytes of ["@TMP@/wb.bin", ([65, "x", 66])])|wr
 guard|audio_play|print of (audio_play of [0.1, "x", 0.2])|audio samples: element 1 is str, expected a number
 arithmetic|asin|print of (asin of 2)|asin: argument out of domain
 arithmetic|acos|print of (acos of 2)|acos: argument out of domain
-arithmetic|buf_get|local b is buffer of 1\nbuf_set_bits of [b, 0, 9221120237041090560]\ntry:\n    print of (buf_get of [b, 0])\ncatch e:\n    if e.message == "buffer_read_f64: expected a finite number":\n        print of "nan"\n    else:\n        throw of e|arithmetic: result is not a number
+arithmetic|buf_dot|b is buf_from_list of ([1e400])\nprint of (buf_dot of [b, b, 0, 0, 1])|arithmetic: non-finite arithmetic result
 guard|softmax|print of (softmax of [1.0, [2.0], 3.0])|softmax: expected a tensor containing only numbers
 guard|log_softmax|print of (log_softmax of [1.0, [2.0], 3.0])|log_softmax: expected a tensor containing only numbers
 guard|relu|print of (relu of [1.0, [2.0], 3.0])|relu: expected a tensor containing only numbers
@@ -963,6 +963,14 @@ guard|audio_stream_push|print of (audio_stream_push of [0.1, "x", 0.2])|audio sa
 arithmetic|sgd_update|p is [1.0]\nsgd_update of [p, [1e400], 0.5]\nprint of p[0]|arithmetic: non-finite arithmetic result
 arithmetic|sgd_update_rows|p is [[1.0]]\nsgd_update_rows of [p, [[1e400]], [0], 0.5]\nprint of p[0][0]|arithmetic: non-finite arithmetic result
 arithmetic|sgd_update_cols|p is [[1.0]]\nsgd_update_cols of [p, [[1e400]], [0], 0.5]\nprint of p[0][0]|arithmetic: non-finite arithmetic result
+arithmetic|buf_peak|b is buf_from_list of ([1e400])\nprint of (buf_peak of [b, 0, 1])|buf_peak: non-finite arithmetic result
+arithmetic|buf_mix|b is buf_from_list of ([1e400])\nprint of (buf_mix of [b, b, 0, 0, 1, 1])|arithmetic: non-finite arithmetic result
+arithmetic|buf_scale_range|b is buf_from_list of ([1e400])\nprint of (buf_scale_range of [b, 0, 1, 1])|arithmetic: non-finite arithmetic result
+arithmetic|scatter_add|b is buf_from_list of ([1e400])\nprint of (scatter_add of [b, [0], [1]])|arithmetic: non-finite arithmetic result
+arithmetic|numerical_grad|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    return 1.0\nm is reshape of [b, 1, 1]\nprint of (numerical_grad of [f, b, 0.01])|arithmetic: non-finite arithmetic result
+arithmetic|numerical_grad_rows|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    return 1.0\nm is reshape of [b, 1, 1]\nprint of (numerical_grad_rows of [f, m, [0], 0.01])|arithmetic: non-finite arithmetic result
+arithmetic|numerical_grad_cols|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    return 1.0\nm is reshape of [b, 1, 1]\nprint of (numerical_grad_cols of [f, m, [0], 0.01])|arithmetic: non-finite arithmetic result
+guard|tensor_load|print of (tensor_load of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
@@ -1592,8 +1600,7 @@ missing="$(comm -23 <(printf '%s\n' "$guarded") <(printf '%s\n' "$probed") \
     | grep -vxF -f <(printf '%s\n' $absent_here) || true)"
 # A probe is stale when it names a builtin that carries no guard. That is
 # asked of the guard probes only: an arithmetic probe may reach its trap
-# through a shared reader the extractor does not see (buf_get reaches
-# buffer_read_f64), and it is held by its own check below: it must raise
+# through a shared reader the extractor does not see, and it is held by its own check below: it must raise
 # under EIGS_STRICT=1 with its own message, or it is SILENT UNDER STRICT.
 probed_guard="$(printf '%s\n' "$PROBES" | awk -F'|' '$1 == "guard" {print $2}' | sed '/^$/d' | sort -u)"
 stale="$(comm -13 <(printf '%s\n' "$guarded") <(printf '%s\n' "$probed_guard"))"
