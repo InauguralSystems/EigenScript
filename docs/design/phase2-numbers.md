@@ -731,6 +731,7 @@ result).**
 | `eigenscript.c:slot_to_value` | smi-arm | the one SMI boxer: a fresh owned `make_int` preserves the exact value (R1.3); an unknown tag refuses (D1) |
 | `ext_store.c:store_json_encode_slot` | smi-arm | an int is written as its exact digits (design 7) (D1) |
 | `jit.c:emit_buffer_operand` | guarded | The emitted tag check precedes SMI sign extension. Other slots must be finite binary64 values. |
+| `jit.c:emit_dict_number_check_rsi` | guarded | A dictionary cache hit copies a float or SMI between slots unchanged. Heap values and other tags use the helper. |
 | `jit.c:emit_smi_binop` | guarded | Both operand tags are SMI before signed payload arithmetic or comparison. Overflow leaves the original slots for the interpreter. |
 | `jit.c:jit_compile_to_thunk/OP_INDEX_GET` | guarded | The shared INDEX_GET/SET emitter checks the heap tag and buffer type before reading either the count or the data pointer. |
 | `jit.c:jit_compile_to_thunk/OP_INT_CONST` | guarded | Canonical integer constants need a counted reference only outside the SMI range. The same decision controls POP. |
@@ -796,7 +797,7 @@ result).**
 | `vm.c:vm_number_compare` | smi-arm | int and cross-kind comparisons use exact N2 order, without double rounding (R1.3) (D1) |
 | `vm_internal.h:vm_iter_source` | guarded | the interpreter and JIT helper borrow the source pointer only after a heap tag check. Other slots pass through `list_get_ref`, which returns NULL for an SMI or float, preserves null and bool singletons and refuses reserved tags (D2) |
 | `vm_internal.h:vm_iter_index` | smi-arm | index metadata accepts an exact int in the C-int range, otherwise exhausts without narrowing (R1.3) (D1) |
-| `vm_internal.h:vm_property_set` | guarded | an int skips the cached float store and `vm_slot_lift` boxes it for the generic store (D1) |
+| `vm_internal.h:dict_set_cached_immediate` | smi-arm | An immediate float or SMI needs no retained reference. The cache hit replaces the field and releases the previous slot. |
 | `vm.c:vm_run_ex/CASE(ITER_NEXT)` | guarded | S9-K1-C: a proven SMI position is overwritten in place with its next exact int; a float or heap slot uses the owning writer, preserving raw-bytecode support and releasing the replaced reference (D3) |
 | `vm_internal.h:vm_iter_limit` | smi-arm | int snapshot metadata clamps the live length; negative snapshots exhaust and oversized positive snapshots keep the live length (R1.3) (D1) |
 | `vm.c:slot_truthy` | smi-arm | an int is truthy when it is not 0; a reserved tag refuses instead of being dereferenced (D1) |
@@ -814,7 +815,6 @@ result).**
 | `vm.c:vm_run_ex/CASE(DOT_GET)` | guarded | exact null test of a field (D3) |
 | `vm.c:vm_run_ex/CASE(INT_CONST)` | not-a-classifier | int literal producer: a constant in the SMI range is emitted through `slot_from_int`; an out-of-range int borrows its constant-pool box into the stack with an owned reference (R1.3) (D3) |
 | `vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_GET)` | guarded | exact null test of a field (D3) |
-| `vm.c:vm_run_ex/CASE(LOCAL_IDX_DOT_SET)` | guarded | an int value: `vm_slot_lift` boxes it (D1) |
 | `vm.c:vm_run_ex/CASE(NEG)` | smi-arm | a float or an int other than INT64_MIN is negated inline; INT64_MIN and non-numbers go to `eigs_op_unary`, where INT64_MIN raises value (R1.3) (D1) |
 | `vm.c:vm_run_ex/CASE(SLICE_GET)` | guarded | as DESTRUCTURE_UNPACK (D2) |
 | `vm_internal.h:vm_slot_lift` | smi-arm | an SMI is boxed through `slot_to_value`; a reserved tag refuses (R1.3) (D1) |

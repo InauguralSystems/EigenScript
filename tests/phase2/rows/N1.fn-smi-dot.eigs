@@ -1,0 +1,17 @@
+# ROW: N1.fn-smi-dot
+# ITEMS: N1
+# EXPECT-RC: 0
+# SHAPE: F
+# WITNESS: fn update
+# OPS: LOCAL_DOT_GET LOCAL_DOT_SET
+define update(p, q) as:
+    p.x is q
+    return p.x
+d is {"x": 0}
+for i in range of 80:
+    update of [d, i]
+saved is ["held"]
+for v in [140737488355327, -140737488355328, 3.5, 0, saved, 1, 9007199254740993, -7]:
+    got is update of [d, v]
+    print of [got, d.x]
+print of saved
