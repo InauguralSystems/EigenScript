@@ -1650,7 +1650,7 @@ static uint8_t *emit_cmp_rsi_rdx(uint8_t *w) {
     *w++ = 0x48; *w++ = 0x39; *w++ = 0xF2; return w;
 }
 
-/* Emit immediate-num type check: copy %rax (or %rdx) to %rsi, shift
+/* Emit immediate-float type check: copy %rax to %rsi, shift
  * down 48, compare to QNaN start (0xFFF8), and jae rel32 → bail patch.
  * (3 + 4 + 6 + 6 = 19 bytes.) */
 static uint8_t *emit_immediate_num_check_rax(uint8_t *w, uint8_t **patch) {
@@ -1659,11 +1659,19 @@ static uint8_t *emit_immediate_num_check_rax(uint8_t *w, uint8_t **patch) {
     w = emit_cmp_imm32_esi(w, 0xFFF8);
     return emit_jae_rel32(w, patch);
 }
-static uint8_t *emit_immediate_num_check_rdx(uint8_t *w, uint8_t **patch) {
-    w = emit_mov_rdx_rsi(w);
+
+/* A dictionary slot and the operand stack share the same immediate
+ * encoding. Accept SMI and float bits without unboxing either. Keep this
+ * separate from float-only guards that feed SSE instructions. */
+static uint8_t *emit_dict_number_check_rsi(uint8_t *w, uint8_t **slow) {
+    uint8_t *smi;
     w = emit_shr_48_rsi(w);
+    w = emit_cmp_imm32_esi(w, TAG_SMI >> 48);
+    w = emit_je_rel32(w, &smi);
     w = emit_cmp_imm32_esi(w, 0xFFF8);
-    return emit_jae_rel32(w, patch);
+    w = emit_jae_rel32(w, slow);
+    patch_rel32(smi, w);
+    return w;
 }
 
 /* Emit non-finite result check in %rax: clear sign in a copy and compare
@@ -3293,7 +3301,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 /* The field must be an immediate number: its slot bits ARE
                  * the stack encoding, so they are pushed as loaded (no
                  * refcount, no allocation). Anything else -> helper. */
-                w = emit_immediate_num_check_rax(w, &slow_p[slow_n]); slow_n++;
+                w = emit_mov_rax_rsi(w);
+                w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
                 w = emit_store_rax_at_stack(w, g_layout.off_stack);
                 w = emit_inc_ecx(w);
 #ifdef EIGS_IC_HITCOUNT
@@ -3443,10 +3452,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             if (g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2) {
                 w = emit_dict_cache_probe(w, slot, h, key, slow_p, &slow_n);
                 /* existing field: an immediate number (nothing to release). */
-                w = emit_immediate_num_check_rax(w, &slow_p[slow_n]); slow_n++;
+                w = emit_mov_rax_rsi(w);
+                w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
                 /* TOS must be an immediate num (already guarded on the stack). */
                 w = emit_load_stack_to_rdx(w, g_layout.off_stack - 8);
-                w = emit_immediate_num_check_rdx(w, &slow_p[slow_n]); slow_n++;
+                w = emit_mov_rdx_rsi(w);
+                w = emit_dict_number_check_rsi(w, &slow_p[slow_n++]);
                 /* vals[index] = tos bits (%r8 = &vals[index] from the probe). */
                 w = emit_mov_rdx_to_r8_mem(w);
 #ifdef EIGS_IC_HITCOUNT

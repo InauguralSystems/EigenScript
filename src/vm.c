@@ -3434,12 +3434,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                     const char *key = chunk->const_interns[name_idx];
                     uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
                     if (h == 0) { h = env_hash_name(key); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-                    /* Immediate-num + exclusive-num-slot fast path:
-                     * mutate the existing dict slot's data.num in place
-                     * and leave the stack slot as an immediate (no lift). */
                     EigsSlot tos = g_vm.stack[g_vm.sp - 1];
-                    if (slot_is_f64(tos) &&
-                        dict_set_cached_immediate(dict, key, h, SLOT_F64_RAW(tos))) {
+                    if (dict_set_cached_immediate(dict, key, h, tos)) {
 #ifdef EIGS_IC_HITCOUNT
                         EIGS_IC_HIT_IF_LAST(29);
 #endif

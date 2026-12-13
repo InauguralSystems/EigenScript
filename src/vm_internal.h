@@ -408,33 +408,27 @@ static inline void dict_set_cached(Value *dict, const char *key, uint32_t h, Val
     dict_set_hashed(dict, key, h, val);
 }
 
-/* Slot-aware dict set: for the DMG register-write hot path. If the dict
- * cache hits and the existing slot is an exclusive untracked VAL_FLOAT,
- * mutate data.num in place — no allocation, no refcount churn. Returns
- * 1 if the in-place fast path fired; 0 means the caller must materialize
- * and call dict_set_cached. */
+/* A cached numeric property write can keep the original RHS on the
+ * stack. Neither immediate kind owns a reference. Release the previous
+ * field, which can be a heap value, only after replacing it. */
 static inline __attribute__((always_inline)) int
-dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, double num) {
+dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, EigsSlot rhs) {
 #ifdef EIGS_IC_HITCOUNT
     eigs_ic_last_dict_hit = 0;
 #endif
+    if (!slot_is_smi(rhs) && !slot_is_f64(rhs)) return 0;
     if (__builtin_expect(dict->module_ns != 0, 0))
         return 0;                     /* #1057: never in-place on a mirror */
     DictCacheEntry *ce = dict_cache_probe(dict, h);
     if (ce && ce->index < dict->data.dict.used &&
         dict_cached_key_is(dict, ce->index, key)) {
-        /* Slot storage (#1665 arm D B10): a cache hit is a plain
-         * slot store of the already-guarded immediate, whatever the
-         * field held before (the old occupant is released). */
+        dict_value_set_slot_owned(dict, ce->index, rhs);
 #ifdef EIGS_IC_HITCOUNT
-        int result = dict_value_rewrite_f64(dict, ce->index, num);
         EIGS_IC_HIT(30);
         EIGS_IC_HIT(16);
         eigs_ic_last_dict_hit = 1;
-        return result;
-#else
-        return dict_value_rewrite_f64(dict, ce->index, num);
 #endif
+        return 1;
     }
     return 0;
 }
@@ -573,7 +567,7 @@ static inline __attribute__((always_inline)) EigsSlot vm_local_property_get_owne
     return vm_property_get_owned(target, chunk, idx, line);
 }
 
-/* Borrow target and the top stack slot. A cached float store can leave an
+/* Borrow target and the top stack slot. A cached numeric store can leave an
  * immediate in place; otherwise the stack owns any box the store needs.
  * A null receiver silently skips assignment. Return whether the immediate
  * store fired for the caller's tier-specific cache counter. */
@@ -583,7 +577,7 @@ static inline __attribute__((always_inline)) int vm_property_set(Value *target, 
     if (target && target->type == VAL_DICT) {
         uint32_t h = vm_property_hash(chunk, idx, key);
         EigsSlot rhs = g_vm.stack[g_vm.sp - 1];
-        if (slot_is_f64(rhs) && dict_set_cached_immediate(target, key, h, SLOT_F64_RAW(rhs)))
+        if (dict_set_cached_immediate(target, key, h, rhs))
             return 1;
         dict_set_cached(target, key, h, vm_slot_lift(g_vm.sp - 1));
     } else {
