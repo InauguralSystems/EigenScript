@@ -1,0 +1,1 @@
+- Added `lib/base64.eigs` for padded standard and URL-safe Base64, and `lib/url.eigs` for percent encoding, query strings and form data.

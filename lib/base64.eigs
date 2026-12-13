@@ -1,0 +1,90 @@
+# RFC 4648 sections 4 and 5. Both alphabets use padding and forbid whitespace.
+_b64_standard is "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+_b64_urlsafe is "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+# Emit six bits at a time, keeping only the unused low bits for the next byte.
+define _b64_encode(data, alphabet, name) as:
+    local kind is type of data
+    if kind != "str" and kind != "buffer" and kind != "list":
+        throw of {"kind": "type_mismatch", "message": f"{name}: expected a string, buffer or list of bytes"}
+    local out is text_builder_new of null
+    local pending is 0
+    local bits is 0
+    local i is 0
+    loop while i < (len of data):
+        local byte is 0
+        try:
+            byte is data[i]
+        catch err:
+            # Reading a non-finite buffer cell raises before byte validation.
+            err.message is f"{name}: byte {i}: {err.message}"
+            throw of err
+        if kind == "str":
+            byte is ord of byte
+        elif (type of byte) != "num":
+            throw of {"kind": "type_mismatch", "message": f"{name}: byte {i} must be a number"}
+        elif not (byte >= 0 and byte <= 255 and byte == (floor of byte)):
+            throw of {"kind": "value", "message": f"{name}: byte {i} must be an integer in 0..255"}
+
+        pending is (pending << 8) | byte
+        bits += 8
+        loop while bits >= 6:
+            bits -= 6
+            text_builder_append of [out, alphabet[(pending >> bits) & 63]]
+        pending is pending & ((1 << bits) - 1)
+        i += 1
+    if bits > 0:
+        text_builder_append of [out, alphabet[pending << (6 - bits)]]
+        if bits == 2:
+            text_builder_append of [out, "=="]
+        else:
+            text_builder_append of [out, "="]
+    return text_builder_to_string of out
+
+# At most two final '=' bytes are padding. All preceding bytes must belong
+# to this alphabet. Ignore unused low bits in the last digit, as Python does.
+define _b64_decode(text, alphabet, name) as:
+    if (type of text) != "str":
+        throw of {"kind": "type_mismatch", "message": f"{name}: expected a string"}
+    local end is len of text
+    if end % 4 != 0:
+        throw of {"kind": "value", "message": f"{name}: incorrect padding: the length {end} is not a multiple of 4"}
+    if end > 0 and text[end - 1] == "=":
+        end -= 1
+        if text[end - 1] == "=":
+            end -= 1
+
+    local out is text_builder_new of null
+    local pending is 0
+    local bits is 0
+    local i is 0
+    loop while i < end:
+        local digit is index_of of [alphabet, text[i]]
+        if digit < 0:
+            if text[i] == "=":
+                throw of {"kind": "value", "message": f"{name}: misplaced padding at byte {i}"}
+            throw of {"kind": "value", "message": f"{name}: byte {i} is not in the base64 alphabet"}
+        pending is (pending << 6) | digit
+        bits += 6
+        if bits >= 8:
+            bits -= 8
+            local byte is pending >> bits
+            # #2740 will let strings carry zero bytes.
+            if byte == 0:
+                throw of {"kind": "value", "message": f"{name}: the decoded bytes hold a NUL byte, which text cannot carry"}
+            text_builder_append of [out, chr of byte]
+            pending is pending & ((1 << bits) - 1)
+        i += 1
+    return text_builder_to_string of out
+
+define b64encode(data) as:
+    return _b64_encode of [data, _b64_standard, "b64encode"]
+
+define b64decode(text) as:
+    return _b64_decode of [text, _b64_standard, "b64decode"]
+
+define urlsafe_b64encode(data) as:
+    return _b64_encode of [data, _b64_urlsafe, "urlsafe_b64encode"]
+
+define urlsafe_b64decode(text) as:
+    return _b64_decode of [text, _b64_urlsafe, "urlsafe_b64decode"]

@@ -1029,6 +1029,13 @@ is `tests/phase2/builtins/builtins/http_post.eigs`.
 
 ## Before hand-rolling a helper
 
+For Base64, import `base64` and use `b64encode` / `b64decode` or
+`urlsafe_b64encode` / `urlsafe_b64decode`. Keep the padding in both alphabets.
+Import `url` for `quote` / `unquote` on URL components (literal `+`) and
+`quote_plus` / `unquote_plus` on form fields (`+` means space).
+Use `url.urlencode` to build a query and `url.parse_query` for ordered,
+decoded pairs. Pass only the part after `?`.
+
 Cooperative task IDs are opaque numeric handles. Do not perform arithmetic on
 them: a packed generation prevents an ID retained past `task_detach` from
 naming a later task that reuses the same slot.

@@ -1,0 +1,125 @@
+# URL components and application/x-www-form-urlencoded queries.
+#   import url
+#   url.quote of ["a/b", ""]           # "a%2Fb"
+#   url.urlencode of {"q": "a+b c"}    # "q=a%2Bb+c"
+#   url.parse_query of "q=a%2Bb+c"     # [["q", "a+b c"]]
+#
+# Treat strings as bytes throughout, including bytes outside UTF-8.
+
+define _url_quote(s, safe, plus, name) as:
+    local kind is type of s
+    if kind != "str" and kind != "list" and kind != "buffer":
+        throw of {"kind": "type_mismatch", "message": f"{name}: expected a string, buffer or list of bytes"}
+    if (type of safe) != "str":
+        throw of {"kind": "type_mismatch", "message": f"{name}: safe must be a string"}
+    local allowed is "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~" + safe
+    local out is text_builder_new of null
+    local i is 0
+    loop while i < (len of s):
+        local byte is 0
+        try:
+            byte is s[i]
+        catch err:
+            # Reading a non-finite buffer cell raises before byte validation.
+            err.message is f"{name}: byte {i}: {err.message}"
+            throw of err
+        if kind == "str":
+            byte is ord of byte
+        elif (type of byte) != "num":
+            throw of {"kind": "type_mismatch", "message": f"{name}: byte {i} must be a number"}
+        elif not (byte >= 0 and byte <= 255 and byte == (floor of byte)):
+            throw of {"kind": "value", "message": f"{name}: byte {i} must be an integer in 0..255"}
+        if plus and byte == 32:
+            text_builder_append of [out, "+"]
+        elif byte > 0 and byte < 128 and (contains of [allowed, chr of byte]):
+            text_builder_append of [out, chr of byte]
+        else:
+            text_builder_append of [out, "%" + (hex of [byte, 2])]
+        i += 1
+    return text_builder_to_string of out
+
+define quote(s, safe is "/") as:
+    return _url_quote of [s, safe, false, "quote"]
+
+define quote_plus(s, safe is "") as:
+    return _url_quote of [s, safe, true, "quote_plus"]
+
+# The offset keeps error positions relative to the original query.
+define _url_unquote(s, plus, name, offset) as:
+    if (type of s) != "str":
+        throw of {"kind": "type_mismatch", "message": f"{name}: expected a string"}
+    # Convert '+' before decoding so %2B stays a literal plus.
+    if plus and (contains of [s, "+"]):
+        s is str_replace of [s, "+", " "]
+    if not (contains of [s, "%"]):
+        return s
+    local out is text_builder_new of null
+    local digits is "0123456789ABCDEF"
+    local i is 0
+    loop while i < (len of s):
+        if s[i] != "%":
+            text_builder_append of [out, s[i]]
+            i += 1
+            continue
+        local hi is -1
+        local lo is -1
+        if i + 2 < (len of s):
+            hi is index_of of [digits, str_upper of s[i + 1]]
+            lo is index_of of [digits, str_upper of s[i + 2]]
+        if hi < 0 or lo < 0:
+            throw of {"kind": "value", "message": f"{name}: the % at byte {offset + i} is not followed by two hex digits"}
+        local byte is hi * 16 + lo
+        if byte == 0:  # #2740
+            throw of {"kind": "value", "message": f"{name}: the decoded bytes hold a NUL byte, which text cannot carry"}
+        text_builder_append of [out, chr of byte]
+        i += 3
+    return text_builder_to_string of out
+
+define unquote(s) as:
+    return _url_unquote of [s, false, "unquote", 0]
+
+define unquote_plus(s) as:
+    return _url_unquote of [s, true, "unquote_plus", 0]
+
+define _url_field(key, value) as:
+    if (type of key) != "str":
+        throw of {"kind": "type_mismatch", "message": "urlencode: each key must be a string"}
+    if (type of value) == "num":
+        value is str of value
+    elif (type of value) != "str":
+        throw of {"kind": "type_mismatch", "message": "urlencode: each value must be a string or number"}
+    return (quote_plus of key) + "=" + (quote_plus of value)
+
+define urlencode(pairs) as:
+    local fields is []
+    if (type of pairs) == "dict":
+        for key in keys of pairs:
+            append of [fields, _url_field of [key, pairs[key]]]
+    elif (type of pairs) == "list":
+        for pair in pairs:
+            if (type of pair) != "list" or (len of pair) != 2:
+                throw of {"kind": "type_mismatch", "message": "urlencode: expected [key, value] pairs"}
+            append of [fields, _url_field of [pair[0], pair[1]]]
+    else:
+        throw of {"kind": "type_mismatch", "message": "urlencode: expected a list of pairs or a dict"}
+    return join of [fields, "&"]
+
+define parse_query(qs) as:
+    if (type of qs) != "str":
+        throw of {"kind": "type_mismatch", "message": "parse_query: expected a string"}
+    local pairs is []
+    local offset is 0
+    # Split before decoding so escaped separators belong to their field.
+    for field in split of [qs, "&"]:
+        if field != "":
+            local eq is index_of of [field, "="]
+            local key is field
+            local value is ""
+            if eq >= 0:
+                key is field[:eq]
+                value is field[eq + 1:]
+            key is _url_unquote of [key, true, "parse_query", offset]
+            value is _url_unquote of [value, true, "parse_query", offset + eq + 1]
+            append of [pairs, [key, value]]
+        offset += (len of field) + 1
+    return pairs

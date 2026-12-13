@@ -18,8 +18,8 @@ define parse_query(qs) as:
     return qs
 EIGS
     cat > "$LIB2822_DIR/import.eigs" <<'EIGS'
-import http
-query is http.parse_query of "hello=world"
+import url
+query is url.parse_query of "hello=w%6Frld"
 print of query[0][1]
 EIGS
     LIB2822_BASE=$(cd "$LIB2822_DIR" && $EIGS_TMO "$LIB2822_ALIAS" --api --json 2>&1); LIB2822_BASE_RC=$?
@@ -28,7 +28,7 @@ EIGS
     if rc_ok "$LIB2822_BASE_RC" "$LIB2822_BASE" && python3 - "$LIB2822_DIR/base.json" <<'PY'
 import json, sys
 catalog = json.load(open(sys.argv[1]))["lib"]
-assert any(f["module"] == "http" and f["name"] == "parse_query" for f in catalog), catalog
+assert [f["module"] for f in catalog if f["name"] == "parse_query"] == ["url"], catalog
 print("  baseline library functions:", len(catalog))
 PY
     then
@@ -60,7 +60,7 @@ PY
         LIB2822_LINT=$(cd "$LIB2822_DIR" && $EIGS_TMO "$LIB2822_EXE" --lint shadow.eigs 2>&1); LIB2822_LINT_RC=$?
         TOTAL=$((TOTAL + 1))
         if rc_ok "$LIB2822_LINT_RC" "$LIB2822_LINT" &&
-           grep -qF "hint[W021]: define 'parse_query' shadows lib/http.eigs 'parse_query'" <<< "$LIB2822_LINT"; then
+           grep -qF "hint[W021]: define 'parse_query' shadows lib/url.eigs 'parse_query'" <<< "$LIB2822_LINT"; then
             PASS=$((PASS + 1)); echo "  PASS: $LIB2822_EXE emits W021 for an external file"
         else
             FAIL=$((FAIL + 1)); echo "  FAIL: external W021 from $LIB2822_EXE (rc=$LIB2822_LINT_RC)"
@@ -70,7 +70,7 @@ PY
     LIB2822_IMPORT=$(cd "$LIB2822_DIR" && $EIGS_TMO "$LIB2822_BIN" import.eigs 2>&1); LIB2822_IMPORT_RC=$?
     TOTAL=$((TOTAL + 1))
     if rc_ok "$LIB2822_IMPORT_RC" "$LIB2822_IMPORT" && [ "$LIB2822_IMPORT" = world ]; then
-        PASS=$((PASS + 1)); echo "  PASS: variant imports the indexed http module from an external cwd"
+        PASS=$((PASS + 1)); echo "  PASS: variant imports the indexed url module from an external cwd"
     else
         FAIL=$((FAIL + 1)); echo "  FAIL: external import (rc=$LIB2822_IMPORT_RC)"
         printf '%s\n' "$LIB2822_IMPORT"
