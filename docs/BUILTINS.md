@@ -538,7 +538,7 @@ has the shared 10,000,000-element limit.
 | `stream_close` | `stream_close of null` | Release the stream. Returns `true` on success and raises `value` if no stream is open. A prior write failure or a failed flush or close raises `io` with the path and first system reason. At thread end an unclosed stream closes automatically. A failure prints the path and reason on stderr and gives the CLI status 1 unless the program requested `exit of N`. |
 
 `load_file` and `import` resolve an absolute path as-is; otherwise they try the
-containing file's directory, the `eigs_modules` walk (stopping at `eigs.json`),
+containing file's directory, the `eigs_modules` walk (including sibling packages),
 the nearest `eigs.json` project root, then `<exe>/../<path>`,
 `<exe>/../lib/eigenscript/<path>` and its leading-`lib/`-stripped form, then
 `$HOME/.local/lib/eigenscript/<path>` and its leading-`lib/`-stripped form.

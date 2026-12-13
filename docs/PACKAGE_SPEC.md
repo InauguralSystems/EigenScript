@@ -6,11 +6,9 @@ as solving dependency versions, a registry and package signing.
 
 ## Model
 
-Vendoring-first. A dependency is a git repository, checked out at a
-pinned commit into `eigs_modules/<leaf>/`. The tool is the only thing
-that touches the network; **no dependency code runs at install time** —
-install is `git clone --depth 1` + checkout + hash, and only a later
-`import` actually executes any of it.
+The package manager checks out each Git repository at a pinned commit
+in `eigs_modules/<leaf>/`. **No dependency code runs at install time.**
+A program can execute that code later with `import` or `load_file`.
 
 `import <name>` looks for `eigs_modules/<leaf>/<leaf>.eigs` by directory
 convention. When this search finds a package, the runtime checks the
@@ -20,8 +18,8 @@ package's own `eigs.json` before running its code.
 
 | File | Role |
 |------|------|
-| `eigs.json` | Package `name`, `version`, and `deps` keyed by `<owner>/<name>`. Optional `requires` and [`lint.allow`](DIAGNOSTICS.md) fields. |
-| `eigs.lock.json` | Resolved commit SHAs + content hashes for each dep. |
+| `eigs.json` | Package `name`, `version`, runtime `deps` and optional development `dev_deps`. Optional `requires` and [`lint.allow`](DIAGNOSTICS.md) fields. |
+| `eigs.lock.json` | Commit SHA and tree hash for each resolved dependency, with `"dev": true` for development-only packages. |
 | `eigs_modules/<leaf>/` | One directory per dep — a git checkout at the locked commit. |
 
 ## Naming
@@ -32,11 +30,59 @@ from day one (no land rush on names like `tensor`). Both parts accept
 alphanumerics plus `-`, `_`, `.`; neither may start with `-` or `.`,
 and `.`/`..` are reserved.
 
-The on-disk directory and the user-visible `import <name>` form stay
-**flat** (just the leaf `<name>`). Consequence and current limitation:
-two packages that share a leaf name cannot coexist yet. Disk-level
-nesting + scoped imports can be added later without breaking any
-existing manifest.
+The on-disk directory and `import <name>` use only the leaf `<name>`.
+Installation rejects packages such as `alice/math` and `bob/math` in
+the same project because both would occupy `eigs_modules/math/`.
+
+## Dependency resolution
+
+Both `deps` and `dev_deps` are JSON objects keyed by `<owner>/<name>`.
+Each entry supplies a `git` URL and an optional `tag`. A package name
+can appear in only one map per manifest. This also applies when checking
+an installed package's own manifest.
+
+```json
+{
+  "name": "app",
+  "version": "0.1.0",
+  "deps": {
+    "InauguralSystems/mypkg": {"git": "https://github.com/InauguralSystems/eigs-package-template"}
+  },
+  "dev_deps": {
+    "InauguralSystems/gfx_testkit": {"git": "https://github.com/InauguralSystems/eigs-gfx-testkit"}
+  }
+}
+```
+
+By default, `install` and `verify` start with both maps in the project
+manifest. With `--no-dev`, they start with only `deps`. In either case
+they follow only `deps` in each dependency's manifest. A dependency's
+own `dev_deps` are never inherited.
+
+The installer stages direct and transitive packages together in a flat
+tree. When a package's own `eigs.json` is directly under
+`<project>/eigs_modules/<leaf>/` and `<project>/eigs.json` exists,
+the package search includes a final lookup in the project's
+`eigs_modules/`. This lets installed packages import their siblings
+without changing the root for relative file paths.
+
+If the application and a test helper both depend on the same library,
+the library is installed once and stays available with `--no-dev`.
+Only packages reachable exclusively through development dependencies
+get the `"dev": true` lock marker. Installing with `--no-dev` preserves
+existing development pins in the lockfile. When the project declares
+development dependencies, this partial install keeps skipped pins marked
+as development entries until a full install can drop unused ones.
+
+Each package has **one commit per project**. For a transitive dependency,
+the installer uses the requiring package's committed lockfile pin when
+present. Otherwise it reuses the project's lock entry for a matching
+Git URL and tag, or resolves the requested ref. Different refs can share
+a checkout if they resolve to the same commit. The lock entry records
+the other matching Git URLs and tags in `aliases` so a later install
+can reuse the commit even if one of those tags moves. Conflicting pins fail
+installation with both requiring packages and both commits in the error.
+Dependency cycles also fail installation.
 
 ## Runtime requirements
 
@@ -92,13 +138,13 @@ by the `eigs_modules` walk.
 ## Subcommands
 
 ```
-eigenscript --pkg add <owner>/<name> <git-url> [tag]   add to manifest + clone + lock
-eigenscript --pkg install                              reproduce eigs_modules/ from the lockfile
-eigenscript --pkg update [<owner>/<name>]              re-resolve a tag and re-lock (all deps, or one)
-eigenscript --pkg verify                               re-hash trees against the lockfile
-eigenscript --pkg check <name> <directory>             check one package's runtime requirements
-eigenscript --pkg list                                 print installed deps
-eigenscript --pkg help                                 print usage
+eigenscript --pkg add [--dev] <owner>/<name> <git-url> [tag]
+eigenscript --pkg install [--no-dev]
+eigenscript --pkg update [<owner>/<name>]
+eigenscript --pkg verify [--no-dev]
+eigenscript --pkg check <name> <directory>
+eigenscript --pkg list
+eigenscript --pkg help
 ```
 
 - **add** — clones `<git-url>` at `[tag]` (default branch if omitted)
@@ -108,32 +154,36 @@ eigenscript --pkg help                                 print usage
   without `--branch`, so git picks the remote's own default. The
   manifest carries the *requested* ref; the lockfile carries the
   *resolved* commit, which is what makes the install reproducible.
-  (Before #879 an omitted tag was written as the literal `"main"`
-  before the clone was attempted, which failed outright on any
-  `master`/`trunk`/`develop` remote and left a manifest `install` could
-  never recover.)
+  `add --dev` writes to `dev_deps`, moving an existing entry out of
+  `deps`. Plain `add` puts new packages in `deps` and updates existing
+  packages in their current map. To promote a development dependency,
+  move its entry to `deps` in `eigs.json` and run `install`.
 - **install** — reproduces `eigs_modules/` from manifest + lockfile.
   It checks the runtime requirements of every staged dependency at the
   selected commit before activating the new tree. An incompatible
   package leaves the previous tree and lockfile intact.
-- **update** — re-resolves the tag to its current commit and re-locks
-  (all deps, or just the named one).
+- **update** — re-resolves and locks a named direct dependency or all
+  direct dependencies in both maps. Development entries keep their marker.
 - **verify** — checks installed packages against the running binary and
   their trees against the lockfile. Reports missing or modified checkouts.
 - **check** — checks a single manifest without cloning or importing.
   For example, `eigenscript --pkg check webclient .` checks a
   package from its source directory. The name identifies it in diagnostics.
+- **list** — shows direct dependencies and marks development entries
+  with `[dev]`.
+- **help** — prints command usage.
 
-`add` and `update` select and fetch dependencies without checking runtime
-requirements. Run `verify` to check those checkouts.
+`add` and `update` fetch direct dependencies without checking runtime
+requirements. Run `install` afterwards to refresh transitive dependencies
+and check compatibility, then `verify` to check the installed trees.
 
 ## Integrity
 
-The lockfile pins a **commit SHA**, not a tag, so a force-pushed tag
-can't sneak a different tree past `--pkg install`. `--pkg verify`
-re-hashes the working tree against the recorded content hash, catching
-post-install tampering. Both checks are local — there is no signature
-verification yet (that is a [PACKAGE_DESIGN.md](PACKAGE_DESIGN.md) item).
+The lockfile pins a **commit SHA** so moving a tag leaves the selected
+commit unchanged on reinstall. `--pkg verify` runs offline. It compares
+each checkout's commit and tree hash to the lockfile and checks the
+working tree for edits and untracked files. Signature verification
+remains a [proposal](PACKAGE_DESIGN.md).
 
 ## Exit codes
 

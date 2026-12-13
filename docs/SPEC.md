@@ -1852,13 +1852,13 @@ paths from subdirectories need an `eigs.json` at their root. Failed resolution
 raises an `io` error naming the containing directory, project root (or
 `no eigs.json above <dir>`), and stdlib roots tried.
 
-Project-local dependencies live under `eigs_modules/<name>/<name>.eigs`
-at the project root (any directory containing `eigs.json`). The
-resolver walks upward from the importing file's directory checking
-each level for `eigs_modules/<name>/<name>.eigs`; once it finds
-`eigs.json` it halts (the project root is the top of the walk). This
-is the runtime hook for the `--pkg` tool; a hand-curated
-`eigs_modules/` works today.
+For a bare `<name>.eigs` request, the resolver walks upward from the
+containing directory through the nearest directory with `eigs.json`,
+checking each level for `eigs_modules/<name>/<name>.eigs`. If that manifest
+is `<app>/eigs_modules/<package>/eigs.json` and `<app>/eigs.json` exists,
+the resolver also checks `<app>/eigs_modules/<name>/<name>.eigs` once.
+This lets installed packages import siblings from the app's flat dependency
+tree. The package's own directory remains its root for step 4.
 
 When the walk finds a package, `import name` checks
 `eigs_modules/<name>/eigs.json` before executing the module or returning

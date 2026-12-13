@@ -100,7 +100,9 @@ canonical directory; `eigs_modules/<name>/<name>.eigs` walking upward through
 the nearest `eigs.json` directory; that project root; then
 `<exe>/../<path>`, `<exe>/../lib/eigenscript/<path>` and its leading-`lib/`-stripped
 form, followed by `$HOME/.local/lib/eigenscript/<path>` and its stripped form.
-The package walk stops at the project root. A project without an `eigs.json`
+The package walk ends with a sibling lookup when the nearest manifest is
+`<app>/eigs_modules/<package>/eigs.json` and `<app>/eigs.json` exists.
+A project without an `eigs.json`
 has no project-root-relative fallback. Project/package matches precede stdlib
 roots; import collisions produce a warning.
 

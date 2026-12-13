@@ -931,27 +931,36 @@ its **"Finding Things"** index ("I need to..." → module) so you reach for
 
 ## Packages
 
-Third-party packages are git repos consumable via the built-in
-package tool:
+The built-in package manager installs packages from Git repositories.
+Try the example library and the headless graphics test kit in an empty
+project directory.
 
 ```bash
-eigenscript --pkg add alice/vecmath https://github.com/alice/eigs-vecmath v1.2.0
-eigenscript --pkg install      # reproduce eigs_modules/ from the lockfile
-eigenscript --pkg verify       # re-hash trees against the lockfile
+eigenscript --pkg add InauguralSystems/mypkg https://github.com/InauguralSystems/eigs-package-template
+eigenscript --pkg add --dev InauguralSystems/gfx_testkit https://github.com/InauguralSystems/eigs-gfx-testkit
+eigenscript --pkg install      # include transitive and test dependencies
+eigenscript --pkg verify       # check the installed trees against the lockfile
 ```
 
-Package identifiers are `<owner>/<name>` from the start — bare names
-are reserved (the tool rejects them) so the namespace can't get
-fragmented by a popularity spike. The disk layout and the
-`import <name>` form stay flat (the leaf), so the example above is
-`import vecmath` in user code.
+Use `<owner>/<name>` on the command line and just the leaf name in code.
+For the library above, write `import mypkg`. The test kit provides global
+stubs, so tests load it with `load_file of "gfx_testkit.eigs"`.
 
-`--pkg add` clones the repo into `eigs_modules/<name>/`, records the
-resolved commit in `eigs.lock.json`, and the consumer can then
-`import <name>`. No code from the dep runs at install time — only
-the `import` does. Force-pushed tags can't sneak a different tree
-past `--pkg install` (the lockfile pins a commit SHA, and `verify`
-catches working-tree tampering).
+`--pkg add` clones the repo into `eigs_modules/<name>/` and records
+the resolved commit in `eigs.lock.json`. Installation runs no dependency
+code. The lockfile pins the commit even if a tag moves, and `verify`
+detects changes to the installed files.
+
+`--pkg install` follows each package's dependencies and puts them in the
+same flat `eigs_modules/` directory so installed packages can import one
+another. Each package name gets one commit. If two packages require
+different commits, installation fails and identifies both requests.
+
+Use `--pkg add --dev` for tools needed only in development or tests.
+The project records them in [`dev_deps`](docs/PACKAGE_SPEC.md#dependency-resolution).
+For a production build, run `--pkg install --no-dev` and
+`--pkg verify --no-dev`. A dependency's own test tools stay out of your
+installation in both modes.
 
 A package can declare `"requires": ["http"]` in its own `eigs.json` or
 combine a [runtime version range and required extensions](docs/PACKAGE_SPEC.md#runtime-requirements).

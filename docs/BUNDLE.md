@@ -12,6 +12,12 @@ dependency analysis can't see dynamic imports, and the superset is
 cheap), the stdlib `lib/` modules (so `import json` works on a bare
 machine), and optionally a trace tape. The result is one executable.
 
+If the script has an adjacent `eigs.json`, the bundle includes an empty
+JSON object at that path. This preserves the project boundary for
+[sibling package imports](SPEC.md#modules) without copying the app's
+manifest contents. Package manifests under `eigs_modules/` are copied
+in full so runtime requirement checks still apply.
+
 Demo:
 
 ```

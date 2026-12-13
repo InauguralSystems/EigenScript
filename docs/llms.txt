@@ -873,6 +873,9 @@ Hosted release includes lazy graphics. The server profile adds HTTP and raw
 TCP; server-db additionally includes PostgreSQL. Omitted HTTP, network and
 database names follow the first-reference rule below.
 
+`--pkg install` puts transitive dependencies alongside direct dependencies
+in the app's `eigs_modules`. Inside an installed package, `import name`
+can find a sibling package even when the importer has its own `eigs.json`.
 A package can declare `"requires": {"eigenscript": ">=0.48.0", "capabilities": ["http"]}`
 in its own `eigs.json`. Both keys are optional. `--pkg install` and
 `--pkg verify` check the running binary. An `import` found through

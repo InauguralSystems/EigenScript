@@ -509,7 +509,8 @@ For non-absolute paths, `load_file` and `import` search (in order):
 
 1. The directory of the file containing the call, including nested loaded
    files and functions called later.
-2. The `eigs_modules` walk, stopping at the nearest `eigs.json` directory.
+2. The [`eigs_modules` walk](SPEC.md#modules), including a final sibling
+   lookup for installed packages.
 3. That project root, if present, for project-root-relative paths.
 4. `<executable_dir>/../<path>` — relative to the EigenScript binary.
 5. `<executable_dir>/../lib/eigenscript/<path>`, then with leading `lib/` stripped.
