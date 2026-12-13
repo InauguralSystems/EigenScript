@@ -113,6 +113,7 @@ EigenScript names its absence value consistently: `type of null` returns `"null"
 | booleans | `True/False` | `true/false` | `bool` | `#t/#f` | `true`/`false` (`bool`) |
 | null | `None` | `null/undefined` | `Option` | `nil` | `null` |
 | line to stderr | `print(x, file=sys.stderr)` | `console.error(x)` | `eprintln!("{x}")` | `(display x (current-error-port))` then `(newline (current-error-port))` | `eprint of x` |
+| partial stderr output | `print(x, file=sys.stderr, end="", flush=True)` | `process.stderr.write(String(x))` | `eprint!("{x}")` | `(display x (current-error-port))` | `ewrite of x` |
 | errors | exceptions | exceptions | `Result` | conditions | `try`/`catch` |
 | self-inspection | none | none | none | macros | interrogatives + observer |
 
@@ -144,6 +145,8 @@ stderr stream the process already has, and returns what `print` returns,
 is, so a shell's `> log 2>&1` keeps one thread's `print` and `eprint` lines in
 program order. A failed write raises `io` instead of being ignored. Unlike
 writing to `/dev/stderr` by path, it opens nothing and truncates nothing.
+For partial output, `ewrite of x` uses the same rendering, omits the final
+newline, flushes stderr and returns `null`. It preserves embedded zero bytes.
 
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
