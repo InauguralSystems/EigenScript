@@ -57,14 +57,13 @@ if [ -z "$PARENT" ]; then
         # This binary is a formatter oracle, not a performance result.  Avoid the
         # release build's expensive optimisation so the <=60s source-gate row
         # spends its budget comparing output rather than optimizing the VM/JIT.
-        # Overriding CFLAGS replaces the Makefile's own, so carry the -Werror trio
-        # from the incumbent's tools/werror_flags.txt (CI's cc-guard rejects a
-        # compile without it). The incumbent build is serial on the same machine.
+        # Use the incumbent's own flags. It may predate the candidate's guard.
+        parent_path=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/tools/cc-guard-bin/*$' | paste -sd: -)
         werror=$(cat "$TEMP/tools/werror_flags.txt") && [ -n "$werror" ] || {
             echo "formatter differential: incumbent $PARENT_REF has no tools/werror_flags.txt" >&2
             exit 1
         }
-        make -C "$TEMP" \
+        PATH="$parent_path" make -C "$TEMP" \
             CFLAGS="-Wall -Wextra -Werror=implicit-function-declaration $werror -O0 -fPIE" >/dev/null || {
             echo "formatter differential: could not build incumbent $PARENT_REF" >&2
             exit 1

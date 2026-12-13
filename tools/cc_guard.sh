@@ -11,6 +11,7 @@ fi
 name=${0##*/}
 case "$name" in gcc|cc|clang|emcc) ;; *) echo "cc-guard: unknown compiler $name" >&2; exit 1;; esac
 compile=0 skip=0 want_x=0
+standard=none
 switch=0 comment=0 indent=0
 args=()
 for arg do  # a response file's arguments count as the command's own (one level)
@@ -26,6 +27,7 @@ for arg in "${args[@]}"; do
         -c|*.c|*.i|-xc) compile=1 ;;
         -x) want_x=1 ;;
         -E|-M|-MM|--version|-dumpversion|-dumpfullversion|-print-*) skip=1 ;;
+        -std=*|--std=*|-ansi) standard=$arg ;;
         -Werror=switch) switch=1 ;;
         -Werror=comment) comment=1 ;;
         -Werror=misleading-indentation) indent=1 ;;
@@ -42,6 +44,10 @@ if (( compile && !skip )); then
             exit 1
         fi
     done
+    if [[ $standard != -std=gnu17 ]]; then
+        echo "cc-guard: compile without effective -std=gnu17 (last: $standard)" >&2
+        exit 1
+    fi
 fi
 # Resolve the first executable beyond our links. -ef also rejects aliases of self.
 IFS=: read -r -a dirs <<< "$PATH:"
