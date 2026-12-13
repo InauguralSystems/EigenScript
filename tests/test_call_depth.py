@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for mode in [dict(EIGS_JIT_OFF='1'), dict(EIGS_JIT_ENTRY_THRESHOLD='1')]:
             run = subprocess.run([sys.argv[1], *args, path], env={**os.environ, **mode},
                                  capture_output=True, text=True)
-            assert run.returncode == 0 and run.stdout == f'{size-2}\n["limit", "call stack overflow"]\n1\n', run
+            assert run.returncode == 0 and not run.stderr and run.stdout == f'{size-2}\n["limit", "call stack overflow"]\n1\n', run
     # Keep three caller operands live per level. This crosses the initial
     # operand capacity before exhausting the live frame allowance.
     path.write_text(source.split('print of')[0].replace(
@@ -34,8 +34,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for mode in [dict(EIGS_JIT_OFF='1'), dict(EIGS_JIT_ENTRY_THRESHOLD='1')]:
         run = subprocess.run([sys.argv[1], '--max-call-depth', '32768', path],
                              env={**os.environ, **mode}, capture_output=True, text=True)
-        assert run.returncode == 0 and run.stdout == '150000\n', run
+        assert run.returncode == 0 and not run.stderr and run.stdout == '150000\n', run
     for bad in ['', '0', '-1', '+1', ' 1', '1x', '32769', '9'*100]:
         run = subprocess.run([sys.argv[1], '--max-call-depth', bad, path], capture_output=True)
-        assert run.returncode == 2 and not run.stdout and b'--max-call-depth' in run.stderr, run
+        assert run.returncode == 2 and not run.stdout and run.stderr == b'--max-call-depth requires an integer from 1 to 32768\n', run
 print('PASS: configured and default live-frame limits, unwind, reuse and CLI validation')

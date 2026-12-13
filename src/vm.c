@@ -658,7 +658,7 @@ static int vm_reserve_call(int line) {
         return 0;
     }
     if (g_vm.frame_count >= g_vm.frame_capacity) {
-        int next = g_vm.frame_capacity * 2;
+        int next = g_vm.frame_capacity ? g_vm.frame_capacity * 2 : VM_DEFAULT_FRAMES;
         if (next > limit) next = limit;
         if (!sandbox_charge((size_t)(next - g_vm.frame_capacity) * sizeof(CallFrame))) return 0;
         g_vm.frame_capacity = next;
