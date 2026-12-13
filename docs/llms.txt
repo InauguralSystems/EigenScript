@@ -641,6 +641,10 @@ empties a log that stdout shares through `> log 2>&1`. A failed `eprint` write
 raises `io`. Like `print`, it is not on the trace tape; replay runs it again.
 The output block shows stdout only.
 
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
+
 ```eigenscript
 print of "to stdout"
 r is eprint of "to stderr"

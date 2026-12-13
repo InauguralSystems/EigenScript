@@ -1,0 +1,29 @@
+name: Hosted stderr
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hosted-stderr.yml'
+      - 'src/builtins.c'
+      - 'src/eigenscript.c'
+      - 'tests/hosted_stderr.sh'
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  streams:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cygwin/cygwin-install-action@cbd7f4df4203f563b16dee7511c809e08742504a
+        with:
+          install-dir: C:\cygwin
+          packages: gcc-core make diffutils
+          add-to-path: false
+      - name: Run the hosted CLI on Windows under Cygwin
+        shell: pwsh
+        run: |
+          & C:\cygwin\bin\bash.exe --noprofile --norc -ec 'export PATH=/usr/bin:/bin; make -j4 build/release/eigenscript CC=gcc CFLAGS="-std=gnu17 -O0 -DEIGENSCRIPT_JIT_FORCE_OFF=1" LDFLAGS="-lm -lpthread"; bash tests/hosted_stderr.sh build/release/eigenscript'
+          exit $LASTEXITCODE

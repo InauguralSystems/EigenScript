@@ -123,6 +123,10 @@ recorded on the trace tape: replay runs each call again. Lines written by
 different threads are ordered only by the program's own synchronization. The
 output block below shows stdout only.
 
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
+
 ```eigenscript
 print of "to stdout"
 r is eprint of "to stderr"

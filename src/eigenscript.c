@@ -10,7 +10,7 @@
 #include "vm.h"   /* EigsChunk layout: the cycle collector traverses
                    * fn -> chunk -> env_cache / functions[] edges */
 #include <pthread.h>
-#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32) && !defined(__CYGWIN__)
 #include <sys/uio.h>   /* writev: eprint's line and newline in one write */
 #endif
 
@@ -140,7 +140,7 @@ FILE *eigs_diag_stream(void) {
 #if !EIGENSCRIPT_FREESTANDING
 static pthread_mutex_t g_stderr_write_mu = PTHREAD_MUTEX_INITIALIZER;
 #endif
-#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32)
+#if !EIGENSCRIPT_FREESTANDING && !defined(_WIN32) && !defined(__CYGWIN__)
 
 /* Every byte of the iovecs to fd, resuming after a short write or EINTR. */
 static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
@@ -165,12 +165,12 @@ static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
 #endif
 
 /* Serialize the entire line, including retries after short writes, even
- * past PIPE_BUF. Only eprint takes this lock. Return -1 with errno on error. */
-int eigs_stderr_write_line(const char *s, size_t len) {
+ * past PIPE_BUF. eprint and ewrite share this lock. Return -1 with errno on error. */
+int eigs_stderr_write(const char *s, size_t len, int newline) {
     int rc;
 #if !EIGENSCRIPT_FREESTANDING
     int saved_errno;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__CYGWIN__)
     struct iovec iov[2] = {
         { .iov_base = (void *)s, .iov_len = len },
         { .iov_base = (void *)"\n", .iov_len = 1 },
@@ -178,11 +178,11 @@ int eigs_stderr_write_line(const char *s, size_t len) {
 #endif
     pthread_mutex_lock(&g_stderr_write_mu);
     fflush(stderr);   /* earlier stdio stderr output first */
-#ifdef _WIN32
-    rc = fwrite(s, 1, len, stderr) != len || fputc('\n', stderr) == EOF ||
+#if defined(_WIN32) || defined(__CYGWIN__)
+    rc = fwrite(s, 1, len, stderr) != len || (newline && fputc('\n', stderr) == EOF) ||
          fflush(stderr) == EOF ? -1 : 0;
 #else
-    rc = stderr_writev_all(STDERR_FILENO, iov, 2);
+    rc = stderr_writev_all(STDERR_FILENO, iov, newline ? 2 : 1);
 #endif
     saved_errno = errno;
     pthread_mutex_unlock(&g_stderr_write_mu);
@@ -190,7 +190,7 @@ int eigs_stderr_write_line(const char *s, size_t len) {
 #else
     for (size_t i = 0; i < len; i++)
         if (putc((unsigned char)s[i], stderr) == EOF) return -1;
-    rc = putc('\n', stderr) == EOF || fflush(stderr) == EOF ? -1 : 0;
+    rc = (newline && putc('\n', stderr) == EOF) || fflush(stderr) == EOF ? -1 : 0;
 #endif
     return rc;
 }

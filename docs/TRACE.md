@@ -64,6 +64,10 @@ the program's own synchronization (`thread_join`, a channel, a wait as above);
 neither capture nor replay promises a total order across threads that do not
 synchronize.
 
+For partial output, `ewrite of x` renders the same bytes as `write of x` to
+the open stderr stream and flushes it without adding a newline. It returns
+`null`, raises `io` on failure and runs live during replay.
+
 Two environment variables control it:
 
 | Variable | Effect |

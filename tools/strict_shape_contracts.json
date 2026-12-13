@@ -799,11 +799,40 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "e1c183b57cbe2799f686b1a6a9b44ef40c6b8fc0c05f3dd5434f9e9ca2017f1b"
+      "9ffb728bdbc295635fad1de3e951d07db29511ff925571dd3d240a14d1b8833e"
     ],
     "source_sha256": {
       "builtin_eprint": [
-        "e1c183b57cbe2799f686b1a6a9b44ef40c6b8fc0c05f3dd5434f9e9ca2017f1b"
+        "9ffb728bdbc295635fad1de3e951d07db29511ff925571dd3d240a14d1b8833e"
+      ],
+      "stderr_output": [
+        "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
+      ],
+      "value_to_string": [
+        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+      ]
+    }
+  },
+  {
+    "function": "builtin_ewrite",
+    "file": "src/builtins.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "Transitive helper consumes whole value/list/tensor/byte or sample data; no fixed tuple maximum. Same shape as print (#1636): the whole argument is rendered.",
+    "public_names": [
+      "ewrite"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "cbf964480badb460ca498d5c6dfee14549eec1f85ef5d282fca167a46fedf523"
+    ],
+    "source_sha256": {
+      "builtin_ewrite": [
+        "cbf964480badb460ca498d5c6dfee14549eec1f85ef5d282fca167a46fedf523"
+      ],
+      "stderr_output": [
+        "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
       ],
       "value_to_string": [
         "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"

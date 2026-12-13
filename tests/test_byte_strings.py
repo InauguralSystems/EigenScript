@@ -162,7 +162,7 @@ with tempfile.TemporaryDirectory() as td:
                       f'assert of [x == (str_from_bytes of (read_bytes of "{path}")), "reader {i}"]',
                       f'write_text of ["{d}/output{i}", x]', 'print of x'])
         expected += raw + b'\n'
-    lines.extend(['print of f"a{z}b"', 'print of s[:]', 'eprint of s', 'write of s', 'flush of null'])
+    lines.extend(['print of f"a{z}b"', 'print of s[:]', 'ewrite of s', 'eprint of s', 'write of s', 'flush of null'])
     expected += data + b'\n' + data + b'\n' + data
     program.write_text('\n'.join(lines) + '\n')
     env = {k:v for k,v in os.environ.items() if not k.startswith('EIGS_')}
@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as td:
     for key in ('EIGS_TRACE', 'EIGS_REPLAY'):
         result = subprocess.run([binary, program], env={**env, key:str(tape)}, input=data + b"\n" if key == "EIGS_TRACE" else b"", cwd=d, capture_output=True, timeout=30)
         assert result.returncode == 0, result.stderr
-        assert result.stdout == expected and result.stderr == data + b'\n', result
+        assert result.stdout == expected and result.stderr == data + data + b'\n', result
         if key == 'EIGS_TRACE':
             for i in range(4):
                 source = d/f'input{i}'
