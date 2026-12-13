@@ -2160,6 +2160,7 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
     if (!dict || dict->type != VAL_DICT) return 0;
     EIGS_VIEW(kv); EIGS_VIEW(rv); EIGS_VIEW(bv); EIGS_VIEW(dv);
     EIGS_VIEW(ev); EIGS_VIEW(xv); EIGS_VIEW(nv); EIGS_VIEW(ov); EIGS_VIEW(wv);
+    EIGS_VIEW(pv);
     Value *kind = dict_get_view(dict, "kind", &kv);
     Value *rel = dict_get_view(dict, "rel", &rv), *raw = dict_get_view(dict, "raw", &bv);
     Value *dh = dict_get_view(dict, "dh", &dv), *ex = dict_get_view(dict, "exact", &ev);
@@ -2205,7 +2206,6 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
             out->v_exact[j] = (uint8_t)slot_as_bool(e);
         }
     }
-    EIGS_VIEW(pv);
     Value *prior = dict_get_view(dict, "prior_raw", &pv);
     if (prior && n == OBSERVER_WINDOW_N && out->v_window_count == n) {
         if (prior->type != VAL_LIST || prior->data.list.count != n / 2) goto bad;
