@@ -58,6 +58,8 @@ GFX2695_ANCHOR = '9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4'
 GFX2695_ADDITIONS = {BAR + 'gfx_text_ink.branch'}
 GFX2729_2730_ANCHOR = '3d8e972ed557aa1feab8c102766ba28a5a50cd25'
 GFX2729_2730_ADDITIONS = {BAR + name + '.branch' for name in ('gfx_polygon', 'gfx_font_open')}
+INT2484_ANCHOR = '8e4c76dc559c70f031dbea3fe41ccb806a49bdd3'
+INT2484_ADDITIONS = {BAR + 'to_int.branch'}
 BITS2734_ANCHOR = '6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b'
 BITS2734_ADDITIONS = {BAR + name + '.branch' for name in ('popcount', 'ctz', 'clz')}
 
@@ -133,8 +135,8 @@ def retired_paths(root, data):
 def added_paths(root, data):
     """Admit only the named NEW builtin groups at their own accepted starts."""
     additions = data.get('additions', {})
-    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS,
-            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one OUT1636, one GFX2695, three BITS2734 and two GFX2729-2730 paths')
+    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS,
+            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one OUT1636, one GFX2695, one INT2484, three BITS2734 and two GFX2729-2730 paths')
     amendments = amendments_for(root, additions)
     for paths, ruling, anchor in ((R24_ADDITIONS, 'R2.4-N12', R24_ADDITION_ANCHOR),
                                   (HTTP2351_ADDITIONS, 'HTTP2351', HTTP2351_ANCHOR),
@@ -143,6 +145,7 @@ def added_paths(root, data):
                                   (MATH2624_ADDITIONS, 'MATH2624', MATH2624_ANCHOR),
                                   (OUT1636_ADDITIONS, 'OUT1636', OUT1636_ANCHOR),
                                   (GFX2695_ADDITIONS, 'GFX2695', GFX2695_ANCHOR),
+                                  (INT2484_ADDITIONS, 'INT2484', INT2484_ANCHOR),
                                   (BITS2734_ADDITIONS, 'BITS2734', BITS2734_ANCHOR),
                                   (GFX2729_2730_ADDITIONS, 'GFX2729-2730', GFX2729_2730_ANCHOR)):
         prior = set(git(root, 'ls-tree', '-r', '--name-only', anchor,

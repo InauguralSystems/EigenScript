@@ -1,0 +1,1 @@
+- Convert a whole number to an exact int64 with `to_int of x`. Fractions and numbers outside int64 raise `value` (#2484).
