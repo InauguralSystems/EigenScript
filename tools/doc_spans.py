@@ -27,7 +27,19 @@ def parse(markdown):
     # A stray delimiter can shift every pair without reducing the count.
     # Escaped literal ticks may survive as prose. Inline and block code
     # have already been removed from the rendered text.
-    stray = tag.sub("", inline).count("`") > markdown.count("\\`")
+    stray = "`" in tag.sub("", inline)
+    if stray and "\\`" in markdown:
+        # Mark actual escapes in a diagnostic render only. A closing
+        # delimiter after two backslashes (SPEC.md) is not escaped, and
+        # escapes in code blocks cannot offset a stray tick elsewhere.
+        marker = "DOC_LITERAL_TICK"
+        while marker in markdown:
+            marker += "_"
+        marked = re.sub(r"(?<!\\)((?:\\\\)*)\\`",
+                        lambda m: m[1] + marker + "\\`", markdown)
+        rendered = github_flavored_markdown_to_html(marked)
+        prose = tag.sub("", re.sub(r"<pre\b[^>]*>.*?</pre>", "", rendered, flags=re.S))
+        stray = "`" in prose.replace(marker + "`", "")
     return bodies, stray
 
 
@@ -66,6 +78,10 @@ def witnesses(source):
         bodies, stray = parse(fault)
         if not stray and not list(problems(names(bodies), floor, set(), source)):
             yield f"missed planted fault {fault!r}"
+    if parse(r"Escaped \` before `print`")[1]:
+        yield "rejected an escaped backtick"
+    if not parse(r"Backslash `\\` and form `of `missing_2666`")[1]:
+        yield "a backslash example masked an unrelated stray delimiter"
     if not list(problems(["print"], 2, set(), source)):
         yield "missed shrink"
     # Remove one word from the source index, leaving the real doc unchanged.
