@@ -149,15 +149,10 @@ def program(shape):
         s += emit("        ", f'["u {op}", i]', expr)
     return s
 
-def run(binary, shape, state):
-    with tempfile.NamedTemporaryFile("w", suffix=".eigs", delete=False) as f:
-        f.write(program(shape)); name = f.name
+def run(binary, shape, state, path):
     env = os.environ.copy(); env.pop("EIGS_STRICT", None)
     if state != "unset": env["EIGS_STRICT"] = state
-    try:
-        p = subprocess.run([binary, name], env=env, text=True, capture_output=True)
-    finally:
-        os.unlink(name)
+    p = subprocess.run([binary, path], env=env, text=True, capture_output=True)
     if hard_diagnostic(p.stdout + p.stderr):
         raise SystemExit(f"{shape}/{state}: sanitizer report (exit {p.returncode}): {p.stderr[:2000]}")
     if p.returncode:
@@ -200,8 +195,13 @@ def collect(binary):
             worker_count = max(1, min(3, avail // SANITIZER_PROGRAM_BYTES))
             memory = f"{avail} bytes"
     print(f"generic operator workers={worker_count} MemAvailable={memory}", file=sys.stderr, flush=True)
-    with ThreadPoolExecutor(max_workers=worker_count) as pool:
-        raw = dict(zip(keys, pool.map(lambda key: run(binary, *key), keys)))
+    with tempfile.TemporaryDirectory() as directory:
+        # Strict states read identical source and have separate VMs.
+        paths = {shape: pathlib.Path(directory) / f"{shape}.eigs" for shape in SHAPES}
+        for shape, path in paths.items():
+            path.write_text(program(shape))
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            raw = dict(zip(keys, pool.map(lambda key: run(binary, *key, paths[key[0]]), keys)))
     # Alias identical strict-state streams rather than storing them repeatedly.
     streams, refs = [], {}
     for key, output in raw.items():

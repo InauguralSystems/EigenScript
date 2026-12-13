@@ -394,61 +394,29 @@ python3 "$TESTS_DIR/test_doc_examples.py" --extract "$DOC_DIR" \
     "$TESTS_DIR/../README.md" "$TESTS_DIR/../docs/"*.md "$TESTS_DIR/../docs/llms.txt" \
     >"$DOC_LIST"
 DOC_EXTRACT_RC=$?
-DOC_FMT_BAD=0 DOC_FMT_N=0
-while IFS= read -r fence; do
-    DOC_FMT_N=$((DOC_FMT_N + 1))
-    "$EIGS" --fmt "$fence" >"$REG_DIR/doc.once" 2>/dev/null || { DOC_FMT_BAD=$((DOC_FMT_BAD + 1)); continue; }
-    "$EIGS" --fmt "$REG_DIR/doc.once" >"$REG_DIR/doc.twice" 2>/dev/null || { DOC_FMT_BAD=$((DOC_FMT_BAD + 1)); continue; }
-    cmp -s "$REG_DIR/doc.once" "$REG_DIR/doc.twice" || DOC_FMT_BAD=$((DOC_FMT_BAD + 1))
-done <"$DOC_LIST"
-check "doc fences format through the executor extraction interface" \
-      "extract=$DOC_EXTRACT_RC fences=$DOC_FMT_N bad=$DOC_FMT_BAD" \
-      "extract=0 fences=$DOC_FMT_N bad=0"
-
-# The unit cases above cover the operators we know about; this covers the ones
-# we don't. A character-level formatter regenerates this bug class easily, so
-# the standing assertion is behavioural, not case-by-case: every .eigs in the
-# repo that parses before --fmt must still parse after it. This one check
-# catches all 28 files the +=/<</>>/=>/|> splitting broke.
-# Gated on the A/B — files that do not parse to begin with (examples/errors/)
-# are excluded, so a pre-existing parse error can never mask a formatter bug.
-CORPUS_BROKEN=""
-CORPUS_N=0 CORPUS_UNCHANGED=0 CORPUS_CHANGED=0 CORPUS_REFUSED=0
-FMT_TMP=$(mktemp /tmp/fmt_corpus_XXXXXX.eigs)
-FMT_TWICE=$(mktemp /tmp/fmt_corpus_twice_XXXXXX.eigs)
-for f in "$TESTS_DIR"/../examples/*.eigs "$TESTS_DIR"/../lib/*.eigs "$TESTS_DIR"/*.eigs; do
-    [ -f "$f" ] || continue
-    $EIGS --lint --lint-level error "$f" >/dev/null 2>&1 || continue
-    CORPUS_N=$((CORPUS_N + 1))
-    if ! $EIGS --fmt "$f" > "$FMT_TMP" 2>/dev/null; then
-        CORPUS_REFUSED=$((CORPUS_REFUSED + 1))
-        CORPUS_BROKEN="$CORPUS_BROKEN $(basename "$f"):formatter-refused"
-        continue
-    fi
-    if cmp -s "$f" "$FMT_TMP"; then CORPUS_UNCHANGED=$((CORPUS_UNCHANGED + 1));
-    else CORPUS_CHANGED=$((CORPUS_CHANGED + 1)); fi
-    if ! $EIGS --lint --lint-level error "$FMT_TMP" >/dev/null 2>&1; then
-        CORPUS_BROKEN="$CORPUS_BROKEN $(basename "$f")"
-    fi
-    $EIGS --fmt "$FMT_TMP" > "$FMT_TWICE" 2>/dev/null
-    cmp -s "$FMT_TMP" "$FMT_TWICE" || CORPUS_BROKEN="$CORPUS_BROKEN $(basename "$f"):not-fixed"
-done
-rm -f "$FMT_TMP" "$FMT_TWICE"
-SEMANTIC_RESULT=$(python3 "$TESTS_DIR/fmt_corpus_semantics.py" "$EIGS" "$TESTS_DIR")
-SEMANTIC_RC=$?
-[ "$SEMANTIC_RC" -eq 0 ] || CORPUS_BROKEN="$CORPUS_BROKEN semantic:$SEMANTIC_RESULT"
-echo "$SEMANTIC_RESULT"
-echo "Formatter corpus: examined=$CORPUS_N unchanged=$CORPUS_UNCHANGED changed=$CORPUS_CHANGED refused=$CORPUS_REFUSED (reason: lexer rejection)"
-check "--fmt preserves parseability across $CORPUS_N repo files" \
-      "broken:$CORPUS_BROKEN" "broken:"
-
-# Black-style safe mode: formatting may change horizontal whitespace and
-# comment columns, but never token type/value, physical line, or layout
-# structure.  The doc population is exactly the executor's extracted fences.
+# The token check also checks doc fixed points and lintable corpus
+# round trips using the same formatter output. Require its full receipt
+# before crediting any of the three checks.
 TOKEN_OUTPUT=$(python3 "$TESTS_DIR/fmt_token_equivalence.py" \
     "$EIGS" "$TESTS_DIR/.." "$DOC_LIST" 2>&1)
 TOKEN_RC=$?
 printf '%s\n' "$TOKEN_OUTPUT"
+DOC_FMT_N=0 DOC_FMT_BAD=missing CORPUS_N=0 CORPUS_BROKEN=missing
+if [[ "${TOKEN_OUTPUT##*$'\n'}" =~ ^docs=([0-9]+)\ bad=([0-9]+)\ corpus=([0-9]+)\ broken=([0-9]+)$ ]]; then
+    DOC_FMT_N=${BASH_REMATCH[1]} DOC_FMT_BAD=${BASH_REMATCH[2]}
+    CORPUS_N=${BASH_REMATCH[3]} CORPUS_BROKEN=${BASH_REMATCH[4]}
+fi
+check "doc fences format through the executor extraction interface" \
+      "extract=$DOC_EXTRACT_RC fences=$DOC_FMT_N bad=$DOC_FMT_BAD" \
+      "extract=0 fences=$DOC_FMT_N bad=0"
+
+SEMANTIC_RESULT=$(python3 "$TESTS_DIR/fmt_corpus_semantics.py" "$EIGS" "$TESTS_DIR")
+SEMANTIC_RC=$?
+[ "$SEMANTIC_RC" -eq 0 ] || CORPUS_BROKEN="$CORPUS_BROKEN semantic:$SEMANTIC_RESULT"
+echo "$SEMANTIC_RESULT"
+check "--fmt preserves parseability across $CORPUS_N repo files" \
+      "broken:$CORPUS_BROKEN" "broken:0"
+
 check "--fmt preserves token streams across corpus and docs" \
       "rc=$TOKEN_RC failures=$(printf '%s\n' "$TOKEN_OUTPUT" | grep -c '^TOKEN FAIL:' || true)" \
       "rc=0 failures=0"

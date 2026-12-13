@@ -192,10 +192,16 @@ static void literal_span_add(TokenList *tl, size_t start, size_t end) {
     tl->literal_spans[tl->literal_count++] = (LexLiteralSpan){start, end};
 }
 
-static void line_depth_set(TokenList *tl, int line, int depth) {
+static void line_depth_set(TokenList *tl, size_t *capacity, int line, int depth) {
     if (line > tl->line_depth_count) {
         int old = tl->line_depth_count;
-        tl->line_depths = xrealloc_array(tl->line_depths, line, sizeof(*tl->line_depths));
+        /* Reallocating at every statement copies a quadratic number of
+         * bytes when the allocator always moves. Only expose initialized
+         * lines to comment resolution and the formatter. */
+        if ((size_t)line > *capacity) {
+            *capacity = (size_t)line * 2;
+            tl->line_depths = xrealloc_array(tl->line_depths, *capacity, sizeof(*tl->line_depths));
+        }
         for (int i = old; i < line; i++) tl->line_depths[i] = -1;
         tl->line_depth_count = line;
     }
@@ -630,6 +636,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
     tl.capacity = INITIAL_TOKEN_CAPACITY;
     tl.tokens = xmalloc_array(tl.capacity, sizeof(Token));
 
+    size_t depth_capacity = 0;
     int indent_stack[MAX_INDENT];
     int indent_top = 0;
     indent_stack[0] = 0;
@@ -653,7 +660,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                 int open_depth = indent_top;
                 while (open_depth > 0 && indent_stack[open_depth] > spaces)
                     open_depth--;
-                line_depth_set(&tl, line, -(open_depth + 2));
+                line_depth_set(&tl, &depth_capacity, line, -(open_depth + 2));
                 while (*p && *p != '\n') { p++; col++; }
                 if (*p == '\n') { p++; line++; col = 0; }
                 continue;
@@ -692,7 +699,7 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
                 }
             }
             at_line_start = 0;
-            line_depth_set(&tl, line, indent_top);
+            line_depth_set(&tl, &depth_capacity, line, indent_top);
         }
 
         /* #880: EigenScript could not read a CRLF source file at all —

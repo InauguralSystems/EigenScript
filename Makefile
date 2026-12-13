@@ -282,6 +282,9 @@ container-slot-test: build/$(SLOT_TEST_VARIANT)/test_container_slots
 PHASE2_SLOT_VARIANT ?= release
 PHASE2_SLOT_FLAGS_release := -Wall -Wextra $(WERROR_FLAGS) -O0 -g -DEIGS_SLOT_CHECKED
 PHASE2_SLOT_FLAGS_asan := -Wall -Wextra $(ASAN_FLAGS)
+# Keep line numbers for sanitizer reports. Tracking every local across the
+# amalgamated VM dispatch graph dominates the build of this one test.
+build/phase2/slot_layer_asan: private PHASE2_SLOT_FLAGS_asan += -g1
 build/phase2/eigenscript_all.c: $(filter-out $(CLI_ONLY),$(SOURCES)) $(wildcard $(SRC_DIR)/*.h) tools/amalgamate.sh Makefile
 	bash tools/amalgamate.sh build/phase2
 build/phase2/slot_layer_%: tests/phase2/slot_layer.c build/phase2/eigenscript_all.c tools/werror_flags.txt
