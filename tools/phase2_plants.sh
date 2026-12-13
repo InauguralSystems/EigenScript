@@ -43,12 +43,9 @@
 # runs the named plants and their controls; a restricted run in which every
 # named plant is KILLED prints RESTRICTED and exits 3, never PASS for the full
 # population.
-# Measured with the shared pristine build (#2378): the whole row took 1,700 s
-# cold and serial against its 7,200 s bound (PR #2712), on two cores
-# (taskset -c 0,1) of a 4-core 2.1 GHz Xeon cloud container, not on the 2-core
-# 4 GB reference box. That container ran tools/enrolment_check.sh --selftest
-# 1.8 to 3.6 times faster than the box, at two older trees, and this row has not
-# been timed on the box (#2768). On hosted runners the row took 1,285 s to
+# Measured with the shared pristine build (#2378): the whole row took 2,895 s
+# serial on the 2-core 4 GB reference box (Celeron N3350, nproc 2) at d5ba8833,
+# 40% of its 7,200 s bound (#2768). On hosted runners the row took 1,285 s to
 # 2,310 s over nine runs at 393cab4, 9248dba3 and 7aef7c8e (docs/CI.md, "Gate
 # self-tests on change"). CI runs it in a self-test worker of its own (#2580).
 set -u
