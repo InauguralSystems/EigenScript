@@ -1,0 +1,1 @@
+- The selection self-test's bound is raised from 60 s to 90 s. The comment on the phase2 plants row now gives the 2,895 s it took on the 2-core reference box, in place of a container figure. (#2768)

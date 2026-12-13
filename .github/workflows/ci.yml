@@ -681,6 +681,11 @@ jobs:
         name: Build
         id: build
         run: ./build.sh
+      - name: Install GitHub Markdown parser
+        run: python3 -m pip install --break-system-packages cmarkgfm==2025.10.22
+      - name: Check inline names on documentation-only changes
+        if: needs.scope.outputs.code != 'true'
+        run: python3 tools/doc_spans.py
       # The contributor precheck's gate list is the only copy (#1264): CI runs
       # the same script, so `make precheck` cannot drift from CI.
       - if: needs.scope.outputs.code == 'true'
