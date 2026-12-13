@@ -7,6 +7,8 @@ functions from the runner, so sanitizer diagnostics never become an answer.
 --capture-base writes only the unchanged rows and the observed list-map set.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 import itertools
 import json
 import math
@@ -141,6 +143,10 @@ def error_message(name, args, answer):
     return messages
 
 
+# Keep the section's line-based PASS/FAIL protocol intact across workers.
+output_lock = Lock()
+
+
 class Runner:
     def __init__(self, binary, scratch, mini=False):
         self.binary = str(Path(binary).resolve())
@@ -171,6 +177,10 @@ class Runner:
                                stderr=subprocess.STDOUT, timeout=15)
         except subprocess.TimeoutExpired as e:
             return False, 'TIMEOUT ' + str(e), 124
+        # Mirror only lsan_classify's negative prefilter. Anything that
+        # could be a report still goes through the suite's real rc_expect.
+        if 'Sanitizer' not in r.stdout and 'runtime error: ' not in r.stdout:
+            return r.returncode == want, r.stdout.rstrip(), r.returncode
         output = self.scratch / 'row.out'
         output.write_text(r.stdout)
         judged = subprocess.run(['bash', str(self.checker), str(want), str(r.returncode), str(output)],
@@ -181,10 +191,30 @@ class Runner:
         self.examined += 1
         if ok:
             self.passed += 1
-            print('PASS: ' + title, flush=True)
+            message = 'PASS: ' + title
         else:
             self.failed += 1
-            print('FAIL: ' + title + '\n' + actual, flush=True)
+            message = 'FAIL: ' + title + '\n' + actual
+        with output_lock:
+            print(message, flush=True)
+
+    def across_tiers(self, tiers, check):
+        # Each tier owns its program, trace and output files. Only the
+        # immutable input table and the C reference answers are shared.
+        def one(tier):
+            with tempfile.TemporaryDirectory(dir=self.scratch) as d:
+                worker = Runner(self.binary, Path(d), self.mini)
+                result = check(worker, [tier])
+                return worker, result
+
+        results = []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for worker, result in pool.map(one, tiers):
+                self.examined += worker.examined
+                self.passed += worker.passed
+                self.failed += worker.failed
+                results.append(result)
+        return results
 
 
 def reference(scratch, table):
@@ -237,7 +267,7 @@ def math_table(runner, table, answers, tiers):
                          'hot ' + hot + '\ncold ' + cold)
         examined += 1
     assert examined == len(table) > 0
-    print(f'nonfinite-math: rows={examined} tiers={len(tiers)} states=2 differ={differ}', flush=True)
+    return differ
 
 
 def mixed_reductions(runner, tiers):
@@ -260,7 +290,7 @@ def mixed_reductions(runner, tiers):
             runner.check('mixed/' + name + '/' + tier + '/' + str(state), ok and matches, actual)
         examined += 1
     assert examined == len(table) > 0
-    print(f'nonfinite-mixed: rows={examined} tiers={len(tiers)} states=3')
+    return examined
 
 
 def boundary_sources():
@@ -411,7 +441,7 @@ def list_maps(runner, tiers):
                          'expected ' + expected + '\nactual ' + actual)
         examined += 1
     assert examined == len(table) > 0
-    print(f'nonfinite-lists: rows={examined} maps={len(mapped)} tiers={len(tiers)} states=3')
+    return examined, len(mapped)
 
 
 def main():
@@ -432,11 +462,22 @@ def main():
             base_records(runner)
             return 0
         answers = reference(scratch, table)
-        math_table(runner, table, answers, args.tiers.split(','))
+        tiers = args.tiers.split(',')
+        def check(worker, selected):
+            differ = math_table(worker, table, answers, selected)
+            if args.only:
+                return differ, None, None
+            mixed = mixed_reductions(worker, selected)
+            pass_through(worker, selected)
+            return differ, mixed, list_maps(worker, selected)
+
+        results = runner.across_tiers(tiers, check)
+        differ = sum(result[0] for result in results)
+        print(f'nonfinite-math: rows={len(table)} tiers={len(tiers)} states=2 differ={differ}')
         if not args.only:
-            mixed_reductions(runner, args.tiers.split(','))
-            pass_through(runner, args.tiers.split(','))
-            list_maps(runner, args.tiers.split(','))
+            _, mixed, (lists, maps) = results[0]
+            print(f'nonfinite-mixed: rows={mixed} tiers={len(tiers)} states=3')
+            print(f'nonfinite-lists: rows={lists} maps={maps} tiers={len(tiers)} states=3')
         skipped = 0
         if not args.mini:
             unchanged(runner)

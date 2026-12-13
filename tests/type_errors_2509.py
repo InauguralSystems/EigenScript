@@ -54,7 +54,9 @@ def main():
     if k!=kind_of(a):
      q=list(c['args']);q[i]=w;jobs.append((c['name'],'pos',str(i),k,c.get('setup',''),c['name']+' of '+(q[0] if len(q)==1 else '['+', '.join(q)+']')))
  def one(j):return j,[run(b,program(j[4],j[5]),m) for m in MODES]
- with ThreadPoolExecutor(1) as ex: rr=list(ex.map(one,jobs))
+ # Every probe owns a fresh cwd. Keep its strict modes in order and
+ # collect independent rows in input order for deterministic diagnostics.
+ with ThreadPoolExecutor(4) as ex: rr=list(ex.map(one,jobs))
  # A probe that never reached its builtin (UNREACHED: setup failed; UNEXPANDED: a
  # placeholder the census cannot fill) is SKIPPED only for a builtin named, with its
  # reason, in tests/type_errors_2509_fixture_skip.tsv. Anywhere else it fails the gate.
