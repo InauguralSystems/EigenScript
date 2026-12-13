@@ -1,0 +1,1 @@
+- Compile long conditional chains and nested grouped calls iteratively. List and dict literals support 100000 entries and syntax limits produce a single diagnostic.

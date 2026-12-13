@@ -1336,12 +1336,16 @@ value
 call passes 3 arguments but the callee takes 2
 ```
 
-**Syntactic limits.** A function or lambda takes at most **16
-parameters**, a `match` at most **64 cases**, and a list literal at most
-**1024 elements**. Exceeding any of these is a parse error that names
-the limit (`function exceeds 16 parameters`, `match exceeds 64 cases`,
-`list literal exceeds 1024 elements`) — generated code that outgrows a
-cap fails loudly at the cap, never with a stray-token cascade.
+**Syntactic limits.** Functions and lambdas take 16 parameters and a
+`match` has up to 64 cases. List and dict constructors allow 100000
+elements or entries. A bare argument list after `of` is a call with up
+to 65535 arguments. Parenthesize a list to pass it as one value.
+Parentheses nest 200 deep. An `if` chain can have 1024 arms including
+the first, counting enclosing arms on the same path. The indentation
+stack retains 64 levels including the module because nested blocks still
+use the host stack on small embedded systems. The parser reports a single
+limit error on overflow. Independent parser and compiler recursion guards
+of 256 and 128 protect other shapes, including prefix and operator chains.
 
 Default parameter values use `is` in the parameter list; defaults fire
 for every unsupplied slot:

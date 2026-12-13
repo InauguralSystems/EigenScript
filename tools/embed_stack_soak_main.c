@@ -41,19 +41,8 @@ static void eval_line(const char *src) {
 
 /* --- the depth-guard probe (#758) ----------------------------------
  *
- * The REPL soak above only ever runs shallow programs, so it proves the
- * per-level stack cost is small — it never reaches a depth guard, and under
- * the soak's 64 KiB rlimit it cannot: the C stack runs out long before
- * PARSE_MAX_DEPTH does (this probe's input is SIGSEGV 20/20 there). "The
- * guard fires cleanly" was therefore assumed, not tested.
- *
- * This mode tests it, at a stack size where the guard IS the binding
- * constraint. GUARD_LEVELS is past PARSE_MAX_DEPTH (256) counted either as
- * source levels or as parser recursion levels, so the guard trips whichever
- * way that counter is bumped — measured, it is bumped twice per parenthesis
- * level (parse_expression and parse_unary each bump), so 256 parser levels
- * is the 129th '(' and the guard rejects from 128 source levels up. The
- * assertions:
+ * GUARD_LEVELS exceeds the grouping limit. The parser scans grouped
+ * expressions without keeping a precedence stack per parenthesis.
  *
  *   1. the eval is REJECTED (NULL) rather than crashing the process — an
  *      expression that parsed would evaluate to 1;

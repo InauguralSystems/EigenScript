@@ -1273,3 +1273,10 @@ in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
 UI widget-state contract (#1653): binary fields (`visible`, `enabled`, interaction flags, expansion/collapse flags, and checkbox/toggle/toggle-button `value`) are bools written as `true`/`false` and read by truthiness. Numeric values, selection indices, bitmasks, and explicit `null` sentinels are not coerced to bool. Boolean-valued public constructors/setters reject numeric arguments before UI effects.
+
+### Generated source
+
+List and dict literals accept up to 100000 elements or entries. Grouping
+parentheses nest up to 200 deep. Flat conditional chains can contain
+1024 arms. Pass a large list as one value with parentheses, as in
+`len of ([1, 2])`.

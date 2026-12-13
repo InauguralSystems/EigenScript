@@ -25,13 +25,8 @@ WERROR_FLAGS_FILE="$(dirname "$0")/werror_flags.txt"
 # recursive descent, and the rest survives only because a REPL soak runs
 # shallow programs.
 #
-# Run 2 — 256 KiB, the depth-guard probe (#758). Deeply nested source, at a
-# stack where the guard is genuinely the binding constraint, asserting the
-# guard's clean diagnostic instead of a SIGSEGV. At 64 KiB the same input is
-# SIGSEGV 20/20 — the guard cannot be reached there at all, which is why
-# "the guard fires cleanly" was assumed and never tested. 256 KiB is chosen
-# with margin: measured on this harness the guard trips cleanly 20/20 from
-# 144 KiB, 18/20 at 128 KiB, and 0/20 at 112 KiB.
+# The guard probe checks recovery on the same state. The generated
+# constructor, group and branch probes also run on a 64 KiB stack.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -100,11 +95,13 @@ if [ "$grc" = 0 ] \
     echo "  PASS: parse-depth guard rejects cleanly in a 256 KiB stack"
 else
     echo "  FAIL: depth-guard probe under 256 KiB stack (rc=$grc)"
-    # Drop the cascade of follow-on "expected ')'" lines the rejected source
-    # produces, so the tail shows the diagnostic that matters.
     # This pipeline is NOT a verdict and is NOT exposed to #1122: `grep -v` and
     # `tail` both read to EOF, so neither can SIGPIPE the writer, and the
     # branch it prints in has already decided. Same for the `| tail -5` above.
     printf '%s\n' "$gout" | grep -v "expected ')'" | tail -5
     exit 1
 fi
+
+
+# Clamp the child process before exec so the generator can use its normal stack.
+python3 tests/test_syntax_limits.py "$BUILD/embed_stack_soak" embed

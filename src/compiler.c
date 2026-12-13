@@ -2265,7 +2265,7 @@ static void compile_large_literal(Compiler *c, ASTNode *node) {
                 val_decref(page); /* the chunk owns it for the rest of compilation */
             }
             int offset = page->data.list.count;
-            if (item->type == AST_STR) list_append_owned(page, make_str(item->data.str));
+            if (item->type == AST_STR) list_append_owned(page, make_str_len(item->data.str, item->str_len));
             else {
                 EigsNum n = item->data.number;
                 list_append_owned(page, n.is_int ? make_int(n.value.i64) : make_float(n.value.f64));
