@@ -1,4 +1,4 @@
-echo "[70eg] Exact circle classification and high precision points (#2298)"
+echo "[70eq] Exact circle classification and high precision points (#2298)"
 check_binary_fingerprint
 TOTAL=$((TOTAL + 1))
 CIRCLE_OUT=$(python3 "$TESTS_DIR/circle_oracle.py" "$EIGS" 2>&1); CIRCLE_RC=$?
