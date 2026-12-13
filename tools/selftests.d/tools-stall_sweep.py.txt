@@ -1,0 +1,1 @@
+tools/stall_sweep.py tools/stall_edits.tsv tests/phase2/stall_contract.py tests/phase2/stall_edits.md src/vm.c | timeout 30 python3 tools/stall_sweep.py --selftest | [{"pattern":"^stall-sweep: anchors=74$","count":1},{"pattern":"^stall-sweep: rejected missing and duplicate anchors, wrong witnesses and missing tiers$","count":1}] | requires: none

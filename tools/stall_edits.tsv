@@ -1,0 +1,75 @@
+id	function	original	replacement	witness
+c-extent+1	obs_stall_window_nonfinite	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 2;	equivalent
+c-nocap	obs_stall_window_nonfinite	if (n > full) n = full;	(void)full;	equivalent
+g-q-not-div	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) && !observer_slot_diverging(s)) return 1;	equivalent
+t-x0.99999	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) && fabs(s->v_rel[s->v_window_head ? s->v_window_head - 1 : s->v_cap - 1]) < g_obs_dh_zero * 0.99999) return 1;	quiet-below
+t-x1.0006	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) || (s->v_rel && s->v_window_count && fabs(s->v_rel[s->v_window_head ? s->v_window_head - 1 : s->v_cap - 1]) < g_obs_dh_zero * 1.0006)) return 1;	quiet-above
+t-x1.002	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) || (s->v_rel && s->v_window_count && fabs(s->v_rel[s->v_window_head ? s->v_window_head - 1 : s->v_cap - 1]) < g_obs_dh_zero * 1.002)) return 1;	quiet-above
+t-x1.01	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) || (s->v_rel && s->v_window_count && fabs(s->v_rel[s->v_window_head ? s->v_window_head - 1 : s->v_cap - 1]) < g_obs_dh_zero * 1.01)) return 1;	quiet-above
+t-x1.1	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) || (s->v_rel && s->v_window_count && fabs(s->v_rel[s->v_window_head ? s->v_window_head - 1 : s->v_cap - 1]) < g_obs_dh_zero * 1.1)) return 1;	quiet-above
+CON-L88-6d48f1	obs_stall_magnitude_cmp	if (a.is_int) { if (a.integer > 0) a.integer = -a.integer; }	if (a.is_int) { if (a.integer > 1) a.integer = -a.integer; }	peak-mixed-tie
+NEG-L88-a2c8ed	obs_stall_magnitude_cmp	if (a.is_int) { if (a.integer > 0) a.integer = -a.integer; }	if (!(a.is_int)) { if (a.integer > 0) a.integer = -a.integer; }	peak-smi-split
+ROR-L88-074a4b	obs_stall_magnitude_cmp	if (a.is_int) { if (a.integer > 0) a.integer = -a.integer; }	if (a.is_int) { if (a.integer <= 0) a.integer = -a.integer; }	peak-smi-split
+ROR-L88-49d358	obs_stall_magnitude_cmp	if (a.is_int) { if (a.integer > 0) a.integer = -a.integer; }	if (a.is_int) { if (a.integer >= 0) a.integer = -a.integer; }	equivalent
+UNM-L88-104caa	obs_stall_magnitude_cmp	if (a.is_int) { if (a.integer > 0) a.integer = -a.integer; }	if (a.is_int) { if (a.integer > 0) a.integer = a.integer; }	peak-smi-split
+DEL-L89-ad11a4	obs_stall_magnitude_cmp	else a.value = -fabs(a.value);	else ;	peak-mixed-oldest
+CON-L90-ea3fba	obs_stall_magnitude_cmp	if (b.is_int) { if (b.integer > 0) b.integer = -b.integer; }	if (b.is_int) { if (b.integer > 1) b.integer = -b.integer; }	peak-mixed-tie
+NEG-L90-c05a66	obs_stall_magnitude_cmp	if (b.is_int) { if (b.integer > 0) b.integer = -b.integer; }	if (!(b.is_int)) { if (b.integer > 0) b.integer = -b.integer; }	peak-smi-split
+ROR-L90-60c3eb	obs_stall_magnitude_cmp	if (b.is_int) { if (b.integer > 0) b.integer = -b.integer; }	if (b.is_int) { if (b.integer <= 0) b.integer = -b.integer; }	peak-smi-split
+UNM-L90-3f0f12	obs_stall_magnitude_cmp	if (b.is_int) { if (b.integer > 0) b.integer = -b.integer; }	if (b.is_int) { if (b.integer > 0) b.integer = b.integer; }	peak-smi-split
+DEL-L91-ad11a4	obs_stall_magnitude_cmp	else b.value = -fabs(b.value);	else ;	peak-mixed-oldest
+AOR-L93-36d8ee	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return (a.integer < b.integer) + (a.integer > b.integer);	peak-smi-split
+DEL-L93-c24c9a	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	;	peak-smi-split
+RET-L93-3006ae	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return 0;	peak-smi-split
+RET-L93-65ceaa	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return 1;	peak-smi-split
+ROR-L93-065593	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return (a.integer < b.integer) - (a.integer <= b.integer);	peak-smi-tie
+ROR-L93-847e2f	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return (a.integer <= b.integer) - (a.integer > b.integer);	equivalent
+ROR-L93-d34785	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return (a.integer >= b.integer) - (a.integer > b.integer);	peak-smi-split
+ROR-L93-da7773	obs_stall_magnitude_cmp	return (a.integer < b.integer) - (a.integer > b.integer);	return (a.integer < b.integer) - (a.integer >= b.integer);	peak-smi-tie
+DEL-L94-734194	obs_stall_magnitude_cmp	if (a.is_int) return -eigs_cmp_int_float(a.integer, b.value);	;	peak-mixed-prefix
+RET-L94-621707	obs_stall_magnitude_cmp	if (a.is_int) return -eigs_cmp_int_float(a.integer, b.value);	if (a.is_int) return 0;	peak-mixed-prefix
+RET-L94-a3af6a	obs_stall_magnitude_cmp	if (a.is_int) return -eigs_cmp_int_float(a.integer, b.value);	if (a.is_int) return 1;	peak-mixed-oldest
+UNM-L94-031c44	obs_stall_magnitude_cmp	if (a.is_int) return -eigs_cmp_int_float(a.integer, b.value);	if (a.is_int) return eigs_cmp_int_float(a.integer, b.value);	peak-mixed-prefix
+DEL-L95-734194	obs_stall_magnitude_cmp	if (b.is_int) return eigs_cmp_int_float(b.integer, a.value);	;	peak-mixed-prefix
+RET-L95-d4ff78	obs_stall_magnitude_cmp	if (b.is_int) return eigs_cmp_int_float(b.integer, a.value);	if (b.is_int) return 1;	peak-mixed-prefix
+ROR-L96-173b36	obs_stall_magnitude_cmp	return (a.value < b.value) - (a.value > b.value);	return (a.value <= b.value) - (a.value > b.value);	equivalent
+AOR-L105-63fd99	obs_stall_amplitude_noncontracting	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) - 1;	peak-mixed-oldest
+CON-L105-c1d70b	obs_stall_amplitude_noncontracting	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 0;	peak-mixed-oldest
+CON-L105-d1a4c1	obs_stall_amplitude_noncontracting	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 2;	equivalent
+DEL-L106-734194	obs_stall_amplitude_noncontracting	if (n > full) n = full;	;	equivalent
+NEG-L106-93ff33	obs_stall_amplitude_noncontracting	if (n > full) n = full;	if (!(n > full)) n = full;	peak-smi-split
+ROR-L106-12b193	obs_stall_amplitude_noncontracting	if (n > full) n = full;	if (n <= full) n = full;	peak-smi-split
+CON-L107-5275b2	obs_stall_amplitude_noncontracting	if (n < 2 || !s->v_values) return 0;	if (n < 2 || !s->v_values) return 1;	equivalent
+CON-L107-58c4a0	obs_stall_amplitude_noncontracting	if (n < 2 || !s->v_values) return 0;	if (n < 1 || !s->v_values) return 0;	equivalent
+CON-L107-7217bc	obs_stall_amplitude_noncontracting	if (n < 2 || !s->v_values) return 0;	if (n < 3 || !s->v_values) return 0;	equivalent
+DEL-L107-734194	obs_stall_amplitude_noncontracting	if (n < 2 || !s->v_values) return 0;	;	equivalent
+LOR-L107-b95707	obs_stall_amplitude_noncontracting	if (n < 2 || !s->v_values) return 0;	if (n < 2 && !s->v_values) return 0;	equivalent
+ROR-L107-37a36e	obs_stall_amplitude_noncontracting	if (n < 2 || !s->v_values) return 0;	if (n <= 2 || !s->v_values) return 0;	equivalent
+CON-L108-42b19c	obs_stall_amplitude_noncontracting	size_t half = n / 2;	size_t half = n / 3;	peak-mixed-tie
+CON-L109-d6fa58	obs_stall_amplitude_noncontracting	ObserverNumber recent = { .is_int = 1, .integer = 0 };	ObserverNumber recent = { .is_int = 2, .integer = 0 };	equivalent
+CON-L109-e937b4	obs_stall_amplitude_noncontracting	ObserverNumber recent = { .is_int = 1, .integer = 0 };	ObserverNumber recent = { .is_int = 0, .integer = 0 };	equivalent
+CON-L111-657d42	obs_stall_amplitude_noncontracting	for (size_t i = 0; i < n; i++) {	for (size_t i = 1; i < n; i++) {	peak-smi-tie
+ROR-L111-d6073c	obs_stall_amplitude_noncontracting	for (size_t i = 0; i < n; i++) {	for (size_t i = 0; i <= n; i++) {	equivalent
+CON-L115-a11de6	obs_stall_amplitude_noncontracting	if (!v.is_int && !isfinite(v.value)) return 0;	if (!v.is_int && !isfinite(v.value)) return 1;	equivalent
+DEL-L115-c24c9a	obs_stall_amplitude_noncontracting	if (!v.is_int && !isfinite(v.value)) return 0;	;	equivalent
+NOT-L115-67346b	obs_stall_amplitude_noncontracting	if (!v.is_int && !isfinite(v.value)) return 0;	if (v.is_int && !isfinite(v.value)) return 0;	equivalent
+ROR-L116-e5e35f	obs_stall_amplitude_noncontracting	ObserverNumber *peak = i < half ? &recent : &older;	ObserverNumber *peak = i <= half ? &recent : &older;	peak-smi-split
+ROR-L117-b00150	obs_stall_amplitude_noncontracting	if (obs_stall_magnitude_cmp(v, *peak) > 0) *peak = v;	if (obs_stall_magnitude_cmp(v, *peak) >= 0) *peak = v;	equivalent
+CON-L127-d1a4c1	obs_stall_window_nonfinite	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 2;	equivalent
+DEL-L128-734194	obs_stall_window_nonfinite	if (n > full) n = full;	;	equivalent
+NEG-L128-93ff33	obs_stall_window_nonfinite	if (n > full) n = full;	if (!(n > full)) n = full;	equivalent
+ROR-L128-12b193	obs_stall_window_nonfinite	if (n > full) n = full;	if (n <= full) n = full;	equivalent
+CON-L129-707617	obs_stall_window_nonfinite	if (!s->v_values) return 0;	if (!s->v_values) return 1;	first-sample
+DEL-L129-734194	obs_stall_window_nonfinite	if (!s->v_values) return 0;	;	first-sample:timeout
+ROR-L130-d6073c	obs_stall_window_nonfinite	for (size_t i = 0; i < n; i++) {	for (size_t i = 0; i <= n; i++) {	equivalent
+CON-L143-23fba4	obs_stall_quiet	if (!s || !s->used) return 0;	if (!s || !s->used) return 1;	dropped-slot
+DEL-L143-734194	obs_stall_quiet	if (!s || !s->used) return 0;	;	dropped-slot:signal
+LOR-L143-27f7de	obs_stall_quiet	if (!s || !s->used) return 0;	if (!s && !s->used) return 0;	dropped-slot:signal
+DEL-L144-734194	obs_stall_quiet	if (!s->v_last || !s->v_used) return observer_slot_quiet(s);	;	entropy-after-nan
+LOR-L144-db9f28	obs_stall_quiet	if (!s->v_last || !s->v_used) return observer_slot_quiet(s);	if (!s->v_last && !s->v_used) return observer_slot_quiet(s);	entropy-after-nan
+RET-L144-1a661d	obs_stall_quiet	if (!s->v_last || !s->v_used) return observer_slot_quiet(s);	if (!s->v_last || !s->v_used) return 0;	entropy-quiet
+RET-L144-d272a8	obs_stall_quiet	if (!s->v_last || !s->v_used) return observer_slot_quiet(s);	if (!s->v_last || !s->v_used) return 1;	entropy-after-nan
+CON-L145-482029	obs_stall_quiet	if (obs_stall_window_nonfinite(s)) return 1;	if (obs_stall_window_nonfinite(s)) return 2;	equivalent
+CON-L146-fa1d78	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s)) return 2;	equivalent
+CON-L147-29f7e9	obs_stall_quiet	if (observer_slot_diverging(s)) return 1;	if (observer_slot_diverging(s)) return 2;	equivalent
+DEL-L2338-b04e98	eigs_loop_stall_step_named	g_loop_stall_count = 0;	;	peak-smi-split
