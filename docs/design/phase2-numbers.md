@@ -1676,6 +1676,7 @@ current state behind several rows:
 | `buf_set` | int-requiring | - | - | index; the value converts to float storage (Q2) |
 | `buf_to_pcm16le` | other | - | bounded | the samples are continuous: clamped to [-1, 1] and rounded (Q7 bounded, today's behaviour); the result is byte values |
 | `buffer` | int-requiring | - | - | size or [rows, cols] |
+| `byte_buffer` | int-requiring | - | - | exact size or byte list elements, raw string bytes |
 | `ceil` | int-preserving | LOSS | - | Lua math.ceil: an int when the result fits int64, else a float |
 | `channel` | int-preserving | - | - | handle dict with int id/gen fields |
 | `channel_closed` | int-requiring | - | - | channel handle ids |
