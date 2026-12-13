@@ -792,8 +792,8 @@ unjoined worker**. Reproduce from the repository root with:
 
 ```sh
 make
-src/eigenscript bench/spawn_cliff.eigs
-src/eigenscript bench/spawn_cliff.eigs spawn
+src/eigenscript bench/concurrency/spawn_cliff.eigs
+src/eigenscript bench/concurrency/spawn_cliff.eigs spawn
 ```
 
 Both print `8999994`. These are median wall times over eight fresh processes
