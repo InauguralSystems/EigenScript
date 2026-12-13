@@ -293,6 +293,51 @@ any additional reason, `REFUSED`, `VOID` or a `FINDING` fails the job.
 Dry runs on H1 families accept only INC or
 ANCHOR as stand-in subjects; every printed outcome is marked `DRY`.
 
+### Round 3 leave-one-out results (#2410)
+
+Nothing in this table is used to choose a test. Each mechanism row is
+R3 with that mechanism omitted. Scores are balanced accuracy with 95%
+row-bootstrap intervals (seed 1758, 10,000 draws). Effects are R3 minus
+the omitted build, calculated before rounding. The residual is the
+R3 gain over INC less the five effects. It includes the adoption of
+the standard tests and any interactions.
+
+Shared (735)
+
+| Build | converged | stable | improving |
+| --- | --- | --- | --- |
+| INC | 0.7424 [0.6929, 0.7933] | 0.6434 [0.6011, 0.6882] | 0.6151 [0.5477, 0.6730] |
+| R3 | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| O1 | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Scale | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Conservative | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Integer | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| O2 | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Effect of O1 | 0.0000 | 0.0000 | 0.0000 |
+| Effect of Scale | 0.0000 | 0.0000 | 0.0000 |
+| Effect of Conservative | 0.0000 | 0.0000 | 0.0000 |
+| Effect of Integer | 0.0000 | 0.0000 | 0.0000 |
+| Effect of O2 | 0.0000 | 0.0000 | 0.0000 |
+| Residual | 0.0337 | 0.1295 | 0.2638 |
+
+Native (INC 735, others 738)
+
+| Build | converged | stable | improving |
+| --- | --- | --- | --- |
+| INC | 0.7424 [0.6929, 0.7933] | 0.6434 [0.6011, 0.6882] | 0.6151 [0.5477, 0.6730] |
+| R3 | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| O1 | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| Scale | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| Conservative | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| Integer | 0.7737 [0.7189, 0.8263] | 0.7711 [0.7287, 0.8121] | 0.8790 [0.7859, 0.9469] |
+| O2 | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+
+The integer path changes the three checkpoints of f14_7 that INC cannot
+read. Removing it leaves the shared scores unchanged. O2 covers the
+non-finite rules alone. The scale and conservative rows reuse R3 because
+the round adopted neither proposed change. See the [arm boundaries,
+floor results and sealed readings](../reports/round3_loo/README.md).
+
 ## Which channel answers (#861)
 
 The predicate words and `report` are **routed**: a binding whose most
