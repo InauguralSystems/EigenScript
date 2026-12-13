@@ -314,7 +314,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Check nightly macOS coverage and failure reporting
-        run: /usr/bin/python3 tools/nightly_macos_check.py
+        run: |
+          # Use Ubuntu’s system Python with its packaged YAML loader.
+          export PATH="/usr/bin:$PATH"
+          python3 tools/nightly_macos_check.py
       - name: Require selected release dry-run matrix
         if: needs.scope.outputs.release == 'true'
         env:
