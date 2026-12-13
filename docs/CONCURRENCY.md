@@ -784,8 +784,26 @@ A worker that finished but was never
 joined still counts as live, so an unjoined handle keeps the mode on until the
 exit drain. Join workers when you are done with them. (Before #1147 the mode
 lasted to exit: one spawn+join made a closure-cycle loop peak at 117x the RSS
-of the same loop with no spawn.) (A quantified before/after number lands with the replay-pinned
-benchmark harness, #398.)
+of the same loop with no spawn.)
+
+On main at `5a7a820d` (Linux x86-64 cloud VM, AMD EPYC 9V74, GCC release
+build), the same serial loop took **101.2 ms alone and 202.9 ms with an
+unjoined worker**. Reproduce from the repository root with:
+
+```sh
+make
+src/eigenscript bench/spawn_cliff.eigs
+src/eigenscript bench/spawn_cliff.eigs spawn
+```
+
+Both print `8999994`. These are median wall times over eight fresh processes
+per arm, alternating which ran first in each pair. They include startup and
+exit and, in the second arm, spawning an idle worker and draining its handle.
+This measures the combined mode change described above, including the paused
+collector. It does not isolate JIT cost or measure parallel speedup. Repeating
+with `EIGS_JIT_STATS=1` showed one compilation alone and zero on both threads
+with the worker ([samples and footers](https://github.com/InauguralSystems/EigenScript/issues/2722#issuecomment-7673751014)).
+The separate consumer-fleet measurement is parked in #1178.
 
 `EIGS_JIT_STATS=1` is a per-thread diagnostic: each attached thread prints
 its own `[jit] scanned=...` footer when it detaches. A main thread plus two
