@@ -43,8 +43,21 @@ def parse(markdown):
     return bodies, stray
 
 
-def names(bodies):
-    return [match.group() for span in bodies if (match := WORD.search(span))]
+# Full spellings of non-runtime references. Keep the flag and checkpoint
+# suffixes significant: e.g. a bare call to burst still needs a source word.
+# These references can vary between a PR branch and its merge group.
+EXACT = {
+    "CI.md": {"-std=gnu17", "sha_pinning_required"},  # compiler and GitHub Actions
+    "PREDICATES.md": {  # tools/observer_oracle/corpus.json checkpoints
+        "burst@144", "burst@149", "noise_below_s1@100", "noise_below_s1@300",
+        "noise_below_s2@300", "noise_tiny_s3@300",
+    },
+}
+
+
+def names(bodies, exact=()):
+    return [span if span in exact else match.group()
+            for span in bodies if (match := WORD.search(span))]
 
 
 def source_words():
@@ -106,13 +119,14 @@ def main():
         bodies, stray = parse(path.read_text(encoding="utf-8"))
         if stray:
             errors.append(f"{path.name}: check unmatched backticks in prose")
-        cited = names(bodies)
+        exact = EXACT.get(path.name, set())
+        cited = names(bodies, exact)
         total += len(cited)
         if path.name not in register:
             errors.append(f"{path.name}: register {len(cited)} names in {REGISTER.name}")
         floor, allowed = register.pop(path.name, (0, set()))
         errors.extend(f"{path.name}: {error}" for error in
-                      problems(cited, floor, allowed, source))
+                      problems(cited, floor, allowed, source | exact))
     errors.extend(f"missing doc: {name}" for name in register)
     for error in errors:
         print(f"doc-spans: FAIL: {error}")
