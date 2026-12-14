@@ -25,7 +25,7 @@ check of ["corrupt kind", message.kind, "value"]
 check of ["corrupt message", contains of [message.message, "invalid or truncated"], true]
 
 truncated is 0
-truncvec is list_slice of [rawvec, 0, (len of rawvec) - 1]
+truncvec is rawvec[:-1]
 try:
     inflate of truncvec
 catch e2:

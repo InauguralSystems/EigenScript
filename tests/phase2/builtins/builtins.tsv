@@ -162,7 +162,6 @@ list_contains	builtins.c	other	-	-	c	-	release	-	-	no	yes
 list_index_of	builtins.c	int-preserving	-	-	b	-	release	-	-	yes	yes
 list_insert_at	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 list_remove_at	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
-list_slice	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 list_truncate	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 log	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 log10	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
@@ -253,7 +252,6 @@ str	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 str_from_bytes	builtins_buf.c	int-requiring	-	-	d	-	release	-	-	yes	yes
 stream_open	builtins_host.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 stream_write	builtins_host.c	float-producing	-	-	c	-	release	-	-	yes	yes
-substr	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 subtract	builtins_tensor.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
 sum	builtins_tensor.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
 tan	builtins.c	float-producing	-	-	c	-	release	-	-	yes	yes

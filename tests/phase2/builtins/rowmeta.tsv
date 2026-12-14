@@ -165,7 +165,6 @@ list_contains	-	release
 list_index_of	-	release
 list_insert_at	-	release
 list_remove_at	-	release
-list_slice	-	release
 list_truncate	-	release
 log	-	release
 log_softmax	-	release
@@ -253,7 +252,6 @@ str	-	release
 str_from_bytes	-	release
 stream_open	-	release
 stream_write	-	release
-substr	-	release
 subtract	-	release
 sum	-	release
 tan	-	release

@@ -144,7 +144,7 @@ run "SM11 arithmetic-off cos(str) raises" 0 1 "cos: expected a number"    'print
 run "SM12 arithmetic-off str_upper(num) raises" 0 1 "str_upper: expected a string" 'print of f"[{str_upper of 42}]"'
 run "SM13 strict cos(str) raises"      1 1 "cos: expected a number"        'print of (cos of "hello")'
 run "SM14 strict str_upper(num) raises" 1 1 "str_upper: expected a string" 'print of (str_upper of 42)'
-run "SM15 strict arity guard raises"   1 1 "substr: expected"              'print of (substr of 42)'
+run "SM15 strict arity guard raises"   1 1 "char_at: expected"              'print of (char_at of 42)'
 run "SM16 strict type raise is catchable" 1 0 "caught type" \
 'try:
     x is cos of "hello"
@@ -167,7 +167,7 @@ run "SM19 strict: unknown task id still not alive" 1 0 "false" 'print of (task_a
 run "SM20 strict contains(list, num) raises"  1 1 "contains: expected two strings" \
     'print of (contains of [[1, 2, 3], 2])'
 run "SM21 strict char_at(num, i) raises"      1 1 "char_at: expected"    'print of (char_at of [42, 0])'
-run "SM22 strict substr element type raises"  1 1 "substr: expected"     'print of (substr of [42, 0, 1])'
+run "SM22 strict index_of element type raises"  1 1 "index_of: expected"     'print of (index_of of [42, "x"])'
 run "SM23 strict has_key(num, k) raises"      1 1 "has_key: expected"    'print of (has_key of [42, "k"])'
 run "SM24 strict max over a non-number raises" 1 1 "max: element 1 is str" 'print of (max of [1, "x", 3])'
 run "SM25 strict path_join element type raises" 1 1 "path_join: expected" 'print of (path_join of [42, "b"])'

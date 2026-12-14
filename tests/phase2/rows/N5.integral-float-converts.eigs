@@ -4,4 +4,4 @@
 # SHAPE: S
 # WITNESS: none
 # OPS:
-print of [6.0 | 1, num_type of (6.0 | 1), (list_slice of [[1, 2, 3], 1.0, 2.0])]
+print of [6.0 | 1, num_type of (6.0 | 1), ([1, 2, 3][1.0:2.0])]

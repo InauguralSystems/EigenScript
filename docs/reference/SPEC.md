@@ -867,7 +867,7 @@ The single-number form of `chr` writes one raw byte in 0–255.
 **Promise:** A string is a sequence of **bytes**, not Unicode codepoints.
 - `len` returns the **byte** count (`len of "café"` is 5, not 4).
 - Indexing `s[i]` returns the one-byte string at byte offset `i`; all string
-  builtins (`split`, `index_of`, `substr`, `contains`, `upper`/`lower`, …)
+  builtins (`split`, `index_of`, `char_at`, `contains`, `upper`/`lower`, …)
   operate bytewise. A multi-byte UTF-8 sequence is therefore split by
   byte-offset operations — this is the documented consequence of the byte
   model, not a bug.
@@ -1981,8 +1981,8 @@ an integer from 0 through `param_count` and defaults to `param_count`
 when omitted. The VM checks arity before running the `OP_DEFAULT_PARAM`
 initializers. An explicit `null` counts as supplied and skips its initializer.
 
-The positions and counts of `char_at`, `substr`, `get_at`, `set_at`,
-`copy_into`, `fill` and the `list_*` mutation/slice builtins use exact conversion
+The positions and counts of `char_at`, slice bounds, `get_at`, `set_at`,
+`copy_into`, `fill` and the `list_*` mutation builtins use exact conversion
 (N5). So do handle fields, bytecode ABI/counts/bytes, sandbox limits and numeric
 exit codes. Integral floats are accepted; fractions and values outside the
 receiving C type raise `value` before indexing or effects.
@@ -1996,9 +1996,9 @@ integral stream count outside its cap still raises `limit`. Subprocess exit
 statuses are ints, and timeout seconds round to representable poll milliseconds.
 
 ```eigenscript
-print of (substr of ["hello", 1.0, 2.0])
+print of ("hello"[1.0:3.0])
 try:
-    print of (substr of ["hello", 1.5, 2])
+    print of ("hello"[1.5:3])
 catch e:
     print of e.kind
 print of (num_type of (record_history of 0.5))

@@ -1467,18 +1467,6 @@
     "disposition": "guarded"
   },
   {
-    "function": "builtin_list_slice",
-    "file": "src/builtins.c",
-    "category": "fixed",
-    "minimum": 3,
-    "maximum": 3,
-    "reason": "Consumes the first three tuple operands; trailing operands have no role.",
-    "public_names": [
-      "list_slice"
-    ],
-    "disposition": "guarded"
-  },
-  {
     "function": "builtin_list_truncate",
     "file": "src/builtins.c",
     "category": "fixed",
@@ -2340,18 +2328,6 @@
     "reason": "Consumes the first two tuple operands; trailing operands have no role.",
     "public_names": [
       "stream_open"
-    ],
-    "disposition": "guarded"
-  },
-  {
-    "function": "builtin_substr",
-    "file": "src/builtins.c",
-    "category": "fixed",
-    "minimum": 3,
-    "maximum": 3,
-    "reason": "Consumes the first three tuple operands; trailing operands have no role.",
-    "public_names": [
-      "substr"
     ],
     "disposition": "guarded"
   },

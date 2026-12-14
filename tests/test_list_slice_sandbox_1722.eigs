@@ -56,7 +56,7 @@ assert_eq of [slice_mem >= 0, true,
 
 # --- control: the canonical sandbox memory-budget refusal -------------------
 # NOTE: range is NOT a make_list-cap refusal. Every allowlisted list builtin
-# (range, concat, list_slice, fill, ...) charges the budget at its OWN site and
+# (range, concat, fill, ...) charges the budget at its OWN site and
 # returns early BEFORE calling make_list, so none of them reach make_list's
 # internal 8-slot cap — which is precisely why the cap path (CASE(SLICE_GET)
 # and the numerical_grad builtins) was an untested hole: no script-reachable

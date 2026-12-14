@@ -200,9 +200,9 @@ assert_true of [rxr_bad == 1, "regex_replace invalid pattern raises"]
 rx_ok is regex_match of ["abc123", "[0-9]+"]
 assert_eq of [rx_ok[0], "123", "regex_match with a valid pattern still works"]
 
-# ---- #504 substr: negative start counts from the end (not clamp-to-0) ----
-assert_eq of [substr of ["hello", 0 - 2, 2], "lo", "substr negative start counts from the end"]
-assert_eq of [substr of ["hello", 1, 3], "ell", "substr with a positive start still works"]
+# ---- string slice: negative start counts from the end (not clamp-to-0) ----
+assert_eq of ["hello"[-2:], "lo", "slice negative start counts from the end"]
+assert_eq of ["hello"[1:4], "ell", "slice with a positive start still works"]
 
 # ---- #503 list_truncate: a negative length raises (was empty-the-list) ----
 lt_neg is 0
