@@ -23,7 +23,7 @@ their playground exit status.
 |---|---|
 | [BUILTINS.md](BUILTINS.md) | Every built-in function: signature, behavior, errors. |
 | [builtin-errors.md](builtin-errors.md) | Generated listings from the builtin error tables. |
-| [STDLIB.md](STDLIB.md) | The 73 standard-library modules under `lib/`. |
+| [STDLIB.md](STDLIB.md) | Standard-library modules under `lib/` and their [dispositions](design/stdlib-dispositions.md). |
 | [OBSERVER.md](OBSERVER.md) | Observer semantics: numeric value/displacement, non-numeric entropy/dH, predicates, `unobserved`. |
 | [TRACE.md](TRACE.md) | Temporal interrogatives, the trace tape, deterministic replay, and replay's nondeterminism boundary. |
 | [DEBUGGING.md](DEBUGGING.md) | The failure→replay→interrogate loop and the `--step` tape-stepper (step back, trajectories, breakpoints). |
