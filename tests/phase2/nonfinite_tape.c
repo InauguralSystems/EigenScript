@@ -92,8 +92,9 @@ static int child_verdict(const char *name, const char *token, int wanted_rc,
         if (!eigs_set_replay_tape(tape, (size_t)n, 1)) _exit(4);
         EigsValue *v = NULL;
         int served = eigs_replay_take(name, &v);
+        int refused = served && v && eigs_value_type(v) == EIGS_TYPE_NULL && eigs_has_error();
         eigs_value_release(v);
-        _exit(!served ? 6 : eigs_value_type(v) == EIGS_TYPE_NULL && eigs_has_error() ? REFUSED_RC : 0);
+        _exit(!served ? 6 : refused ? REFUSED_RC : 0);
     }
     close(fds[1]);
     char error[2048]; size_t at = 0; ssize_t got;
