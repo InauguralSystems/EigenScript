@@ -1,0 +1,8 @@
+if not (gfx_open of [3, 2, "RGB control"]):
+    print of "SKIP: renderer unavailable"
+else:
+    gfx_clear of [17, 34, 51]
+    gfx_rect of [1, 0, 2, 1, 68, 85, 102]
+    gfx_rect of [0, 1, 1, 1, 119, 136, 153]
+    gfx_present of null
+    gfx_close of null

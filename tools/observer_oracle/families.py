@@ -186,8 +186,8 @@ def f10(k, s, r, rs):
            " RW_RECURRENT): it a.s. neither converges nor tends to +-inf, and it is unbounded")
     return row(10, f"f10_{k}_{s}", f"random walk from {x0!r}, steps uniform in +-{step!r}",
                {"kind": "uwalk", "x0": x0, "step": step, "seed": rs}, [50, 150, 300], p,
-               "a uniform-step random walk: no limit, not +-inf, variance n step^2/3 grows", ["RW_RECURRENT", "NIST_6442"],
-               man=manual(arg, ["RW_RECURRENT"], p))
+               "a uniform-step random walk: no limit, not +-inf, variance n step^2/3 grows", ["CHUNG_FUCHS_1951", "NIST_6442"],
+               man=manual(arg, ["CHUNG_FUCHS_1951"], p))
 
 
 def f12(k, r):

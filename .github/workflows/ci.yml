@@ -886,6 +886,22 @@ jobs:
       - name: Verify binary
         run: ./src/eigenscript --version
 
+      - name: Capture GUI examples and verify RGB control
+        if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
+        run: |
+          # The container's checkout belongs to another user; the sweep reads
+          # its population with git ls-files.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
+
+      - name: Upload GUI frames for visual review
+        if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ui-frames
+          path: ${{ runner.temp }}/ui-frames
+          if-no-files-found: error
+
       # #1609: this job owns real-renderer coverage for the release profile.
       # The image installs SDL2, and [132] and [133] FAIL here when no
       # renderer opened rather than skipping or printing a NOTE
@@ -2093,16 +2109,25 @@ jobs:
         name: ThreadSanitizer build (http+net+gfx)
         run: make tsan-http
 
+      # [99s] runs the strict shape differential, whose GFX rows refuse a
+      # Linux host without SDL, SDL_mixer and SDL_ttf (the gfx extension loads
+      # them at run time). This job runs on the bare runner, not the dev image,
+      # so it installs the runtime libraries itself (#2425).
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: GFX runtime libraries for [99s]
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsdl2-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0 fonts-dejavu-core
+
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: HTTP sections under TSan (setarch -R, halt_on_error=1)
         env:
-          TSAN_OPTIONS: halt_on_error=1
+          # The suppressions file holds one entry: lock-order reports inside
+          # libdbus, which SDL drives during [99s]'s gfx rows (#2425).
+          TSAN_OPTIONS: halt_on_error=1 suppressions=${{ github.workspace }}/tests/tsan_suppressions.txt
           # [45c] left out: its RSS gate deliberately skips sanitizer builds.
-          # [99s] left out: it does not run on this build. Selected here, it
-          # ended with "Program is run with limited virtual address space,
-          # which wouldn't work with ThreadSanitizer": its tool caps the
-          # address space of its gfx probe (#2425).
-          EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n
+          EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n 99s
         run: |
           set -o pipefail
           setarch -R bash tests/run_all_tests.sh 2>&1 | tee "$RUNNER_TEMP/tsan-http.log"

@@ -10,7 +10,7 @@ import seal
 
 
 def verify(out):
-    if seal.families.sha() != '3acedd906d78b9a15389d25d9404b3d778a46d8ca665d72b503ce16f32f2268e':
+    if seal.families.sha() != 'f35d61cd7c2c1241007365dd8c6d215ac5b01db843ddb03145ca4462b181269a':
         sys.exit('the frozen Round 3 generator changed')
     beacon = json.loads((HERE / 'drand-6648927.json').read_text())
     seal.draw(beacon, 6648927, out, portable=True)

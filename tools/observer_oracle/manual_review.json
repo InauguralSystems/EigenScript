@@ -1,12 +1,12 @@
 {
   "format": "r3-manual-review/1",
-  "families_sha256": "3acedd906d78b9a15389d25d9404b3d778a46d8ca665d72b503ce16f32f2268e",
+  "families_sha256": "f35d61cd7c2c1241007365dd8c6d215ac5b01db843ddb03145ca4462b181269a",
   "note": "Verdicts for the three claims each template certifies (limit, tends_to, bounded). F9 entries: the equilibrium label rests on Deviation D14 (finite-burn tolerance below 2^-53), not on the argument. The round blind critic re-reviews blind to this record; its verdict is appended before the reveal.",
   "templates": [
     {
       "family": "F10",
       "cite": [
-        "RW_RECURRENT"
+        "CHUNG_FUCHS_1951"
       ],
       "argument": "a mean-zero walk with iid non-degenerate bounded steps is recurrent (Chung-Fuchs; the +-1 case is RW_RECURRENT): it a.s. neither converges nor tends to +-inf, and it is unbounded",
       "sha256": "cb0ec5690f0ad97d3864790ada7f453acf1ad22bb6144f3220f7d420701db7b6",
@@ -18,7 +18,7 @@
     {
       "family": "F15/F10/x0.001",
       "cite": [
-        "RW_RECURRENT"
+        "CHUNG_FUCHS_1951"
       ],
       "argument": "a mean-zero walk with iid non-degenerate bounded steps is recurrent (Chung-Fuchs; the +-1 case is RW_RECURRENT): it a.s. neither converges nor tends to +-inf, and it is unbounded; the row is the base row times 0.001 > 0",
       "sha256": "15627e6eb7b07956241ee366ea384e03b3895d55f073ef82e0c05c7c761f2ca4",
@@ -30,7 +30,7 @@
     {
       "family": "F15/F10/x1000",
       "cite": [
-        "RW_RECURRENT"
+        "CHUNG_FUCHS_1951"
       ],
       "argument": "a mean-zero walk with iid non-degenerate bounded steps is recurrent (Chung-Fuchs; the +-1 case is RW_RECURRENT): it a.s. neither converges nor tends to +-inf, and it is unbounded; the row is the base row times 1000 > 0",
       "sha256": "dfd48d391877b99ae4ed5e25bb2a6c3298dc497349c66dea35a5b9c46a64531c",
@@ -132,7 +132,7 @@
     {
       "family": "F15b/F10",
       "cite": [
-        "RW_RECURRENT"
+        "CHUNG_FUCHS_1951"
       ],
       "argument": "a mean-zero walk with iid non-degenerate bounded steps is recurrent (Chung-Fuchs; the +-1 case is RW_RECURRENT): it a.s. neither converges nor tends to +-inf, and it is unbounded",
       "sha256": "cb0ec5690f0ad97d3864790ada7f453acf1ad22bb6144f3220f7d420701db7b6",

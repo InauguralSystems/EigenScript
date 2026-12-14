@@ -162,6 +162,15 @@ reveal):
 | D11 | (not stated) | the subject must have every registered capability: a subject arm lacking int64 or ieee FAILS rule 6, and rules 1, 3 and 4 are NOT EVALUATED for it, with the reason printed | A subject that reads fewer rows must never be advantaged. Without this, a subject that lost int64 would never be scored on #1830's own row (RULING R30I-3 item 4) |
 | D12 | R3-STD = each predicate's test replaced by STD_p; keyword, window and tape unchanged. | R3-STD computes STD_p's tests on the exact-aware signal (#1830's int path, decided per window): a window of all-exact int64 steps uses a noise floor of 0 in the raw tests and the absolute tolerance `rtol·scale` in the settled tests. | Rule 6 (#1830's declaration list empty) binds every subject arm including R3-STD, and STD_p on a float signal cannot satisfy it (int64 verdicts 12/18 against 18/18; an exactly incrementing counter is not converged). The signal is the measurement device; the test is unchanged (R30-2 item 3). Modelled effect: Two keys per predicate on the 72-row corpus: `int64_count`@10 and @60 × {`converged`, `stable`}, four keys total, R3 false and STD/D1 true. (RULING R31-1 item 2.) |
 
+**Post-reveal Deviation (#2326, #2329).** The live calibration set adds
+three float counters and the verified Chung–Fuchs source for uniform walks.
+Its 75-row `corpus.json` has SHA-256 `9728294b6558a9733c249bc1f26175e2bc30d6d66a530b7a737c5ce0bf093a01`.
+The generator now cites that source directly in F10 and its descendants
+(`families.py` SHA-256 `f35d61cd7c2c1241007365dd8c6d215ac5b01db843ddb03145ca4462b181269a`).
+Only the citation keys and generator pin change in the review index.
+The reviewed arguments, H-cal and tagged H1 stay fixed. The restored-answer
+check excludes the three additions so it still compares the original keys.
+
 Under RULING R31-1 (2026-11-04), the R3-versus-STD/D1/D2 parity check is
 per key: the differing set must be exactly those four D12 keys, each printed
 with both verdicts, examined == declared == 4. A fifth or missing key fails.
@@ -173,7 +182,7 @@ comparison. No decision rule changes. Frozen `standard.py`, `reference.py`,
 the instrument and the labels are unchanged.
 
 `judge.py --calibration` refuses to run on a `corpus.json` or `reference.py`
-other than the D3 and D4 files. `judge.py --corpus DIR` refuses (exit 2) unless
+other than the updated calibration corpus and the D4 reference. `judge.py --corpus DIR` refuses (exit 2) unless
 `DIR/manifest.json` pins:
 - the set's corpus, labels and certificate, and the row programs score.py runs
   for them;
@@ -224,8 +233,12 @@ finds no repository, the control fails and the run is `VOID`. The first
 hosted dry run of #2339 ended that way.
 
 Before unsealing, the driver verifies `tools/observer_oracle/reveal_commitment.json`
-against the accepted driver, selftest and named fixture inventory hashes. A
-mismatch refuses the run before the beacon is read.
+against the live driver, selftest and named fixture inventory hashes. A
+mismatch refuses the run before the beacon is read. The post-reveal
+Deviation updates these three pins together. The historical commitment
+remains at the reveal tag. Each recipe build uses its own calibration
+corpus, labels and certificate for its own floor, so adding live cases
+cannot invalidate an older arm's measurement.
 
 Run with SymPy installed for `certify.py`. Runtime binaries come only from
 serial recipe builds. Rule 6 is checked on R3 before reading the beacon:
@@ -292,6 +305,51 @@ H-cal has no family-15 rows for rule 5 and no positive `diverging` or
 any additional reason, `REFUSED`, `VOID` or a `FINDING` fails the job.
 Dry runs on H1 families accept only INC or
 ANCHOR as stand-in subjects; every printed outcome is marked `DRY`.
+
+### Round 3 leave-one-out results (#2410)
+
+Nothing in this table is used to choose a test. Each mechanism row is
+R3 with that mechanism omitted. Scores are balanced accuracy with 95%
+row-bootstrap intervals (seed 1758, 10,000 draws). Effects are R3 minus
+the omitted build, calculated before rounding. The residual is the
+R3 gain over INC less the five effects. It includes the adoption of
+the standard tests and any interactions.
+
+Shared (735)
+
+| Build | converged | stable | improving |
+| --- | --- | --- | --- |
+| INC | 0.7424 [0.6929, 0.7933] | 0.6434 [0.6011, 0.6882] | 0.6151 [0.5477, 0.6730] |
+| R3 | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| O1 | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Scale | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Conservative | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Integer | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| O2 | 0.7762 [0.7218, 0.8281] | 0.7729 [0.7307, 0.8142] | 0.8789 [0.7845, 0.9460] |
+| Effect of O1 | 0.0000 | 0.0000 | 0.0000 |
+| Effect of Scale | 0.0000 | 0.0000 | 0.0000 |
+| Effect of Conservative | 0.0000 | 0.0000 | 0.0000 |
+| Effect of Integer | 0.0000 | 0.0000 | 0.0000 |
+| Effect of O2 | 0.0000 | 0.0000 | 0.0000 |
+| Residual | 0.0337 | 0.1295 | 0.2638 |
+
+Native (INC 735, others 738)
+
+| Build | converged | stable | improving |
+| --- | --- | --- | --- |
+| INC | 0.7424 [0.6929, 0.7933] | 0.6434 [0.6011, 0.6882] | 0.6151 [0.5477, 0.6730] |
+| R3 | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| O1 | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| Scale | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| Conservative | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+| Integer | 0.7737 [0.7189, 0.8263] | 0.7711 [0.7287, 0.8121] | 0.8790 [0.7859, 0.9469] |
+| O2 | 0.7763 [0.7210, 0.8287] | 0.7740 [0.7322, 0.8145] | 0.8790 [0.7859, 0.9469] |
+
+The integer path changes the three checkpoints of f14_7 that INC cannot
+read. Removing it leaves the shared scores unchanged. O2 covers the
+non-finite rules alone. The scale and conservative rows reuse R3 because
+the round adopted neither proposed change. See the [arm boundaries,
+floor results and sealed readings](../reports/round3_loo/README.md).
 
 ## Which channel answers (#861)
 
@@ -480,7 +538,8 @@ limitations, not acceptance exceptions. The numbers are those of
   same-sign runs of such small steps was designed and withdrawn before it
   was built: inside ten steps, a counter at the resolution of a double and
   a sequence still converging there are the same data (#1580, RULING R33-1;
-  #2326 holds the rows).
+  the calibration rows are `float_count_2p50`, `float_count_2p52` and
+  `float_count_2p53_by2`).
 - `x_n = 1e-160 − n·1e-170`, which tends to −∞, reads `converged` and
   `stable` from its tenth step on, and never `diverging` (the corpus row
   `issue1891_underflow_tail`): each step is 1e-10 of the value, and the
@@ -1313,3 +1372,31 @@ has no observer or history readers; see [OBSERVER.md](OBSERVER.md#cost).
   — the consumer that surfaced the "Convergence loops in practice" guidance
   (`solve.eigs`, `physics.eigs`; findings F-DYN-2 / F-DYN-6 in its
   `FINDINGS.md`)
+
+## Exhaustive small-window consistency check
+
+After `make build`, run `python3 tools/observer_oracle/windows.py` on Linux.
+GNU time on PATH adds wall time and peak RSS for each runtime process.
+This optional experiment compares named predicates under default settings,
+JIT off and OSR threshold 1. It also compares the complete output across
+configurations. It uses no labels and contributes no readings to the floor.
+
+| Input | Windows | Rolling assignments | Fresh assignments |
+| --- | ---: | ---: | ---: |
+| Binary values | 2,048 | 2,058 | 22,528 |
+| Ternary values | 177,147 | 177,157 | 1,948,617 |
+| Signed unit steps from zero | 1,024 | 1,034 | 11,264 |
+
+The last stream includes ten positive and ten negative steps in separate
+windows. The generator checks every word against the Cartesian product,
+including the wrap, and rejects a truncated stream. Each replay starts in
+a fresh function activation. Five predicates must match. For `improving`
+and `report`, a prior zero changes the result on 1, nine zeros, 1 from
+true/improving to false/moving. The reset check requires both answers.
+
+On a Linux x86-64 AMD EPYC 9V74 with GCC 14.2, the ternary run including
+JSON input and output took 0.66 s rolling versus 0.93 s fresh (4,848 versus
+4,748 KiB peak RSS). With JIT off it took 0.63 versus 1.02 s, and with
+OSR threshold 1 it took 0.61 versus 0.94 s. These are single runs. Keep
+this as an observer-specific check because both sides must run and emit
+all readings even when the rolling stream saves assignments.
