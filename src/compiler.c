@@ -2510,7 +2510,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
         /* Observer stall+cap for observer-based conditions, cap-only for
          * plain loops (opt-in halting; see cond_is_observer_based). */
-        int stall_op = cond_is_observer_based(node->data.loop.cond)
+        uint8_t stall_op = cond_is_observer_based(node->data.loop.cond)
                            ? OP_LOOP_STALL_NAMED : OP_LOOP_CAP_NAMED;
         int stall_jump = emit_jump(c, stall_op, node->line);
         chunk_emit_u16(c->chunk, (uint16_t)counter_depth, node->line);

@@ -413,7 +413,9 @@ static int run_store_cases(void) {
     state->builtin_env = &env[2]; /* constant for both compiled thunks */
     static const struct {
         const char *name;
-        int parent, depth, fault, helper;
+        int parent;
+        uint8_t depth;
+        int fault, helper;
     } cases[] = {
         {"ordinary",       1, 1, 0, 0},
         {"protected",      2, 1, 0, 1},

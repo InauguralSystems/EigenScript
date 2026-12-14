@@ -2045,12 +2045,13 @@ Value* builtin_char_at(Value *arg) {
               "char_at", "[string, number]", make_str(""));
     int idx = builtin_c_int(idx_val, "char_at");
     if (g_has_error) return make_null();
-    int len = val_str_len(str_val);
-    if (idx < 0) idx += len;
+    int64_t len = EIGS_NARROW(int64_t, val_str_len(str_val));
+    int64_t at = idx;
+    if (at < 0) at += len;
     /* Probing beyond either end returns the empty string. Invalid operand
      * types have already been rejected before index normalization. */
-    if (idx < 0 || idx >= len) return make_str("");
-    char buf[2] = { str_val->data.str[idx], '\0' };
+    if (at < 0 || at >= len) return make_str("");
+    char buf[2] = { str_val->data.str[at], '\0' };
     return make_str_len(buf, 1);
 }
 
@@ -2450,12 +2451,12 @@ Value* builtin_path_join(Value *arg) {
     EIGS_VIEW(view_arg_1);
     Value *b = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!a || a->type != VAL_STR || !b || b->type != VAL_STR, "path_join", "two strings", make_str(""));
-    int alen = val_str_len(a);
-    int blen = val_str_len(b);
+    size_t alen = val_str_len(a);
+    size_t blen = val_str_len(b);
     /* Skip trailing slash on a, skip leading slash on b */
-    int strip_a = (alen > 0 && a->data.str[alen-1] == '/') ? 1 : 0;
-    int skip_b = (blen > 0 && b->data.str[0] == '/') ? 1 : 0;
-    int rlen = (alen - strip_a) + 1 + (blen - skip_b);
+    size_t strip_a = (alen > 0 && a->data.str[alen-1] == '/') ? 1 : 0;
+    size_t skip_b = (blen > 0 && b->data.str[0] == '/') ? 1 : 0;
+    size_t rlen = (alen - strip_a) + 1 + (blen - skip_b);
     char *buf = xmalloc(rlen + 1);
     memcpy(buf, a->data.str, alen - strip_a);
     buf[alen - strip_a] = '/';
@@ -2474,7 +2475,7 @@ Value* builtin_path_dir(Value *arg) {
     const char *last = strrchr(s, '/');
     if (!last) return make_str(".");
     if (last == s) return make_str("/");
-    int len = last - s;
+    size_t len = EIGS_NARROW(size_t, last - s);
     char *buf = xmalloc(len + 1);
     memcpy(buf, s, len);
     buf[len] = '\0';
@@ -2605,7 +2606,7 @@ Value* builtin_json_path(Value *arg) {
                 /* Numeric: treat as array index */
                 /* Arrays from json_decode are VAL_LIST with sequential elements */
                 if (idx >= 0 && idx < current->data.list.count) {
-                    current = list_get_view(current, idx, &current_view);
+                    current = list_get_view(current, EIGS_NARROW(int, idx), &current_view);
                 } else {
                     /* array index out of range — no value at that path */
                     val_decref(root); return make_str("");
@@ -5292,7 +5293,7 @@ Value* builtin_channel(Value *arg) {
                      CHANNEL_MAX_CAPACITY);
             return make_null();
         }
-        capacity = (int)requested_integer;
+        capacity = EIGS_NARROW(int, requested_integer);
     }
     Channel *ch = xcalloc(1, sizeof(Channel));
     ch->capacity = capacity;
@@ -6750,7 +6751,7 @@ Value* builtin_dispatch(Value *arg) {
         rt_error(EK_INDEX, 0, "dispatch key %s out of range", key_text);
         return make_null();
     }
-    int key = (int)key_i;
+    int key = EIGS_NARROW(int, key_i);
 
     if (!table || table->type != VAL_LIST) {
         rt_error(EK_TYPE, 0, "dispatch: table must be a list");

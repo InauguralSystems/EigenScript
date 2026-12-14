@@ -341,8 +341,8 @@ Value* builtin_mkdir(Value *arg) {
     if (file_io_replay("mkdir", &replayed)) return replayed;
     /* Simple recursive mkdir */
     char *path = xstrdup(arg->data.str);
-    int len = strlen(path);
-    for (int i = 1; i <= len; i++) {
+    size_t len = strlen(path);
+    for (size_t i = 1; i <= len; i++) {
         if (path[i] == '/' || path[i] == '\0') {
             char saved = path[i];
             path[i] = '\0';
