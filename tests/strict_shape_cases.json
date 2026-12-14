@@ -1310,6 +1310,93 @@
     "args": [
       "0",
       "0",
+      "2",
+      "2"
+    ],
+    "valid_assert": "(gfx_image_size of shape_result) == [2, 2]",
+    "setup": "shape_window is gfx_open of [16, 16, \"shape\"]\nassert of [shape_window == true, \"shape control\"]\ngfx_clear of [0, 0, 0]",
+    "observe": "gfx_image_free of shape_result\nprint of \"released\"",
+    "cleanup": "gfx_close of null",
+    "unchanged": "assert of [(gfx_read of [1, 1]) == [0, 0, 0], \"unexpected pixel change\"]",
+    "optional_args": [],
+    "requirements": [
+      "gfx_compiled",
+      "sdl_dummy_video",
+      "vmem_1500000",
+      "parent_deadline"
+    ],
+    "source": {
+      "file": "src/ext_gfx.c",
+      "line": 1097,
+      "function": "builtin_gfx_image_capture"
+    },
+    "maximum": 4,
+    "execution": "UNRUN",
+    "name": "gfx_image_capture",
+    "claim": "Copy a rectangle of the current back buffer before present into a new texture. The entire integer rectangle must be inside the drawable.",
+    "resource_precondition": "Requires actual successful window setup; do not replace with no-window return.",
+    "backend": "sdl",
+    "backend_absent": {
+      "setup": "",
+      "valid_assert": "shape_result.kind == \"io\"",
+      "observe": "print of shape_result.kind",
+      "unchanged": "# Entry rejection is checked before any absent-backend operation.",
+      "outputs": {
+        "absent-sdl": "io\nshape-complete"
+      },
+      "claim": "Capture requires an open renderer.",
+      "expect_error": true
+    }
+  },
+  {
+    "args": [
+      "shape_image",
+      "0",
+      "0",
+      "2",
+      "2",
+      "255",
+      "0"
+    ],
+    "valid_assert": "shape_result == null",
+    "setup": "shape_window is gfx_open of [16, 16, \"shape\"]\nassert of [shape_window == true, \"shape control\"]\ngfx_clear of [0, 0, 0]\ngfx_clear of [255, 0, 0]\nshape_image is gfx_image_capture of [0, 0, 2, 2]\ngfx_clear of [0, 0, 0]",
+    "observe": "assert of [(gfx_read of [1, 1]) == [255, 0, 0], \"missing image\"]\nprint of shape_result",
+    "cleanup": "gfx_close of null",
+    "unchanged": "assert of [(gfx_read of [1, 1]) == [0, 0, 0], \"unexpected pixel change\"]",
+    "optional_args": [],
+    "requirements": [
+      "gfx_compiled",
+      "sdl_dummy_video",
+      "vmem_1500000",
+      "parent_deadline"
+    ],
+    "source": {
+      "file": "src/ext_gfx.c",
+      "line": 1152,
+      "function": "builtin_gfx_image_draw"
+    },
+    "maximum": 7,
+    "execution": "UNRUN",
+    "name": "gfx_image_draw",
+    "claim": "Scale to the destination and rotate clockwise around its centre. Integer x and y are in −65536..65536. Alpha rounds and clamps to 0..255 and modulates per-pixel alpha. Uses the active blend mode.",
+    "resource_precondition": "Requires actual successful window setup; do not replace with no-window return.",
+    "backend": "sdl",
+    "backend_absent": {
+      "setup": "shape_image is \"@gfx-image:missing\"",
+      "valid_assert": "shape_result.kind == \"value\"",
+      "observe": "print of shape_result.kind",
+      "unchanged": "# Entry rejection is checked before any absent-backend operation.",
+      "outputs": {
+        "absent-sdl": "value\nshape-complete"
+      },
+      "claim": "A missing image raises value.",
+      "expect_error": true
+    }
+  },
+  {
+    "args": [
+      "0",
+      "0",
       "1",
       "1",
       "10",

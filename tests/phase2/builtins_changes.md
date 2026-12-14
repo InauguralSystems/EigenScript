@@ -411,6 +411,10 @@ Historical import records above are already included in the pin.
 | `tests/phase2/builtins/builtins/byte_buffer.branch` | `0e82f2bfb5073d87df064acf44f3f4ca653165082d17cde7c6abdc19f9fba443` | BYTES2742 | Whole sizes allocate integer bytes and fractional sizes raise value. |
 | `tests/phase2/builtins/builtins/ctz.branch` | `3f333c7aefea3b9a6c8c04234469c69b4a078166a33c979f3695bd32df9fc1c4` | BITS2734 | Exact 64-bit ctz results and fractional refusal from #2734. |
 | `tests/phase2/builtins/builtins/clz.branch` | `eaae995a00779f917692e21092be858e9605e5f4d84456d8b9bcbea26619219e` | BITS2734 | Exact 64-bit clz results and fractional refusal from #2734. |
+| `tests/phase2/builtins/builtins/gfx_image_capture.branch` | `e5b8bafcb5b836cd3e1bcdd9663917c2e8239fa9d89cb495e9ea92f1353052cc` | GFX2726 | Capture returns exact dimensions for integral floats and rejects fractional widths. |
+| `tests/phase2/builtins/builtins/gfx_image_draw.branch` | `4e2c4b8053d8c4b5396c015385ffcc1355b77e3f4bee73bc149ded010aebbd87` | GFX2726 | A solid red snapshot draws at clamped opacity and integral size. Fractional width raises. |
+| `tests/phase2/builtins/builtins/gfx_image_size.branch` | `8cf6ba7bffb17c8e462f65be990bbce9893c8d096d2131fb36e06996f18c47f8` | GFX2726 | The size of a three by two texture is two integers. |
+| `tests/phase2/builtins/builtins/gfx_image_load.branch` | `f42e502859f026219aa3fd72f3b1f6fd79246689d6c84192698f44755886b1a3` | GFX2726 | The traced PNG byte stream decodes to a two by two image. |
 | `tests/phase2/builtins/builtins/gfx_polygon.branch` | `9e8731068b3c065c5a269dbdb8618c5ab374ee32e3063e202547ae9f39ba0048` | GFX2729-2730 | An opaque fractional triangle straddles the viewport edge. Its interior pixels use rounded and clamped RGB. |
 | `tests/phase2/builtins/builtins/gfx_font_open.branch` | `56e5d047fd70eaad029ebdb226fbbf3549394c40c0e38c838d3ea33c3fe58a5b` | GFX2729-2730 | Positive integral pixel sizes open a usable face. Fractional, zero and oversized values raise value. |
 

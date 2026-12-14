@@ -374,7 +374,7 @@ def main():
             tally[(r, kind, v)] = tally.get((r, kind, v), 0) + 1
 
     # Keep the per-source counts independent of the generated table.
-    want = {"b": 46, "c": 81, "d": 57, "e": 41, "f": 21, "g": 77}
+    want = {"b": 46, "c": 81, "d": 57, "e": 45, "f": 21, "g": 77}
     if counts != want: fail.append("round counts %s, the plan says %s" % (counts, want))
     if not rows or len(rows) != len(sec6): fail.append("examined=%d table=%d" % (len(rows), len(sec6)))
     if guard["guarded"] != guard["yes"] + guard["closed_in"] + guard["pending-profile"] + guard["vacuous"]:

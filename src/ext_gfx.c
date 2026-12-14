@@ -4,6 +4,7 @@
  *
  * Builtins: gfx_open, gfx_close, gfx_clear, gfx_blend_mode, gfx_rect, gfx_line,
  *           gfx_point, gfx_circle, gfx_polygon, gfx_present, gfx_poll, gfx_ticks, gfx_delay,
+ *           gfx_image_load, gfx_image_draw, gfx_image_capture, gfx_image_size, gfx_image_free,
  *           gfx_font_open, gfx_font_close,
  *           gfx_text, gfx_text_ink, gfx_text_width, gfx_text_height (proportional
  *           antialiased text via SDL2_ttf when available, #593)
@@ -18,6 +19,7 @@
 
 #include <dlfcn.h>
 #include <locale.h>
+#include <setjmp.h>
 
 /* ---- SDL2 types (minimal, no headers needed) ---- */
 
@@ -156,6 +158,8 @@ static SDL_Texture* (*p_SDL_CreateTexture)(SDL_Renderer*, Uint32, int, int, int)
 static void (*p_SDL_DestroyTexture)(SDL_Texture*);
 static int (*p_SDL_SetTextureBlendMode)(SDL_Texture*, int);
 static int (*p_SDL_UpdateTexture)(SDL_Texture*, const SDL_Rect*, const void*, int);
+static int (*p_SDL_RenderCopyEx)(SDL_Renderer*, SDL_Texture*, const SDL_Rect*, const SDL_Rect*, double, const void*, int);
+static int (*p_SDL_SetTextureAlphaMod)(SDL_Texture*, Uint8);
 static int (*p_SDL_RenderCopy)(SDL_Renderer*, SDL_Texture*, const SDL_Rect*, const SDL_Rect*);
 static SDL_Texture* (*p_SDL_CreateTextureFromSurface)(SDL_Renderer*, void*);
 static void (*p_SDL_FreeSurface)(void*);
@@ -221,6 +225,8 @@ static int load_sdl2(void) {
     p_SDL_RenderSetClipRect = dlsym(g_sdl_lib, "SDL_RenderSetClipRect");
     p_SDL_RenderReadPixels = dlsym(g_sdl_lib, "SDL_RenderReadPixels");
     p_SDL_RenderGeometry = dlsym(g_sdl_lib, "SDL_RenderGeometry");
+    p_SDL_RenderCopyEx = dlsym(g_sdl_lib, "SDL_RenderCopyEx");
+    p_SDL_SetTextureAlphaMod = dlsym(g_sdl_lib, "SDL_SetTextureAlphaMod");
     p_SDL_CreateTexture = dlsym(g_sdl_lib, "SDL_CreateTexture");
     p_SDL_DestroyTexture = dlsym(g_sdl_lib, "SDL_DestroyTexture");
     p_SDL_UpdateTexture = dlsym(g_sdl_lib, "SDL_UpdateTexture");
@@ -469,13 +475,13 @@ static void* ttf_font_for_scale(int scale) {
     return font;
 }
 
-/* A draw or measurement borrows its font through the last SDL call.
+/* Draws borrow fonts and image textures through the last SDL call.
  * Keep lookup, use and close mutually exclusive, including gfx_close. */
-static pthread_mutex_t font_mutex = PTHREAD_MUTEX_INITIALIZER;
-static inline void font_unlock(pthread_mutex_t **lock) { pthread_mutex_unlock(*lock); }
-#define FONT_LOCK() \
-    pthread_mutex_t *font_lock __attribute__((cleanup(font_unlock))) = &font_mutex; \
-    pthread_mutex_lock(font_lock)
+static pthread_mutex_t gfx_mutex = PTHREAD_MUTEX_INITIALIZER;
+static inline void gfx_unlock(pthread_mutex_t **lock) { pthread_mutex_unlock(*lock); }
+#define GFX_LOCK() \
+    pthread_mutex_t *gfx_lock __attribute__((cleanup(gfx_unlock))) = &gfx_mutex; \
+    pthread_mutex_lock(gfx_lock)
 
 #define FONT_NAME_SIZE 40
 typedef struct GfxFont {
@@ -624,6 +630,28 @@ static int ttf_render_supported(void) {
 
 extern Value *builtin_read_bytes_buf(Value *arg);
 
+/* Both native decoders borrow packed bytes from a traced file read. */
+static Uint8 *gfx_file_bytes(Value *path, int *size, const char *who) {
+    Value *buffer = builtin_read_bytes_buf(path);
+    if (!buffer || buffer->type != VAL_BUFFER) {
+        if (buffer) val_decref(buffer);
+        if (!g_has_error) rt_error(EK_IO, 0, "%s: cannot read file bytes", who);
+        return NULL;
+    }
+    int count = buffer->data.buffer.count;
+    *size = count;
+    Uint8 *bytes = xmalloc(count ? (size_t)count : 1);
+    for (int i = 0; i < count; ++i) {
+        if (!buffer_byte_at(buffer, i, &bytes[i], who)) {
+            free(bytes);
+            val_decref(buffer);
+            return NULL;
+        }
+    }
+    val_decref(buffer);
+    return bytes;
+}
+
 /* gfx_font_open of [path, pixels] — open a TrueType font from traced bytes. */
 Value* builtin_gfx_font_open(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "gfx_font_open");
@@ -636,29 +664,16 @@ Value* builtin_gfx_font_open(Value *arg) {
     if (!eigs_list_int_range(arg, 1, 1, 65535, &px, "gfx_font_open"))
         return make_null();
 
-    Value *buffer = builtin_read_bytes_buf(list_get_ref(arg, 0));
-    if (!buffer || buffer->type != VAL_BUFFER) {
-        if (buffer) val_decref(buffer);
-        if (!g_has_error) rt_error(EK_IO, 0, "gfx_font_open: cannot read font bytes");
-        return make_null();
-    }
-    FONT_LOCK();
+    int count;
+    Uint8 *bytes = gfx_file_bytes(list_get_ref(arg, 0), &count, "gfx_font_open");
+    if (!bytes) return make_null();
+    GFX_LOCK();
     if (!ttf_render_supported() || !p_SDL_RWFromConstMem || !load_ttf() || !p_TTF_OpenFontRW) {
-        val_decref(buffer);
+        free(bytes);
         rt_error(EK_IO, 0, "gfx_font_open: SDL2_ttf with memory font support is unavailable");
         return make_null();
     }
 
-    int count = buffer->data.buffer.count;
-    unsigned char *bytes = xmalloc(count ? (size_t)count : 1);
-    for (int i = 0; i < count; ++i) {
-        if (!buffer_byte_at(buffer, i, &bytes[i], "gfx_font_open")) {
-            val_decref(buffer);
-            free(bytes);
-            return make_null();
-        }
-    }
-    val_decref(buffer);
     /* freesrc=1 transfers the stream to SDL_ttf even on failure. The
      * underlying memory is ours until TTF_CloseFont closes that stream. */
     void *stream = p_SDL_RWFromConstMem(bytes, count);
@@ -690,12 +705,14 @@ Value* builtin_gfx_font_open(Value *arg) {
 Value* builtin_gfx_font_close(Value *arg) {
     if (reject_nul_args(arg, 0, 1, "gfx_font_close")) return make_null();
     ARG_GUARD(!is_font_handle(arg), "gfx_font_close", "a font handle", make_null());
-    FONT_LOCK();
+    GFX_LOCK();
     GfxFont **link = font_link(arg);
     if (*link) release_font(link);
     else rt_error(EK_VALUE, 0, "gfx_font_close: closed or unknown font handle");
     return make_null(); /* font close releases the resource. */
 }
+
+static struct GfxImage *images;
 
 /* gfx_open of [width, height, title] */
 Value* builtin_gfx_open(Value *arg) {
@@ -723,6 +740,11 @@ Value* builtin_gfx_open(Value *arg) {
     ARG_GUARD(list_elem_type(arg, 2) != VAL_STR, "gfx_open", "a string title", make_bool(0));
     const char *title = list_get_ref(arg, 2)->data.str;
 
+    GFX_LOCK();
+    if (images) {
+        rt_error(EK_VALUE, 0, "gfx_open: close the current window before replacing its images");
+        return make_bool(0);
+    }
     gfx_select_title_locale();
     if (!load_sdl2()) {
         fprintf(stderr, "gfx_open: cannot load libSDL2\n");
@@ -735,7 +757,7 @@ Value* builtin_gfx_open(Value *arg) {
     g_window = p_SDL_CreateWindow(title, MY_SDL_WINDOWPOS_CENTERED, MY_SDL_WINDOWPOS_CENTERED, w, h, MY_SDL_WINDOW_RESIZABLE);
     if (!g_window) {
         fprintf(stderr, "gfx_open: SDL_CreateWindow failed: %s\n", p_SDL_GetError());
-        return make_bool(0);  /* SDL_CreateWindow failed -- 0 open result; g_window stays NULL so every later gfx builtin no-ops */
+        return make_bool(0);
     }
     g_renderer = p_SDL_CreateRenderer(g_window, -1, MY_SDL_RENDERER_ACCELERATED | MY_SDL_RENDERER_PRESENTVSYNC);
     if (!g_renderer) {
@@ -758,32 +780,6 @@ Value* builtin_gfx_open(Value *arg) {
     gfx_set_window_title(title);
     return make_bool(1);
 }
-
-/* gfx_close of null */
-Value* builtin_gfx_close(Value *arg) {
-    REQUIRE_NO_ARG(arg, "gfx_close");
-    FONT_LOCK();
-    ttf_teardown();
-    if (g_music && p_Mix_FreeMusic) { p_Mix_HaltMusic(); p_Mix_FreeMusic(g_music); g_music = NULL; }
-    if (g_mixer_open && p_Mix_CloseAudio) { p_Mix_CloseAudio(); g_mixer_open = 0; }
-    if (g_mixer_lib) {
-        if (p_Mix_Quit) p_Mix_Quit();
-        dlclose(g_mixer_lib);
-        g_mixer_lib = NULL;
-    }
-    if (g_fb_texture && p_SDL_DestroyTexture) { p_SDL_DestroyTexture(g_fb_texture); g_fb_texture = NULL; g_fb_w = 0; g_fb_h = 0; }
-    if (g_audio_device) { p_SDL_CloseAudioDevice(g_audio_device); g_audio_device = 0; }
-    if (g_capture_device) { p_SDL_CloseAudioDevice(g_capture_device); g_capture_device = 0; }
-    if (g_renderer) { p_SDL_DestroyRenderer(g_renderer); g_renderer = NULL; }
-    if (g_window) { p_SDL_DestroyWindow(g_window); g_window = NULL; }
-    if (g_sdl_lib) {
-        p_SDL_Quit();
-        dlclose(g_sdl_lib);
-        g_sdl_lib = NULL;
-    }
-    return make_null(); /* gfx_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
-}
-
 
 /* Q7 helpers shared by the geometry builtins below. Output dimensions are
  * renderer pixels (not window coordinates, which can differ on HiDPI). */
@@ -905,6 +901,315 @@ static int gfx_texture_blend(SDL_Texture *texture, const char *who) {
     }
     return 1;
 }
+
+/* The decoder owns parsing, transforms, CRC checks and row allocation.
+ * Our read callback supplies bytes from the traceable file boundary.
+ * These are the public libpng 1.6 opaque-pointer entry points. */
+typedef struct {
+    const Uint8 *data;
+    size_t left;
+    jmp_buf fail;
+} ImageInput;
+
+static void *png_lib;
+static void *(*png_get_error_ptr)(void *);
+static void *(*png_create_read_struct)(const char *, void *, void (*)(void *, const char *),
+                                       void (*)(void *, const char *));
+static void *(*png_create_info_struct)(void *);
+static void (*png_destroy_read_struct)(void **, void **, void **);
+static void (*png_set_read_fn)(void *, void *, void (*)(void *, Uint8 *, size_t));
+static void (*png_set_crc_action)(void *, int, int);
+static void (*png_set_user_limits)(void *, Uint32, Uint32);
+static void (*png_read_png)(void *, void *, int, void *);
+static Uint32 (*png_get_image_width)(void *, void *);
+static Uint32 (*png_get_image_height)(void *, void *);
+static Uint8 (*png_get_channels)(void *, void *);
+static Uint8 **(*png_get_rows)(void *, void *);
+
+static int load_png(void) {
+    if (png_lib) return 1;
+    png_lib = dlopen("libpng16.so.16", RTLD_LOCAL | RTLD_LAZY);
+    if (!png_lib) png_lib = dlopen("libpng16.16.dylib", RTLD_LOCAL | RTLD_LAZY);
+    if (!png_lib) return 0;
+#define PNG_API(fn) do { if (!(fn = dlsym(png_lib, #fn))) goto missing; } while (0)
+    PNG_API(png_get_error_ptr);
+    PNG_API(png_create_read_struct);
+    PNG_API(png_create_info_struct);
+    PNG_API(png_destroy_read_struct);
+    PNG_API(png_set_read_fn);
+    PNG_API(png_set_crc_action);
+    PNG_API(png_set_user_limits);
+    PNG_API(png_read_png);
+    PNG_API(png_get_image_width);
+    PNG_API(png_get_image_height);
+    PNG_API(png_get_channels);
+    PNG_API(png_get_rows);
+#undef PNG_API
+    return 1;
+missing:
+    dlclose(png_lib);
+    png_lib = NULL;
+    return 0;
+}
+
+static void image_error(void *reader, const char *message) {
+    (void)message;
+    ImageInput *input = png_get_error_ptr(reader);
+    longjmp(input->fail, 1);
+}
+
+static void image_read(void *reader, Uint8 *dst, size_t length) {
+    ImageInput *input = png_get_error_ptr(reader);
+    if (length > input->left) image_error(reader, "short read");
+    memcpy(dst, input->data, length);
+    input->data += length;
+    input->left -= length;
+}
+
+#define IMAGE_LIMIT 4096
+static Uint32 *image_pixels(ImageInput *input, int *w, int *h) {
+    if (setjmp(input->fail)) return NULL;
+    void *reader = png_create_read_struct("1.6.0", input, image_error, NULL);
+    if (!reader) return NULL;
+    void *info = png_create_info_struct(reader);
+    /* Both pointers stay unchanged across a decoder error. Release the
+     * decoder and all of its partial rows before reporting the error. */
+    if (!info) {
+        png_destroy_read_struct(&reader, NULL, NULL);
+        return NULL;
+    }
+    if (setjmp(input->fail)) {
+        png_destroy_read_struct(&reader, &info, NULL);
+        return NULL;
+    }
+    png_set_read_fn(reader, input, image_read);
+    png_set_user_limits(reader, IMAGE_LIMIT, IMAGE_LIMIT);
+    png_set_crc_action(reader, 1, 1); /* PNG_CRC_ERROR_QUIT for both classes */
+    png_read_png(reader, info, 0x0001 | 0x0010 | 0x2000, NULL); /* STRIP_16 | EXPAND | GRAY_TO_RGB */
+    *w = (int)png_get_image_width(reader, info);
+    *h = (int)png_get_image_height(reader, info);
+    int channels = png_get_channels(reader, info);
+    Uint8 **rows = png_get_rows(reader, info);
+    if (!rows || (channels != 3 && channels != 4)) image_error(reader, "unsupported layout");
+    Uint32 *pixels = xmalloc_array((size_t)*w * *h, sizeof *pixels);
+    for (int y = 0; y < *h; y++) {
+        const Uint8 *p = rows[y];
+        for (int x = 0; x < *w; x++, p += channels) {
+            Uint32 alpha = channels == 4 ? p[3] : 255;
+            pixels[y * *w + x] = (alpha << 24) | (p[0] << 16) | (p[1] << 8) | p[2];
+        }
+    }
+    png_destroy_read_struct(&reader, &info, NULL);
+    return pixels;
+}
+
+typedef struct GfxImage {
+    struct GfxImage *next;
+    SDL_Texture *texture;
+    int w, h;
+    char name[40];
+} GfxImage;
+
+
+static GfxImage **image_link(Value *handle) {
+    GfxImage **link = &images;
+    while (*link && strcmp((*link)->name, handle->data.str)) link = &(*link)->next;
+    return link;
+}
+
+static void release_image(GfxImage **link) {
+    GfxImage *image = *link;
+    *link = image->next;
+    p_SDL_DestroyTexture(image->texture);
+    free(image);
+}
+
+static int image_ready(const char *who) {
+    if (g_renderer && p_SDL_CreateTexture && p_SDL_DestroyTexture && p_SDL_UpdateTexture &&
+        p_SDL_RenderCopyEx && p_SDL_SetTextureAlphaMod) return 1;
+    rt_error(EK_IO, 0, "%s: requires an open SDL2 renderer with texture support", who);
+    return 0;
+}
+
+#define IMAGE_PREFIX "@gfx-image:"
+static int is_image_handle(const Value *value) {
+    return value && value->type == VAL_STR &&
+           !strncmp(value->data.str, IMAGE_PREFIX, sizeof IMAGE_PREFIX - 1);
+}
+
+static Value *image_name(void) {
+    TRACE_NONDET_TAKE("gfx_image_handle");
+    static uint64_t next_id;
+    char name[40];
+    snprintf(name, sizeof name, IMAGE_PREFIX "%llu", (unsigned long long)++next_id);
+    TRACE_NONDET_RECORD("gfx_image_handle", make_str(name));
+}
+
+/* Consumes pixels. Publish only fully uploaded textures. */
+static Value *upload_image(Uint32 *pixels, int w, int h) {
+    SDL_Texture *texture = p_SDL_CreateTexture(g_renderer, MY_SDL_PIXELFORMAT_ARGB8888, 0, w, h);
+    int ok = texture && p_SDL_UpdateTexture(texture, NULL, pixels, w * 4) == 0;
+    free(pixels);
+    if (!ok) {
+        if (texture) p_SDL_DestroyTexture(texture);
+        rt_error(EK_IO, 0, "image upload failed: %s", p_SDL_GetError());
+        return make_null();
+    }
+    Value *name = image_name();
+    if (!is_image_handle(name) ||
+        strlen(name->data.str) >= sizeof images->name || *image_link(name)) {
+        p_SDL_DestroyTexture(texture);
+        if (name) val_decref(name);
+        if (!g_has_error) rt_error(EK_IO, 0, "invalid replay image handle");
+        return make_null();
+    }
+    GfxImage *image = xmalloc(sizeof *image);
+    image->texture = texture;
+    image->w = w;
+    image->h = h;
+    memcpy(image->name, name->data.str, strlen(name->data.str) + 1);
+    image->next = images;
+    images = image;
+    return name;
+}
+
+/* gfx_image_load of path — load a PNG into a texture */
+Value* builtin_gfx_image_load(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_image_load")) return make_null();
+    ARG_GUARD(!arg || arg->type != VAL_STR, "gfx_image_load", "a PNG path", make_null());
+    GFX_LOCK();
+    if (!image_ready("gfx_image_load")) return make_null();
+    if (!load_png()) {
+        rt_error(EK_IO, 0, "gfx_image_load: libpng 1.6 unavailable");
+        return make_null();
+    }
+    int count;
+    Uint8 *bytes = gfx_file_bytes(arg, &count, "gfx_image_load");
+    if (!bytes) return make_null();
+    ImageInput input = {.data = bytes, .left = (size_t)count};
+    int w, h;
+    Uint32 *pixels = image_pixels(&input, &w, &h);
+    free(bytes);
+    if (!pixels) {
+        rt_error(EK_VALUE, 0, "gfx_image_load: invalid PNG or dimensions above 4096");
+        return make_null();
+    }
+    return upload_image(pixels, w, h);
+}
+
+/* gfx_image_capture of [x, y, width, height] — copy the current framebuffer region */
+Value* builtin_gfx_image_capture(Value *arg) {
+    STRICT_LIST_MAX(arg, 4, "gfx_image_capture");
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count != 4 || !gfx_nums(arg, 0, 4),
+              "gfx_image_capture", "[x, y, width, height]", make_null());
+    int64_t x, y, w, h;
+    if (!eigs_list_int_range(arg, 0, 0, INT_MAX, &x, __func__) ||
+        !eigs_list_int_range(arg, 1, 0, INT_MAX, &y, __func__) ||
+        !eigs_list_int_range(arg, 2, 1, IMAGE_LIMIT, &w, __func__) ||
+        !eigs_list_int_range(arg, 3, 1, IMAGE_LIMIT, &h, __func__)) return make_null();
+    GFX_LOCK();
+    if (!image_ready("gfx_image_capture")) return make_null();
+    EigsRect area = gfx_drawable();
+    if (x + w > area.w || y + h > area.h) {
+        rt_error(EK_VALUE, 0, "gfx_image_capture: rectangle outside the framebuffer");
+        return make_null();
+    }
+    SDL_Rect rect = {(int)x, (int)y, (int)w, (int)h};
+    Uint32 *pixels = xmalloc_array((size_t)(w*h), sizeof *pixels);
+    if (!p_SDL_RenderReadPixels ||
+        p_SDL_RenderReadPixels(g_renderer, &rect, MY_SDL_PIXELFORMAT_ARGB8888, pixels, rect.w * 4)) {
+        free(pixels);
+        rt_error(EK_IO, 0, "gfx_image_capture: framebuffer read failed");
+        return make_null();
+    }
+    return upload_image(pixels, rect.w, rect.h);
+}
+
+/* gfx_image_size of image — return [width, height] */
+Value* builtin_gfx_image_size(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_image_size")) return make_null();
+    ARG_GUARD(!is_image_handle(arg), "gfx_image_size", "an image handle", make_null());
+    GFX_LOCK();
+    GfxImage *image = *image_link(arg);
+    if (!image) {
+        rt_error(EK_VALUE, 0, "gfx_image_size: closed or unknown image");
+        return make_null();
+    }
+    Value *out = make_list(2);
+    list_append_owned(out, make_int(image->w));
+    list_append_owned(out, make_int(image->h));
+    return out;
+}
+
+/* gfx_image_free of image — release a texture */
+Value* builtin_gfx_image_free(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "gfx_image_free")) return make_null();
+    ARG_GUARD(!is_image_handle(arg), "gfx_image_free", "an image handle", make_null());
+    GFX_LOCK();
+    GfxImage **link = image_link(arg);
+    if (*link) release_image(link);
+    else rt_error(EK_VALUE, 0, "gfx_image_free: closed or unknown image");
+    return make_null();
+}
+
+/* gfx_image_draw of [image, x, y, width, height, alpha, degrees] — scale and rotate a texture */
+Value* builtin_gfx_image_draw(Value *arg) {
+    STRICT_LIST_MAX(arg, 7, "gfx_image_draw");
+    if (reject_nul_args(arg, 0, 8, "gfx_image_draw")) return make_null();
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count != 7 ||
+              !is_image_handle(list_get_ref(arg, 0)) || !gfx_nums(arg, 1, 7),
+              "gfx_image_draw", "[image, x, y, width, height, alpha, degrees]", make_null());
+    int64_t x, y, w, h;
+    int alpha;
+    /* Bound SDL's software rotation surface as well as the source texture. */
+    if (!eigs_list_int_range(arg, 1, -65536, 65536, &x, __func__) ||
+        !eigs_list_int_range(arg, 2, -65536, 65536, &y, __func__) ||
+        !eigs_list_int_range(arg, 3, 1, IMAGE_LIMIT, &w, __func__) ||
+        !eigs_list_int_range(arg, 4, 1, IMAGE_LIMIT, &h, __func__) ||
+        !eigs_list_bounded(arg, 5, 0, 255, &alpha, __func__)) return make_null();
+    double angle = eigs_list_float(arg, 6, __func__);
+    if (g_has_error) return make_null();
+    GFX_LOCK();
+    GfxImage *image = *image_link(list_get_ref(arg, 0));
+    if (!image) {
+        rt_error(EK_VALUE, 0, "gfx_image_draw: closed or unknown image");
+        return make_null();
+    }
+    SDL_Rect dst = {(int)x, (int)y, (int)w, (int)h};
+    if (!gfx_texture_blend(image->texture, "gfx_image_draw")) return make_null();
+    if (p_SDL_SetTextureAlphaMod(image->texture, (Uint8)alpha) ||
+        p_SDL_RenderCopyEx(g_renderer, image->texture, NULL, &dst, fmod(angle, 360), NULL, 0))
+        rt_error(EK_IO, 0, "gfx_image_draw: %s", p_SDL_GetError());
+    return make_null();
+}
+
+/* gfx_close of null */
+Value* builtin_gfx_close(Value *arg) {
+    REQUIRE_NO_ARG(arg, "gfx_close");
+    GFX_LOCK();
+    /* Release every texture while its renderer and SDL entry points are live. */
+    while (images) release_image(&images);
+    ttf_teardown();
+    if (g_music && p_Mix_FreeMusic) { p_Mix_HaltMusic(); p_Mix_FreeMusic(g_music); g_music = NULL; }
+    if (g_mixer_open && p_Mix_CloseAudio) { p_Mix_CloseAudio(); g_mixer_open = 0; }
+    if (g_mixer_lib) {
+        if (p_Mix_Quit) p_Mix_Quit();
+        dlclose(g_mixer_lib);
+        g_mixer_lib = NULL;
+    }
+    if (g_fb_texture && p_SDL_DestroyTexture) { p_SDL_DestroyTexture(g_fb_texture); g_fb_texture = NULL; g_fb_w = 0; g_fb_h = 0; }
+    if (g_audio_device) { p_SDL_CloseAudioDevice(g_audio_device); g_audio_device = 0; }
+    if (g_capture_device) { p_SDL_CloseAudioDevice(g_capture_device); g_capture_device = 0; }
+    if (g_renderer) { p_SDL_DestroyRenderer(g_renderer); g_renderer = NULL; }
+    if (g_window) { p_SDL_DestroyWindow(g_window); g_window = NULL; }
+    if (g_sdl_lib) {
+        p_SDL_Quit();
+        dlclose(g_sdl_lib);
+        g_sdl_lib = NULL;
+    }
+    return make_null();
+}
+
 
 /* gfx_rect of [x, y, w, h, r, g, b] or [x, y, w, h, r, g, b, a] */
 Value* builtin_gfx_rect(Value *arg) {
@@ -1555,7 +1860,7 @@ Value* builtin_gfx_text(Value *arg) {
         rt_error(EK_IO, 0, "gfx_text: not replayable under EIGS_REPLAY (file-read boundary; see docs/TRACE.md)");
         return make_null();
     }
-    FONT_LOCK();
+    GFX_LOCK();
     void *font = handle ? explicit_font(handle, "gfx_text") : NULL;
     if (g_has_error) return make_null();
     if (!g_renderer || !*text) return make_null(); /* nothing to draw. */
@@ -1665,7 +1970,7 @@ Value* builtin_gfx_text_width(Value *arg) {
         return make_int(0);
     }
     if (scale < 1) scale = 1;
-    FONT_LOCK();
+    GFX_LOCK();
     void *font = handle ? explicit_font(handle, "gfx_text_width") : NULL;
     if (g_has_error) return make_null();
     if (!*text) return make_int(0);
@@ -1802,7 +2107,7 @@ Value* builtin_gfx_text_ink(Value *arg) {
         return make_null();
     }
     TextInk ink = {0};
-    FONT_LOCK();
+    GFX_LOCK();
     void *font = handle ? explicit_font(handle, "gfx_text_ink") : NULL;
     if (g_has_error) return make_null();
     if (!handle && *text) font = gfx_text_font(scale);
@@ -1833,7 +2138,7 @@ Value* builtin_gfx_text_height(Value *arg) {
     STRICT_LIST_MAX(arg, 1, "gfx_text_height");
     if (reject_nul_args(arg, 0, 1, "gfx_text_height")) return make_null();
     Value *handle = is_font_handle(arg) ? arg : text_handle(arg, 0);
-    FONT_LOCK();
+    GFX_LOCK();
     if (handle) {
         void *font = explicit_font(handle, "gfx_text_height");
         if (!font) return make_null();
