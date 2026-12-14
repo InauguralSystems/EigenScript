@@ -100,3 +100,12 @@
 "print of "
 "f\"{"
 "\"}\""
+
+# Builtins that take bytes, source or data at run time (#2752): each has a
+# corpus seed that calls it, so the mutator reaches its parser directly.
+"vm_run_bytecode"
+"eval"
+"try_parse"
+"load_file"
+"json_decode"
+"json_encode"

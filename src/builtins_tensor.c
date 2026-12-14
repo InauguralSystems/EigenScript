@@ -1386,7 +1386,7 @@ Value* builtin_tensor_mean(Value *arg) {
      * to 0.0 like an empty list (no 0/0). */
     if (arg && arg->type == VAL_BUFFER) {
         int n = arg->data.buffer.count;
-        /* fs:EMPTY the mean over zero elements, as for `mean of []` below;
+        /* the mean over zero elements, as for `mean of []` below;
          * the division would be 0/0. A buffer is a valid argument, so this
          * is not a type guard and strict must not raise. */
         if (n == 0) return make_float(0.0);
@@ -1398,22 +1398,15 @@ Value* builtin_tensor_mean(Value *arg) {
         }
         return make_float(eigs_math_result(s / n));
     }
-    /* Split from the empty case below. `tensor_total` answers 0 for an empty
-     * list AND for any non-tensor — a string, a dict, a function — so one
-     * `total == 0` line was carrying two opposite verdicts: `mean of []`
-     * is the identity, `mean of "hello"` is a laundered type mistake. The
-     * mixed line could not be classified honestly (a blind review caught it
-     * tagged fs:EMPTY, which would have blessed the laundering permanently),
-     * so the type half is hoisted out. Since #2502 the type half raises
-     * type_mismatch in every EIGS_STRICT state; only the empty case answers
-     * 0.0. Closes the main half of #1008. */
+    /* tensor_total returns zero for both empty tensors and non-tensors.
+     * Check the type first so only an empty tensor gets the identity. */
     ARG_GUARD(arg && !val_is_number(arg) && arg->type != VAL_LIST
               && arg->type != VAL_BUFFER,   /* #1093 */
               "mean", "a number, a list of numbers or a buffer", make_float(0.0));
     int element_index = 0;
     int total = tensor_total(arg, "mean", &element_index);
     if (g_has_error) return make_null();
-    /* fs:EMPTY nothing to average, and the division below would be 0/0. The
+    /* nothing to average, and the division below would be 0/0. The
      * non-tensor case is gone (guarded above), so this line now carries one
      * verdict only: `mean of []` is the empty mean and strict must not raise. */
     if (total == 0) return make_float(0.0);
@@ -1508,22 +1501,15 @@ Value* builtin_tensor_norm(Value *arg) {
         }
         return make_float(eigs_math_result(sqrt(s)));
     }
-    /* Split from the empty case below. `tensor_total` answers 0 for an empty
-     * list AND for any non-tensor — a string, a dict, a function — so one
-     * `total == 0` line was carrying two opposite verdicts: `norm of []`
-     * is the identity, `norm of "hello"` is a laundered type mistake. The
-     * mixed line could not be classified honestly (a blind review caught it
-     * tagged fs:EMPTY, which would have blessed the laundering permanently),
-     * so the type half is hoisted out. Since #2502 the type half raises
-     * type_mismatch in every EIGS_STRICT state; only the empty case answers
-     * 0.0. Closes the main half of #1008. */
+    /* tensor_total returns zero for both empty tensors and non-tensors.
+     * Check the type first so only an empty tensor gets the identity. */
     ARG_GUARD(arg && !val_is_number(arg) && arg->type != VAL_LIST
               && arg->type != VAL_BUFFER,   /* #1093 */
               "norm", "a number, a list of numbers or a buffer", make_float(0.0));
     int element_index = 0;
     int total = tensor_total(arg, "norm", &element_index);
     if (g_has_error) return make_null();
-    /* fs:EMPTY the L2 norm over zero elements is sqrt(0) = 0, exactly what the
+    /* the L2 norm over zero elements is sqrt(0) = 0, exactly what the
      * loop below would produce. The non-tensor case is guarded above. */
     if (total == 0) return make_float(0.0);
     double *flat = xcalloc(total, sizeof(double));
@@ -1598,7 +1584,7 @@ Value* builtin_tensor_zeros(Value *arg) {
 /* zeros_like of t → zeros matching t's shape AND container (buffer→buffer) */
 Value* builtin_tensor_zeros_like(Value *arg) {
     if (!arg) return make_null();
-    /* fs:LITERAL a number is a valid argument and this IS the value being
+    /* a number is a valid argument and this IS the value being
      * constructed — the zero of the same shape, which for a scalar is 0.0.
      * It is the scalar leaf of the recursion below, not a guard. */
     if (val_is_number(arg)) return make_float(0.0);
@@ -1829,13 +1815,8 @@ Value* builtin_tensor_gather(Value *arg) {
         if (g_has_error) return make_null();
         return cell.is_int ? make_int(cell.value.i64) : make_float(cell.value.f64);
     }
-    /* The fs:TODO #971 left here is resolved by the raise above: the two
-     * readings that shared this line are separated. Out-of-range no longer
-     * falls through (it raises at its branch), so what is left is only the
-     * GUARD reading — `tensor` is not a list or buffer, or `indices` is
-     * neither a vector nor a number — and it converts to ARG_GUARD like every
-     * other wrong-type case: a type_mismatch raise in every EIGS_STRICT state
-     * (#2502). */
+    /* Bounds errors raise above. Only an invalid tensor or index type
+     * reaches this guard, regardless of strict mode. */
     ARG_GUARD(1, "gather", "a tensor and an index or index vector", make_float(0.0));
     return make_null();   /* unreachable: the guard above always returns, but
                            * -O0 does not fold its constant test (#1775) */

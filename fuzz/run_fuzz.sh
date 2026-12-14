@@ -1,28 +1,47 @@
 #!/bin/bash
 # EigenScript fuzz smoke: edge cases, adversarial inputs and the curated corpus,
-# each run once through the libFuzzer target's per-input body under ASan+UBSan
-# (fuzz/fuzz_stdin, built by `make fuzz`). Leak detection is on (#1734): an
+# each run once through a libFuzzer target's per-input body under ASan+UBSan,
+# built with gcc and a one-input stdin driver. Leak detection is on (#1734): an
 # input FAILS on any AddressSanitizer, LeakSanitizer, or UBSan report, or on an
 # exit other than 0/1.
 #
-#   bash fuzz/run_fuzz.sh               the smoke
-#   bash fuzz/run_fuzz.sh --plant-leak  only the planted leak (#1734): one input
-#                                       that really leaks, which MUST fail
-#   bash fuzz/run_fuzz.sh --plant-ubsan only the planted UB (#2097): one input
-#                                      that overflows, which MUST fail
+#   bash fuzz/run_fuzz.sh [--target T] [--plant-leak|--plant-ubsan]
+#
+#   T = program           (default) fuzz/fuzz_stdin, `make fuzz`: the program
+#                         target with both recycling pools on
+#   T = program-pool-off  fuzz/fuzz_eigenscript_stdin, `make fuzz-pool-off`:
+#                         the same target and smoke with both pools off (#2753)
+#   T = json|tape|embed|http  fuzz/fuzz_<T>_stdin, `make fuzz-targets`: every seed
+#                         of fuzz/corpus_<T>/ (#2752, #2348)
+#
+#   --plant-leak   only the planted leak (#1734): one input that really leaks,
+#                  which MUST fail
+#   --plant-ubsan  only the planted UB (#2097): one input that overflows,
+#                  which MUST fail
 
-case "${1:-}" in
-    ""|--plant-leak|--plant-ubsan) ;;
-    *) echo "usage: bash fuzz/run_fuzz.sh [--plant-leak|--plant-ubsan]"; exit 2 ;;
+TARGET=program
+PLANT=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --target) [ $# -ge 2 ] || { echo "usage: --target needs a name"; exit 2; }; TARGET=$2; shift 2 ;;
+        --plant-leak|--plant-ubsan) PLANT=$1; shift ;;
+        *) echo "usage: bash fuzz/run_fuzz.sh [--target program|program-pool-off|json|tape|embed|http] [--plant-leak|--plant-ubsan]"; exit 2 ;;
+    esac
+done
+case "$TARGET" in
+    program) FUZZ=./fuzz/fuzz_stdin; BUILD="make fuzz" ;;
+    program-pool-off) FUZZ=./fuzz/fuzz_eigenscript_stdin; BUILD="make fuzz-pool-off" ;;
+    json|tape|embed|http) FUZZ=./fuzz/fuzz_${TARGET}_stdin; BUILD="make fuzz-targets" ;;
+    *) echo "usage: unknown target '$TARGET'"; exit 2 ;;
 esac
 
 cd "$(dirname "$0")/.." || exit 1
 
-FUZZ=./fuzz/fuzz_stdin
 if [ ! -x "$FUZZ" ]; then
-    echo "Build first: make fuzz"
+    echo "Build first: $BUILD"
     exit 1
 fi
+echo "target: $TARGET ($FUZZ)"
 
 # One classifier for "is this a sanitizer report, and only a leak?", shared
 # with the suite. Without it no report would be read and every input would pass.
@@ -95,27 +114,67 @@ finish() {
     exit 0
 }
 
-if [ "${1:-}" = --plant-leak ]; then
-    # The harness binds fuzz_leak_plant only under this switch. It allocates a
-    # dict and drops it, so the one input below must fail as a leak, through
-    # the same run_case as every other input. CI also checks the report names
-    # make_dict called from fuzz_leak_plant.
+# The plant input: for the program target a call of the plant builtin, for the
+# other targets their first seed (the plant fires in the per-input setup of
+# fuzz/fuzz_embed_common.h, before the input is read).
+plant_input() {
+    if [ "$TARGET" = program ] || [ "$TARGET" = program-pool-off ]; then
+        printf '%s\n' "$1" > "$WORK/input.eigs"
+    else
+        local first
+        first=$(ls fuzz/corpus_"$TARGET"/* 2>/dev/null | head -1)
+        [ -n "$first" ] || { echo "  FAIL: no seed in fuzz/corpus_$TARGET to carry the plant"; FAIL=$((FAIL + 1)); finish; }
+        cp "$first" "$WORK/input.eigs"
+    fi
+}
+if [ "$PLANT" = --plant-leak ]; then
+    # The plant is bound only under this switch. It allocates a dict and drops
+    # it, so the one input below must fail as a leak, through the same
+    # run_case as every other input. CI also checks the report names make_dict
+    # called from the plant.
     export EIGS_FUZZ_LEAK_PLANT=1
     echo "Plant:"
-    fuzz_test "plant: orphaned make_dict" 'fuzz_leak_plant of null'
+    plant_input 'fuzz_leak_plant of null'
+    run_case "plant: orphaned make_dict" "$WORK/input.eigs"
     finish
 fi
-if [ "${1:-}" = --plant-ubsan ]; then
+if [ "$PLANT" = --plant-ubsan ]; then
     # A recoverable signed overflow must still fail through the same report
     # read-back and classifier as every ordinary fuzz input.
     export EIGS_FUZZ_UBSAN_PLANT=1
     echo "Plant:"
-    fuzz_test "plant: signed integer overflow" 'fuzz_ubsan_plant of null'
+    plant_input 'fuzz_ubsan_plant of null'
+    run_case "plant: signed integer overflow" "$WORK/input.eigs"
     finish
 fi
 # A switch inherited from the caller must not bind the plant in the smoke.
 unset EIGS_FUZZ_LEAK_PLANT
 unset EIGS_FUZZ_UBSAN_PLANT
+
+# The targets other than the program target run their own seed corpus, every
+# file of it, and fail when it is empty.
+if [ "$TARGET" != program ] && [ "$TARGET" != program-pool-off ]; then
+    echo "=== EigenScript Fuzz Tests: $TARGET seeds ==="
+    SEEDS=0
+    for f in fuzz/corpus_"$TARGET"/*; do
+        [ -f "$f" ] || continue
+        SEEDS=$((SEEDS + 1))
+        run_case "seed: $(basename "$f")" "$f"
+    done
+    if [ "$SEEDS" -eq 0 ]; then
+        echo "  FAIL: fuzz/corpus_$TARGET ran 0 seeds"
+        FAIL=$((FAIL + 1))
+    fi
+    if [ "$TARGET" = tape ]; then
+        # The seed tapes were recorded from fuzz/tape_program.eigs; the target
+        # must replay that same program, or the seeds stop feeding its takes.
+        if ! "$FUZZ" --print-program 2>/dev/null | cmp -s - fuzz/tape_program.eigs; then
+            echo "  FAIL: fuzz/fuzz_tape.c's program differs from fuzz/tape_program.eigs"
+            FAIL=$((FAIL + 1))
+        fi
+    fi
+    finish
+fi
 
 echo "=== EigenScript Fuzz Tests ==="
 echo ""

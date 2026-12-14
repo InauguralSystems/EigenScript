@@ -100,7 +100,7 @@ define AUX_REFRESH
 	done
 endef
 
-.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
+.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run fuzz-pool-off fuzz-targets fuzz-libfuzzer-pool-off fuzz-libfuzzer-targets lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
 
 # ---- Per-variant objdir engine (#740) -------------------------------------
 # The engine's rules are defined before `all`, so pin the default goal.
@@ -240,7 +240,28 @@ SRC_V_tsan-server-db := $(SERVER_DB_SOURCES)
 FLAGS_tsan-server-db := $(filter-out -DEIGENSCRIPT_EXT_DB=0,$(FLAGS_tsan-server)) -DEIGENSCRIPT_EXT_DB=1 -I/usr/include/postgresql
 LIBS_tsan-server-db := $(LIBS_tsan-server) -lpq
 
-VARIANTS := release server server-db http-budget tsan-server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked ichit smi-trap
+# Like the LSP, the fuzz harness links the whole runtime minus main.c —
+# the old hand-picked subset bitrotted when the bytecode VM replaced the
+# tree-walking evaluator (eval_node), leaving `make fuzz` unbuildable.
+FUZZ_SOURCES := $(filter-out $(CLI_ONLY),$(SOURCES))
+FUZZ_DEFS := -DEIGENSCRIPT_EXT_HTTP=0 -DEIGENSCRIPT_EXT_DB=0 -DEIGENSCRIPT_VERSION='"fuzz"' -DEIGS_POOL_OFF
+
+# #2348: the same, with the HTTP server compiled in, for fuzz/fuzz_http.c.
+# ext_http.c itself is left out: the harness includes it, to reach its
+# static request reader.
+SRC_V_fuzz-http-pool-off := $(FUZZ_SOURCES) $(LLHTTP_SOURCES)
+FUZZ_HTTP_DEFS := $(filter-out -DEIGENSCRIPT_EXT_HTTP=0,$(FUZZ_DEFS)) -DEIGENSCRIPT_EXT_HTTP=1 -DEIGENSCRIPT_EXT_NET=0
+FLAGS_fuzz-http-pool-off := -g -fsanitize=address,undefined $(WERROR_FLAGS) $(FUZZ_HTTP_DEFS)
+LIBS_fuzz-http-pool-off := -lm -lpthread
+
+# #2753: the runtime objects of the pool-off fuzz stdin targets (fuzz/,
+# `make fuzz-pool-off`, `make fuzz-targets`). Never linked as a CLI: the
+# targets link these objects with their own harness and no main.c.
+SRC_V_fuzz-pool-off := $(FUZZ_SOURCES)
+FLAGS_fuzz-pool-off := -g -fsanitize=address,undefined $(WERROR_FLAGS) $(FUZZ_DEFS)
+LIBS_fuzz-pool-off := -lm -lpthread
+
+VARIANTS := release server server-db http-budget tsan-server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked ichit smi-trap fuzz-pool-off fuzz-http-pool-off
 
 # Objects depend on Makefile+VERSION so a flag or version-string change
 # rebuilds; header edits are covered by the generated .d files.
@@ -1045,15 +1066,11 @@ coverage: coverage-clean
 	@echo "Per-file .gcov reports written to $(SRC_DIR)/*.gcov"
 	@echo "Run 'make coverage-clean' to remove coverage artifacts."
 
-# Like the LSP, the fuzz harness links the whole runtime minus main.c —
-# the old hand-picked subset bitrotted when the bytecode VM replaced the
-# tree-walking evaluator (eval_node), leaving `make fuzz` unbuildable.
-FUZZ_SOURCES := $(filter-out $(CLI_ONLY),$(SOURCES))
 
 # fuzz/fuzz_stdin is the libFuzzer target's per-input body (fuzz_eigenscript.c)
 # under a one-input stdin driver, so the CI smoke (fuzz/run_fuzz.sh) checks the
 # contract the fuzzer runs, built with gcc and no libFuzzer (#1734).
-fuzz: fuzz/fuzz_stdin.c fuzz/fuzz_eigenscript.c $(FUZZ_SOURCES)
+fuzz: fuzz/fuzz_stdin.c fuzz/fuzz_eigenscript.c fuzz/fuzz_lsan.h $(FUZZ_SOURCES)
 	$(CC) -g -fsanitize=address,undefined $(WERROR_FLAGS) -o fuzz/fuzz_stdin \
 		fuzz/fuzz_stdin.c fuzz/fuzz_eigenscript.c $(FUZZ_SOURCES) \
 		-DEIGENSCRIPT_EXT_HTTP=0 \
@@ -1066,11 +1083,44 @@ fuzz: fuzz/fuzz_stdin.c fuzz/fuzz_eigenscript.c $(FUZZ_SOURCES)
 fuzz-run: fuzz
 	@bash fuzz/run_fuzz.sh
 
+# #2753, #2752: the pool-off fuzz builds. Both recycling pools are compiled out
+# (-DEIGS_POOL_OFF), so a stale read after the pool would have handed the
+# object back out is a heap-use-after-free here instead of a silent read of a
+# live object. `make fuzz` above stays pooled: its parked objects are
+# poisoned, which reports a different class (a read of a recycled env's
+# leftover slot, #1661) that a fresh allocation hides.
+#   fuzz/fuzz_<name>_stdin       gcc, ASan+UBSan, the one-input stdin driver
+#                                (the CI smoke: fuzz/run_fuzz.sh --target ...)
+#   fuzz/fuzz_<name>_libfuzzer   clang libFuzzer, for long runs
+# <name> is eigenscript (programs), json, tape, embed or http: fuzz/fuzz_<name>.c.
+# The runtime objects for the stdin targets are built once, in the
+# fuzz-pool-off objdir, and linked into each.
+FUZZ_POOL_OFF_TARGETS := json tape embed http
+FUZZ_HEADERS := $(wildcard $(SRC_DIR)/*.h) fuzz/fuzz_embed_common.h fuzz/fuzz_lsan.h
+fuzz/fuzz_%_stdin: fuzz/fuzz_%.c fuzz/fuzz_stdin.c $(OBJ_fuzz-pool-off) $(FUZZ_HEADERS) Makefile tools/werror_flags.txt
+	$(CC) $(FLAGS_fuzz-pool-off) -o $@ fuzz/fuzz_stdin.c $< $(OBJ_fuzz-pool-off) -lm -lpthread
+fuzz/fuzz_%_libfuzzer: fuzz/fuzz_%.c $(FUZZ_SOURCES) $(FUZZ_HEADERS) Makefile tools/werror_flags.txt
+	clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all $(WERROR_FLAGS) \
+		-o $@ $< $(FUZZ_SOURCES) $(FUZZ_DEFS) -lm -lpthread
+fuzz/fuzz_http_stdin: fuzz/fuzz_http.c fuzz/fuzz_stdin.c $(OBJ_fuzz-http-pool-off) $(FUZZ_HEADERS) $(SRC_DIR)/ext_http.c Makefile tools/werror_flags.txt
+	$(CC) $(FLAGS_fuzz-http-pool-off) -o $@ fuzz/fuzz_stdin.c $< $(OBJ_fuzz-http-pool-off) -lm -lpthread -ldl
+fuzz/fuzz_http_libfuzzer: fuzz/fuzz_http.c $(FUZZ_SOURCES) $(LLHTTP_SOURCES) $(FUZZ_HEADERS) $(SRC_DIR)/ext_http.c Makefile tools/werror_flags.txt
+	clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all $(WERROR_FLAGS) \
+		-o $@ $< $(FUZZ_SOURCES) $(LLHTTP_SOURCES) $(FUZZ_HTTP_DEFS) -lm -lpthread -ldl
+fuzz-pool-off: fuzz/fuzz_eigenscript_stdin
+	@echo "Pool-off fuzz binary built. Smoke: bash fuzz/run_fuzz.sh --target program-pool-off"
+fuzz-targets: $(foreach t,$(FUZZ_POOL_OFF_TARGETS),fuzz/fuzz_$(t)_stdin)
+	@echo "Fuzz targets built: $(FUZZ_POOL_OFF_TARGETS). Smoke: bash fuzz/run_fuzz.sh --target <name>"
+fuzz-libfuzzer-pool-off: fuzz/fuzz_eigenscript_libfuzzer
+	@echo "Pool-off libFuzzer binary built: fuzz/fuzz_eigenscript_libfuzzer"
+fuzz-libfuzzer-targets: $(foreach t,$(FUZZ_POOL_OFF_TARGETS),fuzz/fuzz_$(t)_libfuzzer)
+	@echo "libFuzzer targets built: $(foreach t,$(FUZZ_POOL_OFF_TARGETS),fuzz/fuzz_$(t)_libfuzzer)"
+
 # libFuzzer harness — what OSS-Fuzz drives. The build flags here mirror
 # the OSS-Fuzz contract: $$CC=clang, $$CFLAGS gets the sanitizer choice,
 # $$LIB_FUZZING_ENGINE provides main(). Locally we just pass everything
 # explicitly so a clean clone can reproduce the OSS-Fuzz build.
-fuzz-libfuzzer: fuzz/fuzz_eigenscript.c $(FUZZ_SOURCES)
+fuzz-libfuzzer: fuzz/fuzz_eigenscript.c fuzz/fuzz_lsan.h $(FUZZ_SOURCES)
 	clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all $(WERROR_FLAGS) \
 		-o fuzz/fuzz_eigenscript \
 		fuzz/fuzz_eigenscript.c $(FUZZ_SOURCES) \

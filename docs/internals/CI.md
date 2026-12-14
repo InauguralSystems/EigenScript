@@ -295,6 +295,13 @@ dispatch API and the workflow validates the value again before doing work.
   bench gate, the extension suites and the db lane. A focused lane runs only
   the population declared for that choice; `fuzz` uses the server/extensions
   worker containing the curated ASan fuzz smoke.
+  - The fuzz smoke runs every target once over its seeds, each built with the
+    gcc stdin driver: the program target pooled (`make fuzz`) and pool-off
+    (`make fuzz-pool-off`), and the pool-off json, tape, embed and http
+    targets (`make fuzz-targets`, seeds in `fuzz/corpus_<name>/`). Each
+    target's leak and UBSan plants must fail. `fuzz/run_fuzz.sh --target`
+    names the target; the libFuzzer builds for long runs are
+    `make fuzz-libfuzzer-pool-off` and `make fuzz-libfuzzer-targets`.
   - The [bench gate](#benchmark-references) uses the branch's merge-base
     with `main` for the candidate-base comparison on undeclared rows.
   - The changed-gate self-tests select what the branch changes against `main`.

@@ -1,0 +1,50 @@
+V 12 fuzz
+B 0 2 1 0 root -
+L 0 1
+L 0 2
+S 0 <module> 0 1
+N 0 random=0.19321974700233469
+L 0 2
+A 0 a=0.19321974700233469
+L 0 3
+N 0 random_int=430
+L 0 3
+A 0 b=430
+L 0 4
+N 0 random_hex="698283ab"
+L 0 4
+A 0 c="698283ab"
+L 0 5
+N 0 random_normal=[1.4449156079750518, 0.48897606230584434, 0.5936113867562693]
+L 0 5
+A 0 d=<list:3>
+L 0 6
+N 0 clock_unix=1797215150.2242334
+L 0 6
+A 0 e=1797215150.2242334
+L 0 7
+N 0 monotonic_ms=1665568413.70428
+L 0 7
+A 0 f=1665568413.70428
+L 0 8
+N 0 monotonic_ns=1665568413735881
+L 0 8
+A 0 g=1665568413735881
+L 0 9
+N 0 env_get="/fuzz-home"
+L 0 9
+A 0 h="/fuzz-home"
+L 0 10
+N 0 file_exists=true
+L 0 10
+A 0 i=true
+L 0 11
+N 0 is_dir=true
+L 0 11
+A 0 j=true
+L 0 12
+N 0 args=[]
+L 0 12
+A 0 k=<list:0>
+L 0 13
+E
