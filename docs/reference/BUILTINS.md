@@ -2931,14 +2931,14 @@ define example() as:
 
 ```eigenscript fragment
 define example(url) as:
-    return http_fetch of url
+    return http_fetch of {"url": url}
 ```
 
 **`http_post`** · `[url, headers, body]` → response body
 
 ```eigenscript fragment
 define example(url) as:
-    return http_post of [url, {}, "{}"]
+    return http_post of [url, "{}", "{}"]
 ```
 
 **`http_request_body`** · `null` → string
@@ -2966,7 +2966,7 @@ define example() as:
 
 ```eigenscript fragment
 define example() as:
-    return http_respond of "ok"
+    return http_respond of {"status": 201}
 ```
 
 **`http_response_header`** · `[name, value]` → string
