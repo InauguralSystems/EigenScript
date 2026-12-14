@@ -116,9 +116,8 @@ char *eigs_executable_path(const char *argv0) {
 char* read_file_util(const char *path, long *out_size) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    /* #314: fopen succeeds on a directory, and ftell then reports LONG_MAX —
-     * which sailed straight into xmalloc's fatal-OOM abort. Reject
-     * directories here so callers hit their existing clean error paths. */
+    /* A directory can open successfully and report LONG_MAX from ftell.
+     * Reject non-regular files before sizing the allocation. */
     struct stat st;
     if (fstat(fileno(f), &st) == 0 && !S_ISREG(st.st_mode)) { fclose(f); return NULL; }
     fseek(f, 0, SEEK_END);

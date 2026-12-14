@@ -82,8 +82,8 @@ DAP_BINARY  := $(SRC_DIR)/eigsdap
 # gate correctly refuses them — reported as 18 unexplained DAP behavioral
 # failures on every release cut. The refresh triggers ONLY on version
 # skew (`--version` vs VERSION; a pre-#825 binary prints nothing and so
-# also refreshes) — NOT on source drift, which would tax every dev-loop
-# `make` with two full aux recompiles; an explicit `make dap`/`make lsp`
+# also refreshes) — NOT on source drift, which would make every dev-loop
+# `make` refresh auxiliary targets; an explicit `make dap`/`make lsp`
 # tracks full source/header staleness via the real file targets below.
 # Fresh checkouts (CI) have no aux binaries and build nothing extra.
 AUX_PRESENT := $(wildcard $(LSP_BINARY) $(DAP_BINARY))
@@ -678,13 +678,22 @@ $(SRC_DIR)/lsp_builtin_index.h: $(LSP_BUILTIN_DOC_SRCS) $(SRC_DIR)/ext_names.h \
 # Makefile, or VERSION change — so `make` after a VERSION bump relinks
 # them instead of leaving version-skewed binaries for the #411 tape gate
 # to refuse. `lsp`/`dap` stay as the phony entry points.
-$(LSP_BINARY): $(LSP_SOURCES) $(SRC_DIR)/lsp_stdlib_index.h $(SRC_DIR)/lsp_builtin_index.h $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
-	$(CC) $(CFLAGS) -o $(LSP_BINARY) $(LSP_SOURCES) \
-		-DEIGENSCRIPT_EXT_HTTP=0 \
-		\
-		-DEIGENSCRIPT_EXT_DB=0 \
-		-DEIGENSCRIPT_VERSION='"$(VERSION)"' \
-		$(LDFLAGS)
+# Both tools use the same runtime flags, without the release interpreter's
+# graphics extension. Keep these objects separate from hosted and sanitizer
+# variants. A suite can build the tools in either order or in parallel.
+AUX_DIR := build/aux/$(notdir $(lastword $(CC)))
+AUX_FLAGS := $(CFLAGS) $(DEFS_OFF) $(VERDEF)
+LSP_OBJ := $(patsubst $(SRC_DIR)/%.c,$(AUX_DIR)/%.o,$(LSP_SOURCES))
+DAP_OBJ := $(patsubst $(SRC_DIR)/%.c,$(AUX_DIR)/%.o,$(DAP_SOURCES))
+$(AUX_DIR):
+	@mkdir -p $@
+$(AUX_DIR)/%.o: $(SRC_DIR)/%.c Makefile VERSION tools/werror_flags.txt | $(AUX_DIR)
+	$(CC) $(AUX_FLAGS) -MMD -MP -c $< -o $@
+$(AUX_DIR)/eigenlsp.o: $(SRC_DIR)/lsp_stdlib_index.h $(SRC_DIR)/lsp_builtin_index.h
+-include $(sort $(LSP_OBJ:.o=.d) $(DAP_OBJ:.o=.d))
+
+$(LSP_BINARY): $(LSP_OBJ) $(wildcard $(SRC_DIR)/*.h)
+	$(CC) $(AUX_FLAGS) -o $@ $(LSP_OBJ) $(LDFLAGS)
 	@echo "EigenScript LSP $(VERSION) built. Binary: $$(du -sh $(LSP_BINARY) | cut -f1)"
 
 lsp: $(LSP_BINARY)
@@ -730,13 +739,8 @@ build/$(LSP_ARMING_VARIANT)/test_lsp_arming: tests/test_lsp_arming.c $(SRC_DIR)/
 .PHONY: lsp-arming-test
 lsp-arming-test: build/$(LSP_ARMING_VARIANT)/test_lsp_arming
 
-$(DAP_BINARY): $(DAP_SOURCES) $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
-	$(CC) $(CFLAGS) -o $(DAP_BINARY) $(DAP_SOURCES) \
-		-DEIGENSCRIPT_EXT_HTTP=0 \
-		\
-		-DEIGENSCRIPT_EXT_DB=0 \
-		-DEIGENSCRIPT_VERSION='"$(VERSION)"' \
-		$(LDFLAGS)
+$(DAP_BINARY): $(DAP_OBJ) $(wildcard $(SRC_DIR)/*.h)
+	$(CC) $(AUX_FLAGS) -o $@ $(DAP_OBJ) $(LDFLAGS)
 	@echo "EigenScript DAP $(VERSION) built. Binary: $$(du -sh $(DAP_BINARY) | cut -f1)"
 
 dap: $(DAP_BINARY)

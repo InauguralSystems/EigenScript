@@ -679,6 +679,11 @@ the runtime; `eigs_trace_declare_kind` refuses their names, an empty name,
 
 ## FFI: calling host functions from script
 
+A hard allocation failure in the runtime’s checked allocator prints
+`eigenscript: out of memory` and terminates the hosted process with status
+71. This skips exit handlers and cannot be caught by `try`. A freestanding
+host supplies the exit hook. Sandbox budget refusals remain catchable.
+
 ```c
 typedef EigsValue *(*EigsHostFn)(EigsValue *arg);
 int eigs_register_function(const char *name, EigsHostFn fn);

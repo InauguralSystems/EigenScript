@@ -75,6 +75,7 @@ emcc $WERROR_FLAGS -O2 \
     -sEXPORTED_RUNTIME_METHODS="${EXPORTED_RUNTIME}" \
     -sASSERTIONS=1 \
     -sERROR_ON_UNDEFINED_SYMBOLS=1 \
+    --embed-file lib@/lib \
     --no-entry \
     "${SOURCES[@]}" \
     -lm \

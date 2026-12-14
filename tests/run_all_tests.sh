@@ -2085,7 +2085,7 @@ check_eigs_suite "eigen_run string escapes match the C VM (#1878)" test_meta_str
 # [108] sandbox_run allocation budget (#292). The size-controlled allocators
 # (zeros/fill/buffer/range) charge a per-run byte budget so untrusted generated
 # code can't exhaust memory (single big alloc or aggregate) into an uncatchable
-# x_oom/abort(); exceeding it returns {ok:0}. Includes the cumulative (F2) case.
+# a fatal allocation failure; exceeding it returns {ok:0}. Includes the cumulative (F2) case.
 echo "[108] Sandbox Allocation Budget (#292)"
 check_eigs_suite "budget rejects bombs ({ok:0}), allows small, cumulative, per-run reset" test_sandbox_budget.eigs "All tests passed"
 
