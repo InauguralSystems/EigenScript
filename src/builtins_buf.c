@@ -150,18 +150,18 @@ Value* builtin_buf_get(Value *arg) {
      * stored 0. Raise index_range, matching the buffer `[i]` operator. */
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "buf_get requires [buffer, index]");
-        /* fs:CHANNEL the rt_error above already raised */
+        /* the rt_error above already raised */
         return make_float(0);
     }
     EIGS_VIEW(buf_view);
     Value *buf = list_get_view(arg, 0, &buf_view);
     if (!buf || buf->type != VAL_BUFFER) {
         rt_error(EK_TYPE, 0, "buf_get: first argument must be a buffer");
-        /* fs:CHANNEL the rt_error above already raised */
+        /* the rt_error above already raised */
         return make_float(0);
     }
     EigsNum idx_n = eigs_list_number(arg, 1, "buf_get");
-    if (g_has_error) return make_float(0);   /* fs:CHANNEL #1637: a non-number index raised */
+    if (g_has_error) return make_float(0);   /* a non-number index raised */
     int64_t idx;
     if (idx_n.is_int) idx = idx_n.value.i64;
     else if (!num_to_i64_exact(idx_n.value.f64, &idx)) {
@@ -176,7 +176,7 @@ Value* builtin_buf_get(Value *arg) {
         else eigs_num_text(idx_text, sizeof(idx_text), idx_n.value.f64);
         rt_error(EK_INDEX, 0, "buffer index %s out of range (length %d)",
                  idx_text, buf->data.buffer.count);
-        /* fs:CHANNEL the EK_INDEX rt_error above already raised (#502) */
+        /* the EK_INDEX rt_error above already raised */
         return make_float(0);
     }
     return make_float(buffer_read_f64(buf, idx));
@@ -209,7 +209,7 @@ Value* builtin_buf_set(Value *arg) {
     int64_t idx = eigs_list_int(arg, 1, "buf_set");
     EIGS_VIEW(cell);
     double val = eigs_arithmetic_float(list_get_view(arg, 2, &cell), "buf_set");
-    if (g_has_error) return make_null();   /* #1637: a non-number index raised; nothing written */
+    if (g_has_error) return make_null();   /* a non-number index raised; nothing written */
     if (idx < 0 || idx >= buf->data.buffer.count) {
         rt_error(EK_INDEX, 0, "buffer index %lld out of range (length %d)",
                  (long long)idx, buf->data.buffer.count);
@@ -836,7 +836,7 @@ Value* builtin_buf_peak(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "buf_peak");
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "buf_peak requires [buffer, off, count]");
-        /* fs:CHANNEL the rt_error above already raised */
+        /* the rt_error above already raised */
         return make_float(0);
     }
     EIGS_VIEW(buf_view);
@@ -844,7 +844,7 @@ Value* builtin_buf_peak(Value *arg) {
     long long count, off;
     if (!buf_count_arg("buf_peak", list_slot(arg, 2), &count) ||
         !buf_window_arg("buf_peak", buf, list_slot(arg, 1), count, &off))
-        /* fs:CHANNEL buf_count_arg/buf_window_arg raise before returning 0 */
+        /* buf_count_arg/buf_window_arg raise before returning 0 */
         return make_float(0);
     double m = 0.0;
     for (long long i = 0; i < count; i++) {
@@ -867,7 +867,7 @@ Value* builtin_buf_dot(Value *arg) {
     STRICT_LIST_MAX(arg, 5, "buf_dot");
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 5) {
         rt_error(EK_TYPE, 0, "buf_dot requires [a, b, a_off, b_off, count]");
-        /* fs:CHANNEL the rt_error above already raised */
+        /* the rt_error above already raised */
         return make_float(0);
     }
     EIGS_VIEW(a_view);
@@ -878,7 +878,7 @@ Value* builtin_buf_dot(Value *arg) {
     if (!buf_count_arg("buf_dot", list_slot(arg, 4), &count) ||
         !buf_window_arg("buf_dot", a, list_slot(arg, 2), count, &a_off) ||
         !buf_window_arg("buf_dot", b, list_slot(arg, 3), count, &b_off))
-        /* fs:CHANNEL buf_count_arg/buf_window_arg raise before returning 0 */
+        /* buf_count_arg/buf_window_arg raise before returning 0 */
         return make_float(0);
     double s = 0.0;
     for (long long i = 0; i < count; i++) {

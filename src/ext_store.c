@@ -499,7 +499,7 @@ static Value* store_json_parse_value(const char *s, int *pos) {
     if (strncmp(s + *pos, "null", 4) == 0) { *pos += 4; return make_null(); }
     /* #1637: JSON true/false decode to the bool values. */
     if (strncmp(s + *pos, "true", 4) == 0) { *pos += 4; return make_bool(1); }
-    /* fs:LITERAL the JSON token `false` decodes to the bool false — this is the
+    /* the JSON token `false` decodes to the bool false — this is the
      * value being constructed, not a guard; no argument is being rejected. */
     if (strncmp(s + *pos, "false", 5) == 0) { *pos += 5; return make_bool(0); }
     return NULL;  /* unknown token */
@@ -1531,13 +1531,13 @@ static Value* builtin_store_delete(Value *arg) {
     if (reject_nul_args(arg, 1, 3, "store_delete")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_delete requires [handle, collection, key]\n");
-        /* fs:CHANNEL the arity/type failure is already signalled by the
+        /* the arity/type failure is already signalled by the
          * unconditional rt_error above (EK_TYPE latch, catchable — asserted by
          * CV2-68); this return is the post-raise placeholder, not the answer. */
         return make_bool(0);
     }
     Store *store = store_arg(list_get_view(arg, 0, &(EigsView){{0}}), "store_delete");
-    /* fs:CHANNEL store_arg is resolve-OR-RAISE (#1146): it has already
+    /* store_arg resolves or raises: it has already
      * rt_error'd — "invalid store", "stale store handle", "already been
      * closed" — by the time it returns NULL, and rt_error LATCHES rather
      * than unwinding, so this return is the post-raise placeholder, not
@@ -1567,7 +1567,7 @@ static Value* builtin_store_delete(Value *arg) {
     }
 
     StoreLoc loc;
-    /* fs:ANSWER the page chain holds no live record carrying this key (an
+    /* the page chain holds no live record carrying this key (an
      * absent collection, a catalog entry with no root page, a scan that ran
      * to the end, or on-disk corruption that aborted the scan without having
      * marked anything deleted) — 0 is store_delete's documented "deleted
@@ -1640,13 +1640,13 @@ static Value* builtin_store_count(Value *arg) {
     if (reject_nul_args(arg, 1, 3, "store_count")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_count requires [handle, collection]\n");
-        /* fs:CHANNEL the arity/type failure is already signalled by the
+        /* the arity/type failure is already signalled by the
          * unconditional rt_error above (EK_TYPE latch, catchable — asserted by
          * CV2-71); this return is the post-raise placeholder, not a count. */
         return make_int(0);
     }
     Store *store = store_arg(list_get_view(arg, 0, &(EigsView){{0}}), "store_count");
-    /* fs:CHANNEL store_arg is resolve-OR-RAISE (#1146): it has already
+    /* store_arg resolves or raises: it has already
      * rt_error'd by the time it returns NULL, and rt_error latches rather
      * than unwinding, so this return is the post-raise placeholder, not a
      * count of 0. Distinct from the two documented-answer zeros below, which
@@ -1659,11 +1659,11 @@ static Value* builtin_store_count(Value *arg) {
 
     const char *collection = col_val->data.str;
     Value *col_info = store_dict_get_view(store->catalog, collection, &(EigsView){{0}});
-    /* fs:ANSWER a collection that is not in the catalog holds no records, so
+    /* a collection that is not in the catalog holds no records, so
      * its count is 0 — the documented result for an unknown collection. */
     if (!col_info || col_info->type != VAL_DICT) return make_int(0);
     Value *rv = store_dict_get_view(col_info, "root", &(EigsView){{0}});
-    /* fs:ANSWER a catalog entry with no root page has no record pages, so the
+    /* a catalog entry with no root page has no record pages, so the
      * count is 0. */
     if (!rv) return make_int(0);
     int64_t page_id;
@@ -1694,7 +1694,7 @@ static Value* builtin_store_update(Value *arg) {
     if (reject_nul_args(arg, 1, 3, "store_update")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 4) {
         rt_error(EK_TYPE, 0, "store_update requires [handle, collection, key, record]\n");
-        /* fs:CHANNEL the arity/type failure is already signalled by the
+        /* the arity/type failure is already signalled by the
          * unconditional rt_error above (EK_TYPE latch, catchable); this return
          * is the post-raise placeholder, not "updated nothing". */
         return make_bool(0);
@@ -1705,7 +1705,7 @@ static Value* builtin_store_update(Value *arg) {
     Value *record = list_get_view(arg, 3, &(EigsView){{0}});
 
     Store *store = store_arg(handle, "store_update");
-    /* fs:CHANNEL store_arg is resolve-OR-RAISE (#1146): it has already
+    /* store_arg resolves or raises: it has already
      * rt_error'd by the time it returns NULL, and rt_error latches rather
      * than unwinding, so this return is the post-raise placeholder, not
      * "no record updated". */
@@ -1734,7 +1734,7 @@ static Value* builtin_store_update(Value *arg) {
 
     /* Validate the key and replacement before touching the old record. */
     StoreLoc loc;
-    /* fs:ANSWER no live record carries this key, so there was nothing to
+    /* no live record carries this key, so there was nothing to
      * update — 0 is store_update's documented "no row updated"; 1 is produced
      * only when the replacement actually landed. */
     if (!store_locate(store, collection, key_buf, &loc)) return make_bool(0);
@@ -1750,7 +1750,7 @@ static Value* builtin_store_update(Value *arg) {
      * the strict flag OFF. */
     if (!record || record->type != VAL_DICT) {
         rt_error(EK_TYPE, 0, "store_update: record must be a dict\n");
-        /* fs:CHANNEL the type failure is signalled by the unconditional
+        /* the type failure is signalled by the unconditional
          * rt_error above (EK_TYPE latch, catchable); this return is the
          * post-raise placeholder, not "no row updated". */
         return make_bool(0);
@@ -1796,13 +1796,13 @@ static Value* builtin_store_drop(Value *arg) {
     if (reject_nul_args(arg, 1, 3, "store_drop")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_drop requires [handle, collection]\n");
-        /* fs:CHANNEL the arity/type failure is already signalled by the
+        /* the arity/type failure is already signalled by the
          * unconditional rt_error above (EK_TYPE latch, catchable — asserted by
          * CV2-74); this return is the post-raise placeholder, not "not dropped". */
         return make_bool(0);
     }
     Store *store = store_arg(list_get_view(arg, 0, &(EigsView){{0}}), "store_drop");
-    /* fs:CHANNEL store_arg is resolve-OR-RAISE (#1146): it has already
+    /* store_arg resolves or raises: it has already
      * rt_error'd by the time it returns NULL, and rt_error latches rather
      * than unwinding, so this return is the post-raise placeholder, not
      * store_drop's documented "no" (that is the documented-answer zero
@@ -1816,7 +1816,7 @@ static Value* builtin_store_drop(Value *arg) {
 
     const char *collection = col_val->data.str;
     Value *col_info = store_dict_get_view(store->catalog, collection, &(EigsView){{0}});
-    /* fs:ANSWER there is no such collection to drop, so nothing was dropped —
+    /* there is no such collection to drop, so nothing was dropped —
      * 0 is store_drop's documented "no" against the 1 produced on success. */
     if (!col_info || col_info->type != VAL_DICT) return make_bool(0);
 
