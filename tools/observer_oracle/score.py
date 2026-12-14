@@ -401,7 +401,7 @@ def witness(tier, rid, err, hot, held, c, integer=False, int64=False):
     (from the body's MUL to the next OBSERVE_ASSIGN) on a non-finite or
     clamped value is the JIT's designed bail (#1758 N12)."""
     try:
-        proof = native_witness(tier, "run_row", err, hot)
+        proof = native_witness(tier, "run_row", err, hot, require_complete=True)
     except ValueError as error:
         raise HarnessError(f"{rid}@{c}: {tier} tier: cannot witness the tier: {error}") from error
     ops, jb, bked, at, ok = (proof.ops, proof.back_edge, proof.back_edge_exits,

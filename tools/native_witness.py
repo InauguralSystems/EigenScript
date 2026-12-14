@@ -34,11 +34,13 @@ def hot_row(function, hot):
     raise ValueError(f"no EIGS_JIT_HOT row for {function}")
 
 
-def native_witness(tier: str, function: str, dump: str, hot: str) -> NativeWitness:
+def native_witness(tier: str, function: str, dump: str, hot: str, *, require_complete=False) -> NativeWitness:
     """Prove the named function's JIT/OSR thunk exited past its sole loop.
 
     Raises ValueError when the diagnostics do not contain exactly the shape
-    needed by the predicate. A legacy row lacks evidence for earlier OSR exits.
+    needed by the predicate. The frozen calibration scorer uses the original
+    four-argument API and grades historical captures by their final exit.
+    Live consumers require complete evidence. A present counter always binds.
     """
     hrow = hot_row(function, hot)
     section = re.search(rf"^=== [^\n]*\({re.escape(function)}, [^\n]*\n"
@@ -63,7 +65,9 @@ def native_witness(tier: str, function: str, dump: str, hot: str) -> NativeWitne
             at = (int(hrow["oent"]) + int(hrow["oadv"])
                   if hrow["osr"] == "yes" and int(hrow["oent"]) == head else -1)
             # Exactly one loop means there is only one possible OSR slot.
-            witnessed = at > back_edge and hrow.get("oshort") == "0" and hrow.get("oslots") == "1"
+            complete = hrow.get("oshort") == "0" and hrow.get("oslots") == "1"
+            historical = "oshort" not in hrow and not require_complete
+            witnessed = at > back_edge and (complete or historical)
         else:
             raise ValueError(f"unsupported native tier {tier!r}")
     except (KeyError, ValueError) as error:
@@ -99,7 +103,9 @@ def _selftest() -> None:
     for count in ("0", "1", "4294967295"):
         proof = native_witness("osr", "run_row", dump, f"{header}\n{row} {count}")
         assert proof.witnessed == (count == "0"), proof.detail
-    assert not native_witness("osr", "run_row", dump, header[:-7] + "\n" + row).witnessed
+    saved = header[:-7] + "\n" + row
+    assert native_witness("osr", "run_row", dump, saved).witnessed
+    assert not native_witness("osr", "run_row", dump, saved, require_complete=True).witnessed
     try:
         native_witness("unregistered", "run_row", dump, header + "\n" + row + " 0")
     except ValueError as error:

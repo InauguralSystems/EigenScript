@@ -400,7 +400,13 @@ def plants(tag, ieee):
     sc = lambda *a: ["python3", "{d}/score.py", *a]
     cf = ["{venv}", "{d}/certify.py"]
     N, caps = counts()
-    capline = rf"CAPABILITY ROWS .*: {caps['ieee']} run, {caps['int64']} skipped, 0 wrong.*"
+    def capline():
+        # The IEEE prototype predates integer literals. The current runtime
+        # must run those rows too, with no unexpected skips.
+        from score import capabilities
+        skipped = 0 if capabilities(ieee)[1]["int64"] else caps["int64"]
+        return rf"CAPABILITY ROWS .*: {sum(caps.values()) - skipped} run, {skipped} skipped, 0 wrong.*"
+
     gut_regime = lambda d: (edit_text(d, "derive.py", 'if n < row["regime"]:', "if False:"),
                             edit_text(d, "derive.py", 'int(n) < rows[rid]["regime"]', "False"),
                             subprocess.run(["python3", f"{d}/derive.py", "--write"], check=True))
@@ -553,7 +559,7 @@ def plants(tag, ieee):
          lambda d: edit_text(d, "derive.py",
              '    if any(math.isnan(v) for v in window):\n'
              '        return False, f"NaN lies in the observer window [{max(0, n - PATIENCE)}, {n}]"\n', ""),
-         sc(tag), 2, r"labels.json differs from derive.py at 1 checkpoint.*"),
+         sc(tag), 2, r"labels.json differs from derive.py at [1-9][0-9]* checkpoint.*first ieee_nan_recover@13.*"),
         ("G1", "geo_decay_0.5 stated as tending to +inf, certificate forged, labels regenerated",
          lambda d: (edit_json(d, "corpus.json", lambda c: row(c, "geo_decay_0.5")["props"].update(
              limit=None, tends_to="+inf", bounded=False)), forge(d)), sc(tag, *F), 2,
@@ -800,7 +806,7 @@ print of (run_row of 4.0)
             rc, lines, errors, dump, hot = score.run(binary, path, env)
             if rc or errors or lines != ["8.0"]:
                 sys.exit(f"OSR twin {second} failed: {rc} {lines} {errors}")
-            proof = native_witness("osr", "run_row", dump, hot)
+            proof = native_witness("osr", "run_row", dump, hot, require_complete=True)
             verdict, detail = score.witness("osr", "early", dump, hot, [2., 4., 6., 8.], 3, int64=True)
             if proof.at <= proof.back_edge or proof.hot.get("oshort") != count or verdict != status:
                 sys.exit(f"OSR twin {second}: expected {status}, got {verdict}: {detail}\n{hot}")
