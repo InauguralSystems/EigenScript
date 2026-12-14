@@ -151,8 +151,7 @@ void chunk_emit_u16(EigsChunk *chunk, uint16_t val, int line) {
     chunk_emit(chunk, (uint8_t)((val >> 8) & 0xFF), line);
 }
 
-/* #630: little-endian 32-bit operand — currently only OP_LINE, whose line
- * number legitimately exceeds 65535 in generated programs. Read by read_u32. */
+/* LINE and BINARY_LINE can exceed 65535 in generated programs. */
 void chunk_emit_u32(EigsChunk *chunk, uint32_t val, int line) {
     chunk_emit(chunk, (uint8_t)(val & 0xFF), line);
     chunk_emit(chunk, (uint8_t)((val >> 8) & 0xFF), line);
@@ -342,57 +341,13 @@ int chunk_add_function(EigsChunk *chunk, EigsChunk *fn) {
 
 /* ---- Disassembler ---- */
 
-/* #737: an exhaustive switch on OpCode with NO default arm —
- * -Werror=switch (already in CFLAGS) turns a missing opcode into a build
- * error instead of a silent "???". The strings are derived from the enum
- * spellings themselves (&"OP_NAME"[3] strips "OP_"), so a name can't drift from
- * its opcode either. The old designated-initializer array was missing
- * four opcodes and nothing could notice. */
 const char *op_name(uint8_t op) {
-    if (op >= OP_COUNT) return "???";
-    switch ((OpCode)op) {
-#define N(o) case o: return &(#o)[3];
-    N(OP_CONST) N(OP_NULL) N(OP_NUM_ZERO) N(OP_NUM_ONE) N(OP_TRUE) N(OP_FALSE)
-    N(OP_INT_ZERO) N(OP_INT_ONE) N(OP_INT_CONST)
-    N(OP_ADD) N(OP_SUB) N(OP_MUL) N(OP_DIV) N(OP_MOD) N(OP_IDIV)
-    N(OP_BAND) N(OP_BOR) N(OP_BXOR) N(OP_SHL) N(OP_SHR)
-    N(OP_NEG) N(OP_NOT) N(OP_BNOT)
-    N(OP_EQ) N(OP_NE) N(OP_LT) N(OP_GT) N(OP_LE) N(OP_GE)
-    N(OP_GET_LOCAL) N(OP_SET_LOCAL) N(OP_SET_LOCAL_INTERNAL) N(OP_GET_NAME) N(OP_SET_NAME)
-    N(OP_SET_NAME_LOCAL) N(OP_SET_FN_NAME_LOCAL)
-    N(OP_JUMP) N(OP_JUMP_BACK) N(OP_JUMP_IF_FALSE) N(OP_JUMP_IF_TRUE)
-    N(OP_JUMP_IF_FALSE_PEEK) N(OP_JUMP_IF_TRUE_PEEK)
-    N(OP_POP) N(OP_DUP) N(OP_DUP2)
-    N(OP_CLOSURE) N(OP_CALL) N(OP_RETURN) N(OP_RETURN_NULL)
-    N(OP_LIST) N(OP_DICT) N(OP_INDEX_GET) N(OP_INDEX_SET)
-    N(OP_DOT_GET) N(OP_DOT_SET)
-    N(OP_ITER_SETUP) N(OP_ITER_NEXT)
-    N(OP_LOOP_ENV_FRESH) N(OP_LOOP_ENV_END) N(OP_LOOP_ENV_CLEAR)
-    N(OP_BREAK) N(OP_CONTINUE)
-    N(OP_TRY_BEGIN) N(OP_TRY_END)
-    N(OP_OBSERVE_ASSIGN) N(OP_OBSERVE_ASSIGN_LOCAL) N(OP_OBSERVE_NAME_POST)
-    N(OP_INTERROGATE) N(OP_PREDICATE)
-    N(OP_UNOBSERVED_BEGIN) N(OP_UNOBSERVED_END)
-    N(OP_LOOP_STALL_CHECK) N(OP_LOOP_CAP_CHECK)
-    N(OP_IMPORT) N(OP_MATCH)
-    N(OP_LISTCOMP_BEGIN) N(OP_LISTCOMP_APPEND)
-    N(OP_LINE) N(OP_BINARY_LINE) N(OP_BINARY_LINE_END) N(OP_WIDE) N(OP_DISPATCH)
-    N(OP_LOCAL_DOT_GET) N(OP_LOCAL_DOT_SET) N(OP_LOCAL_IDX_GET)
-    N(OP_LOCAL_IDX_DOT_GET) N(OP_LOCAL_IDX_DOT_SET)
-    N(OP_INTERROGATE_NAMED) N(OP_INTERROGATE_NAMED_AT)
-    N(OP_INTERROGATE_NAMED_WHEN)
-    N(OP_DEFAULT_PARAM) N(OP_DESTRUCTURE_UNPACK) N(OP_SLICE_GET)
-    N(OP_REPORT_SLOT)
-    N(OP_REPORT_NAME) N(OP_OBSERVE_VALUE_SLOT) N(OP_OBSERVE_VALUE_NAME)
-    N(OP_PREDICATE_SLOT) N(OP_PREDICATE_NAME)
-    N(OP_REPORT_VALUE_SLOT) N(OP_REPORT_VALUE_NAME)
-    N(OP_TRAJECTORY_SLOT) N(OP_TRAJECTORY_NAME)
-    N(OP_LOOP_ENTER) N(OP_LOOP_STALL_NAMED) N(OP_LOOP_CAP_NAMED) N(OP_LOOP_ENTER_NAMED)
-    N(OP_LOOP_EXIT_NAMED)
-#undef N
-    case OP_COUNT: break;   /* unreachable: bounds-checked above */
-    }
-    return "???";
+#define EIGS_NAME(name, obs, a, b, c) [OP_##name] = #name,
+    static const char *const names[OP_COUNT] = {
+        EIGS_OPCODES(EIGS_NAME)
+    };
+#undef EIGS_NAME
+    return op < OP_COUNT ? names[op] : "???";
 }
 
 void chunk_disassemble(EigsChunk *chunk, const char *label) {
@@ -405,8 +360,8 @@ void chunk_disassemble(EigsChunk *chunk, const char *label) {
         fprintf(stderr, "%04d [L%d] %-20s", i, line, op_name(op));
         i++;
         int operand_bytes = opcode_operand_bytes(op);
-        if ((op == OP_LINE || op == OP_BINARY_LINE) &&
-            operand_bytes == 4 && i + 3 < chunk->code_len) {
+        if (op < OP_COUNT && opcode_info[op].operands[0].bytes == 4 &&
+            i + operand_bytes <= chunk->code_len) {
             /* #630: 32-bit operand. */
             uint32_t arg = (uint32_t)chunk->code[i] |
                            ((uint32_t)chunk->code[i + 1] << 8) |
@@ -508,7 +463,7 @@ void chunk_disassemble(EigsChunk *chunk, const char *label) {
  * OP_RETURN compares against frame->bp, and it is the only row here that may
  * ask for nothing.
  *
- * Like op_verify_operands this is an EXHAUSTIVE switch with NO default arm, so
+ * This is an EXHAUSTIVE switch with NO default arm, so
  * -Werror=switch makes a new opcode a build error here (#737) rather than a
  * silently unmodelled one — an unmodelled opcode defaulting to "needs nothing"
  * is precisely the hole this pass exists to close. Keep it in lockstep with the
@@ -712,10 +667,9 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
                 "in assembled bytecode at offset %d", (unsigned)op, i);
             ok = 0; break;
         }
-        /* #630: OP_LINE has a single 32-bit operand — outside the u16-strided
-         * role machinery below. No index to validate; just skip 4 bytes. */
+        /* Line stamps have a single u32 operand and no index to validate. */
         int operand_bytes = opcode_operand_bytes(op);
-        if (op == OP_LINE || op == OP_BINARY_LINE) {
+        if (opcode_info[op].operands[0].bytes == 4) {
             int end = i + 1 + operand_bytes;
             if (end > n) {
                 WHY("truncated LINE operand at offset %d", i);
@@ -860,21 +814,16 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
             int off = work[--wn];
             int h = height[off];
             uint8_t op = code[off];
-            int end, operand0 = 0, target = -1;
-            int operand_bytes = opcode_operand_bytes(op);
-            if (op == OP_LINE || op == OP_BINARY_LINE) {
-                end = off + 1 + operand_bytes;
-            } else {
-                VerifyRole roles[3];
-                int nops = op_verify_operands(op, roles);
-                end = off + 1 + 2 * nops;
-                if (nops > 0) operand0 = code[off + 1] | (code[off + 2] << 8);
-                for (int k = 0; k < nops; k++) {
-                    int pos = off + 1 + 2 * k;
-                    int operand = code[pos] | (code[pos + 1] << 8);
-                    if (roles[k] == VR_JFWD)       target = end + operand;
-                    else if (roles[k] == VR_JBACK) target = end - operand;
-                }
+            int operand0 = 0, target = -1;
+            int end = off + 1 + opcode_operand_bytes(op);
+            VerifyRole roles[3];
+            int nops = op_verify_operands(op, roles);
+            for (int k = 0; k < nops; k++) {
+                int pos = off + 1 + 2 * k;
+                int operand = code[pos] | (code[pos + 1] << 8);
+                if (k == 0) operand0 = operand;
+                if (roles[k] == VR_JFWD)       target = end + operand;
+                else if (roles[k] == VR_JBACK) target = end - operand;
             }
             StackEffect e = op_verify_stack_effect(op, operand0);
             if (h < e.need) {   /* underflow — the whole point */
@@ -1123,7 +1072,7 @@ void chunk_scan_leaf_accessor(EigsChunk *c) {
  * question means "does not observe", the silent-wrong answer. Bytecode is the
  * ground truth of what will actually execute: a new AST node that compiles down
  * to a reader opcode is caught here with no change to this function. The
- * instruction walk is driven off op_verify_operands, the SAME operand-layout
+ * instruction walk is driven by opcode_operand_bytes, the SAME operand-layout
  * table the verifier and disassembler use — per #737, which was opened because a
  * hand-written second copy of that table had drifted on 15 opcodes.
  *
@@ -1253,44 +1202,11 @@ int chunk_reads_observer(const EigsChunk *chunk) {
  * So the descriptor sites ask this instead, BEFORE running: does the chunk I am
  * about to execute read observer state while the gate is closed? If so, raise —
  * the same outcome guard builtin_load_file uses, for the same reason. */
-/* THE reader set. One home, and it is the one tools/obs_reader_sync_check.sh
- * extracts and pins against the obs:READS markers in vm.h. Every consumer
- * asks this question rather than restating the list — a fourth restatement had
- * already diverged (OP_LOOP_STALL_CHECK) before anyone noticed. */
 int opcode_is_observer_reader(uint8_t op) {
-    /* OP_IMPORT is NOT a reader (#1046; marked obs:NONE in vm.h). It sat in
-     * this switch from #915 to v0.43.0 because a module compiled at RUNTIME
-     * flips the bit too late to have observed this unit's earlier assignments
-     * — the ordering hazard, not a read. A literal import target is now
-     * resolved and scanned before line 1 runs, exactly like a literal
-     * `load_file` (chunk_scan_static_loads below), and the OP_IMPORT handler
-     * raises if the module it compiles reads while the gate was closed (the
-     * same outcome guard builtin_load_file has). Suite check 40 and
-     * tests/test_obs_gate_import.sh hold the line: a host's pre-import
-     * history must stay visible to an imported reader. (The comment lives
-     * ABOVE the switch on purpose: the sync gate's demotion selftest plants
-     * against the switch's tail shape, `return 1;` / `default: return 0;`.) */
-    switch ((OpCode)op) {
-        case OP_INTERROGATE:
-        case OP_INTERROGATE_NAMED:
-        case OP_INTERROGATE_NAMED_AT:
-        case OP_INTERROGATE_NAMED_WHEN:
-        case OP_PREDICATE:
-        case OP_PREDICATE_SLOT:
-        case OP_PREDICATE_NAME:
-        case OP_REPORT_SLOT:
-        case OP_REPORT_NAME:
-        case OP_REPORT_VALUE_SLOT:
-        case OP_REPORT_VALUE_NAME:
-        case OP_TRAJECTORY_SLOT:
-        case OP_TRAJECTORY_NAME:
-        case OP_OBSERVE_VALUE_SLOT:
-        case OP_OBSERVE_VALUE_NAME:
-        case OP_LOOP_STALL_CHECK:
-        case OP_LOOP_STALL_NAMED:
-            return 1;
-        default: return 0;
-    }
+    /* Bare INTERROGATE answers from a value without a binding (class NONE).
+     * Keep liveness conservative for bytecode containing that instruction. */
+    return op == OP_INTERROGATE ||
+           (op < OP_COUNT && opcode_info[op].observer == OBS_CLASS_READS);
 }
 
 int chunk_has_reader_opcode(const EigsChunk *chunk) {
@@ -1309,15 +1225,8 @@ int chunk_has_reader_opcode(const EigsChunk *chunk) {
 /* `top` is 1 for the chunk vm_execute is handed directly, 0 for a nested
  * function chunk.
  *
- * ONE READER SET, NOT A FOURTH ONE. This used to carry its own hand-written
- * lists of "which opcodes read", separate from chunk_has_reader_opcode() above
- * and invisible to tools/obs_reader_sync_check.sh — a fourth home for a rule
- * that already had three, in the same change that quotes mechanical-gates §26
- * at length. It had ALREADY diverged when a critic looked: OP_LOOP_STALL_CHECK
- * is obs:READS in vm.h and listed above, and was absent from every branch
- * here. So this asks the shared question — "is this opcode a reader?" — and
- * only CLASSIFIES the answer by operand shape, which it derives from
- * op_verify_operands, the same table the verifier and disassembler use.
+ * Use the shared reader predicate, then classify readers by operand
+ * shape using the verifier's roles.
  *
  * WHY THE OPERAND SHAPE MATTERS. vm_execute(chunk, host) -> callframe_init sets
  * f->fn_env = host, so for the TOP-LEVEL descriptor chunk the "frame slots" ARE
@@ -1405,7 +1314,7 @@ static int chunk_step_ip(const EigsChunk *chunk, int i) {
     return i;
 }
 
-/* Next instruction offset at or after `i` that is not OP_LINE. */
+/* Skip line stamps and binary line restorations. */
 static int chunk_skip_lines(const EigsChunk *chunk, int i) {
     while (i < chunk->code_len && (chunk->code[i] == OP_LINE || chunk->code[i] == OP_BINARY_LINE || chunk->code[i] == OP_BINARY_LINE_END))
         i = chunk_step_ip(chunk, i);
@@ -1454,9 +1363,8 @@ int chunk_scan_static_loads(const EigsChunk *chunk,
         int i = 0;
         while (i < chunk->code_len) {
             uint8_t op = chunk->code[i];
-            int nops = 0;
             VerifyRole roles[3];
-            if (op != OP_LINE && op != OP_BINARY_LINE && op < OP_COUNT) nops = op_verify_operands(op, roles);
+            int nops = op_verify_operands(op, roles);
 
             if (op == OP_IMPORT) {
                 if (nops != 1 || i + 3 > chunk->code_len) return 1;

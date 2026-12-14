@@ -4550,15 +4550,9 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
      * the gate OPEN, i.e. do exactly what `=1` does, inverting a documented
      * control for anyone who spells "off" the obvious way.
      *
-     * It also silently laundered the corpus oracle. A manifest that recorded
-     * `force=${EIGS_OBS_FORCE:-0}` collapses "unset" and "=0" — two settings
-     * that behaved OPPOSITELY — so a
-     * "gated" arm captured with EIGS_OBS_FORCE=0 actually ran the BASELINE while
-     * the manifest recorded force=0, and compare printed a provenance line
-     * byte-identical to an honest run. Executed on a build with
-     * `case OP_REPORT_NAME:` deleted from opcode_is_observer_reader(): the
-     * honest three-capture run reports 3 mismatches and rc=1; the laundered one
-     * reports `415 programs byte-identical` and rc=0. */
+     * Corpus comparisons depend on this distinction. If the gated run
+     * treats "0" as enabled, both arms force observation and a missing
+     * reader classification becomes invisible. */
     if (!g_obs_needed && eigs_env_flag("EIGS_OBS_FORCE")) eigs_obs_enable_runtime();
     if (!g_obs_needed && chunk_reads_observer(chunk)) eigs_obs_enable_runtime();
     if (!g_obs_needed) obs_gate_resolve_static_loads(chunk);

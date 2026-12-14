@@ -2,7 +2,7 @@
  * EigenScript Bytecode VM — Header
  * ================================================================
  * Stack-based bytecode VM replacing the AST tree-walker.
- * Encoding: [op:8] or [op:8][arg:16LE] or [op:8][arg1:16LE][arg2:16LE]
+ * Encoding: one opcode byte followed by little-endian operands (EIGS_OPCODES).
  */
 #ifndef EIGENSCRIPT_VM_H
 #define EIGENSCRIPT_VM_H
@@ -38,195 +38,138 @@ void vm_borrow_compensate(Value *arg, Value *result, int caller_owns_arg,
                           Value *fn_val, Env *env);
 
 
-/* ---- Opcodes ---- */
+/* Bytecode ABI: append only. Row order assigns the numeric opcode used by
+ * external producers. Changing an operand width requires an ABI revision.
+ *
+ * X(name, observer class, operand 1, operand 2, operand 3)
+ * Classify the handler itself (see docs/OBSERVER.md). DIAG only reaches
+ * observer state via diagnostics. IMPORT relies on the static module scan
+ * and runtime guard. OBSERVE_ASSIGN consumes a name index but does nothing
+ * until OBSERVE_NAME_POST observes the binding after the store.
+ *
+ * Operand suffixes are widths in bits. RAW means no verifier bound, including
+ * slots and kinds guarded at runtime. NONE pads unused trailing positions.
+ */
+#define EIGS_OPCODES(X) \
+    X(CONST,                    NONE,   CONST16,  NONE,    NONE) \
+    X(NULL,                     NONE,   NONE,     NONE,    NONE) \
+    X(NUM_ZERO,                 NONE,   NONE,     NONE,    NONE) \
+    X(NUM_ONE,                  NONE,   NONE,     NONE,    NONE) \
+    X(ADD,                      NONE,   NONE,     NONE,    NONE) \
+    X(SUB,                      NONE,   NONE,     NONE,    NONE) \
+    X(MUL,                      NONE,   NONE,     NONE,    NONE) \
+    X(DIV,                      NONE,   NONE,     NONE,    NONE) \
+    X(MOD,                      NONE,   NONE,     NONE,    NONE) \
+    X(BAND,                     NONE,   NONE,     NONE,    NONE) \
+    X(BOR,                      NONE,   NONE,     NONE,    NONE) \
+    X(BXOR,                     NONE,   NONE,     NONE,    NONE) \
+    X(SHL,                      NONE,   NONE,     NONE,    NONE) \
+    X(SHR,                      NONE,   NONE,     NONE,    NONE) \
+    X(NEG,                      NONE,   NONE,     NONE,    NONE) \
+    X(NOT,                      NONE,   NONE,     NONE,    NONE) \
+    X(BNOT,                     NONE,   NONE,     NONE,    NONE) \
+    X(EQ,                       NONE,   NONE,     NONE,    NONE) \
+    X(NE,                       NONE,   NONE,     NONE,    NONE) \
+    X(LT,                       NONE,   NONE,     NONE,    NONE) \
+    X(GT,                       NONE,   NONE,     NONE,    NONE) \
+    X(LE,                       NONE,   NONE,     NONE,    NONE) \
+    X(GE,                       NONE,   NONE,     NONE,    NONE) \
+    X(GET_LOCAL,                NONE,   RAW16,    NONE,    NONE) \
+    X(SET_LOCAL,                WRITES, RAW16,    NONE,    NONE) \
+    X(GET_NAME,                 NONE,   NAME16,   NONE,    NONE) \
+    X(SET_NAME,                 WRITES, NAME16,   NONE,    NONE) \
+    X(SET_NAME_LOCAL,           WRITES, NAME16,   NONE,    NONE) \
+    X(SET_FN_NAME_LOCAL,        WRITES, NAME16,   NONE,    NONE) \
+    X(JUMP,                     NONE,   JFWD16,   NONE,    NONE) \
+    X(JUMP_BACK,                NONE,   JBACK16,  NONE,    NONE) \
+    X(JUMP_IF_FALSE,            NONE,   JFWD16,   NONE,    NONE) \
+    X(JUMP_IF_TRUE,             NONE,   JFWD16,   NONE,    NONE) \
+    X(JUMP_IF_FALSE_PEEK,       NONE,   JFWD16,   NONE,    NONE) \
+    X(JUMP_IF_TRUE_PEEK,        NONE,   JFWD16,   NONE,    NONE) \
+    X(POP,                      NONE,   NONE,     NONE,    NONE) \
+    X(DUP,                      NONE,   NONE,     NONE,    NONE) \
+    X(DUP2,                     NONE,   NONE,     NONE,    NONE) \
+    X(CLOSURE,                  NONE,   FN16,     NONE,    NONE) \
+    X(CALL,                     NONE,   RAW16,    NONE,    NONE) \
+    X(RETURN,                   NONE,   NONE,     NONE,    NONE) \
+    X(RETURN_NULL,              NONE,   NONE,     NONE,    NONE) \
+    X(LIST,                     NONE,   RAW16,    NONE,    NONE) \
+    X(DICT,                     NONE,   RAW16,    NONE,    NONE) \
+    X(INDEX_GET,                NONE,   NONE,     NONE,    NONE) \
+    X(INDEX_SET,                NONE,   NONE,     NONE,    NONE) \
+    X(DOT_GET,                  NONE,   NAME16,   NONE,    NONE) \
+    X(DOT_SET,                  NONE,   NAME16,   NONE,    NONE) \
+    X(ITER_SETUP,               NONE,   NONE,     NONE,    NONE) \
+    X(ITER_NEXT,                NONE,   JFWD16,   NONE,    NONE) \
+    X(LOOP_ENV_FRESH,           NONE,   NONE,     NONE,    NONE) \
+    X(LOOP_ENV_END,             NONE,   NONE,     NONE,    NONE) \
+    X(BREAK,                    NONE,   NONE,     NONE,    NONE) \
+    X(CONTINUE,                 NONE,   NONE,     NONE,    NONE) \
+    X(TRY_BEGIN,                NONE,   JFWD16,   NONE,    NONE) \
+    X(TRY_END,                  NONE,   NONE,     NONE,    NONE) \
+    X(OBSERVE_ASSIGN,           NONE,   RAW16,    NONE,    NONE) \
+    X(OBSERVE_ASSIGN_LOCAL,     WRITES, RAW16,    NONE,    NONE) \
+    X(INTERROGATE,              NONE,   RAW16,    NONE,    NONE) \
+    X(PREDICATE,                READS,  RAW16,    NONE,    NONE) \
+    X(UNOBSERVED_BEGIN,         WRITES, NONE,     NONE,    NONE) \
+    X(UNOBSERVED_END,           WRITES, NONE,     NONE,    NONE) \
+    X(LOOP_STALL_CHECK,         READS,  JFWD16,   NONE,    NONE) \
+    X(LOOP_CAP_CHECK,           DIAG,   JFWD16,   NONE,    NONE) \
+    X(IMPORT,                   NONE,   NAME16,   NONE,    NONE) \
+    X(MATCH,                    NONE,   RAW16,    NONE,    NONE) \
+    X(LISTCOMP_BEGIN,           NONE,   NONE,     NONE,    NONE) \
+    X(LISTCOMP_APPEND,          NONE,   NONE,     NONE,    NONE) \
+    X(LINE,                     WRITES, RAW32,    NONE,    NONE) \
+    X(WIDE,                     NONE,   NONE,     NONE,    NONE) \
+    X(DISPATCH,                 NONE,   NONE,     NONE,    NONE) \
+    X(LOCAL_DOT_GET,            NONE,   RAW16,    NAME16,  NONE) \
+    X(LOCAL_DOT_SET,            NONE,   RAW16,    NAME16,  NONE) \
+    X(LOCAL_IDX_GET,            NONE,   RAW16,    RAW16,   NONE) \
+    X(LOCAL_IDX_DOT_GET,        NONE,   RAW16,    RAW16,   NAME16) \
+    X(LOCAL_IDX_DOT_SET,        NONE,   RAW16,    RAW16,   NAME16) \
+    X(INTERROGATE_NAMED,        READS,  RAW16,    NAME16,  NONE) \
+    X(INTERROGATE_NAMED_AT,     READS,  RAW16,    NAME16,  NONE) \
+    X(DEFAULT_PARAM,            NONE,   RAW16,    JFWD16,  NONE) \
+    X(DESTRUCTURE_UNPACK,       NONE,   RAW16,    NONE,    NONE) \
+    X(SLICE_GET,                NONE,   NONE,     NONE,    NONE) \
+    X(REPORT_SLOT,              READS,  RAW16,    NONE,    NONE) \
+    X(OBSERVE_NAME_POST,        WRITES, NAME16,   NONE,    NONE) \
+    X(REPORT_NAME,              READS,  NAME16,   NONE,    NONE) \
+    X(OBSERVE_VALUE_SLOT,       READS,  RAW16,    NONE,    NONE) \
+    X(OBSERVE_VALUE_NAME,       READS,  NAME16,   NONE,    NONE) \
+    X(LOOP_ENV_CLEAR,           WRITES, NONE,     NONE,    NONE) \
+    X(PREDICATE_SLOT,           READS,  RAW16,    RAW16,   NONE) \
+    X(PREDICATE_NAME,           READS,  RAW16,    NAME16,  NONE) \
+    X(REPORT_VALUE_SLOT,        READS,  RAW16,    NONE,    NONE) \
+    X(REPORT_VALUE_NAME,        READS,  NAME16,   NONE,    NONE) \
+    X(TRAJECTORY_SLOT,          READS,  RAW16,    NONE,    NONE) \
+    X(TRAJECTORY_NAME,          READS,  NAME16,   NONE,    NONE) \
+    X(INTERROGATE_NAMED_WHEN,   READS,  RAW16,    NAME16,  NONE) \
+    X(SET_LOCAL_INTERNAL,       NONE,   RAW16,    NONE,    NONE) \
+    X(TRUE,                     NONE,   NONE,     NONE,    NONE) \
+    X(FALSE,                    NONE,   NONE,     NONE,    NONE) \
+    X(INT_ZERO,                 NONE,   NONE,     NONE,    NONE) \
+    X(INT_ONE,                  NONE,   NONE,     NONE,    NONE) \
+    X(INT_CONST,                NONE,   CONST16,  NONE,    NONE) \
+    X(IDIV,                     NONE,   NONE,     NONE,    NONE) \
+    X(LOOP_ENTER,               DIAG,   NONE,     NONE,    NONE) \
+    X(LOOP_STALL_NAMED,         READS,  JFWD16,   RAW16,   NONE) \
+    X(LOOP_CAP_NAMED,           DIAG,   JFWD16,   RAW16,   NONE) \
+    X(LOOP_ENTER_NAMED,         DIAG,   RAW16,    NONE,    NONE) \
+    X(LOOP_EXIT_NAMED,          DIAG,   RAW16,    NONE,    NONE) \
+    X(BINARY_LINE,              WRITES, RAW32,    NONE,    NONE) \
+    X(BINARY_LINE_END,          WRITES, NONE,     NONE,    NONE)
+
 typedef enum {
-    /* Constants */
-    OP_CONST,           /*obs:NONE*/ /* [idx:16] push constant pool entry */
-    OP_NULL,            /*obs:NONE*/ /* push null */
-    OP_NUM_ZERO,        /*obs:NONE*/ /* push 0.0 */
-    OP_NUM_ONE,         /*obs:NONE*/ /* push 1.0 */
-
-    /* Arithmetic (pop 2, push 1) */
-    OP_ADD, /*obs:NONE*/
-    OP_SUB, /*obs:NONE*/
-    OP_MUL, /*obs:NONE*/
-    OP_DIV, /*obs:NONE*/
-    OP_MOD, /*obs:NONE*/
-
-    /* Bitwise (pop 2, push 1) */
-    OP_BAND, /*obs:NONE*/
-    OP_BOR, /*obs:NONE*/
-    OP_BXOR, /*obs:NONE*/
-    OP_SHL, /*obs:NONE*/
-    OP_SHR, /*obs:NONE*/
-
-    /* Unary (pop 1, push 1) */
-    OP_NEG, /*obs:NONE*/
-    OP_NOT, /*obs:NONE*/
-    OP_BNOT, /*obs:NONE*/
-
-    /* Comparison (pop 2, push 1) */
-    OP_EQ, /*obs:NONE*/
-    OP_NE, /*obs:NONE*/
-    OP_LT, /*obs:NONE*/
-    OP_GT, /*obs:NONE*/
-    OP_LE, /*obs:NONE*/
-    OP_GE, /*obs:NONE*/
-
-    /* Variables */
-    OP_GET_LOCAL,       /*obs:NONE*/ /* [slot:16] push local from frame slot */
-    OP_SET_LOCAL,       /*obs:WRITES*/ /* [slot:16] TOS -> local slot (keep on stack) */
-    OP_GET_NAME,        /*obs:NONE*/ /* [name_idx:16] dynamic lookup by name */
-    OP_SET_NAME,        /*obs:WRITES*/ /* [name_idx:16] outward-assignment by name */
-    OP_SET_NAME_LOCAL,  /*obs:WRITES*/ /* [name_idx:16] set in current scope only */
-    OP_SET_FN_NAME_LOCAL, /*obs:WRITES*/ /* [name_idx:16] set in frame->fn_env (skips intervening loop/scope envs) */
-
-    /* Control flow */
-    OP_JUMP,            /*obs:NONE*/ /* [offset:16] unconditional forward jump */
-    OP_JUMP_BACK,       /*obs:NONE*/ /* [offset:16] unconditional backward jump */
-    OP_JUMP_IF_FALSE,   /*obs:NONE*/ /* [offset:16] pop, jump if falsy */
-    OP_JUMP_IF_TRUE,    /*obs:NONE*/ /* [offset:16] pop, jump if truthy */
-    OP_JUMP_IF_FALSE_PEEK, /*obs:NONE*/ /* [offset:16] peek, jump if falsy (short-circuit and) */
-    OP_JUMP_IF_TRUE_PEEK,  /*obs:NONE*/ /* [offset:16] peek, jump if truthy (short-circuit or) */
-
-    /* Stack manipulation */
-    OP_POP,             /*obs:NONE*/ /* discard TOS */
-    OP_DUP,             /*obs:NONE*/ /* duplicate TOS */
-    OP_DUP2,            /*obs:NONE*/ /* duplicate top two: a b → a b a b */
-
-    /* Functions */
-    OP_CLOSURE,         /*obs:NONE*/ /* [fn_idx:16] create closure from compiled function */
-    OP_CALL,            /*obs:NONE*/ /* [argc:16] call function with argc args */
-    OP_RETURN,          /*obs:NONE*/ /* return TOS */
-    OP_RETURN_NULL,     /*obs:NONE*/ /* return null (implicit) */
-
-    /* Data structures */
-    OP_LIST,            /*obs:NONE*/ /* [count:16] pop count items, push list */
-    OP_DICT,            /*obs:NONE*/ /* [count:16] pop count key-value pairs, push dict */
-    OP_INDEX_GET,       /*obs:NONE*/ /* pop index, pop target, push target[index] */
-    OP_INDEX_SET,       /*obs:NONE*/ /* pop value, pop index, pop target, set, push value */
-    OP_DOT_GET,         /*obs:NONE*/ /* [name_idx:16] pop target, push target.name */
-    OP_DOT_SET,         /*obs:NONE*/ /* [name_idx:16] pop value, pop target, set, push value */
-
-    /* Loops and iteration */
-    OP_ITER_SETUP,      /*obs:NONE*/ /* pop iterable, push iterator state */
-    OP_ITER_NEXT,       /*obs:NONE*/ /* [exit_offset:16] advance or jump to exit */
-    OP_LOOP_ENV_FRESH,  /*obs:NONE*/ /* create fresh child env if current was captured by closure */
-    OP_LOOP_ENV_END,    /*obs:NONE*/ /* restore parent env from loop body env */
-    OP_BREAK,           /*obs:NONE*/ /* unwind to enclosing loop exit */
-    OP_CONTINUE,        /*obs:NONE*/ /* jump to enclosing loop header */
-
-    /* Error handling */
-    OP_TRY_BEGIN,       /*obs:NONE*/ /* [catch_offset:16] push exception handler */
-    OP_TRY_END,         /*obs:NONE*/ /* pop exception handler */
-
-    /* Observer system */
-    OP_OBSERVE_ASSIGN,  /*obs:NONE*/ /* [name_idx:16] observer update for assignment (env walk) */
-    OP_OBSERVE_ASSIGN_LOCAL, /*obs:WRITES*/ /* [slot:16] observer update; prev value lives in fn_env slot */
-    OP_INTERROGATE,     /*obs:NONE*/ /* [kind:16] pop target, push query result */
-    OP_PREDICATE,       /*obs:READS*/ /* [kind:16] push predicate result */
-    OP_UNOBSERVED_BEGIN,/*obs:WRITES*/ /* increment g_unobserved_depth */
-    OP_UNOBSERVED_END,  /*obs:WRITES*/ /* decrement g_unobserved_depth */
-    OP_LOOP_STALL_CHECK,/*obs:READS*/ /* [exit_offset:16] legacy shared counter guard */
-    OP_LOOP_CAP_CHECK,  /*obs:DIAG*/ /* [exit_offset:16] legacy shared counter guard */
-
-    /* Miscellaneous */
-    OP_IMPORT,          /*obs:NONE*/ /* [name_idx:16] import module, push dict */
-    OP_MATCH,           /*obs:NONE*/ /* [case_count:16] pattern match dispatch */
-    OP_LISTCOMP_BEGIN,  /*obs:NONE*/ /* push empty list accumulator */
-    OP_LISTCOMP_APPEND, /*obs:NONE*/ /* append TOS to accumulator */
-    OP_LINE,            /*obs:WRITES*/ /* [line:32] update current line number (#630: was 16-bit, wrapped past line 65535) */
-    OP_WIDE,            /*obs:NONE*/ /* next operand is 32-bit */
-    OP_DISPATCH,        /*obs:NONE*/ /* pop arg, key, table; call table[key](arg) inline */
-
-    /* Superinstructions */
-    OP_LOCAL_DOT_GET,   /*obs:NONE*/ /* [slot:16][name_idx:16] push local[slot].name */
-    OP_LOCAL_DOT_SET,   /*obs:NONE*/ /* [slot:16][name_idx:16] TOS = local[slot].name = TOS */
-    OP_LOCAL_IDX_GET,   /*obs:NONE*/ /* [slot:16][idx:16] push local[slot][idx] */
-    OP_LOCAL_IDX_DOT_GET, /*obs:NONE*/ /* [slot:16][idx:16][name_idx:16] push local[slot][idx].name */
-    OP_LOCAL_IDX_DOT_SET, /*obs:NONE*/ /* [slot:16][idx:16][name_idx:16] local[slot][idx].name = TOS */
-    OP_INTERROGATE_NAMED, /*obs:READS*/ /* [kind:16][name_idx:16] interrogate with known binding name */
-    OP_INTERROGATE_NAMED_AT, /*obs:READS*/ /* [kind:16][name_idx:16] interrogate at line (popped from stack) */
-
-    OP_DEFAULT_PARAM,   /*obs:NONE*/ /* [slot:16][skip_off:16] if frame->call_argc > slot, IP += skip_off
-                         * (skip the default expression); else fall through (default runs
-                         * and ends with OP_SET_LOCAL <slot>; OP_POP). */
-    OP_DESTRUCTURE_UNPACK, /*obs:NONE*/ /* [n:16] pop list, raise if not VAL_LIST or length != n,
-                            * else push elements onto stack in reverse so element 0 is TOS.
-                            * Pairs with N assignment ops emitted after by the compiler. */
-    OP_SLICE_GET,       /*obs:NONE*/ /* pop 3 (end, start, target); push the slice of target from
-                         * start..end (half-open). null in either bound means default
-                         * (0 / len). Target must be VAL_LIST / VAL_STR / VAL_BUFFER / VAL_BYTES.
-                         * Negatives resolve via +len before the 0<=start<=end<=len
-                         * check; out-of-range raises. Same scanner-stop pattern as
-                         * DESTRUCTURE_UNPACK — JIT bails to interpreter. */
-
-    /* #262 Phase-3 observer ops. Added at the END of the enum, NOT mid-list:
-     * hand-built / self-hosted-bridge bytecode hardcodes opcode NUMBERS
-     * (e.g. tests/test_vm_run_bytecode.eigs's `loopcode` uses 63 = LOOP_CAP_CHECK),
-     * so inserting an opcode anywhere before them shifts those numbers and
-     * misaligns the bytecode. New opcodes must always append here. */
-    OP_REPORT_SLOT,     /*obs:READS*/ /* [slot:16] report-of-local via slot trajectory (compile-flag gated) */
-    OP_OBSERVE_NAME_POST,/*obs:WRITES*/ /* [name_idx:16] slot-observe a name binding AFTER its SET
-                          * (binding now exists), fixing the first-assignment lag.
-                          * Emitted only under compile-time EIGS_OBS_SHADOW; peeks TOS. */
-    OP_REPORT_NAME,     /*obs:READS*/ /* [name_idx:16] report of a non-local name: resolve (env,slot),
-                          * classify its slot. Compile-flag gated. */
-    OP_OBSERVE_VALUE_SLOT, /*obs:READS*/ /* [slot:16] `observe of <local>`: [status,entropy,dH,prev_dH]
-                            * from the local's slot trajectory. Compile-flag gated. */
-    OP_OBSERVE_VALUE_NAME, /*obs:READS*/ /* [name_idx:16] `observe of <name>`: same, resolving the
-                            * binding's (env,slot). Compile-flag gated. */
-    OP_LOOP_ENV_CLEAR,  /*obs:WRITES*/ /* reset a persisted loop env's bindings for a new iteration.
-                         * Appended here (NOT mid-list) per the convention above —
-                         * hand-built bytecode hardcodes opcode numbers. */
-    OP_PREDICATE_SLOT,  /*obs:READS*/ /* [kind:16][slot:16] `<predicate> of <local>` — classify the
-                         * named local's slot trajectory (not the global last-observed
-                         * alias the bare OP_PREDICATE reads). Appended, not mid-list. */
-    OP_PREDICATE_NAME,  /*obs:READS*/ /* [kind:16][name_idx:16] `<predicate> of <name>` — resolve the
-                         * binding's (env,slot) and classify its slot trajectory. */
-    OP_REPORT_VALUE_SLOT, /*obs:READS*/ /* [slot:16] `report_value of <local>` — classify the local's
-                           * VALUE trajectory (#294), not its entropy. Appended, not mid-list. */
-    OP_REPORT_VALUE_NAME, /*obs:READS*/ /* [name_idx:16] `report_value of <name>` — resolve the binding's
-                           * (env,slot) and classify its value trajectory. */
-    OP_TRAJECTORY_SLOT, /*obs:READS*/ /* [slot:16] `trajectory of <local>` (#421) — snapshot the local
-                         * slot's observer windows into a dict VALUE that survives a call
-                         * boundary (the slot itself is binding-identity and cannot).
-                         * Appended, not mid-list. */
-    OP_TRAJECTORY_NAME, /*obs:READS*/ /* [name_idx:16] `trajectory of <name>` — resolve the binding's
-                         * (env,slot) and snapshot it. */
-    OP_INTERROGATE_NAMED_WHEN, /*obs:READS*/ /* [kind:16][name_idx:16] `<kw> is x when <N>` (#868) —
-                                * interrogate at the Nth RECORDED assignment (ordinal
-                                * popped from the stack), not at a source line. The `at`
-                                * address space is source lines, which is not injective:
-                                * a loop body executed N times keeps one live history
-                                * entry (#827's suffix-minima pruning), so every
-                                * iteration but the last is unaddressable. Ordinals are
-                                * injective and edit-stable. Appended, not mid-list. */
-
-    OP_SET_LOCAL_INTERNAL, /*obs:NONE*/ /* [slot:16] internal TOS store; no history/tape.
-                           * Appended to preserve the public bytecode ABI. */
-    OP_TRUE,            /*obs:NONE*/ /* #1637: push the bool true immediate. Appended. */
-    OP_FALSE,           /*obs:NONE*/ /* #1637: push the bool false immediate. Appended. */
-    /* #1758 R1.3: int literal opcodes append to preserve the bytecode ABI.
-     * The float literal opcodes above retain their original meanings. */
-    OP_INT_ZERO,        /*obs:NONE*/ /* push int 0 */
-    OP_INT_ONE,         /*obs:NONE*/ /* push int 1 */
-    OP_INT_CONST,       /*obs:NONE*/ /* [idx:16] push int constant pool entry */
-    OP_IDIV,            /*obs:NONE*/ /* #1758 N4: floor division, appended */
-    OP_LOOP_ENTER,      /*obs:DIAG*/ /* legacy shared counter reset */
-    OP_LOOP_STALL_NAMED,/*obs:READS*/ /* [exit:16][stack_depth:16] per-loop stall/cap guard */
-    OP_LOOP_CAP_NAMED,  /*obs:DIAG*/ /* [exit:16][stack_depth:16] per-loop cap guard */
-    OP_LOOP_ENTER_NAMED,/*obs:DIAG*/ /* [stack_depth:16] push private counter, publish zero */
-    OP_LOOP_EXIT_NAMED, /*obs:DIAG*/ /* [stack_depth:16] publish and pop private counter */
-    OP_BINARY_LINE,     /*obs:WRITES*/ /* [line:32] save line caches and stamp one binary op */
-    OP_BINARY_LINE_END, /*obs:WRITES*/ /* restore line caches after a successful binary op */
-
+#define EIGS_ENUM(name, obs, a, b, c) OP_##name,
+    EIGS_OPCODES(EIGS_ENUM)
+#undef EIGS_ENUM
     OP_COUNT            /* sentinel — number of opcodes */
 } OpCode;
 
 /* #704: the bytecode ABI revision.
  *
- * Opcode NUMBERS are an ABI (see the append-at-the-end rule above) and so is
+ * Opcode NUMBERS are an ABI (see the append-only rule above) and so is
  * every operand's WIDTH — but only the numbers were ever guarded. v0.33.0
  * widened OP_LINE's operand 16->32 bits (#630) without renumbering anything,
  * so `test_opcode_abi.c`'s static asserts stayed green while every external
@@ -728,8 +671,7 @@ int        chunk_reads_observer(const EigsChunk *chunk);
  * its own fixture; the residual is filed as #1027. (A prior version of this
  * comment named a chunk_reads_host_observer function that never existed —
  * a comment is load-bearing, and this one sent a reader hunting a phantom.) */
-/* THE reader set — one home, pinned against vm.h's obs:READS markers by
- * tools/obs_reader_sync_check.sh. Ask this; never restate the list. */
+/* Includes conservative readers. Use this predicate for all liveness scans. */
 int        opcode_is_observer_reader(uint8_t op);
 int        chunk_has_reader_opcode(const EigsChunk *chunk);
 /* #915: hand every STRING-LITERAL `load_file` target (is_import=0) and every
@@ -744,8 +686,6 @@ int        chunk_scan_static_loads(const EigsChunk *chunk,
                                                  void *ud),
                                    void *ud);
 const char *op_name(uint8_t op);
-/* Operand bytes following an opcode. This is the single bytecode-walker
- * width table; returns -1 for an unknown opcode. */
 /* Verify an assembled (untrusted) chunk's bytecode is in-bounds before the VM
  * runs it. Returns 1 if safe to execute, 0 if it must be rejected. */
 int        chunk_verify(EigsChunk *chunk);

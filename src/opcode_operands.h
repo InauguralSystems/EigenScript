@@ -14,79 +14,60 @@ typedef enum {
     VR_JBACK      /* backward jump: target = end_of_instruction - offset */
 } VerifyRole;
 
-/* Fill roles[] for op; return its u16 operand count (0..3). This exhaustive
- * switch is the single operand-role table used by every bytecode walker. */
-static inline int op_verify_operands(uint8_t op8, VerifyRole roles[3]) {
-    switch ((OpCode)op8) {
-    case OP_CONST: case OP_INT_CONST:
-        roles[0] = VR_CONST; return 1;
-    case OP_GET_NAME: case OP_SET_NAME: case OP_SET_NAME_LOCAL:
-    case OP_SET_FN_NAME_LOCAL: case OP_DOT_GET: case OP_DOT_SET:
-    case OP_REPORT_NAME: case OP_OBSERVE_VALUE_NAME: case OP_OBSERVE_NAME_POST:
-    case OP_REPORT_VALUE_NAME: case OP_TRAJECTORY_NAME:
-    case OP_IMPORT:
-        roles[0] = VR_NAME; return 1;
-    case OP_CLOSURE:
-        roles[0] = VR_FN; return 1;
-    case OP_JUMP: case OP_JUMP_IF_FALSE: case OP_JUMP_IF_TRUE:
-    case OP_JUMP_IF_FALSE_PEEK: case OP_JUMP_IF_TRUE_PEEK:
-    case OP_ITER_NEXT: case OP_TRY_BEGIN:
-        roles[0] = VR_JFWD; return 1;
-    case OP_LOOP_STALL_NAMED: case OP_LOOP_CAP_NAMED:
-        roles[0] = VR_JFWD; roles[1] = VR_RAW; return 2;
-    case OP_LOOP_STALL_CHECK: case OP_LOOP_CAP_CHECK:
-        roles[0] = VR_JFWD; return 1;
-    case OP_JUMP_BACK:
-        roles[0] = VR_JBACK; return 1;
-    case OP_GET_LOCAL: case OP_SET_LOCAL: case OP_SET_LOCAL_INTERNAL: case OP_CALL:
-    case OP_LIST: case OP_DICT:
-    case OP_OBSERVE_ASSIGN: case OP_OBSERVE_ASSIGN_LOCAL:
-    case OP_REPORT_SLOT: case OP_OBSERVE_VALUE_SLOT:
-    case OP_REPORT_VALUE_SLOT: case OP_TRAJECTORY_SLOT:
-    case OP_INTERROGATE: case OP_PREDICATE:
-    case OP_MATCH: case OP_DESTRUCTURE_UNPACK: case OP_LOOP_ENTER_NAMED:
-    case OP_LOOP_EXIT_NAMED:
-        roles[0] = VR_RAW; return 1;
-    case OP_LOCAL_DOT_GET: case OP_LOCAL_DOT_SET:
-        roles[0] = VR_RAW; roles[1] = VR_NAME; return 2;
-    case OP_LOCAL_IDX_GET:
-        roles[0] = VR_RAW; roles[1] = VR_RAW; return 2;
-    case OP_INTERROGATE_NAMED: case OP_INTERROGATE_NAMED_AT:
-    case OP_INTERROGATE_NAMED_WHEN:
-        roles[0] = VR_RAW; roles[1] = VR_NAME; return 2;
-    case OP_PREDICATE_SLOT:
-        roles[0] = VR_RAW; roles[1] = VR_RAW; return 2;
-    case OP_PREDICATE_NAME:
-        roles[0] = VR_RAW; roles[1] = VR_NAME; return 2;
-    case OP_DEFAULT_PARAM:
-        roles[0] = VR_RAW; roles[1] = VR_JFWD; return 2;
-    case OP_LOCAL_IDX_DOT_GET: case OP_LOCAL_IDX_DOT_SET:
-        roles[0] = VR_RAW; roles[1] = VR_RAW; roles[2] = VR_NAME; return 3;
-    case OP_NULL: case OP_NUM_ZERO: case OP_NUM_ONE: case OP_TRUE: case OP_FALSE:
-    case OP_INT_ZERO: case OP_INT_ONE:
-    case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MOD: case OP_IDIV:
-    case OP_BAND: case OP_BOR: case OP_BXOR: case OP_SHL: case OP_SHR:
-    case OP_NEG: case OP_NOT: case OP_BNOT:
-    case OP_EQ: case OP_NE: case OP_LT: case OP_GT: case OP_LE: case OP_GE:
-    case OP_POP: case OP_DUP: case OP_DUP2:
-    case OP_RETURN: case OP_RETURN_NULL:
-    case OP_INDEX_GET: case OP_INDEX_SET: case OP_ITER_SETUP:
-    case OP_LOOP_ENV_FRESH: case OP_LOOP_ENV_END: case OP_LOOP_ENV_CLEAR:
-    case OP_BREAK: case OP_CONTINUE: case OP_TRY_END:
-    case OP_UNOBSERVED_BEGIN: case OP_UNOBSERVED_END:
-    case OP_LISTCOMP_BEGIN: case OP_LISTCOMP_APPEND:
-    case OP_WIDE: case OP_DISPATCH: case OP_SLICE_GET: case OP_LOOP_ENTER:
-    case OP_LINE: case OP_BINARY_LINE: case OP_BINARY_LINE_END: case OP_COUNT:
-        return 0;
+typedef enum {
+    OBS_CLASS_NONE, OBS_CLASS_READS, OBS_CLASS_WRITES, OBS_CLASS_DIAG
+} ObserverClass;
+
+typedef struct {
+    VerifyRole role;
+    uint8_t bytes;
+} OpcodeOperand;
+
+typedef struct {
+    ObserverClass observer;
+    OpcodeOperand operands[3];
+} OpcodeInfo;
+
+#define EIGS_ARG_NONE    { VR_RAW,   0 }
+#define EIGS_ARG_RAW16   { VR_RAW,   2 }
+#define EIGS_ARG_CONST16 { VR_CONST, 2 }
+#define EIGS_ARG_NAME16  { VR_NAME,  2 }
+#define EIGS_ARG_FN16    { VR_FN,    2 }
+#define EIGS_ARG_JFWD16  { VR_JFWD,  2 }
+#define EIGS_ARG_JBACK16 { VR_JBACK, 2 }
+#define EIGS_ARG_RAW32   { VR_RAW,   4 }
+#define EIGS_INFO(name, obs, a, b, c) \
+    [OP_##name] = { OBS_CLASS_##obs, { EIGS_ARG_##a, EIGS_ARG_##b, EIGS_ARG_##c } },
+static const OpcodeInfo opcode_info[OP_COUNT] = {
+    EIGS_OPCODES(EIGS_INFO)
+};
+#undef EIGS_INFO
+#undef EIGS_ARG_NONE
+#undef EIGS_ARG_RAW16
+#undef EIGS_ARG_CONST16
+#undef EIGS_ARG_NAME16
+#undef EIGS_ARG_FN16
+#undef EIGS_ARG_JFWD16
+#undef EIGS_ARG_JBACK16
+#undef EIGS_ARG_RAW32
+
+/* Only u16 operands have verifier roles. A standalone u32 line stamp
+ * contributes to the instruction stride but needs no index validation. */
+static inline int op_verify_operands(uint8_t op, VerifyRole roles[3]) {
+    if (op >= OP_COUNT) return 0;
+    const OpcodeOperand *args = opcode_info[op].operands;
+    int n = 0;
+    while (n < 3 && args[n].bytes == 2) {
+        roles[n] = args[n].role;
+        n++;
     }
-    return 0;
+    return n;
 }
 
 static inline int opcode_operand_bytes(uint8_t op) {
     if (op >= OP_COUNT) return -1;
-    if (op == OP_LINE || op == OP_BINARY_LINE) return 4;
-    VerifyRole roles[3];
-    return 2 * op_verify_operands(op, roles);
+    const OpcodeOperand *args = opcode_info[op].operands;
+    return args[0].bytes + args[1].bytes + args[2].bytes;
 }
 
 #endif
