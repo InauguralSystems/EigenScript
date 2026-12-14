@@ -13,7 +13,6 @@
 #include <math.h>
 #include <signal.h>
 #include <sys/time.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
@@ -1715,20 +1714,6 @@ int main(void) {
     CHECK(records == 2, "exactly one host record per call");
     CHECK(!strstr(g_tape, "N 0 live_counter="), "live calls have no records");
 
-    /* Only the child consumes the altered tape. Kind mismatches are fatal. */
-    pid_t child = fork();
-    if (child == 0) {
-        char *field = strstr(g_tape, "host_sensor=100.0");
-        if (!field) _exit(1);
-        memcpy(field + strlen("host_sensor="), "false", 5);
-        if (!eigs_set_replay_tape(g_tape, g_tape_len, 1)) _exit(2);
-        (void)eigs_eval_string("host_sensor of []");
-        _exit(1);
-    }
-    int status = 0;
-    CHECK(child > 0 && waitpid(child, &status, 0) == child &&
-          WIFEXITED(status) && WEXITSTATUS(status) == 3, "wrong host kind refused");
-
     /* recording stopped: another live read advances but adds no bytes */
     size_t tape_frozen = g_tape_len;
     r = eigs_eval_string("host_sensor of []");
@@ -1804,6 +1789,55 @@ int main(void) {
           "refused swap: previous tape still serves");
     if (r) eigs_value_release(r);
     CHECK(eigs_set_replay_tape(NULL, 0, 0) == 1, "replay cleared (411 block)");
+
+    /* A record refused during memory replay raises.
+     * Install checks framing, not values, so each tape below installs. The
+     * take that meets its first N record refuses the tape: the eval returns
+     * an EK_IO error naming the record, later takes raise the same refusal,
+     * and the process goes on to evaluate, clear the tape and read live. */
+    {
+        static const struct { const char *value, *program, *why; int strict; } bad[] = {
+            {"abc", "host_sensor of []", "malformed v", 0},  /* parse */
+            {"\"text\"", "host_sensor of []", "the tape holds a str;", 0},  /* kind */
+            {"false", "host_sensor of []", "the tape holds a bool;", 1},
+            {"nan", "random of null", "non-finite replay value 'nan'", 0},  /* finite */
+        };
+        static const char good_rec[] = "N 0 host_sensor=100.0\n";
+        const char *at = strstr(g_tape, good_rec);
+        CHECK(at != NULL, "#3004: recorded tape holds the record to corrupt");
+        for (size_t i = 0; at && i < sizeof bad / sizeof bad[0]; i++) {
+            static char corrupt[sizeof g_tape + 64];
+            size_t head = (size_t)(at - g_tape);
+            int n = snprintf(corrupt, sizeof corrupt, "%.*sN 0 host_sensor=%s\n%s",
+                             (int)head, g_tape, bad[i].value, at + sizeof good_rec - 1);
+            CHECK(n > 0 && (size_t)n < sizeof corrupt, "#3004: corrupt tape fits");
+            CHECK(eigs_set_replay_tape(corrupt, (size_t)n, bad[i].strict) == 1,
+                  "#3004: a tape with a bad N value installs");
+            r = eigs_eval_string(bad[i].program);
+            const char *msg = eigs_last_error_message();
+            CHECK(r == NULL && eigs_has_error() && msg &&
+                      !strcmp(eigs_last_error_kind(), "io") &&
+                      strstr(msg, "replay tape refused") && strstr(msg, bad[i].why),
+                  "#3004: the take raises the refusal, naming the record");
+            if (r) eigs_value_release(r);
+            eigs_clear_error();
+            r = eigs_eval_string("host_sensor of []");
+            CHECK(r == NULL && eigs_has_error() &&
+                      strstr(eigs_last_error_message(), "replay tape refused"),
+                  "#3004: a refused tape refuses every later take");
+            if (r) eigs_value_release(r);
+            eigs_clear_error();
+            r = eigs_eval_string("40 + 2");
+            CHECK(r != NULL && eigs_value_as_num(r) == 42.0,
+                  "#3004: the state evaluates after a refusal");
+            if (r) eigs_value_release(r);
+            CHECK(eigs_set_replay_tape(NULL, 0, 0) == 1, "#3004: refused tape cleared");
+            r = eigs_eval_string("host_sensor of []");
+            CHECK(r != NULL && eigs_value_type(r) == EIGS_TYPE_NUM,
+                  "#3004: live source after the refused tape is cleared");
+            if (r) eigs_value_release(r);
+        }
+    }
 
     /* #1913: a replay cannot inherit an untaped live OS resource.  The
      * refusal is at install time and identifies the populated handle kind;

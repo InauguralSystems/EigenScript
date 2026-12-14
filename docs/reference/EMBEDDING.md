@@ -509,6 +509,13 @@ evaluation — do not re-enter the runtime from it; buffer the bytes and
 act between evals. While a replay tape is set, nondet builtins return
 the recorded `N` values in order instead of consulting their live
 sources. Exhaustion raises instead of falling back to a live source.
+A record that replay cannot serve raises too: an `N` value that does not
+parse, one of a kind the taking builtin cannot return, a non-finite
+number for a builtin that never returns one, or a corrupt record met while
+reading ahead. The first such record refuses the whole tape, and every
+later take raises the same `EK_IO` error until the host installs another
+tape or clears it. The file readers (`EIGS_REPLAY`, `--step`, DAP) exit 3
+on the same records instead.
 
 The first call a freshly installed sink receives is always its own `V`
 header: the callback pointer and the header are published in the same
@@ -674,7 +681,8 @@ eigs_trace_declare_kind("my_sensor", EIGS_KIND(EIGS_TYPE_NUM));
 ```
 
 Replay checks every recorded value against its name's declared kinds and
-refuses (exit 3) a record of another kind -- a hand-edited
+refuses a record of another kind (a tape from `eigs_set_replay_tape`
+raises, a file tape exits 3) -- a hand-edited
 `my_sensor=true` never reaches code that reads a number -- and a host name
 that was never declared. The runtime's own taped builtins are declared by
 the runtime; `eigs_trace_declare_kind` refuses their names, an empty name,
