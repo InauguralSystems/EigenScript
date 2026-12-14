@@ -4,6 +4,72 @@
 # falling back to origin/main), not its possibly stale local working tree.
 # Usage: tools/builtin_usage.sh DIRECTORY [DIRECTORY ...]
 set -eu
+# --modules counts distinct importing files per module. Only static, literal
+# loads can be resolved here. Search beside the importer and at project root
+# before crediting the stdlib. CLI entry points count as one host caller.
+if [ "${1:-}" = --modules ]; then
+    shift
+    exec python3 - "$(dirname "$0")/../lib" "$@" <<'PY'
+from collections import Counter
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+
+token = re.compile(r'''\#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bimport\s+(\w+)|\bload_file\s+of\s+\(?\s*"((?:lib/)?\w+\.eigs)"''')
+
+def imports(source, file, paths):
+    for match in token.finditer(source):
+        name, literal = match.groups()
+        if not (name or literal):
+            continue
+        options = [literal] if literal else [name + '.eigs', 'lib/' + name + '.eigs']
+        if not any(p in paths or str(file.parent / p) in paths for p in options):
+            yield PurePosixPath(options[0]).stem
+
+if sys.argv[2:] == ['--selftest']:
+    for text, paths, expected in [
+        ('import json', set(), ['json']),
+        ('import json', {'src/json.eigs'}, []),
+        ('# import json\nprint of "import json"', set(), []),
+        ('load_file of "lib/json.eigs"', set(), ['json']),
+    ]:
+        if list(imports(text, PurePosixPath('src/app.eigs'), paths)) != expected:
+            sys.exit('wrong import classification: ' + text)
+    print('module census: 4 controls passed')
+    sys.exit()
+if not sys.argv[2:]:
+    sys.exit('usage: builtin_usage.sh --modules DIRECTORY ...')
+counts = Counter(pkg=1, test_runner=1)
+excluded = {'tests', 'test', 'examples', 'vendor', 'vendored', 'third_party',
+            'EigenScript', 'eigs_modules'}
+for checkout in sys.argv[2:]:
+    def git(*args):
+        return subprocess.check_output(['git', '-C', checkout, *args]).decode()
+    if Path(checkout).resolve() == Path(sys.argv[1]).resolve().parent:
+        continue
+    try:
+        ref = git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD').strip()
+    except subprocess.CalledProcessError:
+        ref = 'origin/main'
+    rev = git('rev-parse', '--verify', ref + '^{commit}').strip()
+    print(checkout, rev, file=sys.stderr)
+    paths = set(git('ls-tree', '-rz', '--name-only', rev).split('\0'))
+    for path in sorted(paths):
+        file = PurePosixPath(path)
+        if file.suffix != '.eigs' or excluded.intersection(file.parts[:-1]):
+            continue
+        if file.parts[0].startswith('test') and len(file.parts) > 1:
+            continue
+        counts.update(set(imports(git('show', rev + ':' + path), file, paths)))
+modules = sorted(Path(sys.argv[1]).glob('*.eigs'))
+if not modules:
+    sys.exit('no library modules')
+for module in modules:
+    print(counts[module.stem], module.stem)
+print('examined=' + str(len(modules)))
+PY
+fi
 if [ "$#" -eq 0 ]; then
     echo "usage: $0 DIRECTORY [DIRECTORY ...]" >&2
     exit 2
