@@ -60,6 +60,8 @@ OUT1636_ANCHOR = '83c3fb3ddde2c692f238102841cc27473e0a51cd'
 OUT1636_ADDITIONS = {BAR + 'eprint.branch'}
 GFX2695_ANCHOR = '9b730cffc63279d7dd24b3c3a1fe21b3d4f492d4'
 GFX2695_ADDITIONS = {BAR + 'gfx_text_ink.branch'}
+GFX2726_ANCHOR = 'a82811da268461464133773d0877592633feca90'
+GFX2726_ADDITIONS = {BAR + 'gfx_image_' + op + '.branch' for op in ('capture', 'draw', 'load', 'size')}
 GFX2729_2730_ANCHOR = '3d8e972ed557aa1feab8c102766ba28a5a50cd25'
 GFX2729_2730_ADDITIONS = {BAR + name + '.branch' for name in ('gfx_polygon', 'gfx_font_open')}
 INT2484_ANCHOR = '8e4c76dc559c70f031dbea3fe41ccb806a49bdd3'
@@ -143,8 +145,8 @@ def retired_paths(root, data):
 def added_paths(root, data):
     """Admit only the named NEW builtin groups at their own accepted starts."""
     additions = data.get('additions', {})
-    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | RAW1636_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS | BYTES2742_ADDITIONS,
-            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one RAW1636, one OUT1636, one GFX2695, one INT2484, three BITS2734 two GFX2729-2730 and one BYTES2742 path')
+    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | RAW1636_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS | BYTES2742_ADDITIONS | GFX2726_ADDITIONS,
+            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one RAW1636, one OUT1636, one GFX2695, one INT2484, three BITS2734 two GFX2729-2730 one BYTES2742 and four GFX2726 paths')
     amendments = amendments_for(root, additions)
     for paths, ruling, anchor in ((R24_ADDITIONS, 'R2.4-N12', R24_ADDITION_ANCHOR),
                                   (HTTP2351_ADDITIONS, 'HTTP2351', HTTP2351_ANCHOR),
@@ -157,7 +159,8 @@ def added_paths(root, data):
                                   (INT2484_ADDITIONS, 'INT2484', INT2484_ANCHOR),
                                   (BYTES2742_ADDITIONS, 'BYTES2742', BYTES2742_ANCHOR),
                                   (BITS2734_ADDITIONS, 'BITS2734', BITS2734_ANCHOR),
-                                  (GFX2729_2730_ADDITIONS, 'GFX2729-2730', GFX2729_2730_ANCHOR)):
+                                  (GFX2729_2730_ADDITIONS, 'GFX2729-2730', GFX2729_2730_ANCHOR),
+                                  (GFX2726_ADDITIONS, 'GFX2726', GFX2726_ANCHOR)):
         prior = set(git(root, 'ls-tree', '-r', '--name-only', anchor,
                         '--', BAR).decode().splitlines())
         for path in sorted(paths):

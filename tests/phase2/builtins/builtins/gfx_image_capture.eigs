@@ -1,0 +1,11 @@
+# Capture exact integer pixels. phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":1}}
+assert of [gfx_open of [8, 8, "image"], "renderer"]
+gfx_clear of [255, 0, 0]
+for width in [2.0, 2.5]:
+    try:
+        image is gfx_image_capture of [0, 0, width, 3]
+        print of (gfx_image_size of image)
+        gfx_image_free of image
+    catch e:
+        print of ["width fraction", e.kind]
+gfx_close of null

@@ -36,6 +36,10 @@ through `read_bytes_buf` and records the handle name on success. During
 replay, SDL2_ttf opens the recorded bytes
 from memory. Text drawing and measurement with that handle use the local
 rasterizer. Use the same library versions to reproduce font metrics.
+PNG loads record the file through `read_bytes_buf`. Loads and captures
+record successful handle names as `gfx_image_handle`. Decoding, framebuffer
+capture and drawing run locally on replay. Use matching libraries and
+renderers for identical output. Script-visible `gfx_read` pixels are taped.
 Default font discovery and music file loading are refused.
 SDL window/playback opening and subsequent drawing/device output are output
 boundaries rather than nondeterministic inputs and remain live. Runtime-only scheduler clocks/sleeps and signal
@@ -394,7 +398,7 @@ something nothing records (#2200).
 | Observer gate sources | `observer_source`, `observer_source_chunk` (#915) |
 | HTTP extension | `http_fetch`, `http_post`, `http_request_body`, `http_session_id`, `http_request_header`, `http_request_headers` |
 | Network extension | `net_listen`, `net_port`, `net_accept`, `net_dial`, `net_recv`, `net_send` (#414) |
-| Graphics extension | `gfx_font_open`, `gfx_read` (#823), `gfx_ticks` |
+| Graphics extension | `gfx_image_handle`, `gfx_font_open`, `gfx_read` (#823), `gfx_ticks` |
 | Audio (graphics extension) | `audio_capture_open`, `audio_capture_read` (#579), `audio_stream_queued`, `audio_noise` (#1803) |
 
 Numeric record domains (RULING R25-1) are checked separately from the

@@ -1,0 +1,10 @@
+# Dimensions retain their integer subtype.
+assert of [gfx_open of [8, 8, "image"], "renderer"]
+gfx_clear of [255, 0, 0]
+try:
+    image is gfx_image_capture of [0, 0, 3, 2]
+    dims is gfx_image_size of image
+    print of [dims, num_type of dims[0], num_type of dims[1]]
+catch e:
+    print of e.kind
+gfx_close of null

@@ -1,0 +1,29 @@
+paths is args of null
+assert of [gfx_open of [16, 16, "Image lifetime"], "open"]
+gfx_clear of [10, 20, 30]
+for i in [1, 2, 3]:
+    rejected is false
+    try:
+        gfx_image_load of paths[i]
+    catch err:
+        rejected is err.kind == "value"
+    assert of [rejected, "expected invalid PNG"]
+    assert of [(gfx_read of [0, 0]) == [10, 20, 30], "failed load changed frame"]
+for i in range of 1000:
+    img is gfx_image_load of paths[0]
+    gfx_image_free of img
+other is gfx_image_load of paths[0]
+closed is false
+try:
+    gfx_image_draw of [img, 0, 0, 2, 2, 255, 0]
+catch err:
+    closed is err.kind == "value"
+assert of [closed, "freed handle reused"]
+gfx_close of null
+closed is false
+try:
+    gfx_image_size of other
+catch err:
+    closed is err.kind == "value"
+assert of [closed, "window close retained texture"]
+print of "Image lifetime OK"

@@ -1,0 +1,42 @@
+try:
+    opened is gfx_open of [32, 32, "Image pixels"]
+catch err:
+    if err.kind == "undefined_name":
+        print of "SKIP: no gfx"
+        exit of 0
+    throw of err
+if not opened:
+    print of "SKIP: no renderer"
+    exit of 0
+
+path is (args of null)[0]
+try:
+    img is gfx_image_load of path
+catch err:
+    if err.message == "gfx_image_load: libpng 1.6 unavailable":
+        gfx_close of null
+        print of "SKIP: no libpng"
+        exit of 0
+    throw of err
+
+assert of [(gfx_image_size of img) == [2, 2], "source dimensions"]
+gfx_clear of [0, 0, 0]
+gfx_image_draw of [img, 0, 0, 10, 10, 255, 0]
+gfx_image_draw of [img, 10, 0, 10, 10, 255, 90]
+gfx_image_draw of [img, 20, 0, 10, 10, 128, 0]
+assert of [(gfx_read of [2, 2]) == [255, 0, 0], "opaque red"]
+# SDL software paths differ by one rounding unit.
+half is gfx_read of [7, 2]
+assert of [half == [0, 128, 0] or half == [0, 127, 0], "half green"]
+assert of [(gfx_read of [12, 2]) == [0, 0, 255], "clockwise rotation"]
+red is gfx_read of [22, 2]
+assert of [red == [128, 0, 0] or red == [127, 0, 0], "alpha modulation"]
+snap is gfx_image_capture of [10, 0, 10, 10]
+gfx_image_free of img
+gfx_clear of [1, 2, 3]
+gfx_image_draw of [snap, 0, 10, 10, 10, 255, 0]
+assert of [(gfx_read of [2, 12]) == [0, 0, 255], "snapshot survives clear and source free"]
+print of [img, snap, gfx_image_size of snap, half, red]
+gfx_image_free of snap
+gfx_close of null
+print of "Image pixels OK"

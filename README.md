@@ -1349,6 +1349,17 @@ and polygons accept an optional trailing alpha, which defaults to 255.
 `gfx_polygon of [vertices, r, g, b, a]` fills a closed path of `[x, y]` pairs
 by the even–odd rule. It needs SDL 2.0.18 or later.
 
+With a window open, `gfx_image_load of path` decodes a PNG using optional
+libpng 1.6. `gfx_image_capture of [x, y, width, height]` copies a rectangle
+inside the back buffer before present. Both return an image handle.
+`gfx_image_size of image` returns integer pixel dimensions.
+`gfx_image_draw of [image, x, y, width, height, alpha, degrees]` scales
+and rotates clockwise around the centre. Pixel coordinates and dimensions
+are exact integers. Width and height are 1..4096. Draw coordinates are
+−65536..65536 and alpha rounds and clamps to 0..255.
+`gfx_image_free of image` releases one handle. `gfx_close` releases all
+remaining images. A stale handle raises `value`.
+
 Use `font is gfx_font_open of [path, pixels]` to select a TrueType face
 and size. Pass `font` in the scale slot of `gfx_text`, `gfx_text_width`,
 `gfx_text_height` or `gfx_text_ink`. A trace records the font bytes for

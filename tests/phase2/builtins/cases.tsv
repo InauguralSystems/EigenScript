@@ -321,3 +321,7 @@ write	write	-	-
 write_bytes	write_bytes	-	-
 zeros	zeros	-	-
 zeros_like	zeros_like	-	-
+gfx_image_capture	gfx_image_capture	-	-
+gfx_image_draw	gfx_image_draw	-	-
+gfx_image_size	gfx_image_size	-	-
+gfx_image_load	gfx_image_load	-	-
