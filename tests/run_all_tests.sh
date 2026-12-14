@@ -68,6 +68,22 @@ SKIPPED=0
 EIGS_SECTION_HEADER_RE=$(bash "$TESTS_DIR/../tools/section_plan.sh" --header-regex) || exit 1
 SECTION_OUTCOME_VIOLATIONS=0
 
+# Keep failure diagnostics in the shared preamble. Any shard can need
+# them even when it does not run the documentation sections. Preserve
+# both the first errors and the final summary of long reports.
+print_captured() { # label  text
+    local __pc_label="$1" __pc_text="$2" __pc_n
+    __pc_n=$(printf '%s\n' "$__pc_text" | grep -c . || true)
+    echo "  ---- $__pc_label ($__pc_n line(s)) ----"
+    if [ "${__pc_n:-0}" -le 500 ]; then
+        printf '%s\n' "$__pc_text" | sed 's/^/    | /'
+    else
+        printf '%s\n' "$__pc_text" | head -250 | sed 's/^/    | /'
+        echo "    | ......... $((__pc_n - 500)) line(s) elided; the per-class SUMMARY is printed LAST and survives below ........."
+        printf '%s\n' "$__pc_text" | tail -250 | sed 's/^/    | /'
+    fi
+}
+
 # Validate a TAP-style child ledger.  The child owns the plan; every parent uses
 # this one predicate so missing, duplicate, malformed, short and failed plans
 # have identical verdicts (#2051).
@@ -6468,34 +6484,6 @@ $TESTS_DIR/../docs/DIAGNOSTICS.md $TESTS_DIR/../docs/OBSERVER.md \
 $TESTS_DIR/../docs/BUILTINS.md \
 $TESTS_DIR/../docs/UI.md"
 DOC_POPULATIONS=12
-# ROUND 13 — A WINDOW THAT CANNOT HIDE THE CAUSE.
-# Round 8 made these sections print the child's own words instead of grepping
-# for "^RED", and that was right. The BOUND it chose (20 lines) then spent
-# three rounds hiding the one part anybody needed: the docs-claims PATHS class
-# prints its classifiers and its per-file work near the TOP of a ~110-line
-# report, and the failure that has kept macOS red is visible only there. A tail
-# is the wrong shape for a report whose beginning is its evidence.
-#
-# So: print EVERYTHING, up to 500 lines. Why a bound at all, and why that one
-# is safe. The gate's green report is 110 lines and a fully failing one is a
-# few hundred (one RED per unresolved claim, and a run that red on every claim
-# would be reporting a broken TREE, not a broken gate). 500 covers that with
-# room. And when the bound does bite, it is not a tail: the first 250 lines
-# (banner, classifiers, the class that died) AND the last 250 (the per-class
-# summary the gate now prints LAST) both survive, with the elision counted in
-# between. There is no shape of output in which this drops both ends.
-print_captured() { # label  text
-    local __pc_label="$1" __pc_text="$2" __pc_n
-    __pc_n=$(printf '%s\n' "$__pc_text" | grep -c . || true)
-    echo "  ---- $__pc_label ($__pc_n line(s)) ----"
-    if [ "${__pc_n:-0}" -le 500 ]; then
-        printf '%s\n' "$__pc_text" | sed 's/^/    | /'
-    else
-        printf '%s\n' "$__pc_text" | head -250 | sed 's/^/    | /'
-        echo "    | ......... $((__pc_n - 500)) line(s) elided; the per-class SUMMARY is printed LAST and survives below ........."
-        printf '%s\n' "$__pc_text" | tail -250 | sed 's/^/    | /'
-    fi
-}
 
 echo "[89] Doc Examples (README + llms.txt + docs/*.md, every fence executed)"
 if command -v python3 >/dev/null 2>&1; then
