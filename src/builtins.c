@@ -3514,7 +3514,7 @@ Value* builtin_sandbox_blocked(Value *arg) {
 }
 
 /* Fail-CLOSED sandbox allowlist. Only these genuinely pure-compute builtins are
- * visible inside a sandbox_run; EVERY other name in the global env is shadowed
+ * visible inside a sandbox_run; every other name in the global chain is shadowed
  * by the blocked stub. A blocklist (the previous design) was fail-OPEN — every
  * builtin was reachable unless someone remembered to deny it, so each new
  * builtin (including state-changing observer controls, terminal operations,
@@ -3886,7 +3886,7 @@ Value* builtin_sandbox_run(Value *arg) {
      *
      * Copying the allowlist into a root env closes both at once: there is no
      * outer binding to write through to, and no chain to fall through. The
-     * blocked stub is still bound over every other name the global env holds,
+     * blocked stub is still bound over every other name in the global chain,
      * purely for the diagnostic — an EK_SANDBOX "blocked in sandbox" is far
      * more useful to a grading ladder than a bare undefined-variable error. */
     Env *sbox = env_new(NULL);

@@ -3072,7 +3072,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              *   start = frame->env (fn_env for the FN_LOCAL variant)
              *   ic->starting_env == start
              *   && ic->starting_ver == start->binding_version
-             *   SET_NAME:   target = walk_depth ? start->parent : start
+             *   SET_NAME:   depth <= 1, target = depth ? start->parent : start
              *               (NULL-checked), target->bv == ic->target_ver
              *   *_LOCAL:    walk_depth == 0, ic->target_ver == start->bv
              *   env_store_slot(target, ic->slot_idx, s):

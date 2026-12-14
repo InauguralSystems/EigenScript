@@ -63,10 +63,9 @@ static void obs_dump_value(EigsSlot s, char *buf, size_t nbuf) {
 }
 
 /* One scope's rows. `shared` holds the existing #607 module-env lock for the
- * walk (a no-op single-threaded): only the module env is structurally
- * mutated cross-thread, and only by the main thread; frame/loop envs are
- * thread-local and need no lock. Skips runtime-internal `__*` bindings and
- * builtins (stdlib noise — every registered builtin lives in the module env).
+ * walk (a no-op single-threaded): shared scopes can grow while workers
+ * run. Frame and loop envs are thread-local. Skip runtime-internal `__*`
+ * bindings and builtins, including those reached through the shared table.
  * `name_chunk` resolves call-env slots reserved by env_reserve_slots, which
  * are addressed purely by slot index and carry NULL names in the env — their
  * names live in the frame chunk's local_names (OP_SET_LOCAL's own name
