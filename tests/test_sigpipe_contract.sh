@@ -61,29 +61,43 @@ extract_matches() {
               line = substr(line, RSTART + RLENGTH)
           } }'
 }
-# #1607: the tree, not a binary. Every SIGPIPE helper fsutil.h declares has a
-# caller in another src/ file: a helper with none was removed, not kept for a
-# future consumer, which brings its own measured requirement and contract.
+# Check the source tree across build profiles. Splice continued lines before
+# stripping comments so a continued // comment cannot supply a call. Ignore
+# string and character literals too, including comment markers inside them.
 helpers_have_callers() {
-    local helper file callers found=0 status=0
-    for helper in $(extract_matches 'eigs_[a-z_]+_no_sigpipe' < "$ROOT/src/fsutil.h" | sort -u); do
-        found=$((found + 1))
-        callers=
-        for file in "$ROOT"/src/*.c "$ROOT"/src/*/*.c "$ROOT"/src/*/*/*.c; do
-            [ -f "$file" ] && [ "$file" != "$ROOT/src/fsutil.c" ] || continue
-            if grep -qF "$helper(" "$file"; then callers="$callers ${file#"$ROOT"/}"; fi
-        done
-        if [ -n "$callers" ]; then echo "$helper: called from$callers"
-        else echo "$helper: no caller in src/ outside its definition"; status=1; fi
-    done
-    if [ "$found" -eq 0 ]; then echo "no *_no_sigpipe helper declared in src/fsutil.h"; status=1; fi
-    return $status
+    local helpers rc
+    helpers=$(extract_matches 'eigs_[a-z_]+_no_sigpipe' < "$ROOT/src/fsutil.h") || {
+        rc=$?; echo "extract_matches on src/fsutil.h (awk) failed with exit $rc"; return "$rc"
+    }
+    if [ -z "$helpers" ]; then echo "no *_no_sigpipe helper declared in src/fsutil.h"; return 1; fi
+    python3 - "$ROOT" "$helpers" <<'PYTHON'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+callers = {name: [] for name in sys.argv[2].splitlines()}
+skip = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", re.S)
+for path in sorted((root / "src").rglob("*.c")):
+    if path == root / "src/fsutil.c":
+        continue
+    code = skip.sub(" ", path.read_text().replace("\\\n", ""))
+    for name in callers:
+        if re.search(r"\b" + re.escape(name) + r"\s*\(", code):
+            callers[name].append(str(path.relative_to(root)))
+for name, files in callers.items():
+    print(name + ":", "called from " + " ".join(files) if files else "no caller in src/ outside its definition")
+sys.exit(0 if all(callers.values()) else 1)
+PYTHON
 }
 # The embedding contract names every src/ file that controls SIGPIPE, in a
 # "### SIGPIPE" subsection under "## Threading and re-entrancy" (#1607).
 boundary_documented() {
     local doc="$ROOT/docs/EMBEDDING.md" section file site path sites=0 status=0
-    section=$(awk -v under='## Threading and re-entrancy' '/^##/ && on { exit } /^## / { top = $0 } /^### SIGPIPE$/ && top == under { on = 1; next } on' "$doc")
+    section=$(awk -v under='## Threading and re-entrancy' '/^##/ && on { exit } /^## / { top = $0 } /^### SIGPIPE$/ && top == under { on = 1; next } on' "$doc") || {
+        local section_rc=$?
+        echo "awk reading $doc failed with exit $section_rc"; return "$section_rc"
+    }
     if [ -z "$section" ]; then
         echo "docs/EMBEDDING.md: no '### SIGPIPE' subsection under '## Threading and re-entrancy'"
         return 1
@@ -96,8 +110,11 @@ boundary_documented() {
         else echo "docs/EMBEDDING.md SIGPIPE subsection does not name $site"; status=1; fi
     done
     if [ "$sites" -eq 0 ]; then echo "no src/ file mentions SIGPIPE: the scan found nothing"; status=1; fi
-    local named=0
-    for path in $(extract_matches 'src/[A-Za-z0-9_/]+[.][ch]' <<< "$section" | sort -u); do
+    local named=0 paths rc
+    paths=$(extract_matches 'src/[A-Za-z0-9_/]+[.][ch]' <<< "$section") || {
+        rc=$?; echo "extract_matches on SIGPIPE subsection (awk) failed with exit $rc"; return "$rc"
+    }
+    for path in $paths; do
         named=$((named + 1))
         [ -f "$ROOT/$path" ] || { echo "docs/EMBEDDING.md SIGPIPE subsection names missing $path"; status=1; }
     done

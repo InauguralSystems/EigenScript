@@ -46,7 +46,11 @@ with tempfile.TemporaryDirectory() as td:
             reason = re.sub(r' at line \d+$', '', result[5:]); counts[reason] += 1
         else: raise SystemExit(f'bad classifier output for {label}: {result}')
 classified = in_subset + sum(counts.values())
-assert classified == expected, (classified, expected)
+if classified != expected:
+    raise SystemExit(f'classified {classified} programs, expected {expected}')
+FLOOR = 127
+if in_subset < FLOOR:
+    raise SystemExit(f'in_subset {in_subset} below floor {FLOOR}')
 print(f'classified / in_subset / out: {classified} / {in_subset} / {classified-in_subset}')
 print('out-reason histogram:')
 for reason, count in sorted(counts.items(), key=lambda x: (-x[1], x[0])):

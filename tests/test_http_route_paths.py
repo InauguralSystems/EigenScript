@@ -60,11 +60,9 @@ def refusal(who, path, reason, expression=None, method='GET'):
         require(json.loads(result.stdout) == want, f'got {result.stdout!r}, want {want!r}')
 
 
-def fetch(who, source, cases):
+def fetch(who, source, cases, auth=literal('""')):
     with tempfile.TemporaryDirectory(prefix='route-paths-') as directory:
-        # A successful auth source returns the empty string; both registration
-        # entry points must have the same validation and remain usable.
-        extra = 'shared_set of ["require_auth", "\\"\\""]\n'
+        extra = f'shared_set of ["require_auth", {auth}]\n'
         with server(EIGS, Path(directory), routes=source, extra=extra) as port:
             for path, status, body in cases:
                 data = b'GET ' + path.encode() + b' HTTP/1.1\r\nHost: h\r\n\r\n'
@@ -153,6 +151,30 @@ def dispatch():
             require(ask('GET', '/s/missing').status == 404, 'missing static file')
 
 
+def static_precedence():
+    with tempfile.TemporaryDirectory(prefix='route-static-') as tmp:
+        folder = Path(tmp)
+        (folder / 'dir').mkdir()
+        (folder / 'dir' / 'a.txt').write_text('static')
+        source = (f'http_static of ["/s", {literal(tmp)}]\n' +
+                  route('GET', '/s/dir/a.txt', '"handler"', True))
+        fetch('static precedence', source, [
+            ('/s/dir/a.txt', 401, 'deny'),
+            ('/s/./dir/a.txt', 404, '{"error": "not_found"}'),
+            ('/s/dir/./a.txt', 404, '{"error": "not_found"}'),
+        ], auth=literal('"deny"'))
+
+
+def auth_guard(auth, status, body):
+    source = route('GET', '/private', '"handler"', True)
+    fetch('auth', source, [('/private', status, body)], auth=auth)
+
+
+row('static-precedence', static_precedence)
+row('auth-source-nul', lambda: auth_guard(
+    literal('""') + ' + (chr of 0) + "junk"', 500,
+    '{"error": "require_auth not defined or not callable"}'))
+row('auth-result-nul', lambda: auth_guard(literal('(chr of 0) + "deny"'), 401, '\x00deny'))
 row('method-dispatch', dispatch)
 for who in ['http_route', 'http_route_authed']:
     for bad in ('get', 'FROB'):
@@ -167,7 +189,7 @@ for who in ['http_route', 'http_route_authed']:
         row(f'{who}-bytes-{path!r}', lambda w=who, p=path: refusal(w, p, byte_reason))
 
     def controls(who=who):
-        # NUL cannot be represented by strings yet (#2740).
+        # NUL is rejected separately from other control bytes.
         for byte in range(1, 0x20):
             source = f'{who} of ["GET", "/s" + (chr of {byte}) + "p", "body"]\n'
             refusal(who, '/s' + chr(byte) + 'p', byte_reason, expression=source)

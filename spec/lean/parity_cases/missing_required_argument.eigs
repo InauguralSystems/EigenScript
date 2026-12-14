@@ -1,0 +1,6 @@
+define one(a) as:
+    print of a
+define two(a, b) as:
+    print of (b == null)
+one of []
+two of [1]

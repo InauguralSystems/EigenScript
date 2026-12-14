@@ -54,7 +54,10 @@ PR #1158 (head `8cc1f2d`, 26 checks, all green):
 
 ## PR lane (`pull_request`)
 
-- `scope` skips runtime steps for a docs-only PR. The doc gates still run.
+- `scope` skips code-only steps for a docs-only PR. The doc gates still run.
+  The independent `spec Lean` scope covers README.md, Markdown under docs/,
+  docs/llms.txt and tracked EigenScript programs in tests/ and examples/
+  so parity inventory changes are checked before the queue.
   `tools/ci_scope.sh` fails closed. A PR is docs-only only when every
   changed path is plainly docs:
   - it is a `.md` file that git prints unquoted;
@@ -1258,7 +1261,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `tsan (concurrency race gate)` | 1 | gate |
 | `tsan-http (race gate over ext_http)` | 1 | gate: sections `0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n 99s` under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
-| `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it |
+| `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: string length and indexing must each cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it |
 | `nightly / macos-latest full suite` | **2** (`nightly.yml`) | arm64 full suite (#2963) |
 | `nightly / macos-15-intel full suite` | **2** (`nightly.yml`) | port lane, slow: hit its timeout on nearly every main push (#1265) |
 | `nightly / read dev image`, `nightly / gate self-tests (plants)`, `nightly / gate self-tests (rows)` | **2** (`nightly.yml`) | select the image and calibrate every checker |
@@ -1520,15 +1523,16 @@ What to do:
      `gate-selftests-plants`, `the moved row` for `the plant row`, the moved
      row's script and arguments for `tools/phase2_plants.sh --selftest`, and
      `plants: N (the moved row's N declared cases)` as its plants cell, N being
-     the count of cases that row's line in `tools/selftests.d/` pins; in the
-     `gate-selftests-rows` row, subtract N from the plants count and add
-     `and the moved row's N` after `less the plant row's 66`; and in the
-     `gate-selftests` row, add `JOB` to the results that its population cell
-     lists;
+     the count of cases that row's line in `tools/selftests.d/` pins.
+     In the `gate-selftests` row, add `JOB` to the results that its population
+     cell lists. The remaining worker derives coverage from the commands
+     selected for its shard.
    - in this file, add the worker's `name:` to the workers' row of the table
      under "Every `ci.yml` job, classified".
 
-   Then run, on the edited tree, the checks that hold a new shard: `bash
+   Run `python3 tools/instrument_register.py` and confirm that
+   `bash tools/selftests.sh --all --list --shard rows` excludes the moved
+   command. Then check the new shard with `bash
    tools/ci_tier_check.sh`, `bash tools/ci_tier_check.sh --selftest`, `bash
    tools/selftests_selection_selftest.sh --selftest`, `bash tools/selftests.sh
    --all --list --shard NAME` (it lists the moved row) and
