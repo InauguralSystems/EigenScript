@@ -2219,8 +2219,8 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
     }
     int n = observer_slot_window(out), vc = rel->data.list.count;
     if (raw->data.list.count != vc) return 0;
-    out->used = observed ? observed->data.boolean : 1;
-    out->v_used = out->v_last = numeric ? numeric->data.boolean : vc != 0;
+    out->used = observed ? observed->data.boolean != 0 : 1;
+    out->v_used = out->v_last = numeric ? numeric->data.boolean != 0 : vc != 0;
     int current_numeric = out->v_last;
     if (out->v_used || (xs && xs->type == VAL_LIST && xs->data.list.count != 0)) {
         if (!ex || ex->type != VAL_LIST || ex->data.list.count != vc ||
@@ -3162,6 +3162,12 @@ void eigs_slot_refuse(const char *who, EigsSlot s) {
     fprintf(stderr, "EigenScript FATAL: %s: slot 0x%016llx (tag 0x%04llx) is not "
             "a value this reader handles (#1758)\n", who,
             (unsigned long long)s.u, (unsigned long long)(s.u >> 48));
+    abort();
+}
+
+void eigs_narrow_refuse(const char *what, const char *file, int line) {
+    fprintf(stderr, "EigenScript FATAL: %s:%d: %s does not fit (#2639)\n",
+            file, line, what);
     abort();
 }
 

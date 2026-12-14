@@ -112,6 +112,7 @@
 #include <poll.h>
 #include <regex.h>
 #include "float_int.h"
+#include "int_narrow.h"
 /* The name the f-string lowering calls to convert an interpolated value
  * (#1322). `#` starts a comment, so no identifier the lexer produces from
  * user text can contain it: user code cannot bind, shadow or look up this

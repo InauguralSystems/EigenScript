@@ -373,7 +373,7 @@ void chunk_disassemble(EigsChunk *chunk, const char *label) {
             VerifyRole roles[3];
             int nops = op_verify_operands(op, roles);
             for (int k = 0; k < nops && i + 1 < chunk->code_len; k++) {
-                uint16_t arg = chunk->code[i] | (chunk->code[i + 1] << 8);
+                uint16_t arg = EIGS_NARROW(uint16_t, chunk->code[i] | (chunk->code[i + 1] << 8));
                 fprintf(stderr, " %d", arg);
                 if ((op == OP_CONST || op == OP_INT_CONST) && arg < (uint16_t)chunk->const_count) {
                     Value *v = chunk->constants[arg];

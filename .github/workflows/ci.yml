@@ -1673,6 +1673,11 @@ jobs:
           python3 tools/float_int_census.py --check
 
       - if: needs.scope.outputs.code == 'true'
+        name: Refuse implicit integer narrowing
+        # Same units and flags as the census above (#2639).
+        run: python3 tools/int_narrowing_check.py
+
+      - if: needs.scope.outputs.code == 'true'
         name: Run full suite against full build with live DATABASE_URL
         env:
           DATABASE_URL: postgres://eigs:eigs_test@db:5432/eigs_test

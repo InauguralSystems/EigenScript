@@ -413,7 +413,7 @@ static Value* store_buffer_from_tag(Value *dict) {
     if (cn.is_int) ci = cn.value.i64;
     else if (!num_to_i64_exact(cn.value.f64, &ci)) return NULL;
     if (ri < 0 || ri > INT_MAX || ci < 0 || ci > INT_MAX) return NULL;
-    int rows = (int)ri, cols = (int)ci;
+    int rows = EIGS_NARROW(int, ri), cols = EIGS_NARROW(int, ci);
 
     /* Accept exactly the (rows, cols, count) triples the buffer constructors
      * can produce, no more. rows>0 is a real 2-D shape, so rows*cols must be

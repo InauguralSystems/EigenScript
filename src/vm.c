@@ -1006,7 +1006,7 @@ EigsSlot eigs_op_unary(EigsOperator op, EigsSlot a) {
 }
 
 static inline uint16_t read_u16(uint8_t *ip) {
-    return ip[0] | (ip[1] << 8);
+    return EIGS_NARROW(uint16_t, ip[0] | (ip[1] << 8));
 }
 
 /* #630: little-endian 32-bit operand read (OP_LINE). */
@@ -4406,7 +4406,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 vm_push(make_null());
                 DISPATCH();
             }
-            line = (int)line_i;
+            line = EIGS_NARROW(int, line_i);
         }
         val_decref(line_v);
         Value *result = make_null();
@@ -4943,7 +4943,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
-        int key = (int)key_i;
+        int key = EIGS_NARROW(int, key_i);
 
         if (!slot_is_ptr(table_s)) {
             slot_decref(arg_s); slot_decref(table_s);
@@ -5272,7 +5272,7 @@ int vm_index_is_int(double d, int *out) {
     if (!num_to_i64_exact(d, &i)) return 0;
     if (i < INT_MIN) *out = INT_MIN;
     else if (i > INT_MAX) *out = INT_MAX;
-    else *out = (int)i;
+    else *out = EIGS_NARROW(int, i);
     return 1;
 }
 

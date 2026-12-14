@@ -800,6 +800,14 @@ static int gfx_colour(const Value *arg, int first, int alpha, int colour[4],
            eigs_list_bounded(arg, first+3, 0, 255, &colour[3], who);
 }
 
+/* gfx_colour bounds every component to [0, 255], so each narrows to Uint8. */
+static void gfx_draw_colour(const int colour[4], int alpha) {
+    p_SDL_SetRenderDrawColor(g_renderer, EIGS_NARROW(Uint8, colour[0]),
+                             EIGS_NARROW(Uint8, colour[1]),
+                             EIGS_NARROW(Uint8, colour[2]),
+                             EIGS_NARROW(Uint8, alpha));
+}
+
 /* Rect geometry narrows the origin and length independently before adding
  * them in eigs_geom_shape. Preserve that order in positioned ink metrics. */
 typedef struct { double start, length; } GfxSpan;
@@ -867,7 +875,7 @@ Value* builtin_gfx_clear(Value *arg) {
     int colour[4] = {0, 0, 0, 255};
     if (shaped && !gfx_colour(arg, 0, 0, colour, __func__)) return make_null();
     if (!g_renderer) return make_null(); /* no renderer; null is the result on every path. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
+    gfx_draw_colour(colour, 255);
     p_SDL_RenderClear(g_renderer);
     return make_null(); /* graphics commands return null. */
 }
@@ -1224,7 +1232,7 @@ Value* builtin_gfx_rect(Value *arg) {
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_RECT, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* empty visible intersection draws nothing. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
+    gfx_draw_colour(colour, colour[3]);
     gfx_fill_shape(&shape);
     return make_null(); /* graphics commands return null. */
 }
@@ -1359,7 +1367,7 @@ Value* builtin_gfx_line(Value *arg) {
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_LINE, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* no visible segment. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
+    gfx_draw_colour(colour, colour[3]);
     p_SDL_RenderDrawLine(g_renderer, shape.x, shape.y, shape.x2, shape.y2);
     return make_null(); /* graphics commands return null. */
 }
@@ -1376,7 +1384,7 @@ Value* builtin_gfx_point(Value *arg) {
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_POINT, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* an outside point draws nothing. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
+    gfx_draw_colour(colour, colour[3]);
     p_SDL_RenderDrawPoint(g_renderer, shape.x, shape.y);
     return make_null(); /* graphics commands return null. */
 }
@@ -1394,7 +1402,7 @@ Value* builtin_gfx_circle(Value *arg) {
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_CIRCLE, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* no visible bounding box. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
+    gfx_draw_colour(colour, colour[3]);
     long double cx = shape.raw[0], cy = shape.raw[1], radius = shape.raw[2];
     for (int row = shape.y; row < shape.y + shape.h; ++row) {
         /* Keep the visible row term after subtracting a far-away centre:
@@ -1427,7 +1435,7 @@ Value* builtin_gfx_rrect(Value *arg) {
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_RRECT, &area, &shape, __func__)) return make_null();
     if (!g_renderer || shape.empty) return make_null(); /* no visible rounded rectangle. */
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
+    gfx_draw_colour(colour, colour[3]);
     long double x = shape.raw[0], y = shape.raw[1];
     long double right = x+shape.raw[2], bottom = y+shape.raw[3];
     long double rad = fminl(fmaxl(0, shape.raw[4]), fminl(shape.raw[2]/2.0L, shape.raw[3]/2.0L));
@@ -1910,7 +1918,7 @@ Value* builtin_gfx_text(Value *arg) {
         rt_error(EK_IO, 0, "gfx_text: cannot render font: %s", p_SDL_GetError());
         return make_null();
     }
-    p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
+    gfx_draw_colour(colour, 255);
     long double cx = x;
     for (const char *p = text; *p; ++p) {
         const unsigned char *glyph = bitmap_glyph((unsigned char)*p);
