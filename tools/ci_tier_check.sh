@@ -223,7 +223,7 @@ for lane, os_name in (("macos-arm64", "macos-latest"), ("macos-intel", "macos-15
 # allocation on PRs; the aggregator is what owns the required check name.
 HEAVY = {"extensions", "database", "sanitizers",
          "valgrind", "tsan", "tsan-http", "bench"}
-HEAVY_WORKERS = {"extensions-http", "extensions-zlib",
+HEAVY_WORKERS = {"sanitizer-objects", "extensions-http", "extensions-zlib",
                  "database-worker", "sanitizers-core", "tsan-core",
                  "sanitizers-pool-off", "sanitizers-pool-arms"}
 # A green matrix covers only the legs GitHub created. The runner witnesses
@@ -251,6 +251,13 @@ for jid, j in ci.items():
         continue                    # deliberately not a required merge check
     if all(n in REQ for n in NAMES[("ci.yml", jid)]): counts["required"] += 1; continue
     cons = [k for k, kj in ci.items() if jid in needs(kj)]
+    # Both shard matrices need the artifacts. Their required aggregator
+    # must also depend directly on the producer and reject a failed build.
+    if jid == "sanitizer-objects":
+        if set(cons) != {"sanitizers-core", "sanitizers-pool-off", "sanitizers"}:
+            V("uncovered", "sanitizer objects must feed both shard matrices and their required aggregator")
+        else:
+            cons = ["sanitizers"]
     if len(cons) == 1 and all(n in REQ for n in NAMES[("ci.yml", cons[0])]):
         counts["worker"] += 1; closure("ci.yml", jid, path); continue
     V("uncovered", f"ci.yml:{jid} {NAMES[('ci.yml', jid)]} is not required and not the worker of ONE required job — it can colour main without blocking the queue")
@@ -1058,6 +1065,24 @@ PY
     done
     echo "ci-tier: SELFTEST OK — planted self-test wiring faults are rejected: $(ls "$tmp"/*.want | wc -l | tr -d ' ') plants"
 }
+# Exercise the actual aggregate shell with every other input green.
+plant_sanitizer_build() (
+    python3 - "$WF_DIR/ci.yml" <<'PY'
+import subprocess, sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+step, = [s for s in jobs["sanitizers"]["steps"] if s.get("name") == "Require complete sanitizer coverage"]
+env = dict.fromkeys(step["env"], "success")
+env["CODE"] = "true"
+if step["env"].get("OBJECT_RESULT") != "${{ needs.sanitizer-objects.result }}":
+    sys.exit("ci-tier: sanitizer build result disconnected")
+for result in ("success", "failure", "skipped", "cancelled"):
+    env["OBJECT_RESULT"] = result
+    rc = subprocess.run(["bash", "-c", step["run"]], env=env).returncode
+    if (rc == 0) != (result == "success"):
+        sys.exit(f"ci-tier: wrong sanitizer verdict for object build {result}")
+print("ci-tier: SELFTEST OK — sanitizer shards require successful object builds")
+PY
+)
 plant_required_runs() (
     # #2766. Change one job at a time. No other rule, including [always],
     # can substitute for evidence that the required job would actually run.
@@ -1334,6 +1359,7 @@ case "${1:-}" in
             plant_push_comparison &&
             plant_mutable_ci_main &&
             plant_pull_proof &&
+            plant_sanitizer_build &&
             plant_required_runs &&
             plant_always_selftests &&
             plant_always_scope &&

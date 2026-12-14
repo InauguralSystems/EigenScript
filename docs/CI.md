@@ -843,6 +843,14 @@ requires every matrix leg green, re-runs `--shards 6 --check`, requires one
 and requires exactly one claimant for each job-level ASan extra. Splitting the job must not
 split the gate.
 
+The two sanitizer object jobs compile the HTTP+net and pool-off runtimes
+once each. Their six shards per variant download only their own workflow
+run’s matching objects and dependency files. The producer and shards use
+the same pinned image and checkout revision. Extraction time gives the
+objects timestamps after checkout. Each shard compiles main, links its own
+binary and creates the interpreter hard link through Make. The required
+aggregator checks both the object builds and the shard results.
+
 ### The pool-off ASan jobs (#1678)
 
 The two recycling pools (the NUM/INT freelist and call-env recycling) hand a
@@ -864,7 +872,7 @@ released object back out live, so a stale read after reuse is invisible to the
 
 ### The two ASan checks that are not suite sections
 
-Each shard builds `asan-server` once. Two checks run outside the suite
+Each HTTP+net shard links `asan-server`. Two checks run outside the suite
 and use that build. Their steps print the owning shard.
 
 - `tools/gc_traversal_check.py --variant asan-server` runs on the lightest
@@ -1280,6 +1288,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `extensions (http+net+gfx suite; embed/lsp/jit-smoke)` | 1 | **aggregator** |
 | `extensions / server (http+net+gfx) and ancillary checks / k/3`, `/ zlib suite` | 1, via the aggregator | workers |
 | `asan + ubsan (full suite)` | 1 | **aggregator**; also re-derives shard coverage and sums the leak tally |
+| sanitizer objects (HTTP+net and pool-off) | 1, via the aggregator | workers |
 | `asan + ubsan / shard k/6 (http+net+gfx build)` | 1, via the aggregator | workers |
 | `asan-pool-off / shard k/6`, `asan-pool-off-num`, `asan-pool-off-callenv (memory and leak sections)` | 1, via the aggregator | workers (#1678) |
 | `db extension (postgres service)` | 1 | gate |

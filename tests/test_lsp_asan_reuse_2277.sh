@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #2277: the ASan shards' LSP sanitizer step must LINK the sanitizer LSP from
-# the runtime objects the shard already built, not compile a second sanitizer
+# the runtime objects the shard already linked, not compile a second sanitizer
 # variant on the critical path, and it must not be able to pass vacuously.
 #
 #   tests/test_lsp_asan_reuse_2277.sh             check the tree
@@ -36,7 +36,7 @@ RECEIPT_STEP="Write the shard receipt"
 AGG_STEP="Require one receipt per shard, and a summed leak tally of zero"
 
 # step_field CI STEP_NAME_PREFIX FIELD -> prints the field of the unique step
-# in job sanitizers-core (or the whole workflow for the aggregator).
+# in the workflow.
 step_field() {
     python3 - "$1" "$2" "$3" <<'PY'
 import sys, yaml
