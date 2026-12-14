@@ -709,7 +709,7 @@ Value* builtin_gfx_font_close(Value *arg) {
     GfxFont **link = font_link(arg);
     if (*link) release_font(link);
     else rt_error(EK_VALUE, 0, "gfx_font_close: closed or unknown font handle");
-    return make_null(); /* fs:VOID font close releases the resource. */
+    return make_null(); /* font close releases the resource. */
 }
 
 static struct GfxImage *images;
@@ -748,16 +748,16 @@ Value* builtin_gfx_open(Value *arg) {
     gfx_select_title_locale();
     if (!load_sdl2()) {
         fprintf(stderr, "gfx_open: cannot load libSDL2\n");
-        return make_bool(0);  /* fs:ANSWER 0 is gfx_open's open-failed result -- line 422 returns 1 only after a renderer exists; libSDL2 absent is environment state, not a bad argument */
+        return make_bool(0);  /* Missing SDL is an environmental open failure. */
     }
     if (p_SDL_Init(MY_SDL_INIT_VIDEO) < 0) {
         fprintf(stderr, "gfx_open: SDL_Init failed: %s\n", p_SDL_GetError());
-        return make_bool(0);  /* fs:ANSWER SDL_Init failed -- same 0-vs-1 open result as line 422, detail printed on stderr above */
+        return make_bool(0);  /* SDL_Init failed -- detail printed on stderr above */
     }
     g_window = p_SDL_CreateWindow(title, MY_SDL_WINDOWPOS_CENTERED, MY_SDL_WINDOWPOS_CENTERED, w, h, MY_SDL_WINDOW_RESIZABLE);
     if (!g_window) {
         fprintf(stderr, "gfx_open: SDL_CreateWindow failed: %s\n", p_SDL_GetError());
-        return make_bool(0);  /* fs:ANSWER SDL_CreateWindow failed -- 0 open result; g_window stays NULL so every later gfx builtin no-ops */
+        return make_bool(0);
     }
     g_renderer = p_SDL_CreateRenderer(g_window, -1, MY_SDL_RENDERER_ACCELERATED | MY_SDL_RENDERER_PRESENTVSYNC);
     if (!g_renderer) {
@@ -767,7 +767,7 @@ Value* builtin_gfx_open(Value *arg) {
         fprintf(stderr, "gfx_open: SDL_CreateRenderer failed\n");
         p_SDL_DestroyWindow(g_window);
         g_window = NULL;
-        return make_bool(0);  /* fs:ANSWER SDL_CreateRenderer failed on both attempts -- 0 open result; the window is destroyed and g_window NULLed first */
+        return make_bool(0);  /* SDL_CreateRenderer failed on both attempts -- 0 open result; the window is destroyed and g_window NULLed first */
     }
     if (p_SDL_SetRenderDrawBlendMode(g_renderer, MY_SDL_BLENDMODE_BLEND) < 0) {
         fprintf(stderr, "gfx_open: cannot enable alpha blending: %s\n", p_SDL_GetError());
@@ -775,7 +775,7 @@ Value* builtin_gfx_open(Value *arg) {
         g_renderer = NULL;
         p_SDL_DestroyWindow(g_window);
         g_window = NULL;
-        return make_bool(0); /* fs:ANSWER renderer setup failed. */
+        return make_bool(0); /* renderer setup failed. */
     }
     gfx_set_window_title(title);
     return make_bool(1);
@@ -866,10 +866,10 @@ Value* builtin_gfx_clear(Value *arg) {
               "gfx_clear", "[number r, number g, number b]", make_null());
     int colour[4] = {0, 0, 0, 255};
     if (shaped && !gfx_colour(arg, 0, 0, colour, __func__)) return make_null();
-    if (!g_renderer) return make_null(); /* fs:VOID no renderer; null is the result on every path. */
+    if (!g_renderer) return make_null(); /* no renderer; null is the result on every path. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], 255);
     p_SDL_RenderClear(g_renderer);
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_blend_mode of mode */
@@ -886,7 +886,7 @@ Value* builtin_gfx_blend_mode(Value *arg) {
     }
     if (g_renderer && p_SDL_SetRenderDrawBlendMode(g_renderer, mode) < 0)
         rt_error(EK_IO, 0, "gfx_blend_mode: %s", p_SDL_GetError());
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* SDL_RenderCopy reads the texture's blend mode, independently of the
@@ -1149,7 +1149,7 @@ Value* builtin_gfx_image_free(Value *arg) {
     GfxImage **link = image_link(arg);
     if (*link) release_image(link);
     else rt_error(EK_VALUE, 0, "gfx_image_free: closed or unknown image");
-    return make_null(); /* fs:VOID releases the texture. */
+    return make_null();
 }
 
 /* gfx_image_draw of [image, x, y, width, height, alpha, degrees] — scale and rotate a texture */
@@ -1180,13 +1180,14 @@ Value* builtin_gfx_image_draw(Value *arg) {
     if (p_SDL_SetTextureAlphaMod(image->texture, (Uint8)alpha) ||
         p_SDL_RenderCopyEx(g_renderer, image->texture, NULL, &dst, fmod(angle, 360), NULL, 0))
         rt_error(EK_IO, 0, "gfx_image_draw: %s", p_SDL_GetError());
-    return make_null(); /* fs:VOID draw commands return null. */
+    return make_null();
 }
 
 /* gfx_close of null */
 Value* builtin_gfx_close(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_close");
     GFX_LOCK();
+    /* Release every texture while its renderer and SDL entry points are live. */
     while (images) release_image(&images);
     ttf_teardown();
     if (g_music && p_Mix_FreeMusic) { p_Mix_HaltMusic(); p_Mix_FreeMusic(g_music); g_music = NULL; }
@@ -1206,7 +1207,7 @@ Value* builtin_gfx_close(Value *arg) {
         dlclose(g_sdl_lib);
         g_sdl_lib = NULL;
     }
-    return make_null(); /* fs:VOID gfx_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null();
 }
 
 
@@ -1222,10 +1223,10 @@ Value* builtin_gfx_rect(Value *arg) {
     if (!gfx_colour(arg, 4, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_RECT, &area, &shape, __func__)) return make_null();
-    if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY empty visible intersection draws nothing. */
+    if (!g_renderer || shape.empty) return make_null(); /* empty visible intersection draws nothing. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     gfx_fill_shape(&shape);
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 typedef struct { double x, y; } PolygonPoint;
@@ -1316,7 +1317,7 @@ Value* builtin_gfx_polygon(Value *arg) {
                   || !gfx_nums(pair, 0, 2), "gfx_polygon",
                   "each vertex to be [number x, number y]", make_null());
     }
-    if (!count) return make_null(); /* fs:EMPTY no vertices. */
+    if (!count) return make_null(); /* no vertices. */
     PolygonPoint *points = xmalloc_array(count, sizeof *points);
     double top = INFINITY, bottom = -INFINITY;
     for (int i = 0; i < count; ++i) {
@@ -1342,7 +1343,7 @@ Value* builtin_gfx_polygon(Value *arg) {
     if (first < end) polygon_fill(points, count, rgba, area, first, end);
 done:
     free(points);
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_line of [x1, y1, x2, y2, r, g, b] or [..., a] */
@@ -1357,10 +1358,10 @@ Value* builtin_gfx_line(Value *arg) {
     if (!gfx_colour(arg, 4, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_LINE, &area, &shape, __func__)) return make_null();
-    if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY no visible segment. */
+    if (!g_renderer || shape.empty) return make_null(); /* no visible segment. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     p_SDL_RenderDrawLine(g_renderer, shape.x, shape.y, shape.x2, shape.y2);
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_point of [x, y, r, g, b] or [..., a] */
@@ -1374,10 +1375,10 @@ Value* builtin_gfx_point(Value *arg) {
     if (!gfx_colour(arg, 2, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_POINT, &area, &shape, __func__)) return make_null();
-    if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY an outside point draws nothing. */
+    if (!g_renderer || shape.empty) return make_null(); /* an outside point draws nothing. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     p_SDL_RenderDrawPoint(g_renderer, shape.x, shape.y);
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_circle of [cx, cy, radius, r, g, b] or [..., a] — filled circle via midpoint */
@@ -1392,7 +1393,7 @@ Value* builtin_gfx_circle(Value *arg) {
     if (!gfx_colour(arg, 3, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_CIRCLE, &area, &shape, __func__)) return make_null();
-    if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY no visible bounding box. */
+    if (!g_renderer || shape.empty) return make_null(); /* no visible bounding box. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     long double cx = shape.raw[0], cy = shape.raw[1], radius = shape.raw[2];
     for (int row = shape.y; row < shape.y + shape.h; ++row) {
@@ -1409,7 +1410,7 @@ Value* builtin_gfx_circle(Value *arg) {
         if (!gfx_edges_ld(cx-dx, row, cx+dx+1, row+1, &area, &span, __func__)) return make_null();
         gfx_fill_shape(&span);
     }
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_rrect of [x, y, w, h, radius, r, g, b] or [..., a]
@@ -1425,7 +1426,7 @@ Value* builtin_gfx_rrect(Value *arg) {
     if (!gfx_colour(arg, 5, 1, colour, __func__)) return make_null();
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!eigs_geom_shape(arg, 0, EIGS_RRECT, &area, &shape, __func__)) return make_null();
-    if (!g_renderer || shape.empty) return make_null(); /* fs:EMPTY no visible rounded rectangle. */
+    if (!g_renderer || shape.empty) return make_null(); /* no visible rounded rectangle. */
     p_SDL_SetRenderDrawColor(g_renderer, colour[0], colour[1], colour[2], colour[3]);
     long double x = shape.raw[0], y = shape.raw[1];
     long double right = x+shape.raw[2], bottom = y+shape.raw[3];
@@ -1439,7 +1440,7 @@ Value* builtin_gfx_rrect(Value *arg) {
         if (!gfx_edges_ld(x+inset, row, right-inset, row+1, &area, &span, __func__)) return make_null();
         gfx_fill_shape(&span);
     }
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_clip of [x, y, w, h] — set render clip rectangle.
@@ -1456,13 +1457,13 @@ Value* builtin_gfx_clip(Value *arg) {
               make_null());
     EigsRect area = gfx_drawable(); EigsShape shape;
     if (!clearing && !eigs_geom_shape(arg, 0, EIGS_RECT, &area, &shape, __func__)) return make_null();
-    if (!g_renderer || !p_SDL_RenderSetClipRect) return make_null(); /* fs:VOID no renderer or optional clip API. */
+    if (!g_renderer || !p_SDL_RenderSetClipRect) return make_null(); /* no renderer or optional clip API. */
     if (clearing) p_SDL_RenderSetClipRect(g_renderer, NULL);
     else {
         SDL_Rect clip = {shape.x, shape.y, shape.empty ? 0 : shape.w, shape.empty ? 0 : shape.h};
         p_SDL_RenderSetClipRect(g_renderer, &clip);
     }
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_read of [x, y] — read back one rendered pixel as [r, g, b].
@@ -1562,7 +1563,7 @@ Value* builtin_gfx_present(Value *arg) {
             rt_error(EK_IO, 0, "gfx_present: cannot create frame.ppm in capture directory");
         p_SDL_RenderPresent(g_renderer);
     }
-    return make_null(); /* fs:VOID gfx_present answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* gfx_present answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* Attach keyboard modifier state as shift/ctrl/alt bool dict fields (#1637).
@@ -1585,9 +1586,9 @@ static int poll_mod_state(void) {
  * Key, mouse, and wheel events all carry shift/ctrl/alt (0/1). */
 Value* builtin_gfx_poll(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_poll");
-    if (!g_window) return make_null(); /* fs:ANSWER no window open means no event queue, which is the same "no event" null this builtin answers for an empty queue */
+    if (!g_window) return make_null(); /* no window open means no event queue, which is the same "no event" null this builtin answers for an empty queue */
     SDL_Event ev;
-    if (!p_SDL_PollEvent(&ev)) return make_null(); /* fs:ANSWER SDL_PollEvent found nothing: "no event pending" is gfx_poll's documented answer */
+    if (!p_SDL_PollEvent(&ev)) return make_null(); /* SDL_PollEvent found nothing: "no event pending" is gfx_poll's documented answer */
 
     Value *d = make_dict(4);
     switch (ev.type) {
@@ -1656,12 +1657,12 @@ Value* builtin_gfx_poll(Value *arg) {
                  * uninteresting window event — the only leak `make asan-gfx`
                  * surfaced over the gfx corpus, and it is ours, not SDL's. */
                 val_decref(d);
-                return make_null();  /* fs:ANSWER an uninteresting window event is "no event", the same null this builtin answers when the queue is empty */
+                return make_null();  /* an uninteresting window event is "no event", the same null this builtin answers when the queue is empty */
             }
             break;
         default:
             val_decref(d);
-            return make_null();  /* fs:ANSWER an event type this builtin does not decode is "no event", the same null it answers for an empty queue */
+            return make_null();  /* an event type this builtin does not decode is "no event", the same null it answers for an empty queue */
     }
     return d;
 }
@@ -1682,7 +1683,7 @@ Value* builtin_gfx_delay(Value *arg) {
     if (!eigs_magnitude_arg(arg, 0, UINT32_MAX, &milliseconds, "gfx_delay"))
         return make_null();
     if (g_sdl_lib) p_SDL_Delay((Uint32)milliseconds);
-    return make_null(); /* fs:VOID gfx_delay answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* gfx_delay answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* gfx_title of "new title" */
@@ -1692,9 +1693,9 @@ Value* builtin_gfx_title(Value *arg) {
      * environment state and stays soft. */
     ARG_GUARD(!arg || arg->type != VAL_STR, "gfx_title", "string title",
               make_null());
-    if (!g_window) return make_null();  /* fs:VOID no window open: gfx_title answers null on every path -- the return value, not a rejected-argument stand-in */
+    if (!g_window) return make_null();  /* no window open: gfx_title answers null on every path -- the return value, not a rejected-argument stand-in */
     gfx_set_window_title(arg->data.str);
-    return make_null(); /* fs:VOID gfx_title answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* gfx_title answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* 5x7 bitmap font — printable ASCII 32..126 */
@@ -1862,7 +1863,7 @@ Value* builtin_gfx_text(Value *arg) {
     GFX_LOCK();
     void *font = handle ? explicit_font(handle, "gfx_text") : NULL;
     if (g_has_error) return make_null();
-    if (!g_renderer || !*text) return make_null(); /* fs:VOID nothing to draw. */
+    if (!g_renderer || !*text) return make_null(); /* nothing to draw. */
     EigsRect area = gfx_drawable();
     if (!handle) font = gfx_text_font(scale);
     if (font) {
@@ -1893,7 +1894,7 @@ Value* builtin_gfx_text(Value *arg) {
                             rt_error(EK_IO, 0, "gfx_text: %s", p_SDL_GetError());
                     }
                     p_SDL_DestroyTexture(tex);
-                    return make_null(); /* fs:VOID TTF rendering completed, including an empty intersection. */
+                    return make_null(); /* TTF rendering completed, including an empty intersection. */
                 }
                 p_SDL_DestroyTexture(tex);
             }
@@ -1902,7 +1903,7 @@ Value* builtin_gfx_text(Value *arg) {
              * succeeded with width zero, this draw is already complete. */
             int w, h;
             if (p_TTF_SizeUTF8(font, text, &w, &h) == 0 && w == 0)
-                return make_null(); /* fs:VOID zero-width TTF text. */
+                return make_null(); /* zero-width TTF text. */
         }
     }
     if (handle) {
@@ -1924,7 +1925,7 @@ Value* builtin_gfx_text(Value *arg) {
         cx = bitmap_next_pen(cx, scale);
         if (cx >= (long double)area.x + area.w) break;
     }
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* gfx_text_width of [text, scale_or_font?] (or of "text") — pixel width of `text`
@@ -2385,10 +2386,10 @@ Value* builtin_audio_open(Value *arg) {
             return make_null();
         }
     }
-    if (!g_sdl_lib) { if (!load_sdl2()) return make_int(0); }  /* fs:ANSWER 0 is not a device id -- line 1095 returns the real one; libSDL2 unavailable is environment state, not an argument */
+    if (!g_sdl_lib) { if (!load_sdl2()) return make_int(0); }  /* 0 is not a device id -- libSDL2 unavailable is environment state, not an argument */
     if (!p_SDL_OpenAudioDevice) {
         fprintf(stderr, "audio_open: SDL2 audio symbols not available\n");
-        return make_int(0);  /* fs:ANSWER SDL2 audio symbols missing -- same no-device-id 0, detail on stderr above */
+        return make_int(0);  /* SDL2 audio symbols missing -- same no-device-id 0, detail on stderr above */
     }
     p_SDL_Init(MY_SDL_INIT_AUDIO);
 
@@ -2403,7 +2404,7 @@ Value* builtin_audio_open(Value *arg) {
     want.channels = (Uint8)channels;
 
     g_audio_device = p_SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (g_audio_device < 2) { g_audio_device = 0; return make_int(0); }  /* fs:ANSWER SDL_OpenAudioDevice failed; valid ids are >= 2, so 0 is the no-device result and g_audio_device is reset to match */
+    if (g_audio_device < 2) { g_audio_device = 0; return make_int(0); }  /* SDL_OpenAudioDevice failed; valid ids are >= 2, so 0 is the no-device result and g_audio_device is reset to match */
     g_audio_freq = have.freq;
     g_audio_channels = have.channels;
     p_SDL_PauseAudioDevice(g_audio_device, 0); /* start playing */
@@ -2418,7 +2419,7 @@ Value* builtin_audio_close(Value *arg) {
         g_audio_device = 0;
         audio_free_channels(0);
     }
-    return make_null(); /* fs:VOID audio_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* audio_pause of flag — 1=pause, 0=unpause */
@@ -2432,9 +2433,9 @@ Value* builtin_audio_pause(Value *arg) {
     if (arg && val_is_number(arg)
         && !eigs_int_arg_range(arg, INT_MIN, INT_MAX, &pause, "audio_pause"))
         return make_null();
-    if (!g_audio_device) return make_null();  /* fs:VOID no device open: audio_pause answers null on every path -- the return value, not a rejected-argument stand-in */
+    if (!g_audio_device) return make_null();  /* no device open: audio_pause answers null on every path -- the return value, not a rejected-argument stand-in */
     p_SDL_PauseAudioDevice(g_audio_device, (int)pause);
-    return make_null(); /* fs:VOID audio_pause answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_pause answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* ================================================================
@@ -2591,7 +2592,7 @@ Value* builtin_audio_capture_close(Value *arg) {
         p_SDL_CloseAudioDevice(g_capture_device);
         g_capture_device = 0;
     }
-    return make_null(); /* fs:VOID audio_capture_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_capture_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* ================================================================
@@ -2667,10 +2668,10 @@ Value* builtin_audio_stream_open(Value *arg) {
             || !eigs_list_int_range(arg, 1, 1, 255, &channels, "audio_stream_open"))
             return make_int(0);
     }
-    if (!g_sdl_lib) { if (!load_sdl2()) return make_int(0); }  /* fs:ANSWER BUILTINS.md audio_stream_open: "0 when SDL/audio is unavailable"; libSDL2 absent is environment state */
+    if (!g_sdl_lib) { if (!load_sdl2()) return make_int(0); }  /* BUILTINS.md audio_stream_open: "0 when SDL/audio is unavailable"; libSDL2 absent is environment state */
     if (!p_SDL_OpenAudioDevice || !p_SDL_QueueAudio) {
         fprintf(stderr, "audio_stream_open: SDL2 audio symbols not available\n");
-        return make_int(0);  /* fs:ANSWER SDL2 queue-audio symbols missing -- the same documented 0-when-unavailable result */
+        return make_int(0);  /* SDL2 queue-audio symbols missing -- the same documented 0-when-unavailable result */
     }
     p_SDL_Init(MY_SDL_INIT_AUDIO);
 
@@ -2689,7 +2690,7 @@ Value* builtin_audio_stream_open(Value *arg) {
         g_stream_device = 0;
     }
     g_stream_device = p_SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (g_stream_device < 2) { g_stream_device = 0; return make_int(0); }  /* fs:ANSWER SDL_OpenAudioDevice failed; valid ids are >= 2, so 0 is the documented unavailable result and g_stream_device is reset */
+    if (g_stream_device < 2) { g_stream_device = 0; return make_int(0); }  /* SDL_OpenAudioDevice failed; valid ids are >= 2, so 0 is the documented unavailable result and g_stream_device is reset */
     g_stream_freq = have.freq;
     g_stream_channels = have.channels;
     p_SDL_PauseAudioDevice(g_stream_device, 0);  /* start playing */
@@ -2708,8 +2709,8 @@ Value* builtin_audio_stream_push(Value *arg) {
                    "a list or buffer of samples, or null");
     if (!g_stream_device) {
         audio_check_discarded_samples(arg);
-        if (g_has_error) return make_null();  /* fs:CHANNEL invalid sample */
-        return make_bool(0);  /* fs:ANSWER BUILTINS.md audio_stream_push: closed device */
+        if (g_has_error) return make_null();  /* invalid sample */
+        return make_bool(0);  /* BUILTINS.md audio_stream_push: closed device */
     }
     int n = 0;
     int16_t *buf = audio_convert_samples(arg, &n);
@@ -2718,9 +2719,9 @@ Value* builtin_audio_stream_push(Value *arg) {
          * mistake in the sample list has already raised inside
          * audio_convert_samples, while an empty or over-64MB clip has not and
          * is a documented "nothing to play". */
-        /* fs:CHANNEL post-raise placeholder for a wrong-typed sample list. */
+        /* post-raise placeholder for a wrong-typed sample list. */
         if (g_has_error) return make_bool(0);
-        /* fs:ANSWER an empty or over-64MB clip plays nothing, so 0 (no
+        /* an empty or over-64MB clip plays nothing, so 0 (no
          * channel) is the result, not a laundered argument mistake. */
         return make_bool(0);
     }
@@ -2753,7 +2754,7 @@ Value* builtin_audio_stream_clear(Value *arg) {
     REQUIRE_NO_ARG(arg, "audio_stream_clear");
     if (g_stream_device && p_SDL_ClearQueuedAudio)
         p_SDL_ClearQueuedAudio(g_stream_device);
-    return make_null(); /* fs:VOID audio_stream_clear answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_stream_clear answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* audio_stream_close of null — stop and close the live stream device.
@@ -2764,7 +2765,7 @@ Value* builtin_audio_stream_close(Value *arg) {
         p_SDL_CloseAudioDevice(g_stream_device);
         g_stream_device = 0;
     }
-    return make_null(); /* fs:VOID audio_stream_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_stream_close answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* audio_music_play of [path, loops] — stream a music file (mp3/ogg/wav) via
@@ -2807,9 +2808,9 @@ Value* builtin_audio_music_play(Value *arg) {
         return make_null();
     }
     fclose(probe);
-    if (!load_sdl2()) return make_bool(0);  /* fs:ANSWER the header's documented "0 on failure (missing mixer lib ...)" -- libSDL2 absent is environment state, not an argument */
+    if (!load_sdl2()) return make_bool(0);  /* the header's documented "0 on failure (missing mixer lib ...)" -- libSDL2 absent is environment state, not an argument */
     p_SDL_Init(MY_SDL_INIT_AUDIO);      /* ensure the audio subsystem is up */
-    if (!load_sdl_mixer()) return make_bool(0);  /* fs:ANSWER SDL2_mixer not loadable -- the documented missing-mixer-lib 0 */
+    if (!load_sdl_mixer()) return make_bool(0);  /* SDL2_mixer not loadable -- the documented missing-mixer-lib 0 */
     if (!g_mixer_open) {
         p_Mix_Init(MY_MIX_INIT_MP3);
         /* Mix_OpenAudioDevice (not the legacy Mix_OpenAudio) so the music
@@ -2817,7 +2818,7 @@ Value* builtin_audio_music_play(Value *arg) {
         if (p_Mix_OpenAudioDevice(44100, MY_AUDIO_S16SYS, 2, 2048, NULL, 0) < 0) {
             fprintf(stderr, "audio_music: Mix_OpenAudioDevice failed: %s\n",
                     p_SDL_GetError ? p_SDL_GetError() : "?");
-            return make_bool(0);  /* fs:ANSWER Mix_OpenAudioDevice failed (no audio device) -- documented 0, detail on stderr above */
+            return make_bool(0);  /* Mix_OpenAudioDevice failed (no audio device) -- documented 0, detail on stderr above */
         }
         g_mixer_open = 1;
     }
@@ -2831,7 +2832,7 @@ Value* builtin_audio_music_play(Value *arg) {
     if (p_Mix_PlayMusic(g_music, (int)loops) < 0) {
         fprintf(stderr, "audio_music: play failed: %s\n",
                 p_SDL_GetError ? p_SDL_GetError() : "?");
-        return make_bool(0);  /* fs:ANSWER Mix_PlayMusic failed -- documented 0; line 1378 returns 1 only when the track is actually playing */
+        return make_bool(0);  /* Mix_PlayMusic failed -- documented 0; the function returns 1 only when the track is actually playing */
     }
     return make_bool(1);
 }
@@ -2852,9 +2853,9 @@ Value* builtin_audio_music_volume(Value *arg) {
                (list_elem_type(arg,0)==VAL_FLOAT || list_elem_type(arg,0)==VAL_INT)) {
         if (!eigs_list_bounded(arg,0,0,MY_MIX_MAX_VOLUME,&v,"audio_music_volume")) return make_null();
     }
-    if (!g_mixer_open || !p_Mix_VolumeMusic) return make_null(); /* fs:VOID no music mixer */
+    if (!g_mixer_open || !p_Mix_VolumeMusic) return make_null(); /* no music mixer */
     p_Mix_VolumeMusic(v);
-    return make_null(); /* fs:VOID audio_music_volume answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_music_volume answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* audio_music_stop of null — halt and free the current track. */
@@ -2862,7 +2863,7 @@ Value* builtin_audio_music_stop(Value *arg) {
     (void)arg;
     if (g_mixer_open && p_Mix_HaltMusic) p_Mix_HaltMusic();
     if (g_music && p_Mix_FreeMusic) { p_Mix_FreeMusic(g_music); g_music = NULL; }
-    return make_null(); /* fs:VOID audio_music_stop answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_music_stop answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* audio_play of samples — convert float list [-1,1] to int16, queue */
@@ -2875,15 +2876,15 @@ Value* builtin_audio_play(Value *arg) {
                    "a list or buffer of samples, or null");
     if (!g_audio_device) {
         audio_check_discarded_samples(arg);
-        if (g_has_error) return make_null();  /* fs:CHANNEL invalid sample */
-        return make_int(0);  /* fs:ANSWER BUILTINS.md audio_play: closed device */
+        if (g_has_error) return make_null();  /* invalid sample */
+        return make_int(0);  /* BUILTINS.md audio_play: closed device */
     }
     int n = 0;
     int16_t *buf = audio_convert_samples(arg, &n);
     if (!buf) {
-        /* fs:CHANNEL post-raise placeholder for a wrong-typed sample list. */
+        /* post-raise placeholder for a wrong-typed sample list. */
         if (g_has_error) return make_int(0);
-        /* fs:ANSWER an empty or over-64MB clip queues nothing. */
+        /* an empty or over-64MB clip queues nothing. */
         return make_int(0);
     }
     return make_int(audio_install_channel(buf, n, 1));
@@ -2918,13 +2919,13 @@ Value* builtin_audio_play_loop(Value *arg) {
                    || (list_elem_type(arg, 0) == VAL_LIST
                        && !gfx_list_all_num(samples)),
                    "audio_play_loop", "[list or buffer of samples, number loops]");
-    if (!g_audio_device) return make_int(0);  /* fs:ANSWER BUILTINS.md audio_play_loop: "0 on ... closed device"; channel ids are slot+1 >= 1, so 0 is not a channel */
+    if (!g_audio_device) return make_int(0);  /* BUILTINS.md audio_play_loop: "0 on ... closed device"; channel ids are slot+1 >= 1, so 0 is not a channel */
     int n = 0;
     int16_t *buf = audio_convert_samples(samples, &n);
     if (!buf) {
-        /* fs:CHANNEL post-raise placeholder for a wrong-typed sample list. */
+        /* post-raise placeholder for a wrong-typed sample list. */
         if (g_has_error) return make_int(0);
-        /* fs:ANSWER an empty or over-64MB clip queues nothing. */
+        /* an empty or over-64MB clip queues nothing. */
         return make_int(0);
     }
     return make_int(audio_install_channel(buf, n, loops));
@@ -2943,7 +2944,7 @@ Value* builtin_audio_volume(Value *arg) {
     if (!eigs_list_int_range(arg,0,INT_MIN,INT_MAX,&channel,"audio_volume")) return make_int(0);
     int vol;
     if (!eigs_list_bounded(arg,1,0,4,&vol,"audio_volume")) return make_int(0);
-    if (!g_audio_device || channel<1 || channel>AUDIO_MAX_CHANNELS) return make_int(0); /* fs:ANSWER inactive channel */
+    if (!g_audio_device || channel<1 || channel>AUDIO_MAX_CHANNELS) return make_int(0); /* inactive channel */
     int c=(int)channel-1;
     p_SDL_LockAudioDevice(g_audio_device);
     int ok = g_audio_ch[c].active;
@@ -2961,8 +2962,8 @@ Value* builtin_audio_stop(Value *arg) {
     int64_t channel = 0;
     if (!eigs_int_arg_range(arg, INT_MIN, INT_MAX, &channel, "audio_stop"))
         return make_int(0);
-    if (!g_audio_device) return make_int(0);  /* fs:ANSWER 0 means "the channel was not active", and with no device open none is */
-    if (channel < 1 || channel > AUDIO_MAX_CHANNELS) return make_int(0);  /* fs:ANSWER 0 means "the channel was not active" -- an out-of-range id is inactive */
+    if (!g_audio_device) return make_int(0);  /* 0 means "the channel was not active", and with no device open none is */
+    if (channel < 1 || channel > AUDIO_MAX_CHANNELS) return make_int(0);  /* 0 means "the channel was not active" -- an out-of-range id is inactive */
     int c = (int)channel - 1;
     p_SDL_LockAudioDevice(g_audio_device);
     int ok = g_audio_ch[c].active;
@@ -2974,7 +2975,7 @@ Value* builtin_audio_stop(Value *arg) {
 /* audio_queue_size of null — bytes queued */
 Value* builtin_audio_queue_size(Value *arg) {
     REQUIRE_NO_ARG(arg, "audio_queue_size");
-    if (!g_audio_device) return make_int(0);  /* fs:ANSWER 0 bytes queued: with no device no channel holds unplayed samples, which is exactly the total lines 1477-1485 sum for an idle device */
+    if (!g_audio_device) return make_int(0);  /* 0 bytes queued: with no device no channel holds unplayed samples */
     /* Mixer equivalent of the old queued-bytes count: unplayed bytes
      * summed over active FINITE channels (infinite loops would be
      * infinity; they are excluded so refill-style polls terminate). */
@@ -2995,7 +2996,7 @@ Value* builtin_audio_queue_size(Value *arg) {
 Value* builtin_audio_clear(Value *arg) {
     (void)arg;
     if (g_audio_device) audio_free_channels(1);
-    return make_null(); /* fs:VOID audio_clear answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* audio_clear answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 /* Validate the allocation size while it is still a double.  In particular,
@@ -3513,11 +3514,11 @@ Value* builtin_gfx_fb(Value *arg) {
     if (g_has_error) return make_null();
     double scale = eigs_list_float(arg, 5, __func__);
     if (g_has_error) return make_null();
-    if (wi <= 0 || hi <= 0 || scale <= 0) return make_null(); /* fs:EMPTY degenerate framebuffer geometry. */
+    if (wi <= 0 || hi <= 0 || scale <= 0) return make_null(); /* degenerate framebuffer geometry. */
     int64_t total = wi*hi;
     ARG_GUARD(total > buf->data.buffer.count, "gfx_fb", "len of fb >= w * h", make_null());
     if (!g_renderer || !p_SDL_CreateTexture || !p_SDL_UpdateTexture || !p_SDL_RenderCopy)
-        return make_null(); /* fs:VOID no renderer or optional texture API. */
+        return make_null(); /* no renderer or optional texture API. */
     int w = (int)wi, h = (int)hi;
     /* Preserve the source layout and validate every source byte, even if
      * clipping later hides it. Q1 requires an exact byte at the data boundary. */
@@ -3532,7 +3533,7 @@ Value* builtin_gfx_fb(Value *arg) {
     if (!gfx_rect_ld(dx, dy, wi*(long double)scale, hi*(long double)scale, &area, &shape, __func__)) {
         free(pixels); return make_null();
     }
-    if (shape.empty) { free(pixels); return make_null(); } /* fs:EMPTY source is valid but destination has no visible pixels. */
+    if (shape.empty) { free(pixels); return make_null(); } /* source is valid but destination has no visible pixels. */
     long double rx = roundl(dx), ry = roundl(dy);
     long double rw = roundl((long double)dx+wi*(long double)scale)-rx;
     long double rh = roundl((long double)dy+hi*(long double)scale)-ry;
@@ -3543,7 +3544,7 @@ Value* builtin_gfx_fb(Value *arg) {
             if (g_fb_texture) p_SDL_DestroyTexture(g_fb_texture);
             g_fb_texture = p_SDL_CreateTexture(g_renderer, MY_SDL_PIXELFORMAT_ARGB8888,
                                               MY_SDL_TEXTUREACCESS_STREAMING, w, h);
-            if (!g_fb_texture) { free(pixels); return make_null(); } /* fs:ANSWER SDL texture allocation failed. */
+            if (!g_fb_texture) { free(pixels); return make_null(); } /* SDL texture allocation failed. */
             g_fb_w = w; g_fb_h = h;
         }
         if (!gfx_texture_blend(g_fb_texture, "gfx_fb")) { free(pixels); return make_null(); }
@@ -3584,7 +3585,7 @@ Value* builtin_gfx_fb(Value *arg) {
         }
     }
     free(pixels);
-    return make_null(); /* fs:VOID graphics commands return null. */
+    return make_null(); /* graphics commands return null. */
 }
 
 /* ================================================================
@@ -3620,7 +3621,7 @@ Value* builtin_ppu_render_frame(Value *arg) {
     if (!(lcdc & 0x80)) {
         /* LCD off — blank */
         for (int i = 0; i < 23040; i++) fb[i] = 0;
-        return make_null(); /* fs:VOID the LCD is off, so the frame was blanked; ppu_render_frame answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+        return make_null(); /* the LCD is off, so the frame was blanked; ppu_render_frame answers null on every path -- this is the return value, not a stand-in for a rejected argument */
     }
 
     int scy = gfx_byte_at(mem_v, 0xFF42, __func__);
@@ -3814,7 +3815,7 @@ Value* builtin_ppu_render_frame(Value *arg) {
             }
         }
     }
-    return make_null(); /* fs:VOID ppu_render_frame answers null on every path -- this is the return value, not a stand-in for a rejected argument */
+    return make_null(); /* ppu_render_frame answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
 void register_gfx_builtins(Env *env) {

@@ -1,0 +1,8 @@
+# eval and try_parse take source text at run time.
+try:
+    print of (eval of "1 + 2 * 3")
+    print of (try_parse of "define f(x) as:\n    return x")
+    print of (try_parse of "if (")
+    print of (eval of "[1, 2][5]")
+catch e:
+    print of e

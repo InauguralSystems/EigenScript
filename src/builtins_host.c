@@ -148,7 +148,7 @@ Value* builtin_regex_replace(Value *arg) {
     if (reject_nul_args(arg, 0, 3, "regex_replace")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "regex_replace requires [string, pattern, replacement]");
-        /* fs:CHANNEL the rt_error above already raised on g_has_error (it is
+        /* the rt_error above already raised on g_has_error (it is
          * unconditional, as every argument guard is since #2502), so this
          * builtin raises in every EIGS_STRICT state; the "" only satisfies the
          * C signature, and the VM discards it at the CHECK_ERROR seam. */
@@ -158,7 +158,7 @@ Value* builtin_regex_replace(Value *arg) {
         list_elem_type(arg, 1) != VAL_STR ||
         list_elem_type(arg, 2) != VAL_STR) {
         rt_error(EK_TYPE, 0, "regex_replace: string, pattern and replacement must be strings");
-        /* fs:CHANNEL same as above — the unconditional rt_error is the error
+        /* same as above — the unconditional rt_error is the error
          * channel. ARG_GUARD would raise the same type_mismatch in every
          * EIGS_STRICT state (#2502); only the message would change. */
         return make_str("");
@@ -172,7 +172,7 @@ Value* builtin_regex_replace(Value *arg) {
      * no-op that hides the broken pattern. Raise. */
     if (regcomp(&re, pattern, REG_EXTENDED) != 0) {
         rt_error(EK_VALUE, 0, "regex_replace: invalid pattern '%s'", pattern);
-        /* fs:CHANNEL #500 already made the invalid pattern raise unconditionally
+        /* an invalid pattern always raises
          * (EK_VALUE, a regcomp domain failure — not an argument TYPE); the ""
          * is the discarded post-raise value. */
         return make_str("");
@@ -434,7 +434,7 @@ Value* builtin_mktemp(Value *arg) {
     }
     char tmpl[] = "/tmp/eigen_XXXXXX";
     int fd = mkstemp(tmpl);
-    /* fs:ANSWER the argument was checked before mkstemp(3). An empty
+    /* the argument was checked before mkstemp(3). An empty
      * path here reports that the host could not create the file. */
     if (fd < 0) return make_str("");
     close(fd);
@@ -1308,7 +1308,7 @@ static Value* exec_capture_result(int code, const char *text, size_t len) {
 }
 
 Value* builtin_exec_capture(Value *arg) {
-    /* fs:CHANNEL replay refuses the exec; the refusal belongs to the replay
+    /* replay refuses the exec; the refusal belongs to the replay
      * layer and [-1, ""] is exec_capture's documented "did not run". */
     /* #1008: these launder through a HELPER, so no `return make_float(-1)`
      * appears and the classifier's matcher — which enumerates literal soft
@@ -1319,7 +1319,7 @@ Value* builtin_exec_capture(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 1,
               "exec_capture", "[command, ...] or [[command, ...], timeout]",
               exec_capture_result(-1, "", 0));
-    /* fs:CHANNEL replay refuses the exec; the refusal belongs to the replay
+    /* replay refuses the exec; the refusal belongs to the replay
      * layer and [-1, ""] is exec_capture's documented "did not run". #1072:
      * after the argument guard, so a wrong-typed call errs the same way in
      * both modes. */
@@ -1351,7 +1351,7 @@ Value* builtin_exec_capture(Value *arg) {
 
     /* Build argv array */
     char **argv = xmalloc_array((size_t)total + 1, sizeof(char*));
-    /* fs:ANSWER the allocation failed, so no command was run — a resource
+    /* the allocation failed, so no command was run — a resource
      * outcome, not an argument the caller got wrong. */
     if (!argv) return exec_capture_result(-1, "", 0);
     for (int i = 0; i < total; i++) {
@@ -1371,7 +1371,7 @@ Value* builtin_exec_capture(Value *arg) {
      * stdout via dup2, which clears FD_CLOEXEC on the destination, so the
      * child's stdout still survives execvp. */
     int pipefd[2];
-    /* fs:ANSWER pipe() failed (fd exhaustion), so the child was never
+    /* pipe() failed (fd exhaustion), so the child was never
      * started — resource state, not a bad argument. */
     if (pipe(pipefd) != 0) { free(argv); return exec_capture_result(-1, "", 0); }
     (void)fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
@@ -1381,7 +1381,7 @@ Value* builtin_exec_capture(Value *arg) {
     if (pid < 0) {
         close(pipefd[0]); close(pipefd[1]);
         free(argv);
-        /* fs:ANSWER fork() failed, so nothing ran. Resource state. */
+        /* fork() failed, so nothing ran. Resource state. */
         return exec_capture_result(-1, "", 0);
     }
 
@@ -1424,7 +1424,7 @@ Value* builtin_exec_capture(Value *arg) {
         close(pipefd[0]);
         kill(pid, SIGKILL);
         waitpid(pid, NULL, 0);
-        /* fs:ANSWER the output buffer could not be allocated, so the child
+        /* the output buffer could not be allocated, so the child
      * was killed and there is no capture to report. Resource state. */
         return exec_capture_result(-1, "", 0);
     }

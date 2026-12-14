@@ -811,7 +811,7 @@ int observer_slot_from_trajectory(struct ObserverSlot *out, struct Value *dict);
  * any OS thread that has entered a state.
  *
  * Hot fields live up front so the compiler can fold the indirection
- * into a single `[fs:TLS + offset]` addressing mode — same cost as
+ * into one FS-relative TLS access — same cost as
  * the legacy direct __thread access. Identifiers used everywhere in
  * the runtime (g_returning, ...) are macros that expand to
  * `eigs_current->field`.

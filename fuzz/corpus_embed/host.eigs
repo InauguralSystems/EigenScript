@@ -1,0 +1,5 @@
+fuzz_out is fuzz_host of fuzz_in
+print of fuzz_out
+print of (fuzz_host of "abc")
+print of (fuzz_host of [1, 2, 3])
+print of (fuzz_host of null)
