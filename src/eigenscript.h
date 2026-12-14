@@ -1528,7 +1528,7 @@ int eigs_elem_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, co
 int eigs_opt_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, const char *who);
 
 /* #1637: the builtin-call bool gate -- the structural half of "a bool is
- * not a number". Every C builtin call uses eigs_call_builtin_checked
+ * not a number". VM calls and AOT wrappers share the position policy
  * (tools/num_read_check.sh refuses a bare `->data.builtin(` call). When the
  * argument is a bool, or one of the first EIGS_BOOL_GATE_SCAN top-level
  * elements of an argument list is, the builtin's declared bool policy
@@ -2040,6 +2040,11 @@ static inline int eigs_builtin_has_bool(const Value *arg) {
     for (int i = 0; i < n; i++)
         if (slot_is_bool(list_slot(arg, i))) return 1;
     return 0;
+}
+/* An AOT wrapper keeps the actual call inside its source-line guard.
+ * It hands us a prebuilt argument and needs just the rejection verdict. */
+static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
+    return eigs_builtin_has_bool(arg) && eigs_bool_gate_slow(fn, arg);
 }
 static inline Value *eigs_call_builtin_checked(BuiltinFn fn, Value *arg, int has_bool) {
     if (has_bool && eigs_bool_gate_slow(fn, arg)) return NULL;
