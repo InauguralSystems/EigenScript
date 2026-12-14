@@ -5655,6 +5655,7 @@ void env_decref(Env *env) {
         }
     }
     env_free_retired(env);   /* #607 */
+    free(env->module_name);
     free(env->names);
     free(env->values);
     free(env->assign_counts);
@@ -5694,6 +5695,7 @@ void env_destroy_final(Env *env) {
     intern_refs_release(&env->intern_refs);
     env_free_retired(env);      /* #607 */
     free(vals);
+    free(env->module_name);
     free(env->names);
     free(env->assign_counts);
     free(env->hash.hashes);

@@ -106,4 +106,17 @@ assert_eq of [peek of null, 1, "load_file'd function reads the caller's v"]
 ev is eval of "3 + 4"
 assert_eq of [ev, 7, "eval road unchanged"]
 
+# The worker may detach before another importer asks for a diagnostic.
+define first_import(arg) as:
+    import modlive_constant
+    return modlive_constant.answer
+handle is spawn of [first_import, null]
+assert_eq of [thread_join of handle, 42, "worker imported the constant"]
+import modlive_constant
+try:
+    ignored is modlive_constant.absent
+    assert_true of [false, "missing cached binding must raise"]
+catch err:
+    assert_true of [contains of [err.message, "modlive_constant"], "cached module name survives detach"]
+
 test_summary of null
