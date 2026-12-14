@@ -243,7 +243,7 @@ Value* builtin_join(Value *arg) {
 
     /* First pass: compute total length */
     int count = list->data.list.count;
-    /* fs:EMPTY joining no elements produces no characters; "" is the identity
+    /* joining no elements produces no characters; "" is the identity
      * of concatenation, not a rejected argument. */
     if (count == 0) return make_str("");
 
@@ -519,7 +519,7 @@ Value* builtin_len(Value *arg) {
      * `and` short-circuits, so the guarded len is never reached. */
     rt_error(EK_TYPE, 0, "len: %s has no length",
              arg ? val_type_name(arg->type) : "null");
-    /* fs:CHANNEL the rt_error above has already raised UNCONDITIONALLY — this
+    /* the rt_error above has already raised UNCONDITIONALLY — this
      * is only the C return value the compiler requires. `len` is the reform's
      * finished state, not a candidate for it. */
     return make_int(0);
@@ -1408,14 +1408,14 @@ static Value* eigs_json_parse_number(const char *s, int *pos) {
     int p = start;
     if (s[p] == '-') p++;
     if (!isdigit((unsigned char)s[p])) {
-        /* fs:CHANNEL failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
+        /* failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
         g_json_parse_err = 1; *pos = p; return make_float(0);
     }
     while (isdigit((unsigned char)s[p])) p++;
     if (s[p] == '.') {
         p++;
         if (!isdigit((unsigned char)s[p])) {   /* "1." — frac needs digits */
-            /* fs:CHANNEL failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
+            /* failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
         g_json_parse_err = 1; *pos = p; return make_float(0);
         }
         while (isdigit((unsigned char)s[p])) p++;
@@ -1424,7 +1424,7 @@ static Value* eigs_json_parse_number(const char *s, int *pos) {
         p++;
         if (s[p] == '+' || s[p] == '-') p++;
         if (!isdigit((unsigned char)s[p])) {   /* "1e", "1e+" — exp needs digits */
-            /* fs:CHANNEL failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
+            /* failure is signalled out-of-band via g_json_parse_err; the 0 is a placeholder the caller never reads */
         g_json_parse_err = 1; *pos = p; return make_float(0);
         }
         while (isdigit((unsigned char)s[p])) p++;
@@ -1542,7 +1542,7 @@ Value* eigs_json_parse_value(const char *s, int *pos) {
     if (strncmp(s + *pos, "null", 4) == 0) { *pos += 4; return make_null(); }
     /* #1637: JSON's true/false decode to the bool values. */
     if (strncmp(s + *pos, "true", 4) == 0) { *pos += 4; return make_bool(1); }
-    /* fs:LITERAL this IS how JSON `false` is returned — the parsed VALUE,
+    /* this IS how JSON `false` is returned — the parsed VALUE,
      * not a stand-in for a rejected argument. */
     if (strncmp(s + *pos, "false", 5) == 0) { *pos += 5; return make_bool(0); }
     g_json_parse_err = 1;   /* #495: unrecognized token */
@@ -1620,7 +1620,7 @@ Value* builtin_json_build(Value *arg) {
      * `json_build of null` stays the empty-object idiom in both modes. */
     ARG_GUARD(arg && arg->type != VAL_NULL && arg->type != VAL_LIST,
               "json_build", "a list of alternating keys and values", make_str("{}"));
-    if (!arg || arg->type == VAL_NULL) return make_str("{}");   /* fs:ANSWER no pairs — the empty object */
+    if (!arg || arg->type == VAL_NULL) return make_str("{}");   /* no pairs — the empty object */
     int count = arg->data.list.count;
     strbuf out;
     strbuf_init(&out);
@@ -2028,7 +2028,7 @@ Value* builtin_char_at(Value *arg) {
     if (g_has_error) return make_null();
     int len = val_str_len(str_val);
     if (idx < 0) idx += len;
-    /* fs:ANSWER an index outside the string has no character; "" is the
+    /* an index outside the string has no character; "" is the
      * documented result for an in-range TYPE with an out-of-range VALUE,
      * the same shape `substr` uses below. Not a type mistake. */
     if (idx < 0 || idx >= len) return make_str("");
@@ -2044,7 +2044,7 @@ Value* builtin_ends_with(Value *arg) {
     ARG_GUARD(!sv || sv->type != VAL_STR || !xv || xv->type != VAL_STR, "ends_with", "two strings", make_bool(0));
     const char *str = sv->data.str, *suffix = xv->data.str;
     size_t slen = val_str_len(sv), xlen = val_str_len(xv);
-    /* fs:ANSWER a suffix longer than the string is not a suffix of it; 0 is
+    /* a suffix longer than the string is not a suffix of it; 0 is
      * the predicate's answer, not a stand-in for a rejected argument. */
     if (xlen > slen) return make_bool(0);
     return make_bool(memcmp(str + slen - xlen, suffix, xlen) == 0);
@@ -2070,7 +2070,7 @@ Value* builtin_substr(Value *arg) {
      * negative after the adjustment (before the string) clamps to 0. */
     if (start < 0) start += slen;
     if (start < 0) start = 0;
-    /* fs:ANSWER a start at or past the end selects no characters; "" is the
+    /* a start at or past the end selects no characters; "" is the
      * documented result of the #504 clamp, an in-range type with an
      * out-of-range value. */
     if (start >= slen) return make_str("");
@@ -2110,7 +2110,7 @@ Value* builtin_index_of(Value *arg) {
         const char *found = find_bytes(h->data.str + start, h->data.str + len, n->data.str, width);
         if (found) return make_int(found - h->data.str);
     }
-    /* fs:ANSWER the requested range contains no match. */
+    /* the requested range contains no match. */
     return make_int(-1);
 }
 
@@ -2545,7 +2545,7 @@ Value* builtin_json_path(Value *arg) {
         size_t plen = strlen(path);
         if (path[0] == '.' || path[plen - 1] == '.' || strstr(path, "..")) {
             rt_error(EK_VALUE, 0, "json_path: empty path segment in '%s'", path);
-            /* fs:CHANNEL the rt_error above already raised (#507) */
+            /* the rt_error above already raised */
             return make_str("");
         }
     }
@@ -2578,7 +2578,7 @@ Value* builtin_json_path(Value *arg) {
             return make_null();
         }
     }
-    /* fs:STRICT the block above raises on every parse failure, a NULL root
+    /* the block above raises on every parse failure, a NULL root
      * included, so this return is not reached; it only keeps the walk below
      * from reading a NULL root. */
     if (!root) return make_str("");
@@ -2594,7 +2594,7 @@ Value* builtin_json_path(Value *arg) {
     while (segment && current) {
         if (current->type == VAL_DICT) {
             current = builtin_dict_view(current, segment, &current_view);
-            /* fs:ANSWER key absent from the object — "no value at that path" is
+            /* key absent from the object — "no value at that path" is
              * this function's documented result. */
             if (!current) { val_decref(root); return make_str(""); }
         } else if (current->type == VAL_LIST) {
@@ -2607,24 +2607,24 @@ Value* builtin_json_path(Value *arg) {
                 if (idx >= 0 && idx < current->data.list.count) {
                     current = list_get_view(current, idx, &current_view);
                 } else {
-                    /* fs:ANSWER array index out of range — no value at that path */
+                    /* array index out of range — no value at that path */
                     val_decref(root); return make_str("");
                 }
             } else {
                 /* String key: treat as object lookup */
                 current = json_path_obj_view(current, segment, &current_view);
-                /* fs:ANSWER key absent — no value at that path */
+                /* key absent — no value at that path */
                 if (!current) { val_decref(root); return make_str(""); }
             }
         } else {
-            /* fs:ANSWER a scalar cannot be descended into; the path does not
+            /* a scalar cannot be descended into; the path does not
              * resolve, which is the documented "" result. */
             val_decref(root); return make_str("");
         }
         segment = strtok_r(NULL, ".", &saveptr);
     }
 
-    /* fs:ANSWER the walk ended on nothing — no value at that path */
+    /* the walk ended on nothing — no value at that path */
     if (!current) { val_decref(root); return make_str(""); }
     if (current->type == VAL_STR) {
         Value *r = make_str_len(current->data.str, val_str_len(current));
@@ -2642,7 +2642,7 @@ Value* builtin_json_path(Value *arg) {
         val_decref(root);
         return make_str(buf);
     }
-    /* fs:ANSWER JSON null renders as the empty string, the documented
+    /* JSON null renders as the empty string, the documented
      * scalar rendering — not a rejected argument. */
     if (current->type == VAL_NULL) { val_decref(root); return make_str(""); }
     /* For complex types, json_encode them */
@@ -2914,7 +2914,7 @@ Value* builtin_ord(Value *arg) {
      * the empty string answers -1. */
     ARG_GUARD(!arg || arg->type != VAL_STR || !arg->data.str,
               "ord", "a string", make_float(-1));
-    /* fs:ANSWER an empty string has no first byte, so -1 is ord's documented
+    /* an empty string has no first byte, so -1 is ord's documented
      * result for it, not a rejected argument. */
     if (!val_str_len(arg)) return make_int(-1);
     return make_int((unsigned char)arg->data.str[0]);
@@ -2931,7 +2931,7 @@ Value* builtin_try_parse(Value *arg) {
      * untouched here. Handing `try_parse` a number is not that. */
     ARG_GUARD(!arg || arg->type != VAL_STR, "try_parse", "a string", make_bool(0));
     const char *src = arg->data.str;
-    /* fs:ANSWER empty source is not valid EigenScript syntax; 0 is the
+    /* empty source is not valid EigenScript syntax; 0 is the
      * documented result ("1 if valid, 0 if not"), the same channel a
      * syntactically bad program uses. */
     if (!src || !src[0]) return make_bool(0);
@@ -5550,7 +5550,7 @@ Value* builtin_channel_closed(Value *arg) {
     int not_a_handle = !arg || arg->type != VAL_DICT || !BUILTIN_DICT_VIEW(arg, "_channel_id");
     ARG_GUARD(not_a_handle, "channel_closed", "a channel", make_bool(1));
     Channel *ch = get_channel(arg);
-    if (!ch) return make_bool(1);   /* fs:ANSWER an unknown/reclaimed channel is closed */
+    if (!ch) return make_bool(1);   /* an unknown/reclaimed channel is closed */
     /* Read ch->closed under the mutex: close_channel writes it while holding
      * the lock, so a bare read here is a data race (caught by the #401 TSan
      * gate — it fired in CI where two workers polled channel_closed against a
@@ -5785,7 +5785,7 @@ Value* builtin_task_send(Value *arg) {
      * EIGS_STRICT state; 0 is left for the drops: no scheduler (below), and
      * a finished or unknown task (the header). */
     ARG_GUARD(!idv || !val_is_number(idv), "task_send", "a task id (number)", make_bool(0));
-    /* fs:ANSWER no scheduler means there is no task to deliver to, which is
+    /* no scheduler means there is no task to deliver to, which is
      * the dead-letter drop this function's contract documents ("0 if
      * dropped") — split out of the arity guard above, which is a mistake. */
     int64_t packed = eigs_int_arg(idv, "task_send");
@@ -5817,7 +5817,7 @@ Value* builtin_task_recv(Value *arg) {
  * dead. Returns 1 if killed, 0 for a bad/self/finished target. */
 Value* builtin_task_kill(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "task_kill", "a task id (number)", make_bool(0));
-    /* fs:ANSWER no scheduler means no such target; 0 is the documented
+    /* no scheduler means no such target; 0 is the documented
      * "bad/self/finished target" answer, split from the type guard above. */
     (void)eigs_int_arg(arg, "task_kill");
     if (g_has_error || !g_task_sched) return make_bool(0);
@@ -5831,7 +5831,7 @@ Value* builtin_task_kill(Value *arg) {
 Value* builtin_task_alive(Value *arg) {
     ARG_GUARD(!arg || !val_is_number(arg), "task_alive", "a task id (number)", make_bool(0));
     Task *t = task_handle_resolve(arg, "task_alive", NULL);
-    /* fs:ANSWER an unknown id is NOT alive; 0 is this function's documented
+    /* an unknown id is NOT alive; 0 is this function's documented
      * answer. Four lines above, an identical `return make_bool(0)` is a type
      * guard that DID convert — the pair Phase A pinned as the reason this
      * phase is read by hand and not swept. Do not convert this one. */
@@ -6533,7 +6533,7 @@ Value* builtin_list_index_of(Value *arg) {
         if (g_has_error) return make_null();
         if (equal) return make_int(i);
     }
-    /* fs:ANSWER the whole list was scanned and nothing equalled the needle —
+    /* the whole list was scanned and nothing equalled the needle —
      * -1 is list_index_of's documented miss. */
     return make_int(-1);
 }
@@ -6554,7 +6554,7 @@ Value* builtin_list_contains(Value *arg) {
         if (g_has_error) return make_null();
         if (equal) return make_bool(1);
     }
-    /* fs:ANSWER the scan completed and found nothing; 0 is the predicate's
+    /* the scan completed and found nothing; 0 is the predicate's
      * answer, not a stand-in for a rejected argument. */
     return make_bool(0);
 }
