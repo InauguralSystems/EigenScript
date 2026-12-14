@@ -1565,12 +1565,12 @@ chains and chains longer than 32 errors raise `value`.
 With `--json`, preserved diagnostics use version 2 and nest the predecessor
 under `cause`. Stored frames lack columns, so column and span are zero.
 
-`vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
-
 A hard allocation failure in the runtime’s checked allocator prints
 `eigenscript: out of memory` and terminates the hosted process with status
 71. This skips exit handlers and cannot be caught by `try`. A freestanding
 host supplies the exit hook. Sandbox budget refusals remain catchable.
+
+`vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
 For functions with trailing defaults, bytecode producers append
 `first_default` after `local_names` in the nested function descriptor.
