@@ -357,9 +357,8 @@ false
   f-string). Lists: `append of [xs, v]` adds one element in place, and
   `concat of [a, b]` returns a new joined list — `xs + ys` is a runtime error.
 - A **missing dict key reads as `null`**, never an error: `d.nope`,
-  `d["nope"]`, and a misspelled module member `m.typo` all give `null` (so
-  `m.typo of x` fails later as `cannot call null`). A list index out of range
-  DOES raise. Test for a key with `has_key of [d, k]`.
+  `d["nope"]`. A missing imported module member raises `undefined_name`.
+  A list index out of range raises too. Test for a key with `has_key of [d, k]`.
 - Numbers are signed int64 or IEEE-754 f64. Decimal integer literals within
   int64 are exact; a point/exponent or out-of-range decimal literal gives
   float. Hex literals below 2^64 give two's-complement ints
@@ -914,12 +913,14 @@ See [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
 
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 exactly `status` (int), `headers` (lower-case names, duplicate values joined
-with `", "`) and `body` (complete text). Optional keys are `method`,
+with `", "`), `body` (complete string) and `url` (final URL). Optional keys
+are `method`, `redirect` (`"follow"` by default, `"manual"` or `"error"`),
 `headers` (dict), `body` (string) and `timeout` (finite seconds 0.001–300,
 default 15). GET/HEAD require an empty body. Invalid arguments raise before
 I/O/tape; exchange failures and limits raise rather
-than returning a partial answer. Statuses 4xx/5xx are answers; redirects are
-not followed. `http_post` shares the exchange and keeps its JSON-header
+than returning a partial answer. Statuses 4xx/5xx are answers; both clients
+follow up to 20 redirects within the timeout. Use `"manual"` to inspect
+a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
 input and body-only result. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
 raises `value` before sending. See [outbound HTTP](BUILTINS.md#outbound-http)
@@ -937,13 +938,11 @@ does not produce a 500. See [the response rules](BUILTINS.md#per-worker-code-rou
 `http_request_header of "origin"` returns a list of all matching header values
 from this request's server-framed head, in order. Names ignore ASCII case;
 only spaces and tabs at the value's ends are trimmed. A name must be a string
-of 1–64 RFC token bytes. Request lines, bodies, malformed lines and
-continuations are not fields; only CR LF ends a line, and without a framed
-empty line there are no fields. Outside the answering thread the call raises
+of 1–64 RFC token bytes. Request lines and bodies are not fields.
+Malformed fields and continuations are refused before routing. Outside the answering thread the call raises
 `value`. Called functions, cooperative tasks and auth source see the same
 request; a spawned thread does not. `http_request_headers` returns the request
-line and header lines through the empty line without the body; if no empty
-line was found, it keeps the old request text up to NUL or end.
+line and header lines through the empty line without the body.
 All request readers (`http_request_body`, `http_session_id`,
 `http_request_headers` and `http_request_header`) raise catchable `value`
 errors when the calling thread is not answering a request, including the
@@ -1109,9 +1108,27 @@ code's `len`, never an imported module's, and a module's own `define len`
 stays in that module. Other names a module does not bind or import are
 undefined: imports never read the importer's incidental globals. Pass
 configuration as a function parameter or through an exported setter.
-`load_file` remains shared-scope by design (#2180).
+`load_file` shares the calling module's global scope, or the host's for host code.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code still shares the host scope. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+Reading an absent or private module member with `M.name` or `M["name"]`
+raises `undefined_name` at the read. Use `has_key` to distinguish absence
+from a member bound to `null`. A missing ordinary dict key still reads as `null`.
+
+```eigenscript
+import list
+try:
+    print of list.fliter
+catch e:
+    print of e.kind
+    print of e.message
+```
+```output
+undefined_name
+module 'list' has no member 'fliter'
+```
+
+
+`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
 See docs/BUILTINS.md and docs/STDLIB.md before writing your own — or resolve
 a name mechanically: `eigenscript --api --json` dumps every builtin,

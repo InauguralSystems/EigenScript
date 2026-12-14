@@ -109,6 +109,32 @@ rec of [(tmp_iso_own.own_len of ([1, 2])) == "own", "O1 module sees its own defi
 rec of [(tmp_iso_other.other_len of ([1, 2])) == 2, "O2 another module does not see it"]
 rec of [len == 99, "O3 the importer does not see it"]
 
+# Loaded code shares the defining module even after import returns.
+len is abs
+sandbox_len is sandbox_run of ["return len of [1, 2, 3]"]
+rec of [sandbox_len.ok and sandbox_len.result == 3, "sandbox uses the sealed builtin layer"]
+f_load is _module_test_dir + "/tmp_iso_load.eigs"
+f_part is _module_test_dir + "/tmp_iso_part.eigs"
+write_text of [f_part, "loaded_count is len of [1, 2, 3]\n"]
+write_text of [f_load, "load_file of " + (json_encode of f_part) + "\nat_import is loaded_count\ndefine refresh(path) as:\n    load_file of path\ndefine count_now() as:\n    return loaded_count\n"]
+import tmp_iso_load
+rec of [tmp_iso_load.at_import == 3, "module top-level load"]
+write_text of [f_part, "loaded_count is len of [1, 2]\n"]
+loaded_count is 77
+tmp_iso_load.refresh of f_part
+rec of [tmp_iso_load.loaded_count == 2 and (tmp_iso_load.count_now of []) == 2, "module function load"]
+rec of [loaded_count == 77, "module load leaves host alone"]
+len is (x) => 9
+load_file of f_part
+rec of [loaded_count == 9, "host top-level load"]
+define host_load(path) as:
+    load_file of path
+len is (x) => 10
+host_load of f_part
+rec of [loaded_count == 10, "host function load"]
+remove_file of f_load
+remove_file of f_part
+
 # ---- undo every host rebinding, then report ----
 len is B_len
 append is B_append

@@ -78,13 +78,15 @@ def request_reference(argument, version):
     """
     if not isinstance(argument, dict):
         raise Refusal('type_mismatch')
-    if set(argument) - {'url', 'method', 'headers', 'body', 'timeout'}:
+    if set(argument) - {'url', 'method', 'headers', 'body', 'timeout', 'redirect'}:
         raise Refusal('value')
     if 'url' not in argument:
         raise Refusal('value')
-    for key in ('url', 'method', 'body'):
+    for key in ('url', 'method', 'body', 'redirect'):
         if key in argument and not isinstance(argument[key], str):
             raise Refusal('type_mismatch')
+    if argument.get('redirect', 'follow') not in ('follow', 'manual', 'error'):
+        raise Refusal('value')
     headers = argument.get('headers', {})
     if not isinstance(headers, dict):
         raise Refusal('type_mismatch')
@@ -342,12 +344,13 @@ DESCRIBE = '''define fetch_header_bytes_2375(value) as:
 
 define fetch_describe_2375(answer) as:
     assert of [(type of answer) == "dict", "answer is a dict"]
-    assert of [(len of (keys of answer)) == 3, "answer has exactly three keys"]
+    assert of [(len of (keys of answer)) == 4, "answer has exactly four keys"]
     assert of [(has_key of [answer, "status"]) and (has_key of [answer, "headers"]) and (has_key of [answer, "body"]), "answer keys"]
+    assert of [(type of answer.url) == "str", "answer URL"]
     assert of [(type of answer.headers) == "dict" and (type of answer.body) == "str", "answer field types"]
     local names is keys of answer.headers
     local vals is [fetch_header_bytes_2375 of answer.headers[k] for k in names]
-    return ["answer", answer.status, num_type of answer.status, names, vals, len of answer.body, sha256 of answer.body]
+    return ["answer", answer.status, num_type of answer.status, names, vals, len of answer.body, sha256 of answer.body, answer.url]
 '''
 
 
@@ -400,7 +403,7 @@ def run_calls(binary, folder, arguments, extra=None, legacy=False, timeout=30):
 
 def expect_answer(got, expected):
     headers = expected['headers']
-    equal(got, ['answer', expected['status'], 'int', list(headers), list(headers.values()),
+    equal(got[:-1], ['answer', expected['status'], 'int', list(headers), list(headers.values()),
                 len(expected['body']), hashlib.sha256(expected['body']).hexdigest()], 'answer reference')
 
 
@@ -415,7 +418,7 @@ def expect_error(got, kind, suffix=None, prefix='http_fetch'):
 def check_refusal_message(got,name,argument):
     # BAR deliberately leaves argument-error wording open, but requires the
     # broken rule to be named. Accept common names; a bare/generic prefix is
-    # not a diagnostic of any of the five fields or argument shape.
+    # not a diagnostic of any of the request fields or argument shape.
     if name=='unknown-key': words=('key','member','field','unknown','unexpected')
     elif name=='missing-url': words=('url','address','required','missing')
     elif name.startswith(('url-','authority-')) or name in ('userinfo','empty-authority'): words=('url','http','scheme','authority','host','credential')
@@ -1180,10 +1183,120 @@ def statuses(binary,folder,version):
         headers=[(b'Location',b'/redirected')] if code==301 else []
         plans.append(Plan(response(b'' if code==204 else b'body-'+str(code).encode(),code,headers)))
     with Peer(plans) as peer:
-        got=run_calls(binary,folder,[{'url':peer.url+'/'} for _ in plans])
+        got=run_calls(binary,folder,[{'url':peer.url+'/', 'redirect':'manual'} for _ in plans])
         for value,plan in zip(got,plans): expect_answer(value,answer_reference(plan.wire))
         equal(peer.accepted,6,'statuses no redirect request')
         equal(len(peer.requests),6,'status comparisons')
+
+
+REDIRECTS = (301, 302, 303, 307, 308)
+
+
+def redirect_plan(code=302, location='/end', delay=0):
+    fields = [] if location is None else [(b'Location', location.encode())]
+    return Plan(response(b'', code, fields), delay=delay)
+
+
+def redirect_methods(binary, folder, version):
+    content = {name:'v' for name in ('Content-Type','content-Encoding','Content-Language','Content-Location')}
+    other = {'X-Other':'kept'}
+    cases = list(itertools.product(REDIRECTS, ('GET','HEAD','POST','PUT','PATCH','DELETE')))
+    plans = [plan for code,_ in cases for plan in (redirect_plan(code,'../end'), Plan(response(b'')))]
+    with Peer(plans) as peer:
+        args = [dict(url=peer.url+'/dir/start', method=m, body='' if m in ('GET','HEAD') else 'B',
+                     headers={**content, **other}) for _,m in cases]
+        results = run_calls(binary, folder, args)
+        equal(len(peer.requests), len(plans), 'two requests per call')
+        for i, ((code,method),arg,result) in enumerate(zip(cases,args,results)):
+            check_wire(peer.requests[2*i], request_reference(arg,version))
+            second = dict(arg, url=peer.url+'/end')
+            if (code in (301,302) and method=='POST') or (code==303 and method!='HEAD'):
+                second.update(method='GET', body='', headers=other)
+            check_wire(peer.requests[2*i+1], request_reference(second,version))
+            expect_answer(result, answer_reference(response(b'')))
+            equal(result[-1], second['url'], 'final URL')
+    with Peer([redirect_plan(),Plan()]) as peer:
+        result = run_calls(binary,folder,[[peer.url+'/start','','B']],legacy=True)[0]
+        equal(result,['body',2,hashlib.sha256(b'ok').hexdigest()],'http_post final body')
+        check_wire(peer.requests[1],request_reference({'url':peer.url+'/end'},version))
+
+
+def redirect_origins(binary, folder, version):
+    keep = {'X-Api-Key':'other'}
+    fields = dict(keep, Host='custom.invalid', Authorization='A', Cookie='C')
+    fields['proxy-Authorization'] = 'P'
+    for host in (False, True):
+        with Peer([redirect_plan(location='relative'),Plan(),Plan(),Plan()]) as first, Peer() as other:
+            target = first.url.replace('127.0.0.1','localhost') if host else other.url
+            first.plans[1] = redirect_plan(location=target+'/away')
+            (first.plans if host else other.plans)[2 if host else 0] = redirect_plan(location=first.url+'/back')
+            result = run_calls(binary,folder,[dict(url=first.url+'/start',headers=fields,redirect='follow')])[0]
+            equal(result[-1],first.url+'/back','return URL')
+            requests = first.requests if host else first.requests[:2]+other.requests+first.requests[2:]
+            equal(len(requests),4,'origin chain')
+            for record,url,headers in zip(requests, (first.url+'/start',first.url+'/relative',target+'/away',first.url+'/back'),
+                                          (fields,fields,keep,keep)):
+                check_wire(record,request_reference(dict(url=url,headers=headers),version))
+
+
+def redirect_modes(binary, folder, version):
+    cases = [(mode,code,loc) for mode in ('follow','manual','error') for code in (300,304,*REDIRECTS)
+             for loc in (None,'/end') if not (mode=='follow' and loc and code in REDIRECTS)]
+    plans = [redirect_plan(code,loc) for _,code,loc in cases]
+    with Peer(plans) as peer:
+        args = [dict(url=peer.url+'/',redirect=mode) for mode,_,_ in cases]
+        for result, (mode,code,_),plan in zip(run_calls(binary,folder,args),cases,plans):
+            if mode=='error' and code in REDIRECTS:
+                expect_error(result,'io','the answer is a redirect and redirect is "error"')
+            else:
+                expect_answer(result,answer_reference(plan.wire))
+                equal(result[-1],peer.url+'/','unfollowed URL')
+        equal(peer.accepted,len(cases),'one request per call')
+    source = DESCRIBE + ''.join(call_source(dict(url='PEER_URL/',redirect=v)) for v in (5,None,'bogus'))
+    out,_,_ = tape_program(binary,folder,source,[Plan()],expected_records=0)
+    results = parse_call_results(out)
+    equal(len(results),3,'redirect argument errors')
+    for result,kind in zip(results,('type_mismatch','type_mismatch','value')):
+        expect_error(result,kind)
+
+
+def redirect_limits(binary, folder, version):
+    chain = [redirect_plan(location='/'+str(i)) for i in range(21)]
+    for plans,success in ((chain[:20]+[Plan()],True),(chain,False),([redirect_plan(location='/')]*21,False)):
+        with Peer(plans) as peer:
+            got = run_calls(binary,folder,[dict(url=peer.url+'/')])[0]
+            if success:
+                expect_answer(got, answer_reference(Plan().wire))
+                equal(got[-1],peer.url+'/19','20th redirect')
+            else:
+                expect_error(got,'limit','more than 20 redirects')
+            equal(peer.accepted,21,'hop boundary')
+    with Peer([redirect_plan(delay=.35),Plan(delay=.35)]) as peer:
+        got = run_calls(binary,folder,[dict(url=peer.url+'/',timeout=.55)])[0]
+        expect_error(got,'io','timed out (curl error 28)')
+        equal(peer.accepted,2,'time left for the second request')
+    for location in ('file:///tmp/x','ftp://example.invalid','http://user@127.0.0.1/','/bad path','http:///empty'):
+        with Peer([redirect_plan(location=location)]) as peer:
+            got = run_calls(binary,folder,[dict(url=peer.url+'/')])[0]
+            expect_error(got,'io','a redirect leads to a URL this call cannot fetch')
+            equal(peer.accepted,1,'invalid target')
+    # Limits apply to each response separately, even to a discarded body.
+    for size in (2,3):
+        start = Plan(response(b'x'*size,302,[(b'Location',b'/end')]))
+        with Peer([start,Plan()]) as peer:
+            got = run_calls(binary,folder,[dict(url=peer.url+'/')],{'EIGS_HTTP_FETCH_MAX_BODY':'2'})[0]
+            if size==2:
+                expect_answer(got,answer_reference(Plan().wire))
+            else:
+                expect_error(got,'limit',"the answer's body is longer than 2 bytes (EIGS_HTTP_FETCH_MAX_BODY)")
+            equal(peer.accepted,2 if size==2 else 1,'redirect body limit')
+    source = DESCRIBE + call_source(dict(url='PEER_URL/start'))
+    output,_,_ = tape_program(binary,folder,source,[redirect_plan(),Plan()],expected_records=1)
+    expect_answer(parse_call_results(output)[0],answer_reference(Plan().wire))
+    failure = folder/'failure'
+    failure.mkdir()
+    output,_,_ = tape_program(binary,failure,source,[redirect_plan(),redirect_plan(location='/bad path')],expected_records=1)
+    expect_error(parse_call_results(output)[0],'io','a redirect leads to a URL this call cannot fetch')
 
 
 def join_order(binary,folder,version):
@@ -1460,7 +1573,7 @@ def nul_body(binary,folder,version):
     with Peer(plans) as peer:
         values=run_calls(binary,folder,[{'url':peer.url+'/'} for _ in plans])
         for value, body in zip(values, (b'a\0b', encoded)):
-            equal(value[-2:], [len(body), hashlib.sha256(body).hexdigest()], 'raw answer bytes')
+            equal(value[5:7] if value[0]=='answer' else value[-2:], [len(body), hashlib.sha256(body).hexdigest()], 'raw answer bytes')
         equal(peer.record_count,2,'raw and compressed NUL-body comparisons')
 
     # Both builtins must replay each complete body with the listener stopped (#2762).
@@ -1474,7 +1587,7 @@ def nul_body(binary,folder,version):
     for i, body in enumerate(bodies):
         for row, label in zip(rows[2*i:2*i+2], ('answer', 'body')):
             equal(row[0], label, 'NUL response kind')
-            equal(row[-2:], [len(body), hashlib.sha256(body).hexdigest()], 'NUL response')
+            equal(row[5:7] if label=='answer' else row[-2:], [len(body), hashlib.sha256(body).hexdigest()], 'NUL response')
         require(body.replace(b'\0', rb'\x00') in trace.read_bytes(), 'NUL body tape record')
 
 
@@ -1501,7 +1614,7 @@ def curl_version():
     return int(re.search(r'libcurl/(\d+)',curl_version_text()).group(1))
 
 
-def library_outcome(url):
+def library_outcome(url, proxy=None, headers=()):
     # What the library itself makes of an answer: a request of the row's own
     # through curl_easy_perform (GET, HTTP/1.1, the body dropped), with no
     # option the runtime does not set; then CURLINFO_RESPONSE_CODE.
@@ -1512,7 +1625,16 @@ def library_outcome(url):
     handle=ctypes.c_void_p(lib.curl_easy_init())
     require(handle.value is not None,'curl_easy_init failed')
     drop=ctypes.CFUNCTYPE(ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_void_p)(lambda data,size,count,user:size*count)
+    fields = ctypes.c_void_p()
     try:
+        if proxy:
+            lib.curl_slist_append.restype = ctypes.c_void_p
+            for field in headers:
+                fields = ctypes.c_void_p(lib.curl_slist_append(fields, ctypes.c_char_p(field)))
+                require(fields.value, 'curl_slist_append failed')
+            for opt, val in ((10004, ctypes.c_char_p(proxy.encode())),
+                             (10177, ctypes.c_char_p(b'')), (10023, fields)):
+                equal(lib.curl_easy_setopt(handle, ctypes.c_int(opt), val), 0, 'proxy option')
         for option,value in ((10002,ctypes.c_char_p(url.encode())),(84,ctypes.c_long(2)),(99,ctypes.c_long(1)),
                              (155,ctypes.c_long(10000)),(20011,drop)):
             equal(lib.curl_easy_setopt(handle,ctypes.c_int(option),value),0,f'library option {option}')
@@ -1522,6 +1644,7 @@ def library_outcome(url):
         return code,status.value
     finally:
         lib.curl_easy_cleanup(handle)
+        if fields: lib.curl_slist_free_all(fields)
 
 
 def table_message(code):
@@ -1571,33 +1694,16 @@ STATUS_RULE=re.compile(rb'HTTP/[^ \t]*[ \t]+([0-9]{3})(?![0-9])')
 
 
 def status_reader_alone(binary,folder,version):
-    # The runtime's reader of the status a status line says, cut from the
-    # source and built by itself, against the rule of "Errors" written a
-    # second time, as the pattern above: the line begins with the bytes
-    # HTTP/; then come bytes, if any, that are neither a space nor a tab;
-    # then a run of spaces or tabs; then three digits and no fourth. Where
-    # the rule reads none, the reader gives a negative number. In memory
-    # each line is followed by a digit and a NUL that are not part of it,
-    # so a reader that reads past the line's length reads a digit, and one
-    # that looks for a NUL finds it there.
+    # Include the translation unit so declarations, conditional compilation
+    # and helpers are the same as in the runtime. Only the driver is exported.
     import ctypes
-    source=(ROOT/'src/ext_http.c').read_text()
-    found=re.findall(r'^static int fetch_status_said\(const char \*bytes, size_t n\) \{\n.*?^\}\n',source,re.S|re.M)
-    equal(len(found),1,'the status reader in the source')
-    # The reader has one call: in the header callback, with the line and
-    # the length the library gave, neither changed before the call.
-    named=[line.strip() for line in source.splitlines() if 'fetch_status_said' in line and not line.lstrip().startswith(('/*','*','//'))]
-    equal(named,['static int fetch_status_said(const char *bytes, size_t n) {','a->said = fetch_status_said(bytes, n);'],'the lines that name the status reader')
-    callback=re.findall(r'^static size_t fetch_header_write\(char \*bytes, size_t size, size_t count, void \*opaque\) \{\n(.*?)^ *a->said = fetch_status_said\(bytes, n\);\n',source,re.S|re.M)
-    equal(len(callback),1,'the header callback up to its call of the status reader')
-    before=callback[0].splitlines()
-    equal([line.strip() for line in before if re.search(r'\b(bytes|n)\b\s*([-+*/%&|^]|<<|>>)?=(?!=)|\b(bytes|n)\s*(\+\+|--)|(\+\+|--)\s*(bytes|n)\b',line)],
-          ['size_t n = size * count;'],'what the callback sets of the line and its length before the call')
-    helper=compile_shim(folder,'status-reader','#include <ctype.h>\n#include <stddef.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n'+found[0]+
-        'void status_reader_many(const char *lines, const size_t *ends, size_t count, int *said) {\n'
-        '    size_t start = 0;\n'
-        '    for (size_t k = 0; k < count; k++) { said[k] = fetch_status_said(lines + start, ends[k] - start); start = ends[k] + 2; }\n'
-        '}\n')
+    variants = [path.parent.name for path in (ROOT/'build').glob('*/eigenscript')
+                if path.samefile(binary)]
+    variant = variants[0] if variants else 'server'
+    helper = folder/'status.so'
+    proc = subprocess.run(['make', '-s', 'http-status-driver', 'HTTP_VARIANT='+variant,
+                           'HTTP_DRIVER='+str(helper)], cwd=ROOT, capture_output=True, timeout=60)
+    require(proc.returncode == 0, proc.stderr.decode())
     ends=(b'\r\n',b'\n',b' OK\r\n',b'')
     # Made of parts.
     begins=(b'HTTP/',b'HTTP/2',b'HTTP/1.1',b'Http/2',b'HTTP',b' HTTP/2')
@@ -1624,15 +1730,45 @@ def status_reader_alone(binary,folder,version):
     lines=[stem+end for stem in stems for end in ends]
     wanted=[int(m.group(1)) if m else None for m in map(STATUS_RULE.match,lines)]
     offsets=[end+2*k for k,end in enumerate(itertools.accumulate(map(len,lines)))]
-    said=(ctypes.c_int*len(lines))()
-    lib=ctypes.CDLL(str(helper))
-    lib.status_reader_many.restype=None
-    lib.status_reader_many(ctypes.c_char_p(b'7\0'.join(lines)+b'7\0'*8),(ctypes.c_size_t*len(lines))(*offsets),ctypes.c_size_t(len(lines)),said)
-    wrong=[i for i,(got,want) in enumerate(zip(said,wanted)) if (got>=0 if want is None else got!=want)]
+    # The byte just past each line is a digit, followed by a NUL. The
+    # callback may write to its input, so give it a private writable buffer.
+    count = len(lines)
+    said = (ctypes.c_int*count)()
+    accepted = (ctypes.c_int*count)()
+    codes = [w if w is not None and w >= 200 else 200 for w in wanted]
+    lib = ctypes.CDLL(str(helper))
+    lib.status_reader_many.restype = ctypes.c_size_t
+    checked = lib.status_reader_many(ctypes.create_string_buffer(b'7\0'.join(lines)+b'7\0'*8),
+        (ctypes.c_size_t*count)(*offsets), ctypes.c_size_t(count),
+        (ctypes.c_int*count)(*codes), said, accepted)
+    equal(checked, count, 'callback comparisons')
+    # Two deliberately wrong observations pass through the very same
+    # comparison as the real population. Losing either check must go red.
+    samples = itertools.chain(zip(said, wanted, accepted, codes),
+                              [(404, 200, 1, 200), (200, 200, 0, 200)])
+    wrong = [i for i,(got,want,ok,code) in enumerate(samples)
+             if (got >= 0 if want is None else got != want) or ok != (want == code)]
+    equal(wrong[-2:], [count, count+1], 'status comparison controls')
+    del wrong[-2:]
     statuses=sum(want is not None for want in wanted)
     print(f'STATUS_READER lines={len(lines)} with_a_status={statuses} without={len(lines)-statuses} wrong={len(wrong)}',flush=True)
     require(statuses>=50000 and len(lines)-statuses>=500000,'status reader: a population with too few lines of one kind')
-    require(not wrong,f'{len(wrong)} of {len(lines)} lines: '+' | '.join(f'{lines[i][:80]!r} ({len(lines[i])} bytes): the reader says {said[i]}, the rule {wanted[i]}' for i in wrong[:3]))
+    require(not wrong,f'{len(wrong)} of {len(lines)} lines: '+' | '.join(f'{lines[i][:80]!r} ({len(lines[i])} bytes): the reader says {said[i]}, the rule {wanted[i]}, callback {accepted[i]}' for i in wrong[:3]))
+
+
+def http_proxy(binary, folder, version):
+    url = 'http://example.invalid/x'
+    with Peer([Plan(), Plan()]) as peer:
+        fields = [b'User-Agent: EigenScript/'+version.encode(), b'Accept: */*', b'Connection: close']
+        equal(library_outcome(url, peer.url, fields), (0, 200), 'proxy control')
+        got = run_calls(binary, folder, [{'url':url}], {'http_proxy':peer.url})[0]
+        expect_answer(got, answer_reference(Plan().wire))
+        control, actual = peer.requests
+        equal(actual['wire'], control['wire'], 'HTTP proxy request against libcurl')
+        expected = request_reference({'url':url}, version)
+        expected['line'] = b'GET http://example.invalid/x HTTP/1.1'
+        expected['headers'].append((b'Proxy-Connection', b'Keep-Alive'))
+        check_wire(actual, expected)
 
 
 def https_proxy(binary,folder,version):
@@ -1656,26 +1792,29 @@ def https_proxy(binary,folder,version):
         return wire
     def serve():
         try:
-            sock,_=listener.accept();sock.settimeout(20)
-            with sock:
-                seen.append(head(sock))
-                sock.sendall(b'HTTP/1.1 200 Connection established\r\nX-P: 1\r\n\r\n')
-                with tls.wrap_socket(sock,server_side=True) as inner:
-                    seen.append(head(inner))
-                    inner.sendall(b'HTTP/1.1 404 Not Found\r\nX-A: 1\r\nContent-Length: 4\r\n\r\nbody')
+            for lines in (4094, 4095):
+                sock,_=listener.accept();sock.settimeout(20)
+                with sock:
+                    seen.append(head(sock))
+                    sock.sendall(b'HTTP/1.1 200 Connection established\r\n'+b'X-P: 1\r\n'*lines+b'\r\n')
+                    with tls.wrap_socket(sock,server_side=True) as inner:
+                        seen.append(head(inner))
+                        inner.sendall(b'HTTP/1.1 404 Not Found\r\nX-A: 1\r\nContent-Length: 4\r\n\r\nbody')
         except (OSError,ssl.SSLError) as exc:
             problems.append(str(exc))
     thread=threading.Thread(target=serve,daemon=True);thread.start()
     try:
         # Nothing listens at the URL's own port: only the proxy can answer.
         target=pick_port()
-        value=run_calls(binary,folder,[{'url':f'https://127.0.0.1:{target}/x'}],{'https_proxy':f'http://127.0.0.1:{port}','CURL_CA_BUNDLE':str(cert)})[0]
+        value,over=run_calls(binary,folder,[{'url':f'https://127.0.0.1:{target}/x'}]*2,{'https_proxy':f'http://127.0.0.1:{port}','CURL_CA_BUNDLE':str(cert)})
         thread.join(25)
         require(not thread.is_alive(),'proxy listener did not finish')
         require(len(seen)>=1 and seen[0].startswith(f'CONNECT 127.0.0.1:{target} HTTP/1.1\r\n'.encode()),f'proxy: not a CONNECT: {seen[:1]!r}')
         expect_answer(value,{'status':404,'headers':{'x-a':'1','content-length':'4'},'body':b'body'})
         require(not problems,f'proxy listener: {problems}')
-        equal(len(seen),2,'proxy: the CONNECT and the request')
+        expect_error(over, 'limit', 'the answer has more than 4096 header lines')
+        equal(len(seen),4,'proxy: two CONNECT and request pairs')
+        equal(seen[2:], seen[:2], 'same requests on both sides of limit')
         require(seen[1].startswith(b'GET /x HTTP/1.1\r\n'),f'proxy: inner request {seen[1][:80]!r}')
     finally:
         listener.close()
@@ -2226,6 +2365,8 @@ ROWS=[
     ('one-connection-each',one_connection_each),
     ('request-body',request_body),('request-headers',request_headers),('request-limit',request_limit),
     ('curlrc',curlrc),('userinfo',userinfo),('statuses-no-redirect',statuses),
+    ('redirect-methods',redirect_methods),('redirect-origins',redirect_origins),
+    ('redirect-modes',redirect_modes),('redirect-limits',redirect_limits),('http-proxy',http_proxy),
     ('answer-join-order',join_order),('interim-trailer',interim_trailer),('answer-body-sizes',answer_sizes),
     ('answer-header-limit',answer_header_limit),
     ('answer-lines-edge',answer_lines_edge),('answer-lines-6000',answer_lines_6000),('answer-lines-both',answer_lines_both),

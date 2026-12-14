@@ -73,8 +73,7 @@ static Value *execute_import(const char *name, int current_line,
     /* Compile-stage diagnostics gate below (#337) — the counter stays
      * zeroed through compile_ast, mirroring eval/load_file. */
 
-    Env *saved_load = g_load_env;
-    g_load_env = mod_env;
+    mod_env->module_name = env_intern_name(name);
 
     /* Anchor nested imports at this module's directory. dirname()
      * derived from the canonicalized abs_path so the per-module
@@ -126,7 +125,6 @@ static Value *execute_import(const char *name, int current_line,
         obs_flag_store(obs_history_gap, 1);
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
-        g_load_env = saved_load;
         free_ast(ast);
         free_tokenlist(&tl);
         free(source);
@@ -142,7 +140,6 @@ static Value *execute_import(const char *name, int current_line,
     if (g_parse_errors > 0) {
         g_parse_errors = saved_errors;
         chunk_free(mod_chunk);
-        g_load_env = saved_load;
         free_ast(ast);
         free_tokenlist(&tl);
         free(source);
@@ -156,7 +153,6 @@ static Value *execute_import(const char *name, int current_line,
     eigs_loading_leave(abs_path);            /* #496 */
     if (mod_result) val_decref(mod_result);
     chunk_free(mod_chunk);   /* creator ref; module fns hold their own */
-    g_load_env = saved_load;
     free_ast(ast);
     free_tokenlist(&tl);
     free(source);

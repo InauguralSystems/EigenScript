@@ -1959,13 +1959,31 @@ namespace are ordinary values — `n is name.hits` binds the number, not
 a live alias.
 
 `_`-private bindings are not part of the namespace and are not
-projected; everything else about a namespace is unchanged — it is still
-a dict (`type of name` is `"dict"`), still enumerable with `keys` /
-`values` / `len`, and its functions are still callable as `name.f of x`
-or extractable as values.
+projected. The namespace has type `"dict"` and supports `keys`, `values`
+and `len`. A write through `M.len is abs` or `M["len"] is abs` rebinds
+`len` inside M, including for M's own functions.
 
-`load_file of "path.eigs"` is the older, non-namespaced form: it
-executes a file directly **in the current scope**. The standard
+Reading an absent or private module member with `M.name` or `M["name"]`
+raises `undefined_name` at the read. Use `has_key` to distinguish absence
+from a member bound to `null`. A missing ordinary dict key still reads as `null`.
+
+```eigenscript
+import list
+try:
+    print of list.fliter
+catch e:
+    print of e.kind
+    print of e.message
+```
+```output
+undefined_name
+module 'list' has no member 'fliter'
+```
+
+`load_file of "path.eigs"` executes the file in the global scope of the
+module that defines the caller, including calls after import returns.
+Host code loads into the host global scope. Function locals stay local.
+The standard
 library's helper modules (`lib/test.eigs`'s `assert_eq`, ...) are
 conventionally loaded this way.
 
@@ -2022,7 +2040,7 @@ one exception, per its older, documented contract above: its top-level
 statements still execute directly in the current (caller's) scope, so
 a same-named top-level assignment there *does* bind through.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code still shares the host scope. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
 **Builtins in module code (#1388).** An imported module's builtin names
 resolve against the runtime's own builtin set, never the importer's
@@ -2035,12 +2053,25 @@ configuration explicitly as a function parameter or through an exported
 setter. The builtin set is sealed: no `is` anywhere writes into it — an
 assignment that would reach it (from module code, or an `eval` inside a
 module function) creates a binding in the writer's own scope instead.
-`load_file` is not isolated. While an import is running a module's top
-level, it runs its file in that module's scope; at every other time,
-including inside a module *function* and inside a host function, it runs
-the file's top level in the host program's global scope, so loaded code
-sees the host's rebinding of a builtin (the target scope for a module
-function is tracked in #1391). Functions an embedder
+
+```eigenscript
+write_text of ["scope_mod.eigs", "define refresh(path) as:\n    load_file of path\ndefine size(x) as:\n    return len of x\n"]
+write_text of ["scope_part.eigs", "answer is len of [1, 2, 3]\n"]
+import scope_mod
+len is abs
+scope_mod.refresh of "scope_part.eigs"
+print of scope_mod.answer
+scope_mod["len"] is abs
+print of (scope_mod.size of -7)
+remove_file of "scope_part.eigs"
+remove_file of "scope_mod.eigs"
+```
+```output
+3
+7
+```
+
+Functions an embedder
 registers with `eigs_register_function` belong to the builtin set
 ([EMBEDDING.md](EMBEDDING.md)).
 
@@ -3285,25 +3316,26 @@ print of (thread_join of (spawn of configure))
 value
 ```
 
-`http_fetch of request` sends one HTTP/1.1 request from a dict with `url`
-and optional `method`, `headers`, `body` and `timeout`. It returns exactly
-`status` (int), `headers` (lower-case names, duplicate values joined) and
-`body` (complete text). Statuses 4xx/5xx are answers; a failed or incomplete
+`http_fetch of request` takes a dict with `url` and optional `method`, `headers`,
+`body`, `timeout` and `redirect`. Both HTTP clients follow up to 20 redirects
+(301, 302, 303, 307, 308) by default with one deadline. `http_fetch` accepts
+`"follow"`, `"manual"` to return the redirect or `"error"` to raise `io`.
+It returns exactly `status` (int), `headers` (lower-case names, duplicate
+values joined), `body` (complete string) and `url` (final URL). Statuses 4xx/5xx are answers; a failed or incomplete
 exchange raises. URL and argument refusals occur before I/O and the tape.
 `http_post` shares the exchange, keeping its list/JSON-header interface and
 body-only result. Empty header text means no caller headers. Non-empty header
 text that fails to parse as JSON, or a decoded header name or value containing
 CR or LF, raises `value`. See [outbound HTTP](BUILTINS.md#outbound-http) for
-the full validation rules, four limits, environment and replay behavior.
+the full validation rules, limits, environment and replay behavior.
 
 `http_request_header of name` returns all matching fields of the server-framed
 request head, in order, with ASCII case ignored and surrounding spaces and
 tabs trimmed. The name is a string of 1–64 token bytes; invalid types and
-names raise. Only CR LF ends a line, malformed lines are ignored, and neither
-the request line nor body is a field. Without a framed empty line there are
-no fields. `http_request_headers` returns the request line and header lines
-through the empty line without the body; without one, it retains the request
-text up to its first NUL or its end. See [the HTTP builtins](BUILTINS.md#optional-http-extension).
+names raise. The server refuses malformed fields and continuations before
+routing. Neither the request line nor body is a field. `http_request_headers`
+returns the request line and header lines through the empty line without
+the body. See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
 to set its own status, headers and cookies; its final value is still the body.

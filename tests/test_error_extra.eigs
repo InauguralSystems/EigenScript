@@ -40,6 +40,22 @@ catch e:
 assert of [caught3 == 1, "EE03 try/catch caught index-on-num"]
 assert of [(contains of [msg3.message, "cannot index"]), "EE03 message mentions 'cannot index'"]
 
+# A bad subscript is distinct from a receiver that cannot be indexed.
+define check_bad_index(receiver, key, expected) as:
+    try:
+        local ignored is receiver[key]
+    catch err:
+        assert of [err.kind == "type_mismatch", err.kind]
+        assert of [err.message == expected, err.message]
+        return
+    assert of [false, expected]
+
+check_bad_index of [[1], true, "list index must be an integer, got bool"]
+check_bad_index of [{}, true, "dict key must be a string, got bool"]
+check_bad_index of [[1], "a", "list index must be an integer, got str"]
+check_bad_index of [[1], null, "list index must be an integer, got null"]
+check_bad_index of [[1], [0], "list index must be an integer, got list"]
+
 # ---- try/catch around calling a non-function ----
 caught4 is 0
 try:
@@ -209,7 +225,7 @@ catch e:
     caught18 is 1
     msg18 is e
 assert of [caught18 == 1, "EE18 caught dict indexed by number (read)"]
-assert of [(contains of [msg18.message, "cannot index"]), "EE18 message mentions 'cannot index'"]
+assert of [msg18.message == "dict key must be a string, got num", msg18.message]
 
 # ---- dict indexed by a non-string key (assignment) ----
 caught19 is 0
