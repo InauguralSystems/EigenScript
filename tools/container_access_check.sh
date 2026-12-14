@@ -43,13 +43,16 @@ fi
 # so a new use anywhere (or one more in a listed file) is a violation.
 # examined counts every view-producing call, so an empty scan is not clean.
 view_examined=0 view_violations=0
-declare -A view_pinned=( [src/ext_http.c]=22 [src/ext_store.c]=51 )
 view_files=${EIGS_VIEW_SCAN_FILES:-$(ls src/*.c src/*.h)}
 for file in $view_files; do
     calls=$(LC_ALL=C grep -c -E '(list_get_view|dict_value_get_view|dict_get_view|slot_view|store_dict_get_view)[[:space:]]*[(]' "$file" || true)
     view_examined=$((view_examined + calls))
     unnamed=$(LC_ALL=C grep -c -F '(EigsView)' "$file" || true)
-    allowed_unnamed=${view_pinned[$file]:-0}
+    case "$file" in   # no associative arrays: macOS runs bash 3.2
+        src/ext_http.c) allowed_unnamed=22 ;;
+        src/ext_store.c) allowed_unnamed=51 ;;
+        *) allowed_unnamed=0 ;;
+    esac
     if (( unnamed != allowed_unnamed )); then
         LC_ALL=C grep -n -F '(EigsView)' "$file" | sed "s|^|unnamed view storage ($unnamed, pinned $allowed_unnamed): $file:|" >&2
         (( unnamed == 0 )) && echo "unnamed view pin is stale: $file has 0, pinned $allowed_unnamed" >&2
