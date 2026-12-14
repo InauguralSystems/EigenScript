@@ -1143,6 +1143,10 @@ def callSuffix (m : EvalM (Option Value)) : EvalM Value := do
   | .ok value => pure value
   | .error error => throw error
 
+private def arityError (argc arity : Nat) : Err :=
+  let noun := if argc == 1 then "argument" else "arguments"
+  .runtime s!"call passes {argc} {noun} but the callee takes {arity}"
+
 mutual
  def evalExpr (fuel : Nat) (e : Expr) : EvalM Value := match fuel with
   | 0 => throw .fuel
@@ -1215,8 +1219,10 @@ mutual
     let some definition := before.functions[functionId]?
       | throw (.runtime s!"undefined function id: {functionId}")
     let count := definition.parameters.length
-    if count > 1 && arguments.length > count then
-      throw (.runtime s!"call passes {arguments.length} arguments but the callee takes {count}")
+    -- All parameters in the modeled grammar are required. A unary function
+    -- collects an argument pack, so exact arity starts at two parameters.
+    if count > 1 && arguments.length != count then
+      throw (arityError arguments.length count)
     let environment := before.environments.size
     let frame : Frame := {serial:=before.nextFrameSerial, environment:=environment}
     set {before with
@@ -2594,8 +2600,7 @@ theorem Paired_callFunction_succ (f : Nat) (ih : PairedAll f)
   | some definition =>
       simp only [found]
       split
-      · exact PairedAt_of_Paired (Paired_throw (.runtime
-          s!"call passes {arguments.length} arguments but the callee takes {definition.parameters.length}")) before
+      · exact PairedAt_of_Paired (Paired_throw (arityError arguments.length definition.parameters.length)) before
       · let environment := before.environments.size
         let frame : Frame := {serial := before.nextFrameSerial, environment := environment}
         let entered : World := {before with
@@ -2635,8 +2640,7 @@ theorem NamesAligned_callFunction_succ (f : Nat) (ih : AlignedAll f)
   | some definition =>
       simp only [found]
       split
-      · exact NamesAligned_throw (.runtime
-          s!"call passes {arguments.length} arguments but the callee takes {definition.parameters.length}")
+      · exact NamesAligned_throw (arityError arguments.length definition.parameters.length)
       · let environment := before.environments.size
         let frame : Frame := {serial := before.nextFrameSerial, environment := environment}
         let entered : World := {before with

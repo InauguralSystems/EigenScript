@@ -167,14 +167,9 @@ jobs:
           docker buildx imagetools create --tag "$base:ci-main" "$base@$digest"
           echo "verified merge_group run $verified_run for $SHA; promoted $base@$digest to $base:ci-main"
 
-  # Is this PR docs-only? A change touching nothing but *.md cannot alter C or
-  # .eigs behavior, so the legs below that build/run the runtime have nothing to
-  # say about it — they burn ~10 min of a contributor's wall-clock proving that
-  # a paragraph did not break AddressSanitizer.
-  #
-  # The doc gates are NOT skipped: docs/SPEC.md + COMPARISON.md examples are
-  # executed byte-for-byte ([89]/[90]) and doc drift is checked ([98]) inside
-  # run_all_tests.sh, which the linux legs still run in full.
+  # Markdown edits can change executable examples. Keep the document gates
+  # and select spec Lean independently of the general code verdict so a
+  # changed parity population is checked on the PR.
   #
   # NOTE: every expensive REQUIRED JOB still runs on a PR, but only its
   # deferral step does work (nightly for macOS, queue otherwise). A required check that
@@ -2304,12 +2299,10 @@ jobs:
           valgrind --version
           ./build.sh
 
-      # `len of` a string is O(1) (#1192): Ir per call at two string lengths,
-      # no wall clock. This job is its declared lane because the binary is the
-      # release build above: EIGS_STR_LEN_CHECK (asan/valgrind/poison) makes
-      # the length read O(n) on purpose, so no sanitizer lane runs it.
+      # Measure string length and indexing separately on the release binary.
+      # The growth bound applies independently to each operation and tier.
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
-        name: len of a string is O(1) — Ir at two lengths (#1192)
+        name: String length and indexing — Ir at two lengths
         run: EIGENSCRIPT="$PWD/src/eigenscript" bash bench/str_len_scaling.sh
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')

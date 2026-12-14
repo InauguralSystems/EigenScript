@@ -125,11 +125,8 @@ def add_shards():
     added_jobs = ", ".join(f"`{job}`" for job in jobs)
     expanded_results = replace_once(results, "`gate-selftests-plants`", f"`gate-selftests-plants`, {added_jobs}")
     instruments = replace_once(instruments, results, expanded_results)
-    other = inventory_row(instruments, "gate-selftests-rows")
-    total = sum(count for _, _, count in rows)
-    revised = re.sub(r"plants: (\d+)", lambda m: f"plants: {int(m[1]) - total}", other, count=1)
-    revised = replace_once(revised, "less the plant row's 66", f"less the plant row's 66 and the moved rows' {total}")
-    instruments_file.write_text(replace_once(instruments, other, revised))
+    # The remaining worker derives its coverage from its selected commands.
+    instruments_file.write_text(instruments)
     guide_file.write_text(guide)
     return [(name, command) for name, (_, command, _) in zip(additions, rows)]
 
@@ -146,7 +143,13 @@ def selftest():
             result = subprocess.run(["bash", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if result.returncode:
                 raise ValueError(f"{' '.join(args)} returned {result.returncode}:\n{result.stdout}")
+        subprocess.run(["python3", "tools/instrument_register.py"], check=True)
+        remaining = subprocess.check_output(
+            ["bash", "tools/selftests.sh", "--all", "--list", "--shard", "rows"], text=True
+        ).splitlines()
         for name, command in moved:
+            if command in remaining:
+                raise ValueError(f"moved command still in rows: {command}")
             listing = subprocess.check_output(
                 ["bash", "tools/selftests.sh", "--all", "--list", "--shard", name], text=True
             )
