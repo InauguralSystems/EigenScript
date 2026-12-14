@@ -26,11 +26,9 @@
 # timed loop. A change that makes every operation uniformly 10x slower passes
 # here; the fleet bench and bench_perf judge absolute cost.
 #
-# `len of` is covered by bench/str_len_scaling.sh, NOT by this gate (#1192).
-# That gate counts instructions (cachegrind Ir) per `len of s` call on a string of 20,000 and of 160,000 characters, in both execution tiers, and fails when the per-call cost at the longer length is more than 1.10 times that at the shorter.
-# It runs in the `bench` merge-queue job on the release binary only.
-# Here `len of` stays out of the timed loop on purpose; the timing attempt that put it in the loop is recorded in #1192.
-# Its timings are kept out of the `s[i]` ratio so neither operation's cost dilutes the other's.
+# The release job also measures instruction growth for indexing and `len of`
+# in separate loops (bench/str_len_scaling.sh). Keep length reads outside
+# this timed loop so the timing ratio isolates indexing.
 #
 # Concat is excluded too: building the string is quadratic on its own and
 # would swamp the signal (see the note at build time).

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Drive C/Lean parity and continuously prove that the instrument can fail."""
 from pathlib import Path
+from collections import Counter
+from hashlib import sha256
 import argparse,importlib.util,os,shutil,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1]; VM=ROOT/'src/eigenscript'
 def runtime_version():
@@ -124,10 +126,35 @@ def replay_refusal_cases(ref):
     raise RuntimeError(f'{name} parity: C={c.returncode}/{c.stderr!r}, Lean={l.returncode}/{l.stderr!r}')
    checked+=1
   return checked
-def compare(ref,lean_root,enforce=True):
+def inventory_row(label,source,result):
+ # Keep repeated fences as repeated rows. Line numbers are diagnostics only.
+ return '\t'.join((sha256(source.encode()).hexdigest(),label.split(':')[0],result))
+
+class CoverageError(RuntimeError):
+ def __init__(self,details,lost):
+  super().__init__('parity inventory mismatch\n'+'\n'.join(details))
+  self.lost=lost
+
+def check_inventory(path,rows):
+ expected=Counter(path.read_text().splitlines())
+ observed=Counter(row for row,label in rows)
+ if observed==expected:return
+ extra=observed-expected
+ lost=[]
+ details=['missing: '+row for row in sorted((expected-observed).elements())]
+ for row,label in rows:
+  if extra[row]:
+   details.append(f'{label}: {row}')
+   identity,reason=row.rsplit('\t',1)
+   if expected[identity+'\tcompared']>observed[identity+'\tcompared']:
+    lost.append((label,reason))
+   extra[row]-=1
+ raise CoverageError(details,lost)
+
+def compare(ref,lean_root,enforce=True,*,inventory=False,check_floor=False):
  if bad:=validate_medium(ref,lean_root):raise RuntimeError('; '.join(bad))
  pc=classifier_protocol_selfcheck()
- ps=population(); actual={}; examined=roundtrips=cross=old_in=new_in=0; moved=[]; refusals=[]
+ rows=[]; ps=population(); actual={}; examined=roundtrips=cross=old_in=new_in=0; moved=[]; refusals=[]
  with tempfile.TemporaryDirectory() as raw:
   td=Path(raw)
   for i,(label,source) in enumerate(ps):
@@ -135,7 +162,9 @@ def compare(ref,lean_root,enforce=True):
    a=subprocess.run([ref,'--classify',p],capture_output=True,text=True); was=classified(a,label,'--classify');old_in+=was
    a=subprocess.run([ref,'--classify-runtime',p],capture_output=True,text=True); now=classified(a,label,'--classify-runtime');new_in+=now
    if was!=now:moved.append((label,'in' if was else 'out','in' if now else 'out',a.stdout.strip()))
-   if not now:continue
+   if not now:
+    if was:rows.append((inventory_row(label,source,a.stdout.strip()),label))
+    continue
    examined+=1;ct=td/f'c{i}';lt=td/f'l{i}';rt=td/f'r{i}'
    c=subprocess.run([VM,p],capture_output=True,input=b'',env={**os.environ,'EIGS_JIT_OFF':'1','EIGS_TRACE':str(ct),'EIGS_PARITY_CONTROL':'\t'})
    has_n=any(k=='N' for k,_ in projection(ct))
@@ -143,7 +172,10 @@ def compare(ref,lean_root,enforce=True):
    try:l=subprocess.run(lean_command,capture_output=True,input=b'',timeout=None if enforce else 2)
    except subprocess.TimeoutExpired:
     actual[label]='Lean timeout';continue
-   if l.stderr.startswith(b'refused at runtime:'):refusals.append((label,l.stderr.decode().strip().removeprefix('refused at runtime: ')));continue
+   if l.returncode<0:raise RuntimeError(f'{label}: Lean terminated by signal {-l.returncode}')
+   if l.stderr.startswith(b'refused at runtime:'):
+    rows.append((inventory_row(label,source,l.stderr.decode().strip()),label))
+    refusals.append((label,l.stderr.decode().strip().removeprefix('refused at runtime: ')));continue
    mismatch=[]
    if c.stdout!=l.stdout:mismatch.append('stdout')
    if cls(c)!=cls(l):mismatch.append(f'exit({cls(c)}!={cls(l)})')
@@ -162,7 +194,10 @@ def compare(ref,lean_root,enforce=True):
     if reverse.stdout!=own.stdout or cls(reverse)!=cls(own) or projection(c_replay_tape)!=projection(lean_own):
      mismatch.append('Lean->C strict replay')
     cross+=1
+   rows.append((inventory_row(label,source,'compared'),label))
    if mismatch:actual[label]=','.join(mismatch)
+ if inventory:return ('\n'.join(sorted(row for row,label in rows))+'\n').encode(),actual
+ if enforce or check_floor:check_inventory(lean_root/'parity_inventory.tsv',rows)
  ledger={}
  for x in (lean_root/'known_disagreements.txt').read_text().splitlines():
   if x and not x.startswith('#'):label,kind,reason=x.split('\t',2);ledger[label]=(kind,reason)
@@ -179,6 +214,9 @@ def replace_once(path,old,new):
 def selftest():
  base=ROOT/'spec/lean'
  mutants=[
+  ('refuse-ge', [('EigenCore/Parser.lean',
+    '| fuel + 1, .binary _ left right =>',
+    '| _, .binary .ge _ _ => some "refused greater-or-equal"\n  | fuel + 1, .binary _ left right =>')]),
   ('swap-add-sub', [('| .add => match a,b with | .int x,.int y => safeInt (x+y)',
     '| .add => match a,b with | .int x,.int y => safeInt (x-y)')]),
   ('string-eq-length', [('| .eq | .ne => match a, b with',
@@ -208,7 +246,14 @@ def selftest():
     if name=='ignore-oracle' and 'OracleTests.lean' in p.stderr+p.stdout:
      killed+=1;print(f'{name}: killed by Lean-native oracle regression');continue
     raise RuntimeError(f'{name}: mutant did not build\n{p.stdout}{p.stderr}')
-   _,found=compare(copy/'.lake/build/bin/eigs-ref',copy,False)
+   refusal=name=='refuse-ge'
+   try:_,found=compare(copy/'.lake/build/bin/eigs-ref',copy,False,check_floor=refusal)
+   except CoverageError as e:
+    # A timeout or a change in an already-refused case cannot kill this plant.
+    moved=[label for label,why in e.lost if 'refused greater-or-equal' in why]
+    if not refusal or not moved:raise
+    killed+=1;print(f'{name}: killed by parity floor: '+', '.join(moved));continue
+   if refusal:raise RuntimeError(f'{name}: SURVIVED (coverage hole)')
    # A timeout keeps the full population bounded, but is not evidence that a
    # semantic fault was observed: require an actual parity difference.
    found={k:v for k,v in found.items() if 'timeout' not in v and
@@ -221,9 +266,12 @@ def selftest():
  if not any(x.startswith('no-delegation:') for x in refused) or not any(x.startswith('medium:') for x in refused):raise RuntimeError('C-as-Lean control was not refused by both checks')
  print(f'spec-lean selftest: mutants={len(mutants)} killed={killed} determinism=ok')
 def main():
- p=argparse.ArgumentParser();p.add_argument('--selftest',action='store_true');a=p.parse_args()
+ p=argparse.ArgumentParser();options=p.add_mutually_exclusive_group()
+ options.add_argument('--selftest',action='store_true')
+ options.add_argument('--print-inventory',action='store_true')
+ a=p.parse_args()
  try:
   if a.selftest:selftest()
-  else:sys.stdout.buffer.write(compare(ROOT/'spec/lean/.lake/build/bin/eigs-ref',ROOT/'spec/lean')[0])
+  else:sys.stdout.buffer.write(compare(ROOT/'spec/lean/.lake/build/bin/eigs-ref',ROOT/'spec/lean',inventory=a.print_inventory)[0])
  except RuntimeError as e:raise SystemExit(str(e))
 if __name__=='__main__':main()
