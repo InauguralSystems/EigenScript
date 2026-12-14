@@ -1,0 +1,15 @@
+try:
+    a is random of null
+    b is random_int of [1, 1000]
+    c is random_hex of 8
+    d is random_normal of [3, 1.0]
+    e is clock_unix of null
+    f is monotonic_ms of null
+    g is monotonic_ns of null
+    h is env_get of "HOME"
+    i is file_exists of "fuzz"
+    j is is_dir of "fuzz"
+    k is args of null
+    print of [a, b, c, d, e, f, g, h, i, j, k]
+catch fuzz_e:
+    print of fuzz_e

@@ -4,3 +4,5 @@
 *.eigs linguist-language=Python
 tests/hosted_stderr.sh text eol=lf
 tools/werror_flags.txt text eol=lf
+# Raw HTTP requests: CRLF line ends are the bytes under test.
+fuzz/corpus_http/** -text
