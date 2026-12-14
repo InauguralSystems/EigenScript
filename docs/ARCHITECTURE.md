@@ -57,9 +57,10 @@ child expressions. Expressions use a Pratt-style precedence parser.
 
 The compiler (`compile_ast()` in `compiler.c`) walks the AST and emits a
 flat bytecode array into an `EigsChunk`. The opcode set is defined by
-`OpCode` in `src/vm.h`. Each chunk has:
+`EIGS_OPCODES` in `src/vm.h`. Its rows generate `OpCode`, the
+disassembly names and the observer and operand metadata. Each chunk has:
 
-- **Bytecode array** — compact `[op:8][arg:16LE]` encoding
+- **Bytecode array** — one opcode byte followed by zero to three little-endian 16-bit operands or one 32-bit line number
 - **Constant pool** — deduplicated numbers and strings
 - **Line number table** — for error messages
 - **Nested function chunks** — compiled function bodies
