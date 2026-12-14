@@ -9,7 +9,7 @@ for i in range of 10000:
 
 result is regex_replace of [body, "a", "XXXXXXXXXXXXXXXXXXXX"]
 assert_eq of [len of result, 200000, "regex_replace output is 200KB (was truncated at 64KB pre-strbuf)"]
-assert_eq of [substr of [result, 0, 20], "XXXXXXXXXXXXXXXXXXXX", "replacement pattern at start intact"]
-assert_eq of [substr of [result, 199980, 20], "XXXXXXXXXXXXXXXXXXXX", "replacement pattern at end intact"]
+assert_eq of [result[:20], "XXXXXXXXXXXXXXXXXXXX", "replacement pattern at start intact"]
+assert_eq of [result[199980:200000], "XXXXXXXXXXXXXXXXXXXX", "replacement pattern at end intact"]
 
 test_summary of null

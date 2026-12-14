@@ -176,8 +176,8 @@ an integer from 0 through `param_count` and defaults to `param_count`
 when omitted. The VM checks arity before running the `OP_DEFAULT_PARAM`
 initializers. An explicit `null` counts as supplied and skips its initializer.
 
-The positions and counts of `char_at`, `substr`, `get_at`, `set_at`,
-`copy_into`, `fill` and the `list_*` mutation/slice builtins use exact conversion
+The positions and counts of `char_at`, slice bounds, `get_at`, `set_at`,
+`copy_into`, `fill` and the `list_*` mutation builtins use exact conversion
 (N5). So do handle fields, bytecode ABI/counts/bytes, sandbox limits and numeric
 exit codes. Integral floats are accepted; fractions and values outside the
 receiving C type raise `value` before indexing or effects.
@@ -191,9 +191,9 @@ integral stream count outside its cap still raises `limit`. Subprocess exit
 statuses are ints, and timeout seconds round to representable poll milliseconds.
 
 ```eigenscript
-print of (substr of ["hello", 1.0, 2.0])
+print of ("hello"[1.0:3.0])
 try:
-    print of (substr of ["hello", 1.5, 2])
+    print of ("hello"[1.5:3])
 catch e:
     print of e.kind
 print of (num_type of (record_history of 0.5))

@@ -46,7 +46,6 @@ list_contains	NO_WRONG_TYPE
 list_index_of	NO_WRONG_TYPE
 list_insert_at	arg2:number->string
 list_remove_at	arg2:number->string
-list_slice	arg3:number->string
 list_truncate	arg2:number->string
 matmul	arg2:list-element->string
 matmul_at	arg2:list-element->string
@@ -93,7 +92,6 @@ store_query	arg2:string->number
 store_update	arg4:string->number
 str_replace	arg3:string->number
 stream_open	arg2:number->string
-substr	arg3:number->string
 subtract	arg2:list-element->string
 task_send	arg1:number->string
 tensor_save	arg1:list-element->string

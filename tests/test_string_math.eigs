@@ -19,10 +19,10 @@ assert of [(ends_with of ["hello.eigs", ".eigs"]), "EW1 match"]
 assert of [(not (ends_with of ["hello.eigs", ".py"])), "EW2 no match"]
 assert of [(not (ends_with of ["hi", "hello"])), "EW3 suffix longer"]
 
-# ---- substr ----
-assert of [(substr of ["hello world", 6, 5]) == "world", "SS1 basic"]
-assert of [(substr of ["hello", 0, 2]) == "he", "SS2 from start"]
-assert of [(substr of ["hello", 10, 2]) == "", "SS3 past end"]
+# ---- string slices ----
+assert of [("hello world"[6:]) == "world", "SS1 basic"]
+assert of [("hello"[:2]) == "he", "SS2 from start"]
+assert of [("hello"[5:]) == "", "SS3 empty suffix"]
 
 # ---- index_of ----
 assert of [(index_of of ["hello world", "world"]) == 6, "IO1 found"]
@@ -115,7 +115,7 @@ assert of [int_tokens[5][6] == -2, "SIT8 negative lit value"]
 assert of [int_tokens[7][5] == 0, "SIT9 bad token invalid"]
 assert of [int_tokens[8][5] == 1, "SIT10 plus token valid"]
 assert of [int_tokens[8][6] == 7, "SIT11 plus token value"]
-assert of [(substr of [int_tokens_text, int_tokens[5][3], int_tokens[5][4] - int_tokens[5][3]]) == "-2", "SIT12 offsets slice integer token"]
+assert of [(int_tokens_text[int_tokens[5][3]:int_tokens[5][4]]) == "-2", "SIT12 offsets slice integer token"]
 assert of [int_tokens[0][1] == 2, "SIT13 line after skipped comment"]
 assert of [int_tokens[0][2] == 0, "SIT14 column after skipped comment"]
 assert of [int_tokens[4][1] == 3, "SIT15 indented token line"]
@@ -176,7 +176,7 @@ assert of [(max of [7, 3]) == 7, "MX2 max reversed"]
 # only bit anyone constructing CRLF test data inline.
 crlf is "a\r\nb"
 assert of [(len of crlf) == 4, "ESC1 \\r is one byte (a, CR, LF, b)"]
-assert of [(substr of [crlf, 1, 1]) != "r", "ESC2 \\r is not the literal char 'r'"]
+assert of [(char_at of [crlf, 1]) != "r", "ESC2 \\r is not the literal char 'r'"]
 # Other escapes still work.
 assert of [(len of "a\nb") == 3, "ESC3 \\n still escapes to LF"]
 assert of [(len of "a\tb") == 3, "ESC4 \\t still escapes to TAB"]

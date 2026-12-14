@@ -34,9 +34,9 @@ check of ["ASCII upper preserves UTF-8", str_upper of "héllo", "HéLLO"]
 check of ["valid ascii", utf8_validate of "hello", true]
 check of ["valid mixed", utf8_validate of s, true]
 check of ["empty is valid", utf8_validate of "", true]
-check of ["lone lead byte (truncated)", utf8_validate of (substr of ["€", 0, 1]), false]
-check of ["lone continuation byte", utf8_validate of (substr of ["€", 1, 1]), false]
-check of ["truncated 2-of-3", utf8_validate of (substr of ["€", 0, 2]), false]
+check of ["lone lead byte (truncated)", utf8_validate of ("€"[0:1]), false]
+check of ["lone continuation byte", utf8_validate of ("€"[1:2]), false]
+check of ["truncated 2-of-3", utf8_validate of ("€"[0:2]), false]
 check of ["lead 0xF5 above Unicode ceiling", utf8_validate of (str_from_bytes of ([245, 128, 128, 128])), false]
 # RFC 3629's lead/second-byte bounds, also after an ASCII prefix.
 for bytes in [[0xC0, 0x80], [0xC1, 0xBF], [0xE0, 0x9F, 0xBF], [0xED, 0xA0, 0x80], [0xF0, 0x8F, 0xBF, 0xBF], [0xFF]]:

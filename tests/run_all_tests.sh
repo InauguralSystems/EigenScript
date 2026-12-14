@@ -2278,7 +2278,7 @@ rm -f "$LW_FILE"
 # the kind where it matters) plus a happy-path sanity check.
 # Batch-2b (#500/#503/#504/#506/#507/#508) extends the same file: len (no-
 # length type), append (non-list target), regex_match/find/replace (invalid
-# pattern → value, non-string → type_mismatch), substr (negative start counts
+# pattern → value, non-string → type_mismatch), string slicing (negative start counts
 # from the end), list_truncate (negative len → value), json_path (empty path
 # segment → value).
 # Batch-2c adds #495: json_decode rejects truncated / partial / trailing-
@@ -4252,17 +4252,17 @@ else
 fi
 echo ""
 
-# [122] list_slice builtin
+# [122] list slicing
 echo "[122] List Slice"
 LSL_OUTPUT=$(./eigenscript ../tests/test_list_slice.eigs 2>&1); LSL_OUTPUT_RC=$?
 if rc_ok "$LSL_OUTPUT_RC" "$LSL_OUTPUT" && echo "$LSL_OUTPUT" | grep -q "All tests passed"; then
     TOTAL=$((TOTAL + 1))
     PASS=$((PASS + 1))
-    echo "  PASS: all list_slice checks"
+    echo "  PASS: all list slice checks"
 else
     TOTAL=$((TOTAL + 1))
     FAIL=$((FAIL + 1))
-    echo "  FAIL: list_slice tests"
+    echo "  FAIL: list slice tests"
     echo "$LSL_OUTPUT" | grep -iE "assert|error|FAIL" | head -5
 fi
 echo ""

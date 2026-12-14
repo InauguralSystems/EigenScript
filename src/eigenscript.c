@@ -3165,7 +3165,7 @@ void eigs_slot_refuse(const char *who, EigsSlot s) {
 
 Value* make_str(const char *s) {
     /* #965: the copying string constructor is the sandbox chokepoint for the
-     * pure string transforms (str_lower/str_upper/trim/substr/
+     * pure string transforms (str_lower/str_upper/trim/
      * str_from_bytes, and every other fresh copy): each output is a NEW
      * allocation no upstream allocator accounted for, so charge the payload
      * here — once, at the constructor, not per builtin. "Bounded by

@@ -1746,7 +1746,6 @@ current state behind several rows:
 | `list_index_of` | int-preserving | - | - | returns an index; equality via values_equal (N2) |
 | `list_insert_at` | int-requiring | - | - | position (Lua table.insert) |
 | `list_remove_at` | int-requiring | - | - | position (Lua table.remove) |
-| `list_slice` | int-requiring | - | - | start and end indices |
 | `list_truncate` | int-requiring | - | - | new length |
 | `log` | float-producing | - | - | Lua math.log; log of 0 is -inf (N11) |
 | `log10` | float-producing | - | - | C libm base-10 logarithm (#2624) |
@@ -1835,7 +1834,6 @@ current state behind several rows:
 | `str_from_bytes` | int-requiring | - | - | byte values: N5, then 0..255 (Q1; Lua string.char raises on 65.5 and on 256) |
 | `stream_open` | int-requiring | - | - | element count, already floor-checked |
 | `stream_write` | float-producing | - | - | writes a raw f64 |
-| `substr` | int-requiring | - | - | start and length (Lua string.sub) |
 | `subtract` | int-preserving | LOSS | - | scalar arm mirrors `-` (overflow raises, (A)) |
 | `sum` | int-preserving | LOSS | - | an all-int input sums exactly, and overflow raises (A); today a guarded double sum |
 | `tan` | float-producing | - | - | Lua math.tan |
@@ -2435,7 +2433,7 @@ written earlier (R1.1, R1.2) that goes live, or by code R1.3 adds:
    |---|---|---:|---|
    | R1.6a | No behaviour change: §2.6 readers except `eigs_geom_shape`; bounded and magnitude included; opt-in meter; pre-registered table and tool; round order and records | none migrate | mechanical: C reader test and table calibration |
    | R1.6b | Every LOSS row in any file, plus `builtins.c`'s other int-preserving rows | 46 | `A.sum-overflow-raises`, `A.tensor-scalar-overflow-raises`, `N5.range-fraction-raises`, `N5.store-key-fraction-raises`, `N10.partial-refused`, `N10.radix`, `N10.int-or-float`, `N14.json-path-int-exact`, `N14.decode-kinds` |
-   | R1.6c | Remaining `builtins.c` (including `set_exit_code`); `builtins_host.c` (including `read_text`); `vm.c`'s builtin | 75 | `N5.substr-fraction-raises` |
+   | R1.6c | Remaining `builtins.c` (including `set_exit_code`); `builtins_host.c` (including `read_text`); `vm.c`'s builtin | 75 | `N5.slice-fraction-raises` |
    | R1.6d | Non-LOSS `builtins_tensor.c`, `builtins_buf.c`; re-decide `buffer_read_num` sites as f64, byte or index reads | 48 | `N5.gather-index-fraction-raises`, `N5.pcm16-byte-raises` |
    | R1.6e | `ext_gfx.c`, the Q7 readers and whole-shape `eigs_geom_shape` clipping (Liang-Barsky for lines) | 38 | `gate.N5.q7-readers`; table run |
    | R1.6f | Non-LOSS `ext_store.c`, `ext_db.c`, `ext_http.c`, `ext_net.c` | 19 | mechanical: table run |

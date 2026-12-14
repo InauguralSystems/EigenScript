@@ -52,7 +52,6 @@ json_build|e1|JSON values may be true and false (position 1 is a value)
 write_bytes|a2|the append flag is a bool (or the older nonzero number)
 concat|a0.d1|joins two lists; elements may be any value
 concat|a1.d1|joins two lists; elements may be any value
-list_slice|a0.d1|slices a list; elements may be any value
 copy_into|a2.d1|copies list elements; elements may be any value
 str|e0.d2|converts any value to text
 str|e0.d3|converts any value to text

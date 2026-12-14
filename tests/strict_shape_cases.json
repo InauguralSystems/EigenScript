@@ -2048,21 +2048,6 @@
     "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
   },
   {
-    "name": "list_slice",
-    "args": [
-      "[1, 2, 3]",
-      "0",
-      "2"
-    ],
-    "setup": "",
-    "valid_assert": "shape_result == [1, 2]",
-    "observe": "print of shape_result",
-    "unchanged": "# Pure input: no mutable argument or external state.",
-    "cleanup": "",
-    "requirements": [],
-    "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
-  },
-  {
     "name": "list_truncate",
     "args": [
       "xs",
@@ -3061,21 +3046,6 @@
     "execution": "UNRUN",
     "name": "stream_open",
     "claim": "Typed finite operands, valid accepted result and ordinary owned resources; no full raster-equivalence claim."
-  },
-  {
-    "name": "substr",
-    "args": [
-      "\"abcd\"",
-      "1",
-      "2"
-    ],
-    "setup": "",
-    "valid_assert": "shape_result == \"bc\"",
-    "observe": "print of shape_result",
-    "unchanged": "# Pure input: no mutable argument or external state.",
-    "cleanup": "",
-    "requirements": [],
-    "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
   },
   {
     "name": "subtract",

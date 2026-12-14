@@ -511,10 +511,6 @@ list_remove_at	whole	-	string	list_remove_at of "zz_census_2509"
 list_remove_at	whole	-	number	list_remove_at of 0
 list_remove_at	whole	-	dict	list_remove_at of {"a": 1}
 list_remove_at	whole	-	list	list_remove_at of []
-list_slice	whole	-	string	list_slice of "zz_census_2509"
-list_slice	whole	-	number	list_slice of 0
-list_slice	whole	-	dict	list_slice of {"a": 1}
-list_slice	whole	-	list	list_slice of []
 list_truncate	whole	-	string	list_truncate of "zz_census_2509"
 list_truncate	whole	-	number	list_truncate of 0
 list_truncate	whole	-	dict	list_truncate of {"a": 1}
@@ -927,10 +923,6 @@ stream_write	whole	-	string	stream_write of "zz_census_2509"
 stream_write	whole	-	number	stream_write of 0
 stream_write	whole	-	dict	stream_write of {"a": 1}
 stream_write	whole	-	list	stream_write of []
-substr	whole	-	string	substr of "zz_census_2509"
-substr	whole	-	number	substr of 0
-substr	whole	-	dict	substr of {"a": 1}
-substr	whole	-	list	substr of []
 subtract	whole	-	string	subtract of "zz_census_2509"
 subtract	whole	-	number	subtract of 0
 subtract	whole	-	dict	subtract of {"a": 1}
@@ -1804,15 +1796,6 @@ list_remove_at	pos	0	list	list_remove_at of [[], 0]
 list_remove_at	pos	1	string	list_remove_at of [xs, "zz_census_2509"]
 list_remove_at	pos	1	dict	list_remove_at of [xs, {"a": 1}]
 list_remove_at	pos	1	list	list_remove_at of [xs, []]
-list_slice	pos	0	string	list_slice of ["zz_census_2509", 0, 2]
-list_slice	pos	0	number	list_slice of [0, 0, 2]
-list_slice	pos	0	dict	list_slice of [{"a": 1}, 0, 2]
-list_slice	pos	1	string	list_slice of [[1, 2, 3], "zz_census_2509", 2]
-list_slice	pos	1	dict	list_slice of [[1, 2, 3], {"a": 1}, 2]
-list_slice	pos	1	list	list_slice of [[1, 2, 3], [], 2]
-list_slice	pos	2	string	list_slice of [[1, 2, 3], 0, "zz_census_2509"]
-list_slice	pos	2	dict	list_slice of [[1, 2, 3], 0, {"a": 1}]
-list_slice	pos	2	list	list_slice of [[1, 2, 3], 0, []]
 list_truncate	pos	0	string	list_truncate of ["zz_census_2509", 1]
 list_truncate	pos	0	number	list_truncate of [0, 1]
 list_truncate	pos	0	dict	list_truncate of [{"a": 1}, 1]
@@ -2221,15 +2204,6 @@ stream_open	pos	0	list	stream_open of [[], 1]
 stream_open	pos	1	string	stream_open of ["@TMP@/stream", "zz_census_2509"]
 stream_open	pos	1	dict	stream_open of ["@TMP@/stream", {"a": 1}]
 stream_open	pos	1	list	stream_open of ["@TMP@/stream", []]
-substr	pos	0	number	substr of [0, 1, 2]
-substr	pos	0	dict	substr of [{"a": 1}, 1, 2]
-substr	pos	0	list	substr of [[], 1, 2]
-substr	pos	1	string	substr of ["abcd", "zz_census_2509", 2]
-substr	pos	1	dict	substr of ["abcd", {"a": 1}, 2]
-substr	pos	1	list	substr of ["abcd", [], 2]
-substr	pos	2	string	substr of ["abcd", 1, "zz_census_2509"]
-substr	pos	2	dict	substr of ["abcd", 1, {"a": 1}]
-substr	pos	2	list	substr of ["abcd", 1, []]
 subtract	pos	0	string	subtract of ["zz_census_2509", [3, 4]]
 subtract	pos	0	number	subtract of [0, [3, 4]]
 subtract	pos	0	dict	subtract of [{"a": 1}, [3, 4]]

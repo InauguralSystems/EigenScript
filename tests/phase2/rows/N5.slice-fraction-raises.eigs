@@ -1,10 +1,10 @@
-# ROW: N5.substr-fraction-raises
+# ROW: N5.slice-fraction-raises
 # ITEMS: N5
 # EXPECT-RC: 0
 # SHAPE: S
 # WITNESS: none
 # OPS:
 try:
-    print of (substr of ["hello", 1.5, 2])
+    print of ("hello"[1.5:3])
 catch e:
     print of e.kind

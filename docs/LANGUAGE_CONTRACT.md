@@ -203,7 +203,7 @@ examples (executed by the suite).
 **Promise:** A string is a sequence of **bytes**, not Unicode codepoints.
 - `len` returns the **byte** count (`len of "café"` is 5, not 4).
 - Indexing `s[i]` returns the one-byte string at byte offset `i`; all string
-  builtins (`split`, `index_of`, `substr`, `contains`, `upper`/`lower`, …)
+  builtins (`split`, `index_of`, `char_at`, `contains`, `upper`/`lower`, …)
   operate bytewise. A multi-byte UTF-8 sequence is therefore split by
   byte-offset operations — this is the documented consequence of the byte
   model, not a bug.

@@ -564,7 +564,7 @@ sr_bfl_ok is sandbox_run of [bfl_desc, 100000, 4000000]
 assert_eq of [sr_bfl_ok["ok"], true, "budget: buf_from_list within budget stays ok"]
 
 # --- #965: pure string transforms charge their payload bytes -----------------
-# str_lower/str_upper/trim/substr/str_from_bytes built output via an uncharged
+# str_lower/str_upper/trim/str_from_bytes built output via an uncharged
 # copy constructor, so one charged input reused across a loop aggregated N
 # uncharged payloads (the list SLOTS were charged, the payloads were not).
 # An unbounded str_lower loop — the proven test_vm_run_bytecode `loopcode`
@@ -619,9 +619,6 @@ assert_eq of [(sandbox_run of [sfb_desc, 100000, 100000])["ok"], true, "budget: 
 upper_desc is [ABI, [GET_NAME,0,0, CONST,1,0, CALL,1,0, RETURN], ["str_upper", big965]]
 assert_eq of [(sandbox_run of [upper_desc, 100000, 1000])["ok"], false, "budget: str_upper payload -> {ok:0}"]
 assert_eq of [(sandbox_run of [upper_desc, 100000, 100000])["ok"], true, "budget: str_upper within budget stays ok"]
-sub_desc is [ABI, [GET_NAME,0,0, CONST,1,0, CALL,1,0, RETURN], ["substr", [big965, 0, 2000]]]
-assert_eq of [(sandbox_run of [sub_desc, 100000, 1000])["ok"], false, "budget: substr payload -> {ok:0}"]
-assert_eq of [(sandbox_run of [sub_desc, 100000, 100000])["ok"], true, "budget: substr within budget stays ok"]
 trim_desc is [ABI, [GET_NAME,0,0, CONST,1,0, CALL,1,0, RETURN], ["trim", big965]]
 assert_eq of [(sandbox_run of [trim_desc, 100000, 1000])["ok"], false, "budget: trim payload -> {ok:0}"]
 assert_eq of [(sandbox_run of [trim_desc, 100000, 100000])["ok"], true, "budget: trim within budget stays ok"]
@@ -958,7 +955,6 @@ assert_eq of [regex_replace of ["aXbXc", "X", "-"], "a-b-c", "nosandbox: regex_r
 # --- #965: the same operations outside a sandbox are unchanged ---------------
 assert_eq of [str_lower of "AbC", "abc", "nosandbox: str_lower unchanged"]
 assert_eq of [trim of "  ab  ", "ab", "nosandbox: trim unchanged"]
-assert_eq of [substr of ["abcdef", 1, 3], "bcd", "nosandbox: substr unchanged"]
 assert_eq of [str_from_bytes of [65, 66, 67], "ABC", "nosandbox: str_from_bytes unchanged"]
 assert_eq of [buf_len of (buffer of 3), 3, "nosandbox: buffer unchanged"]
 

@@ -379,7 +379,7 @@ gates (design §9.2).
   -> float controls and both SMI/boxed index/snapshot metadata yield 42; range and malformed states preserve the pinned exhaustion/ignore rules.
   Part E also checks all source slot tags directly. List and buffer sources yield 42 in both executors, while float, SMI and boxed integer sources exhaust.
   tag: n/a (a C fixture of the four R1.2 refusal sites); final R1.3 arms accept exact C-int indices and clamp snapshots without narrowing.
-- `N5.substr-fraction-raises` [R1.6c] `{try print of (substr of ["hello", 1.5, 2]) catch}`, printing `e.kind`
+- `N5.slice-fraction-raises` [R1.6c] `{try print of ("hello"[1.5:3]) catch}`, printing `e.kind`
   -> `value`
   tag: `el` (probed main: truncation)
 - `N5.store-key-fraction-raises` [R1.6b] `s is store_open of "<tmp>/db" / k is store_put of [s, "c", {"v": 1}] / {try print of (store_get of [s, "c", 1.9]) catch}`
@@ -388,7 +388,7 @@ gates (design §9.2).
 - `N5.bitwise-fraction-raises` [R1.5] `{try print of (1.5 | 0) catch}`, printing `e.kind`
   -> `value`
   tag: `1` (the bar critic's probe of the tag; main already raises: #1740)
-- `N5.integral-float-converts` [R1.5] `print of [6.0 | 1, num_type of (6.0 | 1), (list_slice of [[1, 2, 3], 1.0, 2.0])]`
+- `N5.integral-float-converts` [R1.5] `print of [6.0 | 1, num_type of (6.0 | 1), ([1, 2, 3][1.0:2.0])]`
   -> `[7, "int", [2]]`
   tag: `num_type` undefined
 - `N5.range-fraction-raises` [R1.6b] `{try print of (range of 2.5) catch}`, printing `e.kind`
@@ -625,7 +625,7 @@ output below.
 - `N13.store-refuses-nan` [R2.3] `x is (1e308 * 10) - (1e308 * 10) / s is store_open of "<tmp>/db" / {try k is store_put of [s, "c", {"v": x}] catch} / print of (store_count of [s, "c"])`
   -> `value` then `0` (refused, and nothing written)
   tag: no raise, so the count is `1` (read: `1e308 - 1e308` is `0`). **Plant 3's second named check.**
-- `N13.int-conversion-refuses` [R2.3, invariant] `x is 1e308 * 10 / {try print of (substr of ["abc", x, 1]) catch}`
+- `N13.int-conversion-refuses` [R2.3, invariant] `x is 1e308 * 10 / {try print of ("abc"[x:]) catch}`
   -> `value`
   tag: no raise (read: `(int)` of a clamped 1e308)
 - `N13.pcm16-refuses-nan` [R2.6, invariant] `b is buffer of 1 / buf_set_bits of [b, 0, 9221120237041090560] / {try o is buf_to_pcm16le of [b, 0, 1] catch}`, printing `e.kind`. R2.6 restatement: the original sketch stored the NaN with `b[0] is ...`, which R1.6z's buffer store refuses before the quantizer runs; N12 bits (R24-2) are the path that reaches it.

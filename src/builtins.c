@@ -2037,8 +2037,7 @@ Value* builtin_char_at(Value *arg) {
     int len = val_str_len(str_val);
     if (idx < 0) idx += len;
     /* fs:ANSWER an index outside the string has no character; "" is the
-     * documented result for an in-range TYPE with an out-of-range VALUE,
-     * the same shape `substr` uses below. Not a type mistake. */
+     * documented result for an in-range TYPE with an out-of-range VALUE. */
     if (idx < 0 || idx >= len) return make_str("");
     char buf[2] = { str_val->data.str[idx], '\0' };
     return make_str_len(buf, 1);
@@ -2056,39 +2055,6 @@ Value* builtin_ends_with(Value *arg) {
      * the predicate's answer, not a stand-in for a rejected argument. */
     if (xlen > slen) return make_bool(0);
     return make_bool(memcmp(str + slen - xlen, suffix, xlen) == 0);
-}
-
-/* ==== BUILTIN: substr ==== */
-/* substr of [string, start, length] → substring */
-Value* builtin_substr(Value *arg) {
-    STRICT_LIST_MAX(arg, 3, "substr");
-    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3, "substr", "[string, start, length]", make_str(""));
-    Value *str_val = BUILTIN_LIST_VIEW(arg, 0);
-    Value *start_val = BUILTIN_LIST_VIEW(arg, 1);
-    Value *len_val = BUILTIN_LIST_VIEW(arg, 2);
-    ARG_GUARD(!str_val || str_val->type != VAL_STR, "substr", "a string as its first argument", make_str(""));
-    ARG_GUARD(!start_val || !val_is_number(start_val), "substr", "a number as its start", make_str(""));
-    ARG_GUARD(!len_val || !val_is_number(len_val), "substr", "a number as its length", make_str(""));
-    int slen = val_str_len(str_val);
-    int start = builtin_c_int(start_val, "substr");
-    int rlen = builtin_c_int(len_val, "substr");
-    if (g_has_error) return make_null();
-    /* #504: a negative start counts from the end, matching char_at and the
-     * [] operator (was a flat clamp-to-0 — inconsistent). A start still
-     * negative after the adjustment (before the string) clamps to 0. */
-    if (start < 0) start += slen;
-    if (start < 0) start = 0;
-    /* fs:ANSWER a start at or past the end selects no characters; "" is the
-     * documented result of the #504 clamp, an in-range type with an
-     * out-of-range value. */
-    if (start >= slen) return make_str("");
-    if (rlen < 0) rlen = 0;
-    /* Subtraction form, not `start + rlen > slen`: a huge len (e.g. INT_MAX)
-     * overflowed the int add to a negative value, skipping the clamp, and then
-     * rlen+1 overflowed the allocation (SIGABRT). start < slen here, so
-     * slen - start is a safe positive bound. */
-    if (rlen > slen - start) rlen = slen - start;
-    return make_str_len(str_val->data.str + start, rlen);
 }
 
 /* ==== BUILTIN: index_of ==== */
@@ -3623,13 +3589,13 @@ static const char *SANDBOX_ALLOW[] = {
     /* list / sequence (operate on the value handed in) */
     "append", "concat", "contains", "copy_into", "get_at", "index_of", "len",
     "list_contains", "list_index_of", "list_insert_at", "list_remove_at",
-    "list_slice", "list_truncate", "set_at",
+    "list_truncate", "set_at",
     "sort", "sort_by", "range",
     /* dict */
     "dict_set", "dict_remove", "has_key", "keys", "values",
     /* string + regex (pure) */
     "char_at", "chr", "ends_with", "hex", "join", "ord", "split", "starts_with",
-    "str", "str_lower", "str_replace", "str_upper", "substr", "trim",
+    "str", "str_lower", "str_replace", "str_upper", "trim",
     EIGS_FSTR_CONV_NAME,   /* f-strings (#1322) */
     "regex_find", "regex_match", "regex_replace",
     /* buffers + text builders (in-memory only; allocators charge #292) */
@@ -4314,43 +4280,6 @@ Value* builtin_copy_into(Value *arg) {
         list_set_slot_owned(dest, offset + i, slot_read_owned(list_slot(src, i)));
     }
     return dest;
-}
-
-/* ==== BUILTIN: list_slice ==== */
-/* list_slice of [list, start, end] → new list with the elements of [start, end).
- * Dual of copy_into (which copies a range IN). Negative indices count from the
- * end (like get_at/set_at, #312); both bounds then clamp to [0, len].
- * start >= end gives []. Never raises on bounds. */
-Value* builtin_list_slice(Value *arg) {
-    STRICT_LIST_MAX(arg, 3, "list_slice");
-    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3,
-              "list_slice", "[list, start, end]", make_null());
-    Value *list = list_get_ref(arg, 0);
-    ARG_GUARD(!list || list->type != VAL_LIST, "list_slice", "a list as its first argument", make_null());
-    Value *start_v = BUILTIN_LIST_VIEW(arg, 1);
-    Value *end_v = BUILTIN_LIST_VIEW(arg, 2);
-    BOOL_REFUSE(start_v, "list_slice");
-    BOOL_REFUSE(end_v, "list_slice");
-    ARG_GUARD(!start_v || !val_is_number(start_v) || !end_v || !val_is_number(end_v),
-              "list_slice", "numeric start and end indices", make_null());
-    int n = list->data.list.count;
-    int start = builtin_c_int(start_v, "list_slice");
-    int end = builtin_c_int(end_v, "list_slice");
-    if (g_has_error) return make_null();
-    if (start < 0) start += n;
-    if (end < 0) end += n;
-    if (start < 0) start = 0;
-    if (start > n) start = n;
-    if (end < 0) end = 0;
-    if (end > n) end = n;
-    if (start >= end) return make_list(0);
-    int out_n = end - start;
-    /* #292: charge the new slots, same as concat. */
-    if (!sandbox_charge((size_t)out_n * sizeof(Value *))) return make_null();
-    Value *result = make_list(out_n);
-    for (int i = start; i < end; i++)
-        list_append_slot(result, list_slot(list, i));
-    return result;
 }
 
 /* ==== BUILTIN: num_copy ==== */
@@ -7153,7 +7082,6 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "str_upper", make_builtin(builtin_str_upper));
     env_set_local_owned(env, "char_at", make_builtin(builtin_char_at));
     env_set_local_owned(env, "ends_with", make_builtin(builtin_ends_with));
-    env_set_local_owned(env, "substr", make_builtin(builtin_substr));
     env_set_local_owned(env, "index_of", make_builtin(builtin_index_of));
     env_set_local_owned(env, "sin", make_builtin(builtin_sin));
     env_set_local_owned(env, "cos", make_builtin(builtin_cos));
@@ -7238,7 +7166,6 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "record_history", make_builtin(builtin_record_history));
     env_set_local_owned(env, "sandbox_run", make_builtin(builtin_sandbox_run));
     env_set_local_owned(env, "copy_into", make_builtin(builtin_copy_into));
-    env_set_local_owned(env, "list_slice", make_builtin(builtin_list_slice));
     env_set_local_owned(env, "num_copy", make_builtin(builtin_num_copy));
     env_set_local_owned(env, "concat", make_builtin(builtin_concat));
     env_set_local_owned(env, "range", make_builtin(builtin_range));

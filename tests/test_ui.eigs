@@ -82,7 +82,7 @@ define gfx_text_width(text, scale) as:
         # A six-pixel font with -2px of kerning between A and V.
         local width is 6 * (len of text)
         for i in range of (len of text):
-            if (substr of [text, i, 2]) == "AV":
+            if (text[i:min of [i + 2, len of text]]) == "AV":
                 width -= 2
         return width * scale
     if _proportional_metrics == 3:
@@ -93,7 +93,7 @@ define gfx_text_width(text, scale) as:
         local tl is len of text
         local i is 0
         loop while i < tl:
-            local b is ord of (substr of [text, i, 1])
+            local b is ord of (char_at of [text, i])
             local nb is 1
             if b >= 240 and b < 248:
                 nb is 4
@@ -106,7 +106,7 @@ define gfx_text_width(text, scale) as:
             local whole is nb > 0 and i + nb <= tl
             local k is 1
             loop while whole and k < nb:
-                local cb is ord of (substr of [text, i + k, 1])
+                local cb is ord of (char_at of [text, i + k])
                 if cb < 128 or cb >= 192:
                     whole is false
                 k is k + 1
@@ -121,7 +121,7 @@ define gfx_text_width(text, scale) as:
         local total is 0
         for i in range of (len of text):
             local advance is 7
-            if (substr of [text, i, 1]) == "W":
+            if (char_at of [text, i]) == "W":
                 advance is 11
             total is total + advance
         return total * scale
@@ -129,7 +129,7 @@ define gfx_text_width(text, scale) as:
         local total is 0
         for i in range of (len of text):
             local advance is 6
-            if (substr of [text, i, 1]) == "W" or (substr of [text, i, 1]) == "M" or (substr of [text, i, 1]) == "@":
+            if (char_at of [text, i]) == "W" or (char_at of [text, i]) == "M" or (char_at of [text, i]) == "@":
                 advance is 9
             total is total + advance
         return total * scale
@@ -146,17 +146,17 @@ define gfx_text_ink(text, scale, x is 0, y is 0) as:
     if y == null:
         y is 0
     local end is len of text
-    loop while end > 0 and (substr of [text, end - 1, 1]) == " ":
+    loop while end > 0 and (char_at of [text, end - 1]) == " ":
         end is end - 1
     if end == 0:
         return [0, 0, 0, 0]
-    local right is gfx_text_width of [(substr of [text, 0, end]), scale]
+    local right is gfx_text_width of [(text[:end]), scale]
     if _proportional_metrics == 0:
         right is right - scale
     local start is 0
-    loop while start < end and (substr of [text, start, 1]) == " ":
+    loop while start < end and (char_at of [text, start]) == " ":
         start is start + 1
-    local left is gfx_text_width of [(substr of [text, 0, start]), scale]
+    local left is gfx_text_width of [(text[:start]), scale]
     return [round of (x + left), round of y, round of (x + right), round of (y + 7 * scale)]
 
 # ---- Load UI toolkit ----
@@ -2644,7 +2644,7 @@ assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 108, pad1683.h]), ["  A
 pad1683.w is 100
 _record_widget_1683 of pad1683
 assert_eq of [_strings_1683 of (_texts_in_1683 of [0, 0, 100, pad1683.h]), ["AF=01B0     "], "#1683 leading spaces count toward a label's fit: too wide with them, the line drops them and the value stays whole"]
-# substr counts bytes, so a cut word must still end on a character
+# String slicing counts bytes, so a cut word must still end on a character
 # boundary: "é" is two bytes, and half of one is not text.
 utf1683 is label of ["utf1683", 0, 0, "éééé"]
 utf1683.scale is 1
@@ -6154,7 +6154,7 @@ define _marked_text_2702(args, source, left, right) as:
     if args == null:
         return false
     local shown is args[2]
-    return (ends_with of [shown, "..."]) and (starts_with of [source, (substr of [shown, 0, (len of shown) - 3])]) and args[0] >= left and args[0] + (text_width of [shown, args[6]]) <= right
+    return (ends_with of [shown, "..."]) and (starts_with of [source, (shown[:(len of shown) - 3])]) and args[0] >= left and args[0] + (text_width of [shown, args[6]]) <= right
 
 long2702 is "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 dlg2702 is dialog of ["bounds", 200, 160, long2702, long2702, [long2702, "OK"], null]

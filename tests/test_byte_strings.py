@@ -17,7 +17,7 @@ for group in api['extensions'].values():
 cases = {
     'len': [('s', '3')], 'ord': [('z', '0')], 'chr': [('0', 'z')],
     'str': [('s', 's')], 'type': [('s', '"str"')],
-    'substr': [('[s, 1, 2]', 'z + "b"')], 'char_at': [('[s, 1]', 'z')],
+    'char_at': [('[s, 1]', 'z')],
     'str_upper': [('s', '"A\\0B"')], 'str_lower': [('"A\\0B"', 's')],
     'trim': [('(" " + s + " ")', 's')],
     'split': [('[s, z]', '["a", "b"]'), ('[s, s]', '["", ""]')],

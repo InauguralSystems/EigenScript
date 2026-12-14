@@ -2187,7 +2187,6 @@ _default_str_replace is str_replace
 _default_str_lower is str_lower
 _default_str_upper is str_upper
 _default_char_at is _eigen_char_at
-_default_substr is substr
 _default_index_of is index_of
 _default_join is join
 _default_concat is concat
@@ -2273,7 +2272,6 @@ define _make_default_env as:
     _default_env_set_local of [env, "str_lower", _default_str_lower]
     _default_env_set_local of [env, "str_upper", _default_str_upper]
     _default_env_set_local of [env, "char_at", _default_char_at]
-    _default_env_set_local of [env, "substr", _default_substr]
     _default_env_set_local of [env, "index_of", _default_index_of]
     _default_env_set_local of [env, "join", _default_join]
     _default_env_set_local of [env, "concat", _default_concat]

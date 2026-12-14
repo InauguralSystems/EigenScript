@@ -82,7 +82,7 @@ define dict_key_before(s, at) as:
         j is j - 1
     if j < 0:
         return ""
-    return substr of [s, j + 1, e - j - 1]
+    return s[j + 1:e]
 
 define num_literal_spans(s) as:
     local out is []
@@ -222,7 +222,7 @@ for f in names:
                 for sp in spans:
                     if sp[2] <= 3:
                         src is a[i]
-                        b[i] is (substr of [src, 0, sp[0]]) + v + (substr of [src, sp[0] + sp[1], (len of src) - sp[0] - sp[1]])
+                        b[i] is (src[:sp[0]]) + v + (src[sp[0] + sp[1]:])
                         slot is "a" + (str of i) + ".d" + (str of sp[2])
                         if (len of sp[3]) > 0:
                             slot is slot + "." + sp[3]
@@ -232,7 +232,7 @@ for f in names:
     k is 0
     for c in calls:
         if starts_with of [c[1], "ctl:"]:
-            ctl[substr of [c[1], 4, (len of c[1]) - 4]] is str of k
+            ctl[c[1][4:]] is str of k
         k is k + 1
     k is 0
     for c in calls:

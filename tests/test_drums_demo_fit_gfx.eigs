@@ -82,7 +82,7 @@ define _ref_ink_1714(text, color, bg, scale) as:
 define _allowed_1714(label) as:
     local out is [label]
     for k in range of [1, len of label]:
-        append of [out, (substr of [label, 0, k]) + "..."]
+        append of [out, (label[:k]) + "..."]
     return out
 
 # The allowed string whose drawing has exactly `ink`, or null.

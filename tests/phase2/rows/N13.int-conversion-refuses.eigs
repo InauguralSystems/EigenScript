@@ -7,6 +7,6 @@
 # TIERS: off default osr
 x is 1e308 * 10
 try:
-    print of (substr of ["abc", x, 1])
+    print of ("abc"[x:])
 catch e:
     print of e.kind
