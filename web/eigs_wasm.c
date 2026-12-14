@@ -20,11 +20,30 @@
 #include <string.h>
 
 #include "../src/eigenscript.h"
+#include "../src/eigs_embed.h"
+#include "../src/fsutil.h"
 #include "../src/state.h"
 #include "../src/vm.h"
 #include "../src/trace.h"
 
 static int g_initialized = 0;
+
+/* Share the embedded MEMFS tree with modules that use load_file. The
+ * single-threaded loader copies the borrowed source before resolving any
+ * nested imports, so only the latest lookup needs backing storage. */
+static const char *playground_source(const char *name, void *userdata) {
+    static char *source;
+    char path[1024];
+    (void)userdata;
+    free(source);
+    source = NULL;
+    if (!*name || strpbrk(name, "/\\.")) return NULL;
+    int n = snprintf(path, sizeof path, "/lib/%s.eigs", name);
+    if (n < 0 || (size_t)n >= sizeof path) return NULL;
+    long size;
+    source = read_file_util(path, &size);
+    return source;
+}
 
 static void ensure_init(void) {
     if (g_initialized) return;
@@ -35,6 +54,7 @@ static void ensure_init(void) {
     EigsState *st = eigs_state_new();
     eigs_thread_attach(st);
     memcpy(g_exe_dir, "/eigs", 6);
+    eigs_set_source_provider(playground_source, NULL);
     trace_init();
     g_initialized = 1;
 }
