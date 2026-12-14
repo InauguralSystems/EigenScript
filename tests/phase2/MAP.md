@@ -379,9 +379,9 @@ gates (design §9.2).
   -> float controls and both SMI/boxed index/snapshot metadata yield 42; range and malformed states preserve the pinned exhaustion/ignore rules.
   Part E also checks all source slot tags directly. List and buffer sources yield 42 in both executors, while float, SMI and boxed integer sources exhaust.
   tag: n/a (a C fixture of the four R1.2 refusal sites); final R1.3 arms accept exact C-int indices and clamp snapshots without narrowing.
-- `N5.slice-fraction-raises` [R1.6c] `{try print of ("hello"[1.5:3]) catch}`, printing `e.kind`
+- `N5.char-at-fraction-raises` [R1.6c] `{try print of (char_at of ["hello", 1.5]) catch}`, printing `e.kind`
   -> `value`
-  tag: `el` (probed main: truncation)
+  tag: `e` (fraction truncated)
 - `N5.store-key-fraction-raises` [R1.6b] `s is store_open of "<tmp>/db" / k is store_put of [s, "c", {"v": 1}] / {try print of (store_get of [s, "c", 1.9]) catch}`
   -> `value`
   tag: returns record "1" (probed main)
