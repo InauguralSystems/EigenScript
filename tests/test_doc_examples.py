@@ -344,7 +344,7 @@ POPULATION = {
     "docs/reference/PREDICATES.md":        ( 17,    7,     9,      1,      0),   # #1580: +2 paired (a large float counter settles; an int counter does not)
     "docs/reference/DIAGNOSTICS.md":       (  6,    1,     5,      0,      0),
     "docs/explanation/OBSERVER.md":          (  2,    0,     2,      0,      0),
-    "docs/reference/BUILTINS.md":          (6, 5, 1, 0, 0), # Phase2 + main atomic-save fragment + bool guard (#2409)
+    "docs/reference/BUILTINS.md":          (412, 5, 407, 0, 0), # Includes one fragment per registration.
 }
 
 # §122: the fence count the WALK reports must equal the count a completely

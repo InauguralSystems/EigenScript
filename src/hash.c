@@ -343,9 +343,12 @@ Value* builtin_md5_file(Value *arg) {
  * ================================================================ */
 
 void register_hash_builtins(Env *env) {
+    /* @api {"name": "sha256", "section": "lists-append", "signature": "`sha256 of string`", "summary": "Return the lowercase hexadecimal SHA-256 digest of a string.", "args": "`string`", "returns": "str", "example": "print of (sha256 of \"Hello\")"} */
     env_set_local_owned(env, "sha256",      make_builtin(builtin_sha256));
+    /* @api {"name": "md5", "section": "lists-append", "signature": "`md5 of string`", "summary": "Return the lowercase hexadecimal MD5 digest of a string.", "args": "`string`", "returns": "str", "example": "print of (md5 of \"Hello\")"} */
     env_set_local_owned(env, "md5",         make_builtin(builtin_md5));
 #if !EIGENSCRIPT_FREESTANDING
+    /* @api {"name": "md5_file", "section": "lists-append", "signature": "`md5_file of path`", "summary": "Return the lowercase hexadecimal MD5 digest of a file; file failures raise `io`.", "args": "`path`", "returns": "string", "example": "define example(path) as:\n    return md5_file of path"} */
     env_set_local_owned(env, "md5_file",    make_builtin(builtin_md5_file));
 #endif /* !EIGENSCRIPT_FREESTANDING */
 }
