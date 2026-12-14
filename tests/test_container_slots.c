@@ -65,6 +65,8 @@ int main(int argc, char **argv) {
     Value *returned = list_get_return(list, 0);
     CHECK(owned != returned && owned->type == VAL_FLOAT && VAL_F64_RAW(owned) == 3.0);
     val_decref(owned); val_decref(returned);
+    list_rewrite_f64_over_f64(list, 0, -0.0);
+    CHECK(list_slot(list, 0).u == slot_from_f64(-0.0).u);
     list_set_f64(list, 0, 4.0);
     list_set_slot_owned(list, 1, slot_from_heap(make_str("owned")));
     CHECK(eigs_slot_float(list_slot(list, 0), "test") == 4.0);
@@ -117,6 +119,8 @@ int main(int argc, char **argv) {
     owned = dict_value_get_owned(dict, ni); returned = dict_value_get_return(dict, ni);
     CHECK(owned != returned && VAL_F64_RAW(owned) == 2.0);
     val_decref(owned); val_decref(returned);
+    dict_value_rewrite_f64_over_f64(dict, ni, -__builtin_nan(""));
+    CHECK(dict_value_slot(dict, ni).u == slot_from_f64(__builtin_nan("")).u);
     dict_value_set_f64(dict, ni, 8.0);
     dict_value_set_slot_owned(dict, si, slot_from_heap(make_str("changed")));
     CHECK(eigs_slot_float(dict_value_slot(dict, ni), "test") == 8.0);
