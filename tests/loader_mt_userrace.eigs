@@ -15,17 +15,10 @@
 #
 # The deliberate race is the racer pair: two closures each write ONCE to the
 # same double in a buffer they share, a race docs/CONCURRENCY.md still
-# leaves to the program. A ready channel plus
-# separate release channels form a real rendezvous: main observes both workers
-# at the barrier before releasing either, and neither release orders one
-# worker's victim write before the other's. The
-# racing word is not a spin/handshake word, so repeated polling cannot evict
-# the first conflicting access from TSan's short per-word history (#1489).
-# Capture each worker's local buffer reference BEFORE the rendezvous, and use
-# float index/value literals. Phase 2's integer literals take a boxing path;
-# its allocation/cleanup and shared closure lookups must not sit between the
-# release and the deliberately unsynchronized payload write. The float buffer
-# arm writes the shared double directly without changing any heap ownership.
+# leaves to the program. The channels make both workers ready. The TSan
+# row also pairs their two stores inside buffer_store_f64, since the first
+# worker can otherwise finish before the second resumes from recv. Keep
+# these the only two float buffer stores in the program.
 define lm_ur_worker(k) as:
     local i is 0
     local n is 0

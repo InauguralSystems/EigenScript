@@ -2970,11 +2970,17 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                                       ((uint16_t)chunk->code[i + 2] << 8));
             EnvIC *ic = &chunk->env_ic[idx];
 #ifdef EIGS_IC_HITCOUNT
-            uint8_t *slow_p[6];
+            uint8_t *slow_p[7];
 #else
-            uint8_t *slow_p[4];
+            uint8_t *slow_p[5];
 #endif
             int slow_n = 0;
+            /* An indirect call can spawn while this thunk is running.
+             * Reload the owning state's mode before any cache access. */
+            w = emit_mov_disp32_rbx_to_rax(w, g_layout.off_vm_owner);
+            w = emit_mov_disp32_rax_to_rax(w, g_layout.off_thread_state);
+            w = emit_cmpl_imm32_disp32_rax(w, (int32_t)offsetof(EigsState, multithreaded), 0);
+            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
 #ifdef EIGS_IC_HITCOUNT
             if (eigs_current->state->ic_helper_only) {
                 w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;
@@ -3086,11 +3092,17 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 : (int)offsetof(CallFrame, env);
             EnvIC *ic = &chunk->env_ic[sidx];
 #ifdef EIGS_IC_HITCOUNT
-            uint8_t *slow_p[8];
+            uint8_t *slow_p[9];
 #else
-            uint8_t *slow_p[7];
+            uint8_t *slow_p[8];
 #endif
             int slow_n = 0;
+            /* An indirect call can spawn while this thunk is running.
+             * Reload the owning state's mode before any cache access. */
+            w = emit_mov_disp32_rbx_to_rax(w, g_layout.off_vm_owner);
+            w = emit_mov_disp32_rax_to_rax(w, g_layout.off_thread_state);
+            w = emit_cmpl_imm32_disp32_rax(w, (int32_t)offsetof(EigsState, multithreaded), 0);
+            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
 #ifdef EIGS_IC_HITCOUNT
             if (eigs_current->state->ic_helper_only) {
                 w = emit_jmp_rel32(w, &slow_p[slow_n]); slow_n++;

@@ -716,6 +716,16 @@ static inline __attribute__((always_inline)) int vm_index_get(void) {
 
 /* Storage preserves all double values, including non-finite ones. */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
+#ifdef EIGS_TSAN_TEST_SEAM
+    /* The loader boundary fixture makes exactly two stores to one buffer.
+     * Wait after the VM's last possible lock acquisition. Relaxed polling
+     * neither orders the stores nor touches their shared shadow word. */
+    if (getenv("EIGS_TSAN_BUFFER_PAIR")) {
+        static unsigned arrivals;
+        __atomic_fetch_add(&arrivals, 1, __ATOMIC_RELAXED);
+        while (__atomic_load_n(&arrivals, __ATOMIC_RELAXED) < 2) { }
+    }
+#endif
     buf->data.buffer.data[i] = n;
 }
 static inline void buffer_store_number(Value *buf, int i, const Value *val) {

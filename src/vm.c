@@ -1385,8 +1385,7 @@ static void loop_iter_store(Env *env, int64_t n) {
      * replacement and assignment count under the existing env lock. The
      * cache lookup and refill below also read shared arrays/version, so
      * return before either path; a thread-local cache is not a slot lock. */
-    if (__builtin_expect(g_vm_multithreaded, 0) &&
-        __atomic_load_n(&env->mt_shared, __ATOMIC_RELAXED)) {
+    if (__builtin_expect(g_vm_multithreaded, 0)) {
         Value *iter_val = make_int(n);
         env_set_local(env, "__loop_iterations__", iter_val);
         val_decref(iter_val);
@@ -2715,7 +2714,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Env *start = frame->env;
         /* IC fast path: same starting env, both starting and target env
          * binding_version unmoved since cache population. walk_depth ∈ {0,1}. */
-        if (__builtin_expect(ic->starting_env == start &&
+        if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
@@ -2745,14 +2744,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             vm_push_slot(slot_null());
             DISPATCH();
         }
-        /* #297: the inline cache is shared per-chunk state; don't populate it
-         * while multithreaded (parallel workers would race, and a torn write
-         * risks a wrong cache hit when two threads share an env). The fast-path
-         * read stays: it just misses under MT, because the hit path reads with
-         * no lock and so must never see a shared env another thread can
-         * rebind. Entries filled BEFORE the first spawn are made to miss by
-         * env_mt_invalidate_shared_caches (#1171). Applies to every IC-write
-         * site below too. */
+        /* Shared chunks can carry entries across a spawn. Both lookup and
+         * refill must be disabled before touching the entry or reading an
+         * environment version outside the binding lock. */
         if (!g_vm_multithreaded && depth <= 1) {
             ic->starting_env = start;
             ic->starting_ver = start->binding_version;
@@ -2772,7 +2766,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(ic->starting_env == start &&
+        if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             /* A GET_NAME cache may target the sealed builtin layer. */
@@ -2830,7 +2824,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(ic->starting_env == start &&
+        if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start &&
                              ic->starting_ver == start->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == start->binding_version, 1)) {
@@ -2879,7 +2873,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         EnvIC *ic = &chunk->env_ic[idx];
         Env *target = vm_fn_name_write_target(chunk, frame, idx);
         EigsSlot s = g_vm.stack[g_vm.sp - 1];
-        if (__builtin_expect(ic->starting_env == target &&
+        if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == target &&
                              ic->starting_ver == target->binding_version &&
                              ic->walk_depth == 0 &&
                              ic->target_ver == target->binding_version, 1)) {

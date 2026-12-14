@@ -17,7 +17,7 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
-    if (__builtin_expect(ic->starting_env == start &&
+    if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
@@ -90,7 +90,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == start &&
+    if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
         Env *target = ic->walk_depth ? start->parent : start;
         /* GET_NAME and SET_NAME share this per-name IC.  A preceding load can
@@ -141,7 +141,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == start &&
+    if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start &&
                          ic->starting_ver == start->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == start->binding_version, 1)) {
@@ -174,7 +174,7 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *target = vm_fn_name_write_target(chunk, frame, idx);
     EigsSlot s = g_vm.stack[g_vm.sp - 1];
-    if (__builtin_expect(ic->starting_env == target &&
+    if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == target &&
                          ic->starting_ver == target->binding_version &&
                          ic->walk_depth == 0 &&
                          ic->target_ver == target->binding_version, 1)) {
