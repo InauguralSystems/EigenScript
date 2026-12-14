@@ -60,7 +60,17 @@ assert_eq of [len of modlive_counter, len of k, "len agrees with keys"]
 
 # ---- Control: `_`-private module bindings stay private ------------------
 assert_eq of [has_key of [modlive_counter, "_hidden"], false, "_name stays private"]
-assert_eq of [modlive_counter._hidden, null, "_name unreadable through namespace"]
+try:
+    _private is modlive_counter._hidden
+    assert_true of [false, "private member read must raise"]
+catch err:
+    assert_eq of [err.kind, "undefined_name", "private name is absent"]
+    assert_eq of [err.message, "module 'modlive_counter' has no member '_hidden'", "private member"]
+modlive_counter.nothing is null
+assert_true of [has_key of [modlive_counter, "nothing"], "present null"]
+assert_eq of [modlive_counter["nothing"], null, "null binding"]
+plain is {}
+assert_eq of [plain.missing, null, "plain dict miss"]
 
 # ---- Control: whole-dict readers see the CURRENT value -----------------
 # str/json of a namespace must not print the import-time snapshot.

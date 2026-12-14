@@ -1,0 +1,1 @@
+- A module function loads files into its module globals. The sandbox copies allowlisted builtins independently of host rebindings.

@@ -50,11 +50,10 @@ never even compiled there. The new `extensions` CI job runs
 it (1713 checks incl. HTTP server integration + model roundtrip),
 then compile-checks `make gfx` and `make lsp`.
 
-Found in the process: **`make lsp` had been broken for months** (80
-unresolved symbols — the hand-picked source list predated the bytecode
-VM). Fixed by linking the full runtime minus `main.c`; `eigenlsp.c`
-gained the `g_exe_dir` / `g_load_env` definitions `main.c` normally
-provides. The CI compile-check keeps it from rotting again.
+The CI compile check for `make lsp` links `eigenlsp.c` against the
+runtime. The language server supplies its own entry point in place of
+`main.c`. Keeping the source set in sync with the VM catches missing
+runtime dependencies at link time.
 
 Remaining: `ext_db.c` needs a libpq service container to run [46] in
 CI; audio [62] needs SDL — both still compile-only or skipped.

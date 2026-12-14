@@ -927,7 +927,24 @@ The table names importable modules. The `lib/ui_*.eigs` files are
 **fragments of `lib/ui.eigs`**, composed by it rather than imported directly,
 so they have no row of their own. Inspect `lib/` for the current module set.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code still shares the host scope. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+
+Reading an absent or private module member with `M.name` or `M["name"]`
+raises `undefined_name` at the read. Use `has_key` to distinguish absence
+from a member bound to `null`. A missing ordinary dict key still reads as `null`.
+
+```eigenscript
+import list
+try:
+    print of list.fliter
+catch e:
+    print of e.kind
+    print of e.message
+```
+```output
+undefined_name
+module 'list' has no member 'fliter'
+```
 
 An imported module's builtin names are the builtins: rebinding `len` or `str`
 in your program changes them for your code, never inside a module you import
@@ -935,7 +952,7 @@ in your program changes them for your code, never inside a module you import
 Imported modules are otherwise isolated too: they resolve only their own
 bindings, their own imports, and the standard library, never the importing
 program's incidental globals. Pass configuration as a function argument or
-through an exported setter; use `load_file` only when shared scope is intended
+through an exported setter; use `load_file` to share the calling module's global scope, or the host's for host code
 ([SPEC, Modules](docs/SPEC.md#modules), #2180).
 
 ```eigenscript

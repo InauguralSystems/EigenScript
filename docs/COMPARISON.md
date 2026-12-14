@@ -207,7 +207,7 @@ Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations_
 
 Sandbox execution does not update shared temporal history: assignment values, names, counts and observer snapshots stay outside that history even when recording is armed. Ordinary tape assignment records still emit. Host and trusted descriptor history recording resumes normally outside the sandbox; sandbox temporal reads remain refused.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code still shares the host scope. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
 ## Variables and arithmetic
 
@@ -1153,9 +1153,25 @@ if file_exists of "cmp_live.eigs":
 1
 ```
 
-The namespace is still an ordinary dict, so `keys`, `values`, `len` and
-indexing work on it — closer to a Lua module table than to a Rust `mod`,
-which has no runtime value at all.
+A namespace supports `keys`, `values` and `len`. Like Python modules,
+it reports a miss at the access.
+
+Reading an absent or private module member with `M.name` or `M["name"]`
+raises `undefined_name` at the read. Use `has_key` to distinguish absence
+from a member bound to `null`. A missing ordinary dict key still reads as `null`.
+
+```eigenscript
+import list
+try:
+    print of list.fliter
+catch e:
+    print of e.kind
+    print of e.message
+```
+```output
+undefined_name
+module 'list' has no member 'fliter'
+```
 
 Builtin names inside a module are isolated the way Python's are: a Python
 module's `len` is unaffected by `__main__` rebinding `len`, and an
@@ -1164,7 +1180,7 @@ module itself rebinds it (#1388). Like Python, Lua and ES modules, a name the
 module does not bind or import and that is not a builtin is undefined: an
 importer's incidental global is never ambient configuration. Pass the value
 as a function parameter or through an exported setter (#2180). `load_file`
-remains the explicit shared-scope mechanism.
+shares the calling module's global scope, or the host's for host code.
 
 <!-- Embed contract: #1038/#1028; language-level observer semantics unchanged. -->
 The C embedding API starts observer recording open. Source evals retain

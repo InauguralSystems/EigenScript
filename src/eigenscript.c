@@ -3532,6 +3532,12 @@ Env *eigs_module_ns_env(Value *dict) {
     return (i >= 0) ? t->ent[i].env : NULL;
 }
 
+void eigs_module_member_error(Value *dict, const char *key, int line) {
+    Env *env = eigs_module_ns_env(dict);
+    rt_error(EK_UNDEFINED_NAME, line, "module '%s' has no member '%s'",
+             env && env->module_name ? env->module_name : "?", key);
+}
+
 void eigs_module_ns_attach(Value *dict, Env *env) {
     if (!dict || dict->type != VAL_DICT || !env) return;
     pthread_mutex_lock(&g_module_ns_mu);
@@ -5205,6 +5211,7 @@ Env* env_new(Env *parent) {
      * previous occupant's shared flag, and a sealed ROOT env is shared by
      * construction (it is the module/global scope every worker resolves
      * through). A module namespace is marked later, at eigs_module_ns_attach. */
+    e->module_name = NULL;
     e->mt_shared = (parent == NULL);
     e->env_refcount = 1;              /* creator's ref (frame or C caller) */
     return e;
