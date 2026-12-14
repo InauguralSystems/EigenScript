@@ -73,7 +73,8 @@ static Value *execute_import(const char *name, int current_line,
     /* Compile-stage diagnostics gate below (#337) — the counter stays
      * zeroed through compile_ast, mirroring eval/load_file. */
 
-    mod_env->module_name = env_intern_name(name);
+    /* A cached module can outlive the importing worker's intern table. */
+    mod_env->module_name = xstrdup(name);
 
     /* Anchor nested imports at this module's directory. dirname()
      * derived from the canonicalized abs_path so the per-module
