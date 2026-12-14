@@ -1934,7 +1934,7 @@ static int replay_record_prefix(ReplayContext *ctx, char kind, uint64_t *id, cha
 
 /* Refuse a record met during replay; returns 0 for the caller to return.
  * A file tape (EIGS_REPLAY, --step, DAP) prints "trace: <message>" and ends
- * the process with status 3, as docs/TRACE.md states. A host's memory tape
+ * the process with status 3, as docs/reference/TRACE.md states. A host's memory tape
  * keeps the first message and is refused instead (#3004): the scan stops and
  * every take raises the message, so eigs_eval_string returns an error and
  * the host lives, as it does when the tape runs out. */
