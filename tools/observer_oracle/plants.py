@@ -242,15 +242,18 @@ def shim(d, mode, real, **env):
     os.chmod(path, 0o755)
     os.environ.update({"OBS_WRAP_REAL": real, "OBS_WRAP_MODE": mode, "OBS_WRAP_DIR": d, **env})
     if mode in ("twin", "intblind"):
-        labels = json.load(open(os.path.join(d, "labels.json")))
+        from score import sha256
+        with open(os.path.join(d, "labels.json")) as stream:
+            labels = json.load(stream)
         if mode == "twin":
             # Reuse only identical twin inputs within this plant run. A plant
             # can change the generator, certificate logic or corpus itself.
-            key = tuple(hashlib.sha256(open(os.path.join(d, f), "rb").read()).digest()
+            key = tuple(sha256(os.path.join(d, f))
                         for f in ("corpus.json", "derive.py", "gen.py", "certify.py", "schema.py", "plants.py"))
             if key not in twin_cache:
                 subprocess.run([VENV, os.path.join(d, "plants.py"), "twins", d], check=True, capture_output=True)
-                twin_cache[key] = json.load(open(os.path.join(d, "twin_labels.json")))
+                with open(os.path.join(d, "twin_labels.json")) as stream:
+                    twin_cache[key] = json.load(stream)
             for ck, answers in twin_cache[key].items():
                 for pred, value in answers.items():
                     labels[ck][pred][1] = value
@@ -784,7 +787,7 @@ def run_plants(tag, ieee, only):
 
 def osr_selftest(binary):
     """Both twins finish past JUMP_BACK. Only the second addition can bail."""
-    import score
+    from score import ARMS, DUMP, HOT, run, witness
     from native_witness import native_witness
     program = """xs is [1.0, SECOND, 3.0, 4.0]
 define run_row(m) as:
@@ -802,12 +805,12 @@ print of (run_row of 4.0)
         for second, count, status in (("2.0", "0", "native"), ('"s"', "1", "VACUOUS")):
             with open(path, "w") as f:
                 f.write(program.replace("SECOND", second))
-            env = {**score.ARMS[("osr", "loop")]["env"], **score.DUMP, **score.HOT}
-            rc, lines, errors, dump, hot = score.run(binary, path, env)
+            env = {**ARMS[("osr", "loop")]["env"], **DUMP, **HOT}
+            rc, lines, errors, dump, hot = run(binary, path, env)
             if rc or errors or lines != ["8.0"]:
                 sys.exit(f"OSR twin {second} failed: {rc} {lines} {errors}")
             proof = native_witness("osr", "run_row", dump, hot, require_complete=True)
-            verdict, detail = score.witness("osr", "early", dump, hot, [2., 4., 6., 8.], 3, int64=True)
+            verdict, detail = witness("osr", "early", dump, hot, [2., 4., 6., 8.], 3, int64=True)
             if proof.at <= proof.back_edge or proof.hot.get("oshort") != count or verdict != status:
                 sys.exit(f"OSR twin {second}: expected {status}, got {verdict}: {detail}\n{hot}")
             print(f"OSR twin {second}: {verdict}, {detail}")
@@ -839,7 +842,8 @@ def selftest():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--osr-selftest"] and len(sys.argv) == 3:
-        sys.exit(osr_selftest(sys.argv[2]))
+        osr_selftest(sys.argv[2])
+        sys.exit(0)
     if sys.argv[1:] == ["--selftest"]:
         sys.exit(selftest())
     if sys.argv[1:2] == ["wrap"]:
