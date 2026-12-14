@@ -1374,6 +1374,10 @@ struct EigsThread {
     int                  sandbox_error_latched; /* first diagnostic in the
                                                   * currently armed run wins */
     size_t               sandbox_bytes_used;
+    /* Nonzero only while preparing sandbox source. The allocator latches
+     * exhaustion and the front end unwinds at ownership boundaries. */
+    size_t               compile_remaining;
+    int                  compile_exhausted;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1410,6 +1414,9 @@ struct EigsThread {
 void eigs_thread_drain_caches(EigsThread *th);
 
 extern __thread EigsThread *eigs_current;
+static inline int eigs_compile_exhausted(void) {
+    return eigs_current && eigs_current->compile_exhausted;
+}
 
 #define g_return_val        (eigs_current->return_val)
 #define g_returning         (eigs_current->returning)

@@ -38,4 +38,29 @@ nested is sandbox_run of ["define f() as:\n    return prev of secret\nreturn 1",
 assert_eq of [nested.ok, false, "a temporal read in an uncalled function is refused too"]
 assert_eq of [nested.error.kind, "sandbox", "nested temporal refusal is sandbox kind"]
 
+for invalid in ["x is (", "break"]:
+    diagnostic is sandbox_run of [invalid]
+    assert_eq of [diagnostic.error.kind, "parse", invalid]
+    assert_true of [(contains of [diagnostic.error.message, "line 1, column "]), "located failure"]
+
+for denied in ["write_text of [\"never-written\", \"x\"]", "exit of 1", "import math", "eval of \"1\"", "load_file of \"unused\"", "usleep of 0"]:
+    refusal is sandbox_run of [denied]
+    assert_eq of [refusal.ok, false, denied]
+    assert_eq of [refusal.error.kind, "sandbox", denied]
+
+for limited in ["loop while true:\n    1", "return range of 900000", "define f() as:\n    return 1\nreturn [1, f]"]:
+    policy is sandbox_run of [limited, 1000, 4000000]
+    assert_eq of [policy.ok, false, limited]
+    assert_eq of [policy.error.kind, "sandbox", limited]
+
+large is sandbox_run of ["return range of 200000"]
+assert_eq of [large.error.kind, "sandbox", "result scan kind"]
+assert_true of [(contains of [large.error.message, "too large to scan"]), "scan budget"]
+observed is sandbox_run of ["x is 0\nunobserved:\n    x is x + 1\nreturn x"]
+assert_eq of [observed.result, 1, "unobserved block"]
+shadow is sandbox_run of ["x is 5\ndefine f() as:\n    local x is 9\n    return x\nreturn [f of [], x]"]
+assert_eq of [shadow.result, [9, 5], "local shadowing"]
+fib is sandbox_run of ["define fib(n) as:\n    if n < 2:\n        return n\n    return (fib of [n - 1]) + (fib of [n - 2])\nreturn fib of 10"]
+assert_eq of [fib.result, 55, "single argument lists"]
+
 test_summary of null

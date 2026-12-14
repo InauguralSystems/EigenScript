@@ -182,7 +182,21 @@ size_t safe_size_mul(size_t a, size_t b) {
     return a * b;
 }
 
+/* Charge complete requests, including replacement buffers. This bounds
+ * allocation traffic without consulting allocator-specific usable sizes.
+ * Never throw here: the caller must first take ownership of its buffer. */
+static inline void charge_compile(size_t bytes) {
+    if (!eigs_current || !eigs_current->compile_remaining) return;
+    if (bytes >= eigs_current->compile_remaining) {
+        eigs_current->compile_remaining = 0;
+        eigs_current->compile_exhausted = 1;
+    } else {
+        eigs_current->compile_remaining -= bytes;
+    }
+}
+
 void* xmalloc(size_t size) {
+    charge_compile(size);
     void *p = malloc(size);
     if (!p) x_oom(size);
     alloc_stats_add(p, size, size);
@@ -193,12 +207,14 @@ void* xmalloc(size_t size) {
 void* xcalloc(size_t nmemb, size_t size) {
     void *p = calloc(nmemb, size);
     size_t total = safe_size_mul(nmemb, size);
+    charge_compile(total);
     if (!p) x_oom(total);
     alloc_stats_add(p, total, total);
     return p;
 }
 
 void* xrealloc(void *p, size_t size) {
+    charge_compile(size);
 #if defined(EIGS_POISON) && defined(__GLIBC__)
     size_t old_usable = p ? malloc_usable_size(p) : 0;
 #endif

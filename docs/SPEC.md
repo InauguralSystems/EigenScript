@@ -1568,6 +1568,12 @@ under `cause`. Stored frames lack columns, so column and span are zero.
 
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
+For source text, `sandbox_run` requires `1 MiB + 128 × source bytes` to fit
+within `max_bytes` before tokenization. Compilation also counts cumulative
+allocation requests, including replacement buffers, against `max_bytes`.
+Exhaustion stops compilation at a safe checkpoint with a `sandbox` error.
+Execution starts with the full `max_bytes` allowance.
+
 For functions with trailing defaults, bytecode producers append
 `first_default` after `local_names` in the nested function descriptor.
 This zero-based index gives the number of required arguments. It must be
@@ -1732,7 +1738,7 @@ of:
 | `type_mismatch` | an operation or builtin argument of the wrong type |
 | `value` | right type, unacceptable value (fractional index, `chr of 0`) |
 | `index_range` | index or slice outside the target's bounds |
-| `parse` | runtime-surfaced parse/compile failure (`eval`, `import`, `load_file`) |
+| `parse` | runtime-surfaced parse/compile failure (`eval`, `import`, `load_file`, source-form `sandbox_run`) |
 | `io` | the outside world failed: files, stores, sockets, threads |
 | `limit` | an engine resource cap: stack overflow, size caps |
 | `sandbox` | sandbox policy denial or budget exhaustion |
