@@ -5519,6 +5519,7 @@ static inline Env *env_resolve_walk(Env *start, const char *name, uint32_t h,
         if (idx >= 0) {
             if (out_val) {
                 EigsSlot s = e->values[idx];
+                SLOT_REFUSE_IF_PARKED(s, "env_resolve_chain_ref: an unbound parameter of a recycled call env");
                 slot_incref(s);
                 *out_val = s;
             }
@@ -5582,6 +5583,7 @@ EigsSlot env_get_hashed_slot(Env *env, const char *name, uint32_t h, int *found)
         if (idx >= 0) {
             EigsSlot s = e->values[idx];
             env_shared_unlock(e);
+            SLOT_REFUSE_IF_PARKED(s, "env_get_hashed_slot: an unbound parameter of a recycled call env");
             if (found) *found = 1;
             return s;
         }

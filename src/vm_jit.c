@@ -22,6 +22,7 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
         Env *target = ic->walk_depth ? start->parent : start;
         if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
             EigsSlot s = target->values[ic->slot_idx];
+            SLOT_REFUSE_IF_PARKED(s, "jit_helper_get_name: an unbound parameter of a recycled call env");
             slot_incref(s);
             vm_push_slot(s);
 #ifdef EIGS_IC_HITCOUNT

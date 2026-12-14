@@ -46,16 +46,17 @@ int eigs_loop_stall_step_named(Env *e, CallFrame *frame, uint16_t counter_depth)
 int eigs_loop_cap_step_named(Env *e, CallFrame *frame, uint16_t counter_depth);
 
 static inline void env_rebind_param_slot(Env *env, int slot, EigsSlot s) {
-    /* Parked slot holds slot_null — no decref of the old value. Same
-     * incref contract as env_bind_fresh_param_slot. */
+    /* A parked parameter slot holds null, or the #2754 parked tag under
+     * EIGS_SLOT_CHECKS; neither owns a reference, so no decref of the old
+     * value. Same incref contract as env_bind_fresh_param_slot. */
     slot_incref(s);
     env->values[slot] = s;
     if (env->assign_counts) env->assign_counts[slot] = 1;
 }
 
 /* Take side, shared by CASE(CALL), jit_helper_call, and CASE(DISPATCH).
- * Returns the recycled env (param slots null, ready for
- * env_rebind_param_slot) or NULL → caller runs the fresh env_new path. */
+ * Returns the recycled env (param slots unbound -- null, or the #2754 parked
+ * tag under EIGS_SLOT_CHECKS -- ready for env_rebind_param_slot) or NULL → caller runs the fresh env_new path. */
 static inline Env *vm_take_call_env(EigsChunk *fn_chunk, Env *closure,
                                     int param_count, int argc) {
 #ifndef EIGS_POOL_OFF_CALLENV
@@ -176,6 +177,7 @@ static inline void vm_trace_assign(const EigsChunk *chunk, const char *name,
 static inline Value *vm_local_lift(Env *e, uint16_t slot) {
     if ((int)slot >= e->count) return NULL;
     EigsSlot s = e->values[slot];
+    SLOT_REFUSE_IF_PARKED(s, "vm_local_lift: an unbound parameter of a recycled call env");
     if (slot_is_ptr(s)) return slot_as_ptr(s);
     if (slot_is_null(s)) return NULL;
     Value *v = slot_to_value(s);
