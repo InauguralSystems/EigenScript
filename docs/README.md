@@ -60,6 +60,7 @@ Build, test and maintain the implementation.
 - [design/float-int-targets.md](design/float-int-targets.md)
 - [design/ic-hit-paths.md](design/ic-hit-paths.md)
 - [design/phase2-numbers.md](design/phase2-numbers.md)
+- [Standard library dispositions](design/stdlib-dispositions.md)
 - [design/throw-latch-producers.md](design/throw-latch-producers.md)
 - [heap-measurement/README.md](heap-measurement/README.md)
 - [release-reviews/README.md](release-reviews/README.md)
