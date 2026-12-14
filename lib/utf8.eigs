@@ -115,7 +115,8 @@ define utf8_char_at(n) as:
     loop while i < slen:
         local r is _u8_decode_at of [s, i]
         if j == idx:
-            return substr of [s, i, r[1]]
+            # A truncated code point still exposes the available bytes.
+            return s[i:min of [slen, i + r[1]]]
         i is i + r[1]
         j is j + 1
     return ""

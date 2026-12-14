@@ -11,6 +11,7 @@ test_lsp.sh|route|[88] Local runs can lack Python or an LSP build. Hosted runs r
 test_pkg_argv_injection.sh|route|[96b] Package argument checks need git on PATH.
 test_pkg_fetch.sh|route|[95] Fetch checks need git on PATH.
 test_pkg_verify_update.sh|route|[96] Verify and update checks need git on PATH.
+ui_screenshots.sh|route|[132g] The control needs a renderer. Required graphics lanes reject its absence.
 
 test_bool_fuzz.sh|partial|[0fb] and [0fe] Optional extensions may be absent. BOOL_FUZZ still checks core coverage.
 test_borrow_guard.sh|partial|[119] Release builds omit the guard. Part A still runs.

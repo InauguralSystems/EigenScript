@@ -149,7 +149,7 @@ define translate(rna) as:
     start is 0 - 1
     i is 0
     loop while i <= n - 3:
-        codon is substr of [rna, i, 3]
+        codon is rna[i:i + 3]
         if codon == "AUG":
             start is i
             i is n
@@ -161,7 +161,7 @@ define translate(rna) as:
     result is []
     j is start
     loop while j <= n - 3:
-        codon is substr of [rna, j, 3]
+        codon is rna[j:j + 3]
         aa is _codons[codon]
         if aa == "Stop":
             return result
