@@ -421,13 +421,14 @@ define _insert_char(widget, ch) as:
     if widget.on_change != null:
         widget.on_change of widget
 
+# Replacing the text externally can leave selection endpoints past the new end.
 define _get_selected_text(widget) as:
     if widget.sel_start == null or widget.sel_end == null:
         return ""
     if widget.sel_start < 0 or widget.sel_end < 0:
         return ""
-    s is widget.sel_start
-    e is widget.sel_end
+    s is min of [widget.sel_start, len of widget.text]
+    e is min of [widget.sel_end, len of widget.text]
     if s > e:
         tmp is s
         s is e
@@ -439,8 +440,8 @@ define _delete_selection(widget) as:
         return null
     if widget.sel_start < 0 or widget.sel_end < 0:
         return null
-    s is widget.sel_start
-    e is widget.sel_end
+    s is min of [widget.sel_start, len of widget.text]
+    e is min of [widget.sel_end, len of widget.text]
     if s > e:
         tmp is s
         s is e
