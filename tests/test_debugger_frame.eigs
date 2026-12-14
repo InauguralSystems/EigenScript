@@ -1,0 +1,49 @@
+# Inspect the debugger's own first frame before present. Pin the bitmap
+# font so reference masks are binary and each cell is exactly 6 x 7.
+import ui
+paint is ui.render
+
+define check_label(x, y, label, scale, ink) as:
+    # Draw an independent reference in the empty inspector body.
+    gfx_rect of [800, 250, 300, 20, 0, 0, 0]
+    gfx_text of [800, 250, label, 255, 255, 255, scale]
+    for dy in range of (7 * scale):
+        for dx in range of ((len of label) * 6 * scale):
+            local wanted is (gfx_read of [800 + dx, 250 + dy])[0] == 255
+            local found is (gfx_read of [x + dx, y + dy]) == ink
+            if wanted != found:
+                throw of f"incorrect pixels for {label} at {x},{y} offset {dx},{dy}"
+
+define inspect_frame(root, ox, oy) as:
+    local ch is ui.find_by_id of [root, "how_chart"]
+    ch.series[0].data is [0.0, 0.91]
+    paint of [root, ox, oy]
+    local bar is root.children[0]
+    local edge is 0
+    local labels is ["Run F5", "Step F10", "Cont F9", "Back F8", "Fwd F11", "Stop"]
+    for i in range of (len of labels):
+        local b is bar.children[i]
+        local width is (len of labels[i]) * 12
+        if b._ax < edge or b.w < width:
+            throw of "toolbar layout"
+        check_label of [b._ax + floor of ((b.w - width) / 2), b._ay + 7, labels[i], 2, [200, 200, 200]]
+        edge is b._ax + b.w
+    for y in range of bar.h:
+        for x in range of (bar.w - edge):
+            if (gfx_read of [edge + x, y]) != bar.bg:
+                throw of "stray ink after Stop"
+    local t is ui.find_by_id of [root, "var_table"]
+    local left is t._ax
+    for col in t.columns:
+        check_label of [left + 6, t._ay + 5, col.name, 2, [220, 220, 230]]
+        left is left + col.width
+    local view is ui.chart_view of ch
+    local tick is floor of (view.py + (view.y1 - 1) / (view.y1 - view.y0) * view.ph) - 3
+    if tick <= ch._ay + 7:
+        throw of "caption and tick share rows"
+    check_label of [ch._ax + 2, ch._ay + 1, "how", 1, [120, 120, 140]]
+    check_label of [ch._ax + 2, tick, "1", 1, [120, 120, 140]]
+    print of "Debugger pixels OK"
+
+ui.render is inspect_frame
+load_file of "examples/debugger.eigs"
