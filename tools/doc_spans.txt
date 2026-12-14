@@ -6,7 +6,7 @@ CI.md 954 ARG Analyze Auto BASHOPTS BASH_ENV BASH_FUNC_ BASH_VERSINFO CANCELLED 
 CLOSURE_CYCLE_GC.md 105 ASAN_OPTIONS env_free rc_ok setarch test_concurrent test_spawn_gc test_spawn_gc_resume
 COMPARISON.md 596 EIGS_GFX_READY IndexError Option __main__ bigint co_filename divmod eprintln headersDistinct list_ nil nonlocal shared_ smallint totalOrder xff
 CONCURRENCY.md 269 loader_mt_same_import setarch
-DEBUGGING.md 81 test_lsp
+DEBUGGING.md 77 test_lsp
 DIAGNOSTICS.md 501 E001 E100 IO audio_ db_ gfx_ http_ index_rage net_ python3 strcpy
 EMBEDDING.md 311 CURLOPT_NOSIGNAL Isrc _dict_get _dict_set _list_append _list_get eigs_state_set_strict_guards eigs_value_new_ host_fn libeigenscript lua_pushinteger lua_pushnumber
 EMBED_OBSERVER_VALIDATION.md 156 DEIGS_OBS_BASELINE_ONLY EMS a6c50fb babd15f branch_samepath cca0e1482da91ad5b2b61b3cf775a04d5a5ca4de cd99388163c3ff6478851de1f5be906f7626341a dimacs git main2 test_spawn_channel_exit test_terminal tseitin_ladder
