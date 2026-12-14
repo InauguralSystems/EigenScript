@@ -1,8 +1,8 @@
 {
  "format": "r3-reveal-commitment/1",
  "sha256": {
-  "reveal.py": "b002d937cf5faf286e391cb0a0e0e2c69baff0d860149763909aa9b2c882bc35",
-  "reveal_fixtures.json": "c6b4727e279d00bd96795ae1d7c658d09819aed68c7f42336b2afbf440e7298c",
-  "reveal_selftest.py": "9180c7330e5b2ed6bf5451d5a8e97da7a8986d03783e61a654b55b28d6d94e2d"
+  "reveal.py": "59f4072240137e65a97dafbf11e663e746df5991742991624f25b072664afd45",
+  "reveal_fixtures.json": "5e1b7e4740c3e1c0c0b0650d9c41cef72865c86f527f47d54e01d05a6c2e38c7",
+  "reveal_selftest.py": "7d737288c833da89c7170521c8b190c9cc6d45593b3dc2f61cb90552e1638fd7"
  }
 }

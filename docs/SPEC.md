@@ -1036,7 +1036,7 @@ print of (a + b + c)
 ```
 
 Out-of-range indexing is a runtime error (catchable with `try`; the
-caught value is a `{kind, message, file, line}` dict — see
+caught value is a `{kind, message, file, line, frames}` dict — see
 [Error handling](#error-handling)):
 
 ```eigenscript
@@ -1351,12 +1351,16 @@ value
 call passes 3 arguments but the callee takes 2
 ```
 
-**Syntactic limits.** A function or lambda takes at most **16
-parameters**, a `match` at most **64 cases**, and a list literal at most
-**1024 elements**. Exceeding any of these is a parse error that names
-the limit (`function exceeds 16 parameters`, `match exceeds 64 cases`,
-`list literal exceeds 1024 elements`) — generated code that outgrows a
-cap fails loudly at the cap, never with a stray-token cascade.
+**Syntactic limits.** Functions and lambdas take 16 parameters and a
+`match` has up to 64 cases. List and dict constructors allow 100000
+elements or entries. A bare argument list after `of` is a call with up
+to 65535 arguments. Parenthesize a list to pass it as one value.
+Parentheses nest 200 deep. An `if` chain can have 1024 arms including
+the first, counting enclosing arms on the same path. The indentation
+stack retains 64 levels including the module because nested blocks still
+use the host stack on small embedded systems. The parser reports a single
+limit error on overflow. Independent parser and compiler recursion guards
+of 256 and 128 protect other shapes, including prefix and operator chains.
 
 Default parameter values use `is` in the parameter list; defaults fire
 for every unsupplied slot:
@@ -1552,6 +1556,15 @@ expressions match too
 
 ## Error handling
 
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
+With `--json`, preserved diagnostics use version 2 and nest the predecessor
+under `cause`. Stored frames lack columns, so column and span are zero.
+
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
 For functions with trailing defaults, bytecode producers append
@@ -1612,11 +1625,11 @@ Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations_
 Sandbox execution does not update shared temporal history: assignment values, names, counts and observer snapshots stay outside that history even when recording is armed. Ordinary tape assignment records still emit. Host and trusted descriptor history recording resumes normally outside the sandbox; sandbox temporal reads remain refused.
 
 `try:` / `catch name:` captures runtime errors. A **built-in** runtime
-error binds a small dict `{kind, message, file, line}`: `kind` is drawn from
+error binds a small dict `{kind, message, file, line, frames}`: `kind` is drawn from
 a closed vocabulary (below), `message` remains the location-free error text,
 `file` is the compiled source identity, and `line` is the 1-based source line. `throw of
 value` raises a user error and the catch variable binds the thrown
-value itself, unchanged — a thrown string stays a string. An *uncaught*
+value itself for ordinary payloads. A thrown string stays a string. An *uncaught*
 runtime error stops the program with a nonzero exit.
 
 `line` (and the `Error file:line:` header) is the 1-based **physical** line of
@@ -3387,6 +3400,11 @@ stored non-finite buffer samples at the scalar boundary in every `EIGS_STRICT` s
 samples clamp to [-1,1], then round PCM16 half away from zero (Q7/Q4).
 Channel indices and loop counts follow N5; continuous mixer gain stays
 fractional after clamping to [0,4].
+
+For a single frame, set `EIGS_GFX_DUMP` to a fresh directory.
+`gfx_present` writes the back buffer to `frame.ppm` before presenting.
+It refuses to overwrite a file. Sandbox, tape recording and replay skip the write.
+Set `EIGS_GFX_READY=one-frame` to leave `ui.app_loop` after that presentation.
 
 Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`
 for additive drawing, `"none"` to overwrite pixels, or `"alpha"` to restore

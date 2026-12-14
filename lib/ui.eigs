@@ -917,8 +917,10 @@ define app_loop(root, on_key, on_tick) as:
     _ui.focus_list is []
     _build_focus_list of root
     # Section [97] uses this opt-in marker to distinguish arrival here from a
-    # hang during example setup. Normal applications do not set the variable.
-    if env_get of "EIGS_GFX_READY" == "1":
+    # hang during example setup. The screenshot sweep instead asks to
+    # leave through normal teardown after the first complete presentation.
+    local capture_mode is env_get of "EIGS_GFX_READY"
+    if capture_mode == "1":
         print of "EIGS_GFX_READY"
     loop while _running == 1 and not _ui.quit_requested:
         ev is gfx_poll of null
@@ -977,5 +979,7 @@ define app_loop(root, on_key, on_tick) as:
         _render_toasts of null
         _render_dnd of null
         gfx_present of null
+        if capture_mode == "one-frame":
+            break
         gfx_delay of 8
     return null

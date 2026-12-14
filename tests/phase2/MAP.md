@@ -672,7 +672,7 @@ output below.
   -> `float tokens marked`, `float replay identical`
   tag: v6 emits `x=3` and `z=-0`, losing kind. A planted v6-format float writer makes this row fail.
 - `T1.v7-header` [R1.3] (sh row) `EIGS_TRACE=t.tape eigenscript p.eigs; head -1 t.tape | cut -d' ' -f1-2`
-  -> `V 11` (#2487 adds the session end record to v10; the row refuses v8, v9 and v10 before parsing their records)
+  -> `V 12` (#2487 adds the session end record to v10; the row refuses v8, v9 and v10 before parsing their records)
   tag: `V 6`
 - `T1.twice-int` [R1.3] (sh row) the Done-when's "record twice": record `define sq(x) as: return x * x / x is 9007199254740993 / y is sq of 94906267 / print of [x, y]` twice (`EIGS_TRACE=t1.tape`, then `t2.tape`); print whether `cmp t1.tape t2.tape` finds them identical; replay `t1.tape` with `EIGS_REPLAY_STRICT=1` and print whether its stdout byte-equals the live run's (the live run computes `sq` in the leaf, the recording on the generic path); print the A records for `x` and `y`
   -> `tapes identical`, `replay identical`, `A 0 x=9007199254740993`, `A 0 y=9007199515875289`
@@ -712,7 +712,7 @@ output below.
   tag: `num_type` undefined (the reports alone are all `"diverging"` on main, where every number is a double)
 
 ### O2
-- `gate.O2.predicate-floors` [R3.1] the same `make observer-oracle EXPECT=ieee,int64` run: its line `floor: 1872 verdicts checked, 0 lost` (every predicate's floor compared, not only the total) and its per-predicate SCORED VERDICTS table
+- `gate.O2.predicate-floors` [R3.1] the same `make observer-oracle EXPECT=ieee,int64` run: its line `floor: 1920 verdicts checked, 0 lost` (every predicate's floor compared, not only the total) and its per-predicate SCORED VERDICTS table
   -> at or above every floor
   tag: n/a (the floors are measured on the tag), so it is a gate
 - `O2.nan-all-false` [R3.1] `x is 1.0`, 12 times `x is x * 2.0`, then `big is 1e308 * 10.0 / x is big - big`; print the six predicates of `x` (named forms), then `print of [x == x, how is x]`

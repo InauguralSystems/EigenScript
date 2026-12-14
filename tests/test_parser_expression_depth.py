@@ -123,11 +123,11 @@ class ParserExpressionDepthTest(unittest.TestCase):
                 self.assertRegex(result.stderr, PARSE_ERROR)
                 self.assertIn("nest", result.stderr)
 
-    def test_parser_depth_boundaries_unchanged(self):
+    def test_parser_depth_boundaries(self):
         # These are parser boundaries, not compiler acceptance promises: the
         # separate compiler depth guard may refuse an AST below the parser cap.
         families = (
-            ("parentheses", 128, lambda n: "(" * n + "1" + ")" * n),
+            ("parentheses", 201, lambda n: "(" * n + "1" + ")" * n),
             ("postfix", 253, lambda n: "E" + "[0]" * n),
             ("addition", 255, lambda n: "1" + "+1" * n),
         )

@@ -20,3 +20,12 @@ The workflow checks two lines; the rest is for readers.
 - one row per finding: `| category | location | FIXED #<PR> |` or `| category | location | FLAGGED #<issue> |`. A FIXED row names the pull request that carries the fix, usually the review PR itself. It does not name a branch commit: the merge queue squashes a PR's commits into one, so a branch SHA is not on main after the merge (#1950)
 - the instruments run, each with its result
 - `Verdict: <one line>`, for example `Verdict: clean, 4 fixed, 2 flagged`
+
+## Local instruction counts at every cut
+
+Build the candidate with `make` and run `bash bench/check_regression.sh`
+with Valgrind installed. Record the revision, compiler, Valgrind version and
+verdict in the release review. Investigate drift on the same host before
+refreshing with `--update`. Re-measure all four observer arms five times
+with Callgrind on that build and regenerate the tables as described in
+[Performance](../PERFORMANCE.md#the-observer-overhead-measured).

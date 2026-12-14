@@ -52,11 +52,13 @@ ir_of() {  # ir_of <binary> <file> [jit|off] -> instruction count
 
 case "${1:-}" in
 --update)
-    : > "$BASELINE"
+    next=$(mktemp "$BASELINE.XXXXXX") || exit 1
+    trap 'rm -f "$next"' EXIT
     for f in "$DIR"/*.eigs; do
         count=$(ir_of "$EIGS" "$f") || exit $?
-        echo "$(basename "$f" .eigs) $count" >> "$BASELINE"
+        echo "$(basename "$f" .eigs) $count" >> "$next" || exit 1
     done
+    mv "$next" "$BASELINE" || exit 1
     echo "baseline updated:"; cat "$BASELINE"; exit 0 ;;
 --selftest)
     base=$(ir_of "$EIGS" "$DIR/scalar_loop.eigs") || exit $?
@@ -79,11 +81,26 @@ case "${1:-}" in
     # Second plant, the stale direction: a baseline 2x ABOVE the real count
     # must make the default gate fail, not print ok (the decay the two-sided
     # check exists to stop).
-    fake=$(mktemp); echo "scalar_loop $(( base * 2 ))" > "$fake"
-    if BASELINE_OVERRIDE="$fake" "$0" >/dev/null 2>&1; then
-        rm -f "$fake"; echo "SELFTEST FAILED: a 2x-stale baseline passed the gate — decay is invisible"; exit 1
-    fi
-    rm -f "$fake"; echo "SELFTEST OK: a 2x-stale baseline is flagged"
+    fake=$(mktemp) || exit 1
+    diagnostic=$(mktemp) || exit 1
+    trap 'rm -f "$fake" "$diagnostic"' EXIT
+    expect_failure() {
+        if BASELINE_OVERRIDE="$fake" bash "$0" >"$diagnostic" 2>&1 ||
+           ! grep -Fq "$1" "$diagnostic"; then
+            cat "$diagnostic"
+            echo "SELFTEST FAILED: expected $1"; exit 1
+        fi
+        echo "SELFTEST OK: $1"
+    }
+    awk '$1 != "scalar_loop"' "$BASELINE" > "$fake"
+    expect_failure 'missing baseline: scalar_loop'
+    cp "$BASELINE" "$fake"
+    echo "removed_workload 1" >> "$fake"
+    expect_failure 'missing workload: removed_workload'
+    awk -v n="$((base * 2))" '$1 == "scalar_loop" {$2=n} {print}' "$BASELINE" > "$fake"
+    expect_failure 'STALE BASELINE: scalar_loop'
+    rm -f "$fake" "$diagnostic"
+    trap - EXIT
 
     # A real runtime error still leaves cachegrind's positive summary behind.
     # The profiler's nonzero status, not that superficially valid count, must
@@ -357,9 +374,28 @@ esac
 # stale, run --update" — so the checked-in number cannot drift out from
 # under the gate. --vs (CI) is unaffected: it diffs two same-env builds.
 [ -f "$BASELINE" ] || { echo "no baseline — run: $0 --update"; exit 1; }
+# Validate the same top-level glob as --update before invoking the profiler.
+awk '
+    BEGIN { for (i=2; i<ARGC; i++) { files[i]=ARGV[i]; ARGV[i]="" } }
+    {
+        if (NF != 2 || $2 !~ /^[1-9][0-9]*$/ || seen[$1]++) {
+            print "invalid baseline row: " $0; bad=1
+        }
+        next
+    }
+    END {
+        for (i=2; i<ARGC; i++) {
+            name=files[i]; sub(/^.*\//, "", name); sub(/\.eigs$/, "", name)
+            if (!(name in seen)) { print "missing baseline: " name; bad=1 }
+            delete seen[name]
+        }
+        for (name in seen) { print "missing workload: " name; bad=1 }
+        exit bad
+    }
+' "$BASELINE" "$DIR"/*.eigs || exit 1
 fail=0; stale=0
 while read -r name base; do
-    f="$DIR/$name.eigs"; [ -f "$f" ] || continue
+    f="$DIR/$name.eigs"
     cur=$(ir_of "$EIGS" "$f") || exit $?
     inc=$(pct "$cur" "$base")
     if [ $(( (cur - base) * 1000 )) -gt $(( FILE_THRESHOLD_PERMILLE * base )) ]; then

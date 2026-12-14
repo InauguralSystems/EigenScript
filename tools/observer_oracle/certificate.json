@@ -72,6 +72,9 @@
   "ieee_nan_recover": {"hash": "73526bd7410c8a846ed5e51808eead5c42a65f45ebfe322dc2f45587d10a820a", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 0.5 x + 2.5 on the fed values from x_4 = 10.0: sympy.limit = 5.00000000000"},
   "ieee_inf_recover": {"hash": "ea64efa88539335507e4be23c36daab005b951130c7c23b5aef7087bf50cf9ea", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 0.5 x + 2.5 on the fed values from x_3 = 10.0: sympy.limit = 5.00000000000"},
   "int64_swing": {"hash": "0ea4e7f1154392df32a42744511a8a078eb4b1715c37d05227eea077056ea2ca", "kind": "exact", "constant": false, "detail": "a cycle converges iff it is constant"},
-  "int64_count": {"hash": "7f71550c5c10264241bc78ee253cf654448402c258ddb480caed9e875e95caa0", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 1 x + 1 on the fed values from x_0 = 9007199254740992: sympy.limit = oo"}
+  "int64_count": {"hash": "7f71550c5c10264241bc78ee253cf654448402c258ddb480caed9e875e95caa0", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 1 x + 1 on the fed values from x_0 = 9007199254740992: sympy.limit = oo"},
+  "float_count_2p50": {"hash": "31d2977a99d513b1b9367be7bed2994c055fa50a94fea43e1b8f6d112640f248", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 1.0 x + 1.0 on the fed values from x_0 = 1125899906842624.0: sympy.limit = oo"},
+  "float_count_2p52": {"hash": "28e833cf19b6271c2775ed87c94badc227c98bf5236b1f0c8a8b848d40e8d6ea", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 1.0 x + 1.0 on the fed values from x_0 = 4503599627370496.0: sympy.limit = oo"},
+  "float_count_2p53_by2": {"hash": "a92d7d60a581594bf20d959493483a4034fdeaf12f09f77ef4f138f4610cd7d3", "kind": "symbolic", "constant": false, "detail": "exact closed form of x <- 1.0 x + 2.0 on the fed values from x_0 = 9007199254740992.0: sympy.limit = oo"}
  }
 }

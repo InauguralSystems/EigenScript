@@ -748,6 +748,13 @@ static void collect_referenced_names(ASTNode *node, NameSet *out);
 /* Like collect_referenced_names, but skips the subtree rooted at `skip` (pointer
  * comparison). Used by module-slot escape analysis to find names referenced
  * OUTSIDE a particular unobserved block. */
+/* A single conditional on the false edge represents another arm.
+ * All compiler walks must follow this spine without C recursion. */
+static int next_arm(const ASTNode *node) {
+    return node->data.cond.else_count == 1 &&
+           node->data.cond.else_body[0]->type == AST_IF;
+}
+
 static void collect_referenced_names_skip(ASTNode *node, ASTNode *skip, NameSet *out) {
     if (!node || node == skip) return;
     switch (node->type) {
@@ -770,9 +777,13 @@ static void collect_referenced_names_skip(ASTNode *node, ASTNode *skip, NameSet 
         collect_referenced_names_skip(node->data.relation.right, skip, out);
         break;
     case AST_IF:
-        collect_referenced_names_skip(node->data.cond.cond, skip, out);
-        for (int i = 0; i < node->data.cond.if_count; i++)
-            collect_referenced_names_skip(node->data.cond.if_body[i], skip, out);
+        for (;;) {
+            collect_referenced_names_skip(node->data.cond.cond, skip, out);
+            for (int i = 0; i < node->data.cond.if_count; i++)
+                collect_referenced_names_skip(node->data.cond.if_body[i], skip, out);
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+        }
         for (int i = 0; i < node->data.cond.else_count; i++)
             collect_referenced_names_skip(node->data.cond.else_body[i], skip, out);
         break;
@@ -909,9 +920,13 @@ static void collect_referenced_names(ASTNode *node, NameSet *out) {
         collect_referenced_names(node->data.relation.right, out);
         break;
     case AST_IF:
-        collect_referenced_names(node->data.cond.cond, out);
-        for (int i = 0; i < node->data.cond.if_count; i++)
-            collect_referenced_names(node->data.cond.if_body[i], out);
+        for (;;) {
+            collect_referenced_names(node->data.cond.cond, out);
+            for (int i = 0; i < node->data.cond.if_count; i++)
+                collect_referenced_names(node->data.cond.if_body[i], out);
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+        }
         for (int i = 0; i < node->data.cond.else_count; i++)
             collect_referenced_names(node->data.cond.else_body[i], out);
         break;
@@ -1067,8 +1082,12 @@ static void scan_for_captures(ASTNode *node, NameSet *out) {
     }
     /* Descend through control flow / blocks to find nested closures */
     case AST_IF:
-        for (int i = 0; i < node->data.cond.if_count; i++)
-            scan_for_captures(node->data.cond.if_body[i], out);
+        for (;;) {
+            for (int i = 0; i < node->data.cond.if_count; i++)
+                scan_for_captures(node->data.cond.if_body[i], out);
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+        }
         for (int i = 0; i < node->data.cond.else_count; i++)
             scan_for_captures(node->data.cond.else_body[i], out);
         break;
@@ -1185,9 +1204,13 @@ static int ast_has_closure(ASTNode *node) {
     case AST_LAMBDA:
         return 1;
     case AST_IF:
-        for (int i = 0; i < node->data.cond.if_count; i++) ANY(node->data.cond.if_body[i]);
+        for (;;) {
+            ANY(node->data.cond.cond);
+            for (int i = 0; i < node->data.cond.if_count; i++) ANY(node->data.cond.if_body[i]);
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+        }
         for (int i = 0; i < node->data.cond.else_count; i++) ANY(node->data.cond.else_body[i]);
-        ANY(node->data.cond.cond);
         break;
     case AST_LOOP:
         ANY(node->data.loop.cond);
@@ -1312,8 +1335,12 @@ static int subtree_overwrite_safe(ASTNode *n, NameSet *bound, Env *env) {
         break;
     /* Same-env control flow — every child must be safe. */
     case AST_IF:
-        SAFE(n->data.cond.cond);
-        for (int i = 0; i < n->data.cond.if_count; i++) SAFE(n->data.cond.if_body[i]);
+        for (;;) {
+            SAFE(n->data.cond.cond);
+            for (int i = 0; i < n->data.cond.if_count; i++) SAFE(n->data.cond.if_body[i]);
+            if (!next_arm(n)) break;
+            n = n->data.cond.else_body[0];
+        }
         for (int i = 0; i < n->data.cond.else_count; i++) SAFE(n->data.cond.else_body[i]);
         break;
     case AST_LOOP:
@@ -1444,9 +1471,13 @@ static void scan_for_interrogated(ASTNode *node, NameSet *out) {
         scan_for_interrogated(node->data.assign.expr, out);
         break;
     case AST_IF:
-        scan_for_interrogated(node->data.cond.cond, out);
-        for (int i = 0; i < node->data.cond.if_count; i++)
-            scan_for_interrogated(node->data.cond.if_body[i], out);
+        for (;;) {
+            scan_for_interrogated(node->data.cond.cond, out);
+            for (int i = 0; i < node->data.cond.if_count; i++)
+                scan_for_interrogated(node->data.cond.if_body[i], out);
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+        }
         for (int i = 0; i < node->data.cond.else_count; i++)
             scan_for_interrogated(node->data.cond.else_body[i], out);
         break;
@@ -1574,8 +1605,12 @@ static void walk_scope_ast(ASTNode *node, NameSet *out, int in_loop_env,
         walk_scope_ast(node->data.relation.left, out, in_loop_env, visit);
         walk_scope_ast(node->data.relation.right, out, in_loop_env, visit); break;
     case AST_IF:
-        walk_scope_ast(node->data.cond.cond, out, in_loop_env, visit);
-        walk_scope_block(node->data.cond.if_body, node->data.cond.if_count, out, in_loop_env, visit);
+        for (;;) {
+            walk_scope_ast(node->data.cond.cond, out, in_loop_env, visit);
+            walk_scope_block(node->data.cond.if_body, node->data.cond.if_count, out, in_loop_env, visit);
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+        }
         walk_scope_block(node->data.cond.else_body, node->data.cond.else_count, out, in_loop_env, visit); break;
     case AST_LOOP:
         walk_scope_ast(node->data.loop.cond, out, in_loop_env, visit);
@@ -1811,9 +1846,13 @@ static int scan_dispatch_rebind(ASTNode *n) {
         return scan_dispatch_rebind(n->data.relation.left) ||
                scan_dispatch_rebind(n->data.relation.right);
     case AST_IF:
-        return scan_dispatch_rebind(n->data.cond.cond) ||
-               scan_dispatch_rebind_block(n->data.cond.if_body, n->data.cond.if_count) ||
-               scan_dispatch_rebind_block(n->data.cond.else_body, n->data.cond.else_count);
+        for (;;) {
+            if (scan_dispatch_rebind(n->data.cond.cond) ||
+                scan_dispatch_rebind_block(n->data.cond.if_body, n->data.cond.if_count)) return 1;
+            if (!next_arm(n)) break;
+            n = n->data.cond.else_body[0];
+        }
+        return scan_dispatch_rebind_block(n->data.cond.else_body, n->data.cond.else_count);
     case AST_LOOP:
         return scan_dispatch_rebind(n->data.loop.cond) ||
                scan_dispatch_rebind_block(n->data.loop.body, n->data.loop.body_count);
@@ -2197,6 +2236,53 @@ static void compile_node(Compiler *c, ASTNode *node) {
     g_parse_depth--;
 }
 
+/* A literal may exceed both the 16-bit count and the constant table.
+ * Keep primitive constants in private pages, addressed by small reusable
+ * offsets. The bytecode only exposes elements, never the mutable page.
+ * Dynamic expressions retain source order and normal scope. */
+static void compile_large_literal(Compiler *c, ASTNode *node) {
+    int dict = node->type == AST_DICT;
+    int count = dict ? node->data.dict.count : node->data.list.count;
+    if (dict) emit_dict(c, 0, node->line);
+    else {
+        emit_list(c, 0, node->line);
+        emit(c, OP_NULL, node->line); /* iterator position for LISTCOMP_APPEND */
+    }
+    Value *page = NULL;
+    int index = 0;
+    for (int i = 0; i < count; ++i) {
+        if (dict) emit(c, OP_DUP, node->line);
+        for (int col = 0; col <= dict; ++col) {
+            ASTNode *item = !dict ? node->data.list.elems[i] :
+                col ? node->data.dict.vals[i] : node->data.dict.keys[i];
+            if (item->type != AST_STR && item->type != AST_NUM) {
+                compile_node(c, item);
+                continue;
+            }
+            if (!page || page->data.list.count == 256) {
+                page = make_list(256);
+                index = check_const_index(chunk_add_constant(c->chunk, page));
+                val_decref(page); /* the chunk owns it for the rest of compilation */
+            }
+            int offset = page->data.list.count;
+            if (item->type == AST_STR) list_append_owned(page, make_str_len(item->data.str, item->str_len));
+            else {
+                EigsNum n = item->data.number;
+                list_append_owned(page, n.is_int ? make_int(n.value.i64) : make_float(n.value.f64));
+            }
+            emit_line(c, item->line);
+            emit_op_u16(c, OP_CONST, (uint16_t)index, item->line);
+            emit_op_u16(c, OP_INT_CONST, (uint16_t)add_int_constant(c, offset), item->line);
+            emit(c, OP_INDEX_GET, item->line);
+        }
+        if (dict) {
+            emit(c, OP_INDEX_SET, node->line);
+            emit(c, OP_POP, node->line);
+        } else emit(c, OP_LISTCOMP_APPEND, node->line);
+    }
+    if (!dict) emit(c, OP_POP, node->line);
+}
+
 static void compile_node_inner(Compiler *c, ASTNode *node) {
     if (!node) { emit(c, OP_NULL, 0); return; }
 
@@ -2369,27 +2455,31 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
     /* ---- Control flow (Stage 4) ---- */
 
     case AST_IF: {
-        compile_node(c, node->data.cond.cond);
-        int else_jump = emit_jump(c, OP_JUMP_IF_FALSE, node->line);
-        /* condition was popped by JUMP_IF_FALSE. Save depth for else branch. */
-        int depth_after_cond = c->stack_depth;
-        compile_block(c, node->data.cond.if_body, node->data.cond.if_count);
-        int end_jump = emit_jump(c, OP_JUMP, node->line);
-        int depth_after_if = c->stack_depth;
-        /* Reset depth to what it would be on the false branch */
-        patch_jump(c, else_jump);
-        c->stack_depth = depth_after_cond;
-        if (node->data.cond.else_body && node->data.cond.else_count > 0) {
+        /* Each false edge starts at the same stack height. A flat chain
+         * needs jump patches, not one compiler activation per branch. */
+        int count = 0, cap = 8;
+        int *ends = xmalloc_array(cap, sizeof(int));
+        for (;;) {
+            compile_node(c, node->data.cond.cond);
+            int otherwise = emit_jump(c, OP_JUMP_IF_FALSE, node->line);
+            int depth = c->stack_depth;
+            compile_block(c, node->data.cond.if_body, node->data.cond.if_count);
+            if (count == cap) {
+                cap *= 2;
+                ends = xrealloc_array(ends, cap, sizeof(int));
+            }
+            ends[count++] = emit_jump(c, OP_JUMP, node->line);
+            patch_jump(c, otherwise);
+            c->stack_depth = depth;
+            if (!next_arm(node)) break;
+            node = node->data.cond.else_body[0];
+            emit_line(c, node->line);
+        }
+        if (node->data.cond.else_count)
             compile_block(c, node->data.cond.else_body, node->data.cond.else_count);
-        } else {
-            emit(c, OP_NULL, node->line);
-        }
-        patch_jump(c, end_jump);
-        /* Both branches should end at the same depth */
-        if (c->stack_depth != depth_after_if) {
-            EIGS_DIAG("[compiler] if/else stack mismatch: if=%d else=%d at line %d\n",
-                    depth_after_if, c->stack_depth, node->line);
-        }
+        else emit(c, OP_NULL, node->line);
+        while (count) patch_jump(c, ends[--count]);
+        free(ends);
         break;
     }
 
@@ -3080,14 +3170,53 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         compile_node(c, fn_node);
 
         if (arg_node && arg_node->type == AST_LIST && !arg_node->parenthesized) {
+            if (arg_node->data.list.count > UINT16_MAX) {
+                compile_error(node->line, "call exceeds 65535 arguments");
+                g_parse_errors++;
+                break;
+            }
             /* #405: a bare literal list after `of` is ALWAYS an argument
              * list, at every count — `f of []` is zero args, `f of [x]`
              * is one arg (x itself, not a 1-element list), `f of [a, b]`
              * is two. #355's parenthesized form `f of ([x])` remains the
              * pass-a-literal-list-whole escape hatch. */
-            for (int i = 0; i < arg_node->data.list.count; i++)
-                compile_node(c, arg_node->data.list.elems[i]);
-            emit_call(c, (uint16_t)arg_node->data.list.count, node->line);
+            /* The final argument can itself be a call. Keep pending calls
+             * on a work list while emitting operands left to right. Named
+             * dispatch retains its own lowering in compile_node. */
+            ASTNode **pending = NULL;
+            int used = 0, cap = 0;
+            for (;;) {
+                int n = arg_node->data.list.count;
+                for (int i = 0; i + 1 < n; i++)
+                    compile_node(c, arg_node->data.list.elems[i]);
+                ASTNode *last = n ? arg_node->data.list.elems[n-1] : NULL;
+                if (!last || last->type != AST_RELATION ||
+                    last->data.relation.left->type != AST_IDENT ||
+                    !strcmp(last->data.relation.left->data.ident.name, "dispatch") ||
+                    last->data.relation.right->type != AST_LIST ||
+                    last->data.relation.right->parenthesized ||
+                    last->data.relation.right->data.list.count > UINT16_MAX) {
+                    if (last) compile_node(c, last);
+                    emit_call(c, (uint16_t)n, node->line);
+                    break;
+                }
+                if (used == cap) {
+                    cap = cap ? cap * 2 : 8;
+                    pending = xrealloc_array(pending, cap, sizeof(*pending));
+                }
+                pending[used++] = node;
+                node = last;
+                c->chunk->cur_col = node->col;
+                emit_line(c, node->line);
+                compile_node(c, node->data.relation.left);
+                arg_node = node->data.relation.right;
+            }
+            while (used) {
+                node = pending[--used];
+                c->chunk->cur_col = node->col;
+                emit_call(c, (uint16_t)node->data.relation.right->data.list.count, node->line);
+            }
+            free(pending);
         } else {
             /* Single arg */
             compile_node(c, arg_node);
@@ -3099,6 +3228,10 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
     /* ---- Data structures (Stage 6) ---- */
 
     case AST_LIST: {
+        if (node->data.list.count > 8192) {
+            compile_large_literal(c, node);
+            break;
+        }
         for (int i = 0; i < node->data.list.count; i++)
             compile_node(c, node->data.list.elems[i]);
         emit_list(c, (uint16_t)node->data.list.count, node->line);
@@ -3106,6 +3239,10 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
     }
 
     case AST_DICT: {
+        if (node->data.dict.count > 8192) {
+            compile_large_literal(c, node);
+            break;
+        }
         for (int i = 0; i < node->data.dict.count; i++) {
             compile_node(c, node->data.dict.keys[i]);
             compile_node(c, node->data.dict.vals[i]);

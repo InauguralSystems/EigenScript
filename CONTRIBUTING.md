@@ -115,8 +115,8 @@ Locally, `cd tests && bash run_all_tests.sh` runs the complete suite. To
 reproduce a sanitizer shard's suite selection:
 
 ```bash
-bash tools/section_plan.sh --shards 3 --check
-EIGS_SUITE_SHARD=2/3 bash tests/run_all_tests.sh
+bash tools/section_plan.sh --shards 6 --check
+EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 ```
 
 ## Code Style

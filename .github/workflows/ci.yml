@@ -37,13 +37,13 @@ permissions:
 
 # How many shards the ASan suite runs in. The aggregator's union check and its
 # receipt count read this; the MATRIX cannot (GitHub does not expand `env` in
-# `strategy.matrix`), so `shard: [1, 2, 3]` and the `/3` in the job name and in
+# `strategy.matrix`), so `shard: [1, 2, 3, 4, 5, 6]` and the `/6` in the job name and in
 # EIGS_SUITE_SHARD are literals. That is three homes for one number, so it is
 # GATED rather than hand-synced: tools/section_plan.sh --selftest reads this
 # file and fails if the matrix length, the `/N` literals and ASAN_SHARDS
 # disagree (mechanical-gates §26 — care does not scale past the second copy).
 env:
-  ASAN_SHARDS: 3
+  ASAN_SHARDS: 6
 
 # One run per concurrency group in flight: a PR update cancels the older run
 # in its group. Main pushes use the SHA, so a later merge cannot cancel the
@@ -71,8 +71,8 @@ concurrency:
 # Pull requests run the release suite plus build, lint/LSP, self-test,
 # precheck, and docs gates. Heavy variants report their required names with a
 # quick deferral. Queue candidates run the heavy suites except native macOS.
-# The HTTP+net ASan build runs in three shards there, and its aggregator
-# checks their union, receipts and leak tally. Both native macOS suites run nightly.
+# The HTTP+net ASan build runs in six shards there, and its aggregator
+# checks their union, receipts and leak tally. Native macOS runs nightly and on full dispatch.
 # Every job here is required or a worker of a required aggregator (#1264).
 
 jobs:
@@ -249,10 +249,8 @@ jobs:
           set -o pipefail
           bash tools/gfx137_once.sh scope "$GFX137_BASE" "$GFX137_HEAD" | tee -a "$GITHUB_OUTPUT"
 
-  # Exercise the exact action used by release.yml before a tag exists. The
-  # scope classifier selects every PR changing the release workflow, its CI
-  # dependency sources/action, ci.yml itself, or tests/run_all_tests.sh; merge
-  # groups and pushes use the same classifier on their own candidate diff.
+  # Release inputs select the Linux recipe on PRs and queue candidates.
+  # Both macOS recipes run nightly and in explicit full dispatches.
   release-dry-run-worker:
     name: release dry-run / ${{ matrix.label }}
     env:
@@ -269,6 +267,28 @@ jobs:
         include:
           - os: ubuntu-22.04
             label: linux-x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build and test without creating a tag or release
+        uses: ./.github/actions/release-build
+        with:
+          label: ${{ matrix.label }}
+          runner: ${{ matrix.os }}
+
+  release-macos-dispatch:
+    name: release dry-run / ${{ matrix.label }}
+    env:
+      CI_DISPATCH_LANES: all
+    needs: scope
+    if: github.event_name == 'workflow_dispatch' && inputs.lanes == 'all'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - os: macos-15-intel
             label: macos-x86_64
           - os: macos-latest
@@ -285,21 +305,34 @@ jobs:
     name: release build/test dry-run (no tag or release)
     env:
       CI_DISPATCH_LANES: all
-    needs: [scope, release-dry-run-worker]
+    needs: [scope, release-dry-run-worker, release-macos-dispatch]
     if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check nightly macOS coverage and failure reporting
+        run: |
+          # Use Ubuntu’s system Python with its packaged YAML loader.
+          export PATH="/usr/bin:$PATH"
+          python3 tools/nightly_macos_check.py
       - name: Require selected release dry-run matrix
         if: needs.scope.outputs.release == 'true'
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           WORKER_RESULT: ${{ needs.release-dry-run-worker.result }}
+          MACOS_RESULT: ${{ needs.release-macos-dispatch.result }}
+          SELECTED_LANE: ${{ inputs.lanes }}
         run: |
           test "$SCOPE_RESULT" = success
           test "$WORKER_RESULT" = success
+          if [ "$SELECTED_LANE" = all ]; then
+            test "$MACOS_RESULT" = success
+          else
+            test "$MACOS_RESULT" = skipped
+          fi
           echo "release build/test recipe passed; this job has no write permission and created no tag or release"
       - name: Not selected by release inputs
         if: needs.scope.outputs.release != 'true'
@@ -806,7 +839,7 @@ jobs:
   # Linux build + full suite, inside the shared image, for gcc and clang.
   # gcc and clang shake out different warnings and codegen.
   build-and-test-linux:
-    name: linux / ${{ matrix.cc }}
+    name: linux / ${{ matrix.label }}
     env:
       CI_DISPATCH_LANES: linux
       # #2320: the gcc leg OWNS section [137] (tests/gfx137_defer_allowlist.txt):
@@ -828,7 +861,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cc: [gcc, clang]
+        include:
+          - {cc: gcc, label: gcc 1/3, part: 1/3}
+          - {cc: gcc, label: gcc 2/3, part: 2/3}
+          - {cc: gcc, label: gcc 3/3, part: 3/3}
+          - {cc: clang, label: clang, part: ''}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install compiler guard
@@ -854,6 +891,22 @@ jobs:
       - name: Verify binary
         run: ./src/eigenscript --version
 
+      - name: Capture GUI examples and verify RGB control
+        if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
+        run: |
+          # The container's checkout belongs to another user; the sweep reads
+          # its population with git ls-files.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
+
+      - name: Upload GUI frames for visual review
+        if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ui-frames
+          path: ${{ runner.temp }}/ui-frames
+          if-no-files-found: error
+
       # #1609: this job owns real-renderer coverage for the release profile.
       # The image installs SDL2, and [132] and [133] FAIL here when no
       # renderer opened rather than skipping or printing a NOTE
@@ -861,19 +914,21 @@ jobs:
       # this job runs it: the gcc leg in every queue run, and on a PR whose
       # diff touches a [137] input (#2320); it defers otherwise. Lanes without
       # the switch keep their capability skips.
-      - name: Run release suite on gcc
+      - name: Run release suite
         if: github.event_name != 'pull_request' || matrix.cc == 'gcc'
         env:
+          EIGS_SUITE_SHARD: ${{ matrix.part }}
           EIGS_REQUIRE_GFX_RENDERER: '1'
         run: |
           set -o pipefail
           cd tests && bash run_all_tests.sh 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
-      # #2320: absence is red. The owner's log must show [137] RAN (a skip, a
-      # failure or a missing section has no `GFX137: ran` line); a deferring
-      # leg's log must show exactly its own allowlisted deferral.
+      # The planner determines which GCC part must supply the receipt.
+      # The other parts must supply none. Clang always reports its deferral.
       - name: Require the [137] receipt (linux / gcc owns it, #2320)
         if: github.event_name != 'pull_request' || matrix.cc == 'gcc'
+        env:
+          GFX137_PART: ${{ matrix.part }}
         run: bash tools/gfx137_once.sh receipt "$RUNNER_TEMP/suite.log"
 
       - name: Compile-check LSP on the PR clang lane
@@ -893,7 +948,7 @@ jobs:
       # then record one and archive it — the artifact a CI post-mortem replays
       # with `EIGS_REPLAY=<tape> eigenscript <file>` (same-binary; see TRACE.md).
       - name: Trace-on-fail replay + tape artifact
-        if: matrix.cc == 'gcc'
+        if: matrix.part == '1/3'
         run: |
           bash tests/test_trace_on_fail.sh
           mkdir -p failure-tapes
@@ -901,7 +956,7 @@ jobs:
           ./src/eigenscript --trace failure-tapes/red_demo.tape /tmp/red_demo.eigs || true
 
       - name: Upload trace-on-fail tape
-        if: matrix.cc == 'gcc'
+        if: matrix.part == '1/3'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: trace-on-fail-tape
@@ -911,6 +966,22 @@ jobs:
       - name: Require compiler guard activity
         if: (!cancelled())
         run: bash tools/cc_guard.sh --report
+
+  # GitHub reports one result for the entire matrix. Both compilers are
+  # required, so a clang failure also prevents the GCC aggregate passing.
+  release-matrix:
+    name: linux / gcc
+    env:
+      CI_DISPATCH_LANES: linux
+    needs: build-and-test-linux
+    if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'linux'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every release worker
+        env:
+          RESULT: ${{ needs.build-and-test-linux.result }}
+        run: test "$RESULT" = success
 
   # JIT differential oracle: the interpreter IS the JIT's oracle. Every corpus
   # program runs with the JIT off (recording a tape), then replays that tape
@@ -1316,7 +1387,7 @@ jobs:
           fi
 
   extensions-http:
-    name: extensions / server (http+net+gfx) and ancillary checks
+    name: extensions / server (http+net+gfx) and ancillary checks / ${{ matrix.part }}
     env:
       CI_DISPATCH_LANES: fuzz
       # #2320: linux / gcc runs [137] in the same run, except in a fuzz-only dispatch.
@@ -1325,6 +1396,10 @@ jobs:
     if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'fuzz'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
     permissions:
       contents: read
       packages: read
@@ -1342,7 +1417,7 @@ jobs:
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
         name: Shell harness portability controls
         shell: bash
         run: |
@@ -1359,15 +1434,15 @@ jobs:
           grep -qxF 'FAIL: cleanup deferral fault abandoned READY child after delivered signal and matching trap exit' "$result"
           ! grep -q '^ci-portability: checks=' "$result"
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '1/3'
         name: JIT emitter smoke tests
         run: make jit-smoke
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '1/3'
         name: Embedding API smoke test (linked against the amalgamation)
         run: make embed-smoke
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '1/3'
         name: Embedding API smoke, gfx variant (one registration seam, #742)
         run: make embed-smoke-gfx
 
@@ -1376,27 +1451,27 @@ jobs:
       # docs/EMBEDDING.md actually promises. Carries its own control row — a
       # shared file-scope global that MUST cross-talk — so a green result
       # cannot mean "the harness never raced".
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '1/3'
         name: Embedding API concurrent multi-state isolation (#885)
         run: make embed-concurrent
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '1/3'
         name: Static embed library (make lib)
         run: make lib
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: Two-file amalgamation drop-in (cc alone, fresh dir)
         run: bash tests/test_amalgamation.sh
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: UI surface and actual SDL input
         run: bash tools/ui_surface_check.sh --gfx-input
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: X11 gfx locale and UTF-8 title regressions
         run: make gfx-x11-regressions
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: Hex-view printable ASCII under real TTF (#1646)
         env:
           EIGS_FAIL_ON_SKIP: 1
@@ -1406,16 +1481,18 @@ jobs:
         name: Build consolidated server variant
         run: make server
 
-      # Every variant exercises the complete suite on every code event.
+      # Each part builds the server. Keep dependent ancillary steps together.
       - if: needs.scope.outputs.code == 'true'
         name: Run full suite against server build
+        env:
+          EIGS_SUITE_SHARD: ${{ matrix.part }}
         run: cd tests && bash run_all_tests.sh
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
         name: Compile-check LSP
         run: make lsp
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
         name: Compile-check DAP server
         run: make dap
 
@@ -1424,7 +1501,7 @@ jobs:
       # ASan+UBSan (the gcc-built stdin driver). Leak detection is on: an
       # input fails on any AddressSanitizer, LeakSanitizer, or UBSan report, or
       # on an exit other than 0/1 (#1734, #2097).
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
         name: Fuzz smoke (ASan harness, curated corpus)
         run: make fuzz && bash fuzz/run_fuzz.sh
 
@@ -1433,7 +1510,7 @@ jobs:
       # EIGS_FUZZ_LEAK_PLANT, allocates a dict and drops it. The smoke must
       # fail that input as a leak whose stack has make_dict called directly by
       # fuzz_leak_plant. A pass here means the step above cannot see a leak.
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
         name: Fuzz smoke leak plant (#1734)
         shell: bash
         run: |
@@ -1448,7 +1525,7 @@ jobs:
 
       # #2097: prove GCC's separate, recoverable UBSan runtime is wired into
       # the smoke's shared sanitizer classifier rather than discarded stderr.
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
         name: Fuzz smoke UBSan plant (#2097)
         shell: bash
         run: |
@@ -1503,7 +1580,7 @@ jobs:
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
   database-worker:
-    name: db extension suite (postgres service)
+    name: db extension suite (postgres service) / ${{ matrix.part }}
     env:
       CI_DISPATCH_LANES: all
       # #2320: linux / gcc runs [137] in every run this job runs in.
@@ -1512,6 +1589,10 @@ jobs:
     if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/3, 2/3, 3/3]
     permissions:
       contents: read
       packages: read
@@ -1558,6 +1639,7 @@ jobs:
         name: Run full suite against full build with live DATABASE_URL
         env:
           DATABASE_URL: postgres://eigs:eigs_test@db:5432/eigs_test
+          EIGS_SUITE_SHARD: ${{ matrix.part }}
         run: cd tests && bash run_all_tests.sh
 
       - name: Require compiler guard activity
@@ -1712,7 +1794,7 @@ jobs:
   # checkout builds its own binary so the runner's make-based freshness check
   # sees its actual object directory and hard-linked src/eigenscript alias.
   sanitizers-core:
-    name: asan + ubsan / shard ${{ matrix.shard }}/3 (http+net+gfx build)
+    name: asan + ubsan / shard ${{ matrix.shard }}/6 (http+net+gfx build)
     env:
       CI_DISPATCH_LANES: asan
       # #2320: linux / gcc runs [137] in the same run, except in an asan-only
@@ -1725,7 +1807,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     # 45, not 30: the green run before #915's [99u] section landed took 19m57,
     # and that section legitimately adds minutes under ASan (it launches the
     # sanitized binary ~60 times; sanitizer process startup dominates) — a slow
@@ -1790,13 +1872,13 @@ jobs:
           python3 tools/gc_traversal_check.py --variant asan-server
 
       - if: needs.scope.outputs.code == 'true'
-        name: Run shard ${{ matrix.shard }}/3 of the suite under sanitizers
+        name: Run shard ${{ matrix.shard }}/6 of the suite under sanitizers
         env:
           # Leak detection is ON: the suite runs leak-clean since the exit-time
           # teardown + birth-ref adoption fixes, so any new leak fails this job.
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-          EIGS_SUITE_SHARD: ${{ matrix.shard }}/3
+          EIGS_SUITE_SHARD: ${{ matrix.shard }}/6
           # #1609: the sanitizer owner of real-renderer coverage. The shards
           # that run [132] and [133] render under ASan+LSan and fail when SDL
           # cannot open a window; the aggregator's summed leak tally of zero
@@ -2032,16 +2114,25 @@ jobs:
         name: ThreadSanitizer build (http+net+gfx)
         run: make tsan-http
 
+      # [99s] runs the strict shape differential, whose GFX rows refuse a
+      # Linux host without SDL, SDL_mixer and SDL_ttf (the gfx extension loads
+      # them at run time). This job runs on the bare runner, not the dev image,
+      # so it installs the runtime libraries itself (#2425).
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: GFX runtime libraries for [99s]
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsdl2-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0 fonts-dejavu-core
+
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: HTTP sections under TSan (setarch -R, halt_on_error=1)
         env:
-          TSAN_OPTIONS: halt_on_error=1
+          # The suppressions file holds one entry: lock-order reports inside
+          # libdbus, which SDL drives during [99s]'s gfx rows (#2425).
+          TSAN_OPTIONS: halt_on_error=1 suppressions=${{ github.workspace }}/tests/tsan_suppressions.txt
           # [45c] left out: its RSS gate deliberately skips sanitizer builds.
-          # [99s] left out: it does not run on this build. Selected here, it
-          # ended with "Program is run with limited virtual address space,
-          # which wouldn't work with ThreadSanitizer": its tool caps the
-          # address space of its gfx probe (#2425).
-          EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n
+          EIGS_SUITE_SECTIONS: 0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n 99s
         run: |
           set -o pipefail
           setarch -R bash tests/run_all_tests.sh 2>&1 | tee "$RUNNER_TEMP/tsan-http.log"

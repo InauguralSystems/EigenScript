@@ -504,6 +504,11 @@ propagate a NaN in any argument position and use the same order for zeros.
 
 ## Lists: map / filter / comprehension
 
+List and dict literals accept up to 100000 elements or entries. Grouping
+parentheses nest up to 200 deep. Flat conditional chains can contain
+1024 arms. Pass a large list as one value with parentheses, as in
+`len of ([1, 2])`.
+
 Python:
 
 ```python
@@ -713,6 +718,13 @@ Not Found
 ```
 
 ## Error handling
+
+`throw of e` preserves the original `e.frames` in innermost-first order.
+Each frame has a `function`, `file` and `line`. To add context, use
+`throw of {"kind": "service", "message": "request failed", "cause": e}`.
+The wrapper gets its own frames. A handler can read `err.cause.frames`,
+and uncaught text shows the oldest cause first. Malformed or cyclic
+chains and chains longer than 32 errors raise `value`.
 
 Python:
 
@@ -1290,6 +1302,11 @@ refuse non-finite input cells with `value`.
 `buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
 count raises `type_mismatch` in every `EIGS_STRICT` state; see
 [`buf_deinterleave`](BUILTINS.md) (#2467).
+
+For a single frame, set `EIGS_GFX_DUMP` to a fresh directory.
+`gfx_present` writes the back buffer to `frame.ppm` before presenting.
+It refuses to overwrite a file. Sandbox, tape recording and replay skip the write.
+Set `EIGS_GFX_READY=one-frame` to leave `ui.app_loop` after that presentation.
 
 Graphics draw calls start in alpha blend mode. Use `gfx_blend_mode of "add"`
 for additive drawing, `"none"` to overwrite pixels, or `"alpha"` to restore

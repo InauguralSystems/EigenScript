@@ -267,7 +267,6 @@ def check_table(runner, table, answers, tiers):
             runner.check(row.title + '/' + tier + '/' + ('unset' if state is None else 's' + state),
                          ok and observed == expected,
                          'expected ' + repr(expected) + '\nactual ' + actual)
-    print(f'nonfinite-tensor-table: rows={len(table)} tiers={len(tiers)} states=3 checks={len(table) * len(tiers) * 3}', flush=True)
 
 
 def boundaries(runner, tiers, unchanged_only=False):
@@ -331,7 +330,8 @@ def main():
             if not table:
                 parser.error('selection contains no arithmetic rows')
             answers = reference(scratch, table)
-            check_table(runner, table, answers, tiers)
+            runner.across_tiers(tiers, lambda worker, selected: check_table(worker, table, answers, selected))
+            print(f'nonfinite-tensor-table: rows={len(table)} tiers={len(tiers)} states=3 checks={len(table) * len(tiers) * 3}', flush=True)
         boundary_checks = boundaries(runner, tiers, args.unchanged_only) if boundary_only or not filtered else 0
         declared = (len(table) * len(tiers) * 3 if not boundary_only else 0) + boundary_checks
         assert runner.examined == declared == runner.passed + runner.failed > 0

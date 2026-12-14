@@ -276,16 +276,19 @@ container-slot-test: build/$(SLOT_TEST_VARIANT)/test_container_slots
 # tests/phase2/slot_layer.sh runs it and compares the entries it examined with
 # the population tools/phase2_inventory.py derives. The release flavour turns
 # on slot_as_ptr's refusal with -DEIGS_SLOT_CHECKED; ASan turns it on itself.
-# Both carry -Wall -Wextra, and the runner fails on any warning: release
+# Both carry -Wall -Wextra, and the runner fails on any GCC warning: release
 # compiles the amalgamation at -O0 and ASan at -O1, the two levels #1775
 # found warnings at (and -O0 is about 41 s against -O2's 162 s).
 PHASE2_SLOT_VARIANT ?= release
 PHASE2_SLOT_FLAGS_release := -Wall -Wextra $(WERROR_FLAGS) -O0 -g -DEIGS_SLOT_CHECKED
 PHASE2_SLOT_FLAGS_asan := -Wall -Wextra $(ASAN_FLAGS)
+# Keep line numbers for sanitizer reports. Tracking every local across the
+# amalgamated VM dispatch graph dominates the build of this one test.
+PHASE2_SLOT_DEBUG_asan := -g1
 build/phase2/eigenscript_all.c: $(filter-out $(CLI_ONLY),$(SOURCES)) $(wildcard $(SRC_DIR)/*.h) tools/amalgamate.sh Makefile
 	bash tools/amalgamate.sh build/phase2
 build/phase2/slot_layer_%: tests/phase2/slot_layer.c build/phase2/eigenscript_all.c tools/werror_flags.txt
-	$(CC) $(PHASE2_SLOT_FLAGS_$*) -Ibuild/phase2 -o $@ $< -lm -lpthread
+	$(CC) $(PHASE2_SLOT_FLAGS_$*) $(PHASE2_SLOT_DEBUG_$*) -Ibuild/phase2 -o $@ $< -lm -lpthread
 .PHONY: phase2-slot-test
 phase2-slot-test: build/phase2/slot_layer_$(PHASE2_SLOT_VARIANT)
 	@echo "phase2 slot test built: $<"

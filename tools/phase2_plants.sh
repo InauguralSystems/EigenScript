@@ -261,14 +261,14 @@ observer_oracle() {
         --declared tests/phase2/oracle_expect.txt) >> "$log" 2>&1
     rc=$?
     if [ "$mode" = green ]; then
-        if [ "$rc" -ne 0 ] || ! grep -qxF 'floor: 1872 verdicts checked, 0 lost' "$log" ||
+        if [ "$rc" -ne 0 ] || ! grep -qxF 'floor: 1920 verdicts checked, 0 lost' "$log" ||
            grep -q 'CAPABILITY WRONG' "$log"; then
             echo "  $id: unplanted oracle failed (rc=$rc):"
             tail -30 "$log" | sed 's/^/    | /'
             return 1
         fi
         oracle_green=$((oracle_green + 1))
-        echo '    unplanted oracle: floor: 1872 verdicts checked, 0 lost; CAPABILITY WRONG=0'
+        echo '    unplanted oracle: floor: 1920 verdicts checked, 0 lost; CAPABILITY WRONG=0'
     else
         local pattern="^  CAPABILITY WRONG [^ ]+ $key: expected=(true|false)$"
         if [ "$rc" -ne 1 ] || ! grep -Eq "$pattern" "$log" ||

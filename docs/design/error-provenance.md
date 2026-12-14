@@ -1,81 +1,11 @@
 # Error provenance and cause chains (#2166)
 
-## Status and current behavior
+## Runtime contract
 
-This is a design, not an implementation. It adds neither an exception
-hierarchy nor `finally`. Today a built-in failure is lazily materialized for a
-handler as the ordinary dictionary `{kind, message, file, line}`
-(`vm_take_error_value` in `src/vm.c`); an explicitly `throw`n value is bound
-unchanged. Only an uncaught error prints the live VM stack. Catching therefore
-unwinds the only copy of the original frames before a later throw can use it.
-
-## Runnable evidence: behavior this design changes
-
-The following programs were run against the current checkout's
-`build/release/eigenscript`. They are evidence fixtures, not doctests that
-claim the future result.
-
-### Bare rethrow
-
-`/tmp/rethrow.eigs`:
-
-```eigenscript
-define origin() as:
-    items is [1]
-    print of items[9]
-define boundary() as:
-    try:
-        origin of null
-    catch e:
-        throw of e
-boundary of null
-```
-
-Command: `build/release/eigenscript /tmp/rethrow.eigs`. Current exit status is
-1 and stderr is:
-
-```text
-{"kind": "index_range", "message": "index 9 out of range (list length 1)", "line": 3, "file": "/tmp/rethrow.eigs"}
-     8 |         throw of e
-       |               ^
-  at boundary (/tmp/rethrow.eigs:8)
-  at <module> (/tmp/rethrow.eigs:9)
-```
-
-`origin` is gone. Under this design, bare `throw of e` re-raises the same error,
-prints one error, and retains `origin` line 3 as its innermost frame.
-
-### Context wrapper
-
-`/tmp/wrap.eigs` differs only in the handler:
-
-```eigenscript
-define origin() as:
-    items is [1]
-    print of items[9]
-define boundary() as:
-    try:
-        origin of null
-    catch e:
-        throw of {"kind": "service", "message": "request failed", "cause": e}
-boundary of null
-```
-
-Command: `build/release/eigenscript /tmp/wrap.eigs`. Current exit status is 1
-and stderr is:
-
-```text
-{"kind": "service", "message": "request failed", "cause": {"kind": "index_range", "message": "index 9 out of range (list length 1)", "line": 3, "file": "/tmp/wrap.eigs"}}
-     8 |         throw of {"kind": "service", "message": "request failed", "cause": e}
-       |               ^
-  at boundary (/tmp/wrap.eigs:8)
-  at <module> (/tmp/wrap.eigs:9)
-```
-
-Today `cause` is merely printed dictionary data and its origin stack is gone.
-The proposal prints the original error and frames first, then `Caused by:` and
-the service error with the wrapper's stack. A handler can read `e.cause` and
-`e.cause.frames` normally.
+Built-in errors snapshot frames before the VM unwinds to a handler. Explicit
+wrappers are copied before adding frames. The chain limit is 32 errors.
+Tape v12 retains size summaries and reconstructs the chain on replay.
+JSON uses schema v2 for preserved diagnostics and v1 for live errors.
 
 ## Prior art translated to EigenScript
 
@@ -102,12 +32,13 @@ error as text loses its identity. A structured dictionary with `cause: e` is
 EigenScript's `%w`; interpolating `e` into `message` is only text and creates no
 chain. Wrapping is deliberate and preserves the original structured value.
 
-## Minimal proposed shape
+## Error shape
 
 ### Where frames live
 
-Keep errors as ordinary dictionaries. At the transition into a matching
-handler, before unwinding destroys the stack, a built-in error becomes:
+Keep errors as ordinary dictionaries. When dispatch resumes after a native
+raise, it snapshots the diagnostic before unwinding to a handler or returning
+a task failure to the scheduler. A built-in error then has this shape.
 
 ```eigenscript
 {
@@ -127,7 +58,7 @@ handler, before unwinding destroys the stack, a built-in error becomes:
 the value can outlive its handler, cross functions, and travel through tasks.
 Order is innermost first, matching the human stack and PR #2173's JSON schema.
 The top-level location equals the first frame when present. Dictionary/frame
-allocation remains lazy and occurs only once an error selects a handler.
+allocation happens on the error path, after native message annotations.
 
 User-thrown strings, lists, numbers, and unrelated dictionaries remain
 unchanged. A dictionary is provenance-bearing only if the runtime created it
@@ -171,8 +102,7 @@ its `frames` or `cause`. Replay does not need them (it reconstructs both from
 the same compiled frame stack, below), but a tape READER that wants to show the
 chain must either be given an explicit encoding (a new assignment-record form,
 or an `N`-style payload for caught errors, with a tape-version bump and reader
-changes) or re-derive the chain by replaying. The implementation must pick one
-and state it; this note does not claim the current `A` record carries them.
+changes) or re-derive the chain by replaying. The reader uses replay.
 
 Record and replay reconstruct frames independently from the same compiled
 frame stack. Interpreter, JIT, and OSR must therefore yield byte-identical
@@ -197,7 +127,7 @@ explicitly defers causes. Provenance bumps it to version 2 and adds optional
 {
   "version": 2,
   "code": "service", "kind": "runtime", "message": "request failed",
-  "file": "app.eigs", "line": 8, "column": 15, "span": 1,
+  "file": "app.eigs", "line": 8, "column": 0, "span": 0,
   "frames": [{"file":"app.eigs","line":8,"function":"boundary"}],
   "cause": {
     "code": "index_range", "kind": "runtime",
@@ -217,9 +147,8 @@ emitter uses the same cycle/depth guard as program traversal.
 
 The implementation must add no field to `Value`, per-call allocation, frame
 copy, reference-count operation, branch in ordinary opcode dispatch or
-function entry/return, and no tape record for successful execution. Frames are
-copied only after an error selects a handler, beside today's lazy catch-value
-construction. Cause validation/retention occurs only inside `throw`, already an
+function entry/return, and no tape record for successful execution. Frame capture runs only on the error path, including failures
+that a cooperative task must deliver to a joiner. Cause validation/retention occurs only inside `throw`, already an
 error path; uncaught output snapshots only as needed. Thus non-error execution
 has **zero additional instructions, allocations, bytes per value, and tape
 records**, not merely amortized or predicted-not-taken cost.

@@ -145,7 +145,7 @@ static inline int eigs_name_is_reserved(const char *name) {
  * array the JIT's %r12 (fn_env->values) cache points at — a use-after-free the
  * re-entrant sandbox_run/vm_execute churn turns into "cannot index num" (#291). */
 #define ENV_LOOP_BIND_HEADROOM 2
-#define MAX_LIST        1024
+#define MAX_LIST        100000
 #define MAX_PARAMS      16
 #define MAX_MATCH_CASES 64
 
@@ -211,6 +211,7 @@ typedef struct {
     int literal_capacity;
     int *line_depths;            /* -1: blank/literal/continuation; <-1: comment */
     int line_depth_count;
+    int indent_exceeded;
 } TokenList;
 
 typedef struct LexLiteralSpan {
@@ -1157,11 +1158,11 @@ struct EigsThread {
     char         error_msg[4096];
     const char  *first_error_code; /* stable parse diagnostic, normally E002 */
     char         first_error_msg[256];
-    struct Value *error_value;      /* thrown payload for structured catch */
+    struct Value *error_value;      /* owned throw or captured runtime diagnostic */
     /* #406: structured runtime errors. Kind (ErrKind), 1-based line, and
      * the bare message (no "Error path:N:" frame) of the live error —
-     * catch binds {kind, message, line} from these when error_value is
-     * NULL (i.e. for built-in errors; thrown values bind untouched). */
+     * dispatch snapshots these fields and the live frames before unwind
+     * unless a throw or transferred diagnostic already owns the payload. */
     int          error_kind;
     int          error_line;
     char         error_file[1024];
@@ -2419,6 +2420,8 @@ char* eigs_json_encode(Value *v);
  * try_depth are EigsThread fields (see Per-thread execution context
  * above). The declarations below cover the not-yet-migrated globals. */
 void eigs_clear_error_value(void);
+Value *vm_throw_payload(Value *arg);
+int vm_print_error_chain(FILE *out, Value *error);
 void vm_print_stack_trace(FILE *out);  /* uncaught-error call stack (vm.c); no-ops without a VM */
 int vm_error_has_handler(void);        /* active VM slice has an open try */
 void vm_print_json_error(FILE *out, int column, int span);

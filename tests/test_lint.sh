@@ -551,12 +551,12 @@ import pathlib
 import sys
 
 pathlib.Path(sys.argv[1]).write_text(
-    "x is [" + ", ".join(map(str, range(1025))) + "]\n",
+    "x is [" + ", ".join(map(str, range(100001))) + "]\n",
     encoding="utf-8",
 )
 PY
 JSON=$($EIGS --lint --json "$TMPFILE" 2>/dev/null || true)
-JSON_OK=$(python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print("ok" if len(d)==1 and r.get("code")=="E002" and r.get("line")==1 and r.get("column")==5041 and r.get("message")=="list literal exceeds 1024 elements" else "bad")' <<< "$JSON")
+JSON_OK=$(python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print("ok" if len(d)==1 and r.get("code")=="E002" and r.get("line")==1 and r.get("column")==688897 and r.get("message")=="list literal exceeds 100000 elements" else "bad")' <<< "$JSON")
 check_contains "#1360 over-limit list records the size error in JSON" "$JSON_OK" "^ok$"
 
 python3 - "$TMPFILE" << 'PY'
@@ -564,12 +564,12 @@ import pathlib
 import sys
 
 pathlib.Path(sys.argv[1]).write_text(
-    "x is {" + ", ".join(f'"k{i}": {i}' for i in range(1025)) + "}\n",
+    "x is {" + ", ".join(f'"k{i}": {i}' for i in range(100001)) + "}\n",
     encoding="utf-8",
 )
 PY
 JSON=$($EIGS --lint --json "$TMPFILE" 2>/dev/null || true)
-JSON_OK=$(python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print("ok" if len(d)==1 and r.get("code")=="E002" and r.get("line")==1 and r.get("column")==13147 and r.get("message")=="dict literal exceeds 1024 entries" else "bad")' <<< "$JSON")
+JSON_OK=$(python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print("ok" if len(d)==1 and r.get("code")=="E002" and r.get("line")==1 and r.get("column")==1677787 and r.get("message")=="dict literal exceeds 100000 entries" else "bad")' <<< "$JSON")
 check_contains "#1360 over-limit dict records the size error in JSON" "$JSON_OK" "^ok$"
 rm -f "$TMPFILE"
 
