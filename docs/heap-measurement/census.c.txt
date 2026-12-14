@@ -1,0 +1,89 @@
+/* Linux/glibc allocation census for the measurement workload only. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+extern void *__libc_malloc(size_t);
+extern void *__libc_calloc(size_t,size_t);
+extern void *__libc_realloc(void *,size_t);
+extern void __libc_free(void *);
+#define NS 2048
+#define N (1<<22)
+typedef struct {void *ptr; size_t n; unsigned site;} Entry;
+static Entry entries[N];
+static uintptr_t pc[NS];
+static size_t bytes[NS], atpeak[NS], live, peak, total, used;
+static unsigned count, lost;
+static pthread_mutex_t mu=PTHREAD_MUTEX_INITIALIZER;
+static __thread int busy;
+static int active;
+static size_t hash(void *p) {return ((((uintptr_t)p)>>4)*UINT64_C(11400714819323198485)) >>42;}
+static void insert(Entry e) {
+    size_t i=hash(e.ptr);
+    while(entries[i].ptr)i=(i+1)&(N-1);
+    entries[i]=e;
+}
+static void account(void *old,void *p,size_t n,uintptr_t caller){
+    if (!active || busy) return;
+    busy=1;
+    pthread_mutex_lock(&mu);
+    size_t prev=0;
+    if(old){
+        size_t i=hash(old);
+        while(entries[i].ptr && entries[i].ptr!=old)i=(i+1)&(N-1);
+        if(entries[i].ptr){
+            prev=entries[i].n;
+            live-=prev; bytes[entries[i].site]-=prev; used--;
+            entries[i].ptr=NULL;
+            i=(i+1)&(N-1);
+            while(entries[i].ptr){
+                Entry e=entries[i];
+                entries[i].ptr=NULL;insert(e);i=(i+1)&(N-1);
+            }
+        }
+    }
+    if(p){
+        unsigned k=0;
+        while(k<count && pc[k]!=caller)k++;
+        if(k==NS || used>=N-1)lost++;
+        else{
+            if(k==count)pc[count++]=caller;
+            insert((Entry){p,n,k});used++;
+            bytes[k]+=n;live+=n;if(n>prev)total+=n-prev;
+            if(live>peak){peak=live;memcpy(atpeak,bytes,count*sizeof(size_t));}
+        }
+    }
+    pthread_mutex_unlock(&mu);
+    busy=0;
+}
+#define SITE (uintptr_t)__builtin_return_address(0)
+void *malloc(size_t n){void *p=__libc_malloc(n);account(NULL,p,n,SITE);return p;}
+void *calloc(size_t a,size_t b){void *p=__libc_calloc(a,b);account(NULL,p,a*b,SITE);return p;}
+void *realloc(void *old,size_t n){
+    if(!active || busy)return __libc_realloc(old,n);
+    /* Remove before libc can reuse the old address on another thread. */
+    account(old,NULL,0,SITE);
+    void *p=__libc_realloc(old,n);
+    if(!p && n)lost++;
+    account(NULL,p,n,SITE);return p;
+}
+void free(void *p){if(p)account(p,NULL,0,0);__libc_free(p);}
+__attribute__((constructor)) static void start(void){active=1;}
+__attribute__((destructor)) static void report(void){
+    active=0;
+    const char *name=getenv("EIGS_CENSUS_LOG");
+    if(!name)return;
+    FILE *f=fopen(name,"a");if(!f)return;
+    fprintf(f,"run %d %zu %u\n",getpid(),peak,lost);
+    for(unsigned k=0;k<count;k++)if(atpeak[k]){
+        Dl_info d={0};
+        dladdr((void*)pc[k],&d);
+        fprintf(f,"site %d %zu %s %lx %s\n",getpid(),atpeak[k],d.dli_fname?d.dli_fname:"?",pc[k]-(uintptr_t)d.dli_fbase,d.dli_sname?d.dli_sname:"?");
+    }
+    fclose(f);
+}

@@ -4,6 +4,7 @@
 # Requires curl and python3 on PATH.
 
 set -u
+export EIGS_HTTP_BIND=127.0.0.1
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(cd "$TESTS_DIR/.." && pwd)/src"
 EIGS="$SRC_DIR/eigenscript"
@@ -350,8 +351,7 @@ wait_ready() {
 # A single ordinary shape capture. This exits before every historical HTTP
 # fixture below, and reuses only pick_port/wait_ready. The outer gate owns a
 # process-group deadline; this wrapper owns and reaps its listener on exit.
-# http_serve binds INADDR_ANY: requests use loopback, but this is not a
-# loopback-only bind. Routes contain fixed benign assertions/counters only.
+
 # A fresh ready token plus live owned PID rejects unrelated port listeners.
 if [ "${1:-}" = --strict-shape ]; then
     [ "$#" = 4 ] || { echo 'FAIL: strict-shape expects binary/mode/fixture'; exit 2; }
@@ -387,7 +387,7 @@ if [ "${1:-}" = --strict-shape ]; then
         case "$SH_WAIT" in 0|143) ;; *) SH_CLEAN=1 ;; esac
         printf 'pid=%s client_rc=%s wait_rc=%s cleanup=%s stop=owned_TERM\n' \
             "$SH_PID" "$SH_RC" "$SH_WAIT" "$SH_CLEAN" > "$SH_DIR/listener.receipt"
-        printf 'binary=%s identity=%s ready=%s bind=INADDR_ANY\n' \
+        printf 'binary=%s identity=%s ready=%s bind=127.0.0.1\n' \
             "$SH_BIN" "$SH_IDENTITY" "$SH_READY" >> "$SH_DIR/listener.receipt"
     }
     trap shape_stop EXIT
@@ -1478,6 +1478,13 @@ if [ "$PORT_CONFIG_RC" -eq 0 ] && grep -qxF 'HTTP_NUMERIC_CONFIG: 16 passed, 0 f
     ok "HS36 PORT overrides reject malformed values before binding"
 else
     fail "HS36 PORT override grammar" "rc=$PORT_CONFIG_RC output: $PORT_CONFIG_OUT"
+fi
+
+if result=$(run_http_probe 60 python3 "$TESTS_DIR/test_http_lifecycle.py" "$EIGS" listeners 2>&1) &&
+   grep -qxF 'PASS: listeners' <<< "$result"; then
+    ok "HS37 loopback, exclusive port and kernel-selected listener on both startup paths"
+else
+    fail "HS37 listener selection" "$result"
 fi
 
 echo "HTTP_SERVER: $PASS passed, $FAIL failed"

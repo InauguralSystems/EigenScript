@@ -671,7 +671,7 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     frame->ip = caller_chunk->code + resume_off;
     Env *saved = g_builtin_call_env;
     g_builtin_call_env = frame->env;
-    Value *result = eigs_call_builtin_checked(fn_val->data.builtin, arg, has_bool);
+    Value *result = eigs_call_builtin_checked(fn_val, arg, has_bool);
     g_builtin_call_env = saved;
     frame->ip = thunk_entry_ip;
 

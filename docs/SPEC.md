@@ -1159,6 +1159,12 @@ in `tests/test_db.eigs` run on the server-db profile with PostgreSQL.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
+Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
+default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
+`value` and raise `io` on a busy listener. Serving workers reserve their
+16,384-byte read buffers before allocation or answer 503. In a database
+build, code routes can borrow a startup PostgreSQL connection one call at a time.
+
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
 out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed
@@ -1566,7 +1572,18 @@ chains and chains longer than 32 errors raise `value`.
 With `--json`, preserved diagnostics use version 2 and nest the predecessor
 under `cause`. Stored frames lack columns, so column and span are zero.
 
+A hard allocation failure in the runtime’s checked allocator prints
+`eigenscript: out of memory` and terminates the hosted process with status
+71. This skips exit handlers and cannot be caught by `try`. A freestanding
+host supplies the exit hook. Sandbox budget refusals remain catchable.
+
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
+
+For source text, `sandbox_run` requires `1 MiB + 128 × source bytes` to fit
+within `max_bytes` before tokenization. Compilation also counts cumulative
+allocation requests, including replacement buffers, against `max_bytes`.
+Exhaustion stops compilation at a safe checkpoint with a `sandbox` error.
+Execution starts with the full `max_bytes` allowance.
 
 For functions with trailing defaults, bytecode producers append
 `first_default` after `local_names` in the nested function descriptor.
@@ -1732,7 +1749,7 @@ of:
 | `type_mismatch` | an operation or builtin argument of the wrong type |
 | `value` | right type, unacceptable value (fractional index, `chr of 0`) |
 | `index_range` | index or slice outside the target's bounds |
-| `parse` | runtime-surfaced parse/compile failure (`eval`, `import`, `load_file`) |
+| `parse` | runtime-surfaced parse/compile failure (`eval`, `import`, `load_file`, source-form `sandbox_run`) |
 | `io` | the outside world failed: files, stores, sockets, threads |
 | `limit` | an engine resource cap: stack overflow, size caps |
 | `sandbox` | sandbox policy denial or budget exhaustion |

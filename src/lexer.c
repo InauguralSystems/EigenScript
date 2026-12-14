@@ -647,7 +647,16 @@ static TokenList tokenize_at_line(const char *source, int initial_line, int init
     int at_line_start = 1;
     int bracket_depth = 0;  /* inside [], {}, () — suppress newlines/indent */
 
-    while (*p) {
+    while (*p && !eigs_compile_exhausted()) {
+        /* Keep room for trailing layout and EOF without a large resize
+         * once a token array would consume the remaining allowance. */
+        if (eigs_current && eigs_current->compile_remaining &&
+            tl.capacity - tl.count <= MAX_INDENT + 2 &&
+            (size_t)tl.capacity * 2 * sizeof(Token) >= eigs_current->compile_remaining &&
+            tl.capacity > MAX_INDENT + 2) {
+            eigs_current->compile_exhausted = 1;
+            break;
+        }
         if (at_line_start && bracket_depth == 0 && layout) {
             int indent_bytes = 0;
             int spaces = eigs_measure_indent(p, &indent_bytes);

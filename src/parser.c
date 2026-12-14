@@ -2113,7 +2113,7 @@ ASTNode* parse(TokenList *tl) {
     if (tl->indent_exceeded) p.pos = tl->count - 1;
     p_skip_newlines(&p);
 
-    while (p_cur(&p)->type != TOK_EOF) {
+    while (!eigs_compile_exhausted() && p_cur(&p)->type != TOK_EOF) {
         p_skip_newlines(&p);
         if (p_cur(&p)->type == TOK_EOF) break;
         int before = p.pos;

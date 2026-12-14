@@ -439,7 +439,7 @@ typedef struct ObserverSlot {
 } ObserverSlot;
 
 struct Env {
-    const char *module_name;  /* interned import name on module roots only */
+    char *module_name;  /* owned import name on module roots only */
     char **names;
     EigsSlot *values;   /* slot-typed bindings (immediates live in-place) */
     int *assign_counts; /* per-slot assignment counter for 'when is' */
@@ -541,7 +541,9 @@ struct Value {
         struct { char *ptr; size_t len; } strv;
         struct { EigsSlot *items; int count; int capacity; } list;   /* #1665 arm D: slot storage, src/container.h */
         struct { char *name; char **params; uint32_t *param_hashes; int param_count; ASTNode **body; int body_count; Env *closure; EnvInternTable *param_intern_tbl; } fn;
-        BuiltinFn builtin;
+        /* Registration identity belongs to the value. The same C function
+         * can be registered under different names and replay policies. */
+        struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
         /* count is live entries; used includes order-array tombstones. */
         struct { char **keys; EigsSlot *vals; int count; int used; int capacity; EnvHash hash; EnvInternRef *intern_refs; } dict;
         struct { uint8_t *data; int count; } bytes;
@@ -1079,13 +1081,11 @@ struct EigsState {
      * run yet. Carried as an opaque pointer so eigenscript.h stays
      * independent of the ext_http internal layout. */
     struct EigsHttpServer *ext_http_server;
-    /* #739: this state's libpq connection (ext_db.c). Was a process global,
-     * so with a state per HTTP connection one worker's db_connect replaced
-     * the connection another worker was querying through, and nothing ever
-     * closed it — the connection leaked at every state teardown. Opaque
-     * (PGconn*) so this header stays independent of libpq; ext_db_internal.h
-     * defines the accessor. */
+    /* Only the owner closes a database session. A request can fall back
+     * to its serving state, which outlives all workers. */
+    pthread_mutex_t        ext_db_lock;
     void                  *ext_db_conn;
+    struct EigsState      *ext_db_lender;
     int             stream_teardown_failed; /* stream or store close, read after detach */
 };
 
@@ -1374,6 +1374,10 @@ struct EigsThread {
     int                  sandbox_error_latched; /* first diagnostic in the
                                                   * currently armed run wins */
     size_t               sandbox_bytes_used;
+    /* Nonzero only while preparing sandbox source. The allocator latches
+     * exhaustion and the front end unwinds at ownership boundaries. */
+    size_t               compile_remaining;
+    int                  compile_exhausted;
     size_t               sandbox_byte_max;   /* 0 = no budget */
     /* #965 (fix5): sticky run-level sandbox POLICY refusal, distinct from the
      * catch-clearable g_has_error flag and from sandbox_error_latched (which
@@ -1410,6 +1414,9 @@ struct EigsThread {
 void eigs_thread_drain_caches(EigsThread *th);
 
 extern __thread EigsThread *eigs_current;
+static inline int eigs_compile_exhausted(void) {
+    return eigs_current && eigs_current->compile_exhausted;
+}
 
 #define g_return_val        (eigs_current->return_val)
 #define g_returning         (eigs_current->returning)
@@ -1780,13 +1787,16 @@ void eigs_state_destroy_released(EigsState *st);
 #define GC_VAL_THRESHOLD 1024
 
 /* ---- OOM-safe allocation wrappers ----
- * Abort with a diagnostic on allocation failure. Used by value constructors
+ * Exit with status 71 and a diagnostic on allocation failure. Used by value constructors
  * where a NULL return would immediately crash.
  * The _array variants guard against size_t overflow in nmemb*size. */
 void* xmalloc(size_t size);
 void* xcalloc(size_t nmemb, size_t size);
 void* xrealloc(void *p, size_t size);
 char* xstrdup(const char *s);
+/* Fallible resize for optional storage. A nonzero request that returns
+ * NULL leaves the previous allocation owned by the caller. */
+void *eigs_try_resize(void *p, size_t size);
 /* Measurement-only allocation accounting for #1319.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly
@@ -2046,12 +2056,16 @@ static inline int eigs_builtin_has_bool(const Value *arg) {
 static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
     return eigs_builtin_has_bool(arg) && eigs_bool_gate_slow(fn, arg);
 }
-static inline Value *eigs_call_builtin_checked(BuiltinFn fn, Value *arg, int has_bool) {
+Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg);
+static inline Value *eigs_call_builtin_checked(Value *callee, Value *arg, int has_bool) {
+    BuiltinFn fn = callee->data.builtin;
+    if (__builtin_expect(callee->data.tape_name != NULL, 0))
+        return eigs_taped_call(callee->data.tape_name, fn, arg);
     if (has_bool && eigs_bool_gate_slow(fn, arg)) return NULL;
     return fn(arg);
 }
-static inline Value *eigs_call_builtin(BuiltinFn fn, Value *arg) {
-    return eigs_call_builtin_checked(fn, arg, eigs_builtin_has_bool(arg));
+static inline Value *eigs_call_builtin(Value *callee, Value *arg) {
+    return eigs_call_builtin_checked(callee, arg, eigs_builtin_has_bool(arg));
 }
 
 /* ---- Environment ---- */

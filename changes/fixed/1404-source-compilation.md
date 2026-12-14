@@ -1,0 +1,1 @@
+- Sandbox source preparation checks allocation requests in addition to source size. Front-end failures report a line and column.
