@@ -279,6 +279,21 @@ variants = [('arithmetic-noop-disable',
   '    st->strict_arithmetic = eigs_env_flag_default("EIGS_STRICT", 0);',
   '    st->strict_arithmetic = eigs_env_flag_default("EIGS_STRICT", 1);',
   'creation want=1,0 seen=1,1')]
+
+for call, suffix in [('strict', ''), ('arithmetic', '_arithmetic')]:
+    signature = f'void eigs_state_set_strict{suffix}(EigsState *st, int enabled) {{'
+    mutation = """static void overwrite_attached(EigsState *peer, void *ctx) {
+    EigsState *self = ctx;
+    if (peer != self && peer->threads) peer->strict_arithmetic = self->strict_arithmetic;
+}
+""" + signature + """
+    if (st && st->threads) {
+        st->strict_arithmetic = enabled != 0;
+        eigs_process_states_visit(overwrite_attached, st);
+    }"""
+    variants.append((call + '-writes-parked', signature, mutation,
+                     'matrix parked-open ' + call))
+
 def run(cwd, env):
     return subprocess.run([str(cwd/'build/release/test_embed_strict_calls')],cwd=cwd,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120)
 def main():
@@ -289,7 +304,7 @@ def main():
     env={k:v for k,v in os.environ.items() if k!='EIGS_STRICT'}
     clean=run(dst,env)
     if (clean.returncode or 'embed-strict-calls: PASS transitions=8 fourth=20 failures=0' not in clean.stdout
-            or 'PASS: matrix of 64 cells' not in clean.stdout):
+            or 'PASS: matrix of 96 cells (2 calls, 6 kinds' not in clean.stdout):
       print('embed-strict-variants: clean control FAIL'); return 1
     print('clean-control: GREEN')
     red=0
