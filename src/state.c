@@ -40,6 +40,7 @@ EigsState *eigs_state_new(void) {
     pthread_mutex_init(&st->threads_lock, NULL);
     pthread_mutex_init(&st->intern_owner_lock, NULL);
     pthread_mutex_init(&st->handle_mutex, NULL);
+    pthread_mutex_init(&st->ext_db_lock, NULL);
     pthread_mutex_init(&st->exit_mutex, NULL);
     pthread_cond_init(&st->exit_cond, NULL);
     pthread_mutex_init(&st->gc_lock, NULL);   /* cycle-collector registry */
@@ -108,6 +109,7 @@ static void state_destroy_body(EigsState *st, int already_released) {
     pthread_mutex_destroy(&st->module_lock);
     pthread_mutex_destroy(&st->threads_lock);
     pthread_mutex_destroy(&st->handle_mutex);
+    pthread_mutex_destroy(&st->ext_db_lock);
     eigs_exit_scope_release(st->exit_scope);
     pthread_cond_destroy(&st->exit_cond);
     pthread_mutex_destroy(&st->exit_mutex);

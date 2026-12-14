@@ -1476,6 +1476,12 @@ jobs:
         name: Build consolidated server variant
         run: make server
 
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
+        name: Check exact request storage across the answer and close
+        run: |
+          make build/http-budget/eigenscript
+          timeout 60 python3 tests/test_http_lifecycle.py build/http-budget/eigenscript budget
+
       # Each part builds the server. Keep dependent ancillary steps together.
       - if: needs.scope.outputs.code == 'true'
         name: Run full suite against server build
@@ -2119,6 +2125,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libsdl2-2.0-0 libsdl2-mixer-2.0-0 libsdl2-ttf-2.0-0 fonts-dejavu-core
+
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: Concurrent code routes borrowing a PostgreSQL session under TSan
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql libpq-dev
+          export PATH="$(pg_config --bindir):$PATH"
+          dbdir=$(mktemp -d)
+          initdb -D "$dbdir/data" -A trust
+          pg_ctl -D "$dbdir/data" -o "-k $dbdir -h ''" -l "$dbdir/log" start
+          trap 'pg_ctl -D "$dbdir/data" stop' EXIT
+          export DATABASE_URL="host=$dbdir dbname=postgres"
+          make build/tsan-server-db/eigenscript
+          timeout 120 setarch -R python3 tests/test_http_lifecycle.py build/tsan-server-db/eigenscript db
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: HTTP sections under TSan (setarch -R, halt_on_error=1)

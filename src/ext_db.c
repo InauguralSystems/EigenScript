@@ -4,6 +4,7 @@
  */
 
 #include "ext_db_internal.h"
+#include "state.h"
 #include "builtins_internal.h"
 #include "ext_names.h"
 #include "trace.h"
@@ -74,7 +75,7 @@ static int db_build_query(Value *arg, const char **sql, int *nparams,
     return 1;
 }
 
-static PGresult* db_exec_from_arg(Value *arg) {
+static PGresult* db_exec_from_arg(Value *arg, const char *what) {
     const char *sql = "";
     const char *params[DB_MAX_PARAMS];
     char numbuf[DB_MAX_PARAMS][64];
@@ -82,8 +83,53 @@ static PGresult* db_exec_from_arg(Value *arg) {
     int nparams = 0;
 
     if (!db_build_query(arg, &sql, &nparams, params, numbuf, types)) return NULL;
-    if (nparams == 0) return PQexec(g_db_conn, sql);
-    return PQexecParams(g_db_conn, sql, nparams, (const Oid *)types, params, NULL, NULL, 0);
+    /* A private connection wins. The lender outlives the request, and
+     * only its own lock protects its PGconn, including reset and cleanup.
+     * PGresult owns its data and can be decoded after returning the loan. */
+    EigsState *owner = eigs_current_state();
+    pthread_mutex_lock(&owner->ext_db_lock);
+    int borrowed = !owner->ext_db_conn && owner->ext_db_lender;
+    if (borrowed) {
+        pthread_mutex_unlock(&owner->ext_db_lock);
+        owner = owner->ext_db_lender;
+        pthread_mutex_lock(&owner->ext_db_lock);
+    }
+    PGconn *conn = owner->ext_db_conn;
+    if (!conn) {
+        pthread_mutex_unlock(&owner->ext_db_lock);
+        rt_error(EK_IO, 0, "db: not connected — call db_connect first");
+        return NULL;
+    }
+
+    /* PQstatus alone cannot see an idle disconnect. Retry acquisition
+     * once, never a user statement whose commit may already have happened.
+     * DISCARD also removes session settings left by startup. */
+    if (borrowed) {
+        PGresult *probe = PQexec(conn, "DISCARD ALL");
+        int ready = PQresultStatus(probe) == PGRES_COMMAND_OK;
+        PQclear(probe);
+        if (!ready) PQreset(conn);
+    }
+    PGresult *res = NULL;
+    if (PQstatus(conn) == CONNECTION_OK) {
+        res = nparams == 0 ? PQexec(conn, sql)
+            : PQexecParams(conn, sql, nparams, (const Oid *)types, params, NULL, NULL, 0);
+    }
+    if (!res) {
+        char message[512];
+        snprintf(message, sizeof message, "%s", PQerrorMessage(conn));
+        message[strcspn(message, "\r\n")] = 0;
+        pthread_mutex_unlock(&owner->ext_db_lock);
+        rt_error(EK_IO, 0, "db: %s failed: %s", what, message);
+        return NULL;
+    }
+    if (borrowed && PQtransactionStatus(conn) != PQTRANS_IDLE) {
+        PGresult *rollback = PQexec(conn, "ROLLBACK");
+        if (PQresultStatus(rollback) != PGRES_COMMAND_OK) PQreset(conn);
+        PQclear(rollback);
+    }
+    pthread_mutex_unlock(&owner->ext_db_lock);
+    return res;
 }
 
 static Value *db_connect_error(const char *message) {
@@ -133,17 +179,22 @@ Value* builtin_db_connect(Value *arg) {
         values[used++] = "3";
     }
     /* calloc supplies the terminating NULL pair, including after the default. */
-    g_db_conn = PQconnectdbParams(keywords, values, 0);
+    PGconn *conn = PQconnectdbParams(keywords, values, 0);
     free(keywords);
     free(values);
     PQconninfoFree(options);
 
-    if (PQstatus(g_db_conn) != CONNECTION_OK) {
-        Value *result = db_connect_error(PQerrorMessage(g_db_conn));
-        PQfinish(g_db_conn);
-        g_db_conn = NULL;
+    if (PQstatus(conn) != CONNECTION_OK) {
+        Value *result = db_connect_error(PQerrorMessage(conn));
+        PQfinish(conn);
         return result;
     }
+    EigsState *owner = eigs_current_state();
+    pthread_mutex_lock(&owner->ext_db_lock);
+    PGconn *previous = owner->ext_db_conn;
+    owner->ext_db_conn = conn;
+    pthread_mutex_unlock(&owner->ext_db_lock);
+    PQfinish(previous);
 
     return make_str("{\"status\": \"connected\", \"driver\": \"libpq\"}");
 }
@@ -167,7 +218,6 @@ Value* builtin_db_connect(Value *arg) {
 static void db_raise_stmt(PGresult *res, const char *what) {
     const char *msg = NULL;
     if (res) msg = PQresultErrorMessage(res);
-    if ((!msg || !msg[0]) && g_db_conn) msg = PQerrorMessage(g_db_conn);
     if (!msg) msg = "";
     /* libpq messages are multi-line ("ERROR: ...\nLINE 1: ...\n   ^\n"); the
      * first line carries the diagnosis and a caught error's `message` must
@@ -178,14 +228,6 @@ static void db_raise_stmt(PGresult *res, const char *what) {
     while (n > 0 && (buf[n - 1] == ' ' || buf[n - 1] == '\r')) n--;
     buf[n] = '\0';
     rt_error(EK_IO, 0, "db: %s failed: %s", what, n ? buf : "no message from server");
-}
-
-/* Returns 0 (already raised) when there is no usable connection. */
-static int db_require_conn(void) {
-    if (g_db_conn && PQstatus(g_db_conn) == CONNECTION_OK) return 1;
-    rt_error(EK_IO, 0, "db: not connected — call db_connect first%s",
-             g_db_conn ? " (connection is bad)" : "");
-    return 0;
 }
 
 /* ---- #887: SQL types survive the trip into EigenScript ----
@@ -289,15 +331,14 @@ Value* builtin_db_query_value(Value *arg) {
                  arg ? val_type_name(arg->type) : "null");
         return make_str("");  /* fs:STRICT the rt_error above is unconditional (not strict-guard-gated), so the error latch is already armed and the VM raises; "" is the never-consumed soft value */
     }
-    if (!db_require_conn()) return make_str("");  /* fs:STRICT db_require_conn raised EK_IO before returning 0 (ext_db.c:132) */
-    PGresult *res = db_exec_from_arg(arg);
-    if (!res) return make_str("");           /* db_build_query already raised */  /* fs:STRICT db_build_query already raised (ext_db.c:61 path); the latch is armed */
+    PGresult *res = db_exec_from_arg(arg, "query");
+    if (!res) return make_str("");           /* fs:STRICT db_exec_from_arg raised before returning NULL. */
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
         db_raise_stmt(res, "query");
         PQclear(res);
-        return make_str("");  /* fs:STRICT db_raise_stmt raised EK_IO on the line above (ext_db.c:126) */
+        return make_str("");  /* fs:STRICT db_raise_stmt raised EK_IO before clearing the result */
     }
-    if (PQntuples(res) == 0 || PQnfields(res) == 0) { PQclear(res); return make_str(""); }  /* fs:ANSWER the header comment (line 256) documents "" for no rows; zero tuples/fields is a successful query with nothing to hand back, and nothing raised */
+    if (PQntuples(res) == 0 || PQnfields(res) == 0) { PQclear(res); return make_str(""); }  /* fs:ANSWER an empty result is a successful query with no value to return */
     /* NULL is not "" — the two used to be the same value here, so a caller
      * could not tell "no value" from "empty value" for any column type. */
     if (PQgetisnull(res, 0, 0)) { PQclear(res); return make_null(); }
@@ -346,9 +387,8 @@ Value* builtin_db_execute(Value *arg) {
                  arg ? val_type_name(arg->type) : "null");
         return make_str("error");
     }
-    if (!db_require_conn()) return make_str("error");
-    PGresult *res = db_exec_from_arg(arg);
-    if (!res) return make_str("error");      /* db_build_query already raised */
+    PGresult *res = db_exec_from_arg(arg, "execute");
+    if (!res) return make_str("error");      /* fs:STRICT db_exec_from_arg raised before returning NULL. */
 
     int ok = (PQresultStatus(res) == PGRES_COMMAND_OK || PQresultStatus(res) == PGRES_TUPLES_OK);
     if (!ok) db_raise_stmt(res, "execute");
@@ -369,9 +409,8 @@ Value* builtin_db_query_json(Value *arg) {
                  arg ? val_type_name(arg->type) : "null");
         return make_str("[]");
     }
-    if (!db_require_conn()) return make_str("[]");
-    PGresult *res = db_exec_from_arg(arg);
-    if (!res) return make_str("[]");         /* db_build_query already raised */
+    PGresult *res = db_exec_from_arg(arg, "query");
+    if (!res) return make_str("[]");         /* fs:STRICT db_exec_from_arg raised before returning NULL. */
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
         db_raise_stmt(res, "query");
         PQclear(res);
@@ -404,8 +443,7 @@ Value* builtin_db_query_json(Value *arg) {
     return result;
 }
 
-/* #739: close this state's connection at teardown. Nothing closed it before,
- * so every state that ever called db_connect leaked its PGconn. */
+/* Only a private connection belongs to the state being destroyed. */
 void ext_db_state_destroy(EigsState *st) {
     if (!st || !st->ext_db_conn) return;
     PQfinish((PGconn *)st->ext_db_conn);

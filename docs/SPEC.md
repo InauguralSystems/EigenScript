@@ -1159,6 +1159,12 @@ in `tests/test_db.eigs` run on the server-db profile with PostgreSQL.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
+Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
+default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
+`value` and raise `io` on a busy listener. Serving workers reserve their
+16,384-byte read buffers before allocation or answer 503. In a database
+build, code routes can borrow a startup PostgreSQL connection one call at a time.
+
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
 out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed

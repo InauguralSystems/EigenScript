@@ -220,7 +220,16 @@ SRC_V_smi-trap := $(HOSTED_SOURCES)
 FLAGS_smi-trap := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_SMI_TRAP -DEIGS_SLOT_CHECKED $(VERDEF)
 LIBS_smi-trap  := $(LDFLAGS) -ldl
 
-VARIANTS := release server server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked ichit smi-trap
+# Exercise the real request loop with pipe barriers only in the test binary.
+SRC_V_http-budget := $(SERVER_SOURCES)
+FLAGS_http-budget := $(FLAGS_server) -DEIGS_HTTP_BUDGET_TEST
+LIBS_http-budget := $(LIBS_server)
+
+SRC_V_tsan-server-db := $(SERVER_DB_SOURCES)
+FLAGS_tsan-server-db := $(filter-out -DEIGENSCRIPT_EXT_DB=0,$(FLAGS_tsan-server)) -DEIGENSCRIPT_EXT_DB=1 -I/usr/include/postgresql
+LIBS_tsan-server-db := $(LIBS_tsan-server) -lpq
+
+VARIANTS := release server server-db http-budget tsan-server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked ichit smi-trap
 
 # Objects depend on Makefile+VERSION so a flag or version-string change
 # rebuilds; header edits are covered by the generated .d files.
