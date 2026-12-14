@@ -300,7 +300,10 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * While replay is active, nondet builtins return the tape's recorded N
  * values in order instead of consulting their live sources. `strict`
  * makes a tape/program name mismatch fatal instead of
- * logged-and-tolerated.
+ * logged-and-tolerated. A record the take cannot serve (a value that does
+ * not parse, the wrong kind, a non-finite number, a corrupt record) refuses
+ * the tape: that take and every later one raise an EK_IO error, and the host
+ * goes on (#3004).
  *
  * Host builtins participate through the take/record pair — the same
  * contract the runtime's own nondet builtins use — after declaring their
@@ -338,8 +341,9 @@ int  eigs_replay_take(const char *name, EigsValue **out);   /* 1 = served */
 void eigs_trace_record_nondet(const char *name, EigsValue *v);
 /* #1637: declare, when registering a host nondet function, the kinds its
  * recorded value can have: EIGS_KIND(EIGS_TYPE_NUM) | EIGS_KIND(EIGS_TYPE_NULL).
- * Replay refuses (exit 3) a record of any other kind, and a host name that
- * was never declared -- a hand-edited `my_sensor=true` cannot replay as a
+ * Replay refuses a record of any other kind, and a host name that was never
+ * declared (a memory tape raises, a file tape exits 3; #3004) -- a
+ * hand-edited `my_sensor=true` cannot replay as a
  * bool into code that reads a number. Returns 0 (nothing changed) for an
  * empty name, no kinds, a FN/OTHER kind, or a runtime builtin's name (those
  * are declared by the runtime). Declaring again replaces the kinds. */

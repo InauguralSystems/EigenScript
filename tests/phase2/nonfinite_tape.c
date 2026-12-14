@@ -69,8 +69,12 @@ static int same_value(Value *a, Value *b) {
     return 0;
 }
 
-/* Malformed ordinary values must exit 3, never fall back to a live source.
+/* A malformed ordinary value is refused, never replaced by a live source.
+ * Through the memory tape the refusal is served as null, the state's error is
+ * set and echoed on stderr, and the process goes on (#3004): the child exits
+ * REFUSED_RC.
  * The same pipe also proves the actual diagnostic retains the rejected token. */
+#define REFUSED_RC 7
 static int child_verdict(const char *name, const char *token, int wanted_rc,
                          const char *diagnostic) {
     char tape[1024];
@@ -89,7 +93,7 @@ static int child_verdict(const char *name, const char *token, int wanted_rc,
         EigsValue *v = NULL;
         int served = eigs_replay_take(name, &v);
         eigs_value_release(v);
-        _exit(served ? 0 : 6);
+        _exit(!served ? 6 : eigs_value_type(v) == EIGS_TYPE_NULL && eigs_has_error() ? REFUSED_RC : 0);
     }
     close(fds[1]);
     char error[2048]; size_t at = 0; ssize_t got;
@@ -101,10 +105,11 @@ static int child_verdict(const char *name, const char *token, int wanted_rc,
     int status;
     if (waitpid(pid, &status, 0) != pid) return 0;
     if (diagnostic && !strncmp(diagnostic, "trace: ", 7)) {
-        char exact[1024];
-        int n = snprintf(exact, sizeof exact, "%s '%s'; refusing to replay\n",
-                         diagnostic, token);
-        return n > 0 && (size_t)n < sizeof exact && !strcmp(error, exact) &&
+        /* The whole tail of the diagnostic, token and line end included. */
+        char tail[1024];
+        int n = snprintf(tail, sizeof tail, "%s '%s'; refusing to replay\n",
+                         diagnostic + 7, token);
+        return n > 0 && (size_t)n < sizeof tail && strstr(error, tail) &&
                WIFEXITED(status) && WEXITSTATUS(status) == wanted_rc;
     }
     return WIFEXITED(status) && WEXITSTATUS(status) == wanted_rc &&
@@ -187,9 +192,9 @@ int main(void) {
         "b[bits(-9223372036854775809)]", "b[bits(9218868437227405313)x]"
     };
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++)
-        check(child_verdict("r25_sensor", invalid[i], 3, "malformed"), "malformed nonfinite token refuses with token diagnostic");
+        check(child_verdict("r25_sensor", invalid[i], REFUSED_RC, "malformed"), "malformed nonfinite token refuses with token diagnostic");
     check(child_verdict("r25_sensor", "inf", 0, NULL), "unfaulted positive child control");
-    check(child_verdict("r25_bool", "nan", 3, "returns a bool"), "kind mismatch names nan token");
+    check(child_verdict("r25_bool", "nan", REFUSED_RC, "returns a bool"), "kind mismatch names nan token");
 #if TRACE_FORMAT_VERSION >= 10
     const char *tokens[] = {"inf", "-inf", "nan", "-0.0", "5e-324", "1.5"};
     for (int i = 0; i < NSCALARS; i++) {
@@ -221,7 +226,7 @@ int main(void) {
         for (size_t j = 0; j < sizeof nonfinite / sizeof nonfinite[0]; j++) {
             snprintf(token, sizeof token, "%s%s%s", finite[i].prefix, nonfinite[j], finite[i].suffix);
             snprintf(label, sizeof label, "R25-1 %s refuses %s by name", finite[i].name, token);
-            check(child_verdict(finite[i].name, token, 3, diagnostic), label);
+            check(child_verdict(finite[i].name, token, REFUSED_RC, diagnostic), label);
         }
         snprintf(token, sizeof token, "%s0%s", finite[i].prefix, finite[i].suffix);
         snprintf(label, sizeof label, "R25-1 %s finite control", finite[i].name);
@@ -229,11 +234,11 @@ int main(void) {
     }
     check(child_verdict("random_normal", "[inf,-inf]", 0, NULL),
           "R25-1 normal samples may overflow finite scale to infinity");
-    check(child_verdict("random_normal", "[nan]", 3, "trace: random_normal: non-finite replay value"),
+    check(child_verdict("random_normal", "[nan]", REFUSED_RC, "trace: random_normal: non-finite replay value"),
           "R25-1 normal samples cannot produce NaN from finite scale");
-    check(child_verdict("random_normal", "[[nan]]", 3, "trace: random_normal: non-finite replay value"),
+    check(child_verdict("random_normal", "[[nan]]", REFUSED_RC, "trace: random_normal: non-finite replay value"),
           "R25-1 matrix normal samples cannot produce NaN from finite scale");
-    check(child_verdict("net_recv", "b[bits(-1)]", 3, "trace: net_recv: non-finite replay value"),
+    check(child_verdict("net_recv", "b[bits(-1)]", REFUSED_RC, "trace: net_recv: non-finite replay value"),
           "R25-1 raw buffer NaN bits cannot bypass a byte domain");
     char old[128];
     int old_n = snprintf(old, sizeof old, "V 9 %s\n", EIGENSCRIPT_VERSION);

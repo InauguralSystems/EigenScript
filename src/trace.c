@@ -1736,6 +1736,11 @@ typedef struct ReplayContext {
     char *line;
     size_t line_cap;
     int strict, eof, boundary, read_failed, newline;
+    /* #3004: set for a host's memory tape (trace_set_replay_mem). A record
+     * refused during replay then refuses the tape instead of the process:
+     * `refused` stops the scan and every later take raises `refusal`. */
+    int raise_on_refusal, refused;
+    char refusal[512];
     uint64_t generation, session;
     uint64_t owner_token, owner_lifetime;
     ReplayAssociation *associations;
@@ -1927,24 +1932,49 @@ static int replay_record_prefix(ReplayContext *ctx, char kind, uint64_t *id, cha
     return 1;
 }
 
-static void replay_malformed_id(ReplayContext *ctx) {
-    fprintf(stderr, "trace: malformed v%d stream id in record '%s'; refusing to replay\n",
-            TRACE_FORMAT_VERSION, ctx->line ? ctx->line : "");
+/* Refuse a record met during replay; returns 0 for the caller to return.
+ * A file tape (EIGS_REPLAY, --step, DAP) prints "trace: <message>" and ends
+ * the process with status 3, as docs/TRACE.md states. A host's memory tape
+ * keeps the first message and is refused instead (#3004): the scan stops and
+ * every take raises the message, so eigs_eval_string returns an error and
+ * the host lives, as it does when the tape runs out. */
+static int replay_refuse(ReplayContext *ctx, const char *fmt, ...) {
+    va_list ap;
+    if (!ctx->raise_on_refusal) {
+        /* The whole record goes to stderr: a record line reaches 64 KiB. */
+        va_start(ap, fmt);
+        int n = vsnprintf(NULL, 0, fmt, ap);
+        va_end(ap);
+        char *text = n >= 0 ? malloc((size_t)n + 1) : NULL;
+        if (text) {
+            va_start(ap, fmt);
+            vsnprintf(text, (size_t)n + 1, fmt, ap);
+            va_end(ap);
+        }
+        fprintf(stderr, "trace: %s\n", text ? text : fmt);
 #if EIGENSCRIPT_FREESTANDING
-    abort();
+        abort();
 #else
-    _exit(3);
+        _exit(3);
 #endif
+    }
+    if (!ctx->refused) {
+        va_start(ap, fmt);
+        vsnprintf(ctx->refusal, sizeof ctx->refusal, fmt, ap);
+        va_end(ap);
+        ctx->refused = 1;
+    }
+    return 0;
 }
 
-static void replay_malformed_value(const char *value) {
-    fprintf(stderr, "trace: malformed v%d stream id or N value '%s'; refusing to replay\n",
-            TRACE_FORMAT_VERSION, value ? value : "");
-#if EIGENSCRIPT_FREESTANDING
-    abort();
-#else
-    _exit(3);
-#endif
+static int replay_malformed_id(ReplayContext *ctx) {
+    return replay_refuse(ctx, "malformed v%d stream id in record '%s'; refusing to replay",
+                         TRACE_FORMAT_VERSION, ctx->line ? ctx->line : "");
+}
+
+static int replay_malformed_value(ReplayContext *ctx, const char *value) {
+    return replay_refuse(ctx, "malformed v%d stream id or N value '%s'; refusing to replay",
+                         TRACE_FORMAT_VERSION, value ? value : "");
 }
 
 /* #1637: THE return-kind table of every taped builtin -- each name that
@@ -2189,6 +2219,7 @@ int trace_set_replay_mem(const char *bytes, size_t len, int strict) {
     memcpy(candidate->memory, bytes, len);
     candidate->memory_len = len;
     candidate->strict = strict;
+    candidate->raise_on_refusal = 1;
     /* Validate only on the candidate. Failure must preserve the active
      * source, cursor, pending values, claims and strictness. */
     if (!replay_check_sessions(candidate, 0)) {
@@ -2789,25 +2820,25 @@ static Value *parse_value(const char *s) {
     return v;
 }
 
-static void replay_add_association_locked(ReplayContext *ctx, uint64_t id,
-                                          const char *payload) {
+static int replay_add_association_locked(ReplayContext *ctx, uint64_t id,
+                                         const char *payload) {
     TraceAssociation parsed;
     if (!trace_parse_association(payload, &parsed) ||
         ((parsed.kind == 'r') != (id == 0)) || replay_association_locked(ctx, id))
-        replay_malformed_id(ctx);
+        return replay_malformed_id(ctx);
     for (ReplayAssociation *old = ctx->associations; old; old = old->next) {
         if (old->data.lifetime == parsed.lifetime ||
             (old->data.key_hex && parsed.key_hex &&
              strcmp(old->data.key_hex, parsed.key_hex) == 0))
-            replay_malformed_id(ctx);
+            return replay_malformed_id(ctx);
         if (parsed.kind == 'c' && old->data.kind == 'c' &&
             old->data.parent == parsed.parent &&
-            old->data.occurrence == parsed.occurrence) replay_malformed_id(ctx);
+            old->data.occurrence == parsed.occurrence) return replay_malformed_id(ctx);
     }
     if (parsed.kind == 'c') {
         ReplayAssociation *parent = replay_association_locked(ctx, parsed.parent);
         if (!parent || parent->id == id || parent->data.state != parsed.state)
-            replay_malformed_id(ctx);
+            return replay_malformed_id(ctx);
     }
     ReplayAssociation *row = xcalloc(1, sizeof(*row));
     row->id = id;
@@ -2817,17 +2848,22 @@ static void replay_add_association_locked(ReplayContext *ctx, uint64_t id,
     ctx->associations = row;
     /* Remember the first opener even if it makes no TAKE before advance. */
     if (ctx->session == 1 && id == 0) ctx->owner_lifetime = parsed.lifetime;
+    return 1;
 }
 
 /* Read one useful record without materializing another attachment's Value.
  * A validated V is retained as a boundary; only explicit advance clears it. */
 static int replay_scan_locked(ReplayContext *ctx) {
-    if (ctx->eof || ctx->boundary || ctx->read_failed) return 0;
+    if (ctx->refused || ctx->eof || ctx->boundary || ctx->read_failed) return 0;
     for (;;) {
         int len = read_tape_line(ctx);
         if (len < 0) { ctx->eof = !ctx->read_failed; return 0; }
         if (len && ctx->line[0] == 'V') {
             if (!replay_vline_ok(ctx)) {
+                /* replay_vline_ok has printed why. */
+                if (ctx->raise_on_refusal)
+                    return replay_refuse(ctx, "malformed v%d version record '%s'; refusing to replay",
+                                         TRACE_FORMAT_VERSION, ctx->line);
 #if EIGENSCRIPT_FREESTANDING
                 abort();
 #else
@@ -2838,28 +2874,26 @@ static int replay_scan_locked(ReplayContext *ctx) {
             return 0;
         }
         if (len == 1 && ctx->line[0] == 'E') continue;
-        if (len < 2 || !strchr("BLASNC", ctx->line[0])) replay_malformed_id(ctx);
+        if (len < 2 || !strchr("BLASNC", ctx->line[0])) return replay_malformed_id(ctx);
         uint64_t id = 0;
         char *payload = NULL;
         if (replay_record_prefix(ctx, ctx->line[0], &id, &payload) <= 0)
-            replay_malformed_id(ctx);
-        if (ctx->line[0] == 'B') {
-            replay_add_association_locked(ctx, id, payload);
-            return 1;
-        }
-        if (!replay_association_locked(ctx, id)) replay_malformed_id(ctx);
+            return replay_malformed_id(ctx);
+        if (ctx->line[0] == 'B')
+            return replay_add_association_locked(ctx, id, payload);
+        if (!replay_association_locked(ctx, id)) return replay_malformed_id(ctx);
         /* C is only legal while the length-framed N immediately before it is
          * being assembled below.  An orphan continuation is corruption. */
-        if (ctx->line[0] == 'C') replay_malformed_value(ctx->line);
+        if (ctx->line[0] == 'C') return replay_malformed_value(ctx, ctx->line);
         if (ctx->line[0] != 'N') continue;
         char *eq = strchr(payload, '=');
-        if (!eq || eq == payload) replay_malformed_id(ctx);
+        if (!eq || eq == payload) return replay_malformed_id(ctx);
         *eq = 0;
-        ReplayPending *pending = xcalloc(1, sizeof(*pending));
-        pending->stream_id = id;
-        pending->name = xstrdup(payload);
         char *encoded = eq + 1;
         if (*encoded != '@') {
+            ReplayPending *pending = xcalloc(1, sizeof(*pending));
+            pending->stream_id = id;
+            pending->name = xstrdup(payload);
             pending->value = xstrdup(encoded);
             ReplayPending **tail = &ctx->pending;
             while (*tail) tail = &(*tail)->next;
@@ -2869,18 +2903,27 @@ static int replay_scan_locked(ReplayContext *ctx) {
         size_t value_len = 0;
         size_t have;
         const char *first_chunk = trace_frame_start(encoded, &value_len, &have);
-        if (!first_chunk) replay_malformed_value(encoded);
+        if (!first_chunk) return replay_malformed_value(ctx, encoded);
+        ReplayPending *pending = xcalloc(1, sizeof(*pending));
+        pending->stream_id = id;
+        pending->name = xstrdup(payload);
         pending->value = xmalloc(value_len + 1);
         memcpy(pending->value, first_chunk, have);
         pending->value[have] = '\0';
         while (have < value_len) {
-            if (read_tape_line(ctx) < 0) replay_malformed_value(pending->value);
+            int bad = 0;
+            if (read_tape_line(ctx) < 0) bad = !replay_malformed_value(ctx, pending->value);
             uint64_t continuation_id = 0;
             char *continuation = NULL;
-            if (replay_record_prefix(ctx, 'C', &continuation_id, &continuation) <= 0 ||
-                continuation_id != id) replay_malformed_value(ctx->line);
-            size_t part = strlen(continuation);
-            if (!part || part > value_len - have) replay_malformed_value(ctx->line);
+            if (!bad && (replay_record_prefix(ctx, 'C', &continuation_id, &continuation) <= 0 ||
+                         continuation_id != id)) bad = !replay_malformed_value(ctx, ctx->line);
+            size_t part = bad ? 0 : strlen(continuation);
+            if (!bad && (!part || part > value_len - have))
+                bad = !replay_malformed_value(ctx, ctx->line);
+            if (bad) {
+                free(pending->name); free(pending->value); free(pending);
+                return 0;
+            }
             memcpy(pending->value + have, continuation, part);
             have += part;
             pending->value[have] = '\0';
@@ -3008,6 +3051,9 @@ int trace_replay_take(const char *fn, Value **out) {
     replay_take_lock();
     ReplayContext *ctx = g_replay_active;
     if (!ctx) { replay_take_unlock(); return 0; }
+    ReplayPending *hit = NULL;
+    Value *v = NULL;
+    if (ctx->refused) goto refused;
     ReplayClaim *claim = replay_resolve_origin_locked(ctx, origin_current_locked());
     if (!claim) {
         replay_take_unlock();
@@ -3024,6 +3070,7 @@ int trace_replay_take(const char *fn, Value **out) {
         while (*slot && (*slot)->stream_id != wanted) slot = &(*slot)->next;
         if (*slot || !replay_scan_locked(ctx)) break;
     }
+    if (!*slot && ctx->refused) goto refused;
     if (!*slot) {
         int read_failed = ctx->read_failed;
         replay_take_unlock();
@@ -3037,7 +3084,7 @@ int trace_replay_take(const char *fn, Value **out) {
         *out = make_null();
         return 1;
     }
-    ReplayPending *hit = *slot;
+    hit = *slot;
     *slot = hit->next;
     if (fn && strcmp(hit->name, fn) != 0) {
         if (ctx->strict) {
@@ -3051,9 +3098,12 @@ int trace_replay_take(const char *fn, Value **out) {
         fprintf(stderr, "trace: replay name mismatch — expected '%s', got '%s' (using anyway)\n",
                 fn, hit->name);
     }
-    Value *v = parse_value(hit->value);
+    v = parse_value(hit->value);
     int marker = replay_value_is_marker(hit->value);
-    if (!v && !marker) replay_malformed_value(hit->value);
+    if (!v && !marker) {
+        replay_malformed_value(ctx, hit->value);
+        goto refused;
+    }
     {
         /* #1637: the record's kind must be one its builtin can return. */
         const char *who = fn ? fn : hit->name;
@@ -3062,32 +3112,24 @@ int trace_replay_take(const char *fn, Value **out) {
             char wtxt[96];
             kinds_text(want, wtxt, sizeof wtxt);
             if (!want)
-                fprintf(stderr, "trace: tape format v%d record 'N %llu %s=%s': %s has no "
-                        "declared return kind (a host name declares it with "
-                        "eigs_trace_declare_kind); refusing to replay\n", TRACE_FORMAT_VERSION,
-                        (unsigned long long)hit->stream_id, hit->name, hit->value, who);
+                replay_refuse(ctx, "tape format v%d record 'N %llu %s=%s': %s has no "
+                              "declared return kind (a host name declares it with "
+                              "eigs_trace_declare_kind); refusing to replay", TRACE_FORMAT_VERSION,
+                              (unsigned long long)hit->stream_id, hit->name, hit->value, who);
             else
-                fprintf(stderr, "trace: tape format v%d record 'N %llu %s=%s': %s returns %s, "
-                        "the tape holds a %s; refusing to replay\n", TRACE_FORMAT_VERSION,
-                        (unsigned long long)hit->stream_id, hit->name, hit->value,
-                        who, wtxt, val_type_name(v->type));
-#if EIGENSCRIPT_FREESTANDING
-            abort();
-#else
-            _exit(3);
-#endif
+                replay_refuse(ctx, "tape format v%d record 'N %llu %s=%s': %s returns %s, "
+                              "the tape holds a %s; refusing to replay", TRACE_FORMAT_VERSION,
+                              (unsigned long long)hit->stream_id, hit->name, hit->value,
+                              who, wtxt, val_type_name(v->type));
+            goto refused;
         }
     }
     /* Validate the requested consumer after parsing/kind validation, before
      * publishing or re-recording. The common parser accepts IEEE words. */
     if (v && !replay_consumer_numbers_valid(fn ? fn : hit->name, v)) {
-        fprintf(stderr, "trace: %s: non-finite replay value '%s'; refusing to replay\n",
-                fn ? fn : hit->name, hit->value);
-#if EIGENSCRIPT_FREESTANDING
-        abort();
-#else
-        _exit(3);
-#endif
+        replay_refuse(ctx, "%s: non-finite replay value '%s'; refusing to replay",
+                      fn ? fn : hit->name, hit->value);
+        goto refused;
     }
     /* A served value is this run's external input.  When recording and
      * replaying together, copy it into the new tape while the shared tape
@@ -3106,6 +3148,18 @@ int trace_replay_take(const char *fn, Value **out) {
     *out = v;
     replay_take_unlock();
     return 1;
+refused: {
+        /* Only a memory tape gets here; a file tape's refusal has exited. */
+        char why[sizeof ctx->refusal];
+        memcpy(why, ctx->refusal, sizeof why);
+        if (v) val_decref(v);
+        if (hit) { free(hit->name); free(hit->value); free(hit); }
+        replay_take_unlock();
+        if (eigs_current) rt_error(EK_IO, 0, "%s: replay tape refused: %s", fn ? fn : "nondet", why);
+        else fprintf(stderr, "trace: %s\n", why);
+        *out = make_null();
+        return 1;
+    }
 }
 
 /* Source text is an input, not a recipe to consult the host again.  Keep each
