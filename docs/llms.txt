@@ -1202,7 +1202,7 @@ check first with this validation ladder:
    Exhaustion stops compilation at a safe checkpoint with a `sandbox` error.
    Execution starts with the full `max_bytes` allowance.
 
-Full executable spec: docs/SPEC.md. Language-vs-Python/JS: docs/COMPARISON.md.
+Only language specification: docs/SPEC.md. Language-vs-Python/JS: docs/COMPARISON.md.
 Observer model: docs/OBSERVER.md + docs/PREDICATES.md.
 
 Embedded trace replay matches independent host attachments by stable

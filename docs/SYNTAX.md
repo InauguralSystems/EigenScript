@@ -1,6 +1,10 @@
 # EigenScript Syntax Guide
 
+Use these examples to explore the language. Only [the specification](SPEC.md) defines it.
+
 ## Variables and Assignment
+
+[Specification · variables and assignment](SPEC.md#variables-and-assignment)
 
 Assignment uses `is`. It is **outward-mutable**: if a variable exists in a
 parent scope, assignment updates that binding. If not found, it creates a
@@ -34,6 +38,8 @@ outer
 
 ### Numeric Semantics
 
+[Specification · numbers and arithmetic](SPEC.md#numbers-and-arithmetic)
+
 Numbers have exact signed int64 and IEEE-754 float64 kinds. Float overflow
 produces infinity, without a `1e308` clamp:
 
@@ -60,6 +66,8 @@ every mode because they are not numeric-literal text.
 
 ### Compound Assignment
 
+[Specification · variables and assignment](SPEC.md#variables-and-assignment)
+
 All arithmetic, bitwise, and shift operators have compound forms:
 
 ```eigenscript fragment x=1 flags=0 val=1
@@ -83,7 +91,11 @@ Available: `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`
 
 ## Functions
 
+[Specification · functions](SPEC.md#functions)
+
 ### Named Parameters (recommended)
+
+[Specification · functions](SPEC.md#functions)
 
 Define functions with named parameters in parentheses:
 
@@ -114,6 +126,8 @@ The argument list is unpacked into the named parameters automatically.
 
 ### Classic Style
 
+[Specification · functions](SPEC.md#functions)
+
 Functions can also be defined without named parameters. The argument is `n`:
 
 ```eigenscript
@@ -141,6 +155,8 @@ print of result
 
 ### No arguments
 
+[Specification · functions](SPEC.md#functions)
+
 Pass `null`:
 ```eigenscript
 define greet as:
@@ -153,6 +169,8 @@ Hello!
 ```
 
 ## String Interpolation
+
+[Specification · strings](SPEC.md#strings)
 
 Prefix a string with `f` to enable expression interpolation with `{...}`:
 
@@ -172,6 +190,8 @@ Both plain and `f` strings recognize the escapes `\n`, `\t`, `\r`, `\\`, and
 Any other escape is a compile-time error.
 
 ## Interactive REPL
+
+[Specification · program model](SPEC.md#program-model)
 
 Run `eigenscript` with no arguments to enter the REPL:
 
@@ -235,6 +255,8 @@ test suite drives.
 
 ## Conditionals
 
+[Specification · conditionals](SPEC.md#conditionals)
+
 ```eigenscript fragment x=1
 if x > 0:
     print of "positive"
@@ -245,6 +267,8 @@ else:
 ```
 
 ## Loops
+
+[Specification · loops](SPEC.md#loops)
 
 **While loop:**
 ```eigenscript fragment counter=0 limit=3
@@ -262,6 +286,8 @@ for item in items:
 ```
 
 ## Error Handling
+
+[Specification · error handling](SPEC.md#error-handling)
 
 ```eigenscript
 try:
@@ -313,6 +339,8 @@ by the outer try.
 
 ## Closures
 
+[Specification · closures and lambdas](SPEC.md#closures-and-lambdas)
+
 Functions capture their defining environment:
 
 ```eigenscript
@@ -332,6 +360,8 @@ This works for factory patterns, callbacks, and higher-order programming.
 
 ## Operators
 
+[Specification · operator precedence table](SPEC.md#operator-precedence-table)
+
 **Arithmetic:** `+`, `-`, `*`, `/`, `%`
 **Comparison:** `==`, `!=`, `<`, `>`, `<=`, `>=`
 **Logical:** `and`, `or`, `not`
@@ -343,6 +373,8 @@ tighter unary precedence. Therefore `not 1 < 2` is `not (1 < 2)`; write
 `(not 1) < 2` only when the bool/number ordering error is intentional.
 
 ### Type rules
+
+[Specification · values and types](SPEC.md#values-and-types)
 
 - **`+`** adds two numbers or concatenates two strings. It does **not**
   coerce across types — `"n=" + 42` raises. To build text from mixed
@@ -363,6 +395,8 @@ tighter unary precedence. Therefore `not 1 < 2` is `not (1 < 2)`; write
 
 ### `of` binds tighter than arithmetic
 
+[Specification · operator precedence table](SPEC.md#operator-precedence-table)
+
 Function application with `of` binds tighter than `+`/`-`/`*`/`/`. So
 `len of xs - 1` means `(len of xs) - 1`, which is usually what you want.
 The flip side: `sqrt of x + 1` means `(sqrt of x) + 1`, *not*
@@ -375,6 +409,8 @@ print of (total + tax)    # not  print of total + tax  (would print total, then 
 ```
 
 ## Lists
+
+[Specification · lists](SPEC.md#lists)
 
 ```eigenscript
 items is [1, 2, 3, 4, 5]
@@ -389,6 +425,8 @@ append of [items, 6]      # mutates items
 
 
 ## Dictionaries
+
+[Specification · dictionaries](SPEC.md#dictionaries)
 
 Dictionary literals use `{}` with string keys:
 
@@ -453,6 +491,8 @@ not numbers, so `(has_key of [config, "host"]) == 1` raises a type error.
 
 ## eval
 
+[Specification · evaluation model reference](SPEC.md#evaluation-model-reference)
+
 The `eval` builtin executes a string as EigenScript code and returns the result:
 
 ```eigenscript
@@ -472,6 +512,8 @@ Evaluated code runs in the caller's current scope. At top level this is the
 global scope; inside a function, new names stay in that function's scope.
 
 ## Modules (import / load_file)
+
+[Specification · modules](SPEC.md#modules)
 
 `import name` loads a module into a **namespace** — a dict named
 `name` holding the module's top-level definitions. It resolves
@@ -505,6 +547,8 @@ The loaded file's definitions are added to the global environment.
 
 ### Path resolution
 
+[Specification · modules](SPEC.md#modules)
+
 For non-absolute paths, `load_file` and `import` search (in order):
 
 1. The directory of the file containing the call, including nested loaded
@@ -528,6 +572,8 @@ invoking user can read.
 Absolute paths (starting with `/`) are used verbatim with no fallback.
 
 ## Interrogatives — Ask Your Code
+
+[Specification · interrogatives asking your code](SPEC.md#interrogatives-asking-your-code)
 
 Each observed binding in EigenScript tracks its own observer state. Interrogatives are
 the query interface. Asking costs nothing extra — the state is maintained as
@@ -571,6 +617,8 @@ Use interrogatives for debugging, convergence detection, or understanding
 runtime behavior without writing logging code.
 
 ### Temporal Interrogatives — Ask About the Past
+
+[Specification · temporal interrogatives](SPEC.md#temporal-interrogatives)
 
 Two forms reach backward through a variable's assignment history.
 Both work on top-level (global) bindings, are always on — no
@@ -664,6 +712,8 @@ runs deterministically, see [TRACE.md](TRACE.md).
 
 ## Observer Semantics
 
+[Specification · observer semantics and predicates](SPEC.md#observer-semantics-and-predicates)
+
 The observer system classifies value trajectories automatically:
 
 ```eigenscript
@@ -704,6 +754,8 @@ specific variable.
 
 ## Unobserved Blocks — Opting Out
 
+[Specification · observer semantics and predicates](SPEC.md#observer-semantics-and-predicates)
+
 The observer runs on every assignment so interrogations are always
 cheap. That cost is unavoidable when the value *might* be observed
 later — and wasted when you know a region won't be.
@@ -739,6 +791,8 @@ not via interrogatives (`what is game.px`).
 
 ## Standard Library
 
+[Specification · modules](SPEC.md#modules)
+
 Libraries live in `lib/` and are loaded with `load_file`:
 
 | Module | Functions |
@@ -752,6 +806,8 @@ Libraries live in `lib/` and are loaded with `load_file`:
 See [BUILTINS.md](BUILTINS.md) for the complete builtin reference.
 
 ## Gotchas
+
+[Specification · argument unpacking](SPEC.md#argument-unpacking)
 
 **The one-element spread trap:** `f of [x]` (a one-element list) passes `x`, not the list — write `f of ([x])` to pass the list whole. For a single argument to a
 multi-parameter (or defaulted) function, write `f of (x)`; `f of ([a, b])` passes
