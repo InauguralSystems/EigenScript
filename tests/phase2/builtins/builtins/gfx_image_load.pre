@@ -1,0 +1,2 @@
+undefined_name
+rc=0

@@ -320,3 +320,7 @@ write	-	release
 write_bytes	-	release
 zeros	-	release
 zeros_like	-	release
+gfx_image_capture	-	release
+gfx_image_draw	-	release
+gfx_image_size	-	release
+gfx_image_load	-	release

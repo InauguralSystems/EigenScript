@@ -976,6 +976,11 @@ arithmetic|numerical_grad_rows|b is buf_from_list of ([1e400])\ndefine f(x) as:\
 arithmetic|numerical_grad_cols|b is buf_from_list of ([1e400])\ndefine f(x) as:\n    return 1.0\nm is reshape of [b, 1, 1]\nprint of (numerical_grad_cols of [f, m, [0], 0.01])|arithmetic: non-finite arithmetic result
 guard|tensor_load|print of (tensor_load of 42)
 guard|realpath|print of (realpath of 42)
+guard|gfx_image_load|print of (gfx_image_load of 42)
+guard|gfx_image_capture|print of (gfx_image_capture of 42)
+guard|gfx_image_size|print of (gfx_image_size of 42)
+guard|gfx_image_draw|print of (gfx_image_draw of 42)
+guard|gfx_image_free|print of (gfx_image_free of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"
@@ -1816,7 +1821,7 @@ REQUIRED_NAMES="audio_capture_open audio_envelope audio_gain audio_mix audio_mus
 audio_music_volume audio_noise audio_open audio_pause audio_play
 audio_play_loop audio_saw audio_sine audio_square audio_stop
 audio_stream_open audio_stream_push audio_sweep audio_volume gfx_circle
-gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_font_open gfx_font_close gfx_line
+gfx_blend_mode gfx_clear gfx_clip gfx_delay gfx_fb gfx_font_open gfx_font_close gfx_image_load gfx_image_capture gfx_image_size gfx_image_draw gfx_image_free gfx_line
 gfx_open gfx_point gfx_polygon gfx_read gfx_rect gfx_rrect
 gfx_text gfx_text_height gfx_text_ink gfx_text_width gfx_title ppu_render_frame"
 POP="$(tr '\n' ' ' < src/ext_gfx.c \
@@ -2019,6 +2024,10 @@ wrong-point-slot4|gfx_point|4|ignore is gfx_point of [5, 5, 255, 0, "255"]
 wrong-point-slot5|gfx_point|5|ignore is gfx_point of [5, 5, 255, 0, 255, "128"]
 wrong-polygon-slot1|gfx_polygon|1|ignore is gfx_polygon of [[[2, 2], [20, 2], [2, 20]], "0", 255, 0, 128]
 wrong-polygon-slot4|gfx_polygon|4|ignore is gfx_polygon of [[[2, 2], [20, 2], [2, 20]], 0, 255, 0, "128"]
+wrong-image-capture-slot0|gfx_image_capture|0|ignore is gfx_image_capture of ["0", 0, 1, 1]
+wrong-image-draw-slot1|gfx_image_draw|1|ignore is gfx_image_draw of ["@gfx-image:1", "0", 0, 1, 1, 255, 90]
+wrong-image-capture-slot3|gfx_image_capture|3|ignore is gfx_image_capture of [0, 0, 1, "1"]
+wrong-image-draw-slot6|gfx_image_draw|6|ignore is gfx_image_draw of ["@gfx-image:1", 0, 0, 1, 1, 255, "90"]
 wrong-font-open-slot1|gfx_font_open|1|ignore is gfx_font_open of ["unused.ttf", "12"]
 wrong-clear-slot0|gfx_clear|0|ignore is gfx_clear of ["10", 20, 30]
 wrong-clear-slot2|gfx_clear|2|ignore is gfx_clear of [10, 20, "30"]

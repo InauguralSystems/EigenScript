@@ -1303,3 +1303,10 @@ Both return null. The stderr stream test checks the separate output bytes.
 The round d probe checks that a whole float size allocates an integer-valued
 byte buffer and that a fractional size raises `value`. Both earlier profiles
 report `undefined_name`.
+
+## Raster textures
+
+The image probes use a private PNG file and a cleared SDL dummy renderer.
+The expected sizes follow the source and capture rectangles. Opaque red
+at maximum modulation must survive a draw unchanged. Exact integer pixel
+dimensions admit integral floats and reject fractional ones.
