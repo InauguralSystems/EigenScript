@@ -8,7 +8,7 @@ if rc_ok "$FRAME_RC" "$FRAME_OUT" && grep -qxF 'Captured control' <<< "$FRAME_OU
     TOTAL=$((TOTAL + 1))
     PASS=$((PASS + 1))
     echo "  PASS: exact RGB control"
-elif rc_expect 1 "$FRAME_RC" "$FRAME_OUT" && ! gfx_renderer_required && grep -qxF 'SKIP: renderer unavailable' <<< "$FRAME_OUT"; then
+elif rc_ok "$FRAME_RC" "$FRAME_OUT" && ! gfx_renderer_required && grep -qxF 'SKIP: renderer unavailable' <<< "$FRAME_OUT"; then
     section_skip "renderer unavailable"
 else
     TOTAL=$((TOTAL + 1))
