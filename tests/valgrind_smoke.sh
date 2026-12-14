@@ -118,7 +118,7 @@ if [ "$FULL" -eq 1 ]; then
   echo "valgrind-full: excluded: ${EXCLUDED[*]}"
 fi
 
-# The size of the spread is DERIVED, never written down: nightly.yml, docs/CI.md
+# The size of the spread is DERIVED, never written down: nightly.yml, docs/internals/CI.md
 # (three places) and the CHANGELOG all said a literal count while PROGS held
 # 27 (#1160 round 4). A number in prose is a number that drifts.
 echo "valgrind: programs=${#PROGS[@]} mode=$( [ "$FULL" -eq 1 ] && echo full-corpus || echo smoke-spread )"

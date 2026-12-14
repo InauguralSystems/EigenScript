@@ -8,7 +8,7 @@
 # Enforced (mechanically, cheap greps — the tractable, always-green-able core):
 #   1. Every builtin registered in src/builtins.c is documented as a backticked
 #      token in the reference docs (BUILTINS.md / SPEC.md / STDLIB.md).
-#   2. Every lib/*.eigs MODULE has a heading in docs/STDLIB.md.
+#   2. Every lib/*.eigs MODULE has a heading in docs/reference/STDLIB.md.
 #
 # NOT enforced: per-public-function coverage of every lib module. Many modules
 # (physics, chemistry, geometry, ...) document their functions in the module
@@ -24,7 +24,7 @@
 set -u
 cd "$(dirname "$0")/.."
 
-DOCS="docs/BUILTINS.md docs/SPEC.md docs/STDLIB.md"
+DOCS="docs/reference/BUILTINS.md docs/reference/SPEC.md docs/reference/STDLIB.md"
 drift=0
 
 # --- backticked tokens across the reference docs (the "documented" set) ---
@@ -55,15 +55,15 @@ check_lib_modules() {
     local rc=0 stem
     for m in lib/*.eigs; do
         stem=$(basename "$m" .eigs)
-        if ! grep -q "lib/$stem" docs/STDLIB.md; then
-            echo "UNDOCUMENTED MODULE: lib/$stem has no docs/STDLIB.md heading"
+        if ! grep -q "lib/$stem" docs/reference/STDLIB.md; then
+            echo "UNDOCUMENTED MODULE: lib/$stem has no docs/reference/STDLIB.md heading"
             rc=1
         fi
     done
     # No module may have more than one '### lib/<name>' heading — the index was
     # once assembled from two overlapping regions and four modules shipped twice.
     local dups
-    dups=$(grep -oE '^### lib/[a-zA-Z0-9_]+\.eigs' docs/STDLIB.md | sort | uniq -d)
+    dups=$(grep -oE '^### lib/[a-zA-Z0-9_]+\.eigs' docs/reference/STDLIB.md | sort | uniq -d)
     if [ -n "$dups" ]; then
         echo "DUPLICATE STDLIB.md entries (each module heading must appear once):"
         echo "$dups" | sed 's/^### /  - /'

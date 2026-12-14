@@ -21,7 +21,7 @@ trap 'rm -rf "$TMPDIR"' EXIT
 ok()   { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1${2:+ ($2)}"; FAIL=$((FAIL+1)); }
 
-# Grammar from docs/TRACE.md. Prints: lines well malformed nrec ocfg examined
+# Grammar from docs/reference/TRACE.md. Prints: lines well malformed nrec ocfg examined
 # examined == lines, and is asserted > 0 by callers. A check that examined 0
 # items is a FAIL (mechanical-gates §121).
 parse_tape() {

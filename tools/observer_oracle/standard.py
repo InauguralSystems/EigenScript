@@ -369,7 +369,7 @@ def fit(items):
 
 
 def check():
-    """One-time textbook checks (docs/PRINCIPLES.md section 5); each prints CHECK ok/FAIL."""
+    """One-time textbook checks (docs/explanation/PRINCIPLES.md section 5); each prints CHECK ok/FAIL."""
     import itertools
     from gen import generate
     res = []

@@ -230,7 +230,7 @@ the live path active.
 
 - **The closure-cycle leak** (env↔fn from `define`-bound closures) —
   the one item on this list that is runtime engineering, not tests.
-  **Investigated in round 3 (`docs/CLOSURE_CYCLE_GC.md`): it
+  **Investigated in round 3 (`docs/internals/CLOSURE_CYCLE_GC.md`): it
   *accumulates* — ~12 allocations per escaping closure (500 → ~6,000
   leaked allocations), not the bounded exit-time blip earlier text
   implied.** The cheap fixes (weak self-binding either way) each

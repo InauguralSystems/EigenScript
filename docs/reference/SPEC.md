@@ -44,10 +44,10 @@ states on its own opening line why it is not executed. An untagged block with
 no `output` block fails the suite, so the spec cannot drift from the
 implementation and cannot quietly stop being checked.
 
-Companion documents: [SYNTAX.md](SYNTAX.md) (tutorial-style guide),
+Companion documents: [SYNTAX.md](../explanation/SYNTAX.md) (tutorial-style guide),
 [formal grammar](#formal-grammar), [BUILTINS.md](BUILTINS.md) (built-in functions),
-[OBSERVER.md](OBSERVER.md) (observer semantics in depth),
-[COMPARISON.md](COMPARISON.md) (EigenScript next to Python/JS/Rust/Lisp).
+[OBSERVER.md](../explanation/OBSERVER.md) (observer semantics in depth),
+[COMPARISON.md](../guide/COMPARISON.md) (EigenScript next to Python/JS/Rust/Lisp).
 
 Spatial batch queries follow the usual nearest-neighbour convention:
 `nearest_in_range_all` returns one nearest **other** active entity per input
@@ -596,7 +596,7 @@ the scalar trap rule.
   `1 << 40` is exact where an f64 mantissa alone would not help. An operand that
   is not an exact integer in `[-2^63, 2^63)` raises a `value` error (see
   [Bitwise operators](#bitwise-operators)). This is the
-  seam for checksums, hashing, and byte protocols (see docs/BUILTINS.md).
+  seam for checksums, hashing, and byte protocols (see docs/reference/BUILTINS.md).
 
 ```eigenscript
 print of (9007199254740992 + 1)
@@ -2225,7 +2225,7 @@ See [Argument guards and arithmetic traps](#argument-guards-and-arithmetic-traps
 
 **What `catch` binds (#406):** a **built-in** runtime error binds a small
 dict `{kind, message, file, line}` — `kind` is drawn from a closed vocabulary
-(see `docs/DIAGNOSTICS.md`), `message` is the error text without the
+(see `docs/reference/DIAGNOSTICS.md`), `message` is the error text without the
 `Error path:N:` frame, `file` is the source identity, and `line` is the
 1-based source line. A `throw`n
 value binds **unchanged** — `throw of {"kind": ...}` gives the handler that
@@ -2594,7 +2594,7 @@ or module binding is restored. See the scope notes below.
 namespacing, `_` privacy, missing-module error),
 `tests/test_module_live_view.eigs` (#1057: live-view reads and writes,
 container state unchanged, privacy, enumeration, module cache, nested
-imports, load_file/eval roads unchanged), docs/SPEC.md Modules
+imports, load_file/eval roads unchanged), docs/reference/SPEC.md Modules
 examples (executed by the suite).
 
 ## Interrogatives: asking your code
@@ -2610,7 +2610,7 @@ that can differ. Numeric `where` is the current value, `why` is the last
 raw displacement (exact when the int64 difference fits), and `how` is
 `dh_zero / (dh_zero + abs(r))` for a finite relative step. `why` and `how`
 are null before the first step. Non-numeric bindings retain entropy, dH
-and entropy-step settledness; see [OBSERVER.md](OBSERVER.md) for the full
+and entropy-step settledness; see [OBSERVER.md](../explanation/OBSERVER.md) for the full
 non-finite case table.
 
 ```eigenscript
@@ -2647,7 +2647,7 @@ therefore proportional to the value's own size, never to everything it can
 reach. Cyclic or shared graphs are well-defined for that measurement because
 the entropy walk never enters them. Non-numeric assignment snapshots add the
 bounded recursive comparison work described below (see
-[OBSERVER.md](OBSERVER.md)). Six bare-keyword predicates query
+[OBSERVER.md](../explanation/OBSERVER.md)). Six bare-keyword predicates query
 the most recently observed variable: `converged`, `stable`,
 `improving`, `oscillating`, `diverging`, `equilibrium`. The canonical
 use is a self-terminating loop:
@@ -3101,7 +3101,7 @@ Trace replay matches a spawned worker by its bound parent and that parent's
 spawn occurrence, not by the order workers reach a line or nondeterministic
 call. Independently created embedding threads supply stable keys before their
 first event/take. Missing correspondence raises rather than borrowing another
-stream's value. `docs/TRACE.md` specifies the flat tape IDs, state-association
+stream's value. `docs/reference/TRACE.md` specifies the flat tape IDs, state-association
 metadata and tape format compatibility rules.
 Replay never crosses a session header on an ordinary take. The embedding host
 explicitly advances at a quiescent boundary; an unread sibling outcome prevents
@@ -3125,7 +3125,7 @@ copied recursively. This includes buffers (payload and shape) and text builders
 (bytes and builder metadata). Closures retain their captured environment by
 reference, resource handles remain shared, repeated aliases split into separate
 copies, and objects below the depth-64 recursion guard remain shared. The
-executable kind-by-kind contract is in `docs/CONCURRENCY.md`.
+executable kind-by-kind contract is in `docs/reference/CONCURRENCY.md`.
 
 ```eigenscript
 ch is channel of null
@@ -3148,7 +3148,7 @@ time — raises a catchable `value` error instead of answering `null`; a handle
 whose table slot has been recycled by a later `spawn` raises rather than
 joining the new thread; and `spawn`/`channel`/`task_spawn`/`store_open` raise
 a catchable `limit` error when the 255-slot handle table is full instead of
-returning `null` (#1146). Details and the reasoning: docs/CONCURRENCY.md.
+returning `null` (#1146). Details and the reasoning: docs/reference/CONCURRENCY.md.
 
 ```eigenscript
 define work(n) as:
@@ -3182,7 +3182,7 @@ observes the request, its later script statements do not run (#1149). Native I/O
 cancelled: teardown still waits for those workers to return before freeing
 state. An interrupted join consumes its handle and defers reaping; it does not
 return the target's result. Embedded outer evals have separate stop scopes;
-workers retain the scope of their spawning eval (see `docs/EMBEDDING.md`).
+workers retain the scope of their spawning eval (see `docs/reference/EMBEDDING.md`).
 The failure is always a clean exit, never a signal (#1112).
 
 ## Cooperative tasks

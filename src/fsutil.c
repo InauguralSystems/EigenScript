@@ -57,7 +57,7 @@ int eigs_import_resolve(const char *base, const char *name,
  * for this call alone: the host's disposition, mask and pending signals are
  * left as they were. There is no pipe-write counterpart: the runtime writes to
  * no subprocess pipe, and a future caller that does brings its own contract
- * (#1607; docs/EMBEDDING.md, "SIGPIPE"). */
+ * (#1607; docs/reference/EMBEDDING.md, "SIGPIPE"). */
 ssize_t eigs_send_no_sigpipe(int fd, const void *buf, size_t count, int flags) {
     return send(fd, buf, count, flags | MSG_NOSIGNAL);
 }

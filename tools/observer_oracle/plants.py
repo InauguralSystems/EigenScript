@@ -8,7 +8,7 @@ usage: python3 plants.py TAG_BINARY IEEE_BINARY [--only NAME,...]
        python plants.py twins DIR     (with sympy: the twin labels, see below)
 
 --selftest is the tools/selftests.d/ row that runs when tools/observer_oracle/
-changes (#1275, #1777; docs/PRINCIPLES.md section 5: a checker proves it fires
+changes (#1275, #1777; docs/explanation/PRINCIPLES.md section 5: a checker proves it fires
 when it is written or changed, not on every run). It builds or reuses the
 floor's anchor through `make observer-anchor` and runs floor-each against it.
 

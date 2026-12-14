@@ -89,9 +89,9 @@ static void bundle_head_magic(unsigned char out[BUNDLE_HEAD_LEN]) {
 }
 
 /* Refuse loudly, exit 3 — the same contract the tape layer uses for a damaged
- * tape (docs/TRACE.md), so a corrupt artifact never looks like a clean run. */
+ * tape (docs/reference/TRACE.md), so a corrupt artifact never looks like a clean run. */
 static void bundle_refuse(const char *what) {
-    fprintf(stderr, "bundle: %s — refusing to run (docs/BUNDLE.md)\n", what);
+    fprintf(stderr, "bundle: %s — refusing to run (docs/guide/BUNDLE.md)\n", what);
     exit(3);
 }
 

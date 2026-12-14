@@ -1,10 +1,10 @@
 # EigenScript Syntax Guide
 
-Use these examples to explore the language. Only [the specification](SPEC.md) defines it.
+Use these examples to explore the language. Only [the specification](../reference/SPEC.md) defines it.
 
 ## Variables and Assignment
 
-[Specification · variables and assignment](SPEC.md#variables-and-assignment)
+[Specification · variables and assignment](../reference/SPEC.md#variables-and-assignment)
 
 Assignment uses `is`. It is **outward-mutable**: if a variable exists in a
 parent scope, assignment updates that binding. If not found, it creates a
@@ -38,7 +38,7 @@ outer
 
 ### Numeric Semantics
 
-[Specification · numbers and arithmetic](SPEC.md#numbers-and-arithmetic)
+[Specification · numbers and arithmetic](../reference/SPEC.md#numbers-and-arithmetic)
 
 Numbers have exact signed int64 and IEEE-754 float64 kinds. Float overflow
 produces infinity, without a `1e308` clamp:
@@ -61,12 +61,12 @@ mixed `// 0` follows `floor(x / 0)`. Integer `// 0` and `% 0` still raise
 
 `sqrt of -1`, `asin`/`acos` outside `[-1, 1]` and `log1p` below -1 produce
 NaN; `log of 0` and `log1p of -1` produce `-inf`. NaN is unequal to itself, including through container
-structure. See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states. `num of "nan"` and `num of "inf"` still raise `value` in
+structure. See [Argument guards and arithmetic traps](../reference/SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states. `num of "nan"` and `num of "inf"` still raise `value` in
 every mode because they are not numeric-literal text.
 
 ### Compound Assignment
 
-[Specification · variables and assignment](SPEC.md#variables-and-assignment)
+[Specification · variables and assignment](../reference/SPEC.md#variables-and-assignment)
 
 All arithmetic, bitwise, and shift operators have compound forms:
 
@@ -91,11 +91,11 @@ Available: `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`
 
 ## Functions
 
-[Specification · functions](SPEC.md#functions)
+[Specification · functions](../reference/SPEC.md#functions)
 
 ### Named Parameters (recommended)
 
-[Specification · functions](SPEC.md#functions)
+[Specification · functions](../reference/SPEC.md#functions)
 
 Define functions with named parameters in parentheses:
 
@@ -126,7 +126,7 @@ The argument list is unpacked into the named parameters automatically.
 
 ### Classic Style
 
-[Specification · functions](SPEC.md#functions)
+[Specification · functions](../reference/SPEC.md#functions)
 
 Functions can also be defined without named parameters. The argument is `n`:
 
@@ -155,7 +155,7 @@ print of result
 
 ### No arguments
 
-[Specification · functions](SPEC.md#functions)
+[Specification · functions](../reference/SPEC.md#functions)
 
 Pass `null`:
 ```eigenscript
@@ -170,7 +170,7 @@ Hello!
 
 ## String Interpolation
 
-[Specification · strings](SPEC.md#strings)
+[Specification · strings](../reference/SPEC.md#strings)
 
 Prefix a string with `f` to enable expression interpolation with `{...}`:
 
@@ -191,7 +191,7 @@ Any other escape is a compile-time error.
 
 ## Interactive REPL
 
-[Specification · program model](SPEC.md#program-model)
+[Specification · program model](../reference/SPEC.md#program-model)
 
 Run `eigenscript` with no arguments to enter the REPL:
 
@@ -255,7 +255,7 @@ test suite drives.
 
 ## Conditionals
 
-[Specification · conditionals](SPEC.md#conditionals)
+[Specification · conditionals](../reference/SPEC.md#conditionals)
 
 ```eigenscript fragment x=1
 if x > 0:
@@ -268,7 +268,7 @@ else:
 
 ## Loops
 
-[Specification · loops](SPEC.md#loops)
+[Specification · loops](../reference/SPEC.md#loops)
 
 **While loop:**
 ```eigenscript fragment counter=0 limit=3
@@ -287,7 +287,7 @@ for item in items:
 
 ## Error Handling
 
-[Specification · error handling](SPEC.md#error-handling)
+[Specification · error handling](../reference/SPEC.md#error-handling)
 
 ```eigenscript
 try:
@@ -339,7 +339,7 @@ by the outer try.
 
 ## Closures
 
-[Specification · closures and lambdas](SPEC.md#closures-and-lambdas)
+[Specification · closures and lambdas](../reference/SPEC.md#closures-and-lambdas)
 
 Functions capture their defining environment:
 
@@ -360,7 +360,7 @@ This works for factory patterns, callbacks, and higher-order programming.
 
 ## Operators
 
-[Specification · operator precedence table](SPEC.md#operator-precedence-table)
+[Specification · operator precedence table](../reference/SPEC.md#operator-precedence-table)
 
 **Arithmetic:** `+`, `-`, `*`, `/`, `%`
 **Comparison:** `==`, `!=`, `<`, `>`, `<=`, `>=`
@@ -374,7 +374,7 @@ tighter unary precedence. Therefore `not 1 < 2` is `not (1 < 2)`; write
 
 ### Type rules
 
-[Specification · values and types](SPEC.md#values-and-types)
+[Specification · values and types](../reference/SPEC.md#values-and-types)
 
 - **`+`** adds two numbers or concatenates two strings. It does **not**
   coerce across types — `"n=" + 42` raises. To build text from mixed
@@ -395,7 +395,7 @@ tighter unary precedence. Therefore `not 1 < 2` is `not (1 < 2)`; write
 
 ### `of` binds tighter than arithmetic
 
-[Specification · operator precedence table](SPEC.md#operator-precedence-table)
+[Specification · operator precedence table](../reference/SPEC.md#operator-precedence-table)
 
 Function application with `of` binds tighter than `+`/`-`/`*`/`/`. So
 `len of xs - 1` means `(len of xs) - 1`, which is usually what you want.
@@ -410,7 +410,7 @@ print of (total + tax)    # not  print of total + tax  (would print total, then 
 
 ## Lists
 
-[Specification · lists](SPEC.md#lists)
+[Specification · lists](../reference/SPEC.md#lists)
 
 ```eigenscript
 items is [1, 2, 3, 4, 5]
@@ -426,7 +426,7 @@ append of [items, 6]      # mutates items
 
 ## Dictionaries
 
-[Specification · dictionaries](SPEC.md#dictionaries)
+[Specification · dictionaries](../reference/SPEC.md#dictionaries)
 
 Dictionary literals use `{}` with string keys:
 
@@ -491,7 +491,7 @@ not numbers, so `(has_key of [config, "host"]) == 1` raises a type error.
 
 ## eval
 
-[Specification · evaluation model reference](SPEC.md#evaluation-model-reference)
+[Specification · evaluation model reference](../reference/SPEC.md#evaluation-model-reference)
 
 The `eval` builtin executes a string as EigenScript code and returns the result:
 
@@ -513,7 +513,7 @@ global scope; inside a function, new names stay in that function's scope.
 
 ## Modules (import / load_file)
 
-[Specification · modules](SPEC.md#modules)
+[Specification · modules](../reference/SPEC.md#modules)
 
 `import name` loads a module into a **namespace** — a dict named
 `name` holding the module's top-level definitions. It resolves
@@ -547,13 +547,13 @@ The loaded file's definitions are added to the global environment.
 
 ### Path resolution
 
-[Specification · modules](SPEC.md#modules)
+[Specification · modules](../reference/SPEC.md#modules)
 
 For non-absolute paths, `load_file` and `import` search (in order):
 
 1. The directory of the file containing the call, including nested loaded
    files and functions called later.
-2. The [`eigs_modules` walk](SPEC.md#modules), including a final sibling
+2. The [`eigs_modules` walk](../reference/SPEC.md#modules), including a final sibling
    lookup for installed packages.
 3. That project root, if present, for project-root-relative paths.
 4. `<executable_dir>/../<path>` — relative to the EigenScript binary.
@@ -573,7 +573,7 @@ Absolute paths (starting with `/`) are used verbatim with no fallback.
 
 ## Interrogatives — Ask Your Code
 
-[Specification · interrogatives asking your code](SPEC.md#interrogatives-asking-your-code)
+[Specification · interrogatives asking your code](../reference/SPEC.md#interrogatives-asking-your-code)
 
 Each observed binding in EigenScript tracks its own observer state. Interrogatives are
 the query interface. Asking costs nothing extra — the state is maintained as
@@ -618,7 +618,7 @@ runtime behavior without writing logging code.
 
 ### Temporal Interrogatives — Ask About the Past
 
-[Specification · temporal interrogatives](SPEC.md#temporal-interrogatives)
+[Specification · temporal interrogatives](../reference/SPEC.md#temporal-interrogatives)
 
 Two forms reach backward through a variable's assignment history.
 Both work on top-level (global) bindings, are always on — no
@@ -696,7 +696,7 @@ assignment to the name return `null`.
 **`state_at of line`** — the whole-program version: returns a dict
 mapping every tracked binding to the value it held at or before `line`
 (names not yet assigned by then are omitted). See
-[BUILTINS.md](BUILTINS.md). Names of the form `__name__` are reserved for
+[BUILTINS.md](../reference/BUILTINS.md). Names of the form `__name__` are reserved for
 the runtime and are refused in every binding position with parse error
 `E006`. The observed-loop machinery itself binds `__loop_exit__` and
 `__loop_iterations__`; reads of those runtime names remain legal. The whole
@@ -708,11 +708,11 @@ these positions they parse as ordinary identifiers, so existing code
 using them as variable names keeps working.
 
 For recording full execution traces and replaying nondeterministic
-runs deterministically, see [TRACE.md](TRACE.md).
+runs deterministically, see [TRACE.md](../reference/TRACE.md).
 
 ## Observer Semantics
 
-[Specification · observer semantics and predicates](SPEC.md#observer-semantics-and-predicates)
+[Specification · observer semantics and predicates](../reference/SPEC.md#observer-semantics-and-predicates)
 
 The observer system classifies value trajectories automatically:
 
@@ -732,7 +732,7 @@ exists. An `improving` verdict requires a significant lower running best.
 Numeric trajectory snapshots carry `rel/raw/exact/best/since/last_value`,
 with empty `dh` and null entropy fields; an explicit entropy classification
 on a numeric snapshot raises `value`. At a current NaN all predicates are
-false and report is `undefined`. See [PREDICATES.md](PREDICATES.md) for
+false and report is `undefined`. See [PREDICATES.md](../reference/PREDICATES.md) for
 the convergence and stability bands, D2 improvement and the non-finite rules.
 
 Six trajectory states: `improving`, `diverging`, `stable`, `equilibrium`,
@@ -754,7 +754,7 @@ specific variable.
 
 ## Unobserved Blocks — Opting Out
 
-[Specification · observer semantics and predicates](SPEC.md#observer-semantics-and-predicates)
+[Specification · observer semantics and predicates](../reference/SPEC.md#observer-semantics-and-predicates)
 
 The observer runs on every assignment so interrogations are always
 cheap. That cost is unavoidable when the value *might* be observed
@@ -791,7 +791,7 @@ not via interrogatives (`what is game.px`).
 
 ## Standard Library
 
-[Specification · modules](SPEC.md#modules)
+[Specification · modules](../reference/SPEC.md#modules)
 
 Libraries live in `lib/` and are loaded with `load_file`:
 
@@ -803,11 +803,11 @@ Libraries live in `lib/` and are loaded with `load_file`:
 | `lib/sanitize.eigs` | `sanitize_text`, `is_garble`, `clean_response` |
 | `lib/auth.eigs` | `auth_login`, `auth_check`, `auth_logout` |
 
-See [BUILTINS.md](BUILTINS.md) for the complete builtin reference.
+See [BUILTINS.md](../reference/BUILTINS.md) for the complete builtin reference.
 
 ## Gotchas
 
-[Specification · argument unpacking](SPEC.md#argument-unpacking)
+[Specification · argument unpacking](../reference/SPEC.md#argument-unpacking)
 
 **The one-element spread trap:** `f of [x]` (a one-element list) passes `x`, not the list — write `f of ([x])` to pass the list whole. For a single argument to a
 multi-parameter (or defaulted) function, write `f of (x)`; `f of ([a, b])` passes
@@ -815,7 +815,7 @@ a literal list whole. (`f of x` for a bare value is fine.)
 
 **Strings are bytes, not characters.** `len`/`char_at`/indexing operate on bytes;
 a multibyte character has length > 1. Use `lib/utf8.eigs` for codepoint
-semantics. See [SPEC.md → Text and Unicode](SPEC.md).
+semantics. See [SPEC.md → Text and Unicode](../reference/SPEC.md).
 
 **Floats follow IEEE 754.** NaN and infinities are values by default;
 `EIGS_STRICT=1` traps non-finite arithmetic results (see *Numeric Semantics*

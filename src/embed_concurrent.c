@@ -1,6 +1,6 @@
 /* #885 — the CONCURRENT half of the multi-state embedding promise.
  *
- * docs/EMBEDDING.md states, load-bearingly:
+ * docs/reference/EMBEDDING.md states, load-bearingly:
  *
  *     The runtime is multi-state. A single process can hold multiple
  *     EigsState instances concurrently; each one is independent.
@@ -259,7 +259,7 @@ static void test_planted_fault_is_detectable(void) {
 typedef struct {
     char *buf;
     size_t len, cap;
-    /* #1142 contract (src/eigs_embed.h, docs/EMBEDDING.md): the sink gets
+    /* #1142 contract (src/eigs_embed.h, docs/reference/EMBEDDING.md): the sink gets
      * ONE complete newline-terminated record per call. `calls` counts the
      * hand-offs, `multi_rec` the calls carrying more than one record (a
      * newline before the last byte), `unterminated` the calls that do not
@@ -387,7 +387,7 @@ static int tape_fields(const char *p) {
     return fields;
 }
 
-/* Grammar from docs/TRACE.md. Every pattern is anchored to the WHOLE line
+/* Grammar from docs/reference/TRACE.md. Every pattern is anchored to the WHOLE line
  * and describes EXACTLY one record; two records glued by a tear are
  * malformed. Returns 1 if the line is a well-formed record. */
 static int tape_line_ok(const char *line) {

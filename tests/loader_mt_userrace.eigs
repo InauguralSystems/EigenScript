@@ -14,7 +14,7 @@
 # cannot lean on it (#1489).
 #
 # The deliberate race is the racer pair: two closures each write ONCE to the
-# same double in a buffer they share, a race docs/CONCURRENCY.md still
+# same double in a buffer they share, a race docs/reference/CONCURRENCY.md still
 # leaves to the program. A ready channel plus
 # separate release channels form a real rendezvous: main observes both workers
 # at the barrier before releasing either, and neither release orders one

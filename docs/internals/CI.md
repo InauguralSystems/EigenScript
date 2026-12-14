@@ -121,7 +121,7 @@ What is true now:
     `web/build.sh` takes its C sources from the Makefile (`print-EMBED_SOURCES`)
     and links with `-sERROR_ON_UNDEFINED_SYMBOLS=1`; a hand-written list there
     had lost `src/eigs_embed.c`, and the `=0` flag let that link green.
-    The [wasm32 conversion check](design/float-int-targets.md) replays
+    The [wasm32 conversion check](../design/float-int-targets.md) replays
     the recorded emcc inputs. Every input must produce a JSON AST, and
     every detected float-to-integer conversion in the runtime must belong
     to a checked helper. A small emcc build tests the check on each run.
@@ -172,11 +172,11 @@ an honest control. The live check stays in the suite; calibration runs when
 its inputs change or in nightly checks.
 
 **The doc set [99za] walks** is named in `tools/docs_claims_check.sh`:
-README.md, docs/llms.txt, CLAUDE.md, docs/ARCHITECTURE.md,
-docs/BUILTINS.md, docs/CONCURRENCY.md, ROADMAP.md, docs/INSTRUMENTS.md and this
-page. This page and docs/INSTRUMENTS.md document flags for other tools, so
-the checker exempts both from FLAGS. PATHS also checks docs/SPEC.md and
-docs/COMPARISON.md. The checker flags unprotected Liquid syntax in docs pages
+README.md, docs/llms.txt, CLAUDE.md, docs/internals/ARCHITECTURE.md,
+docs/reference/BUILTINS.md, docs/reference/CONCURRENCY.md, ROADMAP.md, docs/internals/INSTRUMENTS.md and this
+page. This page and docs/internals/INSTRUMENTS.md document flags for other tools, so
+the checker exempts both from FLAGS. PATHS also checks docs/reference/SPEC.md and
+docs/guide/COMPARISON.md. The checker flags unprotected Liquid syntax in docs pages
 because Jekyll expands it even inside Markdown code spans.
 The gate uses `tests/test_doc_examples.py --count` to find executable fences
 and checks that each document with one has a POPULATION row.
@@ -458,7 +458,7 @@ the PR checkout, commit its files, and run
   then calibration and H-cal dry, at the registered 10,000 resamples, and
   accepts only the two diagnostic gaps of RULING R30R-4.
 - The proof that the floor can still fail is a gate self-test, not part of
-  the check (`docs/PRINCIPLES.md` §5). The `tools/selftests.d/` row
+  the check (`docs/explanation/PRINCIPLES.md` §5). The `tools/selftests.d/` row
   `tools/observer_oracle/plants.py --selftest` runs when
   `tools/observer_oracle/` changes, and nightly with every other row. It
   reverses one floor reading per predicate, class and label direction
@@ -1518,7 +1518,7 @@ What to do:
      `test "$VAR" = success || { echo
      "::error::<the worker's name>: result $VAR, not success"; exit 1; }`, with
      a VAR of its own;
-   - in `docs/INSTRUMENTS.md`, copy the row whose device is the `ci.yml` job
+   - in `docs/internals/INSTRUMENTS.md`, copy the row whose device is the `ci.yml` job
      `gate-selftests-plants` to the line under it, with JOB for each
      `gate-selftests-plants`, `the moved row` for `the plant row`, the moved
      row's script and arguments for `tools/phase2_plants.sh --selftest`, and

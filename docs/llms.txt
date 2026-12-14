@@ -1,5 +1,7 @@
 # EigenScript — single-file reference for language models
 
+[Start with the tutorial](guide/tutorial.md) to run your first program and inspect its history.
+
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output
 words, not JSON literals: JSON decoding of `1e400` (including a nested
@@ -16,14 +18,14 @@ truncated. Audio generators round `duration * rate` half away from zero to get
 their sample count. `audio_play` and `audio_stream_push` raise `type_mismatch`
 for a nonnumeric list element even when the audio device is closed.
 `seed_random` consumes all 64 bits of an int64 seed; its compatibility range
-and 48-bit-state collision limit are specified in [BUILTINS.md](BUILTINS.md).
+and 48-bit-state collision limit are specified in [BUILTINS.md](reference/BUILTINS.md).
 
 
 Width arithmetic uses explicit wrapping, checked and saturating builtins.
 N5 converts integral floats, then checks the named type range without masking.
 Width results are ints; checked overflow raises `value`. `u64` uses int64 bit
 patterns. `fround` returns a float after double-to-float32-to-double conversion
-(ints convert to double first). See [the width builtins](BUILTINS.md#width-arithmetic-n9).
+(ints convert to double first). See [the width builtins](reference/BUILTINS.md#width-arithmetic-n9).
 
 ```eigenscript
 print of [i64_wrapping_add of [9223372036854775807, 1], u8_wrapping_add of [255, 1]]
@@ -286,7 +288,7 @@ false
   when `report` says `oscillating`. Fixed-size steps and repeating swings retain their raw veto. An all-exact int64 step window
   uses zero raw noise floor. Float or mixed windows keep the floating noise
   floor. Finite windows cannot prove a limit; slow divergence can fit their
-  bands. See docs/PREDICATES.md for citations and residuals.
+  bands. See docs/reference/PREDICATES.md for citations and residuals.
 - Numeric `where is x` is x's value, `why is x` its last raw displacement
   (exact int if checked int64 subtraction fits), and finite-step `how is x`
   is `0.001 / (0.001 + abs(r))`, where
@@ -322,7 +324,7 @@ false
   The real matmul scenario's equality /
   stability / convergence is `false` / `true` / `false`, without equality
   changing data or math flags. On non-numeric bindings the other predicates and `report` use entropy.
-  See docs/PREDICATES.md for the routed definitions and fixed tolerance.
+  See docs/reference/PREDICATES.md for the routed definitions and fixed tolerance.
 - Temporal reads: `prev of x` (value before the last assignment),
   `what is x at 12` / `state_at of 12` (past-line state). Bare `x at 12` is a
   parse error. A statement spanning several lines is filed under its FIRST
@@ -382,7 +384,7 @@ false
   (-64,64) give zero (Lua 5.4).
   A bit-op operand that is not an exact integer (`1.5 | 0`, `1e30 & 1`)
   raises a `value` error; it is never truncated.
-  See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states.
+  See [Argument guards and arithmetic traps](reference/SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states.
   An argument that violates a builtin's documented type contract raises
   `type_mismatch` in every state. For a builtin documented only as `name of null`,
   pass `null` or `[]`. Any other value raises before the builtin runs.
@@ -463,7 +465,7 @@ argument with its kind; the first ordering-equivalent argument wins a tie
 propagates as NaN. `num` requires a complete numeric-literal string (N10). JSON integer text fitting int64
 decodes exactly (N14).
 
-The [C embedding API](EMBEDDING.md#value-handles) follows Lua’s numeric
+The [C embedding API](reference/EMBEDDING.md#value-handles) follows Lua’s numeric
 accessors: `eigs_value_new_int` constructs an exact int64, `eigs_value_is_int`
 tests the stored kind (`lua_isinteger`), and `eigs_value_as_int` reports
 whether a number converts exactly to int64 (`lua_tointegerx`).
@@ -609,7 +611,7 @@ taped answer even if symlinks change.
 - `tensor_save` answers `true` once the file is written; a path it cannot
   open, a short write or a failed close raises a catchable `io` error naming
   the path and the reason (the partial file is left, as `write_text` leaves it).
-- See [tensor file limits](BUILTINS.md#persistence) for the row and memory
+- See [tensor file limits](reference/BUILTINS.md#persistence) for the row and memory
   caps that apply to both `tensor_save` and `tensor_load`.
 - The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 
@@ -635,7 +637,7 @@ non-finite result raises `value` before any write unless a repeated index
 or shared row lets a later calculation read an earlier write. The learning
 rate must be finite (`null` selects 0.01).
 
-For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
+For error behaviour, see [`tensor_load`](reference/BUILTINS.md#errors-tensor_load), [`sgd_update`](reference/BUILTINS.md#errors-sgd_update), [`audio_music_play`](reference/BUILTINS.md#errors-audio_music_play).
 
 read_text, read_bytes, and read_bytes_buf use Python-style failure semantics:
 missing, unreadable, and directory paths raise catchable io errors containing
@@ -699,7 +701,7 @@ print of (buf_get of [(recv of c), 0])    # the BUFFER copied
 1.0
 ```
 
-- The measured kind-by-kind table lives in docs/CONCURRENCY.md and is itself an
+- The measured kind-by-kind table lives in docs/reference/CONCURRENCY.md and is itself an
   executed example — read that, never a remembered list.
 
 ## Lists, dicts, control flow (quick shapes)
@@ -908,7 +910,7 @@ catchable `value` errors in spawned OS threads. `shared_set` and `shared_incr`
 raise `value` for over-cap writes or a malformed `EIGS_HTTP_SHARED_MAX_BYTES`;
 every `shared_*` call raises while that variable breaks the numeric HTTP limit
 rule. Incrementing a non-numeric stored value raises `type_mismatch`. These
-refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+refusals preserve the store. See [the shared-store contract](reference/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 Hosted release includes lazy graphics. The server profile adds HTTP and raw
 TCP; server-db additionally includes PostgreSQL. Omitted HTTP, network and
@@ -921,7 +923,7 @@ A package can declare `"requires": {"eigenscript": ">=0.48.0", "capabilities": [
 in its own `eigs.json`. Both keys are optional. `--pkg install` and
 `--pkg verify` check the running binary. An `import` found through
 `eigs_modules` raises `io` on a mismatch before the package body runs.
-See [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
+See [runtime requirements](reference/PACKAGE_SPEC.md#runtime-requirements).
 
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 exactly `status` (int), `headers` (lower-case names, duplicate values joined
@@ -935,7 +937,7 @@ follow up to 20 redirects within the timeout. Use `"manual"` to inspect
 a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
 input and body-only result. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
-raises `value` before sending. See [outbound HTTP](BUILTINS.md#outbound-http)
+raises `value` before sending. See [outbound HTTP](reference/BUILTINS.md#outbound-http)
 for header/URL rules, limits, environment and replay.
 
 
@@ -945,7 +947,7 @@ Settings merge within this request, failed calls change nothing, and an
 uncaught raise, including an unobserved uncaught error in a cooperative task
 or `spawn` worker, drops them before the generic 500. The route waits for every
 unjoined worker before responding. An explicit `exit` retains precedence and
-does not produce a 500. See [the response rules](BUILTINS.md#per-worker-code-routes).
+does not produce a 500. See [the response rules](reference/BUILTINS.md#per-worker-code-routes).
 
 `http_request_header of "origin"` returns a list of all matching header values
 from this request's server-framed head, in order. Names ignore ASCII case;
@@ -964,7 +966,7 @@ main program outside a route and threads spawned by a route.
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
 bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
-`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](BUILTINS.md#optional-http-extension).
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](reference/BUILTINS.md#optional-http-extension).
 
 `http_static` adds a folder at an absolute path-segment prefix, drops trailing
 slashes, and refuses empty, root-only, relative or duplicate prefixes.
@@ -984,7 +986,7 @@ method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
 204 with the same list, or 404 for an unknown path. Both `http_route` and
 `http_route_authed` raise `value` for an unknown or lowercase HTTP method.
 Registration freezes when serving starts. See
-[HTTP builtins](BUILTINS.md#optional-http-extension).
+[HTTP builtins](reference/BUILTINS.md#optional-http-extension).
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
@@ -1031,7 +1033,7 @@ exponent selects a float. Buffer payloads remain floats. Store records preserve
 int64 digits and use shortest round-trip float text, including `.0` for
 integral floats and the sign of `-0.0`, so `3.0` reads back as a float.
 
-See the [stored-record example](SPEC.md#stored-records).
+See the [stored-record example](reference/SPEC.md#stored-records).
 
 PostgreSQL integer columns (`smallint`, `integer`, `bigint`, `oid`) return
 exact int64 values through `db_query_value`; `db_query_json` retains their
@@ -1148,7 +1150,7 @@ module 'list' has no member 'fliter'
 
 `lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
-See docs/BUILTINS.md and docs/STDLIB.md before writing your own — or resolve
+See docs/reference/BUILTINS.md and docs/reference/STDLIB.md before writing your own — or resolve
 a name mechanically: `eigenscript --api --json` dumps every builtin,
 extension (by group), and lib function with its parameter list in one call.
 
@@ -1195,15 +1197,15 @@ check first with this validation ladder:
    Exhaustion stops compilation at a safe checkpoint with a `sandbox` error.
    Execution starts with the full `max_bytes` allowance.
 
-Only language specification: docs/SPEC.md. Language-vs-Python/JS: docs/COMPARISON.md.
-Observer model: docs/OBSERVER.md + docs/PREDICATES.md.
+Only language specification: docs/reference/SPEC.md. Language-vs-Python/JS: docs/guide/COMPARISON.md.
+Observer model: docs/explanation/OBSERVER.md + docs/reference/PREDICATES.md.
 
 Embedded trace replay matches independent host attachments by stable
 host-provided keys and spawned children by parent-local spawn occurrence.
 Tape associations carry state grouping; event order does not select identity.
 Hosts explicitly advance replay sessions at quiescent boundaries; pending
 sibling outcomes prevent advance, and memory replay preserves a suspended file.
-See docs/TRACE.md and docs/EMBEDDING.md for binding and format compatibility.
+See docs/reference/TRACE.md and docs/reference/EMBEDDING.md for binding and format compatibility.
 
 The CLI exits 3 on recording failure (before execution if `EIGS_TRACE`
 cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,
@@ -1242,7 +1244,7 @@ refuse non-finite input cells with `value`.
 
 `buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
 count raises `type_mismatch` in every `EIGS_STRICT` state; see
-[`buf_deinterleave`](BUILTINS.md) (#2467).
+[`buf_deinterleave`](reference/BUILTINS.md) (#2467).
 
 Audio playback (`audio_play`, `audio_play_loop`, `audio_stream_push`) refuses
 stored non-finite buffer samples at the scalar boundary in every `EIGS_STRICT` state

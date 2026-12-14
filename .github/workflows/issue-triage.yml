@@ -1,6 +1,6 @@
 name: issue-triage
 
-# Every open issue carries an `area:` label and a kind (docs/CI.md, "Issue
+# Every open issue carries an `area:` label and a kind (docs/internals/CI.md, "Issue
 # labels"). This is repository housekeeping, so it runs here and never in the
 # test suite: while it was a suite section, an unrelated unlabelled issue
 # turned every pull request red and ejected queued merges (#1279, #1168).

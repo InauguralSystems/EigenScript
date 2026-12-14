@@ -2976,7 +2976,7 @@ Value* builtin_tensor_save(Value *arg) {
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0,
                  "tensor_save: not replayable under EIGS_REPLAY "
-                 "(file-write boundary; see docs/TRACE.md)");
+                 "(file-write boundary; see docs/reference/TRACE.md)");
         return make_bool(0);
     }
 
@@ -3118,7 +3118,7 @@ Value* builtin_tensor_load(Value *arg) {
         val_decref(verdict);
         if (!valid) return make_null();
         rt_error(EK_IO, 0, "tensor_load: not replayable under EIGS_REPLAY "
-                 "(file-read boundary; see docs/TRACE.md)");
+                 "(file-read boundary; see docs/reference/TRACE.md)");
         return make_null();
     }
 

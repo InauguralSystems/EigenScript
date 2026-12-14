@@ -2,7 +2,7 @@
 # patience W, finite active values, and the reference boundedness checks.
 # The explicit entropy witness below uses a nonnumeric singleton container.
 
-print of "=== WINDOWED IMPROVING (docs/PREDICATES.md, #207) ==="
+print of "=== WINDOWED IMPROVING (docs/reference/PREDICATES.md, #207) ==="
 
 define want(tag, got, exp) as:
     assert of [got == exp, f"{tag}: improving expected {exp} got {got}"]

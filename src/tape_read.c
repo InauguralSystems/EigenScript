@@ -122,30 +122,30 @@ static int vline_ok(const char *p) {
     if (p[0] != 'V' || p[1] != ' ') {
         if (p[0] == 'V')
             fprintf(stderr, "step: malformed tape version header '%s'; "
-                    "refusing to step (docs/TRACE.md)\n", p);
+                    "refusing to step (docs/reference/TRACE.md)\n", p);
         else
             fprintf(stderr, "step: tape has no version header — recorded by "
                     "a pre-versioning EigenScript or not a tape; refusing "
-                    "to step (docs/TRACE.md)\n");
+                    "to step (docs/reference/TRACE.md)\n");
         return 0;
     }
     char *end = NULL;
     long fmt = strtol(p + 2, &end, 10);
     if (p[2] < '0' || p[2] > '9' || (p[2] == '0' && end != p + 3) || *end != ' ') {
         fprintf(stderr, "step: malformed tape version header '%s'; "
-                "refusing to step (docs/TRACE.md)\n", p);
+                "refusing to step (docs/reference/TRACE.md)\n", p);
         return 0;
     }
     if (fmt != TRACE_FORMAT_VERSION) {
         fprintf(stderr, "step: tape format v%ld, this binary reads v%d — "
                 "refusing to step; re-record on this version "
-                "(docs/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
+                "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
         return 0;
     }
     if (strcmp(end + 1, EIGENSCRIPT_VERSION) != 0) {
         fprintf(stderr, "step: tape recorded on EigenScript %s, this binary "
                 "is %s — refusing to step; a tape is valid only for the "
-                "version that recorded it (docs/TRACE.md)\n",
+                "version that recorded it (docs/reference/TRACE.md)\n",
                 end + 1, EIGENSCRIPT_VERSION);
         return 0;
     }
@@ -380,7 +380,7 @@ int tape_open(Tape *t, const char *tape_path, const char *src_path) {
     }
     if (len == 0) {
         fprintf(stderr, "step: empty tape (cut tape session 1) — refusing to step "
-                "(docs/TRACE.md)\n");
+                "(docs/reference/TRACE.md)\n");
         tape_free(t);
         return 3;
     }

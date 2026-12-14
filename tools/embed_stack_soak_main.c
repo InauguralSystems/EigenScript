@@ -1,7 +1,7 @@
 /* embed_stack_soak_main.c — hosted twin of the EigenOS boot-to-REPL session,
  * run by tools/embed_stack_soak.sh under a 64 KiB stack rlimit (a deliberately
  * tight per-level regression budget, NOT a measured EigenOS stack size — see
- * the header of that script and docs/FREESTANDING.md).
+ * the header of that script and docs/internals/FREESTANDING.md).
  *
  * Two modes, both driven by the script:
  *   (no argument)  the REPL soak — shallow programs, tiny stack.

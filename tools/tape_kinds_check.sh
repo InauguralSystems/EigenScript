@@ -12,7 +12,7 @@
 #              trace_source_record/replay("x") (which also emits `x_chunk`)
 #   declared = every {"x", ...} row of k_tape_kinds
 #   documented = every backticked name in the second column of the table
-#              under docs/TRACE.md's `## Recorded Builtins` (#2200: #2178
+#              under docs/reference/TRACE.md's `## Recorded Builtins` (#2200: #2178
 #              deleted that catalogue and every gate stayed green)
 # and requires taped == declared == documented, all non-empty. The
 # smoke/embedding test programs (embed_*.c, jit_smoke.c) record host names
@@ -23,7 +23,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC_DIR="${TAPE_KINDS_SRC:-$ROOT/src}"
-DOC="${TAPE_KINDS_DOC:-$ROOT/docs/TRACE.md}"
+DOC="${TAPE_KINDS_DOC:-$ROOT/docs/reference/TRACE.md}"
 [ "${1:-}" != "--selftest" ] || {
     work=$(mktemp -d "${TMPDIR:-/tmp}/tape_kinds_selftest.XXXXXX") || exit 2
     trap 'rm -rf "$work"' EXIT
@@ -60,15 +60,15 @@ DOC="${TAPE_KINDS_DOC:-$ROOT/docs/TRACE.md}"
         'tape-kinds: taped=3 declared=2 documented=3 missing=1 stale=0 undocumented=0 unrecorded=0'
     fixture deleted_entry
     sed -i.bak 's/^| Two | `b` |$/| Two | |/' "$work/deleted_entry/TRACE.md" && rm -f "$work/deleted_entry/TRACE.md.bak"
-    plant deleted_entry "UNDOCUMENTED: 'b' records an N value but docs/TRACE.md's catalogue does not name it" \
+    plant deleted_entry "UNDOCUMENTED: 'b' records an N value but docs/reference/TRACE.md's catalogue does not name it" \
         'tape-kinds: taped=2 declared=2 documented=1 missing=0 stale=0 undocumented=1 unrecorded=0'
     fixture fake_entry
     sed -i.bak 's/^| Two | `b` |$/| Two | `b`, `planted_fake` |/' "$work/fake_entry/TRACE.md" && rm -f "$work/fake_entry/TRACE.md.bak"
-    plant fake_entry "UNRECORDED: docs/TRACE.md's catalogue names 'planted_fake' but nothing records it" \
+    plant fake_entry "UNRECORDED: docs/reference/TRACE.md's catalogue names 'planted_fake' but nothing records it" \
         'tape-kinds: taped=2 declared=2 documented=3 missing=0 stale=0 undocumented=0 unrecorded=1'
     fixture no_catalogue
     printf '%s\n' '# Trace' '' 'The catalogue was deleted (#2178).' > "$work/no_catalogue/TRACE.md"
-    plant no_catalogue "NO CATALOGUE: docs/TRACE.md has no table under '## Recorded Builtins'" \
+    plant no_catalogue "NO CATALOGUE: docs/reference/TRACE.md has no table under '## Recorded Builtins'" \
         'tape-kinds: taped=2 declared=2 documented=0 missing=0 stale=0 undocumented=0 unrecorded=0'
     echo "SELFTEST OK: clean control passed; 4 plants (missing kind row, deleted catalogue entry, fake catalogue entry, deleted catalogue) each caught exactly once"
     exit 0
@@ -123,7 +123,7 @@ declared=$(grep -c . "$TMP.d")
 documented=$(grep -c . "$TMP.doc")
 missing=0; stale=0; undocumented=0; unrecorded=0
 # No catalogue at all is one fault, not one per taped name.
-[ "$documented" -gt 0 ] || echo "  NO CATALOGUE: docs/TRACE.md has no table under '## Recorded Builtins'"
+[ "$documented" -gt 0 ] || echo "  NO CATALOGUE: docs/reference/TRACE.md has no table under '## Recorded Builtins'"
 while IFS= read -r n; do
     grep -qx -- "$n" "$TMP.d" || { echo "  MISSING: '$n' records an N value but has no k_tape_kinds row"; missing=$((missing + 1)); }
 done < "$TMP"
@@ -131,10 +131,10 @@ while IFS= read -r n; do
     grep -qx -- "$n" "$TMP" || { echo "  STALE: k_tape_kinds row '$n' names nothing taped"; stale=$((stale + 1)); }
 done < "$TMP.d"
 [ "$documented" -eq 0 ] || while IFS= read -r n; do
-    grep -qx -- "$n" "$TMP.doc" || { echo "  UNDOCUMENTED: '$n' records an N value but docs/TRACE.md's catalogue does not name it"; undocumented=$((undocumented + 1)); }
+    grep -qx -- "$n" "$TMP.doc" || { echo "  UNDOCUMENTED: '$n' records an N value but docs/reference/TRACE.md's catalogue does not name it"; undocumented=$((undocumented + 1)); }
 done < "$TMP"
 while IFS= read -r n; do
-    grep -qx -- "$n" "$TMP" || { echo "  UNRECORDED: docs/TRACE.md's catalogue names '$n' but nothing records it"; unrecorded=$((unrecorded + 1)); }
+    grep -qx -- "$n" "$TMP" || { echo "  UNRECORDED: docs/reference/TRACE.md's catalogue names '$n' but nothing records it"; unrecorded=$((unrecorded + 1)); }
 done < "$TMP.doc"
 echo "tape-kinds: taped=$taped declared=$declared documented=$documented missing=$missing stale=$stale undocumented=$undocumented unrecorded=$unrecorded"
 if [ "$taped" -gt 0 ] && [ "$declared" -gt 0 ] && [ "$documented" -gt 0 ] && [ "$missing" -eq 0 ] && [ "$stale" -eq 0 ] &&

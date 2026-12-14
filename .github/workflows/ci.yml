@@ -13,7 +13,7 @@ on:
   merge_group:
     types: [checks_requested]
   # The full main lane on demand, for a long-lived branch before it enters the
-  # queue: `gh workflow run ci.yml --ref <branch>` (docs/CI.md, #1787). A
+  # queue: `gh workflow run ci.yml --ref <branch>` (docs/internals/CI.md, #1787). A
   # default (`lanes=all`) dispatch runs every heavy worker. A focused
   # dispatch runs only the workers for its chosen lane and their dependencies.
   # Each dispatch runs the DISPATCHED ref's own copy of this file, so what follows
@@ -607,7 +607,7 @@ jobs:
   # aggregator runs even after a worker fails or skips. A third shard needs its SHARDS
   # and SHARD_NAMES entries in tools/selftests.sh, the gate-selftests-plants job copied with its
   # name in both --shard arguments, the aggregator's needs: and Require lines, and its docs
-  # rows; the aggregator's if: stays (docs/CI.md, "When the job budget fails").
+  # rows; the aggregator's if: stays (docs/internals/CI.md, "When the job budget fails").
   # Full history (fetch-depth: 0) serves the selection's base and the
   # formatter incumbent self-test, which resolves `git merge-base HEAD origin/main`.
   gate-selftests-plants:
@@ -1096,7 +1096,7 @@ jobs:
   # Gated like the differentials above: it runs on every code change, and a
   # docs-only PR skips it. The proof that the floor can still fail is not
   # re-run here; it is a tools/selftests.d/ row (plants.py --selftest) that
-  # runs when the oracle changes (docs/PRINCIPLES.md §5, #1777).
+  # runs when the oracle changes (docs/explanation/PRINCIPLES.md §5, #1777).
   observer-oracle:
     name: observer oracle (floor)
     env:
@@ -1137,7 +1137,7 @@ jobs:
   # Freestanding symbol gate: compiles the runtime with the freestanding
   # profile (-DEIGENSCRIPT_FREESTANDING=1) and asserts its undefined-symbol
   # set stays within tools/freestanding_allowlist.txt — the HAL roots +
-  # mini-libc/libm surface from docs/FREESTANDING.md. Catches any new libc
+  # mini-libc/libm surface from docs/internals/FREESTANDING.md. Catches any new libc
   # dependency leaking into the EigenOS-bound profile. Also smoke-runs a
   # hosted build of the profile to prove the core language still executes.
   freestanding:
@@ -1443,7 +1443,7 @@ jobs:
 
       # #885: embed-smoke covers multi-state SWITCHING on one thread. Nothing
       # covered two states running AT THE SAME TIME, which is the half
-      # docs/EMBEDDING.md actually promises. Carries its own control row — a
+      # docs/reference/EMBEDDING.md actually promises. Carries its own control row — a
       # shared file-scope global that MUST cross-talk — so a green result
       # cannot mean "the harness never raced".
       - if: needs.scope.outputs.code == 'true' && matrix.part == '1/3'

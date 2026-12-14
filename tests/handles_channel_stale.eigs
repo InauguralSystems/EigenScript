@@ -11,7 +11,7 @@
 # THE WITNESS IS A FORGED HANDLE, deliberately, and this is the honest reason:
 # `close_channel` only flips a flag and no channel slot is ever released before
 # the exit drain, so a REAL channel recycle is unreachable from EigenScript
-# today (docs/CONCURRENCY.md says so). A forged/stripped generation is the
+# today (docs/reference/CONCURRENCY.md says so). A forged/stripped generation is the
 # reachable shape of the same condition, and it is the shape the mutant moves.
 #
 # THREE messages are buffered and the tail read is `try_recv`, so that under a

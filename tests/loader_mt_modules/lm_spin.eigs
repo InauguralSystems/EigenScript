@@ -5,7 +5,7 @@
 # must not accuse each other of a circular dependency — and a module that
 # rebinds a function or a container would drag in the separate, documented
 # user-level race (two threads writing the same shared binding: its value,
-# its refcount and its observer slot; docs/CONCURRENCY.md, "Loading from
+# its refcount and its observer slot; docs/reference/CONCURRENCY.md, "Loading from
 # workers"). Numbers are NaN-boxed immediates, so a concurrent rebind of
 # these names frees nothing and the row measures the loader alone (§23:
 # assert the invariant, not a coincidence).

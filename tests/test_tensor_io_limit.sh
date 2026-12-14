@@ -89,7 +89,7 @@ fi
 
 mv "$tmp/over.tensor" "$tmp/over-original.tensor" || exit 1
 replayed=$(EIGS_TENSOR_REPLAY_WITNESS=changed EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$tmp/over.tape" "$EIGENSCRIPT" "$tmp/replay.eigs" 2>&1); replay_rc=$?
-expected=$(printf 'io|tensor_load: not replayable under EIGS_REPLAY (file-read boundary; see docs/TRACE.md)\nrecorded')
+expected=$(printf 'io|tensor_load: not replayable under EIGS_REPLAY (file-read boundary; see docs/reference/TRACE.md)\nrecorded')
 if [ "$replay_rc" -ne 0 ] || [ "$replayed" != "$expected" ]; then
     echo "  FAIL: absent tensor was not refused with aligned following observation (rc=$replay_rc)"
     printf '%s\n' "$replayed"

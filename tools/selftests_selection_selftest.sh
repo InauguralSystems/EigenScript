@@ -257,7 +257,7 @@ fi
 # seconds. Only a CI worker's run is judged, `--changed` on Actions: just over
 # the budget (2,852 s of rows plus 750 s of overhead, past two thirds of
 # 5,400 s) a pull request's or a dispatch's run fails, names the job budget and
-# points at docs/CI.md, the merge queue's only warns, and a local run only
+# points at docs/internals/CI.md, the merge queue's only warns, and a local run only
 # prints the line, as does a run with GITHUB_EVENT_NAME set but not
 # GITHUB_ACTIONS; exactly at the budget (2,850 s) it passes. nightly.yml's
 # `--all`, scheduled or dispatched, only prints. Rows of 2,850.4 s print as 2850s and are within: the
@@ -304,7 +304,7 @@ PY
     sed 's/^/      /' "$dir/actual.out"
     return 1
 }
-if budget_case 713 1 'FAIL: job budget: the rows took 2852s; with 750s of overhead the job passes 67% of the merge queue'"'"'s 5400s limit (#2580); what to do: docs/CI.md#when-the-job-budget-fails' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
+if budget_case 713 1 'FAIL: job budget: the rows took 2852s; with 750s of overhead the job passes 67% of the merge queue'"'"'s 5400s limit (#2580); what to do: docs/internals/CI.md#when-the-job-budget-fails' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request &&
    budget_case 713 1 'FAIL: job budget: the rows took 2852s' '::warning::' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch &&
    budget_case 713 0 '::warning::gate self-tests (changed rows): the rows took 2852s' 'FAIL: job budget' GITHUB_ACTIONS=true GITHUB_EVENT_NAME=merge_group &&
    budget_case 713 0 'selftests: job budget: rows 2852s + overhead 750s = 3602s, 67% of the merge queue'"'"'s 5400s limit; budget 67% (3600s): OVER' 'FAIL: job budget' &&

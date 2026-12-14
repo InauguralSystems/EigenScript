@@ -25,7 +25,7 @@
 # The two are deliberately in tension: the cheap fixes each satisfy one and fail
 # the other. Passing both is what says the walk is still exhaustive.
 #
-# Thresholds are the documented defaults (docs/PREDICATES.md):
+# Thresholds are the documented defaults (docs/reference/PREDICATES.md):
 #   dh_zero = 0.001   dh_small = 0.01
 
 load_file of "lib/test.eigs"

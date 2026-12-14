@@ -3639,7 +3639,7 @@ static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
      * (against 77 naming env_set_local_hashed). The mirror takes the SAME mutex in
      * its OWN hold (it is not recursive, and the env hold above must be
      * released before this one is taken). A plain shared dict is still the
-     * user's race to avoid (docs/CONCURRENCY.md) — what makes this one the
+     * user's race to avoid (docs/reference/CONCURRENCY.md) — what makes this one the
      * runtime's problem is that the user wrote ONE binding assignment and the
      * runtime chose to implement it as two structures. */
     env_shared_lock(e);
@@ -5734,7 +5734,7 @@ void env_destroy_final(Env *env) {
 }
 
 /* ================================================================
- * CLOSURE-CYCLE COLLECTOR  (docs/CLOSURE_CYCLE_GC.md)
+ * CLOSURE-CYCLE COLLECTOR  (docs/internals/CLOSURE_CYCLE_GC.md)
  *
  * The env<->fn cycle (an env binding a closure that captures it) keeps
  * both refcounts above zero forever. With env lifetime now an honest

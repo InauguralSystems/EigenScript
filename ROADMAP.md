@@ -157,7 +157,7 @@ milestone when an issue is filed against them.
   (`env_obs_slot(Env *e, int idx)` → `e->obs[idx]`; the Value carries no
   observer state), so per-entity observation needs one persistent
   binding per entity — a named local or a closure per entity (the
-  recommended form; docs/PREDICATES.md "What carries a trajectory").
+  recommended form; docs/reference/PREDICATES.md "What carries a trajectory").
   *The ask:* let `fleet[i][2] is v` / `ch.a is v` update a slot owned by
   the container entry, so `diverging of fleet[i][2]` answers about that
   entity — the form a consumer reaches for first (phugoid rung 4), whose
@@ -250,7 +250,7 @@ when picked up:
   first binding, which also covers the SQLite DB-driver item);
   implementation blocked until a consumer forces it. The
   *host → script* direction is live via the embedding API; see
-  [docs/EMBEDDING.md](docs/EMBEDDING.md).
+  [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md).
 - Crypto / HTTPS in-process (SHA hashes shipped 0.9.2; no AEAD, no
   TLS) — **deliberately deferred** per the 2026-07 survey critic:
   vendored crypto is a solo-maintainer security liability with zero
@@ -287,13 +287,13 @@ report the past as roadmap items "done".
   (`eigenscript --api` is the index); it was listed twice in the old active
   region, once under "Next" and once under "Ecosystem". Only the TCP half
   shipped: #414's title says TCP/UDP, and UDP is not exposed — see
-  [docs/BUILTINS.md](docs/BUILTINS.md), "Optional: Network Extension", which
+  [docs/reference/BUILTINS.md](docs/reference/BUILTINS.md), "Optional: Network Extension", which
   is the pointer of record.
 
 ### Decisions taken (kept here so they are not re-opened as "items")
 
 - **Unicode/text position — DECIDED: bytes-forever** ([#416](https://github.com/InauguralSystems/EigenScript/issues/416)).
-  `docs/SPEC.md`'s "Text" subsection makes `str`-is-bytes official (byte
+  `docs/reference/SPEC.md`'s "Text" subsection makes `str`-is-bytes official (byte
   indexing, multibyte-safe concat and f-strings) with byte-checked examples;
   `lib/utf8.eigs` supplies decode/len/at/validate/encode for character
   semantics.
@@ -391,7 +391,7 @@ report the past as roadmap items "done".
   error retrieval, global env read/write, ref-counted value
   constructors/accessors, and `eigs_register_function` for exposing
   host C functions to script. Contract test in `src/embed_smoke.c`
-  (`make embed-smoke`). Reference: [docs/EMBEDDING.md](docs/EMBEDDING.md).
+  (`make embed-smoke`). Reference: [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md).
 
 ### 0.12.0 (2026-06-10)
 
@@ -401,7 +401,7 @@ report the past as roadmap items "done".
   (env, binding_version, slot) write cache for the per-iteration
   `__loop_iterations__` update. bench_dmg_shape 239→218 ms,
   bench_idxset 29.7→24.6 ms; isolation probes 2.8–3.4×. Spec in
-  `docs/JIT_STAGE5_INLINE_IC.md`.
+  `docs/internals/JIT_STAGE5_INLINE_IC.md`.
 - **JIT Stage 5d — inline dict-dot fast paths.** LOCAL_DOT_GET/SET
   cache-hit paths emit inline (baked hash, interned-key pointer
   equality, in-place num mutate); helper fallback repopulates the

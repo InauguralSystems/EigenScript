@@ -432,7 +432,7 @@ def generated(builtin, rows):
     return f'<!-- error-table:{builtin} --><a id="errors-{builtin}"></a>{summary}. [Every line](builtin-errors.md#{builtin}).<!-- /error-table -->'
 
 def docs(tables, write, path=None):
-    path = path or ROOT / 'docs/BUILTINS.md'
+    path = path or ROOT / 'docs/reference/BUILTINS.md'
     page = path.with_name('builtin-errors.md')
     full = ('# Builtin error tables\n\nGenerated from `tests/builtin_errors/` by '
             '`tools/builtin_error_table.py --write`. Do not edit.\n\n'
@@ -529,8 +529,8 @@ def selftest(tables, binary):
     with tempfile.TemporaryDirectory(prefix='builtin-error-docs-') as tmp:
         doc = Path(tmp)/'BUILTINS.md'
         page = doc.with_name('builtin-errors.md')
-        original = (ROOT/'docs/BUILTINS.md').read_text()
-        full = (ROOT/'docs/builtin-errors.md').read_text()
+        original = (ROOT/'docs/reference/BUILTINS.md').read_text()
+        full = (ROOT/'docs/reference/builtin-errors.md').read_text()
         assert all(f'id="errors-{b}"' in original for b in tables), 'missing front-door anchor'
         doc.write_text(original)
         page.write_text(full)

@@ -93,13 +93,13 @@ PYTHON
 # The embedding contract names every src/ file that controls SIGPIPE, in a
 # "### SIGPIPE" subsection under "## Threading and re-entrancy" (#1607).
 boundary_documented() {
-    local doc="$ROOT/docs/EMBEDDING.md" section file site path sites=0 status=0
+    local doc="$ROOT/docs/reference/EMBEDDING.md" section file site path sites=0 status=0
     section=$(awk -v under='## Threading and re-entrancy' '/^##/ && on { exit } /^## / { top = $0 } /^### SIGPIPE$/ && top == under { on = 1; next } on' "$doc") || {
         local section_rc=$?
         echo "awk reading $doc failed with exit $section_rc"; return "$section_rc"
     }
     if [ -z "$section" ]; then
-        echo "docs/EMBEDDING.md: no '### SIGPIPE' subsection under '## Threading and re-entrancy'"
+        echo "docs/reference/EMBEDDING.md: no '### SIGPIPE' subsection under '## Threading and re-entrancy'"
         return 1
     fi
     for file in "$ROOT"/src/*.c "$ROOT"/src/*/*.c "$ROOT"/src/*/*/*.c; do
@@ -107,7 +107,7 @@ boundary_documented() {
         sites=$((sites + 1))
         site=${file#"$ROOT"/}
         if grep -qF "$site" <<< "$section"; then echo "names $site"
-        else echo "docs/EMBEDDING.md SIGPIPE subsection does not name $site"; status=1; fi
+        else echo "docs/reference/EMBEDDING.md SIGPIPE subsection does not name $site"; status=1; fi
     done
     if [ "$sites" -eq 0 ]; then echo "no src/ file mentions SIGPIPE: the scan found nothing"; status=1; fi
     local named=0 paths rc
@@ -116,7 +116,7 @@ boundary_documented() {
     }
     for path in $paths; do
         named=$((named + 1))
-        [ -f "$ROOT/$path" ] || { echo "docs/EMBEDDING.md SIGPIPE subsection names missing $path"; status=1; }
+        [ -f "$ROOT/$path" ] || { echo "docs/reference/EMBEDDING.md SIGPIPE subsection names missing $path"; status=1; }
     done
     # Found nothing is a failure, not a pass: the subsection names files by
     # path, so an extraction that returns none measured nothing.

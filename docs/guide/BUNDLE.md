@@ -14,7 +14,7 @@ machine), and optionally a trace tape. The result is one executable.
 
 If the script has an adjacent `eigs.json`, the bundle includes an empty
 JSON object at that path. This preserves the project boundary for
-[sibling package imports](SPEC.md#modules) without copying the app's
+[sibling package imports](../reference/SPEC.md#modules) without copying the app's
 manifest contents. Package manifests under `eigs_modules/` are copied
 in full so runtime requirement checks still apply.
 
@@ -37,7 +37,7 @@ eigenscript --bundle app.eigs repro --with-tape fail.tape
 ```
 
 Every nondeterministic input (random, time, env, file reads, HTTP —
-see docs/TRACE.md) is served from the tape. The #411 version contract
+see docs/reference/TRACE.md) is served from the tape. The #411 version contract
 is pinned *by construction*: the tape names the version that recorded
 it, and the bundle carries that exact binary — the pair can't drift.
 

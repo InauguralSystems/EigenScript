@@ -56,7 +56,7 @@ from schema import PREDS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-# Pin the live calibration inputs, including the post-reveal Deviation in docs/PREDICATES.md.
+# Pin the live calibration inputs, including the post-reveal Deviation in docs/reference/PREDICATES.md.
 FROZEN = {"corpus.json": "9728294b6558a9733c249bc1f26175e2bc30d6d66a530b7a737c5ce0bf093a01",
           "reference.py": "fa74d83f23422f5ddee9b30dc0f133417f98d9d8e7f9806151233d9e18ca1993",
           "families.py": "f35d61cd7c2c1241007365dd8c6d215ac5b01db843ddb03145ca4462b181269a",
@@ -150,7 +150,7 @@ def main(argv):
         for name, want in FROZEN.items():
             if score.sha256(os.path.join(HERE, name)) != want:
                 raise HarnessError(f"{name} is not the file the instrument is frozen against (sha256 {want[:16]}):"
-                                   " a change to it is a Deviation, re-pinned in judge.py and docs/PREDICATES.md")
+                                   " a change to it is a Deviation, re-pinned in judge.py and docs/reference/PREDICATES.md")
         c1, th = S.fit(S.calibration_items())
         if (c1, th) != (S.C1_MAJORITY, S.PERSIST_THETA):
             raise HarnessError(f"standard.py's frozen C1/PERSIST {S.C1_MAJORITY} {S.PERSIST_THETA} differ from a refit"

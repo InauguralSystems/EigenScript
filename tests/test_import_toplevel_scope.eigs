@@ -8,7 +8,7 @@
 # variable (the exact cross-wire from the issue's minimal repro).
 #
 # load_file keeps its OLDER, documented "runs directly in the current scope"
-# contract (docs/SPEC.md) completely unchanged — this file proves both
+# contract (docs/reference/SPEC.md) completely unchanged — this file proves both
 # directions explicitly, since a regression in either one is the failure
 # mode #589 warns about.
 

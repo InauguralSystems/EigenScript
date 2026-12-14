@@ -1552,7 +1552,7 @@ Value* builtin_gfx_text(Value *arg) {
     if (!gfx_colour(arg, 3, 0, colour, __func__)) return make_null();
     const char *text = list_get_ref(arg, 2)->data.str;
     if (__builtin_expect(g_replay_enabled && !handle, 0)) {
-        rt_error(EK_IO, 0, "gfx_text: not replayable under EIGS_REPLAY (file-read boundary; see docs/TRACE.md)");
+        rt_error(EK_IO, 0, "gfx_text: not replayable under EIGS_REPLAY (file-read boundary; see docs/reference/TRACE.md)");
         return make_null();
     }
     FONT_LOCK();
@@ -1661,7 +1661,7 @@ Value* builtin_gfx_text_width(Value *arg) {
     STRICT_REQUIRE(bad_scale, "gfx_text_width", "[string text, number scale]");
     if (__builtin_expect(g_replay_enabled && !handle, 0)) {
         rt_error(EK_IO, 0, "gfx_text_width: not replayable under EIGS_REPLAY "
-                 "(font file-read boundary; see docs/TRACE.md)");
+                 "(font file-read boundary; see docs/reference/TRACE.md)");
         return make_int(0);
     }
     if (scale < 1) scale = 1;
@@ -1798,7 +1798,7 @@ Value* builtin_gfx_text_ink(Value *arg) {
     if (scale < 1) scale = 1;
     if (__builtin_expect(g_replay_enabled && !handle, 0)) {
         rt_error(EK_IO, 0, "gfx_text_ink: not replayable under EIGS_REPLAY "
-                 "(font file-read boundary; see docs/TRACE.md)");
+                 "(font file-read boundary; see docs/reference/TRACE.md)");
         return make_null();
     }
     TextInk ink = {0};
@@ -1863,7 +1863,7 @@ Value* builtin_gfx_text_height(Value *arg) {
     }
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "gfx_text_height: not replayable under EIGS_REPLAY "
-                 "(font file-read boundary; see docs/TRACE.md)");
+                 "(font file-read boundary; see docs/reference/TRACE.md)");
         return make_int(0);
     }
     if (scale < 1) scale = 1;
@@ -2487,7 +2487,7 @@ Value* builtin_audio_music_play(Value *arg) {
         return make_bool(0);
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "audio_music_play: not replayable under EIGS_REPLAY "
-                 "(audio file-read boundary; see docs/TRACE.md)");
+                 "(audio file-read boundary; see docs/reference/TRACE.md)");
         return make_bool(0);
     }
     const char *path = list_get_ref(arg, 0)->data.str;

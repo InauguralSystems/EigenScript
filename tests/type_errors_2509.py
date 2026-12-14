@@ -96,11 +96,11 @@ def main():
   f.write('builtin\tpop\tpos\twrong\texpr\tunset\ts0\ts1\n')
   for j,v in rr:f.write('\t'.join([j[0],j[1],j[2],j[3],j[5],*v])+'\n')
  allowed=ROOT/'tests/type_errors_2509_allowed.tsv'
- expected={}; docs=(ROOT/'docs/BUILTINS.md').read_text()
+ expected={}; docs=(ROOT/'docs/reference/BUILTINS.md').read_text()
  doc_rows={m.group(1):m.group(0) for m in re.finditer(r'^\| `([^`]+)` \|.*$',docs,re.M)}
  # Full generated cases live on their own page; keep citations within this builtin.
  details={m.group(1):m.group(2) for m in re.finditer(
-  r'^## `([^`]+)`\n(.*?)(?=^## |\Z)', (ROOT/'docs/builtin-errors.md').read_text(), re.M|re.S)}
+  r'^## `([^`]+)`\n(.*?)(?=^## |\Z)', (ROOT/'docs/reference/builtin-errors.md').read_text(), re.M|re.S)}
  # A reason quotes a recognised part of the builtin's own row: its whole signature cell,
  # one backticked form of that cell, or one whole sentence of its description. A
  # fragment such as '| `usleep` |' or a few words out of a sentence is not a reason.

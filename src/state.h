@@ -1,7 +1,7 @@
 /*
  * EigsState / EigsThread — interpreter and per-thread execution context.
  *
- * Part of the multi-state refactor (see docs/EMBEDDING.md once Phase 10
+ * Part of the multi-state refactor (see docs/reference/EMBEDDING.md once Phase 10
  * lands):
  *
  *   - EigsState:  one per interpreter instance. Will own the global

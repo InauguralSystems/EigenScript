@@ -4,7 +4,7 @@
 # a scope transition (`S <fn> <depth> <serial>`) in front of
 # its A/N record then arrives as ONE multi-record call, and a consumer that
 # maps one call to one journal entry (EigenOS M11 — the shape eigs_embed.h and
-# docs/EMBEDDING.md promise) silently drops every record after the first.
+# docs/reference/EMBEDDING.md promise) silently drops every record after the first.
 # The byte STREAM is byte-identical either way, so only a per-CALL check sees
 # this: src/embed_concurrent.c's sink multi_rec and calls==lines rows.
 /^static void sink_hand_off(const char \*p, size_t left) {$/,/^}$/ {

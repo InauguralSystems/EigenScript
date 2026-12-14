@@ -199,7 +199,7 @@ Its self-test independently changes a Callgrind measurement and a
 
 The first `spawn` flips the runtime interpreter-only (the #297 JIT/OSR/IC gates),
 trading single-thread peak throughput for parallelism — the multithreaded perf
-cliff. See the [serial loop timings with and without an unjoined worker](CONCURRENCY.md#the-multithreaded-performance-cliff)
+cliff. See the [serial loop timings with and without an unjoined worker](../reference/CONCURRENCY.md#the-multithreaded-performance-cliff)
 for the two commands, machine and measurement conditions.
 
 ## CodSpeed: the hosted twin of the Ir gate
@@ -218,7 +218,7 @@ second merge gate; the `bench` job stays the authority.
 
 These three scripts print their results without elapsed times by default.
 Reading the clock and formatting a changing value added enough noise to
-hide a small regression in the [dev-image calibration](design/bench-2757.md).
+hide a small regression in the [dev-image calibration](../design/bench-2757.md).
 For an interactive timing, pass `time` after the filename, as in
 `src/eigenscript tests/bench_idxset.eigs time`. Leave that argument off
 when comparing instruction counts.
@@ -251,7 +251,7 @@ within 1% is about the hardware counter; the lane's Value was never compared
 with it until #2002.) The two gates can therefore disagree on a change that
 trades instructions for memory traffic. The unit is pinned (`runner-version` in
 the workflow) and re-derived on every run by `tools/codspeed_unit_guard.py`;
-what the lane can resolve is registered in [INSTRUMENTS.md](INSTRUMENTS.md).
+what the lane can resolve is registered in [INSTRUMENTS.md](../internals/INSTRUMENTS.md).
 
 Two rules carried over from the gate. **Tier is in the target name**: an
 unqualified target measures the default (JIT) tier and the `vm-tier` targets

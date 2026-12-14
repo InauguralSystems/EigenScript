@@ -52,7 +52,7 @@ assert_eq of [binder_local_in_for of [], 7, "binder: local assignment in loop en
 # Where a write lands AFTER a binder of the same name (question (b)).  Each row
 # writes outside the binder's temporary execution scope.
 # A comprehension variable and a catch name have the scope of their expression
-# and of their handler (docs/SPEC.md) and make no binding of the function's, so
+# and of their handler (docs/reference/SPEC.md) and make no binding of the function's, so
 # the write lands on the enclosing name, as it does without the binder.  Until
 # #2474 these two rows pinned the answer of the commit before them, 1: the
 # compiler kept such a write in the function because the function also held a

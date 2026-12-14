@@ -85,6 +85,6 @@ DMG instruction count remain open.
 
 ## Registered experiment
 
-[Results, launch paths, raw samples and limitations](heap-measurement/README.md)
+[Results, launch paths, raw samples and limitations](../heap-measurement/README.md)
 explain why the requested-byte instrument cannot yet serve as a process
 memory ceiling.

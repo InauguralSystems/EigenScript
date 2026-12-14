@@ -1,7 +1,7 @@
 # R3.1: numeric oscillating retains incumbent sign-flip tests, with zero
 # raw noise floor when every active step is exact and infinity alignment.
 
-print of "=== WINDOWED OSCILLATING (docs/PREDICATES.md, #206) ==="
+print of "=== WINDOWED OSCILLATING (docs/reference/PREDICATES.md, #206) ==="
 
 define want(tag, got, exp) as:
     assert of [got == exp, f"{tag}: oscillating expected {exp} got {got}"]

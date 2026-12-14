@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 WERROR_FLAGS_FILE="$(dirname "$0")/werror_flags.txt"
 . "$(dirname "$0")/read_werror_flags.sh" || exit 1
-# Freestanding symbol gate — turns docs/FREESTANDING.md from a document
+# Freestanding symbol gate — turns docs/internals/FREESTANDING.md from a document
 # into a CI check.  ISO C makes freestanding behavior independent of both
 # optimization and the hosted libc headers, so exercise both axes (#1985).
 set -euo pipefail

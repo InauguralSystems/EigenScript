@@ -584,7 +584,7 @@ typedef struct VM {
  * result/error_value) keep their objects live under the trial-deletion
  * cycle collector automatically — a counted ref exceeds the collector's
  * internal edge count within U, exactly as ThreadHandle->fn does; no
- * special root registration needed (docs/CLOSURE_CYCLE_GC.md). */
+ * special root registration needed (docs/internals/CLOSURE_CYCLE_GC.md). */
 typedef enum {
     TASK_READY,       /* runnable, not started or between yields */
     TASK_RUNNING,     /* currently executing (== scheduler current) */

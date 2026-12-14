@@ -811,7 +811,7 @@ class DocExampleMarkerTests(unittest.TestCase):
     def test_zero_readme_markers_fail_with_passing_legacy_docs(self):
         result = self.run_checker_files(
             {
-                "docs/SPEC.md":
+                "docs/reference/SPEC.md":
                     """
                     ```eigenscript
                     legacy-spec
@@ -820,7 +820,7 @@ class DocExampleMarkerTests(unittest.TestCase):
                     marked
                     ```
                     """,
-                "docs/COMPARISON.md":
+                "docs/guide/COMPARISON.md":
                     """
                     ```eigenscript
                     legacy-comparison

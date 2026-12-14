@@ -28,7 +28,7 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  * Bump this integer on ANY change to the tape encoding — record kinds,
  * value serialization, escaping, truncation markers, the header itself.
  * Replay refuses a tape whose format or runtime version differs from the
- * running binary: version-and-reject, never migrate (docs/TRACE.md). */
+ * running binary: version-and-reject, never migrate (docs/reference/TRACE.md). */
 #define TRACE_FORMAT_VERSION 12  /* caught errors include their frame list */
 #define TRACE_STREAM_KEY_MAX 1024
 

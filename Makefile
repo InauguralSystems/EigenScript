@@ -1060,7 +1060,7 @@ fuzz-libfuzzer: fuzz/fuzz_eigenscript.c $(FUZZ_SOURCES)
 version:
 	@echo $(VERSION)
 
-# Freestanding symbol gate (docs/FREESTANDING.md as an assertion). Stage 1:
+# Freestanding symbol gate (docs/internals/FREESTANDING.md as an assertion). Stage 1:
 # compile the runtime with -DEIGENSCRIPT_FREESTANDING=1 and fail if it
 # imports any symbol outside tools/freestanding_allowlist.txt. Stage 2: link
 # the mini-libc/libm (src/freestanding/) in and fail unless the residue is

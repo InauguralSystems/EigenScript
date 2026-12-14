@@ -7,7 +7,7 @@
 #   2. builds the v0.46.0 anchor with `make observer-anchor`, which runs the
 #      recipe under env -i, so neither this shell nor the compiler guard reaches
 #      the tag's build; on failure, the build log's tail goes to stderr;
-#   3. puts tools/cc-guard-bin on PATH (docs/CI.md, [99i]) and builds the
+#   3. puts tools/cc-guard-bin on PATH (docs/internals/CI.md, [99i]) and builds the
 #      candidate (make build);
 #   4. runs score.py on the candidate against the committed floor, directly, so
 #      its exit code is the verdict: 1 is a lost or split verdict (the gate
@@ -18,7 +18,7 @@
 #   6. requires the guard to have seen the candidate's compiles.
 # The proof that the floor can still fail is not re-run here: it is the
 # tools/selftests.d/ row `plants.py --selftest`, which runs when
-# tools/observer_oracle/ changes (docs/PRINCIPLES.md section 5).
+# tools/observer_oracle/ changes (docs/explanation/PRINCIPLES.md section 5).
 # Exit 0 when every phase passed, 1 otherwise; the failing phase is named.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1

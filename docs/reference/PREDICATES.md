@@ -12,7 +12,7 @@ preferred form, especially in a loop condition (see
 [Convergence loops in practice](#convergence-loops-in-practice)). This file
 is the spec: what each one means precisely, the windowed formula it
 evaluates, a canonical `dH`-sequence trace, and the pointwise behavior it
-replaces. ([`docs/OBSERVER.md`](OBSERVER.md) is the model; this is the
+replaces. ([`docs/explanation/OBSERVER.md`](../explanation/OBSERVER.md) is the model; this is the
 operational target the runtime enforces.)
 
 These are **trajectory claims, not proofs about the future**. Numeric
@@ -27,14 +27,14 @@ one binding.
 ## What each predicate is graded against (#1754)
 
 The question each predicate answers is decided on #1754 (a `kind:decision`
-issue: owner intent lives there, per [`docs/PRINCIPLES.md`](PRINCIPLES.md)
+issue: owner intent lives there, per [`docs/explanation/PRINCIPLES.md`](../explanation/PRINCIPLES.md)
 §0); the provenance of each is recorded in its comment 6178341982.
 `definitions` in `tools/observer_oracle/corpus.json` is the machine-readable
 form of those decisions: the full rule and the cited sources for each
 question. Its lines marked "OUR derivation" or "OUR documented choice" are
 the modelling choices recorded on #1754, not part of the cited texts.
 `make observer-oracle` grades the runtime against them, and
-[`docs/OBSERVER.md`](OBSERVER.md) ("Graded against mathematics") describes
+[`docs/explanation/OBSERVER.md`](../explanation/OBSERVER.md) ("Graded against mathematics") describes
 the oracle.
 
 | Predicate | Class | Source | Decided by | The question |
@@ -120,7 +120,7 @@ The new draw keeps the Round 3 definitions and random samples. It computes
 powers, logarithms and trigonometric functions with a fixed decimal rule in
 `portable_seal.py`, including the formulas used to select family 15 bases.
 The corpus records both generator hashes. The
-[seal workflow](../.github/workflows/observer-seal.yml) compares its bytes
+[seal workflow](https://github.com/InauguralSystems/EigenScript/blob/main/github/workflows/observer-seal.yml) compares its bytes
 across four Linux configurations. Program and manifest hashes can still
 differ between hosts. The original `seal.py ROUND --out DIR` retains the
 historical, libm-dependent arithmetic. For Round 3's scored bytes use
@@ -349,7 +349,7 @@ The integer path changes the three checkpoints of f14_7 that INC cannot
 read. Removing it leaves the shared scores unchanged. O2 covers the
 non-finite rules alone. The scale and conservative rows reuse R3 because
 the round adopted neither proposed change. See the [arm boundaries,
-floor results and sealed readings](../reports/round3_loo/README.md).
+floor results and sealed readings](https://github.com/InauguralSystems/EigenScript/blob/main/reports/round3_loo/README.md).
 
 ## Which channel answers (#861)
 
@@ -525,7 +525,7 @@ limitations, not acceptance exceptions. The numbers are those of
   `x is 1000000.0` twice, then `x is x + 200.0` in a bare
   `loop while not converged`, exits as `converged` after nine steps
   (`tests/test_halting_descent.eigs` HD1b and `tests/test_loop_exit.eigs`
-  LE1b pin it). The [conservative convergence experiment](../reports/conservative_convergence/README.md)
+  LE1b pin it). The [conservative convergence experiment](https://github.com/InauguralSystems/EigenScript/blob/main/reports/conservative_convergence/README.md)
   (#2428, #2724) prevented that early exit, but improved balanced accuracy
   by only 0.0050 on a fresh draw, below the registered 0.05 margin. The
   incumbent stays. When continued drift matters, check the residual against
@@ -582,7 +582,7 @@ record the current value, relative and raw step rings, an exact flag per
 step, and D2's running `best`/`since`. Numeric `where` is the current value,
 `why` is the last raw step, and `how` is
 `dh_zero / (dh_zero + |r|)` for a finite step. Before any step, `why` and
-`how` are null. See [OBSERVER.md](OBSERVER.md#what-the-observer-knows) for
+`how` are null. See [OBSERVER.md](../explanation/OBSERVER.md#what-the-observer-knows) for
 non-finite cases and fixed points.
 
 Non-numeric bindings retain current entropy, `dH`, previous `dH`, and an
@@ -1086,7 +1086,7 @@ assert of [(when is w) == 21, f"helper trajectory recorded {when is w} observati
 
 The helper version takes 20 updates and `when is w` is 21: the initial
 assignment plus one assignment per update. The runnable full-batch example is
-[`examples/gradient_descent.eigs`](../examples/gradient_descent.eigs).
+[`examples/gradient_descent.eigs`](https://github.com/InauguralSystems/EigenScript/blob/main/examples/gradient_descent.eigs).
 
 ### Gentle, monotonic convergence
 
@@ -1356,12 +1356,12 @@ update. They do not call the numeric entropy formula or maintain an
 entropy-step ring. Predicate queries scan the fixed ten-step window.
 Non-numeric entropy still costs the binding's own content size, plus bounded
 comparison work. The observer gate can skip bookkeeping for a program that
-has no observer or history readers; see [OBSERVER.md](OBSERVER.md#cost).
+has no observer or history readers; see [OBSERVER.md](../explanation/OBSERVER.md#cost).
 
 ## See also
 
-- [`docs/OBSERVER.md`](OBSERVER.md) — the model behind the predicates
-- [`docs/SPEC.md`](SPEC.md) — language-level surface (the words as
+- [`docs/explanation/OBSERVER.md`](../explanation/OBSERVER.md) — the model behind the predicates
+- [`docs/reference/SPEC.md`](SPEC.md) — language-level surface (the words as
   expressions and as bare conditions)
 - `tests/test_predicate_matrix.eigs` — the predicate-family regression
   matrix (issue #200)

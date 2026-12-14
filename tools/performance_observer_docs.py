@@ -140,7 +140,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--selftest", action="store_true")
-    parser.add_argument("--doc", type=pathlib.Path, default=ROOT / "docs/PERFORMANCE.md")
+    parser.add_argument("--doc", type=pathlib.Path, default=ROOT / "docs/explanation/PERFORMANCE.md")
     parser.add_argument(
         "--measurements", type=pathlib.Path, default=ROOT / "bench/observer_callgrind.txt"
     )

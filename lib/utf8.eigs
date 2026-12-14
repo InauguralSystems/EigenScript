@@ -2,7 +2,7 @@
 # UTF-8 Library — codepoints over byte strings (#416)
 # ============================================================
 #
-# EigenScript `str` is a byte string by definition (docs/SPEC.md "Text"):
+# EigenScript `str` is a byte string by definition (docs/reference/SPEC.md "Text"):
 # `len`, `char_at`, and `[]` index BYTES, not characters. That is the
 # deliberate, zero-dependency position. This module is the Lua-shaped answer for
 # when you need character semantics: decode/iterate/validate UTF-8 in pure

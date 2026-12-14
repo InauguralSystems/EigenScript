@@ -236,8 +236,8 @@ static void w021_build(const char *base) {
  *   - "lib": every public top-level define of each stdlib module WITH its
  *     parameter list as written (defaults included), scraped from the same
  *     directories the import resolver searches, first module wins.
- * Name resolution only — calling conventions live in docs/BUILTINS.md
- * (builtins/extensions) and docs/STDLIB.md (lib). */
+ * Name resolution only — calling conventions live in docs/reference/BUILTINS.md
+ * (builtins/extensions) and docs/reference/STDLIB.md (lib). */
 
 typedef struct { char *module; char *name; char *params; } ApiLibFn;
 
@@ -688,7 +688,7 @@ void eigs_lint_check_stdlib_shadow(ASTNode *ast, const char *path,
  * registry on a scratch Env — never a hand-copied list, so it cannot drift
  * from the binary (lint.c's old BUILTINS list was ~120 names behind).
  *
- * Dynamic escape (documented in docs/DIAGNOSTICS.md): `eval` appearing
+ * Dynamic escape (documented in docs/reference/DIAGNOSTICS.md): `eval` appearing
  * anywhere, or a `load_file` whose argument is not a string literal, can bind
  * names invisible to static analysis — the pass disables itself for the
  * file. A literal `load_file of "path"` is resolved with the runtime's own

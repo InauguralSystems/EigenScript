@@ -43,7 +43,7 @@
 # checks fails.
 # The scratch tree has its own copy of src/eigenscript, so [zzg6] changes the
 # copy and never the build. docs/ is linked into it because the planner runs
-# [42a/47] with [42a], and that section reads docs/TRACE.md.
+# [42a/47] with [42a], and that section reads docs/reference/TRACE.md.
 # Usage: bash tests/test_golden_bless.sh --selftest (tools/selftests.d/).
 # Exit 0 all cases passed, 1 a case failed, 2 the harness could not run.
 set -u

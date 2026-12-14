@@ -1,6 +1,6 @@
 # Structured runtime errors (#406): a built-in runtime error binds a
 # {kind, message, line} dict to the catch variable. `kind` is drawn
-# from a closed vocabulary (docs/DIAGNOSTICS.md) — discriminate on it
+# from a closed vocabulary (docs/reference/DIAGNOSTICS.md) — discriminate on it
 # instead of substring-matching message text. Thrown values still bind
 # untouched. This example runs clean (exit 0): every error is caught.
 

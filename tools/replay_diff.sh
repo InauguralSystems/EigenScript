@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #1072: same-binary tape REPLAY fidelity, the tape's own contract (docs/TRACE.md:
+# #1072: same-binary tape REPLAY fidelity, the tape's own contract (docs/reference/TRACE.md:
 # a tape recorded and replayed by the same binary reproduces stdout+stderr+rc).
 # jit_diff.sh leans on this contract to adjudicate nondeterministic programs, so
 # every hole in it is a hole in that oracle too.
@@ -104,7 +104,7 @@ if [ "${1:-}" = "--selftest" ]; then
 #!/usr/bin/env bash
 [ "\${DISPLAY+x}\${WAYLAND_DISPLAY+x}\${XAUTHORITY+x}:\${SDL_VIDEODRIVER-}:\${SDL_AUDIODRIVER-}" = :dummy:dummy ] || exit 42
 case "\$1" in
-  *test_boundary_crash.eigs) if [ -n "\${EIGS_REPLAY:-}" ]; then echo "Error test_boundary_crash.eigs:1: recv: not replayable under EIGS_REPLAY (subprocess/concurrency boundary; see docs/TRACE.md)" >&2; kill -SEGV \$\$; fi ;;
+  *test_boundary_crash.eigs) if [ -n "\${EIGS_REPLAY:-}" ]; then echo "Error test_boundary_crash.eigs:1: recv: not replayable under EIGS_REPLAY (subprocess/concurrency boundary; see docs/reference/TRACE.md)" >&2; kill -SEGV \$\$; fi ;;
   *test_both_crash.eigs) echo same; kill -SEGV \$\$ ;;
   *test_near_crash.eigs) if [ -n "\${EIGS_REPLAY:-}" ]; then echo replay; else echo record; fi; exit 120 ;;
   *test_exit124_both.eigs|*test_math_underflow.eigs) echo identical; exit 124 ;;

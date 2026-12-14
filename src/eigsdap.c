@@ -442,7 +442,7 @@ static int handle_launch(int rseq, const char *msg) {
         strbuf_append_fmt(&sb, rc == 3
             ? "tape '%s' refused (version/format mismatch or empty — "
               "stderr has the reason; a tape is valid only for the "
-              "EigenScript that recorded it, docs/TRACE.md)"
+              "EigenScript that recorded it, docs/reference/TRACE.md)"
             : rc == 4
             ? "tape '%s' has no line events — nothing to step"
             : "cannot read tape '%s'", tape_path);

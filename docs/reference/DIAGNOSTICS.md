@@ -625,4 +625,4 @@ and `eigenscript --fmt` the formatter.
 `classify of [t, "entropy"]` on a numeric trajectory raises `value`; numeric
 snapshots no longer carry entropy. Numeric why/how are null before a step.
 A current NaN makes all six predicates false and report `undefined`. See
-[OBSERVER.md](OBSERVER.md) for the full interrogation case table.
+[OBSERVER.md](../explanation/OBSERVER.md) for the full interrogation case table.

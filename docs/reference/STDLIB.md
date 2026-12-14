@@ -1050,12 +1050,12 @@ Convergence uses the numeric 0.1% relative-step band over ten steps;
 numeric bindings no longer maintain an entropy channel. Stability uses the
 1% relative-step band, and D2 improvement uses a significant lower running best within ten steps.
 These tests can overlap; report keeps its existing priority. Convergence is not correctness: pair with `ensure` on the final
-residual. See docs/OBSERVER.md "Contracts" and
+residual. See docs/explanation/OBSERVER.md "Contracts" and
 `examples/stem/contract_solver.eigs`.
 
 ### lib/utf8.eigs — UTF-8 Codepoints over Byte Strings
 
-`str` is a byte string (docs/SPEC.md "Text"); this module gives character
+`str` is a byte string (docs/reference/SPEC.md "Text"); this module gives character
 semantics when you need them, decoding UTF-8 over the byte primitives.
 
 | Function | Signature | Description |

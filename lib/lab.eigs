@@ -368,7 +368,7 @@ define save(exp) as:
 
 define load(name) as:
     # `local` on every internal binding: without it, `name is expr` updates an
-    # outer binding of the same name if one exists (docs/SPEC.md scope rules),
+    # outer binding of the same name if one exists (docs/reference/SPEC.md scope rules),
     # so a caller variable named `exp`/`vals`/etc. would be silently clobbered
     # — which orphaned the experiment's store handle and leaked it (#233).
     local db is _ensure_db of null

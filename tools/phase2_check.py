@@ -1680,7 +1680,7 @@ TAG = 'v0.46.0'
 
 def selftest(out):
     """--selftest, a tools/selftests.d/ row: the calibration runs when the
-    checker changes (docs/PRINCIPLES.md 5), never on every run. The branch
+    checker changes (docs/explanation/PRINCIPLES.md 5), never on every run. The branch
     binary is this tree's src/eigenscript (the self-test job builds it first);
     the tag binary is $PHASE2_TAG_BIN, else a build of v0.46.0 from `git
     archive`; the planted binaries come from the working candidate. Plain

@@ -4,7 +4,7 @@
 # below is tools/reveal_restored_reference.py's (branch mode).
 # get_observer_thresholds retains compiled h_low for nonnumeric bindings.
 
-print of "=== WINDOWED STABLE (docs/PREDICATES.md, #205) ==="
+print of "=== WINDOWED STABLE (docs/reference/PREDICATES.md, #205) ==="
 
 define want(tag, got, exp) as:
     assert of [got == exp, f"{tag}: stable expected {exp} got {got}"]
