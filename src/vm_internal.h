@@ -659,7 +659,7 @@ static inline Value *obs_slot_value(EigsSlot s) {
  * *i is left at the original value so error messages report what
  * the user wrote (a[-5] on len 3 says "-5 out of range", not "-2").
  * Negative resolution happens before the bounds check, matching
- * LANGUAGE_CONTRACT.md. */
+ * SPEC.md#indexing. */
 static inline int vm_index_resolve(int *i, int len) {
     int r = (*i < 0) ? *i + len : *i;
     if (r < 0 || r >= len) return 0;

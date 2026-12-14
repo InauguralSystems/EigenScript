@@ -333,7 +333,7 @@ POPULATION = {
     # file                       fences paired fragment nocheck value-comments
     "README.md":                 (21, 19, 2, 0, 0),
     "docs/llms.txt":             (26, 23, 2, 1, 0),
-    "docs/SPEC.md":              (106, 102, 1, 3, 0),
+    "docs/SPEC.md":              (107, 102, 2, 3, 0),
     "docs/COMPARISON.md":        (32, 31, 1, 0, 0),
     "docs/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
     "docs/STDLIB.md":            ( 16,   11,     5,      0,      0),
@@ -344,7 +344,6 @@ POPULATION = {
     "docs/DIAGNOSTICS.md":       (  6,    1,     5,      0,      0),
     "docs/OBSERVER.md":          (  2,    0,     2,      0,      0),
     "docs/BUILTINS.md":          (6, 5, 1, 0, 0), # Phase2 + main atomic-save fragment + bool guard (#2409)
-    "docs/LANGUAGE_CONTRACT.md": (  1,    0,     1,      0,      0),
 }
 
 # §122: the fence count the WALK reports must equal the count a completely

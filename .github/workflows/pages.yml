@@ -142,6 +142,7 @@ jobs:
         run: |
           python3 tools/docs_version.py stamp _site --release-page
           python3 tools/docs_version.py check _site
+          python3 tools/site_links.py _site
       # The receipt follows BOTH the runtime checks and the final HTML check.
       - id: receipt
         name: Receipt — the real build and page checks ran

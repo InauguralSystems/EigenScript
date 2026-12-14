@@ -4389,7 +4389,7 @@ int values_equal_op(Value *a, Value *b, const char *op) { return values_equal_im
 
 /* THE number->text rule, in one place (#875).
  *
- * LANGUAGE_CONTRACT.md:108 promises `num of (str of x) == x`. That held for
+ * SPEC.md#numeric-guarantees promises `num of (str of x) == x`. That held for
  * `str of` and for nothing else: the three JSON encoders each carried their
  * own `%.15g`, one digit short of the 17 a double needs, so a value written
  * as JSON and read back was a DIFFERENT number — silently, in the primary
