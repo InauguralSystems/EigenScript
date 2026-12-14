@@ -2439,6 +2439,9 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
     case AST_PROGRAM: {
         for (int i = 0; i < node->data.program.count; i++) {
             compile_node(c, node->data.program.stmts[i]);
+            /* A complete statement leaves one value on the stack. End
+             * here so the discarded chunk still has a valid return. */
+            if (eigs_compile_exhausted()) break;
             if (i + 1 < node->data.program.count) {
                 check_discarded_interrogative(node->data.program.stmts[i]);  /* #869 */
                 emit(c, OP_POP, node->line);

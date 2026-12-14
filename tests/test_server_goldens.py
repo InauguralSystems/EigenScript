@@ -23,6 +23,7 @@ CASES = (
 QUEUE_KEYS = (
     "45_47.server.avail-curl1-timeout1-symlink1",
     "45a_47.server.avail-cc1-linux1",
+    "45a_47.server.avail-cc1-linux0",  # macOS nightly, no LD_PRELOAD interposer
     "45b_47.server.avail-python1",
 )
 

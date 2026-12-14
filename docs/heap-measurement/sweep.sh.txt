@@ -1,0 +1,15 @@
+set -u
+ulimit -c 0
+export ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 EIGS_ALLOC_STATS=1 EIGS_JIT_OFF=1
+dir=/tmp/heap-run
+run() {
+  name=$1
+  shift
+  env "$@" build/asan/eigenscript "$dir/work.eigs" >"$dir/sweep/$name" 2>&1
+  echo "$name $? $(head -c 130 "$dir/sweep/$name"|tr '\n' ' ')"
+}
+run clean
+for n in $(seq 1 $(awk '/ordinals/{print $2}' "$dir/sweep/clean")); do run throw$n FAIL_AT=$n; done
+for n in $(seq 160000 250 260000); do run cap$n CAP=$n; done
+run record CAP=210000 EIGS_TRACE=$dir/record.tape
+for n in $(seq 1 20); do run replay$n CAP=210000 EIGS_REPLAY=$dir/record.tape; done

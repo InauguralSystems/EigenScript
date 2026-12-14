@@ -3004,8 +3004,10 @@ int trace_replay_advance_session(void) {
     return 1;
 }
 
+__thread unsigned trace_host_depth;
+
 int trace_replay_take(const char *fn, Value **out) {
-    if (!out) return 0;
+    if (trace_host_depth || !out) return 0;
     replay_take_lock();
     ReplayContext *ctx = g_replay_active;
     if (!ctx) { replay_take_unlock(); return 0; }
@@ -3562,7 +3564,8 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
             for (int i = 0; i < n; i++) {
                 if (i) wf_puts(buf, ", ", budget);
                 EIGS_VIEW(item_view);
-                if (!write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here)) return 0;
+                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here);
+                if (status != 1) return status;
             }
             wf_putc(buf, ']', budget);
             break;
@@ -3576,7 +3579,8 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
                 write_string_full(buf, v->data.dict.keys[i], budget);
                 wf_puts(buf, ": ", budget);
                 EIGS_VIEW(item_view);
-                if (!write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here)) return 0;
+                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here);
+                if (status != 1) return status;
             }
             wf_putc(buf, '}', budget);
             break;
@@ -3597,37 +3601,38 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
             wf_putc(buf, ']', budget);
             break;
         }
-        case VAL_FN:       wf_puts(buf, "<fn>", budget); break;
-        case VAL_BUILTIN:  wf_puts(buf, "<builtin>", budget); break;
-        /* Opaque placeholders (byte-identical to the old `default:` output;
-         * these have no replayable N-record encoding). Enumerated so that
-         * -Werror=switch forces a new ValType to choose its encoding here. */
+        case VAL_FN:
+        case VAL_BUILTIN:
         case VAL_BYTES:
-        case VAL_TEXT_BUILDER: wf_puts(buf, "<heap>", budget); break;
+        case VAL_TEXT_BUILDER:
+            return -1; /* Opaque values have no replay encoding at any depth. */
     }
     return 1;
 }
 
 void trace_nondet_value(const char *fn, Value *v) {
-    if (!tape_emit_begin()) return;
+    if (trace_host_depth || !tape_emit_begin()) return;
     int recorded = trace_nondet_value_locked(fn, v);
     tape_emit_end();
-    if (recorded < 0)
+    if (recorded == -2)
+        rt_error(EK_VALUE, 0, "cannot record host function '%s' result containing an opaque value",
+                 fn ? fn : "?");
+    else if (recorded < 0)
         rt_error(EK_VALUE, 0, "trace record '%s' contains a container cycle; refusing to record",
                  fn ? fn : "?");
 }
 
-/* Returns 1 when emitted, 0 for an unencodable marker, -1 for a cycle.
- * The caller must release the tape lock before raising for -1. */
+/* Returns 1 when emitted, 0 on refusal, -1 for a cycle, -2 for an opaque value.
+ * Release the tape lock before raising either error. */
 static int trace_nondet_value_locked(const char *fn, Value *v) {
     if (!fn) fn = "?";
     strbuf buf;
     strbuf_init(&buf);
     int budget = 1;
-    int acyclic = write_value_ptr_full(&buf, v, &budget, NULL);
-    if (!acyclic) {
+    int status = write_value_ptr_full(&buf, v, &budget, NULL);
+    if (status != 1) {
         strbuf_free(&buf);
-        return -1;
+        return status - 1;
     }
     if (buf.refused) { strbuf_free(&buf); return 0; }
     emit_scope_transition();

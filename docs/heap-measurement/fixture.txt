@@ -1,0 +1,8 @@
+try:
+    xs is ["hello", "world"]
+    s is xs[0] + xs[1]
+    t is buffer of 10000
+    print of buf_len of t
+catch e:
+    print of e.kind
+print of "continued"

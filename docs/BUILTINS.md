@@ -358,7 +358,7 @@ provide them when that profile gains filesystem support.
 |------|-----------|-------------|
 | `vm_run_bytecode` | `vm_run_bytecode of <descriptor>` | Assemble a chunk from a descriptor and run it on the C VM, returning the result. Descriptor: `[abi, code, constants, functions?, param_count?, name?, local_names?, first_default?]` — `abi` is the **bytecode ABI revision** the producer was built against (currently `1`; see below); `code` is a list of byte ints (opcodes + little-endian operands, 16-bit except `OP_LINE`'s, which is 32-bit since #630); `constants` is the pool; `functions` is a list of nested descriptors referenced by `OP_CLOSURE` (nested descriptors carry **no** `abi` element); `local_names` (slot order) sizes the call frame and names parameters. For a nested function with trailing defaults, `first_default` is the zero-based index of the first optional parameter (an integer from 0 through `param_count`, inclusive). Omitting the field means `param_count`. The VM uses it for the call arity check. The producer must still emit `OP_DEFAULT_PARAM` and the initializer for each default. An explicit `null` counts as supplied. The minimal `[abi, code, constants]` form is a flat module chunk. The bridge for an EigenScript-written compiler: emit bytecode as data, execute it on the same VM (and JIT) the C compiler's output uses. Caller supplies a well-formed chunk ending in `OP_RETURN`. **The chunk must also be stack-balanced**. `vm_run_bytecode` rejects an invalid chunk by raising a catchable `value` error whose diagnostic names the malformed field or stack-verification failure; `sandbox_run` returns its structured rejection `{ok: false, error: {kind: "value", message: "invalid chunk descriptor", line: 0}}` instead. No instruction may be reached with fewer operands on the stack than it consumes, and the stack depth must be the same on every path into a given instruction — the JVM/Wasm rule, which keeps verification linear. So an `if`/`else` whose two arms leave different depths is rejected, as is a `CALL` that cannot see its own callee; the depth an instruction runs at is measured from the chunk's own frame base, and consuming below it would reach the caller's operands. This is the shape the C compiler already emits — a conditional's arms each push their value before the join — so a producer that mirrors compiler output needs no change. **A descriptor whose `abi` is missing or does not match the runtime raises (kind `value`) rather than executing** — #704: opcode numbers *and* operand widths are the bytecode ABI, and before the stamp a producer built against an older revision ran misaligned garbage at exit 0 with no error. Producers must hardcode the revision as a literal; a producer that reads the runtime's current value back would always agree and the check would be decoration. A non-list descriptor also raises (it silently returned `null` before #704). ABI and parameter counts follow N5 and the C int range; code bytes follow N5 and 0..255, without truncation or wrapping. |
 | `record_history` | `record_history of flag` | Enable (nonzero) / disable (0) per-assignment history recording that `prev of x` and `<kw> is x at <line>` temporal queries read (sets both value- and observer-state history). The C compiler auto-enables it when compiling a temporal query; a self-hosted compiler calls this. The flag must be a number — a non-numeric flag raises (it is not silently treated as disable). Returns the previous setting as an int; fractional numeric flags retain nonzero truthiness. |
-| `sandbox_run` | `sandbox_run of [descriptor_or_source, max_iterations?, max_bytes?, max_work?]` | Run an ABI-stamped descriptor, or compile a source string with the C compiler and run it, in the same sealed-root allowlist. Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`; A refused descriptor (including a non-list or stale ABI) gives `value`, a source front-end failure gives `parse`, and a policy denial, exhausted sandbox budget or refused result gives `sandbox`. The first policy refusal survives a guest catch. Otherwise an uncaught guest error keeps its runtime kind: `user` (throw), `assert` (failed assertion), `undefined_name` (missing binding), `type_mismatch` (wrong type), `value` (invalid value), `index_range` (bad index or slice), `parse` (compilation failure), `limit` (engine resource cap), `interrupt` (host abort), `internal` (broken VM invariant), `io` (external operation failed) or `deadlock` (all cooperative tasks blocked). This vocabulary does not grant access to host operations or tasks. Invalid host limit arguments raise to the caller outside this result. Budgets are deterministic and cumulative for the whole call: loop back edges default to **1,000,000**, allocation/output bytes default to **256 MiB**, and executed VM instructions (including function-call entry/dispatch and callback re-entry) default to **10,000,000**. Source preparation additionally has a deterministic compile-phase sub-budget under `max_bytes`: **1 MiB + 128 bytes per source byte** is reserved as the worst-case lexer/parser/compiler/chunk working set, and a source whose reservation exceeds `max_bytes` is refused before tokenization. This is deliberately not a wall-clock deadline; native blocking calls are excluded, preserving replay determinism. Iteration, byte and work limits require exact integers (N5); fractions raise `value`. Error line numbers are ints. |
+| `sandbox_run` | `sandbox_run of [descriptor_or_source, max_iterations?, max_bytes?, max_work?]` | Run an ABI-stamped descriptor, or compile a source string with the C compiler and run it, in the same sealed-root allowlist. Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`; A refused descriptor (including a non-list or stale ABI) gives `value`, a source front-end failure gives `parse`, and a policy denial, exhausted sandbox budget or refused result gives `sandbox`. The first policy refusal survives a guest catch. Otherwise an uncaught guest error keeps its runtime kind: `user` (throw), `assert` (failed assertion), `undefined_name` (missing binding), `type_mismatch` (wrong type), `value` (invalid value), `index_range` (bad index or slice), `parse` (compilation failure), `limit` (engine resource cap), `interrupt` (host abort), `internal` (broken VM invariant), `io` (external operation failed) or `deadlock` (all cooperative tasks blocked). This vocabulary does not grant access to host operations or tasks. Invalid host limit arguments raise to the caller outside this result. Budgets are deterministic and cumulative for the whole call: loop back edges default to **1,000,000**, allocation/output bytes default to **256 MiB**, and executed VM instructions (including function-call entry/dispatch and callback re-entry) default to **10,000,000**. Source preparation additionally has a deterministic compile-phase sub-budget under `max_bytes`: **1 MiB + 128 bytes per source byte** is the initial admission check. The front end also counts allocation requests, including whole replacement buffers, and refuses exhausted runs at safe checkpoints before execution. Execution has its own allowance. Source diagnostics include line and column. This is deliberately not a wall-clock deadline; native blocking calls are excluded, preserving replay determinism. Iteration, byte and work limits require exact integers (N5); fractions raise `value`. Error line numbers are ints. |
 
 ### Bytes ↔ values
 
@@ -813,6 +813,12 @@ drain. UDP is not yet exposed.
 
 TCP handles, ports and sent-byte counts are integers. Numeric socket handles, ports, receive counts and outgoing bytes require exact integers (integral floats convert); bytes must be in 0..255. `net_send` validates the entire payload before sending any byte. Poll timeouts are continuous milliseconds rounded to the C int range; an unrepresentable duration raises `value`.
 
+Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
+default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
+`value` and raise `io` on a busy listener. Serving workers reserve their
+16,384-byte read buffers before allocation or answer 503. In a database
+build, code routes can borrow a startup PostgreSQL connection one call at a time.
+
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
 out-of-range ports, a malformed numeric HTTP server or shared-store limit variable, or a malformed
@@ -824,6 +830,13 @@ port. Numeric HTTP limits require one to ten ASCII decimal digits from 1 to
 `shared_delete` and `shared_size` return integer counts.
 
 ## Optional: HTTP Extension
+
+A listener keeps `SO_REUSEADDR` for restarts and never requests port sharing.
+With `PORT` unset, `http_serve of 0` prints
+`EigenScript HTTP server listening on ADDRESS:PORT` with the actual numeric
+address and kernel-selected port. After `http_early_bind` the same socket
+continues serving and the line reads
+`EigenScript HTTP server accepting on pre-bound ADDRESS:PORT`.
 
 Requires full build. Provides an embedded HTTP server.
 
@@ -928,9 +941,11 @@ charged against it for the room it has taken: the 16,384 bytes it reads into
 body. A room starts at 1,024 bytes and doubles whenever the bytes held and one
 more byte no longer fit in it; the room for a body is cut at the body's limit
 and one byte, and the room for a head at the head's limit and one byte where
-that is more than 1,024. When a room grows and the charges of all connections
-then pass the budget, the request is answered `503`. All of a connection's
-charge is given back when it has ended, whatever the answer was.
+that is more than 1,024. If a room would exceed the remaining budget, the server
+answers `503`. If even the initial read buffer cannot fit, the worker sends
+a bodyless `503` before reading a method or allocating that buffer. After
+answering, it releases the head and body before draining any remaining input.
+Only the 16,384-byte buffer stays charged through the close.
 
 **Slow-loris bounds.** The server is thread-per-connection with a global cap of
 256 workers, so slow clients that each hold a worker are a denial-of-service
@@ -1149,8 +1164,8 @@ file for writing except the library's key log when `SSLKEYLOGFILE` asks
 for one, as described below.
 Linux tries `libcurl.so.4`, then `libcurl.so`; macOS tries `libcurl.4.dylib`,
 then `libcurl.dylib`. There is no build-time header or link dependency.
-No CI job runs the macOS names of the library: no hosted job builds the
-HTTP extension on macOS (#2388).
+The **nightly / macos-latest full suite** job builds the HTTP profile, runs
+its socket and client tests and prints the loaded release as **HTTP_FETCH_LIBCURL**.
 The oldest curl release providing every function and option used is 7.42.0
 (`CURLOPT_PATH_AS_IS`). A missing library/function raises the load error;
 an option refused by the loaded library raises its curl error before sending.
@@ -1231,7 +1246,9 @@ stderr, since it can carry paths or values a client must not see. An
 `exit` inside the route is not an error and does not produce a 500. Per-worker isolation
 means concurrent requests don't race on script state and mutations
 don't leak across requests; cross-worker state goes through the
-shared store.
+shared store. With the database extension, a successful startup `db_connect`
+also lets each worker borrow that state’s PostgreSQL session for one call.
+Calling `db_connect` in a route creates a private worker session instead.
 
 The same 500 rule covers cooperative tasks started by the route: a task whose
 uncaught error is re-raised by `task_join`, a detached task that fails, and a
@@ -1520,6 +1537,16 @@ An invalid, closed, or stale store handle raises `value`. For a complete
 example, see [stored records](SPEC.md#stored-records).
 
 ## Optional: Database Extension
+
+A successful `db_connect` owns one connection per interpreter state until
+replacement or teardown. An HTTP worker without its own connection borrows
+the startup state’s connection for each query or command under an exclusive
+lock. Before each loan, `DISCARD ALL` clears session state and checks the
+connection. A failed check gets one reconnect attempt. If the database
+remains unavailable the call raises `io`. A statement already sent is never
+retried because it may have committed. Open transactions are rolled back
+on return. Use a private worker connection for transactions spanning calls
+or to keep session settings. Replay refuses all database operations.
 
 Requires full build with libpq. PostgreSQL client.
 

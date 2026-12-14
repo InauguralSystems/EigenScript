@@ -133,6 +133,8 @@ jobs:
       # EigenScript error instead of killing the module (#2301).
       - name: Playground links every symbol; import errors cleanly
         run: bash tests/test_playground_wasm_2301.sh web/dist
+      - name: Exercise stdlib imports and provider precedence
+        run: node tests/test_playground_wasm_2310.cjs web/dist
       - name: Stage playground under _site/playground
         run: |
           sudo mkdir -p _site/playground
