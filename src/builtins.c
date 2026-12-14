@@ -4058,8 +4058,13 @@ Value* builtin_sandbox_run(Value *arg) {
                         if (!end) break;
                         start = end + 1;
                     }
-                    col = 1 + (int)(strcmp(g_first_error_msg, "expected expression") == 0
-                        ? strcspn(start, "\n") : strspn(start, " \t"));
+                    int offset = 0;
+                    if (strcmp(g_first_error_msg, "expected expression") == 0) {
+                        while (start[offset] && start[offset] != '\n') offset++;
+                    } else {
+                        eigs_measure_indent(start, &offset);
+                    }
+                    col = offset + 1;
                 }
                 char diagnostic[512];
                 snprintf(diagnostic, sizeof diagnostic, "%.450s (line %d, column %d)",
