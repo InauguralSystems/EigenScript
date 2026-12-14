@@ -264,10 +264,15 @@ scope_boundary_row() {
     # may legally crash or hang, and requiring rc 0 from it turned the Phase 2
     # lane red (run 39325694662, rc 124 after a TSan SEGV). The row judges the
     # boundary on whatever reports the run produced, and REFUSES a capture
-    # with none (§121: a check that examined nothing is vacuous). Channel release alone can
-    # serialize the writers through later VM locks. Rendezvous at the
-    # payload stores, after those locks, and require the exact buffer
-    # report on the first run. No unrelated warning can satisfy the row.
+    # with none (§121: a check that examined nothing is vacuous).
+    # The race is made deterministic at the payload (#2383): channel release
+    # alone let the first writer finish before the second left recv, and VM
+    # locks then ordered the two stores (reproduced on demand by a delay
+    # before the second release). EIGS_TSAN_BUFFER_PAIR makes both writers
+    # arrive at buffer_store_f64, past every VM lock, and then store one
+    # after the other through relaxed atomics, which order nothing for TSan.
+    # One run suffices; the row requires the exact two-write buffer report,
+    # so no unrelated warning can satisfy it.
     local fixture="$TESTS_DIR/loader_mt_userrace.eigs"
     local forbidden='loading_stack|eigs_loading_|module_cache|module_lock|g_module_ns|module_ns_'
     local loader payload

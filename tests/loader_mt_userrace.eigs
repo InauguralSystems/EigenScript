@@ -16,9 +16,12 @@
 # The deliberate race is the racer pair: two closures each write ONCE to the
 # same double in a buffer they share, a race docs/reference/CONCURRENCY.md still
 # leaves to the program. The channels make both workers ready. The TSan
-# row also pairs their two stores inside buffer_store_f64, since the first
-# worker can otherwise finish before the second resumes from recv. Keep
-# these the only two float buffer stores in the program.
+# row also pairs their two stores inside buffer_store_f64
+# (EIGS_TSAN_BUFFER_PAIR): both workers arrive, then one stores after the
+# other with no happens-before edge between them. Without that, the first
+# worker can store and finish before the second resumes from recv, and VM
+# locks then order the stores. Keep these the only two float buffer stores
+# in the program.
 define lm_ur_worker(k) as:
     local i is 0
     local n is 0

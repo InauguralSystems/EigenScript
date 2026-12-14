@@ -616,6 +616,10 @@ void callframe_release(CallFrame *f) {
 
 __thread DictCacheEntry vm_dict_cache[DICT_CACHE_SETS * DICT_CACHE_WAYS];
 
+#ifdef EIGS_TSAN_TEST_SEAM
+unsigned eigs_tsan_buffer_pair[2];   /* buffer_store_f64 (vm_internal.h) */
+#endif
+
 #ifdef EIGS_IC_HITCOUNT
 unsigned long long eigs_ic_hitcount[EIGS_IC_PATH_COUNT];
 __thread int eigs_ic_last_dict_hit;
