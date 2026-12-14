@@ -54,6 +54,9 @@ export PATH CC_GUARD_LOG
 : > "$CC_GUARD_LOG"
 make build || fail "make build failed"
 
+phase "check an early OSR bailout and its numeric control"
+python3 tools/observer_oracle/plants.py --osr-selftest src/eigenscript || fail "OSR exit witness failed"
+
 phase "score the candidate against the committed floor (score.py --floor)"
 rc=0
 python3 tools/observer_oracle/score.py src/eigenscript --floor tools/observer_oracle/floor.json \

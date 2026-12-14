@@ -125,12 +125,11 @@ def compare_hot(label, source, vm, td, timeout):
             reasons.append(f"{tier} arm {timed_out}"); tiers[tier] = {"exit": "timeout", "native": "not witnessed"}; continue
         diagnostics = got.stderr.decode(errors="replace")
         try:
-            proof = native_witness(tier, "hot_probe", diagnostics, diagnostics)
+            proof = native_witness(tier, "hot_probe", diagnostics, diagnostics, require_complete=True)
         except ValueError as error:
             native, detail = "not witnessed", str(error)
         else:
-            qualified = "native" if tier == "jit" else "native (last iteration only, #1768)"
-            native = qualified if proof.witnessed else "not witnessed"
+            native = "native" if proof.witnessed else "not witnessed"
             detail = proof.detail
         tiers[tier] = {"exit": parity.cls(got), "native": native, "native_detail": detail}
         if got.stdout != baseline.stdout or parity.cls(got) != parity.cls(baseline):

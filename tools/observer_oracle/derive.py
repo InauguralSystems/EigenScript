@@ -39,7 +39,7 @@ import re
 import sys
 
 from gen import HarnessError, RANDOM_KINDS, generate
-from schema import CERTIFICATE_KINDS, PREDS, RULES
+from schema import CERTIFICATE_KINDS, PREDS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RTOL = 1e-3          # the observer's dh_zero: settle tolerance and min_delta
@@ -263,24 +263,42 @@ def load_certificates(corpus, path):
     return certs
 
 
-def _tail_within(row, far, n, radius, name):
+def _tails(far, checkpoints):
+    """All checkpoint suffix extrema in one reverse pass. A non-finite
+    value invalidates only suffixes containing it. None denotes no horizon."""
+    if far is None:
+        return dict.fromkeys(checkpoints)
+    lo, hi, finite = math.inf, -math.inf, True
+    wanted, tails = set(checkpoints), {}
+    for i in range(len(far) - 1, min(wanted) - 1, -1):
+        v = far[i]
+        finite = finite and math.isfinite(v)
+        if v < lo:
+            lo = v
+        if v > hi:
+            hi = v
+        if i in wanted:
+            tails[i] = (len(far) - 1, finite, lo, hi)
+    return tails
+
+
+def _tail_within(row, xs, tail, n, radius, name):
     """CONVENTION converged/stable@n: the tail x_n..x_H stays within
     radius(L) of the limit, or (no limit) fits a ball of radius(centre). A
     tail with an inf or NaN in it is not settled."""
     p = row["props"]
-    if far is None:
+    if tail is None:
         return False, "tends to " + p["tends_to"] if p["tends_to"] else "unbounded"
-    h, tail = len(far) - 1, far[n:]
-    window = far[max(0, n - PATIENCE):n + 1]   # the observer's W + 1 = 11 values (Deviation D6, RULING R30I-1 item 3)
+    h, finite, lo, hi = tail
+    window = xs[max(0, n - PATIENCE):n + 1]   # the observer's W + 1 = 11 values (Deviation D6, RULING R30I-1 item 3)
     if any(math.isnan(v) for v in window):
         return False, f"NaN lies in the observer window [{max(0, n - PATIENCE)}, {n}]"
-    if not all(math.isfinite(v) for v in tail):
+    if not finite:
         return False, f"x_m is inf or NaN for some m in [{n}, {h}]"
     if p["limit"] is not None:
         lim = p["limit"]
-        worst = max(abs(v - lim) for v in tail)
+        worst = max(abs(lo - lim), abs(hi - lim))
         return worst <= radius(lim), f"max |x_m - {lim:.6g}| over m in [{n}, {h}] = {worst:.3g} vs {name} {radius(lim):.3g}"
-    lo, hi = min(tail), max(tail)
     mid = lo / 2 + hi / 2                       # (lo + hi) / 2 overflows near DBL_MAX
     return hi / 2 - lo / 2 <= radius(mid), f"tail x_{n}..x_{h} spans {hi - lo:.3g} vs 2*{name} {2 * radius(mid):.3g}"
 
@@ -313,22 +331,35 @@ def _equilibrium(row, cert):
     return True, f"no trend, constant variance, no periodic fluctuation ({why})"
 
 
-def _rules(row, cert, xs, far, n):
-    """Every (predicate, class) question the definitions table may ask, at n."""
-    p, why = row["props"], row["why"]
-    lim, tends = p["limit"], p["tends_to"]
-    return {
-        ("converged", "MATH"): (lim is not None, (f"limit {lim:.10g}" if lim is not None
-                                                  else "no finite limit") + f" ({why})"),
-        ("converged", "CONVENTION"): _tail_within(row, far, n, eps, "eps"),
-        ("stable", "CONVENTION"): _tail_within(row, far, n, band, "band"),
-        ("improving", "CONVENTION"): _improving(xs, n, p["bounded"])[:2],
-        ("oscillating", "MATH"): (lim is None and tends is None, ("no limit and not +-inf" if lim is None
-                                  and tends is None else "has a limit or tends to +-inf") + f" ({why})"),
-        ("diverging", "MATH"): (tends is not None, (f"tends to {tends}" if tends
-                                                    else "does not tend to +-inf") + f" ({why})"),
-        ("equilibrium", "MATH"): _equilibrium(row, cert),
-    }
+def _limit(row):
+    lim = row["props"]["limit"]
+    why = f"limit {lim:.10g}" if lim is not None else "no finite limit"
+    return lim is not None, f"{why} ({row['why']})"
+
+
+def _oscillating(row):
+    p = row["props"]
+    oscillates = p["limit"] is None and p["tends_to"] is None
+    why = "no limit and not +-inf" if oscillates else "has a limit or tends to +-inf"
+    return oscillates, f"{why} ({row['why']})"
+
+
+def _diverging(row):
+    tends = row["props"]["tends_to"]
+    why = f"tends to {tends}" if tends else "does not tend to +-inf"
+    return tends is not None, f"{why} ({row['why']})"
+
+
+# The admissible definition pairs are exactly the rules we evaluate.
+RULES = {
+    ("converged", "MATH"): lambda r, cert, xs, tail, n: _limit(r),
+    ("converged", "CONVENTION"): lambda r, cert, xs, tail, n: _tail_within(r, xs, tail, n, eps, "eps"),
+    ("stable", "CONVENTION"): lambda r, cert, xs, tail, n: _tail_within(r, xs, tail, n, band, "band"),
+    ("improving", "CONVENTION"): lambda r, cert, xs, tail, n: _improving(xs, n, r["props"]["bounded"])[:2],
+    ("oscillating", "MATH"): lambda r, cert, xs, tail, n: _oscillating(r),
+    ("diverging", "MATH"): lambda r, cert, xs, tail, n: _diverging(r),
+    ("equilibrium", "MATH"): lambda r, cert, xs, tail, n: _equilibrium(r, cert),
+}
 
 
 def derive_row(row, cert, defs, scored, reported):
@@ -343,9 +374,10 @@ def derive_row(row, cert, defs, scored, reported):
     far = None                                  # horizon H = max(20000, 10n)
     if p["tends_to"] is None and (p["bounded"] or p["limit"] is not None):
         far = generate(row["gen"], max(20000, 10 * row["n"]))
+    tails = _tails(far, row["checkpoints"])
     out = {}
     for n in row["checkpoints"]:
-        rule = _rules(row, cert, xs, far, n)
+        rule = {key: fn(row, cert, xs, tails[n], n) for key, fn in RULES.items()}
         entry = lambda q, cls: [cls, rule[(q, cls)][0], cite(q, cls), rule[(q, cls)][1]]
         v = {q: entry(q, scored[q]) for q in PREDS}
         if math.isnan(xs[n]) and nan_cls is None:
