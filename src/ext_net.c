@@ -142,7 +142,8 @@ static int net_require_list(Value *arg, int min, int max, const char *fn) {
 static int net_count_at(Value *arg, int idx, int fallback, const char *who) {
     if (idx >= arg->data.list.count) return fallback;
     int64_t value = fallback;
-    eigs_opt_int_range(list_get_view(arg, idx, &(EigsView){{0}}),
+    EIGS_VIEW(view);
+    eigs_opt_int_range(list_get_view(arg, idx, &view),
                        INT_MIN, INT_MAX, &value, who);
     return (int)value;
 }
@@ -150,7 +151,8 @@ static int net_count_at(Value *arg, int idx, int fallback, const char *who) {
 static int net_timeout_at(Value *arg, int idx, const char *who) {
     if (idx >= arg->data.list.count) return -1;
     int64_t value = -1;
-    eigs_opt_magnitude(list_get_view(arg, idx, &(EigsView){{0}}),
+    EIGS_VIEW(view);
+    eigs_opt_magnitude(list_get_view(arg, idx, &view),
                        INT_MIN, INT_MAX, &value, who);
     return (int)value;
 }
@@ -247,7 +249,8 @@ Value* builtin_net_accept(Value *arg) {
 Value* builtin_net_dial(Value *arg) {
     if (reject_nul_args(arg, 0, 1, "net_dial")) return make_null();
     if (!net_require_list(arg, 2, 3, "net_dial")) return make_null();
-    Value *host = list_get_view(arg, 0, &(EigsView){{0}});
+    EIGS_VIEW(host_view);
+    Value *host = list_get_view(arg, 0, &host_view);
     if (!host || host->type != VAL_STR) {
         rt_error(EK_TYPE, 0, "net_dial: expected [host, port] with a string host");
         return make_null();
@@ -301,7 +304,8 @@ Value* builtin_net_dial(Value *arg) {
  * Convert text with str_from_bytes. */
 Value* builtin_net_recv(Value *arg) {
     if (!net_require_list(arg, 2, 3, "net_recv")) return make_null();
-    Value *conn = list_get_view(arg, 0, &(EigsView){{0}});
+    EIGS_VIEW(conn_view);
+    Value *conn = list_get_view(arg, 0, &conn_view);
     int64_t handle = eigs_int_arg(conn, "net_recv");
     if (g_has_error) return make_null();
     int max = net_count_at(arg, 1, 0, "net_recv");
@@ -350,8 +354,10 @@ static Value* net_send_bytes(int64_t handle, const unsigned char *bytes, size_t 
 
 Value* builtin_net_send(Value *arg) {
     if (!net_require_list(arg, 2, 2, "net_send")) return make_null();
-    Value *conn = list_get_view(arg, 0, &(EigsView){{0}});
-    Value *data = list_get_view(arg, 1, &(EigsView){{0}});
+    EIGS_VIEW(conn_view);
+    Value *conn = list_get_view(arg, 0, &conn_view);
+    EIGS_VIEW(data_view);
+    Value *data = list_get_view(arg, 1, &data_view);
     if (!data || (data->type != VAL_STR && data->type != VAL_BUFFER
                   && data->type != VAL_LIST)) {
         rt_error(EK_TYPE, 0, "net_send: data must be a string, buffer, or byte list");
@@ -378,7 +384,8 @@ Value* builtin_net_send(Value *arg) {
                     return make_null();
                 }
             } else {
-                owned[i] = eigs_elem_byte(list_get_view(data, i, &(EigsView){{0}}), "net_send");
+                EIGS_VIEW(byte_view);
+                owned[i] = eigs_elem_byte(list_get_view(data, i, &byte_view), "net_send");
                 if (g_has_error) { free(owned); return make_null(); }
             }
         }

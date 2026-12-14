@@ -35,6 +35,43 @@ if (( violations )); then
 fi
 (( examined > 0 )) || { echo 'container-access: scan found nothing (vacuous)' >&2; exit 1; }
 
+# #1711: a borrowed view's storage is a named EIGS_VIEW, whose cleanup aborts
+# at scope exit when a numeric facade was retained or released. An unnamed
+# compound literal `&(EigsView){{0}}` has no such check, and it dies at the end
+# of the enclosing block while the returned pointer can outlive it. Files
+# listed below still use the unnamed form; each is pinned to its exact count,
+# so a new use anywhere (or one more in a listed file) is a violation.
+# examined counts every view-producing call, so an empty scan is not clean.
+view_examined=0 view_violations=0
+view_files=${EIGS_VIEW_SCAN_FILES:-$(ls src/*.c src/*.h)}
+for file in $view_files; do
+    calls=$(LC_ALL=C grep -c -E '(list_get_view|dict_value_get_view|dict_get_view|slot_view|store_dict_get_view)[[:space:]]*[(]' "$file" || true)
+    view_examined=$((view_examined + calls))
+    unnamed=$(LC_ALL=C grep -c -F '(EigsView)' "$file" || true)
+    case "$file" in   # no associative arrays: macOS runs bash 3.2
+        src/ext_http.c) allowed_unnamed=22 ;;
+        src/ext_store.c) allowed_unnamed=51 ;;
+        *) allowed_unnamed=0 ;;
+    esac
+    if (( unnamed != allowed_unnamed )); then
+        LC_ALL=C grep -n -F '(EigsView)' "$file" | sed "s|^|unnamed view storage ($unnamed, pinned $allowed_unnamed): $file:|" >&2
+        (( unnamed == 0 )) && echo "unnamed view pin is stale: $file has 0, pinned $allowed_unnamed" >&2
+        view_violations=$((view_violations + 1))
+    fi
+done
+echo "view-storage: examined=$view_examined violations=$view_violations"
+if (( view_violations )); then
+    echo 'Declare the view with EIGS_VIEW(name) and pass &name (src/container.h).' >&2
+    # A planted violation is the expected outcome of the suite's plant row;
+    # it exits 0 here so the child-exit ledger (#988) sees a clean child.
+    if [[ ${EIGS_VIEW_EXPECT_VIOLATION:-0} == 1 ]]; then
+        echo "view-storage-plant: PASS"
+        exit 0
+    fi
+    exit 1
+fi
+(( view_examined > 0 )) || { echo 'view-storage: scan found nothing (vacuous)' >&2; exit 1; }
+
 # Files declared migrated may use only the slot API.  Count forbidden calls
 # independently so an empty B0 list is an explicit, non-vacuous population.
 migrated_files=0

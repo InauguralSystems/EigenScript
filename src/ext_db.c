@@ -30,8 +30,9 @@ static int db_build_query(Value *arg, const char **sql, int *nparams,
         *nparams = 0;
         return 1;
     }
+    EIGS_VIEW(sql_view);
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 1 ||
-        list_get_view(arg, 0, &(EigsView){{0}})->type != VAL_STR) {
+        list_get_view(arg, 0, &sql_view)->type != VAL_STR) {
         /* #888: the callers used to turn this into "[]"/"" — the same value a
          * successful empty query returns. A malformed call is a program bug
          * and must not look like a result. */
@@ -39,7 +40,7 @@ static int db_build_query(Value *arg, const char **sql, int *nparams,
         return 0;
     }
 
-    *sql = list_get_view(arg, 0, &(EigsView){{0}})->data.str;
+    *sql = list_get_view(arg, 0, &sql_view)->data.str;
     *nparams = arg->data.list.count - 1;
     /* #356: raise instead of silently dropping params 17+ (Postgres would
      * error confusingly at exec time — or worse, not at all) or coercing
@@ -50,7 +51,8 @@ static int db_build_query(Value *arg, const char **sql, int *nparams,
         return 0;
     }
     for (int i = 0; i < *nparams; i++) {
-        Value *v = list_get_view(arg, i + 1, &(EigsView){{0}});
+        EIGS_VIEW(param_view);
+        Value *v = list_get_view(arg, i + 1, &param_view);
         types[i] = 0;
         if (v && v->type == VAL_BOOL) {
             params[i] = v->data.boolean ? "true" : "false";
