@@ -16,7 +16,19 @@ import re
 import subprocess
 import sys
 
-token = re.compile(r'''\#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bimport\s+(\w+)|\bload_file\s+of\s+\(?\s*"((?:lib/)?\w+\.eigs)"''')
+token = re.compile(r'''\#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bimport\s+(\w+)|\bload_file\s+of\s+(?:\(\s*)*(?:\[\s*)?(?:\(\s*)*"((?:lib/)?\w+\.eigs)"''')
+
+def shadowed(file, path, paths):
+    if str(file.parent / path) in paths:
+        return True
+    for parent in file.parents:
+        if '/' not in path:
+            package = parent / 'eigs_modules' / PurePosixPath(path).stem / path
+            if str(package) in paths:
+                return True
+        if str(parent / 'eigs.json') in paths:
+            return str(parent / path) in paths
+    return path in paths
 
 def imports(source, file, paths):
     for match in token.finditer(source):
@@ -24,19 +36,26 @@ def imports(source, file, paths):
         if not (name or literal):
             continue
         options = [literal] if literal else [name + '.eigs', 'lib/' + name + '.eigs']
-        if not any(p in paths or str(file.parent / p) in paths for p in options):
+        if not any(shadowed(file, p, paths) for p in options):
             yield PurePosixPath(options[0]).stem
 
 if sys.argv[2:] == ['--selftest']:
     for text, paths, expected in [
         ('import json', set(), ['json']),
         ('import json', {'src/json.eigs'}, []),
+        ('import json', {'eigs_modules/json/json.eigs'}, []),
+        ('load_file of ["lib/json.eigs"]', set(), ['json']),
+        ('load_file of (("lib/json.eigs"))', set(), ['json']),
         ('# import json\nprint of "import json"', set(), []),
         ('load_file of "lib/json.eigs"', set(), ['json']),
     ]:
         if list(imports(text, PurePosixPath('src/app.eigs'), paths)) != expected:
             sys.exit('wrong import classification: ' + text)
-    print('module census: 4 controls passed')
+    nested = PurePosixPath('apps/service/src/app.eigs')
+    paths = {'apps/service/eigs.json', 'apps/service/json.eigs'}
+    if list(imports('import json', nested, paths)):
+        sys.exit('missed nearest project shadow')
+    print('module census: 8 controls passed')
     sys.exit()
 if not sys.argv[2:]:
     sys.exit('usage: builtin_usage.sh --modules DIRECTORY ...')
