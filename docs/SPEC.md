@@ -3005,8 +3005,7 @@ that activation. The parameter creation event is #1048's “one observation per
 call”; it is not an `A` assignment record.
 
 With temporal queries the runtime records assignment history. `prev of
-x` is the value x held before its latest assignment. `what is x at
-<line>` reads the value x had at a source line. (History recording
+x` is the value x held before its latest assignment. `what is x at <line>` reads the value x had at a source line. (History recording
 turns on automatically when a program contains a temporal query.)
 
 `prev of` takes a **variable name** — it looks back through that binding's
