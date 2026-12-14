@@ -1980,16 +1980,16 @@ int main(void) {
     r = eigs_eval_string("len");
     CHECK(r != NULL && eigs_value_as_num(r) == 5.0, "#1388 host keeps its own len");
     if (r) eigs_value_release(r);
-    r = eigs_eval_string("when is len");
-    CHECK(r && eigs_value_as_num(r) == 2.0, "host count includes builtin registration");
+    r = eigs_eval_string("(when is len) == 2");
+    CHECK(r && eigs_value_as_bool(r), "host count includes builtin registration");
     if (r) eigs_value_release(r);
     CHECK(eigs_register_function("host_add", host_add) == 0,
           "registration replaces the program binding");
-    r = eigs_eval_string("(host_add of [3, 4]) + iso_g");
-    CHECK(r && eigs_value_as_num(r) == 16.0, "host sees both injected replacements");
+    r = eigs_eval_string("(host_add of [3, 4]) == 7 and iso_g == 9");
+    CHECK(r && eigs_value_as_bool(r), "host sees both injected replacements");
     if (r) eigs_value_release(r);
-    r = eigs_eval_string("import isomod\n(isomod.m_add of null) + (isomod.m_glob of null)");
-    CHECK(r && eigs_value_as_num(r) == 16.0, "module sees both injected replacements");
+    r = eigs_eval_string("import isomod\n(isomod.m_add of null) == 7 and (isomod.m_glob of null) == 9");
+    CHECK(r && eigs_value_as_bool(r), "module sees both injected replacements");
     if (r) eigs_value_release(r);
     /* A second, independent state's `len` is untouched. */
     CHECK(eigs_thread_switch(st2) != NULL, "#1388 switch to st2");
