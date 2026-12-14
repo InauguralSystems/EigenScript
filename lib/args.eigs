@@ -38,8 +38,8 @@ define parse_args as:
             # Check for --key=value
             eq_pos is index_of of [arg, "="]
             if eq_pos >= 0:
-                key is substr of [arg, 0, eq_pos]
-                val is substr of [arg, eq_pos + 1, (len of arg) - eq_pos - 1]
+                key is arg[:eq_pos]
+                val is arg[eq_pos + 1:]
                 found is 0
                 for j in range of (len of result):
                     if result[j][0] == key:

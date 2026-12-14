@@ -3801,6 +3801,15 @@ coverage_ti.sel_start is 3
 coverage_ti.sel_end is 1
 assert_eq of [_get_selected_text of coverage_ti, "bZ", "reversed selection extracts sorted interval"]
 assert_ui_transition1 of [_delete_selection, coverage_ti, {"text": "a", "cursor": 1, "sel_start": -1, "sel_end": -1}, "selection removal updates text and resets bounds"]
+stale_caret is text_input of ["shortened", 0, 0, 100, "abcdef", null]
+stale_caret.text is "abc"
+assert_ui_transition2 of [_insert_char, stale_caret, "x", {"text": "abcx", "cursor": 4}, "typing after replacing text clamps caret"]
+stale_caret.text is "ab"
+assert_ui_transition2 of [_handle_text_key, stale_caret, {"type": "keydown", "key": "backspace", "shift": 0, "ctrl": 0}, {"text": "a", "cursor": 1}, "backspace after replacing text clamps caret"]
+stale_selection is {"text": "abc", "cursor": 3, "sel_start": 7, "sel_end": 1}
+assert_eq of [_get_selected_text of stale_selection, "bc", "shorter replacement limits selection"]
+_delete_selection of stale_selection
+assert_eq of [stale_selection.text, "a", "deleting stale selection retains prefix"]
 coverage_ti.sel_start is 0
 coverage_ti.sel_end is 1
 assert_ui_transition1 of [_clear_selection, coverage_ti, {"sel_start": -1, "sel_end": -1}, "clear selection retains text but resets bounds"]
