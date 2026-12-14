@@ -121,7 +121,7 @@ EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 
 ## Code Style
 
-- **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Every builtin gets a signature comment.
+- **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Every builtin gets a signature comment. Review [naming, argument order and validation](docs/STDLIB.md#writing-library-functions) before registering it.
 - **EigenScript libraries** (`lib/`): Follow the conventions in [docs/STDLIB.md](docs/STDLIB.md) — header block, signature comments, snake_case naming.
 - **Tests**: One `.eigs` file per feature area. Tests should print clear pass/fail output.
 
