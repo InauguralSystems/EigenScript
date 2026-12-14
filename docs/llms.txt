@@ -1154,6 +1154,12 @@ check first with this validation ladder:
    Front-end errors have kind `parse` and include a line and column.
    A budget or policy refusal has kind `sandbox`.
 
+   For source text, `sandbox_run` requires `1 MiB + 128 × source bytes` to fit
+   within `max_bytes` before tokenization. Compilation also counts cumulative
+   allocation requests, including replacement buffers, against `max_bytes`.
+   Exhaustion stops compilation at a safe checkpoint with a `sandbox` error.
+   Execution starts with the full `max_bytes` allowance.
+
 Full executable spec: docs/SPEC.md. Language-vs-Python/JS: docs/COMPARISON.md.
 Observer model: docs/OBSERVER.md + docs/PREDICATES.md.
 
