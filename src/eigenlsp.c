@@ -62,10 +62,9 @@ static const char *keyword_docs[][2] = {
 /* ================================================================
  * STDLIB (lib/) DOCUMENTATION TABLE — GENERATED
  * ================================================================
- * stdlib_docs[][4]: module, name, params, detail (rule-2 signature
- * comment, else the `define name(params) as:` fallback). Scraped from
- * the lib/ .eigs modules by tools/gen_lsp_stdlib_index.sh at build
- * time (#590). */
+ * stdlib_docs[][4]: module, name, params, detail. The build reads API
+ * entries for retained modules and preserves editor signatures for
+ * modules pending relocation or removal. */
 #include "lsp_stdlib_index.h"
 
 /* ================================================================

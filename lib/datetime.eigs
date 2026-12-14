@@ -26,28 +26,33 @@
 # them and no host clock.
 
 # ---- now: current date and time ----
+# @api {"name": "now", "section": "datetime", "signature": "`now of null`", "summary": "Current date and time string", "args": "No arguments", "returns": "date and time text", "example": "import datetime\nprint of datetime.now of null"}
 define now as:
     result is exec_capture of ["date", "+%Y-%m-%d %H:%M:%S"]
     return trim of result[1]
 
 # ---- today: current date only ----
+# @api {"name": "today", "section": "datetime", "signature": "`today of null`", "summary": "Current date string", "args": "No arguments", "returns": "date text", "example": "import datetime\nprint of datetime.today of null"}
 define today as:
     result is exec_capture of ["date", "+%Y-%m-%d"]
     return trim of result[1]
 
 # ---- timestamp: Unix epoch seconds as number ----
+# @api {"name": "timestamp", "section": "datetime", "signature": "`timestamp of null`", "summary": "Unix epoch seconds", "args": "No arguments", "returns": "Unix seconds", "example": "import datetime\nprint of datetime.timestamp of null"}
 define timestamp as:
     result is exec_capture of ["date", "+%s"]
     return num of (trim of result[1])
 
 # ---- format_date: format current date with strftime format ----
 # format_date of "+%A, %B %d" -> "Wednesday, April 16"
+# @api {"name": "format_date", "section": "datetime", "signature": "`format_date of fmt`", "summary": "Format the date using a + prefixed strftime pattern", "args": "`fmt`", "returns": "formatted date", "example": "import datetime\nprint of datetime.format_date of \"+%Y\""}
 define format_date(fmt) as:
     result is exec_capture of ["date", fmt]
     return trim of result[1]
 
 # ---- elapsed: human-readable duration between two timestamps ----
 # elapsed of [start_ts, end_ts] -> "2h 15m 30s"
+# @api {"name": "elapsed", "section": "datetime", "signature": "`elapsed of [start, finish]`", "summary": "Human-readable duration", "args": "`[start, finish]`", "returns": "elapsed time text", "example": "import datetime\nprint of datetime.elapsed of [1, 2]"}
 define elapsed(start, finish) as:
     total is finish - start
     if total < 0:
@@ -66,46 +71,55 @@ define elapsed(start, finish) as:
 
 # ---- elapsed_ms: duration in milliseconds ----
 # elapsed_ms of [start_ts, end_ts] -> number
+# @api {"name": "elapsed_ms", "section": "datetime", "signature": "`elapsed_ms of [start, finish]`", "summary": "Duration in milliseconds", "args": "`[start, finish]`", "returns": "milliseconds", "example": "import datetime\nprint of datetime.elapsed_ms of [1, 2]"}
 define elapsed_ms(start, finish) as:
     return (finish - start) * 1000
 
 # ---- sleep_ms: pause execution for n milliseconds ----
 # Uses a small busy-wait via exec_capture + sleep
+# @api {"name": "sleep_ms", "section": "datetime", "signature": "`sleep_ms of ms`", "summary": "Pause execution", "args": "`ms`", "returns": "no result", "example": "import datetime\ndatetime.sleep_ms of 1"}
 define sleep_ms(ms) as:
     seconds is ms / 1000.0
     exec_capture of ["sleep", str of seconds]
 
 # ---- iso_date: current date in ISO 8601 format ----
+# @api {"name": "iso_date", "section": "datetime", "signature": "`iso_date of null`", "summary": "ISO 8601 timestamp", "args": "No arguments", "returns": "ISO date", "example": "import datetime\nprint of datetime.iso_date of null"}
 define iso_date as:
     result is exec_capture of ["date", "+%Y-%m-%dT%H:%M:%S%z"]
     return trim of result[1]
 
 # ---- year: current year as number ----
+# @api {"name": "year", "section": "datetime", "signature": "`year of null`", "summary": "Read the current year", "args": "No arguments", "returns": "year number", "example": "import datetime\nprint of datetime.year of null"}
 define year as:
     result is exec_capture of ["date", "+%Y"]
     return num of (trim of result[1])
 
 # ---- month: current month as number (1-12) ----
+# @api {"name": "month", "section": "datetime", "signature": "`month of null`", "summary": "Read the current month number", "args": "No arguments", "returns": "month number", "example": "import datetime\nprint of datetime.month of null"}
 define month as:
     result is exec_capture of ["date", "+%-m"]
     return num of (trim of result[1])
 
 # ---- day: current day of month as number ----
+# @api {"name": "day", "section": "datetime", "signature": "`day of null`", "summary": "Read the day of the month", "args": "No arguments", "returns": "day number", "example": "import datetime\nprint of datetime.day of null"}
 define day as:
     result is exec_capture of ["date", "+%-d"]
     return num of (trim of result[1])
 
 # ---- weekday: current day of week ----
+# @api {"name": "weekday", "section": "datetime", "signature": "`weekday of null`", "summary": "Day-of-week name", "args": "No arguments", "returns": "weekday text", "example": "import datetime\nprint of datetime.weekday of null"}
 define weekday as:
     result is exec_capture of ["date", "+%A"]
     return trim of result[1]
 
 # ---- timer_start: capture a start timestamp ----
+# @api {"name": "timer_start", "section": "datetime", "signature": "`timer_start of null`", "summary": "Capture start timestamp", "args": "No arguments", "returns": "start time", "example": "import datetime\nprint of datetime.timer_start of null"}
 define timer_start as:
     return timestamp of null
 
 # ---- timer_elapsed: seconds since start ----
 # timer_elapsed of start_ts -> seconds
+# @api {"name": "timer_elapsed", "section": "datetime", "signature": "`timer_elapsed of start_ts`", "summary": "Seconds since start", "args": "`start_ts`", "returns": "seconds", "example": "import datetime\nprint of datetime.timer_elapsed of 0"}
 define timer_elapsed(start_ts) as:
     return (timestamp of null) - start_ts
 
@@ -117,6 +131,7 @@ define timer_elapsed(start_ts) as:
 define _fdiv(a, b) as:
     return floor of (a / b)
 
+# @api {"name": "days_from_civil", "section": "datetime", "signature": "`days_from_civil of [y, m, d]`", "summary": "Count days since the Unix epoch", "args": "`[y, m, d]`", "returns": "day number", "example": "import datetime\nprint of datetime.days_from_civil of [1970, 1, 2]"}
 define days_from_civil(y, m, d) as:
     local yy is y
     if m <= 2:
@@ -128,6 +143,7 @@ define days_from_civil(y, m, d) as:
     local doe is (yoe * 365) + (_fdiv of [yoe, 4]) - (_fdiv of [yoe, 100]) + doy
     return (era * 146097) + doe - 719468
 
+# @api {"name": "civil_from_days", "section": "datetime", "signature": "`civil_from_days of days`", "summary": "Convert a Unix day number to a calendar date", "args": "`days`", "returns": "year, month and day", "example": "import datetime\nprint of datetime.civil_from_days of 1"}
 define civil_from_days(days) as:
     local z is days + 719468
     local era is _fdiv of [z, 146097]
@@ -144,13 +160,16 @@ define civil_from_days(days) as:
         y is y + 1
     return [y, m, d]
 
+# @api {"name": "weekday_from_days", "section": "datetime", "signature": "`weekday_from_days of days`", "summary": "Get the weekday number for a Unix day", "args": "`days`", "returns": "weekday number", "example": "import datetime\nprint of datetime.weekday_from_days of 1"}
 define weekday_from_days(days) as:
     local shifted is days + 4
     return shifted - ((_fdiv of [shifted, 7]) * 7)
 
+# @api {"name": "epoch_from_civil", "section": "datetime", "signature": "`epoch_from_civil of [y, m, d, hh, mm, ss]`", "summary": "Convert UTC date and time to Unix seconds", "args": "`[y, m, d, hh, mm, ss]`", "returns": "Unix seconds", "example": "import datetime\nprint of datetime.epoch_from_civil of [1970, 1, 1, 0, 0, 1]"}
 define epoch_from_civil(y, m, d, hh, mm, ss) as:
     return ((days_from_civil of [y, m, d]) * 86400) + (hh * 3600) + (mm * 60) + ss
 
+# @api {"name": "civil_from_epoch", "section": "datetime", "signature": "`civil_from_epoch of secs`", "summary": "Split Unix seconds into UTC date and time fields", "args": "`secs`", "returns": "year, month, day, hour, minute and second", "example": "import datetime\nprint of datetime.civil_from_epoch of 1"}
 define civil_from_epoch(secs) as:
     local days is _fdiv of [secs, 86400]
     local rem is secs - (days * 86400)

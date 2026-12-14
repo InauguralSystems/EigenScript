@@ -77,8 +77,8 @@ newlines escaped as JSON). Names must match the following declaration.
 Use a function to show a call that needs an external resource or an
 application context. The examples run as EigenScript fragments.
 
-Run `python3 tools/api_reference.py` to refresh the builtin regions and LSP
-index. Edit prose outside the region markers directly.
+Run `python3 tools/api_reference.py` to refresh both references and the builtin
+index. The LSP build generates the library index. Edit prose outside the region markers directly.
 
 ## Runtime status and control
 

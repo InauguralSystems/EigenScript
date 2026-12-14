@@ -467,9 +467,8 @@ def main():
 
     # --- #590: stdlib (lib/) completion + hover from the generated index ---
     # Completion is import-aware: the document's own `import`s scope which
-    # modules' functions are offered; the detail is the rule-2 signature
-    # comment, or the `define name(params) as:` shape when a module never
-    # wrote one (stats has none for median; list.zip has one).
+    # modules are offered. list.zip uses its API entry and stats.median
+    # keeps its declaration while the stats package is pending.
     std_doc = "import stats\nimport list\nresult is stats.stats_mean of [1, 2, 3]\n"
     comp_std = {"jsonrpc": "2.0", "id": 26, "method": "textDocument/completion",
                 "params": {"textDocument": {"uri": URI}, "position": {"line": 2, "character": 12}}}

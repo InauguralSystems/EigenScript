@@ -23,10 +23,12 @@
 # to and a contended acquire would loop forever — acquire only from within tasks.
 
 # lock_new() — a fresh, unheld lock.
+# @api {"name": "lock_new", "section": "sync", "signature": "`lock_new of null`", "summary": "Create an unlocked cooperative task lock", "args": "No arguments", "returns": "lock", "example": "import sync\nsync.lock_new of null"}
 define lock_new() as:
     return {"held": 0}
 
 # lock_acquire(lk) — claim the lock, cooperatively yielding until it is free.
+# @api {"name": "lock_acquire", "section": "sync", "signature": "`lock_acquire of lk`", "summary": "Yield in a task until the lock is acquired", "args": "`lk`", "returns": "null", "example": "import sync\ndefine example(lk, fn) as:\n    return sync.lock_acquire of lk"}
 define lock_acquire(lk) as:
     loop while lk.held == 1:
         task_yield of null
@@ -34,6 +36,7 @@ define lock_acquire(lk) as:
     return null
 
 # lock_release(lk) — release the lock.
+# @api {"name": "lock_release", "section": "sync", "signature": "`lock_release of lk`", "summary": "Release a cooperative task lock", "args": "`lk`", "returns": "null", "example": "import sync\ndefine example(lk, fn) as:\n    return sync.lock_release of lk"}
 define lock_release(lk) as:
     lk.held is 0
     return null
@@ -41,6 +44,7 @@ define lock_release(lk) as:
 # with_lock([lk, fn]) — run `fn of null` while holding `lk`, releasing it even
 # if the body raises (the lock is never leaked on an aborted critical section),
 # then re-raise. Returns the body's result.
+# @api {"name": "with_lock", "section": "sync", "signature": "`with_lock of [lock, fn]`", "summary": "Call a function under a lock and release it even on error", "args": "`[lock, fn]`", "returns": "callback result", "example": "import sync\ndefine example(lk, fn) as:\n    return sync.with_lock of [lk, fn]"}
 define with_lock(n) as:
     lk is n[0]
     body is n[1]

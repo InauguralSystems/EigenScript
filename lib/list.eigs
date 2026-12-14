@@ -16,6 +16,7 @@
 
 # ---- map: apply fn to each element, return new list ----
 # map of [list, fn] -> list
+# @api {"name": "map", "section": "list", "signature": "`map of [items, fn]`", "summary": "Apply fn to each element", "args": "`[items, fn]`", "returns": "mapped list", "example": "import list\nxs is [-1, 2]\nprint of list.map of [xs, abs]"}
 define map(items, fn) as:
     result is []
     for i in range of (len of items):
@@ -24,6 +25,7 @@ define map(items, fn) as:
 
 # ---- filter: keep elements where fn returns truthy ----
 # filter of [list, fn] -> list
+# @api {"name": "filter", "section": "list", "signature": "`filter of [items, fn]`", "summary": "Keep elements where fn is truthy", "args": "`[items, fn]`", "returns": "matching items", "example": "import list\nxs is [-1, 2]\ndefine positive(x) as:\n    return x > 0\nprint of list.filter of [xs, positive]"}
 define filter(items, fn) as:
     result is []
     for i in range of (len of items):
@@ -34,6 +36,7 @@ define filter(items, fn) as:
 # ---- reduce: fold left with initial value ----
 # reduce of [list, fn, init] -> value
 # fn receives [accumulator, element] and returns new accumulator
+# @api {"name": "reduce", "section": "list", "signature": "`reduce of [items, fn, acc]`", "summary": "Fold left with initial value", "args": "`[items, fn, acc]`", "returns": "accumulator", "example": "import list\nxs is [-1, 2]\ndefine plus(x, y) as:\n    return x + y\nprint of list.reduce of [xs, plus, 0]"}
 define reduce(items, fn, acc) as:
     for i in range of (len of items):
         acc is fn of [acc, items[i]]
@@ -41,6 +44,7 @@ define reduce(items, fn, acc) as:
 
 # ---- reverse: reverse a list ----
 # reverse of list -> list
+# @api {"name": "reverse", "section": "list", "signature": "`reverse of items`", "summary": "Reverse a list", "args": "`items`", "returns": "reversed list", "example": "import list\nxs is [-1, 2]\nprint of list.reverse of xs"}
 define reverse(items) as:
     result is []
     i is (len of items) - 1
@@ -51,6 +55,7 @@ define reverse(items) as:
 
 # ---- zip: pair elements from two lists ----
 # zip of [list_a, list_b] -> list of [a, b] pairs
+# @api {"name": "zip", "section": "list", "signature": "`zip of [list_a, list_b]`", "summary": "Pair elements from two lists", "args": "`[list_a, list_b]`", "returns": "list of [a, b] pairs", "example": "import list\nxs is [-1, 2]\nprint of list.zip of [xs, [3, 4]]"}
 define zip(a, b) as:
     result is []
     size is len of a
@@ -62,6 +67,7 @@ define zip(a, b) as:
 
 # ---- flatten: flatten one level of nesting ----
 # flatten of list -> list
+# @api {"name": "flatten", "section": "list", "signature": "`flatten of items`", "summary": "Flatten one level of nesting", "args": "`items`", "returns": "list", "example": "import list\nnested is [[1], [2]]\nprint of list.flatten of nested"}
 define flatten(items) as:
     result is []
     for i in range of (len of items):
@@ -76,6 +82,7 @@ define flatten(items) as:
 # ---- take: first n elements of a list ----
 # take of [list, n] -> list
 # If n >= length, returns the whole list. If n <= 0, returns [].
+# @api {"name": "take", "section": "list", "signature": "`take of [items, n]`", "summary": "First n elements (clamps to length)", "args": "`[items, n]`", "returns": "prefix", "example": "import list\nxs is [-1, 2]\nprint of list.take of [xs, 1]"}
 define take(items, n) as:
     result is []
     size is len of items
@@ -90,6 +97,7 @@ define take(items, n) as:
 # If n >= length, returns []. If n <= 0, returns a copy.
 # NOTE: lib/store.eigs defines an unrelated drop(handle, collection).
 # These do not collide under namespaced `import` but would with load_file.
+# @api {"name": "drop", "section": "list", "signature": "`drop of [items, n]`", "summary": "All but the first n elements", "args": "`[items, n]`", "returns": "suffix", "example": "import list\nxs is [-1, 2]\nprint of list.drop of [xs, 1]"}
 define drop(items, n) as:
     result is []
     size is len of items
@@ -102,6 +110,7 @@ define drop(items, n) as:
 # ---- any: does any element satisfy the predicate? (short-circuit) ----
 # any of [list, fn] -> true if fn is truthy for some element, else false
 # Empty list -> false.
+# @api {"name": "any", "section": "list", "signature": "`any of [items, fn]`", "summary": "`true` if fn is truthy for some element, else `false` (empty: `false`)", "args": "`[items, fn]`", "returns": "boolean", "example": "import list\nxs is [-1, 2]\ndefine positive(x) as:\n    return x > 0\nprint of list.any of [xs, positive]"}
 define any(items, fn) as:
     for i in range of (len of items):
         if fn of items[i]:
@@ -111,6 +120,7 @@ define any(items, fn) as:
 # ---- all: do all elements satisfy the predicate? (short-circuit) ----
 # all of [list, fn] -> true if fn is truthy for every element, else false
 # Empty list -> true (vacuous truth).
+# @api {"name": "all", "section": "list", "signature": "`all of [items, fn]`", "summary": "`true` if fn is truthy for every element, else `false` (empty: `true`)", "args": "`[items, fn]`", "returns": "boolean", "example": "import list\nxs is [-1, 2]\ndefine positive(x) as:\n    return x > 0\nprint of list.all of [xs, positive]"}
 define all(items, fn) as:
     for i in range of (len of items):
         if not (fn of items[i]):
@@ -120,6 +130,7 @@ define all(items, fn) as:
 # ---- find_index: index of first element where fn is truthy ----
 # find_index of [list, fn] -> number (index, or -1 if none match)
 # The -1 no-match return matches the `index_of` builtin's convention.
+# @api {"name": "find_index", "section": "list", "signature": "`find_index of [items, fn]`", "summary": "Index of first element where fn is truthy, or -1", "args": "`[items, fn]`", "returns": "index or -1", "example": "import list\nxs is [-1, 2]\ndefine positive(x) as:\n    return x > 0\nprint of list.find_index of [xs, positive]"}
 define find_index(items, fn) as:
     for i in range of (len of items):
         if fn of items[i]:
@@ -128,6 +139,7 @@ define find_index(items, fn) as:
 
 # ---- partition: split into [passing, failing] in one pass ----
 # partition of [list, fn] -> [passing, failing]
+# @api {"name": "partition", "section": "list", "signature": "`partition of [items, fn]`", "summary": "Split into `[passing, failing]` in one pass", "args": "`[items, fn]`", "returns": "matching and remaining items", "example": "import list\nxs is [-1, 2]\ndefine positive(x) as:\n    return x > 0\nprint of list.partition of [xs, positive]"}
 define partition(items, fn) as:
     passing is []
     failing is []
@@ -143,6 +155,7 @@ define partition(items, fn) as:
 # Dict keys are strings, so the extracted key is stringified (str of key);
 # group `[1,2,3,4]` by `x % 2` buckets under "0"/"1". Insertion order within
 # each bucket is preserved.
+# @api {"name": "group_by", "section": "list", "signature": "`group_by of [items, key_fn]`", "summary": "Bucket elements into a dict by stringified key", "args": "`[items, key_fn]`", "returns": "groups", "example": "import list\nxs is [-1, 2]\nprint of list.group_by of [xs, abs]"}
 define group_by(items, key_fn) as:
     result is {}
     for i in range of (len of items):
@@ -161,6 +174,7 @@ define group_by(items, key_fn) as:
 # Chosen over a depth-parameterized `flatten_depth` to keep `flatten`'s
 # semantics untouched and avoid a second depth argument — the common need
 # is "fully flat", which this expresses directly.
+# @api {"name": "deep_flatten", "section": "list", "signature": "`deep_flatten of items`", "summary": "Fully flatten nested lists (recursive)", "args": "`items`", "returns": "list", "example": "import list\nnested is [[1], [2]]\nprint of list.deep_flatten of nested"}
 define deep_flatten(items) as:
     result is []
     for i in range of (len of items):
@@ -175,6 +189,7 @@ define deep_flatten(items) as:
 
 # ---- count_of: occurrences of a value (== equality) ----
 # count_of of [list, val] -> number
+# @api {"name": "count_of", "section": "list", "signature": "`count_of of [items, val]`", "summary": "Count occurrences of a value (`==` equality)", "args": "`[items, val]`", "returns": "count", "example": "import list\nxs is [-1, 2]\nprint of list.count_of of [xs, 2]"}
 define count_of(items, val) as:
     c is 0
     for i in range of (len of items):
@@ -185,6 +200,7 @@ define count_of(items, val) as:
 # ---- frequencies: distribution of values as a dict ----
 # frequencies of list -> dict (str of value -> count)
 # Dict keys are strings, so values are stringified (str of value).
+# @api {"name": "frequencies", "section": "list", "signature": "`frequencies of items`", "summary": "Distribution of values as a dict (stringified keys)", "args": "`items`", "returns": "counts by value", "example": "import list\nxs is [-1, 2]\nprint of list.frequencies of xs"}
 define frequencies(items) as:
     result is {}
     for i in range of (len of items):

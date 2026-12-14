@@ -337,7 +337,7 @@ POPULATION = {
     "docs/reference/SPEC.md":              (107, 102, 2, 3, 0),
     "docs/guide/COMPARISON.md":        (32, 31, 1, 0, 0),
     "docs/reference/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
-    "docs/reference/STDLIB.md":            ( 16,   11,     5,      0,      0),
+    "docs/reference/STDLIB.md":            (162,   11,   151,      0,      0),
     "docs/reference/UI.md":                (  1,    1,     0,      0,      0),
     "docs/explanation/SYNTAX.md":            ( 35,   24,    11,      0,      0),
     # #1991: these observer documents are part of the executable doc gate.

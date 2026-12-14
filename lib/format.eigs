@@ -106,6 +106,7 @@ define _fmt_num_exact(value, decimals) as:
     fraction is kept[whole_len:]
     return whole + "." + fraction
 
+# @api {"name": "fmt_num", "section": "format", "signature": "`fmt_num of [value, decimals]`", "summary": "Fixed decimal places, always using plain digits (never exponent notation)", "args": "`[value, decimals]`", "returns": "decimal text", "example": "import format\nprint of format.fmt_num of [3.14, 1]"}
 define fmt_num(value, decimals) as:
     # N6: integer inputs keep their exact digits, including int64 endpoints.
     value_text is str of value
@@ -157,6 +158,7 @@ define fmt_num(value, decimals) as:
 
 # ---- fmt_percent: format as percentage ----
 # fmt_percent of [value, decimals] -> string
+# @api {"name": "fmt_percent", "section": "format", "signature": "`fmt_percent of [value, decimals]`", "summary": "Format as percentage", "args": "`[value, decimals]`", "returns": "percentage text", "example": "import format\nprint of format.fmt_percent of [0.5, 1]"}
 define fmt_percent(value, decimals) as:
     # Formatting an existing IEEE value is not a new arithmetic operation.
     value_text is str of value
@@ -167,6 +169,7 @@ define fmt_percent(value, decimals) as:
 
 # ---- fmt_bar: text progress bar ----
 # fmt_bar of [value, max_val, width] -> string
+# @api {"name": "fmt_bar", "section": "format", "signature": "`fmt_bar of [value, max_val, width]`", "summary": "Text progress bar", "args": "`[value, max_val, width]`", "returns": "bar text", "example": "import format\nprint of format.fmt_bar of [3, 5, 10]"}
 define fmt_bar(value, max_val, width) as:
     if max_val <= 0:
         max_val is 1
@@ -186,6 +189,7 @@ define fmt_bar(value, max_val, width) as:
 
 # ---- fmt_padded: right-align value in a field ----
 # fmt_padded of [value, width] -> string
+# @api {"name": "fmt_padded", "section": "format", "signature": "`fmt_padded of [value, width]`", "summary": "Right-aligned field", "args": "`[value, width]`", "returns": "padded text", "example": "import format\nprint of format.fmt_padded of [42, 4]"}
 define fmt_padded(value, width) as:
     s is str of value
     loop while (len of s) < width:
@@ -195,6 +199,7 @@ define fmt_padded(value, width) as:
 # ---- fmt_table: print aligned table ----
 # fmt_table of [headers, rows] -> string
 # headers is a list of strings, rows is a list of lists
+# @api {"name": "fmt_table", "section": "format", "signature": "`fmt_table of [headers, rows]`", "summary": "Aligned text table", "args": "`[headers, rows]`", "returns": "table text", "example": "import format\nprint of format.fmt_table of [[\"x\"], [[1]]]"}
 define fmt_table(headers, rows) as:
     ncols is len of headers
     widths is []
@@ -253,6 +258,7 @@ define _hd_byte(x, i) as:
         return buf_get of [x, i]
     return ord of (char_at of [x, i])
 
+# @api {"name": "hexdump", "section": "format", "signature": "`hexdump of data`", "summary": "Render bytes in hexadecimal and printable text", "args": "`data`", "returns": "hex dump", "example": "import format\nprint of format.hexdump of \"abc\""}
 define hexdump(data) as:
     local n is _hd_len of data
     local out is ""

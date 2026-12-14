@@ -69,6 +69,7 @@ define _u8_decode_at(n) as:
     return [cp, nb]
 
 # ---- utf8_len: number of codepoints ----
+# @api {"name": "utf8_len", "section": "utf8", "signature": "`utf8_len of s`", "summary": "Number of codepoints", "args": "`s`", "returns": "code point count", "example": "import utf8\nprint of utf8.utf8_len of \"café\""}
 define utf8_len(s) as:
     local slen is len of s
     local i is 0
@@ -80,6 +81,7 @@ define utf8_len(s) as:
     return count
 
 # ---- utf8_codepoints: list of codepoint numbers ----
+# @api {"name": "utf8_codepoints", "section": "utf8", "signature": "`utf8_codepoints of s`", "summary": "List of codepoint numbers", "args": "`s`", "returns": "code points", "example": "import utf8\nprint of utf8.utf8_codepoints of \"café\""}
 define utf8_codepoints(s) as:
     local slen is len of s
     local i is 0
@@ -91,6 +93,7 @@ define utf8_codepoints(s) as:
     return out
 
 # ---- utf8_at of [s, idx]: idx-th codepoint (0-indexed), or -1 ----
+# @api {"name": "utf8_at", "section": "utf8", "signature": "`utf8_at of [text, index]`", "summary": "i-th codepoint (0-indexed), or -1", "args": "`[text, index]`", "returns": "code point or -1", "example": "import utf8\nprint of utf8.utf8_at of [\"café\", 3]"}
 define utf8_at(n) as:
     local s is n[0]
     local idx is n[1]
@@ -106,6 +109,7 @@ define utf8_at(n) as:
     return 0 - 1
 
 # ---- utf8_char_at of [s, idx]: idx-th character as a byte substring, or "" ----
+# @api {"name": "utf8_char_at", "section": "utf8", "signature": "`utf8_char_at of [text, index]`", "summary": "i-th character as a (multi-byte) string, or \"\"", "args": "`[text, index]`", "returns": "character string", "example": "import utf8\nprint of utf8.utf8_char_at of [\"café\", 3]"}
 define utf8_char_at(n) as:
     local s is n[0]
     local idx is n[1]
@@ -122,6 +126,7 @@ define utf8_char_at(n) as:
     return ""
 
 # ---- utf8_validate: RFC 3629, including shortest forms and scalar range ----
+# @api {"name": "utf8_validate", "section": "utf8", "signature": "`utf8_validate of s`", "summary": "`true` for well-formed RFC 3629 UTF-8. Truncated sequences, overlong encodings, surrogates and values above U+10FFFF give `false`.", "args": "`s`", "returns": "boolean", "example": "import utf8\nprint of utf8.utf8_validate of \"café\""}
 define utf8_validate(s) as:
     local slen is len of s
     local i is 0
@@ -155,11 +160,13 @@ define utf8_validate(s) as:
     return true
 
 # ---- utf8_encode: codepoint -> UTF-8 bytes as a string ----
+# @api {"name": "utf8_encode", "section": "utf8", "signature": "`utf8_encode of cp`", "summary": "Encode a Unicode scalar as UTF-8. Surrogates and out-of-range numbers raise `value`.", "args": "`cp`", "returns": "UTF-8 string", "example": "import utf8\nprint of utf8.utf8_encode of 233"}
 define utf8_encode(cp) as:
     return chr of [cp, "utf8"]
 
 # ---- utf8_from_codepoints: list of codepoints -> UTF-8 string ----
 # The first unencodable element raises, with the same error as utf8_encode.
+# @api {"name": "utf8_from_codepoints", "section": "utf8", "signature": "`utf8_from_codepoints of cps`", "summary": "Encode the list in order. An unencodable element raises the same error as `utf8_encode`.", "args": "`cps`", "returns": "UTF-8 string", "example": "import utf8\ncps is [65, 233]\nprint of utf8.utf8_from_codepoints of cps"}
 define utf8_from_codepoints(cps) as:
     local out is ""
     for c in cps:

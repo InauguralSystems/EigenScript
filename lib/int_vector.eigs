@@ -13,11 +13,13 @@
 
 # ---- int_vector_new: create a zero-filled vector ----
 # int_vector_new of count -> buffer
+# @api {"name": "int_vector_new", "section": "int_vector", "signature": "`int_vector_new of count`", "summary": "Create a zero-filled integer vector", "args": "`count`", "returns": "zeroed vector", "example": "import int_vector\nprint of int_vector.int_vector_new of 3"}
 define int_vector_new(count) as:
     return buffer of (floor of count)
 
 # ---- int_vector_filled: create a vector with all slots set ----
 # int_vector_filled of [count, value] -> buffer
+# @api {"name": "int_vector_filled", "section": "int_vector", "signature": "`int_vector_filled of [count, value]`", "summary": "Create an integer vector filled with one value", "args": "`[count, value]`", "returns": "filled vector", "example": "import int_vector\nprint of int_vector.int_vector_filled of [3, 9]"}
 define int_vector_filled(count, value) as:
     vec is buffer of (floor of count)
     fill_value is floor of value
@@ -27,6 +29,7 @@ define int_vector_filled(count, value) as:
 
 # ---- int_vector_fill: overwrite every slot with one value ----
 # int_vector_fill of [vec, value] -> vec
+# @api {"name": "int_vector_fill", "section": "int_vector", "signature": "`int_vector_fill of [vec, value]`", "summary": "Overwrite every slot with one value", "args": "`[vec, value]`", "returns": "updated vector", "example": "import int_vector\nv is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_fill of [v, 7]"}
 define int_vector_fill(vec, value) as:
     fill_value is floor of value
     for i in range of (len of vec):
@@ -35,6 +38,7 @@ define int_vector_fill(vec, value) as:
 
 # ---- int_vector_from_list: convert a list to an integer vector ----
 # int_vector_from_list of values -> buffer
+# @api {"name": "int_vector_from_list", "section": "int_vector", "signature": "`int_vector_from_list of values`", "summary": "Convert a numeric list to an integer vector", "args": "`values`", "returns": "vector", "example": "import int_vector\nxs is [-1, 2]\nprint of int_vector.int_vector_from_list of xs"}
 define int_vector_from_list(values) as:
     vec is buffer of (len of values)
     for i in range of (len of values):
@@ -43,6 +47,7 @@ define int_vector_from_list(values) as:
 
 # ---- int_vector_to_list: convert an integer vector to a list ----
 # int_vector_to_list of vec -> list
+# @api {"name": "int_vector_to_list", "section": "int_vector", "signature": "`int_vector_to_list of vec`", "summary": "Convert an integer vector to a list", "args": "`vec`", "returns": "list", "example": "import int_vector\nv is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_to_list of v"}
 define int_vector_to_list(vec) as:
     out is []
     for i in range of (len of vec):
@@ -51,6 +56,7 @@ define int_vector_to_list(vec) as:
 
 # ---- int_vector_clone: copy a vector into a new buffer ----
 # int_vector_clone of vec -> buffer
+# @api {"name": "int_vector_clone", "section": "int_vector", "signature": "`int_vector_clone of vec`", "summary": "Copy a vector into a new buffer", "args": "`vec`", "returns": "new vector", "example": "import int_vector\nv is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_clone of v"}
 define int_vector_clone(vec) as:
     out is buffer of (len of vec)
     count is len of vec
@@ -60,6 +66,7 @@ define int_vector_clone(vec) as:
 
 # ---- int_vector_copy: copy a range between integer vectors ----
 # int_vector_copy of [src, src_off, dst, dst_off, count] -> dst
+# @api {"name": "int_vector_copy", "section": "int_vector", "signature": "`int_vector_copy of [src, src_off, dst, dst_off, count]`", "summary": "Copy a range between vectors", "args": "`[src, src_off, dst, dst_off, count]`", "returns": "destination vector", "example": "import int_vector\nv is int_vector.int_vector_new of 2\ndst is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_copy of [v, 0, dst, 0, 2]"}
 define int_vector_copy(src, src_off, dst, dst_off, count) as:
     if count > 0:
         buf_copy of [src, floor of src_off, dst, floor of dst_off, floor of count]
@@ -67,16 +74,19 @@ define int_vector_copy(src, src_off, dst, dst_off, count) as:
 
 # ---- int_vector_len: return vector length ----
 # int_vector_len of vec -> count
+# @api {"name": "int_vector_len", "section": "int_vector", "signature": "`int_vector_len of vec`", "summary": "Return vector length", "args": "`vec`", "returns": "length", "example": "import int_vector\nv is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_len of v"}
 define int_vector_len(vec) as:
     return len of vec
 
 # ---- int_vector_get: explicit indexed read wrapper ----
 # int_vector_get of [vec, index] -> value
+# @api {"name": "int_vector_get", "section": "int_vector", "signature": "`int_vector_get of [vec, index]`", "summary": "Explicit indexed read", "args": "`[vec, index]`", "returns": "integer", "example": "import int_vector\nv is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_get of [v, 0]"}
 define int_vector_get(vec, index) as:
     return floor of vec[floor of index]
 
 # ---- int_vector_set: explicit indexed write wrapper ----
 # int_vector_set of [vec, index, value] -> vec
+# @api {"name": "int_vector_set", "section": "int_vector", "signature": "`int_vector_set of [vec, index, value]`", "summary": "Explicit indexed write", "args": "`[vec, index, value]`", "returns": "updated vector", "example": "import int_vector\nv is int_vector.int_vector_new of 2\nprint of int_vector.int_vector_set of [v, 0, 7]"}
 define int_vector_set(vec, index, value) as:
     vec[floor of index] is floor of value
     return vec

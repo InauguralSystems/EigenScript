@@ -142,49 +142,282 @@ math.clamp of [15, 0, 10]       # n[0]=15, n[1]=0, n[2]=10
 list.map of [items, double_fn]  # n[0]=items, n[1]=double_fn
 ```
 
-The difference: does the function need one thing or several? Check the
-signature comment above each function (e.g., `# clamp of [value, lo, hi]`).
+Check the signature above the definition to see whether the function takes
+one value or several, as in `clamp of [val, lo, hi]`.
 
 ## Module Index
 
 ### lib/math.eigs — Numeric Utilities
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `math_abs` | `math_abs of value` | Absolute value |
-| `sign` | `sign of value` | Returns -1, 0, or 1 |
-| `max_val` | `max_val of list` | Maximum element |
-| `min_val` | `min_val of list` | Minimum element |
-| `clamp` | `clamp of [value, lo, hi]` | Restrict to range |
-| `lerp` | `lerp of [a, b, t]` | Linear interpolation |
-| `math_dot` | `math_dot of [list_a, list_b]` | Dot product |
+<!-- api:begin math -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `argmax` | `argmax of items` | Index of the largest element (first on ties, -1 if empty) |
+| `argmin` | `argmin of items` | Index of the smallest element (first on ties, -1 if empty) |
+| `clamp` | `clamp of [val, lo, hi]` | Restrict to range |
 | `gcd` | `gcd of [a, b]` | Greatest common divisor |
 | `lcm` | `lcm of [a, b]` | Least common multiple |
-| `argmax` | `argmax of list` | Index of the largest element (first on ties, -1 if empty) |
-| `argmin` | `argmin of list` | Index of the smallest element (first on ties, -1 if empty) |
+| `lerp` | `lerp of [a, b, t]` | Linear interpolation |
+| `math_abs` | `math_abs of x` | Absolute value |
+| `math_dot` | `math_dot of [a, b]` | Dot product |
+| `max_val` | `max_val of items` | Maximum element |
+| `min_val` | `min_val of items` | Minimum element |
+| `sign` | `sign of x` | Returns -1, 0, or 1 |
+
+**`argmax`** · `items` → index or -1
+
+```eigenscript fragment
+import math
+xs is [-1, 2]
+print of math.argmax of xs
+```
+
+**`argmin`** · `items` → index or -1
+
+```eigenscript fragment
+import math
+xs is [-1, 2]
+print of math.argmin of xs
+```
+
+**`clamp`** · `[val, lo, hi]` → bounded value
+
+```eigenscript fragment
+import math
+print of math.clamp of [7, 1, 5]
+```
+
+**`gcd`** · `[a, b]` → greatest common divisor
+
+```eigenscript fragment
+import math
+print of math.gcd of [12, 8]
+```
+
+**`lcm`** · `[a, b]` → least common multiple
+
+```eigenscript fragment
+import math
+print of math.lcm of [12, 8]
+```
+
+**`lerp`** · `[a, b, t]` → interpolated value
+
+```eigenscript fragment
+import math
+print of math.lerp of [2, 4, 0.5]
+```
+
+**`math_abs`** · `x` → magnitude
+
+```eigenscript fragment
+import math
+print of math.math_abs of -3
+```
+
+**`math_dot`** · `[a, b]` → dot product
+
+```eigenscript fragment
+import math
+xs is [-1, 2]
+print of math.math_dot of [xs, [3, 4]]
+```
+
+**`max_val`** · `items` → maximum or zero
+
+```eigenscript fragment
+import math
+xs is [-1, 2]
+print of math.max_val of xs
+```
+
+**`min_val`** · `items` → minimum or zero
+
+```eigenscript fragment
+import math
+xs is [-1, 2]
+print of math.min_val of xs
+```
+
+**`sign`** · `x` → -1, 0 or 1
+
+```eigenscript fragment
+import math
+print of math.sign of -3
+```
+
+<!-- api:end -->
+
+| Builtin | Signature | Description |
+|---------|-----------|-------------|
 | `log2` | `log2 of value` | Base-2 logarithm; exact powers of two return their integer exponent exactly; element-wise over lists and buffers (zero gives `-inf` and negative input gives NaN by default; `EIGS_STRICT=1` traps, like `log`) |
 | `log10` | `log10 of value` | Base-10 logarithm; exact powers of ten return their integer exponent exactly; element-wise over lists and buffers (zero gives `-inf` and negative input gives NaN by default; `EIGS_STRICT=1` traps, like `log`) |
 
 ### lib/list.eigs — Functional List Operations
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `map` | `map of [list, fn]` | Apply fn to each element |
-| `filter` | `filter of [list, fn]` | Keep elements where fn is truthy |
-| `reduce` | `reduce of [list, fn, init]` | Fold left with initial value |
-| `reverse` | `reverse of list` | Reverse a list |
+<!-- api:begin list -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `all` | `all of [items, fn]` | `true` if fn is truthy for every element, else `false` (empty: `true`) |
+| `any` | `any of [items, fn]` | `true` if fn is truthy for some element, else `false` (empty: `false`) |
+| `count_of` | `count_of of [items, val]` | Count occurrences of a value (`==` equality) |
+| `deep_flatten` | `deep_flatten of items` | Fully flatten nested lists (recursive) |
+| `drop` | `drop of [items, n]` | All but the first n elements |
+| `filter` | `filter of [items, fn]` | Keep elements where fn is truthy |
+| `find_index` | `find_index of [items, fn]` | Index of first element where fn is truthy, or -1 |
+| `flatten` | `flatten of items` | Flatten one level of nesting |
+| `frequencies` | `frequencies of items` | Distribution of values as a dict (stringified keys) |
+| `group_by` | `group_by of [items, key_fn]` | Bucket elements into a dict by stringified key |
+| `map` | `map of [items, fn]` | Apply fn to each element |
+| `partition` | `partition of [items, fn]` | Split into `[passing, failing]` in one pass |
+| `reduce` | `reduce of [items, fn, acc]` | Fold left with initial value |
+| `reverse` | `reverse of items` | Reverse a list |
+| `take` | `take of [items, n]` | First n elements (clamps to length) |
 | `zip` | `zip of [list_a, list_b]` | Pair elements from two lists |
-| `flatten` | `flatten of list` | Flatten one level of nesting |
-| `take` | `take of [list, n]` | First n elements (clamps to length) |
-| `drop` | `drop of [list, n]` | All but the first n elements |
-| `any` | `any of [list, fn]` | `true` if fn is truthy for some element, else `false` (empty: `false`) |
-| `all` | `all of [list, fn]` | `true` if fn is truthy for every element, else `false` (empty: `true`) |
-| `find_index` | `find_index of [list, fn]` | Index of first element where fn is truthy, or -1 |
-| `partition` | `partition of [list, fn]` | Split into `[passing, failing]` in one pass |
-| `group_by` | `group_by of [list, key_fn]` | Bucket elements into a dict by stringified key |
-| `deep_flatten` | `deep_flatten of list` | Fully flatten nested lists (recursive) |
-| `count_of` | `count_of of [list, val]` | Count occurrences of a value (`==` equality) |
-| `frequencies` | `frequencies of list` | Distribution of values as a dict (stringified keys) |
+
+**`all`** · `[items, fn]` → boolean
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+define positive(x) as:
+    return x > 0
+print of list.all of [xs, positive]
+```
+
+**`any`** · `[items, fn]` → boolean
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+define positive(x) as:
+    return x > 0
+print of list.any of [xs, positive]
+```
+
+**`count_of`** · `[items, val]` → count
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.count_of of [xs, 2]
+```
+
+**`deep_flatten`** · `items` → list
+
+```eigenscript fragment
+import list
+nested is [[1], [2]]
+print of list.deep_flatten of nested
+```
+
+**`drop`** · `[items, n]` → suffix
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.drop of [xs, 1]
+```
+
+**`filter`** · `[items, fn]` → matching items
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+define positive(x) as:
+    return x > 0
+print of list.filter of [xs, positive]
+```
+
+**`find_index`** · `[items, fn]` → index or -1
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+define positive(x) as:
+    return x > 0
+print of list.find_index of [xs, positive]
+```
+
+**`flatten`** · `items` → list
+
+```eigenscript fragment
+import list
+nested is [[1], [2]]
+print of list.flatten of nested
+```
+
+**`frequencies`** · `items` → counts by value
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.frequencies of xs
+```
+
+**`group_by`** · `[items, key_fn]` → groups
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.group_by of [xs, abs]
+```
+
+**`map`** · `[items, fn]` → mapped list
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.map of [xs, abs]
+```
+
+**`partition`** · `[items, fn]` → matching and remaining items
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+define positive(x) as:
+    return x > 0
+print of list.partition of [xs, positive]
+```
+
+**`reduce`** · `[items, fn, acc]` → accumulator
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+define plus(x, y) as:
+    return x + y
+print of list.reduce of [xs, plus, 0]
+```
+
+**`reverse`** · `items` → reversed list
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.reverse of xs
+```
+
+**`take`** · `[items, n]` → prefix
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.take of [xs, 1]
+```
+
+**`zip`** · `[list_a, list_b]` → list of [a, b] pairs
+
+```eigenscript fragment
+import list
+xs is [-1, 2]
+print of list.zip of [xs, [3, 4]]
+```
+
+<!-- api:end -->
 
 Higher-order functions take EigenScript functions as arguments:
 
@@ -215,14 +448,60 @@ print of total
 
 ### lib/string.eigs — String Utilities
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `string_join` | `string_join of [list, separator]` | Join elements with separator |
-| `repeat` | `repeat of [string, count]` | Repeat string n times |
-| `pad_left` | `pad_left of [string, width, pad_string]` | Left-pad to width by repeating the pad string and truncating it on the right to fit exactly. Fractional widths are floored; widths above the maximum string length raise. An empty pad string returns the input unchanged |
-| `pad_right` | `pad_right of [string, width, pad_string]` | Right-pad to width by repeating the pad string and truncating it on the right to fit exactly. Fractional widths are floored; widths above the maximum string length raise. An empty pad string returns the input unchanged |
-| `capitalize` | `capitalize of string` | Uppercase the first character, leave the rest |
-| `replace_all` | `replace_all of [string, find, replacement]` | Replace every occurrence of `find` |
+<!-- api:begin string -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `capitalize` | `capitalize of s` | Uppercase the first character, leave the rest |
+| `pad_left` | `pad_left of [s, width, ch]` | Left-pad to width by repeating the pad string and truncating it on the right to fit exactly. Fractional widths are floored; widths above the maximum string length raise. An empty pad string returns the input unchanged |
+| `pad_right` | `pad_right of [s, width, ch]` | Right-pad to width by repeating the pad string and truncating it on the right to fit exactly. Fractional widths are floored; widths above the maximum string length raise. An empty pad string returns the input unchanged |
+| `repeat` | `repeat of [s, count]` | Repeat string n times |
+| `replace_all` | `replace_all of [s, find, repl]` | Replace every occurrence of `find` |
+| `string_join` | `string_join of [items, sep]` | Join elements with separator |
+
+**`capitalize`** · `s` → capitalized string
+
+```eigenscript fragment
+import string
+print of string.capitalize of "hello"
+```
+
+**`pad_left`** · `[s, width, ch]` → padded string
+
+```eigenscript fragment
+import string
+print of string.pad_left of ["7", 3, "0"]
+```
+
+**`pad_right`** · `[s, width, ch]` → padded string
+
+```eigenscript fragment
+import string
+print of string.pad_right of ["7", 3, "."]
+```
+
+**`repeat`** · `[s, count]` → repeated string
+
+```eigenscript fragment
+import string
+print of string.repeat of ["ha", 2]
+```
+
+**`replace_all`** · `[s, find, repl]` → updated string
+
+```eigenscript fragment
+import string
+print of string.replace_all of ["abba", "b", "c"]
+```
+
+**`string_join`** · `[items, sep]` → joined string
+
+```eigenscript fragment
+import string
+print of string.string_join of [["a", "b"], ","]
+```
+
+<!-- api:end -->
 
 ### lib/text_builder.eigs — Buffered Text Assembly
 
@@ -243,18 +522,101 @@ keeping the original stdlib API.
 indexing (`vec[i]`), indexed assignment (`vec[i] is value`), `len`, and
 iteration.
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `int_vector_new` | `int_vector_new of count` | Create a zero-filled integer vector |
-| `int_vector_filled` | `int_vector_filled of [count, value]` | Create an integer vector filled with one value |
-| `int_vector_fill` | `int_vector_fill of [vec, value]` | Overwrite every slot with one value |
-| `int_vector_from_list` | `int_vector_from_list of list` | Convert a numeric list to an integer vector |
-| `int_vector_to_list` | `int_vector_to_list of vec` | Convert an integer vector to a list |
+<!-- api:begin int_vector -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
 | `int_vector_clone` | `int_vector_clone of vec` | Copy a vector into a new buffer |
 | `int_vector_copy` | `int_vector_copy of [src, src_off, dst, dst_off, count]` | Copy a range between vectors |
-| `int_vector_len` | `int_vector_len of vec` | Return vector length |
+| `int_vector_fill` | `int_vector_fill of [vec, value]` | Overwrite every slot with one value |
+| `int_vector_filled` | `int_vector_filled of [count, value]` | Create an integer vector filled with one value |
+| `int_vector_from_list` | `int_vector_from_list of values` | Convert a numeric list to an integer vector |
 | `int_vector_get` | `int_vector_get of [vec, index]` | Explicit indexed read |
+| `int_vector_len` | `int_vector_len of vec` | Return vector length |
+| `int_vector_new` | `int_vector_new of count` | Create a zero-filled integer vector |
 | `int_vector_set` | `int_vector_set of [vec, index, value]` | Explicit indexed write |
+| `int_vector_to_list` | `int_vector_to_list of vec` | Convert an integer vector to a list |
+
+**`int_vector_clone`** · `vec` → new vector
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+print of int_vector.int_vector_clone of v
+```
+
+**`int_vector_copy`** · `[src, src_off, dst, dst_off, count]` → destination vector
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+dst is int_vector.int_vector_new of 2
+print of int_vector.int_vector_copy of [v, 0, dst, 0, 2]
+```
+
+**`int_vector_fill`** · `[vec, value]` → updated vector
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+print of int_vector.int_vector_fill of [v, 7]
+```
+
+**`int_vector_filled`** · `[count, value]` → filled vector
+
+```eigenscript fragment
+import int_vector
+print of int_vector.int_vector_filled of [3, 9]
+```
+
+**`int_vector_from_list`** · `values` → vector
+
+```eigenscript fragment
+import int_vector
+xs is [-1, 2]
+print of int_vector.int_vector_from_list of xs
+```
+
+**`int_vector_get`** · `[vec, index]` → integer
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+print of int_vector.int_vector_get of [v, 0]
+```
+
+**`int_vector_len`** · `vec` → length
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+print of int_vector.int_vector_len of v
+```
+
+**`int_vector_new`** · `count` → zeroed vector
+
+```eigenscript fragment
+import int_vector
+print of int_vector.int_vector_new of 3
+```
+
+**`int_vector_set`** · `[vec, index, value]` → updated vector
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+print of int_vector.int_vector_set of [v, 0, 7]
+```
+
+**`int_vector_to_list`** · `vec` → list
+
+```eigenscript fragment
+import int_vector
+v is int_vector.int_vector_new of 2
+print of int_vector.int_vector_to_list of v
+```
+
+<!-- api:end -->
 
 ### lib/sanitize.eigs — Text Validation
 
@@ -443,6 +805,54 @@ been rounded (#2238). Pass an int for wider packed values.
 
 ### lib/harness.eigs — Count-and-Continue Test Scaffolding
 
+<!-- api:begin harness -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `check` | `check of [tag, got, want]` | Compare values and count a mismatch |
+| `check_true` | `check_true of [tag, cond]` | Count a failed condition |
+| `fail` | `fail of tag` | Record an unconditional failure |
+| `finish` | `finish of null` | Report the final tally and stop on failure |
+| `start` | `start of marker` | Reset counters and choose a completion marker |
+
+**`check`** · `[tag, got, want]` → no result
+
+```eigenscript fragment
+import harness
+harness.check of ["sum", 1 + 1, 2]
+```
+
+**`check_true`** · `[tag, cond]` → no result
+
+```eigenscript fragment
+import harness
+harness.check_true of ["order", 1 < 2]
+```
+
+**`fail`** · `tag` → no result
+
+```eigenscript fragment
+import harness
+define example() as:
+    harness.fail of "missing"
+```
+
+**`finish`** · No arguments → check count on success
+
+```eigenscript fragment
+import harness
+harness.finish of null
+```
+
+**`start`** · `marker` → no result
+
+```eigenscript fragment
+import harness
+harness.start of "SMOKE"
+```
+
+<!-- api:end -->
+
 `harness.start of "MARKER"` / `harness.check of [tag, got, want]` /
 `harness.check_true` / `harness.finish of []` — every check prints and
 COUNTS (one failure never hides the rest), finish prints
@@ -468,20 +878,164 @@ positive values that fall toward zero does not reset that running best.
 Two halves. The **clock/timer** functions shell out to system `date` and are
 host-profile only:
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `now` | `now of null` | Current date and time string |
-| `today` | `today of null` | Current date string |
-| `timestamp` | `timestamp of null` | Unix epoch seconds |
+<!-- api:begin datetime -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `civil_from_days` | `civil_from_days of days` | Convert a Unix day number to a calendar date |
+| `civil_from_epoch` | `civil_from_epoch of secs` | Split Unix seconds into UTC date and time fields |
+| `day` | `day of null` | Read the day of the month |
+| `days_from_civil` | `days_from_civil of [y, m, d]` | Count days since the Unix epoch |
+| `elapsed` | `elapsed of [start, finish]` | Human-readable duration |
+| `elapsed_ms` | `elapsed_ms of [start, finish]` | Duration in milliseconds |
+| `epoch_from_civil` | `epoch_from_civil of [y, m, d, hh, mm, ss]` | Convert UTC date and time to Unix seconds |
+| `format_date` | `format_date of fmt` | Format the date using a + prefixed strftime pattern |
 | `iso_date` | `iso_date of null` | ISO 8601 timestamp |
-| `elapsed` | `elapsed of [start, end]` | Human-readable duration |
-| `elapsed_ms` | `elapsed_ms of [start, end]` | Duration in milliseconds |
+| `month` | `month of null` | Read the current month number |
+| `now` | `now of null` | Current date and time string |
 | `sleep_ms` | `sleep_ms of ms` | Pause execution |
-| `year` / `month` / `day` | `year of null` (etc.) | Current field |
-| `weekday` | `weekday of null` | Day-of-week name |
+| `timer_elapsed` | `timer_elapsed of start_ts` | Seconds since start |
 | `timer_start` | `timer_start of null` | Capture start timestamp |
-| `timer_elapsed` | `timer_elapsed of start` | Seconds since start |
-| `format_date` | `format_date of fmt` | strftime format string |
+| `timestamp` | `timestamp of null` | Unix epoch seconds |
+| `today` | `today of null` | Current date string |
+| `weekday` | `weekday of null` | Day-of-week name |
+| `weekday_from_days` | `weekday_from_days of days` | Get the weekday number for a Unix day |
+| `year` | `year of null` | Read the current year |
+
+**`civil_from_days`** · `days` → year, month and day
+
+```eigenscript fragment
+import datetime
+print of datetime.civil_from_days of 1
+```
+
+**`civil_from_epoch`** · `secs` → year, month, day, hour, minute and second
+
+```eigenscript fragment
+import datetime
+print of datetime.civil_from_epoch of 1
+```
+
+**`day`** · No arguments → day number
+
+```eigenscript fragment
+import datetime
+print of datetime.day of null
+```
+
+**`days_from_civil`** · `[y, m, d]` → day number
+
+```eigenscript fragment
+import datetime
+print of datetime.days_from_civil of [1970, 1, 2]
+```
+
+**`elapsed`** · `[start, finish]` → elapsed time text
+
+```eigenscript fragment
+import datetime
+print of datetime.elapsed of [1, 2]
+```
+
+**`elapsed_ms`** · `[start, finish]` → milliseconds
+
+```eigenscript fragment
+import datetime
+print of datetime.elapsed_ms of [1, 2]
+```
+
+**`epoch_from_civil`** · `[y, m, d, hh, mm, ss]` → Unix seconds
+
+```eigenscript fragment
+import datetime
+print of datetime.epoch_from_civil of [1970, 1, 1, 0, 0, 1]
+```
+
+**`format_date`** · `fmt` → formatted date
+
+```eigenscript fragment
+import datetime
+print of datetime.format_date of "+%Y"
+```
+
+**`iso_date`** · No arguments → ISO date
+
+```eigenscript fragment
+import datetime
+print of datetime.iso_date of null
+```
+
+**`month`** · No arguments → month number
+
+```eigenscript fragment
+import datetime
+print of datetime.month of null
+```
+
+**`now`** · No arguments → date and time text
+
+```eigenscript fragment
+import datetime
+print of datetime.now of null
+```
+
+**`sleep_ms`** · `ms` → no result
+
+```eigenscript fragment
+import datetime
+datetime.sleep_ms of 1
+```
+
+**`timer_elapsed`** · `start_ts` → seconds
+
+```eigenscript fragment
+import datetime
+print of datetime.timer_elapsed of 0
+```
+
+**`timer_start`** · No arguments → start time
+
+```eigenscript fragment
+import datetime
+print of datetime.timer_start of null
+```
+
+**`timestamp`** · No arguments → Unix seconds
+
+```eigenscript fragment
+import datetime
+print of datetime.timestamp of null
+```
+
+**`today`** · No arguments → date text
+
+```eigenscript fragment
+import datetime
+print of datetime.today of null
+```
+
+**`weekday`** · No arguments → weekday text
+
+```eigenscript fragment
+import datetime
+print of datetime.weekday of null
+```
+
+**`weekday_from_days`** · `days` → weekday number
+
+```eigenscript fragment
+import datetime
+print of datetime.weekday_from_days of 1
+```
+
+**`year`** · No arguments → year number
+
+```eigenscript fragment
+import datetime
+print of datetime.year of null
+```
+
+<!-- api:end -->
 
 The **civil-math** functions are pure and run on every profile:
 `days_from_civil of [y, m, d]` / `civil_from_days of days` (day 0 =
@@ -514,23 +1068,109 @@ registers into epoch seconds with these and no host clock.
 
 ### lib/test.eigs — Test Runner
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
+<!-- api:begin test -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
 | `assert_eq` | `assert_eq of [actual, expected, desc]` | Exact equality |
+| `assert_false` | `assert_false of [cond, desc]` | Falsy check |
 | `assert_near` | `assert_near of [actual, expected, tol, desc]` | Approximate equality |
 | `assert_true` | `assert_true of [cond, desc]` | Truthy check |
-| `assert_false` | `assert_false of [cond, desc]` | Falsy check |
 | `test_summary` | `test_summary of null` | Print results, exit on failure |
+
+**`assert_eq`** · `[actual, expected, desc]` → no result
+
+```eigenscript fragment
+import test
+test.assert_eq of [2, 2, "equal"]
+```
+
+**`assert_false`** · `[cond, desc]` → no result
+
+```eigenscript fragment
+import test
+test.assert_false of [false, "empty"]
+```
+
+**`assert_near`** · `[actual, expected, tol, desc]` → no result
+
+```eigenscript fragment
+import test
+test.assert_near of [1.0, 1.01, 0.1, "close"]
+```
+
+**`assert_true`** · `[cond, desc]` → no result
+
+```eigenscript fragment
+import test
+test.assert_true of [true, "ready"]
+```
+
+**`test_summary`** · No arguments → no result
+
+```eigenscript fragment
+import test
+test.test_summary of null
+```
+
+<!-- api:end -->
 
 ### lib/format.eigs — Number Formatting and Tables
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
+<!-- api:begin format -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `fmt_bar` | `fmt_bar of [value, max_val, width]` | Text progress bar |
 | `fmt_num` | `fmt_num of [value, decimals]` | Fixed decimal places, always using plain digits (never exponent notation) |
-| `fmt_percent` | `fmt_percent of [value, decimals]` | Format as percentage |
-| `fmt_bar` | `fmt_bar of [val, max, width]` | Text progress bar |
 | `fmt_padded` | `fmt_padded of [value, width]` | Right-aligned field |
+| `fmt_percent` | `fmt_percent of [value, decimals]` | Format as percentage |
 | `fmt_table` | `fmt_table of [headers, rows]` | Aligned text table |
+| `hexdump` | `hexdump of data` | Render bytes in hexadecimal and printable text |
+
+**`fmt_bar`** · `[value, max_val, width]` → bar text
+
+```eigenscript fragment
+import format
+print of format.fmt_bar of [3, 5, 10]
+```
+
+**`fmt_num`** · `[value, decimals]` → decimal text
+
+```eigenscript fragment
+import format
+print of format.fmt_num of [3.14, 1]
+```
+
+**`fmt_padded`** · `[value, width]` → padded text
+
+```eigenscript fragment
+import format
+print of format.fmt_padded of [42, 4]
+```
+
+**`fmt_percent`** · `[value, decimals]` → percentage text
+
+```eigenscript fragment
+import format
+print of format.fmt_percent of [0.5, 1]
+```
+
+**`fmt_table`** · `[headers, rows]` → table text
+
+```eigenscript fragment
+import format
+print of format.fmt_table of [["x"], [[1]]]
+```
+
+**`hexdump`** · `data` → hex dump
+
+```eigenscript fragment
+import format
+print of format.hexdump of "abc"
+```
+
+<!-- api:end -->
 
 ### lib/checksum.eigs — Byte Integrity
 
@@ -1058,36 +1698,478 @@ residual. See docs/explanation/OBSERVER.md "Contracts" and
 `str` is a byte string (docs/reference/SPEC.md "Text"); this module gives character
 semantics when you need them, decoding UTF-8 over the byte primitives.
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `utf8_len` | `utf8_len of s` | Number of codepoints |
+<!-- api:begin utf8 -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `utf8_at` | `utf8_at of [text, index]` | i-th codepoint (0-indexed), or -1 |
+| `utf8_char_at` | `utf8_char_at of [text, index]` | i-th character as a (multi-byte) string, or "" |
 | `utf8_codepoints` | `utf8_codepoints of s` | List of codepoint numbers |
-| `utf8_at` | `utf8_at of [s, i]` | i-th codepoint (0-indexed), or -1 |
-| `utf8_char_at` | `utf8_char_at of [s, i]` | i-th character as a (multi-byte) string, or "" |
-| `utf8_validate` | `utf8_validate of s` | `true` for well-formed RFC 3629 UTF-8. Truncated sequences, overlong encodings, surrogates and values above U+10FFFF give `false`. |
 | `utf8_encode` | `utf8_encode of cp` | Encode a Unicode scalar as UTF-8. Surrogates and out-of-range numbers raise `value`. |
 | `utf8_from_codepoints` | `utf8_from_codepoints of cps` | Encode the list in order. An unencodable element raises the same error as `utf8_encode`. |
+| `utf8_len` | `utf8_len of s` | Number of codepoints |
+| `utf8_validate` | `utf8_validate of s` | `true` for well-formed RFC 3629 UTF-8. Truncated sequences, overlong encodings, surrogates and values above U+10FFFF give `false`. |
+
+**`utf8_at`** · `[text, index]` → code point or -1
+
+```eigenscript fragment
+import utf8
+print of utf8.utf8_at of ["café", 3]
+```
+
+**`utf8_char_at`** · `[text, index]` → character string
+
+```eigenscript fragment
+import utf8
+print of utf8.utf8_char_at of ["café", 3]
+```
+
+**`utf8_codepoints`** · `s` → code points
+
+```eigenscript fragment
+import utf8
+print of utf8.utf8_codepoints of "café"
+```
+
+**`utf8_encode`** · `cp` → UTF-8 string
+
+```eigenscript fragment
+import utf8
+print of utf8.utf8_encode of 233
+```
+
+**`utf8_from_codepoints`** · `cps` → UTF-8 string
+
+```eigenscript fragment
+import utf8
+cps is [65, 233]
+print of utf8.utf8_from_codepoints of cps
+```
+
+**`utf8_len`** · `s` → code point count
+
+```eigenscript fragment
+import utf8
+print of utf8.utf8_len of "café"
+```
+
+**`utf8_validate`** · `s` → boolean
+
+```eigenscript fragment
+import utf8
+print of utf8.utf8_validate of "café"
+```
+
+<!-- api:end -->
 
 ### lib/pkg.eigs — Package Manager Runtime
+
+<!-- api:begin pkg -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `check_leaves` | `check_leaves of [deps, lock]` | Check dependency and lock names for collisions |
+| `check_shared` | `check_shared of [graph, name, parent, spec, pin]` | Check a shared dependency against earlier requests |
+| `claim_leaf` | `claim_leaf of [leaves, name]` | Reserve a package leaf and reject a conflicting owner |
+| `clone_args` | `clone_args of [git_url, target, tag]` | Build the Git argument list for a shallow clone |
+| `cmd_add` | `cmd_add of arg_list` | Add a dependency to the project |
+| `cmd_install` | `cmd_install of no_dev` | Install project dependencies |
+| `cmd_list` | `cmd_list of null` | List declared dependencies |
+| `cmd_update` | `cmd_update of arg_list` | Refresh requested dependency pins |
+| `cmd_verify` | `cmd_verify of no_dev` | Verify project dependencies against their pins |
+| `copy_directory_mode` | `copy_directory_mode of [reference, target]` | Apply directory permissions from a reference directory |
+| `direct_deps` | `direct_deps of manifest` | Collect direct dependencies from a manifest |
+| `fetch_dep` | `fetch_dep of [name, git_url, tag]` | Fetch a package revision and inspect its tree |
+| `git_current_branch` | `git_current_branch of work_dir` | Read the checked-out branch |
+| `git_head_commit` | `git_head_commit of work_dir` | Read HEAD from a checkout |
+| `git_tree_hash` | `git_tree_hash of work_dir` | Identify the tree at HEAD |
+| `git_worktree_clean` | `git_worktree_clean of work_dir` | Check a working tree for local edits |
+| `is_valid_name_part` | `is_valid_name_part of part` | Check one component of a package name |
+| `lock_entry` | `lock_entry of [spec, commit, tree, dev]` | Record a resolved package revision |
+| `matches_ref` | `matches_ref of [entry, spec]` | Check whether a locked package satisfies a request |
+| `pkg_leaf` | `pkg_leaf of name` | Extract the import name from a qualified package name |
+| `print_usage` | `print_usage of null` | Print the package command synopsis |
+| `read_lockfile` | `read_lockfile of path` | Read package pins from a lockfile |
+| `read_manifest` | `read_manifest of path` | Decode the package manifest |
+| `remember_ref` | `remember_ref of [entry, spec]` | Record a compatible reference on an entry |
+| `requested_commit` | `requested_commit of [graph, name, spec, parent_lock]` | Look up the commit requested by a parent package |
+| `requirements_met` | `requirements_met of [name, target]` | Check package requirements against the runtime |
+| `resolve_packages` | `resolve_packages of [manifest, directory, verify, no_dev]` | Resolve the package graph for a project |
+| `rmtree` | `rmtree of path` | Delete a directory tree |
+| `run_git` | `run_git of arg_list` | Run Git with a list of arguments |
+| `same_ref` | `same_ref of [entry, spec]` | Compare the recorded and requested Git references |
+| `stage_package` | `stage_package of [name, target, spec, pin, dev]` | Prepare a package for installation |
+| `validate_manifest_names` | `validate_manifest_names of names` | Check names in a dependency map |
+| `validate_pkg_name` | `validate_pkg_name of name` | Validate a qualified package name |
+| `verify_package` | `verify_package of [name, target, entry]` | Verify an installed package against a lock entry |
+| `visit_deps` | `visit_deps of [graph, parent, deps, pins, dev]` | Traverse transitive dependency requests |
+| `write_lockfile` | `write_lockfile of lock` | Persist package pins |
+| `write_manifest` | `write_manifest of manifest` | Persist the project manifest |
+
+**`check_leaves`** · `[deps, lock]` → no result
+
+```eigenscript fragment
+define example(pkg, deps, lock) as:
+    return pkg.check_leaves of [deps, lock]
+```
+
+**`check_shared`** · `[graph, name, parent, spec, pin]` → no result
+
+```eigenscript fragment
+define example(pkg, graph, name, parent, spec, pin) as:
+    return pkg.check_shared of [graph, name, parent, spec, pin]
+```
+
+**`claim_leaf`** · `[leaves, name]` → leaf name
+
+```eigenscript fragment
+define example(pkg, leaves, name) as:
+    return pkg.claim_leaf of [leaves, name]
+```
+
+**`clone_args`** · `[git_url, target, tag]` → arguments
+
+```eigenscript fragment
+define example(pkg, git_url, target, tag) as:
+    return pkg.clone_args of [git_url, target, tag]
+```
+
+**`cmd_add`** · `arg_list` → status code
+
+```eigenscript fragment
+define example(pkg, arg_list) as:
+    return pkg.cmd_add of arg_list
+```
+
+**`cmd_install`** · `no_dev` → status code
+
+```eigenscript fragment
+define example(pkg, no_dev) as:
+    return pkg.cmd_install of no_dev
+```
+
+**`cmd_list`** · No arguments → status code
+
+```eigenscript fragment
+define example(pkg) as:
+    return pkg.cmd_list of null
+```
+
+**`cmd_update`** · `arg_list` → status code
+
+```eigenscript fragment
+define example(pkg, arg_list) as:
+    return pkg.cmd_update of arg_list
+```
+
+**`cmd_verify`** · `no_dev` → status code
+
+```eigenscript fragment
+define example(pkg, no_dev) as:
+    return pkg.cmd_verify of no_dev
+```
+
+**`copy_directory_mode`** · `[reference, target]` → success flag
+
+```eigenscript fragment
+define example(pkg, reference, target) as:
+    return pkg.copy_directory_mode of [reference, target]
+```
+
+**`direct_deps`** · `manifest` → dependency map
+
+```eigenscript fragment
+define example(pkg, manifest) as:
+    return pkg.direct_deps of manifest
+```
+
+**`fetch_dep`** · `[name, git_url, tag]` → revision metadata
+
+```eigenscript fragment
+define example(pkg, name, git_url, tag) as:
+    return pkg.fetch_dep of [name, git_url, tag]
+```
+
+**`git_current_branch`** · `work_dir` → branch name
+
+```eigenscript fragment
+define example(pkg, work_dir) as:
+    return pkg.git_current_branch of work_dir
+```
+
+**`git_head_commit`** · `work_dir` → commit ID
+
+```eigenscript fragment
+define example(pkg, work_dir) as:
+    return pkg.git_head_commit of work_dir
+```
+
+**`git_tree_hash`** · `work_dir` → tree hash
+
+```eigenscript fragment
+define example(pkg, work_dir) as:
+    return pkg.git_tree_hash of work_dir
+```
+
+**`git_worktree_clean`** · `work_dir` → clean flag
+
+```eigenscript fragment
+define example(pkg, work_dir) as:
+    return pkg.git_worktree_clean of work_dir
+```
+
+**`is_valid_name_part`** · `part` → validity flag
+
+```eigenscript fragment
+define example(pkg, part) as:
+    return pkg.is_valid_name_part of part
+```
+
+**`lock_entry`** · `[spec, commit, tree, dev]` → lock entry
+
+```eigenscript fragment
+define example(pkg, spec, commit, tree, dev) as:
+    return pkg.lock_entry of [spec, commit, tree, dev]
+```
+
+**`matches_ref`** · `[entry, spec]` → match flag
+
+```eigenscript fragment
+define example(pkg, entry, spec) as:
+    return pkg.matches_ref of [entry, spec]
+```
+
+**`pkg_leaf`** · `name` → leaf name
+
+```eigenscript fragment
+define example(pkg, name) as:
+    return pkg.pkg_leaf of name
+```
+
+**`print_usage`** · No arguments → no result
+
+```eigenscript fragment
+define example(pkg) as:
+    return pkg.print_usage of null
+```
+
+**`read_lockfile`** · `path` → lock data
+
+```eigenscript fragment
+define example(pkg, path) as:
+    return pkg.read_lockfile of path
+```
+
+**`read_manifest`** · `path` → manifest
+
+```eigenscript fragment
+define example(pkg, path) as:
+    return pkg.read_manifest of path
+```
+
+**`remember_ref`** · `[entry, spec]` → no result
+
+```eigenscript fragment
+define example(pkg, entry, spec) as:
+    return pkg.remember_ref of [entry, spec]
+```
+
+**`requested_commit`** · `[graph, name, spec, parent_lock]` → commit ID or empty string
+
+```eigenscript fragment
+define example(pkg, graph, name, spec, parent_lock) as:
+    return pkg.requested_commit of [graph, name, spec, parent_lock]
+```
+
+**`requirements_met`** · `[name, target]` → compatibility flag
+
+```eigenscript fragment
+define example(pkg, name, target) as:
+    return pkg.requirements_met of [name, target]
+```
+
+**`resolve_packages`** · `[manifest, directory, verify, no_dev]` → dependency graph
+
+```eigenscript fragment
+define example(pkg, manifest, directory, verify, no_dev) as:
+    return pkg.resolve_packages of [manifest, directory, verify, no_dev]
+```
+
+**`rmtree`** · `path` → no result
+
+```eigenscript fragment
+define example(pkg, path) as:
+    return pkg.rmtree of path
+```
+
+**`run_git`** · `arg_list` → success flag
+
+```eigenscript fragment
+define example(pkg, arg_list) as:
+    return pkg.run_git of arg_list
+```
+
+**`same_ref`** · `[entry, spec]` → match flag
+
+```eigenscript fragment
+define example(pkg, entry, spec) as:
+    return pkg.same_ref of [entry, spec]
+```
+
+**`stage_package`** · `[name, target, spec, pin, dev]` → lock entry
+
+```eigenscript fragment
+define example(pkg, name, target, spec, pin, dev) as:
+    return pkg.stage_package of [name, target, spec, pin, dev]
+```
+
+**`validate_manifest_names`** · `names` → no result
+
+```eigenscript fragment
+define example(pkg, names) as:
+    return pkg.validate_manifest_names of names
+```
+
+**`validate_pkg_name`** · `name` → error text or empty string
+
+```eigenscript fragment
+define example(pkg, name) as:
+    return pkg.validate_pkg_name of name
+```
+
+**`verify_package`** · `[name, target, entry]` → compatibility flag
+
+```eigenscript fragment
+define example(pkg, name, target, entry) as:
+    return pkg.verify_package of [name, target, entry]
+```
+
+**`visit_deps`** · `[graph, parent, deps, pins, dev]` → no result
+
+```eigenscript fragment
+define example(pkg, graph, parent, deps, pins, dev) as:
+    return pkg.visit_deps of [graph, parent, deps, pins, dev]
+```
+
+**`write_lockfile`** · `lock` → no result
+
+```eigenscript fragment
+define example(pkg, lock) as:
+    return pkg.write_lockfile of lock
+```
+
+**`write_manifest`** · `manifest` → no result
+
+```eigenscript fragment
+define example(pkg, manifest) as:
+    return pkg.write_manifest of manifest
+```
+
+<!-- api:end -->
 
 The `--pkg` machinery's script half (eigs.json, SHA-pinned lockfiles);
 used by the package tooling rather than imported directly.
 
 ### lib/test_runner.eigs — Suite Runner
 
+<!-- api:begin test_runner -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `discover_in_dir` | `discover_in_dir of dir` | Find tests in a directory |
+| `extract_count` | `extract_count of [output, label]` | Read the count following a summary label |
+| `is_test_file` | `is_test_file of name` | Match a test file by prefix and extension |
+| `json_str` | `json_str of s` | Quote a string for the JSON report |
+
+**`discover_in_dir`** · `dir` → test paths
+
+```eigenscript fragment
+define example(test_runner, dir) as:
+    return test_runner.discover_in_dir of dir
+```
+
+**`extract_count`** · `[output, label]` → count
+
+```eigenscript fragment
+define example(test_runner, output, label) as:
+    return test_runner.extract_count of [output, label]
+```
+
+**`is_test_file`** · `name` → boolean
+
+```eigenscript fragment
+define example(test_runner, name) as:
+    return test_runner.is_test_file of name
+```
+
+**`json_str`** · `s` → JSON string
+
+```eigenscript fragment
+define example(test_runner, s) as:
+    return test_runner.json_str of s
+```
+
+<!-- api:end -->
+
 Drives multi-file test suites (used with lib/test.eigs); prints
 per-file and total tallies.
 
 ### lib/args.eigs — CLI Argument Parsing
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `parse_args` | `parse_args of null` | Parse CLI args into map; repeated options keep the last value, `--` ends option parsing, and `-` is positional |
-| `get_flag` | `get_flag of [parsed, "--flag"]` | `true` if flag present |
-| `get_opt` | `get_opt of [parsed, "--key", default]` | Get option or default |
+<!-- api:begin args -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `get_flag` | `get_flag of [parsed, flag]` | `true` if flag present |
+| `get_opt` | `get_opt of [parsed, key, default]` | Get option or default |
 | `get_positional` | `get_positional of parsed` | List of positional args |
-| `has_flag` | `has_flag of [parsed, "--flag"]` | Alias for get_flag |
-| `require_opt` | `require_opt of [parsed, "--key", usage]` | Get option or exit |
+| `has_flag` | `has_flag of [parsed, flag]` | Alias for get_flag |
+| `parse_args` | `parse_args of null` | Parse CLI args into map; repeated options keep the last value, `--` ends option parsing, and `-` is positional |
+| `require_opt` | `require_opt of [parsed, key, usage]` | Get option or exit |
+
+**`get_flag`** · `[parsed, flag]` → boolean
+
+```eigenscript fragment
+import args
+print of args.get_flag of [[["--dry", "true"]], "--dry"]
+```
+
+**`get_opt`** · `[parsed, key, default]` → option or default
+
+```eigenscript fragment
+import args
+print of args.get_opt of [[], "--output", "out.txt"]
+```
+
+**`get_positional`** · `parsed` → positional arguments
+
+```eigenscript fragment
+import args
+print of args.get_positional of []
+```
+
+**`has_flag`** · `[parsed, flag]` → boolean
+
+```eigenscript fragment
+import args
+print of args.has_flag of [[], "--verbose"]
+```
+
+**`parse_args`** · No arguments → parsed option pairs
+
+```eigenscript fragment
+import args
+print of args.parse_args of null
+```
+
+**`require_opt`** · `[parsed, key, usage]` → option or exit
+
+```eigenscript fragment
+import args
+print of args.require_opt of [[["--out", "a"]], "--out", "usage"]
+```
+
+<!-- api:end -->
 
 ```eigenscript
 load_file of "lib/args.eigs"
@@ -1150,18 +2232,93 @@ Message levels: debug < info < warn < error. The `silent` threshold suppresses e
 
 ### lib/validate.eigs — Input Validation
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
+<!-- api:begin validate -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `in_range` | `in_range of [val, lo, hi]` | Within bounds |
+| `is_alpha` | `is_alpha of value` | Letters only |
+| `is_alphanumeric` | `is_alphanumeric of value` | Letters and digits |
+| `is_email` | `is_email of value` | Basic email format |
+| `is_integer` | `is_integer of value` | Whole number |
 | `is_nonempty` | `is_nonempty of value` | Non-empty string/list |
 | `is_number` | `is_number of value` | Number, or a decimal string with a digit |
-| `is_integer` | `is_integer of value` | Whole number |
-| `in_range` | `in_range of [val, lo, hi]` | Within bounds |
-| `is_one_of` | `is_one_of of [val, list]` | Value in allowed list |
-| `is_email` | `is_email of string` | Basic email format |
-| `is_alpha` | `is_alpha of string` | Letters only |
-| `is_alphanumeric` | `is_alphanumeric of string` | Letters and digits |
-| `is_url` | `is_url of string` | Basic URL format |
+| `is_one_of` | `is_one_of of [val, allowed]` | Value in allowed list |
+| `is_url` | `is_url of value` | Basic URL format |
 | `validate_all` | `validate_all of checks` | Run multiple checks |
+
+**`in_range`** · `[val, lo, hi]` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.in_range of [3, 1, 5]
+```
+
+**`is_alpha`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_alpha of "abc"
+```
+
+**`is_alphanumeric`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_alphanumeric of "abc1"
+```
+
+**`is_email`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_email of "me@example.org"
+```
+
+**`is_integer`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_integer of "42"
+```
+
+**`is_nonempty`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_nonempty of "hello"
+```
+
+**`is_number`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_number of "3.5"
+```
+
+**`is_one_of`** · `[val, allowed]` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_one_of of ["a", ["a", "b"]]
+```
+
+**`is_url`** · `value` → boolean
+
+```eigenscript fragment
+import validate
+print of validate.is_url of "https://example.org"
+```
+
+**`validate_all`** · `checks` → failed descriptions
+
+```eigenscript fragment
+import validate
+checks is [["3", validate.is_number, "numeric"]]
+print of validate.validate_all of checks
+```
+
+<!-- api:end -->
 
 A decimal string is an optional leading `-`, at most one `.`, and at least one digit (`0`, `-1`, `.5`, `1.`). A dot with no digit (`.` and `-.`) is not a number, and `is_integer` does not treat it as zero.
 
@@ -1360,8 +2517,12 @@ Follow these conventions:
 1. **Header**: Use the standard format with `# ====` borders, module name, and
    complete usage examples.
 
-2. **Signature comment**: Add `# func_name of args -> return_type` above each
-   function definition.
+2. **API comments**. For retained modules, attach an
+   [API entry](BUILTINS.md#writing-api-entries) to each public definition.
+   Use the file stem as its section. Run `python3 tools/api_reference.py`
+   to update the tables. The editor reads the same entries when it builds.
+   Modules [marked for relocation or removal](../design/stdlib-dispositions.md)
+   keep their existing signatures while in this tree.
 
 3. **Names and arguments**. For both builtins and libraries, use
    `snake_case` (lint W027 on function definitions). Prefix global builtins
@@ -1382,29 +2543,13 @@ Follow these conventions:
 Example:
 ```eigenscript fragment
 # ---- my_func: description of what it does ----
-# my_func of [arg1, arg2] -> return_type
+# @api {"name":"my_func","section":"sample","signature":"my_func of [a, b]","summary":"Add two numbers","args":"Two numbers","returns":"Sum","example":"print of my_func of [2, 3]"}
 define my_func as:
     a is n[0]
     b is n[1]
     result is a + b            # ... implementation ...
     return result
 ```
-
-### Signature-comment coverage (flagged, not yet fixed)
-
-The signature-comment convention (rule 2) is the source of truth this file's
-tables and any future LSP hover would read from. These modules define public
-functions with **no `# name of args -> type` comment** (or only a section
-banner) above them — signatures in the tables above were reconstructed from
-the `define name(params)` line and should be back-filled in the lib files:
-`bcd`, `checksum`, `format` (`hexdump`), `datetime` (civil-math half),
-`eigen`, `harness`, `observer_slots`, `store`, `queue`, `lab`, `linalg`, `complex`
-(`mat_inverse`), `engineering` (unit converters), `geometry` (vector/solid
-helpers), and the `ui`/`ui_w_*`/`ui_theme`/`ui_anim`/`ui_draw` widget modules
-(which document widgets in the module header instead). Adding the per-function
-signature comment is a good first-issue-sized cleanup per module. These
-comments are also the planned source for LSP completion/hover (#590) and a
-"you're shadowing a stdlib function you didn't import" lint hint (#591).
 
 ## STEM & Numeric Libraries
 
@@ -2040,6 +3185,48 @@ Audio synthesis over the gfx/audio extension: note frequencies, ADSR notes, chor
 
 
 ### lib/sync.eigs
+
+<!-- api:begin sync -->
+
+| Name | Signature | Description |
+|------|-----------|-------------|
+| `lock_acquire` | `lock_acquire of lk` | Yield in a task until the lock is acquired |
+| `lock_new` | `lock_new of null` | Create an unlocked cooperative task lock |
+| `lock_release` | `lock_release of lk` | Release a cooperative task lock |
+| `with_lock` | `with_lock of [lock, fn]` | Call a function under a lock and release it even on error |
+
+**`lock_acquire`** · `lk` → null
+
+```eigenscript fragment
+import sync
+define example(lk, fn) as:
+    return sync.lock_acquire of lk
+```
+
+**`lock_new`** · No arguments → lock
+
+```eigenscript fragment
+import sync
+sync.lock_new of null
+```
+
+**`lock_release`** · `lk` → null
+
+```eigenscript fragment
+import sync
+define example(lk, fn) as:
+    return sync.lock_release of lk
+```
+
+**`with_lock`** · `[lock, fn]` → callback result
+
+```eigenscript fragment
+import sync
+define example(lk, fn) as:
+    return sync.with_lock of [lk, fn]
+```
+
+<!-- api:end -->
 
 Cooperative-task synchronization for the #408 task layer. A lock gives
 mutual exclusion **across** `task_yield` points — while one task holds it,

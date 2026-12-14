@@ -14,7 +14,10 @@ cp src/*.c src/*.h "$work/src/"
 mkdir -p "$work/tests"
 cp -R tests/builtin_errors "$work/tests/"
 cp tools/builtin_error_table.py tools/api_reference.py tools/lsp_builtin_index_sources.txt "$work/tools/"
-cp docs/reference/BUILTINS.md "$work/docs/reference/"
+cp docs/reference/{BUILTINS,STDLIB}.md "$work/docs/reference/"
+mkdir -p "$work/docs/design"
+cp docs/design/stdlib-dispositions.md "$work/docs/design/"
+cp -R lib "$work/"
 cd "$work"
 check() { python3 tools/api_reference.py --check; }
 reject() {
@@ -34,14 +37,14 @@ stale
 ' docs/reference/BUILTINS.md
 reject BUILTINS.md
 python3 tools/api_reference.py
+sed -i.bak '/^<!-- api:begin /a\
+stale
+' docs/reference/STDLIB.md
+reject STDLIB.md
+python3 tools/api_reference.py
 echo 'env_set_local_owned(env, "undocumented", make_builtin(test));' >>src/builtins.c
 reject 'undocumented: missing @api'
-mkdir lib
-echo 'define new_function(x) as:' >lib/sample.eigs
-if out=$(python3 tools/api_reference.py --validate-lib lib 2>&1) ||
-    ! grep -Fq 'sample.eigs:1:new_function: missing @api' <<< "$out"; then
-    echo "unexpected library result: $out" >&2
-    exit 1
-fi
-echo '  PASS: undocumented library function'
-echo 'lsp-builtin-index selftest: 4 passed, 0 failed'
+sed -i.bak "/undocumented/d" src/builtins.c
+echo "define new_function(x) as:" >>lib/list.eigs
+reject "new_function: missing @api"
+echo 'lsp-builtin-index selftest: 5 passed, 0 failed'

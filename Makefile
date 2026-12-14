@@ -688,11 +688,8 @@ install: build lsp dap
 	@echo "Installed: $(PREFIX)/bin/eigsdap (v$(VERSION))"
 	@echo "Stdlib:    $(PREFIX)/lib/eigenscript/"
 
-# Generated stdlib index for the LSP (#590): public define/signature-comment
-# table scraped from lib/*.eigs. A build artifact, not committed (the build/
-# amalgamation precedent, #397) — regenerated whenever lib/ or the script
-# changes, before eigenlsp compiles. build.sh's lsp branch does the same.
-$(SRC_DIR)/lsp_stdlib_index.h: $(wildcard lib/*.eigs) tools/gen_lsp_stdlib_index.sh
+# Library completion includes every module and the public API entries.
+$(SRC_DIR)/lsp_stdlib_index.h: $(wildcard lib/*.eigs) tools/gen_lsp_stdlib_index.sh tools/api_reference.py docs/design/stdlib-dispositions.md
 	bash tools/gen_lsp_stdlib_index.sh
 
 # Builtin half of the same idea (#742): names from the registration seams +
