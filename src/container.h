@@ -320,6 +320,13 @@ static inline void dict_value_set_slot_owned(Value *dict, int i, EigsSlot s) {
     dict->data.dict.vals[i] = eigs_slot_store_owned(s);
     slot_decref(old);
 }
+/* Initialize the next slot of a preallocated list, taking ownership.
+ * The caller proves count < capacity. Return the canonical stored slot. */
+static inline EigsSlot list_append_reserved_owned(Value *list, EigsSlot s) {
+    EigsSlot stored = eigs_slot_store_owned(s);
+    list->data.list.items[list->data.list.count++] = stored;
+    return stored;
+}
 /* Grow a list by one slot (sandbox-charged).  0 = refused: the catchable
  * EK_SANDBOX is already raised and the append must be dropped. */
 int list_reserve_one(Value *list);

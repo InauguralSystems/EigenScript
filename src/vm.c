@@ -3195,7 +3195,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Value *fn_val = STK_AS_VAL(g_vm.sp - 1 - argc);
 
         if (fn_val->type == VAL_BUILTIN) {
-            Value *arg = vm_pop_builtin_args(argc);
+            int has_bool;
+            Value *arg = vm_pop_builtin_args(argc, &has_bool);
             slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
 
             /* Publish the resume ip before the builtin runs: a builtin
@@ -3210,7 +3211,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             frame->ip = ip;
             Env *saved = g_builtin_call_env;
             g_builtin_call_env = frame->env;
-            Value *result = eigs_call_builtin(fn_val->data.builtin, arg);
+            Value *result = eigs_call_builtin_checked(fn_val->data.builtin, arg, has_bool);
             g_builtin_call_env = saved;
 
             if (!result) {

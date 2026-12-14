@@ -1528,15 +1528,15 @@ int eigs_elem_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, co
 int eigs_opt_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, const char *who);
 
 /* #1637: the builtin-call bool gate -- the structural half of "a bool is
- * not a number". Every call of a C builtin goes through eigs_call_builtin
+ * not a number". Every C builtin call uses eigs_call_builtin_checked
  * (tools/num_read_check.sh refuses a bare `->data.builtin(` call). When the
  * argument is a bool, or one of the first EIGS_BOOL_GATE_SCAN top-level
  * elements of an argument list is, the builtin's declared bool policy
  * (k_bool_policy in builtins.c: which positions may hold a bool) decides; an
  * undeclared position raises a type error in every strict mode and the
  * builtin is not called. Names outside the core registry (host functions
- * from eigs_register_function, compiled natives) are not gated. The fast
- * path is a type test, plus at most EIGS_BOOL_GATE_SCAN loads for a list. */
+ * from eigs_register_function, compiled natives) are not gated. VM calls detect bools
+ * while packing slots. Prebuilt lists need at most EIGS_BOOL_GATE_SCAN loads. */
 #define EIGS_BOOL_GATE_SCAN 8
 int eigs_bool_gate_slow(BuiltinFn fn, const Value *arg);
 void eigs_bool_gate_exempt(BuiltinFn fn);   /* a host function: never gated */
@@ -2032,19 +2032,21 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b);
 EigsSlot eigs_op_unary(EigsOperator op, EigsSlot a);
 #include "container.h"
 
-static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
-    if (!arg) return 0;
-    if (arg->type == VAL_BOOL) return eigs_bool_gate_slow(fn, arg);
-    if (arg->type != VAL_LIST) return 0;
+static inline int eigs_builtin_has_bool(const Value *arg) {
+    if (!arg || arg->type != VAL_LIST) return arg && arg->type == VAL_BOOL;
     int n = arg->data.list.count < EIGS_BOOL_GATE_SCAN ? arg->data.list.count
                                                        : EIGS_BOOL_GATE_SCAN;
+    /* Container storage always encodes booleans as immediates. */
     for (int i = 0; i < n; i++)
-        if (list_elem_type(arg, i) == VAL_BOOL)
-            return eigs_bool_gate_slow(fn, arg);
+        if (slot_is_bool(list_slot(arg, i))) return 1;
     return 0;
 }
+static inline Value *eigs_call_builtin_checked(BuiltinFn fn, Value *arg, int has_bool) {
+    if (has_bool && eigs_bool_gate_slow(fn, arg)) return NULL;
+    return fn(arg);
+}
 static inline Value *eigs_call_builtin(BuiltinFn fn, Value *arg) {
-    return eigs_bool_gate(fn, arg) ? NULL : fn(arg);
+    return eigs_call_builtin_checked(fn, arg, eigs_builtin_has_bool(arg));
 }
 
 /* ---- Environment ---- */

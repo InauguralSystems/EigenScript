@@ -265,16 +265,23 @@ static inline Value *vm_pop(void) {
     return slot_bridge_unwrap(g_vm.stack[--g_vm.sp]);
 }
 
-/* Enter the builtin with an owned argument. A single stack reference
- * transfers directly; the packed list retains its items before their stack
- * references are released. */
-static inline Value *vm_pop_builtin_args(int argc) {
-    if (argc == 1) return vm_pop();
+/* Transfer stack ownership directly into the argument. For a fresh
+ * wrapper, classify each slot after normalization (a lifted bool may
+ * still be boxed on the stack). Never cache this fact on a mutable list. */
+static inline Value *vm_pop_builtin_args(int argc, int *has_bool) {
+    if (argc == 1) {
+        Value *arg = vm_pop();
+        *has_bool = eigs_builtin_has_bool(arg);
+        return arg;
+    }
     Value *args = make_list_heap(argc);
-    for (int i = 0; i < argc; i++)
-        list_append_slot(args, g_vm.stack[g_vm.sp - argc + i]);
-    for (int i = 0; i < argc; i++)
-        slot_decref(g_vm.stack[--g_vm.sp]);
+    int seen = 0;
+    g_vm.sp -= argc;
+    for (int i = 0; i < argc; i++) {
+        EigsSlot stored = list_append_reserved_owned(args, g_vm.stack[g_vm.sp + i]);
+        seen |= (i < EIGS_BOOL_GATE_SCAN) & slot_is_bool(stored);
+    }
+    *has_bool = seen;
     return args;
 }
 
