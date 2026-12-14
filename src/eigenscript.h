@@ -1785,13 +1785,16 @@ void eigs_state_destroy_released(EigsState *st);
 #define GC_VAL_THRESHOLD 1024
 
 /* ---- OOM-safe allocation wrappers ----
- * Abort with a diagnostic on allocation failure. Used by value constructors
+ * Exit with status 71 and a diagnostic on allocation failure. Used by value constructors
  * where a NULL return would immediately crash.
  * The _array variants guard against size_t overflow in nmemb*size. */
 void* xmalloc(size_t size);
 void* xcalloc(size_t nmemb, size_t size);
 void* xrealloc(void *p, size_t size);
 char* xstrdup(const char *s);
+/* Fallible resize for optional storage. A nonzero request that returns
+ * NULL leaves the previous allocation owned by the caller. */
+void *eigs_try_resize(void *p, size_t size);
 /* Measurement-only allocation accounting for #1319.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly
