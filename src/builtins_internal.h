@@ -149,6 +149,7 @@ int file_io_replay(const char *fn, Value **out);
  * register_builtins, which is why the prototypes belong here. */
 /* Return the checked element count, or -1 after raising. */
 int builtin_matrix_count(int64_t rows, int64_t cols, const char *who);
+Value* builtin_byte_buffer(Value *arg);
 Value* builtin_buffer(Value *arg);
 Value* builtin_reshape(Value *arg);
 Value* builtin_buf_len(Value *arg);

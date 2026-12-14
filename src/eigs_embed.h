@@ -193,7 +193,7 @@ int64_t        eigs_value_as_int(EigsValue *v, int *ok);
 int            eigs_value_is_int(EigsValue *v);    /* kind only, like lua_isinteger */
 int            eigs_value_as_bool(EigsValue *v);    /* wrong type: 0 + error */
 const char    *eigs_value_as_string_len(EigsValue *v, size_t *len);
-const char    *eigs_value_as_string(EigsValue *v);  /* NULL if not str; borrowed */
+const char    *eigs_value_as_string(EigsValue *v);  /* Borrowed. NULL for non-strings or strings containing NUL. */
 
 int            eigs_value_list_len(EigsValue *v);   /* wrong type: 0 + error */
 EigsValue     *eigs_value_list_get(EigsValue *v, int i);   /* counted ref */

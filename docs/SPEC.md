@@ -200,6 +200,7 @@ EigenScript is dynamically typed. The runtime types are:
 | `str` | immutable byte string, including NUL | `"text"` |
 | `list` | mutable ordered sequence | `[1, 2, 3]` |
 | `dict` | mutable string-keyed map | `{"k": 1}` |
+| `byte_buffer` | mutable array of unsigned bytes | `byte_buffer of 8` |
 | `buffer` | flat mutable array of nums | `buffer of 8`, `zeros of 8` |
 | `fn` | user-defined function / closure | `define` / `(x) => x` |
 | `builtin` | native function | `print` |
@@ -2869,6 +2870,18 @@ equally reproducible — permutation.
 
 ## Buffers
 
+`byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
+A string argument copies its raw bytes. A list argument copies checked bytes,
+so `byte_buffer of (read_bytes of path)` packs file data. Use `str_from_bytes`
+or `write_bytes` to export it. Indexing and iteration yield ints from 0 to
+255. Stores accept whole numbers in that range and raise `value` for other
+numbers or `type_mismatch` for nonnumbers. Slices copy into a new byte
+buffer and `len` counts bytes.
+
+`realpath of path` resolves an existing path to an absolute physical path.
+Missing paths raise `io`, embedded NUL raises `value`, and replay uses the
+taped answer even if symlinks change.
+
 `buffer of count` allocates a flat array of `count` nums (all 0).
 Buffers index, slice, and iterate like lists but hold only numbers —
 they are the fast path for numeric work and the JIT. Storing anything but
@@ -3368,8 +3381,8 @@ and segment; a refused call registers nothing (#2490). Segments split only
 at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal.
 The longest matching segment prefix selects the folder without fallback.
 Exact routes take precedence over static files. Static prefixes serve only
-`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
-depth with the same 404 as a missing file. A known path with an unsupported
+`GET` and `HEAD`. File lookup refuses `.` and `..` segments and symlinks at
+every depth with the same 404 as a missing file. A known path with an unsupported
 method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
 204 with the same list, or 404 for an unknown path. Both `http_route` and
 `http_route_authed` raise `value` for an unknown or lowercase HTTP method.

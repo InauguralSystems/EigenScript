@@ -1298,3 +1298,9 @@ Round c checks whole floats, signed integers, the low endpoint and a fractional 
 
 The new round c row for `ewrite` follows the result contract of `eprint`.
 Both return null. The stderr stream test checks the separate output bytes.
+
+## BYTES2742 packed byte sizes
+
+The round d probe checks that a whole float size allocates an integer-valued
+byte buffer and that a fractional size raises `value`. Both earlier profiles
+report `undefined_name`.

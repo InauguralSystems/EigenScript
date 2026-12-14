@@ -582,6 +582,18 @@ list
 ```
 
 `zeros of [rows, cols]` still builds the nested list (the 2-D tensor form);
+`byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
+A string argument copies its raw bytes. A list argument copies checked bytes,
+so `byte_buffer of (read_bytes of path)` packs file data. Use `str_from_bytes`
+or `write_bytes` to export it. Indexing and iteration yield ints from 0 to
+255. Stores accept whole numbers in that range and raise `value` for other
+numbers or `type_mismatch` for nonnumbers. Slices copy into a new byte
+buffer and `len` counts bytes.
+
+`realpath of path` resolves an existing path to an absolute physical path.
+Missing paths raise `io`, embedded NUL raises `value`, and replay uses the
+taped answer even if symlinks change.
+
 `buffer of [rows, cols]` and `reshape of [buf, rows, cols]` build the
 flat-backed matrix. `matmul`, `softmax`, `sum`, `mean`, `norm` and `gather`
 accept either; `matmul`, `softmax`, and `gather` on a shaped-buffer matrix,
@@ -1252,8 +1264,8 @@ limits and reserved names (#1128, #1129).
 `http_static` adds folders at absolute path-segment prefixes, normalizing
 trailing slashes. The longest matching segment prefix selects the folder.
 Exact routes take precedence over static files. Static prefixes serve only
-`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
-depth with the same 404 as a missing file. A known path with an unsupported
+`GET` and `HEAD`. File lookup refuses `.` and `..` segments and symlinks at
+every depth with the same 404 as a missing file. A known path with an unsupported
 method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
 204 with the same list, or 404 for an unknown path. Both `http_route` and
 `http_route_authed` raise `value` for an unknown or lowercase HTTP method.

@@ -1,46 +1,13 @@
 #!/usr/bin/env bash
-# str_len_scaling.sh -- `len of` a STRING must be O(1): its per-call Ir at
-# N2 characters may be at most MAX_GROWTH times that at N1 (#1183, #1192).
+# Check the growth of string length and indexing independently in each tier.
+# Exit 0 for bounded growth, 1 for a regression, 2 for an instrument error.
+# Run on the release build in the bench job. The separate wall-clock test
+# exercises indexing across profiles, including builds incompatible with Valgrind.
 #
-#   EIGENSCRIPT=src/eigenscript bash bench/str_len_scaling.sh   # the gate
-#   bash bench/str_len_scaling.sh --selftest                     # prove it can fail
-#
-#   exit 0  measured: the per-call cost grows by at most MAX_GROWTH (1.10)
-#   exit 1  measured: it grows past MAX_GROWTH, so `len of` is not O(1)
-#   exit 2  could not measure (no profiler, a probe that failed or printed the
-#           wrong thing, an unreadable count). Nothing is claimed about `len of`.
-#
-# WHAT IT MEASURES. A probe builds a string of N characters with builtins
-# (`fill` and `join`, so the only loop in the program is the measured one) and
-# calls `len of` on it K times in a loop. Cachegrind counts the instructions
-# the whole process retires (Ir) at K1 and at K2 calls, and
-# (Ir(K2) - Ir(K1)) / (K2 - K1) is the cost of ONE loop iteration at that
-# length: start-up, the string's construction and the JIT's compile are the
-# same in both runs and cancel. That is taken at N1 and at N2 = 8 x N1, and the
-# verdict is their ratio, per execution tier. A healthy build reads exactly
-# 1.0000 in both tiers: the per-call Ir is the same to the instruction at both
-# lengths.
-#
-# WHY INSTRUCTIONS AND NOT A WALL CLOCK. A wall-clock attempt is recorded in #1192.
-# An Ir count of one
-# binary on one input does not depend on the machine's load, so there is no
-# noise band to place a threshold inside: the healthy reading is 1.0000 run
-# after run, and MAX_GROWTH only has to sit above it.
-#
-# WHY ONLY THE RELEASE BUILD. EIGS_STR_LEN_CHECK (the asan, valgrind and
-# poison profiles; see the Makefile) re-derives every cached length with
-# strlen(3) at every read, so `len of` IS O(n) in those builds by design and this gate is not run on them. It does not try to tell the profiles
-# apart: #1191 showed that a binary's content is not evidence of how it was
-# compiled. The lane is declared instead. Its one caller is the `bench` job in
-# .github/workflows/ci.yml, a merge-queue required check, which measures the
-# release binary `./build.sh` just built; no sanitizer lane and no suite
-# section runs it. Its --selftest (a tools/selftests.d/ row) plants only
-# subjects whose shape is the same in every profile.
-#
-# WHAT IT DOES NOT COVER. Exactly one operation on one type: `len of` on a
-# string. Indexing (`s[i]`) is tests/test_string_scaling.sh's, timed apart so
-# neither operation's cost dilutes the other's. Absolute cost is not judged
-# (a uniformly slower `len of` passes); bench/check_regression.sh judges that.
+# Each probe repeats one operation. Differencing whole-process Cachegrind Ir
+# at two iteration counts cancels startup, string construction and JIT setup.
+# Compare the cost per extra iteration across lengths. A uniform slowdown
+# can pass and is left to the absolute-cost benchmarks.
 set -u
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -249,13 +216,23 @@ STUB
 fi
 
 setup || exit 2
-write_probe "$WORK/len.eigs" "$STR_SUBJECT" 'len of s' target
 echo "runtime: $EIGS"
-echo "== str-len-scaling: Ir per \`len of s\` call at $N1 and $N2 characters (calls $K1 -> $K2) =="
-judge "$WORK/len.eigs"; rc=$?
-case $rc in
-    0) echo "PASS: len of a string is O(1) in the string's length" ;;
-    1) echo "FAIL: len of a string costs more per call as the string grows -- the cached length (#1183) is not what it reads (#1192)" ;;
-    *) echo "str-len-scaling: no verdict (instrument error above)" ;;
-esac
-exit $rc
+measure() {
+    local name=$1 op=$2 want=$3 rc
+    echo "== $name: Ir per $op at $N1 and $N2 characters (calls $K1 -> $K2) =="
+    write_probe "$WORK/$name.eigs" "$STR_SUBJECT" "$op" "$want" || return 2
+    judge "$WORK/$name.eigs"; rc=$?
+    case $rc in
+        0) echo "PASS: $name stays within the growth bound" ;;
+        1) echo "FAIL: $name exceeds the growth bound" ;;
+        *) echo "$name: no verdict (instrument error above)" ;;
+    esac
+    return "$rc"
+}
+
+# Report both rows even if the first regresses. An instrument error takes
+# precedence because a missing measurement leaves the verdict incomplete.
+measure len 'len of s' target; length_rc=$?
+measure index 's[target - 1]' '"j"'; index_rc=$?
+if [ "$length_rc" -gt "$index_rc" ]; then exit "$length_rc"; fi
+exit "$index_rc"

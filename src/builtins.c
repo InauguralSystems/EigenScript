@@ -522,6 +522,7 @@ Value* builtin_len(Value *arg) {
         eigs_module_ns_sync(arg);        /* #1057 whole-dict reader */
         return make_int(arg->data.dict.count);
     }
+    if (arg->type == VAL_BYTES) return make_int(arg->data.bytes.count);
     if (arg->type == VAL_BUFFER)
         return make_int(arg->data.buffer.count);
     if (arg->type == VAL_TEXT_BUILDER)
@@ -995,6 +996,7 @@ Value* builtin_type(Value *arg) {
             return make_str(eigs_native_fn_name(arg->data.builtin) ? "fn" : "builtin");
         case VAL_NULL: return make_str("null");
         case VAL_DICT: return make_str("dict");
+        case VAL_BYTES: return make_str("byte_buffer");
         case VAL_BUFFER: return make_str("buffer");
         case VAL_TEXT_BUILDER: return make_str("text_builder");
         case VAL_BOOL: return make_str("bool");
@@ -1122,6 +1124,9 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
          * ValType is a build error here (-Werror=switch) instead of a silent
          * null. These are the types it covered, unchanged: null, fn and
          * builtin (also caught above), and a buffer. */
+        case VAL_BYTES:
+            strbuf_append(out, "null");
+            break;
         case VAL_BUFFER:
             /* Keep the established finite-buffer JSON mapping to null, but
              * apply N13 to its stored doubles inside this encoder too. */
@@ -3157,6 +3162,9 @@ static Value *desc_isolate_const(DescVerify *ctx, Value *v) {
     case VAL_BOOL:
         val_incref(v);
         return v;
+    case VAL_BYTES:
+        if (!desc_spend(ctx, v->data.bytes.count)) return NULL;
+        return make_bytes(v->data.bytes.count, v->data.bytes.data);
     case VAL_BUFFER: {
         long n = v->data.buffer.count > 0 ? (long)v->data.buffer.count : 0;
         if (!desc_spend(ctx, n)) return NULL;
@@ -3693,7 +3701,7 @@ static int sandbox_value_has_callable(Value *v, int depth, long *budget,
         *unverified = 1;
         return 1;
     }
-    if (v->type == VAL_BUFFER) {
+    if (v->type == VAL_BUFFER || v->type == VAL_BYTES) {
         /* #965: a buffer's element storage is its real weight. Counting it
          * as ONE node let a huge buffer cross the boundary as a single node
          * — aggregated buffers escaped both the byte charge and the node
@@ -3704,7 +3712,7 @@ static int sandbox_value_has_callable(Value *v, int depth, long *budget,
          * flat list of the same length gets — so the exact node boundary
          * behaves the same for both. Exhaustion fails closed like any other
          * unwalkable result. */
-        long elems = v->data.buffer.count > 0 ? (long)v->data.buffer.count : 0;
+        long elems = v->type == VAL_BYTES ? v->data.bytes.count : v->data.buffer.count;
         *budget -= elems;
         if (*budget <= 0) {
             *unverified = 1;
@@ -7265,6 +7273,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "nearest_in_range_all", make_builtin(builtin_nearest_in_range_all));
     env_set_local_owned(env, "dispatch", make_builtin(builtin_dispatch));
     env_set_local_owned(env, "fill", make_builtin(builtin_fill));
+    env_set_local_owned(env, "byte_buffer", make_builtin(builtin_byte_buffer));
     env_set_local_owned(env, "buffer", make_builtin(builtin_buffer));
     env_set_local_owned(env, "reshape", make_builtin(builtin_reshape));
     env_set_local_owned(env, "buf_get", make_builtin(builtin_buf_get));

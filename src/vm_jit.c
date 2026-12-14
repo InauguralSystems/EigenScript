@@ -211,6 +211,10 @@ int jit_helper_local_idx_get(int slot, int idx) {
     Value *target = vm_local_lift(e, (uint16_t)slot);
     if (target) {
         int i = idx;
+        if (target->type == VAL_BYTES) {
+            vm_local_byte_get(target, i, g_vm.current_line);
+            return g_has_error;
+        }
         if (target->type == VAL_BUFFER) {
             if (i < target->data.buffer.count) {
                 vm_push_slot(slot_from_f64(buffer_read_f64(target, i)));
@@ -483,6 +487,7 @@ int jit_helper_iter_next(void) {
     if (!iterable) return 1;
     int len = 0;
     if (iterable->type == VAL_LIST)        len = iterable->data.list.count;
+    else if (iterable->type == VAL_BYTES) len = iterable->data.bytes.count;
     else if (iterable->type == VAL_BUFFER) len = iterable->data.buffer.count;
     else                                   return 1;
     /* #491: cap by the entry-time snapshot (items[2]) — see make_iter_state.
@@ -492,7 +497,9 @@ int jit_helper_iter_next(void) {
     }
     if ((unsigned)idx >= (unsigned)len) return 1;
     EigsSlot elem;
-    if (iterable->type == VAL_BUFFER) {
+    if (iterable->type == VAL_BYTES) {
+        elem = slot_from_int(iterable->data.bytes.data[idx]);
+    } else if (iterable->type == VAL_BUFFER) {
         elem = slot_from_f64(buffer_read_f64(iterable, idx));
     } else {
         elem = slot_read_owned(list_slot(iterable, idx));

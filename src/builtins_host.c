@@ -662,6 +662,19 @@ Value* builtin_file_exists(Value *arg) {
     TRACE_NONDET_RECORD("file_exists", make_bool(ex));
 }
 
+/* Both success and failure depend on every symlink along the path. */
+static Value *builtin_realpath(Value *arg) {
+    if (reject_nul_args(arg, 0, 1, "realpath")) return make_null();
+    ARG_GUARD(!arg || arg->type != VAL_STR, "realpath", "a string path", make_null());
+    Value *replayed;
+    if (file_io_replay("realpath", &replayed)) return replayed;
+    char *path = realpath(arg->data.str, NULL);
+    if (!path) return file_io_error("realpath", arg->data.str, errno);
+    Value *result = make_str(path);
+    free(path);
+    TRACE_NONDET_RECORD("realpath", result);
+}
+
 /* is_dir of path — true if the path names a directory, false otherwise.
  * The directory check is recorded for replay (#576). */
 Value* builtin_is_dir(Value *arg) {
@@ -1491,7 +1504,7 @@ Value* builtin_random_hex(Value *arg) {
 }
 
 /* write_bytes of [path, data, append?] — write raw bytes to a file.
- * `data` is a list or buffer of exact bytes in 0..255 (N5/Q1). `append`
+ * `data` is a byte_buffer, list or numeric buffer of exact bytes in 0..255 (N5/Q1). `append`
  * (optional, default 0): 0 truncates the file, nonzero appends. Returns the
  * number of bytes written; I/O failure raises EK_IO. Unlike write_text this is
  * binary-clean — NUL bytes are written verbatim, not treated as terminators —
@@ -1522,11 +1535,11 @@ Value* builtin_write_bytes(Value *arg) {
     int n = 0;
     if (data && data->type == VAL_LIST) {
         n = data->data.list.count;
+    } else if (data && data->type == VAL_BYTES) {
+        n = data->data.bytes.count;
     } else if (data && data->type == VAL_BUFFER) {
         n = data->data.buffer.count;
     } else {
-        /* Reaching this else IS the condition: `data` is neither a list of
-         * byte ints nor a buffer, the only two forms the header documents. */
         ARG_GUARD(1, "write_bytes",
                   "a list of byte values or a buffer as its second argument",
                   make_int(0));
@@ -1544,7 +1557,9 @@ Value* builtin_write_bytes(Value *arg) {
             rt_error(EK_TYPE, 0, "write_bytes: expected every element to be a number");
             return make_null();
         }
-        if (data->type == VAL_LIST)
+        if (data->type == VAL_BYTES)
+            out[i] = data->data.bytes.data[i];
+        else if (data->type == VAL_LIST)
             out[i] = eigs_slot_elem_byte(list_slot(data, i), "write_bytes");
         else
             buffer_byte_at(data, i, &out[i], "write_bytes");
@@ -1587,6 +1602,7 @@ void register_host_builtins(Env *env) {
     env_set_local_owned(env, "load_file", make_builtin(builtin_load_file));
     env_set_local_owned(env, "file_exists", make_builtin(builtin_file_exists));
     env_set_local_owned(env, "is_dir", make_builtin(builtin_is_dir));
+    env_set_local_owned(env, "realpath", make_builtin(builtin_realpath));
     env_set_local_owned(env, "is_file", make_builtin(builtin_is_file));
     env_set_local_owned(env, "rename", make_builtin(builtin_rename));
     env_set_local_owned(env, "remove_file", make_builtin(builtin_remove_file));

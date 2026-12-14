@@ -2024,6 +2024,7 @@ static const struct {
     {"random_normal",        TK_LIST_ | TK_NULL_, REPLAY_NORMAL},
     {"read_bytes",           TK_LIST_ | TK_NULL_ | TK_NUM_, REPLAY_READER},
     {"read_bytes_buf",       TK_BUF_ | TK_NULL_ | TK_NUM_ | TK_LIST_, REPLAY_READER}, /* list: I/O error */
+    {"realpath",             TK_STR_ | TK_LIST_, REPLAY_CHECKED},
     {"read_line",            TK_STR_ | TK_NULL_, REPLAY_CHECKED},
     {"read_text",            TK_STR_ | TK_LIST_ | TK_NUM_, REPLAY_READER}, /* num: over-cap */
     {"remove_file",          TK_BOOL_ | TK_LIST_, REPLAY_CHECKED}, /* list: I/O error */
@@ -3405,6 +3406,7 @@ static void write_value_ptr(Value *v) {
         case VAL_DICT:         tp_printf("<dict:%d>", v->data.dict.count); break;
         case VAL_FN:           tp_puts("<fn>"); break;
         case VAL_BUILTIN:      tp_puts("<builtin>"); break;
+        case VAL_BYTES:        tp_printf("<byte_buffer:%d>", v->data.bytes.count); break;
         case VAL_BUFFER:       tp_printf("<buffer:%d>", v->data.buffer.count); break;
         case VAL_TEXT_BUILDER: tp_puts("<text>"); break;
         case VAL_BOOL:         tp_puts(v->data.boolean ? "true" : "false"); break;
@@ -3600,6 +3602,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         }
         case VAL_FN:
         case VAL_BUILTIN:
+        case VAL_BYTES:
         case VAL_TEXT_BUILDER:
             return -1; /* Opaque values have no replay encoding at any depth. */
     }

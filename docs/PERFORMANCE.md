@@ -147,8 +147,8 @@ The scaling test measures indexing on every build. In sanitizer, valgrind and
 poison builds, `EIGS_STR_LEN_CHECK` checks the trailing sentinel at the stored
 byte count. Interior zero bytes are valid, so `strlen` cannot verify that count.
 The test measures growth with input size. A uniform slowdown at all sizes
-can pass. The separate release instruction-count gate for `len of` is
-`bench/str_len_scaling.sh` ([#1192](https://github.com/InauguralSystems/EigenScript/issues/1192)), an instruction-count gate run only on the release build.
+can pass. The release gate measures indexing and `len of` in separate loops with
+`bench/str_len_scaling.sh` ([#1192](https://github.com/InauguralSystems/EigenScript/issues/1192)). It compares instruction counts per iteration across input lengths in each execution tier.
 
 ## The observer overhead, measured
 

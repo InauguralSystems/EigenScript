@@ -51,6 +51,7 @@ buf_set	builtins_buf.c	int-requiring	-	-	d	-	release	-	-	yes	yes
 buf_set_bits	builtins_buf.c	int-requiring	-	-	d	-	release	-	-	yes	yes
 buf_to_pcm16le	builtins_buf.c	other	-	bounded	d	-	release	-	-	yes	yes
 buffer	builtins_buf.c	int-requiring	-	-	d	-	release	-	-	yes	yes
+byte_buffer	builtins_buf.c	int-requiring	-	-	d	-	release	-	-	yes	yes
 ceil	builtins.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
 channel	builtins.c	int-preserving	-	-	b	-	release	-	-	yes	yes
 channel_closed	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes

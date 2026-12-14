@@ -585,6 +585,11 @@ static EigsValue *install_nested(EigsValue *arg) {
     return eigs_value_new_int(eigs_register_function("nested_read", host_nested));
 }
 
+static EigsValue *host_bytes(EigsValue *arg) {
+    (void)arg;
+    return eigs_eval_string("[byte_buffer of 3]");
+}
+
 static EigsValue *host_container(EigsValue *arg) {
     (void)arg;
     return eigs_eval_string("[{\"bad\": host_sensor}]");
@@ -1614,6 +1619,7 @@ int main(void) {
     eigs_register_function_live("live_counter", live_counter);
     eigs_register_function("host_callable", host_callable);
     eigs_register_function("host_container", host_container);
+    eigs_register_function("host_bytes", host_bytes);
     eigs_register_function_live("install_nested", install_nested);
     r = eigs_eval_string("define worker_install(arg) as:\n"
                          "    return install_nested of []\n"
@@ -1626,6 +1632,10 @@ int main(void) {
     eigs_set_trace_sink(tape_sink, NULL);
     r = eigs_eval_string("live_counter of []");
     CHECK(r && live_count == 1, "live callback runs during recording");
+    if (r) eigs_value_release(r);
+    r = eigs_eval_string("host_bytes of []");
+    CHECK(!r && eigs_has_error() && strstr(eigs_last_error_message(),
+          "cannot record host function 'host_bytes'"), "nested byte buffer refused");
     if (r) eigs_value_release(r);
     r = eigs_eval_string("host_container of []");
     CHECK(!r && eigs_has_error() && strstr(eigs_last_error_message(),

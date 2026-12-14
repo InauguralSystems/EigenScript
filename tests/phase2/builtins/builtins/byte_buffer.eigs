@@ -1,0 +1,10 @@
+# Packed sizes require exact integers. phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":1}}
+try:
+    b is byte_buffer of 2.0
+    print of [len of b, num_type of b[0]]
+catch e:
+    print of e.kind
+try:
+    print of (byte_buffer of 1.5)
+catch e:
+    print of ["fraction", e.kind]

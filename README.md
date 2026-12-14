@@ -88,8 +88,8 @@ leave the store unchanged. See
 The HTTP server can register multiple static folders; the longest matching
 path-segment prefix selects the folder.
 Exact routes take precedence over static files. Static prefixes serve only
-`GET` and `HEAD`. File lookup refuses parent segments and symlinks at every
-depth with the same 404 as a missing file. A known path with an unsupported
+`GET` and `HEAD`. File lookup refuses `.` and `..` segments and symlinks at
+every depth with the same 404 as a missing file. A known path with an unsupported
 method returns 405 with a sorted `Allow` list. Automatic `OPTIONS` returns
 204 with the same list, or 404 for an unknown path. Both `http_route` and
 `http_route_authed` raise `value` for an unknown or lowercase HTTP method.
@@ -626,6 +626,18 @@ or shared row lets a later calculation read an earlier write. The learning
 rate must be finite (`null` selects 0.01).
 
 For error behaviour, see [`tensor_load`](docs/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/BUILTINS.md#errors-audio_music_play).
+
+`byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
+A string argument copies its raw bytes. A list argument copies checked bytes,
+so `byte_buffer of (read_bytes of path)` packs file data. Use `str_from_bytes`
+or `write_bytes` to export it. Indexing and iteration yield ints from 0 to
+255. Stores accept whole numbers in that range and raise `value` for other
+numbers or `type_mismatch` for nonnumbers. Slices copy into a new byte
+buffer and `len` counts bytes.
+
+`realpath of path` resolves an existing path to an absolute physical path.
+Missing paths raise `io`, embedded NUL raises `value`, and replay uses the
+taped answer even if symlinks change.
 
 File reads follow Python's exception model: `read_text`, `read_bytes`, and
 `read_bytes_buf` raise a catchable `io` error naming the path and the operating
