@@ -1,1 +1,1 @@
-Remove `substr` and `list_slice`. Use `s[start:start + length]` for a nonnegative string offset and `xs[start:end]` for lists. Slice bounds must be in range. Use `s[start:]` for the remaining bytes or explicitly bound an end with `min` when truncation is intended.
+- Remove `substr` and `list_slice`. Use `s[start:start + length]` for a nonnegative string offset and `xs[start:end]` for lists. Slice bounds must be in range. Use `s[start:]` for the remaining bytes or explicitly bound an end with `min` when truncation is intended.
