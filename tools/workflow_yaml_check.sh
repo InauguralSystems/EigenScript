@@ -164,7 +164,8 @@ def violation(f, path, value):
 # do not need an explicit dev-image package. Package-specific commands do. Keep
 # this table deliberately narrower than a host PATH: the Dockerfile is the
 # contract being checked, not whatever happens to be installed on this runner.
-BASE = set("apt-get awk bash cmp find grep kill lscpu sed sh xargs [ : .".split())
+# tar is an Essential Debian package, also listed in tools/dev_image_packages.txt.
+BASE = set("apt-get awk bash cmp find grep kill lscpu sed sh tar xargs [ : .".split())
 # GNU coreutils installed in the Debian base image.  Keep the complete command
 # set here rather than a sample: workflows are allowed to use coreutils without
 # the Dockerfile redundantly installing the package.
