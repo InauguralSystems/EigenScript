@@ -106,7 +106,8 @@ The required 100% survival fails on this fixture alone.
 
 ### Raw data and coverage
 
-- [Requests](requests.tsv) holds 7,312 suite samples, three core samples,
+- [Requests](requests.tsv) holds 7,312 initial suite samples,
+  1,455 resumed samples, 2,272 strict rerun samples, three core samples,
   the three consumer runs and the native reading. The release stats reporter
   appended PID, cumulative, live, peak and Linux getrusage(RUSAGE_SELF)
   ru_maxrss × 1024 at exit. Native RSS used GNU time. Program basenames and
@@ -122,13 +123,16 @@ The required 100% survival fails on this fixture alone.
   rerun passed all 15 ROMs and the UI oracle. The probe excludes private
   allocator paths, direct mappings and stacks. Its own table perturbs RSS.
   Never subtract the two runs' independent peaks to infer bypasses.
-- The instrumented suite was interrupted during the example section. It
-  also had harness failures, including the redirected stats diagnostic
-  and memory-sensitive tests. This is a measurement sample, not a suite
-  pass. The [corpus rerun](corpus-status) covers the 354 distinct direct
+- The instrumented suite was interrupted during the examples. The section
+  planner resumed from section 97 through the end, repeating the examples.
+  The strict differential required SDL_mixer and passed on a separate
+  container rerun. The initial pass had harness failures, including the
+  redirected stats diagnostic and memory-sensitive tests. Treat these as
+  samples, not a suite pass. The [corpus rerun](corpus-status) covers the
+  360 distinct direct
   test and example filenames recovered from the sample, with dummy SDL
   drivers, stdin closed and a 25-second timeout. Nonzero statuses and
-  timeouts are retained. Temporary generated programs, inline evals,
+  timeouts are retained. Some terminated processes lack a peak record. Temporary generated programs, inline evals,
   harnesses and command variants have no one-to-one interposer pairing.
   The full consumer commands passed separately. These coverage limits
   prevent claiming a complete production qualification.

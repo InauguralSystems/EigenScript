@@ -1,4 +1,4 @@
-354
+360
 basics.eigs 0
 byte_tools.eigs 0
 calculator.eigs 0
@@ -353,3 +353,9 @@ trace_mt_large_workers.eigs 0
 trace_mt_replay_workers.eigs 0
 trace_mt_single.eigs 0
 trace_mt_workers.eigs 0
+ui_demo.eigs 124
+ui_dock.eigs 124
+ui_hex.eigs 124
+ui_timeline.eigs 124
+jit_env_flags_float.eigs 0
+state_at_order.eigs 0
