@@ -725,17 +725,17 @@ def small_sndbuf_so():
     return so
 
 
-def timed_liveness(port, directory, delay_what, limit=0.5):
+def timed_liveness(port, directory, delay_what, limit=0.5, *, clock=time.monotonic):
     """Unrelated GET /livez. FAIL names the delay, never a peer hang."""
-    start = time.monotonic()
+    start = clock()
     try:
         got = curl(port, 'GET', '/livez', directory, max_time=2)
     except AssertionError:
-        elapsed = time.monotonic() - start
+        elapsed = clock() - start
         require(elapsed < limit,
                 f'{delay_what} delayed /livez by {elapsed:.3f}s (limit {limit}s)')
         raise
-    elapsed = time.monotonic() - start
+    elapsed = clock() - start
     require(elapsed < limit,
             f'{delay_what} delayed /livez by {elapsed:.3f}s (limit {limit}s)')
     return got, elapsed
@@ -1159,8 +1159,12 @@ def split_write_server(status, headers, body, pause=0.005):
 
 @contextlib.contextmanager
 def fake_blocking_writer(stall):
-    """Hold the first accepted connection open. Later connections wait `stall`
-    seconds before a well-formed /livez 200. Turns timed_liveness red at stall=3."""
+    """Charge the simulated stall only when the writer services /livez.
+
+    The self-test exercises the real socket and deadline predicate. Scheduling
+    and curl startup consume no simulated time. Live probes use monotonic time.
+    """
+    elapsed = [0.0]
     stop = threading.Event()
     errors = []
     workers = []
@@ -1177,8 +1181,6 @@ def fake_blocking_writer(stall):
                         while not stop.wait(0.05):
                             pass
                         return
-                    if stall:
-                        time.sleep(stall)
                     conn.settimeout(0.5)
                     req = b''
                     try:
@@ -1186,6 +1188,8 @@ def fake_blocking_writer(stall):
                     except socket.timeout:
                         pass
                     live = b'/livez' in req
+                    if live:
+                        elapsed[0] += stall
                     body = b'OK' if live else b'Server initializing\n'
                     raw = (f'HTTP/1.1 {200 if live else 503} Test\r\n'
                            f'Content-Type: text/plain\r\nContent-Length: {len(body)}\r\n').encode()
@@ -1213,7 +1217,7 @@ def fake_blocking_writer(stall):
         thread = threading.Thread(target=accept_loop)
         thread.start()
         try:
-            yield listener.getsockname()[1]
+            yield listener.getsockname()[1], lambda: elapsed[0]
         finally:
             stop.set()
             thread.join(timeout=3)
@@ -1428,11 +1432,11 @@ def selftest(directory):
     run_check('SELF-red-sigpipe-dead', lambda: expect_red(
         lambda: require(dead.poll() is None, 'init responder died (SIGPIPE?)'), 'dead proc'))
     def unblocked_probe(stall, delay_what):
-        with fake_blocking_writer(stall) as port:
+        with fake_blocking_writer(stall) as (port, clock):
             blocker = socket.create_connection(('127.0.0.1', port), 2)
             try:
-                time.sleep(0.12)
-                return timed_liveness(port, directory, delay_what)
+                got, _ = timed_liveness(port, directory, delay_what, clock=clock)
+                require(got.status == 200, f"unexpected /livez status {got.status}")
             finally:
                 blocker.close()
     run_check('SELF-control-R2-init-shed-nonblocking',
