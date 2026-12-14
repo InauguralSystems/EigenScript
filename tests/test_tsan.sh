@@ -271,6 +271,9 @@ scope_boundary_row() {
     # before the second release). EIGS_TSAN_BUFFER_PAIR makes both writers
     # arrive at buffer_store_f64, past every VM lock, and then store one
     # after the other through relaxed atomics, which order nothing for TSan.
+    # The fixture releases them only after its loaders finish: with loader
+    # traffic still running, the sequenced stores went unreported in 2 of 500
+    # hosted runs.
     # One run suffices; the row requires the exact two-write buffer report,
     # so no unrelated warning can satisfy it.
     local fixture="$TESTS_DIR/loader_mt_userrace.eigs"
