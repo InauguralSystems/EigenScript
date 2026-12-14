@@ -1523,15 +1523,16 @@ What to do:
      `gate-selftests-plants`, `the moved row` for `the plant row`, the moved
      row's script and arguments for `tools/phase2_plants.sh --selftest`, and
      `plants: N (the moved row's N declared cases)` as its plants cell, N being
-     the count of cases that row's line in `tools/selftests.d/` pins; in the
-     `gate-selftests-rows` row, subtract N from the plants count and add
-     `and the moved row's N` after `less the plant row's 66`; and in the
-     `gate-selftests` row, add `JOB` to the results that its population cell
-     lists;
+     the count of cases that row's line in `tools/selftests.d/` pins.
+     In the `gate-selftests` row, add `JOB` to the results that its population
+     cell lists. The remaining worker derives coverage from the commands
+     selected for its shard.
    - in this file, add the worker's `name:` to the workers' row of the table
      under "Every `ci.yml` job, classified".
 
-   Then run, on the edited tree, the checks that hold a new shard: `bash
+   Run `python3 tools/instrument_register.py` and confirm that
+   `bash tools/selftests.sh --all --list --shard rows` excludes the moved
+   command. Then check the new shard with `bash
    tools/ci_tier_check.sh`, `bash tools/ci_tier_check.sh --selftest`, `bash
    tools/selftests_selection_selftest.sh --selftest`, `bash tools/selftests.sh
    --all --list --shard NAME` (it lists the moved row) and
