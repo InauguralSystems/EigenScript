@@ -3998,13 +3998,9 @@ Value* builtin_sandbox_run(Value *arg) {
     int saved_try_depth = g_try_depth;
     int saved_unobserved_depth = g_unobserved_depth;
     /* Source compilation is part of the sandbox boundary, not host setup.
-     * Reserve a deterministic compile-phase sub-budget before the lexer sees
-     * the text.  The front end's allocations are bounded by 128 bytes per
-     * input byte plus 1 MiB of fixed working space (tokens, AST nodes, chunk
-     * arrays and compiler tables).  This deliberately conservative bound
-     * makes refusal independent of allocator rounding and replay timing, and
-     * prevents a hostile token stream from reaching x_oom.  Execution still
-     * receives the full cumulative max_bytes allowance.
+     * Reject oversized text before tokenization. The size estimate alone
+     * cannot predict token density, so also charge allocator requests and
+     * stop at safe boundaries. Execution has its own full allowance.
      *
      * Keep this after the sealed root and all three budgets are armed: source
      * is compiled against exactly the environment it will execute in. */
@@ -4029,27 +4025,45 @@ Value* builtin_sandbox_run(Value *arg) {
              * assignments to x record history that a later sandbox could
              * read. Suppression is per-thread and nestable (trace.h). */
             trace_arm_suppress_begin();
+            eigs_current->compile_remaining = max_bytes;
+            eigs_current->compile_exhausted = 0;
             TokenList tl = tokenize(source ? source : "");
-            ASTNode *ast = parse(&tl);
-            if (g_parse_errors == 0 && ast)
+            ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
+            if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
+            int exhausted = eigs_compile_exhausted();
+            eigs_current->compile_remaining = 0;
+            eigs_current->compile_exhausted = 0;
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;
             eigs_diag_suppress_end();
             free_tokenlist(&tl);
             free_ast(ast);
             g_parse_errors = saved_errors;
-            if (front_errors || !chunk) {
+            if (exhausted || front_errors || !chunk) {
+                if (chunk) chunk_free(chunk);
+                chunk = NULL;
+            }
+            if (exhausted) {
+                rt_error(EK_SANDBOX, 0, "source compile budget exceeded (max_bytes=%zu)", max_bytes);
+            } else if (!chunk) {
                 int line = g_first_error_line > 0 ? g_first_error_line : 1;
-                int col = g_first_error_col_known ? g_first_error_col + 1 : 0;
+                /* A line-only diagnostic points to its first source token.
+                 * An incomplete expression points just past the line. */
+                int col = g_first_error_col + 1;
+                if (!g_first_error_col_known) {
+                    const char *start = source ? source : "";
+                    for (int n = 1; n < line && *start; n++) {
+                        const char *end = strchr(start, '\n');
+                        if (!end) break;
+                        start = end + 1;
+                    }
+                    col = 1 + (int)(strcmp(g_first_error_msg, "expected expression") == 0
+                        ? strcspn(start, "\n") : strspn(start, " \t"));
+                }
                 char diagnostic[512];
-                if (col > 0)
-                    snprintf(diagnostic, sizeof diagnostic, "%s (line %d, column %d)",
-                             g_first_error_msg[0] ? g_first_error_msg : "compile error",
-                             line, col);
-                else
-                    snprintf(diagnostic, sizeof diagnostic, "%s (line %d)",
-                             g_first_error_msg[0] ? g_first_error_msg : "compile error", line);
+                snprintf(diagnostic, sizeof diagnostic, "%.450s (line %d, column %d)",
+                         g_first_error_msg[0] ? g_first_error_msg : "compile error", line, col);
                 rt_error(EK_PARSE, line, "%s", diagnostic);
                 snprintf(g_error_file, sizeof g_error_file, "%s", "<sandbox>");
             } else if (chunk_reads_shared_temporal(chunk)) {

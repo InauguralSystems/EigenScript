@@ -1125,7 +1125,7 @@ nearest_in_range is a position query and excludes no candidate implicitly.
 
 EigenScript is a low-training-data language: a generated program that "looks
 right" is often wrong at exactly the traps above. Grade it mechanically, cheapest
-check first with this parse→compile→sandbox ladder:
+check first with this validation ladder:
 
 1. **Parse / lint** (no execution): `eigenscript --lint --json prog.eigs`.
    Empty `[]` = clean; `E004` = the file parses but does not compile (lint
@@ -1148,6 +1148,11 @@ check first with this parse→compile→sandbox ladder:
    failure, and run `eigenscript --test [dir]`. Add `--trace-on-fail` and a
    failing test prints an `EIGS_REPLAY=<tape> …` line that reproduces it
    byte-for-byte.
+
+4. **Sandbox generated source** with `sandbox_run of [source]`. The C compiler
+   compiles it against the sealed builtin allowlist. Inspect `ok` first.
+   Front-end errors have kind `parse` and include a line and column.
+   A budget or policy refusal has kind `sandbox`.
 
 Full executable spec: docs/SPEC.md. Language-vs-Python/JS: docs/COMPARISON.md.
 Observer model: docs/OBSERVER.md + docs/PREDICATES.md.

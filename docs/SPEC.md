@@ -1731,7 +1731,7 @@ of:
 | `type_mismatch` | an operation or builtin argument of the wrong type |
 | `value` | right type, unacceptable value (fractional index, `chr of 0`) |
 | `index_range` | index or slice outside the target's bounds |
-| `parse` | runtime-surfaced parse/compile failure (`eval`, `import`, `load_file`) |
+| `parse` | runtime-surfaced parse/compile failure (`eval`, `import`, `load_file`, source-form `sandbox_run`) |
 | `io` | the outside world failed: files, stores, sockets, threads |
 | `limit` | an engine resource cap: stack overflow, size caps |
 | `sandbox` | sandbox policy denial or budget exhaustion |
