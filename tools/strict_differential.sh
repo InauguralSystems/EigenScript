@@ -149,9 +149,9 @@ shape_canonical() { # exact owned prefix only; call AFTER raw classification
     printf '%s' "${1//"$prefix"/$marker}"
 }
 
-# ASan reserves a large virtual shadow mapping. The local ordinary GFX cap
+# ASan and TSan reserve a large virtual shadow mapping. The local ordinary GFX cap
 # must not become a portable sanitizer limit. Inspect the actual executable;
-# neither ASAN_OPTIONS nor a filename is evidence of instrumentation.
+# neither sanitizer options nor a filename is evidence of instrumentation.
 shape_asan_symbols() { gfx_asan_symbols "$@"; }
 shape_binary_instrumentation() { gfx_binary_instrumentation "$@"; }
 shape_gfx_limit() { # called only in the individual GFX child subshell
@@ -329,6 +329,12 @@ shape_selftest() {
             exit 1
         fi
         printf '0\nshape-complete')"
+    shape_case 'TSan init recognized only as a complete symbol' 0 "$(
+        gfx_tsan_symbols '  U __tsan_init@Base' && gfx_tsan_symbols '  U ___tsan_init' &&
+        ! gfx_tsan_symbols '0000 T fake__tsan_init_suffix' && printf '0\nshape-complete' || printf '1\nwrong classification')"
+    shape_case 'verified TSan child keeps unlimited mapping space' 0 "$(
+        NEW_SHAPE_INSTRUMENTATION=tsan
+        shape_gfx_limit "$NEW" && [ "$(ulimit -v)" = unlimited ] && printf '0\nshape-complete' || printf '1\nwrong limit')"
     shape_case 'verified ASan child keeps unlimited mapping space' 0 "$(
         NEW_SHAPE_INSTRUMENTATION=asan
         shape_gfx_limit "$NEW" && [ "$(ulimit -v)" = unlimited ] && printf '0\nshape-complete' || printf '1\nwrong limit')"
@@ -593,8 +599,8 @@ shape-backend: true' Linux
     live_case 'live captures: output that follows the flag is a flag difference' flag-difference 'echo "strict=${EIGS_STRICT-unset}"'
     live_case 'live captures: an exit status that follows the flag is a flag difference' flag-difference '[ -n "${EIGS_STRICT+x}" ] || exit 3'
     live_case 'live captures: output that changes from run to run is nondeterministic' nondeterministic 'echo "$$"'
-    echo "SHAPE_CAPTURE_SELFTEST: $passed passed, $failed failed, 98 declared"
-    [ "$failed" = 0 ] && [ "$passed" = 98 ]
+    echo "SHAPE_CAPTURE_SELFTEST: $passed passed, $failed failed, 100 declared"
+    [ "$failed" = 0 ] && [ "$passed" = 100 ]
 }
 if [ "$BASE" = --selftest ]; then shape_selftest; exit $?; fi
 
@@ -621,7 +627,7 @@ FP_BASE_START=""
 NEW_SHAPE_INSTRUMENTATION=$(shape_binary_instrumentation "$NEW") || exit 1
 BASE_SHAPE_INSTRUMENTATION=none
 if [ -n "$BASE" ]; then BASE_SHAPE_INSTRUMENTATION=$(shape_binary_instrumentation "$BASE") || exit 1; fi
-echo "GFX address-space policy: platform=$SHAPE_BACKEND_PLATFORM subject=$NEW_SHAPE_INSTRUMENTATION baseline=$BASE_SHAPE_INSTRUMENTATION (ordinary Linux=1500000 KiB; ordinary Darwin=inherited limits, no imposed address-space cap; ASan=inherited unlimited)"
+echo "GFX address-space policy: platform=$SHAPE_BACKEND_PLATFORM subject=$NEW_SHAPE_INSTRUMENTATION baseline=$BASE_SHAPE_INSTRUMENTATION (ordinary Linux=1500000 KiB; ordinary Darwin=inherited limits, no imposed address-space cap; ASan/TSan=inherited unlimited)"
 
 
 TMP="$(mktemp -d)"

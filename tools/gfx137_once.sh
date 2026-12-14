@@ -14,7 +14,7 @@
 #   tools/gfx137_once.sh scope BASE HEAD
 #                                       PR scope for the owner: gfx137=true when
 #                                       BASE..HEAD touches a [137] input
-#   tools/gfx137_once.sh receipt LOG    the owner lane's own check: LOG must show
+#   tools/gfx137_once.sh receipt LOG    the selected part or full lane must show
 #                                       [137] RAN (or, when EIGS_GFX137_DEFER is
 #                                       set, that it deferred under that id)
 #
@@ -94,6 +94,23 @@ case "${1:-}" in
         [ -r "$2" ] || { echo "gfx137: receipt: suite log $2 is not readable"; exit 1; }
         ran=$(grep -c '^  GFX137: ran$' "$2" || true)
         deferred=$(grep -c '^  GFX137: deferred lane=' "$2" || true)
+        # The section moves as weights change. Recompute ownership from the
+        # plan, never from the presence of a receipt in the log under test.
+        if [ -n "${GFX137_PART:-}" ]; then
+            case "$GFX137_PART" in 1/3|2/3|3/3) ;; *) echo "gfx137: invalid part $GFX137_PART"; exit 1 ;; esac
+            owner=$(bash "$ROOT/tools/section_plan.sh" --shard-owner 3 --section '[137]' --quiet)
+            case "$owner" in 1|2|3) ;; *) echo "gfx137: invalid owner $owner"; exit 1 ;; esac
+            grep -qF "SECTION PLAN: PLAN: shard=$GFX137_PART " "$2" || {
+                echo "gfx137: missing plan for $GFX137_PART"; exit 1
+            }
+            if [ "$GFX137_PART" != "$owner/3" ]; then
+                [ "$ran" = 0 ] && [ "$deferred" = 0 ] || {
+                    echo "gfx137: unexpected receipt outside part $owner/3"; exit 1
+                }
+                echo "gfx137: part $owner/3 owns the receipt"
+                exit 0
+            fi
+        fi
         if [ -z "${EIGS_GFX137_DEFER:-}" ]; then
             if [ "$ran" = 1 ] && [ "$deferred" = 0 ]; then
                 echo "gfx137: receipt OK -- this lane owns [137] and it ran clean"

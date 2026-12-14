@@ -530,7 +530,7 @@ def cases(R):
             root=Path(d);decl=root/'tests/phase2/oracle_expect.txt';decl.parent.mkdir(parents=True);decl.write_text('#empty\n')
             with patch.object(R.J.F,'arm_root',return_value=d),patch.object(R.J.F,'sha',return_value='hash'),patch.object(R.J.score,'capabilities',return_value=(None,{'int64':True,'ieee':True})),patch.object(R,'command',return_value=SimpleNamespace(returncode=7)) as cmd:
                 got=R.floor('binary',root,'R3');args=[str(x) for x in cmd.call_args.args[0]]
-                return (got['floor_exit'],got['declarations'],args[2:],str(cmd.call_args.args[1].relative_to(root))) == (7,[],['binary','--floor',str(root/'tools/observer_oracle/floor.json'),'--declared',str(decl)],'floor-R3.log')
+                return (got['floor_exit'],got['declarations'],args[2:],str(cmd.call_args.args[1].relative_to(root))) == (7,[],['binary','--corpus',str(root/'tools/observer_oracle/corpus.json'),'--floor',str(root/'tools/observer_oracle/floor.json'),'--declared',str(decl)],'floor-R3.log')
     yield 'floor-real-CLI-inputs',floor_args,True
     def prepare_fail(index):
         from types import SimpleNamespace
@@ -1244,7 +1244,7 @@ def cases(R):
                 result = R.floor('floor-binary', out, 'R3')
                 return {'result': result, 'arm_root_args': arm_root.call_args.args,
                         'capability_args': capabilities.call_args.args,
-                        'argv_matches': command.call_args.args[0] == ['fixture-python', 'registered-score.py', 'floor-binary', '--floor', arm / 'tools/observer_oracle/floor.json', '--declared', decl],
+                        'argv_matches': command.call_args.args[0] == ['fixture-python', 'registered-score.py', 'floor-binary', '--corpus', arm / 'tools/observer_oracle/corpus.json', '--floor', arm / 'tools/observer_oracle/floor.json', '--declared', decl],
                         'log_matches': command.call_args.args[1] == out / 'floor-R3.log',
                         'declaration_pin_matches': declaration_pin.call_args.args == (decl,)}
 
@@ -3741,25 +3741,25 @@ _round5_visible_copy_data = json.loads(r'''{
   ],
   "references": [
     {
-      "bytes": 58365,
-      "committed_git_blob_sha1": "3258f5a1177fd843f927b7a672e7ca32febbe507",
+      "bytes": 60766,
+      "committed_git_blob_sha1": "0709a027585e4230b8509a4a1241ebf2481d749c",
       "leaf": "corpus.json",
       "population": "calibration",
-      "sha256": "e3f5e94e97bd28972480977a5ff21173221e878ab784abc7f4ed5459bedfefe4"
+      "sha256": "9728294b6558a9733c249bc1f26175e2bc30d6d66a530b7a737c5ce0bf093a01"
     },
     {
-      "bytes": 149936,
-      "committed_git_blob_sha1": "24e897f114f6882a16276560759eeaba910de265",
+      "bytes": 157933,
+      "committed_git_blob_sha1": "8b60872ab29720ccd630762f0cc1b8cc671ef843",
       "leaf": "labels.json",
       "population": "calibration",
-      "sha256": "de4d61390cde512f5bfec01d51cceb28c3cf17db8758fbac38b72cd8891cd5cb"
+      "sha256": "bb58d7c3bdcca0927e328f1fd7e46652809807c1e38cc0594fa9ed9563067826"
     },
     {
-      "bytes": 18679,
-      "committed_git_blob_sha1": "50c14acd40d283c55c77305c0943e680a4f79641",
+      "bytes": 19451,
+      "committed_git_blob_sha1": "bb64634431673cf82bff96ebd5cbe09a0cfedc83",
       "leaf": "certificate.json",
       "population": "calibration",
-      "sha256": "5a3840c0a1d7a3078ff808614c4199ad9d768dedba84d6110bf4ffc0c56cd7a5"
+      "sha256": "6a57326f05822e57ee9938ceb82259f894524bf83b8c2efb0d5a1891196443b2"
     },
     {
       "bytes": 38734,

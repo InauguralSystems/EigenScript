@@ -745,7 +745,7 @@ argument; fast, so a runner change runs it) and
 
 ## Parallel full suites
 
-The server and live PostgreSQL workers each split the full
+The GCC, server and live PostgreSQL workers each split the full
 suite three ways. Each job builds its own variant in isolation. The server
 parts also divide the ancillary work. Part 1 owns JIT and embedding, part 2
 owns the amalgamation and display checks, and part 3 owns portability,
@@ -765,8 +765,12 @@ gfx binary, so the shards, the server, zlib and db suites and the clang leg
 each compiled and judged the same thing linux / gcc does. Those lanes set
 `EIGS_GFX137_DEFER` to an id on the reviewed allowlist
 `tests/gfx137_defer_allowlist.txt`, and the runner prints a counted skip that
-names the owner. An id not on the list is a FAIL. The owner job requires the
-`GFX137: ran` receipt in its own suite log (`tools/gfx137_once.sh receipt`).
+names the owner. An id not on the list is a FAIL. Each GCC part checks its plan line.
+`tools/gfx137_once.sh receipt` derives the owner from the section planner
+and requires the `GFX137: ran` receipt only in that part. The other parts
+must have neither a run nor a deferral. The required `linux / gcc` check
+requires success of the whole release matrix, including the independently
+required `linux / clang` worker.
 On a pull request the owner runs `[137]` only when the diff touches one of its
 inputs (`tools/gfx137_once.sh scope`, the `scope` job's `gfx137` output),
 which include the dev image's `.devcontainer/Dockerfile` and the compiler
@@ -1239,7 +1243,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `werror flags ([99i])` | 1 | gate |
 | `gate self-tests (changed rows)` | 1 | **aggregator** over the self-test workers; also requires spec Lean (#2580) |
 | `gate self-tests worker (phase2 plants)`, `gate self-tests worker (other rows)` | 1, via the aggregator | workers: the plant row, and every other selected row with the contributor checks |
-| `linux / gcc` | 1 | release suite on every code event |
+| `linux / gcc` | 1 | aggregate over the three GCC release parts and Clang |
 | `linux / clang` | 1 | clang `-Werror` build and PR LSP compile check; full suite in the queue/main lane |
 | `macos / macos-latest` | 1 | Ubuntu sentinel on PRs and in the queue, native verdict on dispatch all |
 | `extensions (http+net+gfx suite; embed/lsp/jit-smoke)` | 1 | **aggregator** |
@@ -1252,7 +1256,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `observer oracle (floor)` | 1 | gate: the observer oracle's per-verdict floor (#1778), gated on `code` like the differentials |
 | `valgrind (memcheck smoke, JIT off)` | 1 | the smoke spread (the full corpus is tier 2); runs in the dev image, which carries Valgrind, so no package server is needed to start (#2341) |
 | `tsan (concurrency race gate)` | 1 | gate |
-| `tsan-http (race gate over ext_http)` | 1 | gate: sections `0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n` under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
+| `tsan-http (race gate over ext_http)` | 1 | gate: sections `0f2 44 45 45a 45b 45f 45f2 45g 45h 45i 45j 45m 45n 99s` under a TSan build with ext_http compiled in, which the stock `tsan` build compiles out (#1139) |
 | `install.sh (interpreter + eigenlsp on PATH)` | 1 | gate |
 | `bench (instruction-count regression gate)` | 1 | gate (in the dev image like `valgrind`, #2341; undeclared rows also use the candidate base; declared rows use the named pre-number-model runtime; the queue base is `merge_group.base_sha`, so a PR is never charged for PRs queued ahead of it). The same job runs `bench/str_len_scaling.sh` on its release binary: `len of` a string must cost no more than 1.10 times the `Ir` per call at 160,000 characters as at 20,000 (#1192). No sanitizer lane runs it |
 | `nightly / macos-latest full suite` | **2** (`nightly.yml`) | arm64 full suite (#2963) |

@@ -3233,8 +3233,8 @@ twin. This is the record of what ran. The tables are in the posts on #1580.
 
   What stays true is in `docs/PREDICATES.md` under the documented residuals:
   a float counter reads `stable` and then `converged` once it is large, with
-  the measured magnitudes. #2326's rows record it; they enter the corpus
-  after the reveal, because the frozen judge pins that file. The row
+  the measured magnitudes. The calibration corpus records it in
+  `float_count_2p50`, `float_count_2p52` and `float_count_2p53_by2` (#2326). The row
   `O2.float-counter-2p53-by2` that design round 5 planned is not added.
 - **`issue1891_underflow_tail` is not fixed here.** Design round 5 promised
   that R3.3 would fix its `converged`. Every arm of the experiment reads
@@ -3396,7 +3396,7 @@ hosted (CodSpeed).
   The file is empty. D6 already removed the four `ieee_nan_recover@13 stable`
   lines when its W + 1-value label changed to false.
 - **`gate.O2.predicate-floors`:** the same run's line
-  `floor: 1872 verdicts checked, 0 lost`.
+  `floor: 1920 verdicts checked, 0 lost`.
 - **`phase2_check.sh --through R3.1`** (R3.1 adds the landed `R3.1` and
   `R3.2` rows to `ROUNDS` and retags the `[R3]` rows), then
   **`--through R3.2`**. Later rounds join `ROUNDS` when their first row or

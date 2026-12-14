@@ -56,10 +56,10 @@ from schema import PREDS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-# The instrument is frozen against these files (Deviations D3, D4; docs/PREDICATES.md; the posted generator).
-FROZEN = {"corpus.json": "e3f5e94e97bd28972480977a5ff21173221e878ab784abc7f4ed5459bedfefe4",
+# Pin the live calibration inputs, including the post-reveal Deviation in docs/PREDICATES.md.
+FROZEN = {"corpus.json": "9728294b6558a9733c249bc1f26175e2bc30d6d66a530b7a737c5ce0bf093a01",
           "reference.py": "fa74d83f23422f5ddee9b30dc0f133417f98d9d8e7f9806151233d9e18ca1993",
-          "families.py": "3acedd906d78b9a15389d25d9404b3d778a46d8ca665d72b503ce16f32f2268e",
+          "families.py": "f35d61cd7c2c1241007365dd8c6d215ac5b01db843ddb03145ca4462b181269a",
           "hcal/corpus.json": "47f9fedd37bf4cd56d86f781aa8995a9791fe404f56351dba712727825f06b0d"}
 ORDER = ("oscillating", "diverging", "improving", "converged", "equilibrium", "stable")   # report's priority
 CELL = {(True, True): 0, (False, True): 1, (True, False): 2, (False, False): 3}        # (label, got) -> TP FP FN TN

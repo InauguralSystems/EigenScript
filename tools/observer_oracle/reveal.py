@@ -442,7 +442,7 @@ def stand_in(dry, sha, allowed):
 
 
 def verify_commitment():
-    """A1: the acceptance post and this file carry the same three identities."""
+    """Check the live driver, selftest and inventory as one pinned set."""
     root = Path(__file__).resolve().parent
     try:
         commitment = json.loads((root / 'reveal_commitment.json').read_text())
@@ -462,7 +462,10 @@ def floor(binary, out, name):
     root = Path(J.F.arm_root(binary))
     declpath = root / 'tests/phase2/oracle_expect.txt'
     lines = declpath.read_text().splitlines() if declpath.exists() else ['missing declaration file']
-    p = command([sys.executable, J.score.__file__, binary, '--floor',
+    # Compare the arm's floor against the same calibration inputs that
+    # defined it. The live calibration corpus can grow independently.
+    p = command([sys.executable, J.score.__file__, binary,
+                 '--corpus', root / 'tools/observer_oracle/corpus.json', '--floor',
                  root / 'tools/observer_oracle/floor.json', '--declared', declpath], out / f'floor-{name}.log')
     return {'floor_exit': p.returncode, 'declarations': [l for l in lines if l.strip() and not l.lstrip().startswith('#')],
             'capabilities': J.score.capabilities(binary)[1], 'declaration_sha256': J.F.sha(declpath) if declpath.exists() else None}
