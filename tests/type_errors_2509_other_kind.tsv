@@ -140,3 +140,5 @@ tensor_load	whole	-	string	tensor_load of "zz_census_2509"	io	`census-missing`: 
 sgd_update	pos	0	list	sgd_update of [[], [2], 0.5]	value	`census-empty-grad`: params list (flat:0; `[]`), grad list (flat:1; `[2]`), lr number (-; `0.5`)
 stream_close	whole	-	list	stream_close of []	value	no stream is open
 stream_write	whole	-	number	stream_write of 0	value	no stream is open
+list_insert_at	pos	0	list	list_insert_at of [[], 1, 3]	index_range	| `list_insert_at` | `list_insert_at of [list, index, value]` | Insert value at index, shift tail up (mutates) — dual of `list_remove_at`. `index == len` appends; indices outside [0, length] raise `index_range`. Returns the list. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
+list_remove_at	pos	0	list	list_remove_at of [[], 0]	index_range	| `list_remove_at` | `list_remove_at of [list, index]` | Remove element at index, shift tail down (mutates). Raises `index_range` outside [0, length). Returns the list. Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5). |
