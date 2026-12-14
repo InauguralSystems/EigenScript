@@ -213,8 +213,8 @@ Every run's `EIGS_DUMP_BC` listing must show the path its arm grades, and each r
 variables (inherited ones are scrubbed). A reading that differs between arms, a REPORTED one included, fails the run. Each
 JIT-tier run witnesses its own tier from `EIGS_JIT_HOT` and `EIGS_DUMP_BC`. In the jit tier the function thunk's last exit
 lies past the loop's back-edge and `bked` is 0, so every iteration ran natively, `x_0`'s assignment included. In the osr
-tier only the OSR thunk's last exit is recorded, so the witness covers the last iteration's body: OSR compiles at the first
-back-edge, so `x_0` is always assigned interpreted, and an earlier iteration that bailed goes unwitnessed until #1768. A run
+tier `x_0` runs interpreted. The thunk must exit past the back-edge with zero short exits (`oshort`).
+The pre-integer floor anchor lacks this counter and can show only its last iteration. A run
 whose body stops computing `x` on an inf, NaN or clamped value (the JIT's designed bail) is reported as interpreted and
 passes, so its readings grade the interpreter's observer for those iterations. The non-capability floor uses float
 scaffolding and float recurrence operands, preserving its binary64 inputs and native witnesses after integer literals

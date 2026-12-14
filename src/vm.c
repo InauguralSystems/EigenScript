@@ -3058,7 +3058,22 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (osr_hit >= 0 && chunk->jit_osr[osr_hit].code && vm_native_room(chunk)) {
             frame->ip = ip;
             jit_call(chunk->jit_osr[osr_hit].code);
-            if (chunk->jit_osr[osr_hit].advance == -1) {
+            /* offset spans header through the three-byte JUMP_BACK. Handing
+             * back at that opcode completed the body. RETURN (-1) completed
+             * the function, but a deep bailout (-2) proves neither. */
+            int advance = chunk->jit_osr[osr_hit].advance;
+            if (advance != -1 && advance < offset - 3) {
+                /* A value-bail exemption requires a single known exit site.
+                 * A later ordinary exit must never erase a mixed history. */
+                int at = advance < 0 ? -1 : t_off + advance;
+                if (!chunk->jit_osr[osr_hit].short_exits)
+                    chunk->jit_osr[osr_hit].short_at = at;
+                else if (chunk->jit_osr[osr_hit].short_at != at)
+                    chunk->jit_osr[osr_hit].short_at = -1;
+                if (chunk->jit_osr[osr_hit].short_exits != UINT32_MAX)
+                    chunk->jit_osr[osr_hit].short_exits++;
+            }
+            if (advance == -1) {
                 /* Stage 4s: OSR thunk hit OP_RETURN. Same shape as the
                  * OP_CALL hook: result already on caller's stack, frame
                  * popped. Resync, or return to C if below base_frame.
@@ -3077,7 +3092,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 current_line = g_vm.current_line;
                 DISPATCH();
             }
-            if (chunk->jit_osr[osr_hit].advance == -2) {
+            if (advance == -2) {
                 /* Stage 5f deep bail: a native callee below this thunk
                  * bailed mid-prefix; jit_helper_call already left every
                  * frame's ip consistent (no decref — the frames are all
@@ -3088,7 +3103,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 current_line = g_vm.current_line;
                 DISPATCH();
             }
-            frame->ip += chunk->jit_osr[osr_hit].advance;
+            frame->ip += advance;
             ip = frame->ip;
             current_line = g_vm.current_line;
             }

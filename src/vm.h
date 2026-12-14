@@ -374,9 +374,10 @@ typedef struct EigsChunk {
         uint8_t  stop_op;
         int      entry_offset;
         int      advance;
+        int      short_at;     /* common bytecode exit, or -1 for mixed/deep */
+        uint32_t short_exits;  /* saturates so a later full exit cannot hide a bail */
         void    *code;
-    } jit_osr[4];
-#define JIT_OSR_SLOTS 4
+    } jit_osr[JIT_OSR_SLOTS];
 
     /* Diagnostic: incremented on every frame entry (vm_run + both CALL
      * paths). Dumped at shutdown when EIGS_JIT_HOT=1 so we can correlate

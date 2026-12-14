@@ -1091,6 +1091,7 @@ struct EigsState {
 
 /* One row of the EIGS_JIT_HOT dump. Snapshotted when a chunk leaves the
  * hotness registry so the shutdown dump survives teardown ordering. */
+#define JIT_OSR_SLOTS 4
 typedef struct EigsJitHotRow {
     char    *name;          /* owned when owns_name, else borrowed */
     uint64_t exec_count;
@@ -1100,6 +1101,8 @@ typedef struct EigsJitHotRow {
     int      raw_advance;   /* -1 == the OP_RETURN sentinel */
     int      osr_advance;
     int      osr_entry;
+    uint32_t osr_short[JIT_OSR_SLOTS];
+    int      osr_short_at;  /* common short exit of the representative slot */
     uint8_t  osr_slots;      /* attempted slots (state != 0) */
     uint8_t  osr_compiled;   /* slots with state == 2 */
     uint8_t  osr_cache_full; /* slots with state == 3 */
