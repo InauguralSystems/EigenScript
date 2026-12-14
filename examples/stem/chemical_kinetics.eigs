@@ -28,10 +28,12 @@ print of ("Half-life = " + (str of ((log of 2) / k1)) + " s")
 print of ""
 
 # Analytical solution
+# lint: allow W027 -- A names the chemical species
 define A_exact(t) as:
     return A0 * (exp of (0 - k1 * t))
 
 # Numerical via RK4: dA/dt = -k*A
+# lint: allow W027 -- derivative of species A with respect to time
 define dA_dt(t, A) as:
     return 0 - k1 * A
 

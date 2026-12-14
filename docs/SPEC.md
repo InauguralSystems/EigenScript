@@ -1212,6 +1212,8 @@ for k in range of 5:
 
 ## Lists
 
+`list_remove_at` requires an existing zero-based position. `list_insert_at` also accepts the length to append. Negative or excessive positions raise `index_range` before mutation.
+
 Lists are mutable, heterogeneous, zero-indexed. They support negative
 indexing, half-open slicing with optional bounds, `append`, `len`,
 element assignment, comprehension, and destructuring.

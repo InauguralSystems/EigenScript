@@ -2,6 +2,24 @@
 
 Thanks for your interest in contributing to EigenScript.
 
+## Choose a first contribution
+
+Browse the [open good first issues](https://github.com/InauguralSystems/EigenScript/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Check for an open PR, then reproduce the baseline in the issue comments.
+Use the **Done when** section to decide what to run before submitting a fix.
+Include the before and after results in your PR.
+
+Maintainers should keep at least five small, unclaimed tasks available.
+Before adding the label, run the assertions, record the command and result
+in a comment, and check that the issue has a `## Done when` heading.
+When one closes, check the remaining count and list any missing checklists.
+
+```sh
+gh api --paginate 'repos/InauguralSystems/EigenScript/issues?state=open&labels=good%20first%20issue&per_page=100' \
+  | jq -s 'add | map(select(.pull_request == null)) |
+    {open: length, missing: map(select(.body | test("(?m)^## Done when") | not) | .number)}'
+```
+
 ## Getting Started
 
 ```bash
@@ -121,7 +139,7 @@ EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 
 ## Code Style
 
-- **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Every builtin gets a signature comment.
+- **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Every builtin gets a signature comment. Review [naming, argument order and validation](docs/STDLIB.md#writing-library-functions) before registering it.
 - **EigenScript libraries** (`lib/`): Follow the conventions in [docs/STDLIB.md](docs/STDLIB.md) — header block, signature comments, snake_case naming.
 - **Tests**: One `.eigs` file per feature area. Tests should print clear pass/fail output.
 

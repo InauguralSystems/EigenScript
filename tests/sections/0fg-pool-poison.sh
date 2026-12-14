@@ -9,8 +9,10 @@ echo "[0fg] Pool stale-read poisoning (#1665)"
 # build without the poisoning every plant prints UNDETECTED and exit 0, which
 # fails here. The control runs the pools' own reuse paths (freelist pop,
 # call-env take, a cycle collection that walks chunk -> parked env) and must
-# stay sanitizer-clean with leaks on. Release builds compile no poisoning:
-# this section announces a skip there.
+# stay sanitizer-clean with leaks on; it skips the half of a pool that is
+# compiled out. On asan-pool-off-num and asan-pool-off-callenv only the plants
+# of the pool still on run; asan-pool-off has nothing parked and skips.
+# Release builds compile no poisoning: this section announces a skip there.
 check_binary_fingerprint
 __pp_root="$TESTS_DIR/.."
 __pp_variant=
@@ -31,9 +33,22 @@ else
     "")
         TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
         echo "  FAIL: [0fg] src/eigenscript is not a hard link to any build/<variant>/eigenscript" ;;
-    *pool-off*)
+    asan-pool-off)
         section_skip "[0fg] variant $__pp_variant compiles both pools out -- nothing is parked to poison" ;;
     *)
+        # A per-arm variant compiles one pool out; the plants of the pool
+        # that is still on must still be reported. Keyed on the variant name,
+        # so an arm that loses its flag still runs only these plants.
+        case "$__pp_variant" in
+            asan-pool-off-num) __pp_modes='env envfield' ;;
+            asan-pool-off-callenv) __pp_modes='num int' ;;
+            *pool-off*) __pp_modes= ;;
+            *) __pp_modes='num int env envfield' ;;
+        esac
+        if [ -z "$__pp_modes" ]; then
+            TOTAL=$((TOTAL + 1)); FAIL=$((FAIL + 1))
+            echo "  FAIL: [0fg] pool-off variant $__pp_variant is not named in this section's list of arms"
+        else
         TOTAL=$((TOTAL + 1))
         __pp_build=$(make --no-print-directory -C "$__pp_root" pool-poison-test "POOL_POISON_VARIANT=$__pp_variant" 2>&1); __pp_rc=$?
         __pp_bin="$__pp_root/build/$__pp_variant/test_pool_poison"
@@ -42,7 +57,7 @@ else
             printf '%s\n' "$__pp_build" | sed 's/^/      /'
         else
             PASS=$((PASS + 1)); echo "  PASS: [0fg] plants built against the $__pp_variant objects"
-            for __pp_mode in num int env envfield; do
+            for __pp_mode in $__pp_modes; do
                 TOTAL=$((TOTAL + 1))
                 __pp_out=$(ASAN_OPTIONS=detect_leaks=0 $EIGS_TMO "$__pp_bin" "$__pp_mode" </dev/null 2>&1); __pp_rc=$?
                 __pp_addr=$(sed -n "s/^ARMED $__pp_mode: .*, reading \(0x[0-9a-f]*\)\$/\1/p" <<< "$__pp_out")
@@ -74,8 +89,9 @@ else
                 FAIL=$((FAIL + 1)); echo "  FAIL: [0fg] pool reuse paths reported or misbehaved (rc=$__pp_rc)"
                 printf '%s\n' "$__pp_out" | sed 's/^/      /'
             fi
+        fi
         fi ;;
     esac
 fi
-unset __pp_root __pp_variant __pp_c __pp_probe __pp_probe_rc __pp_build __pp_rc __pp_bin __pp_mode __pp_out __pp_addr
+unset __pp_modes __pp_root __pp_variant __pp_c __pp_probe __pp_probe_rc __pp_build __pp_rc __pp_bin __pp_mode __pp_out __pp_addr
 echo ""

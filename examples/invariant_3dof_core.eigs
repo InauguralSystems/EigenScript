@@ -63,6 +63,7 @@ define jac3(theta1, theta2, theta3) as:
     ]
 
 # ---- J^T @ v   (J is 3×3 flat, v is 3-list) → 3-list ----
+# lint: allow W027 -- Jacobian transpose times v
 define jTv(j, v) as:
     return [
         j[0] * v[0] + j[3] * v[1] + j[6] * v[2],

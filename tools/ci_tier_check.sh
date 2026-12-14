@@ -224,7 +224,8 @@ for lane, os_name in (("macos-arm64", "macos-latest"), ("macos-intel", "macos-15
 HEAVY = {"extensions", "database", "sanitizers",
          "valgrind", "tsan", "tsan-http", "bench"}
 HEAVY_WORKERS = {"extensions-http", "extensions-zlib",
-                 "database-worker", "sanitizers-core", "tsan-core"}
+                 "database-worker", "sanitizers-core", "tsan-core",
+                 "sanitizers-pool-off", "sanitizers-pool-arms"}
 # A green matrix covers only the legs GitHub created. The runner witnesses
 # each leg's chunks, but cannot see a missing sibling or a duplicate index.
 for jid in ("extensions-http", "database-worker"):

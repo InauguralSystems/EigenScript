@@ -6,7 +6,10 @@
  *   test_pool_poison envfield read a field (count) of that parked Env struct
  *   test_pool_poison leaf     a frameless leaf accessor allocates no call env
  *   test_pool_poison control  the pools' own reuse paths (pop, take, a cycle
- *                             collection over a parked env) -- must stay clean
+ *                             collection over a parked env) -- must stay clean;
+ *                             the half of a pool that is compiled out is skipped
+ *   test_pool_poison num-reuse release a NUM, make another, read the first
+ *   test_pool_poison env-reuse keep a call's env, read it during the next call
  *
  * A fault mode prints "ARMED <mode>: ... reading <address>" just before its
  * stale read and "UNDETECTED <mode>" after it. On an ASan build with pool poisoning the read
@@ -14,7 +17,15 @@
  * on a build without it (release, or an ASan build that predates the
  * poisoning) the read is an ordinary in-bounds load of still-allocated memory
  * and the process prints UNDETECTED and exits 0. Exit 3 = the plant could not
- * be armed (no parked object to read), never a verdict. */
+ * be armed (no parked object to read), never a verdict.
+ *
+ * The two -reuse modes read AFTER the pool hands the object back out, which
+ * park poisoning cannot see: a pooled build gives the same object to the next
+ * allocation, unpoisoned and live, so the read is silent. With that pool
+ * compiled out (EIGS_POOL_OFF_NUM / EIGS_POOL_OFF_CALLENV) the object was
+ * really freed and ASan reports a heap-use-after-free. Their ARMED line says
+ * whether the object was reused; suite section [0fgb] holds which build must
+ * report which read. */
 #include <stdio.h>
 #include <string.h>
 
@@ -149,6 +160,11 @@ static int number_pools_compiled_state(void) {
     puts("POOLS: num=off");
 #else
     puts("POOLS: num=on");
+#endif
+#ifdef EIGS_POOL_OFF_CALLENV
+    puts("POOLS: callenv=off");
+#else
+    puts("POOLS: callenv=on");
 #endif
     return 0;
 }
@@ -318,6 +334,68 @@ static int plant_envfield(void) {
     return 0;
 }
 
+/* num-reuse: the NUM read through a pointer kept past its last release, after
+ * the next make_float. The pooled freelist hands the same Value back. */
+static int plant_num_reuse(void) {
+    Value *v = make_float(42.5);
+    val_decref(v);                       /* refcount 0: parked, or freed */
+    Value *next = make_float(7.5);
+    printf("ARMED num-reuse: released NUM %p, next NUM %p (reused=%s), reading %p\n",
+           (void *)v, (void *)next, next == v ? "yes" : "no",
+           (void *)&VAL_F64_RAW(v));
+    fflush(stdout);
+    volatile double stale = VAL_F64_RAW(v);   /* the planted stale read */
+    printf("UNDETECTED num-reuse: read %g through a released NUM\n", stale);
+    val_decref(next);
+    return 0;
+}
+
+/* env-reuse: a host function called from inside pool_reuse_fn keeps the
+ * call's env on the first call and reads through it on the second call. The
+ * pooled build parks the first env on return and the second call takes it. */
+static Env *g_reuse_first_env;
+static int g_reuse_calls;
+static int g_reuse_armed;
+
+static EigsValue *pool_reuse_probe(EigsValue *arg) {
+    (void)arg;
+    Env *cur = g_vm.frame_count > 0 ? g_vm.frames[g_vm.frame_count - 1].fn_env : NULL;
+    if (g_reuse_calls++ == 0) {
+        g_reuse_first_env = cur;
+        return make_null();
+    }
+    if (!g_reuse_first_env || !cur) return make_null();
+    g_reuse_armed = 1;
+    printf("ARMED env-reuse: first call env %p, this call env %p (reused=%s), reading %p\n",
+           (void *)g_reuse_first_env, (void *)cur,
+           cur == g_reuse_first_env ? "yes" : "no",
+           (void *)&g_reuse_first_env->count);
+    fflush(stdout);
+    volatile int stale = g_reuse_first_env->count;   /* the planted stale read */
+    printf("UNDETECTED env-reuse: read count %d through the first call's env\n", stale);
+    return make_null();
+}
+
+static int plant_env_reuse(void) {
+    if (eigs_register_function("pool_reuse_probe", pool_reuse_probe) != 0) {
+        puts("NOT-ARMED env-reuse: could not register the probe");
+        return 3;
+    }
+    Value *r = eigs_eval_string(
+        "define pool_reuse_fn(a) as:\n"
+        "    b is a + 1\n"
+        "    pool_reuse_probe of b\n"
+        "    return b\n"
+        "pool_reuse_x is pool_reuse_fn of [1]\n"
+        "pool_reuse_y is pool_reuse_fn of [2]\n");
+    if (r) eigs_value_release(r);
+    if (!g_reuse_armed) {
+        printf("NOT-ARMED env-reuse: probe ran %d time(s) without a frame env\n", g_reuse_calls);
+        return 3;
+    }
+    return 0;
+}
+
 /* #1703: an exactly-fed one-expression accessor takes the frameless CALL
  * path. Pin both halves of that mechanism: the compiler classified the chunk
  * as a leaf accessor, and repeated successful calls left no call env to park. */
@@ -348,6 +426,9 @@ static int leaf_control(void) {
 
 static int control(void) {
     int bad = 0;
+#ifdef EIGS_POOL_OFF_NUM
+    puts("control num/int reuse: skipped, the number pools are compiled out");
+#else
     /* NUM pop: make_float hands the parked Value back, readable again. */
     Value *v = make_float(1.5);
     val_decref(v);
@@ -365,7 +446,11 @@ static int control(void) {
     if (VAL_I64_RAW(again) != (INT64_C(1) << 60) + 1 || again->refcount != 1) bad = 1;
     printf("control int reuse: %s\n", bad ? "WRONG" : "ok");
     val_decref(again);
+#endif
 
+#ifdef EIGS_POOL_OFF_CALLENV
+    puts("control env take and chunk_free: skipped, call-env recycling is compiled out");
+#else
     /* Env take: the second call takes the parked env (same struct). */
     if (!run_program()) return 3;
     EigsChunk *c = fn_chunk();
@@ -417,6 +502,7 @@ static int control(void) {
     r = eigs_eval_string("pool_poison_drop is null\n");
     if (r) eigs_value_release(r);
     puts("control chunk_free of a parked env: ok");
+#endif
     printf("control: %s\n", bad ? "FAIL" : "all clean");
     return bad;
 }
@@ -440,7 +526,9 @@ int main(int argc, char **argv) {
     else if (!strcmp(mode, "envfield")) rc = plant_envfield();
     else if (!strcmp(mode, "leaf")) rc = leaf_control();
     else if (!strcmp(mode, "control")) rc = control();
-    else { fprintf(stderr, "usage: %s num|int|pool-state|int-fresh|int-bounds|number-kinds|int-drain|env|envfield|leaf|control\n", argv[0]); rc = 2; }
+    else if (!strcmp(mode, "num-reuse")) rc = plant_num_reuse();
+    else if (!strcmp(mode, "env-reuse")) rc = plant_env_reuse();
+    else { fprintf(stderr, "usage: %s num|int|pool-state|int-fresh|int-bounds|number-kinds|int-drain|env|envfield|leaf|control|num-reuse|env-reuse\n", argv[0]); rc = 2; }
     eigs_close(st);
     return rc;
 }

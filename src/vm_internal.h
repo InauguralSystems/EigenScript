@@ -265,16 +265,23 @@ static inline Value *vm_pop(void) {
     return slot_bridge_unwrap(g_vm.stack[--g_vm.sp]);
 }
 
-/* Enter the builtin with an owned argument. A single stack reference
- * transfers directly; the packed list retains its items before their stack
- * references are released. */
-static inline Value *vm_pop_builtin_args(int argc) {
-    if (argc == 1) return vm_pop();
+/* Transfer stack ownership directly into the argument. For a fresh
+ * wrapper, classify each slot after normalization (a lifted bool may
+ * still be boxed on the stack). Never cache this fact on a mutable list. */
+static inline Value *vm_pop_builtin_args(int argc, int *has_bool) {
+    if (argc == 1) {
+        Value *arg = vm_pop();
+        *has_bool = eigs_builtin_has_bool(arg);
+        return arg;
+    }
     Value *args = make_list_heap(argc);
-    for (int i = 0; i < argc; i++)
-        list_append_slot(args, g_vm.stack[g_vm.sp - argc + i]);
-    for (int i = 0; i < argc; i++)
-        slot_decref(g_vm.stack[--g_vm.sp]);
+    int seen = 0;
+    g_vm.sp -= argc;
+    for (int i = 0; i < argc; i++) {
+        EigsSlot stored = list_append_reserved_owned(args, g_vm.stack[g_vm.sp + i]);
+        seen |= (i < EIGS_BOOL_GATE_SCAN) & slot_is_bool(stored);
+    }
+    *has_bool = seen;
     return args;
 }
 
@@ -466,17 +473,32 @@ dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, EigsSlot rhs
     return 0;
 }
 
-/* #1388: the builtin layer is SEALED against outward `is`. A plain store
- * whose name resolves there (module code reaches the layer; the host's own
- * chain never does, its globals hold their own copies) answers "not found",
- * so the caller creates the binding at vm_env_binding_home instead -- a shadow
- * in the writer's scope. Mutating the layer would rebind the builtin for
- * every module in the state. The inline caches are only populated from this
- * function's result, so they can never point into the layer either. */
+/* The starting env and its version have already matched. At depth two
+ * a newly created shadow in the intervening scope invalidates the hit. */
+static inline Env *vm_cached_read_target(Env *start, const EnvIC *ic) {
+    if (!ic->walk_depth) return start;
+    Env *parent = start->parent;
+    if (ic->walk_depth == 1) return parent;
+    return parent && parent->binding_version == ic->parent_ver ? parent->parent : NULL;
+}
+
+/* Never store through a builtin-table hit. In host code it represents a
+ * global binding, even inside a function. In modules it creates a shadow
+ * in the writer's own scope, just like a name absent from the chain. */
 static inline Env *env_resolve_store(Env *start, const char *name, uint32_t h,
-                                     int *slot_idx, int *depth) {
+                                     int *slot_idx, int *depth, Env **home) {
     Env *t = env_resolve_chain(start, name, h, slot_idx, depth);
-    return (t && t == g_builtin_env) ? NULL : t;
+    if (t && t != g_builtin_env) return t;
+    if (t) {
+        for (Env *e = start; e && e != t; e = e->parent) {
+            if (e == g_global_env) {
+                *home = e;
+                return NULL;
+            }
+        }
+    }
+    *home = vm_env_binding_home(start);
+    return NULL;
 }
 
 /* #1063/#2016: the ONE implementation of "store TOS into fn-local slot", shared by
@@ -522,16 +544,15 @@ static inline void vm_store_cached_slot(Env *e, int slot, EigsSlot tos) {
         env_store_slot(e, slot, tos);
 }
 
-/* Like GET_NAME, reuse the immediately preceding store's cache only
- * while both versions match. A cache miss still performs the full lookup,
- * including stores that resolved through a deeper lexical scope. */
+/* A store through a deeper lexical scope can leave the preceding read
+ * in the cache. Validate the entire path before observing its slot. */
 static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int *slot) {
     EnvIC *ic = &chunk->env_ic[idx];
     /* A shared scope can grow under the environment lock. Leave its
      * binding_version and lookup to the locked chain walk. */
     if (!g_vm_multithreaded && ic->starting_env == start &&
         ic->starting_ver == start->binding_version) {
-        Env *target = ic->walk_depth ? start->parent : start;
+        Env *target = vm_cached_read_target(start, ic);
         if (target && target->binding_version == ic->target_ver) {
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(31);
@@ -692,17 +713,11 @@ static inline void vm_local_byte_get(Value *target, int i, int line) {
     }
 }
 
-/* Resolve a borrowed list or buffer index without allocating or raising.
+/* Resolve a borrowed subscript without allocating or raising.
  * SMIs fit int64 even after adding a C-sized length. Narrow only after
  * checking the normalized position. The original slot remains intact for
  * the generic path to diagnose a refusal, including large boxed integers. */
-static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
-    int len;
-    if (target->type == VAL_LIST) len = target->data.list.count;
-    else if (target->type == VAL_BYTES) len = target->data.bytes.count;
-    else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
-    else return 0;
-
+static inline int vm_resolve_index_slot(EigsSlot index, int len, int *out) {
     if (slot_is_smi(index)) {
         int64_t pos = slot_smi_val(index);
         if (pos < 0) pos += len;
@@ -713,6 +728,16 @@ static inline int vm_container_index(const Value *target, EigsSlot index, int *o
     double d;
     return slot_f64_value(index, &d) && vm_index_is_int(d, out) &&
            vm_index_resolve(out, len);
+}
+
+/* Only receivers supported by the allocation-free leaf and write paths. */
+static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
+    int len;
+    if (target->type == VAL_LIST) len = target->data.list.count;
+    else if (target->type == VAL_BYTES) len = target->data.bytes.count;
+    else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
+    else return 0;
+    return vm_resolve_index_slot(index, len, out);
 }
 
 /* Interpreter dispatch and native helper both consume the receiver and
