@@ -328,6 +328,15 @@ static inline int list_append_slot(Value *list, EigsSlot s) {
     list->data.list.items[list->data.list.count++] = eigs_slot_store_borrow(s);
     return 1;
 }
+/* These stores require an in-bounds slot proven by slot_is_f64, with
+ * no intervening mutation. Only the immediate float proof lets the caller
+ * omit the release here. A numeric type check can admit a boxed integer. */
+static inline void list_rewrite_f64_over_f64(Value *v, int i, double n) {
+    v->data.list.items[i] = slot_from_f64(n);
+}
+static inline void dict_value_rewrite_f64_over_f64(Value *v, int i, double n) {
+    v->data.dict.vals[i] = slot_from_f64(n);
+}
 /* Typed container writers own exactly one stored reference. All double
  * stores pass through slot_from_f64 to canonicalize NaN payloads. An int
  * outside the SMI range owns the box slot_from_int creates. */
