@@ -1162,8 +1162,8 @@ file for writing except the library's key log when `SSLKEYLOGFILE` asks
 for one, as described below.
 Linux tries `libcurl.so.4`, then `libcurl.so`; macOS tries `libcurl.4.dylib`,
 then `libcurl.dylib`. There is no build-time header or link dependency.
-The `nightly / macos-latest full suite` job builds the HTTP profile, runs
-its socket and client tests and prints the loaded release as `HTTP_FETCH_LIBCURL`.
+The **nightly / macos-latest full suite** job builds the HTTP profile, runs
+its socket and client tests and prints the loaded release as **HTTP_FETCH_LIBCURL**.
 The oldest curl release providing every function and option used is 7.42.0
 (`CURLOPT_PATH_AS_IS`). A missing library/function raises the load error;
 an option refused by the loaded library raises its curl error before sending.

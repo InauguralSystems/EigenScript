@@ -17,13 +17,20 @@ awk '
         sub(/(\/.*|\])$/, "", id)
     }
     /^  PASS: / && !/^  PASS: all 0 / { count[id]++ }
+    # 45i and 45j relay child rows verbatim. Their parent checks the exact
+    # platform-specific count, including loader and procfs omissions.
+    /^  PASS: http_fetch contract$/ && id == "45i" { contract[id]++ }
+    /^  PASS: llhttp door contract$/ && id == "45j" { contract[id]++ }
     /^  SKIP: / { skipped[id]++ }
     END {
         if (!n) exit 1
         for (i = 1; i <= n; i++) {
             id = ids[i]
             printf "[%s] %d passed, %d skipped\n", id, count[id], skipped[id]
-            if (!count[id] || skipped[id]) bad = 1
+            if (!count[id]) bad = 1
+            if (id == "45i" || id == "45j") {
+                if (contract[id] != 1) bad = 1
+            } else if (skipped[id]) bad = 1
         }
         exit bad
     }
