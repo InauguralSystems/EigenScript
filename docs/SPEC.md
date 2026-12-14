@@ -3285,25 +3285,26 @@ print of (thread_join of (spawn of configure))
 value
 ```
 
-`http_fetch of request` sends one HTTP/1.1 request from a dict with `url`
-and optional `method`, `headers`, `body` and `timeout`. It returns exactly
-`status` (int), `headers` (lower-case names, duplicate values joined) and
-`body` (complete text). Statuses 4xx/5xx are answers; a failed or incomplete
+`http_fetch of request` takes a dict with `url` and optional `method`, `headers`,
+`body`, `timeout` and `redirect`. Both HTTP clients follow up to 20 redirects
+(301, 302, 303, 307, 308) by default with one deadline. `http_fetch` accepts
+`"follow"`, `"manual"` to return the redirect or `"error"` to raise `io`.
+It returns exactly `status` (int), `headers` (lower-case names, duplicate
+values joined), `body` (complete string) and `url` (final URL). Statuses 4xx/5xx are answers; a failed or incomplete
 exchange raises. URL and argument refusals occur before I/O and the tape.
 `http_post` shares the exchange, keeping its list/JSON-header interface and
 body-only result. Empty header text means no caller headers. Non-empty header
 text that fails to parse as JSON, or a decoded header name or value containing
 CR or LF, raises `value`. See [outbound HTTP](BUILTINS.md#outbound-http) for
-the full validation rules, four limits, environment and replay behavior.
+the full validation rules, limits, environment and replay behavior.
 
 `http_request_header of name` returns all matching fields of the server-framed
 request head, in order, with ASCII case ignored and surrounding spaces and
 tabs trimmed. The name is a string of 1–64 token bytes; invalid types and
-names raise. Only CR LF ends a line, malformed lines are ignored, and neither
-the request line nor body is a field. Without a framed empty line there are
-no fields. `http_request_headers` returns the request line and header lines
-through the empty line without the body; without one, it retains the request
-text up to its first NUL or its end. See [the HTTP builtins](BUILTINS.md#optional-http-extension).
+names raise. The server refuses malformed fields and continuations before
+routing. Neither the request line nor body is a field. `http_request_headers`
+returns the request line and header lines through the empty line without
+the body. See [the HTTP builtins](BUILTINS.md#optional-http-extension).
 
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
 to set its own status, headers and cookies; its final value is still the body.

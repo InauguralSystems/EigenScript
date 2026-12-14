@@ -40,7 +40,10 @@ print of (fround of 0.1)
 # EigenScript
 
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
-the final status as an int, response headers and complete body. It uses the
+the final status as an int, response headers, complete body and final `url`.
+Both `http_fetch` and `http_post` follow up to 20 redirects by default.
+Use `"redirect": "manual"` with `http_fetch` to inspect the first response
+before contacting another destination. The client uses the
 curl library at runtime, validates before sending and raises catchable errors
 for failed exchanges. `http_post` shares that exchange and returns its body.
 It raises `value` before sending if non-empty header text is invalid JSON or

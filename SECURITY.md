@@ -63,9 +63,14 @@ Out of scope:
 - **The destination of an outbound request.** `http_fetch` and `http_post`
   accept only HTTP(S) URLs and refuse URL credentials. There is no
   loopback, link-local, or private-range blocklist. A script that builds a URL
-  out of request data is therefore an SSRF pivot — reaching `127.0.0.1` or
-  `169.254.169.254` is the script's decision, and the script is trusted.
-  `http_fetch` and `http_post` do not follow redirects. The curl library
+  out of request data can therefore become an SSRF pivot. Both calls follow
+  redirects by default, so even a trusted initial URL can let a peer choose
+  a destination such as `127.0.0.1` or `169.254.169.254`. To pin the destination,
+  use `http_fetch` with `"redirect": "manual"` and validate each destination
+  yourself. A change of scheme, host or port strips `Authorization`,
+  `Proxy-Authorization`, `Cookie` and a custom `Host`. Other headers such as
+  `X-Api-Key` and a preserved request body can reach the new origin.
+  The curl library
   interprets `127.1`, `0x7f.0.0.1` and `2130706433` as `127.0.0.1`, so a
   destination policy cannot rely on comparing the URL's text. The C
   library's `HOSTALIASES` can also send a name to another host. **If you

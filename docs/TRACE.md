@@ -482,15 +482,17 @@ Notes on the families:
 - **Process:** `args` (command-line arguments — differ across
   invocations, so the recorded list is served on replay regardless of
   the live argv; #471)
-- **HTTP extension:** `http_fetch` records one `N` value: its complete
-  `{status, headers, body}` dict on success, or `[kind, message]` on an
+- **HTTP extension:** `http_fetch` records one `N` value for the entire redirect
+  chain, the final `{status, headers, body, url}` dict on success, or `[kind, message]` on an
   attempted exchange's error (`kind` is `"io"`, `"limit"` or `"value"`). A
   malformed `EIGS_HTTP_FETCH_MAX_BODY` is a recorded `"value"` error: the
   configuration is checked after the replay seam, so replay raises the recorded
   error even when the variable is now unset or valid. `http_post` records its
   body string, or the same error-list shape with its own message prefix. Both
   calls preserve NUL bytes using the existing \x00 escape. The result
-  type distinguishes a successful response from an error list.
+  type distinguishes a successful response from an error list. Replay
+  requires all four `http_fetch` fields, including the final URL string.
+  Re-record older three-field answers before replaying them.
   Large values use the existing `C` continuations; the format version does
   not change. Argument-only refusals precede the tape seam and write no
   record; replay raises them again from the arguments. `http_post`'s two
