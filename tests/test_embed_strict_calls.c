@@ -42,11 +42,14 @@ static int probe(const char *src, int strict, int guard) {
  *             calling thread. That state is put, through calls on it, at the
  *             opposite of what the call writes; it is read back before the
  *             switch and must still be there (*kept).
+ *   PARKED_OPEN and PARKED_PREINIT call the current state with a second
+ *   initialised state parked. Set the peer last so setup cannot mask a
+ *   write through the setter under test.
  * EIGS_STRICT in the process environment is read before the first call and
  * after each call, and must not have changed (*env_same).
  * Returns 0 when a state could not be made. */
-enum { OPEN, NEW, ATTACHED, OTHER, KINDS };
-static const char *const kind_names[KINDS] = {"open", "new", "attached", "other"};
+enum { OPEN, NEW, ATTACHED, OTHER, PARKED_OPEN, PARKED_PREINIT, KINDS };
+static const char *const kind_names[KINDS] = {"open", "new", "attached", "other", "parked-open", "parked-preinit"};
 /* Does EIGS_STRICT hold what `was` holds (`had`: it was set at all)? */
 static int env_is(int had, const char *was) {
     const char *now = getenv("EIGS_STRICT");
@@ -65,7 +68,7 @@ static int cell(int kind, int sg, int sa, Setter setter, int enabled, int *g, in
         if (!other) return 0;
         eigs_state_set_strict(other, off);
     }
-    st = new_state(kind);
+    st = new_state(kind == PARKED_OPEN ? OPEN : kind);
     if (!st) return 0;
     eigs_state_set_strict(st, 0);
     *env_same = *env_same && env_is(had, was);
@@ -74,6 +77,18 @@ static int cell(int kind, int sg, int sa, Setter setter, int enabled, int *g, in
     eigs_state_set_strict_arithmetic(st, sa);
     *env_same = *env_same && env_is(had, was);
     if (kind == ATTACHED && !eigs_thread_attach(st)) { eigs_state_destroy(st); return 0; }
+    if (kind == PARKED_OPEN || kind == PARKED_PREINIT) {
+        if (kind == PARKED_OPEN) {
+            other = eigs_state_new();
+            if (!other || !eigs_thread_switch(other) || eigs_state_init_runtime(other)) return 0;
+        } else {
+            other = eigs_open();
+            if (!other) return 0;
+        }
+        eigs_state_set_strict(other, off);
+        *env_same = *env_same && env_is(had, was);
+        if (!eigs_thread_switch(st)) return 0;
+    }
     setter(st, enabled);
     *env_same = *env_same && env_is(had, was);
     if (kind == OTHER) {
@@ -81,12 +96,14 @@ static int cell(int kind, int sg, int sa, Setter setter, int enabled, int *g, in
         if (!eigs_thread_switch(st)) return 0;
     }
     if (kind == NEW && !eigs_thread_attach(st)) { eigs_state_destroy(st); return 0; }
-    if (kind != OPEN && eigs_state_init_runtime(st)) return 0;
+    if (kind != OPEN && kind != PARKED_OPEN && eigs_state_init_runtime(st)) return 0;
     *g = position(GUARD_SRC, 1);
     *a = position(ARITH_SRC, 0);
     eigs_close(st);
     if (other) {
         if (!eigs_thread_switch(other)) return 0;
+        if (kind != OTHER)
+            *kept = position(GUARD_SRC, 1) == 1 && position(ARITH_SRC, 0) == off;
         eigs_close(other);
     }
     return 1;
@@ -131,7 +148,7 @@ static void matrix(void) {
                         }
                     }
     failures += wrong;
-    if (!wrong) printf("PASS: matrix of %d cells (2 calls, 4 kinds of state, 2 arithmetic start positions, 4 values)\n", cells);
+    if (!wrong) printf("PASS: matrix of %d cells (2 calls, 6 kinds of state, 2 arithmetic start positions, 4 values)\n", cells);
 }
 static const Fourth fourth_cases[] = {
  {"abs-string","abs of \"x\"",1},{"floor-string","floor of \"x\"",1},
