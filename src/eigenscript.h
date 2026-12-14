@@ -985,10 +985,10 @@ struct EigsState {
     /* Global lexical scope for the script + REPL line bodies + sourced
      * modules (load_file). Owned by main/eigenlsp; set after env_new. */
     Env            *global_env;
-    /* #1388: the builtin layer -- a pristine copy of the runtime's registered
+    /* #1388: the builtin layer -- the runtime's registered
      * builtins, eigs_register_function callbacks, and non-builtin values
      * injected by eigs_set_global. It is isolated from program globals.
-     * Every imported module's namespace env is a child of THIS, so a builtin
+     * Both the global env and imported namespaces are children, so a builtin
      * name in module code resolves to the builtin before any importer
      * binding. Sealed: an outward `is` never stores into it (vm.c,
      * env_resolve_store). Owned by the state (one creator ref, taken by
@@ -2335,9 +2335,9 @@ void eigs_ic_hitcount_dump(void);
 #define EIGS_IC_HIT(path) (eigs_ic_hitcount[EIGS_IC_##path]++)
 #define EIGS_IC_HIT_IF_LAST(path) do { if (eigs_ic_last_dict_hit) EIGS_IC_HIT(path); } while (0)
 #endif
-/* #1388: the ONE constructor of a runtime's global scope: a root env with
- * the builtins registered, plus the state's sealed builtin layer (see
- * EigsState.builtin_env). Sets g_global_env and returns it. */
+/* Caller must hold the shared environment lock while snapshotting. */
+int env_has_local_unlocked(const Env *env, const char *name);
+/* Create the state's builtin table and its global child. */
 Env *eigs_global_env_create(void);
 /* #459: the compiler's OP_DISPATCH guard compares the compile-time binding
  * of `dispatch` against the registered builtin to detect a rebound name. */

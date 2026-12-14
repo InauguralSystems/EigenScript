@@ -821,6 +821,8 @@ result).**
 | `vm.c:vm_slot_query_lock` | guarded | only a pointer slot can name the module-namespace dict whose authoritative environment is synchronized before the observer hold; immediates need no namespace refresh (D2) |
 | `vm.c:vm_slot_query_view_locked` | guarded | as `observer_entropy_now`: a bool or a non-number pointer is sampled; a number (SMI, double or boxed int) keeps the entropy recorded at assignment (D2) |
 | `vm.c:vm_slot_value_opaque_locked` | guarded | only a pointer can be a fn or builtin; an SMI answers "not opaque", which is right (D2) |
+| `eigenscript.h:eigs_builtin_has_bool` | guarded | canonical list slots encode bools as immediates. The exact bool tag excludes SMIs (D3) |
+| `vm_internal.h:vm_pop_builtin_args` | guarded | inspect only the canonical stored tag after transferring each stack slot. An SMI cannot set the bool flag (D3) |
 | `vm_internal.h:vm_store_cached_slot` | guarded | single-threaded immediate-to-immediate stores preserve the whole slot, including SMI bits. Other writes retain the shared name writer (D3) |
 | `vm_internal.h:vm_store_local_slot` | guarded | immediate pairs need no reference transfer. Only float assignments can overwrite an exclusive float box in place (D1) |
 | `vm.c:eigs_op_binary` | smi-arm | exported generic binary operations preserve exact integers, bitwise operands and mixed comparison (D1) |

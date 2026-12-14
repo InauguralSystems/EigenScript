@@ -1113,11 +1113,11 @@ int sandbox_charge(size_t bytes) {
     return 1;
 }
 
-/* A module environment is the only environment chain rooted at the sealed
- * builtin layer. Nested function/loop environments retain that ancestry, so
- * this one predicate keeps VM, JIT and OSR diagnostics identical (#2180). */
+/* Both chains end at the builtin table. Only the host passes through
+ * the program globals first. Sandbox roots have no builtin parent. */
 const char *vm_missing_module(Env *env, EigsChunk *chunk) {
     for (Env *e = env; e; e = e->parent) {
+        if (e == g_global_env) return NULL;
         if (e == g_builtin_env)
             return chunk->src ? chunk->src->file : chunk->name;
     }
@@ -2744,11 +2744,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint16_t idx = read_u16(ip); ip += 2;
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
-        /* IC fast path: same starting env, both starting and target env
-         * binding_version unmoved since cache population. walk_depth ∈ {0,1}. */
+        /* IC fast path: same starting env, every traversed version unchanged. */
         if (__builtin_expect(ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
-            Env *target = ic->walk_depth ? start->parent : start;
+            Env *target = vm_cached_read_target(start, ic);
             if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
                 EigsSlot s = target->values[ic->slot_idx];
                 slot_incref(s);
@@ -2759,7 +2758,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 DISPATCH();
             }
         }
-        /* Slow path: chain walk; populate IC if depth ≤ 1. */
+        /* Slow path: chain walk; cache reads through the grandparent. */
         const char *name = chunk->const_interns[idx];
         uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
         if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
@@ -2784,7 +2783,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * rebind. Entries filled BEFORE the first spawn are made to miss by
          * env_mt_invalidate_shared_caches (#1171). Applies to every IC-write
          * site below too. */
-        if (!g_vm_multithreaded && depth <= 1) {
+        if (!g_vm_multithreaded && depth <= 2) {
+            if (depth == 2) ic->parent_ver = start->parent->binding_version;
             ic->starting_env = start;
             ic->starting_ver = start->binding_version;
             ic->target_ver   = target->binding_version;
@@ -2807,7 +2807,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             /* A GET_NAME cache may target the sealed builtin layer. */
-            if (__builtin_expect(target && target != g_builtin_env &&
+            if (__builtin_expect(ic->walk_depth <= 1 && target && target != g_builtin_env &&
                                  target->binding_version == ic->target_ver, 1)) {
                 vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
@@ -2820,7 +2820,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
         if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
         int slot_idx, depth;
-        Env *target = env_resolve_store(start, name, h, &slot_idx, &depth);
+        Env *home;
+        Env *target = env_resolve_store(start, name, h, &slot_idx, &depth, &home);
         if (target) {
             env_store_slot(target, slot_idx, s);   /* + assign_counts (#1171) */
             if (!g_vm_multithreaded && depth <= 1) {   /* #297: see above */
@@ -2832,9 +2833,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             }
             DISPATCH();
         }
-        /* Not found anywhere — create it in the nearest enclosing NON-loop
-         * scope (#959), then populate IC. */
-        env_set_local_pre_interned_slot(vm_env_binding_home(start), name, chunk->intern_tbl, h, s);
+        /* Create the binding in the resolved scope and cache local stores. */
+        env_set_local_pre_interned_slot(home, name, chunk->intern_tbl, h, s);
         Env *t2 = env_resolve_chain(start, name, h, &slot_idx, &depth);
         if (!g_vm_multithreaded && t2 && t2 == start) {   /* #297: see above */
             ic->starting_env = start;

@@ -473,17 +473,32 @@ dict_set_cached_immediate(Value *dict, const char *key, uint32_t h, EigsSlot rhs
     return 0;
 }
 
-/* #1388: the builtin layer is SEALED against outward `is`. A plain store
- * whose name resolves there (module code reaches the layer; the host's own
- * chain never does, its globals hold their own copies) answers "not found",
- * so the caller creates the binding at vm_env_binding_home instead -- a shadow
- * in the writer's scope. Mutating the layer would rebind the builtin for
- * every module in the state. The inline caches are only populated from this
- * function's result, so they can never point into the layer either. */
+/* The starting env and its version have already matched. At depth two
+ * a newly created shadow in the intervening scope invalidates the hit. */
+static inline Env *vm_cached_read_target(Env *start, const EnvIC *ic) {
+    if (!ic->walk_depth) return start;
+    Env *parent = start->parent;
+    if (ic->walk_depth == 1) return parent;
+    return parent && parent->binding_version == ic->parent_ver ? parent->parent : NULL;
+}
+
+/* Never store through a builtin-table hit. In host code it represents a
+ * global binding, even inside a function. In modules it creates a shadow
+ * in the writer's own scope, just like a name absent from the chain. */
 static inline Env *env_resolve_store(Env *start, const char *name, uint32_t h,
-                                     int *slot_idx, int *depth) {
+                                     int *slot_idx, int *depth, Env **home) {
     Env *t = env_resolve_chain(start, name, h, slot_idx, depth);
-    return (t && t == g_builtin_env) ? NULL : t;
+    if (t && t != g_builtin_env) return t;
+    if (t) {
+        for (Env *e = start; e && e != t; e = e->parent) {
+            if (e == g_global_env) {
+                *home = e;
+                return NULL;
+            }
+        }
+    }
+    *home = vm_env_binding_home(start);
+    return NULL;
 }
 
 /* #1063/#2016: the ONE implementation of "store TOS into fn-local slot", shared by

@@ -62,17 +62,9 @@ static int builtin_c_int(const Value *v, const char *who) {
 #include <unistd.h>   /* close() in handle_table_drain's HANDLE_NET pass */
 #endif
 
-/* How many bindings the runtime itself installs.
- *
- * register_builtins fills the global env from slot 0 upward and nothing in the
- * language ever unbinds a name, so slots [0, g_builtin_binding_count) are
- * exactly the runtime's own registry and everything a user script defines lands
- * after it. Set at the end of register_builtins; 0 until then.
- *
- * This exists because "is this name part of the language?" cannot be answered
- * by looking up the LIVE global env: by the time a script calls a builtin, its
- * own top-level functions are in that env too, and they are indistinguishable
- * from stdlib entries by Value type alone. */
+/* Registration fills the sealed table from slot zero. Embedders may
+ * append callbacks and configuration afterwards. Those additions are
+ * visible to modules but are not part of the language surface. */
 static int g_builtin_binding_count = 0;  /* atomic: every worker EigsState writes it (#1137) */
 
 /* Omitted extension names remain discoverable without allocating bindings.
@@ -126,11 +118,11 @@ void eigs_raise_missing_name(const char *name, int line, const char *module) {
 int eigs_is_registered_builtin(const char *name) {
     if (!name) return 0;
     if (omitted_capability_message(name)) return 1;
-    if (!g_global_env) return 0;
+    if (!g_builtin_env) return 0;
     int n = __atomic_load_n(&g_builtin_binding_count, __ATOMIC_RELAXED);
-    if (n > g_global_env->count) n = g_global_env->count;
+    if (n > g_builtin_env->count) n = g_builtin_env->count;
     for (int i = 0; i < n; i++) {
-        if (g_global_env->names[i] && strcmp(g_global_env->names[i], name) == 0)
+        if (g_builtin_env->names[i] && strcmp(g_builtin_env->names[i], name) == 0)
             return 1;
     }
     return 0;
@@ -3908,19 +3900,20 @@ Value* builtin_sandbox_run(Value *arg) {
                       v->type == VAL_BUILTIN ? v : stub);
         val_decref(v);
     }
-    /* #1035: the walk reads g_global_env's count/names while pthread
-     * workers may be binding new module names under g_module_env_lock
-     * (env_set_local_pre_interned_slot); TSan caught the unlocked read.
-     * Snapshot the names UNDER the lock, then bind outside it: sbox is a
-     * sealed root env, so env_set_local on it takes the same non-recursive
-     * lock -- binding inside the locked walk deadlocked the first cut
-     * (measured: the program hung at 0% CPU). Interned names are stable
-     * pointers, so the snapshot stays valid after the unlock. The lock
-     * is a no-op until the process goes multithreaded. */
+    /* Snapshot registered names and program bindings under the shared
+     * lock. Stub installation also takes this lock, so do it afterwards.
+     * Skip shadows and host injections already present in the table:
+     * installing a stub twice changes its observable assignment count. */
     env_global_shared_lock();
-    int snap_n = g_global_env->count;
-    const char **snap = xcalloc(snap_n > 0 ? (size_t)snap_n : 1, sizeof(char *));
-    for (int i = 0; i < snap_n; i++) snap[i] = g_global_env->names[i];
+    int builtin_n = g_builtin_env->count;
+    int snap_n = builtin_n;
+    const char **snap = xcalloc((size_t)builtin_n + g_global_env->count + 1, sizeof(char *));
+    for (int i = 0; i < builtin_n; i++) snap[i] = g_builtin_env->names[i];
+    for (int i = 0; i < g_global_env->count; i++) {
+        const char *name = g_global_env->names[i];
+        if (name && !env_has_local_unlocked(g_builtin_env, name))
+            snap[snap_n++] = name;
+    }
     env_global_shared_unlock();
     for (int i = 0; i < snap_n; i++) {
         const char *nm = snap[i];
@@ -7334,28 +7327,15 @@ void register_builtins(Env *env) {
 
 }
 
-/* #1388/#2180: module code resolves names against a PRISTINE builtin layer,
- * never the importer's globals. The global env keeps its own copy of every builtin (so
- * a host `define len`, top-level `len is 5` or `local len` rebinds the host's
- * copy and only the host's code sees it); the layer holds the same values,
- * and each module namespace env is created under it (module_loader.c). The
- * layer is a sealed root: a name that is neither a module binding/import nor
- * a builtin is undefined instead of falling through to the importer. */
+/* The host and imported namespaces are siblings. Both see builtins
+ * through their parent, but program bindings never cross between them. */
 Env *eigs_global_env_create(void) {
-    Env *global = env_new(NULL);
-    register_builtins(global);   /* one seam: store/gfx ride inside (#742) */
     Env *layer = env_new(NULL);
-    for (int i = 0; i < global->count; i++) {
-        if (!global->names[i]) continue;
-        Value *v = slot_to_value(global->values[i]);
-        env_set_local(layer, global->names[i], v);
-        val_decref(v);
-    }
-    /* #1388: eigs_register_function can add to the layer at run time while
-     * workers read through it, so its writes take the #607 lock like the
-     * root global env's (a parented env is not auto-marked). */
-    env_mark_shared(layer);
-    eigs_current->state->builtin_env = layer;
+    register_builtins(layer);
+    Env *global = env_new(layer);
+    /* Workers can reach both environments. Only roots are auto-marked. */
+    env_mark_shared(global);
+    g_builtin_env = layer;
     g_global_env = global;
     return global;
 }

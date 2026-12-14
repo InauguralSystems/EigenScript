@@ -6,20 +6,15 @@
 #include "task.h"
 #include <stddef.h>
 
-/* JIT Stage 4k: out-of-line helper for OP_GET_NAME.
- *
- * Mirrors CASE(GET_NAME) — IC fast path then chain-walk
- * slow path with IC populate. The JIT emits a 6-instruction
- * call site (sp sync + arg setup + aligned call + sp reload) instead
- * of trying to emit ~80 bytes of IC-walk-and-incref inline. The IC
- * itself still does its job — the helper just front-ends it. */
+/* Native misses recheck the same guards as the interpreter and fill
+ * the shared entry only while execution is single-threaded. */
 void jit_helper_get_name(EigsChunk *chunk, int idx) {
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *start = frame->env;
     if (__builtin_expect(ic->starting_env == start &&
                          ic->starting_ver == start->binding_version, 1)) {
-        Env *target = ic->walk_depth ? start->parent : start;
+        Env *target = vm_cached_read_target(start, ic);
         if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
             EigsSlot s = target->values[ic->slot_idx];
             slot_incref(s);
@@ -49,7 +44,8 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
     /* #1171: a thunk entered before the first spawn keeps running after it,
      * so its helpers must not refill a cache under MT any more than the
      * interpreter does (#297): a filled entry is read with no lock. */
-    if (!g_vm_multithreaded && depth <= 1) {
+    if (!g_vm_multithreaded && depth <= 2) {
+        if (depth == 2) ic->parent_ver = start->parent->binding_version;
         ic->starting_env = start;
         ic->starting_ver = start->binding_version;
         ic->target_ver   = target->binding_version;
@@ -96,7 +92,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
         /* GET_NAME and SET_NAME share this per-name IC.  A preceding load can
          * therefore leave a valid cache entry for the sealed builtin layer;
          * never let a store consume that entry. */
-        if (__builtin_expect(target && target != g_builtin_env &&
+        if (__builtin_expect(ic->walk_depth <= 1 && target && target != g_builtin_env &&
                              target->binding_version == ic->target_ver, 1)) {
             vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts */
 #ifdef EIGS_IC_HITCOUNT
@@ -109,7 +105,8 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
     uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
     if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
     int slot_idx, depth;
-    Env *target = env_resolve_store(start, name, h, &slot_idx, &depth);
+    Env *home;
+    Env *target = env_resolve_store(start, name, h, &slot_idx, &depth, &home);
     if (target) {
         env_store_slot(target, slot_idx, s);   /* + assign_counts */
         if (!g_vm_multithreaded && depth <= 1) {   /* #1171: as jit_helper_get_name */
@@ -121,7 +118,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
         }
         return;
     }
-    env_set_local_pre_interned_slot(vm_env_binding_home(start), name, chunk->intern_tbl, h, s);
+    env_set_local_pre_interned_slot(home, name, chunk->intern_tbl, h, s);
     /* Resolver outputs are initialized only on a successful lookup. */
     Env *t2 = env_resolve_chain(start, name, h, &slot_idx, &depth);
     if (!g_vm_multithreaded && t2 && t2 == start) {   /* #1171 */

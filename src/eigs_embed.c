@@ -773,8 +773,9 @@ int eigs_register_function(const char *name, EigsHostFn fn) {
      * code sees it (and the host's own rebinding of the name stays out of
      * modules, as for any builtin). eigs_set_global publishes non-builtin
      * host values into this layer as well, without replacing builtins. */
+    env_set_local(g_global_env, name, bv);
     if (g_builtin_env) env_set_local(g_builtin_env, name, bv);
-    env_set_local_owned(g_global_env, name, bv);
+    val_decref(bv);
     return 0;
 }
 

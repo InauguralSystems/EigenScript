@@ -254,16 +254,15 @@ typedef enum {
  * SET_NAME_LOCAL on cache miss. Validates via:
  *   - starting_env identity (the frame's env at lookup time)
  *   - starting_env->binding_version unchanged (no shadow added)
- *   - target env (frame->env or frame->env->parent) binding_version
- *     unchanged (target hasn't been freed/recycled/cleared)
- * Restricted to walk_depth 0 or 1 — deeper resolutions fall through to
- * the normal chain walk so we don't have to validate intermediate envs. */
+ *   - the target version, plus the intervening parent's version for
+ *     depth-two reads. Stores only use local and direct-parent hits. */
 typedef struct {
     struct Env *starting_env; /* NULL = empty entry */
     uint64_t starting_ver;    /* #1674 round 2: 64-bit, matches Env.binding_version */
     uint64_t target_ver;
+    uint64_t parent_ver;
     int      slot_idx;
-    uint8_t  walk_depth;      /* 0 = local, 1 = parent */
+    uint8_t  walk_depth;      /* 0 = local, 1 = parent, 2 = grandparent */
 } EnvIC;
 
 /* ---- Bytecode Chunk ---- */

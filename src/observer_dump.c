@@ -152,15 +152,15 @@ static void obs_dump_scope(const char *scope, Env *e, int shared,
 }
 
 /* Dump module-scope bindings plus the current live call frame's bindings.
- * The module env is the root of the current env chain (post-#373 a worker
- * fn's env still chains back to it); the live frame is the dumping thread's
+ * Stop a host chain at the program globals before the shared table.
+ * For other chains keep the root. The live frame is the dumping thread's
  * innermost VM frame (fn_env), plus its current loop-child env when that
  * differs. Under MT the module walk holds the existing #607 lock — no new
  * locking scheme; frame/loop envs are this thread's own. */
 void eigs_observer_dump(Env *leaf, const CallFrame *frame) {
     if (!leaf) return;
     Env *root = leaf;
-    while (root->parent) root = root->parent;
+    while (root != g_global_env && root->parent) root = root->parent;
     fprintf(stderr, "# eigenscript observer dump (SIGUSR1) — module scope + dumping thread's live frame\n");
     /* #915: the observer gate can be closed for this program, in which case no
      * assignment ever updated a slot and every binding below would print as
