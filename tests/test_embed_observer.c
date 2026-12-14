@@ -350,7 +350,7 @@ static void eval_contract(void) {
     eigs_close(st);
 
     st = eigs_open();
-    eigs_register_function("host_reader", host_reader);
+    eigs_register_function_live("host_reader", host_reader);
     eigs_set_eval_observer_isolated(1);
     eval_num("host_reader of 0", 1,
              "host callback: unseen observer work is recorded");
@@ -360,7 +360,7 @@ static void eval_contract(void) {
     st = eigs_open();
     eigs_set_eval_observer_isolated(1);
     eval_ok(series, "late callback: earlier unit ran without a reader");
-    eigs_register_function("host_reader", host_reader);
+    eigs_register_function_live("host_reader", host_reader);
     gap("host_reader of 0", "late callback: registration cannot hide missing history");
     eigs_close(st);
 

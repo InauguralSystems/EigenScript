@@ -302,20 +302,11 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * makes a tape/program name mismatch fatal instead of
  * logged-and-tolerated.
  *
- * Host builtins participate through the take/record pair — the same
- * contract the runtime's own nondet builtins use — after declaring their
- * return kinds once, at registration:
- *
+ * Registered functions automatically record their return value and
+ * skip the callback on replay. Declare accepted kinds before replay:
  *   eigs_register_function("my_sensor", my_sensor);
  *   eigs_trace_declare_kind("my_sensor", EIGS_KIND(EIGS_TYPE_NUM));
- *
- *   EigsValue *my_sensor(EigsValue *arg) {
- *       EigsValue *v;
- *       if (eigs_replay_take("my_sensor", &v)) return v;   // from tape
- *       v = eigs_value_new_num(read_hw());
- *       eigs_trace_record_nondet("my_sensor", v);          // onto tape
- *       return v;
- *   }
+ * Use eigs_register_function_live for callbacks that must always run.
  */
 typedef void (*EigsTraceSink)(const char *bytes, size_t len, void *ud);
 void eigs_set_trace_sink(EigsTraceSink cb, void *ud);
@@ -374,6 +365,9 @@ void eigs_set_abort_flag(volatile int *flag);
 typedef EigsValue *(*EigsHostFn)(EigsValue *arg);
 /* Same status and NULL or reserved-name errors as eigs_set_global. */
 int eigs_register_function(const char *name, EigsHostFn fn);
+/* Pure, output-only and tape-control functions run even during replay
+ * and produce no automatic N record. */
+int eigs_register_function_live(const char *name, EigsHostFn fn);
 
 /* ---- Source provider (the module seam) ------------------------------
  *

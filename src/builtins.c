@@ -4802,7 +4802,7 @@ static void *thread_entry(void *arg) {
                 list_append(l, h->fn_args[i]);
             bin_arg = l;
         }
-        Value *result = eigs_call_builtin(fn->data.builtin, bin_arg);
+        Value *result = eigs_call_builtin(fn, bin_arg);
         /* #720: this site owns bin_arg (increfed above, or freshly built)
          * and drops it below, so it runs the VM's own contract —
          * caller_owns_arg=1, and `result == bin_arg` transfers rather than
@@ -6717,7 +6717,7 @@ Value* builtin_dispatch(Value *arg) {
          * HEAP numbers stay shared and follow the direct-child borrow rule. */
         if (fn_arg && val_is_number(fn_arg)) {
             Value *boxed = list_get_owned(arg, 2);
-            Value *res = eigs_call_builtin(fn->data.builtin, boxed);
+            Value *res = eigs_call_builtin(fn, boxed);
             if (res == boxed) {
                 /* A HEAP number can alias our direct child. Return that
                  * borrow for the outer scan; only fresh boxes transfer. */
@@ -6727,7 +6727,7 @@ Value* builtin_dispatch(Value *arg) {
             val_decref(boxed);
             return res ? res : make_null();
         }
-        Value *result = eigs_call_builtin(fn->data.builtin, fn_arg);
+        Value *result = eigs_call_builtin(fn, fn_arg);
         if (!result) return make_null();
         /* #720: the inner builtin may return a borrow of fn_arg, which is a
          * *grandchild* of our own arg vector — one level deeper than any
@@ -6953,6 +6953,25 @@ static int bool_gate_is_host(BuiltinFn fn) {
     for (int i = 0; !host && i < g_bool_gate_host_n; i++) host = (g_bool_gate_host[i] == fn);
     pthread_mutex_unlock(&g_bool_gate_mu);
     return host;
+}
+
+/* A replay take also forwards the record to any active sink. Only live
+ * calls record here, so simultaneous recording and replay cannot double it. */
+Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg) {
+    Value *result = NULL;
+    if (g_replay_enabled && trace_replay_take(name, &result)) return result;
+    result = fn(arg);
+    if (g_trace_enabled && !g_has_error) {
+        if (result && (result->type == VAL_FN || result->type == VAL_BUILTIN ||
+                       result->type == VAL_TEXT_BUILDER)) {
+            rt_error(EK_VALUE, 0, "cannot record host function '%s' result of type %s",
+                     name, val_type_name(result->type));
+            val_decref(result);
+            return NULL;
+        }
+        trace_nondet_value(name, result);
+    }
+    return result;
 }
 
 /* The builtin's script name, for the error only (off every success path). */
