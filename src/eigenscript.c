@@ -2488,8 +2488,10 @@ void free_value(Value *v) {
             }
 #endif
             break;
-        case VAL_FLOAT:
         case VAL_BUILTIN:
+            free(v->data.tape_name);
+            break;
+        case VAL_FLOAT:
         case VAL_NULL:
         case VAL_BOOL:
             break;
@@ -3235,12 +3237,9 @@ Value* make_null(void) {
 }
 
 static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
-    /* EVERY program-visible container is charged at birth: node + slot
-     * array. Charging only >8 pre-sizes and growth doublings left <=8-slot
-     * containers free, and nesting turned that into an ~8-57x under-charge —
-     * 500K seven-element JSON arrays hit 387MB RSS under an 80MB armed
-     * budget, and a 7x7 nesting resurrected the uncatchable x_oom abort the
-     * flat-array charge had closed (blind round, 2026-08-17). On refusal the
+    /* Charge the node and initial slots even for a small list. Nesting
+     * can multiply the storage for small lists without growing any of them.
+     * On refusal the
      * charge has raised catchable EK_SANDBOX and we proceed with the default
      * capacity — callers assume a non-NULL list; the uncharged slack is one
      * small node per refused creation, bounded by the iteration cap and
@@ -4100,12 +4099,8 @@ int list_reserve_one(Value *list) {
     if (!list || list->type != VAL_LIST) return 0;
     if (list->data.list.count >= list->data.list.capacity) {
         int new_cap = list->data.list.capacity * 2;
-        /* Sandbox chokepoint for the Value-TREE/list output class: string
-         * outputs are charged at strbuf/text_builder growth, but json_decode
-         * and the scan/tokenize family build LISTS — a 100 KB "[0,0,...]"
-         * const amplified ~40x into an uncharged 2.4 MB tree and a 31 MB one
-         * reached the uncatchable x_oom abort under an armed budget (blind
-         * round, 2026-08-17). Charge each new slot at full node weight
+        /* JSON and tokenization can expand compact input into many nodes.
+         * Charge each new slot at full node weight
          * (slot pointer + Value) on the growth delta — amortized, off the
          * no-growth fast path, no-op outside an armed sandbox. On refusal
          * the append is DROPPED (no incref taken, so list_append_owned
@@ -4916,7 +4911,7 @@ static int observer_obs_grow(Env *e, int idx) {
     size_t nsz = (size_t)ncap * sizeof(ObserverSlot);
     size_t osz = (size_t)e->obs_cap * sizeof(ObserverSlot);
     if (!env_mt_shared(e)) {
-        ObserverSlot *no = realloc(e->obs, nsz);
+        ObserverSlot *no = eigs_try_resize(e->obs, nsz);
         if (!no) return 0;
         memset((char *)no + osz, 0, nsz - osz);
         e->obs = no;
@@ -4926,7 +4921,7 @@ static int observer_obs_grow(Env *e, int idx) {
     pthread_mutex_lock(&g_module_env_lock);
     if (idx >= e->obs_cap) {              /* re-check: another grow may have won */
         osz = (size_t)e->obs_cap * sizeof(ObserverSlot);
-        ObserverSlot *no = malloc(nsz);
+        ObserverSlot *no = eigs_try_resize(NULL, nsz);
         if (!no) { pthread_mutex_unlock(&g_module_env_lock); return 0; }
         if (e->obs) memcpy(no, e->obs, osz);
         memset((char *)no + osz, 0, nsz - osz);
@@ -5686,6 +5681,7 @@ void env_decref(Env *env) {
         }
     }
     env_free_retired(env);   /* #607 */
+    free(env->module_name);
     free(env->names);
     free(env->values);
     free(env->assign_counts);
@@ -5725,6 +5721,7 @@ void env_destroy_final(Env *env) {
     intern_refs_release(&env->intern_refs);
     env_free_retired(env);      /* #607 */
     free(vals);
+    free(env->module_name);
     free(env->names);
     free(env->assign_counts);
     free(env->hash.hashes);

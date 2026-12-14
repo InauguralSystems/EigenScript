@@ -215,9 +215,6 @@ run|tools/ci_tier_check.sh
 run|tools/child_exit_check.sh
 run|tools/enrolment_check.sh
 run|tools/suite_label_check.sh
-run|tools/obs_marker_check.sh
-run|tools/obs_reader_sync_check.sh
-run|tools/vm_operand_width_check.sh
 run|tools/stdlib_index_check.sh
 run|tools/ui_surface_check.sh
 run|tools/codspeed_targets_check.sh

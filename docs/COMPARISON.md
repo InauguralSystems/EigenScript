@@ -148,6 +148,11 @@ writing to `/dev/stderr` by path, it opens nothing and truncates nothing.
 For partial output, `ewrite of x` uses the same rendering, omits the final
 newline, flushes stderr and returns `null`. It preserves embedded zero bytes.
 
+A hard allocation failure in the runtime’s checked allocator prints
+`eigenscript: out of memory` and terminates the hosted process with status
+71. This skips exit handlers and cannot be caught by `try`. A freestanding
+host supplies the exit hook. Sandbox budget refusals remain catchable.
+
 `vm_run_bytecode` raises a catchable `value` error naming a rejected chunk descriptor; a valid program may still return `null`. `sandbox_run` reports descriptor rejection in its structured `{ok: false, error: ...}` result. Its optional fourth limit, `max_work`, bounds cumulative bytecode instructions across function calls and callback re-entry (default 10,000,000), independently of loop and allocation limits. This meters VM work, not elapsed time: a blocking native callback must return before the sandbox can stop.
 
 For source text, `sandbox_run` requires `1 MiB + 128 × source bytes` to fit

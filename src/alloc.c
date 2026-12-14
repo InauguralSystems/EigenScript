@@ -16,7 +16,14 @@
 
 static void x_oom(size_t size) {
     fprintf(stderr, "eigenscript: out of memory (requested %zu bytes)\n", size);
-    abort();
+    /* The stats table may be growing under its mutex. Running atexit
+     * handlers here can re-enter the allocator or deadlock on that lock. */
+#if EIGENSCRIPT_FREESTANDING
+    exit(71);
+#else
+    fflush(stderr);
+    _Exit(71);
+#endif
 }
 
 /* #1319 measurement phase: requested-byte accounting, deliberately without a
@@ -227,6 +234,20 @@ void* xrealloc(void *p, size_t size) {
     if (q && size > old_usable)
         memset((char *)q + old_usable, EIGS_POISON_BYTE, size - old_usable);
 #endif
+    return q;
+}
+
+/* Optional observer storage can decline growth. Preserve the old request
+ * on failure and count only positive growth on success. Removing the old
+ * address before realloc prevents a concurrent reuse from losing its entry. */
+void *eigs_try_resize(void *p, size_t size) {
+    size_t old = alloc_stats_remove(p);
+    void *q = realloc(p, size);
+    if (!q && size) {
+        if (old) alloc_stats_add(p, old, 0);
+        return NULL;
+    }
+    alloc_stats_add(q, size, size > old ? size - old : 0);
     return q;
 }
 

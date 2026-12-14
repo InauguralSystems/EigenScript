@@ -15,7 +15,7 @@
 #   1. static:  eigs.js holds no `missing function:` stub. Catches ANY
 #               undefined symbol, including one no program below reaches,
 #               even if the link flag is flipped back to =0.
-#   2. dynamic: import programs return rc 1 with the import error on stderr
+#   2. dynamic: missing imports return rc 1 with the import error on stderr
 #               and no Aborted(, and the SAME module then still runs a plain
 #               program with exact output (the error did not latch). Same
 #               for `exit of N`: web/eigs_wasm.c
@@ -79,7 +79,7 @@ const EigsModule = require(path.join(work, 'eigs.cjs'));
 // Each state-setting run is followed by a plain run in the SAME module: a run
 // is a fresh session, so an error or an `exit of N` must not carry over.
 const cases = [
-  ['import math\nprint of 1', 1, '', "Error <playground>:1: import: cannot read 'math.eigs"],
+  ['import missing_math_2301\nprint of 1', 1, '', "Error <playground>:1: import: cannot read 'missing_math_2301.eigs"],
   ['print of (6 * 7)', 0, '42', null],
   ['import no_such_module_2301\nprint of 1', 1, '', "Error <playground>:1: import: cannot read 'no_such_module_2301.eigs"],
   ['print of "after an error"', 0, 'after an error', null],
