@@ -200,6 +200,7 @@ EigenScript is dynamically typed. The runtime types are:
 | `str` | immutable byte string, including NUL | `"text"` |
 | `list` | mutable ordered sequence | `[1, 2, 3]` |
 | `dict` | mutable string-keyed map | `{"k": 1}` |
+| `byte_buffer` | mutable array of unsigned bytes | `byte_buffer of 8` |
 | `buffer` | flat mutable array of nums | `buffer of 8`, `zeros of 8` |
 | `fn` | user-defined function / closure | `define` / `(x) => x` |
 | `builtin` | native function | `print` |
@@ -2868,6 +2869,18 @@ The same program with no seed prints the round-robin order
 equally reproducible — permutation.
 
 ## Buffers
+
+`byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
+A string argument copies its raw bytes. A list argument copies checked bytes,
+so `byte_buffer of (read_bytes of path)` packs file data. Use `str_from_bytes`
+or `write_bytes` to export it. Indexing and iteration yield ints from 0 to
+255. Stores accept whole numbers in that range and raise `value` for other
+numbers or `type_mismatch` for nonnumbers. Slices copy into a new byte
+buffer and `len` counts bytes.
+
+`realpath of path` resolves an existing path to an absolute physical path.
+Missing paths raise `io`, embedded NUL raises `value`, and replay uses the
+taped answer even if symlinks change.
 
 `buffer of count` allocates a flat array of `count` nums (all 0).
 Buffers index, slice, and iterate like lists but hold only numbers —

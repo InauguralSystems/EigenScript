@@ -48,6 +48,7 @@ static void obs_dump_value(EigsSlot s, char *buf, size_t nbuf) {
                 if (nn) snprintf(buf, nbuf, "<fn %s>", nn); else snprintf(buf, nbuf, "<builtin>");
                 break;
             }
+            case VAL_BYTES: snprintf(buf, nbuf, "<byte_buffer:%d>", v->data.bytes.count); break;
             case VAL_BUFFER: snprintf(buf, nbuf, "<buffer:%d>", v->data.buffer.count); break;
             case VAL_TEXT_BUILDER:
                 snprintf(buf, nbuf, "<text-builder:%zu>", v->data.text_builder.len); break;

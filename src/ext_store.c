@@ -226,6 +226,7 @@ static int store_json_encode(Value *v, strbuf *out) {
         case VAL_NULL:
         case VAL_FN:
         case VAL_BUILTIN:
+        case VAL_BYTES:
         case VAL_TEXT_BUILDER:
             strbuf_append(out, "null");
             break;

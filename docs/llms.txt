@@ -577,6 +577,18 @@ ln(1+x) and exp(x)-1, preserving signed zero and tiny inputs. Both map over
 lists and buffers. `log1p of -1` gives `-inf`, smaller inputs give NaN, and
 `expm1` overflow gives `inf`; `EIGS_STRICT=1` traps these non-finite results.
 
+`byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
+A string argument copies its raw bytes. A list argument copies checked bytes,
+so `byte_buffer of (read_bytes of path)` packs file data. Use `str_from_bytes`
+or `write_bytes` to export it. Indexing and iteration yield ints from 0 to
+255. Stores accept whole numbers in that range and raise `value` for other
+numbers or `type_mismatch` for nonnumbers. Slices copy into a new byte
+buffer and `len` counts bytes.
+
+`realpath of path` resolves an existing path to an absolute physical path.
+Missing paths raise `io`, embedded NUL raises `value`, and replay uses the
+taped answer even if symlinks change.
+
 ## Numeric vectors: `buffer`, not `list`
 
 - `buffer of n` (and `zeros of n`, which returns a **buffer**) is the flat

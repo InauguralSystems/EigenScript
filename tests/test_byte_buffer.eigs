@@ -1,0 +1,38 @@
+load_file of "lib/test.eigs"
+
+define store_kind(b, x) as:
+    try:
+        b[0] is x
+    catch e:
+        return e.kind
+    return "ok"
+
+bytes is byte_buffer of 3
+assert_eq of [len of bytes, 3, "length"]
+assert_eq of [bytes[0], 0, "zero filled"]
+bytes[-1] is 255.0
+bytes[0] is 65
+assert_eq of [num_type of bytes[2], "int", "whole float reads back as int"]
+for bad in [300, -1, 1.5, (f64_from_bits of 9221120237041090560)]:
+    assert_eq of [store_kind of [bytes, bad], "value", "invalid byte"]
+assert_eq of [store_kind of [bytes, "A"], "type_mismatch", "string store"]
+assert_eq of [bytes[0], 65, "failed store is atomic"]
+part is bytes[1:3]
+assert_eq of [type of part, "byte_buffer", "slice preserves type"]
+part[0] is 12
+assert_eq of [bytes[1], 0, "slice owns a copy"]
+raw is str_from_bytes of bytes
+assert_eq of [len of raw, 3, "embedded NUL"]
+assert_eq of [byte_buffer of raw, bytes, "binary string round trip"]
+assert_eq of [byte_buffer of ([65, 0, 255]), bytes, "byte list conversion"]
+
+define hot(b) as:
+    local total is 0
+    for k in range of 2000:
+        b[1] is k % 256
+        for x in b:
+            total is total + x
+        total is total - b[1]
+    return total
+assert_eq of [hot of bytes, 640000, "hot iteration and indexed stores"]
+test_summary of null

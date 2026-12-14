@@ -1,0 +1,1 @@
+- `byte_buffer` stores checked integers from 0 to 255 in one byte each and converts to and from binary strings.

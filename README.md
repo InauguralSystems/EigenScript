@@ -627,6 +627,18 @@ rate must be finite (`null` selects 0.01).
 
 For error behaviour, see [`tensor_load`](docs/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/BUILTINS.md#errors-audio_music_play).
 
+`byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
+A string argument copies its raw bytes. A list argument copies checked bytes,
+so `byte_buffer of (read_bytes of path)` packs file data. Use `str_from_bytes`
+or `write_bytes` to export it. Indexing and iteration yield ints from 0 to
+255. Stores accept whole numbers in that range and raise `value` for other
+numbers or `type_mismatch` for nonnumbers. Slices copy into a new byte
+buffer and `len` counts bytes.
+
+`realpath of path` resolves an existing path to an absolute physical path.
+Missing paths raise `io`, embedded NUL raises `value`, and replay uses the
+taped answer even if symlinks change.
+
 File reads follow Python's exception model: `read_text`, `read_bytes`, and
 `read_bytes_buf` raise a catchable `io` error naming the path and the operating
 system reason when a path is missing, unreadable, or a directory. Empty files

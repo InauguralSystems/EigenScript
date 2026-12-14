@@ -1,93 +1,56 @@
-# ============================================================
-# Queue Library — queue, stack, deque, and priority queue
-# ============================================================
+# Queue, stack and stable binary min-heap. All operations mutate in place.
+# Pushes return the same structure. Pops return [item, same structure],
+# with null for an empty pop or peek. Use the size and empty accessors.
 #
-# How to use:
-#   load_file of "lib/queue.eigs"
-#
-# Queue (FIFO):
-#   q is queue_new of null
-#   q is enqueue of [q, item]
-#   result is dequeue of q                  # [item, remaining_queue]
-#   front is peek of q
-#
-# Stack (LIFO):
-#   s is stack_new of null
-#   s is push of [s, item]
-#   result is pop of s                      # [item, remaining_stack]
-#   top is stack_peek of s
-#
-# Priority Queue (min-heap as sorted list):
-#   pq is pq_new of null
-#   pq is pq_push of [pq, priority, item]
-#   result is pq_pop of pq                  # [item, remaining_pq]
-#   pq_peek of pq                           # item with lowest priority
-#
-# All structures are immutable — operations return new structures.
-
-# ============================================================
-# Queue (FIFO)
-# ============================================================
-
+# Each FIFO item crosses from incoming to outgoing at most once, so the
+# ends cost amortised O(1). The top of outgoing is the oldest item.
 define queue_new(_x) as:
-    return []
+    return {"incoming": [], "outgoing": []}
 
 define enqueue(q, item) as:
-    result is []
-    for i in range of (len of q):
-        append of [result, q[i]]
-    append of [result, item]
-    return result
+    append of [q.incoming, item]
+    return q
 
-# dequeue of q -> [item, remaining_queue]
+define _queue_front(q) as:
+    if (len of q.outgoing) == 0:
+        loop while (len of q.incoming) > 0:
+            append of [q.outgoing, q.incoming[-1]]
+            list_truncate of [q.incoming, (len of q.incoming) - 1]
+    return q.outgoing
+
 define dequeue(q) as:
-    if (len of q) == 0:
-        return [null, []]
-    item is q[0]
-    rest is []
-    for i in range of ((len of q) - 1):
-        append of [rest, q[i + 1]]
-    return [item, rest]
+    local front is _queue_front of q
+    local result is pop of front
+    return [result[0], q]
 
 define peek(q) as:
-    if (len of q) == 0:
-        return null
-    return q[0]
+    return stack_peek of (_queue_front of q)
 
 define queue_size(q) as:
-    return len of q
+    return (len of q.incoming) + (len of q.outgoing)
 
 define queue_empty(q) as:
-    return (len of q) == 0
+    return (queue_size of q) == 0
 
-# ============================================================
-# Stack (LIFO)
-# ============================================================
-
+# Stack ends cost amortised O(1).
 define stack_new(_x) as:
     return []
 
 define push(s, item) as:
-    result is []
-    for i in range of (len of s):
-        append of [result, s[i]]
-    append of [result, item]
-    return result
+    append of [s, item]
+    return s
 
-# pop of stack -> [item, remaining_stack]
 define pop(s) as:
     if (len of s) == 0:
-        return [null, []]
-    item is s[(len of s) - 1]
-    rest is []
-    for i in range of ((len of s) - 1):
-        append of [rest, s[i]]
-    return [item, rest]
+        return [null, s]
+    local item is s[-1]
+    list_truncate of [s, (len of s) - 1]
+    return [item, s]
 
 define stack_peek(s) as:
     if (len of s) == 0:
         return null
-    return s[(len of s) - 1]
+    return s[-1]
 
 define stack_size(s) as:
     return len of s
@@ -95,47 +58,61 @@ define stack_size(s) as:
 define stack_empty(s) as:
     return (len of s) == 0
 
-# ============================================================
-# Priority Queue (sorted list, min-first)
-# ============================================================
-# Entries are [priority, item]. Sorted ascending by priority.
+# Entries are [priority, insertion order, item]. The serial breaks ties
+# FIFO without comparing payloads. Each sift follows one O(log n) path.
+define pq_new(_x) as:
+    return {"heap": [], "serial": 0}
 
-define pq_new(x) as:
-    return []
+define _pq_before(a, b) as:
+    if a[0] == b[0]:
+        return a[1] < b[1]
+    return a[0] < b[0]
 
-# pq_push of [pq, priority, item] -> new pq
 define pq_push(pq, pri, item) as:
-    entry is [pri, item]
-    result is []
-    inserted is 0
-    for i in range of (len of pq):
-        if inserted == 0:
-            if pri < pq[i][0]:
-                append of [result, entry]
-                inserted is 1
-        append of [result, pq[i]]
-    if inserted == 0:
-        append of [result, entry]
-    return result
+    local h is pq.heap
+    local entry is [pri, pq.serial, item]
+    pq.serial is pq.serial + 1
+    local i is len of h
+    append of [h, entry]
+    loop while i > 0:
+        local parent is (i - 1) // 2
+        if not (_pq_before of [entry, h[parent]]):
+            break
+        h[i] is h[parent]
+        i is parent
+    h[i] is entry
+    return pq
 
-# pq_pop of pq -> [item, remaining_pq]
 define pq_pop(pq) as:
-    if (len of pq) == 0:
-        return [null, []]
-    item is pq[0][1]
-    rest is []
-    for i in range of ((len of pq) - 1):
-        append of [rest, pq[i + 1]]
-    return [item, rest]
+    local h is pq.heap
+    local size is (len of h) - 1
+    if size < 0:
+        return [null, pq]
+    local item is h[0][2]
+    local last is h[size]
+    list_truncate of [h, size]
+    if size == 0:
+        pq.serial is 0
+        return [item, pq]
+    local i is 0
+    loop while 2 * i + 1 < size:
+        local child is 2 * i + 1
+        if child + 1 < size and (_pq_before of [h[child + 1], h[child]]):
+            child is child + 1
+        if not (_pq_before of [h[child], last]):
+            break
+        h[i] is h[child]
+        i is child
+    h[i] is last
+    return [item, pq]
 
-# pq_peek of pq -> item with lowest priority (or null)
 define pq_peek(pq) as:
-    if (len of pq) == 0:
+    if (len of pq.heap) == 0:
         return null
-    return pq[0][1]
+    return pq.heap[0][2]
 
 define pq_size(pq) as:
-    return len of pq
+    return len of pq.heap
 
 define pq_empty(pq) as:
-    return (len of pq) == 0
+    return (len of pq.heap) == 0

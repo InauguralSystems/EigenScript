@@ -3161,6 +3161,15 @@ Value* builtin_audio_envelope(Value *arg) {
 /* The complete caller census is gfx_fb and ppu_render_frame (round e).
  * Every call tests g_has_error before publishing the byte or its effects. */
 static uint8_t gfx_byte_at(const Value *buffer, int64_t index, const char *who) {
+    /* Packed storage validates byte values on assignment. The renderer
+     * still owns the bounds check for each computed address. */
+    if (buffer->type == VAL_BYTES) {
+        if (index < 0 || index >= buffer->data.bytes.count) {
+            rt_error(EK_INDEX, 0, "%s: byte_buffer index out of range", who);
+            return 0;
+        }
+        return buffer->data.bytes.data[index];
+    }
     uint8_t byte = 0;
     (void)buffer_byte_at(buffer, index, &byte, who);
     return byte;
@@ -3277,7 +3286,7 @@ Value* builtin_gfx_fb(Value *arg) {
 /* ================================================================
  * ppu_render_frame of [mem_buf, fb_buf]
  * Full Game Boy PPU rendering in C — all 144 scanlines, BG + window + sprites.
- * mem_buf: VAL_BUFFER of 65536 (Game Boy memory map)
+ * mem_buf: VAL_BYTES or VAL_BUFFER of at least 65536 (Game Boy memory map)
  * fb_buf:  VAL_BUFFER of 23040 (160x144 framebuffer, palette indices 0-3)
  * Reads LCDC, scroll, palette, VRAM, OAM registers directly from mem_buf.
  * ================================================================ */
@@ -3290,8 +3299,9 @@ Value* builtin_ppu_render_frame(Value *arg) {
               "ppu_render_frame", "[buffer mem, buffer fb]", make_null());
     Value *mem_v = list_get_ref(arg, 0);
     Value *fb_v  = list_get_ref(arg, 1);
-    ARG_GUARD(!mem_v || mem_v->type != VAL_BUFFER
-              || mem_v->data.buffer.count < 65536,
+    int mem_size = mem_v && mem_v->type == VAL_BYTES ? mem_v->data.bytes.count :
+                   mem_v && mem_v->type == VAL_BUFFER ? mem_v->data.buffer.count : 0;
+    ARG_GUARD(mem_size < 65536,
               "ppu_render_frame", "[buffer mem of at least 65536, buffer fb]",
               make_null());
     ARG_GUARD(!fb_v || fb_v->type != VAL_BUFFER

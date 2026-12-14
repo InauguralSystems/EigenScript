@@ -437,6 +437,7 @@ const char* val_type_name(ValType t) {
         case VAL_BUILTIN: return "builtin";
         case VAL_NULL: return "null";
         case VAL_DICT: return "dict";
+        case VAL_BYTES: return "byte_buffer";
         case VAL_BUFFER: return "buffer";
         case VAL_TEXT_BUILDER: return "text_builder";
         case VAL_BOOL: return "bool";
@@ -584,6 +585,7 @@ static double compute_entropy_impl(Value *v) {
              * bound to a name must observe like the VM's VAL_FN (entropy 1.0),
              * not like a runtime builtin. The constants are unchanged. */
             return eigs_native_fn_name(v->data.builtin) ? 1.0 : 0.0;
+        case VAL_BYTES: return log2((double)v->data.bytes.count + 1.0);
         case VAL_BUFFER: return log2((double)v->data.buffer.count + 1.0);
         case VAL_TEXT_BUILDER: return log2((double)v->data.text_builder.len + 1.0);
         /* #1637: a bool is one bit. false sits at 0.0 and true at 1.0, the
@@ -707,6 +709,8 @@ static int observer_eq_within_budget(Value *v, size_t *units, int depth) {
         }
     } else if (v->type == VAL_STR) {
         if (!observer_eq_charge(units, val_str_len(v))) return 0;
+    } else if (v->type == VAL_BYTES) {
+        if (!observer_eq_charge(units, (size_t)v->data.bytes.count)) return 0;
     } else if (v->type == VAL_BUFFER) {
         if (!observer_eq_charge(units, (size_t)v->data.buffer.count)) return 0;
     } else if (v->type == VAL_TEXT_BUILDER) {
@@ -771,6 +775,9 @@ static int values_equal_for_observation(Value *a, Value *b, int depth) {
                         dict_value_get_view(b, j, &bv), depth + 1)) return 0;
             }
             return 1;
+        case VAL_BYTES:
+            return a->data.bytes.count == b->data.bytes.count &&
+                   !memcmp(a->data.bytes.data, b->data.bytes.data, (size_t)a->data.bytes.count);
         case VAL_BUFFER:
             if (a->data.buffer.count != b->data.buffer.count) return 0;
             for (int i = 0; i < a->data.buffer.count; i++) {
@@ -2455,6 +2462,9 @@ void free_value(Value *v) {
                 env_decref(clo);
             }
             break;
+        case VAL_BYTES:
+            free(v->data.bytes.data);
+            break;
         case VAL_BUFFER:
             free(v->data.buffer.data);
             break;
@@ -3048,6 +3058,19 @@ double buffer_conversion_f64(const Value *buffer, int64_t index) {
     }
     return x;
 }
+
+Value *make_bytes(int count, const void *source) {
+    size_t size = count ? (size_t)count : 1;
+    if (!sandbox_charge(size)) return make_null();
+    Value *v = xcalloc(1, sizeof(Value));
+    v->refcount = 1;
+    v->type = VAL_BYTES;
+    v->data.bytes.count = count;
+    v->data.bytes.data = xcalloc(size, 1);
+    if (source && count) memcpy(v->data.bytes.data, source, (size_t)count);
+    return v;
+}
+
 int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char *who) {
     if (!buffer || buffer->type != VAL_BUFFER || index < 0 || index >= buffer->data.buffer.count) {
         if (!g_has_error) rt_error(EK_INDEX, 0, "%s: buffer index is out of range", num_who(who));
@@ -3949,6 +3972,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
             env_intern_release_value(out);
             return out;
         }
+        case VAL_BYTES: return make_bytes(v->data.bytes.count, v->data.bytes.data);
         case VAL_BUFFER: {
             int n = v->data.buffer.count;
             Value *out = xcalloc(1, sizeof(Value));
@@ -4121,6 +4145,7 @@ int is_truthy(Value *v) {
         case VAL_FN: return 1;
         case VAL_BUILTIN: return 1;
         case VAL_DICT: eigs_module_ns_sync(v); return v->data.dict.count > 0;
+        case VAL_BYTES: return v->data.bytes.count > 0;
         case VAL_BUFFER: return v->data.buffer.count > 0;
         case VAL_TEXT_BUILDER: return v->data.text_builder.len > 0;
         case VAL_BOOL: return v->data.boolean;
@@ -4334,6 +4359,9 @@ static int values_equal_impl(Value *a, Value *b, int depth, const char *op) {
             }
             return 1;
         }
+        case VAL_BYTES:
+            return a->data.bytes.count == b->data.bytes.count &&
+                   !memcmp(a->data.bytes.data, b->data.bytes.data, (size_t)a->data.bytes.count);
         case VAL_BUFFER: {
             if (a->data.buffer.count != b->data.buffer.count) return 0;
             for (int i = 0; i < a->data.buffer.count; i++) {
@@ -4568,6 +4596,9 @@ char* value_to_string(Value *v) {
             if (nn) { snprintf(buf, sizeof(buf), "<fn %s>", nn); return xstrdup(buf); }
             return xstrdup("<builtin>");
         }
+        case VAL_BYTES:
+            snprintf(buf, sizeof(buf), "<byte_buffer:%d>", v->data.bytes.count);
+            return xstrdup(buf);
         case VAL_BUFFER:
             snprintf(buf, sizeof(buf), "<buffer:%d>", v->data.buffer.count);
             return xstrdup(buf);
@@ -5902,6 +5933,7 @@ static int gc_value_is_node(Value *v) {
     case VAL_STR:
     case VAL_NULL:
     case VAL_BUILTIN:
+    case VAL_BYTES:
     case VAL_BUFFER:
     case VAL_TEXT_BUILDER:
     case VAL_BOOL:
