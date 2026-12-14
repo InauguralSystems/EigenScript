@@ -1633,8 +1633,7 @@ int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
             vm_raise_index_range(g_vm.current_line, "buffer index", eigs_number_arg(idx, __func__),
                               "length", target->data.buffer.count);
     } else {
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot index %s", val_type_name(target->type));
+        vm_bad_index(g_vm.current_line, target->type, idx->type);
     }
     val_decref(target); val_decref(idx);
     vm_push(result);
@@ -3540,7 +3539,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(LOCAL_IDX_GET): {
         /* Fused GET_LOCAL + CONST(int) + INDEX_GET: push local[slot][idx].
-         * Error semantics must match unfused INDEX_GET (vm.c:916): out-of-range
+         * Error semantics must match unfused INDEX_GET: out-of-range
          * and wrong-type indexing raise runtime errors so try/catch can trap them. */
         uint16_t slot = read_u16(ip); ip += 2;
         uint16_t idx = read_u16(ip); ip += 2;
@@ -3586,7 +3585,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 }
                 DISPATCH();
             }
-            rt_error(EK_TYPE, current_line, "cannot index %s", val_type_name(target->type));
+            vm_bad_index(current_line, target->type, VAL_INT);
         } else if (vm_local_is_null(e, slot)) {
             rt_error(EK_TYPE, current_line, "cannot index null");
         }
@@ -3634,7 +3633,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                               i, target->data.list.count);
             }
         } else if (target) {
-            rt_error(EK_TYPE, current_line, "cannot index %s", val_type_name(target->type));
+            vm_bad_index(current_line, target->type, VAL_INT);
         } else if (vm_local_is_null(e, slot)) {
             rt_error(EK_TYPE, current_line, "cannot index null");
         }

@@ -1212,7 +1212,7 @@ Both modules encode and decode all byte values, including NUL.
 
 Build with `make server` for routing and serving. For outbound requests use
 [`http_fetch`](BUILTINS.md#outbound-http), which returns the response status,
-headers and body and supports record and replay.
+headers, body and final `url`. It follows redirects by default and records the entire call as one result for replay.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|

@@ -207,7 +207,7 @@ Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations_
 
 Sandbox execution does not update shared temporal history: assignment values, names, counts and observer snapshots stay outside that history even when recording is armed. Ordinary tape assignment records still emit. Host and trusted descriptor history recording resumes normally outside the sandbox; sandbox temporal reads remain refused.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code still shares the host scope. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
 ## Variables and arithmetic
 
@@ -1165,9 +1165,25 @@ if file_exists of "cmp_live.eigs":
 1
 ```
 
-The namespace is still an ordinary dict, so `keys`, `values`, `len` and
-indexing work on it — closer to a Lua module table than to a Rust `mod`,
-which has no runtime value at all.
+A namespace supports `keys`, `values` and `len`. Like Python modules,
+it reports a miss at the access.
+
+Reading an absent or private module member with `M.name` or `M["name"]`
+raises `undefined_name` at the read. Use `has_key` to distinguish absence
+from a member bound to `null`. A missing ordinary dict key still reads as `null`.
+
+```eigenscript
+import list
+try:
+    print of list.fliter
+catch e:
+    print of e.kind
+    print of e.message
+```
+```output
+undefined_name
+module 'list' has no member 'fliter'
+```
 
 Builtin names inside a module are isolated the way Python's are: a Python
 module's `len` is unaffected by `__main__` rebinding `len`, and an
@@ -1176,7 +1192,7 @@ module itself rebinds it (#1388). Like Python, Lua and ES modules, a name the
 module does not bind or import and that is not a builtin is undefined: an
 importer's incidental global is never ambient configuration. Pass the value
 as a function parameter or through an exported setter (#2180). `load_file`
-remains the explicit shared-scope mechanism.
+shares the calling module's global scope, or the host's for host code.
 
 <!-- Embed contract: #1038/#1028; language-level observer semantics unchanged. -->
 The C embedding API starts observer recording open. Source evals retain
@@ -1199,10 +1215,11 @@ breaks the numeric HTTP limit rule. Incrementing a non-numeric stored value
 raises `type_mismatch`. These refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 `http_fetch of request` takes a request dict and returns the final status,
-headers and complete body, like fetch, Python requests and Go net/http.
-Statuses 4xx and 5xx are answers. Its defaults differ explicitly: redirects
-are not followed, a whole-exchange timeout is 15 seconds, and compression
-is neither requested nor undone. URL credentials are refused; duplicate
+headers, complete body and final `url`. Like fetch, it follows up to 20
+redirects by default, with `"manual"` and `"error"` modes. A 301 or 302
+rewrites POST to GET but preserves PUT, PATCH and DELETE with their bodies.
+Statuses 4xx and 5xx are answers. The default timeout covers the entire
+chain for 15 seconds. Compression is neither requested nor undone. URL credentials are refused; duplicate
 response header values join with `", "`, including Set-Cookie. `http_post`
 uses the same exchange with its existing JSON-header input and body-only
 result. It raises `value` before sending if non-empty header text is invalid
@@ -1211,9 +1228,8 @@ for validation, limits, errors and replay.
 
 `http_request_header of "origin"` returns a list of all matching request-head
 field values in order, like Go's `Header.Values` and Node's `headersDistinct`.
-It ignores ASCII name case and trims only surrounding spaces and tabs. It
-ignores malformed lines without folding them into earlier values. Only CR LF
-ends a line. `http_request_headers` returns the request head without its body.
+It ignores ASCII name case and trims only surrounding spaces and tabs. The
+server refuses malformed fields and continuations before routing. `http_request_headers` returns the request head without its body.
 `http_request_body`, `http_session_id`, `http_request_headers` and
 `http_request_header` raise catchable `value` errors outside the answering
 thread, including the main program outside a route and threads spawned by a

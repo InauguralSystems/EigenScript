@@ -963,9 +963,9 @@ axis. Three controls bound it:
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
 | `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). NUL bytes are preserved. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
-| `http_fetch` | `http_fetch of request` | Send one HTTP/1.1 request and return `{status, headers, body}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
+| `http_fetch` | `http_fetch of request` | Follow redirects by default and return `{status, headers, body, url}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
-| `http_request_header` | `http_request_header of name` | Return a list of this request's values for the whole ASCII case-insensitive header name, in field order, or `[]` when absent. `name` must be a string of 1–64 bytes of RFC 7230 token characters; a non-string raises `type_mismatch`, an invalid name raises `value`. No spelling is reserved. Values lose only spaces and tabs at their ends; their other bytes are kept. Only CR LF ends a line. Malformed lines and continuations are ignored, and the request line and body are never fields. A request with no server-framed empty line has no fields. Outside the answering thread, including a thread spawned by a route, raises `value`: `http_request_header: no request is being answered`. Works in called functions, cooperative tasks and route auth source. Each returned list is recorded on the tape (#2373) |
+| `http_request_header` | `http_request_header of name` | Return a list of this request's values for the whole ASCII case-insensitive header name, in field order, or `[]` when absent. `name` must be a string of 1–64 bytes of RFC 7230 token characters; a non-string raises `type_mismatch`, an invalid name raises `value`. No spelling is reserved. Values lose only spaces and tabs at their ends; their other bytes are kept. Only CR LF ends a line. The server refuses malformed fields and continuations before routing. The request line and body are never fields. Outside the answering thread, including a thread spawned by a route, raises `value`: `http_request_header: no request is being answered`. Works in called functions, cooperative tasks and route auth source. Each returned list is recorded on the tape (#2373) |
 | `http_request_headers` | `http_request_headers of null` | Return the head the parser framed: the request line and header lines through the empty line, without the body, from the first byte of the request line (CR and LF bytes before it are skipped and are not part of it). A request is served only with a complete head (#2370). Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_headers: no request is being answered`. |
 
 ### Outbound HTTP
@@ -979,6 +979,7 @@ is a wrong type, even for an optional key.
 | `method` | String | `"GET"`; exactly `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE` |
 | `headers` | Dict of string values | `{}`; names, values and total size follow the rules below |
 | `body` | String | `""`; sent unchanged; a nonempty body with GET or HEAD raises `value` |
+| `redirect` | String | `"follow"` (default), `"manual"` or `"error"` |
 | `timeout` | Int or float | `15` seconds; finite and in `0.001`–`300`, inclusive |
 
 The URL authority runs from the scheme to the next `/`, `?` or `#`, or the
@@ -986,8 +987,25 @@ end. It must be nonempty and contain only ASCII letters, digits, `.`, `-`,
 `_`, `:`, `[` and `]`. Credentials and backslashes in the authority are
 refused. The path and query are sent byte for byte, including dot segments,
 braces, brackets and percent signs. A target that begins with a query or is
-empty gets a leading `/`; the fragment is omitted. Redirects are returned
-as answers and are never followed.
+empty gets a leading `/`; the fragment is omitted.
+
+Both clients follow 301, 302, 303, 307 and 308 by default. Other statuses,
+including 300 and 304 with `Location`, are answers in every mode.
+`"manual"` returns the first response. `"error"` raises `io` for any of
+the five statuses, even without `Location`. In `"follow"` mode a missing
+`Location` leaves the response as the answer. The library resolves relative
+locations against the current URL. The same URL rules apply at every hop.
+Multiple locations are ambiguous and refused. The client follows at most
+20 redirects. Each hop has its own body and header limits.
+
+A 301 or 302 after POST, or a 303 after any method except HEAD, sends GET
+with an empty body and drops `Content-Type`, `Content-Encoding`,
+`Content-Language` and `Content-Location`. Otherwise the method, body and
+content headers stay unchanged. From the first change of scheme, host or
+port, the client omits `Authorization`, `Proxy-Authorization`, `Cookie` and
+a caller's `Host` for the rest of the call, even on return to the original
+origin. Each subsequent Host comes from its URL. Other caller headers go
+to every destination. Use `"manual"` to check each destination first.
 
 A header name is an RFC 7230 token of 1–64 bytes. A value contains visible
 ASCII, spaces and tabs, with no leading or trailing space or tab; it may
@@ -996,11 +1014,11 @@ be empty. Names that differ only in ASCII case raise `value`.
 case: the exchange frames the body itself. `Connection`, `Keep-Alive`,
 `Proxy-Connection`, `TE` and `Upgrade` are reserved too, in any case and with
 any value, because the connection is the runtime's: it makes one connection
-for each call, closes it when the call ends, and writes the `Connection` line
+for each hop, closes it when the hop ends, and writes the `Connection` line
 itself. A name that only begins or ends with a reserved name, such as
 `Connection-Id` or `X-Connection`, is an ordinary header. Each caller line counts `name length + value length + 4`, even for
 an empty value. The total may be at most 65,536 bytes. Names and values are
-never shortened or dropped.
+never shortened. Redirects omit only the fields described above.
 
 Caller headers retain their spelling and dict order, except that a caller's
 Host is the first line. When the caller did not give that name, the exchange
@@ -1011,14 +1029,15 @@ Every request carries `Connection: close` exactly once (RFC 9112, section
 9.3). The exchange hands that line to the library as the last of its lines,
 and where it stands is the library's (from release 8.16.0 the library writes
 that line itself); with curl 8.5.0, 8.14.1 and 8.18.0 it arrives as the last
-header line. It adds no other header: there is no implicit Content-Type, Expect,
+header line. For a direct request there is no implicit Content-Type, Expect,
 Authorization or Cookie. No compression is requested or undone. Chunked
 transfer framing is removed, while the body's other bytes remain unchanged.
 
-The result has exactly three keys:
+The result has exactly four keys:
 
 | Key | Value |
 |-----|-------|
+| `url` | String giving the URL that produced the final answer |
 | `status` | Int: the final response's status; 4xx and 5xx are ordinary answers |
 | `headers` | Dict of lower-case names in their first-arrival order; values lose only surrounding spaces/tabs; repeated values join with `", "` in arrival order |
 | `body` | String: the complete body; empty for HEAD and final status 204 or 304, regardless of announced length |
@@ -1049,13 +1068,16 @@ begin `http_fetch: ` and name the broken rule. All other messages are exact:
 | Failure | Kind | Message |
 |---------|------|---------|
 | Wrong argument/key value type | `type_mismatch` | Names the required type |
-| Unknown key, missing URL, invalid URL/method/header/body/timeout rule | `value` | Names the rule; NaN and infinity are invalid timeouts |
+| Unknown key, missing URL, invalid URL/method/header/body/timeout/redirect rule | `value` | Names the rule; NaN and infinity are invalid timeouts |
 | Request headers exceed 65,536 bytes | `limit` | Names the request-header limit |
 | Malformed `EIGS_HTTP_FETCH_MAX_BODY` | `value` | `http_fetch: EIGS_HTTP_FETCH_MAX_BODY must be 1 to 10 decimal digits from 1 to 2147483647` |
 | Library or a required function cannot be loaded | `io` | `http_fetch: could not load the curl library` |
 | Host lookup failed | `io` | `http_fetch: could not resolve the host (curl error 6)` |
 | Connection failed | `io` | `http_fetch: could not connect (curl error 7)` |
-| Whole-exchange time limit expired | `io` | `http_fetch: timed out (curl error 28)` |
+| More than 20 redirects | `limit` | `http_fetch: more than 20 redirects` |
+| Redirect in error mode | `io` | `http_fetch: the answer is a redirect and redirect is "error"` |
+| Invalid redirect target | `io` | `http_fetch: a redirect leads to a URL this call cannot fetch` |
+| Whole-call time limit expired | `io` | `http_fetch: timed out (curl error 28)` |
 | Early end (curl 18, 52 or 56, or success without a complete final header block, or a final status line that does not say the library's status) | `io` | `http_fetch: the answer ended early` |
 | Another library failure, including a refused option | `io` | `http_fetch: curl failed (curl error N)` |
 | Answer headers exceed their limit | `limit` | `http_fetch: the answer's headers are longer than 65536 bytes` |
@@ -1073,7 +1095,7 @@ checked; a refused option raises before sending anything.
 The limits are:
 
 - **Time:** the supplied seconds round up to whole milliseconds for the
-  entire exchange, including name lookup, connect, send and read. A library
+  entire chain, including name lookup, connect, send and read at each hop. A library
   built with a synchronous name resolver cannot interrupt that lookup at
   the limit; major distribution libraries resolve on a separate thread.
 - **Answer body:** 16,777,216 bytes by default, counted after chunk framing
@@ -1087,7 +1109,7 @@ The limits are:
   Announced lengths alone do not count, including for HEAD. The setting is
   sampled once safely from any thread; a cached invalid setting raises on
   every call.
-- **Answer headers:** 65,536 bytes across all responses, including interim
+- **Answer headers:** 65,536 bytes per hop, including interim
   fields and trailers. Each complete header line counts its CR LF; status
   lines and empty block-ending lines do not count. A never-ended line is
   left to the library's early-end, timeout or line-size error. The first
@@ -1143,7 +1165,10 @@ setting, the library's trust store applies. The library decides which file
 or folder certificates it uses. Its proxy environment behavior also applies:
 with curl 8.5.0, `http_proxy`, `all_proxy` and `ALL_PROXY` apply to an HTTP
 URL; `HTTP_PROXY` does not. The library's `CURLOPT_PROXY` documentation
-describes its other scheme/proxy and `no_proxy` settings.
+describes its other scheme/proxy and `no_proxy` settings. Through an HTTP
+proxy, the library sends an absolute HTTP URL and adds
+`Proxy-Connection: Keep-Alive` alongside the runtime's `Connection: close`.
+The runtime still closes the connection after the hop.
 
 The library and its TLS library also read `SSLKEYLOGFILE` and `OPENSSL_CONF`;
 the runtime neither sets nor clears them. With curl 8.5.0 and OpenSSL 3.0.13,
@@ -1166,7 +1191,7 @@ The runtime leaves all these variables untouched; none is an option of a
 call. HOME, CURL_HOME, XDG_CONFIG_HOME and TMPDIR do not select an HTTP
 request configuration or a request-body file.
 
-`http_post of [url, headers, body]` uses this exchange with POST and a
+`http_post of [url, headers, body]` starts with POST, follows redirects and has a
 15-second timeout, returning only the body whatever the status. Its header
 argument accepts the empty string `""` for no caller headers. Otherwise it
 must be text that decodes to a JSON object or a flat alternating array.
@@ -1177,7 +1202,7 @@ same rules as `http_fetch`. A CR or LF in either raises `value` before any
 request or tape record. Duplicate JSON object keys keep the
 first place and last value. A flat array with an odd number of items raises
 `value`; another parsed shape or a non-string header/body argument raises
-`type_mismatch`. Absent a caller Content-Type, it adds
+`type_mismatch`. Absent a caller Content-Type, each POST adds
 `Content-Type: application/x-www-form-urlencoded`.
 
 For compatibility, a non-list argument or a list shorter than three items
@@ -1188,7 +1213,7 @@ Other URL/header/type refusals write no record.
 Attempt errors use the same kinds and messages with `http_post: ` in place
 of `http_fetch: `, including errors raised while decoding its JSON headers text.
 
-An attempted call records one answer or error under its own name. Replay
+An attempted call records one answer or error for the entire chain. Replay
 returns the answer or raises the same kind/message before loading the
 library, opening a socket or creating a file. See [Trace & Replay](TRACE.md).
 

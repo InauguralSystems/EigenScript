@@ -561,7 +561,12 @@ Value* builtin_load_file(Value *arg) {
     }
     /* Compile-stage diagnostics must fail the load too (#337) — same
      * rationale as eval above. */
-    Env *target = g_load_env ? g_load_env : g_global_env;
+    /* A nested call may cross several imports. Follow the lexical chain
+     * of the function making the call, skipping its transient locals. */
+    Env *target = g_builtin_call_env;
+    while (target && target->parent && target->parent != g_builtin_env)
+        target = target->parent;
+    if (!target || target->parent != g_builtin_env) target = g_global_env;
     int saved_boundary = g_compile_module_boundary;
     g_compile_module_boundary = 1;                       /* #373 */
     /* #915: the observer gate may have CLOSED on evidence gathered when this

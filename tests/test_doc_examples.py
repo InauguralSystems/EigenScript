@@ -331,10 +331,10 @@ def is_asan_build():
 # ---------------------------------------------------------------------------
 POPULATION = {
     # file                       fences paired fragment nocheck value-comments
-    "README.md":                 (20, 18, 2, 0, 0), # #1636: +1 paired eprint example
-    "docs/llms.txt":             (25, 22, 2, 1, 0), # #1636: +1 paired eprint example
-    "docs/SPEC.md":              (104, 100, 1, 3, 0), # #1636: +1 paired eprint example
-    "docs/COMPARISON.md":        (31, 30, 1, 0, 0), # R2.4: +1 paired IEEE bits and N13 reconstruction example
+    "README.md":                 (21, 19, 2, 0, 0),
+    "docs/llms.txt":             (26, 23, 2, 1, 0),
+    "docs/SPEC.md":              (106, 102, 1, 3, 0),
+    "docs/COMPARISON.md":        (32, 31, 1, 0, 0),
     "docs/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
     "docs/STDLIB.md":            ( 16,   11,     5,      0,      0),
     "docs/UI.md":                (  1,    1,     0,      0,      0),

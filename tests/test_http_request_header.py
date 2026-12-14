@@ -150,9 +150,10 @@ def compare(port, data, label):
         response = raw(port, data)
         require(response.startswith(f'HTTP/1.1 {decision.status} '.encode()),
                 f'{label}: #2370 refuses with {decision.status} (cause {decision.cause}): {response[:200]!r}')
-        return
+        return "refused"
     require(decision.kind == 'served', f'{label}: #2370 reference {decision.line}')
     equal(body(port, data), answer(data), label)
+    return "served"
 
 
 def dealt_line(rng, kind):
@@ -215,22 +216,26 @@ def dealt(binary, folder):
     posts = set(rng.sample(range(390), 195))
     bodies = (b'', b't' * 40, b'x\r\nOrigin: https://b.example\r\n',
               b'b' * 20 + b'\r\n\r\nCookie: a=b\r\n')
-    counts = Counter()
+    accepted = tuple(range(11)) + tuple(range(14, 19))
+    refused = tuple(k for k in range(26) if k not in accepted)
+    counts = {"served": Counter(), "refused": Counter()}
     compared = post_count = 0
     with server(binary, folder) as port:
         for i, kind in enumerate(kinds):
-            others = [dealt_line(rng, rng.randrange(26)) for _ in range(rng.randrange(11))]
+            others = [dealt_line(rng, rng.choice(accepted)) for _ in range(rng.randrange(11))]
             others.insert(rng.randrange(len(others) + 1), dealt_line(rng, kind))
             post = i in posts
             data = request(others, rng.choice(bodies) if post else b'', method=b'POST' if post else b'GET')
-            compare(port, data, f'deal {i} kind {kind}')
-            counts[kind] += 1
+            outcome = compare(port, data, f'deal {i} kind {kind}')
+            counts[outcome][kind] += 1
             compared += 1
             post_count += post
-    require(compared == 390 and post_count == 195 and counts == Counter({k: 15 for k in range(26)}),
-            f'dealt population {compared} POST={post_count} {counts}')
-    print(f'COUNTS: dealt requests={compared}/390 POST={post_count}/195 kinds=' +
-          ','.join(f'{k}:{counts[k]}' for k in range(26)), flush=True)
+    require(compared == 390 and post_count == 195, f'dealt {compared} POST={post_count}')
+    for outcome, targets in (("served", accepted), ("refused", refused)):
+        actual = counts[outcome]
+        equal(actual, Counter({k: 15 for k in targets}), outcome + ' counts')
+        print(f'COUNTS: {outcome} requests={sum(actual.values())} kinds=' +
+              ','.join(f'{k}:{actual[k]}' for k in targets), flush=True)
 
 
 def name_bytes(binary, folder):

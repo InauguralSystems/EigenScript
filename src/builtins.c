@@ -3900,17 +3900,10 @@ Value* builtin_sandbox_run(Value *arg) {
     Env *sbox = env_new(NULL);
     Value *stub = make_builtin(builtin_sandbox_blocked);
     for (int i = 0; SANDBOX_ALLOW[i]; i++) {
-        Value *v = env_get_counted(g_global_env, SANDBOX_ALLOW[i]);
+        /* The allowlist grants the builtin itself. A same-named host
+         * global can be a different function or a mutable container. */
+        Value *v = env_get_counted(g_builtin_env, SANDBOX_ALLOW[i]);
         if (!v) continue;               /* extension absent from this build */
-        /* Only the pure C BUILTIN the allowlist names may cross. A host that
-         * rebound the name holds an arbitrary value there — often a mutable
-         * container, possibly a function — and copying it aliases host state
-         * inward through a second root: sandboxed code could then mutate a
-         * container the host still holds (the descriptor-constant escape by
-         * another door) or call host code outright. The allowlist grants a
-         * pure-compute capability, not whatever currently answers to its
-         * name, so anything else gets the blocked stub — which is also the
-         * better diagnostic. */
         env_set_local(sbox, SANDBOX_ALLOW[i],
                       v->type == VAL_BUILTIN ? v : stub);
         val_decref(v);
