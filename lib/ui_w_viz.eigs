@@ -149,9 +149,9 @@ define chart_trim(ch, series_idx, max_n) as:
     local n is len of s.data
     if n <= max_n:
         return null
-    s.data is list_slice of [s.data, n - max_n, n]
+    s.data is s.data[n - max_n:n]
     if s.x != null:
-        s.x is list_slice of [s.x, n - max_n, n]
+        s.x is s.x[n - max_n:n]
     chart_invalidate of ch
 
 # Widen the cached bounds by one sample and record that it is accounted
@@ -1024,10 +1024,10 @@ define _code_view_fit(text, width, from_end) as:
         local end is _text_next_offset of [text, start]
         local move_right is false
         if from_end:
-            local suffix is substr of [text, start, (len of text) - start]
+            local suffix is text[start:]
             move_right is (text_width of [suffix, 1]) > width
         else:
-            local prefix is substr of [text, 0, end]
+            local prefix is text[:end]
             move_right is (text_width of [prefix, 1]) <= width
         if move_right:
             lo is end
@@ -1066,10 +1066,10 @@ define _render_code_view(widget, ax, ay) as:
             local x is tx
             if widget.scroll_x > 0:
                 first is _code_view_fit of [line, line_w - widget.scroll_x, true]
-                tail is substr of [line, first, (len of line) - first]
+                tail is line[first:]
                 x is origin + line_w - (text_width of [tail, 1])
             local count is _code_view_fit of [tail, right - x, false]
-            local shown is substr of [tail, 0, count]
+            local shown is tail[:count]
             # Keep #838's painter order: all backgrounds, the base line,
             # then the foregrounds in declaration order. Span offsets are
             # absolute bytes; x and the clipping edges are measured pixels.
@@ -1083,8 +1083,8 @@ define _render_code_view(widget, ax, ay) as:
                     start is _code_view_boundary of [line, start, true]
                     end is _code_view_boundary of [line, end, false]
                     if span.bg != null and start < end:
-                        local from_start is substr of [line, start, (len of line) - start]
-                        local from_end is substr of [line, end, (len of line) - end]
+                        local from_start is line[start:]
+                        local from_end is line[end:]
                         local left is max of [tx, origin + line_w - (text_width of [from_start, 1])]
                         local edge is min of [right, origin + line_w - (text_width of [from_end, 1])]
                         if left < edge:
@@ -1092,12 +1092,12 @@ define _render_code_view(widget, ax, ay) as:
                     start is max of [start, first]
                     end is min of [end, first + count]
                     if span.fg != null and start < end:
-                        local suffix is substr of [shown, start - first, count - (start - first)]
+                        local suffix is shown[start - first:count]
                         local sx is x + (text_width of [shown, 1]) - (text_width of [suffix, 1])
-                        local segment is substr of [line, start, end - start]
+                        local segment is line[start:end]
                         local fit is _code_view_fit of [segment, right - sx, false]
                         if fit > 0:
-                            append of [foregrounds, [sx, ly, (substr of [segment, 0, fit]), span.fg[0], span.fg[1], span.fg[2], 1]]
+                            append of [foregrounds, [sx, ly, (segment[:fit]), span.fg[0], span.fg[1], span.fg[2], 1]]
             if count > 0:
                 gfx_text of [x, ly, shown, _theme.text_color[0], _theme.text_color[1], _theme.text_color[2], 1]
             for args in foregrounds:
@@ -1579,7 +1579,7 @@ define _tl_kind_color(tl, kind, explicit) as:
     local hsum is 0
     local ks is f"{kind}"
     for ci in range of (len of ks):
-        hsum is hsum + (ord of (substr of [ks, ci, 1]))
+        hsum is hsum + (ord of (char_at of [ks, ci]))
     return pal[hsum % (len of pal)]
 
 define _render_timeline(widget, ax, ay) as:

@@ -55,11 +55,11 @@ _white_space is [9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 
 define _text_last_char(text, end) as:
     local start is end - 1
     loop while start > 0 and start > end - 4:
-        local cb is ord of (substr of [text, start, 1])
+        local cb is ord of (char_at of [text, start])
         if cb < 128 or cb > 191:
             break
         start is start - 1
-    local lead is ord of (substr of [text, start, 1])
+    local lead is ord of (char_at of [text, start])
     local n is end - start
     local cp is -1
     if n == 1 and lead < 128:
@@ -74,7 +74,7 @@ define _text_last_char(text, end) as:
         return [end - 1, -1]
     local i is start + 1
     loop while i < end:
-        local cb is ord of (substr of [text, i, 1])
+        local cb is ord of (char_at of [text, i])
         if cb < 128 or cb > 191:
             return [end - 1, -1]
         local scale is 1
@@ -96,7 +96,7 @@ define _text_next_offset(text, start) as:
     local size is len of text
     if start >= size:
         return size
-    local lead is ord of (substr of [text, start, 1])
+    local lead is ord of (char_at of [text, start])
     if lead < 194 or lead > 244:
         return start + 1
     local end is start + 2
@@ -119,7 +119,7 @@ define _text_fit_end(text) as:
     return end
 
 define _text_fit_width(text, scale) as:
-    return text_width of [(substr of [text, 0, (_text_fit_end of text)]), scale]
+    return text_width of [(text[:(_text_fit_end of text)]), scale]
 
 # The string to draw for text that fits w without its trailing whitespace.
 # It is the text unchanged when it fits whole, or when its trailing
@@ -131,11 +131,11 @@ define _text_fit_draw(text, w, scale) as:
     if (text_width of [text, scale]) <= w:
         return text
     local sp_end is len of text
-    loop while sp_end > 0 and (substr of [text, sp_end - 1, 1]) == " ":
+    loop while sp_end > 0 and (char_at of [text, sp_end - 1]) == " ":
         sp_end is sp_end - 1
     local fe is _text_fit_end of text
     if sp_end > fe:
-        return substr of [text, 0, fe]
+        return text[:fe]
     return text
 
 define text_height(scale) as:
@@ -393,7 +393,7 @@ define _text_centre_width(text, w, scale) as:
         return 0
     local end is len of drawn
     if (_text_ink_trail of scale) > 0:
-        loop while end > 0 and (substr of [drawn, end - 1, 1]) == " ":
+        loop while end > 0 and (char_at of [drawn, end - 1]) == " ":
             end is end - 1
     else:
         loop while end > 0:
@@ -401,7 +401,7 @@ define _text_centre_width(text, w, scale) as:
             if not (list_contains of [_blank_space, lc[1]]):
                 break
             end is lc[0]
-    return text_width of [(substr of [drawn, 0, end]), scale]
+    return text_width of [(drawn[:end]), scale]
 
 # The unmarked cut (#1714): text wider than w is cut to its longest
 # whole-character prefix that fits, with no ellipsis. Only for text whose
@@ -412,11 +412,11 @@ define _draw_text_cut(x, y, w, text, color, scale) as:
         display is _text_fit_draw of [display, w, scale]
     else:
         local n is len of display
-        loop while n > 0 and (text_width of [(substr of [display, 0, n]), scale]) > w:
+        loop while n > 0 and (text_width of [(display[:n]), scale]) > w:
             n is (_text_last_char of [display, n])[0]
         if n < 1:
             return null
-        display is substr of [display, 0, n]
+        display is display[:n]
     gfx_text of [x, y, display, color[0], color[1], color[2], scale]
 
 # ---- Overflowing text: wrap at spaces, end in an ellipsis (#1683) ----
@@ -453,7 +453,7 @@ define _text_ellipsize(text, w, scale) as:
                 break
             best is acc
     if best == "":
-        # Grow the prefix a whole character at a time. substr counts
+        # Grow the prefix a whole character at a time. slicing counts
         # bytes, and a prefix ending inside a UTF-8 sequence is invalid
         # text for gfx_text and mis-measured besides (a TTF font sizes it
         # as a replacement glyph wider than the character), so only
@@ -462,10 +462,10 @@ define _text_ellipsize(text, w, scale) as:
         local n is 0
         loop while n < tl:
             local m is _text_next_offset of [text, n]
-            if (text_width of [(substr of [text, 0, m]) + "...", scale]) > w:
+            if (text_width of [(text[:m]) + "...", scale]) > w:
                 break
             n is m
-        best is substr of [text, 0, n]
+        best is text[:n]
     return best + "..."
 
 # Greedy word wrap of `text` into lines whose non-padding width fits w, breaking at
@@ -493,7 +493,7 @@ define _text_wrap(text, w, scale, max_lines) as:
         if i >= n:
             break
         if (len of lines) >= max_lines - 1:
-            local last is _text_ellipsize of [(substr of [text, pos, (len of text) - pos]), w, scale]
+            local last is _text_ellipsize of [(text[pos:]), w, scale]
             if last == "":
                 return []
             append of [lines, last]
@@ -506,7 +506,7 @@ define _text_wrap(text, w, scale, max_lines) as:
             pos is pos + (len of words[i]) + 1
             i is i + 1
         loop while (len of cur) > 0 and (ends_with of [cur, " "]):
-            cur is substr of [cur, 0, (len of cur) - 1]
+            cur is cur[:(len of cur) - 1]
         local line is _text_ellipsize of [cur, w, scale]
         if line == "":
             return []

@@ -231,7 +231,7 @@ define eigen_tokenize(source) as:
 # its dedents checked against the indentation stack (#1378).
 define _eigen_hex_byte(n) as:
     local digits is "0123456789abcdef"
-    return (substr of [digits, floor of (n / 16), 1]) + (substr of [digits, n % 16, 1])
+    return (char_at of [digits, floor of (n / 16)]) + (char_at of [digits, n % 16])
 
 # Decode one escape. pos points to its letter, the returned offset is the
 # first unread byte. Both string forms share the numeric escape grammar.

@@ -94,16 +94,16 @@ define _fmt_num_exact(value, decimals) as:
     keep_len is whole_len + decimals
     loop while (len of digits) <= keep_len:
         digits is digits + "0"
-    kept is substr of [digits, 0, keep_len]
+    kept is digits[:keep_len]
     if (num of (char_at of [digits, keep_len])) >= 5:
         kept is _fmt_increment of kept
     loop while (len of kept) < (decimals + 1):
         kept is "0" + kept
     whole_len is (len of kept) - decimals
-    whole is substr of [kept, 0, whole_len]
+    whole is kept[:whole_len]
     if decimals == 0:
         return whole
-    fraction is substr of [kept, whole_len, decimals]
+    fraction is kept[whole_len:]
     return whole + "." + fraction
 
 define fmt_num(value, decimals) as:
@@ -116,7 +116,7 @@ define fmt_num(value, decimals) as:
     # Fixed decimals format an integral float's digits just like an integer's.
     # Strip N6's kind suffix before choosing the exact digit/padding path.
     if ends_with of [value_text, ".0"]:
-        value_text is substr of [value_text, 0, (len of value_text) - 2]
+        value_text is value_text[:(len of value_text) - 2]
         if value_text == "-0":
             value_text is "0"
     if (type of value) == "num" and (index_of of [value_text, "."]) < 0 and (index_of of [value_text, "e"]) < 0 and (index_of of [value_text, "E"]) < 0:
@@ -147,7 +147,7 @@ define fmt_num(value, decimals) as:
             frac_str is str of frac_part
             # N6 renders integral floats with .0; fixed decimals need digits.
             if ends_with of [frac_str, ".0"]:
-                frac_str is substr of [frac_str, 0, (len of frac_str) - 2]
+                frac_str is frac_str[:(len of frac_str) - 2]
             loop while (len of frac_str) < decimals:
                 frac_str is "0" + frac_str
             return (str of int_part) + "." + frac_str

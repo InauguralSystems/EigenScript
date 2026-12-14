@@ -111,7 +111,7 @@ define is_email(value) as:
     at_pos is index_of of [value, "@"]
     if at_pos < 1:
         return false
-    domain is substr of [value, at_pos + 1, (len of value) - at_pos - 1]
+    domain is value[at_pos + 1:]
     if (len of domain) < 3:
         return false
     dot_pos is index_of of [domain, "."]

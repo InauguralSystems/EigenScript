@@ -340,8 +340,8 @@ define _handle_text_key(widget, ev) as:
             if (len of _ui.clipboard) > 0:
                 if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
                     _delete_selection of widget
-                before is substr of [widget.text, 0, widget.cursor]
-                after is substr of [widget.text, widget.cursor, (len of widget.text) - widget.cursor]
+                before is widget.text[:widget.cursor]
+                after is widget.text[widget.cursor:]
                 widget.text is before + _ui.clipboard + after
                 widget.cursor is widget.cursor + (len of _ui.clipboard)
                 if widget.on_change != null:
@@ -371,8 +371,8 @@ define _handle_text_key(widget, ev) as:
                 widget.on_change of widget
         elif widget.cursor > 0:
             local start is (_text_last_char of [widget.text, widget.cursor])[0]
-            local before is substr of [widget.text, 0, start]
-            local after is substr of [widget.text, widget.cursor, (len of widget.text) - widget.cursor]
+            local before is widget.text[:start]
+            local after is widget.text[widget.cursor:]
             widget.text is before + after
             widget.cursor is start
             if widget.on_change != null:
@@ -384,8 +384,8 @@ define _handle_text_key(widget, ev) as:
                 widget.on_change of widget
         elif widget.cursor < (len of widget.text):
             local end is _text_next_offset of [widget.text, widget.cursor]
-            local before is substr of [widget.text, 0, widget.cursor]
-            local after is substr of [widget.text, end, (len of widget.text) - end]
+            local before is widget.text[:widget.cursor]
+            local after is widget.text[end:]
             widget.text is before + after
             if widget.on_change != null:
                 widget.on_change of widget
@@ -414,8 +414,8 @@ define _insert_char(widget, ch) as:
     # Delete selection first if any
     if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
         _delete_selection of widget
-    before is substr of [widget.text, 0, widget.cursor]
-    after is substr of [widget.text, widget.cursor, (len of widget.text) - widget.cursor]
+    before is widget.text[:widget.cursor]
+    after is widget.text[widget.cursor:]
     widget.text is before + ch + after
     widget.cursor is widget.cursor + (len of ch)
     if widget.on_change != null:
@@ -432,7 +432,7 @@ define _get_selected_text(widget) as:
         tmp is s
         s is e
         e is tmp
-    return substr of [widget.text, s, e - s]
+    return widget.text[s:e]
 
 define _delete_selection(widget) as:
     if widget.sel_start == null or widget.sel_end == null:
@@ -445,8 +445,8 @@ define _delete_selection(widget) as:
         tmp is s
         s is e
         e is tmp
-    before is substr of [widget.text, 0, s]
-    after is substr of [widget.text, e, (len of widget.text) - e]
+    before is widget.text[:s]
+    after is widget.text[e:]
     widget.text is before + after
     widget.cursor is s
     widget.sel_start is -1
@@ -515,7 +515,7 @@ define _handle_combobox_key(widget, ev) as:
     if k == "backspace":
         if (len of widget.filter_text) > 0:
             widget.cursor is (_text_last_char of [widget.filter_text, len of widget.filter_text])[0]
-            widget.filter_text is substr of [widget.filter_text, 0, widget.cursor]
+            widget.filter_text is widget.filter_text[:widget.cursor]
     elif k == "space":
         widget.filter_text is widget.filter_text + " "
         widget.cursor is len of widget.filter_text

@@ -46,7 +46,7 @@ define pad_left(s, width, ch) as:
     local needed is width - (len of s)
     loop while (len of padding) < needed:
         local remaining is needed - (len of padding)
-        padding is padding + (substr of [ch, 0, remaining])
+        padding is padding + (ch[:min of [remaining, len of ch]])
     return padding + s
 
 # ---- pad_right: right-pad string to width with a repeated pad string ----
@@ -67,7 +67,7 @@ define pad_right(s, width, ch) as:
     local needed is width - (len of s)
     loop while (len of padding) < needed:
         local remaining is needed - (len of padding)
-        padding is padding + (substr of [ch, 0, remaining])
+        padding is padding + (ch[:min of [remaining, len of ch]])
     return s + padding
 
 # ---- capitalize: uppercase the first character, leave the rest ----
@@ -76,8 +76,8 @@ define pad_right(s, width, ch) as:
 define capitalize(s) as:
     if (len of s) == 0:
         return ""
-    first is str_upper of (substr of [s, 0, 1])
-    rest is substr of [s, 1, (len of s) - 1]
+    first is str_upper of (char_at of [s, 0])
+    rest is s[1:]
     return first + rest
 
 # ---- replace_all: replace every occurrence of `find` with `replacement` ----
@@ -92,7 +92,7 @@ define replace_all(s, find, repl) as:
     rest is s
     idx is index_of of [rest, find]
     loop while idx >= 0:
-        result is result + (substr of [rest, 0, idx]) + repl
-        rest is substr of [rest, idx + (len of find), (len of rest) - (idx + (len of find))]
+        result is result + (rest[:idx]) + repl
+        rest is rest[idx + (len of find):]
         idx is index_of of [rest, find]
     return result + rest
