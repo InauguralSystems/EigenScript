@@ -13,6 +13,7 @@
 #include <math.h>
 #include <signal.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
@@ -565,12 +566,38 @@ static const char *smoke_provider(const char *name, void *ud) {
 static double g_sensor_reading = 100.0;
 static EigsValue *host_sensor(EigsValue *arg) {
     (void)arg;
-    EigsValue *v;
-    if (eigs_replay_take("host_sensor", &v)) return v;   /* from the tape */
-    v = eigs_value_new_num(g_sensor_reading);
-    g_sensor_reading += 1.0;
-    eigs_trace_record_nondet("host_sensor", v);          /* onto the tape */
-    return v;
+    return eigs_value_new_num(g_sensor_reading++);
+}
+
+static int live_count;
+static EigsValue *live_counter(EigsValue *arg) {
+    (void)arg;
+    return eigs_value_new_int(++live_count);
+}
+
+static EigsValue *host_nested(EigsValue *arg) {
+    (void)arg;
+    return eigs_eval_string("host_sensor of [] + 10");
+}
+
+static EigsValue *install_nested(EigsValue *arg) {
+    (void)arg;
+    return eigs_value_new_int(eigs_register_function("nested_read", host_nested));
+}
+
+static EigsValue *host_bytes(EigsValue *arg) {
+    (void)arg;
+    return eigs_eval_string("[byte_buffer of 3]");
+}
+
+static EigsValue *host_container(EigsValue *arg) {
+    (void)arg;
+    return eigs_eval_string("[{\"bad\": host_sensor}]");
+}
+
+static EigsValue *host_callable(EigsValue *arg) {
+    (void)arg;
+    return eigs_get_global("host_sensor");
 }
 
 /* Trace sink: append tape bytes into a growing C buffer. */
@@ -1589,13 +1616,44 @@ int main(void) {
 
     /* --- Trace tape seam: record via the sink, replay from memory. --- */
     eigs_register_function("host_sensor", host_sensor);
+    eigs_register_function_live("live_counter", live_counter);
+    eigs_register_function("host_callable", host_callable);
+    eigs_register_function("host_container", host_container);
+    eigs_register_function("host_bytes", host_bytes);
+    eigs_register_function_live("install_nested", install_nested);
+    r = eigs_eval_string("define worker_install(arg) as:\n"
+                         "    return install_nested of []\n"
+                         "install_handle is spawn of [worker_install, 0]\n"
+                         "thread_join of install_handle");
+    CHECK(r && eigs_value_as_num(r) == 0, "worker registered a callback");
+    if (r) eigs_value_release(r);
+    eigs_trace_declare_kind("nested_read", EIGS_KIND(EIGS_TYPE_NUM));
     eigs_trace_declare_kind("host_sensor", EIGS_KIND(EIGS_TYPE_NUM));   /* #1637 */
     eigs_set_trace_sink(tape_sink, NULL);
+    r = eigs_eval_string("live_counter of []");
+    CHECK(r && live_count == 1, "live callback runs during recording");
+    if (r) eigs_value_release(r);
+    r = eigs_eval_string("host_bytes of []");
+    CHECK(!r && eigs_has_error() && strstr(eigs_last_error_message(),
+          "cannot record host function 'host_bytes'"), "nested byte buffer refused");
+    if (r) eigs_value_release(r);
+    r = eigs_eval_string("host_container of []");
+    CHECK(!r && eigs_has_error() && strstr(eigs_last_error_message(),
+          "cannot record host function 'host_container'"), "nested function result refused");
+    if (r) eigs_value_release(r);
+    r = eigs_eval_string("host_callable of []");
+    CHECK(!r && eigs_has_error() && strstr(eigs_last_error_message(),
+          "cannot record host function 'host_callable'"), "function result refused");
+    if (r) eigs_value_release(r);
     r = eigs_eval_string("s1 is host_sensor of []\n"
                          "s2 is host_sensor of []\n"
                          "s1 * 1000 + s2");
     CHECK(r != NULL && eigs_value_as_num(r) == 100101.0,
           "live sensor reads 100 then 101");
+    if (r) eigs_value_release(r);
+
+    r = eigs_eval_string("nested_read of []");
+    CHECK(r && eigs_value_as_num(r) == 112, "nested host result captured");
     if (r) eigs_value_release(r);
 
     /* #1816: container cycles are refused before any bytes reach the sink,
@@ -1652,21 +1710,47 @@ int main(void) {
     CHECK(tape_has_lines(g_tape, "N 0 host_sensor=101.0\n"), "tape has N record 101.0");
     CHECK(tape_has_lines(g_tape, "A 0 s1=100.0\n"), "tape has assignment record");
 
+    int records = 0;
+    for (const char *p = g_tape; (p = strstr(p, "N 0 host_sensor=")); p++) records++;
+    CHECK(records == 2, "exactly one host record per call");
+    CHECK(!strstr(g_tape, "N 0 live_counter="), "live calls have no records");
+
+    /* Only the child consumes the altered tape. Kind mismatches are fatal. */
+    pid_t child = fork();
+    if (child == 0) {
+        char *field = strstr(g_tape, "host_sensor=100.0");
+        if (!field) _exit(1);
+        memcpy(field + strlen("host_sensor="), "false", 5);
+        if (!eigs_set_replay_tape(g_tape, g_tape_len, 1)) _exit(2);
+        (void)eigs_eval_string("host_sensor of []");
+        _exit(1);
+    }
+    int status = 0;
+    CHECK(child > 0 && waitpid(child, &status, 0) == child &&
+          WIFEXITED(status) && WEXITSTATUS(status) == 3, "wrong host kind refused");
+
     /* recording stopped: another live read advances but adds no bytes */
     size_t tape_frozen = g_tape_len;
     r = eigs_eval_string("host_sensor of []");
-    CHECK(r != NULL && eigs_value_as_num(r) == 102.0, "sink off: live 102");
+    CHECK(r != NULL && eigs_value_as_num(r) == 103.0, "sink off: live 103");
     if (r) eigs_value_release(r);
     CHECK(g_tape_len == tape_frozen, "sink off: no new tape bytes");
 
     /* replay: the tape's recorded values are served instead of the live
-     * source (which would read 103/104 by now) */
+     * source (which would read 104/105 by now) */
     CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 0) == 1, "replay tape set");
     r = eigs_eval_string("r1 is host_sensor of []\n"
                          "r2 is host_sensor of []\n"
                          "r1 * 1000 + r2");
     CHECK(r != NULL && eigs_value_as_num(r) == 100101.0,
           "replay serves recorded 100 then 101");
+    if (r) eigs_value_release(r);
+    r = eigs_eval_string("nested_read of []");
+    CHECK(r && eigs_value_as_num(r) == 112, "replay serves outer result only");
+    if (r) eigs_value_release(r);
+    CHECK(g_sensor_reading == 104.0, "replay skipped nested and direct callbacks");
+    r = eigs_eval_string("live_counter of []");
+    CHECK(r && live_count == 2, "live callback runs during replay");
     if (r) eigs_value_release(r);
     EigsValue *replayed_dag = NULL;
     CHECK(eigs_replay_take("shared_host_answer", &replayed_dag) && replayed_dag &&
@@ -1689,7 +1773,7 @@ int main(void) {
     if (r) eigs_value_release(r);
     CHECK(eigs_set_replay_tape(NULL, 0, 0) == 1, "replay cleared");
     r = eigs_eval_string("host_sensor of []");
-    CHECK(r != NULL && eigs_value_as_num(r) == 103.0, "clear: live again");
+    CHECK(r != NULL && eigs_value_as_num(r) == 104.0, "clear: live again");
     if (r) eigs_value_release(r);
 
     /* --- #411 refusal contract: install-time, atomic, return 0. ------ */
@@ -1698,7 +1782,7 @@ int main(void) {
     CHECK(eigs_set_replay_tape(noh, sizeof noh - 1, 0) == 0,
           "headerless tape refused (return 0)");
     r = eigs_eval_string("host_sensor of []");
-    CHECK(r != NULL && eigs_value_as_num(r) == 104.0,
+    CHECK(r != NULL && eigs_value_as_num(r) == 105.0,
           "refused install: live source untouched");
     if (r) eigs_value_release(r);
 

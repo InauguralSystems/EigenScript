@@ -336,6 +336,9 @@ struct Value;
  * etc.). The order of these records on the tape is the replay-determinism
  * substrate: on Phase 3 replay, each nondet call returns the recorded
  * value instead of re-invoking the underlying source. */
+/* A taped callback is one input. Its synchronous nested calls execute
+ * live during capture and cannot consume or emit independent inputs. */
+extern __thread unsigned trace_host_depth;
 void trace_nondet_value(const char *fn, struct Value *v);
 /* Module sources are split into bounded string records so even a source whose
  * escaped spelling exceeds the per-record budget remains replayable. */

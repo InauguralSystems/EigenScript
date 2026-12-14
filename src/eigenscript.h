@@ -439,7 +439,7 @@ typedef struct ObserverSlot {
 } ObserverSlot;
 
 struct Env {
-    const char *module_name;  /* interned import name on module roots only */
+    char *module_name;  /* owned import name on module roots only */
     char **names;
     EigsSlot *values;   /* slot-typed bindings (immediates live in-place) */
     int *assign_counts; /* per-slot assignment counter for 'when is' */
@@ -541,7 +541,9 @@ struct Value {
         struct { char *ptr; size_t len; } strv;
         struct { EigsSlot *items; int count; int capacity; } list;   /* #1665 arm D: slot storage, src/container.h */
         struct { char *name; char **params; uint32_t *param_hashes; int param_count; ASTNode **body; int body_count; Env *closure; EnvInternTable *param_intern_tbl; } fn;
-        BuiltinFn builtin;
+        /* Registration identity belongs to the value. The same C function
+         * can be registered under different names and replay policies. */
+        struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
         /* count is live entries; used includes order-array tombstones. */
         struct { char **keys; EigsSlot *vals; int count; int used; int capacity; EnvHash hash; EnvInternRef *intern_refs; } dict;
         struct { uint8_t *data; int count; } bytes;
@@ -2051,7 +2053,11 @@ static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
             return eigs_bool_gate_slow(fn, arg);
     return 0;
 }
-static inline Value *eigs_call_builtin(BuiltinFn fn, Value *arg) {
+Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg);
+static inline Value *eigs_call_builtin(Value *callee, Value *arg) {
+    BuiltinFn fn = callee->data.builtin;
+    if (__builtin_expect(callee->data.tape_name != NULL, 0))
+        return eigs_taped_call(callee->data.tape_name, fn, arg);
     return eigs_bool_gate(fn, arg) ? NULL : fn(arg);
 }
 

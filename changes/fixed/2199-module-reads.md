@@ -1,0 +1,1 @@
+- Preserve module names after the importing worker exits and make indexed namespace assignments visible to both read forms in the meta evaluator.
