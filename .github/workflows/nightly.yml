@@ -121,6 +121,11 @@ jobs:
       - name: Run test suite ([99i] included)
         run: cd tests && bash run_all_tests.sh
 
+      - name: HTTP server and client sections (45c needs Linux /proc and glibc)
+        run: |
+          make http CC=clang
+          bash tools/http_native_suite.sh
+
       - name: Require compiler guard activity
         if: (!cancelled())
         run: bash tools/cc_guard.sh --report

@@ -1857,7 +1857,12 @@ define eigen_eval(node, env) as:
             _eigen_set_at of [target, idx, val]
             return val
         if (_eigen_type of target) == "dict":
-            _eigen_dict_set of [target, _default_str of idx, val]
+            # Both read forms consult the live binding before the dict.
+            key is _default_str of idx
+            ns_env is _ns_env_for of [node[1], key, target]
+            if ns_env != null:
+                _env_set_local of [ns_env, key, val]
+            _eigen_dict_set of [target, key, val]
             return val
         _eigen_throw of f"cannot index-assign on {_eigen_type of target}"
 

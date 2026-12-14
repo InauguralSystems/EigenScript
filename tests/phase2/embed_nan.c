@@ -271,7 +271,7 @@ int main(void) {
             boundary_case(inputs[i], strict);
     }
     eigs_state_set_strict(state, 0);
-    eigs_register_function("r24_embed_nan", host_nan);
+    eigs_register_function_live("r24_embed_nan", host_nan);
     for (size_t i = 0; i < sizeof inputs / sizeof inputs[0]; i++)
         callback_case(inputs[i]);
     arithmetic_storage_cases();

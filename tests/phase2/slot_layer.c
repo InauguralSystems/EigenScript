@@ -788,7 +788,7 @@ static void c_arm(EigsSlot s, char *b, size_t n) {
     eigs_value_release(r);
 }
 static int part_d(void) {
-    eigs_register_function("phase2_poke", h_poke);
+    eigs_register_function_live("phase2_poke", h_poke);
     int rows = 0;
     for (int i = 0; i < N_ARMS; i++) {
         g_arm = &ARMS[i];

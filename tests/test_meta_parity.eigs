@@ -281,6 +281,8 @@ for access in ["list.fliter", "list[\"fliter\"]"]:
     parity of ["unknown member " + access,
         "import list\nanswer is []\ntry:\n    f is " + access + "\ncatch e:\n    append of [answer, [e.kind, e.message]]\nanswer[0]",
         ["ok", ["undefined_name", "module 'list' has no member 'fliter'"]]]
+parity of ["bracket writes update both namespace read forms",
+    "import log\nlog[\"log_info\"] is 42\n[log[\"log_info\"], log.log_info]", ["ok", [42, 42]]]
 parity of ["a `_` module binding is not a namespace key",
     "import log\nhas_key of [log, \"_log_min_level\"]", ["ok", false]]
 parity of ["a key written through the namespace reads back",

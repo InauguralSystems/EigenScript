@@ -72,4 +72,5 @@
   PASS: HS35 no callable slot registers silently
   PASS: HS35 an uncaught callable body aborts before http_serve (rc=1)
   PASS: HS36 PORT overrides reject malformed values before binding
-HTTP_SERVER: 71 passed, 0 failed
+  PASS: HS37 loopback, exclusive port and kernel-selected listener on both startup paths
+HTTP_SERVER: 72 passed, 0 failed

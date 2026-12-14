@@ -266,12 +266,8 @@ Value* builtin_join(Value *arg) {
         if (i > 0) total += sep_len;
     }
 
-    /* #292/#followup: join is output-proportional (total = sum(parts) +
-     * sep_len * (count-1)) and was the one allowlisted string allocator left
-     * uncharged after the concat fix — `join of [[s, s], ""]` was the same
-     * doubling primitive through a side door, and a large-const-input join
-     * drove the uncatchable x_oom abort through an armed 1000-byte budget
-     * (blind round, 2026-08-17). Charge the output before allocating. */
+    /* Repeated joins can double even a constant input on every iteration.
+     * Charge the output, separators and terminator before allocating. */
     if (!sandbox_charge(total + 1)) {
         for (int i = 0; i < count; i++) free(parts[i]);
         free(parts);
@@ -299,10 +295,8 @@ Value* builtin_join(Value *arg) {
 }
 
 /* Growth chokepoint for every text_builder op (append/append_line/extend):
- * the sandbox byte budget is charged on the cap DELTA here, so a sandboxed
- * program cannot grow a builder past max_bytes — uncharged, a 50000-append
- * loop over a charged-but-large string reached the uncatchable x_oom abort
- * from inside grade()'s own generation vocabulary (blind round, 2026-08-17).
+ * Charge the capacity delta so repeated appends cannot grow a builder
+ * past the byte budget even when the input string is reused.
  * Returns 0 on refusal (charge already raised catchable EK_SANDBOX); the
  * caller must not write. */
 static int text_builder_reserve(Value *builder, size_t extra) {
@@ -3999,13 +3993,9 @@ Value* builtin_sandbox_run(Value *arg) {
     int saved_try_depth = g_try_depth;
     int saved_unobserved_depth = g_unobserved_depth;
     /* Source compilation is part of the sandbox boundary, not host setup.
-     * Reserve a deterministic compile-phase sub-budget before the lexer sees
-     * the text.  The front end's allocations are bounded by 128 bytes per
-     * input byte plus 1 MiB of fixed working space (tokens, AST nodes, chunk
-     * arrays and compiler tables).  This deliberately conservative bound
-     * makes refusal independent of allocator rounding and replay timing, and
-     * prevents a hostile token stream from reaching x_oom.  Execution still
-     * receives the full cumulative max_bytes allowance.
+     * Reject oversized text before tokenization. The size estimate alone
+     * cannot predict token density, so also charge allocator requests and
+     * stop at safe boundaries. Execution has its own full allowance.
      *
      * Keep this after the sealed root and all three budgets are armed: source
      * is compiled against exactly the environment it will execute in. */
@@ -4030,27 +4020,50 @@ Value* builtin_sandbox_run(Value *arg) {
              * assignments to x record history that a later sandbox could
              * read. Suppression is per-thread and nestable (trace.h). */
             trace_arm_suppress_begin();
+            eigs_current->compile_remaining = max_bytes;
+            eigs_current->compile_exhausted = 0;
             TokenList tl = tokenize(source ? source : "");
-            ASTNode *ast = parse(&tl);
-            if (g_parse_errors == 0 && ast)
+            ASTNode *ast = eigs_compile_exhausted() ? NULL : parse(&tl);
+            if (!eigs_compile_exhausted() && g_parse_errors == 0 && ast)
                 chunk = compile_ast(ast, sbox, source ? source : "", "<sandbox>");
+            int exhausted = eigs_compile_exhausted();
+            eigs_current->compile_remaining = 0;
+            eigs_current->compile_exhausted = 0;
             trace_arm_suppress_end();
             int front_errors = g_parse_errors;
             eigs_diag_suppress_end();
             free_tokenlist(&tl);
             free_ast(ast);
             g_parse_errors = saved_errors;
-            if (front_errors || !chunk) {
+            if (exhausted || front_errors || !chunk) {
+                if (chunk) chunk_free(chunk);
+                chunk = NULL;
+            }
+            if (exhausted) {
+                rt_error(EK_SANDBOX, 0, "source compile budget exceeded (max_bytes=%zu)", max_bytes);
+            } else if (!chunk) {
                 int line = g_first_error_line > 0 ? g_first_error_line : 1;
-                int col = g_first_error_col_known ? g_first_error_col + 1 : 0;
+                /* A line-only diagnostic points to its first source token.
+                 * An incomplete expression points just past the line. */
+                int col = g_first_error_col + 1;
+                if (!g_first_error_col_known) {
+                    const char *start = source ? source : "";
+                    for (int n = 1; n < line && *start; n++) {
+                        const char *end = strchr(start, '\n');
+                        if (!end) break;
+                        start = end + 1;
+                    }
+                    int offset = 0;
+                    if (strcmp(g_first_error_msg, "expected expression") == 0) {
+                        while (start[offset] && start[offset] != '\n') offset++;
+                    } else {
+                        eigs_measure_indent(start, &offset);
+                    }
+                    col = offset + 1;
+                }
                 char diagnostic[512];
-                if (col > 0)
-                    snprintf(diagnostic, sizeof diagnostic, "%s (line %d, column %d)",
-                             g_first_error_msg[0] ? g_first_error_msg : "compile error",
-                             line, col);
-                else
-                    snprintf(diagnostic, sizeof diagnostic, "%s (line %d)",
-                             g_first_error_msg[0] ? g_first_error_msg : "compile error", line);
+                snprintf(diagnostic, sizeof diagnostic, "%.450s (line %d, column %d)",
+                         g_first_error_msg[0] ? g_first_error_msg : "compile error", line, col);
                 rt_error(EK_PARSE, line, "%s", diagnostic);
                 snprintf(g_error_file, sizeof g_error_file, "%s", "<sandbox>");
             } else if (chunk_reads_shared_temporal(chunk)) {
@@ -4803,7 +4816,7 @@ static void *thread_entry(void *arg) {
                 list_append(l, h->fn_args[i]);
             bin_arg = l;
         }
-        Value *result = eigs_call_builtin(fn->data.builtin, bin_arg);
+        Value *result = eigs_call_builtin(fn, bin_arg);
         /* #720: this site owns bin_arg (increfed above, or freshly built)
          * and drops it below, so it runs the VM's own contract —
          * caller_owns_arg=1, and `result == bin_arg` transfers rather than
@@ -6718,7 +6731,7 @@ Value* builtin_dispatch(Value *arg) {
          * HEAP numbers stay shared and follow the direct-child borrow rule. */
         if (fn_arg && val_is_number(fn_arg)) {
             Value *boxed = list_get_owned(arg, 2);
-            Value *res = eigs_call_builtin(fn->data.builtin, boxed);
+            Value *res = eigs_call_builtin(fn, boxed);
             if (res == boxed) {
                 /* A HEAP number can alias our direct child. Return that
                  * borrow for the outer scan; only fresh boxes transfer. */
@@ -6728,7 +6741,7 @@ Value* builtin_dispatch(Value *arg) {
             val_decref(boxed);
             return res ? res : make_null();
         }
-        Value *result = eigs_call_builtin(fn->data.builtin, fn_arg);
+        Value *result = eigs_call_builtin(fn, fn_arg);
         if (!result) return make_null();
         /* #720: the inner builtin may return a borrow of fn_arg, which is a
          * *grandchild* of our own arg vector — one level deeper than any
@@ -6954,6 +6967,25 @@ static int bool_gate_is_host(BuiltinFn fn) {
     for (int i = 0; !host && i < g_bool_gate_host_n; i++) host = (g_bool_gate_host[i] == fn);
     pthread_mutex_unlock(&g_bool_gate_mu);
     return host;
+}
+
+/* A replay take also forwards the record to any active sink. Only live
+ * calls record here, so simultaneous recording and replay cannot double it. */
+Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg) {
+    Value *result = NULL;
+    if (g_replay_enabled && trace_replay_take(name, &result)) return result;
+    if (trace_host_depth) return fn(arg);
+    trace_host_depth++;
+    result = fn(arg);
+    trace_host_depth--;
+    if (g_trace_enabled && !g_has_error) {
+        trace_nondet_value(name, result);
+        if (g_has_error) {
+            val_decref(result);
+            return NULL;
+        }
+    }
+    return result;
 }
 
 /* The builtin's script name, for the error only (off every success path). */

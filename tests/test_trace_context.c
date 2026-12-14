@@ -189,7 +189,7 @@ int main(void) {
     if (!eigs_thread_switch(peer)) return 2;
     check(take("peer") == 102, "sibling retains its queued memory outcome after refusal");
     if (!eigs_thread_switch(root)) return 2;
-    eigs_register_function("advance_probe", advance_callback);
+    eigs_register_function_live("advance_probe", advance_callback);
     EigsValue *probe = eigs_eval_string("advance_probe of []");
     check(probe && eigs_value_as_num(probe) == 0, "advance inside ordinary evaluation refuses");
     eigs_value_release(probe);

@@ -178,13 +178,9 @@ static Value* make_shaped_buffer(int rows, int cols) {
      * the product (see builtin_tensor_matmul); clamp here too as defense. */
     int64_t count64 = (rows > 0) ? (int64_t)rows * cols : cols;
     int count = (count64 >= 0 && count64 <= EIGS_TENSOR_MAX_ELEMENTS) ? (int)count64 : 0;
-    /* Sandbox chokepoint for the BUFFER class: the old "matmul output is
-     * bounded by charged inputs" waiver was false — an OUTER product
-     * amplifies two 3000-element inputs into a 9M-element (72 MB) output,
-     * which graded "ran cleanly" under a 64 MiB budget and loop-aggregated
-     * to the uncatchable x_oom abort through grade() (blind round,
-     * 2026-08-17). Returns NULL on refusal (catchable EK_SANDBOX raised);
-     * callers hand back make_null(). */
+    /* An outer product can turn two short inputs into a large matrix.
+     * Charge the output independently. On refusal callers receive NULL
+     * with a sandbox error pending. */
     if (!sandbox_charge((count > 0 ? (size_t)count : 1) * sizeof(double)))
         return NULL;
     Value *v = xcalloc(1, sizeof(Value));
@@ -1859,7 +1855,7 @@ Value* call_eigs_fn(Value *fn, Value *arg) {
          * caller's, and `sort_by of [xs, free_val]` leaves xs pointing at
          * freed elements. `arg` is gone afterwards either way, so never
          * read it below (the VM sites guard the same way). */
-        Value *result = eigs_call_builtin(fn->data.builtin, arg);
+        Value *result = eigs_call_builtin(fn, arg);
         if (!result) return make_null();
         vm_borrow_compensate(arg, result, 0, fn, NULL);
         return result;

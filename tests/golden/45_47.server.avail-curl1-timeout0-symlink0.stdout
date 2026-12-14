@@ -68,4 +68,5 @@
   PASS: HS35 no callable slot registers silently
   SKIP: HS35 uncaught callable body startup (timeout not available)
   PASS: HS36 PORT overrides reject malformed values before binding
-HTTP_SERVER: 64 passed, 0 failed
+  PASS: HS37 loopback, exclusive port and kernel-selected listener on both startup paths
+HTTP_SERVER: 65 passed, 0 failed

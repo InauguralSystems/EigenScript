@@ -1035,13 +1035,12 @@ volatile int *g_vm_abort_flag = &g_vm_abort_never;
 /* #292: sandbox allocation budget. The loop-iteration cap bounds VM back-edges
  * but NOT memory — an allowlisted allocator (zeros/fill/buffer/range/...) can
  * exhaust RAM in one capped-but-large call, or aggregate across a loop, and the
- * resulting x_oom -> abort() is uncatchable by sandbox_run's g_has_error path.
+ * resulting fatal allocation failure is uncatchable by sandbox_run's g_has_error path.
  * The size-controlled allocators call sandbox_charge() before allocating: while
  * a budgeted sandbox_run is active, a charge that would exceed the budget raises
  * a catchable runtime_error (sandbox_run then returns {ok:0}) instead of letting
- * the allocation reach abort(). Cumulative over the run (snippets are short, so
- * cumulative ~= peak); generous default, overridable via sandbox_run's max_bytes
- * arg. No-op outside a budgeted sandbox (active=0), so normal runs pay nothing.
+ * the allocation terminate the host. Charges accumulate over the run up to
+ * the configured max_bytes. No-op outside a budgeted sandbox (active=0), so normal runs pay nothing.
  * The three counters are per-THREAD (EigsThread fields reached through the
  * g_sandbox_* macros), not the plain process globals this note used to claim:
  * two threads — or two EigsStates — running sandbox_run concurrently keep
@@ -3188,7 +3187,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             frame->ip = ip;
             Env *saved = g_builtin_call_env;
             g_builtin_call_env = frame->env;
-            Value *result = eigs_call_builtin(fn_val->data.builtin, arg);
+            Value *result = eigs_call_builtin(fn_val, arg);
             g_builtin_call_env = saved;
 
             if (!result) {
@@ -4900,7 +4899,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             frame->ip = ip;   /* host-frame line for traces, as CASE(CALL) */
             Env *saved = g_builtin_call_env;
             g_builtin_call_env = frame->env;
-            Value *result = eigs_call_builtin(fn->data.builtin, arg);
+            Value *result = eigs_call_builtin(fn, arg);
             g_builtin_call_env = saved;
             if (!result) {
                 result = make_null();
