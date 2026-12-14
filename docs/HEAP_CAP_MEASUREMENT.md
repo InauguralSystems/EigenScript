@@ -82,3 +82,9 @@ The disabled instrument therefore adds 0.815% instructions on this microbench.
 This is an attribution result, not a wall-time claim and not the required DMG
 measurement.  It does not select A or B; the owner-required consumer table and
 DMG instruction count remain open.
+
+## Registered experiment
+
+[Results, launch paths, raw samples and limitations](heap-measurement/README.md)
+explain why the requested-byte instrument cannot yet serve as a process
+memory ceiling.

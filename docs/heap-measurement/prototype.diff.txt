@@ -1,0 +1,150 @@
+diff --git a/src/alloc.c b/src/alloc.c
+index 35600935..11feabc3 100644
+--- a/src/alloc.c
++++ b/src/alloc.c
+@@ -1,3 +1,4 @@
++#include <setjmp.h>
+ /*
+  * EigenScript allocation helpers.
+  */
+@@ -14,6 +15,15 @@
+ #include <malloc.h>   /* malloc_usable_size, for xrealloc tail poisoning */
+ #endif
+
++jmp_buf probe_jump;
++int probe_active, probe_count, probe_target, probe_hit;
++size_t probe_max;
++static void probe(void) {
++    if (probe_active && ++probe_count == probe_target) {
++        probe_active=0;
++        longjmp(probe_jump,1);
++    }
++}
+ static void x_oom(size_t size) {
+     fprintf(stderr, "eigenscript: out of memory (requested %zu bytes)\n", size);
+     abort();
+@@ -58,6 +68,7 @@ static size_t alloc_stats_hash(void *ptr) {
+
+ static void alloc_stats_report(void) {
+     pthread_mutex_lock(&g_alloc_stats_lock);
++    fprintf(stderr,"ordinals %d\n",probe_count);
+     fprintf(stderr,
+             "eigs-alloc-stats: cumulative=%" PRIu64 " live=%" PRIu64
+             " peak=%" PRIu64 " tracked=%zu\n",
+@@ -139,6 +150,7 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
+     g_alloc_stats_tab[pos].ptr = ptr;
+     g_alloc_stats_tab[pos].size = size;
+     g_alloc_stats_live += size;
++    if (probe_active && probe_max && g_alloc_stats_live>probe_max) probe_hit=1;
+     g_alloc_stats_cumulative += cumulative;
+     if (g_alloc_stats_live > g_alloc_stats_peak)
+         g_alloc_stats_peak = g_alloc_stats_live;
+@@ -183,6 +195,7 @@ size_t safe_size_mul(size_t a, size_t b) {
+ }
+
+ void* xmalloc(size_t size) {
++    probe();
+     void *p = malloc(size);
+     if (!p) x_oom(size);
+     alloc_stats_add(p, size, size);
+@@ -191,6 +204,7 @@ void* xmalloc(size_t size) {
+ }
+
+ void* xcalloc(size_t nmemb, size_t size) {
++    probe();
+     void *p = calloc(nmemb, size);
+     size_t total = safe_size_mul(nmemb, size);
+     if (!p) x_oom(total);
+@@ -199,6 +213,7 @@ void* xcalloc(size_t nmemb, size_t size) {
+ }
+
+ void* xrealloc(void *p, size_t size) {
++    probe();
+ #if defined(EIGS_POISON) && defined(__GLIBC__)
+     size_t old_usable = p ? malloc_usable_size(p) : 0;
+ #endif
+@@ -269,3 +284,6 @@ void* xrealloc_array(void *p, size_t nmemb, size_t size) {
+     return xrealloc(p, total);
+ }
+
++int probe_precharge(size_t n) {
++    return probe_active && probe_max && (n > probe_max || g_alloc_stats_live > probe_max-n);
++}
+diff --git a/src/vm.c b/src/vm.c
+index 0dee1f94..3ce00f0c 100644
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -1,3 +1,7 @@
++#include <setjmp.h>
++extern jmp_buf probe_jump;
++extern int probe_active,probe_count,probe_target,probe_hit;
++extern __SIZE_TYPE__ probe_max;
+ /* ================================================================
+  * EigenScript Bytecode VM — execution loop
+  * ================================================================
+@@ -1092,6 +1096,14 @@ volatile int *g_vm_abort_flag = &g_vm_abort_never;
+  * make_str_owned. Host-only raw readers remain outside the armed sandbox
+  * allowlist; env name interning is likewise uncharged and permanent (#964). */
+ int sandbox_charge(size_t bytes) {
++    extern int probe_precharge(size_t);
++    if (probe_precharge(bytes)) {
++        probe_active=probe_hit=0;
++        CallFrame *f=&g_vm.frames[g_vm.frame_count-1];
++        fprintf(stderr,"hit %td\n",f->ip-f->chunk->code);
++        rt_error(EK_LIMIT,0,"heap cap exceeded");
++        return 0;
++    }
+     /* strbuf/text_builder/list growth are general utilities used far outside
+      * the VM — the standalone `--fmt` formatter, the LSP, the lexer, and any
+      * pre-state-init path run with eigs_current == NULL. g_sandbox_active
+@@ -2365,6 +2377,12 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
+      * before charging the next instruction, including a catch handler. */
+     #define DISPATCH() do { \
+         vm_measure_stack(); \
++        if (probe_hit) { \
++            probe_active=probe_hit=0; \
++            fprintf(stderr,"hit %td\n",ip-chunk->code); \
++            rt_error(EK_LIMIT,0,"heap cap exceeded"); \
++        } \
++        if(probe_active)frame->ip=ip; \
+         if (__builtin_expect((g_has_error | g_sandbox_active) != 0, 0)) { \
+             CHECK_ERROR(); \
+             if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+@@ -2375,6 +2393,15 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
+
+ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above */
+     POLL_STATE_EXIT();
++    probe_max=strtoul(getenv("CAP")?getenv("CAP"):"0",NULL,10);
++    probe_target=atoi(getenv("FAIL_AT")?getenv("FAIL_AT"):"0");
++    probe_active=1;
++    if (setjmp(probe_jump)) {
++        frame=&g_vm.frames[g_vm.frame_count-1];
++        chunk=frame->chunk;
++        ip=frame->ip;
++        rt_error(EK_LIMIT,0,"heap cap exceeded");
++    }
+     DISPATCH();
+
+     /* ---- Constants ---- */
+@@ -5038,7 +5065,9 @@ vm_suspend_halt:
+
+ /* Ordinary fresh-entry wrapper — the common path for every non-task call. */
+ static Value *vm_run(EigsChunk *chunk, Env *env, int call_argc) {
+-    return vm_run_ex(chunk, env, NULL, call_argc);
++    Value *v=vm_run_ex(chunk, env, NULL, call_argc);
++    probe_active=0;
++    return v;
+ }
+
+ /* ---- The VM half of the task seam (#744) -------------------------------
+@@ -5049,7 +5078,9 @@ static Value *vm_run(EigsChunk *chunk, Env *env, int call_argc) {
+  * externally visible would cost the compiler its interprocedural view of the
+  * hot loop to save three lines here. Both stay `static`. */
+ Value *vm_task_run_entry(EigsChunk *chunk, Env *env, int call_argc) {
+-    return vm_run_ex(chunk, env, NULL, call_argc);
++    Value *v=vm_run_ex(chunk, env, NULL, call_argc);
++    probe_active=0;
++    return v;
+ }
+ Value *vm_task_resume(Task *t) {
+     return vm_run_ex(NULL, NULL, t, 0);   /* frame already exists */
