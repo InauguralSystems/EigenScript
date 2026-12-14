@@ -248,8 +248,7 @@ int jit_helper_local_idx_get(int slot, int idx) {
             return g_has_error;
         }
         {
-            rt_error(EK_TYPE, g_vm.current_line,
-                "cannot index %s", val_type_name(target->type));
+            vm_bad_index(g_vm.current_line, target->type, VAL_INT);
         }
     } else if (vm_local_is_null(e, (uint16_t)slot)) {
         rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
@@ -317,8 +316,7 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
                 i, target->data.list.count);
         }
     } else if (target) {
-        rt_error(EK_TYPE, g_vm.current_line,
-            "cannot index %s", val_type_name(target->type));
+        vm_bad_index(g_vm.current_line, target->type, VAL_INT);
     } else if (vm_local_is_null(e, (uint16_t)slot)) {
         rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
     }

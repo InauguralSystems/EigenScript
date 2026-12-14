@@ -27,6 +27,16 @@ Env *vm_env_binding_home(Env *start);
 Env *vm_fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx);
 Value *vm_slot_report(Env *env, int slot);  /* owned report, NULL if unrecorded */
 
+/* Fused constant subscripts and dynamic reads share the type contract. */
+static inline void vm_bad_index(int line, ValType receiver, ValType key) {
+    if (receiver == VAL_DICT)
+        rt_error(EK_TYPE, line, "dict key must be a string, got %s", val_type_name(key));
+    else if (receiver == VAL_LIST)
+        rt_error(EK_TYPE, line, "list index must be an integer, got %s", val_type_name(key));
+    else
+        rt_error(EK_TYPE, line, "cannot index %s", val_type_name(receiver));
+}
+
 int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s);
 void vm_raise_index_range(int line, const char *kind, EigsNum index,
                           const char *length_kind, int length);
