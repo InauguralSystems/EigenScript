@@ -391,7 +391,7 @@ something nothing records (#2200).
 | Time | `monotonic_ns`, `monotonic_ms`, `clock_unix` (#683) |
 | Environment and process | `env_get`, `args` (#471) |
 | File reads | `read_text`, `read_bytes`, `read_bytes_buf`, `read_line` (stdin, #558), `md5_file` (#1668) |
-| File queries | `file_exists`, `is_dir` (#576), `is_file` (#1058), `ls`, `getcwd`, `exe_path` |
+| File queries | `realpath`, `file_exists`, `is_dir` (#576), `is_file` (#1058), `ls`, `getcwd`, `exe_path` |
 | File writes | `mkdir` (#585), `write_text`, `write_bytes`, `rename`, `remove_file`, `file_sync`, `dir_sync` (#2186) |
 | Tensor files | `tensor_load` (#1393) |
 | Module sources | `import_source`, `import_source_chunk`, `load_file_source`, `load_file_source_chunk`, `import_warning` |

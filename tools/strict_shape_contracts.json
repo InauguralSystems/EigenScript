@@ -522,6 +522,29 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_byte_buffer",
+    "file": "src/builtins_buf.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "A list supplies the full sequence of bytes. Each element is checked independently and the list has no fixed arity.",
+    "public_names": [
+      "byte_buffer"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "b43d9f30794f394ac2af6ac9b689ea96eb439e42919b62bbdceed9c5d3b7192c"
+    ],
+    "source_sha256": {
+      "builtin_byte_buffer": [
+        "b43d9f30794f394ac2af6ac9b689ea96eb439e42919b62bbdceed9c5d3b7192c"
+      ],
+      "eigs_int_arg": [
+        "b5e9982c8e65facbde9ebdf2a5a486fc1b4572a1d93fa0ac0912b0e0eccc8d21"
+      ]
+    }
+  },
+  {
     "function": "builtin_buffer",
     "file": "src/builtins_buf.c",
     "category": "exact_strict_rejection",
@@ -809,7 +832,7 @@
         "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
       ],
       "value_to_string": [
-        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
       ]
     }
   },
@@ -835,7 +858,7 @@
         "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
       ],
       "value_to_string": [
-        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
       ]
     }
   },
@@ -1357,7 +1380,7 @@
         "85168159f829668b1438e36d4e6bbc2a73a2da4f1c134e8139499855a5250eea"
       ],
       "eigs_json_encode_value": [
-        "4311b648c54eb643e4542b468e4867b55b017dc022b449a832b51ce27c04f49f"
+        "65ceeba27997f5ec0591fa139ec1ad4d01af85c85b2e7bec3b07deb82addccd7"
       ]
     }
   },
@@ -1408,11 +1431,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "f22ffba4405a23b85d1b8c946594379016d32b09a274ed3a5bac6920d376f95b"
+      "3defa4bdc8682cd9feacc9c427593db0eaf2c82bc1face4121cd1e17ac3f29c7"
     ],
     "source_sha256": {
       "builtin_len": [
-        "f22ffba4405a23b85d1b8c946594379016d32b09a274ed3a5bac6920d376f95b"
+        "3defa4bdc8682cd9feacc9c427593db0eaf2c82bc1face4121cd1e17ac3f29c7"
       ],
       "eigs_module_ns_sync": [
         "89a5440e7753fd7b8b20da8c57b1e135dbb89f726777035c3f0ebee65bf59fb7"
@@ -1832,7 +1855,7 @@
         "1cd51201db4aa9a3062e90730a0cca29b5a5c8b9d1fe66bd0426478125233819"
       ],
       "value_to_string": [
-        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
       ]
     }
   },
@@ -2290,7 +2313,7 @@
         "b5e9982c8e65facbde9ebdf2a5a486fc1b4572a1d93fa0ac0912b0e0eccc8d21"
       ],
       "value_to_string": [
-        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
       ]
     }
   },
@@ -2306,14 +2329,14 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "76d91ea58d534f7fc9495d5ef88de7fba421f8d0f9db910a34cf796459545c59"
+      "346fd6195e1c92751a777a33391c8af818248e9d2dc1f4aa091b74474a37623b"
     ],
     "source_sha256": {
       "buffer_byte_at": [
         "954a4c009acced1938aa3c2b2aad8010e57b8d4c73372cc98d1500deaad3a9cd"
       ],
       "builtin_str_from_bytes": [
-        "76d91ea58d534f7fc9495d5ef88de7fba421f8d0f9db910a34cf796459545c59"
+        "346fd6195e1c92751a777a33391c8af818248e9d2dc1f4aa091b74474a37623b"
       ],
       "strict_numeric_byte_list": [
         "2f429871ec78e13afe38c363e9a7ece471abc11cdf33cfb02653e658bdb0cdec"
@@ -3022,7 +3045,7 @@
         "7847b13325ada97eecb5f00a59d9af18c07c5d8722b6f3b28d9d705ed9321a88"
       ],
       "value_to_string": [
-        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
       ],
       "vm_throw_payload": [
         "e85f77b59387cebe57471cbea3ba14888c7731b3bf2a38e2097d4ed4a3dcb20b"
@@ -3041,11 +3064,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "8822d10dee00d55b95f816a9627c0cc9fcbac6f63762bfc9477d041bbcbfe09d"
+      "477f5c1a96b5ca6b747f9330633ad88ae0fea4021985e7e5558aadd8a45ffdd5"
     ],
     "source_sha256": {
       "builtin_type": [
-        "8822d10dee00d55b95f816a9627c0cc9fcbac6f63762bfc9477d041bbcbfe09d"
+        "477f5c1a96b5ca6b747f9330633ad88ae0fea4021985e7e5558aadd8a45ffdd5"
       ]
     }
   },
@@ -3117,7 +3140,7 @@
         "13558b62d03cd15383cbaa8904c5716c478495de11421936bced50aa32ce96f9"
       ],
       "value_to_string": [
-        "9683530f0b03cc946bb271f1c1c3ab458d53c51a8ddbe5c65e0142b8760d814d"
+        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
       ]
     }
   },

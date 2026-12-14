@@ -21,6 +21,9 @@ audio_volume	pos	0	number	audio_volume of [0, 0.5]	KIND: `audio_volume of [chann
 bit_not	whole	-	number	bit_not of 0	KIND: `bit_not of x`
 buf_from_list	whole	-	list	buf_from_list of []	KIND: `buf_from_list of list`
 buffer	whole	-	number	buffer of 0	ANY: `buffer of count`
+byte_buffer	whole	-	string	byte_buffer of "zz_census_2509"	KIND: A string or list argument copies raw bytes or checked byte values.
+byte_buffer	whole	-	number	byte_buffer of 0	KIND: `byte_buffer of count`
+byte_buffer	whole	-	list	byte_buffer of []	KIND: A string or list argument copies raw bytes or checked byte values.
 ceil	whole	-	number	ceil of 0	ANY: `ceil of x`
 channel	whole	-	number	channel of 0	KIND: `channel of capacity`
 clock_unix	whole	-	list	clock_unix of []	KIND: `clock_unix of null`
@@ -203,7 +206,7 @@ str	whole	-	dict	str of {"a": 1}	ANY: `str of value`
 str	whole	-	list	str of []	ANY: `str of value`
 str	whole	-	number	str of 0	ANY: `str of value`
 str	whole	-	string	str of "zz_census_2509"	ANY: `str of value`
-str_from_bytes	whole	-	list	str_from_bytes of []	ANY: `str_from_bytes of <list\|buffer>`
+str_from_bytes	whole	-	list	str_from_bytes of []	ANY: `str_from_bytes of <list\|buffer\|byte_buffer>`
 str_lower	whole	-	string	str_lower of "zz_census_2509"	KIND: `str_lower of s`
 str_upper	whole	-	string	str_upper of "zz_census_2509"	KIND: `str_upper of s`
 subtract	pos	0	number	subtract of [0, [3, 4]]	ANY: `subtract of [a, b]`

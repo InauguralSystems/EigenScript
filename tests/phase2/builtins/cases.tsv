@@ -51,6 +51,7 @@ buf_set	buf_set	-	-
 buf_set_bits	buf_set_bits	-	-
 buf_to_pcm16le	buf_to_pcm16le	-	-
 buffer	buffer	-	-
+byte_buffer	byte_buffer	-	-
 ceil	ceil	-	-
 channel	channel	-	-
 channel_closed	channel_closed	-	-

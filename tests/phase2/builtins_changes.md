@@ -408,6 +408,7 @@ Historical import records above are already included in the pin.
 | `tests/phase2/builtins/builtins/gfx_text_ink.branch` | `165ca7f6a5a0c153b55f2e7579fb49da839d2b590fe12cf0c4ee53379c362bbe` | GFX2695 | NEW glyph ink measurement (#2695). The bitmap ! and space masks determine the fractional-scale bounds. An extent outside int64 raises. |
 | `tests/phase2/builtins/builtins/to_int.branch` | `1ac131c61f29397c00e95b84057fc8226104bd2a55745c8c0b3191c771487af3` | INT2484 | Exact int64 conversion and fractional refusal (#2484). |
 | `tests/phase2/builtins/builtins/popcount.branch` | `15946ed61d9d054453d7ca2b43e7d2db0e7a9794d721d822d7d3f36ab9e9fc48` | BITS2734 | Exact 64-bit popcount results and fractional refusal from #2734. |
+| `tests/phase2/builtins/builtins/byte_buffer.branch` | `0e82f2bfb5073d87df064acf44f3f4ca653165082d17cde7c6abdc19f9fba443` | BYTES2742 | Whole sizes allocate integer bytes and fractional sizes raise value. |
 | `tests/phase2/builtins/builtins/ctz.branch` | `3f333c7aefea3b9a6c8c04234469c69b4a078166a33c979f3695bd32df9fc1c4` | BITS2734 | Exact 64-bit ctz results and fractional refusal from #2734. |
 | `tests/phase2/builtins/builtins/clz.branch` | `eaae995a00779f917692e21092be858e9605e5f4d84456d8b9bcbea26619219e` | BITS2734 | Exact 64-bit clz results and fractional refusal from #2734. |
 | `tests/phase2/builtins/builtins/gfx_image_capture.branch` | `e5b8bafcb5b836cd3e1bcdd9663917c2e8239fa9d89cb495e9ea92f1353052cc` | GFX2726 | Capture returns exact dimensions for integral floats and rejects fractional widths. |

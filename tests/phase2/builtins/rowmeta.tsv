@@ -51,6 +51,7 @@ buf_set	-	release
 buf_set_bits	-	release
 buf_to_pcm16le	-	release
 buffer	-	release
+byte_buffer	-	release
 ceil	-	release
 channel	-	release
 channel_closed	-	release

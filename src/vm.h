@@ -156,7 +156,7 @@ typedef enum {
                             * Pairs with N assignment ops emitted after by the compiler. */
     OP_SLICE_GET,       /*obs:NONE*/ /* pop 3 (end, start, target); push the slice of target from
                          * start..end (half-open). null in either bound means default
-                         * (0 / len). Target must be VAL_LIST / VAL_STR / VAL_BUFFER.
+                         * (0 / len). Target must be VAL_LIST / VAL_STR / VAL_BUFFER / VAL_BYTES.
                          * Negatives resolve via +len before the 0<=start<=end<=len
                          * check; out-of-range raises. Same scanner-stop pattern as
                          * DESTRUCTURE_UNPACK — JIT bails to interpreter. */

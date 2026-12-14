@@ -44,3 +44,7 @@ one_sided|observer.is_diverging|the argument is a fresh parameter binding with n
 one_sided|observer.is_oscillating|the argument is a fresh parameter binding with no trajectory (#262)
 one_sided|observer_slots.is_diverging|a slot fed a bounded constant cannot read diverging
 one_sided|sanitize.check_openai|true only with an OpenAI key in the environment
+case|queue.queue_empty||queue_new of null
+case|queue.queue_empty||enqueue of [queue_new of null, 1]
+case|queue.pq_empty||pq_new of null
+case|queue.pq_empty||pq_push of [pq_new of null, 0, 1]

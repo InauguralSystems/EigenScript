@@ -43,6 +43,28 @@ int builtin_matrix_count(int64_t rows, int64_t cols, const char *who) {
     return eigs_tensor_count_valid(total, who) ? (int)total : -1;
 }
 
+/* A distinct tag keeps double-only tensor kernels away from packed bytes. */
+Value* builtin_byte_buffer(Value *arg) {
+    int from_string = arg && arg->type == VAL_STR;
+    int from_list = arg && arg->type == VAL_LIST;
+    if (!from_string && !from_list && (!arg || !val_is_number(arg))) {
+        rt_error(EK_TYPE, 0, "byte_buffer: expected a size, string or list");
+        return make_null();
+    }
+    int64_t n = from_string ? (int64_t)val_str_len(arg) :
+                from_list ? arg->data.list.count : eigs_int_arg(arg, "byte_buffer");
+    if (g_has_error || !eigs_tensor_count_valid(n, "byte_buffer")) return make_null();
+    Value *out = make_bytes((int)n, from_string ? arg->data.str : NULL);
+    if (from_list && !g_has_error) {
+        for (int i = 0; i < n; ++i) {
+            uint8_t b = eigs_slot_elem_byte(list_slot(arg, i), "byte_buffer");
+            if (g_has_error) { val_decref(out); return make_null(); }
+            out->data.bytes.data[i] = b;
+        }
+    }
+    return out;
+}
+
 /* buffer of count — create a zero-filled numeric buffer */
 Value* builtin_buffer(Value *arg) {
     /* buffer of [rows, cols] -> shaped 2-D buffer (flat double[rows*cols]) */
@@ -353,12 +375,14 @@ static int strict_numeric_byte_list(Value *arg, const char *who) {
     return 1;
 }
 
-/* str_from_bytes of <list|buffer of byte ints> → string of those raw bytes.
+/* str_from_bytes of <byte_buffer|list|buffer of byte ints> → string of those raw bytes.
  * Reconstructs a native string from its bytes (the inverse of an `ord` loop);
  * the list form of scalar `chr` (chr of n == str_from_bytes of [n] for
  * 0..255), including leading, interior and trailing zeroes.
  * Surfaced by tidelog's CBOR text-string decoder. */
 Value* builtin_str_from_bytes(Value *arg) {
+    if (arg && arg->type == VAL_BYTES)
+        return make_str_len((const char *)arg->data.bytes.data, (size_t)arg->data.bytes.count);
     int n = 0;
     if (arg && arg->type == VAL_LIST) {
         n = arg->data.list.count;

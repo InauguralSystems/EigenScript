@@ -127,6 +127,10 @@ buffer	whole	-	string	buffer of "zz_census_2509"
 buffer	whole	-	number	buffer of 0
 buffer	whole	-	dict	buffer of {"a": 1}
 buffer	whole	-	list	buffer of []
+byte_buffer	whole	-	string	byte_buffer of "zz_census_2509"
+byte_buffer	whole	-	number	byte_buffer of 0
+byte_buffer	whole	-	dict	byte_buffer of {"a": 1}
+byte_buffer	whole	-	list	byte_buffer of []
 ceil	whole	-	string	ceil of "zz_census_2509"
 ceil	whole	-	number	ceil of 0
 ceil	whole	-	dict	ceil of {"a": 1}
@@ -707,6 +711,10 @@ read_text	whole	-	string	read_text of "zz_census_2509"
 read_text	whole	-	number	read_text of 0
 read_text	whole	-	dict	read_text of {"a": 1}
 read_text	whole	-	list	read_text of []
+realpath	whole	-	string	realpath of "zz_census_2509"
+realpath	whole	-	number	realpath of 0
+realpath	whole	-	dict	realpath of {"a": 1}
+realpath	whole	-	list	realpath of []
 record_history	whole	-	string	record_history of "zz_census_2509"
 record_history	whole	-	number	record_history of 0
 record_history	whole	-	dict	record_history of {"a": 1}

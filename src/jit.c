@@ -753,7 +753,7 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
             *needs_frame_cache = 1;   /* Stage 5b inline IC fast path */
             JIT_CHECKED_SCAN_EXTRA();
         } else if (op == OP_LOCAL_IDX_GET) {
-            /* 5-byte op: [op][slot:16][idx:16]. Helper handles VAL_BUFFER/
+            /* 5-byte op: [op][slot:16][idx:16]. Helper handles VAL_BYTES/VAL_BUFFER/
              * VAL_LIST/VAL_STR dispatch and reports a latched error.
              * Its bailout writes r13d, so even an index-only prefix needs
              * the saved advance registers and epilogue writeback. */
@@ -913,7 +913,7 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
              * has_bail_op preserves r13/r14 and publishes that advance even
              * when this is the prefix's only fallible opcode.
              * Fall-through TOS may be a heap pointer (VAL_LIST element)
-             * or an immediate num (VAL_BUFFER element) — cannot guarantee
+             * or an immediate num (either buffer kind) — cannot guarantee
              * immediate, so disable the OP_POP peephole. */
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;

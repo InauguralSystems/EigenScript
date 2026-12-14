@@ -1,0 +1,1 @@
+- `realpath` resolves symlinks to absolute paths and records the result for replay.
