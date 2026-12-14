@@ -92,6 +92,31 @@ else
     fail "amalgamation allocation accounting did not return to zero: $STATS_OUT"
 fi
 
+# Force the checked allocator's overflow path without exhausting the machine
+# or relying on virtual address limits. A normal exit would run the sentinel.
+cat > "$WORK/oom.c" <<'EOF'
+#include <stdint.h>
+#include <stdlib.h>
+void *xmalloc_array(size_t, size_t);
+static void sentinel(void) { _Exit(99); }
+int main(void) {
+    if (atexit(sentinel)) return 1;
+    xmalloc_array(SIZE_MAX, 2);
+    return 0;
+}
+EOF
+if ( cd "$WORK" && "$CC" oom.c amalgamation-O0.o -lm -lpthread -o oom ); then
+    OOM_OUT=$(EIGS_ALLOC_STATS=1 "$WORK/oom" 2>&1)
+    OOM_RC=$?
+    if [ "$OOM_RC" -eq 71 ] && grep -q '^eigenscript: out of memory' <<< "$OOM_OUT"; then
+        pass "hard allocation failure reports and exits without teardown"
+    else
+        fail "allocation failure rc=$OOM_RC output=$OOM_OUT"
+    fi
+else
+    fail "allocation failure probe did not build"
+fi
+
 rm -rf "$WORK"
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

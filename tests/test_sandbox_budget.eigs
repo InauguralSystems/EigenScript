@@ -1,9 +1,5 @@
-# #292: sandbox_run must impose an allocation budget. Before this, an allowlisted
-# allocator (zeros/fill/buffer/range) could exhaust memory in one capped-but-large
-# call — or aggregate across a loop — and the resulting x_oom -> abort() was
-# uncatchable by the sandbox's g_has_error path, killing the host (SIGABRT).
-# Now the size-controlled allocators charge a per-run byte budget; exceeding it
-# raises a CATCHABLE error so sandbox_run returns {ok:0} instead of aborting.
+# An allowlisted allocator can exhaust memory in one request or over a loop.
+# Charge before allocating so a budget refusal returns {ok:0} to the host.
 
 load_file of "lib/test.eigs"
 
@@ -349,7 +345,7 @@ ok_fill is (sandbox_run of [fill_desc of 1000000, 1000000, 1000])["ok"]
 assert_eq of [ok_fill, false, "budget: fill(1M) under 1000-byte budget -> {ok:0}"]
 
 # --- 4. The DEFAULT budget (no max_bytes arg) bounds an otherwise-uncapped bomb,
-#        so it returns {ok:0} instead of x_oom/abort.
+#        so it returns {ok:0} instead of a fatal allocation failure.
 #        #1093: `zeros of n` is a flat BUFFER now — 8 bytes/element instead of
 #        sizeof(Value)+sizeof(Value*), and capped at 10M elements, so a single
 #        `zeros` call can charge at most 80 MB and can no longer reach the
@@ -413,9 +409,7 @@ ok_concat_loose is (sandbox_run of [cdesc, 1000000, 100000])["ok"]
 assert_eq of [ok_concat_loose, true, "budget: concat(100 slots) under 100KB budget -> {ok:1}"]
 
 # --- string concat is charged (the `s is s + s` doubling class) -------------
-# #292 charged only the size-controlled builtins; ADD on two strings allocated
-# uncharged, so a sandboxed doubling loop blew past max_bytes to an
-# uncatchable x_oom abort — the process died instead of the run failing.
+# String addition can double its inputs even without a builtin call.
 # Chunk: CONST big; CONST big; ADD; RETURN under a 1000-byte budget.
 ADD is 4
 big is ""
@@ -431,10 +425,7 @@ sr_cat_ok is sandbox_run of [cat_desc, 100000, 1000000]
 assert_eq of [sr_cat_ok["ok"], true, "budget: same concat within budget stays ok"]
 
 # --- join is charged (the concat side door) ----------------------------------
-# join is output-proportional (sum(parts) + sep*(count-1)) and was left
-# uncharged by the concat fix: `join of [[s, s], ""]` was the same doubling
-# primitive through an allowlisted builtin, and a large-const-input join drove
-# the uncatchable x_oom abort through an armed 1000-byte budget.
+# Join must charge the full output even when both inputs are the same string.
 join_desc is [ABI, [GET_NAME,0,0, CONST,1,0, CALL,1,0, RETURN], ["join", [[big, big], ""]]]
 sr_join is sandbox_run of [join_desc, 100000, 1000]
 assert_eq of [sr_join["ok"], false, "budget: oversized join -> {ok:0}, not bypass/abort"]

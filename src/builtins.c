@@ -266,12 +266,8 @@ Value* builtin_join(Value *arg) {
         if (i > 0) total += sep_len;
     }
 
-    /* #292/#followup: join is output-proportional (total = sum(parts) +
-     * sep_len * (count-1)) and was the one allowlisted string allocator left
-     * uncharged after the concat fix — `join of [[s, s], ""]` was the same
-     * doubling primitive through a side door, and a large-const-input join
-     * drove the uncatchable x_oom abort through an armed 1000-byte budget
-     * (blind round, 2026-08-17). Charge the output before allocating. */
+    /* Repeated joins can double even a constant input on every iteration.
+     * Charge the output, separators and terminator before allocating. */
     if (!sandbox_charge(total + 1)) {
         for (int i = 0; i < count; i++) free(parts[i]);
         free(parts);
@@ -299,10 +295,8 @@ Value* builtin_join(Value *arg) {
 }
 
 /* Growth chokepoint for every text_builder op (append/append_line/extend):
- * the sandbox byte budget is charged on the cap DELTA here, so a sandboxed
- * program cannot grow a builder past max_bytes — uncharged, a 50000-append
- * loop over a charged-but-large string reached the uncatchable x_oom abort
- * from inside grade()'s own generation vocabulary (blind round, 2026-08-17).
+ * Charge the capacity delta so repeated appends cannot grow a builder
+ * past the byte budget even when the input string is reused.
  * Returns 0 on refusal (charge already raised catchable EK_SANDBOX); the
  * caller must not write. */
 static int text_builder_reserve(Value *builder, size_t extra) {
