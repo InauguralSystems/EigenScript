@@ -481,8 +481,8 @@ define _text_wrap(text, w, scale, max_lines) as:
     local n is len of words
     local lines is []
     local i is 0
-    # Offset of words[i] in text, so the last line's rest is one substr
-    # rather than a re-join of every remaining word.
+    # Track the byte offset so the final line can take the remaining text
+    # in one slice without joining every remaining word.
     local pos is 0
     loop while i < n:
         # Skip the spaces before every line, the first included: a
