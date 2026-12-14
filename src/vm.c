@@ -576,8 +576,35 @@ Env *vm_prepare_fresh_call_env(const Value *fn, EigsChunk *chunk,
  * over the call-env ref it made (owns_env=1) or lends a borrowed env it
  * does not own (base frames, owns_env=0). try_handlers stay unstamped on
  * purpose — POD garbage guarded by try_count == 0, as before. */
+#ifdef EIGS_SLOT_CHECKS
+/* #1666: every call entry binds each parameter by name, in slots
+ * [0, param_count), before the frame that runs the body is pushed. #1661 was
+ * an entry that did not, and a sixth entry written without the bind would
+ * read a stale, parked or zeroed slot. This is the one push-time init every
+ * site shares, so it is where the invariant is checked: a missing slot, a
+ * nameless one, or one still holding the parked tag (#2754) aborts here,
+ * at the push, on every EIGS_SLOT_CHECKS build. Release pays nothing. */
+static void vm_check_frame_params(const EigsChunk *chunk, const Env *env) {
+    for (int i = 0; i < chunk->param_count; i++) {
+        const char *why = !env ? "no env"
+                        : i >= env->count ? "no slot"
+                        : !env->names[i] ? "no name"
+                        : env->values[i].u == SLOT_PARKED_PARAM_BITS ? "parked tag"
+                        : NULL;
+        if (why) {
+            fprintf(stderr, "EigenScript FATAL: frame push: parameter %d of %d is unbound (%s)\n",
+                    i, chunk->param_count, why);
+            abort();
+        }
+    }
+}
+#endif
+
 void vm_callframe_init(CallFrame *f, EigsChunk *chunk, Env *env,
                        Value *closure_val, int owns_env, int call_argc) {
+#ifdef EIGS_SLOT_CHECKS
+    vm_check_frame_params(chunk, env);
+#endif
     f->chunk = chunk;
     f->call_serial = ++g_call_serial_next;   /* #539 v2 */
     chunk_incref(chunk);   /* frame's ref — released when this frame pops */
