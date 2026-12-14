@@ -521,6 +521,8 @@ propagate a NaN in any argument position and use the same order for zeros.
 
 ## Lists: map / filter / comprehension
 
+`list_remove_at` requires an existing zero-based position. `list_insert_at` also accepts the length to append. Negative or excessive positions raise `index_range` before mutation.
+
 List and dict literals accept up to 100000 elements or entries. Grouping
 parentheses nest up to 200 deep. Flat conditional chains can contain
 1024 arms. Pass a large list as one value with parentheses, as in

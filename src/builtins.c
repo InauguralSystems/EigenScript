@@ -6444,7 +6444,7 @@ Value* builtin_list_truncate(Value *arg) {
 }
 
 /* list_remove_at of [list, index] — remove element at index, shift tail down.
- * Out-of-bounds index is a no-op. Returns the list. */
+ * Require an existing position before releasing any element. Returns the list. */
 Value* builtin_list_remove_at(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "list_remove_at");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
@@ -6458,7 +6458,11 @@ Value* builtin_list_remove_at(Value *arg) {
     ARG_GUARD(!idx_val || !val_is_number(idx_val), "list_remove_at", "a number index", list);
     int idx = builtin_c_int(idx_val, "list_remove_at");
     if (g_has_error) return make_null();
-    if (idx < 0 || idx >= list->data.list.count) return list;
+    if (idx < 0 || idx >= list->data.list.count) {
+        rt_error(EK_INDEX, 0, "list_remove_at index %d out of range (list length %d)",
+                 idx, list->data.list.count);
+        return make_null();
+    }
     slot_decref(list_slot(list, idx));
     int tail = list->data.list.count - idx - 1;
     if (tail > 0)
@@ -6468,8 +6472,8 @@ Value* builtin_list_remove_at(Value *arg) {
 }
 
 /* list_insert_at of [list, index, value] — insert value at index, shift tail
- * up. Dual of list_remove_at. index == count appends; any other out-of-bounds
- * index is a no-op. Returns the list. */
+ * up. Dual of list_remove_at. The end position appends. Reject invalid
+ * positions before growing the list. Returns the list. */
 Value* builtin_list_insert_at(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "list_insert_at");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3,
@@ -6484,7 +6488,11 @@ Value* builtin_list_insert_at(Value *arg) {
     int idx = builtin_c_int(idx_val, "list_insert_at");
     if (g_has_error) return make_null();
     int count = list->data.list.count;
-    if (idx < 0 || idx > count) return list;
+    if (idx < 0 || idx > count) {
+        rt_error(EK_INDEX, 0, "list_insert_at index %d out of range (list length %d)",
+                 idx, count);
+        return make_null();
+    }
     if (idx == count) {
         list_append_slot(list, list_slot(arg, 2));
         return list;
