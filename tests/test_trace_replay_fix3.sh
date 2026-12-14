@@ -7,9 +7,12 @@ fail() { echo "FAIL: $*"; exit 1; }; ok() { echo "PASS: $*"; }
 
 python3 - "$(dirname "$0")/../src/ext_http.c" <<'PY'
 import pathlib,sys
-s=pathlib.Path(sys.argv[1]).read_text().split('Value* builtin_http_early_bind',1)[1]
-body=s.split('Value* builtin_http_serve',1)[0]
-assert body.index('g_replay_enabled') < body.index('getenv("PORT")') < body.index('socket(AF_INET')
+source = pathlib.Path(sys.argv[1]).read_text()
+body = source.split('Value* builtin_http_early_bind', 1)[1].split('Value* builtin_http_serve', 1)[0]
+listener = source.split('static int http_listener(', 1)[1].split('\n}', 1)[0]
+assert body.index('g_replay_enabled') < body.index('http_port_override(') < body.index('getenv("PORT")') < body.index('http_listener(port)')
+assert 'socket(' not in body
+assert listener.index('getenv("EIGS_HTTP_BIND")') < listener.index('socket(AF_INET')
 PY
 ok "http_early_bind is refused before host work"
 
