@@ -1,0 +1,7 @@
+if not (gfx_open of [3, 2, "Tape control"]):
+    throw of "renderer unavailable"
+gfx_clear of [17, 34, 51]
+gfx_present of null
+gfx_present of null
+gfx_close of null
+print of "Presented twice"

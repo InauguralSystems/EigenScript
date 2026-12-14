@@ -353,13 +353,13 @@ _inspector_panel.bg is [28, 28, 40]
 _inspector_panel.border is null
 
 _var_columns is [
-    {"name": "Name", "width": 80},
-    {"name": "Value", "width": 100},
-    {"name": "Type", "width": 50},
-    {"name": "When", "width": 45},
-    {"name": "Where", "width": 65},
-    {"name": "Why", "width": 55},
-    {"name": "How", "width": 70}
+    {"name": "Name", "width": 72},
+    {"name": "Value", "width": 92},
+    {"name": "Type", "width": 60},
+    {"name": "When", "width": 60},
+    {"name": "Where", "width": 72},
+    {"name": "Why", "width": 56},
+    {"name": "How", "width": 72}
 ]
 _var_table is ui.table of ["var_table", 4, 4, WINDOW_W - SPLIT_POS - 12, MAIN_H - 8, _var_columns, null]
 ui.add_child of [_inspector_panel, _var_table]
@@ -554,7 +554,9 @@ define _handle_key(ev) as:
 # ---- Main loop ------------------------------------------------------------
 _dbg_full_render of null
 
-if env_get of "EIGS_GFX_READY" == "1":
+if env_get of "EIGS_GFX_READY" == "one-frame":
+    _dbg_quit is 1
+elif env_get of "EIGS_GFX_READY" == "1":
     print of "EIGS_GFX_READY"
 loop while _dbg_quit == 0:
     ev is gfx_poll of null
