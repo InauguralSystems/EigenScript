@@ -184,7 +184,7 @@ by default.'''),
     ('docs/SYNTAX.md', '''`EIGS_STRICT=1` opts into catchable errors for non-finite
 arithmetic and invalid argument types; by default IEEE arithmetic results
 remain values.'''),
-    ('docs/LANGUAGE_CONTRACT.md', '''  `EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
+    ('docs/SPEC.md', '''  `EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
   invalid argument types; it is off by default.'''),
     ('docs/COMPARISON.md', '''`EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
 wrong-typed builtin arguments; strict mode is off by default.'''),
@@ -952,6 +952,10 @@ def main():
     stdlib_headings()
     changelog_version()
     pages_liquid()
+    for doc in pages_sources():
+        if doc.suffix == '.md' and doc != Path('docs/SPEC.md'):
+            if '**Promise:**' in doc.read_text(encoding='utf-8'):
+                red(f'{doc}: language promises belong in docs/SPEC.md')
     derived_counts()
     strict_opt_in_wording()
     stale_guard_state_wording()

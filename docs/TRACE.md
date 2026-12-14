@@ -1136,7 +1136,7 @@ in-run time travel.
   not a format one.
 
 Language-level syntax and examples: [SYNTAX.md](SYNTAX.md),
-[GRAMMAR.md](GRAMMAR.md).
+[formal grammar](SPEC.md#formal-grammar).
 
 ## Debugger Step-Back
 

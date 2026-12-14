@@ -1,0 +1,1 @@
+- Consolidate the grammar and edge-case guarantees in the executable language specification.

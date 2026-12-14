@@ -5,6 +5,8 @@ description: Use when writing or generating EigenScript (.eigs) source code — 
 
 # Writing EigenScript (.eigs)
 
+Use [the sole language specification](../../../docs/SPEC.md) to resolve any ambiguity in this guide.
+
 The error-prone parts of the language. Most are not surfaced when working in a consumer repo (the EigenScript runtime's CLAUDE.md isn't loaded there).
 
 ## One statement per line
