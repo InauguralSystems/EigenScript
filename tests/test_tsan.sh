@@ -779,7 +779,10 @@ rebind_call_row
 
 observer_shared_fold_rows
 
-scope_boundary_row
+for run in $(seq 1 500); do
+    echo "scope trial $run/500"
+    scope_boundary_row
+done
 
 loop_iterations_row
 
