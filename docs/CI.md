@@ -836,6 +836,25 @@ requires every matrix leg green, re-runs `--shards 6 --check`, requires one
 and requires exactly one claimant for each job-level ASan extra. Splitting the job must not
 split the gate.
 
+### The pool-off ASan jobs (#1678)
+
+The two recycling pools (the NUM/INT freelist and call-env recycling) hand a
+released object back out live, so a stale read after reuse is invisible to the
+`asan-server` shards. Two more jobs feed the same aggregator:
+
+- `asan-pool-off / shard k/6` builds `asan-pool-off` (both pools off) and runs
+  the whole suite in six shards with `detect_leaks=1`. Each shard uploads an
+  `asan-pool-off-shard-k` receipt; the aggregator requires six, each with its
+  `PLAN: shard=k/6` line, and a summed leak tally of 0.
+- `asan-pool-off-num` and `asan-pool-off-callenv` (one job each) build that
+  arm and run the sections `[0fg] [0fgb] [87] [101]`:
+  park poisoning of the pool still on, the stale read after reuse
+  (`tests/sections/0fgb-pool-reuse-reads.sh` holds which build must report
+  which read), and the two cycle-collection leak sections. The step fails if a
+  section did not run, if `[0fg]` or `[0fgb]` skipped, or if either `[0fgb]`
+  verdict is missing. An arm that loses its `-DEIGS_POOL_OFF_*` flag fails
+  only its own job.
+
 ### The two ASan checks that are not suite sections
 
 Each shard builds `asan-server` once. Two checks run outside the suite
@@ -1255,6 +1274,7 @@ scripts, `schedule:` triggers) are listed in #1278.
 | `extensions / server (http+net+gfx) and ancillary checks / k/3`, `/ zlib suite` | 1, via the aggregator | workers |
 | `asan + ubsan (full suite)` | 1 | **aggregator**; also re-derives shard coverage and sums the leak tally |
 | `asan + ubsan / shard k/6 (http+net+gfx build)` | 1, via the aggregator | workers |
+| `asan-pool-off / shard k/6`, `asan-pool-off-num`, `asan-pool-off-callenv (memory and leak sections)` | 1, via the aggregator | workers (#1678) |
 | `db extension (postgres service)` | 1 | gate |
 | `jit differential (…)`, `replay differential (…)` | 1 | gates |
 | `freestanding profile (symbol gate + smoke)` | 1 | gate |
