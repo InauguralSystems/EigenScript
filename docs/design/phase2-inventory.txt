@@ -1988,7 +1988,7 @@ lexer.c tokenize_at_line number RAW b x7
 lexer.c tokenize_at_line strtod PARSE c
 lint.c #define LINT_FOR_EACH_CHILD AST_NUM CASE a
 lint.c bad_no_arg_literal AST_NUM TEST a x2
-lint.c check_builtin_shadow AST_NUM CASE a
+lint.c check_definition_names AST_NUM CASE a
 lint.c check_disc_interrog AST_NUM CASE a
 lint.c check_dup_keys AST_NUM CASE a
 lint.c check_empty_blocks AST_NUM CASE a
