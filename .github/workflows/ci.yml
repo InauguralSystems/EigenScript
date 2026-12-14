@@ -2007,6 +2007,9 @@ jobs:
     name: asan-pool-off / shard ${{ matrix.part }}/6
     env:
       CI_DISPATCH_LANES: asan
+      # #2320: [137] builds its own plain build/asan, never this lane's
+      # pool-off binary, so it defers here in every run this lane runs in.
+      EIGS_GFX137_DEFER: asan-pool-off
     needs: [dev-image, scope]
     if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
     runs-on: ubuntu-latest
@@ -2043,7 +2046,7 @@ jobs:
           set -o pipefail
           cd tests && bash run_all_tests.sh 2>&1 | tee "$GITHUB_WORKSPACE/shard.log"
       - if: (!cancelled()) && needs.scope.outputs.code == 'true'
-        name: Write the shard receipt
+        name: Write the asan-pool-off shard receipt
         shell: bash
         run: |
           set -uo pipefail
@@ -2055,7 +2058,7 @@ jobs:
           } > "pool-off-shard-${{ matrix.part }}.txt"
           cat "pool-off-shard-${{ matrix.part }}.txt"
       - if: (!cancelled()) && needs.scope.outputs.code == 'true'
-        name: Upload the shard receipt
+        name: Upload the asan-pool-off shard receipt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: asan-pool-off-shard-${{ matrix.part }}

@@ -852,7 +852,7 @@ released object back out live, so a stale read after reuse is invisible to the
   (`tests/sections/0fgb-pool-reuse-reads.sh` holds which build must report
   which read), and the two cycle-collection leak sections. The step fails if a
   section did not run, if `[0fg]` or `[0fgb]` skipped, or if either `[0fgb]`
-  verdict is missing. An arm that loses its `-DEIGS_POOL_OFF_*` flag fails
+  verdict is missing. An arm that loses its `EIGS_POOL_OFF_NUM` or `EIGS_POOL_OFF_CALLENV` define fails
   only its own job.
 
 ### The two ASan checks that are not suite sections
