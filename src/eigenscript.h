@@ -987,10 +987,10 @@ struct EigsState {
     /* Global lexical scope for the script + REPL line bodies + sourced
      * modules (load_file). Owned by main/eigenlsp; set after env_new. */
     Env            *global_env;
-    /* #1388: the builtin layer -- a pristine copy of the runtime's registered
+    /* #1388: the builtin layer -- the runtime's registered
      * builtins, eigs_register_function callbacks, and non-builtin values
      * injected by eigs_set_global. It is isolated from program globals.
-     * Every imported module's namespace env is a child of THIS, so a builtin
+     * Both the global env and imported namespaces are children, so a builtin
      * name in module code resolves to the builtin before any importer
      * binding. Sealed: an outward `is` never stores into it (vm.c,
      * env_resolve_store). Owned by the state (one creator ref, taken by
@@ -1535,15 +1535,15 @@ int eigs_elem_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, co
 int eigs_opt_magnitude(const Value *v, int64_t lo, int64_t hi, int64_t *out, const char *who);
 
 /* #1637: the builtin-call bool gate -- the structural half of "a bool is
- * not a number". Every call of a C builtin goes through eigs_call_builtin
+ * not a number". VM calls and AOT wrappers share the position policy
  * (tools/num_read_check.sh refuses a bare `->data.builtin(` call). When the
  * argument is a bool, or one of the first EIGS_BOOL_GATE_SCAN top-level
  * elements of an argument list is, the builtin's declared bool policy
  * (k_bool_policy in builtins.c: which positions may hold a bool) decides; an
  * undeclared position raises a type error in every strict mode and the
  * builtin is not called. Names outside the core registry (host functions
- * from eigs_register_function, compiled natives) are not gated. The fast
- * path is a type test, plus at most EIGS_BOOL_GATE_SCAN loads for a list. */
+ * from eigs_register_function, compiled natives) are not gated. VM calls detect bools
+ * while packing slots. Prebuilt lists need at most EIGS_BOOL_GATE_SCAN loads. */
 #define EIGS_BOOL_GATE_SCAN 8
 int eigs_bool_gate_slow(BuiltinFn fn, const Value *arg);
 void eigs_bool_gate_exempt(BuiltinFn fn);   /* a host function: never gated */
@@ -2042,23 +2042,30 @@ EigsSlot eigs_op_binary(EigsOperator op, EigsSlot a, EigsSlot b);
 EigsSlot eigs_op_unary(EigsOperator op, EigsSlot a);
 #include "container.h"
 
-static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
-    if (!arg) return 0;
-    if (arg->type == VAL_BOOL) return eigs_bool_gate_slow(fn, arg);
-    if (arg->type != VAL_LIST) return 0;
+static inline int eigs_builtin_has_bool(const Value *arg) {
+    if (!arg || arg->type != VAL_LIST) return arg && arg->type == VAL_BOOL;
     int n = arg->data.list.count < EIGS_BOOL_GATE_SCAN ? arg->data.list.count
                                                        : EIGS_BOOL_GATE_SCAN;
+    /* Container storage always encodes booleans as immediates. */
     for (int i = 0; i < n; i++)
-        if (list_elem_type(arg, i) == VAL_BOOL)
-            return eigs_bool_gate_slow(fn, arg);
+        if (slot_is_bool(list_slot(arg, i))) return 1;
     return 0;
 }
+/* An AOT wrapper keeps the actual call inside its source-line guard.
+ * It hands us a prebuilt argument and needs just the rejection verdict. */
+static inline int eigs_bool_gate(BuiltinFn fn, const Value *arg) {
+    return eigs_builtin_has_bool(arg) && eigs_bool_gate_slow(fn, arg);
+}
 Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg);
-static inline Value *eigs_call_builtin(Value *callee, Value *arg) {
+static inline Value *eigs_call_builtin_checked(Value *callee, Value *arg, int has_bool) {
     BuiltinFn fn = callee->data.builtin;
     if (__builtin_expect(callee->data.tape_name != NULL, 0))
         return eigs_taped_call(callee->data.tape_name, fn, arg);
-    return eigs_bool_gate(fn, arg) ? NULL : fn(arg);
+    if (has_bool && eigs_bool_gate_slow(fn, arg)) return NULL;
+    return fn(arg);
+}
+static inline Value *eigs_call_builtin(Value *callee, Value *arg) {
+    return eigs_call_builtin_checked(callee, arg, eigs_builtin_has_bool(arg));
 }
 
 /* ---- Environment ---- */
@@ -2347,9 +2354,9 @@ void eigs_ic_hitcount_dump(void);
 #define EIGS_IC_HIT(path) (eigs_ic_hitcount[EIGS_IC_##path]++)
 #define EIGS_IC_HIT_IF_LAST(path) do { if (eigs_ic_last_dict_hit) EIGS_IC_HIT(path); } while (0)
 #endif
-/* #1388: the ONE constructor of a runtime's global scope: a root env with
- * the builtins registered, plus the state's sealed builtin layer (see
- * EigsState.builtin_env). Sets g_global_env and returns it. */
+/* Caller must hold the shared environment lock while snapshotting. */
+int env_has_local_unlocked(const Env *env, const char *name);
+/* Create the state's builtin table and its global child. */
 Env *eigs_global_env_create(void);
 /* #459: the compiler's OP_DISPATCH guard compares the compile-time binding
  * of `dispatch` against the registered builtin to detect a rebound name. */

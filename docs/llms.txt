@@ -706,6 +706,8 @@ print of (buf_get of [(recv of c), 0])    # the BUFFER copied
 
 ## Lists, dicts, control flow (quick shapes)
 
+`list_remove_at` requires an existing zero-based position. `list_insert_at` also accepts the length to append. Negative or excessive positions raise `index_range` before mutation.
+
 Field and index assignments accept a name or a parenthesized expression
 followed by one or more accesses. Both `(f of obj).n is 5` and
 `(f of xs)[0] += 1` evaluate the call once and mutate the returned container.

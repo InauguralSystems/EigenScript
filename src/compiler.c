@@ -68,13 +68,9 @@ typedef struct {
 typedef struct Compiler {
     EigsChunk        *chunk;
     struct Compiler  *enclosing;
-    /* Heap-allocated MAX_LOCALS array (xcalloc'd right after each Compiler's
-     * memset-init, freed in the same block's teardown). Inline it was 12 KiB
-     * of struct — and compile_node_inner stack-declares a Compiler per nested
-     * function, so the compile recursion cost ~12.7 KiB of C stack PER AST
-     * LEVEL. Hosted (8 MB stacks) never noticed; on an embedded/kernel stack
-     * (EigenOS boots on 64 KiB) a 5-deep AST overflowed and silently trampled
-     * the neighboring sections — the mn-repl "#UD heisenbug". */
+    /* Keep MAX_LOCALS off the recursive compiler stack. Only the prefix
+     * below local_count is live. add_local initializes every field before
+     * advancing the count, so unused slots need no initialization. */
     Local            *locals;
     int               local_count;
     int               scope_depth;
@@ -2894,7 +2890,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
         Compiler fn_compiler;
         memset(&fn_compiler, 0, sizeof(fn_compiler));
-        fn_compiler.locals = xcalloc_array(MAX_LOCALS, sizeof(Local));
+        fn_compiler.locals = xmalloc_array(MAX_LOCALS, sizeof(Local));
         fn_compiler.chunk = fn_chunk;
         fn_compiler.enclosing = c;
         fn_compiler.env = c->env;
@@ -3000,7 +2996,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
         Compiler fn_compiler;
         memset(&fn_compiler, 0, sizeof(fn_compiler));
-        fn_compiler.locals = xcalloc_array(MAX_LOCALS, sizeof(Local));
+        fn_compiler.locals = xmalloc_array(MAX_LOCALS, sizeof(Local));
         fn_compiler.chunk = fn_chunk;
         fn_compiler.enclosing = c;
         fn_compiler.env = c->env;
@@ -4450,7 +4446,7 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
 
     Compiler compiler;
     memset(&compiler, 0, sizeof(compiler));
-    compiler.locals = xcalloc_array(MAX_LOCALS, sizeof(Local));
+    compiler.locals = xmalloc_array(MAX_LOCALS, sizeof(Local));
     compiler.chunk = chunk;
     compiler.env = env;
     compiler.last_line = -1;  /* #174: force first OP_LINE at module entry */

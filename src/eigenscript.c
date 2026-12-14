@@ -5251,6 +5251,20 @@ void env_incref(Env *env) {
         env->env_refcount++;
 }
 
+int env_has_local_unlocked(const Env *env, const char *name) {
+    return env_hash_find(&env->hash, name, env_hash_name(name), env->names) >= 0;
+}
+
+/* Host builtin registration counts as the first assignment for 'when is'.
+ * Materialize that count only when a shadow is created. The shared lock
+ * covers both tables. Modules start their own binding history at one. */
+static int env_initial_assignments(Env *env, const char *name, uint32_t h) {
+    if (env->parent && env == g_global_env && env->parent == g_builtin_env &&
+        env_hash_find(&env->parent->hash, name, h, env->parent->names) >= 0)
+        return 2;
+    return 1;
+}
+
 void env_set_hashed(Env *env, const char *name, uint32_t h, Value *val) {
     if (h == 0) h = env_hash_name(name);
     Env *e = env;
@@ -5337,7 +5351,7 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
     val_incref(val);
     env->values[env->count] = slot_from_value(val);
     if (env->assign_counts)
-        env->assign_counts[env->count] = 1;
+        env->assign_counts[env->count] = env_initial_assignments(env, name, h);
     env->count++;
     env->binding_version++;
 
@@ -5447,7 +5461,7 @@ void env_set_local_pre_interned_slot(Env *env, const char *interned,
     slot_incref(s);
     env->values[env->count] = s;
     if (env->assign_counts)
-        env->assign_counts[env->count] = 1;
+        env->assign_counts[env->count] = env_initial_assignments(env, interned, h);
     env->count++;
     env->binding_version++;
     if (env->count * 10 > (env->hash.mask + 1) * 7) {

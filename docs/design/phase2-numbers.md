@@ -777,7 +777,7 @@ result).**
 | `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. SMIs convert exactly to binary64 for true division, mixed arithmetic and mixed comparison. Overflow or a refused pair leaves both slots intact. |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
 | `vm_internal.h:vm_index_get` | smi-arm | Both tiers borrow the heap target after a tag check, read a valid list or buffer slot without boxing, then drop the target and index. Refusals use the original slots for diagnostics (D2) |
-| `vm_internal.h:vm_container_index` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
+| `vm_internal.h:vm_resolve_index_slot` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
 | `vm.c:vm_index_get_slow` | guarded | both operands materialize through `slot_to_value`; the dictionary arm boxes every non-null field, including an SMI (D3) |
 | `vm_internal.h:vm_index_set` | smi-arm | Lists preserve the immediate value kind and buffers convert an SMI exactly to double. The fallback transfers all three owned slots through `slot_bridge_unwrap` (D1) |
 | `vm_jit.c:jit_helper_iter_next` | guarded | state must be a pointer; index and snapshot metadata use the exact checked iterator readers, matching CASE(ITER_NEXT) (R1.3) (D1) |
@@ -821,6 +821,8 @@ result).**
 | `vm.c:vm_slot_query_lock` | guarded | only a pointer slot can name the module-namespace dict whose authoritative environment is synchronized before the observer hold; immediates need no namespace refresh (D2) |
 | `vm.c:vm_slot_query_view_locked` | guarded | as `observer_entropy_now`: a bool or a non-number pointer is sampled; a number (SMI, double or boxed int) keeps the entropy recorded at assignment (D2) |
 | `vm.c:vm_slot_value_opaque_locked` | guarded | only a pointer can be a fn or builtin; an SMI answers "not opaque", which is right (D2) |
+| `eigenscript.h:eigs_builtin_has_bool` | guarded | canonical list slots encode bools as immediates. The exact bool tag excludes SMIs (D3) |
+| `vm_internal.h:vm_pop_builtin_args` | guarded | inspect only the canonical stored tag after transferring each stack slot. An SMI cannot set the bool flag (D3) |
 | `vm_internal.h:vm_store_cached_slot` | guarded | single-threaded immediate-to-immediate stores preserve the whole slot, including SMI bits. Other writes retain the shared name writer (D3) |
 | `vm_internal.h:vm_store_local_slot` | guarded | immediate pairs need no reference transfer. Only float assignments can overwrite an exclusive float box in place (D1) |
 | `vm.c:eigs_op_binary` | smi-arm | exported generic binary operations preserve exact integers, bitwise operands and mixed comparison (D1) |

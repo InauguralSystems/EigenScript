@@ -7,7 +7,7 @@ A **path** is a distinct consumer of a cached binding or index. The field popula
 Run from the repository root (the check runs exactly this command):
 
 ```sh
-{ git grep -n -E '(ic|ce|c)->(starting_env|starting_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c src/vm_internal.h src/vm_jit.c; git grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)|g_layout\.(off_dcache_(dict|hash|index)|dcache_mask|dcache_ways|g_dict_cache_tpoff|sizeof_dcache_entry)' -- src/jit.c; } | tee /tmp/ic-population
+{ git grep -n -E '(ic|ce|c)->(starting_env|starting_ver|parent_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c src/vm_internal.h src/vm_jit.c; git grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|parent_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)|g_layout\.(off_dcache_(dict|hash|index)|dcache_mask|dcache_ways|g_dict_cache_tpoff|sizeof_dcache_entry)' -- src/jit.c; } | tee /tmp/ic-population
 wc -l /tmp/ic-population
 ```
 
@@ -30,7 +30,7 @@ The first grep accounts for every pointer-member and array-member C read/write o
 | IC-11 | src/jit.c: emitted SET_NAME_LOCAL — `emit_mov_r8_to_r10_r9_8` | SET | emitted | flip bump of `target_ver` | **none** (finding) | `IC-11` | `tools/ic_hitcount_check.sh` (all_paths/native local) | IC-03 IC-05 IC-06 IC-07 IC-09 IC-13 IC-17 IC-18 IC-19 IC-20 IC-21 IC-27 IC-28 — shared witness setup/continuation |
 | IC-12 | src/jit.c: emitted SET_FN_NAME_LOCAL — `emit_mov_r8_to_r10_r9_8` | SET | emitted | flip bump of `target_ver` | **none** (finding) | `IC-12` | `tools/ic_hitcount_check.sh` (all_paths/native fn local) | IC-04 IC-05 IC-06 IC-08 IC-09 IC-10 IC-13 IC-14 IC-15 IC-16 IC-17 IC-18 IC-19 IC-20 IC-21 IC-22 IC-23 IC-24 IC-25 IC-26 IC-27 IC-28 IC-29 IC-30 — shared witness setup/continuation |
 | IC-13 | src/vm.c: loop_iter_store — `env->values[c->slot] = slot_from_int(n);` | loop | interpreter/helper | shared-env early locked return; bump is defense in depth | same shared-env early locked return | `IC-13` | `tools/ic_hitcount_check.sh` (all_paths both tiers) | none |
-| IC-31 | src/vm_internal.h: vm_observe_binding — `*slot = ic->slot_idx;` | observe | interpreter | uncached chain lookup | single-threaded, both binding versions match | `IC-31` | `tests/ic_paths/IC-31.eigs` | IC-05 IC-06 — warm the binding and read it back |
+| IC-31 | src/vm_internal.h: vm_observe_binding — `*slot = ic->slot_idx;` | observe | interpreter | uncached chain lookup | single-threaded, all traversed binding versions match | `IC-31` | `tests/ic_paths/IC-31.eigs` | IC-05 IC-06 — warm the binding and read it back |
 | IC-30 | src/vm_internal.h: dict_cache_probe — `ce[0].dict == dict && ce[0].hash == h` | dot | helper primitive | per-thread cache | same | `IC-30` | `tools/ic_hitcount_check.sh` (`EIGS_JIT_OFF=1 src/eigenscript tests/ic_paths/all_paths.eigs` (both ways)) | IC-14 IC-16 — nested cached helper hit |
 | IC-14 | src/vm_internal.h: vm_dict_slot_cached — `return dict_value_slot(dict, ce->index);` | dot | helper | TLS cache; container publication policy | same | `IC-14` | `tools/ic_hitcount_check.sh` (test_jit_paths dict reads) | IC-30 — nested cached helper hit |
 | IC-15 | src/vm_internal.h: dict_set_cached — `dict_value_set_owned(dict, ce->index, val)` | dot | helper | TLS cache; container publication policy | same | `IC-15` | `tools/ic_hitcount_check.sh` (test_jit_paths heap field write) | IC-30 — nested cached helper hit |
@@ -90,9 +90,9 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm.c:        c->slot = slot_idx; | IC-13
     src/vm.c:        if (__builtin_expect(ic->starting_env == start && | IC-05
     src/vm.c:                             ic->starting_ver == start->binding_version, 1)) { | IC-05
-    src/vm.c:            Env *target = ic->walk_depth ? start->parent : start; | IC-05
     src/vm.c:            if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) { | IC-05
     src/vm.c:                EigsSlot s = target->values[ic->slot_idx]; | IC-05
+    src/vm.c:            if (depth == 2) ic->parent_ver = start->parent->binding_version; | IC-05
     src/vm.c:            ic->starting_env = start; | IC-05
     src/vm.c:            ic->starting_ver = start->binding_version; | IC-05
     src/vm.c:            ic->target_ver   = target->binding_version; | IC-05
@@ -101,6 +101,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm.c:        if (__builtin_expect(ic->starting_env == start && | IC-06
     src/vm.c:                             ic->starting_ver == start->binding_version, 1)) { | IC-06
     src/vm.c:            Env *target = ic->walk_depth ? start->parent : start; | IC-06
+    src/vm.c:            if (__builtin_expect(ic->walk_depth <= 1 && target && target != g_builtin_env && | IC-06
     src/vm.c:                                 target->binding_version == ic->target_ver, 1)) { | IC-06
     src/vm.c:                vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */ | IC-06
     src/vm.c:                ic->starting_env = start; | IC-06
@@ -147,16 +148,18 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_internal.h:    if (ce && ce->index < dict->data.dict.used && | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm_internal.h:        dict_cached_key_is(dict, ce->index, key)) { | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
     src/vm_internal.h:        dict_value_set_slot_owned(dict, ce->index, rhs); | IC-16,IC-20,IC-21,IC-23,IC-25,IC-29
+    src/vm_internal.h:    if (!ic->walk_depth) return start; | IC-01,IC-05,IC-31
+    src/vm_internal.h:    if (ic->walk_depth == 1) return parent; | IC-01,IC-05,IC-31
+    src/vm_internal.h:    return parent && parent->binding_version == ic->parent_ver ? parent->parent : NULL; | IC-01,IC-05,IC-31
     src/vm_internal.h:    if (!g_vm_multithreaded && ic->starting_env == start && | IC-31
     src/vm_internal.h:        ic->starting_ver == start->binding_version) { | IC-31
-    src/vm_internal.h:        Env *target = ic->walk_depth ? start->parent : start; | IC-31
     src/vm_internal.h:        if (target && target->binding_version == ic->target_ver) { | IC-31
     src/vm_internal.h:            *slot = ic->slot_idx; | IC-31
     src/vm_jit.c:    if (__builtin_expect(ic->starting_env == start && | IC-01
     src/vm_jit.c:                         ic->starting_ver == start->binding_version, 1)) { | IC-01
-    src/vm_jit.c:        Env *target = ic->walk_depth ? start->parent : start; | IC-01
     src/vm_jit.c:        if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) { | IC-01
     src/vm_jit.c:            EigsSlot s = target->values[ic->slot_idx]; | IC-01
+    src/vm_jit.c:        if (depth == 2) ic->parent_ver = start->parent->binding_version; | IC-01
     src/vm_jit.c:        ic->starting_env = start; | IC-01
     src/vm_jit.c:        ic->starting_ver = start->binding_version; | IC-01
     src/vm_jit.c:        ic->target_ver   = target->binding_version; | IC-01
@@ -165,6 +168,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_jit.c:    if (__builtin_expect(ic->starting_env == start && | IC-02
     src/vm_jit.c:                         ic->starting_ver == start->binding_version, 1)) { | IC-02
     src/vm_jit.c:        Env *target = ic->walk_depth ? start->parent : start; | IC-02
+    src/vm_jit.c:        if (__builtin_expect(ic->walk_depth <= 1 && target && target != g_builtin_env && | IC-02
     src/vm_jit.c:                             target->binding_version == ic->target_ver, 1)) { | IC-02
     src/vm_jit.c:            vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts */ | IC-02
     src/vm_jit.c:            ic->starting_env = start; | IC-02
@@ -208,10 +212,13 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/jit.c:            w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env)); | IC-09
     src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver)); | IC-09
     src/jit.c:            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-09
+    src/jit.c:            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2); | IC-09
+    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, parent_ver)); | IC-09
     src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver)); | IC-09
     src/jit.c:            w = emit_mov_disp32_rax_to_esi(w, (int32_t)offsetof(EnvIC, slot_idx)); | IC-09
     src/jit.c:            w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env)); | IC-10,IC-11,IC-12
     src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver)); | IC-10,IC-11,IC-12
+    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2); | IC-10
     src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-10,IC-11,IC-12
     src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-10,IC-11,IC-12
     src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver)); | IC-10,IC-11,IC-12

@@ -320,6 +320,13 @@ static inline void dict_value_set_slot_owned(Value *dict, int i, EigsSlot s) {
     dict->data.dict.vals[i] = eigs_slot_store_owned(s);
     slot_decref(old);
 }
+/* Initialize the next slot of a preallocated list, taking ownership.
+ * The caller proves count < capacity. Return the canonical stored slot. */
+static inline EigsSlot list_append_reserved_owned(Value *list, EigsSlot s) {
+    EigsSlot stored = eigs_slot_store_owned(s);
+    list->data.list.items[list->data.list.count++] = stored;
+    return stored;
+}
 /* Grow a list by one slot (sandbox-charged).  0 = refused: the catchable
  * EK_SANDBOX is already raised and the append must be dropped. */
 int list_reserve_one(Value *list);
@@ -327,6 +334,15 @@ static inline int list_append_slot(Value *list, EigsSlot s) {
     if (!list_reserve_one(list)) return 0;
     list->data.list.items[list->data.list.count++] = eigs_slot_store_borrow(s);
     return 1;
+}
+/* These stores require an in-bounds slot proven by slot_is_f64, with
+ * no intervening mutation. Only the immediate float proof lets the caller
+ * omit the release here. A numeric type check can admit a boxed integer. */
+static inline void list_rewrite_f64_over_f64(Value *v, int i, double n) {
+    v->data.list.items[i] = slot_from_f64(n);
+}
+static inline void dict_value_rewrite_f64_over_f64(Value *v, int i, double n) {
+    v->data.dict.vals[i] = slot_from_f64(n);
 }
 /* Typed container writers own exactly one stored reference. All double
  * stores pass through slot_from_f64 to canonicalize NaN payloads. An int

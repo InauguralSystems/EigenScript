@@ -1888,6 +1888,25 @@ check_contains "#780 W001 fires in the fallback match arm" "$OUTPUT" "W001.*'w00
 rm -f "$TMPFILE"
 rm -f "$TMPFILE"
 
+# Function spelling applies to nested definitions and admits private helpers.
+TMPFILE=$(mktemp /tmp/lint_test_XXXXXX.eigs)
+cat > "$TMPFILE" << 'EIGS'
+define _outer_2(x) as:
+    define badName(y) as:
+        return y
+    return badName of x
+define two__words(z) as:
+    return z
+# lint: allow W027 -- mathematical notation
+define dX_dt(t) as:
+    return t
+EIGS
+OUTPUT=$($EIGS --lint "$TMPFILE" 2>&1 || true)
+check_contains "nested camel case" "$OUTPUT" "W027.*snake_case.*badName"
+check_contains "empty word" "$OUTPUT" "W027.*two__words"
+check_not_contains "private name or suppressed math" "$OUTPUT" "W027.*(_outer_2|dX_dt)"
+rm -f "$TMPFILE"
+
 # --- W022 (#733): literal arg list longer than the callee's params ---
 # Over-arity on a 2+-param callee raises at runtime
 # (call passes 3 arguments but the callee takes 2). W022 fires only when

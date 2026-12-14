@@ -63,10 +63,9 @@ static void obs_dump_value(EigsSlot s, char *buf, size_t nbuf) {
 }
 
 /* One scope's rows. `shared` holds the existing #607 module-env lock for the
- * walk (a no-op single-threaded): only the module env is structurally
- * mutated cross-thread, and only by the main thread; frame/loop envs are
- * thread-local and need no lock. Skips runtime-internal `__*` bindings and
- * builtins (stdlib noise — every registered builtin lives in the module env).
+ * walk (a no-op single-threaded): shared scopes can grow while workers
+ * run. Frame and loop envs are thread-local. Skip runtime-internal `__*`
+ * bindings and builtins, including those reached through the shared table.
  * `name_chunk` resolves call-env slots reserved by env_reserve_slots, which
  * are addressed purely by slot index and carry NULL names in the env — their
  * names live in the frame chunk's local_names (OP_SET_LOCAL's own name
@@ -152,15 +151,15 @@ static void obs_dump_scope(const char *scope, Env *e, int shared,
 }
 
 /* Dump module-scope bindings plus the current live call frame's bindings.
- * The module env is the root of the current env chain (post-#373 a worker
- * fn's env still chains back to it); the live frame is the dumping thread's
+ * Stop a host chain at the program globals before the shared table.
+ * For other chains keep the root. The live frame is the dumping thread's
  * innermost VM frame (fn_env), plus its current loop-child env when that
  * differs. Under MT the module walk holds the existing #607 lock — no new
  * locking scheme; frame/loop envs are this thread's own. */
 void eigs_observer_dump(Env *leaf, const CallFrame *frame) {
     if (!leaf) return;
     Env *root = leaf;
-    while (root->parent) root = root->parent;
+    while (root != g_global_env && root->parent) root = root->parent;
     fprintf(stderr, "# eigenscript observer dump (SIGUSR1) — module scope + dumping thread's live frame\n");
     /* #915: the observer gate can be closed for this program, in which case no
      * assignment ever updated a slot and every binding below would print as

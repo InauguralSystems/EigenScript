@@ -1,0 +1,6 @@
+define work(n) as:
+    total is 0
+    for i in range of n:
+        total is total + (max of [i, 1]) + (min of [i, 2]) + (abs of i) + (len of [i, 3])
+    return total
+print of (work of 50000)
