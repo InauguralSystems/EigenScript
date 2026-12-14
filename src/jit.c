@@ -280,6 +280,7 @@ static void jit_hot_row_fill(EigsJitHotRow *r, const struct EigsChunk *c,
     } else {
         r->name = (char *)nm;
     }
+    r->osr_short_at = -1;
     r->exec_count      = c->exec_count;
     r->back_edge_count = c->back_edge_count;
     r->code_len        = c->code_len;
@@ -295,6 +296,7 @@ static void jit_hot_row_fill(EigsJitHotRow *r, const struct EigsChunk *c,
     for (int i = 0; i < JIT_OSR_SLOTS; i++) {
         uint8_t state = c->jit_osr[i].state;
         if (!state) continue;
+        r->osr_short[i] = c->jit_osr[i].short_exits;
         r->osr_slots++;
         if (state == 3) r->osr_cache_full++;
         if (state != 2) {
@@ -309,6 +311,7 @@ static void jit_hot_row_fill(EigsJitHotRow *r, const struct EigsChunk *c,
             r->osr_state = 2;
             r->osr_advance = advance;
             r->osr_entry = c->jit_osr[i].entry_offset;
+            r->osr_short_at = c->jit_osr[i].short_exits ? c->jit_osr[i].short_at : -1;
         }
     }
     r->stop_op         = c->jit_stop_op;
@@ -491,7 +494,7 @@ void jit_thread_destroy(EigsThread *th) {
             fprintf(stderr,
                 "%-28s %12s  %3s  %6s  %5s %5s %6s  %4s  %3s %5s %5s  %s\n",
                 "chunk", "exec", "jit", "pct", "adv", "len", "nat%", "bked",
-                "osr", "oadv", "oent", "stop  oslots ocomp ofull");
+                "osr", "oadv", "oent", "stop  oslots ocomp ofull oshort obail");
             for (int a = 0; a < top; a++) {
                 EigsJitHotRow *r = &rows[a];
                 if (r->exec_count == 0) break;
@@ -515,7 +518,7 @@ void jit_thread_destroy(EigsThread *th) {
                 else
                     snprintf(adv_buf, sizeof adv_buf, "%d", r->advance);
                 fprintf(stderr,
-                        "%-28s %12" PRIu64 "  %s  %5.1f%%  %5s %5d %5.1f%%  %4u  %s %5d %5d  %-12s %6u %5u %5u\n",
+                        "%-28s %12" PRIu64 "  %s  %5.1f%%  %5s %5d %5.1f%%  %4u  %s %5d %5d  %-12s %6u %5u %5u ",
                         r->name ? r->name : "<anon>",
                         r->exec_count, jstate, pct, adv_buf, r->code_len, nat,
                         r->back_edge_count, ostate, r->osr_advance, r->osr_entry,
@@ -523,6 +526,10 @@ void jit_thread_destroy(EigsThread *th) {
                         r->stop_op == OP_COUNT ? "<end>" : op_name(r->stop_op),
                         r->osr_slots,
                         r->osr_compiled, r->osr_cache_full);
+                /* Slots are allocated in order and never recycled. */
+                for (int i = 0; i < r->osr_slots; i++)
+                    fprintf(stderr, "%s%" PRIu32, i ? "," : "", r->osr_short[i]);
+                fprintf(stderr, "%s %d\n", r->osr_slots ? "" : "-", r->osr_short_at);
                 bytes_native_top += r->exec_count * (uint64_t)r->advance
                     + r->back_edge_count * (uint64_t)r->osr_advance;
                 bytes_total_top  += (r->exec_count + r->back_edge_count)

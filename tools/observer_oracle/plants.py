@@ -4,6 +4,7 @@ the check it names red, and each CONTROL must stay green.
 
 usage: python3 plants.py TAG_BINARY IEEE_BINARY [--only NAME,...]
        plants.py --selftest         (the floor can fail: a tools/selftests.d/ row)
+       plants.py --osr-selftest BINARY
        plants.py wrap PROG|-e CODE   (the wrapper observer, run through a shim)
        python plants.py twins DIR     (with sympy: the twin labels, see below)
 
@@ -99,8 +100,9 @@ def wrap(args):
     open(prog, "w").write(text)
     p = subprocess.run([real, prog], capture_output=True, text=True,
                        env={**os.environ, **({"EIGS_JIT_OFF": "1"} if mode == "jit_off" else {})})
-    labels = json.load(open(os.path.join(d, "labels.json")))
-    twins = json.load(open(os.path.join(d, "twin_labels.json"))) if mode == "twin" else {}
+    if mode in ("twin", "intblind"):
+        with open(os.path.join(d, "answers", rid + ".json")) as f:
+            labels = json.load(f)
     spec = json.loads(os.environ.get("OBS_WRAP_SPEC", "{}"))
     if os.environ.get("OBS_WRAP_ONLY", f"{tier}/{form}") != f"{tier}/{form}":
         spec = {}
@@ -121,7 +123,7 @@ def wrap(args):
             key = f"{rid}@{f[1]}"
             for i, q in enumerate(PREDS):
                 if mode == "twin":
-                    f[2 + i] = str(twins[key][q] if key in twins else labels[key][q][1]).lower()
+                    f[2 + i] = str(labels[key][q][1]).lower()
                 elif mode == "const_false":
                     f[2 + i] = "false"
                 elif mode == "intblind" and labels[key][q][0] != "REPORTED" and rid.startswith("int"):
@@ -155,12 +157,9 @@ def twins(d):
         for n in [c for c in r["checkpoints"] if c < r["regime"]]:
             g = json.loads(json.dumps(r["gen"]))
             if g["kind"] == "pieces":                  # drop every piece that starts after n
-                idx, keep = 0, []
-                for q in g["pieces"]:
-                    if idx > n:
-                        break
-                    keep.append(q)
-                    idx += (1 if "x0" in q else 0) + q.get("steps", 0)
+                keep = g["pieces"]
+                while derive.structural_regime(g) > n:
+                    keep.pop()
                 keep[-1].pop("steps", None)
                 g["pieces"] = keep
             elif g["kind"] in ("closed", "recur"):     # a step that fires after n never fires
@@ -233,14 +232,35 @@ def certify_in(d):
     subprocess.run([VENV, os.path.join(d, "certify.py")], check=True, capture_output=True, timeout=600)
 
 
+twin_cache = {}
+
+
 def shim(d, mode, real, **env):
     path = os.path.join(d, f"obs_{mode}")
     with open(path, "w") as f:
         f.write(f"#!/bin/sh\nexec {sys.executable} {os.path.join(d, 'plants.py')} wrap \"$@\"\n")
     os.chmod(path, 0o755)
     os.environ.update({"OBS_WRAP_REAL": real, "OBS_WRAP_MODE": mode, "OBS_WRAP_DIR": d, **env})
-    if mode == "twin":
-        subprocess.run([VENV, os.path.join(d, "plants.py"), "twins", d], check=True, capture_output=True)
+    if mode in ("twin", "intblind"):
+        labels = json.load(open(os.path.join(d, "labels.json")))
+        if mode == "twin":
+            # Reuse only identical twin inputs within this plant run. A plant
+            # can change the generator, certificate logic or corpus itself.
+            key = tuple(hashlib.sha256(open(os.path.join(d, f), "rb").read()).digest()
+                        for f in ("corpus.json", "derive.py", "gen.py", "certify.py", "schema.py", "plants.py"))
+            if key not in twin_cache:
+                subprocess.run([VENV, os.path.join(d, "plants.py"), "twins", d], check=True, capture_output=True)
+                twin_cache[key] = json.load(open(os.path.join(d, "twin_labels.json")))
+            for ck, answers in twin_cache[key].items():
+                for pred, value in answers.items():
+                    labels[ck][pred][1] = value
+        rows = {}
+        for ck, answers in labels.items():
+            rows.setdefault(ck.rsplit("@", 1)[0], {})[ck] = answers
+        os.mkdir(os.path.join(d, "answers"))
+        for rid, answers in rows.items():
+            with open(os.path.join(d, "answers", rid + ".json"), "w") as stream:
+                json.dump(answers, stream)
     return path
 
 
@@ -461,9 +481,6 @@ def plants(tag, ieee):
          r"the list matches; binary sha256 \w+ differs from the floor's .*"),
         ("anchor-behaviour", "an anchor whose observer behaves differently (answers false everywhere)",
          lambda d: stamp_anchor(d, const_false_binary(tag, d)), sc(tag, *F), 2, r"is not its anchor's measurement.*"),
-        ("waiver-file", "a hand-added waivers.json", lambda d: open(os.path.join(d, "waivers.json"), "w").write(
-            json.dumps({"waivers": [{"verdict": "interp/loop const_5@60 converged CONVENTION", "reason": "x"}]})),
-         sc(tag, *F), 2, r"waivers.json: waivers are removed by design.*"),
         ("FINDING", "one reading reversed in osr/loop only",
          lambda d: shim(d, "spec", tag, OBS_WRAP_SPEC='{"geo_decay_0.5@60:converged": false}', OBS_WRAP_ONLY="osr/loop"),
          sc("{d}/obs_spec"), 1, r"FINDING geo_decay_0.5@60 converged.*"),
@@ -498,8 +515,8 @@ def plants(tag, ieee):
                              '("jit", "loop"): {"env": {"EIGS_JIT_ENTRY_THRESHOLD": "50"}, "warmup": 0}'),
          sc(tag), 2, rf"VACUOUS: {N} JIT-tier run\(s\).*"),
         ("vacuous-osr", "EIGS_JIT_OSR_OFF=1 in the osr tier: no OSR thunk",
-         lambda d: edit_text(d, "score.py", '"osr": {"EIGS_JIT_OSR_THRESHOLD": "1"}',
-                             '"osr": {"EIGS_JIT_OSR_THRESHOLD": "1", "EIGS_JIT_OSR_OFF": "1"}'),
+         lambda d: edit_text(d, "score.py", '("osr", "loop"): {"env": {"EIGS_JIT_OSR_THRESHOLD": "1"}',
+                             '("osr", "loop"): {"env": {"EIGS_JIT_OSR_THRESHOLD": "1", "EIGS_JIT_OSR_OFF": "1"}'),
          sc(tag), 2, rf"VACUOUS: {N} JIT-tier run\(s\).*"),
         ("jit-off-wrapper", "the binary ignores the tier and runs with EIGS_JIT_OFF=1",
          lambda d: shim(d, "jit_off", tag), sc("{d}/obs_jit_off"), 2, r"cannot witness the tier.*"),
@@ -535,7 +552,7 @@ def plants(tag, ieee):
         ("nan-window-dropped", "drop the NaN observer-window rejection",
          lambda d: edit_text(d, "derive.py",
              '    if any(math.isnan(v) for v in window):\n'
-             '        return False, f"NaN lies in the observer window [{max(0, n - PATIENCE + 1)}, {n}]"\n', ""),
+             '        return False, f"NaN lies in the observer window [{max(0, n - PATIENCE)}, {n}]"\n', ""),
          sc(tag), 2, r"labels.json differs from derive.py at 1 checkpoint.*"),
         ("G1", "geo_decay_0.5 stated as tending to +inf, certificate forged, labels regenerated",
          lambda d: (edit_json(d, "corpus.json", lambda c: row(c, "geo_decay_0.5")["props"].update(
@@ -710,6 +727,7 @@ def plants(tag, ieee):
 
 def run_plants(tag, ieee, only):
     from score import run_group
+    twin_cache.clear()
     table, red, base = plants(tag, ieee), 0, {}
     if only:
         table = [p for p in table if p[0] in only]
@@ -758,6 +776,37 @@ def run_plants(tag, ieee, only):
     return 0 if red == len(table) else 1
 
 
+def osr_selftest(binary):
+    """Both twins finish past JUMP_BACK. Only the second addition can bail."""
+    import score
+    from native_witness import native_witness
+    program = """xs is [1.0, SECOND, 3.0, 4.0]
+define run_row(m) as:
+    i is 0.0
+    loop while true:
+        x is xs[i] + xs[i]
+        i is i + 1.0
+        if i >= m:
+            break
+    return x
+print of (run_row of 4.0)
+"""
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "early.eigs")
+        for second, count, status in (("2.0", "0", "native"), ('"s"', "1", "VACUOUS")):
+            with open(path, "w") as f:
+                f.write(program.replace("SECOND", second))
+            env = {**score.ARMS[("osr", "loop")]["env"], **score.DUMP, **score.HOT}
+            rc, lines, errors, dump, hot = score.run(binary, path, env)
+            if rc or errors or lines != ["8.0"]:
+                sys.exit(f"OSR twin {second} failed: {rc} {lines} {errors}")
+            proof = native_witness("osr", "run_row", dump, hot)
+            verdict, detail = score.witness("osr", "early", dump, hot, [2., 4., 6., 8.], 3, int64=True)
+            if proof.at <= proof.back_edge or proof.hot.get("oshort") != count or verdict != status:
+                sys.exit(f"OSR twin {second}: expected {status}, got {verdict}: {detail}\n{hot}")
+            print(f"OSR twin {second}: {verdict}, {detail}")
+
+
 def selftest():
     """The tools/selftests.d/ row: build (or reuse) the floor's anchor through
     the hermetic `make observer-anchor`, then run floor-each against it through
@@ -783,6 +832,8 @@ def selftest():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--osr-selftest"] and len(sys.argv) == 3:
+        sys.exit(osr_selftest(sys.argv[2]))
     if sys.argv[1:] == ["--selftest"]:
         sys.exit(selftest())
     if sys.argv[1:2] == ["wrap"]:

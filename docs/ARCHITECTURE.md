@@ -141,7 +141,12 @@ chunk until execution leaves the generated thunk.
   `docs/JIT_STAGE5_INLINE_IC.md`.
   Each `EIGS_JIT_HOT` row aggregates all OSR slots: `oslots`, `ocomp`, and
   `ofull` are respectively the attempted, compiled, and code-cache-rejected
-  slot counts. The legacy `osr`/`oadv`/`oent` fields describe the compiled
+  slot counts. `oshort` lists saturating counts in slot order (comma-separated,
+  `-` for no slots). Each exit before the triggering JUMP_BACK, including a
+  deep bailout, increments its slot. Returning or handing back at the jump
+  completes the body. `obail` is the representative slot's common short-exit
+  bytecode offset, or -1 for no short exits, mixed sites or deep bailouts.
+  The legacy `osr`/`oadv`/`oent` fields describe the compiled
   slot with the widest native coverage (or one attempted slot when none
   compiled), preserving the native-byte estimate. Thus `cache_full_rejects`
   reconciles with entry rows whose `jit` state is `full` plus the sum of
