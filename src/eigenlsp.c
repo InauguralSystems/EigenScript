@@ -24,13 +24,8 @@ extern void free_tokenlist(TokenList *tl);
 /* ================================================================
  * BUILTIN DOCUMENTATION TABLE — generated (#742)
  * ================================================================
- * builtin_docs[][2] comes from tools/gen_lsp_builtin_index.sh: names from
- * the registration seams + ext_names.h, hover detail from the signature
- * comment above each C definition. The hand-written table this replaced
- * was the repo's cleanest natural experiment in gating: the two gated
- * registries (SANDBOX_ALLOW, the docs) sat at zero drift while this one —
- * ungated — fell to 68 of 235 builtins plus a phantom `exec`. A build
- * artifact, not committed; the Makefile lsp target regenerates it. */
+ * The generated hover index shares the reference entries at each
+ * registration. Reserved observer words belong to the keyword table. */
 #include "lsp_builtin_index.h"
 
 /* ---- Keyword descriptions for hover ---- */

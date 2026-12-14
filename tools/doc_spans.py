@@ -66,7 +66,12 @@ def names(bodies, exact=()):
 def source_words():
     words = set()
     for path in (ROOT / "src").rglob("*.[ch]"):
-        words.update(WORD.findall(path.read_text(encoding="utf-8")))
+        # Reference text must not attest to its own identifiers.
+        if path.name in {"lsp_builtin_index.h", "lsp_stdlib_index.h"}:
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.lstrip().startswith("/* @api "):
+                words.update(WORD.findall(line))
     return words
 
 

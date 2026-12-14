@@ -7172,7 +7172,7 @@ echo ""
 
 echo "[99b] Stdlib/builtin discoverability (#393)"
 TOTAL=$((TOTAL + 1))
-if bash "$TESTS_DIR/../tools/stdlib_index_check.sh"; then
+if bash "$TESTS_DIR/../tools/stdlib_index_check.sh" && bash "$TESTS_DIR/../tools/lsp_builtin_index_check.sh"; then
     PASS=$((PASS + 1))
     echo "  PASS: every registered builtin + lib module is documented"
 else
