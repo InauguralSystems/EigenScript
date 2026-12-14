@@ -836,6 +836,9 @@ jobs:
   build-and-test-linux:
     name: linux / ${{ matrix.label }}
     env:
+      # Use the four Linux runner cores for object builds inside suite sections.
+      # Sections themselves still run sequentially in each checkout.
+      MAKEFLAGS: -j4
       CI_DISPATCH_LANES: linux
       # #2320: the gcc leg OWNS section [137] (tests/gfx137_defer_allowlist.txt):
       # it runs it in every queue run, and on a PR when the diff touches a [137]
@@ -1384,6 +1387,7 @@ jobs:
   extensions-http:
     name: extensions / server (http+net+gfx) and ancillary checks / ${{ matrix.part }}
     env:
+      MAKEFLAGS: -j4
       CI_DISPATCH_LANES: fuzz
       # #2320: linux / gcc runs [137] in the same run, except in a fuzz-only dispatch.
       EIGS_GFX137_DEFER: ${{ inputs.lanes != 'fuzz' && 'extensions-server' || '' }}
@@ -1539,6 +1543,7 @@ jobs:
   extensions-zlib:
     name: extensions / zlib suite
     env:
+      MAKEFLAGS: -j4
       CI_DISPATCH_LANES: all
       # #2320: linux / gcc runs [137] in every run this job runs in.
       EIGS_GFX137_DEFER: extensions-zlib
@@ -1577,6 +1582,7 @@ jobs:
   database-worker:
     name: db extension suite (postgres service) / ${{ matrix.part }}
     env:
+      MAKEFLAGS: -j4
       CI_DISPATCH_LANES: all
       # #2320: linux / gcc runs [137] in every run this job runs in.
       EIGS_GFX137_DEFER: database
@@ -1791,6 +1797,7 @@ jobs:
   sanitizers-core:
     name: asan + ubsan / shard ${{ matrix.shard }}/6 (http+net+gfx build)
     env:
+      MAKEFLAGS: -j4
       CI_DISPATCH_LANES: asan
       # #2320: linux / gcc runs [137] in the same run, except in an asan-only
       # dispatch. [137] reuses no shard binary, so its shard copy was the same
