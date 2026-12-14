@@ -11,7 +11,7 @@ examples and vendored files. Runtime-computed paths require separate review.
 - **KEEP** means a live dependency. Recheck indirect dependencies when a caller moves.
 - **MIGRATE** means a consumer has its own implementation. Compare its behavior before replacing it.
 - **MOVE** names a package destination. Keep the module available until a consumer can import that package through the [first package edge](https://github.com/InauguralSystems/EigenScript/issues/2170).
-- **REMOVE** marks a candidate for the [separate removal and acceptance run](https://github.com/InauguralSystems/EigenScript/issues/2750). Recheck the census before deletion.
+- **REMOVE** marks a candidate for the [separate removal and acceptance run](https://github.com/InauguralSystems/EigenScript/issues/2750). Recheck both the census and imports from retained library modules before deletion.
 
 The UI entry point loads `keys`, so it travels with the widgets. The standalone
 codecs `base64` and `url` have no package assignment and use the core liveness rule.
@@ -98,7 +98,7 @@ codecs `base64` and `url` have no package assignment and use the core liveness r
 | `ui_w_viz` | UI | 0 | MOVE | Loaded by the UI entry point. |
 | `url` | Core | 0 | REMOVE | No live static importer or CLI entry point. |
 | `utf8` | Core | 2 | KEEP | Imported by a consumer. |
-| `validate` | Core | 0 | REMOVE | No live static importer or CLI entry point. |
+| `validate` | Core | 0 | KEEP | The CSV reader in `data` calls `validate.is_number`. Recheck when STEM moves. |
 
 ## Consumer migrations
 
