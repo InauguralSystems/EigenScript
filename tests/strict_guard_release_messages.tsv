@@ -214,3 +214,8 @@
 262|gfx_font_close|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_font_close'\n     1 | print of (gfx_font_close of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 263|audio_stream_push|gfx|plain|quiet|rc=0 false [different on purpose: #2447 rejects a nonnumeric sample without a device]
 274|tensor_load|core|plain|quiet|rc=0 null [different on purpose: #2444 guard checks the path type before I/O]
+275|gfx_image_load|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_load'\n     1 | print of (gfx_image_load of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+276|gfx_image_capture|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_capture'\n     1 | print of (gfx_image_capture of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+277|gfx_image_size|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_size'\n     1 | print of (gfx_image_size of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+278|gfx_image_draw|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_draw'\n     1 | print of (gfx_image_draw of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+279|gfx_image_free|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_free'\n     1 | print of (gfx_image_free of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]

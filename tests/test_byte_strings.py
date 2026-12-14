@@ -81,9 +81,10 @@ for name in ('store_get', 'store_delete'):
 refused('store_update', '[{}, s, "k", {}]', '[{}, "c", s, {}]')
 refused('store_put', '[{}, s, {}]')
 if available('gfx_open'):
-    for name in ('gfx_title', 'gfx_blend_mode', 'gfx_font_close', 'gfx_text_height'):
+    for name in ('gfx_title', 'gfx_blend_mode', 'gfx_font_close', 'gfx_image_size', 'gfx_image_free', 'gfx_image_load', 'gfx_text_height'):
         refused(name, 's')
     refused('gfx_open', '[1, 1, s]')
+    refused('gfx_image_draw', '[s, 0, 0, 2, 2, 255, 0]')
     refused('gfx_font_open', '[s, 12]')
     refused('gfx_text', '[0, 0, s, 0, 0, 0]', '[0, 0, "x", 0, 0, 0, s]')
     for name in ('gfx_text_width', 'gfx_text_ink'):

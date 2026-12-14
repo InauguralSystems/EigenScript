@@ -90,6 +90,10 @@ gfx_clip	ext_gfx.c	other	-	geometry	e	-	release	-	-	yes	yes
 gfx_delay	ext_gfx.c	other	-	magnitude	e	-	release	-	-	yes	yes
 gfx_fb	ext_gfx.c	int-requiring	-	geometry	e	-	release	-	-	yes	yes
 gfx_font_open	ext_gfx.c	int-requiring	-	-	e	-	release	-	-	yes	yes
+gfx_image_capture	ext_gfx.c	int-requiring	-	-	e	-	release	-	-	yes	yes
+gfx_image_draw	ext_gfx.c	int-requiring	-	bounded	e	-	release	-	-	yes	yes
+gfx_image_load	ext_gfx.c	other	-	-	e	-	release	-	-	yes	yes
+gfx_image_size	ext_gfx.c	int-preserving	-	-	e	-	release	-	-	yes	yes
 gfx_line	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes
 gfx_open	ext_gfx.c	other	-	magnitude	e	-	release	-	-	yes	yes
 gfx_point	ext_gfx.c	other	-	geometry,bounded	e	-	release	-	-	yes	yes

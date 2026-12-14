@@ -42,6 +42,11 @@
     X(gfx_ticks, builtin_gfx_ticks) \
     X(gfx_delay, builtin_gfx_delay) \
     X(gfx_title, builtin_gfx_title) \
+    X(gfx_image_load, builtin_gfx_image_load) \
+    X(gfx_image_capture, builtin_gfx_image_capture) \
+    X(gfx_image_size, builtin_gfx_image_size) \
+    X(gfx_image_draw, builtin_gfx_image_draw) \
+    X(gfx_image_free, builtin_gfx_image_free) \
     X(gfx_font_open, builtin_gfx_font_open) \
     X(gfx_font_close, builtin_gfx_font_close) \
     X(gfx_text, builtin_gfx_text) \

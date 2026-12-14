@@ -1,0 +1,12 @@
+# Alpha clamps at 255. phase2-exercises: {"int-requiring":["fractional","integral-float-success"],"integral-float-success":{"stdout-line":1},"q7":["bounded"]}
+assert of [gfx_open of [8, 8, "image"], "renderer"]
+gfx_clear of [255, 0, 0]
+try:
+    image is gfx_image_capture of [0, 0, 2, 2]
+    gfx_clear of [0, 0, 0]
+    gfx_image_draw of [image, 0, 0, 2.0, 2, 300.5, 0]
+    print of (gfx_read of [0, 0])
+    gfx_image_draw of [image, 0, 0, 2.5, 2, 255, 0]
+catch e:
+    print of ["width fraction", e.kind]
+gfx_close of null

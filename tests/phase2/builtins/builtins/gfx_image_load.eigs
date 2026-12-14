@@ -1,0 +1,10 @@
+# A private file holds the same two-by-two PNG as the pixel fixture.
+assert of [gfx_open of [8, 8, "image"], "renderer"]
+gfx_clear of [255, 0, 0]
+write_bytes of ["fixture.png", [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0, 114, 182, 13, 36, 0, 0, 0, 23, 73, 68, 65, 84, 8, 215, 5, 193, 1, 1, 0, 0, 0, 130, 32, 166, 247, 220, 64, 36, 67, 149, 14, 66, 212, 8, 121, 206, 113, 241, 1, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]]
+try:
+    image is gfx_image_load of "fixture.png"
+    print of (gfx_image_size of image)
+catch e:
+    print of e.kind
+gfx_close of null

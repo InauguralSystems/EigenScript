@@ -1298,3 +1298,10 @@ Round c checks whole floats, signed integers, the low endpoint and a fractional 
 
 The new round c row for `ewrite` follows the result contract of `eprint`.
 Both return null. The stderr stream test checks the separate output bytes.
+
+## Raster textures
+
+The image probes use a private PNG file and a cleared SDL dummy renderer.
+The expected sizes follow the source and capture rectangles. Opaque red
+at maximum modulation must survive a draw unchanged. Exact integer pixel
+dimensions admit integral floats and reject fractional ones.

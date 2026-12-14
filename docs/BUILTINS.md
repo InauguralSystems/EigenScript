@@ -1389,6 +1389,11 @@ first use, so no SDL2 headers or link-time SDL dependency are needed.
 | `gfx_rrect` | `gfx_rrect of [x, y, w, h, radius, r, g, b]` or `[..., a]` | Filled rounded rectangle; clip continuous spans to the drawable area, then round. Radius clamps to half the smaller dimension; `radius 0` = plain rect |
 | `gfx_clip` | `gfx_clip of [x, y, w, h]` / `gfx_clip of null` | Intersect the continuous clip rectangle with the drawable area, then round; `null` clears it |
 | `gfx_read` | `gfx_read of [x, y]` | Read back one rendered pixel as integer channels `[r, g, b]`; coordinates round half away from zero and an outside point returns null — the render-decode oracle primitive (#823). Reads the current back buffer: call after drawing, **before** `gfx_present`. Null with no window or a failed read. Nondeterministic input (font raster, driver), so it records/replays on the trace tape |
+| `gfx_image_load` | `gfx_image_load of path` | Load a PNG from traced bytes using dynamically loaded libpng 1.6. Returns an opaque texture handle. A missing decoder or unreadable file raises `io`. Invalid PNG data or dimensions above 4096 raise `value`. |
+| `gfx_image_capture` | `gfx_image_capture of [x, y, width, height]` | Copy a rectangle of the current back buffer before present into a new texture. The entire integer rectangle must be inside the drawable. |
+| `gfx_image_size` | `gfx_image_size of image` | Return integer pixel dimensions `[width, height]`. |
+| `gfx_image_draw` | `gfx_image_draw of [image, x, y, width, height, alpha, degrees]` | Scale to the destination and rotate clockwise around its centre. Integer x and y are in −65536..65536. Alpha rounds and clamps to 0..255 and modulates per-pixel alpha. Uses the active blend mode. |
+| `gfx_image_free` | `gfx_image_free of image` | Release the texture. Reusing a closed handle raises `value`. |
 | `gfx_font_open` | `gfx_font_open of [path, pixels]` | Open a TrueType file at an exact integer size of 1 to 65535 pixels per em. Returns an opaque string handle. An unreadable file or missing SDL2_ttf raises `io`. Invalid font data or a size outside the allowed integers raises `value`. |
 | `gfx_font_close` | `gfx_font_close of font` | Release a font and its bytes. Returns `null`. A closed handle raises `value` on use, including another close. |
 | `gfx_text` | `gfx_text of [x, y, text, r, g, b]` or `[..., scale]` or `[..., font]` | Text. Proportional antialiased TTF when libSDL2_ttf + a font are available (#593); the 5x7 bitmap font otherwise — see the font note below the table |
@@ -1430,6 +1435,17 @@ same face and pixel size for measurement and drawing, independent of
 `EIGS_GFX_FONT`. For example, measure with `gfx_text_width of ["Hi", font]`,
 then draw with `gfx_text of [x, y, "Hi", 255, 255, 255, font]`. Multiple
 handles can be open at once. `gfx_close` releases all open fonts.
+With a window open, `gfx_image_load of path` decodes a PNG using optional
+libpng 1.6. `gfx_image_capture of [x, y, width, height]` copies a rectangle
+inside the back buffer before present. Both return an image handle.
+`gfx_image_size of image` returns integer pixel dimensions.
+`gfx_image_draw of [image, x, y, width, height, alpha, degrees]` scales
+and rotates clockwise around the centre. Pixel coordinates and dimensions
+are exact integers. Width and height are 1..4096. Draw coordinates are
+−65536..65536 and alpha rounds and clamps to 0..255.
+`gfx_image_free of image` releases one handle. `gfx_close` releases all
+remaining images. A stale handle raises `value`.
+
 `gfx_font_open` uses the traced `read_bytes_buf` reader and its default
 file size limit. Replay uses the recorded bytes even if the file has been
 deleted. Rendering and measurement still require the SDL2_ttf runtime.

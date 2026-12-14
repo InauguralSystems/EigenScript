@@ -990,6 +990,30 @@
     "disposition": "guarded"
   },
   {
+    "function": "builtin_gfx_image_capture",
+    "file": "src/ext_gfx.c",
+    "category": "fixed",
+    "minimum": 4,
+    "maximum": 4,
+    "reason": "Copy a rectangle of the current back buffer before present into a new texture. The entire integer rectangle must be inside the drawable.",
+    "public_names": [
+      "gfx_image_capture"
+    ],
+    "disposition": "guarded"
+  },
+  {
+    "function": "builtin_gfx_image_draw",
+    "file": "src/ext_gfx.c",
+    "category": "fixed",
+    "minimum": 7,
+    "maximum": 7,
+    "reason": "Scale to the destination and rotate clockwise around its centre. Integer x and y are in −65536..65536. Alpha rounds and clamps to 0..255 and modulates per-pixel alpha. Uses the active blend mode.",
+    "public_names": [
+      "gfx_image_draw"
+    ],
+    "disposition": "guarded"
+  },
+  {
     "function": "builtin_gfx_line",
     "file": "src/ext_gfx.c",
     "category": "optional",

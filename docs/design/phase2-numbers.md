@@ -1012,7 +1012,7 @@ Conversion requires a finite number in every mode.
 | `f64_to_bytes` | number to encode | Conversion |
 | `db_execute`, `db_query_json`, `db_query_value`, `json_build`, `json_path`, `json_encode`, `store_put` | encoded numeric values | Conversion |
 | `store_get`, `store_query` | record identifiers or numeric query fields | Conversion |
-| `gfx_circle`, `gfx_clear`, `gfx_clip`, `gfx_fb`, `gfx_font_open`, `gfx_line`, `gfx_open`, `gfx_point`, `gfx_polygon`, `gfx_read`, `gfx_rect`, `gfx_rrect`, `gfx_text`, `gfx_text_height`, `gfx_text_ink`, `gfx_text_width` | geometry, size and drawing parameters | Conversion |
+| `gfx_circle`, `gfx_clear`, `gfx_clip`, `gfx_fb`, `gfx_font_open`, `gfx_image_capture`, `gfx_image_draw`, `gfx_line`, `gfx_open`, `gfx_point`, `gfx_polygon`, `gfx_read`, `gfx_rect`, `gfx_rrect`, `gfx_text`, `gfx_text_height`, `gfx_text_ink`, `gfx_text_width` | geometry, size and drawing parameters | Conversion |
 | `exec_capture`, `gfx_delay`, `http_fetch`, `net_accept`, `net_dial`, `net_recv`, `recv_timeout`, `task_sleep`, `usleep` | time or size limits | Conversion |
 | `channel`, `dispatch`, `record_history` | capacity, selector or history setting | Conversion |
 | `nearest_in_range`, `nearest_in_range_all` | positions and range | Conversion |
@@ -1710,6 +1710,10 @@ current state behind several rows:
 | `gfx_delay` | other | - | magnitude | the milliseconds are a continuous duration: rounded; a delay Uint32 cannot hold raises (Q7 magnitude) |
 | `gfx_fb` | int-requiring | - | geometry | w and h lay out the pixel buffer (integer-valued: N5, Q1); its elements are palette bytes read through the Q1 byte reader; dx, dy and scale are continuous geometry: the destination rect is clipped in float space, then rounded (Q7) |
 | `gfx_font_open` | int-requiring | - | - | point size in pixels, an exact integer in 1..65535 (N5) |
+| `gfx_image_capture` | int-requiring | - | - | exact framebuffer coordinates and dimensions |
+| `gfx_image_draw` | int-requiring | - | bounded | exact destination rectangle, continuous bounded alpha and finite rotation |
+| `gfx_image_load` | other | - | - | traced byte input to libpng |
+| `gfx_image_size` | int-preserving | - | - | texture dimensions as integers |
 | `gfx_line` | other | - | geometry,bounded | the endpoints are continuous geometry: the segment is clipped in float space against the drawable area, then rounded; the colour is bounded (Q7) |
 | `gfx_open` | other | - | magnitude | window width and height are continuous sizes with no drawable area yet to clip against: rounded, and a size the C int cannot hold raises (Q7 magnitude) |
 | `gfx_point` | other | - | geometry,bounded | the position is continuous geometry: a point outside the drawable area draws nothing; the colour is bounded (Q7) |
