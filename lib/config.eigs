@@ -31,17 +31,17 @@ define load_env_file(path) as:
         else:
             eq_pos is index_of of [line, "="]
             if eq_pos > 0:
-                key is trim of (substr of [line, 0, eq_pos])
-                val is trim of (substr of [line, eq_pos + 1, (len of line) - eq_pos - 1])
+                key is trim of (line[:eq_pos])
+                val is trim of (line[eq_pos + 1:])
                 # Strip surrounding quotes if present
                 if (len of val) >= 2:
                     first is char_at of [val, 0]
                     last is char_at of [val, (len of val) - 1]
                     if first == last:
                         if first == "\"":
-                            val is substr of [val, 1, (len of val) - 2]
+                            val is val[1:-1]
                         elif first == "'":
-                            val is substr of [val, 1, (len of val) - 2]
+                            val is val[1:-1]
                 append of [result, [key, val]]
     return result
 
@@ -70,13 +70,13 @@ define load_ini(path) as:
             # Section header
             end is index_of of [line, "]"]
             assert of [end >= 1, "Malformed INI section header at line " + (str of (i + 1))]
-            section is trim of (substr of [line, 1, end - 1])
+            section is trim of (line[1:end])
             assert of [(len of section) > 0, "Malformed INI section header at line " + (str of (i + 1))]
         else:
             eq_pos is index_of of [line, "="]
             if eq_pos > 0:
-                key is trim of (substr of [line, 0, eq_pos])
-                val is trim of (substr of [line, eq_pos + 1, (len of line) - eq_pos - 1])
+                key is trim of (line[:eq_pos])
+                val is trim of (line[eq_pos + 1:])
                 if (len of section) > 0:
                     key is section + "." + key
                 append of [result, [key, val]]
@@ -121,6 +121,6 @@ define config_section(cfg, prefix_name) as:
     for i in range of (len of cfg):
         key is cfg[i][0]
         if (starts_with of [key, prefix]):
-            short_key is substr of [key, len of prefix, (len of key) - (len of prefix)]
+            short_key is key[len of prefix:]
             append of [result, [short_key, cfg[i][1]]]
     return result

@@ -680,9 +680,24 @@ static void check_is_in_condition(ASTNode *cond, LintContext *ctx) {
     }
 }
 
-/* ---- Check: builtin shadowing ---- */
+/* Definition names share the statement walk used for builtin shadowing.
+ * Leading underscores mark private helpers. Check ASCII explicitly so
+ * process locale cannot change the CLI or editor verdict. */
+static int snake_case_name(const char *name) {
+    while (*name == '_') name++;
+    if (*name < 'a' || *name > 'z') return 0;
+    for (; *name; name++) {
+        if (*name == '_') {
+            if (!name[1] || name[1] == '_') return 0;
+        } else if (!(*name >= 'a' && *name <= 'z') &&
+                   !(*name >= '0' && *name <= '9')) {
+            return 0;
+        }
+    }
+    return 1;
+}
 
-static void check_builtin_shadow(ASTNode *node, LintContext *ctx) {
+static void check_definition_names(ASTNode *node, LintContext *ctx) {
     if (!node) return;
     if (node->type == AST_ASSIGN && eigs_lint_is_builtin_name(node->data.assign.name)) {
         lint_warn(ctx, node->line, "W012", "'%s' is a builtin — assignment shadows it",
@@ -693,44 +708,49 @@ static void check_builtin_shadow(ASTNode *node, LintContext *ctx) {
                   node->data.func.name);
     }
 
+    if (node->type == AST_FUNC && !snake_case_name(node->data.func.name))
+        lint_warn(ctx, node->line, "W027", "use snake_case for function '%s'",
+                  node->data.func.name);
+
     /* Recurse into children */
     switch (node->type) {
         case AST_IF:
             for (int i = 0; i < node->data.cond.if_count; i++)
-                check_builtin_shadow(node->data.cond.if_body[i], ctx);
+                check_definition_names(node->data.cond.if_body[i], ctx);
             for (int i = 0; i < node->data.cond.else_count; i++)
-                check_builtin_shadow(node->data.cond.else_body[i], ctx);
+                check_definition_names(node->data.cond.else_body[i], ctx);
             break;
         case AST_LOOP:
             for (int i = 0; i < node->data.loop.body_count; i++)
-                check_builtin_shadow(node->data.loop.body[i], ctx);
+                check_definition_names(node->data.loop.body[i], ctx);
             break;
         case AST_FOR:
             for (int i = 0; i < node->data.forloop.body_count; i++)
-                check_builtin_shadow(node->data.forloop.body[i], ctx);
+                check_definition_names(node->data.forloop.body[i], ctx);
             break;
         case AST_FUNC:
             for (int i = 0; i < node->data.func.body_count; i++)
-                check_builtin_shadow(node->data.func.body[i], ctx);
+                check_definition_names(node->data.func.body[i], ctx);
             break;
         case AST_TRY:
             for (int i = 0; i < node->data.trycatch.try_count; i++)
-                check_builtin_shadow(node->data.trycatch.try_body[i], ctx);
+                check_definition_names(node->data.trycatch.try_body[i], ctx);
             for (int i = 0; i < node->data.trycatch.catch_count; i++)
-                check_builtin_shadow(node->data.trycatch.catch_body[i], ctx);
+                check_definition_names(node->data.trycatch.catch_body[i], ctx);
             break;
         case AST_PROGRAM:
             for (int i = 0; i < node->data.program.count; i++)
-                check_builtin_shadow(node->data.program.stmts[i], ctx);
+                check_definition_names(node->data.program.stmts[i], ctx);
             break;
         case AST_MATCH:
             for (int i = 0; i < node->data.match.case_count; i++)
                 for (int j = 0; j < node->data.match.body_counts[i]; j++)
-                    check_builtin_shadow(node->data.match.bodies[i][j], ctx);
+                    check_definition_names(node->data.match.bodies[i][j], ctx);
             break;
+        case AST_BLOCK:
         case AST_UNOBSERVED:
             for (int i = 0; i < node->data.block.count; i++)
-                check_builtin_shadow(node->data.block.stmts[i], ctx);
+                check_definition_names(node->data.block.stmts[i], ctx);
             break;
         /* Nothing to do for these. Enumerated rather than covered by a `default:`
          * so that -Werror=switch (Makefile CFLAGS) makes a new ASTType a build
@@ -744,7 +764,6 @@ static void check_builtin_shadow(ASTNode *node, LintContext *ctx) {
         case AST_ASSIGN:
         case AST_RELATION:
         case AST_RETURN:
-        case AST_BLOCK:
         case AST_LIST:
         case AST_INDEX:
         case AST_LISTCOMP:
@@ -3591,7 +3610,7 @@ void eigs_lint_run_checks(ASTNode *ast, const char *path,
     eigs_lint_check_stdlib_shadow(ast, path, ctx);
     check_empty_blocks(ast, ctx);
     check_dup_keys(ast, ctx);
-    check_builtin_shadow(ast, ctx);
+    check_definition_names(ast, ctx);
     check_disc_interrog(ast, ctx);
     check_func_unreachable(ast, ctx);
     check_is_conditions(ast, ctx);

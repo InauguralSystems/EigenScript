@@ -62,17 +62,9 @@ static int builtin_c_int(const Value *v, const char *who) {
 #include <unistd.h>   /* close() in handle_table_drain's HANDLE_NET pass */
 #endif
 
-/* How many bindings the runtime itself installs.
- *
- * register_builtins fills the global env from slot 0 upward and nothing in the
- * language ever unbinds a name, so slots [0, g_builtin_binding_count) are
- * exactly the runtime's own registry and everything a user script defines lands
- * after it. Set at the end of register_builtins; 0 until then.
- *
- * This exists because "is this name part of the language?" cannot be answered
- * by looking up the LIVE global env: by the time a script calls a builtin, its
- * own top-level functions are in that env too, and they are indistinguishable
- * from stdlib entries by Value type alone. */
+/* Registration fills the sealed table from slot zero. Embedders may
+ * append callbacks and configuration afterwards. Those additions are
+ * visible to modules but are not part of the language surface. */
 static int g_builtin_binding_count = 0;  /* atomic: every worker EigsState writes it (#1137) */
 
 /* Omitted extension names remain discoverable without allocating bindings.
@@ -126,11 +118,11 @@ void eigs_raise_missing_name(const char *name, int line, const char *module) {
 int eigs_is_registered_builtin(const char *name) {
     if (!name) return 0;
     if (omitted_capability_message(name)) return 1;
-    if (!g_global_env) return 0;
+    if (!g_builtin_env) return 0;
     int n = __atomic_load_n(&g_builtin_binding_count, __ATOMIC_RELAXED);
-    if (n > g_global_env->count) n = g_global_env->count;
+    if (n > g_builtin_env->count) n = g_builtin_env->count;
     for (int i = 0; i < n; i++) {
-        if (g_global_env->names[i] && strcmp(g_global_env->names[i], name) == 0)
+        if (g_builtin_env->names[i] && strcmp(g_builtin_env->names[i], name) == 0)
             return 1;
     }
     return 0;
@@ -3516,7 +3508,7 @@ Value* builtin_sandbox_blocked(Value *arg) {
 }
 
 /* Fail-CLOSED sandbox allowlist. Only these genuinely pure-compute builtins are
- * visible inside a sandbox_run; EVERY other name in the global env is shadowed
+ * visible inside a sandbox_run; every other name in the global chain is shadowed
  * by the blocked stub. A blocklist (the previous design) was fail-OPEN — every
  * builtin was reachable unless someone remembered to deny it, so each new
  * builtin (including state-changing observer controls, terminal operations,
@@ -3888,7 +3880,7 @@ Value* builtin_sandbox_run(Value *arg) {
      *
      * Copying the allowlist into a root env closes both at once: there is no
      * outer binding to write through to, and no chain to fall through. The
-     * blocked stub is still bound over every other name the global env holds,
+     * blocked stub is still bound over every other name in the global chain,
      * purely for the diagnostic — an EK_SANDBOX "blocked in sandbox" is far
      * more useful to a grading ladder than a bare undefined-variable error. */
     Env *sbox = env_new(NULL);
@@ -3902,19 +3894,20 @@ Value* builtin_sandbox_run(Value *arg) {
                       v->type == VAL_BUILTIN ? v : stub);
         val_decref(v);
     }
-    /* #1035: the walk reads g_global_env's count/names while pthread
-     * workers may be binding new module names under g_module_env_lock
-     * (env_set_local_pre_interned_slot); TSan caught the unlocked read.
-     * Snapshot the names UNDER the lock, then bind outside it: sbox is a
-     * sealed root env, so env_set_local on it takes the same non-recursive
-     * lock -- binding inside the locked walk deadlocked the first cut
-     * (measured: the program hung at 0% CPU). Interned names are stable
-     * pointers, so the snapshot stays valid after the unlock. The lock
-     * is a no-op until the process goes multithreaded. */
+    /* Snapshot registered names and program bindings under the shared
+     * lock. Stub installation also takes this lock, so do it afterwards.
+     * Skip shadows and host injections already present in the table:
+     * installing a stub twice changes its observable assignment count. */
     env_global_shared_lock();
-    int snap_n = g_global_env->count;
-    const char **snap = xcalloc(snap_n > 0 ? (size_t)snap_n : 1, sizeof(char *));
-    for (int i = 0; i < snap_n; i++) snap[i] = g_global_env->names[i];
+    int builtin_n = g_builtin_env->count;
+    int snap_n = builtin_n;
+    const char **snap = xcalloc((size_t)builtin_n + g_global_env->count + 1, sizeof(char *));
+    for (int i = 0; i < builtin_n; i++) snap[i] = g_builtin_env->names[i];
+    for (int i = 0; i < g_global_env->count; i++) {
+        const char *name = g_global_env->names[i];
+        if (name && !env_has_local_unlocked(g_builtin_env, name))
+            snap[snap_n++] = name;
+    }
     env_global_shared_unlock();
     for (int i = 0; i < snap_n; i++) {
         const char *nm = snap[i];
@@ -6451,7 +6444,7 @@ Value* builtin_list_truncate(Value *arg) {
 }
 
 /* list_remove_at of [list, index] — remove element at index, shift tail down.
- * Out-of-bounds index is a no-op. Returns the list. */
+ * Require an existing position before releasing any element. Returns the list. */
 Value* builtin_list_remove_at(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "list_remove_at");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
@@ -6465,7 +6458,11 @@ Value* builtin_list_remove_at(Value *arg) {
     ARG_GUARD(!idx_val || !val_is_number(idx_val), "list_remove_at", "a number index", list);
     int idx = builtin_c_int(idx_val, "list_remove_at");
     if (g_has_error) return make_null();
-    if (idx < 0 || idx >= list->data.list.count) return list;
+    if (idx < 0 || idx >= list->data.list.count) {
+        rt_error(EK_INDEX, 0, "list_remove_at index %d out of range (list length %d)",
+                 idx, list->data.list.count);
+        return make_null();
+    }
     slot_decref(list_slot(list, idx));
     int tail = list->data.list.count - idx - 1;
     if (tail > 0)
@@ -6475,8 +6472,8 @@ Value* builtin_list_remove_at(Value *arg) {
 }
 
 /* list_insert_at of [list, index, value] — insert value at index, shift tail
- * up. Dual of list_remove_at. index == count appends; any other out-of-bounds
- * index is a no-op. Returns the list. */
+ * up. Dual of list_remove_at. The end position appends. Reject invalid
+ * positions before growing the list. Returns the list. */
 Value* builtin_list_insert_at(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "list_insert_at");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3,
@@ -6491,7 +6488,11 @@ Value* builtin_list_insert_at(Value *arg) {
     int idx = builtin_c_int(idx_val, "list_insert_at");
     if (g_has_error) return make_null();
     int count = list->data.list.count;
-    if (idx < 0 || idx > count) return list;
+    if (idx < 0 || idx > count) {
+        rt_error(EK_INDEX, 0, "list_insert_at index %d out of range (list length %d)",
+                 idx, count);
+        return make_null();
+    }
     if (idx == count) {
         list_append_slot(list, list_slot(arg, 2));
         return list;
@@ -7366,28 +7367,15 @@ void register_builtins(Env *env) {
 
 }
 
-/* #1388/#2180: module code resolves names against a PRISTINE builtin layer,
- * never the importer's globals. The global env keeps its own copy of every builtin (so
- * a host `define len`, top-level `len is 5` or `local len` rebinds the host's
- * copy and only the host's code sees it); the layer holds the same values,
- * and each module namespace env is created under it (module_loader.c). The
- * layer is a sealed root: a name that is neither a module binding/import nor
- * a builtin is undefined instead of falling through to the importer. */
+/* The host and imported namespaces are siblings. Both see builtins
+ * through their parent, but program bindings never cross between them. */
 Env *eigs_global_env_create(void) {
-    Env *global = env_new(NULL);
-    register_builtins(global);   /* one seam: store/gfx ride inside (#742) */
     Env *layer = env_new(NULL);
-    for (int i = 0; i < global->count; i++) {
-        if (!global->names[i]) continue;
-        Value *v = slot_to_value(global->values[i]);
-        env_set_local(layer, global->names[i], v);
-        val_decref(v);
-    }
-    /* #1388: eigs_register_function can add to the layer at run time while
-     * workers read through it, so its writes take the #607 lock like the
-     * root global env's (a parented env is not auto-marked). */
-    env_mark_shared(layer);
-    eigs_current->state->builtin_env = layer;
+    register_builtins(layer);
+    Env *global = env_new(layer);
+    /* Workers can reach both environments. Only roots are auto-marked. */
+    env_mark_shared(global);
+    g_builtin_env = layer;
     g_global_env = global;
     return global;
 }

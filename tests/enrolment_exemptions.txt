@@ -4,7 +4,6 @@
 tests/buffer_store_programs.py | shared program fixtures imported by the buffer-store semantics and JIT emission drivers in sections 42m2 and 42m4
 tests/http_respond_reference.py | imported byte oracle used by tests/test_http_respond.py in suite section 45g; it is a helper module, not a standalone test
 tests/test_gc_runner_controls.py | manual deferred control for the GC traversal runner (tests/GC_TRAVERSAL.md); forks child sessions and must run with the heavy slot released, so it is run by hand
-tools/builtin_usage.sh | a report over local consumer checkouts (counts builtin references), not a gate; run by hand
 tools/doc_coupling_hook.sh | a Claude Code hook (.claude/settings.json) for agent sessions, not a CI gate
 tools/mutants.sh | the manual mutation trains (its header); its --selftest is a tools/selftests.d/ row
 tests/test_gfx_utf8_title.eigs | alternate oracle: test_gfx_utf8_title.sh checks WM_NAME and _NET_WM_NAME on the live X11 window, covering the fixture's sole "X11 window opens" assertion

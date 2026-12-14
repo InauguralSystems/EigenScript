@@ -24,6 +24,8 @@ check of ["4-byte cp (𐍈)", utf8_at of [s, 4], 66376]
 check of ["out-of-range cp is -1", utf8_at of [s, 5], 0 - 1]
 check of ["char_at returns the whole character", utf8_char_at of [s, 2], "€"]
 check of ["char_at 4-byte", utf8_char_at of [s, 4], "𐍈"]
+truncated is str_from_bytes of ([226])
+check of ["truncated character exposes its available byte", utf8_char_at of [truncated, 0], truncated]
 
 check of ["ASCII lower preserves UTF-8", str_lower of "HÉLLO", "hÉllo"]
 check of ["ASCII upper preserves UTF-8", str_upper of "héllo", "HéLLO"]

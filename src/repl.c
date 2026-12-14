@@ -8,7 +8,7 @@
  *  - interactive tty: a zero-dependency raw-termios line editor ported from
  *    the EigenOS console editor (EigenOS src/hal.c, eigs_repl) — history
  *    with draft parking, cursor editing, and tab completion over the live
- *    global env (builtins are env bindings, so one walk covers builtins and
+ *    global chain (one walk covers the shared builtins and
  *    session names alike). No readline/libedit: the zero-dep invariant is
  *    load-bearing for embedding, which is also why this file, like main.c,
  *    stays out of the runtime library (LSP/embed/fuzz/amalgamation builds).
@@ -459,9 +459,7 @@ static void ed_refresh(EdState *e) {
 }
 
 /* ---- tab completion over the live env chain ----
- * Builtins are ordinary bindings in the global env (register_builtins), so
- * walking env->names covers builtins and session top-level names in one
- * pass. Word chars include '.' for dotted module bindings. */
+ * Walk session names before the builtin table and deduplicate shadows. Word chars include '.' for dotted module bindings. */
 
 static int ed_word_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||

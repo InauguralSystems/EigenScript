@@ -2956,7 +2956,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              *   start = frame->env                      (%r15 frame cache)
              *   ic->starting_env == start
              *   && ic->starting_ver == start->binding_version
-             *   target = walk_depth ? start->parent : start  (NULL-checked)
+             *   walk up to two parents, checking each version
              *   && target->binding_version == ic->target_ver
              *   s = target->values[ic->slot_idx]; slot_incref(s); push
              *
@@ -2970,9 +2970,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                                       ((uint16_t)chunk->code[i + 2] << 8));
             EnvIC *ic = &chunk->env_ic[idx];
 #ifdef EIGS_IC_HITCOUNT
-            uint8_t *slow_p[6];
+            uint8_t *slow_p[8];
 #else
-            uint8_t *slow_p[4];
+            uint8_t *slow_p[6];
 #endif
             int slow_n = 0;
 #ifdef EIGS_IC_HITCOUNT
@@ -2987,7 +2987,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
             w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
-            /* target = walk_depth ? start->parent : start */
+            /* Skip the parent walk for a local hit. */
             w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0);
             uint8_t *depth0_p;
             w = emit_je_rel8(w, &depth0_p);
@@ -2995,6 +2995,16 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_mov_disp32_rdx_to_rdx(w, (int32_t)offsetof(Env, parent));
             w = emit_test_rdx_rdx(w);
             w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
+            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2);
+            uint8_t *depth1_p;
+            w = emit_jne_rel32(w, &depth1_p);
+            w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
+            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, parent_ver));
+            w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
+            w = emit_mov_disp32_rdx_to_rdx(w, (int32_t)offsetof(Env, parent));
+            w = emit_test_rdx_rdx(w);
+            w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
+            patch_rel32(depth1_p, w);
             *depth0_p = (uint8_t)(w - depth0_after);
             w = emit_mov_disp32_rdx_to_rsi(w, (int32_t)offsetof(Env, binding_version));
             w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver));
@@ -3062,7 +3072,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
              *   start = frame->env (fn_env for the FN_LOCAL variant)
              *   ic->starting_env == start
              *   && ic->starting_ver == start->binding_version
-             *   SET_NAME:   target = walk_depth ? start->parent : start
+             *   SET_NAME:   depth <= 1, target = depth ? start->parent : start
              *               (NULL-checked), target->bv == ic->target_ver
              *   *_LOCAL:    walk_depth == 0, ic->target_ver == start->bv
              *   env_store_slot(target, ic->slot_idx, s):
@@ -3086,9 +3096,9 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 : (int)offsetof(CallFrame, env);
             EnvIC *ic = &chunk->env_ic[sidx];
 #ifdef EIGS_IC_HITCOUNT
-            uint8_t *slow_p[8];
+            uint8_t *slow_p[9];
 #else
-            uint8_t *slow_p[7];
+            uint8_t *slow_p[8];
 #endif
             int slow_n = 0;
 #ifdef EIGS_IC_HITCOUNT
@@ -3123,10 +3133,10 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
             if (op == OP_SET_NAME) {
-                /* target = walk_depth ? start->parent : start.  GET_NAME
-                 * shares this IC and may have cached the sealed builtin
-                 * parent, so reject that one target without sending every
-                 * ordinary parent store through the helper. */
+                /* GET_NAME can also cache a grandparent. Stores must
+                 * resolve those again and never write the shared table. */
+                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2);
+                w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
                 w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0);
                 uint8_t *depth0_p;
                 w = emit_je_rel8(w, &depth0_p);

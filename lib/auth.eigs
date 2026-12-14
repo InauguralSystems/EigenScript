@@ -48,12 +48,12 @@ define _bearer_token(_x) as:
     local scheme is "bearer "
     if (len of value) <= (len of scheme):
         return ""
-    if (str_lower of (substr of [value, 0, len of scheme])) != scheme:
+    if (str_lower of (value[:len of scheme])) != scheme:
         return ""
     local i is len of scheme
-    loop while i < (len of value) and (substr of [value, i, 1]) == " ":
+    loop while i < (len of value) and (char_at of [value, i]) == " ":
         i is i + 1
-    return substr of [value, i, (len of value) - i]
+    return value[i:]
 
 # ---- Check: validate bearer token from request headers ----
 define auth_check(_x) as:
