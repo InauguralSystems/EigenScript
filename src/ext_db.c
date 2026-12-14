@@ -329,16 +329,16 @@ Value* builtin_db_query_value(Value *arg) {
     if (!arg || (arg->type != VAL_STR && arg->type != VAL_LIST)) {
         rt_error(EK_TYPE, 0, "db_query_value expects a string or [sql, params...] (got %s)",
                  arg ? val_type_name(arg->type) : "null");
-        return make_str("");  /* fs:STRICT the rt_error above is unconditional (not strict-guard-gated), so the error latch is already armed and the VM raises; "" is the never-consumed soft value */
+        return make_str("");  /* the rt_error above is unconditional (not strict-guard-gated), so the error latch is already armed and the VM raises; "" is the never-consumed soft value */
     }
     PGresult *res = db_exec_from_arg(arg, "query");
-    if (!res) return make_str("");           /* fs:STRICT db_exec_from_arg raised before returning NULL. */
+    if (!res) return make_str("");           /* db_exec_from_arg raised before returning NULL. */
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
         db_raise_stmt(res, "query");
         PQclear(res);
-        return make_str("");  /* fs:STRICT db_raise_stmt raised EK_IO before clearing the result */
+        return make_str("");  /* db_raise_stmt raised EK_IO before clearing the result */
     }
-    if (PQntuples(res) == 0 || PQnfields(res) == 0) { PQclear(res); return make_str(""); }  /* fs:ANSWER an empty result is a successful query with no value to return */
+    if (PQntuples(res) == 0 || PQnfields(res) == 0) { PQclear(res); return make_str(""); }  /* an empty result is a successful query with no value to return */
     /* NULL is not "" — the two used to be the same value here, so a caller
      * could not tell "no value" from "empty value" for any column type. */
     if (PQgetisnull(res, 0, 0)) { PQclear(res); return make_null(); }
@@ -388,7 +388,7 @@ Value* builtin_db_execute(Value *arg) {
         return make_str("error");
     }
     PGresult *res = db_exec_from_arg(arg, "execute");
-    if (!res) return make_str("error");      /* fs:STRICT db_exec_from_arg raised before returning NULL. */
+    if (!res) return make_str("error");      /* db_exec_from_arg raised before returning NULL. */
 
     int ok = (PQresultStatus(res) == PGRES_COMMAND_OK || PQresultStatus(res) == PGRES_TUPLES_OK);
     if (!ok) db_raise_stmt(res, "execute");
@@ -410,7 +410,7 @@ Value* builtin_db_query_json(Value *arg) {
         return make_str("[]");
     }
     PGresult *res = db_exec_from_arg(arg, "query");
-    if (!res) return make_str("[]");         /* fs:STRICT db_exec_from_arg raised before returning NULL. */
+    if (!res) return make_str("[]");         /* db_exec_from_arg raised before returning NULL. */
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
         db_raise_stmt(res, "query");
         PQclear(res);

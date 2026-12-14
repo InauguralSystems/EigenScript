@@ -1543,6 +1543,36 @@ jobs:
           grep -q 'runtime error: signed integer overflow:' "$result"
           grep -qxF '  FUZZ: 0 passed, 1 failed' "$result"
 
+      # #2753, #2752, #2348: the same smoke on the pool-off builds (both recycling
+      # pools compiled out, so a stale read after reuse is a
+      # heap-use-after-free), the program target and the json, tape, embed and http
+      # targets with their own seed corpora. Each target's leak and UBSan
+      # plants must still fail, through the same read-back as the step above.
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '3/3'
+        name: Fuzz smoke, pool-off program, json, tape, embed and http targets (#2753, #2752, #2348)
+        shell: bash
+        run: |
+          set -euo pipefail
+          make fuzz-pool-off fuzz-targets
+          for target in program-pool-off json tape embed http; do
+            bash fuzz/run_fuzz.sh --target "$target"
+            for plant in leak ubsan; do
+              result=$(mktemp)
+              rc=0
+              bash fuzz/run_fuzz.sh --target "$target" --plant-$plant > "$result" 2>&1 || rc=$?
+              cat "$result"
+              [ "$rc" -eq 1 ] || { echo "::error::$target --plant-$plant exited $rc, expected 1"; exit 1; }
+              grep -qxF '  FUZZ: 0 passed, 1 failed' "$result"
+              if [ "$plant" = leak ]; then
+                grep -q '  FAIL: plant: orphaned make_dict (LeakSanitizer)' "$result"
+                grep -q ' in make_dict ' "$result"
+              else
+                grep -q '  FAIL: plant: signed integer overflow (sanitizer report)' "$result"
+                grep -q 'runtime error: signed integer overflow:' "$result"
+              fi
+            done
+          done
+
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report

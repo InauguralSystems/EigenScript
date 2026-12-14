@@ -240,8 +240,7 @@ Value* builtin_sha256(Value *arg) {
      * silent wrong digest. Raise instead. */
     if (!arg || arg->type != VAL_STR) {
         rt_error(EK_TYPE, 0, "sha256 requires a string");
-/* fs:CHANNEL the rt_error above raised UNCONDITIONALLY (#511 made this
-         * file loud); this is only the C return value. */
+        /* The error is pending, so the caller discards this value. */
         return make_str("");
     }
     SHA256_CTX ctx;
@@ -257,8 +256,7 @@ Value* builtin_sha256(Value *arg) {
 Value* builtin_md5(Value *arg) {
     if (!arg || arg->type != VAL_STR) {              /* #511 */
         rt_error(EK_TYPE, 0, "md5 requires a string");
-/* fs:CHANNEL the rt_error above raised UNCONDITIONALLY (#511 made this
-         * file loud); this is only the C return value. */
+        /* The error is pending, so the caller discards this value. */
         return make_str("");
     }
     MD5_CTX ctx;
@@ -276,8 +274,7 @@ Value* builtin_md5_file(Value *arg) {
     if (reject_nul_args(arg, 0, 1, "md5_file")) return make_null();
     if (!arg || arg->type != VAL_STR) {              /* #511 */
         rt_error(EK_TYPE, 0, "md5_file requires a string path");
-/* fs:CHANNEL the rt_error above raised UNCONDITIONALLY (#511 made this
-         * file loud); this is only the C return value. */
+        /* The error is pending, so the caller discards this value. */
         return make_str("");
     }
     if (__builtin_expect(g_replay_enabled, 0)) {
@@ -321,8 +318,7 @@ Value* builtin_md5_file(Value *arg) {
             val_decref(record);
         }
         rt_error(EK_IO, 0, "%s", message);
-/* fs:CHANNEL the rt_error above raised UNCONDITIONALLY (#511 made this
-         * file loud); this is only the C return value. */
+        /* The error is pending, so the caller discards this value. */
         return make_str("");
     }
     MD5_CTX ctx;

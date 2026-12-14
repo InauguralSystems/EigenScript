@@ -1,0 +1,11 @@
+define g(x) as:
+    return fuzz_host of x
+fuzz_out is []
+for v in [1, "two", [3]]:
+    append of [fuzz_out, g of v]
+print of fuzz_out
+try:
+    fuzz_host of (1 / 0)
+catch e:
+    print of e
+undefined_name of 1
