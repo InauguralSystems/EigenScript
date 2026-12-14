@@ -6960,16 +6960,16 @@ static int bool_gate_is_host(BuiltinFn fn) {
 Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg) {
     Value *result = NULL;
     if (g_replay_enabled && trace_replay_take(name, &result)) return result;
+    if (trace_host_depth) return fn(arg);
+    trace_host_depth++;
     result = fn(arg);
+    trace_host_depth--;
     if (g_trace_enabled && !g_has_error) {
-        if (result && (result->type == VAL_FN || result->type == VAL_BUILTIN ||
-                       result->type == VAL_TEXT_BUILDER)) {
-            rt_error(EK_VALUE, 0, "cannot record host function '%s' result of type %s",
-                     name, val_type_name(result->type));
+        trace_nondet_value(name, result);
+        if (g_has_error) {
             val_decref(result);
             return NULL;
         }
-        trace_nondet_value(name, result);
     }
     return result;
 }

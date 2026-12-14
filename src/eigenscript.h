@@ -541,7 +541,7 @@ struct Value {
         struct { char *name; char **params; uint32_t *param_hashes; int param_count; ASTNode **body; int body_count; Env *closure; EnvInternTable *param_intern_tbl; } fn;
         /* Registration identity belongs to the value. The same C function
          * can be registered under different names and replay policies. */
-        struct { BuiltinFn builtin; const char *tape_name; };
+        struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
         /* count is live entries; used includes order-array tombstones. */
         struct { char **keys; EigsSlot *vals; int count; int used; int capacity; EnvHash hash; EnvInternRef *intern_refs; } dict;
         struct { double *data; int count; int rows, cols; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */

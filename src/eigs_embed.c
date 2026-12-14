@@ -768,7 +768,7 @@ static int register_host_function(const char *name, EigsHostFn fn, int record) {
     eigs_obs_enable_runtime();
     eigs_bool_gate_exempt((BuiltinFn)fn);   /* #1637: host functions are not bool-gated */
     Value *bv = make_builtin((BuiltinFn)fn);
-    if (record) bv->data.tape_name = env_intern_name(name);
+    if (record) bv->data.tape_name = xstrdup(name);
     /* #1388: a registered function joins the builtin layer too, so module
      * code sees it (and the host's own rebinding of the name stays out of
      * modules, as for any builtin). eigs_set_global publishes non-builtin

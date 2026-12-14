@@ -654,10 +654,11 @@ memory replacement leaves the active context untouched. The current tape grammar
 and older-format refusal rule are documented in `docs/TRACE.md`.
 
 A function registered with `eigs_register_function` records one N record
-under its registration name for each successful call. Replay supplies that
+under its registration name for each successful outer call. Synchronous
+nested inputs run live during capture and share the outer record. Replay supplies that
 value without invoking the callback. Remove manual take/record pairs from
 these callbacks. Declare the possible result kinds before replay. A function
-or other unsupported result raises while recording. Register pure calculations,
+or other unsupported value anywhere in the result raises while recording. Register pure calculations,
 output-only callbacks and tape controls with `eigs_register_function_live`
 to run them during replay without recording their results.
 

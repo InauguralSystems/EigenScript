@@ -302,8 +302,9 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * makes a tape/program name mismatch fatal instead of
  * logged-and-tolerated.
  *
- * Registered functions automatically record their return value and
- * skip the callback on replay. Declare accepted kinds before replay:
+ * Registered functions record the outer result, including the effect of
+ * synchronous nested inputs. Replay skips the entire callback. All values
+ * in a result must be encodable. Declare accepted kinds before replay:
  *   eigs_register_function("my_sensor", my_sensor);
  *   eigs_trace_declare_kind("my_sensor", EIGS_KIND(EIGS_TYPE_NUM));
  * Use eigs_register_function_live for callbacks that must always run.
