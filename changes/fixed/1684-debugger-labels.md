@@ -1,0 +1,1 @@
+- The debugger gives each variable header room for its full bitmap label. Charts reserve space above the top tick for a y-axis caption.

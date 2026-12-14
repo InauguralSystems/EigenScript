@@ -118,6 +118,7 @@
 90870c91121da73582b0c59591cbf2e0b519602ab5b5865b99cf41fb90a2d1e0	tests/roads/assets/hardlinks/a/entry.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 90870c91121da73582b0c59591cbf2e0b519602ab5b5865b99cf41fb90a2d1e0	tests/roads/assets/hardlinks/b/entry.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 910b9f12ef95b130f20c97006cd16bdada1b9ffc9e2b4fe43f3251dcd12540f5	tests/task_exit_killed.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_recv at line 1
+978260311301407df5ba11bad48da3e5076e36a88243dfb6346fac384c40153f	tests/fixtures/ui_screenshots/tape.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function gfx_open at line 1
 98208b3d174f6b7bd03c2179b43b7ad603fbbcf2c34fc3702cfa5e5c96c5dd46	examples/errors/uncaught_throw.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function throw at line 1
 9993c4acc7bab9f88702924f9aade988cef4f08a2fa82e91800de7dcb61d90aa	tests/tsan_close_blocked.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function channel at line 1
 99df1beac01cff166a64e1a83a3d58fb38cde2fb04338ed15edb854cbfc2ecae	tests/task_exit_detached_self.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_detach at line 1

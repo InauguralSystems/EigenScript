@@ -100,7 +100,7 @@ define AUX_REFRESH
 	done
 endef
 
-.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
+.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
 
 # ---- Per-variant objdir engine (#740) -------------------------------------
 # The engine's rules are defined before `all`, so pin the default goal.
@@ -197,6 +197,17 @@ SRC_V_pool-off-callenv := $(HOSTED_SOURCES)
 FLAGS_pool-off-callenv := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_POOL_OFF_CALLENV $(VERDEF)
 LIBS_pool-off-callenv  := $(LDFLAGS) -ldl
 
+# The same two arms under ASan+UBSan. Each turns exactly one pool off, so a
+# stale read after reuse is a heap-use-after-free in that pool while the other
+# pool stays on and keeps its park poisoning (suite sections [0fg], [0fgb]).
+SRC_V_asan-pool-off-num := $(HOSTED_SOURCES)
+FLAGS_asan-pool-off-num := $(ASAN_FLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_POOL_OFF_NUM $(VERDEF)
+LIBS_asan-pool-off-num  := -lm -lpthread -ldl
+
+SRC_V_asan-pool-off-callenv := $(HOSTED_SOURCES)
+FLAGS_asan-pool-off-callenv := $(ASAN_FLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_POOL_OFF_CALLENV $(VERDEF)
+LIBS_asan-pool-off-callenv  := -lm -lpthread -ldl
+
 # #1665 follow-up: release build whose JIT emits a slot witness before every
 # direct env-slot access (GET_LOCAL/SET_LOCAL/LOCAL_DOT_*, the inline EnvIC
 # hit paths): a slot out of range of the env, or a stale cached values base,
@@ -229,7 +240,7 @@ SRC_V_tsan-server-db := $(SERVER_DB_SOURCES)
 FLAGS_tsan-server-db := $(filter-out -DEIGENSCRIPT_EXT_DB=0,$(FLAGS_tsan-server)) -DEIGENSCRIPT_EXT_DB=1 -I/usr/include/postgresql
 LIBS_tsan-server-db := $(LIBS_tsan-server) -lpq
 
-VARIANTS := release server server-db http-budget tsan-server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv jit-checked ichit smi-trap
+VARIANTS := release server server-db http-budget tsan-server-db zlib asan asan-server tsan tsan-server valgrind poison pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked ichit smi-trap
 
 # Objects depend on Makefile+VERSION so a flag or version-string change
 # rebuilds; header edits are covered by the generated .d files.
@@ -948,6 +959,16 @@ pool-off-num: build/pool-off-num/eigenscript
 pool-off-callenv: build/pool-off-callenv/eigenscript
 	$(call RELINK,pool-off-callenv)
 	@echo "EigenScript $(VERSION) (pool-off C3: call-env recycling off) built. Binary: $(BINARY)"
+
+# One pool off under ASan+UBSan (see FLAGS_asan-pool-off-num):
+#   make asan-pool-off-num && cd tests && ASAN_OPTIONS=detect_leaks=1 \
+#     EIGS_SUITE_SECTIONS='0fg 0fgb 87 101' bash run_all_tests.sh
+asan-pool-off-num: build/asan-pool-off-num/eigenscript
+	$(call RELINK,asan-pool-off-num)
+	@echo "EigenScript $(VERSION) (asan+ubsan, NUM freelist off) built. Binary: $(BINARY)"
+asan-pool-off-callenv: build/asan-pool-off-callenv/eigenscript
+	$(call RELINK,asan-pool-off-callenv)
+	@echo "EigenScript $(VERSION) (asan+ubsan, call-env recycling off) built. Binary: $(BINARY)"
 
 # JIT slot witnesses (see FLAGS_jit-checked). Run the JIT-tier sections:
 #   make jit-checked && cd tests && EIGS_SUITE_SECTIONS='82 100 129 130 0fd 0fe 73y' bash run_all_tests.sh
