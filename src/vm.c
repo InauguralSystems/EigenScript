@@ -452,7 +452,10 @@ static inline void vm_bind_fresh_param(Env *env, int slot_idx,
  *     (An underfed call, argc < param_count, null-binds its unsent
  *     params by name since #1661, so it parks like a full call.)
  * Parked slots are dropped to slot_null (no value pinning) with
- * assign_counts zeroed; param names/hash/binding_version survive.
+ * assign_counts zeroed; param names/hash/binding_version survive. Under
+ * EIGS_SLOT_CHECKS the parameter slots get SLOT_PARKED_PARAM_BITS instead
+ * (#2754), so a call entry that skips a bind refuses at the read instead of
+ * reading null.
  * The parked env keeps its owned parent ref, so the callee's closure
  * env stays pinned (at most one extra retention per chunk) and the
  * take-side parent compare can never see a recycled pointer.
@@ -485,7 +488,15 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
         if (!env->names[i]) return 0;
     for (int i = 0; i < env->count; i++) {
         slot_decref(env->values[i]);
+#ifdef EIGS_SLOT_CHECKS
+        /* #2754: a parameter slot reads as the parked tag until the next call
+         * binds it; a body local stays null, which is what an unassigned
+         * local reads. */
+        if (i < chunk->param_count) env->values[i].u = SLOT_PARKED_PARAM_BITS;
+        else env->values[i] = slot_null();
+#else
         env->values[i] = slot_null();
+#endif
         if (env->assign_counts) env->assign_counts[i] = 0;
     }
     /* Observer state is part of binding identity. Destroy the inner rings and
@@ -2687,6 +2698,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Env *e = frame->fn_env;
         if ((int)slot < e->count) {
             EigsSlot s = e->values[slot];
+            SLOT_REFUSE_IF_PARKED(s, "GET_LOCAL: an unbound parameter of a recycled call env");
             slot_incref(s);
             vm_push_slot(s);
         } else {
@@ -2749,6 +2761,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             Env *target = vm_cached_read_target(start, ic);
             if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
                 EigsSlot s = target->values[ic->slot_idx];
+                SLOT_REFUSE_IF_PARKED(s, "GET_NAME: an unbound parameter of a recycled call env");
                 slot_incref(s);
                 vm_push_slot(s);
 #ifdef EIGS_IC_HITCOUNT

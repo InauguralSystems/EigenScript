@@ -1,0 +1,1 @@
+- No user-visible change: ASan and `-DEIGS_SLOT_CHECKED` builds now write a reserved slot tag into the parameter slots of a parked call env, and a local or name read that meets it aborts naming the read site (#2754). Release builds still write null.

@@ -15,7 +15,9 @@
  *   0xFFFA tag 2 : SMI               (an int in [-2^47, 2^47): 48-bit two's
  *                                     complement payload; #1758)
  *   0xFFFB tag 3 : HEAP pointer      (str/list/dict/fn/builtin/buffer/tb)
- *   0xFFFC tag 4 : reserved          (#262 Step E: was TRACKED — removed)
+ *   0xFFFC tag 4 : PARKED_PARAM      (EIGS_SLOT_CHECKS builds only: a
+ *                                     parameter slot of a parked call env
+ *                                     that no call has bound yet, #2754)
  *   0xFFFD tag 5 : reserved
  *   0xFFFE tag 6 : reserved
  *   0xFFFF tag 7 : SENTINEL          (VM internal markers)
@@ -73,6 +75,22 @@ EIGS_SLOT_NORETURN void eigs_slot_refuse(const char *who, EigsSlot s);
 #  if __has_feature(address_sanitizer)
 #    define EIGS_SLOT_CHECKS 1
 #  endif
+#endif
+
+/* #2754: a parked call env's parameter slots hold this tag, not null, until
+ * the next call binds them. A call entry that forgets a bind would otherwise
+ * read a valid-looking null out of the recycled env, which no sanitizer can
+ * see because the memory is live. Only EIGS_SLOT_CHECKS builds write the tag
+ * (vm_park_call_env); release keeps null and pays nothing. A local read that
+ * meets it refuses, naming the read site. No reader handles tag 4, so one that
+ * escapes a named site still refuses at its first typed read. */
+#define SLOT_PARKED_PARAM_BITS 0xFFFC000000000000ULL
+#ifdef EIGS_SLOT_CHECKS
+#  define SLOT_REFUSE_IF_PARKED(s, who) \
+     do { if (__builtin_expect((s).u == SLOT_PARKED_PARAM_BITS, 0)) \
+              eigs_slot_refuse((who), (s)); } while (0)
+#else
+#  define SLOT_REFUSE_IF_PARKED(s, who) ((void)0)
 #endif
 
 /* #1758 R1.3: the pre-flip source trap is retired now that SMI values are
