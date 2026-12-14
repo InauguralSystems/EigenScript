@@ -439,7 +439,7 @@ typedef struct ObserverSlot {
 } ObserverSlot;
 
 struct Env {
-    const char *module_name;  /* interned import name on module roots only */
+    char *module_name;  /* owned import name on module roots only */
     char **names;
     EigsSlot *values;   /* slot-typed bindings (immediates live in-place) */
     int *assign_counts; /* per-slot assignment counter for 'when is' */
