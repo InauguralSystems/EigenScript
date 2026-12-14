@@ -759,7 +759,7 @@ void eigs_set_abort_flag(volatile int *flag) {
 
 /* ---- FFI ---------------------------------------------------------- */
 
-int eigs_register_function(const char *name, EigsHostFn fn) {
+static int register_host_function(const char *name, EigsHostFn fn, int record) {
     if (!embed_binding_valid("eigs_register_function", name, fn ? NULL : "function")) return -1;
     /* #1028: a C callback can observe its own assignments, but has no source
      * the compile verdict can inspect. This pin survives enabling isolation
@@ -769,6 +769,7 @@ int eigs_register_function(const char *name, EigsHostFn fn) {
     eigs_obs_enable_runtime();
     eigs_bool_gate_exempt((BuiltinFn)fn);   /* #1637: host functions are not bool-gated */
     Value *bv = make_builtin((BuiltinFn)fn);
+    if (record) bv->data.tape_name = xstrdup(name);
     /* #1388: a registered function joins the builtin layer too, so module
      * code sees it (and the host's own rebinding of the name stays out of
      * modules, as for any builtin). eigs_set_global publishes non-builtin
@@ -776,6 +777,14 @@ int eigs_register_function(const char *name, EigsHostFn fn) {
     if (g_builtin_env) env_set_local(g_builtin_env, name, bv);
     env_set_local_owned(g_global_env, name, bv);
     return 0;
+}
+
+int eigs_register_function(const char *name, EigsHostFn fn) {
+    return register_host_function(name, fn, 1);
+}
+
+int eigs_register_function_live(const char *name, EigsHostFn fn) {
+    return register_host_function(name, fn, 0);
 }
 
 /* ---- Source provider (the module seam; see eigs_embed.h) ---------- */

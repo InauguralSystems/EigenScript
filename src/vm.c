@@ -3187,7 +3187,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             frame->ip = ip;
             Env *saved = g_builtin_call_env;
             g_builtin_call_env = frame->env;
-            Value *result = eigs_call_builtin(fn_val->data.builtin, arg);
+            Value *result = eigs_call_builtin(fn_val, arg);
             g_builtin_call_env = saved;
 
             if (!result) {
@@ -4899,7 +4899,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             frame->ip = ip;   /* host-frame line for traces, as CASE(CALL) */
             Env *saved = g_builtin_call_env;
             g_builtin_call_env = frame->env;
-            Value *result = eigs_call_builtin(fn->data.builtin, arg);
+            Value *result = eigs_call_builtin(fn, arg);
             g_builtin_call_env = saved;
             if (!result) {
                 result = make_null();

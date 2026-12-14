@@ -279,12 +279,18 @@ define chart_bounds(ch) as:
 
 define _chart_plot_rect(ch, ax, ay) as:
     local pw is ch.w - ch.pad_left - ch.pad_right
-    local ph is ch.h - ch.pad_top - ch.pad_bottom
+    # Reserve one caption row and a gap above the highest tick. Its
+    # text starts three pixels above the grid line. Keep hit testing
+    # and drawing on the same plot rectangle.
+    local top is ch.pad_top
+    if (len of ch.y_label) > 0:
+        top is max of [top, (text_height of 1) + 5]
+    local ph is ch.h - top - ch.pad_bottom
     if pw < 1:
         pw is 1
     if ph < 1:
         ph is 1
-    return [ax + ch.pad_left, ay + ch.pad_top, pw, ph]
+    return [ax + ch.pad_left, ay + top, pw, ph]
 
 # _layout caches absolute positions; _render_chart restamps them, so a
 # headless consumer that never runs a layout pass still gets the same

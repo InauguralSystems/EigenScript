@@ -2488,8 +2488,10 @@ void free_value(Value *v) {
             }
 #endif
             break;
-        case VAL_FLOAT:
         case VAL_BUILTIN:
+            free(v->data.tape_name);
+            break;
+        case VAL_FLOAT:
         case VAL_NULL:
         case VAL_BOOL:
             break;

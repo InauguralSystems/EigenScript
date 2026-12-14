@@ -21,6 +21,9 @@ capture tests/fixtures/ui_screenshots/control.eigs
 printf 'P6\n3 2\n255\n\021\042\063\104\125\146\104\125\146\167\210\231\021\042\063\021\042\063' |
     cmp - "$out/control/frame.ppm"
 if [ "${2:-}" = --control-only ]; then exit 0; fi
-git ls-files --error-unmatch 'examples/ui_*.eigs' examples/deslan_shell.eigs \
-    examples/mixer_demo.eigs examples/drums_demo.eigs |
-while IFS= read -r program; do capture "$program"; done
+# Match the example suite: network servers and error fixtures are excluded.
+git grep -lz 'gfx_' -- 'examples/*.eigs' ':!examples/**/errors/**' |
+while IFS= read -r -d '' program; do
+    if grep -q net_listen "$program"; then continue; fi
+    capture "$program"
+done
