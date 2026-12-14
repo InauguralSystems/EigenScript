@@ -893,7 +893,7 @@ jobs:
         if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
         run: |
           # The container's checkout belongs to another user; the sweep reads
-          # its population with git ls-files.
+          # tracked example contents with git grep.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
 
@@ -1689,7 +1689,7 @@ jobs:
     name: asan + ubsan (full suite)
     env:
       CI_DISPATCH_LANES: asan
-    needs: [scope, sanitizers-core]
+    needs: [scope, sanitizers-core, sanitizers-pool-off, sanitizers-pool-arms]
     if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1710,12 +1710,16 @@ jobs:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CODE: ${{ needs.scope.outputs.code }}
           CORE_RESULT: ${{ needs.sanitizers-core.result }}
+          POOL_OFF_RESULT: ${{ needs.sanitizers-pool-off.result }}
+          POOL_ARMS_RESULT: ${{ needs.sanitizers-pool-arms.result }}
         run: |
           set -euo pipefail
           [ "$SCOPE_RESULT" = success ]
           case "$CODE" in true|false) ;; *) exit 1;; esac
           # The matrix aggregate succeeds only when every shard succeeds.
           [ "$CORE_RESULT" = success ] || exit 1
+          [ "$POOL_OFF_RESULT" = success ] || exit 1
+          [ "$POOL_ARMS_RESULT" = success ] || exit 1
           echo "Sanitizer job results OK (code=$CODE)"
 
       # "Every leg was green" is NOT "every section ran". The core work is
@@ -1795,6 +1799,38 @@ jobs:
           rm -f "$observed"
           [ "$total" -eq 0 ] || { echo "::error::leak tally is $total, expected 0 (CLAUDE.md: a jump in the tally means a new leak)"; exit 1; }
           echo "Sanitizer coverage complete (code=${{ needs.scope.outputs.code }}; $n shards)"
+
+      # #1678: the asan-pool-off shards, by the same rules: one receipt per
+      # shard, the plan line it declares, and a summed leak tally of 0.
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: Download the asan-pool-off shard receipts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2 (pairs with upload-artifact v7)
+        with:
+          pattern: asan-pool-off-shard-*
+          path: pool-off-receipts
+          merge-multiple: true
+      - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
+        name: Require one asan-pool-off receipt per shard, and a summed leak tally of zero
+        shell: bash
+        run: |
+          set -euo pipefail
+          n=6
+          shopt -s nullglob dotglob
+          receipts=(pool-off-receipts/*)
+          [ "${#receipts[@]}" = "$n" ] || { echo "::error::expected $n asan-pool-off receipts, found ${#receipts[@]}"; exit 1; }
+          total=0
+          for k in $(seq 1 "$n"); do
+            f="pool-off-receipts/pool-off-shard-$k.txt"
+            [ -f "$f" ] || { echo "::error::no asan-pool-off receipt from shard $k"; exit 1; }
+            cat "$f"
+            plan=$(grep -o 'PLAN: shard=[0-9]*/[0-9]*' "$f" | head -1 || true)
+            [ "$plan" = "PLAN: shard=$k/$n" ] || { echo "::error::asan-pool-off shard $k reported '$plan', expected 'PLAN: shard=$k/$n'"; exit 1; }
+            leaked=$(sed -n 's/^leaked=\([0-9][0-9]*\)$/\1/p' "$f")
+            [ -n "$leaked" ] || { echo "::error::asan-pool-off shard $k did not report a leak tally"; exit 1; }
+            total=$((total + leaked))
+          done
+          echo "summed asan-pool-off LeakSanitizer tally across $n shards: $total"
+          [ "$total" -eq 0 ] || { echo "::error::asan-pool-off leak tally is $total, expected 0"; exit 1; }
 
   # One HTTP+net ASan build per shard. The union covers the complete suite,
   # including core and extension sections, with leak detection enabled. Each
@@ -1960,6 +1996,145 @@ jobs:
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
+  # #1678: the whole suite on asan-pool-off, where both recycling pools are
+  # compiled out, so every number and call env is a real malloc/free and ASan
+  # sees a stale read after reuse that the pooled build cannot. Sharded like
+  # the ASan lane above; each shard leaves a receipt under its own artifact
+  # prefix, and the `sanitizers` aggregator requires six with a summed leak
+  # tally of 0. The build has no HTTP or net, so those sections skip here and
+  # run on the asan-server shards.
+  sanitizers-pool-off:
+    name: asan-pool-off / shard ${{ matrix.part }}/6
+    env:
+      CI_DISPATCH_LANES: asan
+      # #2320: [137] builds its own plain build/asan, never this lane's
+      # pool-off binary, so it defers here in every run this lane runs in.
+      EIGS_GFX137_DEFER: asan-pool-off
+    needs: [dev-image, scope]
+    if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install compiler guard
+        run: |
+          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
+          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+      - if: needs.scope.outputs.code == 'true'
+        name: Build asan-pool-off (ASan + UBSan, both pools off)
+        run: make -j"$(nproc)" asan-pool-off
+      - if: needs.scope.outputs.code == 'true'
+        name: Run shard ${{ matrix.part }}/6 of the suite on asan-pool-off
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          EIGS_SUITE_SHARD: ${{ matrix.part }}/6
+        run: |
+          set -o pipefail
+          cd tests && bash run_all_tests.sh 2>&1 | tee "$GITHUB_WORKSPACE/shard.log"
+      - if: (!cancelled()) && needs.scope.outputs.code == 'true'
+        name: Write the asan-pool-off shard receipt
+        shell: bash
+        run: |
+          set -uo pipefail
+          log="$GITHUB_WORKSPACE/shard.log"
+          {
+            grep -o 'PLAN: shard=[^"]*' "$log" | head -1 || true
+            leaked=$(sed -n 's/.*NOTE: \([0-9][0-9]*\) test program(s) exited nonzero on LeakSanitizer.*/\1/p' "$log" | head -1)
+            echo "leaked=${leaked:-0}"
+          } > "pool-off-shard-${{ matrix.part }}.txt"
+          cat "pool-off-shard-${{ matrix.part }}.txt"
+      - if: (!cancelled()) && needs.scope.outputs.code == 'true'
+        name: Upload the asan-pool-off shard receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: asan-pool-off-shard-${{ matrix.part }}
+          path: pool-off-shard-${{ matrix.part }}.txt
+          if-no-files-found: error
+      - name: Require compiler guard activity
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
+        run: bash tools/cc_guard.sh --report
+
+  # #1678: one job per pool-off arm. Each builds asan-pool-off-num or
+  # asan-pool-off-callenv (one pool off, the other on) and runs the memory and
+  # leak sections [0fg] (park poisoning of the pool still on), [0fgb] (the
+  # stale read after reuse that only the arm's own pool reports), [87]
+  # (closure cycles, strictly leak-clean) and [101] (worker-created cycles),
+  # with leak detection on. An arm whose -DEIGS_POOL_OFF_* flag is lost turns
+  # only its own job red, at [0fgb].
+  sanitizers-pool-arms:
+    name: asan-pool-off-${{ matrix.arm }} (memory and leak sections)
+    env:
+      CI_DISPATCH_LANES: asan
+    needs: [dev-image, scope]
+    if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [num, callenv]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install compiler guard
+        run: |
+          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
+          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+      - if: needs.scope.outputs.code == 'true'
+        name: Build asan-pool-off-${{ matrix.arm }}
+        run: make -j"$(nproc)" asan-pool-off-${{ matrix.arm }}
+      # A section that skips is green, so the step also requires each named
+      # section's header, no section-level skip of [0fg] or [0fgb], and both
+      # [0fgb] verdict rows.
+      - if: needs.scope.outputs.code == 'true'
+        name: Run [0fg] [0fgb] [87] [101] on asan-pool-off-${{ matrix.arm }}
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          EIGS_SUITE_SECTIONS: 0fg 0fgb 87 101
+          ARM: ${{ matrix.arm }}
+        run: |
+          set -o pipefail
+          (cd tests && bash run_all_tests.sh) 2>&1 | tee arm.log
+          for label in 0fg 0fgb 87 101; do
+            grep -q "^\[$label\] " arm.log || { echo "::error::section [$label] did not run"; exit 1; }
+          done
+          if grep -E '^  SKIP: \[0fgb?\]' arm.log; then echo "::error::[0fg] or [0fgb] skipped"; exit 1; fi
+          for mode in num-reuse env-reuse; do
+            grep -q "^  PASS: \[0fgb\] $mode on asan-pool-off-$ARM is " arm.log || { echo "::error::no [0fgb] verdict for $mode"; exit 1; }
+          done
+          grep -qE '^ *RESULTS: [0-9]+/[0-9]+ passed, 0 failed' arm.log || { echo "::error::no clean RESULTS line"; exit 1; }
+          # rc_ok tolerates a leak-only exit and only tallies it; the gate is
+          # a zero tally, as for the full-suite shards.
+          leaked=$(sed -n 's/.*NOTE: \([0-9][0-9]*\) test program(s) exited nonzero on LeakSanitizer.*/\1/p' arm.log | head -1)
+          if [ "${leaked:-0}" -ne 0 ]; then echo "::error::leak tally ${leaked} on asan-pool-off-$ARM, want 0"; exit 1; fi
+      - name: Require compiler guard activity
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
+        run: bash tools/cc_guard.sh --report
+
   # Valgrind/Memcheck over a representative spread of programs — the
   # uninitialised-read / use-after-free / definite+indirect-leak net at the
   # system-allocator granularity, complementing the ASan+UBSan job (and the

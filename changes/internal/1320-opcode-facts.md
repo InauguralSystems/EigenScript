@@ -1,0 +1,1 @@
+- Generate opcode numbers, names, observer classes and operand layouts from one table.
