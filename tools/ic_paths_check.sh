@@ -14,13 +14,13 @@ cd "$ROOT"
 # Include pointer members, array members of DictCacheEntry, emitted offsetof
 # reads, and every published dict-cache layout value consumed by the emitter.
 vm_rc=0
-git -c safe.directory='*' grep -n -E '(ic|ce|c)->(starting_env|starting_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c src/vm_internal.h src/vm_jit.c >"$VM" || vm_rc=$?
+git -c safe.directory='*' grep -n -E '(ic|ce|c)->(starting_env|starting_ver|parent_ver|target_ver|slot_idx|walk_depth|env|version|slot|dict|hash|index)|ce\[[^]]+\]\.(dict|hash|index)' -- src/vm.c src/vm_internal.h src/vm_jit.c >"$VM" || vm_rc=$?
 if [ "$vm_rc" -gt 1 ]; then
   echo 'git grep failed while deriving inline-cache population (VM sources)' >&2
   exit 1
 fi
 jit_rc=0
-git -c safe.directory='*' grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)|g_layout\.(off_dcache_(dict|hash|index)|dcache_mask|dcache_ways|g_dict_cache_tpoff|sizeof_dcache_entry)' -- src/jit.c >"$JIT" || jit_rc=$?
+git -c safe.directory='*' grep -n -E 'offsetof\((EnvIC|DictCacheEntry), (starting_env|starting_ver|parent_ver|target_ver|slot_idx|walk_depth|dict|hash|index)\)|g_layout\.(off_dcache_(dict|hash|index)|dcache_mask|dcache_ways|g_dict_cache_tpoff|sizeof_dcache_entry)' -- src/jit.c >"$JIT" || jit_rc=$?
 if [ "$jit_rc" -gt 1 ]; then
   echo 'git grep failed while deriving inline-cache population (src/jit.c)' >&2
   exit 1

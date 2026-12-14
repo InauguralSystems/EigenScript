@@ -212,6 +212,11 @@ static int r_vm_iter_index(int64_t v) {
     int got = 7, valid = v >= INT_MIN && v <= INT_MAX;
     return vm_iter_index(smi(v), &got) != valid || got != (valid ? (int)v : 7);
 }
+static int r_vm_resolve_index_slot(int64_t v) {
+    int got = 7, valid = v >= -10 && v < 10;
+    int want = valid ? (int)(v < 0 ? v + 10 : v) : 7;
+    return vm_resolve_index_slot(smi(v), 10, &got) != valid || got != want;
+}
 static int r_vm_iter_limit(int64_t v) {
     int want = v < 0 ? 0 : v < 10 ? (int)v : 10;
     return vm_iter_limit(smi(v), 10) != want;
@@ -234,6 +239,7 @@ static const Entry ENTRIES[] = {
     {"vm.c:vm_bit_operand", r_vm_bit_operand, 0, 0, "exact int64 operand"},
     {"vm.c:vm_number_compare", r_vm_number_compare, 0, 0, "exact numeric comparison"},
     {"vm_internal.h:vm_iter_index", r_vm_iter_index, 0, 0, "checked C int metadata"},
+    {"vm_internal.h:vm_resolve_index_slot", r_vm_resolve_index_slot, 0, 0, "normalized bounded subscript"},
     {"vm_internal.h:vm_iter_limit", r_vm_iter_limit, 0, 0, "bounded snapshot"},
     {"container.h:eigs_slot_store_borrow", r_eigs_slot_store_borrow, 0, 0, "canonical storage: unchanged"},
     {"container.h:eigs_slot_store_owned", r_eigs_slot_store_owned, 0, 0, "canonical storage: unchanged"},
@@ -388,6 +394,10 @@ CELL(vm_index_get_slow) {
 CELL(vm_bit_operand) { int64_t i = 7; int r = vm_bit_operand(s, &i); snprintf(b, n, "o:%d i:%lld", r, (long long)i); }
 CELL(vm_number_compare) { int cmp = 7; int r = vm_number_compare(s, smi(1), &cmp); snprintf(b, n, "o:%d c:%d", r, cmp); }
 CELL(vm_iter_index) { int i = 7; int r = vm_iter_index(s, &i); snprintf(b, n, "o:%d i:%d", r, i); }
+CELL(vm_resolve_index_slot) {
+    int i = 7, ok = vm_resolve_index_slot(s, 10, &i);
+    snprintf(b, n, "o:%d i:%d", ok, i);
+}
 CELL(vm_iter_limit) { snprintf(b, n, "i:%d", vm_iter_limit(s, 10)); }
 CELL(slot_ref) { r_v(b, n, eigs_slot_ref(s)); }
 CELL(as_ptr) { r_v(b, n, slot_as_ptr(s)); }
@@ -591,12 +601,18 @@ EXP(vm_iter_index) {
     else if (k == K_F) snprintf(b, n, "o:1 i:1");
     else snprintf(b, n, "o:0 i:7");
 }
+EXP(vm_resolve_index_slot) {
+    if (k == K_SMI) snprintf(b, n, "o:1 i:5");
+    else if (k == K_NZ) snprintf(b, n, "o:1 i:0");
+    else snprintf(b, n, "o:0 i:7");
+}
 EXP(vm_iter_limit) { snprintf(b, n, "i:%d", k == K_SMI ? 5 : k == K_NZ ? 0 : k == K_F ? 1 : 10); }
 static const MatrixEntry MATRIX[] = {
     {"vm.c:vm_index_get_slow", c_vm_index_get_slow, e_vm_index_get_slow},
     {"vm.c:vm_bit_operand", c_vm_bit_operand, e_vm_bit_operand},
     {"vm.c:vm_number_compare", c_vm_number_compare, e_vm_number_compare},
     {"vm_internal.h:vm_iter_index", c_vm_iter_index, e_vm_iter_index},
+    {"vm_internal.h:vm_resolve_index_slot", c_vm_resolve_index_slot, e_vm_resolve_index_slot},
     {"vm_internal.h:vm_iter_limit", c_vm_iter_limit, e_vm_iter_limit},
     {"container.h:eigs_slot_store_borrow", c_store_borrow, e_store_slot},
     {"container.h:eigs_slot_store_owned", c_store_owned, e_store_slot},
