@@ -6,7 +6,7 @@ copy-and-patch x86-64 JIT, an observer system (entropy/dH tracking on
 every assignment), and a reversibility layer (temporal interrogatives,
 trace tape, deterministic replay).
 
-**Design principles:** `docs/PRINCIPLES.md`. Every design decision is checked
+**Design principles:** `docs/explanation/PRINCIPLES.md`. Every design decision is checked
 against it; cite a principle by name in decision issues and reviews.
 
 ## When you hit a gap, file an issue — proactively, without being asked
@@ -33,7 +33,7 @@ we rebase for free. So before merging one of ours: `gh pr list` and land any
 ours onto the new main. Rebasing our own costs nothing; asking them does. (Only
 *ready* PRs — never merge an unready contributor PR just to dodge a rebase.)
 To put a PR in the merge queue (from a cloud session too), use the call in
-[docs/CI.md, "Landing a PR"](docs/CI.md#landing-a-pr-adding-it-to-the-merge-queue); never bypass the queue.
+[docs/internals/CI.md, "Landing a PR"](docs/internals/CI.md#landing-a-pr-adding-it-to-the-merge-queue); never bypass the queue.
 
 ## Build & test
 
@@ -50,7 +50,7 @@ make http       # alias for make server (http+net) — run tests/test_http_serve
 make zlib       # DEFLATE decompression (`inflate`) via system zlib (-lz)
 make jit-smoke  # standalone emitter tests (jit_smoke.c stubs all helpers)
 bash tools/jit_diff.sh  # JIT vs INTERPRETER differential over the corpus (CI job; a pair still unstable on a rerun is ledgered COULD_NOT_ADJUDICATE, never tape-replayed: #2122)
-make freestanding-check  # 2-stage symbol gate for the EigenOS profile (docs/FREESTANDING.md)
+make freestanding-check  # 2-stage symbol gate for the EigenOS profile (docs/internals/FREESTANDING.md)
 make freestanding-libc-diff  # mini-libc/libm vs glibc oracle (src/freestanding/)
 make poison     # 0xAA uninit-read hunter build; run the suite with MALLOC_PERTURB_=170
 bash tools/embed_stack_soak.sh  # embed REPL soak inside a 64 KiB stack rlimit (CI gate)
@@ -72,7 +72,7 @@ see [Build from Source](README.md#build-from-source).
   it. Fragments are sourced in byte-sorted pathname order and are visible to
   the section-planning and mechanical gates.
 - **Leak tally is the gate.** The env↔fn closure cycle is reclaimed by the
-  cycle collector (docs/CLOSURE_CYCLE_GC.md); section **[87]**
+  cycle collector (docs/internals/CLOSURE_CYCLE_GC.md); section **[87]**
   (`test_closure_cycles.eigs`) is gated **strictly** leak-clean — a
   LeakSanitizer exit there is a collector regression. The runner's `rc_ok`
   tolerates LeakSanitizer exits elsewhere and tallies them ("NOTE: N test
@@ -81,7 +81,7 @@ see [Build from Source](README.md#build-from-source).
   [101] covers env↔closure cycles created on workers. Section [101b] strictly
   gates list/dict cycles dropped by workers and the main thread while MT is
   active. Native frames already running at spawn have a residual described
-  in docs/CLOSURE_CYCLE_GC.md. Channel/thread handles are reclaimed by
+  in docs/internals/CLOSURE_CYCLE_GC.md. Channel/thread handles are reclaimed by
   `handle_table_drain`. Under MT
   the JIT counters / OSR / inline-cache writes / trace-line are gated off
   for TSan-cleanliness; ThreadSanitizer here needs `setarch -R` to disable
@@ -134,7 +134,7 @@ Always-on:
   Every PR used to insert at the top of `[Unreleased]`, so concurrent PRs
   conflicted there. `tools/changelog_fragments.sh check` (a `make precheck`
   row) fails a change with no fragment and a direct `CHANGELOG.md` edit.
-- **A semantics change must update `docs/SPEC.md`, `docs/COMPARISON.md`,
+- **A semantics change must update `docs/reference/SPEC.md`, `docs/guide/COMPARISON.md`,
   `README.md` and `docs/llms.txt` in the same PR** — the last two are the
   front doors (a human's and an agent's), and they used to drift silently
   because nothing executed them. The mechanism is mechanical, not a promise:
@@ -153,7 +153,7 @@ Always-on:
 Only `write-eigenscript` and `release` ship in this repository
 (`.claude/skills/`). `eigenscript-jit`, `eigenscript-extend-vm` and
 `aot-differential` are not in this repo or in `ouroboros`; a fresh clone does
-not have them. Without them, read the source and docs/ARCHITECTURE.md directly.
+not have them. Without them, read the source and docs/internals/ARCHITECTURE.md directly.
 
 - **Touching the JIT** (`src/jit.c`/`jit.h`, OSR/thunks, JIT inline fast
   paths)? → the **`eigenscript-jit`** skill (emitter invariants, `last_imm`
@@ -182,8 +182,8 @@ not have them. Without them, read the source and docs/ARCHITECTURE.md directly.
   **AOT compiler in the sibling `ouroboros` repo** (the VM is its byte-exact
   oracle), not the JIT. Don't grind the JIT toward native perf; route
   perf-critical code through AOT.
-- Embedding / multi-state (multiple `EigsState` per process): docs/EMBEDDING.md.
-  Observer predicates lattice: docs/PREDICATES.md.
+- Embedding / multi-state (multiple `EigsState` per process): docs/reference/EMBEDDING.md.
+  Observer predicates lattice: docs/reference/PREDICATES.md.
 
 ## Ecosystem (sibling repos under `InauguralSystems/`)
 

@@ -937,7 +937,7 @@ Value* builtin_http_early_bind(Value *arg) {
     if (!http_server_or_raise("http_early_bind")) return make_null();
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "http_early_bind: not replayable under EIGS_REPLAY "
-                 "(network boundary; see docs/TRACE.md)");
+                 "(network boundary; see docs/reference/TRACE.md)");
         return make_null();
     }
     EIGS_VIEW(port_view);
@@ -1028,7 +1028,7 @@ Value* builtin_http_serve(Value *arg) {
     }
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "http_serve: not replayable under EIGS_REPLAY "
-                 "(server/static-file boundary; see docs/TRACE.md)");
+                 "(server/static-file boundary; see docs/reference/TRACE.md)");
         return make_null();
     }
     pthread_mutex_lock(&g_server.response_mu);
@@ -1082,7 +1082,7 @@ static int http_url_is_allowed(const char *url) {
 
 /* Outbound client: one redirect policy behind both public builtins. This is the
  * public libcurl ABI, not its header: option numbers are stable enum values.
- * See docs/BUILTINS.md for the introduction releases and runtime dependency. */
+ * See docs/reference/BUILTINS.md for the introduction releases and runtime dependency. */
 typedef struct FetchSlist { char *data; struct FetchSlist *next; } FetchSlist;
 static struct {
     void *lib;

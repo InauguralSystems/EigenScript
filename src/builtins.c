@@ -172,7 +172,7 @@ static Value* stderr_output(Value *arg, int newline, const char *name) {
  * spelling on a platform without /dev/stderr. Flushed per call, as print
  * flushes stdout, so alternating print/eprint lines keep program order in
  * a merged log. Untraced: replay re-executes it live, exactly like print
- * (docs/TRACE.md). */
+ * (docs/reference/TRACE.md). */
 Value* builtin_eprint(Value *arg) {
     return stderr_output(arg, 1, "eprint");
 }
@@ -2662,12 +2662,12 @@ Value* builtin_env_get(Value *arg) {
  * structure (child exit codes, channel ordering, syscall errnos).
  * Wrapping these with TRACE_NONDET_TAKE is not enough — the value the
  * tape carries does not pin down the host state — so the contract is
- * "fail loudly" at the boundary. Documented in docs/TRACE.md. */
+ * "fail loudly" at the boundary. Documented in docs/reference/TRACE.md. */
 int replay_blocks(const char *fn, const char *boundary) {
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0,
             "%s: not replayable under EIGS_REPLAY (%s boundary; "
-            "see docs/TRACE.md)", fn, boundary);
+            "see docs/reference/TRACE.md)", fn, boundary);
         return 1;
     }
     return 0;
@@ -4210,7 +4210,7 @@ Value* builtin_record_history(Value *arg) {
  * `copy_into of [dest, offset, src]`. Lists into a list; a buffer or a list
  * of numbers into a buffer. Mutates dest in-place, returns dest.
  * #1069: every failure used to `return make_null()` silently -- a wrong arity,
- * a non-list dest, a swapped argument order (docs/BUILTINS.md listed
+ * a non-list dest, a swapped argument order (docs/reference/BUILTINS.md listed
  * [dest, src, offset] while this read [dest, offset, src]) -- and a buffer
  * destination was one of them. Loud now, like the rest of the numeric
  * contexts; the doc row states the order this code reads. */

@@ -8,7 +8,7 @@
 # Refresh from every shard log of the same CI run. Different binary
 # builds and runner hosts have different section costs.
 #
-# Refresh — see docs/CI.md for the gh api recipe:
+# Refresh — see docs/internals/CI.md for the gh api recipe:
 #   tools/section_plan.sh --print-weights <ci-shard-logs> \
 #       --run 49037485166 --head 99ea5ca6 > tests/section_weights.txt
 [0] 0.03

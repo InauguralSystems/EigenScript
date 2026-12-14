@@ -7,7 +7,7 @@ instance, eval source, exchange values, and register host functions
 that script code can call.
 
 This document is the reference. The minimum working example is
-[`src/embed_smoke.c`](../src/embed_smoke.c), built and run by
+[`src/embed_smoke.c`](https://github.com/InauguralSystems/EigenScript/blob/main/src/embed_smoke.c), built and run by
 `make embed-smoke`.
 
 ## Drop-in: the two-file amalgamation
@@ -295,7 +295,7 @@ isolated read-free units, a rejected cross-unit read, retained functions and the
 force-on recovery path, plus C callback observation and late registration, and
 the immediate gap flag at a direct read after a closed unit (#1114). It uses the same build variant as `src/eigenscript`,
 including ASan, and is enrolled in the full suite.
-The [validation record](EMBED_OBSERVER_VALIDATION.md) contains the baseline
+The [validation record](../internals/EMBED_OBSERVER_VALIDATION.md) contains the baseline
 reproducer, planted-fault output and measurement setup.
 
 ## Error retrieval
@@ -305,7 +305,7 @@ const char *eigs_last_error_message(void);  /* NULL when no error */
 int         eigs_has_error(void);
 void        eigs_clear_error(void);
 /* #406 structured errors: kind from the closed vocabulary in
- * docs/DIAGNOSTICS.md ("user" for `throw`), NULL when no error;
+ * docs/reference/DIAGNOSTICS.md ("user" for `throw`), NULL when no error;
  * 1-based line, 0 when unknown. */
 const char *eigs_last_error_kind(void);
 int         eigs_last_error_line(void);
@@ -658,7 +658,7 @@ An installed memory tape suspends the file replay context as a whole. Clearing
 memory restores the file's cursor, queued values, parser buffer, bindings and
 strictness; it neither rewinds nor takes data from the memory source. A refused
 memory replacement leaves the active context untouched. The current tape grammar
-and older-format refusal rule are documented in `docs/TRACE.md`.
+and older-format refusal rule are documented in `docs/reference/TRACE.md`.
 
 A function registered with `eigs_register_function` records one N record
 under its registration name for each successful outer call. Synchronous
@@ -781,7 +781,7 @@ between minor releases.
   `eigs_thread_attach`, and the host serializes eval calls on that state (a
   mutex around `eigs_eval_string` per state is enough). The global env and
   module cache belong to the state and are visible to every attached thread.
-  Workers started by `spawn` follow docs/CONCURRENCY.md instead.
+  Workers started by `spawn` follow docs/reference/CONCURRENCY.md instead.
 - Separate `EigsState` instances have separate VM heaps and execution state.
   A host running states concurrently must still allow for these process-wide
   surfaces:
@@ -895,7 +895,7 @@ for variables and container slots (R2.4/N12; design §5 and §8).
 ### Generic operator exports
 
 `EIGS_NUMBER_MODEL` is `2`: exact signed 64-bit integers beside IEEE 754
-doubles, as specified by [the number-model design](design/phase2-numbers.md).
+doubles, as specified by [the number-model design](../design/phase2-numbers.md).
 Native runtimes can invoke the VM's complete generic operator behavior through
 `eigs_op_binary` and `eigs_op_unary`, using the `EigsOperator` members declared
 in `eigenscript.h`. Inputs are borrowed; the returned `EigsSlot` is a new

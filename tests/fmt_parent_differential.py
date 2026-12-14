@@ -45,7 +45,7 @@ for pattern in ("examples/*.eigs", "lib/*.eigs", "tests/*.eigs"):
             files.append((path, path))
 
 with tempfile.TemporaryDirectory(prefix="fmt-parent-diff-") as temp:
-    docs = ["README.md", *sorted(glob.glob("docs/*.md")), "docs/llms.txt"]
+    docs = ["README.md", *sorted(glob.glob("docs/**/*.md", recursive=True)), "docs/llms.txt"]
     extracted = subprocess.run(
         [sys.executable, "tests/test_doc_examples.py", "--extract", temp, *docs],
         stdout=subprocess.PIPE,

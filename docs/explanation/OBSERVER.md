@@ -3,7 +3,7 @@
 > This is the long answer — the model underneath EigenScript's six
 > interrogatives (`what`, `who`, `when`, `where`, `why`, `how`), the
 > trajectory words (`converged`, `improving`, …), and the
-> feature; the [README](../README.md#ask-your-code) is enough for that.
+> feature; the [README](https://github.com/InauguralSystems/EigenScript/blob/main/README.md#ask-your-code) is enough for that.
 > Read this if you want to know what the words actually mean — and why
 > they sometimes disagree with your intuition.
 
@@ -19,7 +19,7 @@ Numeric `improving` adopts the loss convention that lower is better, with
 Keras' running best and patience. This is an explicit convention, rather
 than something inferred from entropy or from an external target. A
 smaller loss need not be a correct answer; check a solver's residual when
-the destination matters. [PREDICATES.md](PREDICATES.md) gives the formulas,
+the destination matters. [PREDICATES.md](../reference/PREDICATES.md) gives the formulas,
 citations, registered deviations and residual disagreements.
 
 ## What the observer knows
@@ -92,7 +92,7 @@ And one binding rebound from a *different* element each iteration
 (`loop while i < n: local q is fleet[i][2]`) carries the interleave of all of
 them — a verdict about nothing. Lint `W024` flags that shape; the full table,
 the module-level-`for` asymmetry and the closure-per-entity recipe are in
-[PREDICATES, What carries a trajectory](PREDICATES.md#what-carries-a-trajectory).
+[PREDICATES, What carries a trajectory](../reference/PREDICATES.md#what-carries-a-trajectory).
 
 ## The oracle: where names come from
 
@@ -129,7 +129,7 @@ The resulting vocabulary
 is `converged`, `equilibrium`, `stable`, `oscillating`, `improving`, and
 `diverging`; `report` can additionally answer `moving` when no band matches and
 `undefined` at a current numeric NaN.
-See [PREDICATES](PREDICATES.md#which-channel-answers-861) for the precise
+See [PREDICATES](../reference/PREDICATES.md#which-channel-answers-861) for the precise
 windowed tests on each channel.
 
 - **`opaque`** (#708) — the binding currently holds a function or
@@ -147,7 +147,7 @@ variable; parentheses around that name are allowed. Any binding of either word,
 or a non-identifier operand (literal, arithmetic, call, index, field, or argument
 list), is rejected at compile time with `E005`. Assign an expression to a
 variable first so there is a binding history to inspect. Dict fields such as
-`d.report` remain legal. See [SPEC](SPEC.md#observer-semantics-and-predicates) for the language rule.
+`d.report` remain legal. See [SPEC](../reference/SPEC.md#observer-semantics-and-predicates) for the language rule.
 
 ### Two signals: entropy vs. value (`report` vs. `report_value`)
 
@@ -158,7 +158,7 @@ holding for a raw runaway or swing (v0.47.0's tests, kept by the Round 3
 reveal, #2407); `improving` is D2's running lower best with a relative
 significant improvement and ten-step patience. The incumbent oscillation,
 divergence and equilibrium tests retain the relative and raw step signals.
-An all-exact int64 window uses zero raw noise floor. [PREDICATES.md](PREDICATES.md#which-channel-answers-861) gives
+An all-exact int64 window uses zero raw noise floor. [PREDICATES.md](../reference/PREDICATES.md#which-channel-answers-861) gives
 the exact formulas and the differences between these tests and their
 infinite-sequence questions.
 
@@ -187,14 +187,14 @@ same-sign or alternating motion even below the relative deadband. They
 keep their floating noise floor; all-exact int64 windows use zero instead.
 The ten-step half-window comparison still cannot separate every slowly
 modulated decay from a runaway. Those measured residuals remain in
-[PREDICATES.md](PREDICATES.md), alongside R3-STD's slow-drift limitations.
+[PREDICATES.md](../reference/PREDICATES.md), alongside R3-STD's slow-drift limitations.
 
 ### Graded against mathematics (`make observer-oracle`, #1746)
 
 `make observer-oracle` scores the six predicates against `tools/observer_oracle/corpus.json`, whose properties are certified
 offline (`certify.py`, sympy, on the values the runtime is fed; the generated values may refute a verdict, never prove one)
 and turned into labels by `derive.py` from the definitions decided on #1754 (Hardy, NIST, Keras, settling time; each one's
-provenance is in [`docs/PREDICATES.md`](PREDICATES.md)). Each predicate is scored against ONE question, so the headline
+provenance is in [`docs/reference/PREDICATES.md`](../reference/PREDICATES.md)). Each predicate is scored against ONE question, so the headline
 counts each verdict once: `converged`, `stable` and `improving` against a CONVENTION (settled within ε, or within a band,
 from checkpoint n on; a new best inside the window, for an eventually bounded sequence), `oscillating`, `diverging` and
 `equilibrium` against MATH (Hardy §§60, 62; weak stationarity, NIST 6.4.4.2). At a checkpoint whose value is NaN every
@@ -268,7 +268,7 @@ not proofs of convergence. Exact integer displacement keeps a moving
 exact-int counter a raw runaway at any magnitude. A float counter is one
 too, until its unit steps fall within its noise floor (from 2^50), where it
 reads as settled: see the documented residuals in
-[PREDICATES.md](PREDICATES.md).
+[PREDICATES.md](../reference/PREDICATES.md).
 
 The window measures assignments, not time. Observe at a cadence that
 resolves the dynamics of interest. `unobserved:` still records every numeric
@@ -578,7 +578,7 @@ and HOME stdlib roots (absolute paths are used as-is). For example, a newly
 created sibling can replace a project-root or stdlib target. Changing the
 process working directory does not redirect a file's loads. The failure is
 that the file the gate inspected is not the file that ran; see the
-[shared resolution chain](SPEC.md#modules).
+[shared resolution chain](../reference/SPEC.md#modules).
 
 Re-run with `EIGS_OBS_FORCE=1` to disable the gate for that program. That is
 always safe — it restores the pre-gate behaviour exactly.
@@ -629,7 +629,7 @@ start with recording **open**, so a host that never compiles still records its
 slot updates. The startup `eigs_obs_enable()` workaround is no longer required.
 A descriptor (`vm_run_bytecode` / `sandbox_run`) reading an unrecorded binding
 after a compiled host closed the gate raises through the #1027 guard; it cannot
-recover the lost history. See the [embed observer contract](EMBEDDING.md#observer-contract-1038--1028)
+recover the lost history. See the [embed observer contract](../reference/EMBEDDING.md#observer-contract-1038--1028)
 for the default and the explicit #1028 eval opt-in. Default evals retain history
 across calls; opted-in evals reject later observer-reading units conservatively
 when an earlier unit ran unobserved. `EIGS_OBS_FORCE=1` from the start avoids

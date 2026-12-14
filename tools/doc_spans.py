@@ -101,7 +101,7 @@ def witnesses(source):
     if not list(problems(["print"], 2, set(), source)):
         yield "missed shrink"
     # Remove one word from the source index, leaving the real doc unchanged.
-    builtin = names(parse((DOCS / "BUILTINS.md").read_text(encoding="utf-8"))[0])
+    builtin = names(parse((DOCS / "reference/BUILTINS.md").read_text(encoding="utf-8"))[0])
     absent = set(builtin) - source
     if not list(problems(builtin, 0, absent, source - {"sandbox_run"})):
         yield "missed removal of sandbox_run"
@@ -118,7 +118,9 @@ def main():
                 errors.append(f"duplicate registration: {file}")
             register[file] = int(floor), set(exceptions)
     total = 0
-    for path in sorted(DOCS.glob("*.md")):
+    roots = [DOCS] + [DOCS / group for group in
+                      ("guide", "reference", "explanation", "internals")]
+    for path in sorted(p for folder in roots for p in folder.glob("*.md")):
         bodies, stray = parse(path.read_text(encoding="utf-8"))
         if stray:
             errors.append(f"{path.name}: check unmatched backticks in prose")

@@ -21,7 +21,7 @@
 # Hover detail is the signature comment above the builtin's C definition
 # (`/* name of args — description */`, the convention the PR checklist
 # enforces for new builtins), scraped from the runtime TUs; builtins whose
-# definition never wrote one fall back to a docs/BUILTINS.md pointer —
+# definition never wrote one fall back to a docs/reference/BUILTINS.md pointer —
 # back-filling those comments is upstream work, not papered over here.
 #
 # Reserved report words come from the lexer's keyword registrations (#1102).
@@ -129,9 +129,9 @@ BEGIN {
         detail = sig[name]
         documented++
     } else if (group == "core") {
-        detail = name " — builtin; see docs/BUILTINS.md"
+        detail = name " — builtin; see docs/reference/BUILTINS.md"
     } else {
-        detail = name " — " group " extension builtin; see docs/BUILTINS.md"
+        detail = name " — " group " extension builtin; see docs/reference/BUILTINS.md"
     }
     if (group == "core") core++; else ext++
     printf "    {\"%s\", \"%s\"},\n", c_escape(name), c_escape(detail) > OUT

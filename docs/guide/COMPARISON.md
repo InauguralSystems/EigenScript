@@ -16,16 +16,16 @@ truncated. Audio generators round `duration * rate` half away from zero to get
 their sample count. `audio_play` and `audio_stream_push` raise `type_mismatch`
 for a nonnumeric list element even when the audio device is closed.
 `seed_random` consumes all 64 bits of an int64 seed; its compatibility range
-and 48-bit-state collision limit are specified in [BUILTINS.md](BUILTINS.md).
+and 48-bit-state collision limit are specified in [BUILTINS.md](../reference/BUILTINS.md).
 
-See [Argument guards and arithmetic traps](SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states; wrong-typed builtin arguments raise `type_mismatch` in all three.
+See [Argument guards and arithmetic traps](../reference/SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states; wrong-typed builtin arguments raise `type_mismatch` in all three.
 
 
 Width arithmetic uses explicit wrapping, checked and saturating builtins.
 N5 converts integral floats, then checks the named type range without masking.
 Width results are ints; checked overflow raises `value`. `u64` uses int64 bit
 patterns. `fround` returns a float after double-to-float32-to-double conversion
-(ints convert to double first). See [the width builtins](BUILTINS.md#width-arithmetic-n9).
+(ints convert to double first). See [the width builtins](../reference/BUILTINS.md#width-arithmetic-n9).
 
 ```eigenscript
 print of [i64_wrapping_add of [9223372036854775807, 1], u8_wrapping_add of [255, 1]]
@@ -307,7 +307,7 @@ argument with its kind; the first ordering-equivalent argument wins a tie
 propagates as NaN. `num` requires a complete numeric-literal string (N10). JSON integer text fitting int64
 decodes exactly (N14).
 
-The [C embedding API](EMBEDDING.md#value-handles) follows Lua’s numeric
+The [C embedding API](../reference/EMBEDDING.md#value-handles) follows Lua’s numeric
 accessors: `eigs_value_new_int` constructs an exact int64, `eigs_value_is_int`
 tests the stored kind (`lua_isinteger`), and `eigs_value_as_int` reports
 whether a number converts exactly to int64 (`lua_tointegerx`).
@@ -622,7 +622,7 @@ hand back a buffer when every tensor operand was one, and `sum`, `mean`,
 negative size raises `value`, and a request above 10,000,000 elements after
 integer conversion raises `limit`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
-See [tensor file limits](BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
+See [tensor file limits](../reference/BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 
 `sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
@@ -633,7 +633,7 @@ non-finite result raises `value` before any write unless a repeated index
 or shared row lets a later calculation read an earlier write. The learning
 rate must be finite (`null` selects 0.01).
 
-For error behaviour, see [`tensor_load`](BUILTINS.md#errors-tensor_load), [`sgd_update`](BUILTINS.md#errors-sgd_update), [`audio_music_play`](BUILTINS.md#errors-audio_music_play).
+For error behaviour, see [`tensor_load`](../reference/BUILTINS.md#errors-tensor_load), [`sgd_update`](../reference/BUILTINS.md#errors-sgd_update), [`audio_music_play`](../reference/BUILTINS.md#errors-audio_music_play).
 `matmul`, `matmul_at`, and `matmul_bt` round each multiplication to binary64
 before adding it to the accumulator, in ascending inner-index order, on both
 containers. They do not fuse the multiplication and addition.
@@ -717,7 +717,7 @@ exponent selects a float. Buffer payloads remain floats. Store records preserve
 int64 digits and use shortest round-trip float text, including `.0` for
 integral floats and the sign of `-0.0`, so `3.0` reads back as a float.
 
-See the [stored-record example](SPEC.md#stored-records) for an exact key above
+See the [stored-record example](../reference/SPEC.md#stored-records) for an exact key above
 2^53 and a fractional-key refusal.
 
 ## Pattern matching
@@ -814,7 +814,7 @@ EigenScript's trace replay identifies script workers by their parent and that
 parent's spawn occurrence. Independent embedding threads use host-provided
 stable keys; matching does not depend on first-event scheduling. Unbound replay
 calls raise instead of borrowing another thread's nondeterministic values.
-The tape association contract is documented in `docs/TRACE.md`.
+The tape association contract is documented in `docs/reference/TRACE.md`.
 Replay session changes require an explicit quiescent host advance, which refuses
 while a sibling has an unread outcome. Memory replay suspends and restores the
 file source's cursor, pending outcomes, correspondence and strictness together.
@@ -855,7 +855,7 @@ print of (recv of ch)
 Channel messages and joined/task results deep-copy ordinary values, including
 buffers and text builders. Closures keep their captured environment by
 reference, and resource handles still name shared process state; the executable
-kind table and graph-depth limits are in `docs/CONCURRENCY.md`.
+kind table and graph-depth limits are in `docs/reference/CONCURRENCY.md`.
 
 One difference in failure: a Python thread's uncaught exception is printed
 and the process still exits 0. A `spawn`ed EigenScript worker that dies of
@@ -868,7 +868,7 @@ re-raises it, so catching that raise observes the failure and the run exits
 error.
 A *detached* cooperative task goes further, like a goroutine's panic in Go:
 nothing can ever join it, so its uncaught error stops the program at once
-(`docs/CONCURRENCY.md`, #1736).
+(`docs/reference/CONCURRENCY.md`, #1736).
 `exit` accepts a numeric code (N5, then the C int range), or a one-number list. `null`, `[]` and `([])` mean no argument and code 0. Other types raise a catchable `type_mismatch` naming `exit` before any stop request, in every `EIGS_STRICT` state. A surplus list raises `type_mismatch` in every `EIGS_STRICT` state.
 
 A worker's `exit of N` requests an uncatchable stop of the whole state:
@@ -926,7 +926,7 @@ stopping rule; slow divergence can still fit its band. The named form needs
 an explicit cap. The bare observer loop also has a stall backstop that
 counts iterations with `abs(r) < dh_zero`; it does not prove a result for
 every divergent input. Use a fresh function-local binding for each run.
-See [PREDICATES.md](PREDICATES.md) for the standard test and residuals.
+See [PREDICATES.md](../reference/PREDICATES.md) for the standard test and residuals.
 
 ## What has no equivalent elsewhere: the observer
 
@@ -1129,12 +1129,12 @@ input) and the embed API without a file path use their working directory as the
 containing directory. A function retains its defining file's directory through
 `eval`, including calls made while another module is being imported or an
 embedding host is executing `eigs_eval_file`. The complete chain is in
-[SPEC, Modules](SPEC.md#modules).
+[SPEC, Modules](../reference/SPEC.md#modules).
 
 An installed package can import sibling packages from the app's flat
 `eigs_modules` directory while retaining its own root for relative paths.
 When `import` finds a package in the `eigs_modules` walk, it checks the
-package's [runtime requirements](PACKAGE_SPEC.md#runtime-requirements).
+package's [runtime requirements](../reference/PACKAGE_SPEC.md#runtime-requirements).
 An incompatible version or missing extension raises `io` before the
 module runs. Direct file loads skip this package check.
 
@@ -1218,7 +1218,7 @@ The C embedding API starts observer recording open. Source evals retain
 cross-unit history by default; hosts may explicitly promise isolated observer
 use with `eigs_set_eval_observer_isolated`. Missing history then raises
 conservatively instead of answering a rest value. See the
-[embedding observer contract](EMBEDDING.md#observer-contract-1038--1028).
+[embedding observer contract](../reference/EMBEDDING.md#observer-contract-1038--1028).
 
 ### HTTP startup and response attribution
 
@@ -1231,7 +1231,7 @@ calls raise catchable `value` errors in spawned OS threads. `shared_set` and
 `shared_incr` raise `value` for over-cap writes or a malformed
 `EIGS_HTTP_SHARED_MAX_BYTES`; every `shared_*` call raises while that variable
 breaks the numeric HTTP limit rule. Incrementing a non-numeric stored value
-raises `type_mismatch`. These refusals preserve the store. See [the shared-store contract](BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+raises `type_mismatch`. These refusals preserve the store. See [the shared-store contract](../reference/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 `http_fetch of request` takes a request dict and returns the final status,
 headers, complete body and final `url`. Like fetch, it follows up to 20
@@ -1242,7 +1242,7 @@ chain for 15 seconds. Compression is neither requested nor undone. URL credentia
 response header values join with `", "`, including Set-Cookie. `http_post`
 uses the same exchange with its existing JSON-header input and body-only
 result. It raises `value` before sending if non-empty header text is invalid
-JSON or a header name or value contains CR or LF. See [outbound HTTP](BUILTINS.md#outbound-http)
+JSON or a header name or value contains CR or LF. See [outbound HTTP](../reference/BUILTINS.md#outbound-http)
 for validation, limits, errors and replay.
 
 `http_request_header of "origin"` returns a list of all matching request-head
@@ -1255,12 +1255,12 @@ thread, including the main program outside a route and threads spawned by a
 route. Called functions, cooperative tasks and route auth source on the
 answering thread share its request.
 `http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
-See [the HTTP builtins](BUILTINS.md#optional-http-extension).
+See [the HTTP builtins](../reference/BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
 bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
-`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](BUILTINS.md#optional-http-extension).
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](../reference/BUILTINS.md#optional-http-extension).
 
 A code route can call `http_respond of {"status": 404, "headers": {"Content-Type": "text/html"}, "cookies": ["sid=x; HttpOnly"]}`
 to set its own status, headers and cookies; its final value is still the body.
@@ -1268,7 +1268,7 @@ Settings merge within this request, failed calls change nothing, and an
 uncaught raise, including an unobserved uncaught error in a cooperative task
 or `spawn` worker, drops them before the generic 500. The route waits for every
 unjoined worker before responding. An explicit `exit` retains precedence and
-does not produce a 500. See [the response rules](BUILTINS.md#per-worker-code-routes).
+does not produce a 500. See [the response rules](../reference/BUILTINS.md#per-worker-code-routes).
 
 With the HTTP extension, `http_early_bind of port` (or `of null`) listens
 while initialization continues, answering 503 with `Retry-After: 1`.
@@ -1278,7 +1278,7 @@ normal router. Readiness must check the actual routed resource.
 `http_response_header of ["X-Eigen-Release", "build-id"]` before serving
 attaches that field to every response, including startup and static files.
 Header names/values are validated and a rejected registration prevents server
-startup. See [HTTP builtin rules](BUILTINS.md#optional-http-extension) for the full
+startup. See [HTTP builtin rules](../reference/BUILTINS.md#optional-http-extension) for the full
 limits and reserved names (#1128, #1129).
 `http_static` adds folders at absolute path-segment prefixes, normalizing
 trailing slashes. The longest matching segment prefix selects the folder.
@@ -1296,7 +1296,7 @@ other dotted names remain legal, and a refusal registers nothing.
 `http_static` raises `value` for any prefix containing a byte outside printable ASCII,
 a space, `?`, `#`, a backslash, a double quote, an angle bracket, a caret,
 a backtick or a brace. Use the spelling the client sends, such as
-`/caf%C3%A9` for `/café`. See [HTTP builtins](BUILTINS.md#optional-http-extension).
+`/caf%C3%A9` for `/café`. See [HTTP builtins](../reference/BUILTINS.md#optional-http-extension).
 `http_route` and `http_route_authed` require a nonempty path beginning with
 `/`, without `?`, `#`, bytes at or below 0x20, or 0x7F. A path with an empty
 segment (`//`) or a complete dot segment (`.`, `..`, or their case-insensitive
@@ -1348,7 +1348,7 @@ refuse non-finite input cells with `value`.
 
 `buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
 count raises `type_mismatch` in every `EIGS_STRICT` state; see
-[`buf_deinterleave`](BUILTINS.md) (#2467).
+[`buf_deinterleave`](../reference/BUILTINS.md) (#2467).
 
 For a single frame, set `EIGS_GFX_DUMP` to a fresh directory.
 `gfx_present` writes the back buffer to `frame.ppm` before presenting.
@@ -1398,7 +1398,7 @@ value
 `f64_bits of number` returns signed int64 two's-complement IEEE bits; an
 int input converts to float first (Q2). `f64_from_bits of bits` reconstructs
 a float and canonicalizes any NaN to `0x7FF8000000000000`, as does every
-double crossing the [C embedding API](EMBEDDING.md). Signed zero and
+double crossing the [C embedding API](../reference/EMBEDDING.md). Signed zero and
 infinity retain their representations. Bit inspection and reconstruction
 do not trap non-finite float representations or change `math_flags`.
 

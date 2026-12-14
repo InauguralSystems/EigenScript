@@ -28,4 +28,4 @@ with Valgrind installed. Record the revision, compiler, Valgrind version and
 verdict in the release review. Investigate drift on the same host before
 refreshing with `--update`. Re-measure all four observer arms five times
 with Callgrind on that build and regenerate the tables as described in
-[Performance](../PERFORMANCE.md#the-observer-overhead-measured).
+[Performance](../explanation/PERFORMANCE.md#the-observer-overhead-measured).

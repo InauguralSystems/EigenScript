@@ -1,7 +1,7 @@
 # R3.1: numeric equilibrium retains its incumbent full-window tests, with
 # zero raw noise floor when every active step is exact; NaN is always false.
 
-print of "=== WINDOWED EQUILIBRIUM (docs/PREDICATES.md, #209) ==="
+print of "=== WINDOWED EQUILIBRIUM (docs/reference/PREDICATES.md, #209) ==="
 
 define want(tag, got, exp) as:
     assert of [got == exp, f"{tag}: equilibrium expected {exp} got {got}"]

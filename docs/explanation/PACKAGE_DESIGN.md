@@ -2,7 +2,7 @@
 
 **Status: partially implemented — this is the forward-looking design
 pass; for what actually ships today see
-[PACKAGE_SPEC.md](PACKAGE_SPEC.md).** The core install/lock/verify flow
+[PACKAGE_SPEC.md](../reference/PACKAGE_SPEC.md).** The core install/lock/verify flow
 landed (`eigenscript --pkg add/install/update/verify`: namespaced deps,
 an `eigs.json` manifest, a lockfile pinning commit SHAs, and
 tree-hash verification). This document is the broader design it grew
@@ -10,7 +10,7 @@ from; the open questions at the bottom (version ranges/solver, a
 registry/index format, package signing, a dependency-audit command,
 yank/deprecation policy) are still real decisions, not rhetorical ones.
 As each part ships, the shipped behavior moves into
-[SPEC.md](SPEC.md) and becomes subject to the stability contract.
+[SPEC.md](../reference/SPEC.md) and becomes subject to the stability contract.
 
 ## Goals
 
@@ -36,7 +36,7 @@ real projects demand ranges).
 - `import name` requests `name.eigs`, then `lib/name.eigs`; project modules
   take precedence over stdlib matches and collisions warn. Public names bind
   into the module namespace. Import caching is described in
-  [SPEC.md — Modules](SPEC.md#modules).
+  [SPEC.md — Modules](../reference/SPEC.md#modules).
 - `import` and `load_file` share `resolve_eigenscript_file_from_ex`
   (`builtins_host.c`). Absolute paths are used as-is. Relative paths search
   the containing file's directory → the `eigs_modules` walk → the nearest
@@ -63,7 +63,7 @@ it optional.
 
 The package tool reads the project's `eigs.json` for dependencies.
 The runtime resolves packages by directory convention and checks the
-[requirements](PACKAGE_SPEC.md#runtime-requirements) in each imported
+[requirements](../reference/PACKAGE_SPEC.md#runtime-requirements) in each imported
 package's own manifest when present. A project manifest can look like this.
 
 ```json
@@ -95,7 +95,7 @@ disagree are an error naming both requirers, not a silent pick.
 ### Runtime resolver: implemented order
 
 Both loaders use the same chain, documented in full in
-[SPEC.md — Modules](SPEC.md#modules): absolute path as-is; containing file's
+[SPEC.md — Modules](../reference/SPEC.md#modules): absolute path as-is; containing file's
 canonical directory; `eigs_modules/<name>/<name>.eigs` walking upward through
 the nearest `eigs.json` directory; that project root; then
 `<exe>/../<path>`, `<exe>/../lib/eigenscript/<path>` and its leading-`lib/`-stripped
@@ -154,7 +154,7 @@ trace/replay machinery entirely.
   https://github.com/InauguralSystems/eigs-package-template) repo
   showing layout + semver tagging.
 - **Phase 2 — ecosystem**: naming/versioning guidance in
-  [CONTRIBUTING.md](../CONTRIBUTING.md#publishing-a-package), the
+  [CONTRIBUTING.md](https://github.com/InauguralSystems/EigenScript/blob/main/CONTRIBUTING.md#publishing-a-package), the
   [awesome-eigenscript](https://github.com/InauguralSystems/awesome-eigenscript)
   index (a list, not a registry), and — once real packages exist —
   revisit version ranges, and attestation.

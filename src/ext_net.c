@@ -130,7 +130,7 @@ static int net_wait_readable(int fd, int timeout_ms) {
 static int net_require_list(Value *arg, int min, int max, const char *fn) {
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < min
         || arg->data.list.count > max) {
-        rt_error(EK_TYPE, 0, "%s: expected %d-%d arguments (see docs/BUILTINS.md)",
+        rt_error(EK_TYPE, 0, "%s: expected %d-%d arguments (see docs/reference/BUILTINS.md)",
                  fn, min, max);
         return 0;
     }

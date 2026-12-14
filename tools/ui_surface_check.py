@@ -149,7 +149,7 @@ def check(root):
         else: raise ValueError(f"test_ui:{line}: unknown assertion adapter {adapter}")
         for name in credited: covered.setdefault(name,[]).append(line)
     docs=set()
-    document=(root/"docs/STDLIB.md").read_text()
+    document=(root/"docs/reference/STDLIB.md").read_text()
     begin, end="<!-- ui-surface-contracts:start -->", "<!-- ui-surface-contracts:end -->"
     if document.count(begin)!=1 or document.count(end)!=1:
         raise ValueError("exactly one UI contract documentation region required")
@@ -173,13 +173,13 @@ def selftest(root):
                       if re.match(r"define assert_ui_\w+\(",block))
     with tempfile.TemporaryDirectory(prefix="ui-source-controls-") as temp:
         scratch=Path(temp)
-        for directory in ("lib","tests","docs"): (scratch/directory).mkdir()
+        for directory in ("lib","tests","docs/reference"): (scratch/directory).mkdir(parents=True)
         sources={
             "lib/ui.eigs":"define ui_probe(x) as:\n    return x + 1\n",
             "lib/ui_extra.eigs":"define _ui_private_probe(x) as:\n    return x * 2\n",
             "tests/test_ui.eigs":helpers+"\nassert_eq of [ui_probe of 2, 3, \"public\"]\n"
                                 "assert_ui_result1 of [_ui_private_probe, 2, 4, \"private\"]\n",
-            "docs/STDLIB.md":"<!-- ui-surface-contracts:start -->\n"
+            "docs/reference/STDLIB.md":"<!-- ui-surface-contracts:start -->\n"
                              "| "+chr(96)+"ui_probe(x)"+chr(96)+" | Returns the incremented input number. |\n"
                              "| "+chr(96)+"_ui_private_probe(x)"+chr(96)+" | Returns twice the input number. |\n"
                              "<!-- ui-surface-contracts:end -->\n"}
@@ -191,7 +191,7 @@ def selftest(root):
             except ValueError as error:
                 rc=2;capture.write(str(error))
             return rc,capture.getvalue()
-        test="tests/test_ui.eigs"; lib="lib/ui_extra.eigs"; doc="docs/STDLIB.md"
+        test="tests/test_ui.eigs"; lib="lib/ui_extra.eigs"; doc="docs/reference/STDLIB.md"
         baseline=sources[test]
         public='assert_eq of [ui_probe of 2, 3, "public"]'
         private='assert_ui_result1 of [_ui_private_probe, 2, 4, "private"]'

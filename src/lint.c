@@ -2734,7 +2734,7 @@ static void w018_check_binop(ASTNode *n, LintContext *ctx, W018Scope *sc) {
     if (!sugg) return;                              /* far off → custom kind */
     lint_warn(ctx, n->line, "W018",
         "'%s.kind %s \"%s\"' compares against an unknown error kind — did you "
-        "mean \"%s\"? error kinds are a closed set (docs/DIAGNOSTICS.md)",
+        "mean \"%s\"? error kinds are a closed set (docs/reference/DIAGNOSTICS.md)",
         obj->data.ident.name, (op[0] == '=' ? "==" : op), lit, sugg);
 }
 

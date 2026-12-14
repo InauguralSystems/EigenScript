@@ -1,6 +1,6 @@
 # test_closure_cycles.eigs — functional correctness of every closure /
 # value cycle shape, all reclaimed by the cycle collector
-# (docs/CLOSURE_CYCLE_GC.md). This test locks two things: the shapes
+# (docs/internals/CLOSURE_CYCLE_GC.md). This test locks two things: the shapes
 # keep computing the RIGHT VALUES, and every one of them is leak-clean.
 # run_all_tests.sh section [87] gates this file STRICTLY — a
 # LeakSanitizer exit here is a collector regression, not a tolerated

@@ -83,7 +83,7 @@ paths:
   them (#1298).** Do not add `grep`/`check` rows over that output; when the
   output changes on purpose, run `bash tests/run_all_tests.sh --bless <label>`
   and review `git diff -- tests/golden/`. The helpers and the two
-  normalization rules are in `tests/golden_lib.sh`; docs/CI.md has the summary.
+  normalization rules are in `tests/golden_lib.sh`; docs/internals/CI.md has the summary.
   Every step refuses a `FAIL:` marker line in either stream even at exit 0;
   keep checking child exit status too. Availability-dependent output uses
   distinct variant keys, and unavailable evidence uses `golden_skip` so it
@@ -338,8 +338,8 @@ paths:
   to change build state.** Run a new gate from a tree where `make lsp` and
   `make dap` have been run, not only from a clean one.
   A Markdown link resolves against the LINKING FILE's directory and nothing
-  else: a repo-root fallback accepted `](docs/STDLIB.md)` written inside
-  `docs/BUILTINS.md` (= `docs/docs/STDLIB.md`, which does not exist) and exited
+  else: a repo-root fallback accepted `](docs/reference/STDLIB.md)` written inside
+  `docs/reference/BUILTINS.md` (= `docs/docs/reference/STDLIB.md`, which does not exist) and exited
   0 (blind critic, 2026-09-16). If a link needs the fallback, the link is
   broken; fix it, do not waive it.
   Current [99za] uses per-document floors in

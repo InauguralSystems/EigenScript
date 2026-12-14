@@ -612,7 +612,7 @@ print_weights() {
     echo "# Refresh from every shard log of the same CI run. Different binary"
     echo "# builds and runner hosts have different section costs."
     echo "#"
-    echo "# Refresh — see docs/CI.md for the gh api recipe:"
+    echo "# Refresh — see docs/internals/CI.md for the gh api recipe:"
     echo "#   tools/section_plan.sh --print-weights <ci-shard-logs> \\"
     echo "#       --run ${WEIGHTS_RUN:-<run id>} --head ${WEIGHTS_HEAD:-<head sha>} > tests/section_weights.txt"
     # A section label may contain spaces ("[JSON Depth / DoS guard]"), so the

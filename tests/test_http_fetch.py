@@ -2034,7 +2034,7 @@ def tape_kinds_docs(binary,folder,version):
     proc=subprocess.run(['bash',str(ROOT/'tools/tape_kinds_check.sh')],cwd=ROOT,capture_output=True,timeout=60)
     clean(proc.stdout+proc.stderr)
     require(proc.returncode==0,f'tape kinds exit={proc.returncode}: {(proc.stdout+proc.stderr).decode()}')
-    text=(ROOT/'docs/TRACE.md').read_text()
+    text=(ROOT/'docs/reference/TRACE.md').read_text()
     require('`http_fetch`' in text and '`http_post`' in text,'TRACE docs names')
     require('kind' in text and 'error' in text,'TRACE docs error records')
 
@@ -2168,7 +2168,7 @@ def sandbox(binary,folder,version):
 def documentation_api(binary,folder,version):
     api=subprocess.check_output([binary,'--api']).decode()
     require(re.search(r'\bhttp_fetch\b',api) is not None,'http_fetch absent from --api')
-    docs=(ROOT/'docs/BUILTINS.md').read_text()
+    docs=(ROOT/'docs/reference/BUILTINS.md').read_text()
     for word in ('http_fetch','http_post','EIGS_HTTP_FETCH_MAX_BODY','CURL_CA_BUNDLE','SSL_CERT_FILE','SSL_CERT_DIR','libcurl.so','libcurl.4.dylib','SSLKEYLOGFILE','OPENSSL_CONF','OPENSSL_FORCE_FIPS_MODE','OPENSSL_FIPS_MODE_SWITCH_PATH','OPENSSL_ia32cap','GNUTLS_','NETTLE_','P11_KIT_','HOSTALIASES','LOCALDOMAIN','RES_OPTIONS','GNUTLS_DEBUG_LEVEL','NETTLE_FAT_VERBOSE','P11_KIT_DEBUG'):
         require(word in docs,'BUILTINS docs missing '+word)
     security=(ROOT/'SECURITY.md').read_text()

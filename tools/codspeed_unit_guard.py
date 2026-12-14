@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """codspeed_unit_guard.py -- the CodSpeed lane's UNIT is a claim; this pins it (#2002).
 
-The claim (docs/INSTRUMENTS.md, the row for the CodSpeed lane): a row's Value is MODELED
+The claim (docs/internals/INSTRUMENTS.md, the row for the CodSpeed lane): a row's Value is MODELED
 CYCLES at 3.6 GHz, not instructions. CodSpeed's runner always runs callgrind with a fixed cache
 simulation; `cycle-estimation: false` only drops the per-instruction cycle table. The server
 then reports value = ir + l1m + llm (seconds) with, EXACTLY (measured on CI, run
@@ -230,7 +230,7 @@ def judge(row, header, ev, geometry=GEOMETRY, charges=CHARGES, hz=HZ, expected=E
         bad.append("value %.0f != ir + l1m + llm = %.0f: something else is now part of the Value"
                    % (cyc["value"], cyc["ir"] + cyc["l1m"] + cyc["llm"]))
     if bad:
-        raise Drift("; ".join(bad) + " [" + seen + "]. The lane's unit is not the one docs/INSTRUMENTS.md registers: check the "
+        raise Drift("; ".join(bad) + " [" + seen + "]. The lane's unit is not the one docs/internals/INSTRUMENTS.md registers: check the "
                     "runner-version pin and the action SHA in .github/workflows/codspeed.yml and CodSpeed's changelog, then "
                     "re-measure BEFORE editing the claim in tools/codspeed_unit_guard.py.")
     return {"value": cyc["value"], "cycles": cyc, "want": want, "events": ev, "value_over_ir": cyc["value"] / ev["Ir"]}

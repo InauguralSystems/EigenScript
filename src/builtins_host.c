@@ -258,7 +258,7 @@ Value* builtin_stream_open(Value *arg) {
     }
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "stream_open: not replayable under EIGS_REPLAY "
-                 "(filesystem boundary; see docs/TRACE.md)");
+                 "(filesystem boundary; see docs/reference/TRACE.md)");
         return make_bool(0);
     }
     if (!eigs_stream_finish("stream_open")) return make_null();
@@ -285,7 +285,7 @@ Value* builtin_stream_open(Value *arg) {
 Value* builtin_stream_write(Value *arg) {
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "stream_write: not replayable under EIGS_REPLAY "
-                 "(filesystem boundary; see docs/TRACE.md)");
+                 "(filesystem boundary; see docs/reference/TRACE.md)");
         return make_bool(0);
     }
     ARG_GUARD(!arg || !val_is_number(arg), "stream_write", "a number", make_bool(0));
@@ -313,7 +313,7 @@ Value* builtin_stream_close(Value *arg) {
     REQUIRE_NO_ARG(arg, "stream_close");
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "stream_close: not replayable under EIGS_REPLAY "
-                 "(filesystem boundary; see docs/TRACE.md)");
+                 "(filesystem boundary; see docs/reference/TRACE.md)");
         return make_bool(0);
     }
     if (!eigs_current->stream_file) {
@@ -429,7 +429,7 @@ Value* builtin_mktemp(Value *arg) {
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0,
                  "mktemp: not replayable under EIGS_REPLAY (filesystem "
-                 "boundary; see docs/TRACE.md)");
+                 "boundary; see docs/reference/TRACE.md)");
         return make_str("");
     }
     char tmpl[] = "/tmp/eigen_XXXXXX";

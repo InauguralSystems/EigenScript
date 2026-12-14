@@ -138,7 +138,7 @@ chunk until execution leaves the generated thunk.
   `EIGS_JIT_STATS=1`, `EIGS_JIT_HOT=1`, `EIGS_JIT_DEBUG=1`
   (+`EIGS_JIT_DUMP_NATIVE=1` for hex dumps). History and design
   records live in CHANGELOG.md (Stages 4–5h) and
-  `docs/JIT_STAGE5_INLINE_IC.md`.
+  `docs/internals/JIT_STAGE5_INLINE_IC.md`.
   Each `EIGS_JIT_HOT` row aggregates all OSR slots: `oslots`, `ocomp`, and
   `ofull` are respectively the attempted, compiled, and code-cache-rejected
   slot counts. `oshort` lists saturating counts in slot order (comma-separated,
@@ -170,7 +170,7 @@ lower best with relative significant improvement and ten-step patience, and
 the incumbent raw/relative tests for oscillating, diverging and equilibrium.
 An all-exact int64 window uses zero raw noise floor. At a current NaN all
 six are false and report is `undefined`; infinity follows the signed-window
-rule in [PREDICATES.md](PREDICATES.md).
+rule in [PREDICATES.md](../reference/PREDICATES.md).
 
 Numeric `where`/`why`/`how` return value, last displacement, and relative-step
 settledness, with null why/how before a step. `observe`, `trajectory`,
@@ -242,7 +242,7 @@ multithreaded, mid-run collection is deferred (not disabled): registration
 continues under the lock, and worker-created env<->closure cycles are
 reclaimed once the last worker is joined — mid-run when the joiner is the
 only attached thread (#1147), else by the exit sweep (#297). See
-`docs/CLOSURE_CYCLE_GC.md`.
+`docs/internals/CLOSURE_CYCLE_GC.md`.
 
 ## Extensions
 
@@ -262,7 +262,7 @@ walk, the nearest `eigs.json` project root, then the executable-relative and
 HOME stdlib roots. Nested loads and deferred functions retain their own file's
 directory. There is no process cwd or one-parent fallback; only the REPL
 (including piped input) and embedding without a file path use their working
-directory as the base. See [the ordered chain](SPEC.md#modules).
+directory as the base. See [the ordered chain](../reference/SPEC.md#modules).
 
 The meta-circular interpreter (`lib/eigen.eigs`) implements tokenization,
 parsing, and evaluation of EigenScript source code in EigenScript itself.

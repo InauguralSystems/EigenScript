@@ -11,7 +11,7 @@
 #
 # Numeric slots use the value channel: the relative-step convergence and
 # stability bands (#2407), and D2's running lower best with relative
-# min_delta and ten-step patience. Pick predicates from docs/PREDICATES.md.
+# min_delta and ten-step patience. Pick predicates from docs/reference/PREDICATES.md.
 # Every slot starts at0.0; that baseline remains in its running-best history.
 # Positive values falling toward0 therefore need not read improving, since
 # they never beat that earlier best. feed does not reset history.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 echo "PLAN: 14"
-# #1112: a replay-boundary refusal (`recv` & co. under EIGS_REPLAY, docs/TRACE.md
+# #1112: a replay-boundary refusal (`recv` & co. under EIGS_REPLAY, docs/reference/TRACE.md
 # "Non-Replayable Builtins") raised on a spawn()ed worker that runs the builtin
 # DIRECTLY (`spawn of [recv, ch]`) died by SIGSEGV: rt_error printed the
 # uncaught error immediately (no VM to defer to on that thread) and
@@ -64,7 +64,7 @@ assert_replay "issue #1112 repro (test_spawn_channel_exit)" ../tests/test_spawn_
 run_bounded "$T/rep_jit" EIGS_REPLAY="$T/tape" "$EIGS" ../tests/test_spawn_channel_exit.eigs
 if [ "$RC" = "1" ] && grep -q "$DIAG" "$T/rep_jit" && clean "$T/rep_jit"; then ok "issue #1112 repro, JIT on: rc=1, clean"; else bad "issue #1112 repro, JIT on: rc=${RC:-hung}"; head -3 "$T/rep_jit" | sed 's/^/    /'; fi
 
-# 2. Every boundary builtin (docs/TRACE.md #148 list) as a DIRECT worker --
+# 2. Every boundary builtin (docs/reference/TRACE.md #148 list) as a DIRECT worker --
 #    the issue names one instance of the class; all 11 crashed the same
 #    way before the fix (the 11 replay_blocks() call sites in builtins.c and
 #    builtins_host.c). Channel family + subprocess family.

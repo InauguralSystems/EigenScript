@@ -43,7 +43,7 @@
 /* Runtime version stamped into the tape header (#411). The Makefile
  * injects the real value; embed/freestanding builds without it share
  * "dev" — so version equality is necessary, not sufficient, and dev
- * builds are on their honor (documented in docs/TRACE.md). */
+ * builds are on their honor (documented in docs/reference/TRACE.md). */
 #ifndef EIGENSCRIPT_VERSION
 #define EIGENSCRIPT_VERSION "dev"
 #endif
@@ -1192,7 +1192,7 @@ static int tape_emit_begin(void) {
  * One emit window can stage SEVERAL records: a scope transition
  * (`S <fn> <depth> <serial>`) is formatted into the same
  * window as the A/N record that triggered it. eigs_embed.h and
- * docs/EMBEDDING.md promise the sink "ONE complete newline-terminated
+ * docs/reference/EMBEDDING.md promise the sink "ONE complete newline-terminated
  * record per call" — the shape the EigenOS M11 journal consumes, one call
  * one journal entry — so the hand-off SPLITS at every newline here, under
  * the lock. The byte stream over all calls is unchanged; only the call
@@ -1934,7 +1934,7 @@ static int replay_record_prefix(ReplayContext *ctx, char kind, uint64_t *id, cha
 
 /* Refuse a record met during replay; returns 0 for the caller to return.
  * A file tape (EIGS_REPLAY, --step, DAP) prints "trace: <message>" and ends
- * the process with status 3, as docs/TRACE.md states. A host's memory tape
+ * the process with status 3, as docs/reference/TRACE.md states. A host's memory tape
  * keeps the first message and is refused instead (#3004): the scan stops and
  * every take raises the message, so eigs_eval_string returns an error and
  * the host lives, as it does when the tape runs out. */
@@ -2350,32 +2350,32 @@ static int replay_vline_ok(ReplayContext *ctx) {
             /* A V-shaped line that isn't `V ` is a torn/corrupted header
              * (truncated journal write), not a missing one. */
             fprintf(stderr, "trace: malformed tape version header '%s'; "
-                    "refusing to replay (docs/TRACE.md)\n", p);
+                    "refusing to replay (docs/reference/TRACE.md)\n", p);
             return 0;
         }
         fprintf(stderr, "trace: tape has no version header — recorded by a "
                 "pre-versioning EigenScript or not a tape; refusing to "
-                "replay (docs/TRACE.md)\n");
+                "replay (docs/reference/TRACE.md)\n");
         return 0;
     }
     char *end = NULL;
     long fmt = strtol(p + 2, &end, 10);
     if (p[2] < '0' || p[2] > '9' || (p[2] == '0' && end != p + 3) || *end != ' ') {
         fprintf(stderr, "trace: malformed tape version header '%s'; "
-                "refusing to replay (docs/TRACE.md)\n", p);
+                "refusing to replay (docs/reference/TRACE.md)\n", p);
         return 0;
     }
     if (fmt != TRACE_FORMAT_VERSION) {
         fprintf(stderr, "trace: tape format v%ld, this binary reads v%d — "
                 "refusing to replay; re-record on this version "
-                "(docs/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
+                "(docs/reference/TRACE.md)\n", fmt, TRACE_FORMAT_VERSION);
         return 0;
     }
     const char *ver = end + 1;
     if (strcmp(ver, EIGENSCRIPT_VERSION) != 0) {
         fprintf(stderr, "trace: tape recorded on EigenScript %s, this binary "
                 "is %s — refusing to replay; a tape is valid only for the "
-                "version that recorded it (docs/TRACE.md)\n",
+                "version that recorded it (docs/reference/TRACE.md)\n",
                 ver, EIGENSCRIPT_VERSION);
         return 0;
     }
@@ -2506,7 +2506,7 @@ static int replay_check_sessions(ReplayContext *ctx, int require_end) {
     if (ctx->read_failed) goto io_error;
     if (!sessions.session_index) {
         fprintf(stderr, "trace: empty replay tape (cut tape session 1) — refusing to replay "
-                "(docs/TRACE.md)\n");
+                "(docs/reference/TRACE.md)\n");
         return 0;
     }
     if (!trace_session_check(&sessions, NULL, 0, 0)) return 0;

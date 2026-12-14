@@ -106,10 +106,10 @@ Two gates worth knowing before you push:
 - **The suite must also pass under sanitizers** (CI enforces it):
   `make asan-http && cd tests && ASAN_OPTIONS=detect_leaks=1 bash run_all_tests.sh`.
   The final summary prints a tolerated-leak tally (currently 0 — see
-  `docs/CLOSURE_CYCLE_GC.md`) — if your change makes that
+  `docs/internals/CLOSURE_CYCLE_GC.md`) — if your change makes that
   number jump, you've introduced a leak.
-- **The spec is executable.** Every example in `docs/SPEC.md` and
-  `docs/COMPARISON.md` runs in CI and must match its output block
+- **The spec is executable.** Every example in `docs/reference/SPEC.md` and
+  `docs/guide/COMPARISON.md` runs in CI and must match its output block
   byte-for-byte. If you change language semantics, update the spec in
   the same PR or CI fails — that's by design. Same for the expected
   messages in `examples/errors/`.
@@ -117,7 +117,7 @@ Two gates worth knowing before you push:
 ## What CI will run on your PR — and how long you wait
 
 **Expect a pull request to go green in about 15 minutes** (seconds if you only
-touched `*.md`). Full detail, and the reasoning, is in [docs/CI.md](docs/CI.md);
+touched `*.md`). Full detail, and the reasoning, is in [docs/internals/CI.md](docs/internals/CI.md);
 the short version:
 
 - **Your PR** runs the complete suite on gcc, clang, and each extension
@@ -139,15 +139,15 @@ EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 
 ## Code Style
 
-- **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Every builtin gets a signature comment. Review [naming, argument order and validation](docs/STDLIB.md#writing-library-functions) before registering it.
-- **EigenScript libraries** (`lib/`): Follow the conventions in [docs/STDLIB.md](docs/STDLIB.md) — header block, signature comments, snake_case naming.
+- **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Every builtin gets a signature comment. Review [naming, argument order and validation](docs/reference/STDLIB.md#writing-library-functions) before registering it.
+- **EigenScript libraries** (`lib/`): Follow the conventions in [docs/reference/STDLIB.md](docs/reference/STDLIB.md) — header block, signature comments, snake_case naming.
 - **Tests**: One `.eigs` file per feature area. Tests should print clear pass/fail output.
 
 ## What to Contribute
 
 - **Bug fixes** — always welcome.
 - **New builtins** — open an issue first to discuss the API.
-- **Standard library modules** — see `lib/` for the pattern. New modules should include docs in `docs/STDLIB.md`.
+- **Standard library modules** — see `lib/` for the pattern. New modules should include docs in `docs/reference/STDLIB.md`.
 - **Examples** — add to `examples/` with a comment header explaining what the example demonstrates.
 - **Documentation** — improvements to `docs/` or `README.md`.
 
@@ -157,7 +157,7 @@ EigenScript packages are git repos with `eigs.json` (manifest) and
 `<name>.eigs` (entry point) at the root. Consumers run
 `eigenscript --pkg add <owner>/<name> <git-url> <tag>` to clone them
 into `eigs_modules/<name>/`. See
-[docs/PACKAGE_DESIGN.md](docs/PACKAGE_DESIGN.md) for the design intent.
+[docs/explanation/PACKAGE_DESIGN.md](docs/explanation/PACKAGE_DESIGN.md) for the design intent.
 
 **Start here**: fork [eigs-package-template](https://github.com/InauguralSystems/eigs-package-template).
 It has the layout, MIT license, smoke test, and CI workflow already

@@ -150,7 +150,7 @@ __eigs_child_skip_tally() {
 # tools/suite_label_check.sh already polices — closes the timer on the previous
 # section and prints
 #     SECTION_TIME: [nn] <seconds>
-# tests/section_weights.txt is regenerated from those lines (see docs/CI.md).
+# tests/section_weights.txt is regenerated from those lines (see docs/internals/CI.md).
 #
 # Cost: one bash function call per echo. Measured over a full run: under 0.2 s.
 # `EPOCHREALTIME` is bash 5; macOS ships bash 3.2, so $SECONDS is the fallback
@@ -366,7 +366,7 @@ check_binary_fingerprint() {
 
 # A leak-only nonzero exit increments the warning tally (currently 0).
 # The cycle collector reclaims closure cycles on worker threads as well.
-# Sections [87] and [101] gate these cases strictly; docs/CLOSURE_CYCLE_GC.md
+# Sections [87] and [101] gate these cases strictly; docs/internals/CLOSURE_CYCLE_GC.md
 # describes the collector's threading behaviour.
 #
 # #969: this used to tolerate ANY output containing the LeakSanitizer marker,
@@ -3803,7 +3803,7 @@ elif ! echo "$GA_PROBE_OUT" | grep -q "undefined variable"; then
     # call as a real device id, silently, even under EIGS_STRICT=1. That is
     # exactly what the first version of #1007's fix did, and the argument checks
     # above run without EIGS_TRACE/EIGS_REPLAY.
-    # docs/TRACE.md's headline contract is the oracle: capture and replay of
+    # docs/reference/TRACE.md's headline contract is the oracle: capture and replay of
     # the same program must produce identical output.
     GA_TDIR=$(mktemp -d /tmp/eigs_ga_tape_XXXXXX)
     cat > "$GA_TDIR/tape.eigs" <<'TAPEPROG'
@@ -5222,7 +5222,7 @@ check "control: the same load with no spawn does not" "$OBS_G35C" "0"
 # 36. The SAME convention for EIGS_OBS_GATE_STATS. Found by sweeping every
 #     getenv site in src/ after fixing EIGS_OBS_FORCE, rather than assuming
 #     that defect was isolated: these two are documented as adjacent rows of
-#     one table in docs/OBSERVER.md and behaved DIFFERENTLY for "=0" — the
+#     one table in docs/explanation/OBSERVER.md and behaved DIFFERENTLY for "=0" — the
 #     stats flag printed its output. (The sweep also found the counter-example
 #     that stops this becoming a blanket rule: EIGS_TRACE=0 is not "tracing
 #     off", it is a tape written to a file named `0`. Presence-only is correct
@@ -6294,7 +6294,7 @@ check_eigs_suite "leaf-accessor calls" test_leaf_call.eigs "LEAF_CALL_OK"
 echo ""
 
 # [87] Closure-cycle shapes — every env<->fn and value cycle computes
-# correctly and the cycle collector reclaims it (docs/CLOSURE_CYCLE_GC.md).
+# correctly and the cycle collector reclaims it (docs/internals/CLOSURE_CYCLE_GC.md).
 echo "[87] Closure Cycle Shapes"
 # STRICT exit gate (no rc_ok leak tolerance): the cycle collector must
 # keep every shape in this file ASan-clean. A LeakSanitizer exit here is
@@ -6476,14 +6476,14 @@ echo ""
 # every pinned row ("Doc populations pinned: N of M"), and DOC_POPULATIONS
 # below pins the count here too — the two must agree. #1991 keeps both
 # observer guides in this set because both carry executable fences.
-DOC_FILES_ARG="$TESTS_DIR/../README.md $TESTS_DIR/../docs/llms.txt \
-$TESTS_DIR/../docs/SPEC.md $TESTS_DIR/../docs/COMPARISON.md \
-$TESTS_DIR/../docs/CONCURRENCY.md $TESTS_DIR/../docs/STDLIB.md \
-$TESTS_DIR/../docs/SYNTAX.md $TESTS_DIR/../docs/PREDICATES.md \
-$TESTS_DIR/../docs/DIAGNOSTICS.md $TESTS_DIR/../docs/OBSERVER.md \
-$TESTS_DIR/../docs/BUILTINS.md \
-$TESTS_DIR/../docs/UI.md"
-DOC_POPULATIONS=12
+DOC_FILES_ARG="$TESTS_DIR/../docs/guide/tutorial.md $TESTS_DIR/../README.md $TESTS_DIR/../docs/llms.txt \
+$TESTS_DIR/../docs/reference/SPEC.md $TESTS_DIR/../docs/guide/COMPARISON.md \
+$TESTS_DIR/../docs/reference/CONCURRENCY.md $TESTS_DIR/../docs/reference/STDLIB.md \
+$TESTS_DIR/../docs/explanation/SYNTAX.md $TESTS_DIR/../docs/reference/PREDICATES.md \
+$TESTS_DIR/../docs/reference/DIAGNOSTICS.md $TESTS_DIR/../docs/explanation/OBSERVER.md \
+$TESTS_DIR/../docs/reference/BUILTINS.md \
+$TESTS_DIR/../docs/reference/UI.md"
+DOC_POPULATIONS=13
 
 echo "[89] Doc Examples (README + llms.txt + docs/*.md, every fence executed)"
 if command -v python3 >/dev/null 2>&1; then
@@ -6826,7 +6826,7 @@ for libf in ../lib/*.eigs; do
         echo "  FAIL: $(basename "$libf") has error-severity lint findings:"
         printf '%s\n' "$E_OUT" | head -3
         echo "    (a fragment of a larger composer declares it with"
-        echo "     '# lint: loaded-by <relpath>' — see docs/DIAGNOSTICS.md)"
+        echo "     '# lint: loaded-by <relpath>' — see docs/reference/DIAGNOSTICS.md)"
         FAIL=$((FAIL + 1))
     fi
 done
@@ -6911,7 +6911,7 @@ fi
 echo ""
 
 # [99za] Front-door reference checks: paths, CLI flags, Makefile targets,
-# stdlib/builtin calls and executable-fence enrolment. See docs/CI.md.
+# stdlib/builtin calls and executable-fence enrolment. See docs/internals/CI.md.
 echo "[99za] Doc references"
 TOTAL=$((TOTAL + 1))
 CLAIMS_OUTPUT=$(bash "$TESTS_DIR/../tools/docs_claims_check.sh" 2>&1)
@@ -6961,7 +6961,7 @@ echo ""
 # that never closes, at execution. A parser cannot see that; running can, and
 # the whole docs-claims gate runs under 3.2 in ~20 s. When no old bash is
 # present the check ANNOUNCES the skip and prints both counts, so it can never
-# read as a completed audit. See docs/CI.md.
+# read as a completed audit. See docs/internals/CI.md.
 echo "[99zb] Portability audit (oldest bash: parse every script, RUN the gates)"
 TOTAL=$((TOTAL + 1))
 PORT_OUTPUT=$(bash "$TESTS_DIR/../tools/portability_parse_check.sh" 2>&1)

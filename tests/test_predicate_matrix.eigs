@@ -1,5 +1,5 @@
 # Predicate family regression matrix — pins the ROUTED predicate semantics
-# (#861: numeric bindings answer from the value channel; docs/PREDICATES.md).
+# (#861: numeric bindings answer from the value channel; docs/reference/PREDICATES.md).
 # The trajectories below drive numbers, so every row was re-measured against
 # the value-channel classifiers when the routing landed; rows whose old
 # entropy-band expectations inverted are annotated in place. (#200 first
@@ -20,7 +20,7 @@
 # Numeric rows test values, raw/relative steps, and STD/D1/D2. Historical
 # entropy-shaped inputs remain as explicit comparisons with the former route.
 
-print of "=== PREDICATE MATRIX (docs/PREDICATES.md) ==="
+print of "=== PREDICATE MATRIX (docs/reference/PREDICATES.md) ==="
 
 define expect(tag, p, conv, stab, impr, div, osc, eq, rep) as:
     assert of [p[0] == conv, f"{tag}: converged expected {conv} got {p[0]}"]

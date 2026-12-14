@@ -94,7 +94,7 @@ Trace does not record pure math results. The transcendental builtins `sin`,
 `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`,
 and `pow` call the platform libm in hosted builds (including glibc and macOS), while the
 freestanding build calls `src/freestanding/mini_libm.c`. These libms need not
-round identically in the last bit; see [FREESTANDING.md](FREESTANDING.md#mini-libclibm-exists-since-2026-07-02)
+round identically in the last bit; see [FREESTANDING.md](../internals/FREESTANDING.md#mini-libclibm-exists-since-2026-07-02)
 for the pinned error bounds and trig-reduction range rather than treating a
 tape as a cross-platform math oracle. The observer's entropy calculation calls
 `log2`, so observer history has the same boundary. [#1854](https://github.com/InauguralSystems/EigenScript/issues/1854)
@@ -443,7 +443,7 @@ Notes on the families:
   without reading the manifest.
 - **Observer gate sources:** the observer gate reads the modules a program
   loads by literal path before it runs, to decide whether the observer can
-  stay off (docs/OBSERVER.md). Each module source it reads is recorded as
+  stay off (docs/explanation/OBSERVER.md). Each module source it reads is recorded as
   `observer_source` with bounded `observer_source_chunk` records, and so is
   the reason it stopped reading, so a replayed compile takes the same
   decision from the tape.
@@ -472,7 +472,7 @@ Notes on the families:
   before replay; `tape pairs` counts only those runs. Missing-path inputs are
   absent during recording too: their replays contribute to `tape replays`,
   but cannot prove that the error came from the tape.
-  See [the table format](../tests/builtin_errors/README.md).
+  See [the table format](https://github.com/InauguralSystems/EigenScript/blob/main/tests/builtin_errors/README.md).
   A path that cannot be opened or is a directory records the standard
   one-string file-I/O error record, an over-cap header records `[rows, cols]`,
   and a load that raises nothing records `null`. Replay re-raises a recorded
@@ -637,7 +637,7 @@ that the original tape neither captured nor re-creates:
 These builtins raise a catchable runtime error under
 `EIGS_REPLAY`, with the message format
 `"<fn>: not replayable under EIGS_REPLAY (<boundary> boundary; see
-docs/TRACE.md)"`, where `<boundary>` is `subprocess/concurrency`, `store`, or
+docs/reference/TRACE.md)"`, where `<boundary>` is `subprocess/concurrency`, `store`, or
 `filesystem`.
 Programs that need to be replay-safe
 must guard these call sites or avoid them entirely.
@@ -649,7 +649,7 @@ program continues. That holds on every thread — a refused `recv` on a
 used to die by SIGSEGV after printing the diagnostic (#1112: the worker
 has no VM, and the uncaught-error printer dereferenced it); it now prints
 the diagnostic and the process exits 1, because an uncaught death on a
-worker fails the run (docs/SPEC.md "Concurrency"). A signal exit under
+worker fails the run (docs/reference/SPEC.md "Concurrency"). A signal exit under
 `EIGS_REPLAY` is a runtime bug, and `tools/replay_diff.sh` — the
 same-binary record/replay differential CI runs over the whole corpus —
 fails on any signal exit in either arm regardless of what the arm
@@ -717,7 +717,7 @@ draw, the clock read, the file bytes — so a flake reproduces on the first try.
 
 The canonical loop: **failure → replay → interrogate**. Once you are replaying
 the exact run, the temporal interrogatives read its history — `prev of x`,
-`state_at`, and the `--step` tape-stepper ([DEBUGGING.md](DEBUGGING.md)) — so
+`state_at`, and the `--step` tape-stepper ([DEBUGGING.md](../guide/DEBUGGING.md)) — so
 you inspect the trajectory that actually failed, not a fresh one that might
 not. The stepper reads the tape directly (no replay needed): step
 forward/back over its L records, reconstruct bindings from its A records,
@@ -781,13 +781,13 @@ The contract now:
   rows fail on any count read inside `eigs_close`, or on the bare counter
   gaining a second caller. A host that used the fine-grained `eigs_state_new` /
   `eigs_state_destroy` API, or that wants the tape closed while states remain,
-  calls `eigs_trace_shutdown` (docs/EMBEDDING.md).
+  calls `eigs_trace_shutdown` (docs/reference/EMBEDDING.md).
 - **One record per sink call.** `sink_flush` splits the emit window at
   every newline, under the tape lock, so an embedder's callback receives
   exactly one complete newline-terminated record per call even when the
   record was staged behind a scope transition. The
   byte stream over all calls is unchanged; only the call boundaries are
-  (`src/eigs_embed.h`, docs/EMBEDDING.md).
+  (`src/eigs_embed.h`, docs/reference/EMBEDDING.md).
 - **The session header is emitted under the same lock that publishes the
   sink.** `trace_set_sink` takes the tape mutex, stores the callback and
   its user pointer, and commits the `V` record before releasing — so the
@@ -901,7 +901,7 @@ everywhere else in the runtime (version-and-reject, never migrate).
   name a host records through the embedding API declares its kinds with
   `eigs_trace_declare_kind` when it registers the function; replay refuses
   a record of an undeclared kind and a name declared nowhere
-  (docs/EMBEDDING.md; suite sections [0fb] and [0f5]).
+  (docs/reference/EMBEDDING.md; suite sections [0fb] and [0f5]).
 - On replay, a missing header, a malformed (torn) header, a different
   format version, a different runtime version, an empty tape, or an
   unopenable `EIGS_REPLAY` path each refuse loudly — hosted replay exits
@@ -933,7 +933,7 @@ everywhere else in the runtime (version-and-reject, never migrate).
 $ EIGS_REPLAY=old-v0.26.0.tape eigenscript sim.eigs
 trace: tape recorded on EigenScript 0.26.0, this binary is 0.27.0 —
 refusing to replay; a tape is valid only for the version that recorded
-it (docs/TRACE.md)
+it (docs/reference/TRACE.md)
 $ echo $?
 3
 ```
@@ -1139,7 +1139,7 @@ in-run time travel.
   changed here, so no format-version bump: this was an ownership bug,
   not a format one.
 
-Language-level syntax and examples: [SYNTAX.md](SYNTAX.md),
+Language-level syntax and examples: [SYNTAX.md](../explanation/SYNTAX.md),
 [formal grammar](SPEC.md#formal-grammar).
 
 ## Debugger Step-Back

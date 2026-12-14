@@ -80,7 +80,7 @@ Out of scope:
 `SSLKEYLOGFILE` in a runtime's environment makes the curl/TLS library write
 the secrets of that runtime's TLS connections to the file it names. Do not
 start a server with `SSLKEYLOGFILE` set. The runtime leaves library and TLS
-environment settings untouched; see [outbound HTTP](docs/BUILTINS.md#outbound-http)
+environment settings untouched; see [outbound HTTP](docs/reference/BUILTINS.md#outbound-http)
 for certificate, configuration and diagnostic settings.
 
 ## Supported Versions

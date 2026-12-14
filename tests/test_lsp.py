@@ -572,7 +572,7 @@ def main():
     r = converse([INIT, did_open("print of 1\n"), builtin_hover, SHUTDOWN, EXIT])
     res = (by_id(r, 31) or {}).get("result")
     value = ((res or {}).get("contents") or {}).get("value", "") if isinstance(res, dict) else ""
-    builtin_expected = "```eigenscript\nprint — builtin; see docs/BUILTINS.md\n```"
+    builtin_expected = "```eigenscript\nprint — builtin; see docs/reference/BUILTINS.md\n```"
     check("builtin hover is a Markdown fence with real newlines (#1998)",
           value == builtin_expected and "\\n" not in value)
     if value != builtin_expected or "\\n" in value:

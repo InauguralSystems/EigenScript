@@ -1,5 +1,5 @@
 # [104b] #1736: what an uncaught error in a cooperative task does to the
-# program — the rule table in docs/CONCURRENCY.md ("When a task dies of an
+# program — the rule table in docs/reference/CONCURRENCY.md ("When a task dies of an
 # uncaught error"). The line is `detached`: a task id is a plain number, so
 # the runtime can never know a JOINABLE task won't be joined, and task_detach
 # is the one point where it knows no join can ever see the failure.

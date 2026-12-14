@@ -1,6 +1,6 @@
 /*
  * mini_libc.h — the write-once portable mini-libc/libm for the
- * freestanding profile (docs/FREESTANDING.md).
+ * freestanding profile (docs/internals/FREESTANDING.md).
  *
  * Every function is defined with an eigs_ prefix so the hosted
  * differential harness (tests/freestanding_libc_diff.c) can link them

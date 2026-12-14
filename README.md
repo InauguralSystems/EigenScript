@@ -2,6 +2,8 @@
   <img src="logo.png" alt="EigenScript" width="300">
 </p>
 
+[Start with the tutorial](docs/guide/tutorial.md) to run your first program and inspect its history.
+
 These examples describe the development version on `main`, which can be newer
 than the version installed from the latest release. The
 [built docs and playground](https://inauguralsystems.github.io/EigenScript/#eigenscript-build-version)
@@ -14,7 +16,7 @@ Width arithmetic uses explicit wrapping, checked and saturating builtins.
 N5 converts integral floats, then checks the named type range without masking.
 Width results are ints; checked overflow raises `value`. `u64` uses int64 bit
 patterns. `fround` returns a float after double-to-float32-to-double conversion
-(ints convert to double first). See [the width builtins](docs/BUILTINS.md#width-arithmetic-n9).
+(ints convert to double first). See [the width builtins](docs/reference/BUILTINS.md#width-arithmetic-n9).
 
 ```eigenscript
 print of [i64_wrapping_add of [9223372036854775807, 1], u8_wrapping_add of [255, 1]]
@@ -48,7 +50,7 @@ curl library at runtime, validates before sending and raises catchable errors
 for failed exchanges. `http_post` shares that exchange and returns its body.
 It raises `value` before sending if non-empty header text is invalid JSON or
 a header name or value contains CR or LF.
-See [outbound HTTP](docs/BUILTINS.md#outbound-http) for limits, certificate
+See [outbound HTTP](docs/reference/BUILTINS.md#outbound-http) for limits, certificate
 settings and replay.
 
 Code routes can set their own status, headers and cookies with `http_respond`;
@@ -57,7 +59,7 @@ uncaught route error drops its settings before the generic 500. The same is
 true of an unobserved error in a cooperative task or `spawn` worker. A route
 waits for every unjoined worker before responding; an explicit `exit` retains
 precedence and is not a 500.
-See [the response rules](docs/BUILTINS.md#per-worker-code-routes).
+See [the response rules](docs/reference/BUILTINS.md#per-worker-code-routes).
 
 `http_request_header of "origin"` returns every matching request-header value
 in order. `http_request_headers` returns the request head without its body.
@@ -67,12 +69,12 @@ errors outside the answering thread, including the main program outside a
 route and threads spawned by a route. Called functions, cooperative tasks
 and route auth source on the answering thread share its request.
 `http_request_body`, `http_fetch` and `http_post` preserve all body bytes, including NUL.
-See [the HTTP builtins](docs/BUILTINS.md#optional-http-extension).
+See [the HTTP builtins](docs/reference/BUILTINS.md#optional-http-extension).
 
 Before routes, auth or static files, the HTTP server answers `400` to missing
 HTTP/1.1 `Host` fields (except `CONNECT`), duplicate fields, or invalid host
 bytes. It follows Go's host byte set; empty values and HTTP/1.0 without
-`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](docs/BUILTINS.md#optional-http-extension).
+`Host` remain valid. See the HTTP refusal table in [BUILTINS.md](docs/reference/BUILTINS.md#optional-http-extension).
 
 Spawned threads inherit their parent's HTTP shared store, before serving
 starts as well as from code routes. Joined and detached workers use the same
@@ -83,7 +85,7 @@ for over-cap writes or a malformed `EIGS_HTTP_SHARED_MAX_BYTES`; every
 `shared_*` call raises while that variable breaks the numeric HTTP limit rule.
 Incrementing a non-numeric stored value raises `type_mismatch`. These refusals
 leave the store unchanged. See
-[the shared store](docs/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
+[the shared store](docs/reference/BUILTINS.md#shared-store-cross-worker-keyvalue-primitive).
 
 The HTTP server can register multiple static folders; the longest matching
 path-segment prefix selects the folder.
@@ -117,7 +119,7 @@ static prefix matches, file lookup resolves the suffix under its directory.
 
 PostgreSQL connections accept libpq
 URIs and keyword/value strings, preserving an explicit connection timeout.
-See [builtins](docs/BUILTINS.md) for registration limits and connection details.
+See [builtins](docs/reference/BUILTINS.md) for registration limits and connection details.
 
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output
@@ -135,14 +137,14 @@ truncated. Audio generators round `duration * rate` half away from zero to get
 their sample count. `audio_play` and `audio_stream_push` raise `type_mismatch`
 for a nonnumeric list element even when the audio device is closed.
 `seed_random` consumes all 64 bits of an int64 seed; its compatibility range
-and 48-bit-state collision limit are specified in [the builtin reference](docs/BUILTINS.md).
+and 48-bit-state collision limit are specified in [the builtin reference](docs/reference/BUILTINS.md).
 
-See [Argument guards and arithmetic traps](docs/SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states; wrong-typed builtin arguments raise `type_mismatch` in all three.
+See [Argument guards and arithmetic traps](docs/reference/SPEC.md#argument-guards-and-arithmetic-traps) for the three `EIGS_STRICT` states; wrong-typed builtin arguments raise `type_mismatch` in all three.
 
 A complete, standalone programming language with native observer semantics,
 OS-thread concurrency (`spawn`/`channel`/`thread_join`), a cooperative task
 layer whose numeric task IDs are opaque generation-checked handles, and a
-memory model documented in [docs/CONCURRENCY.md](docs/CONCURRENCY.md) —
+memory model documented in [docs/reference/CONCURRENCY.md](docs/reference/CONCURRENCY.md) —
 *values* copy through a channel, including mutable buffers and text builders,
 while closure environments and resource handles stay shared by reference,
 a task's unjoined uncaught error fails the run on main or a spawned worker,
@@ -154,7 +156,7 @@ and a standard library with STEM modules — all in a single zero-dependency C b
 `exit of N` is state-wide even when a spawned worker calls it: VM threads stop,
 blocked concurrency calls wake, and the process exits with status `N` after
 worker teardown. Native I/O must return before teardown completes. Embedded
-evaluations have separate stop scopes (see `docs/EMBEDDING.md`).
+evaluations have separate stop scopes (see `docs/reference/EMBEDDING.md`).
 
 A hard allocation failure in the runtime’s checked allocator prints
 `eigenscript: out of memory` and terminates the hosted process with status
@@ -373,7 +375,7 @@ Alice
 
 Comparisons, `not` and predicates return `true`/`false`, a `bool`. A bool is
 not a number: `true + 1` and `(x > 0) == 1` raise, so test a bool directly
-(`if x > 0:`). See [docs/SPEC.md](docs/SPEC.md#booleans-comparison-and-logic).
+(`if x > 0:`). See [docs/reference/SPEC.md](docs/reference/SPEC.md#booleans-comparison-and-logic).
 
 `print` writes a line to stdout; `eprint` writes the same line to stderr and
 returns `null`, as `print` does. It writes to the stderr the program already
@@ -537,7 +539,7 @@ drop-in replacement for a caller-chosen epsilon and guard: the registered
 median iteration ratio to its matched Python loop; the named form still needs
 an explicit cap. These figures, and the decision-rule failure, are reproduced
 by `python3 reports/convergence_loops/report1990.py`. See
-[docs/COMPARISON.md → Convergence loops](docs/COMPARISON.md#convergence-loops-a-built-in-fixed-tolerance).
+[docs/guide/COMPARISON.md → Convergence loops](docs/guide/COMPARISON.md#convergence-loops-a-built-in-fixed-tolerance).
 
 > **What `improving` and the rest actually mean.** For numbers the
 > trajectory words read the value's own motion (#861): `converged` needs
@@ -556,9 +558,9 @@ by `python3 reports/convergence_loops/report1990.py`. See
 > `false` / `true` / `false` for the matmul scenario's equality, stability
 > and convergence. Finite mutation checks and oversized-snapshot refusals
 > remain. The full model is in
-> [docs/OBSERVER.md](docs/OBSERVER.md); the precise predicate semantics
+> [docs/explanation/OBSERVER.md](docs/explanation/OBSERVER.md); the precise predicate semantics
 > (what `converged` requires, how it differs from `equilibrium`, the
-> N-step window) are in [docs/PREDICATES.md](docs/PREDICATES.md).
+> N-step window) are in [docs/reference/PREDICATES.md](docs/reference/PREDICATES.md).
 
 ### Don't Ask — `unobserved`
 
@@ -625,7 +627,7 @@ Builtins: `matmul`, `add`, `subtract`, `multiply`, `divide`, `softmax`,
 `log_softmax`, `relu`, `leaky_relu`, `zeros`, `random_normal`, `shape`,
 `numerical_grad`, `sgd_update`, `tensor_save`, `tensor_load`.
 `tensor_save` answers `true` once the file is written; a path it cannot open, a write that comes back short, or a close that fails raises a catchable `io` error naming the path and the system's reason, and the partial file is left where the write stopped, as `write_text` leaves it.
-See [tensor file limits](docs/BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
+See [tensor file limits](docs/reference/BUILTINS.md#persistence) for the row and memory caps that apply to both `tensor_save` and `tensor_load`.
 The per-thread tensor writers `stream_open`, `stream_write` and `stream_close` raise `io` with the path and system reason on file errors, and a failed write is reported again until the stream closes.
 
 `sgd_update`, `sgd_update_rows` and `sgd_update_cols` update parameters in
@@ -636,7 +638,7 @@ non-finite result raises `value` before any write unless a repeated index
 or shared row lets a later calculation read an earlier write. The learning
 rate must be finite (`null` selects 0.01).
 
-For error behaviour, see [`tensor_load`](docs/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/BUILTINS.md#errors-audio_music_play).
+For error behaviour, see [`tensor_load`](docs/reference/BUILTINS.md#errors-tensor_load), [`sgd_update`](docs/reference/BUILTINS.md#errors-sgd_update), [`audio_music_play`](docs/reference/BUILTINS.md#errors-audio_music_play).
 
 `byte_buffer of n` allocates n zeroed mutable bytes, one byte per element.
 A string argument copies its raw bytes. A list argument copies checked bytes,
@@ -740,7 +742,7 @@ argument with its kind; the first ordering-equivalent argument wins a tie
 propagates as NaN. `num` requires a complete numeric-literal string (N10). JSON integer text fitting int64
 decodes exactly (N14).
 
-The [C embedding API](docs/EMBEDDING.md#value-handles) follows Lua’s numeric
+The [C embedding API](docs/reference/EMBEDDING.md#value-handles) follows Lua’s numeric
 accessors: `eigs_value_new_int` constructs an exact int64, `eigs_value_is_int`
 tests the stored kind (`lua_isinteger`), and `eigs_value_as_int` reports
 whether a number converts exactly to int64 (`lua_tointegerx`).
@@ -827,7 +829,7 @@ exponent selects a float. Buffer payloads remain floats. Store records preserve
 int64 digits and use shortest round-trip float text, including `.0` for
 integral floats and the sign of `-0.0`, so `3.0` reads back as a float.
 
-See the [stored-record example](docs/SPEC.md#stored-records).
+See the [stored-record example](docs/reference/SPEC.md#stored-records).
 
 PostgreSQL integer columns (`smallint`, `integer`, `bigint`, `oid`) return
 exact int64 values through `db_query_value`; `db_query_json` retains their
@@ -982,12 +984,12 @@ module 'list' has no member 'fliter'
 
 An imported module's builtin names are the builtins: rebinding `len` or `str`
 in your program changes them for your code, never inside a module you import
-([SPEC, Modules](docs/SPEC.md#modules), #1388).
+([SPEC, Modules](docs/reference/SPEC.md#modules), #1388).
 Imported modules are otherwise isolated too: they resolve only their own
 bindings, their own imports, and the standard library, never the importing
 program's incidental globals. Pass configuration as a function argument or
 through an exported setter; use `load_file` to share the calling module's global scope, or the host's for host code
-([SPEC, Modules](docs/SPEC.md#modules), #2180).
+([SPEC, Modules](docs/reference/SPEC.md#modules), #2180).
 
 ```eigenscript
 load_file of "lib/list.eigs"
@@ -1008,10 +1010,10 @@ Source-tree binaries under `build/<variant>/` also find the repository `lib/`
 through their executable path, so they can be invoked directly from any directory.
 Add `eigs.json` at the root
 when subdirectory files use root-relative paths. See the exact
-[shared import/load_file resolution chain](docs/SPEC.md#modules).
+[shared import/load_file resolution chain](docs/reference/SPEC.md#modules).
 
 
-See [docs/STDLIB.md](docs/STDLIB.md) for the full library guide — start at
+See [docs/reference/STDLIB.md](docs/reference/STDLIB.md) for the full library guide — start at
 its **"Finding Things"** index ("I need to..." → module) so you reach for
 `stats.median` or `data.df_group_by` instead of hand-rolling it.
 
@@ -1043,13 +1045,13 @@ another. Each package name gets one commit. If two packages require
 different commits, installation fails and identifies both requests.
 
 Use `--pkg add --dev` for tools needed only in development or tests.
-The project records them in [`dev_deps`](docs/PACKAGE_SPEC.md#dependency-resolution).
+The project records them in [`dev_deps`](docs/reference/PACKAGE_SPEC.md#dependency-resolution).
 For a production build, run `--pkg install --no-dev` and
 `--pkg verify --no-dev`. A dependency's own test tools stay out of your
 installation in both modes.
 
 A package can declare `"requires": ["http"]` in its own `eigs.json` or
-combine a [runtime version range and required extensions](docs/PACKAGE_SPEC.md#runtime-requirements).
+combine a [runtime version range and required extensions](docs/reference/PACKAGE_SPEC.md#runtime-requirements).
 `--pkg install` checks each dependency before replacing the installed tree.
 `--pkg verify` checks the current installation. If the running binary lacks
 HTTP support, `import` raises a catchable `io` error before the package runs
@@ -1059,7 +1061,7 @@ and suggests `make server`.
   forkable starting point for a new package
 - **[awesome-eigenscript](https://github.com/InauguralSystems/awesome-eigenscript)** —
   curated index of community packages (a list, not a registry)
-- **[docs/PACKAGE_DESIGN.md](docs/PACKAGE_DESIGN.md)** — design intent;
+- **[docs/explanation/PACKAGE_DESIGN.md](docs/explanation/PACKAGE_DESIGN.md)** — design intent;
   **[CONTRIBUTING.md](CONTRIBUTING.md#publishing-a-package)** —
   naming + semver guidance for publishers
 
@@ -1166,7 +1168,7 @@ pass/fail counts and exits nonzero if any file failed.
 
 Full map: **[docs/README.md](docs/README.md)**. Highlights:
 
-- [docs/SPEC.md](docs/SPEC.md) — **canonical, executable spec**: every
+- [docs/reference/SPEC.md](docs/reference/SPEC.md) — **canonical, executable spec**: every
   construct with a runnable example and exact output, verified by the
   test suite on every commit (the spec cannot drift from the
   implementation)
@@ -1174,28 +1176,28 @@ Full map: **[docs/README.md](docs/README.md)**. Highlights:
   LLM**: syntax, the `of`/spread rule, the outward-scope model, observer
   idioms, the trap list, and a generate-then-validate loop. Hand it to a model
   (or read it yourself) before generating `.eigs`
-- [docs/COMPARISON.md](docs/COMPARISON.md) — EigenScript next to
+- [docs/guide/COMPARISON.md](docs/guide/COMPARISON.md) — EigenScript next to
   Python/JS/Rust/Lisp, with a porting checklist (also suite-verified)
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — benchmarks as a regression-gated
+- [docs/explanation/PERFORMANCE.md](docs/explanation/PERFORMANCE.md) — benchmarks as a regression-gated
   fact: deterministic instruction counts for CI
-- [docs/SYNTAX.md](docs/SYNTAX.md) — tutorial-style language guide
-- [docs/BUILTINS.md](docs/BUILTINS.md) — builtin functions; `eigenscript --api` prints the live index
-- [docs/STDLIB.md](docs/STDLIB.md) — standard library guide
-- [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) — error format and exit codes
+- [docs/explanation/SYNTAX.md](docs/explanation/SYNTAX.md) — tutorial-style language guide
+- [docs/reference/BUILTINS.md](docs/reference/BUILTINS.md) — builtin functions; `eigenscript --api` prints the live index
+- [docs/reference/STDLIB.md](docs/reference/STDLIB.md) — standard library guide
+- [docs/reference/DIAGNOSTICS.md](docs/reference/DIAGNOSTICS.md) — error format and exit codes
   (runtime headers, caught errors, and every traceback frame identify the
   compiled source as `file:line`)
-- [docs/TRACE.md](docs/TRACE.md) — execution trace, deterministic replay, temporal interrogatives
-- [docs/DEBUGGING.md](docs/DEBUGGING.md) — the debugging loop and the `--step` tape-stepper (time travel + trajectories)
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — lexer → parser → bytecode VM → JIT internals
-- [docs/EMBEDDING.md](docs/EMBEDDING.md) — C embedding API reference (`eigs_embed.h`)
+- [docs/reference/TRACE.md](docs/reference/TRACE.md) — execution trace, deterministic replay, temporal interrogatives
+- [docs/guide/DEBUGGING.md](docs/guide/DEBUGGING.md) — the debugging loop and the `--step` tape-stepper (time travel + trajectories)
+- [docs/internals/ARCHITECTURE.md](docs/internals/ARCHITECTURE.md) — lexer → parser → bytecode VM → JIT internals
+- [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md) — C embedding API reference (`eigs_embed.h`)
 - [examples/errors/](examples/errors/) — programs that fail on purpose,
   each with its expected error message (suite-verified)
 
 Embedded trace replay uses stable host-provided stream keys and parent-local
 spawn occurrences to match workers. Tape associations carry state grouping;
 event order does not choose replay identity. Hosts explicitly advance replay
-sessions between evaluations; unread sibling outcomes prevent advance. See [docs/TRACE.md](docs/TRACE.md)
-and [docs/EMBEDDING.md](docs/EMBEDDING.md) for the binding and version contract.
+sessions between evaluations; unread sibling outcomes prevent advance. See [docs/reference/TRACE.md](docs/reference/TRACE.md)
+and [docs/reference/EMBEDDING.md](docs/reference/EMBEDDING.md) for the binding and version contract.
 Tape format v11 adds an end record to each file session and preserves
 integer/float kinds, chunked module sources and length-framed oversized
 builtin answers. Re-record older tapes with this binary.
@@ -1214,7 +1216,7 @@ of returning a recorded stand-in.
 ## Stability
 
 EigenScript is pre-1.0. The compatibility surface is exactly what
-[docs/SPEC.md](docs/SPEC.md) documents: every construct there carries a
+[docs/reference/SPEC.md](docs/reference/SPEC.md) documents: every construct there carries a
 runnable example whose output CI verifies on every commit, so a change
 in documented behavior cannot land without rewriting the spec in the
 same PR. Within the 0.x series, patch releases (0.x.**y**) never change
@@ -1265,7 +1267,7 @@ make clean            # remove build artifacts
 
 The `tools/consumer_acceptance.sh` helper takes the release binary as its
 positional input, with separate server and database-capable binaries when
-needed. See [Consumer acceptance wave](docs/CI.md#consumer-acceptance-wave)
+needed. See [Consumer acceptance wave](docs/internals/CI.md#consumer-acceptance-wave)
 for its profile options, compatibility aliases and recorded binary identities.
 
 The Makefile's `SRC_V_*`, `FLAGS_*` and target prerequisites define each
@@ -1335,7 +1337,7 @@ refuse non-finite input cells with `value`.
 
 `buf_deinterleave`'s `count` is optional by omission only: an explicit `null`
 count raises `type_mismatch` in every `EIGS_STRICT` state; see
-[`buf_deinterleave`](docs/BUILTINS.md) (#2467).
+[`buf_deinterleave`](docs/reference/BUILTINS.md) (#2467).
 
 For a single frame, set `EIGS_GFX_DUMP` to a fresh directory.
 `gfx_present` writes the back buffer to `frame.ppm` before presenting.
@@ -1390,7 +1392,7 @@ integral floats in range (N5): fractions, non-finite inputs and floats
 outside int64 raise `value`; wrong types raise `type_mismatch` and bad
 indices raise `index_range`.
 
-Float NaNs, including [embedded host doubles](docs/EMBEDDING.md),
+Float NaNs, including [embedded host doubles](docs/reference/EMBEDDING.md),
 canonicalize to `0x7FF8000000000000`. Bit inspection and reconstruction
 leave `math_flags` unchanged and do not trap non-finite representations.
 Ordinary reads preserve IEEE values and canonicalize NaNs (R24-2).
@@ -1473,7 +1475,7 @@ Argument type errors raise `type_mismatch` before mutation, I/O or tape effects,
 in every `EIGS_STRICT` state. `EIGS_STRICT` controls only the opt-in IEEE
 arithmetic/domain trap; unset and `0` retain IEEE results.
 
-UI widget flags use `true`/`false`: for example, `button.visible is false` hides a button and `button.enabled is true` permits interaction. Checkbox, toggle, and toggle-button `value` fields are also booleans; numeric values and selection indices remain numeric. See [`docs/UI.md`](docs/UI.md).
+UI widget flags use `true`/`false`: for example, `button.visible is false` hides a button and `button.enabled is true` permits interaction. Checkbox, toggle, and toggle-button `value` fields are also booleans; numeric values and selection indices remain numeric. See [`docs/reference/UI.md`](docs/reference/UI.md).
 
 Field and index assignments accept a name or a parenthesized expression
 followed by one or more accesses. Both `(f of obj).n is 5` and

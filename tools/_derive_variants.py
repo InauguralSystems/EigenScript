@@ -54,7 +54,7 @@ A name enters the set only from an INVOCATION POSITION:
       shell=True / os.system string is re-scanned as shell text.
   (c) `.eigs` -- the first string literal of an exec-family builtin call:
       `exec_capture of ["cmd", ...]`
-      (docs/BUILTINS.md), including the timeout form
+      (docs/reference/BUILTINS.md), including the timeout form
       `exec_capture of [["cmd", ...], seconds]`.
 
 Prose, comments, JSON, YAML values other than runCmd, URLs and any token

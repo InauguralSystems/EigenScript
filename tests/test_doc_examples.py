@@ -5,8 +5,8 @@
 # Why opt-out (measured on main f532c8d, 2026-09-16): under the old opt-in
 # rule a fence ran only if an author paired it with an ```output block, and
 # README.md carried 9 eigenscript fences of which 3 ran. Across README.md +
-# docs/*.md there were 180 eigenscript fences and 98 ran; docs/SYNTAX.md ran
-# 0 of 35, docs/PREDICATES.md 0 of 13, and docs/llms.txt — the file every
+# docs/*.md there were 180 eigenscript fences and 98 ran; docs/explanation/SYNTAX.md ran
+# 0 of 35, docs/reference/PREDICATES.md 0 of 13, and docs/llms.txt — the file every
 # agent primes on — 0 of 4. An example nobody executes is a claim, and the
 # ones that rot are exactly the ones nobody paired.
 #
@@ -333,17 +333,18 @@ POPULATION = {
     # file                       fences paired fragment nocheck value-comments
     "README.md":                 (21, 19, 2, 0, 0),
     "docs/llms.txt":             (26, 23, 2, 1, 0),
-    "docs/SPEC.md":              (107, 102, 2, 3, 0),
-    "docs/COMPARISON.md":        (32, 31, 1, 0, 0),
-    "docs/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
-    "docs/STDLIB.md":            ( 16,   11,     5,      0,      0),
-    "docs/UI.md":                (  1,    1,     0,      0,      0),
-    "docs/SYNTAX.md":            ( 35,   24,    11,      0,      0),
+    "docs/guide/tutorial.md": (3, 3, 0, 0, 0),
+    "docs/reference/SPEC.md":              (107, 102, 2, 3, 0),
+    "docs/guide/COMPARISON.md":        (32, 31, 1, 0, 0),
+    "docs/reference/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
+    "docs/reference/STDLIB.md":            ( 16,   11,     5,      0,      0),
+    "docs/reference/UI.md":                (  1,    1,     0,      0,      0),
+    "docs/explanation/SYNTAX.md":            ( 35,   24,    11,      0,      0),
     # #1991: these observer documents are part of the executable doc gate.
-    "docs/PREDICATES.md":        ( 17,    7,     9,      1,      0),   # #1580: +2 paired (a large float counter settles; an int counter does not)
-    "docs/DIAGNOSTICS.md":       (  6,    1,     5,      0,      0),
-    "docs/OBSERVER.md":          (  2,    0,     2,      0,      0),
-    "docs/BUILTINS.md":          (6, 5, 1, 0, 0), # Phase2 + main atomic-save fragment + bool guard (#2409)
+    "docs/reference/PREDICATES.md":        ( 17,    7,     9,      1,      0),   # #1580: +2 paired (a large float counter settles; an int counter does not)
+    "docs/reference/DIAGNOSTICS.md":       (  6,    1,     5,      0,      0),
+    "docs/explanation/OBSERVER.md":          (  2,    0,     2,      0,      0),
+    "docs/reference/BUILTINS.md":          (6, 5, 1, 0, 0), # Phase2 + main atomic-save fragment + bool guard (#2409)
 }
 
 # §122: the fence count the WALK reports must equal the count a completely
@@ -710,13 +711,13 @@ def main():
 
     for path in args:
         rel = os.path.relpath(os.path.realpath(path), os.path.realpath(ROOT))
-        if rel == "docs/STDLIB.md":
+        if rel == "docs/reference/STDLIB.md":
             # #2251: prose/API tables are contracts too, even when they are
             # not executable fences.  Keep the builtin out of sort's module
             # surface and keep the library examples aligned with bool values
             # and ensure's two-element argument shape.
             claims = {
-                "docs/STDLIB.md": [
+                "docs/reference/STDLIB.md": [
                     ("`sort_by` (**builtin**)", "sort_by is identified as a builtin"),
                     ("`sort_by of [list, key_fn]` is a builtin, not a member "
                      "of the `sort` module.",

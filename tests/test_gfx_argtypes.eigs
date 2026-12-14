@@ -147,7 +147,7 @@ assert_eq of [strict_kind of ((_) => audio_play_loop of [[0.1], -1]), "none", "#
 # #1007 round 2 — the ARITY/SHAPE half of the audio surface. Eight sites
 # answered a short or non-list argument with an empty sample list, which
 # is what a legitimately empty generation also answers, and stayed quiet
-# under strict while docs/BUILTINS.md claimed "a short argument list ...
+# under strict while docs/reference/BUILTINS.md claimed "a short argument list ...
 # raises". Measured against the binary by a blind review; these rows are
 # the pin so the claim and the code cannot drift apart again.
 assert_eq of [strict_kind of ((_) => audio_sine of [100, 0.01]), "type_mismatch", "#1007 strict: audio_sine raises on a short argument list"]

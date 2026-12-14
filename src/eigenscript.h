@@ -52,7 +52,7 @@
 #define EIGENSCRIPT_EXT_ZLIB 0
 #endif
 
-/* Freestanding profile (docs/FREESTANDING.md) — the no-libc/EigenOS
+/* Freestanding profile (docs/internals/FREESTANDING.md) — the no-libc/EigenOS
  * carve-out. Compiles out everything that needs a host OS beyond the
  * HAL roots + mini-libc/libm allowlist (tools/freestanding_allowlist.txt):
  * filesystem builtins (incl. load_file/import), subprocess, terminal raw
@@ -480,7 +480,7 @@ struct Env {
                                * width removes the uint32-wrap ABA the round-1
                                * seed left as residual (~2^32 env births). */
     /* Cycle-collector registry of captured envs (intrusive list; see
-     * gc_collect_cycles in eigenscript.c and docs/CLOSURE_CYCLE_GC.md). */
+     * gc_collect_cycles in eigenscript.c and docs/internals/CLOSURE_CYCLE_GC.md). */
     Env *gc_next;
     Env *gc_prev;
     unsigned char in_gc_list;
@@ -1272,7 +1272,7 @@ struct EigsThread {
     /* Per-import resolution base (Phase 0b). Empty = fall back to
      * state->script_dir. OP_IMPORT saves/restores around module body. */
     char                 import_resolve_dir[4096];
-    /* Cycle-collector per-thread state (docs/CLOSURE_CYCLE_GC.md).
+    /* Cycle-collector per-thread state (docs/internals/CLOSURE_CYCLE_GC.md).
      * gc_threshold drives the off-hot-path collection trigger; gc_enabled
      * gates registration; in_gc is the re-entrancy guard. The candidate
      * REGISTRY (gc_envs, gc_captured_live) lives on EigsState — shared across
@@ -2034,7 +2034,7 @@ static inline void val_decref(Value *v) {
  * own operations, called by compiled code that is already running as
  * EigenScript: unlike the embedding entry points they do not save or install
  * the floating-point environment, so the caller must be in the IEEE 754
- * default environment (docs/EMBEDDING.md). */
+ * default environment (docs/reference/EMBEDDING.md). */
 typedef enum {
     EIGS_OP_ADD, EIGS_OP_SUB, EIGS_OP_MUL, EIGS_OP_DIV, EIGS_OP_IDIV,
     EIGS_OP_MOD, EIGS_OP_EQ, EIGS_OP_NE, EIGS_OP_LT, EIGS_OP_LE,
@@ -2670,7 +2670,7 @@ int eigenscript_lint(const char *path, int json_mode, int fail_on_warning);
 /* #734: the --api surface index — builtins from the live registry,
  * extensions from ext_names.h by group, public defines from stdlib modules with
  * their parameter lists. Name resolution in one call; conventions stay
- * in docs/BUILTINS.md / docs/STDLIB.md. Hosted-only (lint_host.c). */
+ * in docs/reference/BUILTINS.md / docs/reference/STDLIB.md. Hosted-only (lint_host.c). */
 int eigs_api_dump(FILE *out, int json);
 
 /* Seed the shared drand48 stream from entropy unless seed_random already pinned it. */

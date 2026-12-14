@@ -42,7 +42,7 @@ void vm_borrow_compensate(Value *arg, Value *result, int caller_owns_arg,
  * external producers. Changing an operand width requires an ABI revision.
  *
  * X(name, observer class, operand 1, operand 2, operand 3)
- * Classify the handler itself (see docs/OBSERVER.md). DIAG only reaches
+ * Classify the handler itself (see docs/explanation/OBSERVER.md). DIAG only reaches
  * observer state via diagnostics. IMPORT relies on the static module scan
  * and runtime guard. OBSERVE_ASSIGN consumes a name index but does nothing
  * until OBSERVE_NAME_POST observes the binding after the store.
@@ -527,7 +527,7 @@ typedef struct VM {
  * result/error_value) keep their objects live under the trial-deletion
  * cycle collector automatically — a counted ref exceeds the collector's
  * internal edge count within U, exactly as ThreadHandle->fn does; no
- * special root registration needed (docs/CLOSURE_CYCLE_GC.md). */
+ * special root registration needed (docs/internals/CLOSURE_CYCLE_GC.md). */
 typedef enum {
     TASK_READY,       /* runnable, not started or between yields */
     TASK_RUNNING,     /* currently executing (== scheduler current) */

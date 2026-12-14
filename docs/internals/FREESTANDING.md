@@ -342,7 +342,7 @@ surface.
 
 What remains before it links on bare metal is exactly stage 2's residue. A
 freestanding host must supply the imported symbols listed in the public
-[HAL-root allowlist](../tools/freestanding_hal_roots.txt), with the C/POSIX
+[HAL-root allowlist](https://github.com/InauguralSystems/EigenScript/blob/main/tools/freestanding_hal_roots.txt), with the C/POSIX
 interfaces used by the runtime: heap allocation and release, console output
 and its streams, clock reads and sleeping, thread identity and scheduling,
 mutexes and condition variables, one-time initialization, and process halt.

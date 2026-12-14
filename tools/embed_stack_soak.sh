@@ -19,7 +19,7 @@ WERROR_FLAGS_FILE="$(dirname "$0")/werror_flags.txt"
 # target is the right design for the job this gate does — detect a jump in
 # stack cost per AST level, the way it caught #361 — but it is NOT a
 # worst-case bound, and the depth guards are not sized against it (that
-# policy: docs/FREESTANDING.md). Measured on this harness: the soak
+# policy: docs/internals/FREESTANDING.md). Measured on this harness: the soak
 # passes 20/20 down to a 32 KiB rlimit, is flaky at 28 and dead at 20, so
 # roughly half the 64 KiB budget goes to startup + parse + VM before any
 # recursive descent, and the rest survives only because a REPL soak runs

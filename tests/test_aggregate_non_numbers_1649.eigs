@@ -1,6 +1,6 @@
 load_file of "lib/test.eigs"
 
-# The aggregate population is derived from docs/BUILTINS.md: scalar min/max
+# The aggregate population is derived from docs/reference/BUILTINS.md: scalar min/max
 # plus the tensor reductions sum/mean/norm.  Every aggregate must diagnose the
 # first bad element with both its zero-based index and runtime type.
 

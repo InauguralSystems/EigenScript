@@ -1,4 +1,4 @@
-# child|policy|reason (#2318). See docs/CI.md.
+# child|policy|reason (#2318). See docs/internals/CI.md.
 # route allows a SKIP-only result and requires section_skip in the caller.
 # partial needs a real check as well. reject records a refusal or fixture.
 test_asan_gfx.sh|route|[137] The local toolchain may lack ASan or the host may lack SDL2.

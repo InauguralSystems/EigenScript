@@ -40,7 +40,7 @@ Keep errors as ordinary dictionaries. When dispatch resumes after a native
 raise, it snapshots the diagnostic before unwinding to a handler or returning
 a task failure to the scheduler. A built-in error then has this shape.
 
-```eigenscript
+```json
 {
     "kind": "index_range",
     "message": "index 9 out of range (list length 1)",
@@ -93,7 +93,7 @@ makes the initiating fault visible before package-added context.
 Throws are deterministic control flow, not nondeterministic inputs, so there is
 no new tape event. The existing `L` identifies the throwing statement; handler
 entry and catch binding use the existing line/scope/assignment model described
-in `docs/TRACE.md`. **Caveat (review, PR #2179):** an `A` (assignment) record
+in `docs/reference/TRACE.md`. **Caveat (review, PR #2179):** an `A` (assignment) record
 does NOT serialize container contents: `write_value_ptr` in `src/trace.c`
 writes only a size summary (`<dict:N>`, `<list:N>`). Full recursive
 serialization with container-cycle refusal exists only for `N` records

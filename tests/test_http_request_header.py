@@ -540,7 +540,7 @@ def docs_api(binary, folder):
     proc = subprocess.run([binary, '--api'], capture_output=True, text=True, timeout=20)
     clean(proc.stdout + proc.stderr)
     require(proc.returncode == 0 and 'http_request_header' in proc.stdout.split(), '--api missing lookup')
-    for path in ('docs/BUILTINS.md', 'docs/TRACE.md'):
+    for path in ('docs/reference/BUILTINS.md', 'docs/reference/TRACE.md'):
         require('`http_request_header`' in (ROOT / path).read_text(), f'{path} missing lookup')
     proc = subprocess.run(['bash', 'tools/tape_kinds_check.sh'], cwd=ROOT, capture_output=True, text=True, timeout=30)
     require(proc.returncode == 0, f'tape kinds: {proc.stdout}{proc.stderr}')

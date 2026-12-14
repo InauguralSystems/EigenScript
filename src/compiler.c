@@ -2030,7 +2030,7 @@ static void emit_assign_for_tos(Compiler *c, const char *name, uint32_t name_has
             /* #2474: where a write lands is decided by whether the name exists outside, and by
              * `local`.  It is not decided by what the function READS (`interrogated`), by an inner
              * function that mentions the name (`captured`), or by a comprehension variable or a
-             * catch name of the same name: docs/SPEC.md gives those two the scope of their
+             * catch name of the same name: docs/reference/SPEC.md gives those two the scope of their
              * expression and of their handler, and no binding of the function's. */
             int outward = !local_only && (in_outer || in_module || in_globals);
 
@@ -4556,7 +4556,7 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
     if (!g_obs_needed && chunk_reads_observer(chunk)) eigs_obs_enable_runtime();
     if (!g_obs_needed) obs_gate_resolve_static_loads(chunk);
     /* Same convention as EIGS_OBS_FORCE above — these two are documented as
-     * adjacent rows of one table in docs/OBSERVER.md, and read with a bare
+     * adjacent rows of one table in docs/explanation/OBSERVER.md, and read with a bare
      * getenv this one printed its stats for EIGS_OBS_GATE_STATS=0. Found by
      * sweeping every getenv site after fixing the FORCE flag, rather than
      * assuming that defect was isolated. */

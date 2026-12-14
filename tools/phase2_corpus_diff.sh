@@ -61,7 +61,7 @@
 # any branch run that disagrees is a DIFF row (no second chance: a branch
 # that is wrong on alternate runs is wrong). When the baseline disagrees with
 # itself even with the seed pin (timing, thread scheduling) the file is
-# adjudicated on a TAPE, the last resort (docs/TRACE.md: a tape recorded by
+# adjudicated on a TAPE, the last resort (docs/reference/TRACE.md: a tape recorded by
 # one binary replays on another): the baseline records it and replays it
 # twice, the branch replays it once, and the branch must match
 # (`same_under_replay`) or it is a DIFF. Replay serves the baseline's

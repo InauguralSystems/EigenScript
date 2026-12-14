@@ -15,7 +15,7 @@ syn keyword eigsNull null
 syn keyword eigsBoolean true false
 
 syn match eigsComment "#.*$"
-" Hex integers, leading/trailing-dot decimals, exponents (docs/SPEC.md, Numbers)
+" Hex integers, leading/trailing-dot decimals, exponents (docs/reference/SPEC.md, Numbers)
 syn match eigsNumber "\%([[:alnum:]_.]\)\@<!\%(0[xX]\x\+\|\%(\d\+\%(\.\d*\)\=\|\.\d\+\)\%([eE][+-]\=\d\+\)\=\)\%([[:alnum:]_]\)\@!"
 syn region eigsString start=+"+ skip=+\\"+ end=+"+ contains=eigsEscape
 syn region eigsFString start=+f"+ skip=+\\"+ end=+"+ contains=eigsFEscape,eigsInterp

@@ -1,7 +1,7 @@
 /* mini_libm.c — the portable libm subset for the freestanding profile.
  *
  * Design: 4 real kernels (exp, log, sin/cos, atan) + derived forms,
- * exactly as docs/FREESTANDING.md prescribes. Kernels use Taylor series
+ * exactly as docs/internals/FREESTANDING.md prescribes. Kernels use Taylor series
  * on deeply-reduced arguments (no borrowed minimax coefficient tables),
  * with two-part constants for the range reductions. Exactness classes:
  *   exact:        fabs floor ceil round fmod sqrt (hardware sqrtsd)

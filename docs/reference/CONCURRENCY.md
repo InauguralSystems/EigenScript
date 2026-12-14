@@ -779,7 +779,7 @@ the cycles registered while workers ran. Each thread buffers list and
 dictionary candidates as it drops references. The next single-threaded
 collection or exit sweep reclaims those cycles, including worker-local ones.
 A native frame already running at spawn can still miss a drop, as described
-in [the collector notes](CLOSURE_CYCLE_GC.md#what-still-leaks-known-tolerated).
+in [the collector notes](../internals/CLOSURE_CYCLE_GC.md#what-still-leaks-known-tolerated).
 A worker that finished but was never
 joined still counts as live, so an unjoined handle keeps the mode on until the
 exit drain. Join workers when you are done with them. (Before #1147 the mode
@@ -815,9 +815,9 @@ Thread scheduling is nondeterministic, so it cannot be recorded onto the trace
 tape. Under `EIGS_REPLAY` the receive family (`recv`, `try_recv`,
 `recv_timeout`) **raises a catchable error** rather than diverge silently,
 the same fail-loud contract the other non-replayable builtins use (see
-docs/TRACE.md, "Non-Replayable Builtins"). A nondeterministic builtin on a
+docs/reference/TRACE.md, "Non-Replayable Builtins"). A nondeterministic builtin on a
 `spawn`ed worker does replay: each thread's `N` records carry its own stream
-id, and replay serves every caller from its own stream (#1566; docs/TRACE.md,
+id, and replay serves every caller from its own stream (#1566; docs/reference/TRACE.md,
 "Threads and states"), where a caller bound to no stream raises rather than
 mix taped and live values. Before #1142 a worker calling `random` tore the
 replay reader (heap-use-after-free) or silently mixed taped and live values.
@@ -848,7 +848,7 @@ consumes the handle and leaves the target owned for teardown to reap. Arbitrary
 native I/O and host callbacks are not asynchronously cancelled: teardown waits
 for them before freeing worker resources. Embedded outer evals use separate
 stop scopes; a worker and its nested spawns retain their original scope, so a
-late exit cannot stop a newer eval (see `docs/EMBEDDING.md`).
+late exit cannot stop a newer eval (see `docs/reference/EMBEDDING.md`).
 
 ## The race gate
 

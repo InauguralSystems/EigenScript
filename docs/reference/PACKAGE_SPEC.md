@@ -1,7 +1,7 @@
 # EigenScript packages — implemented behavior
 
 This is the contract for `eigenscript --pkg` and package imports.
-See [PACKAGE_DESIGN.md](PACKAGE_DESIGN.md) for proposed features such
+See [PACKAGE_DESIGN.md](../explanation/PACKAGE_DESIGN.md) for proposed features such
 as solving dependency versions, a registry and package signing.
 
 ## Model
@@ -183,7 +183,7 @@ The lockfile pins a **commit SHA** so moving a tag leaves the selected
 commit unchanged on reinstall. `--pkg verify` runs offline. It compares
 each checkout's commit and tree hash to the lockfile and checks the
 working tree for edits and untracked files. Signature verification
-remains a [proposal](PACKAGE_DESIGN.md).
+remains a [proposal](../explanation/PACKAGE_DESIGN.md).
 
 ## Exit codes
 

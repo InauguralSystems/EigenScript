@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the shard-addition recipe in docs/CI.md on a disposable checkout."""
+"""Exercise the shard-addition recipe in docs/internals/CI.md on a disposable checkout."""
 
 import argparse
 import ast
@@ -79,11 +79,11 @@ def add_shards():
     test_line = re.search(r'^ +test "\$' + plants_var + r'" = success .*$', ci, re.M)[0]
     gate = re.search(r"^  gate-selftests:\n(.*?)(?=^  \S|\Z)", ci, re.M | re.S)[0]
     needs_line = re.search(r"^    needs: \[.*\]$", gate, re.M)[0]
-    instruments_file = Path("docs/INSTRUMENTS.md")
+    instruments_file = Path("docs/internals/INSTRUMENTS.md")
     instruments = instruments_file.read_text()
     inventory = inventory_row(instruments, "gate-selftests-plants")
     results = inventory_row(instruments, "gate-selftests")
-    guide_file = Path("docs/CI.md")
+    guide_file = Path("docs/internals/CI.md")
     guide = guide_file.read_text()
     workers = []
     entries = []

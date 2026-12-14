@@ -27,7 +27,7 @@ is the only way the work outlives a single person's time and energy.
 - **Design changes** (language semantics, stdlib API, on-disk
   formats): open an issue first. The
   [executable spec gate](CONTRIBUTING.md#making-changes) means
-  semantic changes update `docs/SPEC.md` in the same PR.
+  semantic changes update `docs/reference/SPEC.md` in the same PR.
 - **Disagreement**: the maintainer makes the call. There is no formal
   voting process while the maintainer set is one person — adding one
   would be ceremony without substance. The process here will change
@@ -48,7 +48,7 @@ Concretely:
 - Tests that pass under both release and `make asan` (the suite has
   two gates — see CONTRIBUTING)
 - Behavior that respects the
-  [executable spec](docs/SPEC.md) and the
+  [executable spec](docs/reference/SPEC.md) and the
   [stability contract](README.md#stability)
 
 Recognized contributors get listed in release notes and are the

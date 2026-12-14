@@ -2202,7 +2202,7 @@ numbers are at `0740af03`.
   - trace.c:2194 and tape_read.c:155 (version refusal);
   - tape_read.c:368 (the step reader's `strtod`);
   - eigsdap.c;
-  - docs/TRACE.md (bump plus the compat decision, #411);
+  - docs/reference/TRACE.md (bump plus the compat decision, #411);
   - the `O cfg` record (trace.c:1577-1584 writes `h_low`; tape_read.c:389
     reads it). O3 drops it in round 3;
   - the leaf evaluator is off while recording (`g_trace_hist`, vm.c:2505
@@ -2598,7 +2598,7 @@ Rulings that bind:
   They are recorded below as an unscheduled candidate arm.
 
 Other sources, in the order they bind:
-- `docs/PRINCIPLES.md` §0–§3 and §5 (§1: "Best practice by default; depart
+- `docs/explanation/PRINCIPLES.md` §0–§3 and §5 (§1: "Best practice by default; depart
   only by measurement");
 - #1758's O1–O4 and Done-when;
 - #1754, with its corrections;
@@ -2909,7 +2909,7 @@ down-counter from 2^53 by −1 reads `diverging` with no other predicate true.
 the tag `phase2-r3-reveal`) shipped `improving`, `oscillating` and
 `diverging` from this table and kept the incumbent's tests for `converged`,
 `stable` and `equilibrium`; #2407 restored v0.47.0's `converged` and `stable`
-on the branch's observations. `docs/PREDICATES.md` states what ships.)
+on the branch's observations. `docs/reference/PREDICATES.md` states what ships.)
 
 | predicate | its test after R3.1 | signal | MAP rows |
 |---|---|---|---|
@@ -2995,7 +2995,7 @@ before it lands.
 | D15 | The vendored halting-descent program must retain its c8/upstream text; three substituted title strings remained after the earlier restoration claim. | Restore the entire program byte-for-byte and re-pin exactly its three printed titles; golden SHA256 `f54312c00e3f57a41f82df41badf84b1d4ca1e31b96d7367925b93955964168a` → `c966585195e938360a76388eb8e80065d148f5b138a207e6b82e3b4a57800680`. | R31-4 requires source identity. The three literal prints restore historical upstream wording; count109, report `diverging` and numeric readouts do not change. The earlier ledger claim covered computation only and was false as a byte-restoration claim. | No calibration/H-cal or decision-rule change; three consumer title lines. |
 
 D5–D11 above are copied unchanged from the instrument's R3.0-I deviations
-in [PREDICATES.md](../PREDICATES.md#how-round-3-is-judged-1758), citing
+in [PREDICATES.md](../reference/PREDICATES.md#how-round-3-is-judged-1758), citing
 R30I-1 through R30I-3; R30I-4's pinning and exact-rational details remain
 there too. Their modelled-effect cells are intentionally blank where the
 instrument table has no such column.
@@ -3148,7 +3148,7 @@ the oracle cannot see a regression to it; each such mechanism has its own row
   `TraceRecordingBinding` lose `h_low`, and `g_obs_h_low` is deleted (the
   token).
 - **Files that change with it:** `trace.c`'s writer and grammar comment,
-  `docs/TRACE.md`, `tests/test_trace_mt.sh:53` and `tests/test_replay.sh:669`.
+  `docs/reference/TRACE.md`, `tests/test_trace_mt.sh:53` and `tests/test_replay.sh:669`.
 - **Row:** `O3.ocfg-no-hlow`.
 
 #### R3.3 and R3.4
@@ -3235,7 +3235,7 @@ twin. This is the record of what ran. The tables are in the posts on #1580.
   and the pre-registration judges a change made after the reveal on a fresh
   sealed set.
 
-  What stays true is in `docs/PREDICATES.md` under the documented residuals:
+  What stays true is in `docs/reference/PREDICATES.md` under the documented residuals:
   a float counter reads `stable` and then `converged` once it is large, with
   the measured magnitudes. The calibration corpus records it in
   `float_count_2p50`, `float_count_2p52` and `float_count_2p53_by2` (#2326). The row
@@ -3287,7 +3287,7 @@ These probes are not MAP rows. They are in `out/r3/model/critic_r2/` and in
 the design-round-2 rows moved to the R3.0 report (`O2.noise-equilibrium`;
 `O2.noisy-loss-improving-count`'s round-2 value of 96).
 
-#### Residuals of R3-STD (stated for `docs/PREDICATES.md`)
+#### Residuals of R3-STD (stated for `docs/reference/PREDICATES.md`)
 
 RULINGs R31-6 and R31-7 record three stall-backstop residuals without
 changing the registered numeric predicates or report ranking:
@@ -3533,20 +3533,20 @@ the quiet-clause fixture instead pins the stated 100 quiet-iteration rule.
 #### Docs
 
 These land in R3.1, except TRACE.md, which lands in R3.2.
-- **`docs/PREDICATES.md`:**
+- **`docs/reference/PREDICATES.md`:**
   - the numeric definitions become STD_p for the three predicates and the
     incumbent for the other three, each cited;
   - the residuals above;
   - the non-finite rule and `"undefined"`;
   - the int mechanism;
   - the entropy route reduced to non-numeric bindings.
-- **`docs/OBSERVER.md`:** `where`/`why`/`how` and the case table.
-- **`docs/SPEC.md` and `docs/BUILTINS.md`:** `observe`, `trajectory` and
+- **`docs/explanation/OBSERVER.md`:** `where`/`why`/`how` and the case table.
+- **`docs/reference/SPEC.md` and `docs/reference/BUILTINS.md`:** `observe`, `trajectory` and
   `classify`.
-- **`docs/TRACE.md`:** `O cfg`.
-- **The front doors:** `README.md`, `docs/llms.txt`, `docs/SYNTAX.md`,
-  `docs/COMPARISON.md`, `docs/STDLIB.md`, `docs/ARCHITECTURE.md`,
-  `docs/DEBUGGING.md` and `docs/DIAGNOSTICS.md`.
+- **`docs/reference/TRACE.md`:** `O cfg`.
+- **The front doors:** `README.md`, `docs/llms.txt`, `docs/explanation/SYNTAX.md`,
+  `docs/guide/COMPARISON.md`, `docs/reference/STDLIB.md`, `docs/internals/ARCHITECTURE.md`,
+  `docs/guide/DEBUGGING.md` and `docs/reference/DIAGNOSTICS.md`.
 - **`changes/`:** fragments.
 - **Executable fences:** the 22 fences that read the observer, listed in the
   R3.0 report.
@@ -4073,7 +4073,7 @@ fails if a round named here has neither rows nor its mechanical gates.)
   The calibration is a `tools/selftests.d/` row (`phase2_check.py
   --selftest`, which builds v0.46.0 and the four planted binaries from one reported Git tree of the working candidate):
   it runs when the checker or its fixtures change, and nightly, never on
-  every suite or CI run (docs/PRINCIPLES.md 5: a check proves it fires once,
+  every suite or CI run (docs/explanation/PRINCIPLES.md 5: a check proves it fires once,
   when it is written or changed).
 
 ### 9.3 `tools/phase2_plants.sh` (round 1 builds it; detached, about 7 release builds)
@@ -4126,7 +4126,7 @@ grammar`). The tool also fails a plant whose check writes to stderr. Like
 the calibration, the plants are a `tools/selftests.d/` row (`phase2_plants.sh
 --selftest`), keyed on the checks they name (the slot test, its runner and
 the population scan), so they run when those change, never per suite or CI
-run (docs/PRINCIPLES.md 5).
+run (docs/explanation/PRINCIPLES.md 5).
 
 ### 9.4 The per-builtin behaviour table (R1.6's gate; replaces the int-fuzz class check)
 

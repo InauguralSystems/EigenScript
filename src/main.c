@@ -300,7 +300,7 @@ int main(int argc, char **argv) {
             "     ... --trace-on-fail              record each test; a failure prints its EIGS_REPLAY reproducer\n"
             "  eigenscript --trace <tape> <file>   run and record a replay tape (CLI twin of EIGS_TRACE)\n"
             "  eigenscript --step <tape> [file]    interactive tape-stepper: step forward/back, bindings +\n"
-            "                                      trajectories, breakpoints (docs/DEBUGGING.md)\n"
+            "                                      trajectories, breakpoints (docs/guide/DEBUGGING.md)\n"
             "  eigenscript --pkg <cmd> [args...]   package manager (add/install/update/verify/list/check)\n"
             "                                      add --dev for test dependencies, install/verify --no-dev to skip them\n"
             "  eigenscript --bundle <file> <out> [--with-tape <tape>]\n"
@@ -590,7 +590,7 @@ int main(int argc, char **argv) {
         /* Drop the global scope's bindings (closures defined at top level
          * die here), then collect the env<->fn cycles those closures left
          * behind, then release the creator ref — with honest env
-         * refcounts this reclaims the whole graph (docs/CLOSURE_CYCLE_GC.md).
+         * refcounts this reclaims the whole graph (docs/internals/CLOSURE_CYCLE_GC.md).
          * Spawned-thread leftovers keep the tolerated-leak behavior. */
         gc_collect_at_exit(global);
         env_decref(global);
@@ -730,7 +730,7 @@ int main(int argc, char **argv) {
      * the global env is destroyed. The atexit-registered trace_shutdown
      * then no-ops. Then: drop the global scope's bindings, collect the
      * env<->fn cycles left behind by escaped closures, and release the
-     * creator ref (docs/CLOSURE_CYCLE_GC.md). Spawned-thread leftovers
+     * creator ref (docs/internals/CLOSURE_CYCLE_GC.md). Spawned-thread leftovers
      * keep the tolerated-leak behavior. */
     trace_shutdown();
     gc_collect_at_exit(global);

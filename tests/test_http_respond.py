@@ -667,7 +667,7 @@ def docs_api(binary, folder):
     clean(result.stdout + result.stderr)
     require(result.returncode == 0 and not result.stderr, f'api rc={result.returncode}: {result.stderr}')
     require(any('http_respond' in line for line in result.stdout.splitlines()), '--api omits http_respond')
-    for path in ('docs/BUILTINS.md', 'docs/STDLIB.md', 'docs/TRACE.md'):
+    for path in ('docs/reference/BUILTINS.md', 'docs/reference/STDLIB.md', 'docs/reference/TRACE.md'):
         require('http_respond' in (ROOT / path).read_text(), f'{path} omits http_respond')
 
 

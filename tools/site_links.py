@@ -34,9 +34,7 @@ def check(root):
             target = root / relative
             if target.is_dir():
                 target /= "index.html"
-            if target.name != "SPEC.html":
-                continue
-            if not target.is_file() or (url.fragment and
+            if not target.is_file() or (target in pages and url.fragment and
                     unquote(url.fragment) not in pages[target].ids):
                 yield f"{path}: unresolved {href}"
 

@@ -19,7 +19,7 @@ def require(condition, detail):
 
 
 def inventory():
-    docs = (ROOT / "docs/BUILTINS.md").read_text()
+    docs = (ROOT / "docs/reference/BUILTINS.md").read_text()
     # An overload may appear in the same signature cell or on another row.
     signatures = {}
     for name, forms in re.findall(r"^\| `(\w+)` \| (.*?) \|", docs, re.M):

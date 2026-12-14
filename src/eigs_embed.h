@@ -129,7 +129,7 @@ int         eigs_has_error(void);
 void        eigs_clear_error(void);
 
 /* #406: kind of the pending error, from the closed vocabulary documented
- * in docs/DIAGNOSTICS.md ("undefined_name", "type_mismatch", "value",
+ * in docs/reference/DIAGNOSTICS.md ("undefined_name", "type_mismatch", "value",
  * "index_range", "parse", "io", "limit", "sandbox", "interrupt",
  * "assert", "internal"; "user" for `throw`). NULL when no error is
  * pending. Same lifetime rules as eigs_last_error_message (the kind
@@ -289,7 +289,7 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * eigs_replay_advance_session). Returns 0 on OOM or when the tape is
  * REFUSED: a tape whose version headers are missing, torn, or don't
  * match this runtime (format and version both) is never installed —
- * version-and-reject, no migration (#411, docs/TRACE.md; reason goes to
+ * version-and-reject, no migration (#411, docs/reference/TRACE.md; reason goes to
  * stderr). EVERY session header in a concatenated journal is validated
  * at install time, so refusal always happens here, not mid-eval. The
  * call is atomic: on any 0 return the previously installed tape (and

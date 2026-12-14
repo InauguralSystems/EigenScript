@@ -1,4 +1,4 @@
-# [99zg] docs/EMBEDDING.md's "Threading and re-entrancy" section names every
+# [99zg] docs/reference/EMBEDDING.md's "Threading and re-entrancy" section names every
 # process-global surface two states on two threads can reach, and says how
 # each is shared (#1152). The #1414 model-extension removal (#2178) deleted
 # the section's whole body and nothing noticed.
@@ -9,7 +9,7 @@
 # Not claimed: that the prose is true, or that the names it cites still exist
 # in src/. This pins that the list exists and each entry is classified.
 echo "[99zg] embedding threading surfaces documented (#1152)"
-_1152_doc="$TESTS_DIR/../docs/EMBEDDING.md"
+_1152_doc="$TESTS_DIR/../docs/reference/EMBEDDING.md"
 _1152_section=$(awk '/^## Threading and re-entrancy$/ { f = 1; next }
                      f && /^## / { f = 0 }
                      f' "$_1152_doc")
@@ -42,7 +42,7 @@ while IFS= read -r _1152_key; do
 done <<< "$_1152_keys"
 TOTAL=$((TOTAL + 1))
 if [ -z "$_1152_section" ]; then
-    FAIL=$((FAIL + 1)); echo "  FAIL: docs/EMBEDDING.md 'Threading and re-entrancy' has no body"
+    FAIL=$((FAIL + 1)); echo "  FAIL: docs/reference/EMBEDDING.md 'Threading and re-entrancy' has no body"
 elif [ -z "$_1152_bad" ] && [ "$_1152_examined" -eq "$_1152_declared" ]; then
     PASS=$((PASS + 1)); echo "  PASS: each declared surface is listed and classified (examined == declared == $_1152_declared)"
 else

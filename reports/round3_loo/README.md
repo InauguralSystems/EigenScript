@@ -52,7 +52,7 @@ Separately publish the native populations, 735 for INC and 738 for
 every other build. Require INC and R3 to match the tagged H1-judge.log
 at printed precision. A second party must recompute the table from the
 sealed readings with its own script and agree at that precision. Post
-both outputs on #1758 and record the table in docs/PREDICATES.md.
+both outputs on #1758 and record the table in docs/reference/PREDICATES.md.
 
 ## Reproduction
 

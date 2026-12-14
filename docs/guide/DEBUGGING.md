@@ -2,7 +2,7 @@
 
 EigenScript's debugging story is built on one property: **the runtime
 records its own execution**. Every nondeterministic input lands on a
-trace tape ([TRACE.md](TRACE.md)), every assignment feeds a per-name
+trace tape ([TRACE.md](../reference/TRACE.md)), every assignment feeds a per-name
 history, and every binding carries an observer trajectory. Debugging is
 therefore mostly *interrogation* — of a live run, or of a recorded one —
 rather than re-running and hoping.
@@ -68,7 +68,7 @@ step 11/68  line 7
 `p` shows something no incumbent debugger has: each binding's **observer
 trajectory classification** at the current position, computed by the
 runtime's own `report_value` classifier (the #294 value channel — see
-[OBSERVER.md](OBSERVER.md)) over the assignments seen *so far*:
+[OBSERVER.md](../explanation/OBSERVER.md)) over the assignments seen *so far*:
 
 ```
 (step) p
@@ -86,12 +86,9 @@ one row per assignment with the running label.
 Labels come from feeding the reconstructed numeric history through the
 same `ObserverSlot` machinery the language uses at runtime, so the
 stepper's `[converged]` is *by construction* what `report_value of x`
-would have said at that moment — under the observer configuration the tape
-recorded as being in force there, not the compiled-in defaults (the `O`
-records, [TRACE.md](TRACE.md#observer-configuration-10441045)). A knob moved
-after a binding's last assignment still counts: `p` answers "what would
-`report of x` say *here*", and `t`'s per-assignment rows name the settled
-label on a line of their own when it differs. Non-numeric bindings show their
+would have said at that moment. The stepper uses the runtime's fixed
+thresholds and window. The [tape format](../reference/TRACE.md#tape-format)
+rejects observer configuration records. Non-numeric bindings show their
 value with no label. Numeric current NaN reports `undefined`; infinity is
 diverging unless its window includes the opposite-sign infinity, when it
 is oscillating. Numeric trajectories carry exact flags and D2 running-best
@@ -101,7 +98,7 @@ state so snapshot classification agrees with the original binding.
 
 - `A` records fire at **every scope** but carry the name only, so
   same-named bindings from different scopes merge into one stream —
-  exactly like `state_at` ([TRACE.md](TRACE.md)). A function local named
+  exactly like `state_at` ([TRACE.md](../reference/TRACE.md)). A function local named
   `i` and a top-level `i` are one trajectory to the stepper.
 - Heap values appear as the tape records them: strings quoted (and
   truncated past the record budget), collections as size markers
@@ -111,7 +108,7 @@ state so snapshot classification agrees with the original binding.
   refuses with exit 3. A viewer that guessed at a foreign encoding would
   show plausible-but-wrong state — the silent divergence the header
   exists to prevent.
-- Both `--step` and DAP check [file session boundaries](TRACE.md#file-sessions-and-recording-failures)
+- Both `--step` and DAP check [file session boundaries](../reference/TRACE.md#file-sessions-and-recording-failures)
   before showing history. A missing `E` or extra data after it within a
   session causes exit 3 and identifies that session. DAP reports a failed launch.
 
@@ -119,8 +116,8 @@ state so snapshot classification agrees with the original binding.
 
 The language itself can ask historical questions with no tape at all —
 the assignment history is always on when the program contains a temporal
-query (see [TRACE.md](TRACE.md) for the compile gate, and
-[SYNTAX.md](SYNTAX.md) for the grammar):
+query (see [TRACE.md](../reference/TRACE.md) for the compile gate, and
+[SYNTAX.md](../explanation/SYNTAX.md) for the grammar):
 
 - `prev of x` — the previous value of `x`
 - `what is x at 42` — `x`'s value when line 42 last ran

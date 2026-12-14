@@ -2,7 +2,7 @@
 # noise floor for all-exact windows and the registered NaN/infinity alignment.
 # The separate entropy-ascent witness uses nonnumeric singleton containers.
 
-print of "=== WINDOWED DIVERGING (docs/PREDICATES.md, #208) ==="
+print of "=== WINDOWED DIVERGING (docs/reference/PREDICATES.md, #208) ==="
 
 define want(tag, got, exp) as:
     assert of [got == exp, f"{tag}: diverging expected {exp} got {got}"]

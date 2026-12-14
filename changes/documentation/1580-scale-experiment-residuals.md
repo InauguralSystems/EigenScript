@@ -1,4 +1,4 @@
-- `docs/PREDICATES.md` states three more limits of the observer's windowed tests, each with its measured numbers
+- `docs/reference/PREDICATES.md` states three more limits of the observer's windowed tests, each with its measured numbers
   (#1580):
   - a float counter reads `stable` and then `converged` once it is large, and from 2^50 `report` says `converged`
     for a unit-step float counter; two executed examples pin it beside an int counter, which does not settle;

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-REGISTER = Path(__file__).resolve().parents[1] / "docs/INSTRUMENTS.md"
+REGISTER = Path(__file__).resolve().parents[1] / "docs/internals/INSTRUMENTS.md"
 BENCHMARK = "| `bench/run_bench.sh` |"
 
 

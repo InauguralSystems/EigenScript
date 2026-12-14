@@ -300,7 +300,7 @@ else
     fail "replay-block" "caught=$BLOCK_OUT (expected 4)"
 fi
 
-# And the error text identifies the boundary so the user can find docs/TRACE.md.
+# And the error text identifies the boundary so the user can find docs/reference/TRACE.md.
 cat > "$TMPDIR/p_block_msg.eigs" <<'EOF'
 try:
     r is exec_capture of [["true"]]
@@ -348,7 +348,7 @@ EOF
 MKT_REPLAY=$(EIGS_REPLAY_STRICT=1 EIGS_REPLAY="$TMPDIR/block.tape" \
     "$EIGS" "$TMPDIR/p_mktemp_replay.eigs" 2>&1); MKT_REPLAY_RC=$?
 MKT_EXPECT=$(cat <<EOF
-Error $TMPDIR/p_mktemp_replay.eigs:1: mktemp: not replayable under EIGS_REPLAY (filesystem boundary; see docs/TRACE.md)
+Error $TMPDIR/p_mktemp_replay.eigs:1: mktemp: not replayable under EIGS_REPLAY (filesystem boundary; see docs/reference/TRACE.md)
      1 | p is mktemp of null
        |             ^
   at <module> ($TMPDIR/p_mktemp_replay.eigs:1)
@@ -375,7 +375,7 @@ print of caught_kind
 print of caught_message
 print of 7
 EOF
-MKT_CAUGHT_EXPECT=$'io\nmktemp: not replayable under EIGS_REPLAY (filesystem boundary; see docs/TRACE.md)\n7'
+MKT_CAUGHT_EXPECT=$'io\nmktemp: not replayable under EIGS_REPLAY (filesystem boundary; see docs/reference/TRACE.md)\n7'
 for mkt_strict in 0 1; do
     MKT_CAUGHT=$(EIGS_REPLAY_STRICT="$mkt_strict" EIGS_REPLAY="$TMPDIR/block.tape" \
         "$EIGS" "$TMPDIR/p_mktemp_caught.eigs" 2>&1); MKT_CAUGHT_RC=$?
@@ -681,7 +681,7 @@ fi
 
 # ---- #1885 final review: main's removed rm builtin stays removed ----
 if ! grep -Eq 'builtin_rm|{"rm",[[:space:]]+TK_' "$SRC_DIR"/*.c \
-   && ! grep -q '`rm`' "$SRC_DIR/../docs/TRACE.md"; then
+   && ! grep -q '`rm`' "$SRC_DIR/../docs/reference/TRACE.md"; then
     ok "merge keeps main's rm deletion out of replay code and documentation"
 else
     fail "removed rm merge resolution" "rm replay references remain"
@@ -751,7 +751,7 @@ if [ "$TENSOR_NULL" = "$TENSOR_CAP" ] \
    && echo "$TENSOR_NULL" | grep -q 'not replayable under EIGS_REPLAY' \
    && ! echo "$TENSOR_CAP" | grep -q 'limit' \
    && grep -q 'For every other structurally valid verdict, replay raises the' \
-       "$SRC_DIR/../docs/TRACE.md"; then
+       "$SRC_DIR/../docs/reference/TRACE.md"; then
     ok "all structurally valid tensor verdicts raise the generic I/O boundary"
 else
     fail "tensor verdict replay contract" "null='$TENSOR_NULL' cap='$TENSOR_CAP'"

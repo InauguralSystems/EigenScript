@@ -2154,12 +2154,12 @@ check_contains "#1048 shared binding manufactures 'oscillating' for a decaying e
 check_contains "#1048 named binding answers 'moving' above its initial minimum" "$RUN" "^named moving$"
 rm -f "$TMPFILE"
 
-# The closure-per-entity recipe is EXTRACTED from docs/PREDICATES.md, not
+# The closure-per-entity recipe is EXTRACTED from docs/reference/PREDICATES.md, not
 # copied here: a copy gates nothing once the doc drifts (#1048 round 2).
 # PREDICATES.md is not in tests/test_doc_examples.py's file list, so this is
 # the only thing that keeps that recipe honest — it must run, print the two
 # correct verdicts for the two entities, and lint clean.
-PREDOC="$TESTS_DIR/../docs/PREDICATES.md"
+PREDOC="$TESTS_DIR/../docs/reference/PREDICATES.md"
 TMPFILE=$(mktemp /tmp/lint_test_XXXXXX.eigs)
 OUTFILE=$(mktemp /tmp/lint_test_XXXXXX.output)
 awk '

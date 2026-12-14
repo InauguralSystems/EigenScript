@@ -90,7 +90,7 @@ print of ["total after 3 add (captured by lambda)", total]
 # A function that also declares the name `local`: the write lands where it lands in the same function
 # without the read or the inner function (2 and 2, 5 and 2, 1 and 9).  And a function that holds a
 # comprehension variable or a catch name of the same name: those have the scope of their expression and
-# of their handler (docs/SPEC.md), so a write outside that scope lands on the module's name (2), before
+# of their handler (docs/reference/SPEC.md), so a write outside that scope lands on the module's name (2), before
 # the binder or after it, while a write inside the handler stays the handler's (1).
 cb1 is 9
 define cbf1(c) as:

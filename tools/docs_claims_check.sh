@@ -16,11 +16,11 @@ import subprocess
 import sys
 import tempfile
 
-DOCS = ('README.md docs/llms.txt CLAUDE.md docs/ARCHITECTURE.md '
-        'docs/BUILTINS.md docs/CONCURRENCY.md ROADMAP.md docs/CI.md docs/INSTRUMENTS.md').split()
-EXTRA_PATH_DOCS = ['docs/SPEC.md', 'docs/COMPARISON.md']
+DOCS = ('README.md docs/llms.txt CLAUDE.md docs/internals/ARCHITECTURE.md '
+        'docs/reference/BUILTINS.md docs/reference/CONCURRENCY.md ROADMAP.md docs/internals/CI.md docs/internals/INSTRUMENTS.md').split()
+EXTRA_PATH_DOCS = ['docs/reference/SPEC.md', 'docs/guide/COMPARISON.md']
 POP = Path('tools/docs_claims_populations.txt')
-EXEMPT_FLAGS = {'docs/CI.md', 'docs/INSTRUMENTS.md'}  # This page documents other command-line tools.
+EXEMPT_FLAGS = {'docs/internals/CI.md', 'docs/internals/INSTRUMENTS.md'}  # This page documents other command-line tools.
 SEGMENTS = ('src lib tests tools docs examples editors bench fuzz web reports changes spec '
             '.github .claude .devcontainer').split()
 TARGET_PROSE = {'sure', 'it', 'them', 'the', 'a', 'an', 'this', 'that', 'your',
@@ -32,7 +32,7 @@ META_LINES = {
     '  callee re-collects a 2+-element arg list WHOLE (`one of [5, 6]` binds',
 }
 NEGATIVE_FAMILY_LINES = {
-    ('docs/BUILTINS.md', 'drain. UDP is not yet exposed.'),
+    ('docs/reference/BUILTINS.md', 'drain. UDP is not yet exposed.'),
     ('ROADMAP.md', "  shipped: #414's title says TCP/UDP, and UDP is not exposed — see"),
 }
 errors = []
@@ -68,9 +68,9 @@ def record(kind, file, n):
 # #1309 took counts out of these pages; this keeps them out. The text is
 # scanned with line breaks folded, so a count wrapped across lines is seen.
 # Two+ digits: an inventory count, not semantics ("a 1-parameter function").
-# History pages (ROADMAP Completed, docs/CI.md, CLAUDE.md's DMG incident) keep
+# History pages (ROADMAP Completed, docs/internals/CI.md, CLAUDE.md's DMG incident) keep
 # their measurements.
-COUNT_DOCS = 'README.md docs/llms.txt docs/SPEC.md docs/COMPARISON.md docs/ARCHITECTURE.md'.split()
+COUNT_DOCS = 'README.md docs/llms.txt docs/reference/SPEC.md docs/guide/COMPARISON.md docs/internals/ARCHITECTURE.md'.split()
 COUNT_RE = re.compile(r'(?<![\w.])\**~?\d[\d,]*\d\+?\**(?:-| +)(?:[\w`/()*.+-]+ +){0,2}?'
                       r'(?:modules?|builtins?|widgets?|node types?|opcodes?|functions?|librar(?:y|ies)'
                       r'|examples?|tests?|checks?|files?|rows?|diagnostic codes?|lint rules?)\b', re.I)
@@ -97,12 +97,12 @@ def strict_opt_in_wording():
     off. Numeric N5/Q7 validation remains separate from legacy stand-ins.
     """
     stale_opt_in = re.compile(r'`EIGS_STRICT=1` opts into catchable errors for non-finite\s+arithmetic and invalid argument types; (?:by default|it is off by default)', re.I)
-    for file in ('README.md', *[str(p) for p in sorted(Path('docs').glob('*.md'))], 'docs/llms.txt'):
+    for file in ('README.md', *[str(p) for p in sorted(Path('docs').rglob('*.md'))], 'docs/llms.txt'):
         prose = Path(file).read_text(encoding='utf-8')
         if stale_opt_in.search(prose):
             red(f'{file}: says EIGS_STRICT=1 opts into invalid-argument errors; unset already enables guards (#2439)')
 
-    text = Path('docs/BUILTINS.md').read_text(encoding='utf-8')
+    text = Path('docs/reference/BUILTINS.md').read_text(encoding='utf-8')
     quiet_default = re.compile(
         r'\b(?:answers?|stays?)\s+quiet(?:ly)?\s+by\s+default\b|'
         r'\bstrict\s+mode\s+is\s+off\s+by\s+default\s+for\s+bad\s+arguments\b|'
@@ -110,7 +110,7 @@ def strict_opt_in_wording():
     lines = text.splitlines()
     for lineno, line in enumerate(lines, 1):
         if quiet_default.search(line):
-            red(f'docs/BUILTINS.md:{lineno}: describes argument guards as quiet by default; '
+            red(f'docs/reference/BUILTINS.md:{lineno}: describes argument guards as quiet by default; '
                 'unset EIGS_STRICT enables guards (#2439)')
     print(f'  STRICT OPT-IN ROWS: examined {len(lines)} line(s)')
     if not lines:
@@ -123,18 +123,18 @@ def strict_opt_in_wording():
     examined = 0
     for heading in headings:
         if len(sections[heading]) != 1:
-            red(f'docs/BUILTINS.md: strict-opt-in section {heading!r} must exist exactly once')
+            red(f'docs/reference/BUILTINS.md: strict-opt-in section {heading!r} must exist exactly once')
             continue
         examined += 1
         section = sections[heading][0]
         if heading == headings[0]:
             paragraph = re.search(r'\*\*Wrong-typed and wrong-arity arguments \(#1007\)\.\*\*(.*?)(?=\n\n|\Z)', section, re.S)
             if not paragraph:
-                red('docs/BUILTINS.md: gfx wrong-argument paragraph is missing')
+                red('docs/reference/BUILTINS.md: gfx wrong-argument paragraph is missing')
             elif ('`EIGS_STRICT=1`' not in paragraph[1] or
                   '`EIGS_STRICT=0`' not in paragraph[1] or
                   not re.search(r'\bunset\b', paragraph[1], re.I)):
-                red('docs/BUILTINS.md: gfx paragraph must name unset guards, explicit '
+                red('docs/reference/BUILTINS.md: gfx paragraph must name unset guards, explicit '
                     'EIGS_STRICT=1 raises, and EIGS_STRICT=0 stand-ins (#2439)')
     print(f'  STRICT OPT-IN: examined {examined} section(s), declared {len(headings)}')
 
@@ -149,7 +149,7 @@ def stale_guard_state_wording():
                  r'\bin strict mode\b.{0,80}(?:raises?|rejects?)')
     stale = re.compile(rf'(?:{guard}).{{0,240}}(?:{condition})|'
                        rf'(?:{condition}).{{0,240}}(?:{guard})', re.I | re.S)
-    files = ('README.md', *[str(p) for p in sorted(Path('docs').glob('*.md'))],
+    files = ('README.md', *[str(p) for p in sorted(Path('docs').rglob('*.md'))],
              'docs/llms.txt')
     examined = hits = 0
     for file in files:
@@ -181,26 +181,26 @@ by default.'''),
   `json_path` documents with catchable errors. With the variable unset or
   set to `0`, arithmetic keeps its IEEE results and the legacy argument
   stand-ins remain (`abs of "x"` is `0.0`).'''),
-    ('docs/SYNTAX.md', '''`EIGS_STRICT=1` opts into catchable errors for non-finite
+    ('docs/explanation/SYNTAX.md', '''`EIGS_STRICT=1` opts into catchable errors for non-finite
 arithmetic and invalid argument types; by default IEEE arithmetic results
 remain values.'''),
-    ('docs/SPEC.md', '''  `EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
+    ('docs/reference/SPEC.md', '''  `EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
   invalid argument types; it is off by default.'''),
-    ('docs/COMPARISON.md', '''`EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
+    ('docs/guide/COMPARISON.md', '''`EIGS_STRICT=1` opts into catchable errors for non-finite arithmetic and
 wrong-typed builtin arguments; strict mode is off by default.'''),
-    ('docs/BUILTINS.md', '''> **Strict mode is opt-in (`EIGS_STRICT=1`).** It traps non-finite arithmetic
+    ('docs/reference/BUILTINS.md', '''> **Strict mode is opt-in (`EIGS_STRICT=1`).** It traps non-finite arithmetic
 > results and enables strict argument guards. By default arithmetic preserves
 > IEEE values; rows with argument-type stand-ins state those results (`0`, `""`,
 > `[]`, `-1`, or another value) explicitly.
 > Documented answers for valid-but-absent input (`index_of` miss `-1`,
 > `file_exists` of a missing path `0`) are the same in both modes
-> (docs/SPEC.md, *Strict mode*).'''),
+> (docs/reference/SPEC.md, *Strict mode*).'''),
 )
 
 
 def removed_strict_sentences():
     """Reject a removed #2439 text that reappears whole (the cases the header names specify it)."""
-    files = ('README.md', *[str(p) for p in sorted(Path('docs').glob('*.md'))],
+    files = ('README.md', *[str(p) for p in sorted(Path('docs').rglob('*.md'))],
              'docs/llms.txt')
 
     def words_and_lines(prose):
@@ -272,7 +272,7 @@ def bool_result_wording():
         r'(?:→|->)\s*`?[01]`?\b|'
         r'`?[01]`?\s+(?:if|while|on\s+(?:success|failure))\b', re.I)
     examined = hits = 0
-    for file in ('docs/BUILTINS.md', 'src/lsp_builtin_index.h'):
+    for file in ('docs/reference/BUILTINS.md', 'src/lsp_builtin_index.h'):
         for lineno, line in enumerate(Path(file).read_text(encoding='utf-8').splitlines(), 1):
             if file.endswith('.md'):
                 match = re.match(r'^\|\s*`([A-Za-z0-9_]+)`\s*\|', line)
@@ -528,7 +528,7 @@ def builtin_families(docs, api):
 
 def stale_concurrency_claims():
     """Keep shipped cooperative-task scheduling documented as available."""
-    file = 'docs/BUILTINS.md'
+    file = 'docs/reference/BUILTINS.md'
     in_concurrency = False
     examined = 0
     for lineno, line in enumerate(Path(file).read_text().splitlines(), 1):
@@ -552,7 +552,7 @@ def enrolment():
     rows = set(re.findall(r'^ *"([^"]+)":', population[1], re.M))
     declared = {row.split('|')[1] for row in POP.read_text().splitlines()
                 if row.startswith('DOC ENROLMENT|')}
-    files = sorted(set(['README.md', 'docs/llms.txt', *map(str, Path('docs').glob('*.md')),
+    files = sorted(set(['README.md', 'docs/llms.txt', *map(str, Path('docs').rglob('*.md')),
                         *rows, *declared]))
     output = run('python3', 'tests/test_doc_examples.py', '--count', *files)
     answer = dict(row.split('\t') for row in output.splitlines())
@@ -579,13 +579,13 @@ def enrolment():
 
 
 def stdlib_headings():
-    text = Path('docs/STDLIB.md').read_text()
+    text = Path('docs/reference/STDLIB.md').read_text()
     modules = list(Path('lib').glob('*.eigs'))
     if not modules:
         red('stdlib heading check examined 0 modules')
     for module in modules:
         if str(module) not in text:
-            red(f'{module} has no docs/STDLIB.md entry')
+            red(f'{module} has no docs/reference/STDLIB.md entry')
     print(f'  STDLIB headings: examined {len(modules)}')
 
 
@@ -649,7 +649,7 @@ def selftest():
     root = Path.cwd()
     index = run('git', '-c', 'safe.directory=*', 'ls-files', '--stage')
     tracked = {row.split('\t', 1)[1] for row in index.splitlines()}
-    content = set(DOCS) | {str(p) for p in Path('docs').glob('*.md')}
+    content = set(DOCS) | {str(p) for p in Path('docs').rglob('*.md')}
     content.update(str(page) for page in pages_sources())
     content |= {str(p) for p in Path('lib').glob('*.eigs')}
     content |= {'Makefile', 'VERSION', 'CHANGELOG.md',
@@ -697,8 +697,8 @@ def selftest():
                                       text=True, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, timeout=90)
             passed = 0
-            with (tree / 'docs/SPEC.md').open('a') as spec:
-                spec.write('\n[Project README](../README.md) in the [repository root](../).\n')
+            with (tree / 'docs/reference/SPEC.md').open('a') as spec:
+                spec.write('\n[Project README](../../README.md) in the [repository root](../../).\n')
             result = gate()
             ok = result.returncode == 0
             passed += ok
@@ -714,6 +714,7 @@ def selftest():
             ok = result.returncode == 1 and seen == [
                 "RED: docs/design/_posts/2026-12-11-liquid-2782.md:2: unprotected Liquid '{{' (#2782)",
                 "RED: docs/design/_posts/2026-12-11-liquid-2782.md:3: unprotected Liquid '{% include_relative README.md %}' (#2782)",
+                "RED: docs/design/_posts/2026-12-11-liquid-2782.md: missing from docs/README.md",
             ]
             passed += ok
             print(f'SELFTEST: pages-liquid: {"PASS" if ok else "FAIL"}')
@@ -741,7 +742,7 @@ def selftest():
             words = short.split()
             removed_case('found-rewrapped', 'README.md',
                          ' '.join(words[:5]) + '\n' + ' '.join(words[5:]), True)
-            removed_case('found-another-read-file', 'docs/CI.md', short, True)
+            removed_case('found-another-read-file', 'docs/internals/CI.md', short, True)
             removed_case('found-list-item', 'README.md', '- ' + short, True)
             removed_case('found-quoted-lines', 'README.md',
                          '\n'.join('> ' + line for line in short.splitlines()), True)
@@ -766,22 +767,22 @@ def selftest():
             removed_case('not-found-box-bare-quote', 'README.md',
                          '\n'.join(box_lines[:3] + ['>'] + box_lines[3:]), False)
 
-            removed_case('scope-read-file', 'docs/CI.md', short, True)
+            removed_case('scope-read-file', 'docs/internals/CI.md', short, True)
             removed_case('scope-unread-changelog', 'CHANGELOG.md', short, False)
             for label, file, plant, witness in [
                 ('path', 'README.md', '\n`docs/NO_SUCH_1275.md`\n', 'references'),
-                ('spec-link', 'docs/SPEC.md', '\n[Outside the repo](../../README.md)\n',
+                ('spec-link', 'docs/reference/SPEC.md', '\n[Outside the repo](../../../README.md)\n',
                  'references ../README.md, absent from git and make'),
-                ('comparison-link', 'docs/COMPARISON.md', '\n[Missing](NO_SUCH_2701.md)\n',
-                 'references docs/NO_SUCH_2701.md, absent from git and make'),
+                ('comparison-link', 'docs/guide/COMPARISON.md', '\n[Missing](NO_SUCH_2701.md)\n',
+                 'references docs/guide/NO_SUCH_2701.md, absent from git and make'),
                 ('flag', 'docs/llms.txt', '\n`eigenscript --no-such-1275`\n', '--no-such-1275'),
                 ('target', 'CLAUDE.md', '\n`make no-such-1275`\n', 'make no-such-1275'),
                 ('name', 'README.md', '\n`no_such_1275 of null`\n', 'no_such_1275'),
-                ('contract-name', 'docs/PREDICATES.md',
+                ('contract-name', 'docs/reference/PREDICATES.md',
                  '\n`no_such_contract_1944 of\n', 'no_such_contract_1944'),
-                ('count', 'docs/ARCHITECTURE.md', '\nThe 77\n`lib/` modules and a 47-widget toolkit.\n',
+                ('count', 'docs/internals/ARCHITECTURE.md', '\nThe 77\n`lib/` modules and a 47-widget toolkit.\n',
                  'hand-typed count "77 `lib/` modules"'),
-                ('stale-concurrency', 'docs/BUILTINS.md',
+                ('stale-concurrency', 'docs/reference/BUILTINS.md',
                  '\n## Concurrency\nScheduling lands in a later increment.\n## End selftest\n',
                  'describes shipped task scheduling as a later increment'),
             ]:
@@ -797,7 +798,7 @@ def selftest():
                 passed += ok
                 print(f'SELFTEST: {label}: {"PASS" if ok else "FAIL"}')
                 p.write_text(original)
-            p = tree / 'docs/BUILTINS.md'
+            p = tree / 'docs/reference/BUILTINS.md'
             original = p.read_text()
             p.write_text(original + '\nA diagnostic option can make those libraries write messages.\n')
             result = gate()
@@ -805,7 +806,7 @@ def selftest():
             passed += ok
             print(f'SELFTEST: target-prose: {"PASS" if ok else "FAIL"}')
             p.write_text(original)
-            p = tree / 'docs/BUILTINS.md'
+            p = tree / 'docs/reference/BUILTINS.md'
             original = p.read_text()
             p.write_text(original.replace('Returns `true` on success or `false` when libSDL2 is unavailable.',
                                           'Returns 1 on success or `false` when libSDL2 is unavailable.', 1))
@@ -814,7 +815,7 @@ def selftest():
             passed += ok
             print(f'SELFTEST: bool-result: {"PASS" if ok else "FAIL"}')
             p.write_text(original)
-            p = tree / 'docs/BUILTINS.md'
+            p = tree / 'docs/reference/BUILTINS.md'
             original = p.read_text()
             # Exercise prose beyond the argument paragraph even when a font
             # note is renamed or removed. Only the section heading is required.
@@ -892,7 +893,7 @@ def selftest():
             p.write_text(original)
             script = tree / 'tools/docs_claims_check.sh'
             script_text = script.read_text()
-            planted = script_text.replace("files = ('README.md', *[str(p) for p in sorted(Path('docs').glob('*.md'))],\n             'docs/llms.txt')\n\n    def words_and_lines", "files = ()\n\n    def words_and_lines", 1)
+            planted = script_text.replace("files = ('README.md', *[str(p) for p in sorted(Path('docs').rglob('*.md'))],\n             'docs/llms.txt')\n\n    def words_and_lines", "files = ()\n\n    def words_and_lines", 1)
             assert planted != script_text
             script.write_text(planted); result = gate(); script.write_text(script_text)
             ok = result.returncode != 0 and 'REMOVED TEXTS examined 0 text(s)' in result.stdout
@@ -906,18 +907,18 @@ def selftest():
             passed += ok
             print(f'SELFTEST: enrolment: {"PASS" if ok else "FAIL"}')
             p.write_text(original)
-            p = tree / 'docs/PREDICATES.md'
+            p = tree / 'docs/reference/PREDICATES.md'
             original = p.read_text()
             p.write_text(original.replace('```eigenscript', '```text'))
             p = tree / 'tests/test_doc_examples.py'
             table_text = p.read_text()
-            p.write_text(table_text.replace('"docs/PREDICATES.md":', '# "docs/PREDICATES.md":', 1))
+            p.write_text(table_text.replace('"docs/reference/PREDICATES.md":', '# "docs/reference/PREDICATES.md":', 1))
             result = gate()
-            ok = result.returncode != 0 and 'docs/PREDICATES.md has no' in result.stdout
+            ok = result.returncode != 0 and 'docs/reference/PREDICATES.md has no' in result.stdout
             passed += ok
             print(f'SELFTEST: declared-set: {"PASS" if ok else "FAIL"}')
             print('\n'.join(x for x in result.stdout.splitlines()
-                            if x.startswith('RED: docs/PREDICATES.md')))
+                            if x.startswith('RED: docs/reference/PREDICATES.md')))
             print(f'SELFTEST: 43 case(s) run, {passed} passed, {43-passed} failed')
             return 0 if passed == 43 else 1
     finally:
@@ -943,7 +944,7 @@ def main():
     api = run(binary, '--api')
     known = name_vocabulary(api)
     names(docs, known)
-    names(('docs/SPEC.md', 'docs/PREDICATES.md', 'docs/OBSERVER.md'), known,
+    names(('docs/reference/SPEC.md', 'docs/reference/PREDICATES.md', 'docs/explanation/OBSERVER.md'), known,
           record_population=False)
     source_call_claims(known)
     builtin_families(docs, api)
@@ -952,10 +953,20 @@ def main():
     stdlib_headings()
     changelog_version()
     pages_liquid()
+    root = Path("docs")
+    front = {"README.md", "index.md", "llms.txt", "_config.yml"}
+    for path in root.iterdir():
+        if path.is_file() and path.name not in front:
+            red(f"{path}: place new documentation in an audience directory")
+    links = set(re.findall(r"\]\(([^)#]+)", (root / "README.md").read_text()))
+    for path in root.rglob("*.md"):
+        relative = path.relative_to(root).as_posix()
+        if relative not in front and relative not in links:
+            red(f"{path}: missing from docs/README.md")
     for doc in pages_sources():
-        if doc.suffix == '.md' and doc != Path('docs/SPEC.md'):
+        if doc.suffix == '.md' and doc != Path('docs/reference/SPEC.md'):
             if '**Promise:**' in doc.read_text(encoding='utf-8'):
-                red(f'{doc}: language promises belong in docs/SPEC.md')
+                red(f'{doc}: language promises belong in docs/reference/SPEC.md')
     derived_counts()
     strict_opt_in_wording()
     stale_guard_state_wording()

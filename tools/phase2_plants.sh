@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/phase2_plants.sh [--ref REF] [--selftest] [--only ID[,ID...]] -- #1758: Phase 2's planted
 # faults (docs/design/phase2-numbers.md 9.3). A check proves it fires when it
-# is written or changed (docs/PRINCIPLES.md 5), so this runs as a
+# is written or changed (docs/explanation/PRINCIPLES.md 5), so this runs as a
 # tools/selftests.d/ row keyed on the checks the plants name, never on every
 # suite or CI run; `--selftest` is that row's spelling of the same run. Each
 # plant:
@@ -46,7 +46,7 @@
 # Measured with the shared pristine build (#2378): the whole row took 2,895 s
 # serial on the 2-core 4 GB reference box (Celeron N3350, nproc 2) at d5ba8833,
 # 40% of its 7,200 s bound (#2768). On hosted runners the row took 1,285 s to
-# 2,310 s over nine runs at 393cab4, 9248dba3 and 7aef7c8e (docs/CI.md, "Gate
+# 2,310 s over nine runs at 393cab4, 9248dba3 and 7aef7c8e (docs/internals/CI.md, "Gate
 # self-tests on change"). CI runs it in a self-test worker of its own (#2580).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
