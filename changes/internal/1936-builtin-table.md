@@ -1,1 +1,1 @@
-Register builtins once per state and cache lookups through host and module scopes.
+- Register builtins once per state and cache lookups through host and module scopes.
