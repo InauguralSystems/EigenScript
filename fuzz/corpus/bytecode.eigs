@@ -1,0 +1,16 @@
+# vm_run_bytecode: chunk descriptors [ABI, code bytes, constants], valid and not.
+print of (vm_run_bytecode of [1, [0,0,0, 0,1,0, 4, 40], [2, 3]])
+print of (vm_run_bytecode of [1, [0,0,0, 0,1,0, 20, 31,4,0, 0,0,0, 40, 0,1,0, 40], [3, 10]])
+print of (vm_run_bytecode of [1, [25,0,0, 0,1,0, 39,1,0, 40], ["len", "hello"]])
+try:
+    print of (vm_run_bytecode of [1, [0,9,0, 40], [1]])
+catch e:
+    print of e
+try:
+    print of (vm_run_bytecode of [1, [300, 40], []])
+catch e:
+    print of e
+try:
+    print of (vm_run_bytecode of [0, [40], []])
+catch e:
+    print of e

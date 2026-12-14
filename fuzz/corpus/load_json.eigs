@@ -1,0 +1,12 @@
+# json_decode and load_file read data from strings and files.
+try:
+    d is json_decode of "{\"a\": [1, 2.5, \"x\", true, null], \"b\": {\"c\": -1e3}}"
+    print of (json_encode of d)
+    print of (json_decode of "[1, 2,")
+catch e:
+    print of e
+try:
+    load_file of "fuzz/corpus/basic.eigs"
+    load_file of "no/such/file.eigs"
+catch e:
+    print of e
