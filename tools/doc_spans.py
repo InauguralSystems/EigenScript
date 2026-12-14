@@ -80,7 +80,7 @@ def problems(cited, floor, allowed, source):
         yield f"examined {len(cited)} names, expected at least {floor}"
     missing = set(cited) - source
     for name in sorted(missing - allowed):
-        yield f"{name} absent from src/ and this file's exceptions"
+        yield f"{name} absent from source and this file's exceptions"
     for name in sorted(allowed - missing):
         yield f"retire obsolete exception {name}"
 
@@ -130,13 +130,21 @@ def main():
         if stray:
             errors.append(f"{path.name}: check unmatched backticks in prose")
         exact = EXACT.get(path.name, set())
+        # Library declarations attest to the public names and parameters
+        # used by this reference. Ignore documentation comments themselves.
+        declared = set()
+        if path.name == "STDLIB.md":
+            for module in (ROOT / "lib").glob("*.eigs"):
+                for line in module.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("define "):
+                        declared.update(WORD.findall(line.split(" as:")[0]))
         cited = names(bodies, exact)
         total += len(cited)
         if path.name not in register:
             errors.append(f"{path.name}: register {len(cited)} names in {REGISTER.name}")
         floor, allowed = register.pop(path.name, (0, set()))
         errors.extend(f"{path.name}: {error}" for error in
-                      problems(cited, floor, allowed, source | exact))
+                      problems(cited, floor, allowed, source | exact | declared))
     errors.extend(f"missing doc: {name}" for name in register)
     for error in errors:
         print(f"doc-spans: FAIL: {error}")

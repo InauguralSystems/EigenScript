@@ -21,6 +21,7 @@
 _args_cli is args
 
 # ---- parse_args: parse CLI arguments into a map ----
+# @api {"name": "parse_args", "section": "args", "signature": "`parse_args of null`", "summary": "Parse CLI args into map; repeated options keep the last value, `--` ends option parsing, and `-` is positional", "args": "No arguments", "returns": "parsed option pairs", "example": "import args\nprint of args.parse_args of null"}
 define parse_args as:
     raw is _args_cli of null
     result is [["positional", []]]
@@ -80,6 +81,7 @@ define parse_args as:
 
 # ---- get_flag: check if a flag is present ----
 # get_flag of [parsed, "--verbose"] -> true or false
+# @api {"name": "get_flag", "section": "args", "signature": "`get_flag of [parsed, flag]`", "summary": "`true` if flag present", "args": "`[parsed, flag]`", "returns": "boolean", "example": "import args\nprint of args.get_flag of [[[\"--dry\", \"true\"]], \"--dry\"]"}
 define get_flag(parsed, flag) as:
     for i in range of (len of parsed):
         if parsed[i][0] == flag:
@@ -88,6 +90,7 @@ define get_flag(parsed, flag) as:
 
 # ---- get_opt: get option value with default ----
 # get_opt of [parsed, "--output", "default"] -> value or default
+# @api {"name": "get_opt", "section": "args", "signature": "`get_opt of [parsed, key, default]`", "summary": "Get option or default", "args": "`[parsed, key, default]`", "returns": "option or default", "example": "import args\nprint of args.get_opt of [[], \"--output\", \"out.txt\"]"}
 define get_opt(parsed, key, default) as:
     for i in range of (len of parsed):
         if parsed[i][0] == key:
@@ -95,6 +98,7 @@ define get_opt(parsed, key, default) as:
     return default
 
 # ---- get_positional: get list of positional arguments ----
+# @api {"name": "get_positional", "section": "args", "signature": "`get_positional of parsed`", "summary": "List of positional args", "args": "`parsed`", "returns": "positional arguments", "example": "import args\nprint of args.get_positional of []"}
 define get_positional(parsed) as:
     for i in range of (len of parsed):
         if parsed[i][0] == "positional":
@@ -102,11 +106,13 @@ define get_positional(parsed) as:
     return []
 
 # ---- has_flag: alias for get_flag ----
+# @api {"name": "has_flag", "section": "args", "signature": "`has_flag of [parsed, flag]`", "summary": "Alias for get_flag", "args": "`[parsed, flag]`", "returns": "boolean", "example": "import args\nprint of args.has_flag of [[], \"--verbose\"]"}
 define has_flag(parsed, flag) as:
     return get_flag of [parsed, flag]
 
 # ---- require_opt: get option or exit with error ----
 # require_opt of [parsed, "--input", "Usage: prog --input FILE"]
+# @api {"name": "require_opt", "section": "args", "signature": "`require_opt of [parsed, key, usage]`", "summary": "Get option or exit", "args": "`[parsed, key, usage]`", "returns": "option or exit", "example": "import args\nprint of args.require_opt of [[[\"--out\", \"a\"]], \"--out\", \"usage\"]"}
 define require_opt(parsed, key, usage) as:
     for i in range of (len of parsed):
         if parsed[i][0] == key:

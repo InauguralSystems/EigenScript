@@ -17,6 +17,7 @@ _test_fail is 0
 _test_errors is []
 
 # ---- assert_eq: check exact equality ----
+# @api {"name": "assert_eq", "section": "test", "signature": "`assert_eq of [actual, expected, desc]`", "summary": "Exact equality", "args": "`[actual, expected, desc]`", "returns": "no result", "example": "import test\ntest.assert_eq of [2, 2, \"equal\"]"}
 define assert_eq(actual, expected, desc) as:
     if actual == expected:
         _test_pass is _test_pass + 1
@@ -31,6 +32,7 @@ define assert_eq(actual, expected, desc) as:
 # Requires both operands to be numbers. A non-number (e.g. null, string,
 # NaN-shaped dict) fails the assertion explicitly instead of silently
 # passing — diff <= tol would otherwise be evaluated on unreliable input.
+# @api {"name": "assert_near", "section": "test", "signature": "`assert_near of [actual, expected, tol, desc]`", "summary": "Approximate equality", "args": "`[actual, expected, tol, desc]`", "returns": "no result", "example": "import test\ntest.assert_near of [1.0, 1.01, 0.1, \"close\"]"}
 define assert_near(actual, expected, tol, desc) as:
     if (type of actual) != "num" or (type of expected) != "num":
         set_exit_code of 1
@@ -52,6 +54,7 @@ define assert_near(actual, expected, tol, desc) as:
         print of msg
 
 # ---- assert_true: check condition is truthy ----
+# @api {"name": "assert_true", "section": "test", "signature": "`assert_true of [cond, desc]`", "summary": "Truthy check", "args": "`[cond, desc]`", "returns": "no result", "example": "import test\ntest.assert_true of [true, \"ready\"]"}
 define assert_true(cond, desc) as:
     if cond:
         _test_pass is _test_pass + 1
@@ -63,6 +66,7 @@ define assert_true(cond, desc) as:
         print of msg
 
 # ---- assert_false: check condition is falsy ----
+# @api {"name": "assert_false", "section": "test", "signature": "`assert_false of [cond, desc]`", "summary": "Falsy check", "args": "`[cond, desc]`", "returns": "no result", "example": "import test\ntest.assert_false of [false, \"empty\"]"}
 define assert_false(cond, desc) as:
     if cond:
         set_exit_code of 1
@@ -74,6 +78,7 @@ define assert_false(cond, desc) as:
         _test_pass is _test_pass + 1
 
 # ---- test_summary: print results and exit with status ----
+# @api {"name": "test_summary", "section": "test", "signature": "`test_summary of null`", "summary": "Print results, exit on failure", "args": "No arguments", "returns": "no result", "example": "import test\ntest.test_summary of null"}
 define test_summary as:
     # Silent, append-only attribution for the verdict-propagation calibration.
     # One write keeps concurrent summaries from interleaving their records.

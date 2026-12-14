@@ -20,12 +20,14 @@
 
 _h is {"marker": "TESTS", "fails": 0, "checks": 0}
 
+# @api {"name": "start", "section": "harness", "signature": "`start of marker`", "summary": "Reset counters and choose a completion marker", "args": "`marker`", "returns": "no result", "example": "import harness\nharness.start of \"SMOKE\""}
 define start(marker) as:
     _h.marker is marker
     _h.fails is 0
     _h.checks is 0
     print of f"=== {marker} ==="
 
+# @api {"name": "check", "section": "harness", "signature": "`check of [tag, got, want]`", "summary": "Compare values and count a mismatch", "args": "`[tag, got, want]`", "returns": "no result", "example": "import harness\nharness.check of [\"sum\", 1 + 1, 2]"}
 define check(tag, got, want) as:
     _h.checks is _h.checks + 1
     if got == want:
@@ -34,6 +36,7 @@ define check(tag, got, want) as:
         print of f"  FAIL: {tag} (got {str of got}, want {str of want})"
         _h.fails is _h.fails + 1
 
+# @api {"name": "check_true", "section": "harness", "signature": "`check_true of [tag, cond]`", "summary": "Count a failed condition", "args": "`[tag, cond]`", "returns": "no result", "example": "import harness\nharness.check_true of [\"order\", 1 < 2]"}
 define check_true(tag, cond) as:
     _h.checks is _h.checks + 1
     if cond:
@@ -42,11 +45,13 @@ define check_true(tag, cond) as:
         print of f"  FAIL: {tag}"
         _h.fails is _h.fails + 1
 
+# @api {"name": "fail", "section": "harness", "signature": "`fail of tag`", "summary": "Record an unconditional failure", "args": "`tag`", "returns": "no result", "example": "import harness\ndefine example() as:\n    harness.fail of \"missing\""}
 define fail(tag) as:
     _h.checks is _h.checks + 1
     _h.fails is _h.fails + 1
     print of f"  FAIL: {tag}"
 
+# @api {"name": "finish", "section": "harness", "signature": "`finish of null`", "summary": "Report the final tally and stop on failure", "args": "No arguments", "returns": "check count on success", "example": "import harness\nharness.finish of null"}
 define finish() as:
     if _h.fails == 0:
         print of f"{_h.marker}_ALL_PASS"

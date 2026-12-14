@@ -16,6 +16,7 @@
 #   validate_all of [[check1, check2, ...]] # run multiple checks
 
 # ---- is_nonempty: check if value is non-empty ----
+# @api {"name": "is_nonempty", "section": "validate", "signature": "`is_nonempty of value`", "summary": "Non-empty string/list", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_nonempty of \"hello\""}
 define is_nonempty(value) as:
     if (type of value) == "str":
         return (len of value) > 0
@@ -26,6 +27,7 @@ define is_nonempty(value) as:
     return true
 
 # ---- is_number: check if value is numeric or parseable as number ----
+# @api {"name": "is_number", "section": "validate", "signature": "`is_number of value`", "summary": "Number, or a decimal string with a digit", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_number of \"3.5\""}
 define is_number(value) as:
     if (type of value) == "num":
         return true
@@ -76,6 +78,7 @@ define is_number(value) as:
     return false
 
 # ---- is_integer: check if value is a whole number ----
+# @api {"name": "is_integer", "section": "validate", "signature": "`is_integer of value`", "summary": "Whole number", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_integer of \"42\""}
 define is_integer(value) as:
     if (type of value) == "num":
         return value == (floor of value)
@@ -88,6 +91,7 @@ define is_integer(value) as:
 
 # ---- in_range: check if value is within [lo, hi] ----
 # in_range of [value, lo, hi]
+# @api {"name": "in_range", "section": "validate", "signature": "`in_range of [val, lo, hi]`", "summary": "Within bounds", "args": "`[val, lo, hi]`", "returns": "boolean", "example": "import validate\nprint of validate.in_range of [3, 1, 5]"}
 define in_range(val, lo, hi) as:
     if val < lo:
         return false
@@ -97,6 +101,7 @@ define in_range(val, lo, hi) as:
 
 # ---- is_one_of: check if value is in an allowed list ----
 # is_one_of of [value, [allowed1, allowed2, ...]]
+# @api {"name": "is_one_of", "section": "validate", "signature": "`is_one_of of [val, allowed]`", "summary": "Value in allowed list", "args": "`[val, allowed]`", "returns": "boolean", "example": "import validate\nprint of validate.is_one_of of [\"a\", [\"a\", \"b\"]]"}
 define is_one_of(val, allowed) as:
     for i in range of (len of allowed):
         if val == allowed[i]:
@@ -105,6 +110,7 @@ define is_one_of(val, allowed) as:
 
 # ---- is_email: basic email format check ----
 # Checks for: non-empty local part, @, non-empty domain with dot
+# @api {"name": "is_email", "section": "validate", "signature": "`is_email of value`", "summary": "Basic email format", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_email of \"me@example.org\""}
 define is_email(value) as:
     if (type of value) != "str":
         return false
@@ -122,6 +128,7 @@ define is_email(value) as:
     return true
 
 # ---- is_alpha: check if string contains only letters ----
+# @api {"name": "is_alpha", "section": "validate", "signature": "`is_alpha of value`", "summary": "Letters only", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_alpha of \"abc\""}
 define is_alpha(value) as:
     if (type of value) != "str":
         return false
@@ -136,6 +143,7 @@ define is_alpha(value) as:
     return true
 
 # ---- is_alphanumeric: check if string is letters and digits only ----
+# @api {"name": "is_alphanumeric", "section": "validate", "signature": "`is_alphanumeric of value`", "summary": "Letters and digits", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_alphanumeric of \"abc1\""}
 define is_alphanumeric(value) as:
     if (type of value) != "str":
         return false
@@ -150,6 +158,7 @@ define is_alphanumeric(value) as:
     return true
 
 # ---- is_url: basic URL format check ----
+# @api {"name": "is_url", "section": "validate", "signature": "`is_url of value`", "summary": "Basic URL format", "args": "`value`", "returns": "boolean", "example": "import validate\nprint of validate.is_url of \"https://example.org\""}
 define is_url(value) as:
     if (type of value) != "str":
         return false
@@ -161,6 +170,7 @@ define is_url(value) as:
 
 # ---- validate_all: run a list of [value, check_fn, description] triples ----
 # Returns list of failed descriptions. Empty list = all passed.
+# @api {"name": "validate_all", "section": "validate", "signature": "`validate_all of checks`", "summary": "Run multiple checks", "args": "`checks`", "returns": "failed descriptions", "example": "import validate\nchecks is [[\"3\", validate.is_number, \"numeric\"]]\nprint of validate.validate_all of checks"}
 define validate_all(checks) as:
     errors is []
     for i in range of (len of checks):

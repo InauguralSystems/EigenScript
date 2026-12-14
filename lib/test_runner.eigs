@@ -33,9 +33,11 @@ for a in argv:
         append of [paths, a]
 
 # ---- discovery ----
+# @api {"name": "is_test_file", "section": "test_runner", "signature": "`is_test_file of name`", "summary": "Match a test file by prefix and extension", "args": "`name`", "returns": "boolean", "example": "define example(test_runner, name) as:\n    return test_runner.is_test_file of name"}
 define is_test_file(name) as:
     return (starts_with of [name, "test_"]) and (ends_with of [name, ".eigs"])
 
+# @api {"name": "discover_in_dir", "section": "test_runner", "signature": "`discover_in_dir of dir`", "summary": "Find tests in a directory", "args": "`dir`", "returns": "test paths", "example": "define example(test_runner, dir) as:\n    return test_runner.discover_in_dir of dir"}
 define discover_in_dir(dir) as:
     out is []
     # A missing directory holds no tests: the caller then falls back from
@@ -69,6 +71,7 @@ else:
 
 # Integer following "<label>" on the test.eigs summary line, or -1 if the
 # program didn't print one (e.g. a non-test.eigs file, or one that crashed).
+# @api {"name": "extract_count", "section": "test_runner", "signature": "`extract_count of [output, label]`", "summary": "Read the count following a summary label", "args": "`[output, label]`", "returns": "count", "example": "define example(test_runner, output, label) as:\n    return test_runner.extract_count of [output, label]"}
 define extract_count(output, label) as:
     lines is split of [output, "\n"]
     for ln in lines:
@@ -82,6 +85,7 @@ define extract_count(output, label) as:
     return 0 - 1
 
 # Escape a string as a JSON string literal (paths/messages are ASCII).
+# @api {"name": "json_str", "section": "test_runner", "signature": "`json_str of s`", "summary": "Quote a string for the JSON report", "args": "`s`", "returns": "JSON string", "example": "define example(test_runner, s) as:\n    return test_runner.json_str of s"}
 define json_str(s) as:
     out is str_replace of [s, "\\", "\\\\"]
     out is str_replace of [out, "\"", "\\\""]

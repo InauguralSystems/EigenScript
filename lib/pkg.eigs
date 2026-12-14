@@ -50,6 +50,7 @@ GIT_ALLOWED_FLAGS is ["-C", "--depth", "--branch", "--porcelain"]
 
 # Returns true on success, false on failure. Streams git's stderr+stdout to
 # stdout on failure so the user sees what went wrong.
+# @api {"name": "run_git", "section": "pkg", "signature": "`run_git of arg_list`", "summary": "Run Git with a list of arguments", "args": "`arg_list`", "returns": "success flag", "example": "define example(pkg, arg_list) as:\n    return pkg.run_git of arg_list"}
 define run_git(arg_list) as:
     argn is len of arg_list
     for i in range of argn:
@@ -75,6 +76,7 @@ define run_git(arg_list) as:
 
 # Resolved commit SHA at HEAD of the given working tree, or "" on
 # failure. We strip the trailing newline git rev-parse always prints.
+# @api {"name": "git_head_commit", "section": "pkg", "signature": "`git_head_commit of work_dir`", "summary": "Read HEAD from a checkout", "args": "`work_dir`", "returns": "commit ID", "example": "define example(pkg, work_dir) as:\n    return pkg.git_head_commit of work_dir"}
 define git_head_commit(work_dir) as:
     result is exec_capture of ["git", "-C", work_dir, "rev-parse", "HEAD"]
     if result[0] != 0:
@@ -93,6 +95,7 @@ define git_head_commit(work_dir) as:
 # checked out. Independent of commit metadata (author, date, message),
 # so two clones of the same tree from different paths produce the same
 # value. Returns "" on failure.
+# @api {"name": "git_tree_hash", "section": "pkg", "signature": "`git_tree_hash of work_dir`", "summary": "Identify the tree at HEAD", "args": "`work_dir`", "returns": "tree hash", "example": "define example(pkg, work_dir) as:\n    return pkg.git_tree_hash of work_dir"}
 define git_tree_hash(work_dir) as:
     result is exec_capture of ["git", "-C", work_dir, "rev-parse", "HEAD^{tree}"]
     if result[0] != 0:
@@ -110,6 +113,7 @@ define git_tree_hash(work_dir) as:
 # Returns true if the working tree at <work_dir> matches HEAD exactly
 # (no unstaged edits, no untracked files), false if it's been tampered
 # with, and false if git itself failed.
+# @api {"name": "git_worktree_clean", "section": "pkg", "signature": "`git_worktree_clean of work_dir`", "summary": "Check a working tree for local edits", "args": "`work_dir`", "returns": "clean flag", "example": "define example(pkg, work_dir) as:\n    return pkg.git_worktree_clean of work_dir"}
 define git_worktree_clean(work_dir) as:
     result is exec_capture of ["git", "-C", work_dir, "status", "--porcelain"]
     if result[0] != 0:
@@ -120,12 +124,14 @@ define git_worktree_clean(work_dir) as:
 
 # Remove a directory tree. exec_capture's exit code is ignored — if the
 # tree wasn't there, that's still the desired post-state.
+# @api {"name": "rmtree", "section": "pkg", "signature": "`rmtree of path`", "summary": "Delete a directory tree", "args": "`path`", "returns": "no result", "example": "define example(pkg, path) as:\n    return pkg.rmtree of path"}
 define rmtree(path) as:
     exec_capture of ["rm", "-rf", path]
 
 # Give target the directory permission bits of reference without relying on
 # GNU stat/chmod extensions.  POSIX find's -perm predicate lets us assemble a
 # symbolic chmod mode that works on both the Linux and macOS package lanes.
+# @api {"name": "copy_directory_mode", "section": "pkg", "signature": "`copy_directory_mode of [reference, target]`", "summary": "Apply directory permissions from a reference directory", "args": "`[reference, target]`", "returns": "success flag", "example": "define example(pkg, reference, target) as:\n    return pkg.copy_directory_mode of [reference, target]"}
 define copy_directory_mode(reference, target) as:
     tests is ["-0400", "-0200", "-0100", "-0040", "-0020", "-0010",
               "-0004", "-0002", "-0001", "-4000", "-2000", "-1000"]
@@ -143,6 +149,7 @@ define copy_directory_mode(reference, target) as:
 
 # Use the same executable and check as import. Pass the package directory as
 # data, without running a dependency or looking for a binary on PATH.
+# @api {"name": "requirements_met", "section": "pkg", "signature": "`requirements_met of [name, target]`", "summary": "Check package requirements against the runtime", "args": "`[name, target]`", "returns": "compatibility flag", "example": "define example(pkg, name, target) as:\n    return pkg.requirements_met of [name, target]"}
 define requirements_met(name, target) as:
     local runtime is exe_path of null
     if runtime == "" or runtime[0] != "/":
@@ -162,6 +169,7 @@ define requirements_met(name, target) as:
 
 # Owner-or-name part: 1+ chars, no leading '-' or '.', only
 # alphanumerics + `-`, `_`, `.`. Reserved values: "." and "..".
+# @api {"name": "is_valid_name_part", "section": "pkg", "signature": "`is_valid_name_part of part`", "summary": "Check one component of a package name", "args": "`part`", "returns": "validity flag", "example": "define example(pkg, part) as:\n    return pkg.is_valid_name_part of part"}
 define is_valid_name_part(part) as:
     n is len of part
     if n == 0:
@@ -190,6 +198,7 @@ define is_valid_name_part(part) as:
 
 # Returns "" if `name` is in valid <owner>/<name> form; otherwise a
 # human-readable error message ending with a period.
+# @api {"name": "validate_pkg_name", "section": "pkg", "signature": "`validate_pkg_name of name`", "summary": "Validate a qualified package name", "args": "`name`", "returns": "error text or empty string", "example": "define example(pkg, name) as:\n    return pkg.validate_pkg_name of name"}
 define validate_pkg_name(name) as:
     n is len of name
     slash_idx is -1
@@ -215,6 +224,7 @@ define validate_pkg_name(name) as:
 
 # Leaf portion of a validated <owner>/<name>. The on-disk dir
 # (eigs_modules/<leaf>) and the `import <leaf>` form both use this.
+# @api {"name": "pkg_leaf", "section": "pkg", "signature": "`pkg_leaf of name`", "summary": "Extract the import name from a qualified package name", "args": "`name`", "returns": "leaf name", "example": "define example(pkg, name) as:\n    return pkg.pkg_leaf of name"}
 define pkg_leaf(name) as:
     n is len of name
     leaf is name
@@ -226,6 +236,7 @@ define pkg_leaf(name) as:
 
 # Validate every dep key in the manifest; throw on the first bad one
 # so install/update/verify fail fast before any side effect.
+# @api {"name": "validate_manifest_names", "section": "pkg", "signature": "`validate_manifest_names of names`", "summary": "Check names in a dependency map", "args": "`names`", "returns": "no result", "example": "define example(pkg, names) as:\n    return pkg.validate_manifest_names of names"}
 define validate_manifest_names(names) as:
     n is len of names
     for i in range of n:
@@ -235,6 +246,7 @@ define validate_manifest_names(names) as:
 
 # ---- Manifest helpers ------------------------------------------------
 
+# @api {"name": "read_manifest", "section": "pkg", "signature": "`read_manifest of path`", "summary": "Decode the package manifest", "args": "`path`", "returns": "manifest", "example": "define example(pkg, path) as:\n    return pkg.read_manifest of path"}
 define read_manifest(path is MANIFEST_PATH) as:
     local parsed is {}
     if file_exists of path:
@@ -256,6 +268,7 @@ define read_manifest(path is MANIFEST_PATH) as:
             throw of f"{path}: {name} appears in both deps and dev_deps"
     return parsed
 
+# @api {"name": "direct_deps", "section": "pkg", "signature": "`direct_deps of manifest`", "summary": "Collect direct dependencies from a manifest", "args": "`manifest`", "returns": "dependency map", "example": "define example(pkg, manifest) as:\n    return pkg.direct_deps of manifest"}
 define direct_deps(manifest) as:
     local deps is {}
     for name in (keys of manifest.deps):
@@ -264,6 +277,7 @@ define direct_deps(manifest) as:
         deps[name] is manifest.dev_deps[name]
     return deps
 
+# @api {"name": "claim_leaf", "section": "pkg", "signature": "`claim_leaf of [leaves, name]`", "summary": "Reserve a package leaf and reject a conflicting owner", "args": "`[leaves, name]`", "returns": "leaf name", "example": "define example(pkg, leaves, name) as:\n    return pkg.claim_leaf of [leaves, name]"}
 define claim_leaf(leaves, name) as:
     local leaf is pkg_leaf of name
     local other is leaves[leaf]
@@ -274,6 +288,7 @@ define claim_leaf(leaves, name) as:
 
 # Direct add/update replace a checkout. Protect transitive packages
 # already occupying a directory, even if absent from the root manifest.
+# @api {"name": "check_leaves", "section": "pkg", "signature": "`check_leaves of [deps, lock]`", "summary": "Check dependency and lock names for collisions", "args": "`[deps, lock]`", "returns": "no result", "example": "define example(pkg, deps, lock) as:\n    return pkg.check_leaves of [deps, lock]"}
 define check_leaves(deps, lock) as:
     local leaves is {}
     for name in (keys of deps):
@@ -283,6 +298,7 @@ define check_leaves(deps, lock) as:
         if leaves[leaf] != null and (is_dir of (MODULES_DIR + "/" + leaf)):
             claim_leaf of [leaves, name]
 
+# @api {"name": "lock_entry", "section": "pkg", "signature": "`lock_entry of [spec, commit, tree, dev]`", "summary": "Record a resolved package revision", "args": "`[spec, commit, tree, dev]`", "returns": "lock entry", "example": "define example(pkg, spec, commit, tree, dev) as:\n    return pkg.lock_entry of [spec, commit, tree, dev]"}
 define lock_entry(spec, commit, tree, dev) as:
     local entry is {"git": spec.git}
     if spec.tag != null and spec.tag != "":
@@ -293,10 +309,12 @@ define lock_entry(spec, commit, tree, dev) as:
         entry.dev is true
     return entry
 
+# @api {"name": "write_manifest", "section": "pkg", "signature": "`write_manifest of manifest`", "summary": "Persist the project manifest", "args": "`manifest`", "returns": "no result", "example": "define example(pkg, manifest) as:\n    return pkg.write_manifest of manifest"}
 define write_manifest(manifest) as:
     encoded is json_encode of manifest
     write_text of [MANIFEST_PATH, encoded + "\n"]
 
+# @api {"name": "read_lockfile", "section": "pkg", "signature": "`read_lockfile of path`", "summary": "Read package pins from a lockfile", "args": "`path`", "returns": "lock data", "example": "define example(pkg, path) as:\n    return pkg.read_lockfile of path"}
 define read_lockfile(path is LOCKFILE_PATH) as:
     if not (file_exists of path):
         return {}
@@ -308,12 +326,14 @@ define read_lockfile(path is LOCKFILE_PATH) as:
         throw of f"{path} must be a JSON object"
     return parsed
 
+# @api {"name": "write_lockfile", "section": "pkg", "signature": "`write_lockfile of lock`", "summary": "Persist package pins", "args": "`lock`", "returns": "no result", "example": "define example(pkg, lock) as:\n    return pkg.write_lockfile of lock"}
 define write_lockfile(lock) as:
     encoded is json_encode of lock
     write_text of [LOCKFILE_PATH, encoded + "\n"]
 
 # ---- Subcommands -----------------------------------------------------
 
+# @api {"name": "cmd_list", "section": "pkg", "signature": "`cmd_list of null`", "summary": "List declared dependencies", "args": "No arguments", "returns": "status code", "example": "define example(pkg) as:\n    return pkg.cmd_list of null"}
 define cmd_list() as:
     manifest is read_manifest of []
     deps is direct_deps of manifest
@@ -358,6 +378,7 @@ define cmd_list() as:
 # if omitted", so an omitted tag now means exactly that: no --branch, and git
 # picks the remote's own default. Three call sites (add / install / update)
 # share this so they cannot drift on what "no tag" means.
+# @api {"name": "clone_args", "section": "pkg", "signature": "`clone_args of [git_url, target, tag]`", "summary": "Build the Git argument list for a shallow clone", "args": "`[git_url, target, tag]`", "returns": "arguments", "example": "define example(pkg, git_url, target, tag) as:\n    return pkg.clone_args of [git_url, target, tag]"}
 define clone_args(git_url, target, tag) as:
     if tag == null or tag == "":
         return ["clone", "--depth", "1", git_url, target]
@@ -365,6 +386,7 @@ define clone_args(git_url, target, tag) as:
 
 # The branch a checkout actually landed on, or "" if it is detached/unknown.
 # Used to report which default branch `add` resolved to.
+# @api {"name": "git_current_branch", "section": "pkg", "signature": "`git_current_branch of work_dir`", "summary": "Read the checked-out branch", "args": "`work_dir`", "returns": "branch name", "example": "define example(pkg, work_dir) as:\n    return pkg.git_current_branch of work_dir"}
 define git_current_branch(work_dir) as:
     result is exec_capture of ["git", "-C", work_dir, "rev-parse", "--abbrev-ref", "HEAD"]
     if result[0] != 0:
@@ -374,6 +396,7 @@ define git_current_branch(work_dir) as:
         return ""
     return out
 
+# @api {"name": "fetch_dep", "section": "pkg", "signature": "`fetch_dep of [name, git_url, tag]`", "summary": "Fetch a package revision and inspect its tree", "args": "`[name, git_url, tag]`", "returns": "revision metadata", "example": "define example(pkg, name, git_url, tag) as:\n    return pkg.fetch_dep of [name, git_url, tag]"}
 define fetch_dep(name, git_url, tag) as:
     mkdir of MODULES_DIR
     target is MODULES_DIR + "/" + (pkg_leaf of name)
@@ -391,6 +414,7 @@ define fetch_dep(name, git_url, tag) as:
         return {}
     return {"commit": commit, "tree": tree, "branch": git_current_branch of target}
 
+# @api {"name": "cmd_add", "section": "pkg", "signature": "`cmd_add of arg_list`", "summary": "Add a dependency to the project", "args": "`arg_list`", "returns": "status code", "example": "define example(pkg, arg_list) as:\n    return pkg.cmd_add of arg_list"}
 define cmd_add(arg_list) as:
     local dev is (len of arg_list) > 0 and arg_list[0] == "--dev"
     if dev:
@@ -450,10 +474,12 @@ define cmd_add(arg_list) as:
 # chosen on the first path must never override another parent's pin.
 # Remember equivalent refs so moving either tag cannot change a
 # successful locked install. A new ref must still be resolved once.
+# @api {"name": "same_ref", "section": "pkg", "signature": "`same_ref of [entry, spec]`", "summary": "Compare the recorded and requested Git references", "args": "`[entry, spec]`", "returns": "match flag", "example": "define example(pkg, entry, spec) as:\n    return pkg.same_ref of [entry, spec]"}
 define same_ref(entry, spec) as:
     # clone_args treats missing, null and empty tags as the default branch.
     return entry.git == spec.git and (entry.tag or "") == (spec.tag or "")
 
+# @api {"name": "matches_ref", "section": "pkg", "signature": "`matches_ref of [entry, spec]`", "summary": "Check whether a locked package satisfies a request", "args": "`[entry, spec]`", "returns": "match flag", "example": "define example(pkg, entry, spec) as:\n    return pkg.matches_ref of [entry, spec]"}
 define matches_ref(entry, spec) as:
     if same_ref of [entry, spec]:
         return true
@@ -463,12 +489,14 @@ define matches_ref(entry, spec) as:
                 return true
     return false
 
+# @api {"name": "remember_ref", "section": "pkg", "signature": "`remember_ref of [entry, spec]`", "summary": "Record a compatible reference on an entry", "args": "`[entry, spec]`", "returns": "no result", "example": "define example(pkg, entry, spec) as:\n    return pkg.remember_ref of [entry, spec]"}
 define remember_ref(entry, spec) as:
     if not (matches_ref of [entry, spec]):
         if entry.aliases == null:
             entry.aliases is []
         append of [entry.aliases, {"git": spec.git, "tag": spec.tag}]
 
+# @api {"name": "requested_commit", "section": "pkg", "signature": "`requested_commit of [graph, name, spec, parent_lock]`", "summary": "Look up the commit requested by a parent package", "args": "`[graph, name, spec, parent_lock]`", "returns": "commit ID or empty string", "example": "define example(pkg, graph, name, spec, parent_lock) as:\n    return pkg.requested_commit of [graph, name, spec, parent_lock]"}
 define requested_commit(graph, name, spec, parent_lock) as:
     local pin is parent_lock[name]
     if pin == null:
@@ -486,6 +514,7 @@ define requested_commit(graph, name, spec, parent_lock) as:
 # additional request, and only during install (verify stays offline).
 # Even an identical tag may now point elsewhere if the first parent
 # supplied its own lock and the second parent has no pin.
+# @api {"name": "check_shared", "section": "pkg", "signature": "`check_shared of [graph, name, parent, spec, pin]`", "summary": "Check a shared dependency against earlier requests", "args": "`[graph, name, parent, spec, pin]`", "returns": "no result", "example": "define example(pkg, graph, name, parent, spec, pin) as:\n    return pkg.check_shared of [graph, name, parent, spec, pin]"}
 define check_shared(graph, name, parent, spec, pin) as:
     local prior is graph.selected[name]
     if pin == "":
@@ -503,6 +532,7 @@ define check_shared(graph, name, parent, spec, pin) as:
     if not graph.verify:
         remember_ref of [prior, spec]
 
+# @api {"name": "stage_package", "section": "pkg", "signature": "`stage_package of [name, target, spec, pin, dev]`", "summary": "Prepare a package for installation", "args": "`[name, target, spec, pin, dev]`", "returns": "lock entry", "example": "define example(pkg, name, target, spec, pin, dev) as:\n    return pkg.stage_package of [name, target, spec, pin, dev]"}
 define stage_package(name, target, spec, pin, dev) as:
     if not (run_git of (clone_args of [spec.git, target, spec.tag])):
         throw of f"install failed: clone for {name} failed"
@@ -523,6 +553,7 @@ define stage_package(name, target, spec, pin, dev) as:
     return lock_entry of [spec, current, tree, dev]
 
 # Check requirements even on a drifted tree, counting each failure once.
+# @api {"name": "verify_package", "section": "pkg", "signature": "`verify_package of [name, target, entry]`", "summary": "Verify an installed package against a lock entry", "args": "`[name, target, entry]`", "returns": "compatibility flag", "example": "define example(pkg, name, target, entry) as:\n    return pkg.verify_package of [name, target, entry]"}
 define verify_package(name, target, entry) as:
     local compatible is requirements_met of [name, target]
     if entry == null:
@@ -547,6 +578,7 @@ define verify_package(name, target, entry) as:
         print of f"  ok  {name}  {head[0:8]}"
     return compatible
 
+# @api {"name": "visit_deps", "section": "pkg", "signature": "`visit_deps of [graph, parent, deps, pins, dev]`", "summary": "Traverse transitive dependency requests", "args": "`[graph, parent, deps, pins, dev]`", "returns": "no result", "example": "define example(pkg, graph, parent, deps, pins, dev) as:\n    return pkg.visit_deps of [graph, parent, deps, pins, dev]"}
 define visit_deps(graph, parent, deps, pins, dev) as:
     for name in (keys of deps):
         if graph.active[name]:
@@ -582,6 +614,7 @@ define visit_deps(graph, parent, deps, pins, dev) as:
             visit_deps of [graph, name, child.deps, child_lock, dev]
         graph.active[name] is false
 
+# @api {"name": "resolve_packages", "section": "pkg", "signature": "`resolve_packages of [manifest, directory, verify, no_dev]`", "summary": "Resolve the package graph for a project", "args": "`[manifest, directory, verify, no_dev]`", "returns": "dependency graph", "example": "define example(pkg, manifest, directory, verify, no_dev) as:\n    return pkg.resolve_packages of [manifest, directory, verify, no_dev]"}
 define resolve_packages(manifest, directory, verify, no_dev) as:
     local graph is {"dir": directory, "verify": verify, "lock": read_lockfile of [],
                     "leaves": {}, "parents": {}, "active": {}, "selected": {}, "failed": 0}
@@ -597,6 +630,7 @@ define resolve_packages(manifest, directory, verify, no_dev) as:
         throw of f"install failed: runtime requirements unmet for {graph.failed} package(s)"
     return graph
 
+# @api {"name": "cmd_install", "section": "pkg", "signature": "`cmd_install of no_dev`", "summary": "Install project dependencies", "args": "`no_dev`", "returns": "status code", "example": "define example(pkg, no_dev) as:\n    return pkg.cmd_install of no_dev"}
 define cmd_install(no_dev) as:
     local manifest is read_manifest of []
     if not manifest.deps and not manifest.dev_deps:
@@ -676,6 +710,7 @@ define cmd_install(no_dev) as:
     print of f"Installed {count} package(s)."
     return 0
 
+# @api {"name": "cmd_verify", "section": "pkg", "signature": "`cmd_verify of no_dev`", "summary": "Verify project dependencies against their pins", "args": "`no_dev`", "returns": "status code", "example": "define example(pkg, no_dev) as:\n    return pkg.cmd_verify of no_dev"}
 define cmd_verify(no_dev) as:
     local manifest is read_manifest of []
     local graph is resolve_packages of [manifest, MODULES_DIR, true, no_dev]
@@ -685,6 +720,7 @@ define cmd_verify(no_dev) as:
 # Re-resolve the manifest tag to its current HEAD, overwriting the
 # lockfile entry. With no arg, updates every dep; with a name, just
 # that one. The manifest is unchanged — only the lockfile moves.
+# @api {"name": "cmd_update", "section": "pkg", "signature": "`cmd_update of arg_list`", "summary": "Refresh requested dependency pins", "args": "`arg_list`", "returns": "status code", "example": "define example(pkg, arg_list) as:\n    return pkg.cmd_update of arg_list"}
 define cmd_update(arg_list) as:
     manifest is read_manifest of []
     deps is direct_deps of manifest
@@ -730,6 +766,7 @@ define cmd_update(arg_list) as:
     print of f"Updated {updated} package(s)."
     return 0
 
+# @api {"name": "print_usage", "section": "pkg", "signature": "`print_usage of null`", "summary": "Print the package command synopsis", "args": "No arguments", "returns": "no result", "example": "define example(pkg) as:\n    return pkg.print_usage of null"}
 define print_usage() as:
     print of "Usage: eigenscript --pkg <subcommand> [args]"
     print of ""

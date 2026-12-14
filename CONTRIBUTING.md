@@ -140,7 +140,7 @@ EIGS_SUITE_SHARD=2/6 bash tests/run_all_tests.sh
 ## Code Style
 
 - **C source** (`src/`): 4-space indent, no tabs. Keep functions short. Attach an [API entry](docs/reference/BUILTINS.md#writing-api-entries) at each builtin registration. Regenerate the reference and editor index with `python3 tools/api_reference.py`. Review [naming, argument order and validation](docs/reference/STDLIB.md#writing-library-functions) before registering a builtin.
-- **EigenScript libraries** (`lib/`): Follow the conventions in [docs/reference/STDLIB.md](docs/reference/STDLIB.md) — header block, signature comments, snake_case naming.
+- **EigenScript libraries** (`lib/`): Follow the conventions in [docs/reference/STDLIB.md](docs/reference/STDLIB.md) — header block, API entries, snake_case naming.
 - **Tests**: One `.eigs` file per feature area. Tests should print clear pass/fail output.
 
 ## What to Contribute
