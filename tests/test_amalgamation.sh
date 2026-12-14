@@ -105,7 +105,7 @@ int main(void) {
     return 0;
 }
 EOF
-if ( cd "$WORK" && "$CC" oom.c amalgamation-O0.o -lm -lpthread -o oom ); then
+if ( cd "$WORK" && "$CC" $WERROR_FLAGS oom.c amalgamation-O0.o -lm -lpthread -o oom ); then
     OOM_OUT=$(EIGS_ALLOC_STATS=1 "$WORK/oom" 2>&1)
     OOM_RC=$?
     if [ "$OOM_RC" -eq 71 ] && grep -q '^eigenscript: out of memory' <<< "$OOM_OUT"; then
