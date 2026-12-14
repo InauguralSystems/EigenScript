@@ -388,7 +388,9 @@ vm_dict_slot_cached(Value *dict, const char *key, uint32_t h) {
     if (__builtin_expect(dict->module_ns != 0, 0))
     {
         int found;
-        return dict_get_hashed_slot(dict, key, h, &found);  /* null when absent */
+        EigsSlot value = dict_get_hashed_slot(dict, key, h, &found);
+        if (!found) eigs_module_member_error(dict, key, g_vm.current_line);
+        return value;
     }
     DictCacheEntry *ce = dict_cache_probe(dict, h);
     if (ce && ce->index < dict->data.dict.used &&

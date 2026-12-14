@@ -438,6 +438,7 @@ typedef struct ObserverSlot {
 } ObserverSlot;
 
 struct Env {
+    const char *module_name;  /* interned import name on module roots only */
     char **names;
     EigsSlot *values;   /* slot-typed bindings (immediates live in-place) */
     int *assign_counts; /* per-slot assignment counter for 'when is' */
@@ -1250,9 +1251,6 @@ struct EigsThread {
     char               **loading_stack;
     size_t               loading_count;
     size_t               loading_cap;
-    /* Target scope for load_file (sourced modules push into the
-     * caller's scope, not the global env). NULL = state->global_env. */
-    Env                 *load_env;
     /* #373: nonzero while compiling a load_file'd / imported module.
      * Function-body writes then never bind through to a loader-env
      * global that happened to exist at compile time — the write
@@ -1626,7 +1624,6 @@ extern const char *const eigs_no_arg_builtins[];
 #define g_script_dir          (eigs_current->state->script_dir)
 #define g_exe_dir             (eigs_current->state->exe_dir)
 #define g_exe_path            (eigs_current->state->exe_path)
-#define g_load_env            (eigs_current->load_env)
 #define g_compile_module_boundary (eigs_current->compile_module_boundary)
 #define g_compile_import_toplevel (eigs_current->compile_import_toplevel)
 #define g_import_resolve_dir  (eigs_current->import_resolve_dir)
@@ -2189,6 +2186,9 @@ int dict_set_hashed(Value *dict, const char *key, uint32_t h, Value *val);
  * projected. Not guarded for concurrent import, same as the module cache. */
 void eigs_module_ns_attach(Value *dict, Env *env);
 Env *eigs_module_ns_env(Value *dict);
+/* Language reads raise on absence. Presence probes still use dict_get. */
+#define EIGS_MODULE_MEMBER_ERRORS 1
+void eigs_module_member_error(Value *dict, const char *key, int line);
 Env *eigs_module_ns_detach(Value *dict);
 void eigs_module_ns_sync(Value *dict);
 /* Raw (non-routed) dict store — writes the dict's own slot without going

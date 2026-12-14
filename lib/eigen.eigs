@@ -1708,9 +1708,9 @@ define eigen_eval(node, env) as:
         right is eigen_eval of [node[3], env]
         if op == "+":
             if (_eigen_type of left) == "str":
-                return left + (_pristine_str of right)
+                return left + (_default_str of right)
             if (_eigen_type of right) == "str":
-                return (_pristine_str of left) + right
+                return (_default_str of left) + right
             return left + right
         if op == "-":
             return left - right
@@ -1810,28 +1810,30 @@ define eigen_eval(node, env) as:
             pair is pairs[i]
             k is eigen_eval of [pair[0], env]
             v is eigen_eval of [pair[1], env]
-            _eigen_dict_set of [result, _pristine_str of k, v]
+            _eigen_dict_set of [result, _default_str of k, v]
         return result
 
-    if ntype == "index":
-        target is eigen_eval of [node[1], env]
-        idx is eigen_eval of [node[2], env]
-        return target[idx]
-
-    if ntype == "dot":
+    if ntype == "index" or ntype == "dot":
         target is eigen_eval of [node[1], env]
         key is node[2]
-        if (_eigen_type of target) == "dict":
-            # #1057: `M.x` on a module namespace reads M's CURRENT binding.
-            ns_env is _ns_env_for of [node[1], key, target]
+        if ntype == "index":
+            key is eigen_eval of [key, env]
+        if (_eigen_type of target) == "dict" and (_eigen_type of key) == "str":
+            # Public names project live bindings. Private names can only
+            # exist on the namespace dict if the importer wrote them.
+            ns_env is _ns_env_for of [node[1], "", target]
             if ns_env != null:
-                mbind is ns_env[0]
-                for mi in _eigen_range of (_eigen_len of mbind):
-                    if mbind[mi][0] == key:
-                        return mbind[mi][1]
-            if (_eigen_has_key of [target, key]):
-                return target[key]
-            return null
+                if (_eigen_len of key) == 0 or (_eigen_char_at of [key, 0]) != "_":
+                    mbind is ns_env[0]
+                    for mi in _eigen_range of (_eigen_len of mbind):
+                        if mbind[mi][0] == key:
+                            return mbind[mi][1]
+                if not (_eigen_has_key of [target, key]):
+                    mod_name is node[1][1]
+                    message is f"module '{mod_name}' has no member '{key}'"
+                    _eigen_throw of {"kind": "undefined_name", "message": message, "line": _eigen_current_line, "file": "<eval>"}
+        if ntype == "index" or (_eigen_type of target) == "dict":
+            return target[key]
         _eigen_throw of f"cannot access .{key} on {_eigen_type of target}"
 
     if ntype == "dot_assign":
@@ -1855,7 +1857,7 @@ define eigen_eval(node, env) as:
             _eigen_set_at of [target, idx, val]
             return val
         if (_eigen_type of target) == "dict":
-            _eigen_dict_set of [target, _pristine_str of idx, val]
+            _eigen_dict_set of [target, _default_str of idx, val]
             return val
         _eigen_throw of f"cannot index-assign on {_eigen_type of target}"
 
@@ -2147,17 +2149,6 @@ _report_value_bridge is (v) => report_value of v
 # improving, oscillating, diverging, equilibrium).
 _pred_bridges is [(v) => converged of v, (v) => stable of v, (v) => improving of v, (v) => oscillating of v, (v) => diverging of v, (v) => equilibrium of v]
 
-# #1322: the builtin string conversion, unhijackable. An f-string HERE lowers to the host's
-# reserved `_#fstr` binding, which no source, module, embedder or bytecode can
-# rebind, so this reaches the pristine builtin conversion even when the host
-# program has rebound `str` (before `import eigen`, before `eigen_run`, or
-# between runs). Binding the host's `str` instead would read whatever `str`
-# means in the host at `_make_default_env` time. It is the meta env's
-# `_#fstr`, and this interpreter's own string conversions (`+` with one
-# string operand, dict keys) use it too: those feed every f-string's
-# concatenation, and a host `str` rebinding must not reach them either.
-_pristine_str is (v) => f"{v}"
-
 # #1386: snapshot every host builtin used to construct a fresh meta environment.
 # EigenScript names are late-bound, so referring to (for example) `len` inside
 # `_make_default_env` would otherwise observe a host rebinding made after this
@@ -2168,7 +2159,9 @@ _default_print is print
 _default_write is write
 _default_flush is flush
 _default_len is _eigen_len
-_default_str is _pristine_str
+# The reserved f-string conversion also works when load_file runs
+# in a scope that already shadows str.
+_default_str is (v) => f"{v}"
 _default_num is _eigen_num
 _default_append is _eigen_append
 _default_type is _eigen_type
@@ -2254,7 +2247,7 @@ define _make_default_env as:
     _default_env_set_local of [env, "flush", _default_flush]
     _default_env_set_local of [env, "len", _default_len]
     _default_env_set_local of [env, "str", _default_str]
-    _default_env_set_local of [env, "_#fstr", _pristine_str]
+    _default_env_set_local of [env, "_#fstr", _default_str]
     _default_env_set_local of [env, "num", _default_num]
     _default_env_set_local of [env, "append", _default_append]
     _default_env_set_local of [env, "type", _default_type]

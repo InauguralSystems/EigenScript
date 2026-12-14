@@ -275,8 +275,12 @@ parity of ["#2423 short call caught inside evaluated source",
 
 parity of ["a public module binding is in the namespace",
     "import log\nhas_key of [log, \"log_info\"]", ["ok", true]]
-parity of ["a `_` module binding reads as null through the namespace",
-    "import log\nlog._log_min_level", ["ok", null]]
+parity of ["a private module read raises",
+    "import log\nlog._log_min_level", ["err"]]
+for access in ["list.fliter", "list[\"fliter\"]"]:
+    parity of ["unknown member " + access,
+        "import list\nanswer is []\ntry:\n    f is " + access + "\ncatch e:\n    append of [answer, [e.kind, e.message]]\nanswer[0]",
+        ["ok", ["undefined_name", "module 'list' has no member 'fliter'"]]]
 parity of ["a `_` module binding is not a namespace key",
     "import log\nhas_key of [log, \"_log_min_level\"]", ["ok", false]]
 parity of ["a key written through the namespace reads back",

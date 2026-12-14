@@ -94,10 +94,8 @@ assert_eq of [rd_dict["k"], 1,
               "boundary: sandbox dict_set cannot reach the host's dict constant"]
 
 # The constant pool is not the only way a host object enters the sandbox: the
-# allowlist COPIES the global binding of every allowed name. A host that
-# rebound one of those names holds an arbitrary — possibly mutable — value
-# there, and copying it aliases host state in through a second root. Only the
-# pure C builtin the allowlist actually names may cross.
+# allowlist must copy the builtin layer even if the host binds a mutable
+# value to the same name. Appending to the builtin must fail.
 rd_alias is [0]
 sign_extend is rd_alias
 rd_allow_desc is [ABI,
@@ -108,7 +106,7 @@ sr_rd_allow is sandbox_run of [rd_allow_desc, 100000, 1000000]
 assert_eq of [(len of rd_alias), 1,
               "boundary: a rebound allowlist name cannot alias host state inward"]
 assert_eq of [sr_rd_allow["ok"], false,
-              "boundary: a rebound allowlist name is blocked, not copied"]
+              "boundary: append rejects the builtin target"]
 
 # --- #965 (root redesign): the controls the redesign must not break ---------
 # An in-budget nested graph still builds, runs and answers, so the fix cannot
