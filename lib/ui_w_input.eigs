@@ -316,6 +316,8 @@ define _clear_hover_combobox(widget) as:
     widget.hover_index is -1
 
 define _handle_text_key(widget, ev) as:
+    # A caller may replace text without moving the caret.
+    widget.cursor is max of [0, min of [widget.cursor, len of widget.text]]
     k is ev.key
     shift is _ev_flag of ev.shift   # #1637: gfx_poll delivers bools
     ctrl is _ev_flag of ev.ctrl
@@ -411,6 +413,7 @@ define _handle_text_key(widget, ev) as:
             _insert_char of [widget, ch]
 
 define _insert_char(widget, ch) as:
+    widget.cursor is max of [0, min of [widget.cursor, len of widget.text]]
     # Delete selection first if any
     if widget.sel_start != null and widget.sel_start >= 0 and widget.sel_end != null and widget.sel_end >= 0:
         _delete_selection of widget
