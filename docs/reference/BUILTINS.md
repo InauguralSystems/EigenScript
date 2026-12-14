@@ -4249,13 +4249,13 @@ print of [neighbors[0].index, neighbors[1].index, neighbors[2]]
 | `audio_capture_close` | `audio_capture_close of null` | Stop and close the recording device, dropping undrained samples. Safe to call twice or with no device open. |
 | `audio_capture_open` | `audio_capture_open of [freq, channels]` | Open the recording (microphone) device and start capturing (#579). Defaults `[44100, 1]`; SDL converts to exactly the requested format. `freq` follows N5 and the C int range; `channels` follows N5 and the domain `1..255` (R1.6e-D1). Integral floats are accepted; fractions and out-of-domain values raise `value` before device access or trace recording. Device ids and the unavailable result are ints. Returns the device id, or `0` when SDL/capture is unavailable. Non-numeric `freq`/`channels` raise in every `EIGS_STRICT` state. |
 | `audio_capture_read` | `audio_capture_read of null` | Drain samples accumulated since the last read as a **buffer** of floats in `[-1, 1]` (interleaved when `channels > 1`). At most 2048 samples per call — loop until the returned buffer is empty to drain fully (keeps each trace record replayable). Empty buffer = nothing new yet; `null` = no capture device open. Trace-recorded — replay serves the recorded samples, never a live microphone. |
-| `audio_clear` | `audio_clear of null` | Clear queued playback audio. |
-| `audio_close` | `audio_close of null` | Close the mixer playback device. |
+| `audio_clear` | `audio_clear of ignored` | Clear queued playback audio. |
+| `audio_close` | `audio_close of ignored` | Close the mixer playback device. |
 | `audio_envelope` | `audio_envelope of [samples, attack, decay, sustain_level, release]` | Return float samples with an ADSR envelope. Attack, decay and release times are continuous seconds: their sample counts round half away from zero and raise `value` outside the C int range. |
 | `audio_gain` | `audio_gain of [samples, volume]` | Multiply a list of finite numeric samples by a finite numeric gain and clamp to `[-1, 1]`. Returns float samples; int inputs convert to float. |
 | `audio_mix` | `audio_mix of [samples_a, samples_b]` | Add two lists of finite numeric samples, padding the shorter list with zeros, and clamp to `[-1, 1]`. Returns float samples; int inputs convert to float. |
 | `audio_music_play` | `audio_music_play of [path, loops]` | Play a music file through SDL_mixer. `-1` loops forever, `0` plays once, and `N` plays `N+1` times. <!-- error-table:audio_music_play --><a id="errors-audio_music_play"></a>Lines (21 total, 3 states): `io` 3, `ok` 4, `type_mismatch` 12, `value` 3, nothing written. [Every line](builtin-errors.md#audio_music_play).<!-- /error-table --> |
-| `audio_music_stop` | `audio_music_stop of null` | Halt music playback. |
+| `audio_music_stop` | `audio_music_stop of ignored` | Halt music playback. |
 | `audio_music_volume` | `audio_music_volume of volume` | Set music volume from 0 to 128. |
 | `audio_noise` | `audio_noise of [duration, amplitude]` | Generate a white-noise list of float samples. `seed_random` pins the samples; trace replay serves the recorded samples (#1803). Duration is limited to 30 seconds; a longer duration raises `value` and records nothing. |
 | `audio_open` | `audio_open of [freq, channels]` or `of null` | Open the mixer playback device. Defaults `[44100, 1]`. `freq` follows N5 and the C int range. Rates above **71,582,788 Hz** raise `value`: at every accepted rate, a generator's 30-second maximum has an `int`-sized sample count (#1821). `channels` follows N5 and the domain `1..255` (R1.6e-D1). Integral floats are accepted; fractions and out-of-domain values raise `value` before device access or trace recording. Device ids and the unavailable result are ints. Returns the device id (`>= 2`), or `0` when SDL/audio is unavailable. Non-numeric `freq`/`channels` raise in every `EIGS_STRICT` state. |
@@ -4296,14 +4296,14 @@ define example() as:
     return audio_capture_read of null
 ```
 
-**`audio_clear`** · `null` → null
+**`audio_clear`** · Any value (ignored) → null
 
 ```eigenscript fragment
 define example() as:
     return audio_clear of null
 ```
 
-**`audio_close`** · `null` → null
+**`audio_close`** · Any value (ignored) → null
 
 ```eigenscript fragment
 define example() as:
@@ -4335,7 +4335,7 @@ define example(path) as:
     return audio_music_play of [path, 0]
 ```
 
-**`audio_music_stop`** · `null` → null
+**`audio_music_stop`** · Any value (ignored) → null
 
 ```eigenscript fragment
 define example() as:
