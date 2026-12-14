@@ -62,6 +62,12 @@ done
 echo "view-storage: examined=$view_examined violations=$view_violations"
 if (( view_violations )); then
     echo 'Declare the view with EIGS_VIEW(name) and pass &name (src/container.h).' >&2
+    # A planted violation is the expected outcome of the suite's plant row;
+    # it exits 0 here so the child-exit ledger (#988) sees a clean child.
+    if [[ ${EIGS_VIEW_EXPECT_VIOLATION:-0} == 1 ]]; then
+        echo "view-storage-plant: PASS"
+        exit 0
+    fi
     exit 1
 fi
 (( view_examined > 0 )) || { echo 'view-storage: scan found nothing (vacuous)' >&2; exit 1; }

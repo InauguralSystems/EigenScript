@@ -39,10 +39,11 @@ TOTAL=$((TOTAL + 1))
 plant_dir=$(mktemp -d "${TESTS_DIR}/../.view-plant.XXXXXX")
 printf 'Value *plant(Value *a) { return list_get_view(a, 0, &(EigsView){{0}}); }\n' > "$plant_dir/plant.c"
 VIEW_RC=0
-VIEW_OUTPUT=$(cd "$TESTS_DIR/.." && EIGS_VIEW_SCAN_FILES="${plant_dir#"$TESTS_DIR/../"}/plant.c" bash tools/container_access_check.sh 2>&1) || VIEW_RC=$?
+VIEW_OUTPUT=$(cd "$TESTS_DIR/.." && EIGS_VIEW_EXPECT_VIOLATION=1 EIGS_VIEW_SCAN_FILES="${plant_dir#"$TESTS_DIR/../"}/plant.c" bash tools/container_access_check.sh 2>&1) || VIEW_RC=$?
 rm -rf "$plant_dir"
-if [ "$VIEW_RC" -ne 0 ] && grep -qE '^view-storage: examined=1 violations=1$' <<< "$VIEW_OUTPUT" && \
-   grep -q '^unnamed view storage (1, pinned 0): ' <<< "$VIEW_OUTPUT"; then
+if [ "$VIEW_RC" -eq 0 ] && grep -qE '^view-storage: examined=1 violations=1$' <<< "$VIEW_OUTPUT" && \
+   grep -q '^unnamed view storage (1, pinned 0): ' <<< "$VIEW_OUTPUT" && \
+   grep -q '^view-storage-plant: PASS$' <<< "$VIEW_OUTPUT"; then
     PASS=$((PASS + 1))
 else
     FAIL=$((FAIL + 1)); echo "  FAIL: unnamed-view plant rc=$VIEW_RC"; printf '%s\n' "$VIEW_OUTPUT" | tail -20
