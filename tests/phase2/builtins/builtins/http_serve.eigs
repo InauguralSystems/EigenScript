@@ -10,7 +10,7 @@ define run_child(name, lines, secs) as:
     local r is exec_capture of [[exe_path of null, f], secs]
     for line in split of [r[1], "\n"]:
         if starts_with of [line, "R16|"]:
-            print of (substr of [line, 4, 100000])
+            print of (line[4:])
     print of [name + "-rc", r[0]]
 p is env_get of "EIGS_PROBE_TMP"
 run_child of ["serve_a", ["define say(v) as:", "    print of (\"R16|\" + (str of v))", "try:", "    http_serve of 0.5", "    say of \"http_serve returned\"", "catch e:", "    say of [\"port-fraction\", e.kind, contains of [e.message, \"capability\"]]"], 5]

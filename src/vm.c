@@ -1086,7 +1086,7 @@ volatile int *g_vm_abort_flag = &g_vm_abort_never;
  * raw-xcalloc buffer producers buf_from_list and reshape. Still exempt, with
  * reason: zeros_like (mirrors an already-charged input).
  * The pure string transforms (str_lower/str_upper/trim/
- * substr/str_from_bytes) were the last exempt class: "output <= an
+ * str_from_bytes) were the last exempt class: "output <= an
  * already-charged argument" was true PER CALL and false across a loop with a
  * reused input (50 uncharged ~20MB copies of one charged input). #965 closed
  * them at the make_str chokepoint: the copying constructor charges its

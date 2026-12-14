@@ -417,7 +417,7 @@ define _update_var_table() as:
                 val is snap[name]
                 val_str is str of val
                 if (len of val_str) > 20:
-                    val_str is substr of [val_str, 0, 20]
+                    val_str is val_str[:20]
                 row is [name, val_str, type of val, "", "", "", "history"]
                 append of [rows, row]
             _var_table.rows is rows
@@ -439,7 +439,7 @@ define _update_var_table() as:
                         continue
             val_str is str of val
             if (len of val_str) > 20:
-                val_str is substr of [val_str, 0, 20]
+                val_str is val_str[:20]
             type_str is type of val
             # Observer data
             obs_count is ""

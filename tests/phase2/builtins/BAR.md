@@ -381,7 +381,7 @@ agreed).
 - Bitwise (`bit_and bit_or bit_xor bit_not bit_shl bit_shr`): Lua §3.4.2 and
   the N8 shift rules, exact since R1.5. A fraction raises `value` and an
   integral float converts. `closed_in` R1.5 (A2).
-- Strings and lists (`char_at substr list_insert_at list_remove_at list_slice
+- Strings and lists (`char_at list_insert_at list_remove_at
   list_truncate fill get_at set_at copy_into`): positions, lengths, counts and
   offsets follow N5, so a fraction raises `value` where today it truncates,
   and `1.0` converts. Elements are returned unchanged. A buffer store converts
@@ -663,7 +663,6 @@ by text (§10).
 | bit_and, bit_or, bit_xor, bit_not, bit_shl, bit_shr | the probe's operands with `& \| ~ <<  >>` (`oracle/bit_*.lua`) | e.g. `9007199254740993 integer` / `false ...: number has no integer representation` / `2 integer`; `1 << 63` = `-9223372036854775808`, `1 << 64` = `0`, `8 << -1` = `4`, `-1 >> 1` = `9223372036854775807`, `1 >> -1` = `2` | yes, all lines |
 | char_at | `string.sub("hello", i+1, i+1)` (0-based to 1-based) | `e` / `false bad argument #2 to 'string.sub' (number has no integer representation)` / `e o` | yes |
 | chr | `string.char(65)`, `(65.5)`, `(256)`, `(66.0)` | `A` / `false ... (number has no integer representation)` / `false ... (value out of range)` / `B` | yes |
-| substr | `string.sub("hello", start+1, start+len)` | `el` / `false bad argument #2 ...` / `false bad argument #3 ...` / `el` | yes |
 | list_insert_at | `table.insert(t, i+1, v)` | `1,9,2,3` / `false bad argument #2 to 'table.insert' (number has no integer representation)` / `7,1,9,2,3` | yes |
 | list_remove_at | `table.remove(t, i+1)` | `1,3,4` / `false bad argument #2 to 'table.remove' (number has no integer representation)` / `3,4` | yes |
 | divide, pow | `7 / 2`, `6 / 3`, `2 ^ 10`, `2 ^ 0.5` with `%.17g` | `3.5 float 3.5` / `2.0 float 2` / `1024.0 float 1024` / `1.4142135623731 float 1.4142135623730951` | yes |

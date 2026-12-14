@@ -23,7 +23,7 @@ try:
 catch e:
     prefix_text is "read_text: '" + f + "'"
     print of ["over-cap", e.kind, starts_with of [e.message, prefix_text]]
-    print of ["over-cap-tail", substr of [e.message, len of prefix_text, 1000]]
+    print of ["over-cap-tail", e.message[len of prefix_text:]]
 w is p + "/small.txt"
 write_text of [w, "hi"]
 t is read_text of w

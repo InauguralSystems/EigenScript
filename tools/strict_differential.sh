@@ -761,7 +761,6 @@ guard|str_lower|print of (str_lower of 42)
 guard|str_replace|print of (str_replace of [42, "a", "b"])
 guard|str_upper|print of (str_upper of 42)
 guard|stream_write|print of (stream_write of "x")
-guard|substr|print of (substr of [42, 0, 1])
 guard|tan|print of (tan of "x")
 guard|task_alive|print of (task_alive of "x")
 guard|file_exists|print of (file_exists of 42)
@@ -932,7 +931,6 @@ guard|buf_from_list|print of (buf_from_list of 42)|buf_from_list: expected a lis
 guard|concat|print of (concat of 42)|concat: expected [list, list]
 guard|eval|print of (eval of 42)|eval: expected a source string
 guard|keys|print of (keys of 42)|keys: expected a dict
-guard|list_slice|print of (list_slice of 42)|list_slice: expected [list, start, end]
 guard|nearest_in_range|print of (nearest_in_range of [42, 0, 0, 1, 8, 8])|nearest_in_range: expected an entities list as its first argument
 guard|nearest_in_range_all|print of (nearest_in_range_all of [42, 1, 8, 8])|nearest_in_range_all: expected an entities list as its first argument
 guard|num_copy|print of (num_copy of "x")|num_copy: expected a number
@@ -998,7 +996,6 @@ task_alive of an unknown id is 0, not an error|print of (task_alive of 999)
 list_contains that finds nothing is 0|print of (list_contains of [[1, 2], 9])
 ends_with with a suffix longer than the string is 0|print of (ends_with of ["ab", "abc"])
 char_at past the end is ""|print of (char_at of ["ab", 9])
-substr starting past the end is ""|print of (substr of ["ab", 9, 1])
 join of an empty list is ""|print of (join of [[], ","])
 try_parse of invalid syntax is 0|print of (try_parse of "!!!")
 sum of an empty list is 0 (the identity, not a type mistake)|print of (sum of ([]))
@@ -1049,7 +1046,7 @@ print of (starts_with of ["hello", "he"])
 print of (ends_with of ["hello", "lo"])
 print of (char_at of ["hello", 1])
 print of (char_at of ["hello", 0 - 1])
-print of (substr of ["hello", 1, 3])
+print of ("hello"[1:4])
 print of (join of [["a", "b", "c"], "-"])
 print of (join of [[], ","])
 print of (has_key of [{"k": 1}, "k"])

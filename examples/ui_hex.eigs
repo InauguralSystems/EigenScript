@@ -25,7 +25,7 @@ for i in range of 512:
     append of [mem, (i * 7) % 256]
 msg is "EigenScript hex_view"
 for i in range of (len of msg):
-    mem[64 + i] is ord of (substr of [msg, i, 1])
+    mem[64 + i] is ord of (char_at of [msg, i])
 
 define reader(addr) as:
     return mem[addr]

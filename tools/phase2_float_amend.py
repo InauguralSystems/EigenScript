@@ -29,6 +29,8 @@ NUMBER = re.compile(rb'(?<![A-Za-z_0-9.])[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?
 MARKER = b'R17-D2-KINDS-BEGIN\n'
 RETIREMENT_ANCHOR = 'ed09f908603a414f77ead78e241fa10aff7f2f38'
 RETIREMENTS = {BAR + name + '.branch' for name in ('proc_read_buf', 'proc_read_buf.hi')}
+SLICE_ANCHOR = 'db6df9e53113417cc441dc598666bca100368f6b'
+SLICE_RETIREMENTS = {BAR + name + '.branch' for name in ('substr', 'list_slice')}
 SYNC11_RETIREMENT_ANCHOR = '5b3b64db40cdd50c42c8ad3e9c913bb5d36a9e1a'
 SYNC11_RETIREMENTS = {BAR + name + '.branch' for name in (
     'build_corpus', 'eigen_eval_loss', 'eigen_generate', 'eigen_model_load',
@@ -114,14 +116,16 @@ def amendments_for(root, paths):
 
 
 def retired_paths(root, data):
-    """Only the two S10-D2 and six explicit sync11 retirements may be absent."""
+    """Each retired probe must match its last accepted source and transcript."""
     retired = data.get('retirements', {})
-    require(set(retired) == RETIREMENTS | SYNC11_RETIREMENTS,
-            'retirement population must be exactly the two S10-D2 and six sync11 paths')
+    require(set(retired) == RETIREMENTS | SYNC11_RETIREMENTS | SLICE_RETIREMENTS,
+            'retirement population must be exactly the approved model, process and slice paths')
     amendments = amendments_for(root, retired)
     for path, entry in retired.items():
         if path in RETIREMENTS:
             ruling, anchor = 'S10-D2', RETIREMENT_ANCHOR
+        elif path in SLICE_RETIREMENTS:
+            ruling, anchor = '#1833-D', SLICE_ANCHOR
         else:
             ruling, anchor = 'SYNC11-model-retirement', SYNC11_RETIREMENT_ANCHOR
         require(entry.get('ruling') == ruling and entry.get('anchor') == anchor,
@@ -285,7 +289,11 @@ def apply_diagnostic_amendment(root, frozen):
     after = before.replace(old_line, new_line)
     require(frozen[path] == before, path + ': pre-N6 diagnostic differs from bank')
     require((root/path).read_bytes() == after, path + ': not exactly the S10-D3 diagnostic amendment')
-    require((root/source).read_bytes() == git(root, 'show', RETIREMENT_ANCHOR + ':' + source),
+    # The checked suffix must preserve the entire diagnostic after the path.
+    original = git(root, 'show', RETIREMENT_ANCHOR + ':' + source)
+    prefix = b'substr of [e.message, len of prefix_text, 1000]'
+    require(original.count(prefix) == 1, source + ': diagnostic extraction anchor changed')
+    require((root/source).read_bytes() == original.replace(prefix, b'e.message[len of prefix_text:]'),
             source + ': S10-D3 changed the frozen scenario')
     waiver = amendments_for(root, [path]).get(path, [])
     require(len(waiver) == 3 and waiver[:2] == [sha(after), 'S10-D3'] and bool(waiver[2]),
