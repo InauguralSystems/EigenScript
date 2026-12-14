@@ -86,7 +86,7 @@ def report(compiled, diags, failures):
         try:
             f = str(Path(f).resolve().relative_to(ROOT))
         except ValueError:
-            pass
+            pass  # outside the repo (a selftest plant): print the path as clang gave it
         print(f"implicit narrowing: {f}:{line}:{col} [{flag}]", file=sys.stderr)
     for unit, err in failures:
         print(f"clang failed for {unit}:\n{err}", file=sys.stderr)
