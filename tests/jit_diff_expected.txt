@@ -13,6 +13,9 @@ examples/invariant_multi_agent.eigs OBS COULD_NOT_ADJUDICATE
 examples/invariant_noperthedron.eigs OBS COULD_NOT_ADJUDICATE
 examples/invariant_qec.eigs OBS COULD_NOT_ADJUDICATE
 examples/invariant_similarity.eigs OBS COULD_NOT_ADJUDICATE
+# The fixed program of the tape fuzz target: outside replay it reads the live
+# nondet builtins (random, clocks, env_get), so two runs differ by design.
+fuzz/tape_program.eigs OBS COULD_NOT_ADJUDICATE
 test_chunk_verify_stack.eigs OBS
 test_desc_unrecorded_read.eigs OBS
 trace_mt_replay_workers.eigs OBS COULD_NOT_ADJUDICATE
