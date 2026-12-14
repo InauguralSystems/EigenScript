@@ -653,16 +653,19 @@ strictness; it neither rewinds nor takes data from the memory source. A refused
 memory replacement leaves the active context untouched. The current tape grammar
 and older-format refusal rule are documented in `docs/reference/TRACE.md`.
 
-Host builtins participate with the take/record pair, the same contract
-the runtime's own nondet builtins use:
+A function registered with `eigs_register_function` records one N record
+under its registration name for each successful outer call. Synchronous
+nested inputs run live during capture and share the outer record. Replay supplies that
+value without invoking the callback. Remove manual take/record pairs from
+these callbacks. Declare the possible result kinds before replay. A function
+or other unsupported value anywhere in the result raises while recording. Register pure calculations,
+output-only callbacks and tape controls with `eigs_register_function_live`
+to run them during replay without recording their results.
 
 ```c
 static EigsValue *my_sensor(EigsValue *arg) {
-    EigsValue *v;
-    if (eigs_replay_take("my_sensor", &v)) return v;   /* from the tape */
-    v = eigs_value_new_num(read_hw());
-    eigs_trace_record_nondet("my_sensor", v);          /* onto the tape */
-    return v;
+    (void)arg;
+    return eigs_value_new_num(read_hw());
 }
 
 /* at registration: the kinds a recorded my_sensor value can have */
@@ -687,7 +690,13 @@ host supplies the exit hook. Sandbox budget refusals remain catchable.
 ```c
 typedef EigsValue *(*EigsHostFn)(EigsValue *arg);
 int eigs_register_function(const char *name, EigsHostFn fn);
+int eigs_register_function_live(const char *name, EigsHostFn fn);
 ```
+
+Default registration records results and skips the callback on replay.
+Declare the result kinds with `eigs_trace_declare_kind`. Use the live form
+when the callback must run on every call, including during replay.
+Neither form records changes to buffers passed as arguments.
 
 Registration follows the status and error rules for `eigs_set_global` above.
 
@@ -718,7 +727,7 @@ static EigsValue *host_add(EigsValue *arg) {
     return r;
 }
 
-eigs_register_function("host_add", host_add);
+eigs_register_function_live("host_add", host_add);
 ```
 
 After registration, the script side calls it the same way as any

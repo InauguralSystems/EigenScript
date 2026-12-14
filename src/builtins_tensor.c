@@ -1855,7 +1855,7 @@ Value* call_eigs_fn(Value *fn, Value *arg) {
          * caller's, and `sort_by of [xs, free_val]` leaves xs pointing at
          * freed elements. `arg` is gone afterwards either way, so never
          * read it below (the VM sites guard the same way). */
-        Value *result = eigs_call_builtin(fn->data.builtin, arg);
+        Value *result = eigs_call_builtin(fn, arg);
         if (!result) return make_null();
         vm_borrow_compensate(arg, result, 0, fn, NULL);
         return result;
