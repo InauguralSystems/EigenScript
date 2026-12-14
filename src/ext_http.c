@@ -2468,7 +2468,9 @@ static void send_file(int fd, const char *filepath) {
 }
 
 /* Each lookup takes exactly one component relative to an already opened
- * directory. Never follow a link, even at the leaf. O_NONBLOCK also lets
+ * directory. Reject "." because exact routes match literal paths and the
+ * filesystem would silently skip that component. Never follow a link, even
+ * at the leaf. O_NONBLOCK also lets
  * send_open_file reject a FIFO inside the tree without waiting for a writer. */
 static int open_static_file_confined(const char *directory, char *rel) {
     int dir = open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -2476,7 +2478,7 @@ static int open_static_file_confined(const char *directory, char *rel) {
         char *slash = strchr(rel, '/');
         if (slash) *slash = '\0';
         int next = -1;
-        if (*rel && strcmp(rel, "..") != 0)
+        if (*rel && strcmp(rel, ".") != 0 && strcmp(rel, "..") != 0)
             next = openat(dir, rel, O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
                           (slash ? O_DIRECTORY : O_NONBLOCK));
         close(dir);
