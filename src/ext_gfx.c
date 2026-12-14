@@ -1067,7 +1067,7 @@ static Value *upload_image(Uint32 *pixels, int w, int h) {
     image->texture = texture;
     image->w = w;
     image->h = h;
-    strcpy(image->name, name->data.str);
+    memcpy(image->name, name->data.str, strlen(name->data.str) + 1);
     image->next = images;
     images = image;
     return name;
