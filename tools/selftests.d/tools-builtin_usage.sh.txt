@@ -1,0 +1,1 @@
+tools/builtin_usage.sh | timeout 30 bash tools/builtin_usage.sh --modules --selftest | requires: none
