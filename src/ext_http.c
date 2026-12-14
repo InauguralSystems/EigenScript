@@ -40,7 +40,7 @@
 /* Per-thread pointer at the active state's server. Definition for the
  * extern in ext_http_internal.h. Set by register_http_builtins on the
  * main thread; http_conn_thread inherits the parent's pointer at spawn
- * so worker threads (which don't attach an EigsThread) can still read
+ * so attached worker threads can still read
  * route/static/CORS config. */
 __thread Server *eigs_http_active = NULL;
 static __thread SharedStore *tls_shared_store = NULL;
@@ -483,6 +483,29 @@ static long http_max_body(void) {
 static long g_http_max_body_total = 0;
 static long g_http_body_in_flight = 0;   /* atomic; sum of accounted buffers */
 
+/* Refused reservations must never make a concurrent reader appear
+ * over budget. The counter orders no data outside the reservation itself. */
+static int http_reserve(long bytes, long limit) {
+    long used = __atomic_load_n(&g_http_body_in_flight, __ATOMIC_RELAXED);
+    while (bytes <= limit - used) {
+        if (__atomic_compare_exchange_n(&g_http_body_in_flight, &used, used + bytes,
+                                        1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return 1;
+    }
+    return 0;
+}
+
+#ifdef EIGS_HTTP_BUDGET_TEST
+/* A pipe acknowledgement pins workers at the measured boundary. */
+static void budget_event(const char *event, int hold) {
+    printf("budget %s %ld\n", event,
+           __atomic_load_n(&g_http_body_in_flight, __ATOMIC_RELAXED));
+    fflush(stdout);
+    if (hold && getchar() != '+') abort();
+}
+#else
+#define budget_event(event, hold) ((void)0)
+#endif
+
 static long http_max_body_total(void) {
     if (g_http_max_body_total != 0) return g_http_max_body_total;
     g_http_max_body_total = http_env_limit("EIGS_HTTP_MAX_BODY_TOTAL", EIGS_HTTP_DEFAULT_MAX_BODY_TOTAL, 0);
@@ -875,6 +898,40 @@ Value* builtin_http_response_header(Value *arg) {
     return make_str("response header registered");
 }
 
+/* Both entry points bind exactly once. Only the kernel knows the
+ * endpoint selected for port zero, including after startup handoff. */
+static int http_listener(int port) {
+    const char *host = getenv("EIGS_HTTP_BIND");
+    struct sockaddr_in addr = { .sin_family = AF_INET, .sin_port = htons(port) };
+    if (!host) host = "0.0.0.0";
+    if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
+        rt_error(EK_VALUE, 0, "EIGS_HTTP_BIND requires an IPv4 address");
+        return -1;
+    }
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    if (fd < 0 || setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) < 0 ||
+        bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0 ||
+        listen(fd, HTTP_MAX_CONCURRENT_CONNS) < 0) {
+        int err = errno;
+        if (fd >= 0) close(fd);
+        rt_error(EK_IO, 0, "HTTP bind/listen on %s:%d: %s", host, port, strerror(err));
+        return -1;
+    }
+    return fd;
+}
+
+static int http_socket_port(int fd, char *address) {
+    struct sockaddr_in addr;
+    socklen_t len = sizeof addr;
+    if (getsockname(fd, (struct sockaddr *)&addr, &len) < 0 ||
+        (address && !inet_ntop(AF_INET, &addr.sin_addr, address, INET_ADDRSTRLEN))) {
+        rt_error(EK_IO, 0, "HTTP listener address: %s", strerror(errno));
+        return -1;
+    }
+    return ntohs(addr.sin_port);
+}
+
 Value* builtin_http_early_bind(Value *arg) {
     if (reject_nul_args(arg, 0, 2, "http_early_bind")) return make_null();
     if (!http_server_or_raise("http_early_bind")) return make_null();
@@ -934,26 +991,10 @@ Value* builtin_http_early_bind(Value *arg) {
     }
     fflush(stdout);
 
-    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd < 0) { perror("socket"); return make_str("error"); }
-
-    int opt = 1;
-    setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-    setsockopt(server_fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt));
-
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
-    addr.sin_port = htons(port);
-
-    if (bind(server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-        perror("bind"); close(server_fd); return make_str("error");
-    }
-    if (listen(server_fd, HTTP_MAX_CONCURRENT_CONNS) < 0) {
-        perror("listen"); close(server_fd); return make_str("error");
-    }
-
+    int server_fd = http_listener(port);
+    if (server_fd < 0) return make_null();
+    port = http_socket_port(server_fd, NULL);
+    if (port < 0) { close(server_fd); return make_null(); }
     g_server.early_bind_fd = server_fd;
     g_server.liveness_path = live_path ? xstrdup(live_path) : NULL;
     __atomic_store_n(&g_server.init_stop, 0, __ATOMIC_RELEASE);
@@ -1005,6 +1046,9 @@ Value* builtin_http_serve(Value *arg) {
     printf("Starting HTTP server on port %d...\n", port);
     fflush(stdout);
     http_serve_blocking(port);
+    pthread_mutex_lock(&g_server.response_mu);
+    g_server.serving = 0;
+    pthread_mutex_unlock(&g_server.response_mu);
     return make_null();
 }
 
@@ -2595,9 +2639,8 @@ static int door_hold(Door *d, char **buf, size_t *len, size_t *room, size_t cap,
         if (want > cap) want = cap;
         if (want < need) { d->over_budget = 1; return -1; }
         long inc = (long)(want - *room);
-        long in_flight = __atomic_add_fetch(&g_http_body_in_flight, inc, __ATOMIC_RELAXED);
+        if (!http_reserve(inc, d->max_total)) { d->over_budget = 1; return -1; }
         d->charged += inc;
-        if (in_flight > d->max_total) { d->over_budget = 1; return -1; }
         *buf = xrealloc(*buf, want);
         *room = want;
     }
@@ -2906,10 +2949,10 @@ static int door_feed(Door *d, const char *buf, size_t n) {
 }
 
 static void door_free(Door *d) {
-    __atomic_sub_fetch(&g_http_body_in_flight, d->charged, __ATOMIC_RELAXED);
-    d->charged = 0;
     free(d->head);
     free(d->body);
+    __atomic_sub_fetch(&g_http_body_in_flight, d->charged, __ATOMIC_RELAXED);
+    d->charged = 0;
     d->head = d->body = NULL;
 }
 
@@ -2934,6 +2977,7 @@ static int door_needs_linger(int fd, const Door *d, int verdict) {
 }
 
 static void door_linger(int fd, char *buf, size_t room, uint64_t most) {
+    budget_event("linger", 1);
     shutdown(fd, SHUT_WR);
     double until = monotonic_now() + DOOR_LINGER_SEC;
     uint64_t drained = 0;
@@ -3278,8 +3322,16 @@ static void handle_request(int fd) {
     tls_write_deadline = 0.0;
     Door door;
     door_init(&door, (uint64_t)http_max_head(), (uint64_t)http_max_body(), http_max_body_total());
-    char *rbuf = xmalloc(HTTP_READ_ROOM);   /* charged apart: it outlives door_free */
-    __atomic_add_fetch(&g_http_body_in_flight, (long)HTTP_READ_ROOM, __ATOMIC_RELAXED);
+    if (!http_reserve(HTTP_READ_ROOM, door.max_total)) {
+        budget_event("refused", 0);
+        /* No method has been read. Send the same empty 503 as the accept loop. */
+        send_response_full(fd, 503, "Service Unavailable", "text/plain", "", 0, 0, "");
+        tls_response = NULL;
+        close(fd);
+        return;
+    }
+    char *rbuf = xmalloc(HTTP_READ_ROOM);
+    budget_event("allocated", 1);
     char *path = NULL;
 
     int verdict = door_read(fd, &door, rbuf);
@@ -3444,10 +3496,11 @@ done:
     int linger = door_needs_linger(fd, &door, verdict);
     door_free(&door);
     if (linger) door_linger(fd, rbuf, HTTP_READ_ROOM, door.limit + 21 * door.max_body + 20);
-    __atomic_sub_fetch(&g_http_body_in_flight, (long)HTTP_READ_ROOM, __ATOMIC_RELAXED);
     free(rbuf);
     free(path);
     close(fd);
+    __atomic_sub_fetch(&g_http_body_in_flight, (long)HTTP_READ_ROOM, __ATOMIC_RELAXED);
+    budget_event("closed", 0);
 }
 
 /* Detached worker thread: owns the client fd, runs the request, decrements
@@ -3464,6 +3517,7 @@ done:
 typedef struct {
     int fd;
     Server *server;
+    EigsState *owner;
     uint32_t client_addr;   /* for the per-IP connection cap release */
 } ConnArg;
 
@@ -3472,9 +3526,11 @@ static void *http_conn_thread(void *arg) {
     int fd = ca->fd;
     Server *main_server = ca->server;
     uint32_t client_addr = ca->client_addr;
-    free(ca);
-
     EigsState *worker = eigs_state_new();
+#if EIGENSCRIPT_EXT_DB
+    if (worker) worker->ext_db_lender = ca->owner;
+#endif
+    free(ca);
     if (!worker) goto drop;
     if (!eigs_thread_attach(worker)) {
         eigs_state_destroy(worker);
@@ -3519,14 +3575,6 @@ done:
     return NULL;
 }
 
-static int http_socket_port(int fd, int fallback) {
-    struct sockaddr_in addr;
-    socklen_t len = sizeof(addr);
-    if (getsockname(fd, (struct sockaddr *)&addr, &len) == 0)
-        return (int)ntohs(addr.sin_port);
-    return fallback;
-}
-
 void http_serve_blocking(int port) {
     int server_fd;
 
@@ -3535,40 +3583,19 @@ void http_serve_blocking(int port) {
     if (g_server.early_bind_fd >= 0) {
         stop_init_responder(eigs_http_active);
         server_fd = g_server.early_bind_fd;
-        port = http_socket_port(server_fd, port);
-        printf("EigenScript HTTP server accepting on pre-bound 0.0.0.0:%d\n", port);
     } else {
-        server_fd = socket(AF_INET, SOCK_STREAM, 0);
-        if (server_fd < 0) {
-            perror("socket");
-            return;
-        }
-
-        int opt = 1;
-        setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-        setsockopt(server_fd, SOL_SOCKET, SO_REUSEPORT, &opt, sizeof(opt));
-
-        struct sockaddr_in addr;
-        memset(&addr, 0, sizeof(addr));
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = INADDR_ANY;
-        addr.sin_port = htons(port);
-
-        if (bind(server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
-            perror("bind");
-            close(server_fd);
-            return;
-        }
-
-        if (listen(server_fd, HTTP_MAX_CONCURRENT_CONNS) < 0) {
-            perror("listen");
-            close(server_fd);
-            return;
-        }
-
-        port = http_socket_port(server_fd, port);
-        printf("EigenScript HTTP server listening on 0.0.0.0:%d\n", port);
+        server_fd = http_listener(port);
+        if (server_fd < 0) return;
     }
+    char address[INET_ADDRSTRLEN];
+    port = http_socket_port(server_fd, address);
+    if (port < 0) {
+        if (g_server.early_bind_fd < 0) close(server_fd);
+        return;
+    }
+    printf("EigenScript HTTP server %s %s:%d\n",
+           g_server.early_bind_fd >= 0 ? "accepting on pre-bound" : "listening on",
+           address, port);
     fflush(stdout);
 
     pthread_attr_t worker_attr;
@@ -3627,6 +3654,7 @@ void http_serve_blocking(int port) {
         ConnArg *ca = xmalloc(sizeof(*ca));
         ca->fd = client_fd;
         ca->server = eigs_http_active;
+        ca->owner = eigs_current_state();
         ca->client_addr = caddr;
         pthread_t tid;
         __atomic_add_fetch(&g_conn_count, 1, __ATOMIC_RELAXED);

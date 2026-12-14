@@ -237,17 +237,8 @@ batch_200s() { # $1 = url with glob
     curl -s -o /dev/null -w '%{http_code}\n' "$1" 2>/dev/null | grep -c '^200$'
 }
 
-# IDENTITY CHECK: prove the responding server is the one this run started.
-# ext_http binds with SO_REUSEPORT (ext_http.c:296), so a stale server from an
-# earlier run can still hold the gate's port and SPLIT its traffic — and
-# batch_200s still counts full batches, because the orphan answers the same
-# routes with 200. Every measurement downstream is then silently wrong (this
-# exact failure corrupted a measurement of this gate once: flat RSS over
-# 20,000-request batches against a leaking server, because half the traffic
-# went to a leak-free orphan). The route table carries a per-run nonce only
-# this run's server can answer; probe it 20 times — traffic splitting is
-# probabilistic, so a single lucky answer proves nothing. A stale server from
-# an older gate run has the route but the WRONG nonce; anything else 404s.
+# A stale listener can answer the readiness probe after our bind failed.
+# Require this run's nonce before attributing traffic to the measured PID.
 NONCE="eigs-gate-$$-$RANDOM$RANDOM"
 check_identity() { # $1 = label, $2 = port, $3 = server pid
     local i body
@@ -257,7 +248,7 @@ check_identity() { # $1 = label, $2 = port, $3 = server pid
             kill "$3" 2>/dev/null || true
             wait "$3" 2>/dev/null || true
             fail "$1 INSTRUMENT: /gate_nonce answered '$body', not this run's nonce" \
-                 "port $2 is shared (SO_REUSEPORT) with a stale listener — kill it and re-run; any measurement would be split and meaningless"
+                 "port $2 did not reach the measured server"
             return 1
         fi
     done

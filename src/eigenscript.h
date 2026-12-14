@@ -1077,13 +1077,11 @@ struct EigsState {
      * run yet. Carried as an opaque pointer so eigenscript.h stays
      * independent of the ext_http internal layout. */
     struct EigsHttpServer *ext_http_server;
-    /* #739: this state's libpq connection (ext_db.c). Was a process global,
-     * so with a state per HTTP connection one worker's db_connect replaced
-     * the connection another worker was querying through, and nothing ever
-     * closed it — the connection leaked at every state teardown. Opaque
-     * (PGconn*) so this header stays independent of libpq; ext_db_internal.h
-     * defines the accessor. */
+    /* Only the owner closes a database session. A request can fall back
+     * to its serving state, which outlives all workers. */
+    pthread_mutex_t        ext_db_lock;
     void                  *ext_db_conn;
+    struct EigsState      *ext_db_lender;
     int             stream_teardown_failed; /* stream or store close, read after detach */
 };
 
