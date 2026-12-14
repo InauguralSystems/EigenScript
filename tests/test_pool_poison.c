@@ -12,6 +12,8 @@
  *   test_pool_poison env-reuse keep a call's env, read it during the next call
  *   test_pool_poison env-unbound take a parked env, bind one of its two
  *                             parameters, read the other by name (#2754)
+ *   test_pool_poison frame-unbound a sixth call entry: a fresh env with one
+ *                             of two parameters bound, run through vm_execute (#1666)
  *
  * A fault mode prints "ARMED <mode>: ... reading <address>" just before its
  * stale read and "UNDETECTED <mode>" after it. On an ASan build with pool poisoning the read
@@ -33,7 +35,13 @@
  * EIGS_SLOT_CHECKS (every ASan build) a parked env's parameter slots hold the
  * parked tag, so the read refuses with "EigenScript FATAL: <read site>" and
  * aborts. Without the tag the slot holds a live null: the mode prints
- * UNDETECTED and exits 0. Suite section [0fgc] requires the refusal. */
+ * UNDETECTED and exits 0. Suite section [0fgc] requires the refusal.
+ *
+ * frame-unbound plants a NEW call entry that forgets a bind on a fresh env,
+ * which holds no parked tag. Under EIGS_SLOT_CHECKS vm_callframe_init checks
+ * every parameter slot at the push and aborts with "EigenScript FATAL: frame
+ * push: ...". Without that check the body runs with the parameter missing: the
+ * mode prints UNDETECTED and exits 0. Section [0fgc] requires the abort. */
 #include <stdio.h>
 #include <string.h>
 
@@ -442,6 +450,42 @@ static int plant_env_unbound(void) {
     return 0;
 }
 
+/* frame-unbound: a call entry written without the #1661 bind. It makes a
+ * fresh env for a two-parameter function, binds only `a` (by name, as every
+ * entry must), and enters the body the way call_eigs_fn and the task and
+ * thread entries do, through vm_execute. */
+static int plant_frame_unbound(void) {
+    Value *r = eigs_eval_string(
+        "define frame_unbound_fn(a, b) as:\n"
+        "    return [a, b]\n");
+    if (!r) { puts("NOT-ARMED frame-unbound: eval failed"); return 3; }
+    eigs_value_release(r);
+    Value *fn = eigs_get_global("frame_unbound_fn");
+    if (!fn || fn->type != VAL_FN || fn->data.fn.body_count != -1 ||
+        fn->data.fn.param_count != 2) {
+        if (fn) eigs_value_release(fn);
+        puts("NOT-ARMED frame-unbound: no two-parameter bytecode function");
+        return 3;
+    }
+    EigsChunk *c = (EigsChunk *)fn->data.fn.body;
+    Env *e = env_new(fn->data.fn.closure);
+    const char *name = fn->data.fn.params[0];
+    uint32_t hash = fn->data.fn.param_hashes ? fn->data.fn.param_hashes[0]
+                                             : env_hash_name(name);
+    env_bind_fresh_param_slot(e, name, fn->data.fn.param_intern_tbl, hash,
+                              slot_from_int(1));   /* `b` is never bound */
+    printf("ARMED frame-unbound: fresh env %p binds 1 of %d parameters, entering the body\n",
+           (void *)e, c->param_count);
+    Value *got = vm_execute(c, e);
+    char *text = got ? value_to_string(got) : NULL;
+    printf("UNDETECTED frame-unbound: the body ran and returned %s\n", text ? text : "(no value)");
+    free(text);
+    if (got) val_decref(got);
+    env_decref(e);
+    eigs_value_release(fn);
+    return 0;
+}
+
 /* #1703: an exactly-fed one-expression accessor takes the frameless CALL
  * path. Pin both halves of that mechanism: the compiler classified the chunk
  * as a leaf accessor, and repeated successful calls left no call env to park. */
@@ -575,7 +619,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(mode, "num-reuse")) rc = plant_num_reuse();
     else if (!strcmp(mode, "env-reuse")) rc = plant_env_reuse();
     else if (!strcmp(mode, "env-unbound")) rc = plant_env_unbound();
-    else { fprintf(stderr, "usage: %s num|int|pool-state|int-fresh|int-bounds|number-kinds|int-drain|env|envfield|leaf|control|num-reuse|env-reuse|env-unbound\n", argv[0]); rc = 2; }
+    else if (!strcmp(mode, "frame-unbound")) rc = plant_frame_unbound();
+    else { fprintf(stderr, "usage: %s num|int|pool-state|int-fresh|int-bounds|number-kinds|int-drain|env|envfield|leaf|control|num-reuse|env-reuse|env-unbound|frame-unbound\n", argv[0]); rc = 2; }
     eigs_close(st);
     return rc;
 }
