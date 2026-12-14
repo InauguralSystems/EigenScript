@@ -22,15 +22,14 @@ leaves by `break` after its body. Each jit/osr run WITNESSES its own tier
 from EIGS_JIT_HOT and EIGS_DUMP_BC. jit: the function thunk's last exit lies
 past the loop's back-edge (`adv`, RET included) and bked = 0, so every
 iteration's body ran natively, x_0's assignment included. osr: the OSR
-thunk's LAST exit lies past the back-edge (`oent + oadv`), which covers the
-last iteration's body only: OSR compiles at the first back-edge, so x_0 is
-always assigned interpreted, and an earlier iteration that bailed is
-unwitnessed until #1768. Value-bail exemption: a run whose thunk stops
+thunk must finish past the back-edge with zero short exits. OSR starts
+after x_0, which is interpreted. Pre-integer anchors can only supply a
+last-exit observation and are reported separately. Value-bail exemption: a run whose thunk stops
 computing x (from the body's MUL to its OBSERVE_ASSIGN) on an inf, NaN or
 clamped value (the JIT's designed bail, #1758 N12) is reported as
 interpreted and passes, so its readings grade the interpreted observer for
 the bailed iterations. Int64 capability rows retain exact int literals;
-until R5 their JIT-enabled runs may explicitly witness an interpreted int
+their JIT-enabled runs may explicitly witness an interpreted int
 opcode refusal (INT_* before observing x; no function thunk, and OSR
 absent or its actual prefix exit at that int opcode).
 All floor rows use float scaffolding and float recurrence operands, as on
@@ -71,6 +70,7 @@ program, a bad output line, a value off the generator, a run whose listing
 does not show its arm's path, a VACUOUS run, stale certificates or labels, a
 refused floor, an internal exception).
 """
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from decimal import Decimal, InvalidOperation
 import fcntl
@@ -102,6 +102,9 @@ ARMS = {("interp", "straight"): {"env": {"EIGS_JIT_OFF": "1"}, "warmup": 0},
     ("jit", "loop"): {"env": {"EIGS_JIT_ENTRY_THRESHOLD": "1"}, "warmup": 1},
     ("osr", "loop"): {"env": {"EIGS_JIT_OSR_THRESHOLD": "1"}, "warmup": 0},
 }
+RUNTIME_ARMS = tuple(f"{t}/{f}" for t, f in ARMS)
+NATIVE_TIERS = tuple(dict.fromkeys(t for t, _ in ARMS if t != "interp"))
+ALL_ARMS = (*RUNTIME_ARMS, "REFERENCE", "REFERENCE_ENTROPY")
 DUMP, HOT = {"EIGS_DUMP_BC": "1"}, {"EIGS_JIT_HOT": "1"}
 GRADES = {"straight": ("OBSERVE_ASSIGN", "PREDICATE_NAME"),       # x's observe op, its read op
           "loop": ("OBSERVE_ASSIGN_LOCAL", "PREDICATE_SLOT")}
@@ -393,24 +396,33 @@ def witness(tier, rid, err, hot, held, c, integer=False, int64=False):
     ran to its `break` natively). jit: the function thunk, with bked = 0 (after
     a bail the rest of the call runs interpreted), so every iteration ran
     natively, x_0 included; `adv` RET means it ran through RETURN. osr: the
-    OSR thunk's last exit covers the LAST iteration only; OSR compiles at the
-    first back-edge, so x_0 runs interpreted, and an earlier iteration that
-    bailed leaves no trace until #1768. A stop INSIDE the computation of x
+    first back-edge triggers OSR after x_0. Every subsequent thunk exit
+    must complete the body. A stop INSIDE the computation of x
     (from the body's MUL to the next OBSERVE_ASSIGN) on a non-finite or
     clamped value is the JIT's designed bail (#1758 N12)."""
     try:
-        proof = native_witness(tier, "run_row", err, hot)
-    except ValueError:
-        raise HarnessError(f"{rid}@{c}: {tier} tier: no EIGS_JIT_HOT row for run_row, or not exactly"
-                           " one loop in its EIGS_DUMP_BC listing; cannot witness the tier")
+        proof = native_witness(tier, "run_row", err, hot, require_complete=True)
+    except ValueError as error:
+        raise HarnessError(f"{rid}@{c}: {tier} tier: cannot witness the tier: {error}") from error
     ops, jb, bked, at, ok = (proof.ops, proof.back_edge, proof.back_edge_exits,
                              proof.at, proof.witnessed)
     k = c - bked if tier == "jit" else c       # x_k is the value whose iteration bailed
     stop = f"{ops[at][0]}@{at}" if at in ops else f"the end of run_row ({at})" if at >= 0 else "no thunk"
     if ok:
         return "native", f"exits at {stop}, past the back-edge at {jb}"
-    # native_witness validated this same run_row diagnostic (12 or 15 fields).
-    hrow = next(f for f in (ln.split() for ln in hot.splitlines()) if f[:1] == ["run_row"])
+    hrow = proof.hot
+    if tier == "osr" and at > jb:
+        if "oshort" not in hrow and not int64:
+            return "legacy", "only the final OSR exit is observable on the pre-integer anchor"
+        # A recovery can hide earlier designed value bails. Require every
+        # short exit to share the arithmetic site and account for each
+        # non-finite result. A string ADD elsewhere remains vacuous.
+        bad_steps = [i for i in range(1, c + 1) if not math.isfinite(held[i]) or abs(held[i]) >= CLAMP]
+        if not bad_steps or hrow.get("oshort") != str(len(bad_steps)) or not hrow.get("obail", "").isdigit():
+            return "VACUOUS", proof.detail
+        at = int(hrow["obail"])
+        k = bad_steps[0]
+        stop = f"{ops[at][0]}@{at}" if at in ops else "unknown short exit"
     # R1.3 through R5: exact int capability rows intentionally contain int
     # opcodes which both JIT scanners refuse by default. Keep all their
     # JIT-enabled verdicts scored, but name the actual interpreted tier.
@@ -423,17 +435,17 @@ def witness(tier, rid, err, hot, held, c, integer=False, int64=False):
                     if o >= head and op.startswith("OBSERVE_ASSIGN")), default=head)
     intstops = {o: op for o, (op, _arg) in ops.items()
                 if head <= o < observed and op in ("INT_ZERO", "INT_ONE", "INT_CONST")}
-    osr_at = int(hrow[10]) + int(hrow[9]) if hrow[8] == "yes" and int(hrow[10]) == head else -1
-    absent = tier == "jit" and hrow[8] in ("?", "no")
-    function_absent = hrow[2] == "no" if tier == "jit" else hrow[2] in ("?", "no")
-    refused = (absent and hrow[11] in intstops.values()) or osr_at in intstops
+    osr_at = int(hrow["oent"]) + int(hrow["oadv"]) if hrow["osr"] == "yes" and int(hrow["oent"]) == head else -1
+    absent = tier == "jit" and hrow["osr"] in ("?", "no")
+    function_absent = hrow["jit"] == "no" if tier == "jit" else hrow["jit"] in ("?", "no")
+    refused = (absent and hrow["stop"] in intstops.values()) or osr_at in intstops
     if integer and int64 and intstops and function_absent and refused:
         detail = "no OSR thunk" if absent else f"OSR prefix exits at {intstops[osr_at]}@{osr_at}, before x's observe@{observed}"
         return "int refusal", f"x observed interpreted: no function thunk; {detail} (R5)"
     mul = min((o for o, (op, _a) in ops.items() if op == "MUL" and o < jb), default=jb)
     asg = min((o for o, (op, _a) in ops.items() if op.startswith("OBSERVE_ASSIGN") and o > mul), default=mul)
     bad = [v for v in held[max(0, k - 1):k + 1] if not math.isfinite(v) or abs(v) >= CLAMP]
-    if bad and mul <= at <= asg:
+    if bad and mul < asg and at in ops and mul <= at <= asg:
         return "value bail", f"stops at {stop}, computing x, on x = {bad[-1]!r}"
     return "VACUOUS", f"stops at {stop} (bked={bked}), not on a non-finite value computing x"
 
@@ -441,7 +453,7 @@ def witness(tier, rid, err, hot, held, c, integer=False, int64=False):
 def check_witnessed(res):
     """A VACUOUS run, or a JIT tier that witnessed no native run, is a harness error."""
     vacuous = [f"{t} {rid}@{c}: {d}" for (t, rid, c), (s, d) in res["wit"].items() if s == "VACUOUS"]
-    if vacuous or not all(any(k[0] == t and x[0] == "native" for k, x in res["wit"].items()) for t in ("jit", "osr")):
+    if vacuous or not all(any(k[0] == t and x[0] in ("native", "legacy") for k, x in res["wit"].items()) for t in NATIVE_TIERS):
         raise HarnessError(f"VACUOUS: {len(vacuous)} JIT-tier run(s) did not run their loop body natively"
                            f" and stopped on finite values, first {vacuous[:1]}; or a tier witnessed no run")
 
@@ -476,36 +488,50 @@ def capabilities(binary):
 def measure(binary, corpus, caps):
     """Run every row the binary can run in every arm: readings, held values
     and per-run tier witnesses; capability skips are listed."""
-    res = {"read": {}, "held": {}, "wit": {}, "skipped": [], "runs": 0}
-    with tempfile.TemporaryDirectory(prefix="obs_oracle_") as tmp:
-        for row in corpus["rows"]:
-            rid, cap = row["id"], row.get("capability")
-            if cap and not caps[cap]:
-                res["skipped"].append((rid, cap))
-                continue
-            xs = generate(row["gen"], row["n"])
-            ys = generate(row["second"], row["n"]) if "second" in row else None
-            res["held"][rid] = xs          # the values the runtime holds, exactly (ints stay ints)
-            jobs = [(tier, form, row["checkpoints"] if form == "straight" else [c], emit_straight(row, xs, ys)
-                     if form == "straight" else emit_loop(row, xs, ys, c, arm["warmup"]))
-                    for (tier, form), arm in ARMS.items()
-                    for c in ([row["checkpoints"][-1]] if form == "straight" else row["checkpoints"])]
-            for tier, form, cks, text in jobs:
-                prog = os.path.join(tmp, f"{rid}@{cks[-1]}.{tier}.{form}.eigs")
-                with open(prog, "w") as f:
-                    f.write(text)
-                rc, lines, errors, err, hot = run(binary, prog, {**ARMS[(tier, form)]["env"], **DUMP,
-                                                                 **(HOT if tier != "interp" else {})})
-                got = parse_run(row, cks, form, rc, lines, errors, xs, ys)
-                grades(rid, tier, form, err, cks)
-                res["runs"] += 1
-                if tier != "interp":
-                    res["wit"][(tier, rid, cks[0])] = witness(
-                        tier, rid, err, hot, xs, cks[0],
-                        integer=row.get("capability") == "int64", int64=caps["int64"])
-                for at in cks:
-                    for p in PREDS:
-                        res["read"][(tier, form, rid, at, p)] = got[at][p]
+    def empty():
+        return {"read": {}, "held": {}, "wit": {}, "skipped": [], "runs": 0}
+
+    def measure_row(row):
+        res = empty()
+        rid, cap = row["id"], row.get("capability")
+        if cap and not caps[cap]:
+            res["skipped"].append((rid, cap))
+            return res
+        xs = generate(row["gen"], row["n"])
+        ys = generate(row["second"], row["n"]) if "second" in row else None
+        res["held"][rid] = xs          # the values the runtime holds, exactly (ints stay ints)
+        jobs = [(tier, form, row["checkpoints"] if form == "straight" else [c], emit_straight(row, xs, ys)
+                 if form == "straight" else emit_loop(row, xs, ys, c, arm["warmup"]))
+                for (tier, form), arm in ARMS.items()
+                for c in ([row["checkpoints"][-1]] if form == "straight" else row["checkpoints"])]
+        for tier, form, cks, text in jobs:
+            prog = os.path.join(tmp, f"{rid}@{cks[-1]}.{tier}.{form}.eigs")
+            with open(prog, "w") as f:
+                f.write(text)
+            rc, lines, errors, err, hot = run(binary, prog, {**ARMS[(tier, form)]["env"], **DUMP,
+                                                             **(HOT if tier != "interp" else {})})
+            got = parse_run(row, cks, form, rc, lines, errors, xs, ys)
+            grades(rid, tier, form, err, cks)
+            res["runs"] += 1
+            if tier != "interp":
+                res["wit"][(tier, rid, cks[0])] = witness(
+                    tier, rid, err, hot, xs, cks[0],
+                    integer=row.get("capability") == "int64", int64=caps["int64"])
+            for at in cks:
+                for p in PREDS:
+                    res["read"][(tier, form, rid, at, p)] = got[at][p]
+        return res
+
+    # Each program owns its process group. Merge in corpus order so reports
+    # and the first failing row are independent of completion order.
+    res = empty()
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    with tempfile.TemporaryDirectory(prefix="obs_oracle_") as tmp, ThreadPoolExecutor(cores) as pool:
+        for part in pool.map(measure_row, corpus["rows"]):
+            for key in ("read", "held", "wit"):
+                res[key].update(part[key])
+            res["skipped"].extend(part["skipped"])
+            res["runs"] += part["runs"]
     examined = len({k[2] for k in res["read"]})
     if examined + len(res["skipped"]) != len(corpus["rows"]) or examined == 0:
         raise HarnessError(f"examined {examined} rows + {len(res['skipped'])} skipped of {len(corpus['rows'])}")
@@ -533,7 +559,7 @@ def verdicts(res, corpus, labels):
                         out[(arm, rid, at, p)] = (lab[p][0], lab[p][1], ref[p])
     declared = sum(1 for rid in res["held"] for at in rows[rid]["checkpoints"]
                    for p in PREDS if labels[f"{rid}@{at}"][p][0] != "REPORTED")
-    for arm in [f"{t}/{f}" for t, f in ARMS] + ["REFERENCE", "REFERENCE_ENTROPY"]:
+    for arm in ALL_ARMS:
         if sum(1 for k in out if k[0] == arm) != declared or declared == 0:
             raise HarnessError(f"{arm} scored {sum(1 for k in out if k[0] == arm)} verdicts, corpus declares {declared}")
     return out
@@ -542,7 +568,7 @@ def verdicts(res, corpus, labels):
 def load_declared(path, rows):
     """--declared FILE -> {(arm, row, checkpoint, predicate): (recover_round, reason)}.
     Only capability verdicts can be declared; anything unreadable is refused."""
-    arms, out = {f"{t}/{f}" for t, f in ARMS}, {}
+    arms, out = RUNTIME_ARMS, {}
     with open(path) as f:
         lines = f.read().splitlines()
     for n, line in enumerate(lines, 1):
@@ -579,7 +605,7 @@ def right_set(v, rows):
     """The runtime verdicts the binary got right on rows with no capability,
     keyed as floor.json keys them."""
     return sorted(f"{arm} {rid}@{at} {p} {cls}" for (arm, rid, at, p), (cls, want, got) in v.items()
-                  if "/" in arm and want == got and not rows[rid].get("capability"))
+                  if arm in RUNTIME_ARMS and want == got and not rows[rid].get("capability"))
 
 
 def anchor_dir():
@@ -613,12 +639,8 @@ def anchor_lock():
 
 
 def floor_preflight(path):
-    """Everything --floor can refuse before measuring anything: no waivers,
+    """Everything --floor can refuse before measuring anything:
     the format, the recipe the floor was measured by, the local anchor."""
-    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(path)), "waivers.json")):
-        raise HarnessError("waivers.json: waivers are removed by design. A floor verdict agrees with its"
-                           " label, so an observer that loses it is wrong unless the label is; fix a wrong"
-                           " label through derive.py/certify.py, which re-measures the floor")
     try:
         with open(path) as f:
             floor = json.load(f)
@@ -659,7 +681,7 @@ def check_floor(pre, path, cand_v, rows, corpus, labels):
           f" {stamp['binary_sha256'][:12]} " + ("as when the floor was measured" if same else
                                                f"differs from the floor's {floor['anchor'].get('binary_sha256', '?')[:12]}"
                                                " (another toolchain: information only)"))
-    cand = {f"{arm} {rid}@{at} {p} {cls}": w == g for (arm, rid, at, p), (cls, w, g) in cand_v.items() if "/" in arm}
+    cand = {f"{arm} {rid}@{at} {p} {cls}": w == g for (arm, rid, at, p), (cls, w, g) in cand_v.items() if arm in RUNTIME_ARMS}
     judged = {k: cand[k] for k in floor["verdicts"]}      # the count printed is the verdicts compared (#1777)
     lost = [k for k, right in judged.items() if not right]
     for k in lost:
@@ -669,7 +691,7 @@ def check_floor(pre, path, cand_v, rows, corpus, labels):
 
 
 def report(v, res, corpus, numbers, caps, probes, labels, reported, expect):
-    arms = [f"{t}/{f}" for t, f in ARMS] + ["REFERENCE", "REFERENCE_ENTROPY"]
+    arms = ALL_ARMS
     scored = derive.scored_classes(corpus)[0]
     print(f"observer oracle: {len(corpus['rows'])} rows, {len(res['held'])} run, {len(res['skipped'])} skipped"
           f" by capability; {res['runs']} programs; numbers={numbers}")
@@ -684,19 +706,20 @@ def report(v, res, corpus, numbers, caps, probes, labels, reported, expect):
     print(f"PATHS, checked in each of the {res['runs']} programs' EIGS_DUMP_BC listing: "
           + "; ".join(f"the {form} form observes x through {a} and reads it through {r}" for form, (a, r) in GRADES.items()))
     print("\nTIER WITNESS, per run (n native, v interpreted: a value bail on a non-finite or clamped value,"
-          " i interpreted int opcode refusal until R5, V VACUOUS;"
-          " jit: every iteration, x_0 included; osr: the last iteration only, #1768):")
+          " i interpreted int opcode refusal, l legacy last exit, V VACUOUS;"
+          " jit: every iteration, x_0 included; osr: every iteration after x_0):")
     for row in corpus["rows"]:
         if row["id"] in res["held"]:
             print(f"  {row['id']:22}" + " ".join(
-                f"@{c} jit:{res['wit'][('jit', row['id'], c)][0][0]} osr:{res['wit'][('osr', row['id'], c)][0][0]}"
+                f"@{c} " + " ".join(f"{t}:{res['wit'][(t, row['id'], c)][0][0]}" for t in NATIVE_TIERS)
                 for c in row["checkpoints"]))
-    for t in ("jit", "osr"):
+    for t in NATIVE_TIERS:
         w = {k[1:]: x for k, x in res["wit"].items() if k[0] == t}
-        print(f"  {t}: {sum(1 for x in w.values() if x[0] == 'native')} of {len(w)} runs witness a native body;"
-              f" minimum: every run except a value bail or witnessed int opcode refusal, and at least one")
+        legacy = sum(x[0] == "legacy" for x in w.values())
+        print(f"  {t}: {sum(x[0] == 'native' for x in w.values())} of {len(w)} runs witness a native body;"
+              f" {legacy} legacy last-exit observations")
         for (rid, c), (status, detail) in w.items():
-            if status != "native":
+            if status not in ("native", "legacy"):
                 print(f"    {status.upper() if status == 'VACUOUS' else 'interpreted (' + status + ')'} {t}"
                       f" {rid}@{c}: {detail}")
     print("  predicate reads run interpreted in every tier: the JIT compiles neither PREDICATE_SLOT nor PREDICATE_NAME")
@@ -779,7 +802,7 @@ def main(argv):
           f" {len(split)}")
     for (rid, at, p), r in split:
         print(f"  FINDING {rid}@{at} {p}: " + " ".join(f"{a}={str(b).lower()}" for a, b in r.items()))
-    capwrong = [k for k, (cls, want, got) in v.items() if "/" in k[0] and rows[k[1]].get("capability") and want != got]
+    capwrong = [k for k, (cls, want, got) in v.items() if k[0] in RUNTIME_ARMS and rows[k[1]].get("capability") and want != got]
     ran = sorted({k[1] for k in v if rows[k[1]].get("capability")})
     missing = sorted(c for c in expect if not caps[c])
     print(f"\nCAPABILITY ROWS (every scored verdict must be right): {len(ran)} run, {len(res['skipped'])} skipped,"

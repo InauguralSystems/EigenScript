@@ -45,15 +45,15 @@ def main():
         print("PASS: one-byte reference-output plant is detected and names generated:4")
 
         # Clean native control: the shared thunk-exit predicate must witness
-        # the JIT arm, and must retain the OSR last-iteration qualification.
+        # both the function and OSR thunks across their loop bodies.
         native_report = d / "native.json"
         native = subprocess.run([ROOT / "tools/ref_diff.sh", "--generated", "0", "--hot", "1",
                                  "--report", native_report], capture_output=True, text=True)
         native_data = json.loads(native_report.read_text())
         assert native.returncode == 0, native.stdout + native.stderr
         assert native_data["programs"][0]["tiers"]["jit"]["native"] == "native"
-        assert native_data["programs"][0]["tiers"]["osr"]["native"] == "native (last iteration only, #1768)"
-        print("PASS: native twin witnesses jit and qualifies the OSR last iteration")
+        assert native_data["programs"][0]["tiers"]["osr"]["native"] == "native"
+        print("PASS: native twin witnesses both jit and osr")
 
         # The interpreted twin must not turn the hot arm green.
         fake_vm = d / "eigenscript-interpreted"
