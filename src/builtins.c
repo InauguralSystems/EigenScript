@@ -5010,11 +5010,10 @@ Value* builtin_spawn(Value *arg) {
      * READ it (the value is already published to all workers via the first
      * write's happens-before through their pthread_create).
      *
-     * #1171: before the flag goes up, make every inline-cache entry aimed at
-     * a shared env miss. A cache hit reads a binding with no lock, and from
-     * here on another thread may rebind it. */
+     * Publish captured environments before the mode change so workers
+     * always resolve their bindings under the shared lock. */
     if (!g_vm_multithreaded) {
-        env_mt_invalidate_shared_caches(eigs_current->state);
+        env_mark_captured_shared(eigs_current->state);
         g_vm_multithreaded = 1;
     }
     /* #827: #739's per-thread history is filtered by a PROCESS-global armed-name

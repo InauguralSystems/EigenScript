@@ -264,19 +264,25 @@ scope_boundary_row() {
     # may legally crash or hang, and requiring rc 0 from it turned the Phase 2
     # lane red (run 39325694662, rc 124 after a TSan SEGV). The row judges the
     # boundary on whatever reports the run produced, and REFUSES a capture
-    # with none (§121: a check that examined nothing is vacuous). The race is
-    # deterministic now: a ready/release barrier rendezvous workers before
-    # their one-shot accesses to a separate race word, so one run suffices and
-    # no retry can hide a control that stopped racing. Require the actual
-    # shared-buffer payload report: another permitted user/env race cannot
-    # substitute for the positive control.
+    # with none (§121: a check that examined nothing is vacuous).
+    # The race is made deterministic at the payload (#2383): channel release
+    # alone let the first writer finish before the second left recv, and VM
+    # locks then ordered the two stores (reproduced on demand by a delay
+    # before the second release). EIGS_TSAN_BUFFER_PAIR makes both writers
+    # arrive at buffer_store_f64, past every VM lock, and then store one
+    # after the other through relaxed atomics, which order nothing for TSan.
+    # The fixture releases them only after its loaders finish: with loader
+    # traffic still running, the sequenced stores went unreported in 2 of 500
+    # hosted runs.
+    # One run suffices; the row requires the exact two-write buffer report,
+    # so no unrelated warning can satisfy it.
     local fixture="$TESTS_DIR/loader_mt_userrace.eigs"
     local forbidden='loading_stack|eigs_loading_|module_cache|module_lock|g_module_ns|module_ns_'
     local loader payload
     if [ ! -f "$fixture" ]; then
         echo "  FAIL: scope-boundary fixture missing ($fixture)"; FAIL=$((FAIL + 1)); return
     fi
-    tsan_warnings "$fixture"
+    EIGS_TSAN_BUFFER_PAIR=1 tsan_warnings "$fixture"
     loader=$(grep -cE "$forbidden" <<< "$RUN_OUTPUT" || true)
     payload=$(scope_payload_reports <<< "$RUN_OUTPUT")
     if [ "$WARNINGS" -eq 0 ]; then
@@ -725,18 +731,10 @@ echo "=== loader from workers must be race-free (#1144) ==="
 # 8/12/5 warnings, p3_import_race 3/5/5 (free in module_ns_rebuild vs read in
 # module_ns_slot <- eigs_module_ns_env <- dict_get_hashed).
 #
-# tests/loader_mt_loadfile.eigs (two workers load the SAME module, so both
-# REBIND the same global names) stays out of this list. #1171 made that rebind
-# race-free (the value and the assign-count are written inside the hold:
-# 965dfbd0 reported 3 per run, the #1171 tree 0 in 15 runs). But its workers
-# also CREATE global bindings on their first load, and an inline-cache check
-# on another thread reads the global env's binding_version without the lock:
-# a formal race on that one word (seen in 1 of 30 runs of
-# loader_mt_userrace.eigs on the Phase 2 branch), which would make a
-# zero-report row flaky. It is a release-binary correctness row in
-# tests/test_loader_mt.sh instead.
-LDR_FIXTURES="loader_mt_import loader_mt_cycle loader_mt_define_result"
-LDR_DECLARED=3
+# First loads create global names while main runs warmed lookup sites.
+# Both binding resolution and updates must use the shared lock.
+LDR_FIXTURES="loader_mt_import loader_mt_cycle loader_mt_define_result loader_mt_loadfile"
+LDR_DECLARED=4
 LDR_EXAMINED=0
 for t in $LDR_FIXTURES; do
     LDR_EXAMINED=$((LDR_EXAMINED + 1))

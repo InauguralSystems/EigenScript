@@ -15,17 +15,15 @@
 #
 # The deliberate race is the racer pair: two closures each write ONCE to the
 # same double in a buffer they share, a race docs/reference/CONCURRENCY.md still
-# leaves to the program. A ready channel plus
-# separate release channels form a real rendezvous: main observes both workers
-# at the barrier before releasing either, and neither release orders one
-# worker's victim write before the other's. The
-# racing word is not a spin/handshake word, so repeated polling cannot evict
-# the first conflicting access from TSan's short per-word history (#1489).
-# Capture each worker's local buffer reference BEFORE the rendezvous, and use
-# float index/value literals. Phase 2's integer literals take a boxing path;
-# its allocation/cleanup and shared closure lookups must not sit between the
-# release and the deliberately unsynchronized payload write. The float buffer
-# arm writes the shared double directly without changing any heap ownership.
+# leaves to the program. The channels make both workers ready. The TSan
+# row also pairs their two stores inside buffer_store_f64
+# (EIGS_TSAN_BUFFER_PAIR): both workers arrive, then one stores after the
+# other with no happens-before edge between them. Without that, the first
+# worker can store and finish before the second resumes from recv, and VM
+# locks then order the stores. Keep these the only two float buffer stores
+# in the program. The racers are released only after the loaders are done:
+# with loader traffic still running, the two sequenced stores went
+# unreported in 2 of 500 hosted runs, so the race runs in a quiet process.
 define lm_ur_worker(k) as:
     local i is 0
     local n is 0
@@ -61,12 +59,14 @@ h3 is spawn of racers[0]
 h4 is spawn of racers[1]
 recv of racers[2]
 recv of racers[2]
-send of [racers[3], 1]
-send of [racers[4], 1]
 mi is 0
 loop while mi < 40:
     load_file of "loader_mt_modules/lm_other.eigs"
     mi is mi + 1
+r1 is thread_join of h1
+r2 is thread_join of h2
+send of [racers[3], 1]
+send of [racers[4], 1]
 thread_join of h3
 thread_join of h4
-print of f"UR {thread_join of h1} {thread_join of h2}"
+print of f"UR {r1} {r2}"
