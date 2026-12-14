@@ -890,7 +890,7 @@ jobs:
         if: matrix.cc == 'gcc' && needs.scope.outputs.code == 'true'
         run: |
           # The container's checkout belongs to another user; the sweep reads
-          # its population with git ls-files.
+          # tracked example contents with git grep.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           bash tools/ui_screenshots.sh "$RUNNER_TEMP/ui-frames"
 
