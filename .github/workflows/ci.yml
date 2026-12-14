@@ -1710,16 +1710,64 @@ jobs:
           [ "$DATABASE_RESULT" = success ]
           echo "Database extension suite complete (code=$CODE)"
 
+  # Compile each instrumented runtime once in the same pinned image as its
+  # six consumers. Keep artifacts within this workflow run. Each shard still
+  # compiles main under the guard and links its own executable and hard link.
+  sanitizer-objects:
+    name: sanitizer objects / ${{ matrix.variant }}
+    env:
+      CI_DISPATCH_LANES: asan
+    needs: [dev-image, scope]
+    if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [asan-server, asan-pool-off]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.dev-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install compiler guard
+        run: |
+          echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
+          echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+      - if: needs.scope.outputs.code == 'true'
+        name: Compile and package runtime objects
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          make -j"$(nproc)" "$VARIANT"
+          tar -cf "$RUNNER_TEMP/runtime.tar" --exclude=main.o --exclude=eigenscript "build/$VARIANT"
+      - name: Require compiler guard activity
+        if: (!cancelled()) && needs.scope.outputs.code == 'true'
+        run: bash tools/cc_guard.sh --report
+      - if: needs.scope.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: runtime-${{ matrix.variant }}
+          path: ${{ runner.temp }}/runtime.tar
+          if-no-files-found: error
+          overwrite: true
+
   # Run the entire suite under AddressSanitizer + UndefinedBehaviorSanitizer.
   # The net that catches use-after-free, buffer overflow, and UB the normal
   # -O2 build silently tolerates. Per-iteration leak regressions are covered
   # separately by tests/test_leak_guard.sh.
-  # One HTTP+net ASan build per shard; docs-only workers skip code steps.
+  # Docs-only workers skip code steps.
   sanitizers:
     name: asan + ubsan (full suite)
     env:
       CI_DISPATCH_LANES: asan
-    needs: [scope, sanitizers-core, sanitizers-pool-off, sanitizers-pool-arms]
+    needs: [scope, sanitizer-objects, sanitizers-core, sanitizers-pool-off, sanitizers-pool-arms]
     if: (github.event_name != 'push') && ((!cancelled()) && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1739,6 +1787,7 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CODE: ${{ needs.scope.outputs.code }}
+          OBJECT_RESULT: ${{ needs.sanitizer-objects.result }}
           CORE_RESULT: ${{ needs.sanitizers-core.result }}
           POOL_OFF_RESULT: ${{ needs.sanitizers-pool-off.result }}
           POOL_ARMS_RESULT: ${{ needs.sanitizers-pool-arms.result }}
@@ -1747,6 +1796,7 @@ jobs:
           [ "$SCOPE_RESULT" = success ]
           case "$CODE" in true|false) ;; *) exit 1;; esac
           # The matrix aggregate succeeds only when every shard succeeds.
+          [ "$OBJECT_RESULT" = success ] || exit 1
           [ "$CORE_RESULT" = success ] || exit 1
           [ "$POOL_OFF_RESULT" = success ] || exit 1
           [ "$POOL_ARMS_RESULT" = success ] || exit 1
@@ -1862,7 +1912,7 @@ jobs:
           echo "summed asan-pool-off LeakSanitizer tally across $n shards: $total"
           [ "$total" -eq 0 ] || { echo "::error::asan-pool-off leak tally is $total, expected 0"; exit 1; }
 
-  # One HTTP+net ASan build per shard. The union covers the complete suite,
+  # The HTTP+net ASan shard union covers the complete suite,
   # including core and extension sections, with leak detection enabled. Each
   # checkout builds its own binary so the runner's make-based freshness check
   # sees its actual object directory and hard-linked src/eigenscript alias.
@@ -1875,7 +1925,7 @@ jobs:
       # dispatch. [137] reuses no shard binary, so its shard copy was the same
       # gcc build linux / gcc compiles.
       EIGS_GFX137_DEFER: ${{ inputs.lanes != 'asan' && 'asan-shards' || '' }}
-    needs: [dev-image, scope]
+    needs: [dev-image, scope, sanitizer-objects]
     if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
     runs-on: ubuntu-latest
     strategy:
@@ -1907,6 +1957,15 @@ jobs:
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
 
+      - if: needs.scope.outputs.code == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: runtime-asan-server
+          path: ${{ runner.temp }}
+      # Use extraction time because this checkout is newer than the producer.
+      - if: needs.scope.outputs.code == 'true'
+        name: Restore runtime objects for this checkout
+        run: tar -xmf "$RUNNER_TEMP/runtime.tar" build/asan-server
       - if: needs.scope.outputs.code == 'true'
         name: Build with AddressSanitizer + UBSan
         run: |
@@ -1967,13 +2026,9 @@ jobs:
       # this: it builds and drives the RELEASE src/eigenlsp (tests/test_lsp.sh
       # via tests/aux_binary.sh). This step links the sanitizer LSP from the
       # build/asan-server objects the "Build with AddressSanitizer + UBSan"
-      # step above already produced (LSP_ASAN_VARIANT must name that step's
+      # step above already linked (LSP_ASAN_VARIANT must name that step's
       # variant; tests/test_lsp_asan_reuse_2277.sh checks they agree), so it
-      # compiles only eigenlsp.c and the arming witness. Before #2277 it linked
-      # against build/asan, a variant no shard builds, and recompiled a whole
-      # second sanitizer runtime (median ~7 min) on the shard that set the
-      # queue's wall time. The owner is still derived from [88]'s shard; with
-      # the rebuild gone, which shard owns it no longer changes its cost.
+      # compiles only eigenlsp.c and the arming witness.
       - if: needs.scope.outputs.code == 'true'
         name: Behavior-test the LSP under sanitizers (the shard running [88] owns it)
         # `make asan-server` builds the interpreter, not eigenlsp — so the LSP would
@@ -2036,11 +2091,12 @@ jobs:
   sanitizers-pool-off:
     name: asan-pool-off / shard ${{ matrix.part }}/6
     env:
+      MAKEFLAGS: -j4
       CI_DISPATCH_LANES: asan
       # #2320: [137] builds its own plain build/asan, never this lane's
       # pool-off binary, so it defers here in every run this lane runs in.
       EIGS_GFX137_DEFER: asan-pool-off
-    needs: [dev-image, scope]
+    needs: [dev-image, scope, sanitizer-objects]
     if: (github.event_name != 'push') && ((github.event_name != 'pull_request') && (github.event_name != 'workflow_dispatch' || inputs.lanes == 'all' || inputs.lanes == 'asan'))
     runs-on: ubuntu-latest
     strategy:
@@ -2063,6 +2119,15 @@ jobs:
           echo "$GITHUB_WORKSPACE/tools/cc-guard-bin" >> "$GITHUB_PATH"
           echo "CC_GUARD_LOG=$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log" >> "$GITHUB_ENV"
           : > "$RUNNER_TEMP/cc-guard-$GITHUB_JOB.log"
+      - if: needs.scope.outputs.code == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: runtime-asan-pool-off
+          path: ${{ runner.temp }}
+      # Use extraction time because this checkout is newer than the producer.
+      - if: needs.scope.outputs.code == 'true'
+        name: Restore runtime objects for this checkout
+        run: tar -xmf "$RUNNER_TEMP/runtime.tar" build/asan-pool-off
       - if: needs.scope.outputs.code == 'true'
         name: Build asan-pool-off (ASan + UBSan, both pools off)
         run: make -j"$(nproc)" asan-pool-off
