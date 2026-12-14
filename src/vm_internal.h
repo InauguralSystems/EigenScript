@@ -544,16 +544,15 @@ static inline void vm_store_cached_slot(Env *e, int slot, EigsSlot tos) {
         env_store_slot(e, slot, tos);
 }
 
-/* Like GET_NAME, reuse the immediately preceding store's cache only
- * while both versions match. A cache miss still performs the full lookup,
- * including stores that resolved through a deeper lexical scope. */
+/* A store through a deeper lexical scope can leave the preceding read
+ * in the cache. Validate the entire path before observing its slot. */
 static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int *slot) {
     EnvIC *ic = &chunk->env_ic[idx];
     /* A shared scope can grow under the environment lock. Leave its
      * binding_version and lookup to the locked chain walk. */
     if (!g_vm_multithreaded && ic->starting_env == start &&
         ic->starting_ver == start->binding_version) {
-        Env *target = ic->walk_depth ? start->parent : start;
+        Env *target = vm_cached_read_target(start, ic);
         if (target && target->binding_version == ic->target_ver) {
 #ifdef EIGS_IC_HITCOUNT
             EIGS_IC_HIT(31);
