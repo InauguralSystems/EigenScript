@@ -16,18 +16,6 @@
 #include "trace.h"
 #include <limits.h>
 
-/* Slot-native borrowed views for builtin arguments.  The compound-literal
- * facade lives through the containing block; reference elements pass through. */
-#define BUILTIN_LIST_VIEW(list, i) \
-    slot_view(list_slot((list), (i)), &(EigsView){{0}})
-#define BUILTIN_DICT_VALUE_VIEW(dict, i) \
-    slot_view(dict_value_slot((dict), (i)), &(EigsView){{0}})
-static Value *builtin_dict_view(Value *dict, const char *key, EigsView *view) {
-    return dict_get_view(dict, key, view);
-}
-#define BUILTIN_DICT_VIEW(dict, key) \
-    builtin_dict_view((dict), (key), &(EigsView){{0}})
-
 #if defined(__GLIBC__) && !EIGENSCRIPT_FREESTANDING
 #include <malloc.h>   /* mallinfo2, for builtin_heap_inuse (#770) */
 #endif
@@ -230,7 +218,8 @@ Value* builtin_join(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "join");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "join", "[list, separator]", make_str(""));
     Value *list = list_get_ref(arg, 0);
-    Value *sep_val = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *sep_val = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!list || list->type != VAL_LIST, "join", "a list as its first argument", make_str(""));
     /* Coercion, not a guard — a non-string separator silently became "" and
      * the elements ran together (`join of [["a","b"], 42]` was "ab"). Same
@@ -251,7 +240,8 @@ Value* builtin_join(Value *arg) {
     size_t *lengths = xmalloc_array(count, sizeof(size_t));
     size_t total = 0;
     for (int i = 0; i < count; i++) {
-        Value *item = BUILTIN_LIST_VIEW(list, i);
+        EIGS_VIEW(view_list_i);
+        Value *item = list_get_view(list, i, &view_list_i);
         parts[i] = value_to_string(item);
         lengths[i] = rendered_len(item, parts[i]);
         total += lengths[i];
@@ -346,7 +336,8 @@ Value* builtin_text_builder_append(Value *arg) {
     Value *builder = list_get_ref(arg, 0);
     ARG_GUARD(!builder || builder->type != VAL_TEXT_BUILDER, "text_builder_append",
               "a text builder as its first argument", make_null());
-    text_builder_append_value(builder, BUILTIN_LIST_VIEW(arg, 1));
+    EIGS_VIEW(view_arg_1);
+    text_builder_append_value(builder, list_get_view(arg, 1, &view_arg_1));
     return builder;
 }
 
@@ -357,7 +348,8 @@ Value* builtin_text_builder_append_line(Value *arg) {
     Value *builder = list_get_ref(arg, 0);
     ARG_GUARD(!builder || builder->type != VAL_TEXT_BUILDER, "text_builder_append_line",
               "a text builder as its first argument", make_null());
-    text_builder_append_value(builder, BUILTIN_LIST_VIEW(arg, 1));
+    EIGS_VIEW(view_arg_1);
+    text_builder_append_value(builder, list_get_view(arg, 1, &view_arg_1));
     text_builder_append_raw(builder, "\n", 1, 1);
     return builder;
 }
@@ -385,8 +377,10 @@ static int bit_int(Value *v, int64_t *out, const char *name) {
  * -1 = a non-integer operand, `value` already raised. */
 static int bit_pair(Value *arg, int64_t *a_out, int64_t *b_out, const char *name) {
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) return 0;
-    Value *va = BUILTIN_LIST_VIEW(arg, 0);
-    Value *vb = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *va = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *vb = list_get_view(arg, 1, &view_arg_1);
     if (!va || !val_is_number(va) || !vb || !val_is_number(vb)) return 0;
     if (!bit_int(va, a_out, name) ||
         !bit_int(vb, b_out, name)) return -1;
@@ -706,13 +700,14 @@ Value* builtin_get_observer_thresholds(Value *arg) {
  * inside a spawned worker stops its evaluation and decides the CLI status. */
 Value* builtin_exit(Value *arg) {
     STRICT_LIST_MAX(arg, 1, "exit");
+    EIGS_VIEW(view_arg_0);
     int code = 0;
     if (arg && val_is_number(arg)) {
         code = builtin_c_int(arg, "exit");
     } else if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1 &&
-               BUILTIN_LIST_VIEW(arg, 0) &&
-               val_is_number(BUILTIN_LIST_VIEW(arg, 0))) {
-        code = builtin_c_int(BUILTIN_LIST_VIEW(arg, 0), "exit");
+               list_get_view(arg, 0, &view_arg_0) &&
+               val_is_number(list_get_view(arg, 0, &view_arg_0))) {
+        code = builtin_c_int(list_get_view(arg, 0, &view_arg_0), "exit");
     } else if (arg && arg->type != VAL_NULL &&
                !(arg->type == VAL_LIST && arg->data.list.count == 0)) {
         rt_error(EK_TYPE, 0, "exit: expected a number or no argument");
@@ -751,7 +746,8 @@ Value* builtin_assert(Value *arg) {
     Value *cond = arg;
     if (arg && arg->type == VAL_LIST) { ARG_GUARD(arg->data.list.count < 1, "assert", "a condition or [condition, optional message]", make_null()); cond = list_get_view(arg, 0, &cond_view); } else goto assert_check;
     if (arg->data.list.count >= 2) {
-        Value *msg = BUILTIN_LIST_VIEW(arg, 1);
+        EIGS_VIEW(view_arg_1);
+        Value *msg = list_get_view(arg, 1, &view_arg_1);
         if (!is_truthy(cond)) {
             if (val_str_has_nul(msg)) {
                 rt_error(EK_VALUE, 0, "assert: message contains NUL");
@@ -845,8 +841,9 @@ Value* builtin_has_key(Value *arg) {
     if (reject_nul_args(arg, 1, 2, "has_key")) return make_null();
     ARG_GUARD(arg->type != VAL_LIST || arg->data.list.count < 2, "has_key", "[dict, key]", make_bool(0));
     Value *d = list_get_ref(arg, 0);
-    Value *key = BUILTIN_LIST_VIEW(arg, 1);
-    ARG_GUARD(!d || d->type != VAL_DICT || key->type != VAL_STR, "has_key", "[dict, string]", make_bool(0));
+    EIGS_VIEW(view_arg_1);
+    Value *key = list_get_view(arg, 1, &view_arg_1);
+    ARG_GUARD(!d || d->type != VAL_DICT || !key || key->type != VAL_STR, "has_key", "[dict, string]", make_bool(0));
     return make_bool(dict_has(d, key->data.str));
 }
 
@@ -855,7 +852,8 @@ Value* builtin_dict_set(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3,
               "dict_set", "[dict, key, value]", make_null());
     Value *d = list_get_ref(arg, 0);
-    Value *key = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *key = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!d || d->type != VAL_DICT, "dict_set", "[dict, key, value]", make_null());
     const char *dict_key = dict_assignment_key(d, key, 0);
     if (!dict_key) return make_null();
@@ -870,7 +868,8 @@ Value* builtin_dict_remove(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "dict_remove", "[dict, key]", make_null());
     Value *d = list_get_ref(arg, 0);
-    Value *key = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *key = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!d || d->type != VAL_DICT, "dict_remove", "[dict, key]", make_null());
     const char *dict_key = dict_assignment_key(d, key, 0);
     if (!dict_key) return make_null();
@@ -907,7 +906,8 @@ Value* builtin_classify(Value *arg) {
     if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1) {
         t = slot_view(list_slot(arg, 0), &t_view);
         if (arg->data.list.count >= 2) {
-            Value *ch = BUILTIN_LIST_VIEW(arg, 1);
+            EIGS_VIEW(view_arg_1);
+            Value *ch = list_get_view(arg, 1, &view_arg_1);
             if (!ch || ch->type != VAL_STR || val_str_has_nul(ch) ||
                 (strcmp(ch->data.str, "value") != 0 &&
                  strcmp(ch->data.str, "entropy") != 0)) {
@@ -1084,7 +1084,8 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             strbuf_append_char(out, '[');
             for (int i = 0; i < v->data.list.count; i++) {
                 if (i > 0) strbuf_append_char(out, ',');
-                if (eigs_json_encode_value(BUILTIN_LIST_VIEW(v, i), out, depth + 1) != 0)
+                EIGS_VIEW(view_v_i);
+                if (eigs_json_encode_value(list_get_view(v, i, &view_v_i), out, depth + 1) != 0)
                     return -1;
             }
             strbuf_append_char(out, ']');
@@ -1100,7 +1101,8 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
                 if (json_encode_string(out, v->data.dict.keys[i], strlen(v->data.dict.keys[i])) != 0)
                     return -1;
                 strbuf_append_char(out, ':');
-                if (eigs_json_encode_value(BUILTIN_DICT_VALUE_VIEW(v, i), out, depth + 1) != 0)
+                EIGS_VIEW(view_v_i);
+                if (eigs_json_encode_value(dict_value_get_view(v, i, &view_v_i), out, depth + 1) != 0)
                     return -1;
             }
             strbuf_append_char(out, '}');
@@ -1627,11 +1629,13 @@ Value* builtin_json_build(Value *arg) {
     strbuf_append_char(&out, '{');
     for (int i = 0; i + 1 < count; i += 2) {
         if (i > 0) strbuf_append_n(&out, ", ", 2);
-        char *key = value_to_string(BUILTIN_LIST_VIEW(arg, i));
-        eigs_json_escape_bytes(&out, key, rendered_len(BUILTIN_LIST_VIEW(arg, i), key));
+        EIGS_VIEW(view_arg_i);
+        char *key = value_to_string(list_get_view(arg, i, &view_arg_i));
+        eigs_json_escape_bytes(&out, key, rendered_len(list_get_view(arg, i, &view_arg_i), key));
         free(key);
         strbuf_append_n(&out, ": ", 2);
-        Value *val = BUILTIN_LIST_VIEW(arg, i + 1);
+        EIGS_VIEW(view_arg_i_1);
+        Value *val = list_get_view(arg, i + 1, &view_arg_i_1);
         if (val_is_number(val)) {
             char nb[32];                              /* #875: the shared rule */
             if (val->type == VAL_INT) eigs_int_text(nb, sizeof(nb), VAL_I64_RAW(val));
@@ -1641,7 +1645,7 @@ Value* builtin_json_build(Value *arg) {
                 eigs_num_text(nb, sizeof(nb), n);
             }
             strbuf_append(&out, nb);
-        } else if (val->type == VAL_NULL) {
+        } else if (!val || val->type == VAL_NULL) {
             strbuf_append(&out, "null");
         } else if (val->type == VAL_BOOL) {   /* #1637: a JSON boolean, not the string "true" */
             strbuf_append(&out, val->data.boolean ? "true" : "false");
@@ -1688,7 +1692,9 @@ static const char *find_bytes(const char *p, const char *end, const char *needle
 Value* builtin_contains(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "contains");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "contains", "[haystack, needle]", make_bool(0));
-    Value *h = BUILTIN_LIST_VIEW(arg, 0), *n = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *h = list_get_view(arg, 0, &view_arg_0), *n = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!h || h->type != VAL_STR || !n || n->type != VAL_STR, "contains", "two strings", make_bool(0));
     return make_bool(find_bytes(h->data.str, h->data.str + val_str_len(h), n->data.str, val_str_len(n)) != NULL);
 }
@@ -1696,7 +1702,9 @@ Value* builtin_contains(Value *arg) {
 Value* builtin_starts_with(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "starts_with");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "starts_with", "[string, prefix]", make_bool(0));
-    Value *s = BUILTIN_LIST_VIEW(arg, 0), *p = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *s = list_get_view(arg, 0, &view_arg_0), *p = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!s || s->type != VAL_STR || !p || p->type != VAL_STR, "starts_with", "two strings", make_bool(0));
     return make_bool(val_str_len(p) <= val_str_len(s) && memcmp(s->data.str, p->data.str, val_str_len(p)) == 0);
 }
@@ -1709,19 +1717,21 @@ Value* builtin_split(Value *arg) {
      * back to " " silently. Coercion shape — no single stand-in to name —
      * so STRICT_REQUIRE, which raises type_mismatch in every EIGS_STRICT
      * state (#2502). */
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
     STRICT_REQUIRE(!arg || !(arg->type == VAL_STR ||
                              (arg->type == VAL_LIST && arg->data.list.count >= 1 &&
-                              BUILTIN_LIST_VIEW(arg, 0)->type == VAL_STR)),
+                              list_get_view(arg, 0, &view_arg_0)->type == VAL_STR)),
                    "split", "a string or [string, delimiter]");
     STRICT_REQUIRE(arg->type == VAL_LIST && arg->data.list.count >= 2 &&
-                   BUILTIN_LIST_VIEW(arg, 1)->type != VAL_STR,
+                   list_get_view(arg, 1, &view_arg_1)->type != VAL_STR,
                    "split", "a string delimiter");
     if (arg && arg->type == VAL_STR) {
         str = arg->data.str;
     } else if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1) {
-        if (BUILTIN_LIST_VIEW(arg, 0)->type == VAL_STR) str = BUILTIN_LIST_VIEW(arg, 0)->data.str;
-        if (arg->data.list.count >= 2 && BUILTIN_LIST_VIEW(arg, 1)->type == VAL_STR)
-            delim = BUILTIN_LIST_VIEW(arg, 1)->data.str;
+        if (list_get_view(arg, 0, &view_arg_0)->type == VAL_STR) str = list_get_view(arg, 0, &view_arg_0)->data.str;
+        if (arg->data.list.count >= 2 && list_get_view(arg, 1, &view_arg_1)->type == VAL_STR)
+            delim = list_get_view(arg, 1, &view_arg_1)->data.str;
     }
     /* Output-proportional and allowlisted: total output ~ input bytes plus a
      * Value + pointer per part. Uncharged, splitting a large string aborted
@@ -1729,8 +1739,8 @@ Value* builtin_split(Value *arg) {
      * round, 2026-08-17). Count parts first (cheap strstr scan), charge
      * once, then build. */
     size_t dlen = arg->type == VAL_LIST && arg->data.list.count >= 2
-        ? val_str_len(BUILTIN_LIST_VIEW(arg, 1)) : 1;
-    size_t in_len = val_str_len(arg->type == VAL_STR ? arg : BUILTIN_LIST_VIEW(arg, 0));
+        ? val_str_len(list_get_view(arg, 1, &view_arg_1)) : 1;
+    size_t in_len = val_str_len(arg->type == VAL_STR ? arg : list_get_view(arg, 0, &view_arg_0));
     const char *end = str + in_len, *p = str, *found;
     size_t n_parts = 1;
     while (dlen && (found = find_bytes(p, end, delim, dlen))) {
@@ -1770,10 +1780,12 @@ Value* builtin_scan_ints(Value *arg) {
     if (arg && arg->type == VAL_STR) {
         str = arg->data.str;
     } else if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1) {
-        Value *text_val = BUILTIN_LIST_VIEW(arg, 0);
+        EIGS_VIEW(view_arg_0);
+        Value *text_val = list_get_view(arg, 0, &view_arg_0);
         if (text_val && text_val->type == VAL_STR) str = text_val->data.str;
         if (arg->data.list.count >= 2) {
-            Value *comment_val = BUILTIN_LIST_VIEW(arg, 1);
+            EIGS_VIEW(view_arg_1);
+            Value *comment_val = list_get_view(arg, 1, &view_arg_1);
             if (comment_val && comment_val->type == VAL_STR && comment_val->data.str[0])
                 comment_marker = comment_val->data.str[0];
         }
@@ -1841,10 +1853,12 @@ Value* builtin_scan_int_tokens(Value *arg) {
     if (arg && arg->type == VAL_STR) {
         str = arg->data.str;
     } else if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1) {
-        Value *text_val = BUILTIN_LIST_VIEW(arg, 0);
+        EIGS_VIEW(view_arg_0);
+        Value *text_val = list_get_view(arg, 0, &view_arg_0);
         if (text_val && text_val->type == VAL_STR) str = text_val->data.str;
         if (arg->data.list.count >= 2) {
-            Value *comment_val = BUILTIN_LIST_VIEW(arg, 1);
+            EIGS_VIEW(view_arg_1);
+            Value *comment_val = list_get_view(arg, 1, &view_arg_1);
             if (comment_val && comment_val->type == VAL_STR && comment_val->data.str[0])
                 comment_marker = comment_val->data.str[0];
         }
@@ -1952,15 +1966,18 @@ Value* builtin_str_replace(Value *arg) {
      * old_len 0, which returns the ORIGINAL string, while a non-string
      * `string` returns "". Since #2502 both macros raise type_mismatch in
      * every EIGS_STRICT state, so the choice no longer changes behaviour. */
-    STRICT_REQUIRE(BUILTIN_LIST_VIEW(arg, 0)->type != VAL_STR, "str_replace", "a string as its first argument");
-    STRICT_REQUIRE(BUILTIN_LIST_VIEW(arg, 1)->type != VAL_STR, "str_replace", "a string as its second argument");
-    STRICT_REQUIRE(BUILTIN_LIST_VIEW(arg, 2)->type != VAL_STR, "str_replace", "a string as its third argument");
-    if (BUILTIN_LIST_VIEW(arg, 0)->type == VAL_STR) str = BUILTIN_LIST_VIEW(arg, 0)->data.str;
-    if (BUILTIN_LIST_VIEW(arg, 1)->type == VAL_STR) old_s = BUILTIN_LIST_VIEW(arg, 1)->data.str;
-    if (BUILTIN_LIST_VIEW(arg, 2)->type == VAL_STR) new_s = BUILTIN_LIST_VIEW(arg, 2)->data.str;
-    size_t old_len = val_str_len(BUILTIN_LIST_VIEW(arg, 1));
-    size_t new_len = val_str_len(BUILTIN_LIST_VIEW(arg, 2));
-    size_t str_len = val_str_len(BUILTIN_LIST_VIEW(arg, 0));
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    EIGS_VIEW(view_arg_2);
+    STRICT_REQUIRE(list_get_view(arg, 0, &view_arg_0)->type != VAL_STR, "str_replace", "a string as its first argument");
+    STRICT_REQUIRE(list_get_view(arg, 1, &view_arg_1)->type != VAL_STR, "str_replace", "a string as its second argument");
+    STRICT_REQUIRE(list_get_view(arg, 2, &view_arg_2)->type != VAL_STR, "str_replace", "a string as its third argument");
+    if (list_get_view(arg, 0, &view_arg_0)->type == VAL_STR) str = list_get_view(arg, 0, &view_arg_0)->data.str;
+    if (list_get_view(arg, 1, &view_arg_1)->type == VAL_STR) old_s = list_get_view(arg, 1, &view_arg_1)->data.str;
+    if (list_get_view(arg, 2, &view_arg_2)->type == VAL_STR) new_s = list_get_view(arg, 2, &view_arg_2)->data.str;
+    size_t old_len = val_str_len(list_get_view(arg, 1, &view_arg_1));
+    size_t new_len = val_str_len(list_get_view(arg, 2, &view_arg_2));
+    size_t str_len = val_str_len(list_get_view(arg, 0, &view_arg_0));
     if (old_len == 0) return make_str_len(str, str_len);
     /* Count occurrences to size buffer */
     size_t count = 0;
@@ -2020,8 +2037,10 @@ Value* builtin_str_upper(Value *arg) {
 Value* builtin_char_at(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "char_at");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "char_at", "[string, index]", make_str(""));
-    Value *str_val = BUILTIN_LIST_VIEW(arg, 0);
-    Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *str_val = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *idx_val = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!str_val || str_val->type != VAL_STR || !idx_val || !val_is_number(idx_val),
               "char_at", "[string, number]", make_str(""));
     int idx = builtin_c_int(idx_val, "char_at");
@@ -2039,7 +2058,9 @@ Value* builtin_char_at(Value *arg) {
 Value* builtin_ends_with(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "ends_with");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "ends_with", "[string, suffix]", make_bool(0));
-    Value *sv = BUILTIN_LIST_VIEW(arg, 0), *xv = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *sv = list_get_view(arg, 0, &view_arg_0), *xv = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!sv || sv->type != VAL_STR || !xv || xv->type != VAL_STR, "ends_with", "two strings", make_bool(0));
     const char *str = sv->data.str, *suffix = xv->data.str;
     size_t slen = val_str_len(sv), xlen = val_str_len(xv);
@@ -2058,15 +2079,18 @@ Value* builtin_index_of(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "index_of");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "index_of", "[haystack, needle]", make_int(-1));
-    Value *h = BUILTIN_LIST_VIEW(arg, 0), *n = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *h = list_get_view(arg, 0, &view_arg_0), *n = list_get_view(arg, 1, &view_arg_1);
     /* #1008: the -1 for non-string operands was a deliberate choice (#316 —
      * folding to "" gave a false positive at index 0), so ARG_GUARD took it
      * as its placeholder. Since #2502 a non-string operand raises
      * type_mismatch in every EIGS_STRICT state; -1 is only the miss below. */
     ARG_GUARD(!h || h->type != VAL_STR || !n || n->type != VAL_STR,
               "index_of", "two strings", make_int(-1));
+    EIGS_VIEW(view_arg_2);
     int64_t start = arg->data.list.count == 3
-        ? eigs_int_arg(BUILTIN_LIST_VIEW(arg, 2), "index_of") : 0;
+        ? eigs_int_arg(list_get_view(arg, 2, &view_arg_2), "index_of") : 0;
     if (g_has_error) return make_null();
     size_t len = val_str_len(h), width = val_str_len(n);
     if (start < 0) start = 0;
@@ -2131,8 +2155,10 @@ Value* builtin_atan(Value *arg) {
 Value* builtin_atan2(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "atan2");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "atan2", "[y, x]", make_float(0));
-    Value *y = BUILTIN_LIST_VIEW(arg, 0);
-    Value *x = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *y = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *x = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!y || !val_is_number(y) || !x || !val_is_number(x), "atan2", "two numbers", make_float(0));
     return make_float(eigs_math_result_named(atan2(eigs_arithmetic_float(y, __func__), eigs_arithmetic_float(x, __func__)), "atan2"));
 }
@@ -2237,7 +2263,8 @@ static Value* minmax_reduce(Value *arg, int want_max) {
     }
     EigsNum best = {0};
     for (int i = 0; i < arg->data.list.count; i++) {
-        Value *v = BUILTIN_LIST_VIEW(arg, i);
+        EIGS_VIEW(view_arg_i);
+        Value *v = list_get_view(arg, i, &view_arg_i);
         if (!v || !val_is_number(v)) {
             rt_error(EK_TYPE, 0, "%s: element %d is %s (expected a number)",
                      who, i, val_type_name(v ? v->type : VAL_NULL));
@@ -2327,8 +2354,10 @@ Value* builtin_random_int(Value *arg) {
     /* Reject a malformed range before taking or recording a random value. */
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "random_int", "[lo, hi]", make_float(0));
-    Value *lo = BUILTIN_LIST_VIEW(arg, 0);
-    Value *hi = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *lo = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *hi = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!lo || !val_is_number(lo) || !hi || !val_is_number(hi),
               "random_int", "numeric bounds", make_float(0));
     int64_t lo_i = eigs_int_arg(lo, "random_int");
@@ -2416,8 +2445,10 @@ Value* builtin_path_join(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "path_join");
     if (reject_nul_args(arg, 0, 2, "path_join")) return make_null();
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "path_join", "[a, b]", make_str(""));
-    Value *a = BUILTIN_LIST_VIEW(arg, 0);
-    Value *b = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *a = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *b = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!a || a->type != VAL_STR || !b || b->type != VAL_STR, "path_join", "two strings", make_str(""));
     int alen = val_str_len(a);
     int blen = val_str_len(b);
@@ -2485,7 +2516,8 @@ Value* builtin_path_ext(Value *arg) {
 static Value* json_path_obj_view(Value *obj, const char *key, EigsView *view) {
     if (!obj || obj->type != VAL_LIST) return NULL;
     for (int i = 0; i + 1 < obj->data.list.count; i += 2) {
-        Value *k = BUILTIN_LIST_VIEW(obj, i);
+        EIGS_VIEW(view_obj_i);
+        Value *k = list_get_view(obj, i, &view_obj_i);
         if (k && k->type == VAL_STR && strcmp(k->data.str, key) == 0)
             return list_get_view(obj, i + 1, view);
     }
@@ -2500,8 +2532,10 @@ Value* builtin_json_path(Value *arg) {
     ARG_GUARD(list_elem_type(arg, 0) != VAL_STR || list_elem_type(arg, 1) != VAL_STR,
               "json_path", "[json string, path string]", make_str(""));
     const char *json_str = "", *path = "";
-    if (BUILTIN_LIST_VIEW(arg, 0)->type == VAL_STR) json_str = BUILTIN_LIST_VIEW(arg, 0)->data.str;
-    if (BUILTIN_LIST_VIEW(arg, 1)->type == VAL_STR) path = BUILTIN_LIST_VIEW(arg, 1)->data.str;
+    EIGS_VIEW(view_arg_0);
+    if (list_get_view(arg, 0, &view_arg_0)->type == VAL_STR) json_str = list_get_view(arg, 0, &view_arg_0)->data.str;
+    EIGS_VIEW(view_arg_1);
+    if (list_get_view(arg, 1, &view_arg_1)->type == VAL_STR) path = list_get_view(arg, 1, &view_arg_1)->data.str;
 
     /* #507: reject empty path segments (a leading/trailing dot or a `..`).
      * strtok silently skips them, so "a..b", ".a" and "a." used to resolve
@@ -2559,7 +2593,7 @@ Value* builtin_json_path(Value *arg) {
 
     while (segment && current) {
         if (current->type == VAL_DICT) {
-            current = builtin_dict_view(current, segment, &current_view);
+            current = dict_get_view(current, segment, &current_view);
             /* key absent from the object — "no value at that path" is
              * this function's documented result. */
             if (!current) { val_decref(root); return make_str(""); }
@@ -2769,8 +2803,10 @@ Value* builtin_state_at(Value *arg) {
 Value* builtin_secure_equals(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "secure_equals");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "secure_equals", "[string, string]", make_bool(0));
-    Value *a = BUILTIN_LIST_VIEW(arg, 0);
-    Value *b = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *a = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *b = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!a || !b || a->type != VAL_STR || b->type != VAL_STR, "secure_equals", "two strings", make_bool(0));
     const char *sa = a->data.str ? a->data.str : "";
     const char *sb = b->data.str ? b->data.str : "";
@@ -2803,7 +2839,8 @@ Value* builtin_chr(Value *arg) {
     int utf8 = arg && arg->type == VAL_LIST;
     EIGS_VIEW(scalar_view);
     if (utf8) {
-        Value *mode = arg->data.list.count == 2 ? BUILTIN_LIST_VIEW(arg, 1) : NULL;
+        EIGS_VIEW(view_arg_1);
+        Value *mode = arg->data.list.count == 2 ? list_get_view(arg, 1, &view_arg_1) : NULL;
         if (!mode || mode->type != VAL_STR || strcmp(mode->data.str, "utf8") != 0) {
             rt_error(EK_TYPE, 0, "chr requires [codepoint, \"utf8\"]");
             return make_null();
@@ -2995,7 +3032,8 @@ Value* builtin_eval(Value *arg) {
 static const char *vm_desc_abi_error(Value *desc, char *buf, size_t buflen) {
     if (!desc || desc->type != VAL_LIST || desc->data.list.count < 1)
         return "chunk descriptor must be a list";
-    Value *rev = BUILTIN_LIST_VIEW(desc, 0);
+    EIGS_VIEW(view_desc_0);
+    Value *rev = list_get_view(desc, 0, &view_desc_0);
     if (!rev || !val_is_number(rev)) {
         snprintf(buf, buflen,
                  "chunk descriptor carries no bytecode ABI revision (element 0 "
@@ -3232,7 +3270,8 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
     EigsChunk *chunk = chunk_new(name);
 
     for (int i = 0; i < code->data.list.count; i++) {
-        Value *b = BUILTIN_LIST_VIEW(code, i);
+        EIGS_VIEW(view_code_i);
+        Value *b = list_get_view(code, i, &view_code_i);
         /* #1637: a non-number code element (a bool) is refused, never
          * emitted as byte 0 (OP_CONST's opcode). */
         if (!b || !val_is_number(b)) {
@@ -3283,7 +3322,8 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
             return NULL;
         }
         for (int i = 0; i < d[2]->data.list.count; i++) {
-            EigsChunk *fn = vm_build_chunk_desc_ctx(BUILTIN_LIST_VIEW(d[2], i), 0,
+            EIGS_VIEW(view_d_2_i);
+            EigsChunk *fn = vm_build_chunk_desc_ctx(list_get_view(d[2], i, &view_d_2_i), 0,
                                                     sandbox_mode, ctx, why, whyn);
             if (!fn) { chunk_free(chunk); return NULL; }
             chunk_add_function(chunk, fn);
@@ -3326,7 +3366,8 @@ static EigsChunk *vm_build_chunk_desc_body(Value *desc, int off, int sandbox_mod
         if (!desc_spend(ctx, lc)) { chunk_free(chunk); return NULL; }
         chunk->local_names = xcalloc(lc, sizeof(char *));
         for (int i = 0; i < lc; i++) {
-            Value *nm = BUILTIN_LIST_VIEW(d[5], i);
+            EIGS_VIEW(view_d_5_i);
+            Value *nm = list_get_view(d[5], i, &view_d_5_i);
             if (val_str_has_nul(nm)) {
                 vm_desc_error(why, whyn, "local name contains NUL");
                 chunk_free(chunk);
@@ -3672,10 +3713,12 @@ static int sandbox_value_has_callable(Value *v, int depth, long *budget,
         }
     }
     if (v->type == VAL_LIST) {
-        for (int i = 0; i < v->data.list.count; i++)
-            if (sandbox_value_has_callable(BUILTIN_LIST_VIEW(v, i), depth + 1,
+        for (int i = 0; i < v->data.list.count; i++) {
+            EIGS_VIEW(view_v_i);
+            if (sandbox_value_has_callable(list_get_view(v, i, &view_v_i), depth + 1,
                                            budget, unverified))
                 return 1;
+        }
     } else if (v->type == VAL_DICT) {
         DICT_FOR_EACH(v, i) {
             /* #1014: this walk once re-homed escaping dict keys as well
@@ -3684,7 +3727,8 @@ static int sandbox_value_has_callable(Value *v, int depth, long *budget,
              * whenever a sandbox intern scope is open, so that pass
              * changed 0 of 128 keys -- deleted. One job: callable
              * detection. */
-            if (sandbox_value_has_callable(BUILTIN_DICT_VALUE_VIEW(v, i), depth + 1,
+            EIGS_VIEW(view_v_i);
+            if (sandbox_value_has_callable(dict_value_get_view(v, i, &view_v_i), depth + 1,
                                            budget, unverified))
                 return 1;
         }
@@ -3715,8 +3759,9 @@ Value* builtin_sandbox_run(Value *arg) {
      * cannot reach a host binding's slot — that is the sandbox's defence, not
      * the gate's, and it evaporates the day sealing is relaxed. The guard runs
      * below, once the chunk exists. */
+    EIGS_VIEW(view_arg_0);
     Value *desc = (arg && arg->type == VAL_LIST && arg->data.list.count >= 1)
-                  ? BUILTIN_LIST_VIEW(arg, 0) : arg;
+                  ? list_get_view(arg, 0, &view_arg_0) : arg;
     int source_form = desc && desc->type == VAL_STR;
     const char *source = source_form ? desc->data.str : NULL;
     /* #2509: a limit that is given is a number; a wrong-typed one used to fall
@@ -3727,23 +3772,26 @@ Value* builtin_sandbox_run(Value *arg) {
      * refused below as a reported {ok: false} value. */
     if (arg && arg->type == VAL_LIST && desc && (desc->type == VAL_STR || desc->type == VAL_LIST)) {
         for (int i = 1; i < arg->data.list.count && i <= 3; i++) {
-            Value *limit = BUILTIN_LIST_VIEW(arg, i);
+            EIGS_VIEW(view_arg_i);
+            Value *limit = list_get_view(arg, i, &view_arg_i);
             ARG_GUARD(!limit || !val_is_number(limit), "sandbox_run",
                       "number limits [descriptor_or_source, max_iterations?, max_bytes?, max_work?]",
                       make_null());
         }
     }
     int max_iter = 1000000;
+    EIGS_VIEW(view_arg_1);
     if (arg && arg->type == VAL_LIST && arg->data.list.count >= 2 &&
-        BUILTIN_LIST_VIEW(arg, 1) && val_is_number(BUILTIN_LIST_VIEW(arg, 1)))
-        max_iter = builtin_c_int(BUILTIN_LIST_VIEW(arg, 1), "sandbox_run");
+        list_get_view(arg, 1, &view_arg_1) && val_is_number(list_get_view(arg, 1, &view_arg_1)))
+        max_iter = builtin_c_int(list_get_view(arg, 1, &view_arg_1), "sandbox_run");
     if (g_has_error) return make_null();
     /* #292: optional max_bytes (3rd element) — the allocation budget for this
      * run. Default 256 MiB: ample for the short generated snippets grade()
      * runs, small enough that even a few of them can't thrash a 4 GB box. */
     size_t max_bytes = (size_t)256 * 1024 * 1024;
+    EIGS_VIEW(view_arg_2);
     if (arg && arg->type == VAL_LIST && arg->data.list.count >= 3 &&
-        BUILTIN_LIST_VIEW(arg, 2) && val_is_number(BUILTIN_LIST_VIEW(arg, 2))) {
+        list_get_view(arg, 2, &view_arg_2) && val_is_number(list_get_view(arg, 2, &view_arg_2))) {
         int64_t requested = eigs_list_int(arg, 2, "sandbox_run");
         if (g_has_error) return make_null();
         if (requested > 0) {
@@ -3759,8 +3807,9 @@ Value* builtin_sandbox_run(Value *arg) {
      * limit.  Ten million keeps normal generated programs comfortable while
      * placing a finite ceiling on straight-line/call-heavy computation. */
     uint64_t max_work = UINT64_C(10000000);
+    EIGS_VIEW(view_arg_3);
     if (arg && arg->type == VAL_LIST && arg->data.list.count >= 4 &&
-        BUILTIN_LIST_VIEW(arg, 3) && val_is_number(BUILTIN_LIST_VIEW(arg, 3))) {
+        list_get_view(arg, 3, &view_arg_3) && val_is_number(list_get_view(arg, 3, &view_arg_3))) {
         int64_t requested = eigs_list_int(arg, 3, "sandbox_run");
         if (g_has_error) return make_null();
         if (requested >= 1)
@@ -4221,8 +4270,10 @@ Value* builtin_copy_into(Value *arg) {
         return make_null();
     }
     Value *dest = list_get_ref(arg, 0);
-    Value *offv = BUILTIN_LIST_VIEW(arg, 1);
-    Value *src = BUILTIN_LIST_VIEW(arg, 2);
+    EIGS_VIEW(view_arg_1);
+    Value *offv = list_get_view(arg, 1, &view_arg_1);
+    EIGS_VIEW(view_arg_2);
+    Value *src = list_get_view(arg, 2, &view_arg_2);
     if (!offv || !val_is_number(offv)) {
         rt_error(EK_TYPE, 0, "copy_into: offset must be a number, got %s (the order is [dest, offset, src])",
                  offv ? val_type_name(offv->type) : "null");
@@ -4248,7 +4299,8 @@ Value* builtin_copy_into(Value *arg) {
                 }
             }
             for (int i = 0; i < src->data.list.count && offset + i < dest->data.buffer.count; i++) {
-                Value *it = BUILTIN_LIST_VIEW(src, i);
+                EIGS_VIEW(view_src_i);
+                Value *it = list_get_view(src, i, &view_src_i);
                 if (!it || !val_is_number(it)) {
                     rt_error(EK_TYPE, 0, "cannot store %s in a buffer (copy_into element %d; buffers hold numbers)",
                              it ? val_type_name(it->type) : "null", i);
@@ -4291,8 +4343,10 @@ Value* builtin_concat(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "concat");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "concat", "[list, list]", make_null());
-    Value *a = BUILTIN_LIST_VIEW(arg, 0);
-    Value *b = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *a = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *b = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!a || a->type != VAL_LIST || !b || b->type != VAL_LIST,
               "concat", "two lists", make_null());
     int total = a->data.list.count + b->data.list.count;
@@ -4335,22 +4389,26 @@ Value* builtin_range(Value *arg) {
          * be silently treated as 0 (or fold the whole call to []) — a
          * silent-wrong loop count. */
         for (int i = 0; i < argc && i < 3; i++) {
-            if (!val_is_number(BUILTIN_LIST_VIEW(arg, i))) {
+            EIGS_VIEW(view_arg_i);
+            if (!val_is_number(list_get_view(arg, i, &view_arg_i))) {
                 rt_error(EK_TYPE, 0,
                     "range: argument %d must be a number, got %s", i,
-                    val_type_name(BUILTIN_LIST_VIEW(arg, i)->type));
+                    val_type_name(list_get_view(arg, i, &view_arg_i)->type));
                 return make_list(0);
             }
         }
         if (argc >= 1) {
-            if (!range_bound(BUILTIN_LIST_VIEW(arg, 0), &start)) return make_list(0);
+            EIGS_VIEW(view_arg_0);
+            if (!range_bound(list_get_view(arg, 0, &view_arg_0), &start)) return make_list(0);
         }
         if (argc >= 2) {
-            if (!range_bound(BUILTIN_LIST_VIEW(arg, 1), &end)) return make_list(0);
+            EIGS_VIEW(view_arg_1);
+            if (!range_bound(list_get_view(arg, 1, &view_arg_1), &end)) return make_list(0);
         } else
             { end = start; start = 0; } /* single-element list: treat as range of n */
         if (argc >= 3) {
-            if (!range_bound(BUILTIN_LIST_VIEW(arg, 2), &step)) return make_list(0);
+            EIGS_VIEW(view_arg_2);
+            if (!range_bound(list_get_view(arg, 2, &view_arg_2), &step)) return make_list(0);
             /* The Euler-like update that feeds step can never produce
              * exactly zero — it trades the zero singularity for infinity.
              * This bound catches the infinity side: a step that would
@@ -4412,7 +4470,8 @@ Value* builtin_fill(Value *arg) {
         rt_error(EK_TYPE, 0, "fill requires [count, value]");
         return make_list(0);
     }
-    BOOL_REFUSE(BUILTIN_LIST_VIEW(arg, 0), "fill");   /* the count; the value may be anything */
+    EIGS_VIEW(view_arg_0);
+    BOOL_REFUSE(list_get_view(arg, 0, &view_arg_0), "fill");   /* the count; the value may be anything */
     int64_t n = eigs_list_int(arg, 0, "fill");
     if (g_has_error || !eigs_tensor_count_valid(n, "fill")) return make_null();
     int count = (int)n;
@@ -4485,18 +4544,22 @@ Value* builtin_set_at(Value *arg) {
      * to buffers too. */
     Value *buf = (argc == 3 || argc == 4) ? list_get_ref(arg, 0) : NULL;
     if (buf && buf->type == VAL_BUFFER) {
-        Value *val = BUILTIN_LIST_VIEW(arg, argc == 3 ? 2 : 3);
+        EIGS_VIEW(value_view);
+        Value *val = list_get_view(arg, argc == 3 ? 2 : 3, &value_view);
         int64_t off;
         if (argc == 3) {
             int idx;
-            if (!buf_at_index(BUILTIN_LIST_VIEW(arg, 1), buf->data.buffer.count,
+            EIGS_VIEW(view_arg_1);
+            if (!buf_at_index(list_get_view(arg, 1, &view_arg_1), buf->data.buffer.count,
                               &idx, "set_at")) return make_null();
             off = idx;
         } else if (argc == 4 && buf->data.buffer.rows > 0) {
             int row, col;
-            if (!buf_at_index(BUILTIN_LIST_VIEW(arg, 1), buf->data.buffer.rows,
+            EIGS_VIEW(view_arg_1);
+            if (!buf_at_index(list_get_view(arg, 1, &view_arg_1), buf->data.buffer.rows,
                               &row, "set_at")) return make_null();
-            if (!buf_at_index(BUILTIN_LIST_VIEW(arg, 2), buf->data.buffer.cols,
+            EIGS_VIEW(view_arg_2);
+            if (!buf_at_index(list_get_view(arg, 2, &view_arg_2), buf->data.buffer.cols,
                               &col, "set_at")) return make_null();
             off = (int64_t)row * buf->data.buffer.cols + col;
         } else {
@@ -4525,7 +4588,8 @@ Value* builtin_set_at(Value *arg) {
             return make_null();
         }
         int idx;
-        if (!at_index(BUILTIN_LIST_VIEW(arg, 1), list->data.list.count, "set_at", &idx))
+        EIGS_VIEW(view_arg_1);
+        if (!at_index(list_get_view(arg, 1, &view_arg_1), list->data.list.count, "set_at", &idx))
             return make_null();
         list_set_slot_owned(list, idx, slot_read_owned(list_slot(arg, 2)));
         return list;
@@ -4538,15 +4602,18 @@ Value* builtin_set_at(Value *arg) {
             return make_null();
         }
         int row;
-        if (!at_index(BUILTIN_LIST_VIEW(arg, 1), list->data.list.count, "set_at row", &row))
+        EIGS_VIEW(view_arg_1);
+        if (!at_index(list_get_view(arg, 1, &view_arg_1), list->data.list.count, "set_at row", &row))
             return make_null();
-        Value *rowv = BUILTIN_LIST_VIEW(list, row);
+        EIGS_VIEW(view_list_row);
+        Value *rowv = list_get_view(list, row, &view_list_row);
         if (!rowv || rowv->type != VAL_LIST) {
             rt_error(EK_TYPE, 0, "set_at: row %d is not a list", row);
             return make_null();
         }
         int col;
-        if (!at_index(BUILTIN_LIST_VIEW(arg, 2), rowv->data.list.count, "set_at col", &col))
+        EIGS_VIEW(view_arg_2);
+        if (!at_index(list_get_view(arg, 2, &view_arg_2), rowv->data.list.count, "set_at col", &col))
             return make_null();
         list_set_slot_owned(rowv, col, slot_read_owned(list_slot(arg, 3)));
         return list;
@@ -4565,20 +4632,24 @@ Value* builtin_get_at(Value *arg) {
     }
     int argc = arg->data.list.count;
     /* #1093: same buffer reading as set_at above. */
-    if ((argc == 2 || argc == 3) && BUILTIN_LIST_VIEW(arg, 0)
-        && BUILTIN_LIST_VIEW(arg, 0)->type == VAL_BUFFER) {
-        Value *buf = BUILTIN_LIST_VIEW(arg, 0);
+    EIGS_VIEW(view_arg_0);
+    if ((argc == 2 || argc == 3) && list_get_view(arg, 0, &view_arg_0)
+        && list_get_view(arg, 0, &view_arg_0)->type == VAL_BUFFER) {
+        Value *buf = list_get_view(arg, 0, &view_arg_0);
         if (argc == 2) {
             int idx;
-            if (!buf_at_index(BUILTIN_LIST_VIEW(arg, 1), buf->data.buffer.count,
+            EIGS_VIEW(view_arg_1);
+            if (!buf_at_index(list_get_view(arg, 1, &view_arg_1), buf->data.buffer.count,
                               &idx, "get_at")) return make_null();
             return make_float(buffer_read_f64(buf, idx));
         }
         if (argc == 3 && buf->data.buffer.rows > 0) {
             int row, col;
-            if (!buf_at_index(BUILTIN_LIST_VIEW(arg, 1), buf->data.buffer.rows,
+            EIGS_VIEW(view_arg_1);
+            if (!buf_at_index(list_get_view(arg, 1, &view_arg_1), buf->data.buffer.rows,
                               &row, "get_at")) return make_null();
-            if (!buf_at_index(BUILTIN_LIST_VIEW(arg, 2), buf->data.buffer.cols,
+            EIGS_VIEW(view_arg_2);
+            if (!buf_at_index(list_get_view(arg, 2, &view_arg_2), buf->data.buffer.cols,
                               &col, "get_at")) return make_null();
             return make_float(buffer_read_f64(buf, (int64_t)row * buf->data.buffer.cols + col));
         }
@@ -4593,7 +4664,8 @@ Value* builtin_get_at(Value *arg) {
             return make_null();
         }
         int idx;
-        if (!at_index(BUILTIN_LIST_VIEW(arg, 1), list->data.list.count, "get_at", &idx))
+        EIGS_VIEW(view_arg_1);
+        if (!at_index(list_get_view(arg, 1, &view_arg_1), list->data.list.count, "get_at", &idx))
             return make_null();
         return list_get_owned(list, idx);   /* grandchild of arg: vm_borrow_scan never sees it, so it is owned */
     }
@@ -4604,15 +4676,18 @@ Value* builtin_get_at(Value *arg) {
             return make_null();
         }
         int row;
-        if (!at_index(BUILTIN_LIST_VIEW(arg, 1), list->data.list.count, "get_at row", &row))
+        EIGS_VIEW(view_arg_1);
+        if (!at_index(list_get_view(arg, 1, &view_arg_1), list->data.list.count, "get_at row", &row))
             return make_null();
-        Value *rowv = BUILTIN_LIST_VIEW(list, row);
+        EIGS_VIEW(view_list_row);
+        Value *rowv = list_get_view(list, row, &view_list_row);
         if (!rowv || rowv->type != VAL_LIST) {
             rt_error(EK_TYPE, 0, "get_at: row %d is not a list", row);
             return make_null();
         }
         int col;
-        if (!at_index(BUILTIN_LIST_VIEW(arg, 2), rowv->data.list.count, "get_at col", &col))
+        EIGS_VIEW(view_arg_2);
+        if (!at_index(list_get_view(arg, 2, &view_arg_2), rowv->data.list.count, "get_at col", &col))
             return make_null();
         return list_get_owned(rowv, col);   /* grandchild of arg: owned, as above */
     }
@@ -5006,8 +5081,10 @@ Value* builtin_thread_join(Value *arg) {
         rt_error(EK_TYPE, 0, "thread_join requires a thread handle");
         return make_null();
     }
-    Value *hv = BUILTIN_DICT_VIEW(arg, "_handle_id");
-    Value *gv = BUILTIN_DICT_VIEW(arg, "_handle_gen");
+    EIGS_VIEW(view_arg_handle_id);
+    Value *hv = dict_get_view(arg, "_handle_id", &view_arg_handle_id);
+    EIGS_VIEW(view_arg_handle_gen);
+    Value *gv = dict_get_view(arg, "_handle_gen", &view_arg_handle_gen);
     if (!hv || !val_is_number(hv)) {
         rt_error(EK_TYPE, 0, "thread_join requires a thread handle");
         return make_null();
@@ -5152,10 +5229,12 @@ static Channel* get_channel_why(Value *v, int *why, int *out_id, const char *who
     *why = HANDLE_CLAIM_BADVALUE;
     *out_id = 0;
     if (!v || v->type != VAL_DICT) return NULL;
-    Value *cv = BUILTIN_DICT_VIEW(v, "_channel_id");
+    EIGS_VIEW(view_v_channel_id);
+    Value *cv = dict_get_view(v, "_channel_id", &view_v_channel_id);
     if (!cv || !val_is_number(cv)) return NULL;
     *out_id = builtin_c_int(cv, who);
-    Value *gv = BUILTIN_DICT_VIEW(v, "_channel_gen");
+    EIGS_VIEW(view_v_channel_gen);
+    Value *gv = dict_get_view(v, "_channel_gen", &view_v_channel_gen);
     int64_t gen = 0;
     if (gv && val_is_number(gv)) eigs_int_arg_range(gv, 0, UINT32_MAX, &gen, who);
     if (g_has_error) return NULL;
@@ -5268,11 +5347,13 @@ Value* builtin_send(Value *arg) {
         rt_error(EK_TYPE, 0, "send requires [channel, value]");
         return make_null();
     }
-    Channel *ch = channel_arg(BUILTIN_LIST_VIEW(arg, 0), "send");
+    EIGS_VIEW(view_arg_0);
+    Channel *ch = channel_arg(list_get_view(arg, 0, &view_arg_0), "send");
     if (!ch) return make_null();
     /* Deep-copy into a self-contained heap value (refcount 1) owned by the
      * channel buffer; receiver adopts that ref. */
-    Value *val = val_clone_for_send(BUILTIN_LIST_VIEW(arg, 1));
+    EIGS_VIEW(view_arg_1);
+    Value *val = val_clone_for_send(list_get_view(arg, 1, &view_arg_1));
     pthread_mutex_lock(&ch->mutex);
     int limit = ch->capacity ? ch->capacity : 1;
     while (ch->count >= limit && !ch->closed &&
@@ -5370,10 +5451,12 @@ Value* builtin_recv_timeout(Value *arg) {
         rt_error(EK_TYPE, 0, "recv_timeout requires [channel, ms]");
         return make_null();
     }
-    Channel *ch = channel_arg(BUILTIN_LIST_VIEW(arg, 0), "recv_timeout");
+    EIGS_VIEW(view_arg_0);
+    Channel *ch = channel_arg(list_get_view(arg, 0, &view_arg_0), "recv_timeout");
     if (!ch) return make_null();
-    Value *ms_v = BUILTIN_LIST_VIEW(arg, 1);
-    if (!val_is_number(ms_v)) {
+    EIGS_VIEW(view_arg_1);
+    Value *ms_v = list_get_view(arg, 1, &view_arg_1);
+    if (!ms_v || !val_is_number(ms_v)) {
         rt_error(EK_TYPE, 0, "recv_timeout: ms must be a number");
         return make_null();
     }
@@ -5476,7 +5559,8 @@ Value* builtin_channel_closed(Value *arg) {
     /* #971 Phase D: get_channel folds "not a channel handle" into "no such
      * channel". The second is the documented answer (a reclaimed channel is
      * closed); the first is a type mistake reading as closed. Split. */
-    int not_a_handle = !arg || arg->type != VAL_DICT || !BUILTIN_DICT_VIEW(arg, "_channel_id");
+    EIGS_VIEW(view_arg_channel_id);
+    int not_a_handle = !arg || arg->type != VAL_DICT || !dict_get_view(arg, "_channel_id", &view_arg_channel_id);
     ARG_GUARD(not_a_handle, "channel_closed", "a channel", make_bool(1));
     Channel *ch = get_channel(arg);
     if (!ch) return make_bool(1);   /* an unknown/reclaimed channel is closed */
@@ -5704,7 +5788,8 @@ Value* builtin_task_join(Value *arg) {
 Value* builtin_task_send(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "task_send");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "task_send", "[id, value]", make_bool(0));
-    Value *idv = BUILTIN_LIST_VIEW(arg, 0);
+    EIGS_VIEW(view_arg_0);
+    Value *idv = list_get_view(arg, 0, &view_arg_0);
     /* The type guard precedes the scheduler-state check deliberately. With the
      * state check first, `task_send of ["x", 1]` outside a task context
      * returned 0 without ever reaching this guard — a guard nothing can
@@ -5724,7 +5809,8 @@ Value* builtin_task_send(Value *arg) {
      * but it does have a scheduler mailbox (reply-to-supervisor pattern). */
     if (packed != 0 &&
         !task_handle_resolve(idv, "task_send", &target)) return make_bool(0);
-    Value *copy = val_clone_for_send(BUILTIN_LIST_VIEW(arg, 1));   /* share-nothing */
+    EIGS_VIEW(view_arg_1);
+    Value *copy = val_clone_for_send(list_get_view(arg, 1, &view_arg_1));   /* share-nothing */
     int sent = task_deliver(target, copy);
     if (!sent) val_decref(copy);   /* dropped to a dead task — release the copy */
     return make_bool(sent);
@@ -6008,7 +6094,8 @@ Value* builtin_nearest_in_range(Value *arg) {
         rt_error(EK_TYPE, 0, "nearest_in_range requires [entities, x, y, range, world_w, world_h]");
         return make_null();
     }
-    Value *entities = BUILTIN_LIST_VIEW(arg, 0);
+    EIGS_VIEW(view_arg_0);
+    Value *entities = list_get_view(arg, 0, &view_arg_0);
     ARG_GUARD(!entities || entities->type != VAL_LIST, "nearest_in_range",
               "an entities list as its first argument", make_null());
     /* Typed scalar readers validate numeric positions; entity flags and
@@ -6021,18 +6108,21 @@ Value* builtin_nearest_in_range(Value *arg) {
     if (g_has_error) return make_null();   /* #1637: a non-number slot raised */
     const char *px_key = "px", *py_key = "py", *active_key = "active";
     if (arg->data.list.count >= 7) {
-        Value *key = BUILTIN_LIST_VIEW(arg, 6);
-        if (key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range: expected string keys"); return make_null(); }
+        EIGS_VIEW(view_arg_6);
+        Value *key = list_get_view(arg, 6, &view_arg_6);
+        if (!key || key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range: expected string keys"); return make_null(); }
         px_key = key->data.str;
     }
     if (arg->data.list.count >= 8) {
-        Value *key = BUILTIN_LIST_VIEW(arg, 7);
-        if (key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range: expected string keys"); return make_null(); }
+        EIGS_VIEW(view_arg_7);
+        Value *key = list_get_view(arg, 7, &view_arg_7);
+        if (!key || key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range: expected string keys"); return make_null(); }
         py_key = key->data.str;
     }
     if (arg->data.list.count >= 9) {
-        Value *key = BUILTIN_LIST_VIEW(arg, 8);
-        if (key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range: expected string keys"); return make_null(); }
+        EIGS_VIEW(view_arg_8);
+        Value *key = list_get_view(arg, 8, &view_arg_8);
+        if (!key || key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range: expected string keys"); return make_null(); }
         active_key = key->data.str;
     }
 
@@ -6066,9 +6156,11 @@ Value* builtin_nearest_in_range(Value *arg) {
     enum { PFDIST = 8 };
 
     for (int i = 0; i < n; i++) {
+        EIGS_VIEW(view_entities_i_PFDIST);
         if (i + PFDIST < n)
-            __builtin_prefetch(BUILTIN_LIST_VIEW(entities, i + PFDIST), 0, 1);
-        Value *e = BUILTIN_LIST_VIEW(entities, i);
+            __builtin_prefetch(list_get_view(entities, i + PFDIST, &view_entities_i_PFDIST), 0, 1);
+        EIGS_VIEW(view_entities_i);
+        Value *e = list_get_view(entities, i, &view_entities_i);
         if (!e || e->type != VAL_DICT) continue;
         char **keys = e->data.dict.keys;
         int kcount = e->data.dict.used;
@@ -6154,7 +6246,8 @@ Value* builtin_nearest_in_range_all(Value *arg) {
         rt_error(EK_TYPE, 0, "nearest_in_range_all requires [entities, range, world_w, world_h]");
         return make_null();
     }
-    Value *entities = BUILTIN_LIST_VIEW(arg, 0);
+    EIGS_VIEW(view_arg_0);
+    Value *entities = list_get_view(arg, 0, &view_arg_0);
     ARG_GUARD(!entities || entities->type != VAL_LIST, "nearest_in_range_all",
               "an entities list as its first argument", make_null());
     /* Typed scalar readers validate numeric positions; entity flags and
@@ -6165,18 +6258,21 @@ Value* builtin_nearest_in_range_all(Value *arg) {
     if (g_has_error) return make_null();   /* #1637: a non-number slot raised */
     const char *px_key = "px", *py_key = "py", *active_key = "active";
     if (arg->data.list.count >= 5) {
-        Value *key = BUILTIN_LIST_VIEW(arg, 4);
-        if (key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range_all: expected string keys"); return make_null(); }
+        EIGS_VIEW(view_arg_4);
+        Value *key = list_get_view(arg, 4, &view_arg_4);
+        if (!key || key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range_all: expected string keys"); return make_null(); }
         px_key = key->data.str;
     }
     if (arg->data.list.count >= 6) {
-        Value *key = BUILTIN_LIST_VIEW(arg, 5);
-        if (key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range_all: expected string keys"); return make_null(); }
+        EIGS_VIEW(view_arg_5);
+        Value *key = list_get_view(arg, 5, &view_arg_5);
+        if (!key || key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range_all: expected string keys"); return make_null(); }
         py_key = key->data.str;
     }
     if (arg->data.list.count >= 7) {
-        Value *key = BUILTIN_LIST_VIEW(arg, 6);
-        if (key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range_all: expected string keys"); return make_null(); }
+        EIGS_VIEW(view_arg_6);
+        Value *key = list_get_view(arg, 6, &view_arg_6);
+        if (!key || key->type != VAL_STR) { rt_error(EK_TYPE, 0, "nearest_in_range_all: expected string keys"); return make_null(); }
         active_key = key->data.str;
     }
 
@@ -6204,9 +6300,11 @@ Value* builtin_nearest_in_range_all(Value *arg) {
     EIGS_VIEW(av_view); EIGS_VIEW(ex_view); EIGS_VIEW(ey_view);
     enum { PFDIST = 8 };
     for (int i = 0; i < n; i++) {
+        EIGS_VIEW(view_entities_i_PFDIST);
         if (i + PFDIST < n)
-            __builtin_prefetch(BUILTIN_LIST_VIEW(entities, i + PFDIST), 0, 1);
-        Value *e = BUILTIN_LIST_VIEW(entities, i);
+            __builtin_prefetch(list_get_view(entities, i + PFDIST, &view_entities_i_PFDIST), 0, 1);
+        EIGS_VIEW(view_entities_i);
+        Value *e = list_get_view(entities, i, &view_entities_i);
         if (!e || e->type != VAL_DICT) {
             valid_arr[i] = 0;
             active_arr[i] = 0;
@@ -6322,7 +6420,9 @@ Value* builtin_nearest_in_range_all(Value *arg) {
 Value* builtin_sign_extend(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "sign_extend");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "sign_extend", "[val, bits]", make_float(0));
-    Value *v0 = BUILTIN_LIST_VIEW(arg, 0), *v1 = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *v0 = list_get_view(arg, 0, &view_arg_0), *v1 = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!v0 || !val_is_number(v0) || !v1 || !val_is_number(v1), "sign_extend", "two numbers", make_float(0));
     int64_t val = eigs_list_int(arg, 0, "sign_extend");
     int64_t bits = eigs_list_int(arg, 1, "sign_extend");
@@ -6346,7 +6446,8 @@ Value* builtin_list_truncate(Value *arg) {
         return make_null();
     }
     Value *list = list_get_ref(arg, 0);
-    Value *len_val = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *len_val = list_get_view(arg, 1, &view_arg_1);
     if (!list || list->type != VAL_LIST) {
         rt_error(EK_TYPE, 0, "list_truncate: first argument must be a list");
         return make_null();
@@ -6379,7 +6480,8 @@ Value* builtin_list_remove_at(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "list_remove_at", "[list, index]", make_null());
     Value *list = list_get_ref(arg, 0);
-    Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *idx_val = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_remove_at",
               "a list as its first argument", make_null());
     /* #1637: a non-number index raises type_mismatch in every EIGS_STRICT
@@ -6408,7 +6510,8 @@ Value* builtin_list_insert_at(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 3,
               "list_insert_at", "[list, index, value]", make_null());
     Value *list = list_get_ref(arg, 0);
-    Value *idx_val = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *idx_val = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_insert_at",
               "a list as its first argument", make_null());
     /* #1637: a non-number index raises type_mismatch in every EIGS_STRICT
@@ -6452,12 +6555,14 @@ Value* builtin_list_index_of(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "list_index_of", "[list, value]", make_int(-1));
     Value *list = list_get_ref(arg, 0);
-    Value *needle = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *needle = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!list || list->type != VAL_LIST,
               "list_index_of", "a list as its first argument", make_int(-1));
     for (int i = 0; i < list->data.list.count; i++) {
         /* #1637: the `==` comparison, raising on bool vs num like `==`. */
-        int equal = values_equal_op(BUILTIN_LIST_VIEW(list, i), needle, "list_index_of");
+        EIGS_VIEW(view_list_i);
+        int equal = values_equal_op(list_get_view(list, i, &view_list_i), needle, "list_index_of");
         /* #1417: structural buffer comparison can raise on a strict NaN. */
         if (g_has_error) return make_null();
         if (equal) return make_int(i);
@@ -6474,11 +6579,13 @@ Value* builtin_list_contains(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "list_contains");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "list_contains", "[list, value]", make_bool(0));
     Value *list = list_get_ref(arg, 0);
-    Value *needle = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *needle = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!list || list->type != VAL_LIST, "list_contains", "a list as its first argument", make_bool(0));
     for (int i = 0; i < list->data.list.count; i++) {
         /* #1637: the `==` comparison, raising on bool vs num like `==`. */
-        int equal = values_equal_op(BUILTIN_LIST_VIEW(list, i), needle, "list_contains");
+        EIGS_VIEW(view_list_i);
+        int equal = values_equal_op(list_get_view(list, i, &view_list_i), needle, "list_contains");
         /* #1417: structural buffer comparison can raise on a strict NaN. */
         if (g_has_error) return make_null();
         if (equal) return make_bool(1);
@@ -6510,7 +6617,8 @@ Value* builtin_sort_by(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2,
               "sort_by", "[list, key function]", make_null());
     Value *list = list_get_ref(arg, 0);
-    Value *key_fn = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_1);
+    Value *key_fn = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!list || list->type != VAL_LIST, "sort_by", "a list as its first argument", make_null());
     ARG_GUARD(!key_fn || (key_fn->type != VAL_FN && key_fn->type != VAL_BUILTIN),
               "sort_by", "a key function as its second argument", make_null());
@@ -6583,10 +6691,12 @@ Value* builtin_sort(Value *arg) {
     STRICT_REQUIRE(arg && arg->type != VAL_LIST, "sort", "a list");
     if (!arg || arg->type != VAL_LIST || arg->data.list.count == 0)
         return arg ? arg : make_null();
-    ValType t = BUILTIN_LIST_VIEW(arg, 0) ? BUILTIN_LIST_VIEW(arg, 0)->type
+    EIGS_VIEW(view_arg_0);
+    ValType t = list_get_view(arg, 0, &view_arg_0) ? list_get_view(arg, 0, &view_arg_0)->type
                                         : VAL_NULL;
     for (int i = 0; i < arg->data.list.count; i++) {
-        Value *v = BUILTIN_LIST_VIEW(arg, i);
+        EIGS_VIEW(view_arg_i);
+        Value *v = list_get_view(arg, i, &view_arg_i);
         int numeric = (t == VAL_FLOAT || t == VAL_INT);
         if (!v || (numeric ? !val_is_number(v) : t != VAL_STR || v->type != VAL_STR)) {
             rt_error(EK_TYPE, 0, "sort requires all numbers or all strings "
@@ -6610,9 +6720,12 @@ Value* builtin_dispatch(Value *arg) {
         rt_error(EK_TYPE, 0, "dispatch requires [table, key, arg]");
         return make_null();
     }
-    Value *table = BUILTIN_LIST_VIEW(arg, 0);
-    Value *key_v = BUILTIN_LIST_VIEW(arg, 1);
-    Value *fn_arg = BUILTIN_LIST_VIEW(arg, 2);
+    EIGS_VIEW(view_arg_0);
+    Value *table = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *key_v = list_get_view(arg, 1, &view_arg_1);
+    EIGS_VIEW(view_arg_2);
+    Value *fn_arg = list_get_view(arg, 2, &view_arg_2);
 
     /* Key validation mirrors OP_DISPATCH (#353): a non-number key used to
      * reinterpret whatever union member the value carried as a double. */
@@ -6647,7 +6760,8 @@ Value* builtin_dispatch(Value *arg) {
     if (key < 0 || key >= table->data.list.count) {
         return make_null();
     }
-    Value *fn = BUILTIN_LIST_VIEW(table, key);
+    EIGS_VIEW(view_table_key);
+    Value *fn = list_get_view(table, key, &view_table_key);
     if (!fn || fn->type == VAL_NULL) {
         return make_null();
     }
@@ -6743,8 +6857,10 @@ Value* builtin_dispatch(Value *arg) {
 static Value* builtin_dot(Value *arg) {
     STRICT_LIST_MAX(arg, 2, "dot");
     ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count < 2, "dot", "[a, b]", make_float(0));
-    Value *a = BUILTIN_LIST_VIEW(arg, 0);
-    Value *b = BUILTIN_LIST_VIEW(arg, 1);
+    EIGS_VIEW(view_arg_0);
+    Value *a = list_get_view(arg, 0, &view_arg_0);
+    EIGS_VIEW(view_arg_1);
+    Value *b = list_get_view(arg, 1, &view_arg_1);
     ARG_GUARD(!a || !b || a->type != VAL_BUFFER || b->type != VAL_BUFFER, "dot", "two buffers", make_float(0));
     int n = a->data.buffer.count;
     if (b->data.buffer.count < n) n = b->data.buffer.count;
@@ -6957,7 +7073,8 @@ int eigs_bool_gate_slow(BuiltinFn fn, const Value *arg) {
     int n = arg->data.list.count < EIGS_BOOL_GATE_SCAN ? arg->data.list.count
                                                        : EIGS_BOOL_GATE_SCAN;
     for (int i = 0; i < n; i++) {
-        const Value *it = BUILTIN_LIST_VIEW(arg, i);
+        EIGS_VIEW(view_arg_i);
+        const Value *it = list_get_view(arg, i, &view_arg_i);
         if (!it || it->type != VAL_BOOL || (mask & BA_POS(i))) continue;
         const char *nm = bool_gate_name(fn);
         rt_error(EK_TYPE, 0, "%s: argument %d is a bool, which %s does not take there",
