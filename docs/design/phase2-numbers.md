@@ -777,7 +777,7 @@ result).**
 | `vm_jit.c:jit_helper_integer_pair` | guarded | Both integer operands are checked before arithmetic. SMIs convert exactly to binary64 for true division, mixed arithmetic and mixed comparison. Overflow or a refused pair leaves both slots intact. |
 | `vm_jit.c:jit_helper_dot_get` | guarded | a non-null field is pushed as its bits; an SMI is a valid stack slot (D3) |
 | `vm_internal.h:vm_index_get` | smi-arm | Both tiers borrow the heap target after a tag check, read a valid list or buffer slot without boxing, then drop the target and index. Refusals use the original slots for diagnostics (D2) |
-| `vm_internal.h:vm_container_index` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
+| `vm_internal.h:vm_resolve_index_slot` | smi-arm | Borrow the index. Normalize negative SMIs in int64 and prove the bounds before narrowing. Float indices still require exact conversion (D1) |
 | `vm.c:vm_index_get_slow` | guarded | both operands materialize through `slot_to_value`; the dictionary arm boxes every non-null field, including an SMI (D3) |
 | `vm_internal.h:vm_index_set` | smi-arm | Lists preserve the immediate value kind and buffers convert an SMI exactly to double. The fallback transfers all three owned slots through `slot_bridge_unwrap` (D1) |
 | `vm_jit.c:jit_helper_iter_next` | guarded | state must be a pointer; index and snapshot metadata use the exact checked iterator readers, matching CASE(ITER_NEXT) (R1.3) (D1) |

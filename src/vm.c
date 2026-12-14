@@ -1182,9 +1182,10 @@ Env *vm_fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx) {
  *
  * Mini-stack slots are BORROWS (no incref) — args stay live on the VM
  * stack until success, and no op here can free or mutate anything. The
- * result is increfed BEFORE the arg pops so a value borrowed from a
- * temporary argument survives (same reason as CASE(CALL)'s direct-
- * borrow heuristic). Mirrors CASE(LOCAL_DOT_GET)/CASE(INDEX_GET)/
+ * result takes an identical sole argument or is retained BEFORE the
+ * arg pops so a value borrowed from a temporary argument survives.
+ * This is the same lifetime rule as CASE(CALL)'s direct-
+ * borrow heuristic. Mirrors CASE(LOCAL_DOT_GET)/CASE(INDEX_GET)/
  * ARITH_FAST semantics exactly — divergence here is a silent-wrong bug. */
 int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
     EigsSlot mini[8];
@@ -1321,6 +1322,14 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
         case OP_RETURN: {
             g_math_flags |= math_flags;
             EigsSlot res = mini[--msp];
+            /* An identical slot already owns the result. Transfer it into
+             * the callee's place without a retain/release pair. */
+            if (argc == 1 && args[0].u == res.u) {
+                int dst = --g_vm.sp - 1;
+                slot_decref(g_vm.stack[dst]);
+                g_vm.stack[dst] = res;
+                return 1;
+            }
             slot_incref(res);
             for (int i = 0; i < argc; i++)
                 slot_decref(g_vm.stack[--g_vm.sp]);
@@ -1581,6 +1590,19 @@ static inline int vm_value_index_is_int(const Value *v, int *out) {
 /* Take the receiver and subscript already popped by either tier. The boxed
  * path leaves one owned result on the VM stack, including null on error. */
 int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
+    /* Copy the byte while the string is live. A miss still goes through
+     * the boxed path for the full index diagnostic. */
+    if (slot_is_ptr(tgt_s) && slot_as_ptr(tgt_s)->type == VAL_STR) {
+        Value *str = slot_as_ptr(tgt_s);
+        int i;
+        if (vm_resolve_index_slot(idx_s, (int)val_str_len(str), &i)) {
+            Value *byte = make_str_len(str->data.str + i, 1);
+            slot_decref(idx_s);
+            slot_decref(tgt_s);
+            vm_push(byte);
+            return g_has_error;
+        }
+    }
     Value *idx = slot_to_value(idx_s);
     slot_decref(idx_s);
     Value *target = slot_to_value(tgt_s);

@@ -692,17 +692,11 @@ static inline void vm_local_byte_get(Value *target, int i, int line) {
     }
 }
 
-/* Resolve a borrowed list or buffer index without allocating or raising.
+/* Resolve a borrowed subscript without allocating or raising.
  * SMIs fit int64 even after adding a C-sized length. Narrow only after
  * checking the normalized position. The original slot remains intact for
  * the generic path to diagnose a refusal, including large boxed integers. */
-static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
-    int len;
-    if (target->type == VAL_LIST) len = target->data.list.count;
-    else if (target->type == VAL_BYTES) len = target->data.bytes.count;
-    else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
-    else return 0;
-
+static inline int vm_resolve_index_slot(EigsSlot index, int len, int *out) {
     if (slot_is_smi(index)) {
         int64_t pos = slot_smi_val(index);
         if (pos < 0) pos += len;
@@ -713,6 +707,16 @@ static inline int vm_container_index(const Value *target, EigsSlot index, int *o
     double d;
     return slot_f64_value(index, &d) && vm_index_is_int(d, out) &&
            vm_index_resolve(out, len);
+}
+
+/* Only receivers supported by the allocation-free leaf and write paths. */
+static inline int vm_container_index(const Value *target, EigsSlot index, int *out) {
+    int len;
+    if (target->type == VAL_LIST) len = target->data.list.count;
+    else if (target->type == VAL_BYTES) len = target->data.bytes.count;
+    else if (target->type == VAL_BUFFER) len = target->data.buffer.count;
+    else return 0;
+    return vm_resolve_index_slot(index, len, out);
 }
 
 /* Interpreter dispatch and native helper both consume the receiver and
