@@ -8,7 +8,7 @@
 #     path that took its reference after leaving the #607 hold);
 #   - main's loop warms its inline caches, THEN spawns inside the same loop,
 #     so its cache entries were filled before the first spawn (the hit path
-#     reads with no lock; the flip must invalidate them);
+#     reads with no lock; the MT gate must skip them);
 #   - lm_gen_fn comes from a load_file'd module the rebinders RELOAD, so the
 #     function is the only holder of its chunk, and a call whose stack holds
 #     the last reference must not drop it before the frame holds the chunk.
