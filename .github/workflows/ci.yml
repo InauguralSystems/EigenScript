@@ -2127,6 +2127,10 @@ jobs:
             grep -q "^  PASS: \[0fgb\] $mode on asan-pool-off-$ARM is " arm.log || { echo "::error::no [0fgb] verdict for $mode"; exit 1; }
           done
           grep -qE '^ *RESULTS: [0-9]+/[0-9]+ passed, 0 failed' arm.log || { echo "::error::no clean RESULTS line"; exit 1; }
+          # rc_ok tolerates a leak-only exit and only tallies it; the gate is
+          # a zero tally, as for the full-suite shards.
+          leaked=$(sed -n 's/.*NOTE: \([0-9][0-9]*\) test program(s) exited nonzero on LeakSanitizer.*/\1/p' arm.log | head -1)
+          if [ "${leaked:-0}" -ne 0 ]; then echo "::error::leak tally ${leaked} on asan-pool-off-$ARM, want 0"; exit 1; fi
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'
         run: bash tools/cc_guard.sh --report
