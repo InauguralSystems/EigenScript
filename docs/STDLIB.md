@@ -1363,10 +1363,18 @@ Follow these conventions:
 2. **Signature comment**: Add `# func_name of args -> return_type` above each
    function definition.
 
-3. **Naming**: Use `snake_case`. Prefer clear names over short ones.
+3. **Names and arguments**. For both builtins and libraries, use
+   `snake_case` (lint W027 on function definitions). Prefix global builtins
+   by domain unless the name is standard in Python, Lua, Go or JavaScript,
+   such as `split` or `join`. Library functions omit the module prefix.
+   Put the subject first, then the pattern, key or index, then the payload.
+   In-place copies and accumulations take the destination first. Mathematical
+   functions follow conventional notation.
 
-4. **Validation**: Check for empty lists where relevant. Return a sensible
-   default (0, empty list, empty string) rather than crashing.
+4. **Validation**. Raise when an operation cannot honor an argument.
+   Absence is `null`. A probe may document a sentinel, such as `-1` for
+   an `index_of` miss or `""` for `char_at` at end of input. Removal,
+   insertion, slicing and parsing must report invalid input.
 
 5. **No side effects**: Library functions should return values, not print.
    Exception: auth/sanitize modules that manage state.

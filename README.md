@@ -886,6 +886,8 @@ propagate a NaN in any argument position and use the same order for zeros.
 
 ## Standard Library
 
+`list_remove_at` requires an existing zero-based position. `list_insert_at` also accepts the length to append. Negative or excessive positions raise `index_range` before mutation.
+
 The machine-checkable EigenCore-0 reference frontend lives in [`spec/lean/`](spec/lean/).
 
 Pure EigenScript libraries under `lib/`:

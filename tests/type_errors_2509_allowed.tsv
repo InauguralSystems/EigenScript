@@ -101,11 +101,9 @@ list_contains	pos	1	string	list_contains of [[1, 2], "zz_census_2509"]	ANY: `lis
 list_index_of	pos	1	dict	list_index_of of [[1, 2], {"a": 1}]	KIND: `list_index_of of [list, value]`
 list_index_of	pos	1	list	list_index_of of [[1, 2], []]	KIND: `list_index_of of [list, value]`
 list_index_of	pos	1	string	list_index_of of [[1, 2], "zz_census_2509"]	KIND: `list_index_of of [list, value]`
-list_insert_at	pos	0	list	list_insert_at of [[], 1, 3]	ANY: `list_insert_at of [list, index, value]`
 list_insert_at	pos	2	dict	list_insert_at of [xs, 1, {"a": 1}]	ANY: `list_insert_at of [list, index, value]`
 list_insert_at	pos	2	list	list_insert_at of [xs, 1, []]	ANY: `list_insert_at of [list, index, value]`
 list_insert_at	pos	2	string	list_insert_at of [xs, 1, "zz_census_2509"]	ANY: `list_insert_at of [list, index, value]`
-list_remove_at	pos	0	list	list_remove_at of [[], 0]	ANY: `list_remove_at of [list, index]`
 list_truncate	pos	0	list	list_truncate of [[], 1]	ANY: `list_truncate of [list, new_len]`
 log	whole	-	list	log of []	KIND: `log of t`
 log	whole	-	number	log of 0	KIND: `log of t`

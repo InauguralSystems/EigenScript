@@ -22,19 +22,15 @@ checks += 1
 if (len of c) == 4 and c[2] == 30 and c[3] == 99:
     passed += 1
 
-# T4: out-of-bounds negative — no-op
-d is [1, 2, 3]
-list_insert_at of [d, -1, 9]
-checks += 1
-if (len of d) == 3 and d[0] == 1 and d[2] == 3:
-    passed += 1
-
-# T5: out-of-bounds too large — no-op
-e is [1, 2, 3]
-list_insert_at of [e, 5, 9]
-checks += 1
-if (len of e) == 3 and e[0] == 1 and e[2] == 3:
-    passed += 1
+# Refusal leaves the input unchanged, even at the first invalid position.
+for bad in [-1, 4, 99]:
+    items is [1, 2, 3]
+    checks += 1
+    try:
+        list_insert_at of [items, bad, 9]
+    catch err:
+        if err.kind == "index_range" and items == [1, 2, 3]:
+            passed += 1
 
 # T6: insert into empty list
 f is []

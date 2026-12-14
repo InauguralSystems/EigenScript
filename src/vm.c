@@ -1112,11 +1112,11 @@ int sandbox_charge(size_t bytes) {
     return 1;
 }
 
-/* A module environment is the only environment chain rooted at the sealed
- * builtin layer. Nested function/loop environments retain that ancestry, so
- * this one predicate keeps VM, JIT and OSR diagnostics identical (#2180). */
+/* Both chains end at the builtin table. Only the host passes through
+ * the program globals first. Sandbox roots have no builtin parent. */
 const char *vm_missing_module(Env *env, EigsChunk *chunk) {
     for (Env *e = env; e; e = e->parent) {
+        if (e == g_global_env) return NULL;
         if (e == g_builtin_env)
             return chunk->src ? chunk->src->file : chunk->name;
     }
@@ -1181,9 +1181,10 @@ Env *vm_fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx) {
  *
  * Mini-stack slots are BORROWS (no incref) — args stay live on the VM
  * stack until success, and no op here can free or mutate anything. The
- * result is increfed BEFORE the arg pops so a value borrowed from a
- * temporary argument survives (same reason as CASE(CALL)'s direct-
- * borrow heuristic). Mirrors CASE(LOCAL_DOT_GET)/CASE(INDEX_GET)/
+ * result takes an identical sole argument or is retained BEFORE the
+ * arg pops so a value borrowed from a temporary argument survives.
+ * This is the same lifetime rule as CASE(CALL)'s direct-
+ * borrow heuristic. Mirrors CASE(LOCAL_DOT_GET)/CASE(INDEX_GET)/
  * ARITH_FAST semantics exactly — divergence here is a silent-wrong bug. */
 int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
     EigsSlot mini[8];
@@ -1320,6 +1321,14 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
         case OP_RETURN: {
             g_math_flags |= math_flags;
             EigsSlot res = mini[--msp];
+            /* An identical slot already owns the result. Transfer it into
+             * the callee's place without a retain/release pair. */
+            if (argc == 1 && args[0].u == res.u) {
+                int dst = --g_vm.sp - 1;
+                slot_decref(g_vm.stack[dst]);
+                g_vm.stack[dst] = res;
+                return 1;
+            }
             slot_incref(res);
             for (int i = 0; i < argc; i++)
                 slot_decref(g_vm.stack[--g_vm.sp]);
@@ -1580,6 +1589,19 @@ static inline int vm_value_index_is_int(const Value *v, int *out) {
 /* Take the receiver and subscript already popped by either tier. The boxed
  * path leaves one owned result on the VM stack, including null on error. */
 int vm_index_get_slow(EigsSlot tgt_s, EigsSlot idx_s) {
+    /* Copy the byte while the string is live. A miss still goes through
+     * the boxed path for the full index diagnostic. */
+    if (slot_is_ptr(tgt_s) && slot_as_ptr(tgt_s)->type == VAL_STR) {
+        Value *str = slot_as_ptr(tgt_s);
+        int i;
+        if (vm_resolve_index_slot(idx_s, (int)val_str_len(str), &i)) {
+            Value *byte = make_str_len(str->data.str + i, 1);
+            slot_decref(idx_s);
+            slot_decref(tgt_s);
+            vm_push(byte);
+            return g_has_error;
+        }
+    }
     Value *idx = slot_to_value(idx_s);
     slot_decref(idx_s);
     Value *target = slot_to_value(tgt_s);
@@ -2721,11 +2743,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint16_t idx = read_u16(ip); ip += 2;
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
-        /* IC fast path: same starting env, both starting and target env
-         * binding_version unmoved since cache population. walk_depth ∈ {0,1}. */
+        /* IC fast path: same starting env, every traversed version unchanged. */
         if (__builtin_expect(ic->starting_env == start &&
                              ic->starting_ver == start->binding_version, 1)) {
-            Env *target = ic->walk_depth ? start->parent : start;
+            Env *target = vm_cached_read_target(start, ic);
             if (__builtin_expect(target && target->binding_version == ic->target_ver, 1)) {
                 EigsSlot s = target->values[ic->slot_idx];
                 slot_incref(s);
@@ -2736,7 +2757,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 DISPATCH();
             }
         }
-        /* Slow path: chain walk; populate IC if depth ≤ 1. */
+        /* Slow path: chain walk; cache reads through the grandparent. */
         const char *name = chunk->const_interns[idx];
         uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
         if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
@@ -2761,7 +2782,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * rebind. Entries filled BEFORE the first spawn are made to miss by
          * env_mt_invalidate_shared_caches (#1171). Applies to every IC-write
          * site below too. */
-        if (!g_vm_multithreaded && depth <= 1) {
+        if (!g_vm_multithreaded && depth <= 2) {
+            if (depth == 2) ic->parent_ver = start->parent->binding_version;
             ic->starting_env = start;
             ic->starting_ver = start->binding_version;
             ic->target_ver   = target->binding_version;
@@ -2784,7 +2806,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                              ic->starting_ver == start->binding_version, 1)) {
             Env *target = ic->walk_depth ? start->parent : start;
             /* A GET_NAME cache may target the sealed builtin layer. */
-            if (__builtin_expect(target && target != g_builtin_env &&
+            if (__builtin_expect(ic->walk_depth <= 1 && target && target != g_builtin_env &&
                                  target->binding_version == ic->target_ver, 1)) {
                 vm_store_cached_slot(target, ic->slot_idx, s);   /* + assign_counts (#1171) */
 #ifdef EIGS_IC_HITCOUNT
@@ -2797,7 +2819,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint32_t h = chunk->const_hashes ? chunk->const_hashes[idx] : 0;
         if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[idx] = h; }
         int slot_idx, depth;
-        Env *target = env_resolve_store(start, name, h, &slot_idx, &depth);
+        Env *home;
+        Env *target = env_resolve_store(start, name, h, &slot_idx, &depth, &home);
         if (target) {
             env_store_slot(target, slot_idx, s);   /* + assign_counts (#1171) */
             if (!g_vm_multithreaded && depth <= 1) {   /* #297: see above */
@@ -2809,9 +2832,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             }
             DISPATCH();
         }
-        /* Not found anywhere — create it in the nearest enclosing NON-loop
-         * scope (#959), then populate IC. */
-        env_set_local_pre_interned_slot(vm_env_binding_home(start), name, chunk->intern_tbl, h, s);
+        /* Create the binding in the resolved scope and cache local stores. */
+        env_set_local_pre_interned_slot(home, name, chunk->intern_tbl, h, s);
         Env *t2 = env_resolve_chain(start, name, h, &slot_idx, &depth);
         if (!g_vm_multithreaded && t2 && t2 == start) {   /* #297: see above */
             ic->starting_env = start;
@@ -3172,7 +3194,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         Value *fn_val = STK_AS_VAL(g_vm.sp - 1 - argc);
 
         if (fn_val->type == VAL_BUILTIN) {
-            Value *arg = vm_pop_builtin_args(argc);
+            int has_bool;
+            Value *arg = vm_pop_builtin_args(argc, &has_bool);
             slot_decref(g_vm.stack[--g_vm.sp]); /* fn */
 
             /* Publish the resume ip before the builtin runs: a builtin
@@ -3187,7 +3210,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             frame->ip = ip;
             Env *saved = g_builtin_call_env;
             g_builtin_call_env = frame->env;
-            Value *result = eigs_call_builtin(fn_val, arg);
+            Value *result = eigs_call_builtin_checked(fn_val, arg, has_bool);
             g_builtin_call_env = saved;
 
             if (!result) {

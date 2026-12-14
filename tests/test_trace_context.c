@@ -61,8 +61,9 @@ static const char torn[] =
 static const char refused[] = "V 5 " EIGENSCRIPT_VERSION "\n";   /* #1637: v5 predates bool values */
 
 /* #1637: a host-recorded name's record must be a kind it declared. A child
- * installs `tape` and takes `name`; the refusal is _exit(3) with `want` on
- * stderr, so it runs in a forked child. */
+ * installs `tape` and takes `name`. Through the memory tape the refusal is
+ * served as null, sets the state's error (`want` is echoed on stderr) and
+ * the process goes on (#3004); the child exits 7 for that, 0 otherwise. */
 static const char host_kind_tape[] =
     "V " TRACE_FORMAT_STR " " EIGENSCRIPT_VERSION "\n"
     "B 0 401 41 0 root -\nN 0 root=true\n";
@@ -79,8 +80,8 @@ static int child_refuses(const char *tape, size_t len, const char *name, const c
         dup2(fds[1], 2); close(fds[0]); close(fds[1]);
         if (!eigs_set_replay_tape(tape, len, 1)) _exit(4);
         EigsValue *v = NULL;
-        eigs_replay_take(name, &v);
-        _exit(0);   /* served: the refusal did not happen */
+        int served = eigs_replay_take(name, &v);
+        _exit(served && v && eigs_value_type(v) == EIGS_TYPE_NULL && eigs_has_error() ? 7 : 0);
     }
     close(fds[1]);
     char buf[1024]; size_t got = 0; ssize_t r;
@@ -90,7 +91,7 @@ static int child_refuses(const char *tape, size_t len, const char *name, const c
     close(fds[0]);
     int status = 0;
     if (waitpid(pid, &status, 0) != pid) return 0;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 3 && strstr(buf, want) != NULL;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 7 && strstr(buf, want) != NULL;
 }
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -243,10 +244,10 @@ int main(void) {
     check(!g_replay_enabled, "final memory source is fully released");
     check(child_refuses(host_kind_tape, sizeof(host_kind_tape)-1, "root",
                         "root returns a num, the tape holds a bool; refusing to replay"),
-          "a declared host name refuses a record of another kind (exit 3)");
+          "a declared host name refuses a record of another kind (served null)");
     check(child_refuses(host_undeclared_tape, sizeof(host_undeclared_tape)-1, "ghost",
                         "ghost has no declared return kind"),
-          "an undeclared host name is refused at replay (exit 3)");
+          "an undeclared host name is refused at replay (served null)");
     check(!eigs_trace_declare_kind("random", EIGS_KIND(EIGS_TYPE_BOOL)) &&
           !eigs_trace_declare_kind("", EIGS_KIND(EIGS_TYPE_NUM)) &&
           !eigs_trace_declare_kind("fnval", EIGS_KIND(EIGS_TYPE_FN)) &&
