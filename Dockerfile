@@ -13,6 +13,7 @@ FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         build-essential \
+        python3 \
         ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 

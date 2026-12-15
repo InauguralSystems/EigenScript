@@ -114,7 +114,7 @@ The tape is plain text, one record per line:
 
 | Record | Meaning |
 |--------|---------|
-| `V <format> <runtime>` | Version header — always the first record (e.g. `V 13 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
+| `V <format> <runtime>` | Version header — always the first record (e.g. `V 14 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
 | `B <stream_id> <lifetime> <state> <spawn_base> <origin>` | Stream association, before that stream's events. Describes state grouping and host/causal correspondence; folded as metadata by stepping, never a source-line stop. See below. |
 | `L <stream_id> <line>` | Source-line event (from `OP_LINE`, and when native code that ran EigenScript — a builtin's callback, an embedder's eval — gets control back: the line it entered with, so an assignment it makes next is filed under the same line on the tape as in live history, #1434; v5 carries the stream ID shown here). Duplicate lines within the same stream with no intervening `A`/`N` in that stream are deduped — the compiler emits per-statement LINEs and bare repeats are noise. |
 | `S <stream_id> <fn> <depth> <serial>` | Scope transition (#539 v2): the `A` records that follow belong to this frame instance — `<fn>` is the chunk name (`<module>`, `<lambda>`, or the function name), `<depth>` the 0-based frame depth, `<serial>` a per-thread monotonically increasing frame-instance id stamped at frame push. Emitted lazily with the same dedup discipline as `L`: only when the frame owning the next assignment differs from the last `S`, so the byte cost lands at call boundaries that actually assign. Two invocations of the same function carry different serials — their local streams never merge. Skipped on replay; folded by `--step`. |
@@ -851,14 +851,18 @@ single-threaded reading of the staging buffer's capacity before and after
 
 ## Format Versioning (#411)
 
-Format **v13** records a registered host callback that raises as
-`N <stream_id> <name>=!["kind","message",payload]`. The leading `!`
+Format **v14** records a registered host callback that raises as
+`N <stream_id> <name>=!["kind","message",payload,line,"diagnostic"]`. The leading `!`
 distinguishes a raise from any returned value. The list uses the usual
 value encoding and continuation framing. The payload is the saved catch
-value when present and `null` otherwise. Replay consumes one input,
+value when present and `null` otherwise. The original line and formatted
+host diagnostic survive nested calls. Only raised payloads admit opaque
+placeholders. `<fn>` and `<builtin>` raise a value error on invocation,
+`<bytes>` and `<text>` restore empty byte buffers and text builders,
+and `<weak>` restores an expired weak reference. Replay consumes one input,
 raises at the callback site without invoking the host, and leaves the
 next input for the next call. Only successful returns are checked against
-the declared return kinds. Older tapes can omit failed calls and must be
+the declared return kinds. Older tapes lack the full diagnostic and must be
 recorded again.
 
 Assignment records still summarize containers by size. Replay rebuilds

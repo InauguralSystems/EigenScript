@@ -479,6 +479,10 @@ even if the question occurs later or in a closure. A bare predicate such
 as `converged` selects every possible last binding in the unit. It reads
 the most recently observed binding at runtime. Scratch writes inside
 `unobserved:` leave that choice alone.
+
+A dynamic descriptor such as `vm_run_bytecode` cannot select a name
+retroactively. Reading a binding's observer state without recorded samples
+raises a `value` error, even if compiled code observes another name.
 Six questions, in plain English:
 
 At the REPL, where an interrogative displays its answer:

@@ -1,0 +1,20 @@
+# Loading the test library would change the compiler's observation decision.
+define test_summary(_) as:  # lint: allow W021
+    print of "DESC_PARTIAL_HISTORY_PASS"
+
+y is 1.0
+expected is report of y
+x is 8.0  # lint: allow W001
+x is 4.0
+x is 2.0
+x is 1.0
+x is 0.5
+for code in [[83, 0, 0, 40], [25, 0, 0, 76, 5, 0, 0, 0, 40]]:
+    caught is false
+    try:
+        vm_run_bytecode of [1, code, ["x"]]
+    catch e:
+        caught is e.kind == "value" and (index_of of [e.message, "observer state of x is unrecorded"]) >= 0
+    assert of [caught, "descriptor must reject missing x history"]
+assert of ((vm_run_bytecode of [1, [83, 0, 0, 40], ["y"]]) == expected)
+test_summary of null

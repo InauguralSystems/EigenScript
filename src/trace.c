@@ -8,7 +8,7 @@
  *                               host/causal correspondence metadata (v5)
  *   L <stream> <line>           source-line event
  *   A <stream> <name>=<value>   name-keyed assignment delta
- *   N <stream> <fn>=<value>     nondeterministic builtin return
+ *   N <stream> <fn>=<value>     nondeterministic return or host raise
  *   C <stream> <bytes>          continuation of a length-framed N value
  *   S <stream> <fn> <depth> <serial>  scope transition
  *
@@ -2665,11 +2665,27 @@ static int parse_buffer_nan_bits(const char **cursor, double *out) {
     return 1;
 }
 
-static Value *parse_value_p(const char **p) {
+static Value *parse_value_p(const char **p, int raised) {
     skip_ws(p);
     char c = **p;
     if (c == '\0') return NULL;
 
+    /* Only a raised payload may contain opaque leaves. The enclosing
+     * parser requires a delimiter after each token. */
+    if (raised && c == '<') {
+        if (!strncmp(*p, "<fn>", 4)) { *p += 4; return make_opaque_callable(1); }
+        if (!strncmp(*p, "<builtin>", 9)) { *p += 9; return make_opaque_callable(0); }
+        if (!strncmp(*p, "<weak>", 6)) {
+            *p += 6;
+            /* No identity slot belongs to a replay placeholder. */
+            Value *handle = xcalloc(1, sizeof(*handle));
+            handle->type = VAL_WEAK;
+            handle->refcount = 1;
+            return handle;
+        }
+        if (!strncmp(*p, "<bytes>", 7)) { *p += 7; return make_bytes(0, NULL); }
+        if (!strncmp(*p, "<text>", 6)) { *p += 6; return make_text_builder(); }
+    }
     if (strncmp(*p, "null", 4) == 0 && at_token_boundary((*p)[4])) {
         *p += 4; return make_null();
     }
@@ -2742,7 +2758,7 @@ static Value *parse_value_p(const char **p) {
         Value *list = make_list(8);
         if (**p == ']') { (*p)++; return list; }
         for (;;) {
-            Value *elem = parse_value_p(p);
+            Value *elem = parse_value_p(p, raised);
             if (!elem) { val_decref(list); return NULL; }
             list_append(list, elem);
             val_decref(elem);
@@ -2773,7 +2789,7 @@ static Value *parse_value_p(const char **p) {
             skip_ws(p);
             if (**p != ':') { free(kbuf); val_decref(dict); return NULL; }
             (*p)++;
-            Value *val = parse_value_p(p);
+            Value *val = parse_value_p(p, raised);
             if (!val) { free(kbuf); val_decref(dict); return NULL; }
             dict_set(dict, kbuf, val);
             val_decref(val);
@@ -2821,10 +2837,10 @@ static Value *parse_value_p(const char **p) {
     return slot_to_value(slot_from_f64(d));
 }
 
-static Value *parse_value(const char *s) {
+static Value *parse_value(const char *s, int raised) {
     const char *p = s;
     skip_ws(&p);
-    Value *v = parse_value_p(&p);
+    Value *v = parse_value_p(&p, raised);
     if (!v) return NULL;
     skip_ws(&p);
     if (*p != '\0') { val_decref(v); return NULL; }
@@ -3125,7 +3141,8 @@ static int replay_take(const char *fn, Value **out, int host) {
      * including a list of the same shape, can be mistaken for a raise. */
     int raised = hit->value[0] == '!';
     ErrKind kind = EK_INTERNAL;
-    v = parse_value(hit->value + raised);
+    int64_t origin = 0;
+    v = parse_value(hit->value + raised, raised);
     int marker = replay_value_is_marker(hit->value);
     if (!v && !marker) {
         replay_malformed_value(ctx, hit->value);
@@ -3133,7 +3150,9 @@ static int replay_take(const char *fn, Value **out, int host) {
     }
     if (raised) {
         if (!host || !replay_expected_kinds(fn) || !v || v->type != VAL_LIST ||
-            v->data.list.count != 3 || list_elem_type(v, 0) != VAL_STR ||
+            v->data.list.count != 5 || !list_get_int(v, 3, &origin) ||
+            origin < 0 || origin > INT_MAX || list_elem_type(v, 4) != VAL_STR ||
+            val_str_has_nul(list_get_ref(v, 4)) || list_elem_type(v, 0) != VAL_STR ||
             list_elem_type(v, 1) != VAL_STR || val_str_has_nul(list_get_ref(v, 0)) ||
             val_str_has_nul(list_get_ref(v, 1)) ||
             !err_kind_from_name(list_get_ref(v, 0)->data.str, &kind)) {
@@ -3182,7 +3201,11 @@ static int replay_take(const char *fn, Value **out, int host) {
     if (raised) {
         /* Error reporting and frame capture must run outside the tape lock.
          * A callback that threw a value already owns its catch payload. */
-        rt_error(kind, 0, "%s", list_get_ref(v, 1)->data.str);
+        rt_error(kind, (int)origin, "%s", list_get_ref(v, 1)->data.str);
+        /* The public diagnostic can include a nested source location or
+         * the exact display of a thrown value. Neither is recoverable here. */
+        g_error_line = (int)origin;
+        snprintf(g_error_msg, sizeof g_error_msg, "%s", list_get_ref(v, 4)->data.str);
         if (kind == EK_USER || list_elem_type(v, 2) != VAL_NULL)
             g_error_value = list_get_owned(v, 2);
         val_decref(v);
@@ -3630,7 +3653,7 @@ static void write_string_full(strbuf *buf, const char *s, int *budget) {
 }
 
 static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
-                                const WfAncestor *ancestors) {
+                                const WfAncestor *ancestors, int raised) {
     if (!v) { wf_puts(buf, "null", budget); return 1; }
     if (v->type == VAL_LIST || v->type == VAL_DICT) {
         for (const WfAncestor *a = ancestors; a; a = a->parent)
@@ -3659,7 +3682,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
             for (int i = 0; i < n; i++) {
                 if (i) wf_puts(buf, ", ", budget);
                 EIGS_VIEW(item_view);
-                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here);
+                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here, raised);
                 if (status != 1) return status;
             }
             wf_putc(buf, ']', budget);
@@ -3674,7 +3697,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
                 write_string_full(buf, v->data.dict.keys[i], budget);
                 wf_puts(buf, ": ", budget);
                 EIGS_VIEW(item_view);
-                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here);
+                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here, raised);
                 if (status != 1) return status;
             }
             wf_putc(buf, '}', budget);
@@ -3701,7 +3724,14 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         case VAL_WEAK:
         case VAL_BYTES:
         case VAL_TEXT_BUILDER:
-            return -1; /* Opaque values have no replay encoding at any depth. */
+            if (!raised) return -1;
+            if (v->type == VAL_WEAK) wf_puts(buf, "<weak>", budget);
+            else if (v->type == VAL_BYTES) wf_puts(buf, "<bytes>", budget);
+            else if (v->type == VAL_TEXT_BUILDER) wf_puts(buf, "<text>", budget);
+            else if (v->type == VAL_FN || eigs_native_fn_name(v->data.builtin))
+                wf_puts(buf, "<fn>", budget);
+            else wf_puts(buf, "<builtin>", budget);
+            break;
     }
     return 1;
 }
@@ -3723,11 +3753,13 @@ void trace_nondet_value(const char *fn, Value *v) {
 }
 
 void trace_host_raise(const char *fn) {
-    Value *error = make_list(3);
+    Value *error = make_list(5);
     list_append_owned(error, make_str(err_kind_name((ErrKind)g_error_kind)));
     list_append_owned(error, make_str(g_error_raw));
     if (g_error_value) list_append(error, g_error_value);
     else list_append_owned(error, make_null());
+    list_append_owned(error, make_int(g_error_line));
+    list_append_owned(error, make_str(g_error_msg));
     trace_outcome(fn, error, 1);
     val_decref(error);
 }
@@ -3740,7 +3772,7 @@ static int trace_nondet_value_locked(const char *fn, Value *v, int raised) {
     strbuf_init(&buf);
     int budget = 1;
     if (raised) strbuf_append_char(&buf, '!');
-    int status = write_value_ptr_full(&buf, v, &budget, NULL);
+    int status = write_value_ptr_full(&buf, v, &budget, NULL, raised);
     if (status != 1) {
         strbuf_free(&buf);
         return status - 1;

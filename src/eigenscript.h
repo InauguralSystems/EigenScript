@@ -1940,6 +1940,7 @@ Value* make_builtin(BuiltinFn fn);
  * shows `<fn NAME>` and `str of` agrees -- the observable identity a VAL_FN
  * has, for a function the AOT compiled to C. Registration is process-wide
  * and append-only (a compiled program registers each function once). */
+Value* make_opaque_callable(int user_fn);
 Value* make_native_fn(BuiltinFn fn, const char *name);
 const char* eigs_native_fn_name(BuiltinFn fn);   /* NULL for a plain builtin */
 Value* make_dict(int capacity);

@@ -2746,6 +2746,10 @@ as `converged` selects every possible last binding in the unit. It reads
 the most recently observed binding at runtime. Scratch writes inside
 `unobserved:` leave that choice alone.
 
+A dynamic descriptor such as `vm_run_bytecode` cannot select a name
+retroactively. Reading a binding's observer state without recorded samples
+raises a `value` error, even if compiled code observes another name.
+
 The compiler shares selected names across nested scopes, so a shadowing
 binding of the same name can also incur sampling cost. Observation state
 itself belongs to the individual binding. Imports, dynamic code, indirect
