@@ -4770,9 +4770,14 @@ static void *thread_entry(void *arg) {
         }
         /* Under-arity null-fill — skipped when the single slot was
          * re-collected above, or it would overwrite the collected list. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (!recollected && bind_n < fn->data.fn.param_count)   /* #2754 fixture */
+            eigs_underarity_hook_skip(fn->data.fn.param_count - bind_n, 0);
+#else
         for (int i = bind_n; !recollected && i < fn->data.fn.param_count; i++) {
             env_set_local_owned(call_env, fn->data.fn.params[i], make_null());
         }
+#endif
         Value *result = make_null();
         g_returning = 0;
         g_return_val = NULL;
@@ -6809,8 +6814,12 @@ Value* builtin_dispatch(Value *arg) {
         /* #1661: under-arity null-fill of [1, param_count), as CASE(DISPATCH)
          * does. The entry reserve below makes the slots exist, but leaves them
          * nameless, so a closure resolved an unsent param in an outer scope. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (dpc > 1) eigs_underarity_hook_skip(dpc - 1, 0);   /* #2754 fixture */
+#else
         for (int i = 1; i < dpc; i++)
             env_set_local_owned(call_env, fn->data.fn.params[i], make_null());
+#endif
         if (fn->data.fn.body_count == -1) {
             /* Bytecode function */
             EigsChunk *fn_chunk = (EigsChunk *)fn->data.fn.body;

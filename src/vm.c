@@ -513,6 +513,28 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
 #endif  /* EIGS_POOL_OFF_CALLENV */
 }
 
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+/* #2754 fixture counters (test-hooks builds only, eigenscript.h). The first
+ * skipped bind prints at once, so a cell that a checker aborts still shows it
+ * was reached; the totals print at exit. `recycled` counts entries that took
+ * a parked call env: the cell the parked tag is meant to flag. */
+static int g_uh_entries, g_uh_slots, g_uh_recycled;
+static void eigs_underarity_hook_report(void) {
+    fprintf(stderr, "UNDERARITY-HOOK: entries=%d slots=%d recycled=%d\n",
+            __atomic_load_n(&g_uh_entries, __ATOMIC_RELAXED),
+            __atomic_load_n(&g_uh_slots, __ATOMIC_RELAXED),
+            __atomic_load_n(&g_uh_recycled, __ATOMIC_RELAXED));
+}
+void eigs_underarity_hook_skip(int skipped, int recycled) {
+    if (__atomic_fetch_add(&g_uh_entries, 1, __ATOMIC_RELAXED) == 0) {
+        fprintf(stderr, "UNDERARITY-HOOK: first skipped bind (recycled=%d)\n", recycled);
+        atexit(eigs_underarity_hook_report);
+    }
+    __atomic_fetch_add(&g_uh_slots, skipped, __ATOMIC_RELAXED);
+    if (recycled) __atomic_fetch_add(&g_uh_recycled, 1, __ATOMIC_RELAXED);
+}
+#endif
+
 /* A single parameter re-collects multiple arguments, or none, into a
  * retained heap list (#873). */
 Value *vm_collect_call_args(const EigsSlot *args, int argc) {
@@ -545,7 +567,13 @@ Env *vm_prepare_fresh_call_env(const Value *fn, EigsChunk *chunk,
     } else {
         /* #1661: bind unsent params by name before reserving anonymous
          * local slots. A closure must see this null, not an outer binding. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (argc < param_count) eigs_underarity_hook_skip(param_count - argc, 0);
+#endif
         for (int i = 0; i < param_count; i++) {
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+            if (i >= argc) break;   /* #2754 fixture: the #1661 bind is off */
+#endif
             const char *name = fn->data.fn.params[i];
             uint32_t hash = fn->data.fn.param_hashes ? fn->data.fn.param_hashes[i]
                                                      : env_hash_name(name);
