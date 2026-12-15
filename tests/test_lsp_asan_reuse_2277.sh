@@ -144,6 +144,8 @@ run_checks() {
             { echo "PLAN: shard=$k/3 bearing=100 chunks=100 predicted=1s unmeasured=0"; echo "leaked=0"
               if [ "$k" = 1 ]; then echo "gc_traversal=yes"; else echo "gc_traversal=no"; fi
               if [ "$k" = 1 ] && [ "$claim" = one ]; then echo "lsp_asan=yes"; else echo "lsp_asan=no"; fi
+              # #2754: the [0fgd] asan row passed on exactly one shard.
+              if [ "$k" = 1 ]; then echo "fixture_1661=1"; else echo "fixture_1661=0"; fi
             } > "$d/shard-receipts/shard-$k.txt"
         done
         out=$(cd "$d" && "$BASH_BIN" agg.sh 2>&1); rc=$?

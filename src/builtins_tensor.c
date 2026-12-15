@@ -1854,15 +1854,23 @@ Value* call_eigs_fn(Value *fn, Value *arg) {
         for (int pi = 0; pi < pc && pi < n; pi++)
             env_set_local_owned(call_env, fn->data.fn.params[pi], list_get_owned(arg, pi));
         /* Bind defaulted slots by name before running the prologue. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (n < pc) eigs_underarity_hook_skip(pc - n, 0);   /* #2754 fixture */
+#else
         for (int pi = n; pi < pc; pi++)
             env_set_local_owned(call_env, fn->data.fn.params[pi], make_null());
+#endif
     } else if (pc == 1) {
         env_set_local(call_env, fn->data.fn.params[0], arg);
     } else if (pc > 1) {
         /* A scalar supplies one argument. Every later slot has a default. */
         env_set_local(call_env, fn->data.fn.params[0], arg);
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        eigs_underarity_hook_skip(pc - 1, 0);   /* #2754 fixture */
+#else
         for (int pi = 1; pi < pc; pi++)
             env_set_local_owned(call_env, fn->data.fn.params[pi], make_null());
+#endif
     }
     /* param_count == 0: no params to bind */
     if (fn->data.fn.body_count == -1) {

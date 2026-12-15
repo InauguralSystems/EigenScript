@@ -1020,16 +1020,18 @@ jobs:
       # #1665 follow-up: the JIT-tier sections against `make jit-checked`, whose
       # emitter calls a slot witness before every direct env-slot access and
       # aborts with the read site on an out-of-range slot or a stale cached
-      # values base (#1661 was such a read). The plan line pins all seven
+      # values base (#1661 was such a read). The plan line pins all eight
       # sections as executed, not merely selected.
       - name: JIT-tier sections under make jit-checked
         env:
-          EIGS_SUITE_SECTIONS: 82 100 129 130 0fd 0fe 73y
+          EIGS_SUITE_SECTIONS: 82 100 129 130 0fd 0fe 73y 0fgd
         run: |
           set -o pipefail
           make jit-checked
           bash tests/run_all_tests.sh 2>&1 | tee "$RUNNER_TEMP/jit-checked.log"
-          grep -q 'PLAN: sections=82,100,129,130,0fd,0fe,73y bearing=7 chunks=11$' "$RUNNER_TEMP/jit-checked.log"
+          grep -q 'PLAN: sections=82,100,129,130,0fd,0fe,73y,0fgd bearing=8 chunks=12$' "$RUNNER_TEMP/jit-checked.log"
+          # #2754: the #1661-class fixture's jit-checked row ran and matched its table.
+          grep -q '^  PASS: \[0fgd\] row jit-checked matches the committed table' "$RUNNER_TEMP/jit-checked.log"
           grep -qE '^  RESULTS: [0-9]+/[0-9]+ passed, 0 failed, 0 skipped$' "$RUNNER_TEMP/jit-checked.log"
 
       # Positive control for the lane itself: scanner-valid bytecode names a
@@ -1876,6 +1878,9 @@ jobs:
             [ "$claims" = "1" ] || { echo "::error::$extra was claimed by $claims shard(s), expected exactly 1 — a derived owner nobody turned out to be means the check ran nowhere"; exit 1; }
             echo "$extra: claimed by exactly one shard"
           done
+          # #2754: the #1661-class fixture's asan row ran, and passed, on exactly one shard.
+          fx=$(cat shard-receipts/shard-*.txt | grep -c '^fixture_1661=1$' || true)
+          [ "$fx" = "1" ] || { echo "::error::[0fgd] row asan passed on $fx shard(s), expected exactly 1"; exit 1; }
           echo "summed LeakSanitizer tally across $n shards: $total"
           # #1725: the numeric tally is not the baseline. Feed any growth to
           # the checked reviewed-set comparator too, so the file is active in
@@ -1917,6 +1922,8 @@ jobs:
             [ -n "$leaked" ] || { echo "::error::asan-pool-off shard $k did not report a leak tally"; exit 1; }
             total=$((total + leaked))
           done
+          fx=$(cat pool-off-receipts/pool-off-shard-*.txt | grep -c '^fixture_1661=1$' || true)
+          [ "$fx" = "1" ] || { echo "::error::[0fgd] row asan-pool-off passed on $fx shard(s), expected exactly 1"; exit 1; }
           echo "summed asan-pool-off LeakSanitizer tally across $n shards: $total"
           [ "$total" -eq 0 ] || { echo "::error::asan-pool-off leak tally is $total, expected 0"; exit 1; }
 
@@ -2075,6 +2082,8 @@ jobs:
             # to be is how "it runs somewhere" becomes "it runs nowhere".
             echo "gc_traversal=${gc_traversal:-no}"
             echo "lsp_asan=${lsp_asan:-no}"
+            # #2754: the shard that ran [0fgd] says so; the aggregate requires one.
+            echo "fixture_1661=$(grep -c '^  PASS: \[0fgd\] row asan matches the committed table' "$log" || true)"
           } > "shard-${{ matrix.shard }}.txt"
           cat shard-${{ matrix.shard }}.txt
 
@@ -2162,6 +2171,7 @@ jobs:
             grep -o 'PLAN: shard=[^"]*' "$log" | head -1 || true
             leaked=$(sed -n 's/.*NOTE: \([0-9][0-9]*\) test program(s) exited nonzero on LeakSanitizer.*/\1/p' "$log" | head -1)
             echo "leaked=${leaked:-0}"
+            echo "fixture_1661=$(grep -c '^  PASS: \[0fgd\] row asan-pool-off matches the committed table' "$log" || true)"
           } > "pool-off-shard-${{ matrix.part }}.txt"
           cat "pool-off-shard-${{ matrix.part }}.txt"
       - if: (!cancelled()) && needs.scope.outputs.code == 'true'
