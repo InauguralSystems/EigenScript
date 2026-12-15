@@ -22,11 +22,16 @@ cases = {
     return recv of ch
 h is spawn of [worker, channel of 1]
 thread_join of h"""),
+    # The worker catches its own loop budget and the main thread never
+    # waits, so no wall-clock wait deadline races the loop (#3072). The
+    # harness joins the worker after the input ends.
     "loop": ("loop", """define worker(i) as:
-    loop while i < 5:
-        i is i + 0
-h is spawn of [worker, 0]
-thread_join of h"""),
+    try:
+        loop while i < 5:
+            i is i + 0
+    catch e:
+        print of e.message
+h is spawn of [worker, 0]"""),
     "growth": ("memory", """s is "ab"
 i is 0
 loop while i < 64:

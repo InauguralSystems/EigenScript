@@ -1,0 +1,1 @@
+- Under `EIGS_MAX_HEAP`, lists and dicts released in a `catch` handler return their capacity before the next charge: the runtime runs a cycle collection before it refuses a request or reports a crossing, and the first `spawn` under a cap collects first, so a worker started after a caught cap error no longer raises at its first instruction (#3071).

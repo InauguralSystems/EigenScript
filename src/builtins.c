@@ -5174,6 +5174,10 @@ Value* builtin_spawn(Value *arg) {
      * Publish captured environments before the mode change so workers
      * always resolve their bindings under the shared lock. */
     if (!g_vm_multithreaded) {
+        /* #3071: once workers run, the collector cannot return what this
+         * thread released after a heap cap error. Return it now, while
+         * single-threaded, or the new worker starts over the cap. */
+        if (eigs_heap_capped()) (void)vm_heap_exceeds_after_collect(0, 1);
         env_mark_captured_shared(eigs_current->state);
         /* Workers can release roots while single-threaded hooks are off. */
         eigs_current->state->weak_gc_clean = 0;
