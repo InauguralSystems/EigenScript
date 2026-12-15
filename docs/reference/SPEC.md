@@ -154,6 +154,24 @@ still running
 
 ### Core limits
 
+- **Heap budget.** `EIGS_MAX_HEAP` accepts decimal bytes. Unset, empty or
+  zero disables it. Invalid counts exit with status 2. The budget counts
+  live requested bytes across runtime states and threads using the checked
+  allocators, including retained pool storage. Frees and shrinking resizes
+  return capacity. It excludes stacks, mappings, the accounting table and
+  allocations outside the wrappers. It cannot bound RSS.
+  The interpreter checks large growth requests at the same sites as
+  `sandbox_run` and delivers other crossings at bytecode dispatch.
+  A `try` can catch `limit` with message `heap cap exceeded`. Release
+  retained values in the handler. The runtime allows 64 KiB of further
+  growth for recovery before reporting again. Native operations and
+  compilation can overshoot before control returns to the VM.
+  Capped execution disables JIT compilation. Replay recomputes the check
+  without a new tape event. Use the same build, heap setting and starting
+  state. Concurrent allocation order can change which thread crosses first.
+  Actual checked allocator failure prints “out of memory” and exits with
+  status 71 without unwinding.
+
 - **Proper tail calls.** EigenLua programs that rely on unbounded tail
   recursion can reach EigenScript's call-frame limit. Of Lua, Python, Node.js,
   Go and Rust, only Lua guarantees proper tail calls. EigenScript keeps
