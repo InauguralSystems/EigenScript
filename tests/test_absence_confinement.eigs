@@ -1,0 +1,59 @@
+import concurrent
+import validate
+assert of [not (validate.is_nonempty of null), "null is absent"]
+assert of [(type of null) == "null", "type name"]
+assert of [(coalesce of ["", 1]) == "", "empty string retained"]
+assert of [(env_get of "EIGS_UNSET_ABSENCE_TEST") == null, "unset variable"]
+doc is "{\"empty\":\"\",\"nil\":null}"
+assert of [(json_path of [doc, "empty"]) == "", "empty JSON string"]
+assert of [(json_path of [doc, "nil"]) == null, "JSON null"]
+assert of [(json_path of [doc, "missing"]) == null, "missing path"]
+kind is ""
+try:
+    task_recv of null
+catch err:
+    kind is err.kind
+assert of [kind == "deadlock", "no possible sender"]
+
+ch is channel of 2
+assert of [(try_recv of ch) == [false, null], "empty poll"]
+assert of [(recv_timeout of [ch, 0]) == [false, null], "timeout"]
+send of [ch, null]
+close_channel of ch
+[ok, item] is recv of ch
+assert of [ok and item == null, "null delivery"]
+assert of [(recv of ch) == [false, null], "drained"]
+
+jobs is channel of 1
+answers is channel of 1
+define forward(x) as:
+    send of [answers, x]
+send of [jobs, null]
+close_channel of jobs
+pool is concurrent.worker_pool of [1, forward, jobs]
+concurrent.await_all of pool
+assert of [(try_recv of answers) == [true, null], "pool drains null jobs"]
+
+define mutate(copy) as:
+    append of [copy.items, 2]
+    return copy
+original is {"items": [1]}
+joined is thread_join of (spawn of [mutate, original])
+append of [joined.items, 3]
+assert of [original.items == [1] and joined.items == [1, 2, 3], "argument and result copies"]
+
+define check_owner(victim) as:
+    define reader() as:
+        try:
+            return type of victim
+        catch e:
+            return [e.kind, e.message]
+    local result is thread_join of (spawn of reader)
+    assert of [result[0] == "value", "foreign access raises value"]
+    assert of [(index_of of [result[1], "owner thread"]) >= 0, "owner identified"]
+check_owner of ([])
+check_owner of ({})
+check_owner of (buffer of 1)
+check_owner of (byte_buffer of 1)
+check_owner of (text_builder_new of null)
+print of "absence and confinement: PASS"

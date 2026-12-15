@@ -19,4 +19,6 @@ catch e:
     print of ["gen-fraction", e.kind]
 send of [{"_channel_id": id + 0.0, "_channel_gen": gen + 0.0}, 7]
 v is recv of c
+if type of v == "list":
+    v is v[1]
 print of [v, nt of v]

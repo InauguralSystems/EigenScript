@@ -40,8 +40,8 @@ define clean_response(text) as:
 # ---- Check OpenAI API key availability ----
 define check_openai(_x) as:
     key is env_get of "AI_INTEGRATIONS_OPENAI_API_KEY"
-    if key == "":
+    if key == null or key == "":
         key is env_get of "OPENAI_API_KEY"
-    if key == "":
+    if key == null or key == "":
         return false
     return true

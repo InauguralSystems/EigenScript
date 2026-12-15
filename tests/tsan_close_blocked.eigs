@@ -10,5 +10,5 @@ define wait() as:
 a is spawn of wait
 b is spawn of wait
 close_channel of ch
-if (thread_join of a) != null or (thread_join of b) != null:
+if (thread_join of a) != [false, null] or (thread_join of b) != [false, null]:
     throw of "recv on a closed empty channel returned a value"

@@ -52,7 +52,7 @@ send of [ch, 100]
 send of [ch, 200]
 v1 is recv of ch
 v2 is recv of ch
-if v1 == 100 and v2 == 200:
+if v1 == [true, 100] and v2 == [true, 200]:
     pass is pass + 1
     print of "PASS: T3 channel send/recv basic"
 else:
@@ -74,10 +74,10 @@ h_prod is spawn of producer
 collected is []
 done is 0
 loop while done == 0:
-    item is recv of ch2
-    if item != null:
+    [ok, item] is recv of ch2
+    if ok:
         append of [collected, item]
-    if (channel_closed of ch2) and item == null:
+    else:
         done is 1
 
 thread_join of h_prod

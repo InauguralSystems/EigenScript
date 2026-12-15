@@ -12,19 +12,19 @@ receiver blocks until a sender offers one. `channel of null` retains the
 default capacity of 64. Other arguments must be non-negative integers (up to
 the implementation limit of 1,000,000) and raise instead of being ignored.
 
-Closures may capture bindings and containers by reference. Concurrent reads
-of a shared container are safe. **Two threads writing the same dict, or one
-writing while another reads, is still your race**, as is concurrent access to
-a shared list or to a binding a closure captured from a function's scope when
-one access writes. This is not merely a lost-update rule: measured
-shared-list races have terminated in `realloc(): invalid old size` and
-`double free or corruption`. A **binding** is different: a module-level
-binding (the global scope, or a module namespace) since #1171, and a binding
-a closure captured from a function's scope since #1866. Reading or calling it
-while another thread rebinds it never touches a freed value; which value the
-reader sees is still the program's own race (see "Loading from workers"
-below). Transfer values through channels, or join the writer before
-reading them.
+**A user data race cannot corrupt the runtime.** Each list, dict, byte
+buffer, numeric buffer and text builder belongs to its creating thread.
+Reading or writing another thread's container raises a catchable `value`
+error naming the kind and owner, even through a captured binding.
+Numbers, booleans, null, strings, function code and resource handles
+can cross threads. Shared module and captured bindings are atomic
+references. A racing read sees a complete value, though scheduling
+determines which assignment wins. Use cooperative tasks for mutable
+state shared on a single OS thread.
+
+A receive returns `[true, value]` even for a sent null. A closed channel
+drains before returning `[false, null]`. The same pair signals an empty
+`try_recv` or expired `recv_timeout`. Query `channel_closed` for closure.
 
 The `report`/`report_value`, predicate, `observe`, `where`/`why`/`how`, and
 `trajectory` queries of a shared binding are synchronized with its recorder.
@@ -37,8 +37,8 @@ operation is a no-op.
 
 ## The one rule: VALUES copy, HANDLES share
 
-**A value sent through a channel, or returned through `thread_join`, is COPIED**
-(`val_clone_for_send`), and so is a value a worker `throw`s when `thread_join`
+**Spawn arguments, messages and thread results are copied**
+(`value_copy_for_thread`), and so is a value a worker `throw`s when `thread_join`
 re-raises it (#1745). Numbers, strings, lists, dicts, buffers, and text
 builders are share-nothing: the receiver gets an independent deep copy, so
 mutating the original after you send it cannot be observed by the other thread.
@@ -57,7 +57,7 @@ c is channel of 1
 original is [1, 2, 3]
 send of [c, original]
 set_at of [original, 0, 999]   # mutate the original AFTER sending
-received is recv of c
+[ok, received] is recv of c
 print of received              # the copy — unaffected by the mutation
 print of original
 ```
@@ -68,7 +68,7 @@ print of original
 
 ### Which kinds copy and which share — MEASURED, not remembered (#1148)
 
-`val_clone_for_send` walks the value graph, and a handle's payload is not in
+`value_copy_for_thread` walks the value graph, and a handle's payload is not in
 that graph. So the receiver of a handle sees the sender's LATER mutations — the
 opposite of the rule above.
 
@@ -91,25 +91,25 @@ n is 1
 cn is channel of 1
 send of [cn, n]
 n is 2
-row of ["number         ", "1", str of (recv of cn)]
+row of ["number         ", "1", str of (recv of cn)[1]]
 
 s is "a"
 cs is channel of 1
 send of [cs, s]
 s is "b"
-row of ["string         ", "a", recv of cs]
+row of ["string         ", "a", (recv of cs)[1]]
 
 xs is [1, 2, 3]
 cl is channel of 1
 send of [cl, xs]
 set_at of [xs, 0, 999]
-row of ["list           ", "[1, 2, 3]", str of (recv of cl)]
+row of ["list           ", "[1, 2, 3]", str of (recv of cl)[1]]
 
 d is {"k": 1}
 cd is channel of 1
 send of [cd, d]
 d["k"] is 999
-row of ["dict           ", "1", str of ((recv of cd)["k"])]
+row of ["dict           ", "1", str of ((recv of cd)[1]["k"])]
 
 seen is [1]
 define peek(ignored) as:
@@ -117,7 +117,7 @@ define peek(ignored) as:
 cf is channel of 1
 send of [cf, peek]
 set_at of [seen, 0, 42]
-got_fn is recv of cf
+[ok, got_fn] is recv of cf
 row of ["closure        ", "1", str of (got_fn of null)]
 
 b is buffer of 2
@@ -126,32 +126,32 @@ cb is channel of 1
 send of [cb, b]
 buf_set of [b, 0, 99]
 # N6: compare buffer contents numerically; float text retains .0.
-row of ["buffer         ", 1.0, buf_get of [(recv of cb), 0]]
+row of ["buffer         ", 1.0, buf_get of [(recv of cb)[1], 0]]
 
 t is text_builder_new of null
 text_builder_append of [t, "a"]
 ct is channel of 1
 send of [ct, t]
 text_builder_append of [t, "B"]
-row of ["text_builder   ", "a", text_builder_to_string of (recv of ct)]
+row of ["text_builder   ", "a", text_builder_to_string of (recv of ct)[1]]
 
 inner is channel of 1
 cc is channel of 1
 send of [cc, inner]
-got_chan is recv of cc
+[ok, got_chan] is recv of cc
 send of [inner, 73]
-row of ["channel handle ", "empty", str of (recv of got_chan)]
+row of ["channel handle ", "empty", str of (recv of got_chan)[1]]
 
 # Repeated references are cloned independently; identity is not preserved.
 alias_leaf is [0]
 alias_pair is [alias_leaf, alias_leaf]
 ca is channel of 1
 send of [ca, alias_pair]
-got_alias is recv of ca
+[ok, got_alias] is recv of ca
 set_at of [got_alias[0], 0, 7]
 row of ["repeated alias ", "0", str of got_alias[1][0]]
 
-# At nesting depth 65, the depth guard starts sharing the remaining graph.
+# A transfer cannot leave a mutable tail shared between workers.
 depth_leaf is [0]
 deep is depth_leaf
 di is 0
@@ -159,14 +159,10 @@ loop while di < 66:
     deep is [deep]
     di is di + 1
 cdp is channel of 1
-send of [cdp, deep]
-set_at of [depth_leaf, 0, 9]
-got_deep is recv of cdp
-di is 0
-loop while di < 66:
-    got_deep is got_deep[0]
-    di is di + 1
-row of ["depth-64 tail  ", "0", str of got_deep[0]]
+try:
+    send of [cdp, deep]
+catch err:
+    print of err.kind
 ```
 ```output
 number         copies
@@ -178,7 +174,7 @@ buffer         copies
 text_builder   copies
 channel handle SHARES
 repeated alias copies
-depth-64 tail  SHARES
+value
 ```
 
 **The rows the table cannot construct in three lines, and why they behave the
@@ -192,9 +188,9 @@ switch handles each type explicitly: `VAL_FLOAT`, `VAL_INT`, `VAL_NULL`, `VAL_ST
 (src/eigenscript.c:2678).
 A new `ValType` must choose a side in the switch for the compiler to accept it.
 The copy is recursive but not an identity-preserving graph copy: two references
-to one list or dict become two independent copies. At recursion depth 65
-(`CHAN_CLONE_MAX_DEPTH` is 64), the remaining object is shared by refcount to
-bound C-stack use. The final two executable rows pin both limits explicitly.
+to one list or dict become two independent copies. An OS-thread transfer raises
+`value` if a mutable object would cross the depth limit of 64, including
+a cycle. This bounds stack use without sharing mutable storage.
 Two kinds are not in the table: `null` and a builtin have no mutable state, so there is nothing to observe. A **store
 handle** and a **thread handle** are ordinary `VAL_DICT` values containing an
 id and its slot generation (`builtin_spawn` in `src/builtins.c` and
@@ -216,7 +212,7 @@ define worker() as:
 h is spawn of worker
 transfer is channel of 1
 send of [transfer, h]
-received is recv of transfer
+[ok, received] is recv of transfer
 print of [type of received, received]
 send of [blocker, 7]
 thread_join of received
@@ -236,7 +232,7 @@ b is buffer of 1
 buf_set of [b, 0, 1.5]
 send of [c, b]
 buf_set of [b, 0, 99]
-print of (buf_get of [(recv of c), 0])
+print of (buf_get of [(recv of c)[1], 0])
 ```
 ```output
 1.5
@@ -255,34 +251,21 @@ print of (thread_join of h)
 49
 ```
 
-**A spawned closure, by contrast, SHARES the parent heap by reference.** A list
-or dict the closure captured is the *same object* the parent still holds. Two
-threads mutating it concurrently, or one mutating it while another reads it, is
-a data race — and the race is yours to avoid, exactly as in C. Such a race is
-undefined and can crash the process, not merely lose an update (the measured
-`realloc(): invalid old size` and `double free or corruption` above). The
-runtime's `#607` lock serializes only a shared env's own binding storage; it
-never locks a list or dict the program shares. The safe pattern is to
-*communicate* results (return them, or `send` them through a channel) rather
-than to mutate shared state. The unsafe pattern is an unsynchronized
-read-modify-write on a shared list from two workers. ThreadSanitizer can
-diagnose such races, but programs must not depend on a particular report from
-an undefined, scheduling-dependent race.
+**Closures capture bindings by reference.** A worker may call a captured
+function, but it cannot use a captured container owned by the parent.
+Pass it as an explicit argument to work on an independent copy.
 
 ### A key written by a worker outlives the worker (#1141)
 
-Sharing by reference means the *structure* a worker builds has to survive the
-worker, not just its values. It does. **Once a program has `spawn`ed, a dict
-KEY written on any thread is valid for the lifetime of the DICT**, whoever
-reads it and whether or not the writing thread has exited:
+A worker can add a key to its private copy and return the updated dict.
 
 ```eigenscript
 d is {"pre": 1}
-define worker() as:
-    d.added_by_worker is 42
-    return 0
-h is spawn of worker
-thread_join of h
+define worker(copy) as:
+    copy.added_by_worker is 42
+    return copy
+h is spawn of [worker, d]
+d is thread_join of h
 print of (keys of d)
 print of d.added_by_worker
 ```
@@ -291,14 +274,8 @@ print of d.added_by_worker
 42
 ```
 
-The same holds for a dict the worker builds and publishes through a shared
-list, for nested dicts, and for a read that happens long after the worker was
-joined and its handle released. (Mechanically: key strings are interned, and
-while the process is multithreaded new keys are interned into a
-process-global, mutex-guarded table that is never freed, instead of the
-writing thread's own table, whose last reference may be dropped when that
-thread detaches.) The guarantee is keyed on the
-multithreaded flag that `spawn` sets. The embed API's other thread shape —
+Nested dictionaries keep valid keys after the worker exits.
+The embed API's other thread shape —
 host threads attaching to one state without any `spawn` — keeps it by a
 different mechanism for three kinds of name: dict keys, global bindings and
 the builtins registered when the state is initialised. A dict holds a
@@ -311,13 +288,6 @@ a new global, or the init alone) and detaches, and an attachment on another
 OS thread still reads them; a combined case also re-attaches on the same OS
 thread. Names in module envs and function parameters are not covered by that
 check.
-
-This is a statement about the KEY, not about the VALUE. Two threads writing
-the same dict, or one writing while another reads, is still **your** race to
-avoid: a user data race here is *undefined*, and because the writers touch
-allocator-managed structure it can corrupt the heap rather than merely
-returning a stale number (#1152). Communicate results; do not share mutable
-state between live threads.
 
 ## Thread handles: one join per handle (#1146)
 
@@ -448,21 +418,15 @@ is one call rather than a second definition of "shared".
 
 A module namespace is **two** structures — the module env, which is the
 authority, and the dict mirror that whole-dict readers (`keys of M`, `len of`,
-printing, iteration) see. Both are serialized, on the same mutex in separate
-holds. That is the runtime's own coupling, not a user data race: the program
+printing, iteration) see. Each thread has its own dictionary view. Field projection pins the binding under the environment lock and checks ownership before updating that view. That is the runtime's own coupling, not a user data race: the program
 wrote one binding assignment and the runtime chose to implement it as two
-structures. Two threads writing the same ORDINARY dict is still your race to
-avoid, exactly as above.
+structures. Ordinary dictionaries are thread-confined.
 
 The read path is unchanged in cost when nothing has spawned: the predicate
 still tests the multithreaded flag first, so a single-threaded program pays one
 predicted-false branch. Measured, 5,000,000 single-threaded `M.field is v`
 writes, n=5 interleaved against f532c8d: 1.1865 s -> 1.1829 s median (-0.3%,
 inside the run-to-run spread), `instructions:u` 5.048e9 -> 5.133e9 (+1.7%).
-
-Still yours to avoid: `keys of M` on one thread while another worker is adding
-fields is a whole-dict READ against a structural write, and is not serialized.
-Join first, or give each worker its own module.
 
 ## Loading from workers (#1144)
 
@@ -540,18 +504,8 @@ writer=41 reader=41 main=41
   of the env rather than dying with the worker's thread (the #1141 rule,
   applied to the loader's write path).
 
-**What is still yours to avoid.** Loading publishes bindings into a *shared*
-scope: `load_file` runs in the loader's scope, and at worker top level that is
-the process-wide module env. So **two threads loading the same module are two
-threads writing the same bindings**, which is the ordinary shared-mutable-state
-race this document opens with — the runtime keeps its own tables consistent,
-but the binding's *value*, its refcount and its observer slot are yours. Under
-ThreadSanitizer that shape reports on the slot value, not on the loader.
-The safe patterns:
-
-- load or import once on the main thread **before** `spawn`, then read from
-  the workers; or
-- give each worker a **distinct** module to load.
+Loading modules into the same scope may rebind names in scheduling order.
+Use distinct modules or load shared functions before spawning workers.
 
 A `spawn`ed worker that imports stdlib modules its siblings do not import is
 fine, and is gated (`tests/test_loader_mt.sh`, plus the loader rows in
@@ -569,11 +523,7 @@ keeps its callee until the new frame holds the callee's code. Which
 definition a racing caller gets is still the program's race, which is why
 the two patterns above remain the way to make it deterministic. Gated by
 `tests/rebind_call_race.eigs` (suite [0fo], and a zero-report row in
-`tests/test_tsan.sh`) and `tests/rebind_call_self.eigs` ([0fo]). Not covered
-yet: a binding in a FUNCTION's scope that closures running on two threads
-share (#1837), and the binding's observer slot, which two threads still fold
-without the lock once the binding is interrogated or `EIGS_OBS_FORCE=1` is
-set.
+`tests/test_tsan.sh`) and `tests/rebind_call_self.eigs` ([0fo]). Captured function bindings also take a counted reference under the shared lock.
 
 **One shared slot the patterns above do NOT avoid: `__loop_iterations__`.**
 The runtime publishes a loop's iteration count as an ordinary binding in the

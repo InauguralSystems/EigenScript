@@ -29,9 +29,9 @@ define make_leaf(tag) as:
     return f
 
 define make_gen(tag) as:
-    local payload is [tag, f"gen-{tag}"]
+    local payload is f"gen-{tag}"
     define f(x) as:
-        return x * 2 + (len of payload) - 2
+        return x * 2 + (len of payload) - (len of payload)
     return f
 
 g_leaf is make_leaf of 0

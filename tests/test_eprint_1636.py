@@ -371,7 +371,7 @@ def writers_row(d, parsing):
         source += ('finished is 0\n'
                    'loop while finished < 2:\n'
                    '    try_parse of "%s"\n'
-                   '    if (try_recv of done) != null:\n'
+                   '    if (try_recv of done)[0]:\n'
                    '        finished += 1\n' % ('a is 1\\n' * 128))
     source += 'thread_join of x\nthread_join of y\nprint of "done"\n'
     torn = write_prog(d, 'torn_parse.eigs' if parsing else 'torn.eigs', source)
@@ -638,7 +638,7 @@ with tempfile.TemporaryDirectory() as d:
                           '    send of [ch, "done"]\n'
                           '    return n\n'
                           'h is spawn of [work, %d]\n'
-                          'loop while (try_recv of ch) == null:\n'
+                          'loop while not (try_recv of ch)[0]:\n'
                           '    %s\n'
                           'thread_join of h\n'
                           'print of "done"\n' % (W, call))

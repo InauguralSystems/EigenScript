@@ -2122,6 +2122,10 @@ int observer_entropy_now(Env *e, int idx, double *out) {
     }
     env_dump_unlock(e);
     if (!held) return 0;
+    if (!value_require_owner(held)) {
+        val_decref(held);
+        return 0;
+    }
     *out = compute_entropy(held);
     val_decref(held);
     return 1;
@@ -3067,6 +3071,7 @@ Value *make_bytes(int count, const void *source) {
     Value *v = xcalloc(1, sizeof(Value));
     v->refcount = 1;
     v->type = VAL_BYTES;
+    v->owner = value_owner();
     v->data.bytes.count = count;
     v->data.bytes.data = xcalloc(size, 1);
     if (source && count) memcpy(v->data.bytes.data, source, (size_t)count);
@@ -3260,6 +3265,7 @@ static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
     }
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
+    v->owner = value_owner();
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
     list_alloc_storage(v, initialize_spare_slots);
     v->data.list.count = 0;
@@ -3283,6 +3289,7 @@ Value* make_list_heap(int capacity) {
      * VM-internal wrapper sized by values already in memory. */
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
+    v->owner = value_owner();
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
     list_alloc_storage(v, 1);
     v->data.list.count = 0;
@@ -3293,6 +3300,7 @@ Value* make_list_heap(int capacity) {
 Value* make_text_builder(void) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_TEXT_BUILDER;
+    v->owner = value_owner();
     v->data.text_builder.cap = 256;
     v->data.text_builder.data = xmalloc(v->data.text_builder.cap);
     v->data.text_builder.data[0] = '\0';
@@ -3362,16 +3370,17 @@ Value* make_native_fn(BuiltinFn fn, const char *name) {
     return make_builtin(fn);
 }
 
-Value* make_dict(int capacity) {
+static Value *make_dict_sized(int capacity, size_t size) {
     if (capacity < 0) capacity = 0;
     /* Charged at birth like make_list — JSON objects of <=8 keys were fully
      * uncharged (same small-container hole, dict half; blind round,
      * 2026-08-17). Refusal raises and proceeds small — see make_list. */
-    if (!sandbox_charge(sizeof(Value) +
+    if (!sandbox_charge(size +
                         (size_t)capacity * (sizeof(char *) + sizeof(EigsSlot))))
         capacity = capacity ? 8 : 0;
-    Value *v = xcalloc(1, sizeof(Value));
+    Value *v = xcalloc(1, size);
     v->type = VAL_DICT;
+    v->owner = value_owner();
     v->data.dict.keys = capacity ? xcalloc(capacity, sizeof(char*)) : NULL;
     *dict_values_storage_ref(v) = capacity ? xcalloc(capacity, sizeof(EigsSlot)) : NULL;
     v->data.dict.count = 0;
@@ -3386,6 +3395,74 @@ Value* make_dict(int capacity) {
     v->module_ns = 0;      /* #1057: a plain dict is never a module namespace */
     return v;
 }
+
+Value *make_dict(int capacity) {
+    return make_dict_sized(capacity, sizeof(Value));
+}
+
+/* A handle names a shared resource, but the user-visible dictionary
+ * can itself be edited. Rebuild a private facade from immutable fields
+ * when a closure reads a handle across threads. Never inspect the other
+ * thread's dictionary storage. */
+typedef struct {
+    Value dict;
+    int channel, id;
+    uint32_t gen;
+} ResourceHandle;
+
+Value *make_resource_handle(int channel, int id, uint32_t gen) {
+    Value *d = make_dict_sized(8, sizeof(ResourceHandle));
+    ResourceHandle *h = (ResourceHandle *)d;
+    h->channel = channel;
+    h->id = id;
+    h->gen = gen;
+    d->handle_record = 1;
+    dict_set_owned(d, channel ? "_channel_id" : "_handle_id", make_int(id));
+    dict_set_owned(d, channel ? "_channel_gen" : "_handle_gen", make_int(gen));
+    if (!channel) dict_set_owned(d, "done", make_int(0));
+    return d;
+}
+
+static int confined_type(ValType type) {
+    return type == VAL_LIST || type == VAL_DICT || type == VAL_BYTES ||
+           type == VAL_BUFFER || type == VAL_TEXT_BUILDER;
+}
+
+int value_foreign(const Value *v) {
+    return v && confined_type(v->type) && v->owner != value_owner();
+}
+
+int value_require_owner(const Value *v) {
+    if (!value_foreign(v)) return 1;
+    rt_error(EK_VALUE, 0, "%s belongs to owner thread %u, accessed by thread %u",
+             val_type_name(v->type), v->owner, value_owner());
+    return 0;
+}
+
+/* A counted load from a captured environment is the ingress for
+ * references shared by closures. Reject before publishing to the VM,
+ * including when the creating worker has already been joined. */
+static EigsSlot binding_for_reader(EigsSlot s) {
+    if (!slot_is_ptr(s)) return s;
+    Value *v = slot_as_ptr(s);
+    if (!value_foreign(v)) return s;
+    EigsSlot result = slot_null();
+    if (v->module_ns) {
+        /* The namespace is a view of bindings. Keep its dictionary
+         * mirror local, projecting fields from the same shared Env. */
+        Value *view = make_dict(0);
+        eigs_module_ns_attach(view, eigs_module_ns_env(v));
+        result = slot_from_heap(view);
+    } else if (v->handle_record) {
+        ResourceHandle *h = (ResourceHandle *)v;
+        result = slot_from_heap(make_resource_handle(h->channel, h->id, h->gen));
+    } else {
+        value_require_owner(v);
+    }
+    val_decref(v);
+    return result;
+}
+
 
 /* ==== Module namespaces: a LIVE VIEW of the module env (#1057) ========
  *
@@ -3636,17 +3713,9 @@ static EigsSlot module_ns_project(Value *d, Env *e, const char *key, uint32_t h,
     EigsSlot s = (ei >= 0) ? e->values[ei] : slot_null();
     if (ei >= 0) slot_incref(s);       /* pin across the unlock */
     env_shared_unlock(e);
-    /* #1161: a module namespace is TWO structures — the module env (the
-     * authority) and this dict MIRROR — and BOTH are reachable from every
-     * thread. Serializing only the env left the mirror's keys[]/vals[]
-     * growing under a concurrent reader: across the repro's 61 pre-fix
-     * ThreadSanitizer reports, 64 stack frames named dict_set_hashed_raw
-     * (against 77 naming env_set_local_hashed). The mirror takes the SAME mutex in
-     * its OWN hold (it is not recursive, and the env hold above must be
-     * released before this one is taken). A plain shared dict is still the
-     * user's race to avoid (docs/reference/CONCURRENCY.md) — what makes this one the
-     * runtime's problem is that the user wrote ONE binding assignment and the
-     * runtime chose to implement it as two structures. */
+    /* A module may export a mutable value. Check its pinned binding
+     * before installing anything in this thread's private mirror. */
+    if (ei >= 0) s = binding_for_reader(s);
     env_shared_lock(e);
     int di = env_hash_find(&d->data.dict.hash, key, h, d->data.dict.keys);
     if (ei < 0) {
@@ -3929,10 +3998,15 @@ const char *dict_assignment_key(Value *dict, Value *key, int line) {
  * the creating attachment. This does not permit cross-state Value transfer. */
 
 #define CHAN_CLONE_MAX_DEPTH 64
-static Value *chan_clone_rec(Value *v, int depth) {
+static Value *chan_clone_rec(Value *v, int depth, int *failed) {
     if (!v) return make_null();
-    /* Cycle / pathological-depth guard: fall back to sharing (the pre-#293
-     * behavior) rather than overflow the stack. */
+    /* Local observer snapshots may share a deep tail. No such edge
+     * may cross an OS thread boundary. */
+    if (failed && *failed) return make_null();
+    if (failed && confined_type(v->type) && depth > CHAN_CLONE_MAX_DEPTH) {
+        *failed = 1;
+        return make_null();
+    }
     /* #1665: scalars are copied at any depth: a number may be a stack view,
      * which must never be shared out of its frame. */
     if (depth > CHAN_CLONE_MAX_DEPTH && v->type != VAL_FLOAT && v->type != VAL_INT && v->type != VAL_NULL &&
@@ -3948,7 +4022,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
             Value *out = make_list_heap(n > 0 ? n : 1);
             for (int i = 0; i < n; i++) {
                 EIGS_VIEW(child_view);
-                Value *ce = chan_clone_rec(list_get_view(v, i, &child_view), depth + 1);
+                Value *ce = chan_clone_rec(list_get_view(v, i, &child_view), depth + 1, failed);
                 list_append(out, ce);   /* increfs */
                 val_decref(ce);         /* drop birth ref */
             }
@@ -3962,7 +4036,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
             Value *out = make_dict(v->data.dict.count > 0 ? v->data.dict.count : 8);
             DICT_FOR_EACH(v, i) {
                 EIGS_VIEW(child_view);
-                Value *cv = chan_clone_rec(dict_value_get_view(v, i, &child_view), depth + 1);
+                Value *cv = chan_clone_rec(dict_value_get_view(v, i, &child_view), depth + 1, failed);
                 dict_set_owned(out, v->data.dict.keys[i], cv);  /* consumes cv */
             }
             /* Rehome keys from the (thread-local, soon-freed) intern table to
@@ -3982,6 +4056,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
             int n = v->data.buffer.count;
             Value *out = xcalloc(1, sizeof(Value));
             out->type = VAL_BUFFER;
+            out->owner = value_owner();
             out->data.buffer.count = n;
             out->data.buffer.rows = v->data.buffer.rows;
             out->data.buffer.cols = v->data.buffer.cols;
@@ -3997,6 +4072,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
             size_t cap = v->data.text_builder.cap;
             Value *out = xcalloc(1, sizeof(Value));
             out->type = VAL_TEXT_BUILDER;
+            out->owner = value_owner();
             out->data.text_builder.cap = cap;
             out->data.text_builder.data = xmalloc(cap > 0 ? cap : 1);
             out->data.text_builder.len = v->data.text_builder.len;
@@ -4021,9 +4097,38 @@ static Value *chan_clone_rec(Value *v, int depth) {
     return v;
 }
 
-/* Deep-copy a value for cross-thread channel transfer (see chan_clone_rec). */
+/* Local copies for cooperative tasks and observer snapshots. */
 Value *val_clone_for_send(Value *v) {
-    return chan_clone_rec(v, 0);
+    return chan_clone_rec(v, 0, NULL);
+}
+
+Value *value_copy_for_thread(Value *v) {
+    /* Defer the raise until traversal has finished. The source can be
+     * the worker's current throw payload, which rt_error releases. */
+    int failed = 0;
+    Value *out = chan_clone_rec(v, 0, &failed);
+    if (!failed) return out;
+    val_decref(out);
+    rt_error(EK_VALUE, 0, "thread transfer: cyclic or excessively deep value");
+    return NULL;
+}
+
+/* Only the receiver can reach this bounded, private copy. Function
+ * environments stay shared and are checked on individual binding loads. */
+void value_adopt_copy(Value *v) {
+    if (!v || !confined_type(v->type)) return;
+    v->owner = value_owner();
+    if (v->type == VAL_LIST) {
+        for (int i = 0; i < v->data.list.count; ++i) {
+            EigsSlot s = list_slot(v, i);
+            if (slot_is_ptr(s)) value_adopt_copy(slot_as_ptr(s));
+        }
+    } else if (v->type == VAL_DICT) {
+        DICT_FOR_EACH(v, i) {
+            EigsSlot s = dict_value_slot(v, i);
+            if (slot_is_ptr(s)) value_adopt_copy(slot_as_ptr(s));
+        }
+    }
 }
 
 EigsSlot dict_get_hashed_slot(Value *dict, const char *key, uint32_t h, int *found) {
@@ -5556,7 +5661,9 @@ Env *env_resolve_chain(Env *start, const char *name, uint32_t h,
  * to do itself. */
 Env *env_resolve_chain_ref(Env *start, const char *name, uint32_t h,
                            int *out_slot, int *out_depth, EigsSlot *out_val) {
-    return env_resolve_walk(start, name, h, out_slot, out_depth, out_val);
+    Env *target = env_resolve_walk(start, name, h, out_slot, out_depth, out_val);
+    if (target && out_val) *out_val = binding_for_reader(*out_val);
+    return target;
 }
 
 /* Returns a BORROWED slot. The AOT runtime (ouroboros aot_rt.h) reads numbers
@@ -6485,6 +6592,10 @@ int eigs_module_cache_get(const char *abs_path, Value **out_dict) {
         }
     }
     pthread_mutex_unlock(&st->module_lock);
+    if (found && out_dict && *out_dict && (*out_dict)->owner != value_owner()) {
+        EigsSlot view = binding_for_reader(slot_from_heap(*out_dict));
+        *out_dict = slot_is_ptr(view) ? slot_as_ptr(view) : make_null();
+    }
     return found;
 }
 

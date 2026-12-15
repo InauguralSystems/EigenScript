@@ -436,6 +436,7 @@ static Value* store_buffer_from_tag(Value *dict) {
 
     Value *buf = xcalloc(1, sizeof(Value));
     buf->type = VAL_BUFFER;
+    buf->owner = value_owner();
     buf->refcount = 1;
     buf->data.buffer.count = count;
     buf->data.buffer.rows = rows;

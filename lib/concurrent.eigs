@@ -20,21 +20,14 @@ define await_all(handles) as:
 define parallel_map(items, fn) as:
     handles is []
     for i in range of (len of items):
-        item is items[i]
-        define worker() as:
-            return fn of item
-        append of [handles, spawn of worker]
+        append of [handles, spawn of [fn, items[i]]]
     return await_all of handles
 
 # parallel_each(items, fn) — run fn on each item in parallel, no return
 define parallel_each(items, fn) as:
     handles is []
     for i in range of (len of items):
-        item is items[i]
-        define worker() as:
-            fn of item
-            return null
-        append of [handles, spawn of worker]
+        append of [handles, spawn of [fn, items[i]]]
     await_all of handles
 
 # worker_pool(n, work_fn, ch) — spawn n workers reading from channel
@@ -42,10 +35,11 @@ define worker_pool(n, work_fn, ch) as:
     handles is []
     for i in range of n:
         define worker() as:
-            loop while (not (channel_closed of ch)):
-                item is recv of ch
-                if item != null:
-                    work_fn of item
+            loop while true:
+                [ok, item] is recv of ch
+                if not ok:
+                    break
+                work_fn of item
             return null
         append of [handles, spawn of worker]
     return handles

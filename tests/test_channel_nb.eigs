@@ -12,60 +12,60 @@ define check(label, got, want) as:
 # ---- try_recv ----
 ch is channel of null
 
-# 1. Empty channel returns null immediately.
-check of ["1a", try_recv of ch, null]
+# 1. Empty channel returns [false, null] immediately.
+check of ["1a", try_recv of ch, [false, null]]
 
-# 2. After send, try_recv returns the value.
+# 2. After send, try_recv returns [true, value].
 send of [ch, 42]
-check of ["2a", try_recv of ch, 42]
-check of ["2b", try_recv of ch, null]
+check of ["2a", try_recv of ch, [true, 42]]
+check of ["2b", try_recv of ch, [false, null]]
 
 # 3. FIFO order across multiple sends.
 send of [ch, 100]
 send of [ch, 200]
 send of [ch, 300]
-check of ["3a", try_recv of ch, 100]
-check of ["3b", try_recv of ch, 200]
-check of ["3c", try_recv of ch, 300]
-check of ["3d", try_recv of ch, null]
+check of ["3a", try_recv of ch, [true, 100]]
+check of ["3b", try_recv of ch, [true, 200]]
+check of ["3c", try_recv of ch, [true, 300]]
+check of ["3d", try_recv of ch, [false, null]]
 
-# 4. After close on an empty channel, try_recv returns null.
+# 4. After close on an empty channel, try_recv returns [false, null].
 close_channel of ch
-check of ["4a", try_recv of ch, null]
+check of ["4a", try_recv of ch, [false, null]]
 
 # 5. Buffered values are still drainable after close.
 ch_late is channel of null
 send of [ch_late, 1]
 send of [ch_late, 2]
 close_channel of ch_late
-check of ["5a", try_recv of ch_late, 1]
-check of ["5b", try_recv of ch_late, 2]
-check of ["5c", try_recv of ch_late, null]
+check of ["5a", try_recv of ch_late, [true, 1]]
+check of ["5b", try_recv of ch_late, [true, 2]]
+check of ["5c", try_recv of ch_late, [false, null]]
 
 # ---- recv_timeout ----
 
-# 6. Empty channel + small timeout returns null after the deadline.
+# 6. Empty channel + small timeout returns [false, null] after the deadline.
 ch2 is channel of null
 t0 is monotonic_ms of null
 v is recv_timeout of [ch2, 20]
 elapsed is monotonic_ms of null - t0
-check of ["6a", v, null]
+check of ["6a", v, [false, null]]
 # Allow a generous floor — system load can stretch this.
 check of ["6b", elapsed >= 15, true]
 
 # 7. Negative ms degenerates to try_recv.
 v is recv_timeout of [ch2, -1]
-check of ["7a", v, null]
+check of ["7a", v, [false, null]]
 send of [ch2, 7]
 v is recv_timeout of [ch2, -1]
-check of ["7b", v, 7]
+check of ["7b", v, [true, 7]]
 
 # 8. Already-buffered value returns immediately.
 send of [ch2, 9]
 t0 is monotonic_ms of null
 v is recv_timeout of [ch2, 10000]
 elapsed is monotonic_ms of null - t0
-check of ["8a", v, 9]
+check of ["8a", v, [true, 9]]
 check of ["8b", elapsed < 100, true]
 
 # 9. Value arriving from another thread before the deadline.
@@ -77,10 +77,10 @@ spawn of producer
 t0 is monotonic_ms of null
 v is recv_timeout of [ch3, 2000]
 elapsed is monotonic_ms of null - t0
-check of ["9a", v, 77]
+check of ["9a", v, [true, 77]]
 check of ["9b", elapsed < 500, true]
 
-# 10. Close while waiting unblocks recv_timeout (returns null, no buffered val).
+# 10. Close while waiting unblocks recv_timeout (returns [false, null], no buffered val).
 ch4 is channel of null
 define closer() as:
     usleep of 30000
@@ -89,7 +89,7 @@ spawn of closer
 t0 is monotonic_ms of null
 v is recv_timeout of [ch4, 2000]
 elapsed is monotonic_ms of null - t0
-check of ["10a", v, null]
+check of ["10a", v, [false, null]]
 check of ["10b", elapsed < 500, true]
 
 # ---- Error paths ----
@@ -130,7 +130,7 @@ catch e:
     err is e.kind
 elapsed is monotonic_ms of null - t0
 check of ["13a N5/Q7 magnitude", err, "value"]
-check of ["13b refusal preserves queue", try_recv of ch_big, 11]
+check of ["13b refusal preserves queue", try_recv of ch_big, [true, 11]]
 
 # 14. The larger finite value also raises before the receive effect.
 ch_huge is channel of null
@@ -143,7 +143,7 @@ catch e:
     err is e.kind
 elapsed is monotonic_ms of null - t0
 check of ["14a N5/Q7 magnitude", err, "value"]
-check of ["14b refusal preserves queue", try_recv of ch_huge, 22]
+check of ["14b refusal preserves queue", try_recv of ch_huge, [true, 22]]
 
 # 15. Empty channel + huge duration refuses without waiting (Q7).
 ch_giant is channel of null

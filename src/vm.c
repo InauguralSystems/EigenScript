@@ -261,7 +261,7 @@ static ObserverSlot vm_slot_query_view_locked(Env *e, int idx,
             q.ent_entropy = compute_entropy(make_bool(slot_as_bool(value)));
         } else if (slot_is_ptr(value)) {
             Value *v = slot_as_ptr(value);
-            if (v && v->type != VAL_NULL && !val_is_number(v))
+            if (v && v->type != VAL_NULL && !val_is_number(v) && value_require_owner(v))
                 q.ent_entropy = compute_entropy_locked(v);
         }
     }
@@ -286,7 +286,7 @@ static void vm_slot_query_lock(Env *e, int idx) {
         Value *ns = NULL;
         if (idx >= 0 && idx < e->count && slot_is_ptr(e->values[idx])) {
             Value *v = slot_as_ptr(e->values[idx]);
-            if (v && v->type == VAL_DICT && v->module_ns) {
+            if (v && v->type == VAL_DICT && v->module_ns && !value_foreign(v)) {
                 ns = v;
                 val_incref(ns);
             }
@@ -642,10 +642,6 @@ void callframe_release(CallFrame *f) {
 }
 
 __thread DictCacheEntry vm_dict_cache[DICT_CACHE_SETS * DICT_CACHE_WAYS];
-
-#ifdef EIGS_TSAN_TEST_SEAM
-unsigned eigs_tsan_buffer_pair[2];   /* buffer_store_f64 (vm_internal.h) */
-#endif
 
 #ifdef EIGS_IC_HITCOUNT
 unsigned long long eigs_ic_hitcount[EIGS_IC_PATH_COUNT];
@@ -4703,6 +4699,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             if (!sandbox_charge(alloc_elems * sizeof(double))) { /* raised; proceed */ }
             result = xcalloc(1, sizeof(Value));
             result->type = VAL_BUFFER;
+            result->owner = value_owner();
             result->data.buffer.count = n;
             result->data.buffer.data = xcalloc(alloc_elems, sizeof(double));
             if (n > 0)

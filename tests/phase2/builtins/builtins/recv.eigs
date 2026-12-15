@@ -14,4 +14,6 @@ try:
 catch e:
     print of ["id-fraction", e.kind]
 v is recv of {"_channel_id": id + 0.0, "_channel_gen": gen + 0.0}
+if type of v == "list":
+    v is v[1]
 print of [v, nt of v]

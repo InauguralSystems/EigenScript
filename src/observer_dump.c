@@ -91,7 +91,8 @@ static void obs_dump_scope(const char *scope, Env *e, int shared,
         EigsSlot s = e->values[i];
         if (slot_is_ptr(s)) {
             Value *v = slot_as_ptr(s);
-            if (v && v->type == VAL_BUILTIN) continue;
+            /* A diagnostic dump must not traverse another worker's storage. */
+            if (v && (v->type == VAL_BUILTIN || value_foreign(v))) continue;
         }
         obs_dump_value(s, vbuf, sizeof(vbuf));
         /* `when` merges the two assignment counters, because neither alone

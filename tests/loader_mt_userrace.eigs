@@ -1,29 +1,5 @@
-# The SCOPE BOUNDARY of #1144, made executable.
-#
-# Two workers load_file the same module 40x while main loads another, and a
-# second pair of workers races on purpose. What tests/test_tsan.sh asserts
-# about this program is not "zero reports" but "no LOADER STRUCTURE appears in
-# any report": no in-flight load stack, no module cache, no module-namespace
-# table. If #1144 regresses, one of those symbols comes back and the row goes
-# red, which is the executable form of "out of scope" instead of a sentence.
-#
-# The loaders' module `define` rebinds one global the other worker is calling.
-# That used to be this file's race (#1171): its reports were on the binding's
-# value and refcount, and on 965dfbd0 it could crash. #1171 made the rebind
-# safe, so it no longer reports, and a positive control that has to RACE
-# cannot lean on it (#1489).
-#
-# The deliberate race is the racer pair: two closures each write ONCE to the
-# same double in a buffer they share, a race docs/reference/CONCURRENCY.md still
-# leaves to the program. The channels make both workers ready. The TSan
-# row also pairs their two stores inside buffer_store_f64
-# (EIGS_TSAN_BUFFER_PAIR): both workers arrive, then one stores after the
-# other with no happens-before edge between them. Without that, the first
-# worker can store and finish before the second resumes from recv, and VM
-# locks then order the stores. Keep these the only two float buffer stores
-# in the program. The racers are released only after the loaders are done:
-# with loader traffic still running, the two sequenced stores went
-# unreported in 2 of 500 hosted runs, so the race runs in a quiet process.
+# Keep the loader busy while two workers wait to access the same
+# captured buffer. Both must fail before touching its storage.
 define lm_ur_worker(k) as:
     local i is 0
     local n is 0
@@ -39,16 +15,14 @@ define lm_ur_race_pair() as:
     local release_a is channel of null
     local release_b is channel of null
     define racer_a as:
-        local cell is victim
         send of [ready, 1]
         recv of release_a
-        cell[0.0] is 1.0
+        victim[0.0] is 1.0
         return 0
     define racer_b as:
-        local cell is victim
         send of [ready, 1]
         recv of release_b
-        cell[0.0] is 2.0
+        victim[0.0] is 2.0
         return 0
     return [racer_a, racer_b, ready, release_a, release_b]
 
@@ -67,6 +41,11 @@ r1 is thread_join of h1
 r2 is thread_join of h2
 send of [racers[3], 1]
 send of [racers[4], 1]
-thread_join of h3
-thread_join of h4
-print of f"UR {r1} {r2}"
+for h in [h3, h4]:
+    try:
+        thread_join of h
+        throw of "foreign buffer access succeeded"
+    catch e:
+        if e.kind != "value" or (index_of of [e.message, "owner thread"]) < 0:
+            throw of e
+print of f"UR {r1} {r2} confined"

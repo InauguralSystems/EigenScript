@@ -504,6 +504,7 @@ struct Env {
 
 struct Value {
     ValType type;
+    uint32_t owner;   /* immutable after publication, zero for the host */
 #if EIGENSCRIPT_FREESTANDING
     /* #1862: the HAL provides word exchange, including RV32 without A,
      * but no byte exchange. Use the gap before the 8-byte-aligned payload
@@ -574,6 +575,7 @@ struct Value {
     /* 1 iff this dictionary has a private-name registry record. Object-local
      * fast rejection: unrelated Value destruction never takes its mutex. */
     unsigned char intern_private;
+    unsigned char handle_record; /* extended allocation with immutable resource identity */
 };
 
 /* #1183: the `str` / `strv.ptr` overlay is the whole mechanism — pin it at
@@ -1116,6 +1118,7 @@ typedef struct EigsJitHotRow {
 struct EigsThread {
     EigsState  *state;
     EigsExitScope *exit_scope;        /* owning, changed only by this thread */
+    uint32_t    worker_id;
     int         is_spawn_worker;    /* host evals inside workers inherit scope */
     /* #739: temporal prev-table (`prev of x`, `at <line>`, `state_at`).
      * Per-THREAD because it is keyed by interned name pointer and the
@@ -1418,6 +1421,15 @@ struct EigsThread {
 void eigs_thread_drain_caches(EigsThread *th);
 
 extern __thread EigsThread *eigs_current;
+
+static inline uint32_t value_owner(void) {
+    return eigs_current ? eigs_current->worker_id : 0;
+}
+Value *make_resource_handle(int channel, int id, uint32_t gen);
+int value_foreign(const Value *v);
+int value_require_owner(const Value *v);
+void value_adopt_copy(Value *v);
+Value *value_copy_for_thread(Value *v);
 static inline int eigs_compile_exhausted(void) {
     return eigs_current && eigs_current->compile_exhausted;
 }

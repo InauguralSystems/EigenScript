@@ -765,37 +765,8 @@ static inline __attribute__((always_inline)) int vm_index_get(void) {
     return vm_index_get_slow(tgt, idx);
 }
 
-#ifdef EIGS_TSAN_TEST_SEAM
-/* [0] counts arrivals at the paired store, [1] is set once the first store
- * is done. One definition (vm.c), so every translation unit shares them. */
-extern unsigned eigs_tsan_buffer_pair[2];
-#endif
 /* Storage preserves all double values, including non-finite ones. */
 static inline void buffer_store_f64(Value *buf, int i, double n) {
-#ifdef EIGS_TSAN_TEST_SEAM
-    /* #2383: the scope-boundary fixture makes exactly two stores to one
-     * buffer, from two workers. Its report needs two things:
-     *  - both workers past every VM lock before either stores. Otherwise the
-     *    first can store and then release a lock the second acquires on its
-     *    way here, which orders the stores (the original miss);
-     *  - the stores one after the other, not at the same instant. Two stores
-     *    that land together can each miss the other's shadow entry, so TSan
-     *    reports nothing (seen in 14 of 300 hosted runs of a seam that only
-     *    rendezvoused).
-     * So both arrive, the first to arrive stores and raises the flag, and the
-     * second stores after it. Relaxed atomics give TSan no happens-before
-     * edge, so the two stores stay a race it must report. */
-    if (getenv("EIGS_TSAN_BUFFER_PAIR")) {
-        unsigned me = __atomic_fetch_add(&eigs_tsan_buffer_pair[0], 1, __ATOMIC_RELAXED);
-        while (__atomic_load_n(&eigs_tsan_buffer_pair[0], __ATOMIC_RELAXED) < 2) { }
-        if (me == 0) {
-            buf->data.buffer.data[i] = n;
-            __atomic_store_n(&eigs_tsan_buffer_pair[1], 1, __ATOMIC_RELAXED);
-            return;
-        }
-        while (!__atomic_load_n(&eigs_tsan_buffer_pair[1], __ATOMIC_RELAXED)) { }
-    }
-#endif
     buf->data.buffer.data[i] = n;
 }
 static inline void buffer_store_number(Value *buf, int i, const Value *val) {

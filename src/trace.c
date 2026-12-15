@@ -2718,6 +2718,7 @@ static Value *parse_value_p(const char **p) {
         (*p)++;
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
+        v->owner = value_owner();
         v->refcount = 1;
         v->data.buffer.count = count;
         v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));

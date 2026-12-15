@@ -577,6 +577,7 @@ EigsValue *eigs_value_new_buffer(int count) {
     if (!eigs_tensor_count_valid(count, "eigs_value_new_buffer")) return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
+    v->owner = value_owner();
     v->data.buffer.count = count;            /* rows/cols stay 0: unshaped 1-D */
     v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
     v->refcount = 1;

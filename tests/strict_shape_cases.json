@@ -2521,7 +2521,7 @@
     "setup": "ch is channel of null\nsend of [ch, 7]",
     "valid_assert": "shape_result == 7",
     "observe": "print of shape_result",
-    "unchanged": "assert of [(try_recv of ch) == 7, \"recv consumed on rejection\"]",
+    "unchanged": "assert of [(try_recv of ch) == [true, 7], \"recv consumed on rejection\"]",
     "cleanup": "close_channel of ch",
     "requirements": [],
     "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
@@ -2748,7 +2748,7 @@
     "setup": "ch is channel of null",
     "valid_assert": "shape_result == null",
     "observe": "print of (try_recv of ch)",
-    "unchanged": "assert of [(try_recv of ch) == null, \"send enqueued on rejection\"]",
+    "unchanged": "assert of [(try_recv of ch) == [false, null], \"send enqueued on rejection\"]",
     "cleanup": "close_channel of ch",
     "requirements": [],
     "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
