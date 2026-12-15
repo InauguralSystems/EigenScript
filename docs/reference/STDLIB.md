@@ -3,7 +3,7 @@
 The standard library lives in `lib/`. Libraries are pure EigenScript — no C
 extensions required. This file documents **every module and its public
 functions**. Its module tables are the gate: `tools/stdlib_index_check.sh`
-(suite section [98]) fails if a `lib/*.eigs` module has no heading here.
+(suite section [98]) requires a heading here, a [module disposition](../design/stdlib-dispositions.md) and a core rationale for new builtins.
 
 > **Builtins vs. library.** File I/O, subprocess, tensor math, JSON
 > encode/decode, regex, channels/tasks, and the six interrogatives are

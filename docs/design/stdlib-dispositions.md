@@ -112,3 +112,77 @@ codecs `base64` and `url` have no package assignment and use the core liveness r
 - [Option parsing](https://github.com/InauguralSystems/EigenScript/issues/2750) in EigenGauntlet (`gauntlet.eigs`), EigenMiniSat (`minisat.eigs`) and Tidepool (`tidepool.eigs`) defines `parse_args`. Check positional arguments, repeated options and the end-of-options delimiter against the [library contract](https://github.com/InauguralSystems/EigenScript/issues/2244).
 - [Assertions](https://github.com/InauguralSystems/EigenScript/issues/2750) in EigenGauntlet (`src/common.eigs`) take the label first. Adapting `assert_eq` and `assert_true` requires moving it to the final argument and preserving test failure reporting.
 - [Drawing and hit testing](https://github.com/InauguralSystems/EigenScript/issues/2750) require a public UI boundary. Tidepool's `src/draw.eigs` records drawing commands in addition to `draw_rect` and `draw_rrect`. EigenOS implements `hit` in `demos/desktop.eigs`. The library helpers `_draw_box`, `_draw_rbox` and `_point_in_rect` are private. Expose the shared behavior and preserve draw-list recording before switching callers.
+
+## Builtin admissions
+
+The fixed baseline includes internal registrations and optional profiles.
+For each addition append a row below explaining why the language or a
+runtime guarantee needs it. Leave the baseline intact when retiring a name.
+
+```text
+abs acos add append args asin assert atan atan2 audio_capture_close audio_capture_open
+audio_capture_read audio_clear audio_close audio_envelope audio_gain audio_mix
+audio_music_play audio_music_stop audio_music_volume audio_noise audio_open audio_pause
+audio_play audio_play_loop audio_queue_size audio_saw audio_sine audio_square audio_stop
+audio_stream_clear audio_stream_close audio_stream_open audio_stream_push
+audio_stream_queued audio_sweep audio_volume bit_and bit_not bit_or bit_shl bit_shr
+bit_xor buf_copy buf_deinterleave buf_dot buf_fill buf_from_list buf_from_pcm16le
+buf_get buf_get_bits buf_len buf_mix buf_peak buf_resample_linear buf_scale_range
+buf_set buf_set_bits buf_to_pcm16le buffer byte_buffer ceil channel channel_closed
+char_at chr classify clock_unix close_channel clz coalesce concat contains copy_into cos
+ctz db_connect db_execute db_query_json db_query_value dict_remove dict_set dir_sync
+dispatch divide dot ends_with env_get eprint eval ewrite exe_path exec_capture exit exp
+expm1 f64_bits f64_from_bits f64_from_bytes f64_to_bytes file_exists file_sync fill
+floor flush fround gather get_at get_observer_thresholds getcwd gfx_blend_mode
+gfx_circle gfx_clear gfx_clip gfx_close gfx_delay gfx_fb gfx_font_close gfx_font_open
+gfx_image_capture gfx_image_draw gfx_image_free gfx_image_load gfx_image_size gfx_line
+gfx_open gfx_point gfx_poll gfx_polygon gfx_present gfx_read gfx_rect gfx_rrect gfx_text
+gfx_text_height gfx_text_ink gfx_text_width gfx_ticks gfx_title has_key hex http_cors
+http_early_bind http_fetch http_post http_request_body http_request_header
+http_request_headers http_respond http_response_header http_route http_route_authed
+http_serve http_session_id http_static i16_checked_add i16_checked_mul i16_checked_sub
+i16_saturating_add i16_saturating_mul i16_saturating_sub i16_wrapping_add
+i16_wrapping_mul i16_wrapping_sub i32_checked_add i32_checked_mul i32_checked_sub
+i32_saturating_add i32_saturating_mul i32_saturating_sub i32_wrapping_add
+i32_wrapping_mul i32_wrapping_sub i64_checked_add i64_checked_mul i64_checked_sub
+i64_saturating_add i64_saturating_mul i64_saturating_sub i64_wrapping_add
+i64_wrapping_mul i64_wrapping_sub i8_checked_add i8_checked_mul i8_checked_sub
+i8_saturating_add i8_saturating_mul i8_saturating_sub i8_wrapping_add i8_wrapping_mul
+i8_wrapping_sub index_of inflate is_dir is_file join json_build json_decode json_encode
+json_path keys leaky_relu len list_contains list_index_of list_insert_at list_remove_at
+list_truncate load_file log log10 log1p log2 log_softmax ls math_flags matmul matmul_at
+matmul_bt max md5 md5_file mean min mkdir mktemp monotonic_ms monotonic_ns multiply
+must_not_yield nearest_in_range nearest_in_range_all negative net_accept net_close
+net_dial net_listen net_port net_recv net_send norm num num_copy num_type numerical_grad
+numerical_grad_cols numerical_grad_rows observe ord path_base path_dir path_ext
+path_join pi popcount pow ppu_render_frame print random random_hex random_int
+random_normal range read_bytes read_bytes_buf read_line read_text realpath
+record_history recv recv_timeout regex_find regex_match regex_replace relu remove_file
+rename report reshape round sandbox_run scan_int_tokens scan_ints scatter_add
+secure_equals seed_random send set_at set_exit_code sgd_update sgd_update_cols
+sgd_update_rows sha256 shape shared_clear shared_delete shared_get shared_has
+shared_incr shared_keys shared_set shared_size sign_extend sin softmax sort sort_by
+spawn split sqrt starts_with state_at store_close store_collections store_count
+store_delete store_drop store_get store_open store_put store_query store_update str
+str_from_bytes str_lower str_replace str_upper stream_close stream_open stream_write
+subtract sum tan task_alive task_detach task_join task_kill task_recv task_sched_seed
+task_self task_send task_sleep task_spawn task_yield tensor_load tensor_save
+text_builder_append text_builder_append_line text_builder_new text_builder_to_string
+thread_join throw to_int token_name trim try_parse try_recv type u16_checked_add
+u16_checked_mul u16_checked_sub u16_saturating_add u16_saturating_mul u16_saturating_sub
+u16_wrapping_add u16_wrapping_mul u16_wrapping_sub u32_checked_add u32_checked_mul
+u32_checked_sub u32_saturating_add u32_saturating_mul u32_saturating_sub
+u32_wrapping_add u32_wrapping_mul u32_wrapping_sub u64_checked_add u64_checked_mul
+u64_checked_sub u64_compare u64_div u64_rem u64_saturating_add u64_saturating_mul
+u64_saturating_sub u64_to_string u64_wrapping_add u64_wrapping_mul u64_wrapping_sub
+u8_checked_add u8_checked_mul u8_checked_sub u8_saturating_add u8_saturating_mul
+u8_saturating_sub u8_wrapping_add u8_wrapping_mul u8_wrapping_sub usleep values
+vm_run_bytecode write write_bytes write_text zeros zeros_like
+```
+
+| Builtin | Why it belongs in core |
+|---------|------------------------|
+| `same_object` | Only the runtime can distinguish aliases from separate containers with equal contents. |
+| `identity_key` | The runtime assigns replay-stable keys without exposing addresses or retaining objects in a user registry. |
+| `weak_ref` | A non-owning handle must be cleared by the runtime when reference counting or cycle collection destroys its target. |
+| `weak_get` | The runtime drains pending collection candidates and acquires a strong reference before the target can disappear. |

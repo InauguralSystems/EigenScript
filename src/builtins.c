@@ -7170,12 +7170,14 @@ static int bool_gate_is_host(BuiltinFn fn) {
  * calls record here, so simultaneous recording and replay cannot double it. */
 Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg) {
     Value *result = NULL;
-    if (g_replay_enabled && trace_replay_take(name, &result)) return result;
+    if (g_replay_enabled && trace_replay_host(name, &result)) return result;
     if (trace_host_depth) return fn(arg);
     trace_host_depth++;
     result = fn(arg);
     trace_host_depth--;
-    if (g_trace_enabled && !g_has_error) {
+    if (g_trace_enabled && g_has_error) {
+        if (!g_exit_requested) trace_host_raise(name);
+    } else if (g_trace_enabled) {
         trace_nondet_value(name, result);
         if (g_has_error) {
             val_decref(result);
