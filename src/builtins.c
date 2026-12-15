@@ -1080,15 +1080,45 @@ static Value *builtin_weak_ref(Value *arg) {
     return handle;
 }
 
-/* The active caller owns its lexical chain. A matching binding proves
- * reachability even when the collector also pins the target. Search recent
- * bindings first and never cache the proof across assignments. */
-static int weak_target_bound(Value *target) {
-    for (Env *env = g_builtin_call_env; env; env = env->parent) {
-        for (int i = env->count - 1; i >= 0; --i) {
-            EigsSlot slot = env->values[i];
-            if (slot_is_heap(slot) && slot_as_ptr(slot) == target) return 1;
+/* A promoted result can itself become a cycle candidate on release.
+ * Recheck strong owners before paying for another collection. Keep only
+ * an index hint, never a borrowed owner or a proof across assignments. */
+static int weak_env_holds(Env *env, ObjectIdentity *id, int scan) {
+    for (int i = env->count - 1; i >= 0; --i) {
+        EigsSlot slot = env->values[i];
+        if (!slot_is_heap(slot)) continue;
+        Value *v = slot_as_ptr(slot);
+        if (v == id->target) return 1;
+        int count;
+        if (v->type == VAL_LIST) count = v->data.list.count;
+        else if (v->type == VAL_DICT) count = v->data.dict.used;
+        else continue;
+        /* Probe all bindings cheaply before scanning any large container. */
+        for (int j = scan ? 0 : id->element_hint; j < count; ++j) {
+            Value *child = v->type == VAL_LIST ? list_get_ref(v, j)
+                                               : dict_value_get_ref(v, j);
+            if (child == id->target) {
+                id->element_hint = j;
+                return 1;
+            }
+            if (!scan) break;
         }
+    }
+    return 0;
+}
+
+static int weak_target_bound(ObjectIdentity *id) {
+    for (int scan = 0; scan <= 1; ++scan) {
+        if (g_builtin_call_env && weak_env_holds(g_builtin_call_env, id, scan)) return 1;
+        /* Dynamic callers need not be lexical parents of the reader. */
+        if (eigs_current->vm) {
+            for (int i = g_vm.frame_count - 2; i >= 0; --i) {
+                Env *env = g_vm.frames[i].env;
+                if (env && weak_env_holds(env, id, scan)) return 1;
+            }
+        }
+        for (Env *env = g_builtin_call_env ? g_builtin_call_env->parent : NULL; env; env = env->parent)
+            if (weak_env_holds(env, id, scan)) return 1;
     }
     return 0;
 }
@@ -1100,7 +1130,7 @@ static Value *builtin_weak_get(Value *arg) {
     if (!identity_begin("weak_get")) return make_null();
     ObjectIdentity *id = &eigs_current->state->identities[arg->identity_slot];
     Value *target = id->target;
-    if (target && !weak_target_bound(target)) {
+    if (target && !eigs_current->state->weak_gc_clean && !weak_target_bound(id)) {
         /* A candidate pin on an indirect owner can keep the target alive.
          * The argument owns the identity entry through collection, but its
          * borrowed target may clear. Read it again before promotion. */
@@ -5147,6 +5177,8 @@ Value* builtin_spawn(Value *arg) {
      * always resolve their bindings under the shared lock. */
     if (!g_vm_multithreaded) {
         env_mark_captured_shared(eigs_current->state);
+        /* Workers can release roots while single-threaded hooks are off. */
+        eigs_current->state->weak_gc_clean = 0;
         g_vm_multithreaded = 1;
     }
     /* #827: #739's per-thread history is filtered by a PROCESS-global armed-name

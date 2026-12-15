@@ -226,7 +226,7 @@ static inline void slot_decref(EigsSlot s) {
              * function-local list/dict cycle becomes garbage — register it
              * as a possible cycle root (mirrors val_decref's hook). */
             else if (__builtin_expect(!g_vm_multithreaded
-                                      && (v->type == VAL_LIST || v->type == VAL_DICT)
+                                      && (v->type == VAL_LIST || v->type == VAL_DICT || v->type == VAL_FN)
                                       && !v->gc_buffered, 0))
                 gc_note_possible_root(v);
         }
