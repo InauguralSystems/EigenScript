@@ -917,7 +917,7 @@ static void tape_unlock(void) { pthread_mutex_unlock(&g_tape_mu); }
 static void replay_take_lock(void)   { tape_lock(); }
 static void replay_take_unlock(void) { tape_unlock(); }
 static int  trace_out_active(void);
-static int trace_nondet_value_locked(const char *fn, Value *v);
+static int trace_nondet_value_locked(const char *fn, Value *v, int raised);
 
 /* ----- Record staging and the tape output buffer.
  *
@@ -3053,7 +3053,17 @@ int trace_replay_advance_session(void) {
 
 __thread unsigned trace_host_depth;
 
+static int replay_take(const char *fn, Value **out, int host);
+
 int trace_replay_take(const char *fn, Value **out) {
+    return replay_take(fn, out, 0);
+}
+
+int trace_replay_host(const char *fn, Value **out) {
+    return replay_take(fn, out, 1);
+}
+
+static int replay_take(const char *fn, Value **out, int host) {
     if (trace_host_depth || !out) return 0;
     replay_take_lock();
     ReplayContext *ctx = g_replay_active;
@@ -3105,13 +3115,26 @@ int trace_replay_take(const char *fn, Value **out) {
         fprintf(stderr, "trace: replay name mismatch — expected '%s', got '%s' (using anyway)\n",
                 fn, hit->name);
     }
-    v = parse_value(hit->value);
+    /* The marker is outside the value grammar so no successful return,
+     * including a list of the same shape, can be mistaken for a raise. */
+    int raised = hit->value[0] == '!';
+    ErrKind kind = EK_INTERNAL;
+    v = parse_value(hit->value + raised);
     int marker = replay_value_is_marker(hit->value);
     if (!v && !marker) {
         replay_malformed_value(ctx, hit->value);
         goto refused;
     }
-    {
+    if (raised) {
+        if (!host || !replay_expected_kinds(fn) || !v || v->type != VAL_LIST ||
+            v->data.list.count != 3 || list_elem_type(v, 0) != VAL_STR ||
+            list_elem_type(v, 1) != VAL_STR || val_str_has_nul(list_get_ref(v, 0)) ||
+            val_str_has_nul(list_get_ref(v, 1)) ||
+            !err_kind_from_name(list_get_ref(v, 0)->data.str, &kind)) {
+            replay_malformed_value(ctx, hit->value);
+            goto refused;
+        }
+    } else {
         /* #1637: the record's kind must be one its builtin can return. */
         const char *who = fn ? fn : hit->name;
         unsigned want = replay_expected_kinds(who);
@@ -3133,7 +3156,7 @@ int trace_replay_take(const char *fn, Value **out) {
     }
     /* Validate the requested consumer after parsing/kind validation, before
      * publishing or re-recording. The common parser accepts IEEE words. */
-    if (v && !replay_consumer_numbers_valid(fn ? fn : hit->name, v)) {
+    if (!raised && v && !replay_consumer_numbers_valid(fn ? fn : hit->name, v)) {
         replay_refuse(ctx, "%s: non-finite replay value '%s'; refusing to replay",
                       fn ? fn : hit->name, hit->value);
         goto refused;
@@ -3143,17 +3166,23 @@ int trace_replay_take(const char *fn, Value **out) {
      * lock still orders the take.  The recorded name, rather than a leniently
      * mismatched caller name, preserves the input stream exactly. */
     if (v && g_trace_enabled && tape_emit_begin_locked()) {
-        trace_nondet_value_locked(hit->name, v);
+        trace_nondet_value_locked(hit->name, v, raised);
         tape_emit_end();
-        /* tape_emit_end released the lock acquired by replay_take_lock. */
-        free(hit->name); free(hit->value); free(hit);
-        *out = v;
-        return 1;
+    } else {
+        replay_take_unlock();
     }
     free(hit->name); free(hit->value); free(hit);
-    if (!v) { replay_take_unlock(); return 0; }
+    if (!v) return 0;
+    if (raised) {
+        /* Error reporting and frame capture must run outside the tape lock.
+         * A callback that threw a value already owns its catch payload. */
+        rt_error(kind, 0, "%s", list_get_ref(v, 1)->data.str);
+        if (kind == EK_USER || list_elem_type(v, 2) != VAL_NULL)
+            g_error_value = list_get_owned(v, 2);
+        val_decref(v);
+        v = make_null();
+    }
     *out = v;
-    replay_take_unlock();
     return 1;
 refused: {
         /* Only a memory tape gets here; a file tape's refusal has exited. */
@@ -3668,9 +3697,9 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
     return 1;
 }
 
-void trace_nondet_value(const char *fn, Value *v) {
+static void trace_outcome(const char *fn, Value *v, int raised) {
     if (trace_host_depth || !tape_emit_begin()) return;
-    int recorded = trace_nondet_value_locked(fn, v);
+    int recorded = trace_nondet_value_locked(fn, v, raised);
     tape_emit_end();
     if (recorded == -2)
         rt_error(EK_VALUE, 0, "cannot record host function '%s' result containing an opaque value",
@@ -3680,13 +3709,28 @@ void trace_nondet_value(const char *fn, Value *v) {
                  fn ? fn : "?");
 }
 
+void trace_nondet_value(const char *fn, Value *v) {
+    trace_outcome(fn, v, 0);
+}
+
+void trace_host_raise(const char *fn) {
+    Value *error = make_list(3);
+    list_append_owned(error, make_str(err_kind_name((ErrKind)g_error_kind)));
+    list_append_owned(error, make_str(g_error_raw));
+    if (g_error_value) list_append(error, g_error_value);
+    else list_append_owned(error, make_null());
+    trace_outcome(fn, error, 1);
+    val_decref(error);
+}
+
 /* Returns 1 when emitted, 0 on refusal, -1 for a cycle, -2 for an opaque value.
  * Release the tape lock before raising either error. */
-static int trace_nondet_value_locked(const char *fn, Value *v) {
+static int trace_nondet_value_locked(const char *fn, Value *v, int raised) {
     if (!fn) fn = "?";
     strbuf buf;
     strbuf_init(&buf);
     int budget = 1;
+    if (raised) strbuf_append_char(&buf, '!');
     int status = write_value_ptr_full(&buf, v, &budget, NULL);
     if (status != 1) {
         strbuf_free(&buf);

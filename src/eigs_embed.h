@@ -305,8 +305,8 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * the tape: that take and every later one raise an EK_IO error, and the host
  * goes on (#3004).
  *
- * Registered functions record the outer result, including the effect of
- * synchronous nested inputs. Replay skips the entire callback. All values
+ * Registered functions record the outer return or raise, including the effect of
+ * synchronous nested inputs. Replay returns or raises without calling the host. All values
  * in a result must be encodable. Declare accepted kinds before replay:
  *   eigs_register_function("my_sensor", my_sensor);
  *   eigs_trace_declare_kind("my_sensor", EIGS_KIND(EIGS_TYPE_NUM));
