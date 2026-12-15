@@ -392,7 +392,7 @@ int observer_predicate_at(Env *e, int idx, int kind, int require_used) {
 
 /* Return the owned report for a recorded or opaque slot. Each caller
  * handles an unrecorded slot according to its chunk's contract. */
-Value *vm_slot_report(Env *e, int slot) {
+static Value *vm_slot_report(Env *e, int slot) {
     if (vm_slot_value_opaque(e, slot)) return make_str("opaque");
     vm_slot_query_lock(e, slot);
     const ObserverSlot *os = env_obs_slot(e, slot);
@@ -2065,6 +2065,18 @@ static int vm_desc_unrecorded(EigsChunk *chunk, int line, const char *what) {
              "observer state of %s is unrecorded: read it from compiled code, or run with EIGS_OBS_FORCE=1",
              what);
     return 1;
+}
+
+/* Both tiers consume REPORT_SLOT and push one result. On error the
+ * frame must remain live until CHECK_ERROR handles the pending raise. */
+int vm_push_local_report(CallFrame *frame, int slot, int line) {
+    Value *result = vm_slot_report(frame->fn_env, slot);
+    if (!result && vm_desc_unrecorded(frame->chunk, line, NULL)) {
+        vm_push_slot(slot_null());
+        return 1;
+    }
+    vm_push(result ? result : make_str("equilibrium"));
+    return 0;
 }
 
 /* Temporal queries can legitimately miss a line or ordinal. Distinguish
@@ -4081,13 +4093,7 @@ vm_budget_dispatch:
 
     CASE(REPORT_SLOT): {
         uint16_t slot = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        Value *result = vm_slot_report(e, slot);
-        if (!result) {
-            if (vm_desc_unrecorded(chunk, current_line, NULL)) { vm_push_slot(slot_null()); DISPATCH(); }
-            result = make_str("equilibrium");
-        }
-        vm_push(result);
+        vm_push_local_report(frame, slot, current_line);
         DISPATCH();
     }
 

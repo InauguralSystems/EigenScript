@@ -128,7 +128,7 @@ void jit_helper_observe_assign_local(int slot) {
     (void)slot;
 }
 /* #262 Phase-3 C.2: slot-keyed observer op helpers (linker-immediate stubs). */
-void jit_helper_report_slot(int slot) { (void)slot; }
+int jit_helper_report_slot(int slot) { (void)slot; return 0; }
 void jit_helper_observe_name_post(struct EigsChunk *chunk, int name_idx) {
     (void)chunk; (void)name_idx;
 }

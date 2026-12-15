@@ -309,7 +309,7 @@ int            eigs_value_buffer_set(EigsValue *v, int i, double x); /* OOB: -1 
  * synchronous nested inputs. Replay returns or raises without calling the host. Successful
  * returns must be encodable. Opaque leaves of thrown payloads replay as
  * placeholders with the original error line and message. Recording and replay
- * expose cycle back-edges and channel, thread and store handle dictionaries
+ * expose cycle back-edges, weak references and runtime handles (including task IDs)
  * as null in caught values. Declare accepted kinds before replay:
  *   eigs_register_function("my_sensor", my_sensor);
  *   eigs_trace_declare_kind("my_sensor", EIGS_KIND(EIGS_TYPE_NUM));

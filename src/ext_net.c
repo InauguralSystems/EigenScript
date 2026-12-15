@@ -187,7 +187,7 @@ Value* builtin_net_listen(Value *arg) {
     }
     int64_t id = net_register_sock(fd, NET_SOCK_LISTENER);
     if (id < 0) TRACE_NONDET_RECORD("net_listen", make_null());
-    TRACE_NONDET_RECORD("net_listen", make_int(id));
+    TRACE_NONDET_RECORD("net_listen", mark_handle(make_int(id), HANDLE_NET));
 }
 
 /* net_port of listener_id → the locally bound port (the kernel's pick
@@ -239,7 +239,7 @@ Value* builtin_net_accept(Value *arg) {
     if (cfd < 0) TRACE_NONDET_RECORD("net_accept", make_null());
     int64_t id = net_register_sock(cfd, NET_SOCK_CONN);
     if (id < 0) TRACE_NONDET_RECORD("net_accept", make_null());
-    TRACE_NONDET_RECORD("net_accept", make_int(id));
+    TRACE_NONDET_RECORD("net_accept", mark_handle(make_int(id), HANDLE_NET));
 }
 
 /* net_dial of [host, port]
@@ -294,7 +294,7 @@ Value* builtin_net_dial(Value *arg) {
     fcntl(fd, F_SETFL, flags);
     int64_t id = net_register_sock(fd, NET_SOCK_CONN);
     if (id < 0) TRACE_NONDET_RECORD("net_dial", make_null());
-    TRACE_NONDET_RECORD("net_dial", make_int(id));
+    TRACE_NONDET_RECORD("net_dial", mark_handle(make_int(id), HANDLE_NET));
 }
 
 /* net_recv of [conn_id, max_bytes]

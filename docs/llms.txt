@@ -1264,6 +1264,12 @@ cannot be opened, after execution if a write fails), and `EIGS_REPLAY`,
 `--step` and the DAP server reject a file tape with any incomplete session
 at load time.
 
+When a recorded host callback raises, both recording and replay replace
+cycle back-edges, weak references and runtime handles in the caught payload
+with `null`. This includes channel, thread and store handles, task IDs and
+socket handles. Ordinary numbers and dictionaries with handle-like keys
+remain data. Without tracing, the catch receives the original payload.
+
 Replay refuses unreconstructable host effects: `mktemp` raises a catchable
 filesystem-boundary error before creating a file; ordinary `mktemp` still
 creates the file and returns its path for later `remove_file`.

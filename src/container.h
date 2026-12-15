@@ -10,7 +10,7 @@
  *     stored as heap pointers);
  *   - a TAG_HEAP pointer owning one counted reference to a Value whose type
  *     is none of FLOAT / NULL / BOOL.  A VAL_INT there is an int outside the
- *     SMI range, a box (eigs_container_slot below keeps it, since R1.3).
+ *     SMI range or a numeric handle whose box carries its runtime kind.
  * All-zero bits are the number 0.0, not a vacancy: calloc'd storage reads as
  * zeros, so only slots below `count` are meaningful.  Nothing outside this
  * header touches the storage arrays except the bulk alloc/grow/free code that
@@ -20,16 +20,15 @@
 typedef struct { Value v; } EigsView;
 
 /* Encode a BORROWED Value* as a storage slot: no reference changes hands.
- * A boxed number becomes an immediate, null and bool become their
+ * An ordinary small number becomes an immediate, null and bool become their
  * encodings, everything else is a heap pointer.  C NULL encodes as null. */
 static inline EigsSlot eigs_container_slot(Value *v) {
     if (!v || v->type == VAL_NULL) return slot_null();
     if (v->type == VAL_FLOAT) return slot_from_f64(VAL_F64_RAW(v));
-    /* #1758 (design 2.1): container storage is canonical -- a small int is
-     * an SMI, and only an int outside [-2^47, 2^47) stays its box. */
+    /* Keep numeric handles boxed, just as slot_from_value does. */
     if (__builtin_expect(v->type == VAL_INT, 0)) {
         int64_t i = VAL_I64_RAW(v);
-        return (i >= SLOT_SMI_MIN && i <= SLOT_SMI_MAX) ? slot_from_int(i) : slot_from_heap(v);
+        return (!v->handle_kind && i >= SLOT_SMI_MIN && i <= SLOT_SMI_MAX) ? slot_from_int(i) : slot_from_heap(v);
     }
     if (v->type == VAL_BOOL) return slot_from_bool(v->data.boolean);
     return slot_from_heap(v);
@@ -51,7 +50,7 @@ static inline EigsSlot eigs_slot_store_owned(EigsSlot s) {
     if (slot_is_heap(s)) {
         Value *v = slot_as_ptr(s);
         if (v->type == VAL_FLOAT || v->type == VAL_INT || v->type == VAL_NULL || v->type == VAL_BOOL)
-            return eigs_slot_adopt(v);   /* #1758: a small-int box becomes its SMI */
+            return eigs_slot_adopt(v);   /* #1758: ordinary small ints become SMIs */
     }
     return s;
 }
@@ -109,7 +108,7 @@ static inline ValType dict_value_type(const Value *dict, int i) {
 
 /* Return the real heap pointer (including the immortal null/bool singleton),
  * or NULL when the element is an immediate number: a double or an SMI.  A
- * boxed int (|i| >= 2^47, #1758 R1.3) is a heap slot, so it comes back as its
+ * boxed int (including a numeric handle) is a heap slot, so it comes back as its
  * non-NULL VAL_INT Value; type the element (list_elem_type) before reading. */
 static inline Value *list_get_ref(const Value *list, int i) {
     EigsSlot s = list_slot(list, i);

@@ -1189,7 +1189,7 @@ static Value* builtin_store_open(Value *arg) {
                  "tasks/sockets/stores)", HANDLE_TABLE_SIZE - 1);
         goto fail;
     }
-    Value *handle = make_dict(8);
+    Value *handle = mark_handle(make_dict(8), HANDLE_STORE);
     dict_set_owned(handle, "_store_id", make_int(hid));
     dict_set_owned(handle, "_store_gen", make_int(sgen));
     dict_set_owned(handle, "_type", make_str("eigenstore"));

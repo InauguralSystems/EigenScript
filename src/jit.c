@@ -1020,7 +1020,8 @@ static int jit_supported_prefix(const struct EigsChunk *chunk,
         } else if (op == OP_REPORT_SLOT) {
             /* #262 C.2: 3-byte [op][slot:16]. Helper reads frame->fn_env and
              * pushes a result — emitter reloads %ecx from g_vm.sp after the
-             * call. No chunk (local slot always exists), so no has_bail_op. */
+             * call. An empty descriptor slot exits with a pending error. */
+            *has_bail_op = 1;
             if (i + 3 > chunk->code_len) { *stop_op = op; *stop_offset = i; break; }
             i += 3; ops++; non_line_ops++;
         } else if (op == OP_OBSERVE_NAME_POST) {
@@ -3434,7 +3435,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
         } else if (op == OP_REPORT_SLOT) {
             /* #262 C.2: jit_helper_report_slot(slot) — pushes the band string.
              * Sync sp before; the helper vm_push()es, so reload %ecx after to
-             * pick up the new sp. slot in %edi; no chunk. */
+             * pick up the new sp. A raise exits past the consumed reader. */
+            if (!jit_reserve(&bail_table, 1)) goto finish_emission;
             uint16_t slot = EIGS_NARROW(uint16_t, (chunk->code[i + 1] |
                                        ((uint16_t)chunk->code[i + 2] << 8)));
             w = emit_mov_ecx_to_disp32_rbx(w, g_layout.off_sp);
@@ -3444,6 +3446,12 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_call_rax(w);
             w = emit_pop_rcx(w);
             w = emit_mov_disp32_rbx_to_ecx(w, g_layout.off_sp);
+            w = emit_cmp_imm8_eax(w, 0);
+            uint8_t *ok_patch;
+            w = emit_je_rel32(w, &ok_patch);
+            w = emit_mov_imm32_r13d(w, EIGS_NARROW(uint32_t, i + 3 - entry_offset));
+            w = emit_jmp_rel32(w, jit_bail_slot(&bail_table, &bail_patches));
+            patch_rel32(ok_patch, w);
             i += 3;
         } else if (op == OP_OBSERVE_NAME_POST) {
             /* #262 C.2: jit_helper_observe_name_post(chunk, name_idx). chunk via

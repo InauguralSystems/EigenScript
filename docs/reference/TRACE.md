@@ -114,7 +114,7 @@ The tape is plain text, one record per line:
 
 | Record | Meaning |
 |--------|---------|
-| `V <format> <runtime>` | Version header — always the first record (e.g. `V 14 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
+| `V <format> <runtime>` | Version header — always the first record (e.g. `V 15 <version>`). Here `<version>` is the version of the binary writing the tape. Stamped once per tape-open; a journal appended across sessions carries one per session. See [Format Versioning](#format-versioning-411). |
 | `B <stream_id> <lifetime> <state> <spawn_base> <origin>` | Stream association, before that stream's events. Describes state grouping and host/causal correspondence; folded as metadata by stepping, never a source-line stop. See below. |
 | `L <stream_id> <line>` | Source-line event (from `OP_LINE`, and when native code that ran EigenScript — a builtin's callback, an embedder's eval — gets control back: the line it entered with, so an assignment it makes next is filed under the same line on the tape as in live history, #1434; v5 carries the stream ID shown here). Duplicate lines within the same stream with no intervening `A`/`N` in that stream are deduped — the compiler emits per-statement LINEs and bare repeats are noise. |
 | `S <stream_id> <fn> <depth> <serial>` | Scope transition (#539 v2): the `A` records that follow belong to this frame instance — `<fn>` is the chunk name (`<module>`, `<lambda>`, or the function name), `<depth>` the 0-based frame depth, `<serial>` a per-thread monotonically increasing frame-instance id stamped at frame push. Emitted lazily with the same dedup discipline as `L`: only when the frame owning the next assignment differs from the last `S`, so the byte cost lands at call boundaries that actually assign. Two invocations of the same function carry different serials — their local streams never merge. Skipped on replay; folded by `--step`. |
@@ -851,24 +851,22 @@ single-threaded reading of the staging buffer's capacity before and after
 
 ## Format Versioning (#411)
 
-Format **v14** records a registered host callback that raises as
+Format **v15** records a registered host callback that raises as
 `N <stream_id> <name>=!["kind","message",payload,line,"diagnostic"]`. The leading `!`
 distinguishes a raise from any returned value. The list uses the usual
 value encoding and continuation framing. The payload is the saved catch
 value when present and `null` otherwise. The original line and formatted
 host diagnostic survive nested calls. Only raised payloads admit opaque
-placeholders. `<fn>` and `<builtin>` raise a value error on invocation,
-`<bytes>` and `<text>` restore empty byte buffers and text builders,
-and `<weak>` restores an expired weak reference. In both recording and
-replay, a back-edge to an enclosing list or dictionary becomes `null`.
-Channel, thread and store dictionaries also become `null`, identified by
-their numeric `_channel_id`/`_channel_gen`, `_handle_id`/`_handle_gen` or
-`_store_id`/`_store_gen` pairs. Plain numbers have no resource type tag.
+placeholders. `<fn>` and `<builtin>` raise a value error on invocation.
+`<bytes>` and `<text>` restore empty byte buffers and text builders. In both recording
+and replay, cycle back-edges, weak references and runtime handles become
+`null`. The runtime tags channel, thread and store dictionaries and numeric
+task and socket handles when it creates them. Matching keys or numbers in
+user data do not confer a handle type.
 These substitutions affect the catch value only. Replay consumes one input,
 raises at the callback site without invoking the host, and leaves the
 next input for the next call. Only successful returns are checked against
-the declared return kinds. Older tapes lack the full diagnostic and must be
-recorded again.
+the declared return kinds. Re-record older tapes. Version 14 could expose stale resource IDs.
 
 Assignment records still summarize containers by size. Replay rebuilds
 frames and explicit causes from execution, so a reader needs replay to
@@ -927,7 +925,7 @@ Their readers continue to reject incompatible versions.
   [file session](#file-sessions-and-recording-failures). The same v11
   development cycle added escaped scope and assignment labels and aligned
   UTF-8 chunk boundaries with EigenCore (#2334). Replay, stepping
-  and DAP refuse v10 and every older format.
+  and DAP refuse tapes older than v15.
   Within a current-format tape, replay also refuses a recorded value of a kind its builtin cannot
   return, with exit 3 and a message naming the record, the builtin, the kinds
   it returns and the tape version. Every taped builtin declares its return

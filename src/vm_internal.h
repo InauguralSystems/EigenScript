@@ -25,7 +25,7 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc);
 const char *vm_missing_module(Env *env, EigsChunk *chunk);
 Env *vm_env_binding_home(Env *start);
 Env *vm_fn_name_write_target(EigsChunk *chunk, CallFrame *frame, int idx);
-Value *vm_slot_report(Env *env, int slot);  /* owned report, NULL if unrecorded */
+int vm_push_local_report(CallFrame *frame, int slot, int line);
 
 /* Fused constant subscripts and dynamic reads share the type contract. */
 static inline void vm_bad_index(int line, ValType receiver, ValType key) {
