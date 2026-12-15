@@ -981,6 +981,10 @@ guard|gfx_image_capture|print of (gfx_image_capture of 42)
 guard|gfx_image_size|print of (gfx_image_size of 42)
 guard|gfx_image_draw|print of (gfx_image_draw of 42)
 guard|gfx_image_free|print of (gfx_image_free of 42)
+guard|identity_key|print of (identity_key of 42)
+guard|same_object|print of (same_object of 42)
+guard|weak_get|print of (weak_get of 42)
+guard|weak_ref|print of (weak_ref of 42)
 EOF
 )
 PROBES="${PROBES//@TMP@/$TMP}"

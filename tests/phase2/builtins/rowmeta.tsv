@@ -216,6 +216,7 @@ relu	-	release
 reshape	-	release
 round	-	release
 sandbox_run	-	release
+same_object	-	release
 scan_int_tokens	-	release
 scan_ints	-	release
 scatter_add	-	release

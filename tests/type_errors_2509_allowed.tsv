@@ -82,6 +82,8 @@ http_route	pos	3	number	http_route of ["GET", "/shape", "static", 0]	ANY: `body`
 http_route_authed	pos	3	dict	http_route_authed of ["GET", "/shape", "static", {"a": 1}]	ANY: `http_route_authed of [method, path, body]`
 http_route_authed	pos	3	list	http_route_authed of ["GET", "/shape", "static", []]	ANY: `http_route_authed of [method, path, body]`
 http_route_authed	pos	3	number	http_route_authed of ["GET", "/shape", "static", 0]	ANY: `http_route_authed of [method, path, body]`
+identity_key	whole	-	dict	identity_key of {"a": 1}	KIND: `identity_key of object`
+identity_key	whole	-	list	identity_key of []	KIND: `identity_key of object`
 is_dir	whole	-	string	is_dir of "zz_census_2509"	KIND: `is_dir of "path"`
 is_file	whole	-	string	is_file of "zz_census_2509"	KIND: `is_file of "path"`
 json_build	whole	-	list	json_build of []	ANY: `json_build of [k1, v1, k2, v2, ...]`
@@ -163,6 +165,12 @@ record_history	whole	-	number	record_history of 0	ANY: `record_history of flag`
 relu	whole	-	list	relu of []	KIND: `relu of t`
 relu	whole	-	number	relu of 0	KIND: `relu of t`
 round	whole	-	number	round of 0	KIND: `round of x`
+same_object	pos	0	dict	same_object of [{"a": 1}, 1]	ANY: `same_object of [left, right]`
+same_object	pos	0	list	same_object of [[], 1]	ANY: `same_object of [left, right]`
+same_object	pos	0	string	same_object of ["zz_census_2509", 1]	ANY: `same_object of [left, right]`
+same_object	pos	1	dict	same_object of [1, {"a": 1}]	ANY: `same_object of [left, right]`
+same_object	pos	1	list	same_object of [1, []]	ANY: `same_object of [left, right]`
+same_object	pos	1	string	same_object of [1, "zz_census_2509"]	ANY: `same_object of [left, right]`
 sandbox_run	pos	0	dict	sandbox_run of [{"a": 1}, 100, 1048576, 10000]	ANY: Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`;
 sandbox_run	pos	0	list	sandbox_run of [[], 100, 1048576, 10000]	ANY: Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`;
 sandbox_run	pos	0	number	sandbox_run of [0, 100, 1048576, 10000]	ANY: Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`;
@@ -241,6 +249,8 @@ type	whole	-	string	type of "zz_census_2509"	ANY: `type of value`
 u64_to_string	whole	-	number	u64_to_string of 0	KIND: `u64_to_string of x`
 usleep	whole	-	number	usleep of 0	ANY: `usleep of microseconds`
 values	whole	-	dict	values of {"a": 1}	ANY: `values of dict`
+weak_ref	whole	-	dict	weak_ref of {"a": 1}	KIND: `weak_ref of object`
+weak_ref	whole	-	list	weak_ref of []	KIND: `weak_ref of object`
 write	whole	-	dict	write of {"a": 1}	ANY: `write of value`
 write	whole	-	list	write of []	ANY: `write of value`
 write	whole	-	number	write of 0	ANY: `write of value`

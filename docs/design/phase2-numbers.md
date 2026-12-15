@@ -1752,6 +1752,7 @@ current state behind several rows:
 | `leaky_relu` | float-producing | - | - | ML activation (float tensors; no Lua counterpart) |
 | `len` | int-preserving | - | - | count (Lua `#` is an integer) |
 | `list_contains` | other | - | - | equality via values_equal (N2) |
+| `same_object` | other | - | - | Scalar equality via values_equal. Object operands compare by identity. |
 | `list_index_of` | int-preserving | - | - | returns an index; equality via values_equal (N2) |
 | `list_insert_at` | int-requiring | - | - | position (Lua table.insert) |
 | `list_remove_at` | int-requiring | - | - | position (Lua table.remove) |

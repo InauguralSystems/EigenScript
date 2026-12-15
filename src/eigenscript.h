@@ -311,7 +311,7 @@ typedef enum {
     /* #1758: an exact int64. Stack/container slots use an SMI when it fits;
      * the Value API and out-of-SMI values use make_int (design 2.1). */
     VAL_INT,
-    VAL_BYTES,
+    VAL_BYTES, VAL_WEAK,
 } ValType;
 
 typedef struct Value Value;
@@ -512,12 +512,22 @@ struct Env {
     int retired_count, retired_cap;
 };
 
+/* One owner for the target and one per weak handle. The back pointer is
+ * borrowed, so this record never adds a cycle-collector edge. */
+typedef struct {
+    Value *target;
+    int64_t key;
+    uint32_t owners;
+    uint32_t next_free;
+} ObjectIdentity;
+
 struct Value {
     ValType type;
-    uint32_t owner;   /* immutable after publication, zero for the host */
+    /* Zero on ordinary values. Fits the hosted gap before the payload.
+     * A weak handle stores the same slot number as its target. */
+    uint32_t identity_slot;
 #if EIGENSCRIPT_FREESTANDING
-    /* #1862: the HAL provides word exchange, including RV32 without A,
-     * but no byte exchange. Use a full word on RV32 and RV64. Hosted JIT code keeps the byte flag below. */
+    /* The HAL provides word exchange but no byte exchange. */
     uint32_t gc_buffered;
 #endif
     union {
@@ -585,6 +595,7 @@ struct Value {
      * fast rejection: unrelated Value destruction never takes its mutex. */
     unsigned char intern_private;
     unsigned char handle_record; /* extended allocation with immutable resource identity */
+    uint32_t owner;   /* immutable after publication, zero for the host */
 };
 
 /* #1183: the `str` / `strv.ptr` overlay is the whole mechanism — pin it at
@@ -1084,6 +1095,10 @@ struct EigsState {
     Env            *gc_envs;
     int             gc_captured_live;
     pthread_mutex_t gc_lock;
+    pthread_mutex_t identity_lock;
+    ObjectIdentity *identities;
+    uint32_t identity_capacity, first_free_identity;
+    int64_t last_identity_key;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;

@@ -159,3 +159,7 @@ vm_run_bytecode write write_bytes write_text zeros zeros_like
 
 | Builtin | Why it belongs in core |
 |---------|------------------------|
+| `same_object` | Only the runtime can distinguish aliases from separate containers with equal contents. |
+| `identity_key` | The runtime assigns replay-stable keys without exposing addresses or retaining objects in a user registry. |
+| `weak_ref` | A non-owning handle must be cleared by the runtime when reference counting or cycle collection destroys its target. |
+| `weak_get` | The runtime drains pending collection candidates and acquires a strong reference before the target can disappear. |

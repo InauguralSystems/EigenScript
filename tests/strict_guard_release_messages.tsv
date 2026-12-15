@@ -218,3 +218,7 @@
 276|gfx_image_size|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_size'\n     1 | print of (gfx_image_size of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 277|gfx_image_draw|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_draw'\n     1 | print of (gfx_image_draw of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
 278|gfx_image_free|gfx|plain|raises|rc=1 Error <file>:1: undefined variable 'gfx_image_free'\n     1 | print of (gfx_image_free of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+279|identity_key|core|plain|raises|rc=1 Error <file>:1: undefined variable 'identity_key'\n     1 | print of (identity_key of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+280|same_object|core|plain|raises|rc=1 Error <file>:1: undefined variable 'same_object'\n     1 | print of (same_object of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+281|weak_get|core|plain|raises|rc=1 Error <file>:1: undefined variable 'weak_get'\n     1 | print of (weak_get of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]
+282|weak_ref|core|plain|raises|rc=1 Error <file>:1: undefined variable 'weak_ref'\n     1 | print of (weak_ref of 42)\n       |           ^\n  at <module> (<file>:1) [new in branch; no v0.48.0 guard message]

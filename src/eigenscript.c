@@ -437,6 +437,7 @@ const char* val_type_name(ValType t) {
         case VAL_BUILTIN: return "builtin";
         case VAL_NULL: return "null";
         case VAL_DICT: return "dict";
+        case VAL_WEAK: return "weak";
         case VAL_BYTES: return "byte_buffer";
         case VAL_BUFFER: return "buffer";
         case VAL_TEXT_BUILDER: return "text_builder";
@@ -578,6 +579,7 @@ static double compute_entropy_impl(Value *v) {
                 sum += ent_child_slot(dict_value_slot(v, i));
             return sum / v->data.dict.count + log2((double)v->data.dict.count + 1.0);
         }
+        case VAL_WEAK:
         case VAL_FN: return 1.0;          /* #708: a constant, so dH never moves */
         case VAL_BUILTIN:
             /* #1060 follow-up (ouroboros#193): a NAMED native function is a
@@ -790,6 +792,7 @@ static int values_equal_for_observation(Value *a, Value *b, int depth) {
             return a->data.text_builder.len == b->data.text_builder.len &&
                    memcmp(a->data.text_builder.data, b->data.text_builder.data,
                           a->data.text_builder.len) == 0;
+        case VAL_WEAK:
         case VAL_FN:
         case VAL_BUILTIN:
             return 0; /* identity was handled above */
@@ -2396,8 +2399,24 @@ void env_retain_intern_table(Env *env, EnvInternTable *table) {
     intern_ref_add(&env->intern_refs, table);
 }
 
+/* Creation and promotion reserve single-threaded execution. Workers can
+ * still drop existing objects concurrently. Recycle a slot only after both
+ * the target and all handles have gone, so stale handles cannot revive. */
+static void identity_drop(Value *v) {
+    EigsState *st = eigs_current->state;
+    pthread_mutex_lock(&st->identity_lock);
+    ObjectIdentity *id = &st->identities[v->identity_slot];
+    if (v->type != VAL_WEAK) id->target = NULL;
+    if (--id->owners == 0) {
+        id->next_free = st->first_free_identity;
+        st->first_free_identity = v->identity_slot;
+    }
+    pthread_mutex_unlock(&st->identity_lock);
+}
+
 void free_value(Value *v) {
     if (!v) return;
+    if (v->identity_slot) identity_drop(v);
     env_intern_release_value(v);
     if (v->type == VAL_FLOAT) {   /* this list recycles float boxes; an int box has its own, in case VAL_INT below */
 #ifndef EIGS_POOL_OFF_NUM
@@ -2500,6 +2519,7 @@ void free_value(Value *v) {
         case VAL_BUILTIN:
             free(v->data.tape_name);
             break;
+        case VAL_WEAK:
         case VAL_FLOAT:
         case VAL_NULL:
         case VAL_BOOL:
@@ -4025,7 +4045,7 @@ const char *dict_assignment_key(Value *dict, Value *key, int line) {
  * re-intern its dict keys into the process-global table above. Copying
  * also removes the old shared-by-reference concurrent-mutation footgun for the
  * data types it covers. Buffers and text builders are mutable values, so they
- * are copied too. Functions and builtins remain shared by refcount;
+ * are copied too. Weak handles, functions and builtins remain shared by refcount;
  * function parameters now retain their own intern table independently of
  * the creating attachment. This does not permit cross-state Value transfer. */
 
@@ -4123,6 +4143,7 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
         /* Shared by refcount, not cloned. Enumerated rather than covered by a
          * `default:` so that -Werror=switch (Makefile CFLAGS) forces a new
          * ValType to choose clone-vs-share here. */
+        case VAL_WEAK:
         case VAL_FN:
         case VAL_BUILTIN:
             val_incref(v);
@@ -4283,6 +4304,7 @@ int is_truthy(Value *v) {
         case VAL_INT: return VAL_I64_RAW(v) != 0;   /* #1758 R1.2a */
         case VAL_STR: return val_str_len(v) != 0;
         case VAL_LIST: return v->data.list.count > 0;
+        case VAL_WEAK:
         case VAL_FN: return 1;
         case VAL_BUILTIN: return 1;
         case VAL_DICT: eigs_module_ns_sync(v); return v->data.dict.count > 0;
@@ -4518,6 +4540,7 @@ static int values_equal_impl(Value *a, Value *b, int depth, const char *op) {
                           a->data.text_builder.len) == 0;
         /* Identity comparison. Enumerated rather than covered by a `default:`
          * so -Werror=switch forces a new ValType to choose its equality. */
+        case VAL_WEAK:
         case VAL_FN:
         case VAL_BUILTIN:
             return a == b;
@@ -4750,6 +4773,7 @@ char* value_to_string(Value *v) {
             memcpy(copy, v->data.text_builder.data ? v->data.text_builder.data : "", len + 1);
             return copy;
         }
+        case VAL_WEAK: return xstrdup("<weak>");
         case VAL_BOOL: return xstrdup(v->data.boolean ? "true" : "false");
     }
     return xstrdup("?");
@@ -6070,6 +6094,7 @@ static int gc_value_is_node(Value *v) {
     case VAL_BUILTIN:
     case VAL_BYTES:
     case VAL_BUFFER:
+    case VAL_WEAK:
     case VAL_TEXT_BUILDER:
     case VAL_BOOL:
         return 0;

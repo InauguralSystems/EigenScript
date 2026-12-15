@@ -1010,11 +1010,10 @@ in-run time travel.
   carrying a compile-time identifier, so the set of names a temporal query
   can ever reach is known exactly, and assignments to any other name record
   nothing. This is what stops a `prev of v` sitting in a function nothing
-  ever calls from taxing every assignment in the program. Three things
-  force the wildcard instead, because they can reach a name the compiler
-  cannot enumerate: `state_at` (it queries every tracked name), an open
-  tape (`EIGS_TRACE` or an embed sink), and turning recording on without
-  naming a name (the REPL, `record_history of 1`). Arming only ever widens
+  ever calls from taxing every assignment in the program. The wildcard
+  covers `state_at` and explicit recording without a named target (the REPL,
+  `record_history of 1`). Opening a tape enables assignment output without
+  retaining extra history, so recording cannot keep weak targets alive. Arming only ever widens
   within a session — a name armed mid-run by `eval` starts recording from
   that point, the same edge the whole-program gate already had.
 - **Arming is an optimization, and it applies only to the bytecode
@@ -1090,7 +1089,7 @@ in-run time travel.
   `when is x at L`, which counts pruned assignments too.
   **Nothing about the tape changed**: `A` records are written by
   `trace_assign` independently of the history table, one per assignment
-  as before, and an open tape arms every name anyway. Tapes recorded
+  as before. Tapes recorded
   before and after #827 are byte-identical, so no format-version bump
   (#411) — this was a retention bug, not a format one.
 - Backward queries (`at`, `state_at`) are therefore a binary search over
@@ -1137,8 +1136,8 @@ in-run time travel.
   now required to agree.
 - **Occurrence arming is the third and narrowest tier** (#868). A name gets a
   ring only if a `when`-qualified query named it at compile time. Unlike the
-  line-history arming there is no wildcard: `state_at`, an open tape, and
-  `spawn` all widen the history to every name, and letting them widen this
+  line-history arming there is no wildcard. Both `state_at` and
+  `spawn` widen the history to every name, and letting them widen this
   too would put a ring on every binding in the program — the whole-program
   over-arming #827 was filed about, reintroduced by the back door. Those
   forms are all line-keyed and answer fine from the pruned history.
