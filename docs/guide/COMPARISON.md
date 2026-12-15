@@ -934,6 +934,15 @@ See [PREDICATES.md](../reference/PREDICATES.md) for the standard test and residu
 
 ## What has no equivalent elsewhere: the observer
 
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
 For non-numeric bindings, `converged` and ordinarily `stable` compare
 bounded, detached assignment snapshots; finite in-place mutations are visible
 on reassignment. A refused or oversized snapshot leaves both predicates false.

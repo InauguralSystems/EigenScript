@@ -536,6 +536,15 @@ alerts, or debugging without writing logging code. For noisy measurements,
 test `converged of x` directly. A signal within tolerance can still read
 `oscillating` in a report.
 
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
 The everyday payoff before any theory: `loop while not converged` supplies a
 fixed 0.1%-relative step test over the last ten steps and remembers the trajectory. It is not a
 drop-in replacement for a caller-chosen epsilon and guard: the registered

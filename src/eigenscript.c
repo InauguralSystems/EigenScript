@@ -983,6 +983,10 @@ static ObserverNumber observer_slot_value_get(const ObserverSlot *s, size_t back
     return s->v_values[i];
 }
 
+/* The recurrence horizon is independent of the public step window.
+ * Other readers cap their view at W+1, including trajectory snapshots. */
+enum { RECURRENCE_VALUES = 17 };
+
 /* Capacity growth is cold: keep its allocation/copy register setup out of
  * the per-sample recorder (R31 round4 cost attribution). */
 static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int n) {
@@ -991,7 +995,8 @@ static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int 
     /* Keep the preceding half-window for envelope estimation only. */
     double *nr = xcalloc((size_t)n + OBSERVER_WINDOW_N / 2, sizeof(double));
     uint8_t *ne = xcalloc((size_t)n, sizeof(uint8_t));
-    ObserverNumber *nx = xcalloc((size_t)n + 1, sizeof(*nx));
+    int retained = n + 1 < RECURRENCE_VALUES ? RECURRENCE_VALUES : n + 1;
+    ObserverNumber *nx = xcalloc((size_t)retained, sizeof(*nx));
     int cnt = s->v_rel ? s->v_window_count : 0;
     if (cnt > n) cnt = n;
     for (int i = 0; i < cnt; i++) {
@@ -1000,15 +1005,15 @@ static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int 
         ne[i] = (uint8_t)observer_slot_exact_get(s, (size_t)(cnt - 1 - i));
     }
     int xc = s->values_count;
-    if (xc > n + 1) xc = n + 1;
+    if (xc > retained) xc = retained;
     for (int i = 0; i < xc; i++)
         nx[i] = observer_slot_value_get(s, (size_t)(xc - 1 - i));
     free(s->v_rel); free(s->v_raw); free(s->v_exact); free(s->v_values);
     s->v_rel = nv; s->v_raw = nr; s->v_exact = ne; s->v_values = nx;
     s->v_cap = (uint8_t)n;
-    s->values_cap = (uint8_t)(n + 1);
+    s->values_cap = (uint8_t)retained;
     s->values_count = (uint8_t)xc;
-    s->values_head = (uint8_t)(xc % (n + 1));
+    s->values_head = (uint8_t)(xc % retained);
     s->v_window_count = (uint8_t)cnt;
     s->v_window_head = (uint8_t)(cnt % n);
 }
@@ -1211,6 +1216,10 @@ static ObserverNumber observer_number(EigsSlot v) {
     return n;
 }
 
+static inline double relative_step(const ObserverSlot *s, double raw, double a, double b) {
+    return raw / obs_fmax(obs_fmax(fabs(a), fabs(b)), obs_floor_scale(s));
+}
+
 void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
     ObserverNumber v = observer_number(value);
     if (s->v_used) {
@@ -1219,10 +1228,8 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
         int exact = v.is_int && s->last_is_int &&
             !__builtin_sub_overflow(v.integer, s->last_int, &delta);
         double raw = exact ? (double)delta : v.value - s->last_value;
-        double scale = obs_fmax(obs_fmax(fabs(v.value), fabs(s->last_value)),
-                            obs_floor_scale(s));
         int h = s->v_window_head;
-        s->v_rel[h] = raw / scale;
+        s->v_rel[h] = relative_step(s, raw, v.value, s->last_value);
         if (s->v_cap == OBSERVER_WINDOW_N)
             s->v_raw[OBSERVER_WINDOW_N + h % (OBSERVER_WINDOW_N / 2)] = s->v_raw[h];
         s->v_raw[h] = raw;
@@ -1554,39 +1561,13 @@ static int observer_slot_nonfinite(const ObserverSlot *s) {
     return s && s->v_used && !isfinite(s->last_value);
 }
 
-/* ==== #861: the numeric predicate family — the value channel as the ====
- * ==== authority for numeric bindings.                               ====
+/* Numeric predicates and report use the value trajectory. Each step is
+ * relative to the larger endpoint magnitude, subject to the scale floor.
+ * Non-numeric bindings use entropy and equality. Recurrence needs numeric
+ * distances, so chaotic is always false on that route.
  *
- * The entropy channel cannot be a convergence detector for numbers. H is a
- * function of |x| alone, so any clause on H is a clause on MAGNITUDE: the
- * `entropy < h_low` term in `converged` made every |x| > ~76 a permissive
- * region (a geometric runaway certified `converged` at x ~= 2.9e5) and
- * every limit in [~0.013, 76] a dead zone (Newton's method to sqrt(2)
- * could never certify). Measured by tests/test_convergence_oracle.eigs:
- * entropy channel 19/27 against analytic ground truth, value channel
- * 25/27. The same computation targeting 5000, 5 and 0.005 got three
- * different verdicts from the entropy channel — the units decided.
- *
- * The value channel's relative step Δv/(1+|v|) is the standard numerical
- * stopping criterion (|Δx| <= atol + rtol·|x| with atol = rtol), which is
- * what `converged` should have meant all along. So: when a binding's most
- * recent observed assignment is numeric (v_last), the six predicate words
- * and `report` read the value trajectory below. Non-numeric bindings
- * (strings, containers) keep the entropy classifiers — entropy is the only
- * signal they have, and none of the measured failures involve them.
- *
- * The entropy MEASUREMENT is untouched: `where`/`why`/`how`, trajectory
- * snapshots, container folds, and the tape all record exactly what they
- * recorded before. This routes classification; it does not change what is
- * measured. (The tape/DAP/step surfaces already classified from the value
- * channel — tape_classify_at has called observer_slot_report_value since
- * it existed — so live `report` used to disagree with `--step` on the
- * same trajectory. It no longer does.)
- *
- * Honesty bound, documented in PREDICATES.md: vanishing steps do not
- * imply a limit (the harmonic series' steps vanish; its sum does not
- * converge), so `converged` is a STOPPING CRITERION — "settled at the
- * deadband" — not a proof. No finite-window detector can do better. */
+ * A finite window supports a stopping criterion, not proof of a limit:
+ * the harmonic series has vanishing steps and an unbounded sum. */
 
 /* Window flags: every |rel step| under dh_zero / dh_small. */
 static void obs_num_flags(const ObserverSlot *s, int *all_zero, int *all_small) {
@@ -1923,6 +1904,28 @@ static int obs_entropy_converged(const ObserverSlot *s) {
     return (s->ent_entropy < OBSERVER_H_LOW_DEFAULT) ? 1 : 0;
 }
 
+/* Require a full finite oscillation history. Compare every available
+ * pair at lag k, including the shared endpoint of two length-eight cycles.
+ * A single near return in an irregular series is insufficient. */
+int observer_slot_chaotic(const ObserverSlot *s) {
+    if (!obs_route_num(s) || s->values_count < RECURRENCE_VALUES ||
+        !obs_num_oscillating(s) || obs_num_converged(s)) return 0;
+    double x[RECURRENCE_VALUES];
+    for (int i = 0; i < RECURRENCE_VALUES; i++) {
+        x[i] = observer_slot_value_get(s, (size_t)i).value;
+        if (!isfinite(x[i])) return 0;
+    }
+    for (int k = 1; k <= (RECURRENCE_VALUES - 1) / 2; k++) {
+        int i = k;
+        for (; i < RECURRENCE_VALUES; i++) {
+            double step = relative_step(s, x[i] - x[i - k], x[i], x[i - k]);
+            if (fabs(step) >= g_obs_dh_zero) break;
+        }
+        if (i == RECURRENCE_VALUES) return 0;
+    }
+    return 1;
+}
+
 int observer_slot_converged(const ObserverSlot *s) {
     if (obs_route_num(s)) return obs_num_converged(s);
     if (s && s->eq_seen) return observer_slot_eq_settled(s);
@@ -2024,12 +2027,13 @@ int observer_slot_stable(const ObserverSlot *s) {
  * `TOK_CONVERGED + k` (parser.c:842) and vm_slot_predicate switches on the same
  * k, so this table is the one place the words live — lint's W016 reads it too,
  * rather than keeping a second copy that could drift out of order. */
-static const char *EIGS_PREDICATE_NAMES[6] = {
-    "converged", "stable", "improving", "oscillating", "diverging", "equilibrium"
+static const char *EIGS_PREDICATE_NAMES[] = {
+    "converged", "stable", "improving", "oscillating", "diverging", "equilibrium", "chaotic"
 };
 
 const char* eigs_predicate_name(unsigned kind) {
-    return kind < 6 ? EIGS_PREDICATE_NAMES[kind] : "predicate";
+    return kind < sizeof(EIGS_PREDICATE_NAMES) / sizeof(*EIGS_PREDICATE_NAMES)
+        ? EIGS_PREDICATE_NAMES[kind] : "predicate";
 }
 
 /* Slot mirror of builtin_report — same priority order and partial-window

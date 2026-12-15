@@ -33,7 +33,7 @@ The error-prone parts of the language. Most are not surfaced when working in a c
 ## Reserved and soft keywords
 - `in` is reserved — never a variable name.
 - `prev`, `at`, and the six question words (`what who when where why how`) are **soft**: usable as ordinary identifiers (assignment, `local`, params, loop vars, catch names, compound assign) — EXCEPT a bare `what is e` is the interrogative form, so you can never bind a question word with plain `is` (`local how is 7` does bind it) (`how is 7` is an interrogative, not an assignment: as a statement anywhere but the last line of its block it is a compile error, E004, and `--lint` flags it as W019 everywhere — besides `local`, question-word variables come into existence as params/loop vars/catch names; `what += 1` on an existing one is fine). `prev of x` and `what is x [at line]` are the special forms. The identifier fallbacks take full postfix (`prev[0]`, `at.k`).
-- Observer predicates (`converged stable improving diverging oscillating equilibrium`) are **reserved** bare keywords — not usable as identifiers.
+- Observer predicates (`converged stable improving diverging oscillating equilibrium chaotic`) are **reserved** bare keywords — not usable as identifiers.
 - Still: prefer not naming variables after any keyword.
 
 ## Scope — outward-mutable; use `local` in library functions

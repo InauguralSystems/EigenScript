@@ -243,7 +243,7 @@ See [Stability](../../README.md#stability) for migration and support periods.
 - Keywords include: `is of define as if elif else loop while for in
   return and or not null try catch break continue import match case
   unobserved local what who when where why how converged stable
-  improving oscillating diverging equilibrium`.
+  improving oscillating diverging equilibrium chaotic`.
 
 ```eigenscript
 # this is a comment
@@ -2683,7 +2683,7 @@ Every observed variable can be interrogated. `what is x` is its value,
 assigned — **every** assignment, including those made inside an
 `unobserved:` block, which elides the **entropy** half of observation —
 not assignment, and not the O(1) value-window sample that `report`,
-`report_value` and the six predicates read on a numeric binding
+`report_value` and the predicates read on a numeric binding
 (#908/#1049); [PREDICATES.md](PREDICATES.md#inputs) lists the readers
 that can differ. Numeric `where` is the current value, `why` is the last
 raw displacement (exact when the int64 difference fits), and `how` is
@@ -2726,9 +2726,9 @@ therefore proportional to the value's own size, never to everything it can
 reach. Cyclic or shared graphs are well-defined for that measurement because
 the entropy walk never enters them. Non-numeric assignment snapshots add the
 bounded recursive comparison work described below (see
-[OBSERVER.md](../explanation/OBSERVER.md)). Six bare-keyword predicates query
+[OBSERVER.md](../explanation/OBSERVER.md)). Bare predicates query
 the most recently observed variable: `converged`, `stable`,
-`improving`, `oscillating`, `diverging`, `equilibrium`. The canonical
+`improving`, `oscillating`, `diverging`, `equilibrium`, `chaotic`. The canonical
 use is a self-terminating loop:
 
 ```eigenscript
@@ -2779,7 +2779,7 @@ window is required even if the entropy window is already complete.
 The real matmul scenario
 in `tests/test_observer_snapshot_fix2.sh` gives `false`, `true`, `false` for
 `x == x`, `stable of x`, and `converged of x`, without equality changing data
-or math flags. The other four predicates and non-numeric `report` use entropy;
+or math flags. The remaining report predicates and non-numeric `report` use entropy;
 non-numeric `where is x` remains an entropy measurement; numeric `where`
 returns the value.
 
@@ -2901,10 +2901,19 @@ opaque
 false
 ```
 
-**Non-finite values are not rest states.** A current NaN makes all six
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
+**Non-finite values are not rest states.** A current NaN makes all
 predicates false and `report` return `undefined`. A current infinity is
 `diverging` unless the window's eleven values include the opposite-sign
-infinity, in which case it is `oscillating`; the other four predicates
+infinity, in which case it is `oscillating`; the remaining predicates
 are false. Float overflow produces infinity
 rather than a clamped fixed point. A non-finite trajectory cannot certify
 `converged`; a finite constant can, including `1e308`. There is no special
@@ -4259,7 +4268,7 @@ these words are allowed as dict keys after a dot.
 #### Observer Predicates
 
 ```
-converged  stable  improving  oscillating  diverging  equilibrium
+converged  stable  improving  oscillating  diverging  equilibrium  chaotic
 ```
 
 #### Operators and Punctuation
@@ -4462,7 +4471,7 @@ interrogative = ( 'what' | 'who' | 'when' | 'where' | 'why' | 'how' ) 'is' expre
               | 'prev' 'of' expression [ 'at' expression ]
 
 predicate     = 'converged' | 'stable' | 'improving'
-              | 'oscillating' | 'diverging' | 'equilibrium'
+              | 'oscillating' | 'diverging' | 'equilibrium' | 'chaotic'
 ```
 
 The `at` qualifier pins the query to a source line: the answer is the

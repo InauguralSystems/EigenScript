@@ -125,10 +125,12 @@ steps. **Non-numeric `report` and four predicates use the entropy channel**:
 it classifies changes in `entropy(value)` against the entropy thresholds.
 `converged` and ordinarily `stable` compare bounded assignment snapshots;
 the non-reflexive buffer exception below gives `stable` its entropy rule.
-The resulting vocabulary
+The report vocabulary
 is `converged`, `equilibrium`, `stable`, `oscillating`, `improving`, and
 `diverging`; `report` can additionally answer `moving` when no band matches and
 `undefined` at a current numeric NaN.
+The separate `chaotic` predicate checks an oscillating numeric binding for
+recurrence over 17 inputs. It is false on non-numeric bindings.
 See [PREDICATES](../reference/PREDICATES.md#which-channel-answers-861) for the precise
 windowed tests on each channel.
 
@@ -191,7 +193,7 @@ modulated decay from a runaway. Those measured residuals remain in
 
 ### Graded against mathematics (`make observer-oracle`, #1746)
 
-`make observer-oracle` scores the six predicates against `tools/observer_oracle/corpus.json`, whose properties are certified
+`make observer-oracle` scores the six report predicates against `tools/observer_oracle/corpus.json`, whose properties are certified
 offline (`certify.py`, sympy, on the values the runtime is fed; the generated values may refute a verdict, never prove one)
 and turned into labels by `derive.py` from the definitions decided on #1754 (Hardy, NIST, Keras, settling time; each one's
 provenance is in [`docs/reference/PREDICATES.md`](../reference/PREDICATES.md)). Each predicate is scored against ONE question, so the headline

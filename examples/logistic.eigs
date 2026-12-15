@@ -1,0 +1,20 @@
+# Each call starts a fresh trajectory. Count updates until the fixed point
+# settles, then compare folds and recurrence across the bifurcation sweep.
+define settling(r) as:
+    local steps is 0
+    local x is 0.2
+    loop while not (converged of x):
+        x is r * x * (1 - x)
+        steps is steps + 1
+    print of [r, steps, converged of x, chaotic of x]
+
+define sweep(r) as:
+    local x is 0.2
+    for i in range of 1000:
+        x is r * x * (1 - x)
+    print of [r, report of x, chaotic of x]
+
+for rate in [2.8, 2.9, 2.95, 2.99]:
+    settling of rate
+for point in range of 101:
+    sweep of ((300 + point) / 100)

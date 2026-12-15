@@ -15,6 +15,15 @@ evaluates, a canonical `dH`-sequence trace, and the pointwise behavior it
 replaces. ([`docs/explanation/OBSERVER.md`](../explanation/OBSERVER.md) is the model; this is the
 operational target the runtime enforces.)
 
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
 These are **trajectory claims, not proofs about the future**. Numeric
 `converged` asks that each of the last ten steps be under 0.1% of the value;
 `stable` that each be under 1% with no strong back-and-forth (both refuse a
@@ -51,7 +60,7 @@ D14 (RULING R30R-4): stochastic-family labels hold up to deviations below `2^-53
 MATH "does the sequence have a limit" (Hardy §58, Rudin Def. 3.1) is reported
 beside `converged` but not scored: no windowed observer can decide it at n.
 
-**NaN.** At a checkpoint whose current value is NaN, all six predicates
+**NaN.** At a checkpoint whose current value is NaN, all predicates
 are false and `report`/`report_value` return `"undefined"`. This is #1758's
 O2 convention, not a mathematical verdict about the whole sequence.
 
@@ -364,7 +373,7 @@ exactly across int/float kinds; a bool/number pair is simply unequal, without
 raising. This makes finite content changes visible and lets an unchanged
 non-empty value converge. The bounded NaN-containing snapshot exception below routes
 `stable` to its entropy rule after a full bounded comparison window. The other
-four predicates, and `report`, answer
+four report predicates and `report` answer
 from the **entropy channel**, the
 windowed formulas in "The six predicates". `report_value of x` is the
 value-channel classifier by name (identical to the routed words on a
@@ -699,7 +708,7 @@ all along) answers normally again.
 Float overflow produces signed infinity; there is no finite saturation
 ceiling. A held finite `1e308` can converge like any finite constant.
 
-| current value | `oscillating` | `diverging` | other four predicates | `report` / `report_value` |
+| current value | `oscillating` | `diverging` | remaining predicates | `report` / `report_value` |
 |---|---|---|---|---|
 | NaN | false | false | false | `undefined` |
 | ±inf, with the opposite-sign infinity in the window's `W + 1` values | true | false | false | `oscillating` |
@@ -711,7 +720,7 @@ finite-current window prevents `converged`, `stable` and D2 improvement. The ori
 
 ## Implementation status
 
-All six predicates are now windowed (the #202 series is complete):
+The six report predicates are windowed (the #202 series is complete):
 
 | Predicate | Windowed? | Tracked by |
 |-----------|-----------|------------|
@@ -965,7 +974,7 @@ Non-numeric `report` retains the entropy classifier, so it can differ from
 the equality-routed `converged` and `stable` predicates.
 
 The existing partial-history fallback is retained. A single numeric value
-reports `equilibrium`, although no step has occurred and all six predicates
+reports `equilibrium`, although no step has occurred and all predicates
 are false. Once steps exist, numeric motion tests, including D2, can answer
 before the settled tests have a full window.
 
