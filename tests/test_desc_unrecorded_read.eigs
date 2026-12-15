@@ -9,11 +9,8 @@ fails is 0
 x is 1.0
 for i in range of 40:
     x is x * 2.0
-# ORDER MATTERS: the first descriptor's arming opens the gate, and every host
-# assignment after it IS recorded -- so a bare predicate probed second reads
-# the (recorded, used) slot of whatever the host assigned last (the catch
-# variable) and legitimately answers. The bare read goes first, on the
-# never-recorded last-observed tracker.
+# Probe the bare predicate first. A later sample could change the last
+# observed slot once a descriptor has armed recording.
 caught2 is ""
 try:
     r2 is vm_run_bytecode of [1, [59, 4, 0, 40], []]

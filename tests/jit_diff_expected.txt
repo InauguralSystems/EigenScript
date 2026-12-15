@@ -1,4 +1,4 @@
-# OBS rows: these programs assert gate-CLOSED behaviour by design, so forcing the gate open changes their
+# OBS rows: these programs assert missing observer history by design, so forcing the gate open changes their
 # output. They are not defects to work down.
 examples/invariant_3dof_core.eigs OBS COULD_NOT_ADJUDICATE
 examples/invariant_adaptive.eigs OBS COULD_NOT_ADJUDICATE
@@ -18,4 +18,5 @@ examples/invariant_similarity.eigs OBS COULD_NOT_ADJUDICATE
 fuzz/tape_program.eigs OBS COULD_NOT_ADJUDICATE
 test_chunk_verify_stack.eigs OBS
 test_desc_unrecorded_read.eigs OBS
+test_desc_partial_history.eigs OBS
 trace_mt_replay_workers.eigs OBS COULD_NOT_ADJUDICATE

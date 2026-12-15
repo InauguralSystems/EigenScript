@@ -1082,6 +1082,8 @@ static Value *builtin_weak_ref(Value *arg) {
 
 static Value *builtin_weak_get(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_WEAK, "weak_get", "a weak reference", make_null());
+    /* Replayed weak placeholders have no target in this state. */
+    if (!arg->identity_slot) return make_null();
     if (!identity_begin("weak_get")) return make_null();
     /* The call argument roots the handle through collection. Drain even
      * indirect candidate pins before looking at the borrowed pointer. */
@@ -3555,30 +3557,9 @@ static EigsChunk *vm_build_chunk_desc(Value *desc, int off, int sandbox_mode,
  * output runs through — reusing the bytecode VM and its JIT. The caller is
  * responsible for a well-formed chunk ending in OP_RETURN, stamped with the
  * bytecode ABI revision it was built against (#704). */
-/* #915: a descriptor chunk never passes through compile_ast, so the observer
- * gate's compile-time scan never saw it. Two things follow, and only one of
- * them is solved here.
- *
- * SOLVED — the descriptor's OWN work. eigs_obs_enable_runtime() arms recording before
- * vm_execute, the observer twin of chunk_arm_temporal below (#831: "a
- * descriptor must turn recording ON itself"). It also records the history gap,
- * so a mid-run arming cannot disarm the load_file guard — a benign descriptor
- * call used to do exactly that, silently, for the rest of the process.
- *
- * NOT SOLVED, and filed rather than half-guarded — see the issue referenced in
- * docs: a descriptor that READS observer state about a host binding assigned
- * before the call gets a rest value, because that history was never recorded.
- * Three static guards were tried and each traded one wrong answer for another:
- * "reads at all" broke 57 bridge assertions; "reads a NAME operand" missed the
- * slot form; "reads a NAME or an in-range assigned slot, or the thread alias"
- * fires on tests/test_vm_run_bytecode.eigs's own #737 fixture, whose operand
- * bytes are load-bearing (1,1 == two OP_NULLs, chosen so a drifted operand walk
- * stays synced) and whose reader is JUMPED OVER. Distinguishing that from a
- * real host read needs reachability analysis over caller-supplied bytecode,
- * which is its own change with its own review. Shipping a guard that breaks a
- * legitimate fixture, or a fourth variant tuned until the suite passes, would
- * both be worse than a stated residual. */
-
+/* Arm recording for the descriptor's own writes. Only the executing VM
+ * knows which reads are reached and whether their bindings have history.
+ * Opening the gate cannot recover assignments elided by name selection. */
 Value* builtin_vm_run_bytecode(Value *arg) {
     char abibuf[256];
     const char *abi_err = vm_desc_abi_error(arg, abibuf, sizeof abibuf);

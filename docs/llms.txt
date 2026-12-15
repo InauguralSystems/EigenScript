@@ -236,6 +236,10 @@ as `converged` selects every possible last binding in the unit. It reads
 the most recently observed binding at runtime. Scratch writes inside
 `unobserved:` leave that choice alone.
 
+A dynamic descriptor such as `vm_run_bytecode` cannot select a name
+retroactively. Reading a binding's observer state without recorded samples
+raises a `value` error, even if compiled code observes another name.
+
 For selected names, numeric assignments update value history even inside `unobserved:`;
 non-numeric entropy/comparison samples are recorded outside the block. Trajectory
 predicates classify it: `converged`, `stable`, `improving`, `diverging`,
