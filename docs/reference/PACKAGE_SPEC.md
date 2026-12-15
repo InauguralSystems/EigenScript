@@ -22,6 +22,15 @@ package's own `eigs.json` before running its code.
 | `eigs.lock.json` | Commit SHA and tree hash for each resolved dependency, with `"dev": true` for development-only packages. |
 | `eigs_modules/<leaf>/` | One directory per dep — a git checkout at the locked commit. |
 
+### Reserved edition key
+
+`eigs.json` reserves `edition` for a positive integer. Pre-1.0 binaries
+have no editions. Starting at v1.0.0, [edition 1](SPEC.md#editions) means
+the language released at that tag. New projects will stamp the current
+edition. An existing manifest without the key selects 1. Without a manifest
+the binary uses its newest edition. A newer unsupported edition causes exit
+status 3 with the requested number and supported range in the diagnostic.
+
 ## Naming
 
 Package identifiers are **always namespaced**: `<owner>/<name>`. Bare

@@ -856,12 +856,30 @@ summarize containers by size. Replay rebuilds frames and explicit causes
 from execution, so a reader needs replay to inspect a chain. Older tapes
 lack this catch shape and must be recorded again.
 
-The tape is a persisted artifact — CI archives failure tapes, bundles may
-carry one, embedders journal them — so it names its own provenance. **The
-decision: version-stamped tapes, refuse-on-mismatch. There is no
-compatibility promise, ever** — a tape is valid for exactly the format
-*and* runtime version that recorded it, matching the no-backcompat policy
-everywhere else in the runtime (version-and-reject, never migrate).
+**Before 1.0**, replay requires an exact match for both format and runtime
+in `V <format> <runtime>`. A mismatch requires recording again. There is no
+migration.
+
+**From 1.0**, each runtime reads every format from the one frozen at the
+1.0 tag (F1) through its own. The runtime string in `V` identifies the
+recorder only. Adding record kinds or trailing fields requires a format
+bump. Existing records keep their meaning. Readers refuse newer formats
+and report an error for an unknown record kind even within a known format.
+
+The guarantee is to **parse and serve** recorded values correctly. Whether
+a program prints identical bytes on a newer runtime depends on
+[language stability](../../README.md#stability). For example, the stepper
+classifies recorded values with the current observer. The guarantee starts
+with a CI gate at the freeze. The latest runtime must replay a committed
+golden tape for each format from F1 onward, recorded by the release that
+introduced it.
+
+The language edition, tape format, opcode ABI (`EIGS_BYTECODE_ABI`) and
+bundle archive `fmt` are independent of each other and of the release
+number. The opcode ABI and bundle format remain private and unfrozen.
+Their readers continue to reject incompatible versions.
+
+**Current 0.x behavior and format history**
 
 - Every tape's first record is `V <format> <runtime>`. The format integer
   (`TRACE_FORMAT_VERSION` in `src/trace.h`) bumps on **any** change to the
