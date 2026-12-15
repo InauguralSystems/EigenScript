@@ -15,6 +15,7 @@
 15ed99b15ee46854e36e1194fd7e12c5b7d75e204a159bda5e0ede4069249a7b	docs/guide/COMPARISON.md	out: unsupported in EigenCore-0 step 2b-iii: assignment to a name captured by a nested function is not yet modeled at line 1
 19d2aeed85a50054e7d6a5b167261f4cf81ce3d8e9c4f93ee486c67607570992	docs/reference/STDLIB.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 1af23f41811ac5c92838d7b063786c7b7cea0d04468d5149637dd2d5c97fc62c	tests/roads/assets/restore.eigs	compared
+1b67200440157ea9d87ab6127811ec651ca6bcfa2ca7c878dd8243077e430add	tests/test_parked_param_local_2754.eigs	compared
 1c5964361b3aa4dd4eb6fe725d0f4ab088f3badc771fb4ccab59d0823f9b0a3c	spec/lean/parity_cases/not_parenthesized_and_1648.eigs	compared
 1ead3a24b5b9ff2966f786705813682a4f793b3532a72603478fe03db8236eba	spec/lean/parity_cases/string_ordering.eigs	compared
 1f91e9f6565f5aa838fe295c612b303c9ea617d5a7abebc195f8d7fc1b79b07b	spec/lean/parity_cases/function_fuel_refusal.eigs	refused at runtime: evaluator fuel exhausted
@@ -143,8 +144,8 @@ a76b5c2296e744229387910d8dfff4f3832642ddc579ead658a725691ab620c2	docs/reference/
 a8f4969a66659969b94e064a385736c2eafe0a9b76ae2ff73df01235ed6867d2	tests/roads/assets/observer/target.eigs	compared
 aa25c4791e948e7441946e08c7da4eb61703afa556f2c4e666b446868bc45491	tests/roads/assets/shadow/A/prog.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 aab8493b526fe58994941b003678167f903f05ebf5d23155770ef332d4fff294	docs/guide/tutorial.md	compared
+abac91b31bdbba5ce8b8a588ad6fdd45c416aa206abc572100d29b54372b90e4	spec/lean/parity_cases/untaken_branch.eigs	compared
 ad6347b7330a8d10246ce540ae860fdda48dcd9ae9413b4a83ddea77cd536a8c	tests/loader_mt_modules/lm_slow.eigs	compared
-af75d49113b96c9157e2b37e0675ac51a3b59b2ac343f8ad1f0dde2d02a16574	tests/test_parked_param_local_2754.eigs	compared
 b0de5faefd596e87ad9e4f729f28b548c48c62fe8853f096ce8ef528618ab102	tests/roads/assets/order/eigs_modules/package/package.eigs	compared
 b123db073209806dfaf9aee54f638d599e991ea5ca2e230b0e96a206047c8c35	tests/fixtures/ui_screenshots/control.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function gfx_open at line 1
 b1b5655fc49fbf6a16ece285f08b71390705dce0a3e60c284984d7a83387ccfc	tests/task_exit_unjoined_death.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_spawn at line 1

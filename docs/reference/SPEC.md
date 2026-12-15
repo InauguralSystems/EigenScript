@@ -358,6 +358,27 @@ print of xs
 
 ### Binding scope
 
+A skipped branch creates no binding. At module scope and inside functions,
+reading the name raises `undefined variable` unless it was already bound.
+An assignment of `null` creates a binding when it runs.
+
+```eigenscript
+define lookup(enabled) as:
+    if enabled:
+        result is null
+    return result
+
+print of (lookup of true)
+try:
+    print of (lookup of false)
+catch err:
+    print of err.kind
+```
+```output
+null
+undefined_name
+```
+
 **Promise:**
 - Lexical scope. Functions capture their defining environment (closures).
 - For-loop variables are block-scoped — they do not leak after the loop,
@@ -369,8 +390,8 @@ print of xs
   reading it after the loop is an `undefined variable` error (#1105), and a
   later plain assignment to the name creates a fresh binding. One rule,
   every scope, every road (main, `load_file`, `import`).
-- Name resolution walks the scope chain; an unresolved name is a fatal
-  runtime error.
+- Name resolution walks the scope chain; an unresolved name raises a catchable
+  `undefined variable` error.
 - Functions resolve referenced names at call time (late binding), so
   mutual recursion works regardless of definition order; but a *top-level*
   call must follow the definition in source order.

@@ -3,4 +3,3 @@
 # #1749 (the VM dropped consumed N values while replay-tracing) was fixed by
 # PR #2092; its four taped_* rows were removed when that fix reached this branch,
 # so those cases must now AGREE in both directions.
-tests/test_parked_param_local_2754.eigs	vm bug	#3023: a function reads null from a local that only an untaken branch assigned, where module scope and the model raise undefined variable; the #2754 control pins the current function behaviour until #3023 decides

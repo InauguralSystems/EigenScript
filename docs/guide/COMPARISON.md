@@ -1138,6 +1138,10 @@ package's [runtime requirements](../reference/PACKAGE_SPEC.md#runtime-requiremen
 An incompatible version or missing extension raises `io` before the
 module runs. Direct file loads skip this package check.
 
+A skipped branch creates no binding. At module scope and inside functions,
+reading the name raises `undefined variable` unless it was already bound.
+An assignment of `null` creates a binding when it runs.
+
 Main, import and load_file share these rules: a `for` binder is loop-scoped
 and never writes an outer binding. Plain `is` in its body updates the nearest
 existing binding, including a loop-local; otherwise it creates a binding in

@@ -15,15 +15,15 @@ echo "[0fgc] Parked call-env parameter tag and frame-push bind check (#2754, #16
 # that each parameter slot exists, is named and is not the parked tag (#1666).
 # The frame-unbound plant is such an entry; it must abort at the push.
 #
-# The negative control runs on every build: a body local that one path never
-# assigns still reads null, because the tag goes only in parameter slots.
+# The negative control runs on every build: each call assigns a body slot
+# before reading it, alternating a number and an explicit null.
 check_binary_fingerprint
 TOTAL=$((TOTAL + 1))
 __pt_out=$($EIGS_TMO ./eigenscript "$TESTS_DIR/test_parked_param_local_2754.eigs" 2>&1); __pt_rc=$?
 if rc_ok "$__pt_rc" "$__pt_out" && [ "$__pt_out" = "$(printf '1\nnull\n1\nnull')" ]; then
-    PASS=$((PASS + 1)); echo "  PASS: [0fgc] an unassigned body local still reads null across recycled calls"
+    PASS=$((PASS + 1)); echo "  PASS: [0fgc] a body local accepts explicit null across recycled calls"
 else
-    FAIL=$((FAIL + 1)); echo "  FAIL: [0fgc] unassigned body local control (rc=$__pt_rc)"
+    FAIL=$((FAIL + 1)); echo "  FAIL: [0fgc] body local control (rc=$__pt_rc)"
     printf '%s\n' "$__pt_out" | sed 's/^/      /'
 fi
 __pt_root="$TESTS_DIR/.."

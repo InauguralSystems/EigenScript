@@ -1,11 +1,9 @@
-# #2754 negative control: the parked-parameter tag goes only in parameter
-# slots. A body local that a path never assigns keeps reading null, on every
-# build, including the ones that write the tag.
+# Repeated calls must overwrite an ordinary body slot without encountering
+# a parked parameter tag. An explicit null is a bound value.
 define f(a) as:
-    if a == 1:
-        y is 1
+    y is a
     return y
 print of (f of 1)
-print of (f of 0)
+print of (f of null)
 print of (f of 1)
-print of (f of 0)
+print of (f of null)

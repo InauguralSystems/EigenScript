@@ -163,6 +163,9 @@ print of (g of 7)
 - Two `local` traps: each **sibling `if`/`elif`/`else` branch** needs its own
   `local` for a first assignment (a `local` in one branch doesn't run for
   another), and a first assignment inside a `loop while` body needs `local`.
+- A skipped branch creates no binding. Reading the name without an earlier
+  binding raises `undefined variable` even inside a function. Assign `null`
+  before the branch if that is the intended default.
 - `if` blocks do NOT create a scope (assignments leak out). A `for` binder is loop-scoped
   everywhere -- module scope AND inside a function -- and never writes an outer
   binding; reading it after the loop is `undefined variable` (a pre-existing

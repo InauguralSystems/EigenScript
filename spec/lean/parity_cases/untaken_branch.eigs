@@ -1,0 +1,6 @@
+define f(a) as:
+    if a == 1:
+        y is 1
+    return y
+print of (f of 1)
+print of (f of 0)

@@ -1,0 +1,1 @@
+- Reading a name assigned only in a skipped `if` branch now raises `undefined variable` inside functions as it does at module scope. Assign `null` before the branch to supply a default. (#3023)

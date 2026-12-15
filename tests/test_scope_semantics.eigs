@@ -300,4 +300,32 @@ catch e2959:
     lv959 is 1
 assert of [lv959 == 1, "SS22 the loop variable still does not escape"]
 
+# A skipped binding differs from an explicit null, even after hot calls.
+define conditional_value(flag) as:
+    if flag == 1:
+        branch_value is null
+    elif flag == 2:
+        branch_value is 42
+    return branch_value
+
+for warmup in (range of 1000):
+    assert of [(conditional_value of 2) == 42, "taken branch binds"]
+assert of [(conditional_value of 1) == null, "explicit null binds"]
+missing_kind is ""
+try:
+    conditional_value of 0
+catch missing:
+    missing_kind is missing.kind
+assert of [missing_kind == "undefined_name", "untaken branch creates no local"]
+
+unobserved:
+    if 0 == 1:
+        skipped_module_value is 1
+    try:
+        missing_kind is skipped_module_value
+        missing_kind is "no error"
+    catch module_error:
+        missing_kind is module_error.kind
+assert of [missing_kind == "undefined_name", "untaken branch creates no module binding"]
+
 print of "scope semantics: all passed"

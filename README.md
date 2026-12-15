@@ -288,6 +288,10 @@ eigenscript --version
 
 ## The Language
 
+A skipped branch creates no binding. At module scope and inside functions,
+reading the name raises `undefined variable` unless it was already bound.
+An assignment of `null` creates a binding when it runs.
+
 Functions with two or more parameters raise a catchable `value` error
 if a required argument is missing. Declare optional parameters with a
 default, for example `define add(a, b is 0) as:`.
