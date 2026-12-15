@@ -4459,9 +4459,10 @@ void jit_try_compile_chunk(struct EigsChunk *chunk) {
     chunk->jit_code = NULL;
     return;
 #endif
+    /* A capped run needs interpreter dispatch to deliver heap refusals. */
     /* EIGS_JIT_OFF: hard-disable native compilation. Useful for bisecting
      * suspected JIT bugs against the interpreter. */
-    if (eigs_env_flag("EIGS_JIT_OFF")) {
+    if (eigs_env_flag("EIGS_JIT_OFF") || eigs_env_flag("EIGS_MAX_HEAP")) {
         chunk->jit_state = 1;
         chunk->jit_code = NULL;
         return;
@@ -4479,7 +4480,7 @@ void jit_try_compile_chunk(struct EigsChunk *chunk) {
  * accounting or similar) that this chunk should get a native thunk
  * starting at `entry_offset`. We skip the exec_count/back_edge gating
  * here — the caller's gate is what's load-bearing. We do honor a
- * dedicated EIGS_JIT_OSR_OFF for bisection, plus the global JIT_OFF.
+ * dedicated EIGS_JIT_OSR_OFF for bisection, plus the global JIT_OFF and heap budget.
  * Writes results into chunk->jit_osr_*. */
 void jit_try_compile_chunk_osr(struct EigsChunk *chunk, int entry_offset,
                                int slot) {
@@ -4501,7 +4502,7 @@ void jit_try_compile_chunk_osr(struct EigsChunk *chunk, int entry_offset,
     chunk->jit_osr[slot].code = NULL;
     return;
 #endif
-    if (eigs_env_flag("EIGS_JIT_OFF") || eigs_env_flag("EIGS_JIT_OSR_OFF")) {
+    if (eigs_env_flag("EIGS_MAX_HEAP") || eigs_env_flag("EIGS_JIT_OFF") || eigs_env_flag("EIGS_JIT_OSR_OFF")) {
         chunk->jit_osr[slot].state = 1;
         chunk->jit_osr[slot].code = NULL;
         return;

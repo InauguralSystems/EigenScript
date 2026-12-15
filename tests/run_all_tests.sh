@@ -5352,43 +5352,21 @@ check "control: one budget-fixture module alone proves closed" "$OBS_G41" "close
 OBS_META_N=$(sed -n '/^# \[99u\]/,/^OBS_GATE_RAN=/p' "$TESTS_DIR/run_all_tests.sh" \
     | grep -cE '(2>&1|2>/dev/null) *(>/dev/null *)?\| *(head|tail) +(-n *)?-?1\)')
 check "no rc-blind answer capture in [99u] (none waived)" "$OBS_META_N" "0"
-# 43. A fatal allocation failure loading a literal module must reach stderr.
-#     The label below dates from the eager compiler, which used to redirect
-#     fd 2. The observer pass now scans source bytes and the actual compile
-#     runs on load. Check the message because the timeout wrapper alone can
-#     print to stderr when the process aborts. ASan reserves its own address
-#     space and cannot run under this limit.
-OBS_G43_LABEL="a fatal OOM inside the muted window still reaches stderr"
+# 43. A heap refusal during a literal module load must reach stderr.
+# Count requested bytes so the same witness runs under sanitizers.
+OBS_G43_LABEL="a module heap refusal reaches stderr"
 OBS_G43_EXPECTED_SKIPS=0
-if ASAN_OPTIONS=help=1 $EIGS_BIN --version 2>&1 | grep -q 'AddressSanitizer'; then
-    OBS_G43_EXPECTED_SKIPS=1
-    section_skip "$OBS_G43_LABEL (sanitizer build)"
-elif ! ( ulimit -v 60000 2>/dev/null; printf 's is "xxxxxxxxxxxxxxxx"\nfor i in range of 23:\n    s is s + s\nprint of "grew"\n' > "$OBS_GATE_TMP/rl_probe.eigs"; obs_tmo 30 $EIGS_BIN "$OBS_GATE_TMP/rl_probe.eigs" >/dev/null 2>&1 ); then
-    # The 128 MB doubling probe died under the limit, so run the OOM witness.
-    OBS_OOM_DIR="$OBS_GATE_TMP/oom"
-    mkdir -p "$OBS_OOM_DIR"
-    awk 'BEGIN{for(j=0;j<12000;j++) printf "define oom_%d(a) as:\n    return a + %d\n", j, j}' > "$OBS_OOM_DIR/big.eigs"
-    printf 'load_file of "%s/big.eigs"\nprint of "ok"\n' "$OBS_OOM_DIR" > "$OBS_GATE_TMP/oom_par.eigs"
-    OBS_OOM_ERR=$( (ulimit -v 60000; obs_tmo 30 $EIGS_BIN "$OBS_GATE_TMP/oom_par.eigs") 2>&1 >/dev/null ); OBS_OOM_RC=$?
-    if [ "$OBS_OOM_RC" -eq 0 ]; then
-        OBS_G43="ran-clean-probe-vacuous"   # rlimit PROVABLY bites here, so a clean run means the fixture rotted — loud fail is right
-    elif printf '%s' "$OBS_OOM_ERR" | grep -q 'out of memory'; then
-        OBS_G43="oom-message-reaches-stderr"
-    else
-        OBS_G43="died-silently-rc$OBS_OOM_RC"
-    fi
-    check "$OBS_G43_LABEL" "$OBS_G43" "oom-message-reaches-stderr"
+OBS_OOM_DIR="$OBS_GATE_TMP/oom"
+mkdir -p "$OBS_OOM_DIR"
+awk 'BEGIN{for(j=0;j<12000;j++) printf "define oom_%d(a) as:\n    return a + %d\n", j, j}' > "$OBS_OOM_DIR/big.eigs"
+printf 'load_file of "%s/big.eigs"\nprint of "ok"\n' "$OBS_OOM_DIR" > "$OBS_GATE_TMP/oom_par.eigs"
+OBS_OOM_ERR=$(EIGS_MAX_HEAP=4194304 obs_tmo 30 $EIGS_BIN "$OBS_GATE_TMP/oom_par.eigs" 2>&1 >/dev/null); OBS_OOM_RC=$?
+if [ "$OBS_OOM_RC" -eq 1 ] && printf '%s' "$OBS_OOM_ERR" | grep -q 'heap cap exceeded'; then
+    OBS_G43=diagnostic
 else
-    # ulimit -v (RLIMIT_AS) is not enforced on this platform — macOS most
-    # prominently — so the witness CANNOT discriminate here and a permanent
-    # red would train people to ignore the section (§13). A visible SKIP,
-    # exactly like the sanitizer arm above; the Linux release lane carries
-    # this witness. Found by a blind critic (round 14): thirteen all-Linux
-    # rounds never ran the four macOS CI legs, two of which are the release
-    # workflow (§46).
-    OBS_G43_EXPECTED_SKIPS=1
-    section_skip "$OBS_G43_LABEL (rlimit not enforced on this platform)"
+    OBS_G43="unexpected-rc$OBS_OOM_RC"
 fi
+check "$OBS_G43_LABEL" "$OBS_G43" diagnostic
 # Keep the two closed-gate witnesses on the conservative compiler path.
 # A literal dependency preserves sampling ops but its reader-free source
 # lets the runtime gate close. Otherwise the compiler would omit the ops

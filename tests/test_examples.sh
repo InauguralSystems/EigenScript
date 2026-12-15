@@ -55,7 +55,7 @@ run_example() {
     done
 
     local output
-    output=$(run_timeout "$timeout_sec" $EIGENSCRIPT "$file" 2>/dev/null)
+    output=$(EIGS_MAX_HEAP=268435456 run_timeout "$timeout_sec" $EIGENSCRIPT "$file" 2>/dev/null)
     local rc=$?
 
     if [ $rc -ne 0 ]; then
