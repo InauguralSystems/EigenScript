@@ -1567,8 +1567,8 @@ BUILD_PLANTS = {
     'leaf-mul': ('src/vm.c', '                r = a * b;\n', '                r = a * b + 1;   /* PLANT */\n', 'build'),
     # The R1.1 critic's plant D: random_int answers lo+1..hi+1.
     # R1.6b/N3 preserves the int result; the fault remains the shifted range.
-    'random-int': ('src/builtins.c', 'make_int(lo_i + (eigs_random_long() % (int64_t)span))',
-                   'make_int(lo_i + 1 + (eigs_random_long() % (int64_t)span))', 'build'),
+    'random-int': ('src/builtins.c', 'make_int(lo_i + (eigs_random_long() % EIGS_NARROW(int64_t, span)))',
+                   'make_int(lo_i + 1 + (eigs_random_long() % EIGS_NARROW(int64_t, span)))', 'build'),
     # R1.6z-D1 / R2.2: identity must inspect NaN buffers and float boxes.
     'value-eq-identity': ('src/eigenscript.c',
                           '    if (a == b && (!a || (a->type != VAL_BUFFER && a->type != VAL_FLOAT))) {',
