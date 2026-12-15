@@ -932,7 +932,7 @@ Without provenance flags the header says "PROVENANCE NOT STATED".
 
 `--print-weights` accepts the raw job log — it tolerates the ISO timestamp
 prefix GitHub puts on every line, so there is no hand-stripping step to get
-wrong — and sums duplicate labels, so concatenating all three shard logs is
+wrong — and sums duplicate labels, so concatenating all six HTTP+net shard logs is
 the right input.
 
 The split is longest-processing-time greedy over (weight desc, chunk start asc)
