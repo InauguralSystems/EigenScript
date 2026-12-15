@@ -947,6 +947,10 @@ See [PREDICATES.md](../reference/PREDICATES.md) for the standard test and residu
 
 ## What has no equivalent elsewhere: the observer
 
+A dynamic descriptor such as `vm_run_bytecode` cannot select a name
+retroactively. Reading a binding's observer state without recorded samples
+raises a `value` error, even if compiled code observes another name.
+
 The reserved predicate `chaotic of x` (bare `chaotic` for the last
 observed binding) refines `oscillating`. It requires 17 finite numeric
 samples, oscillation and no convergence. It returns true when no period

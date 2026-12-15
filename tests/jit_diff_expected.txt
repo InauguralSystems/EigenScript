@@ -18,4 +18,5 @@ examples/invariant_similarity.eigs OBS COULD_NOT_ADJUDICATE
 fuzz/tape_program.eigs OBS COULD_NOT_ADJUDICATE
 test_chunk_verify_stack.eigs OBS
 test_desc_unrecorded_read.eigs OBS
+test_desc_partial_history.eigs OBS
 trace_mt_replay_workers.eigs OBS COULD_NOT_ADJUDICATE
