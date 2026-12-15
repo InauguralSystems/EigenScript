@@ -170,6 +170,7 @@ static int r_observer_slot_is_numeric(int64_t v) { return observer_slot_is_numer
 static int r_slot_truthy(int64_t v) { return slot_truthy(smi(v)) != (v != 0); }
 static int r_slot_type_name(int64_t v) { return strcmp(slot_type_name(smi(v)), "num") != 0; }
 static int r_slot_decref(int64_t v) { slot_decref(smi(v)); return 0; }   /* no refcount: no-op */
+static int r_binding_for_reader(int64_t v) { return binding_for_reader(smi(v)).u != smi(v).u; }
 static int r_slot_incref(int64_t v) { slot_incref(smi(v)); return 0; }
 static int r_slot_is_bool(int64_t v) { return slot_is_bool(smi(v)) != 0; }
 static int r_slot_is_heap(int64_t v) { return slot_is_heap(smi(v)) != 0; }
@@ -243,6 +244,7 @@ static const Entry ENTRIES[] = {
     {"vm_internal.h:vm_iter_limit", r_vm_iter_limit, 0, 0, "bounded snapshot"},
     {"container.h:eigs_slot_store_borrow", r_eigs_slot_store_borrow, 0, 0, "canonical storage: unchanged"},
     {"container.h:eigs_slot_store_owned", r_eigs_slot_store_owned, 0, 0, "canonical storage: unchanged"},
+    {"eigenscript.c:binding_for_reader", r_binding_for_reader, 0, 0, "unchanged immediate"},
     {"eigenscript.c:ent_child_slot", r_ent_child_slot, 0, 0, "the entropy of its double"},
     {"ext_store.c:store_json_encode_slot", r_store_json_encode_slot, 0, 0, "exact digits"},
     {"value_slot.h:slot_f64_value", r_slot_f64_value, 0, 0, "not a float: 0, out untouched"},
@@ -340,6 +342,12 @@ static int is_heap_kind(EigsSlot s) { return s.u == KB[K_HEAP]; }
 
 /* Cells: call one entry and render its result. Each runs in a forked child. */
 #define CELL(name) static void c_##name(EigsSlot s, char *b, size_t n)
+CELL(binding_for_reader) {
+    if (is_heap_kind(s)) slot_incref(s);
+    EigsSlot r = binding_for_reader(s);
+    snprintf(b, n, "b:%016llx", (unsigned long long)r.u);
+    if (is_heap_kind(s)) slot_decref(r);
+}
 CELL(store_borrow) { EigsSlot r = eigs_slot_store_borrow(s); snprintf(b, n, "b:%016llx", (unsigned long long)r.u);
                      if (is_heap_kind(r)) slot_decref(r); }
 CELL(store_owned) { if (is_heap_kind(s)) slot_incref(s);
@@ -616,6 +624,7 @@ static const MatrixEntry MATRIX[] = {
     {"vm_internal.h:vm_iter_limit", c_vm_iter_limit, e_vm_iter_limit},
     {"container.h:eigs_slot_store_borrow", c_store_borrow, e_store_slot},
     {"container.h:eigs_slot_store_owned", c_store_owned, e_store_slot},
+    {"eigenscript.c:binding_for_reader", c_binding_for_reader, e_store_slot},
     {"eigenscript.c:ent_child_slot", c_ent_child, e_ent_child},
     {"ext_store.c:store_json_encode_slot", c_store_json, e_store_json},
     {"trace.c:write_slot", c_write_slot, e_write_slot},

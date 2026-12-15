@@ -2083,7 +2083,8 @@ int main(void) {
         "define producer(c) as:\n"
         "    send of [c, 42]\n"
         "h is spawn of [producer, ch]\n"
-        "got is recv of ch\n"
+        "[delivered, got] is recv of ch\n"
+        "assert of [delivered, \"channel delivery\"]\n"
         "thread_join of h\n"
         "got");
     CHECK(r != NULL && eigs_value_as_num(r) == 42.0, "embed spawn+channel roundtrip");
