@@ -459,25 +459,19 @@ reads **no** observer state at all — `when` / `where` / `why` / `how` on a val
 operand return constants, because observer state is binding-keyed and a bare
 value has no binding.
 
-**What "pays nothing" means at the instruction level (#972).** The gate is
-decided at compile time but *tested* at run time, because it can open mid-run
-(a runtime arming, a SIGUSR1 dump, a descriptor). Where that test sits
-matters: until #972's last residual was closed, `OBSERVE_ASSIGN_LOCAL` and
-`OBSERVE_NAME_POST` still dispatched into their helpers — a call, the TOS
-decode, the slot or name resolution (a hash lookup for a module-level name) —
-and only *then* returned at `observer_slot_update_num`'s gate test, which
-measured as +18% (module level) / +14% (function level, JIT) over
-`unobserved:` on a 20M-iteration read-free loop. The test is now the first
-thing both opcodes do, in the interpreter `CASE` bodies and inlined into the
-JIT thunk ahead of the helper call (`emit_obs_gate_test`, src/jit.c — the
-same two loads `eigs_obs_gate_open()` makes, through the VM's owner
-back-pointer so nothing is baked but the trace flag's address), and the JIT
-no longer emits a call for the no-op `OP_OBSERVE_ASSIGN` at all. With the gate
-closed a read-free program's assignment therefore costs the two flag loads and
-a branch; with it open nothing changes. The `observe-calls` tally is the
-regression instrument: suite section [99u] pins it at `0` for a read-free loop
-on both the interpreter and a witnessed JIT thunk, and at `populated` with a
-reader or `EIGS_OBS_FORCE=1`.
+**Instruction cost.** Unselected names have no observation instructions.
+Where the compiler retains them, the interpreter and JIT test the
+whole-program gate before resolving the binding or entering the observer.
+The `observe-calls` tally in suite section [99u] checks this second path
+with a literal dependency that has no readers.
+
+A first SIGUSR1 dump of a gated program reports the absence of earlier
+data. It arms the existing assignment hooks for both interpreted and
+native stores. For code compiled without sampling instructions these
+hooks sample subsequent writes to live bindings, without selecting new
+temporal history names or moving the bare alias. A local count in this
+case covers only the samples since arming. Use `EIGS_OBS_FORCE=1` for
+complete diagnostics from the start.
 
 **And what is left is not the observer — measured, with the control.** After
 the hoist, a read-free module-level loop is still slower than the same loop

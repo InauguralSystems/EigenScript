@@ -946,6 +946,7 @@ struct EigsState {
      * may start a new unit while the host has exclusive use of the state.
      * Per-state so spawned workers inherit the compiling thread's verdict. */
     int             obs_needed;
+    int             obs_dump_armed;  /* collect future stores for live diagnostics */
     /* First compile may choose the closed path, before any user execution.
      * Embed initialization and explicit arming consume this permission.
      * Accessed atomically because
@@ -1695,6 +1696,7 @@ extern const char *const eigs_no_arg_builtins[];
 #define g_obs_host_arm_pending __atomic_load_n(&eigs_current->state->obs_host_arm_pending, __ATOMIC_RELAXED)
 #define g_obs_eval_host_callbacks __atomic_load_n(&eigs_current->state->eval_host_callbacks, __ATOMIC_RELAXED)
 #define g_obs_eval_retains_code __atomic_load_n(&eigs_current->state->obs_eval_retains_code, __ATOMIC_RELAXED)
+#define g_obs_dump_armed      __atomic_load_n(&eigs_current->state->obs_dump_armed, __ATOMIC_RELAXED)
 #define g_obs_needed          __atomic_load_n(&eigs_current->state->obs_needed, __ATOMIC_RELAXED)
 #define g_obs_history_gap     __atomic_load_n(&eigs_current->state->obs_history_gap, __ATOMIC_RELAXED)
 #define g_obs_exec_started    __atomic_load_n(&eigs_current->state->obs_exec_started, __ATOMIC_RELAXED)

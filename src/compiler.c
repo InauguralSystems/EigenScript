@@ -2892,6 +2892,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         fn_compiler.chunk = fn_chunk;
         fn_compiler.enclosing = c;
         fn_compiler.observed = c->observed;
+        fn_chunk->observer_elided = c->chunk->observer_elided;
         fn_compiler.env = c->env;
         fn_compiler.last_line = -1;  /* #174: force first OP_LINE in this chunk */
         fn_compiler.param_count = node->data.func.param_count;
@@ -2999,6 +3000,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         fn_compiler.chunk = fn_chunk;
         fn_compiler.enclosing = c;
         fn_compiler.observed = c->observed;
+        fn_chunk->observer_elided = c->chunk->observer_elided;
         fn_compiler.env = c->env;
         fn_compiler.last_line = -1;  /* #174: force first OP_LINE in this chunk */
         fn_compiler.param_count = node->data.lambda.param_count;
@@ -4485,6 +4487,7 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
     if (g_obs_compile_pending && !g_obs_exec_started && !g_trace_obs_hist &&
         !force_observer && !obs_ast_scan(ast, &scan))
         compiler.observed = &demand;
+    chunk->observer_elided = compiler.observed && !demand.count;
 
     /* Pre-pass: collect names defined at module scope so function bodies can
      * distinguish "update a global" (slow name path) from "fresh local" (fast slot). */

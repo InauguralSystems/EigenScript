@@ -5389,29 +5389,14 @@ else
     OBS_G43_EXPECTED_SKIPS=1
     section_skip "$OBS_G43_LABEL (rlimit not enforced on this platform)"
 fi
-# 45-50. #972's one measured residual: with the gate CLOSED the observe ops
-#     (OBSERVE_ASSIGN_LOCAL / OBSERVE_NAME_POST) still dispatched into their
-#     helpers — call, TOS decode, slot/name resolution — only to return at the
-#     helper's own gate test (+18% module-level / +14% fn-level+JIT over
-#     `unobserved:` at 20M iterations). The gate test is now hoisted ahead of
-#     the helper call in the interpreter CASE bodies AND inlined by the JIT
-#     emitter. `obs-gate: unobserved` cannot see the difference between
-#     "skipped" and "called and returned at the gate", and the slot's `used`
-#     flag cannot either (the helper never touched the slot in either case),
-#     so the instrument is the observe-call TALLY EIGS_OBS_GATE_STATS=1 now
-#     prints at exit: every entry into observer_slot_update[_num] /
-#     observer_slot_sample[_num] / the two JIT observe helpers, counted BEFORE
-#     each one's gate test. Closed -> exactly 0 after 1000 assignments; open
-#     (a reader, or EIGS_OBS_FORCE=1) -> populated. Each verdict also carries
-#     the program's ANSWER and, on the JIT arms, the thunk witness — a loop
-#     that never got a thunk would score 0 calls while running interpreted
-#     (the inline-vs-measure trap), so `jit=compiled` is part of the verdict
-#     on x86_64 (elsewhere the JIT arms still run and are labelled jit=n/a).
-#     Planted fault (either hoist deleted): the interpreter arm reports
-#     calls=1000, the JIT arm calls=1000 — verified red for both before
-#     landing.
+# Keep the two closed-gate witnesses on the conservative compiler path.
+# A literal dependency preserves sampling ops but its reader-free source
+# lets the runtime gate close. Otherwise the compiler would omit the ops
+# and a missing interpreter or JIT gate test would go undetected.
 printf 'x is 0.0\nfor i in range of 1000:\n    x is x + 1.5\nprint of x\n' > "$OBS_GATE_TMP/hoist_mod.eigs"
+printf 'define optional_dependency as:\n    return load_file of "%s/mfree.eigs"\n' "$OBS_GATE_TMP" >> "$OBS_GATE_TMP/hoist_mod.eigs"
 printf 'define run as:\n    x is 0.0\n    for i in range of 1000:\n        x is x + 1.5\n    return x\nprint of (run of [])\n' > "$OBS_GATE_TMP/hoist_fn.eigs"
+printf 'define optional_dependency as:\n    return load_file of "%s/mfree.eigs"\n' "$OBS_GATE_TMP" >> "$OBS_GATE_TMP/hoist_fn.eigs"
 printf 'define run as:\n    x is 0.0\n    for i in range of 1000:\n        x is x + 1.5\n    print of (report of x)\n    return x\nprint of (run of [])\n' > "$OBS_GATE_TMP/hoist_reader.eigs"
 # obs_hoist_verdict <jit|interp> <program> [env...] -> "<answer>/calls=<0|populated|N>/jit=<compiled|none|n/a|off>"
 obs_hoist_verdict() {

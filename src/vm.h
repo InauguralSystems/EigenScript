@@ -249,6 +249,7 @@ typedef struct EigsChunk {
      * stamp a compiler-produced chunk costs recording work, while wrongly
      * stamping an unscanned one is a silent wrong answer. */
     uint8_t  compiler_scanned;
+    uint8_t  observer_elided; /* no sampling ops in this read-free unit */
 
     uint8_t *code;              /* bytecode array */
     int      code_len;
