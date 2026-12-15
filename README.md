@@ -1215,17 +1215,44 @@ of returning a recorded stand-in.
 
 ## Stability
 
-EigenScript is pre-1.0. The compatibility surface is exactly what
-[docs/reference/SPEC.md](docs/reference/SPEC.md) documents: every construct there carries a
-runnable example whose output CI verifies on every commit, so a change
-in documented behavior cannot land without rewriting the spec in the
-same PR. Within the 0.x series, patch releases (0.x.**y**) never change
-documented behavior; minor releases (0.**x**) may, and any such break
-is listed in [CHANGELOG.md](CHANGELOG.md) under the release that made
-it. Anything *not* in the spec — observer internals, bytecode layout,
-JIT behavior, trace-tape format, extension builtins (`http`/`net`/
-`db`/`gfx`) — may change in any release. At 1.0 the documented surface
-freezes and semantic versioning applies from then on.
+EigenScript is pre-1.0. Within 0.x, patch releases never change documented
+behavior. Minor releases may break it, and [CHANGELOG.md](CHANGELOG.md)
+lists each break under the release that made it.
+
+At the **1.0 tag**, semantic versioning applies to the executable examples
+in [SPEC.md](docs/reference/SPEC.md) and the core signatures in
+[BUILTINS.md](docs/reference/BUILTINS.md) and [STDLIB.md](docs/reference/STDLIB.md).
+
+- **Language changes.** Breaking changes to syntax or evaluation require a
+  new [edition](docs/reference/SPEC.md#editions). Each edition lists its
+  breaks and migration steps in the changelog. Every published edition works
+  throughout its major version. Changes to the shared value model require a
+  new major version.
+- **Builtins and standard library.** Deprecation ships in a minor release.
+  The runtime warns on stderr once per process per deprecated name and names
+  the replacement. `--lint` gives a hint with a stable code. The reference
+  marks the name **Deprecated**, and the changelog records it. Removal must
+  wait until the next major release and requires at least two minor releases
+  carrying the warning. To change a documented result, add a new name and
+  deprecate the old one under these same rules.
+- **Exceptions.** Security or soundness fixes may break compatibility
+  immediately and must appear in the changelog. Behavior that contradicts
+  the documented contract is a bug to fix in a minor release.
+
+The first deprecation at or after 1.0 will introduce a shared registry for
+warnings, lint hints and documentation. There is no deprecation machinery in 0.x.
+
+**Trace tapes** have a [separate guarantee](docs/reference/TRACE.md#format-versioning-411)
+from 1.0. Today replay requires an exact format and runtime match. Starting
+with the frozen format, later runtimes must read older tapes and serve their
+recorded values. Only additive format changes are allowed. Readers reject
+newer formats and any unknown record kind even in a known format. The
+recording runtime version becomes provenance only. Program output across
+releases depends on language compatibility.
+
+Observer internals, bytecode layout, the opcode ABI, bundle archive `fmt`,
+JIT behavior and extension builtins (`http`/`net`/`db`/`gfx`) may change in
+any release.
 
 ## Contributing
 
