@@ -85,7 +85,10 @@ void chunk_decref(EigsChunk *chunk) {
         rc = __atomic_sub_fetch(&chunk->refcount, 1, __ATOMIC_ACQ_REL);
     else
         rc = --chunk->refcount;
-    if (rc > 0) return;
+    if (rc > 0) {
+        if (!g_vm_multithreaded) eigs_current->state->weak_gc_clean = 0;
+        return;
+    }
     jit_unregister_chunk(chunk);   /* drop the hotness registry's bare ptr */
     free(chunk->code);
     for (int i = 0; i < chunk->const_count; i++)

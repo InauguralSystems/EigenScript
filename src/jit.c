@@ -1938,12 +1938,13 @@ static uint8_t *emit_jle_rel8(uint8_t *w, uint8_t **patch) {
  * SET_LOCAL swap, and the inline SET_NAME old-binding decref. The binop
  * commit decrefs and INDEX_GET/SET pass 0 — their guards bail non-num
  * (non-buffer) operands to the interpreter BEFORE any commit decref
- * runs, so a list/dict can never reach those decrefs and the hook arm
+ * runs, so a cycle node cannot reach those decrefs and the hook arm
  * would be pure I-cache bloat in the hottest templates (measured ~12%
  * on bench_dmg_shape when emitted unconditionally).
  *
- * Sequence (~76 bytes worst case with the hook arm):
+ * Sequence with the hook arm:
  *   lock subl $1, off_refcount(%rdi);  jle .free
+ *   cmpl $VAL_FN, off_type(%rdi);    je .note
  *   cmpl $VAL_LIST, off_type(%rdi);  je .note
  *   cmpl $VAL_DICT, off_type(%rdi);  jne .skip
  *  .note:
@@ -1980,7 +1981,13 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
     uint8_t *jle_p, *je_p, *jne_p, *jnz_buf_p, *jmp_p;
     w = emit_jle_rel8(w, &jle_p);
     uint8_t *jle_after = w;
-    /* rc survived: #307 hook arm. */
+    /* A surviving function can lose the last external reference to
+     * a closure cycle. The hook invalidates weak reads without pinning it. */
+    uint8_t *fn_p;
+    w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
+                                   (uint32_t)VAL_FN);
+    w = emit_je_rel8(w, &fn_p);
+    uint8_t *fn_after = w;
     w = emit_cmpl_imm32_disp32_rdi(w, (int32_t)offsetof(Value, type),
                                    (uint32_t)VAL_LIST);
     w = emit_je_rel8(w, &je_p);
@@ -1991,6 +1998,9 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
     uint8_t *jne_after = w;
     /* .note: */
     int je_rel = (int)(w - je_after);
+    int fn_rel = (int)(w - fn_after);
+    if (fn_rel > 127) { *bail = 1; return w; }
+    *fn_p = (uint8_t)fn_rel;
     w = emit_testb_1_disp32_rdi(w, (int32_t)offsetof(Value, gc_buffered));
     w = emit_jnz_rel8(w, &jnz_buf_p);
     uint8_t *jnz_buf_after = w;
@@ -2025,9 +2035,8 @@ static uint8_t *emit_decref_tail_rdi(uint8_t *w, int *bail, int with_hook) {
 /* Emit inline conditional decref of a slot held in %rsi.
  *
  * Tag-peels the slot (immediates skip), masks the payload into %rdi,
- * then runs the shared decref tail above (~92 bytes worst case with
- * the #307 hook arm, ~66 without — see emit_decref_tail_rdi for when
- * with_hook is required). Uses %rax/%rdx/%rdi/%rsi as scratch — caller
+ * then runs the shared decref tail above. See emit_decref_tail_rdi
+ * for when with_hook is required. Uses %rax/%rdx/%rdi/%rsi as scratch — caller
  * must not depend on these surviving. Returns advanced write pointer;
  * sets *bail=1 on rel8 overflow. */
 static uint8_t *emit_conditional_decref_rsi_hook(uint8_t *w, int *bail,
