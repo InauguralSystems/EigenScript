@@ -1,0 +1,1 @@
+- Tape replay reproduces errors from registered host callbacks without shifting subsequent calls. Record older tapes again for format v13.
