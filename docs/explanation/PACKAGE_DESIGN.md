@@ -93,7 +93,8 @@ dependencies are resolved by the tool into the **app's** flat
 disagree are an error naming both requirers. As the
 [package specification](../reference/PACKAGE_SPEC.md) explains, two names
 with the same leaf still collide in this layout. The lock pins package
-dependencies only. Consumers pin the runtime separately.
+dependencies only. Consumers pin the runtime separately and declare
+compatibility in the manifest’s `requires` field.
 
 ### Runtime resolver: implemented order
 
