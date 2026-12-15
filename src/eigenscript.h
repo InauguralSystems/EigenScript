@@ -517,6 +517,7 @@ struct Env {
 typedef struct {
     Value *target;
     int64_t key;
+    int element_hint;  /* Untrusted list/dict index, checked on every read. */
     uint32_t owners;
     uint32_t next_free;
 } ObjectIdentity;
@@ -1099,6 +1100,10 @@ struct EigsState {
     ObjectIdentity *identities;
     uint32_t identity_capacity, first_free_identity;
     int64_t last_identity_key;
+    /* A full drain leaves no buffered values. Until a node loses a
+     * reference or a new capture enters the registry, another pass
+     * cannot expose more garbage. Only used in single-threaded mode. */
+    int weak_gc_clean;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;
@@ -2037,7 +2042,9 @@ int buffer_index_at(const Value *buffer, int64_t index, int64_t *out, const char
 
 /* #307: Bacon-Rajan possible-root hook. A LIST/DICT that lost a ref but stayed
  * alive may now be the root of a garbage value cycle; buffer it for the next
- * cycle collection. Out-of-line (keeps val_decref/slot_decref lean) and gated
+ * cycle collection. Functions invalidate the weak-read shortcut too,
+ * but their captured environments already seed the collector.
+ * Out-of-line (keeps val_decref/slot_decref lean) and gated
  * inside on GC-enabled / not-collecting / single-threaded. */
 void gc_note_possible_root(Value *v);
 /* #1862: release a LIST/DICT in MT, transferring a candidate before any decrement. */
@@ -2066,7 +2073,7 @@ static inline void val_decref(Value *v) {
             newrc = --v->refcount;
         if (newrc <= 0) free_value(v);
         else if (__builtin_expect(!g_vm_multithreaded
-                                  && (v->type == VAL_LIST || v->type == VAL_DICT)
+                                  && (v->type == VAL_LIST || v->type == VAL_DICT || v->type == VAL_FN)
                                   && !v->gc_buffered, 0))
             gc_note_possible_root(v);
     }

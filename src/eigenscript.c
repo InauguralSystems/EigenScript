@@ -5677,7 +5677,10 @@ void env_decref(Env *env) {
         newrc = __atomic_sub_fetch(&env->env_refcount, 1, __ATOMIC_ACQ_REL);
     else
         newrc = --env->env_refcount;
-    if (newrc > 0) return;
+    if (newrc > 0) {
+        if (!g_vm_multithreaded) eigs_current->state->weak_gc_clean = 0;
+        return;
+    }
     /* Destructor: drop bindings, drop the parent link's owned ref,
      * and free the struct. */
     gc_unregister_env(env);
@@ -5850,6 +5853,7 @@ void env_mark_captured(Env *env) {
     if (!g_gc_enabled || g_in_gc || env->in_gc_list || env == g_global_env)
         return;
     gc_registry_lock();
+    if (!g_vm_multithreaded) eigs_current->state->weak_gc_clean = 0;
     env->in_gc_list = 1;
     env->gc_prev = NULL;
     env->gc_next = g_gc_envs;
@@ -6221,12 +6225,13 @@ static void gc_repoison_parked(GcU *u, int survivors_only) {
 }
 #endif
 
-static void gc_collect_impl(Value **seeds, int seed_count,
-                            int include_captured_envs) {
-    if (g_in_gc || g_vm_multithreaded) return;
+/* Only a completed pass can justify skipping a later weak-read scan. */
+static int gc_collect_impl(Value **seeds, int seed_count,
+                           int include_captured_envs) {
+    if (g_in_gc || g_vm_multithreaded) return 0;
     if ((!include_captured_envs || !g_gc_envs) && seed_count == 0) {
         if (include_captured_envs) g_gc_threshold = GC_THRESHOLD_MIN;
-        return;
+        return 1;
     }
     g_in_gc = 1;
 
@@ -6301,7 +6306,7 @@ static void gc_collect_impl(Value **seeds, int seed_count,
             g_gc_threshold = gc_next_threshold(g_gc_captured_live, u.count);
         g_gc_val_threshold = gc_val_next_threshold(discovery_work);
         g_in_gc = 0;
-        return;
+        return 0;
     }
 
     /* 4. Mark everything reachable from the roots within U. */
@@ -6355,6 +6360,7 @@ static void gc_collect_impl(Value **seeds, int seed_count,
         g_gc_threshold = gc_next_threshold(g_gc_captured_live, u.count);
     g_gc_val_threshold = gc_val_next_threshold(survivor_work);
     g_in_gc = 0;
+    return 1;
 }
 
 /* #307, #1862: each entry owns a pin. A flush transfers pins intact and
@@ -6439,6 +6445,8 @@ void gc_flush_thread_roots(void) {
  * enter after spawn. It has already decremented, so must never pin in MT. */
 void gc_note_possible_root(Value *v) {
     if (g_vm_multithreaded || !g_gc_enabled || g_in_gc || v->gc_buffered) return;
+    eigs_current->state->weak_gc_clean = 0;
+    if (v->type == VAL_FN) return;
     v->gc_buffered = 1;
     v->refcount++;
     gc_append_root(&eigs_current->state->gc_roots, v, 0);
@@ -6452,7 +6460,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
     /* Feed the value-candidate buffer in as pinned seeds (each holds exactly
      * one buffer pin, accounted like the exit snapshot's), optionally
      * alongside the captured-env registry. */
-    gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs);
+    int completed = gc_collect_impl(g_gc_val_buf, g_gc_val_count, include_captured_envs);
     /* Drain the buffer: clear the buffered flags, then drop each pin. The
      * collection has already broken any garbage cycle's internal edges, so the
      * final pin drop frees the garbage; live candidates keep their other refs.
@@ -6470,6 +6478,7 @@ static void gc_drain_value_candidates(int include_captured_envs) {
      * The early MT/in_gc return above must leave live debt/cursor intact. */
     g_gc_val_admissions = 0;
     g_gc_val_cursor = 0;
+    eigs_current->state->weak_gc_clean = include_captured_envs && completed;
 }
 
 void gc_collect_cycles(void) {
