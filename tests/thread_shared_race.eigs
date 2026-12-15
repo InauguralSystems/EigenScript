@@ -17,7 +17,22 @@ define writer(kind) as:
             text_builder_append of [builder, "x"]
         else:
             append of [shared, i]
-first is spawn of [writer, mode]
-second is spawn of [writer, mode]
-thread_join of first
-thread_join of second
+# Catch locally so concurrent stderr writes cannot reorder diagnostics.
+# Worker IDs follow scheduling. Check both attempts and rethrow the
+# first diagnostic in lexical order, independent of who started first.
+define attempt(kind) as:
+    try:
+        writer of kind
+    catch e:
+        return e
+    return null
+first is spawn of [attempt, mode]
+second is spawn of [attempt, mode]
+a is thread_join of first
+b is thread_join of second
+assert of [a.kind == "value" and b.kind == "value", "both writers rejected"]
+assert of [(index_of of [b.message, mode + " belongs to owner thread"]) >= 0, "second owner diagnostic"]
+assert of [(index_of of [a.message, mode + " belongs to owner thread"]) >= 0, "first owner diagnostic"]
+if a.message < b.message:
+    throw of a
+throw of b
