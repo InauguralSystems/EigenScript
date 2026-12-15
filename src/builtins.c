@@ -3273,7 +3273,7 @@ static Value *desc_isolate_const(DescVerify *ctx, Value *v) {
         if (!desc_spend(ctx, n)) return NULL;
         Value *c = xcalloc(1, sizeof(Value));
         c->type = VAL_BUFFER;
-        c->owner = value_owner();
+        c->data.buffer.owner = value_owner();
         c->data.buffer.count = v->data.buffer.count;
         c->data.buffer.rows  = v->data.buffer.rows;
         c->data.buffer.cols  = v->data.buffer.cols;

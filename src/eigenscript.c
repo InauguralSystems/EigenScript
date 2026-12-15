@@ -3096,7 +3096,7 @@ Value *make_bytes(int count, const void *source) {
     Value *v = xcalloc(1, sizeof(Value));
     v->refcount = 1;
     v->type = VAL_BYTES;
-    v->owner = value_owner();
+    v->data.bytes.owner = value_owner();
     v->data.bytes.count = count;
     v->data.bytes.data = xcalloc(size, 1);
     if (source && count) memcpy(v->data.bytes.data, source, (size_t)count);
@@ -3290,7 +3290,7 @@ static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
     }
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
-    v->owner = value_owner();
+    v->data.list.owner = value_owner();
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
     list_alloc_storage(v, initialize_spare_slots);
     v->data.list.count = 0;
@@ -3314,7 +3314,7 @@ Value* make_list_heap(int capacity) {
      * VM-internal wrapper sized by values already in memory. */
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_LIST;
-    v->owner = value_owner();
+    v->data.list.owner = value_owner();
     v->data.list.capacity = capacity < 8 ? 8 : capacity;
     list_alloc_storage(v, 1);
     v->data.list.count = 0;
@@ -3325,7 +3325,7 @@ Value* make_list_heap(int capacity) {
 Value* make_text_builder(void) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_TEXT_BUILDER;
-    v->owner = value_owner();
+    v->data.text_builder.owner = value_owner();
     v->data.text_builder.cap = 256;
     v->data.text_builder.data = xmalloc(v->data.text_builder.cap);
     v->data.text_builder.data[0] = '\0';
@@ -3405,7 +3405,7 @@ static Value *make_dict_sized(int capacity, size_t size) {
         capacity = capacity ? 8 : 0;
     Value *v = xcalloc(1, size);
     v->type = VAL_DICT;
-    v->owner = value_owner();
+    v->data.dict.owner = value_owner();
     v->data.dict.keys = capacity ? xcalloc(capacity, sizeof(char*)) : NULL;
     *dict_values_storage_ref(v) = capacity ? xcalloc(capacity, sizeof(EigsSlot)) : NULL;
     v->data.dict.count = 0;
@@ -3470,19 +3470,26 @@ Value *make_resource_handle(HandleType kind, int id, uint32_t gen) {
     return d;
 }
 
-static int confined_type(ValType type) {
-    return type == VAL_LIST || type == VAL_DICT || type == VAL_BYTES ||
-           type == VAL_BUFFER || type == VAL_TEXT_BUILDER;
+static const uint32_t *mutable_owner(const Value *v) {
+    switch (v->type) {
+        case VAL_LIST: return &v->data.list.owner;
+        case VAL_DICT: return &v->data.dict.owner;
+        case VAL_BYTES: return &v->data.bytes.owner;
+        case VAL_BUFFER: return &v->data.buffer.owner;
+        case VAL_TEXT_BUILDER: return &v->data.text_builder.owner;
+        default: return NULL;
+    }
 }
 
 int value_foreign(const Value *v) {
-    return v && confined_type(v->type) && v->owner != value_owner();
+    const uint32_t *owner = v ? mutable_owner(v) : NULL;
+    return owner && *owner != value_owner();
 }
 
 int value_require_owner(const Value *v) {
     if (!value_foreign(v)) return 1;
     rt_error(EK_VALUE, 0, "%s belongs to owner thread %u, accessed by thread %u",
-             val_type_name(v->type), v->owner, value_owner());
+             val_type_name(v->type), *mutable_owner(v), value_owner());
     return 0;
 }
 
@@ -4055,7 +4062,7 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
     /* Local observer snapshots may share a deep tail. No such edge
      * may cross an OS thread boundary. */
     if (failed && *failed) return make_null();
-    if (failed && confined_type(v->type) && depth > CHAN_CLONE_MAX_DEPTH) {
+    if (failed && depth > CHAN_CLONE_MAX_DEPTH && mutable_owner(v)) {
         *failed = 1;
         return make_null();
     }
@@ -4111,7 +4118,7 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
             int n = v->data.buffer.count;
             Value *out = xcalloc(1, sizeof(Value));
             out->type = VAL_BUFFER;
-            out->owner = value_owner();
+            out->data.buffer.owner = value_owner();
             out->data.buffer.count = n;
             out->data.buffer.rows = v->data.buffer.rows;
             out->data.buffer.cols = v->data.buffer.cols;
@@ -4127,7 +4134,7 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
             size_t cap = v->data.text_builder.cap;
             Value *out = xcalloc(1, sizeof(Value));
             out->type = VAL_TEXT_BUILDER;
-            out->owner = value_owner();
+            out->data.text_builder.owner = value_owner();
             out->data.text_builder.cap = cap;
             out->data.text_builder.data = xmalloc(cap > 0 ? cap : 1);
             out->data.text_builder.len = v->data.text_builder.len;
@@ -4172,8 +4179,11 @@ Value *value_copy_for_thread(Value *v) {
 /* Only the receiver can reach this bounded, private copy. Function
  * environments stay shared and are checked on individual binding loads. */
 void value_adopt_copy(Value *v) {
-    if (!v || !confined_type(v->type)) return;
-    v->owner = value_owner();
+    if (!v) return;
+    /* The incoming graph is private and writable until this walk returns. */
+    uint32_t *owner = (uint32_t *)mutable_owner(v);
+    if (!owner) return;
+    *owner = value_owner();
     if (v->type == VAL_LIST) {
         for (int i = 0; i < v->data.list.count; ++i) {
             EigsSlot s = list_slot(v, i);
@@ -6657,7 +6667,7 @@ int eigs_module_cache_get(const char *abs_path, Value **out_dict) {
         }
     }
     pthread_mutex_unlock(&st->module_lock);
-    if (found && out_dict && *out_dict && (*out_dict)->owner != value_owner()) {
+    if (found && out_dict && *out_dict && (*out_dict)->data.dict.owner != value_owner()) {
         EigsSlot view = binding_for_reader(slot_from_heap(*out_dict));
         *out_dict = slot_is_ptr(view) ? slot_as_ptr(view) : make_null();
     }

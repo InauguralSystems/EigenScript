@@ -2474,7 +2474,7 @@ Value* builtin_audio_pause(Value *arg) {
 static Value* capture_samples_to_buffer(const int16_t *pcm, int n) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
-    v->owner = value_owner();
+    v->data.buffer.owner = value_owner();
     v->refcount = 1;
     v->data.buffer.count = n;
     v->data.buffer.data = xcalloc(n > 0 ? (size_t)n : 1, sizeof(double));

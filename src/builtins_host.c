@@ -1135,7 +1135,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
         }
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
-        v->owner = value_owner();
+        v->data.buffer.owner = value_owner();
         v->data.buffer.count = (int)nread;
         v->data.buffer.data = xcalloc(nread ? nread : 1, sizeof(double));
         v->refcount = 1;
@@ -1154,7 +1154,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
     fclose(f);
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
-    v->owner = value_owner();
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = (int)nread;
     v->data.buffer.data = xcalloc(nread > 0 ? nread : 1, sizeof(double));
     v->refcount = 1;

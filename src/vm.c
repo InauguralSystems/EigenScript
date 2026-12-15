@@ -4776,7 +4776,7 @@ vm_budget_dispatch:
             if (!sandbox_charge(alloc_elems * sizeof(double))) { /* raised; proceed */ }
             result = xcalloc(1, sizeof(Value));
             result->type = VAL_BUFFER;
-            result->owner = value_owner();
+            result->data.buffer.owner = value_owner();
             result->data.buffer.count = n;
             result->data.buffer.data = xcalloc(alloc_elems, sizeof(double));
             if (n > 0)

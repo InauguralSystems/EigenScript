@@ -560,16 +560,19 @@ struct Value {
          * and Clang document as supported when the access goes through the
          * union object, as it does everywhere here. */
         struct { char *ptr; size_t len; } strv;
-        struct { EigsSlot *items; int count; int capacity; } list;   /* #1665 arm D: slot storage, src/container.h */
+        /* Only mutable payloads carry a worker id. The dict uses the gap
+         * before its hash on LP64, preserving the sandbox charge per Value.
+         * The id changes only on adoption of an unpublished private copy. */
+        struct { EigsSlot *items; int count; int capacity; uint32_t owner; } list;   /* #1665 arm D: slot storage, src/container.h */
         struct { char *name; char **params; uint32_t *param_hashes; int param_count; ASTNode **body; int body_count; Env *closure; EnvInternTable *param_intern_tbl; } fn;
         /* Registration identity belongs to the value. The same C function
          * can be registered under different names and replay policies. */
         struct { BuiltinFn builtin; char *tape_name; /* owned by the registered builtin, NULL for live calls */ };
         /* count is live entries; used includes order-array tombstones. */
-        struct { char **keys; EigsSlot *vals; int count; int used; int capacity; EnvHash hash; EnvInternRef *intern_refs; } dict;
-        struct { uint8_t *data; int count; } bytes;
-        struct { double *data; int count; int rows, cols; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */
-        struct { char *data; size_t len; size_t cap; int parts; } text_builder;
+        struct { char **keys; EigsSlot *vals; int count; int used; int capacity; uint32_t owner; EnvHash hash; EnvInternRef *intern_refs; } dict;
+        struct { uint8_t *data; int count; uint32_t owner; } bytes;
+        struct { double *data; int count; int rows, cols; uint32_t owner; } buffer;  /* rows==0 => unshaped 1-D (count is length); rows>0 => 2-D, rows*cols==count */
+        struct { char *data; size_t len; size_t cap; int parts; uint32_t owner; } text_builder;
     } data;
     /* #262 Step E: observer state (entropy/dH/window/obs_age/dirty) lived here
      * in the value-path model; it now lives only on the per-binding Env slot
@@ -595,7 +598,6 @@ struct Value {
      * fast rejection: unrelated Value destruction never takes its mutex. */
     unsigned char intern_private;
     unsigned char handle_record; /* extended allocation with immutable resource identity */
-    uint32_t owner;   /* immutable after publication, zero for the host */
 };
 
 /* #1183: the `str` / `strv.ptr` overlay is the whole mechanism — pin it at

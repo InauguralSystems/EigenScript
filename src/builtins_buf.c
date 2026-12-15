@@ -86,7 +86,7 @@ Value* builtin_buffer(Value *arg) {
         if (!sandbox_charge((size_t)total * sizeof(double))) return make_null();  /* #292 */
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
-        v->owner = value_owner();
+        v->data.buffer.owner = value_owner();
         v->data.buffer.count = total;
         v->data.buffer.rows = (int)r64;
         v->data.buffer.cols = (int)c64;
@@ -106,7 +106,7 @@ Value* builtin_buffer(Value *arg) {
     if (!sandbox_charge((size_t)count * sizeof(double))) return make_null();  /* #292 */
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
-    v->owner = value_owner();
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = count;
     v->data.buffer.data = xcalloc(count, sizeof(double));
     v->refcount = 1;
@@ -136,7 +136,7 @@ Value* builtin_reshape(Value *arg) {
         return make_null();
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
-    v->owner = value_owner();
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = b->data.buffer.count;
     v->data.buffer.rows = r;
     v->data.buffer.cols = c;
@@ -339,7 +339,7 @@ Value* builtin_buf_from_list(Value *arg) {
     if (!sandbox_charge((n > 0 ? (size_t)n : 1) * sizeof(double))) return make_null();
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
-    v->owner = value_owner();
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = n;
     v->data.buffer.data = xcalloc(n > 0 ? n : 1, sizeof(double));
     v->refcount = 1;
@@ -911,7 +911,7 @@ static Value* buf_alloc_flat(long long count) {
     if (!sandbox_charge((size_t)count * sizeof(double))) return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
-    v->owner = value_owner();
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = (int)count;
     v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
     v->refcount = 1;
