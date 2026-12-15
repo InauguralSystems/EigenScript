@@ -34,7 +34,7 @@ static void *tsan_probe_consume(void *unused) {
     (void)unused;
     while (!atomic_load_explicit(&tsan_probe_published,
                                  memory_order_relaxed)) { }
-    return (void *)(uintptr_t)tsan_probe_payload;
+    return (void *)EIGS_NARROW(uintptr_t, tsan_probe_payload);
 }
 
 static int tsan_misordered_publish_control(void) {
@@ -62,7 +62,7 @@ static int tsan_misordered_publish_control(void) {
 static volatile int tsan_seeded_race_word;
 
 static void *tsan_seeded_race_write(void *value) {
-    tsan_seeded_race_word = (int)(uintptr_t)value;
+    tsan_seeded_race_word = EIGS_NARROW(int, (uintptr_t)value);
     return NULL;
 }
 
@@ -70,10 +70,10 @@ static int tsan_seeded_race_control(void) {
     pthread_t first, second;
     tsan_seeded_race_word = 0;
     if (pthread_create(&first, NULL, tsan_seeded_race_write,
-                       (void *)(uintptr_t)1) != 0)
+                       (void *)EIGS_NARROW(uintptr_t, 1)) != 0)
         return 2;
     if (pthread_create(&second, NULL, tsan_seeded_race_write,
-                       (void *)(uintptr_t)2) != 0) {
+                       (void *)EIGS_NARROW(uintptr_t, 2)) != 0) {
         (void)pthread_join(first, NULL);
         return 2;
     }

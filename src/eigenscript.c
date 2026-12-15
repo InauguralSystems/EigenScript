@@ -2705,11 +2705,11 @@ static double eigs_geom_products(const double terms[][2], int count, int *sign, 
         int shift=power[0]+power[1]+2148,word=shift/64,b=shift%64;
         uint64_t lo=EIGS_NARROW(uint64_t, product & UINT64_MAX),hi=EIGS_NARROW(uint64_t, product>>64),part[3];
 #else
-        uint64_t a0=(uint32_t)mant[0],a1=mant[0]>>32;
-        uint64_t b0=(uint32_t)mant[1],b1=mant[1]>>32;
+        uint64_t a0=(mant[0] & UINT32_MAX),a1=mant[0]>>32;
+        uint64_t b0=(mant[1] & UINT32_MAX),b1=mant[1]>>32;
         uint64_t p00=a0*b0,p01=a0*b1,p10=a1*b0,p11=a1*b1;
-        uint64_t middle=(p00>>32)+(uint32_t)p01+(uint32_t)p10;
-        uint64_t lo=(middle<<32)|(uint32_t)p00;
+        uint64_t middle=(p00>>32)+(p01 & UINT32_MAX)+(p10 & UINT32_MAX);
+        uint64_t lo=(middle<<32)|(p00 & UINT32_MAX);
         uint64_t hi=p11+(p01>>32)+(p10>>32)+(middle>>32),part[3];
         int shift=power[0]+power[1]+2148,word=shift/64,b=shift%64;
 #endif

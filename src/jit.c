@@ -2253,7 +2253,7 @@ static uint8_t *emit_mov_rdx_rdi(uint8_t *w) {
  * pushes stay odd in number to keep the call aligned. Nothing here exists
  * in the default build: the emitter is unchanged there (byte-identical
  * jit.o). JIT_CHECKED_SITE packs (opcode << 24) | bytecode offset. */
-#define JIT_CHECKED_SITE(op, off) (((uint32_t)(op) << 24) | ((uint32_t)(off) & 0xFFFFFFu))
+#define JIT_CHECKED_SITE(op, off) (((uint32_t)(op) << 24) | (EIGS_NARROW(uint32_t, off) & 0xFFFFFFu))
 /* JIT_CHECKED_BYTES (scanner, above) bounds either sequence below (37 and
  * 42 bytes). */
 _Static_assert(JIT_CHECKED_BYTES >= 42, "checked-slot sequence size bound");
@@ -2286,7 +2286,7 @@ static uint8_t *emit_checked_env_slot(uint8_t *w, uint32_t site,
     *w++ = 0x52;                                         /* push %rdx */
     w = emit_mov_rdx_rdi(w);
     *w++ = 0x8B; *w++ = 0xB0;                            /* mov disp32(%rax), %esi */
-    w = emit_u32(w, (uint32_t)offsetof(EnvIC, slot_idx));
+    w = emit_u32(w, EIGS_NARROW(uint32_t, offsetof(EnvIC, slot_idx)));
     w = emit_mov_imm32_edx(w, site);
     w = emit_checked_movabs_rcx(w, (uint64_t)(uintptr_t)chunk);
     w = emit_movabs_rax(w, (uint64_t)(uintptr_t)&jit_checked_env_slot);
