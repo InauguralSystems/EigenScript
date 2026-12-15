@@ -2125,9 +2125,11 @@ int observer_entropy_now(Env *e, int idx, double *out) {
     }
     env_dump_unlock(e);
     if (!held) return 0;
-    if (!value_require_owner(held)) {
+    if (value_foreign(held)) {
+        Value *view = value_reader_view(held);
         val_decref(held);
-        return 0;
+        if (!view) return 0;
+        held = view;
     }
     *out = compute_entropy(held);
     val_decref(held);
@@ -3464,6 +3466,22 @@ int value_require_owner(const Value *v) {
     return 0;
 }
 
+/* Build the view outside the binding hold. Only immutable identity is
+ * shared. The importing thread owns the projection and its keys. */
+Value *value_reader_view(Value *v) {
+    if (v->module_ns) {
+        Value *view = make_dict(0);
+        eigs_module_ns_attach(view, eigs_module_ns_env(v));
+        return view;
+    }
+    if (v->handle_record) {
+        ResourceHandle *h = (ResourceHandle *)v;
+        return make_resource_handle(h->kind, h->id, h->gen);
+    }
+    value_require_owner(v);
+    return NULL;
+}
+
 /* A counted load from a captured environment is the ingress for
  * references shared by closures. Reject before publishing to the VM,
  * including when the creating worker has already been joined. */
@@ -3471,19 +3489,8 @@ static EigsSlot binding_for_reader(EigsSlot s) {
     if (!slot_is_ptr(s)) return s;
     Value *v = slot_as_ptr(s);
     if (!value_foreign(v)) return s;
-    EigsSlot result = slot_null();
-    if (v->module_ns) {
-        /* The namespace is a view of bindings. Keep its dictionary
-         * mirror local, projecting fields from the same shared Env. */
-        Value *view = make_dict(0);
-        eigs_module_ns_attach(view, eigs_module_ns_env(v));
-        result = slot_from_heap(view);
-    } else if (v->handle_record) {
-        ResourceHandle *h = (ResourceHandle *)v;
-        result = slot_from_heap(make_resource_handle(h->kind, h->id, h->gen));
-    } else {
-        value_require_owner(v);
-    }
+    Value *view = value_reader_view(v);
+    EigsSlot result = view ? slot_from_heap(view) : slot_null();
     val_decref(v);
     return result;
 }

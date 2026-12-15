@@ -1444,6 +1444,8 @@ static inline uint32_t value_owner(void) {
 }
 Value *make_resource_handle(HandleType kind, int id, uint32_t gen);
 int value_foreign(const Value *v);
+/* A new local view of a foreign resource or namespace, or a value error. */
+Value *value_reader_view(Value *v);
 int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);
 Value *value_copy_for_thread(Value *v);

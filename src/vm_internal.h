@@ -345,11 +345,19 @@ static inline Value *vm_peek(int distance) {
 #define STK_AS_VAL(i)       vm_slot_lift((i))
 #define STK_PUT_VAL(i, v)   (g_vm.stack[i] = slot_bridge_wrap(v))
 
-/* Raw slot push: bypasses slot_bridge_wrap, used by opcodes that emit
- * immediates directly (post-arith, post-cmp, NEG/NOT/BNOT, DUP, etc.). */
-static inline void vm_push_slot(EigsSlot s) {
-    if (g_vm.sp >= VM_DEFAULT_SLOTS && !vm_reserve_extended_slot()) {
+/* Keep growth and refusal off the dispatch path. This helper takes
+ * ownership of s even when the VM cannot reserve another slot. */
+static __attribute__((noinline, cold)) void vm_push_extended(EigsSlot s) {
+    if (vm_reserve_extended_slot())
+        g_vm.stack[g_vm.sp++] = s;
+    else
         slot_decref(s);
+}
+
+/* Raw slot push for opcodes that emit immediates directly. */
+static inline void vm_push_slot(EigsSlot s) {
+    if (__builtin_expect(g_vm.sp >= VM_DEFAULT_SLOTS, 0)) {
+        vm_push_extended(s);
         return;
     }
     g_vm.stack[g_vm.sp++] = s;
