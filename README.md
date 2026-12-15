@@ -300,7 +300,8 @@ eigenscript --version
 
 Set `EIGS_MAX_HEAP=67108864` for a 64 MiB soft limit on tracked live
 allocations. See [Core limits](docs/reference/SPEC.md#core-limits) for
-coverage and how to catch a `limit` error.
+coverage, how to catch a `limit` error, and the 64 KiB recovery room a
+handler gets to release values (they are collected before the next refusal).
 
 ## The Language
 
