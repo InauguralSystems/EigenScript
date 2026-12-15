@@ -2519,7 +2519,7 @@
       "1"
     ],
     "setup": "ch is channel of null\nsend of [ch, 7]",
-    "valid_assert": "shape_result == 7",
+    "valid_assert": "shape_result == [true, 7]",
     "observe": "print of shape_result",
     "unchanged": "assert of [(try_recv of ch) == [true, 7], \"recv consumed on rejection\"]",
     "cleanup": "close_channel of ch",
