@@ -128,7 +128,49 @@ def budget():
                 release(proc)
 
 
+def loan_boundaries():
+    # Synchronize through the shared store so no intervening database loan
+    # can clear the role before the owner observes it.
+    source = """
+db_connect of null
+db_execute of "BEGIN; CREATE TEMP TABLE owner_probe (id bigint)"
+original is db_query_value of "SELECT txid_current()"
+define finish_transaction(tx) as:
+    loop while not (shared_has of "resume"):
+        usleep of 1000
+    inserted is db_query_value of "INSERT INTO owner_probe VALUES (txid_current()) RETURNING id"
+    committed is db_execute of "COMMIT"
+    shared_set of ["intact", inserted == tx and committed == "ok"]
+    loop while not (shared_has of "check_role"):
+        usleep of 1000
+    shared_set of ["restored", db_query_value of "SELECT current_user = session_user"]
+spawn of [finish_transaction, original]
+"""
+    source += route('/borrow', """try:
+    db_query_value of "SELECT 1"
+catch e:
+    return e.kind
+"unexpected loan"
+""")
+    source += route('/role', 'db_execute of "SET ROLE pg_monitor"')
+    for signal, result in [('resume', 'intact'), ('check_role', 'restored')]:
+        source += route('/' + signal, f"""shared_set of ["{signal}", true]
+loop while not (shared_has of "{result}"):
+    usleep of 1000
+shared_get of "{result}"
+""")
+    with server(source) as (port, _):
+        assert get(port, '/borrow') == b'io'
+        assert get(port, '/resume') == b'true'
+        print('PASS: loan refused and owner committed the original transaction')
+        assert get(port, '/role') == b'ok'
+        assert get(port, '/check_role') == b'true'
+        print('PASS: owner role restored on return')
+
+
 def database():
+    if mode == 'db':
+        loan_boundaries()
     connect = 'conn is db_connect of null\n'
     source = '' if mode == 'before' else connect
     source += route('/', (connect if mode == 'before' else '') + 'db_query_value of "SELECT 42"')

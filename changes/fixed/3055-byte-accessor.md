@@ -1,0 +1,1 @@
+- One-expression accessors now read each `byte_buffer` element as a single byte and return an integer, including at the end of the buffer.

@@ -82,7 +82,7 @@ void jit_helper_set_local(EigsChunk *chunk, int slot) {
 
 void jit_helper_set_name(EigsChunk *chunk, int idx) {
     if (__builtin_expect(g_trace_hist, 0)) {
-        vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
+        vm_trace_name_store(chunk, idx, OP_SET_NAME);
     }
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
@@ -134,7 +134,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
 
 void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
     if (__builtin_expect(g_trace_hist, 0)) {
-        vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
+        vm_trace_name_store(chunk, idx, OP_SET_NAME_LOCAL);
     }
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
@@ -167,7 +167,7 @@ void jit_helper_set_name_local(EigsChunk *chunk, int idx) {
 
 void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
     if (__builtin_expect(g_trace_hist, 0)) {
-        vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
+        vm_trace_name_store(chunk, idx, OP_SET_FN_NAME_LOCAL);
     }
     EnvIC *ic = &chunk->env_ic[idx];
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];

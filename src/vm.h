@@ -44,8 +44,9 @@ void vm_borrow_compensate(Value *arg, Value *result, int caller_owns_arg,
  * X(name, observer class, operand 1, operand 2, operand 3)
  * Classify the handler itself (see docs/explanation/OBSERVER.md). DIAG only reaches
  * observer state via diagnostics. IMPORT relies on the static module scan
- * and runtime guard. OBSERVE_ASSIGN consumes a name index but does nothing
- * until OBSERVE_NAME_POST observes the binding after the store.
+ * and runtime guard. For an observed name the compiler emits a no-op
+ * OBSERVE_ASSIGN before SET and OBSERVE_NAME_POST to sample the live slot
+ * afterwards. An observed local needs only OBSERVE_ASSIGN_LOCAL before SET.
  *
  * Operand suffixes are widths in bits. RAW means no verifier bound, including
  * slots and kinds guarded at runtime. NONE pads unused trailing positions.
@@ -248,6 +249,7 @@ typedef struct EigsChunk {
      * stamp a compiler-produced chunk costs recording work, while wrongly
      * stamping an unscanned one is a silent wrong answer. */
     uint8_t  compiler_scanned;
+    uint8_t  observer_elided; /* no sampling ops in this read-free unit */
 
     uint8_t *code;              /* bytecode array */
     int      code_len;

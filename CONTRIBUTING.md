@@ -190,6 +190,9 @@ wired up. The README walks through the rename.
 
 ### Versioning
 
+For language editions, deprecation and removal, see
+[EigenScript’s stability policy](README.md#stability). For packages:
+
 - **Follow semver**: patch = bugfix; minor = additive surface change;
   major = removed or repurposed surface. The lockfile pins a commit
   SHA so existing consumers won't break on a tag move — but a moved

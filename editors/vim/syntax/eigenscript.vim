@@ -10,7 +10,7 @@ syn keyword eigsControl if elif else loop while for in return try catch break co
 syn keyword eigsDeclare define as local unobserved
 syn keyword eigsOperatorWord is of and or not at
 syn keyword eigsInterrogative what who when where why how prev state_at report report_value
-syn keyword eigsPredicate converged stable improving oscillating diverging equilibrium
+syn keyword eigsPredicate converged stable improving oscillating diverging equilibrium chaotic
 syn keyword eigsNull null
 syn keyword eigsBoolean true false
 

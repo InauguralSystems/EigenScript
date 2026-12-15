@@ -393,6 +393,10 @@ void trace_arm_history_all_mt(void) {
     arm_gen_bump();
 }
 
+void trace_arm_assignment_hooks(void) {
+    trace_flag_store(g_trace_hist_storage, 1);
+}
+
 void trace_arm_history_all(void) {
     if (g_arm_suppress_depth) return;
     trace_flag_store(g_trace_hist_storage, 1);

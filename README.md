@@ -44,6 +44,9 @@ print of (fround of 0.1)
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 the final status as an int, response headers, complete body and final `url`.
 Both `http_fetch` and `http_post` follow up to 20 redirects by default.
+Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
+can opt in with `"redirect": "follow-insecure"`, which can send bodies and
+custom headers in cleartext.
 Use `"redirect": "manual"` with `http_fetch` to inspect the first response
 before contacting another destination. The client uses the
 curl library at runtime, validates before sending and raises catchable errors
@@ -116,6 +119,8 @@ the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
 `/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
+An authenticated route blocks static fallback for every method at that path,
+including ASCII case variants. Explicit routes still match byte for byte.
 
 PostgreSQL connections accept libpq
 URIs and keyword/value strings, preserving an explicit connection timeout.
@@ -460,8 +465,12 @@ chains and chains longer than 32 errors raise `value`.
 
 ### Ask Your Code
 
-Bindings retain their observed assignment history. Programs that never
-read observer state can skip that bookkeeping through the observer gate.
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
 Six questions, in plain English:
 
 At the REPL, where an interrogative displays its answer:
@@ -542,6 +551,15 @@ alerts, or debugging without writing logging code. For noisy measurements,
 test `converged of x` directly. A signal within tolerance can still read
 `oscillating` in a report.
 
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
 The everyday payoff before any theory: `loop while not converged` supplies a
 fixed 0.1%-relative step test over the last ten steps and remembers the trajectory. It is not a
 drop-in replacement for a caller-chosen epsilon and guard: the registered
@@ -574,7 +592,7 @@ by `python3 reports/convergence_loops/report1990.py`. See
 
 ### Don't Ask — `unobserved`
 
-With the observer gate open, assignments maintain history before a query.
+Selected bindings maintain history before a query.
 `unobserved:` elides non-numeric entropy/comparison work while keeping numeric
 samples complete:
 
@@ -856,7 +874,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
@@ -1225,17 +1245,44 @@ of returning a recorded stand-in.
 
 ## Stability
 
-EigenScript is pre-1.0. The compatibility surface is exactly what
-[docs/reference/SPEC.md](docs/reference/SPEC.md) documents: every construct there carries a
-runnable example whose output CI verifies on every commit, so a change
-in documented behavior cannot land without rewriting the spec in the
-same PR. Within the 0.x series, patch releases (0.x.**y**) never change
-documented behavior; minor releases (0.**x**) may, and any such break
-is listed in [CHANGELOG.md](CHANGELOG.md) under the release that made
-it. Anything *not* in the spec — observer internals, bytecode layout,
-JIT behavior, trace-tape format, extension builtins (`http`/`net`/
-`db`/`gfx`) — may change in any release. At 1.0 the documented surface
-freezes and semantic versioning applies from then on.
+EigenScript is pre-1.0. Within 0.x, patch releases never change documented
+behavior. Minor releases may break it, and [CHANGELOG.md](CHANGELOG.md)
+lists each break under the release that made it.
+
+At the **1.0 tag**, semantic versioning applies to the executable examples
+in [SPEC.md](docs/reference/SPEC.md) and the core signatures in
+[BUILTINS.md](docs/reference/BUILTINS.md) and [STDLIB.md](docs/reference/STDLIB.md).
+
+- **Language changes.** Breaking changes to syntax or evaluation require a
+  new [edition](docs/reference/SPEC.md#editions). Each edition lists its
+  breaks and migration steps in the changelog. Every published edition works
+  throughout its major version. Changes to the shared value model require a
+  new major version.
+- **Builtins and standard library.** Deprecation ships in a minor release.
+  The runtime warns on stderr once per process per deprecated name and names
+  the replacement. `--lint` gives a hint with a stable code. The reference
+  marks the name **Deprecated**, and the changelog records it. Removal must
+  wait until the next major release and requires at least two minor releases
+  carrying the warning. To change a documented result, add a new name and
+  deprecate the old one under these same rules.
+- **Exceptions.** Security or soundness fixes may break compatibility
+  immediately and must appear in the changelog. Behavior that contradicts
+  the documented contract is a bug to fix in a minor release.
+
+The first deprecation at or after 1.0 will introduce a shared registry for
+warnings, lint hints and documentation. There is no deprecation machinery in 0.x.
+
+**Trace tapes** have a [separate guarantee](docs/reference/TRACE.md#format-versioning-411)
+from 1.0. Today replay requires an exact format and runtime match. Starting
+with the frozen format, later runtimes must read older tapes and serve their
+recorded values. Only additive format changes are allowed. Readers reject
+newer formats and any unknown record kind even in a known format. The
+recording runtime version becomes provenance only. Program output across
+releases depends on language compatibility.
+
+Observer internals, bytecode layout, the opcode ABI, bundle archive `fmt`,
+JIT behavior and extension builtins (`http`/`net`/`db`/`gfx`) may change in
+any release.
 
 ## Contributing
 

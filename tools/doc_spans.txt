@@ -15,14 +15,15 @@ GAP_ANALYSIS.md 45 ROADMAP cffi ctypes docker ffmpeg gfx_
 HEAP_CAP_MEASUREMENT.md 23
 INSTRUMENTS.md 441 CODSPEED CODSPEED_RUNNER_MODE VmRSS alloc_heavy awk codspeed conservative_observed_loop conservative_unobserved_loop dict_ops gh git l1m llm macos max_ci observed_loop observer_gate_soft_keyword perl plants python3 rc_expect rc_ok sanitizers score selftest string_build totals ubuntu werror
 JIT_STAGE5_INLINE_IC.md 135 off_callframe_env values_base
-OBSERVER.md 349 EXPECT FLOOR INT_ XDG_CACHE_HOME cg_annotate expect_converging expect_monotone expect_regime invariant_stable max_obs min_delta objdump obs_stall_trajectory observer_slot_ observer_slot_update_num plants regime score step_fn x_0
+OBSERVER.md 349 EXPECT FLOOR INT_ XDG_CACHE_HOME cg_annotate expect_converging expect_monotone expect_regime invariant_stable max_obs min_delta objdump obs_stall_trajectory observer_slot_ plants regime score step_fn x_0
 PACKAGE_DESIGN.md 59 git proc_
-PACKAGE_SPEC.md 94 alice bob git
+PACKAGE_SPEC.md 94 alice bob git edition
 PERFORMANCE.md 103 check_regression codspeed conservative_observed_loop conservative_unobserved_loop cpu_instrs linux max_ci observed_loop python3 section_skip
 PREDICATES.md 591 DRY EarlyStopping FINDING MAKEFLAGS REFERENCE_ENTROPY S_split TemporalLossState VOID VOTE alt_series_ln2 build_anchor build_arm down_fraction dry e3f5e94e97bd28972480977a5ff21173221e878ab784abc7f4ed5459bedfefe4 entropy_now f14_7 f35d61cd7c2c1241007365dd8c6d215ac5b01db843ddb03145ca4462b181269a fa74d83f23422f5ddee9b30dc0f133417f98d9d8e7f9806151233d9e18ca1993 families float_count_2p50 float_count_2p52 float_count_2p53_by2 git hcal ieee_nan_recover int64_count isclose issue1891_underflow_tail min_delta phi portable_seal python3 quasi_2 recipe_id selftest sign_flip solve x_0 x_n
 PRINCIPLES.md 2
 README.md 17
-SPEC.md 1550 utf8_chars identifier_operand _unzip mkpair momentum xpcall Ada EIGS_GFX_READY _rows assert_eq bigint divmod fA fib list_ min_delta shared_ smallint totalOrder utf8_at utf8_char_at utf8_codepoints utf8_len utf8_validate xff
+RUNTIME_COSTS.md 8
+SPEC.md 1550 utf8_chars identifier_operand _unzip mkpair momentum xpcall Ada EIGS_GFX_READY _rows assert_eq bigint divmod fA fib list_ min_delta shared_ smallint totalOrder utf8_at utf8_char_at utf8_codepoints utf8_len utf8_validate xff edition
 STDLIB.md 2900 Bearer GRAVITATIONAL Label MARKER_ALL_PASS PLANCK SPEED_OF_LIGHT YQ YR _ax _blank_space _log10 _pr_mean _pr_median auto_scale auto_size base64 bcd btn_hover btn_pressed calculus checksum datetime eigen engineering fixed_aspect highlight_active_bg highlight_alt_bg highlight_bg hline hover_enabled hover_index hover_series hover_shade ink_trail int_vector json_b linalg line_h modulus observer_slots on_drag on_scrub on_wheel pad_frac plot_axis plot_bg plot_border plot_grid plot_series point_r pressed_shade python3 q25 q75 row_label_scale row_label_w row_labels scroll_x scroll_y t_max t_min template text_builder_ tl_bg tl_border tl_cursor tl_kinds tl_label tl_lane_alt tl_lane_line tl_ruler_bg trail ui_w_basic ui_w_button ui_w_container ui_w_data ui_w_dialog ui_w_dock ui_w_input ui_w_menu ui_w_slider ui_w_special ui_w_viz vline wave_bg wave_border wave_center x_max x_min y_max y_min
 SYNTAX.md 207 auth_check auth_login auth_logout clean_response executable_dir is_garble lerp math_dot min_val numerical_grad_ pad_left reduce sanitize_text string_join
 TEST_COVERAGE_ANALYSIS.md 112 ASAN_OPTIONS check_eigs_suite fuzz_stdin gcov model_ rc_ok test_db test_jit_paths test_json_hard

@@ -169,7 +169,7 @@ typedef enum {
     TOK_FOR, TOK_IN, TOK_NULL, TOK_TRUE, TOK_FALSE,   /* #1637: inside the run, so `d.true` stays a field */
     TOK_WHAT, TOK_WHO, TOK_WHEN, TOK_WHERE, TOK_WHY, TOK_HOW,
     TOK_PREV, TOK_AT,
-    TOK_CONVERGED, TOK_STABLE, TOK_IMPROVING, TOK_OSCILLATING, TOK_DIVERGING, TOK_EQUILIBRIUM,
+    TOK_CONVERGED, TOK_STABLE, TOK_IMPROVING, TOK_OSCILLATING, TOK_DIVERGING, TOK_EQUILIBRIUM, TOK_CHAOTIC,
     TOK_TRY, TOK_CATCH, TOK_BREAK, TOK_CONTINUE, TOK_IMPORT,
     TOK_MATCH, TOK_CASE,
     TOK_UNOBSERVED,
@@ -398,7 +398,7 @@ typedef struct ObserverSlot {
                                  * the non-vanishing-step signal that catches additive
                                  * runaway and sub-deadband oscillation, both of which
                                  * relative normalization erases */
-    ObserverNumber *v_values; /* W+1 inputs: subtraction is not invertible */
+    ObserverNumber *v_values; /* W+1 inputs, at least 17 for recurrence */
     uint8_t values_head, values_count, values_cap;
     uint8_t *v_exact;       /* exact int64 difference, per step */
     int64_t last_int, last_step_int;
@@ -416,8 +416,8 @@ typedef struct ObserverSlot {
      * and re-grown (samples preserved, oldest first) when the depth in
      * force exceeds the capacity;
      * a depth SMALLER than the capacity simply reads the newest `depth`
-     * samples. So the common case — default depth, never touched —
-     * allocates no more than it did before #1044. */
+     * samples. The input ring also retains enough values to check
+     * recurrence without widening any of the step windows. */
     uint8_t v_cap, dh_cap;
     uint8_t win_override;       /* 0 = follow the state default */
     uint8_t v_used;             /* 1 once a numeric value has been recorded */
@@ -779,6 +779,7 @@ int  observer_slot_equilibrium(const struct ObserverSlot *s);
 int  observer_slot_improving(const struct ObserverSlot *s);
 int  observer_slot_diverging(const struct ObserverSlot *s);
 int  observer_slot_oscillating(const struct ObserverSlot *s);
+int  observer_slot_chaotic(const struct ObserverSlot *s);
 int  observer_slot_stable(const struct ObserverSlot *s);
 /* Classify a slot into a report band (mirrors builtin_report's priority).
  * Returns a static string; NULL if the slot is unusable. */
@@ -947,6 +948,7 @@ struct EigsState {
      * may start a new unit while the host has exclusive use of the state.
      * Per-state so spawned workers inherit the compiling thread's verdict. */
     int             obs_needed;
+    int             obs_dump_armed;  /* collect future stores for live diagnostics */
     /* First compile may choose the closed path, before any user execution.
      * Embed initialization and explicit arming consume this permission.
      * Accessed atomically because
@@ -1722,6 +1724,7 @@ extern const char *const eigs_no_arg_builtins[];
 #define g_obs_host_arm_pending __atomic_load_n(&eigs_current->state->obs_host_arm_pending, __ATOMIC_RELAXED)
 #define g_obs_eval_host_callbacks __atomic_load_n(&eigs_current->state->eval_host_callbacks, __ATOMIC_RELAXED)
 #define g_obs_eval_retains_code __atomic_load_n(&eigs_current->state->obs_eval_retains_code, __ATOMIC_RELAXED)
+#define g_obs_dump_armed      __atomic_load_n(&eigs_current->state->obs_dump_armed, __ATOMIC_RELAXED)
 #define g_obs_needed          __atomic_load_n(&eigs_current->state->obs_needed, __ATOMIC_RELAXED)
 #define g_obs_history_gap     __atomic_load_n(&eigs_current->state->obs_history_gap, __ATOMIC_RELAXED)
 #define g_obs_exec_started    __atomic_load_n(&eigs_current->state->obs_exec_started, __ATOMIC_RELAXED)

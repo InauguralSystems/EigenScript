@@ -1194,7 +1194,7 @@ typedef struct {
     size_t header_count;
     int own_headers, post;
     enum { FETCH_FOLLOW, FETCH_MANUAL, FETCH_ERROR } redirect;
-    int crossed_origin, dropped_body;
+    int allow_downgrade, crossed_origin, dropped_body;
 } FetchRequest;
 
 static void fetch_request_clear(FetchRequest *r) {
@@ -1330,8 +1330,10 @@ static int fetch_request_dict(Value *arg, FetchRequest *r) {
             if (v->type != VAL_STR) return fetch_error(fn, EK_TYPE, "redirect must be a string");
             const char *mode = v->data.str;
             if (val_str_len(v) != strlen(mode) ||
-                (strcmp(mode, "follow") && strcmp(mode, "manual") && strcmp(mode, "error")))
-                return fetch_error(fn, EK_VALUE, "redirect must be follow, manual or error");
+                (strcmp(mode, "follow") && strcmp(mode, "follow-insecure") &&
+                 strcmp(mode, "manual") && strcmp(mode, "error")))
+                return fetch_error(fn, EK_VALUE, "redirect must be follow, follow-insecure, manual or error");
+            r->allow_downgrade = !strcmp(mode, "follow-insecure");
             r->redirect = !strcmp(mode, "manual") ? FETCH_MANUAL :
                           !strcmp(mode, "error") ? FETCH_ERROR : FETCH_FOLLOW;
         } else if (!strcmp(k, "timeout")) {
@@ -1785,6 +1787,9 @@ static Value *fetch_exchange(FetchRequest *r, const char *fn) {
             result = http_nondet_error(fn, EK_IO, "the answer is a redirect and redirect is \"error\"");
         else if (next) {
             if (hops == 20) result = http_nondet_error(fn, EK_LIMIT, "more than 20 redirects");
+            else if (!r->allow_downgrade && !strncmp(r->url, "https://", 8) &&
+                     !strncmp(next, "http://", 7))
+                result = http_nondet_error(fn, EK_IO, "refused HTTPS to HTTP downgrade");
             else if (!fetch_advance(r, a.status, next)) result = http_nondet_error(fn, EK_IO, bad_url);
             else {
                 free(owned_url);
@@ -1815,7 +1820,7 @@ static Value *fetch_exchange(FetchRequest *r, const char *fn) {
     }
 }
 
-/* http_fetch of request -> {status, headers, body, url}; follows redirects by default. */
+/* http_fetch of request -> {status, headers, body, url}; follows redirects except HTTPS downgrades by default. */
 Value *builtin_http_fetch(Value *arg) {
     FetchRequest r = {0};
     int ok = fetch_request_dict(arg, &r);
@@ -1824,7 +1829,7 @@ Value *builtin_http_fetch(Value *arg) {
     return out;
 }
 
-/* http_post of [url, headers, body] -> response body string; starts with POST and follows redirects. */
+/* http_post of [url, headers, body] -> response body string; starts with POST and refuses HTTPS downgrades. */
 Value *builtin_http_post(Value *arg) {
     STRICT_LIST_MAX(arg, 3, "http_post");
     if (reject_nul_args(arg, 0, 2, "http_post")) return make_null();
@@ -3368,8 +3373,13 @@ static void handle_request(int fd) {
 
     MethodSet methods = {0};
     Route *selected = NULL;
+    int hide_static = 0;
     for (int i = 0; i < g_server.route_count; i++) {
         Route *r = &g_server.routes[i];
+        /* Only explicit handlers may serve a guarded path. Keep dispatch
+         * byte-exact, but exclude case aliases from filesystem fallback
+         * even when this request uses a different method. */
+        if (r->requires_auth && !strcasecmp(r->path, path)) hide_static = 1;
         if (strcmp(r->path, path)) continue;
         if (!strcmp(r->method, method)) {
             selected = r;
@@ -3453,7 +3463,7 @@ static void handle_request(int fd) {
     }
 
     const StaticRoot *static_root = NULL;
-    for (int i = 0; i < g_server.static_count; i++) {
+    for (int i = 0; !hide_static && i < g_server.static_count; i++) {
         const StaticRoot *root = &g_server.static_roots[i];
         size_t pfx_len = root->prefix_len;
         /* strncmp stops at NUL; the indexed read is reached only on a match. */

@@ -2766,7 +2766,7 @@ Value* builtin_token_name(Value *arg) {
         "RETURN", "AND", "OR", "NOT",
         "FOR", "IN", "NULL",
         "WHAT", "WHO", "WHEN", "WHERE", "WHY", "HOW",
-        "CONVERGED", "STABLE", "IMPROVING", "OSCILLATING", "DIVERGING", "EQUILIBRIUM",
+        "CONVERGED", "STABLE", "IMPROVING", "OSCILLATING", "DIVERGING", "EQUILIBRIUM", "CHAOTIC",
         "TRY", "CATCH", "BREAK", "CONTINUE", "IMPORT",
         "MATCH", "CASE",
         "UNOBSERVED",
