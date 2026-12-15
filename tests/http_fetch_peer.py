@@ -145,8 +145,11 @@ class Peer:
             else:
                 sock.sendall(response)
             if plan.endless:
+                # Cross the body cap in a few writes even when the host
+                # rounds each drip up to a full scheduler tick.
+                chunk = b'100\r\n' + b'x' * 256 + b'\r\n'
                 while not self.stop.is_set():
-                    sock.sendall(b'1\r\nx\r\n')
+                    sock.sendall(chunk)
                     if self.stop.wait(plan.drip):
                         return
             if plan.hold:

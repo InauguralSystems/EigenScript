@@ -117,11 +117,9 @@ endef
 # at the next section seam.
 VERDEF   := -DEIGENSCRIPT_VERSION='"$(VERSION)"'
 DEFS_OFF := -DEIGENSCRIPT_EXT_HTTP=0 -DEIGENSCRIPT_EXT_DB=0
-# EIGS_STR_LEN_CHECK (#1183): re-derive every cached VAL_STR length at every
-# read and abort on a mismatch. A wrong cached length is a silent
-# out-of-bounds read, strictly worse than the strlen it replaced, so the
-# invariant is CHECKED in every debug variant rather than trusted — the full
-# suite runs under asan, so every string the suite touches is validated.
+# Check the trailing sentinel at the cached byte length in debug builds.
+# Interior zero bytes are payload. Scanning from the start on every read
+# would also make repeated offset searches quadratic under Valgrind.
 STRLEN_CHECK := -DEIGS_STR_LEN_CHECK
 ASAN_FLAGS := -fsanitize=address,undefined,float-cast-overflow $(WERROR_FLAGS) -g -O1 $(STRLEN_CHECK)
 

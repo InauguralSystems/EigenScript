@@ -3,6 +3,11 @@
 #include "ext_http.c"
 #include <stdarg.h>
 
+/* This standalone driver pairs libc allocations with libc releases.
+ * Mach-O requires definitions even for the allocator's weak hooks. */
+int eigs_alloc_stats_enabled = 0;
+void eigs_alloc_stats_free(void *p) { (free)(p); }
+
 void *xmalloc(size_t n) { return malloc(n); }
 
 static int report_code(void *easy, int info, ...) {
