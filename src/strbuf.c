@@ -14,19 +14,19 @@
 /* Append a nonzero Unicode scalar as UTF-8. Callers validate the scalar. */
 void strbuf_append_scalar(strbuf *buf, unsigned int cp) {
     if (cp < 0x80) {
-        strbuf_append_char(buf, (char)cp);
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, cp)));
     } else if (cp < 0x800) {
-        strbuf_append_char(buf, (char)(0xC0 | (cp >> 6)));
-        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0xC0 | (cp >> 6)))));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0x80 | (cp & 0x3F)))));
     } else if (cp < 0x10000) {
-        strbuf_append_char(buf, (char)(0xE0 | (cp >> 12)));
-        strbuf_append_char(buf, (char)(0x80 | ((cp >> 6) & 0x3F)));
-        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0xE0 | (cp >> 12)))));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0x80 | ((cp >> 6) & 0x3F)))));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0x80 | (cp & 0x3F)))));
     } else {
-        strbuf_append_char(buf, (char)(0xF0 | (cp >> 18)));
-        strbuf_append_char(buf, (char)(0x80 | ((cp >> 12) & 0x3F)));
-        strbuf_append_char(buf, (char)(0x80 | ((cp >> 6) & 0x3F)));
-        strbuf_append_char(buf, (char)(0x80 | (cp & 0x3F)));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0xF0 | (cp >> 18)))));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0x80 | ((cp >> 12) & 0x3F)))));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0x80 | ((cp >> 6) & 0x3F)))));
+        strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, (0x80 | (cp & 0x3F)))));
     }
 }
 
@@ -56,7 +56,7 @@ int eigs_utf8_step(const unsigned char *s, size_t avail) {
         unsigned char blo = (i == 1) ? lo : 0x80, bhi = (i == 1) ? hi : 0xBF;
         if (b < blo || b > bhi) return 0;
     }
-    return (int)need;
+    return EIGS_NARROW(int, need);
 }
 
 /* Copy `src` into `dst` (`cap` bytes) as VALID UTF-8, whatever `src` holds:
@@ -83,12 +83,12 @@ void eigs_utf8_sanitize(char *dst, size_t cap, const char *src) {
     while (i < n) {
         int step = eigs_utf8_step(s + i, n - i);
         if (step < 0) { clipped = 1; break; }  /* cut tail: drop, do not halve */
-        size_t w = step > 0 ? (size_t)step : 3;
+        size_t w = step > 0 ? EIGS_NARROW(size_t, step) : 3;
         if (o + w > hard) { clipped = 1; break; }
         if (step > 0) memcpy(dst + o, s + i, w);
         else          memcpy(dst + o, "\xEF\xBF\xBD", 3);   /* U+FFFD */
         o += w;
-        i += step > 0 ? (size_t)step : 1;
+        i += step > 0 ? EIGS_NARROW(size_t, step) : 1;
     }
     if (!clipped) { dst[o] = '\0'; return; }
     if (cap < 5) { dst[0] = '\0'; return; }
@@ -96,7 +96,7 @@ void eigs_utf8_sanitize(char *dst, size_t cap, const char *src) {
     size_t room = cap - 4;
     while (o > room) {
         o--;
-        while (o > 0 && ((unsigned char)dst[o] & 0xC0) == 0x80) o--;
+        while (o > 0 && (eigs_char_byte(dst[o]) & 0xC0) == 0x80) o--;
     }
     memcpy(dst + o, "...", 4);
 }
@@ -117,7 +117,7 @@ size_t eigs_json_escape_append(strbuf *sb, const char *s, size_t limit) {
         const char *unit = esc;
         size_t w, adv = 1;
         unsigned char c = p[i];
-        if (c == '"' || c == '\\') { esc[0] = '\\'; esc[1] = (char)c; w = 2; }
+        if (c == '"' || c == '\\') { esc[0] = '\\'; esc[1] = eigs_byte_char(EIGS_NARROW(unsigned char, c)); w = 2; }
         else if (c == '\n') { unit = "\\n"; w = 2; }
         else if (c == '\r') { unit = "\\r"; w = 2; }
         else if (c == '\t') { unit = "\\t"; w = 2; }
@@ -129,7 +129,7 @@ size_t eigs_json_escape_append(strbuf *sb, const char *s, size_t limit) {
         } else {
             int step = eigs_utf8_step(p + i, n - i);
             if (step < 0) break;                       /* cut tail: drop it */
-            if (step > 0) { unit = s + i; w = adv = (size_t)step; }
+            if (step > 0) { unit = s + i; w = adv = EIGS_NARROW(size_t, step); }
             else          { unit = "\xEF\xBF\xBD"; w = 3; }   /* U+FFFD */
         }
         if (w > limit - out) break;
@@ -207,11 +207,11 @@ void strbuf_append_fmt(strbuf *b, const char *fmt, ...) {
     int needed = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
     if (needed < 0) { va_end(ap2); return; }
-    strbuf_reserve(b, (size_t)needed);
-    if (b->refused || b->len + (size_t)needed + 1 > b->cap) { va_end(ap2); return; }
+    strbuf_reserve(b, EIGS_NARROW(size_t, needed));
+    if (b->refused || b->len + EIGS_NARROW(size_t, needed) + 1 > b->cap) { va_end(ap2); return; }
     vsnprintf(b->data + b->len, b->cap - b->len, fmt, ap2);
     va_end(ap2);
-    b->len += (size_t)needed;
+    b->len += EIGS_NARROW(size_t, needed);
 }
 
 char *strbuf_finish(strbuf *b) {

@@ -8,7 +8,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch"/{src,web,tools}
 cp tools/float_int_{capture.sh,census.py,targets.py} "$scratch/tools/"
-cp src/float_int.{c,h} "$scratch/src/"
+cp src/float_int.{c,h} src/int_narrow.h "$scratch/src/"
 cd "$scratch"
 export CC_GUARD_LOG="$scratch/guard.log"
 printf 'print-EMBED_SOURCES:\n\t@echo src/float_int.c src/vm.c\n' > Makefile

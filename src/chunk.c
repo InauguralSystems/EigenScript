@@ -7,6 +7,7 @@
 #include "opcode_operands.h"
 #include "jit.h"
 #include "trace.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -150,16 +151,16 @@ void chunk_emit(EigsChunk *chunk, uint8_t byte, int line) {
 }
 
 void chunk_emit_u16(EigsChunk *chunk, uint16_t val, int line) {
-    chunk_emit(chunk, (uint8_t)(val & 0xFF), line);
-    chunk_emit(chunk, (uint8_t)((val >> 8) & 0xFF), line);
+    chunk_emit(chunk, EIGS_NARROW(uint8_t, val & 0xFF), line);
+    chunk_emit(chunk, EIGS_NARROW(uint8_t, ((val >> 8) & 0xFF)), line);
 }
 
 /* LINE and BINARY_LINE can exceed 65535 in generated programs. */
 void chunk_emit_u32(EigsChunk *chunk, uint32_t val, int line) {
-    chunk_emit(chunk, (uint8_t)(val & 0xFF), line);
-    chunk_emit(chunk, (uint8_t)((val >> 8) & 0xFF), line);
-    chunk_emit(chunk, (uint8_t)((val >> 16) & 0xFF), line);
-    chunk_emit(chunk, (uint8_t)((val >> 24) & 0xFF), line);
+    chunk_emit(chunk, EIGS_NARROW(uint8_t, val & 0xFF), line);
+    chunk_emit(chunk, EIGS_NARROW(uint8_t, ((val >> 8) & 0xFF)), line);
+    chunk_emit(chunk, EIGS_NARROW(uint8_t, ((val >> 16) & 0xFF)), line);
+    chunk_emit(chunk, EIGS_NARROW(uint8_t, ((val >> 24) & 0xFF)), line);
 }
 
 /* Emit a jump instruction with a placeholder 16-bit offset.
@@ -187,8 +188,8 @@ void chunk_patch_jump(EigsChunk *chunk, int offset, int operand_bytes) {
         g_parse_errors++;
         jump = 0;
     }
-    chunk->code[offset] = (uint8_t)(jump & 0xFF);
-    chunk->code[offset + 1] = (uint8_t)((jump >> 8) & 0xFF);
+    chunk->code[offset] = EIGS_NARROW(uint8_t, jump & 0xFF);
+    chunk->code[offset + 1] = EIGS_NARROW(uint8_t, ((jump >> 8) & 0xFF));
 }
 
 /* ---- Constant pool ---- */
@@ -205,18 +206,18 @@ static uint32_t const_hash_value(const Value *v) {
         bits ^= bits >> 33;
         bits *= 0xff51afd7ed558ccdULL;
         bits ^= bits >> 33;
-        return (uint32_t)bits;
+        return EIGS_NARROW(uint32_t, bits & UINT32_MAX);
     }
     if (v->type == VAL_INT) {
-        uint64_t bits = (uint64_t)VAL_I64_RAW(v);
+        uint64_t bits = eigs_i64_bits(VAL_I64_RAW(v));
         bits ^= bits >> 33;
         bits *= 0xff51afd7ed558ccdULL;
         bits ^= bits >> 33;
-        return (uint32_t)bits ^ 0x9e3779b9u;   /* kind is part of a constant's key */
+        return EIGS_NARROW(uint32_t, bits & UINT32_MAX) ^ 0x9e3779b9u;   /* kind is part of a constant's key */
     }
     uint32_t h = 2166136261u;    /* FNV-1a */
     for (const char *p = v->data.str, *end = p + val_str_len(v); p < end; p++) {
-        h ^= (unsigned char)*p;
+        h ^= eigs_char_byte(*p);
         h *= 16777619u;
     }
     return h;
@@ -236,7 +237,7 @@ static int const_equal(const Value *a, const Value *b) {
 }
 
 static void const_dedup_insert(EigsChunk *c, uint32_t h, int idx) {
-    uint32_t mask = (uint32_t)c->const_dedup_cap - 1;
+    uint32_t mask = EIGS_NARROW(uint32_t, c->const_dedup_cap) - 1;
     uint32_t s = h & mask;
     while (c->const_dedup[s]) s = (s + 1) & mask;
     c->const_dedup[s] = idx + 1;
@@ -264,7 +265,7 @@ static int chunk_add_constant_ex(EigsChunk *chunk, Value *val, int dedup) {
         if ((chunk->const_count + 1) * 2 > chunk->const_dedup_cap)
             const_dedup_grow(chunk);
         h = const_hash_value(val);
-        uint32_t mask = (uint32_t)chunk->const_dedup_cap - 1;
+        uint32_t mask = EIGS_NARROW(uint32_t, chunk->const_dedup_cap) - 1;
         uint32_t s = h & mask;
         while (chunk->const_dedup[s]) {
             int idx = chunk->const_dedup[s] - 1;
@@ -378,7 +379,7 @@ void chunk_disassemble(EigsChunk *chunk, const char *label) {
             for (int k = 0; k < nops && i + 1 < chunk->code_len; k++) {
                 uint16_t arg = EIGS_NARROW(uint16_t, chunk->code[i] | (chunk->code[i + 1] << 8));
                 fprintf(stderr, " %d", arg);
-                if ((op == OP_CONST || op == OP_INT_CONST) && arg < (uint16_t)chunk->const_count) {
+                if ((op == OP_CONST || op == OP_INT_CONST) && arg < chunk->const_count) {
                     Value *v = chunk->constants[arg];
                     if (v->type == VAL_FLOAT) {
                         char number[32];
@@ -499,7 +500,8 @@ static StackEffect op_verify_stack_effect(uint8_t op8, int operand0) {
     #define EFF(n_, p_, u_)        ((StackEffect){ (n_), (p_), (u_), 0, FL_NEXT })
     /* need, pops, pushes on fall-through, pushes on the branch edge */
     #define EFF_BR(n_, p_, u_, b_) ((StackEffect){ (n_), (p_), (u_), (b_), FL_BRANCH })
-    switch ((OpCode)op8) {
+    OpCode opcode = op8;
+    switch (opcode) {
     /* Pushes, consuming nothing. */
     case OP_CONST: case OP_NULL: case OP_NUM_ZERO: case OP_NUM_ONE:
     case OP_INT_ZERO: case OP_INT_ONE: case OP_INT_CONST:
@@ -635,8 +637,8 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
     if (!chunk || chunk->code_len <= 0) { WHY("empty code"); return 0; }
     int n = chunk->code_len;
     const uint8_t *code = chunk->code;
-    unsigned char *is_start = calloc((size_t)n + 1, 1);
-    int *targets = malloc((size_t)n * sizeof(int));
+    unsigned char *is_start = calloc(EIGS_NARROW(size_t, n) + 1, 1);
+    int *targets = malloc(EIGS_NARROW(size_t, n) * sizeof(int));
     if (!is_start || !targets) { free(is_start); free(targets); return 0; }
     int ntargets = 0, ok = 1, i = 0;
     uint8_t last_op = OP_NULL;   /* opcode of the instruction ending at code_len */
@@ -670,12 +672,21 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
                 "in assembled bytecode at offset %d", (unsigned)op, i);
             ok = 0; break;
         }
-        /* Line stamps have a single u32 operand and no index to validate. */
+        /* Line stamps are encoded as u32, but the interpreter, JIT and
+         * trace store signed line numbers. Reject invalid descriptors here. */
         int operand_bytes = opcode_operand_bytes(op);
         if (opcode_info[op].operands[0].bytes == 4) {
             int end = i + 1 + operand_bytes;
             if (end > n) {
                 WHY("truncated LINE operand at offset %d", i);
+                ok = 0; break;
+            }
+            uint32_t line = (uint32_t)code[i + 1] |
+                            ((uint32_t)code[i + 2] << 8) |
+                            ((uint32_t)code[i + 3] << 16) |
+                            ((uint32_t)code[i + 4] << 24);
+            if (line > INT_MAX) {
+                WHY("LINE operand exceeds INT_MAX at offset %d", i);
                 ok = 0; break;
             }
             i = end;
@@ -788,8 +799,8 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
      * re-walk of validated bytes. */
     int *height = NULL, *work = NULL;
     if (ok) {
-        height = malloc((size_t)n * sizeof(int));
-        work   = malloc((size_t)n * sizeof(int));
+        height = malloc(EIGS_NARROW(size_t, n) * sizeof(int));
+        work   = malloc(EIGS_NARROW(size_t, n) * sizeof(int));
         if (!height || !work) ok = 0;
     }
     if (ok) {
@@ -831,7 +842,7 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
             StackEffect e = op_verify_stack_effect(op, operand0);
             if (h < e.need) {   /* underflow — the whole point */
                 WHY("opcode %d at offset %d needs %d operand(s), stack height %d",
-                    (int)op, off, e.need, h);
+                    EIGS_NARROW(int, op), off, e.need, h);
                 ok = 0; break;
             }
             int left = h - e.pops;   /* need >= pops, so this stays >= 0 */
@@ -998,8 +1009,8 @@ void chunk_scan_leaf_accessor(EigsChunk *c) {
         case OP_LINE: case OP_BINARY_LINE:
             break;
         case OP_CONST: case OP_INT_CONST: {
-            uint16_t idx = (uint16_t)(ip[0] | (ip[1] << 8));
-            if (idx >= (uint16_t)c->const_count) return;
+            uint16_t idx = EIGS_NARROW(uint16_t, (ip[0] | (ip[1] << 8)));
+            if (idx >= c->const_count) return;
             if (c->constants[idx]->type != (op == OP_CONST ? VAL_FLOAT : VAL_INT)) return;
             depth++;
             break;
@@ -1012,16 +1023,16 @@ void chunk_scan_leaf_accessor(EigsChunk *c) {
             break;
         case OP_LOCAL_IDX_GET:
         case OP_GET_LOCAL: {
-            uint16_t slot = (uint16_t)(ip[0] | (ip[1] << 8));
-            if (slot >= (uint16_t)c->param_count) return;
+            uint16_t slot = EIGS_NARROW(uint16_t, (ip[0] | (ip[1] << 8)));
+            if (slot >= c->param_count) return;
             depth++;
             break;
         }
         case OP_LOCAL_DOT_GET: {
-            uint16_t slot = (uint16_t)(ip[0] | (ip[1] << 8));
-            uint16_t name_idx = (uint16_t)(ip[2] | (ip[3] << 8));
-            if (slot >= (uint16_t)c->param_count) return;
-            if (name_idx >= (uint16_t)c->const_count) return;
+            uint16_t slot = EIGS_NARROW(uint16_t, (ip[0] | (ip[1] << 8)));
+            uint16_t name_idx = EIGS_NARROW(uint16_t, (ip[2] | (ip[3] << 8)));
+            if (slot >= c->param_count) return;
+            if (name_idx >= c->const_count) return;
             if (!c->const_interns[name_idx]) return;
             depth++;
             break;

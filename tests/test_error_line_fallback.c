@@ -13,6 +13,7 @@
  * and nothing restored it when vm_execute returned to C, so sort_by's own
  * raise, a later line-0 raise and a later store all used the key's line.
  * The suite runs this file under the JIT, EIGS_JIT_OFF=1 and forced OSR. */
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -175,6 +176,21 @@ int main(void) {
     rt_error(EK_VALUE, 0, "probe %d", 5);
     check(strncmp(g_error_msg, "Error <native>:90: probe 5", 22) == 0,
           "#1434 a raise after eigs_eval_string reports the stamp it entered with (90)");
+    /* Both descriptor entry points rely on the verifier before a line
+     * reaches the VM's signed stamp. Exercise the exact boundary. */
+    EigsChunk *lines = chunk_new("line bounds");
+    chunk_emit(lines, OP_LINE, 1);
+    chunk_emit_u32(lines, INT_MAX, 1);
+    chunk_emit(lines, OP_NULL, 1);
+    chunk_emit(lines, OP_RETURN, 1);
+    check(chunk_verify(lines), "LINE accepts INT_MAX");
+    memset(lines->code + 1, 0, 3);
+    lines->code[4] = 0x80;
+    char why[128];
+    check(!chunk_verify_reason(lines, why, sizeof why) && strstr(why, "LINE operand exceeds"),
+          "LINE rejects a stamp outside the signed range");
+    chunk_free(lines);
+
     /* A callback that ERROR-HALTS: sandbox_run's chunk stamps line 77, then
      * 1.0 / null; sandbox_run swallows the type error even with IEEE math.
      * Keep the callback ERROR-HALT path distinct from an ordinary return. */

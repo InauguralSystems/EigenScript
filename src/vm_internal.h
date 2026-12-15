@@ -129,7 +129,7 @@ static inline int vm_iter_index(EigsSlot s, int *out) {
     int64_t i;
     if (slot_int_value(s, &i)) {
         if (i < INT_MIN || i > INT_MAX) return 0;
-        *out = (int)i;
+        *out = EIGS_NARROW(int, i);
         return 1;
     }
     double f;
@@ -145,7 +145,7 @@ static inline int vm_iter_limit(EigsSlot s, int len) {
     int64_t bound;
     if (slot_int_value(s, &bound)) {
         if (bound < 0) return 0;
-        return bound < len ? (int)bound : len;
+        return bound < len ? EIGS_NARROW(int, bound) : len;
     }
     int i;
     if (vm_iter_index(s, &i) && i < len) return i < 0 ? 0 : i;
@@ -191,7 +191,7 @@ static inline void vm_trace_name_store(EigsChunk *chunk, int idx, int op) {
  * type-name error reporting works — "cannot index num"). Returns NULL
  * for null / out-of-range, otherwise a Value* the env owns a ref to. */
 static inline Value *vm_local_lift(Env *e, uint16_t slot) {
-    if ((int)slot >= e->count) return NULL;
+    if (EIGS_NARROW(int, slot) >= e->count) return NULL;
     EigsSlot s = e->values[slot];
     SLOT_REFUSE_IF_PARKED(s, "vm_local_lift: an unbound parameter of a recycled call env");
     if (slot_is_ptr(s)) return slot_as_ptr(s);
@@ -206,7 +206,7 @@ static inline Value *vm_local_lift(Env *e, uint16_t slot) {
  * their error paths still need to distinguish the language value from the
  * defensive out-of-range case. */
 static inline int vm_local_is_null(Env *e, uint16_t slot) {
-    return (int)slot < e->count && slot_is_null(e->values[slot]);
+    return EIGS_NARROW(int, slot) < e->count && slot_is_null(e->values[slot]);
 }
 
 /* Wrap an owned value in a stack slot. Unwrap transfers ownership to the
@@ -260,7 +260,7 @@ static __attribute__((noinline, cold)) int vm_reserve_extended_slot(void) {
     }
     int next = g_vm.slot_capacity ? g_vm.slot_capacity : VM_DEFAULT_SLOTS;
     while (next <= g_vm.sp) next *= 2;
-    if (!sandbox_charge((size_t)(next - g_vm.slot_capacity) * sizeof(EigsSlot))) return 0;
+    if (!sandbox_charge(EIGS_NARROW(size_t, next - g_vm.slot_capacity) * sizeof(EigsSlot))) return 0;
     g_vm.slot_capacity = next;
     return 1;
 }
@@ -377,7 +377,7 @@ extern __thread DictCacheEntry vm_dict_cache[DICT_CACHE_SETS * DICT_CACHE_WAYS];
 /* Probe both ways of the set for (dict, hash). Returns the matching
  * entry or NULL. No MRU swapping — see the header comment. */
 static inline DictCacheEntry *dict_cache_probe(Value *dict, uint32_t h) {
-    int set = ((int)(h ^ (uint32_t)(uintptr_t)dict) & DICT_CACHE_SET_MASK)
+    int set = EIGS_NARROW(int, (h ^ (uintptr_t)dict) & DICT_CACHE_SET_MASK)
               * DICT_CACHE_WAYS;
     DictCacheEntry *ce = &vm_dict_cache[set];
     if (ce[0].dict == dict && ce[0].hash == h) return &ce[0];
@@ -386,7 +386,7 @@ static inline DictCacheEntry *dict_cache_probe(Value *dict, uint32_t h) {
 }
 
 static inline void dict_cache_insert(Value *dict, uint32_t h, int idx) {
-    int set = ((int)(h ^ (uint32_t)(uintptr_t)dict) & DICT_CACHE_SET_MASK)
+    int set = EIGS_NARROW(int, (h ^ (uintptr_t)dict) & DICT_CACHE_SET_MASK)
               * DICT_CACHE_WAYS;
     DictCacheEntry *ce = &vm_dict_cache[set];
     ce[0] = ce[1];               /* previous insert survives in way0 */
@@ -592,7 +592,7 @@ static inline Env *vm_observe_binding(EigsChunk *chunk, int idx, Env *start, int
  * strdup'd copy here recorded history no `prev of` could ever present, and an
  * interrogated parameter rebound twice answered null. */
 static inline void vm_trace_local_slot(const EigsChunk *chunk, uint16_t slot) {
-    if (slot >= (uint16_t)chunk->local_count || !chunk->local_names) return;
+    if (slot >= chunk->local_count || !chunk->local_names) return;
     if (chunk->observer_elided && g_obs_dump_armed)
         vm_dump_sample(g_vm.frames[g_vm.frame_count - 1].fn_env, slot,
                        g_vm.stack[g_vm.sp - 1]);
@@ -718,14 +718,14 @@ static inline int vm_subscript_index_is_int(const Value *v, int *out) {
         int64_t i = VAL_I64_RAW(v);
         if (i < INT_MIN) *out = INT_MIN;
         else if (i > INT_MAX) *out = INT_MAX;
-        else *out = (int)i;
+        else *out = EIGS_NARROW(int, i);
         return 1;
     }
     return vm_index_is_int(VAL_F64_RAW(v), out);
 }
 
 static inline void vm_local_byte_get(Value *target, int i, int line) {
-    if ((unsigned)i < (unsigned)target->data.bytes.count) {
+    if (i >= 0 && i < target->data.bytes.count) {
         vm_push_slot(slot_from_int(target->data.bytes.data[i]));
     } else {
         rt_error(EK_INDEX, line, "byte_buffer index %d out of range (length %d)",
@@ -743,7 +743,7 @@ static inline int vm_resolve_index_slot(EigsSlot index, int len, int *out) {
         int64_t pos = slot_smi_val(index);
         if (pos < 0) pos += len;
         if (pos < 0 || pos >= len) return 0;
-        *out = (int)pos;
+        *out = EIGS_NARROW(int, pos);
         return 1;
     }
     double d;

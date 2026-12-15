@@ -330,7 +330,7 @@ def lock_selftest(tool):
         if (empty.returncode != 1 or 'examined=0' not in empty.stdout or
                 'FAIL: no conversions examined' not in empty.stderr):
             raise AssertionError(f'expected refusal of an empty inventory, got {empty}')
-        for name in ('src/float_int.c', 'src/float_int.h'):
+        for name in ('src/float_int.c', 'src/float_int.h', 'src/int_narrow.h'):
             (root / name).write_bytes((tool.ROOT / name).read_bytes())
         for unit in ('src/plant.c', 'src/freestanding/plant.c'):
             source = root / unit
@@ -373,6 +373,7 @@ def run_case(tool, case, header, core):
     with tempfile.TemporaryDirectory(prefix='eigs-fti-plant-') as temporary:
         root = Path(temporary)
         (root / 'src').mkdir()
+        (root / 'src/int_narrow.h').write_bytes((tool.ROOT / 'src/int_narrow.h').read_bytes())
         (root / 'src/float_int.h').write_text(case.get('header') or header)
         (root / 'src/float_int.c').write_text(core)
         for name, content in case.get('extra', {}).items():

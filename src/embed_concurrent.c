@@ -24,6 +24,7 @@
  * Build:  make embed-concurrent
  */
 #include "eigs_embed.h"
+#include "int_narrow.h"
 #include "float_int.h"
 /* #1142 round 5: trace_out_capacity() — the witness for the sink-only drop
  * in src/trace.c's sink_flush. It is an internal accessor, not an embedding
@@ -491,7 +492,7 @@ static void *sink_worker(void *p) {
  * ever report 0 would pass the sink case vacuously. */
 static pthread_barrier_t cb_ctl_bar;
 static void *cb_gate_ctl(void *p) {
-    cb_slot = (int)(long)p;
+    cb_slot = EIGS_NARROW(int, (long)p);
     cb_gate_pending = 1;
     pthread_barrier_wait(&cb_ctl_bar);
     cb_gate();
@@ -664,7 +665,7 @@ static pthread_barrier_t close_start, close_a_done;
 static void close_sink_cb(const char *b, size_t n, void *ud) {
     sinkbuf_cb(b, n, ud);
     if (atomic_load(&close_phase) == 2)
-        atomic_fetch_add(&close_phase2_bytes, (long)n);
+        atomic_fetch_add(&close_phase2_bytes, EIGS_NARROW(long, n));
 }
 
 typedef struct { int id; int p1_ok, p2_ok; } CloseArg;
@@ -795,13 +796,13 @@ static void test_replay_take_serialized(void) {
     char *nl = hdr.buf ? strchr(hdr.buf, '\n') : NULL;
     check(nl != NULL, "replay-take: captured a V header");
     if (!nl) { sinkbuf_free(&hdr); return; }
-    size_t hlen = (size_t)(nl - hdr.buf + 1);
+    size_t hlen = EIGS_NARROW(size_t, nl - hdr.buf + 1);
     /* v5 requires declarations before events. Both attachments share one
      * state; the opener is zero and the sibling has a stable host key. */
     static const char associations[] =
         "B 0 1 1 0 root -\n"
         "B 1 2 1 0 host 74616b652d776f726b6572\n"; /* take-worker */
-    size_t tlen = hlen + sizeof(associations) - 1 + (size_t)TAKE_N * 32;
+    size_t tlen = hlen + sizeof(associations) - 1 + EIGS_NARROW(size_t, TAKE_N) * 32;
     char *tape = malloc(tlen + 1);
     if (!tape) { sinkbuf_free(&hdr); return; }
     memcpy(tape, hdr.buf, hlen);
@@ -811,7 +812,7 @@ static void test_replay_take_serialized(void) {
         int n = snprintf(tape + off, tlen - off + 1, "N %d random=%d\n",
                          (i - 1) % 2, i);
         if (n < 0) break;
-        off += (size_t)n;
+        off += EIGS_NARROW(size_t, n);
     }
     tlen = off;
     tape[tlen] = '\0';
@@ -909,7 +910,7 @@ static void test_owner_state_raises(void) {
     char *nl = hdr.buf ? strchr(hdr.buf, '\n') : NULL;
     check(nl != NULL, "owner-state: captured a V header");
     if (!nl) { sinkbuf_free(&hdr); return; }
-    size_t hlen = (size_t)(nl - hdr.buf + 1);
+    size_t hlen = EIGS_NARROW(size_t, nl - hdr.buf + 1);
     static const char owner_records[] = "B 0 1 1 0 root -\nN 0 random=1\n";
     owner_tape_len = hlen + sizeof(owner_records) - 1;
     owner_tape_bytes = malloc(owner_tape_len + 1);
@@ -942,7 +943,7 @@ static SinkBuf shut_sb;
 static void shut_sink_cb(const char *b, size_t n, void *ud) {
     sinkbuf_cb(b, n, ud);
     if (atomic_load(&shut_phase) == 2)
-        atomic_fetch_add(&shut_p2_bytes, (long)n);
+        atomic_fetch_add(&shut_p2_bytes, EIGS_NARROW(long, n));
 }
 
 static void *shut_owner(void *p) {
@@ -1050,7 +1051,7 @@ static void test_concurrent_close(void) {
     check(!(sb.len > after && p3ok == 20),
           "control: leftover third-state bytes would fail the close check");
     printf("        concurrent-close: after=%zu third_ok=%d third_delta=%ld\n",
-           after, p3ok, (long)(sb.len - after));
+           after, p3ok, EIGS_NARROW(long, sb.len - after));
     eigs_set_trace_sink(NULL, NULL);
     sinkbuf_free(&sb);
 }
@@ -1091,7 +1092,7 @@ static void tail_sink_cb(const char *b, size_t n, void *ud) {
     while (off < n) {
         ssize_t w = write(tail_fd, b + off, n - off);
         if (w <= 0) return;
-        off += (size_t)w;
+        off += EIGS_NARROW(size_t, w);
     }
 }
 
@@ -1137,21 +1138,21 @@ static long tail_run(int close_first, char **out) {
         }
         ssize_t r = read(fds[0], buf + len, 4096);
         if (r <= 0) break;
-        len += (size_t)r;
+        len += EIGS_NARROW(size_t, r);
     }
     close(fds[0]);
     int status = 0;
     waitpid(pid, &status, 0);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) { free(buf); return -2; }
     *out = buf;
-    return (long)len;
+    return EIGS_NARROW(long, len);
 }
 
 /* The comparator the case asserts on, so the control below can drive the
  * REAL one instead of a re-implementation of it (mechanical-gates §99). */
 static int tail_streams_identical(const char *a, long na,
                                   const char *b, long nb) {
-    return na == nb && na > 0 && memcmp(a, b, (size_t)na) == 0;
+    return na == nb && na > 0 && memcmp(a, b, EIGS_NARROW(size_t, na)) == 0;
 }
 
 /* #2487: a host can replay its journal even after leaving without
@@ -1194,18 +1195,18 @@ static void test_exit_tail_not_lost(void) {
     if (nc > 0 && nl > 0) {
         /* The population: a run that emitted three records would satisfy
          * "identical" while measuring nothing about a tail. */
-        TapeParse p = parse_tape_buf(closed, (size_t)nc);
+        TapeParse p = parse_tape_buf(closed, EIGS_NARROW(size_t, nc));
         check(p.lines >= 100 && p.malformed == 0,
               "exit-tail: the measured program emits a real tape "
               "(>=100 well-formed records)");
         check(tail_streams_identical(closed, nc, leaked, nl),
               "exit-tail: a sink embedder that exits without eigs_close "
               "loses NOTHING (byte-identical streams)");
-        check(tail_replay(leaked, (size_t)nl, 0, 0),
+        check(tail_replay(leaked, EIGS_NARROW(size_t, nl), 0, 0),
               "exit-tail: the exiting host's journal installs and replays");
-        check(tail_replay(leaked, (size_t)nl, 1, 0),
+        check(tail_replay(leaked, EIGS_NARROW(size_t, nl), 1, 0),
               "exit-tail: a file tape with an end record also replays");
-        check(tail_replay(leaked, (size_t)nl, 0, 1),
+        check(tail_replay(leaked, EIGS_NARROW(size_t, nl), 0, 1),
               "exit-tail: a torn last record is refused without replacing the journal");
         printf("        exit-tail: closed=%ld bytes leaked=%ld bytes "
                "records=%d malformed=%d\n", nc, nl, p.lines, p.malformed);
@@ -1686,16 +1687,16 @@ static void test_replay_take_under_lock(void) {
     char *nl = hdr.buf ? strchr(hdr.buf, '\n') : NULL;
     check(nl != NULL, "replay-take-lock: captured a V header");
     if (!nl) { sinkbuf_free(&hdr); return; }
-    size_t hlen = (size_t)(nl - hdr.buf + 1);
+    size_t hlen = EIGS_NARROW(size_t, nl - hdr.buf + 1);
     static const char association[] = "B 0 1 1 0 root -\n";
-    size_t tcap = hlen + sizeof(association) - 1 + (size_t)TL_TAPE_N * 32;
+    size_t tcap = hlen + sizeof(association) - 1 + EIGS_NARROW(size_t, TL_TAPE_N) * 32;
     char *tape = malloc(tcap + 1);
     if (!tape) { sinkbuf_free(&hdr); return; }
     memcpy(tape, hdr.buf, hlen);
     memcpy(tape + hlen, association, sizeof(association) - 1);
     size_t off = hlen + sizeof(association) - 1;
     for (int i = 1; i <= TL_TAPE_N; i++)
-        off += (size_t)snprintf(tape + off, tcap - off + 1, "N 0 random=%d\n", i);
+        off += EIGS_NARROW(size_t, snprintf(tape + off, tcap - off + 1, "N 0 random=%d\n", i));
     tape[off] = '\0';
     sinkbuf_free(&hdr);
 
@@ -1921,8 +1922,8 @@ static void ma_phase_b(MultiAttach *m) {
         for (int i = 0; i < n && at < sizeof m->keys_out; i++) {
             EigsValue *k = eigs_value_list_get(v, i);
             const char *ks = k ? eigs_value_as_string(k) : NULL;
-            at += (size_t)snprintf(m->keys_out + at, sizeof m->keys_out - at,
-                                   "%s%s", i ? "," : "", ks ? ks : "<null>");
+            at += EIGS_NARROW(size_t, snprintf(m->keys_out + at, sizeof m->keys_out - at,
+                                   "%s%s", i ? "," : "", ks ? ks : "<null>"));
             if (k) eigs_value_release(k);
         }
     } else {
@@ -1992,7 +1993,7 @@ typedef struct {
 
 static void *ma_iso_worker(void *p) {
     MaIso *m = ((MaIso **)p)[0];
-    int phase = (int)(intptr_t)((MaIso **)p)[1];
+    int phase = EIGS_NARROW(int, (intptr_t)((MaIso **)p)[1]);
     if (!eigs_thread_attach(m->st)) { m->clean = 0; return NULL; }
     if (phase == 0 && eigs_state_init_runtime(m->st) != 0) m->clean = 0;
     if (m->src[phase]) {

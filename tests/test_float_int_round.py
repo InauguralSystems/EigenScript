@@ -135,7 +135,7 @@ def driver(tree):
                 '(void)tw; (void)th;'
                 + origin + text_site + '\nreturn src; }')
     fb = function(gfx, 'builtin_gfx_fb')
-    fb_site = between(fb, 'p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*(int)sizeof *pixels);',
+    fb_site = between(fb, 'p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*EIGS_NARROW(int, sizeof *pixels));',
                       'p_SDL_RenderCopy(g_renderer, g_fb_texture, NULL, &dst);', '2639')
     code.append('static SDL_Rect fb_site(long double rx,long double ry,long double rw,'
                 'long double rh,EigsRect area) { (void)area;' + fb_site + '\nreturn dst; }')
@@ -144,12 +144,12 @@ def driver(tree):
                      'for (int i = 0; i < n; i++) {', '1360 volume')
     # The base has no per-channel conversion; the empty interval is intentional.
     mixing = between(audio, 'int32_t v = (int32_t)out[i]',
-                     'out[i] = (int16_t)v;', '1360 mixing')
+                     'out[i] = EIGS_NARROW(int16_t, v);', '1360 mixing')
     code.append('static int audio_site(int initial,int sample,int volume) {'
                 'int16_t samples[1]={(int16_t)sample}; AudioChannel channel={samples,0,volume};'
                 'AudioChannel *ch=&channel; int16_t out[1]={(int16_t)initial}; int i=0;'
                 + volume + '\nint32_t v = (int32_t)out[i]' + mixing +
-                'out[i] = (int16_t)v; return out[i]; }')
+                'out[i] = EIGS_NARROW(int16_t, v); return out[i]; }')
     for name, operand in (('door_linger', 'left'), ('door_read', 'wait')):
         body = function(http, name)
         site = between(body, 'struct pollfd pfd = { .fd = fd, .events = POLLIN };',

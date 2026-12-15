@@ -464,7 +464,7 @@ def val_num_kind(line, start, end, token):
         return 'TAGSET'
     if re.search(r'\breturn\s*$', before) or re.search(r'[?:]\s*$', before):
         return 'YIELD'
-    if re.search(r'\(\s*uint32_t\s*\)\s*$', before):
+    if re.search(r'(?:\(\s*uint32_t\s*\)|\bEIGS_NARROW\(\s*uint32_t\s*,)\s*$', before):
         return 'EMIT'            # JIT immediate operand of a type compare
     if (re.search(r'[({,]\s*$', before) or not before) and re.match(r'[)},]', after):
         return 'DATA'            # the tag as data: enumerator, kind table, argument

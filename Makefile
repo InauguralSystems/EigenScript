@@ -786,7 +786,7 @@ fsync-test-hooks: build/test/eigenscript_fsync_hooks
 
 # #1763: always sanitize the standalone helper oracle, even in release and
 # build.sh suite lanes. No runtime objects or variant alias are involved.
-build/test/test_float_int: tests/test_float_int.c src/float_int.c src/float_int.h Makefile tools/werror_flags.txt
+build/test/test_float_int: tests/test_float_int.c src/float_int.c src/float_int.h src/int_narrow.h Makefile tools/werror_flags.txt
 	@mkdir -p $(@D)
 	$(CC) -Wall -Wextra $(WERROR_FLAGS) -O1 -g \
 		-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all \

@@ -35,6 +35,7 @@
 #include "eigenscript.h"
 
 #include <dirent.h>
+#include <limits.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -85,7 +86,7 @@ static void bundle_head_magic(unsigned char out[BUNDLE_HEAD_LEN]) {
     static volatile unsigned char key = 0x5A;
     unsigned char k = key;
     for (size_t i = 0; i < BUNDLE_HEAD_LEN; i++)
-        out[i] = (unsigned char)(BUNDLE_HEAD_OBF[i] ^ k);
+        out[i] = EIGS_NARROW(unsigned char, BUNDLE_HEAD_OBF[i] ^ k);
 }
 
 /* Refuse loudly, exit 3 — the same contract the tape layer uses for a damaged
@@ -99,7 +100,7 @@ static void bundle_refuse(const char *what) {
  * which is how the suite invokes bundles anyway: an explicit path) ---- */
 static int own_exe_path(const char *argv0, char *out, size_t cap) {
     ssize_t n = readlink("/proc/self/exe", out, cap - 1);
-    if (n > 0 && n < (ssize_t)cap) { out[n] = '\0'; return 1; }
+    if (n > 0 && n < EIGS_NARROW(ssize_t, cap)) { out[n] = '\0'; return 1; }
     if (argv0 && strchr(argv0, '/') && realpath(argv0, out)) return 1;
     return 0;
 }
@@ -171,7 +172,7 @@ static int copy_stream(FILE *src, FILE *dst, uint64_t nbytes) {
 }
 
 static int emit_entry_header(FILE *out, const char *path, uint64_t size) {
-    uint32_t plen = (uint32_t)strlen(path);
+    uint32_t plen = EIGS_NARROW(uint32_t, strlen(path));
     if (fwrite(&plen, 4, 1, out) != 1) return 0;
     if (fwrite(path, 1, plen, out) != plen) return 0;
     if (fwrite(&size, 8, 1, out) != 1) return 0;
@@ -187,8 +188,8 @@ static int emit_file(FILE *out, const char *fspath, const char *apath,
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
     if (sz < 0) { fclose(f); return 0; }
-    int ok = emit_entry_header(out, apath, (uint64_t)sz) &&
-             copy_stream(f, out, (uint64_t)sz);
+    int ok = emit_entry_header(out, apath, EIGS_NARROW(uint64_t, sz)) &&
+             copy_stream(f, out, EIGS_NARROW(uint64_t, sz));
     fclose(f);
     if (ok) (*count)++;
     return ok;
@@ -257,7 +258,9 @@ int eigs_bundle_create(const char *argv0, const char *script,
         /* img_end = old archive start = end of the runtime image */
     } else {
         fseek(in, 0, SEEK_END);
-        img_end = (uint64_t)ftell(in);
+        long end = ftell(in);
+        if (end < 0) { fclose(in); return 1; }
+        img_end = EIGS_NARROW(uint64_t, end);
     }
     fseek(in, 0, SEEK_SET);
 
@@ -449,7 +452,8 @@ int eigs_bundle_selfexec(int *argc, char ***argv) {
     {
         unsigned char want[BUNDLE_HEAD_LEN], got[BUNDLE_HEAD_LEN];
         bundle_head_magic(want);
-        if (fseek(f, (long)off, SEEK_SET) != 0 ||
+        if (off > LONG_MAX - BUNDLE_HEAD_LEN ||
+            fseek(f, EIGS_NARROW(long, off), SEEK_SET) != 0 ||
             fread(got, 1, BUNDLE_HEAD_LEN, f) != BUNDLE_HEAD_LEN ||
             memcmp(want, got, BUNDLE_HEAD_LEN) != 0) {
             fclose(f);
@@ -458,7 +462,7 @@ int eigs_bundle_selfexec(int *argc, char ***argv) {
         }
     }
 
-    fseek(f, (long)(off + BUNDLE_HEAD_LEN), SEEK_SET);
+    /* Reading the magic left the stream at the first entry. */
     for (uint32_t i = 0; i < count; i++) {
         uint32_t plen;
         uint64_t size;

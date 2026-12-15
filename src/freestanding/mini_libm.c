@@ -15,6 +15,7 @@
  * inside that; Payne-Hanek is a later refinement if anything needs it).
  */
 #include "mini_libc.h"
+#include "../int_narrow.h"
 #include "../float_int.h"
 #include <stdint.h>
 
@@ -29,7 +30,7 @@ double eigs_fabs(double x) { db v; v.d = x; v.u &= 0x7FFFFFFFFFFFFFFFULL; return
 
 double eigs_floor(double x) {
     db v; v.d = x;
-    int e = (int)((v.u >> 52) & 0x7FF) - 1023;
+    int e = EIGS_NARROW(int, ((v.u >> 52) & 0x7FF)) - 1023;
     if (e >= 52 || is_nan(x)) return x;              /* already integral (or nan/inf) */
     if (e < 0) {                                      /* |x| < 1 */
         if (x == 0.0) return x;
@@ -106,7 +107,7 @@ static double exp_kernel(double r) {
 static double scale_2k(double v, int k) {             /* v * 2^k, careful at edges */
     while (k > 1000)  { v *= 1.0715086071862673e+301; k -= 1000; }  /* 2^1000 */
     while (k < -1000) { v *= 9.3326361850321888e-302; k += 1000; }  /* 2^-1000 */
-    db s; s.u = (uint64_t)(1023 + k) << 52;
+    db s; s.u = EIGS_NARROW(uint64_t, 1023 + k) << 52;
     return v * s.d;
 }
 
@@ -157,7 +158,7 @@ static double log_reduce(double x, int *e_out) {
         v.d = x * 4503599627370496.0;                  /* 2^52 */
         e -= 52;
     }
-    e += (int)((v.u >> 52) & 0x7FF) - 1023;
+    e += EIGS_NARROW(int, ((v.u >> 52) & 0x7FF)) - 1023;
     v.u = (v.u & 0x000FFFFFFFFFFFFFULL) | (1023ULL << 52);   /* m in [1,2) */
     if (v.d > 1.4142135623730951) { v.d *= 0.5; e += 1; }
     *e_out = e;
@@ -303,7 +304,7 @@ double eigs_pow(double x, double y) {
         long n;
         if (!FLOAT_TO_INT_TRUNC_CHECKED_RANGE(y, long, -4, 4, &n)) return mk_nan();
         int inv = n < 0;
-        unsigned long un = (unsigned long)(inv ? -n : n);
+        unsigned long un = EIGS_NARROW(unsigned long, inv ? -n : n);
         double acc = 1.0, base = x;
         while (un) {
             if (un & 1) acc *= base;

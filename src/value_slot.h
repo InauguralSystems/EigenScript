@@ -33,6 +33,7 @@
 #define EIGENSCRIPT_VALUE_SLOT_H
 
 #include <stdint.h>
+#include "int_narrow.h"
 
 /* EigsSlot itself is defined in eigenscript.h (and trace.h) before this
  * header is included; a guard here could never be entered (#2640).
@@ -119,7 +120,7 @@ static inline int slot_is_ptr(EigsSlot s)     { SLOT_SMI_TRAP(s); return (s.u & 
  * proven a double (slot_is_f64). Every use sits in a function listed in
  * tools/num_read_allowlist.txt with its count (tools/num_read_check.sh). */
 #define SLOT_F64_RAW(s) ((s).d_)
-static inline int      slot_as_bool(EigsSlot s)   { SLOT_SMI_TRAP(s); return (int)(s.u & 1ULL); }
+static inline int      slot_as_bool(EigsSlot s)   { SLOT_SMI_TRAP(s); return EIGS_NARROW(int, s.u & 1ULL); }
 static inline Value   *slot_as_ptr(EigsSlot s) {
     SLOT_SMI_TRAP(s);
 #ifdef EIGS_SLOT_CHECKS
@@ -138,7 +139,7 @@ static inline int observer_slot_is_numeric(EigsSlot v) {
  * implementation-defined right shift (design 2.1). */
 static inline int64_t  slot_smi_val(EigsSlot s) {
     SLOT_SMI_TRAP(s);
-    return (int64_t)((s.u & SLOT_PAYLOAD_MASK) ^ SLOT_SMI_SIGN) - (int64_t)SLOT_SMI_SIGN;
+    return EIGS_NARROW(int64_t, ((s.u & SLOT_PAYLOAD_MASK) ^ SLOT_SMI_SIGN)) - EIGS_NARROW(int64_t, SLOT_SMI_SIGN);
 }
 
 /* Constructors */
@@ -160,7 +161,7 @@ static inline EigsSlot slot_from_heap(Value *v);
 static inline EigsSlot slot_from_int(int64_t i) {
     if (__builtin_expect(i < SLOT_SMI_MIN || i > SLOT_SMI_MAX, 0))
         return slot_from_heap(make_int(i));
-    EigsSlot s; s.u = TAG_SMI | ((uint64_t)i & SLOT_PAYLOAD_MASK); return s;
+    EigsSlot s; s.u = TAG_SMI | (eigs_i64_bits(i) & SLOT_PAYLOAD_MASK); return s;
 }
 static inline EigsSlot slot_null(void)               { EigsSlot s; s.u = SLOT_NULL_BITS;  return s; }
 static inline EigsSlot slot_true(void)               { EigsSlot s; s.u = SLOT_TRUE_BITS;  return s; }

@@ -13,6 +13,7 @@
  *   length h hh l ll z. No %p, no %n (the runtime uses neither).
  */
 #include "mini_libc.h"
+#include "../int_narrow.h"
 #include <stdint.h>
 
 /* ---------- exact big-decimal ---------- */
@@ -32,12 +33,12 @@ static void bd_halve(BigDec *b) {
     int rem = 0;
     for (int i = 0; i < b->ni; i++) {
         int cur = rem * 10 + b->di[i];
-        b->di[i] = (unsigned char)(cur >> 1);
+        b->di[i] = EIGS_NARROW(unsigned char, cur >> 1);
         rem = cur & 1;
     }
     for (int i = 0; i < b->nf; i++) {
         int cur = rem * 10 + b->df[i];
-        b->df[i] = (unsigned char)(cur >> 1);
+        b->df[i] = EIGS_NARROW(unsigned char, cur >> 1);
         rem = cur & 1;
     }
     if (rem && b->nf < BD_FRAC_MAX) b->df[b->nf++] = 5;
@@ -51,17 +52,17 @@ static void bd_double(BigDec *b) {
     int carry = 0;
     for (int i = b->nf - 1; i >= 0; i--) {
         int cur = b->df[i] * 2 + carry;
-        b->df[i] = (unsigned char)(cur % 10);
+        b->df[i] = EIGS_NARROW(unsigned char, cur % 10);
         carry = cur / 10;
     }
     for (int i = b->ni - 1; i >= 0; i--) {
         int cur = b->di[i] * 2 + carry;
-        b->di[i] = (unsigned char)(cur % 10);
+        b->di[i] = EIGS_NARROW(unsigned char, cur % 10);
         carry = cur / 10;
     }
     if (carry) {
         for (int i = b->ni; i > 0; i--) b->di[i] = b->di[i - 1];
-        b->di[0] = (unsigned char)carry;
+        b->di[0] = EIGS_NARROW(unsigned char, carry);
         b->ni++;
     }
     while (b->nf > 0 && b->df[b->nf - 1] == 0) b->nf--; /* trim trailing zeros */
@@ -70,7 +71,7 @@ static void bd_double(BigDec *b) {
 static void bd_from_double(BigDec *b, double x) {
     union { double d; uint64_t u; } v;
     v.d = x;
-    b->neg = (int)(v.u >> 63);
+    b->neg = EIGS_NARROW(int, v.u >> 63);
     b->special = 0;
     b->ni = b->nf = 0;
     uint64_t exp = (v.u >> 52) & 0x7FF;
@@ -78,12 +79,12 @@ static void bd_from_double(BigDec *b, double x) {
     if (exp == 0x7FF) { b->special = man ? 2 : 1; return; }
     int e;
     if (exp == 0) { e = -1074; }                        /* subnormal */
-    else { man |= 1ULL << 52; e = (int)exp - 1075; }
+    else { man |= 1ULL << 52; e = EIGS_NARROW(int, exp) - 1075; }
     /* load mantissa as decimal */
     unsigned char tmp[20];
     int n = 0;
     if (man == 0) return;                               /* zero */
-    while (man) { tmp[n++] = (unsigned char)(man % 10); man /= 10; }
+    while (man) { tmp[n++] = EIGS_NARROW(unsigned char, man % 10); man /= 10; }
     b->ni = n;
     for (int i = 0; i < n; i++) b->di[i] = tmp[n - 1 - i];
     while (e > 0) { bd_double(b); e--; }
@@ -129,7 +130,7 @@ static int bd_sticky_below(const BigDec *b, int w) {
 static int bd_digits_rounded(const BigDec *b, int hi, int lo, char *out) {
     int n = hi - lo + 1;
     for (int i = 0; i < n; i++)
-        out[i] = (char)('0' + bd_digit_at(b, hi - i));
+        out[i] = eigs_byte_char(EIGS_NARROW(unsigned char, ('0' + bd_digit_at(b, hi - i)) & 255));
     int next = bd_digit_at(b, lo - 1);
     int sticky = bd_sticky_below(b, lo - 1);
     int up = 0;
@@ -185,21 +186,21 @@ static void emit_padded(Sink *s, const Spec *sp, const char *sign,
                         const char *prefix, const char *digits, int ndig,
                         int min_digits) {
     int zeros = (min_digits > ndig) ? min_digits - ndig : 0;
-    int body = (int)eigs_strlen(sign) + (int)eigs_strlen(prefix) + zeros + ndig;
+    int body = EIGS_NARROW(int, eigs_strlen(sign)) + EIGS_NARROW(int, eigs_strlen(prefix)) + zeros + ndig;
     int pad = (sp->width > body) ? sp->width - body : 0;
     if (!sp->minus && sp->zero && sp->prec < 0) {
         sink_n(s, sign, eigs_strlen(sign));
         sink_n(s, prefix, eigs_strlen(prefix));
         sink_pad(s, '0', pad);
         sink_pad(s, '0', zeros);
-        sink_n(s, digits, (size_t)ndig);
+        sink_n(s, digits, EIGS_NARROW(size_t, ndig));
         return;
     }
     if (!sp->minus) sink_pad(s, ' ', pad);
     sink_n(s, sign, eigs_strlen(sign));
     sink_n(s, prefix, eigs_strlen(prefix));
     sink_pad(s, '0', zeros);
-    sink_n(s, digits, (size_t)ndig);
+    sink_n(s, digits, EIGS_NARROW(size_t, ndig));
     if (sp->minus) sink_pad(s, ' ', pad);
 }
 
@@ -209,7 +210,7 @@ static void fmt_uint(Sink *s, const Spec *sp, unsigned long long v, int base,
     const char *hexd = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     int n = 0;
     if (v == 0) tmp[n++] = '0';
-    while (v) { tmp[n++] = hexd[v % (unsigned)base]; v /= (unsigned)base; }
+    while (v) { tmp[n++] = hexd[v % EIGS_NARROW(unsigned, base)]; v /= EIGS_NARROW(unsigned, base); }
     char digits[24];
     for (int i = 0; i < n; i++) digits[i] = tmp[n - 1 - i];
     const char *sign = neg ? "-" : (sp->plus ? "+" : (sp->space ? " " : ""));
@@ -228,7 +229,7 @@ static void emit_special(Sink *s, const Spec *sp, const BigDec *b, int upper) {
     const char *body = (b->special == 2) ? (upper ? "NAN" : "nan")
                                          : (upper ? "INF" : "inf");
     const char *sign = b->neg ? "-" : sp->plus ? "+" : sp->space ? " " : "";
-    int bodyn = (int)eigs_strlen(sign) + 3;
+    int bodyn = EIGS_NARROW(int, eigs_strlen(sign)) + 3;
     int pad = (sp->width > bodyn) ? sp->width - bodyn : 0;
     if (!sp->minus) sink_pad(s, ' ', pad);              /* 0-flag ignored */
     sink_n(s, sign, eigs_strlen(sign));
@@ -282,7 +283,7 @@ static void fmt_e(Sink *s, const Spec *sp, const BigDec *b, int upper) {
     if (ex < 0) ex = -ex;
     char et[8]; int en = 0;
     if (ex == 0) et[en++] = '0';
-    while (ex) { et[en++] = (char)('0' + ex % 10); ex /= 10; }
+    while (ex) { et[en++] = eigs_byte_char(EIGS_NARROW(unsigned char, ('0' + ex % 10) & 255)); ex /= 10; }
     if (en < 2) et[en++] = '0';                        /* at least 2 exp digits */
     while (en) body[n++] = et[--en];
     const char *sign = b->neg ? "-" : (sp->plus ? "+" : (sp->space ? " " : ""));
@@ -317,7 +318,7 @@ static void fmt_g(Sink *s, const Spec *sp, const BigDec *b, int upper) {
         if (ex < 0) ex = -ex;
         char et[8]; int en = 0;
         if (ex == 0) et[en++] = '0';
-        while (ex) { et[en++] = (char)('0' + ex % 10); ex /= 10; }
+        while (ex) { et[en++] = eigs_byte_char(EIGS_NARROW(unsigned char, ('0' + ex % 10) & 255)); ex /= 10; }
         if (en < 2) et[en++] = '0';
         while (en) body[n++] = et[--en];
     } else {
@@ -397,12 +398,12 @@ int eigs_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
             long long v;
             if (sp.len[0] == 'l' && sp.len[1] == 'l') v = va_arg(ap, long long);
             else if (sp.len[0] == 'l') v = va_arg(ap, long);
-            else if (sp.len[0] == 'z') v = (long long)va_arg(ap, size_t);
+            else if (sp.len[0] == 'z') v = va_arg(ap, ptrdiff_t);
             else v = va_arg(ap, int);
-            if (sp.len[0] == 'h' && sp.len[1] == 'h') v = (signed char)v;
-            else if (sp.len[0] == 'h') v = (short)v;
-            unsigned long long uv = (v < 0) ? (unsigned long long)(-(v + 1)) + 1
-                                            : (unsigned long long)v;
+            if (sp.len[0] == 'h' && sp.len[1] == 'h') v = EIGS_NARROW(signed char, ((v & 255) ^ 128) - 128);
+            else if (sp.len[0] == 'h') v = EIGS_NARROW(short, ((v & 65535) ^ 32768) - 32768);
+            unsigned long long uv = (v < 0) ? EIGS_NARROW(unsigned long long, (-(v + 1))) + 1
+                                            : EIGS_NARROW(unsigned long long, v);
             fmt_uint(&s, &sp, uv, 10, 0, v < 0);
             break;
         }
@@ -412,14 +413,14 @@ int eigs_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
             else if (sp.len[0] == 'l') v = va_arg(ap, unsigned long);
             else if (sp.len[0] == 'z') v = va_arg(ap, size_t);
             else v = va_arg(ap, unsigned int);
-            if (sp.len[0] == 'h' && sp.len[1] == 'h') v = (unsigned char)v;
-            else if (sp.len[0] == 'h') v = (unsigned short)v;
+            if (sp.len[0] == 'h' && sp.len[1] == 'h') v = EIGS_NARROW(unsigned char, v & 255);
+            else if (sp.len[0] == 'h') v = EIGS_NARROW(unsigned short, v & 65535);
             int base = (conv == 'u') ? 10 : (conv == 'o') ? 8 : 16;
             fmt_uint(&s, &sp, v, base, conv == 'X', 0);
             break;
         }
         case 'c': {
-            char c = (char)va_arg(ap, int);
+            char c = eigs_byte_char(EIGS_NARROW(unsigned char, va_arg(ap, int) & 255));
             int pad = (sp.width > 1) ? sp.width - 1 : 0;
             if (!sp.minus) sink_pad(&s, ' ', pad);
             sink_ch(&s, c);
@@ -430,8 +431,8 @@ int eigs_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
             const char *str = va_arg(ap, const char *);
             if (!str) str = "(null)";
             size_t sl = 0;
-            while (str[sl] && (sp.prec < 0 || sl < (size_t)sp.prec)) sl++;
-            int pad = (sp.width > (int)sl) ? sp.width - (int)sl : 0;
+            while (str[sl] && (sp.prec < 0 || sl < EIGS_NARROW(size_t, sp.prec))) sl++;
+            int pad = (sp.width > EIGS_NARROW(int, sl)) ? sp.width - EIGS_NARROW(int, sl) : 0;
             if (!sp.minus) sink_pad(&s, ' ', pad);
             sink_n(&s, str, sl);
             if (sp.minus) sink_pad(&s, ' ', pad);
@@ -461,7 +462,7 @@ int eigs_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
         size_t end = (s.len < size - 1) ? s.len : size - 1;
         buf[end] = 0;
     }
-    return (int)s.len;
+    return EIGS_NARROW(int, s.len);
 }
 
 int eigs_snprintf(char *buf, size_t size, const char *fmt, ...) {

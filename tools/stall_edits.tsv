@@ -1,5 +1,5 @@
 id	function	original	replacement	witness
-c-extent+1	obs_stall_window_nonfinite	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 2;	equivalent
+c-extent+1	obs_stall_window_nonfinite	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 2;	equivalent
 c-nocap	obs_stall_window_nonfinite	if (n > full) n = full;	(void)full;	equivalent
 g-q-not-div	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) && !observer_slot_diverging(s)) return 1;	equivalent
 t-x0.99999	obs_stall_quiet	if (observer_slot_quiet(s)) return 1;	if (observer_slot_quiet(s) && fabs(s->v_rel[s->v_window_head ? s->v_window_head - 1 : s->v_cap - 1]) < g_obs_dh_zero * 0.99999) return 1;	quiet-below
@@ -33,9 +33,9 @@ UNM-L94-031c44	obs_stall_magnitude_cmp	if (a.is_int) return -eigs_cmp_int_float(
 DEL-L95-734194	obs_stall_magnitude_cmp	if (b.is_int) return eigs_cmp_int_float(b.integer, a.value);	;	peak-mixed-prefix
 RET-L95-d4ff78	obs_stall_magnitude_cmp	if (b.is_int) return eigs_cmp_int_float(b.integer, a.value);	if (b.is_int) return 1;	peak-mixed-prefix
 ROR-L96-173b36	obs_stall_magnitude_cmp	return (a.value < b.value) - (a.value > b.value);	return (a.value <= b.value) - (a.value > b.value);	equivalent
-AOR-L105-63fd99	obs_stall_amplitude_noncontracting	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) - 1;	peak-mixed-oldest
-CON-L105-c1d70b	obs_stall_amplitude_noncontracting	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 0;	peak-mixed-oldest
-CON-L105-d1a4c1	obs_stall_amplitude_noncontracting	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 2;	equivalent
+AOR-L105-63fd99	obs_stall_amplitude_noncontracting	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) - 1;	peak-mixed-oldest
+CON-L105-c1d70b	obs_stall_amplitude_noncontracting	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 0;	peak-mixed-oldest
+CON-L105-d1a4c1	obs_stall_amplitude_noncontracting	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 2;	equivalent
 DEL-L106-734194	obs_stall_amplitude_noncontracting	if (n > full) n = full;	;	equivalent
 NEG-L106-93ff33	obs_stall_amplitude_noncontracting	if (n > full) n = full;	if (!(n > full)) n = full;	peak-smi-split
 ROR-L106-12b193	obs_stall_amplitude_noncontracting	if (n > full) n = full;	if (n <= full) n = full;	peak-smi-split
@@ -55,7 +55,7 @@ DEL-L115-c24c9a	obs_stall_amplitude_noncontracting	if (!v.is_int && !isfinite(v.
 NOT-L115-67346b	obs_stall_amplitude_noncontracting	if (!v.is_int && !isfinite(v.value)) return 0;	if (v.is_int && !isfinite(v.value)) return 0;	equivalent
 ROR-L116-e5e35f	obs_stall_amplitude_noncontracting	ObserverNumber *peak = i < half ? &recent : &older;	ObserverNumber *peak = i <= half ? &recent : &older;	peak-smi-split
 ROR-L117-b00150	obs_stall_amplitude_noncontracting	if (obs_stall_magnitude_cmp(v, *peak) > 0) *peak = v;	if (obs_stall_magnitude_cmp(v, *peak) >= 0) *peak = v;	equivalent
-CON-L127-d1a4c1	obs_stall_window_nonfinite	size_t full = (size_t)observer_slot_window(s) + 1;	size_t full = (size_t)observer_slot_window(s) + 2;	equivalent
+CON-L127-d1a4c1	obs_stall_window_nonfinite	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;	size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 2;	equivalent
 DEL-L128-734194	obs_stall_window_nonfinite	if (n > full) n = full;	;	equivalent
 NEG-L128-93ff33	obs_stall_window_nonfinite	if (n > full) n = full;	if (!(n > full)) n = full;	equivalent
 ROR-L128-12b193	obs_stall_window_nonfinite	if (n > full) n = full;	if (n <= full) n = full;	equivalent

@@ -1,0 +1,1 @@
+- Explicit integer narrowing now uses checked conversions and a Clang AST gate. This is an internal runtime invariant with no language change.

@@ -4,6 +4,7 @@
  */
 
 #include "ext_store_internal.h"
+#include "int_narrow.h"
 #include "builtins_internal.h"
 #include "trace.h"
 #include <errno.h>
@@ -43,6 +44,13 @@ typedef struct {
     int next_offset;        /* offset after this record */
 } StoreRecord;
 
+static uint32_t store_read_u32le(const unsigned char *bytes) {
+    return (uint32_t)bytes[0]
+         | ((uint32_t)bytes[1] << 8)
+         | ((uint32_t)bytes[2] << 16)
+         | ((uint32_t)bytes[3] << 24);
+}
+
 /* Parse one record from page.data starting at *offset.
  * Returns 0 on success (fills rec), -1 on bounds violation. */
 static int store_record_next(const Page *page, int *offset, StoreRecord *rec) {
@@ -51,36 +59,30 @@ static int store_record_next(const Page *page, int *offset, StoreRecord *rec) {
 
     /* Read key_len (2 bytes) */
     if (off + 2 > limit) return -1;
-    rec->key_len = (uint16_t)((unsigned char)page->data[off] |
-                               ((unsigned char)page->data[off + 1] << 8));
+    rec->key_len = EIGS_NARROW(uint16_t, (eigs_char_byte(page->data[off]) |
+                               (eigs_char_byte(page->data[off + 1]) << 8)));
     off += 2;
 
     if (rec->key_len == 0) {
         /* Deleted record: skip json_len + json */
         if (off + 4 > limit) return -1;
-        rec->json_len = (uint32_t)((unsigned char)page->data[off] |
-                                    ((unsigned char)page->data[off + 1] << 8) |
-                                    ((unsigned char)page->data[off + 2] << 16) |
-                                    ((unsigned char)page->data[off + 3] << 24));
+        rec->json_len = store_read_u32le((const unsigned char *)page->data + off);
         off += 4;
         rec->key_offset = 0;
         rec->json_offset = off;
-        if (rec->json_len > (uint32_t)(limit - off)) return -1;
+        if (rec->json_len > EIGS_NARROW(uint32_t, limit - off)) return -1;
         off += rec->json_len;
     } else {
         /* Live record: key + json_len + json */
-        if (rec->key_len > (uint32_t)(limit - off)) return -1;
+        if (rec->key_len > EIGS_NARROW(uint32_t, limit - off)) return -1;
         rec->key_offset = off;
         off += rec->key_len;
 
         if (off + 4 > limit) return -1;
-        rec->json_len = (uint32_t)((unsigned char)page->data[off] |
-                                    ((unsigned char)page->data[off + 1] << 8) |
-                                    ((unsigned char)page->data[off + 2] << 16) |
-                                    ((unsigned char)page->data[off + 3] << 24));
+        rec->json_len = store_read_u32le((const unsigned char *)page->data + off);
         off += 4;
         rec->json_offset = off;
-        if (rec->json_len > (uint32_t)(limit - off)) return -1;
+        if (rec->json_len > EIGS_NARROW(uint32_t, limit - off)) return -1;
         off += rec->json_len;
     }
 
@@ -323,7 +325,7 @@ static Value* store_json_parse_string(const char *s, int *pos) {
                         strbuf_free(&buf);
                         return NULL;
                     }
-                    strbuf_append_char(&buf, (char)((hex[3] - '0') * 16 + (strchr(digits, hex[4]) - digits)));
+                    strbuf_append_char(&buf, eigs_byte_char(EIGS_NARROW(unsigned char, ((hex[3] - '0') * 16 + (strchr(digits, hex[4]) - digits)))));
                     *pos += 4;
                     break;
                 }
@@ -346,7 +348,7 @@ static Value* store_json_parse_number(const char *s, int *pos) {
     char *end = NULL;
     double val = strtod(start, &end);
     if (end == start) return NULL;  /* no digits consumed */
-    *pos = (int)(end - s);
+    *pos = EIGS_NARROW(int, end - s);
     /* N14/R2.5: records use JSON numbers, never decimal overflow to inf.
      * Legacy quoted buffer sentinels have their separate reader below. */
     if (!isfinite(val)) {
@@ -441,7 +443,7 @@ static Value* store_buffer_from_tag(Value *dict) {
     buf->data.buffer.count = count;
     buf->data.buffer.rows = rows;
     buf->data.buffer.cols = cols;
-    buf->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
+    buf->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
     for (int i = 0; i < count; i++) {
         Value *e = list_get_view(body, i, &(EigsView){{0}});
         double d = 0;
@@ -520,13 +522,6 @@ static Value* store_json_decode(const char *s) {
  * Page I/O helpers
  * ================================================================ */
 
-static uint32_t store_read_u32le(const unsigned char *bytes) {
-    return (uint32_t)bytes[0]
-         | ((uint32_t)bytes[1] << 8)
-         | ((uint32_t)bytes[2] << 16)
-         | ((uint32_t)bytes[3] << 24);
-}
-
 /* A store page number is uint32_t, so this ceiling division cannot overflow
  * size_t on any supported host. Keep all validation bitmaps on this helper:
  * adding seven in page_count's own type wraps for counts near UINT32_MAX. */
@@ -551,7 +546,7 @@ static int store_page_bitmap_visit(uint8_t *bitmap, size_t bitmap_size,
                                    uint32_t page_num) {
     size_t byte = (size_t)(page_num / 8u);
     if (byte >= bitmap_size) return -1;
-    uint8_t bit = (uint8_t)(1u << (page_num % 8u));
+    uint8_t bit = EIGS_NARROW(uint8_t, (1u << (page_num % 8u)));
     if ((bitmap[byte] & bit) != 0) return 1;
     bitmap[byte] |= bit;
     return 0;
@@ -625,7 +620,7 @@ static int store_begin(Store *store, Store *change, const char *omit, const char
     struct stat info;
     if (fstat(fileno(store->fp), &info) != 0) {
         store_io_error(store);
-    } else if (info.st_size != STORE_HEADER_SIZE + (off_t)store->page_count * STORE_PAGE_SIZE) {
+    } else if (info.st_size != STORE_HEADER_SIZE + EIGS_NARROW(off_t, store->page_count) * STORE_PAGE_SIZE) {
         store->write_errno = EIO;
     }
     if (store_failed(store, operation)) return 0;
@@ -653,7 +648,7 @@ static int store_finish(Store *store, Store *change, int ok, const char *operati
                     rollback_error = 1;
                     break;
                 }
-                done += (size_t)n;
+                done += EIGS_NARROW(size_t, n);
             }
         }
         free(u);
@@ -677,13 +672,13 @@ static int store_finish(Store *store, Store *change, int ok, const char *operati
 }
 
 static int store_read_page(Store *store, uint32_t page_num, Page *page) {
-    off_t offset = STORE_HEADER_SIZE + (off_t)page_num * STORE_PAGE_SIZE;
+    off_t offset = STORE_HEADER_SIZE + EIGS_NARROW(off_t, page_num) * STORE_PAGE_SIZE;
     if (fseeko(store->fp, offset, SEEK_SET) != 0) return -1;
     /* Read page header: type(1) + count(2) + next(4) = 7 bytes */
     unsigned char hdr[7];
     if (fread(hdr, 1, 7, store->fp) != 7) return -1;
     page->type = hdr[0];
-    page->count = (uint16_t)(hdr[1] | (hdr[2] << 8));
+    page->count = EIGS_NARROW(uint16_t, (hdr[1] | (hdr[2] << 8)));
     page->next_page = store_read_u32le(&hdr[3]);
     /* Read data area */
     if (fread(page->data, 1, STORE_PAGE_DATA_SIZE, store->fp) != STORE_PAGE_DATA_SIZE) return -1;
@@ -691,15 +686,15 @@ static int store_read_page(Store *store, uint32_t page_num, Page *page) {
 }
 
 static int store_write_page(Store *store, uint32_t page_num, Page *page) {
-    off_t offset = STORE_HEADER_SIZE + (off_t)page_num * STORE_PAGE_SIZE;
+    off_t offset = STORE_HEADER_SIZE + EIGS_NARROW(off_t, page_num) * STORE_PAGE_SIZE;
     unsigned char hdr[STORE_PAGE_SIZE];
     hdr[0] = page->type;
-    hdr[1] = (uint8_t)(page->count & 0xFF);
-    hdr[2] = (uint8_t)((page->count >> 8) & 0xFF);
-    hdr[3] = (uint8_t)(page->next_page & 0xFF);
-    hdr[4] = (uint8_t)((page->next_page >> 8) & 0xFF);
-    hdr[5] = (uint8_t)((page->next_page >> 16) & 0xFF);
-    hdr[6] = (uint8_t)((page->next_page >> 24) & 0xFF);
+    hdr[1] = EIGS_NARROW(uint8_t, page->count & 0xFF);
+    hdr[2] = EIGS_NARROW(uint8_t, ((page->count >> 8) & 0xFF));
+    hdr[3] = EIGS_NARROW(uint8_t, page->next_page & 0xFF);
+    hdr[4] = EIGS_NARROW(uint8_t, ((page->next_page >> 8) & 0xFF));
+    hdr[5] = EIGS_NARROW(uint8_t, ((page->next_page >> 16) & 0xFF));
+    hdr[6] = EIGS_NARROW(uint8_t, ((page->next_page >> 24) & 0xFF));
     memcpy(hdr + 7, page->data, STORE_PAGE_DATA_SIZE);
     return store_write(store, offset, hdr, sizeof hdr);
 }
@@ -776,12 +771,12 @@ static int store_read_header(Store *store) {
             STORE_PAGE_SIZE);
         return -1;
     }
-    uintmax_t wide_file_pages = (uintmax_t)(data_size / STORE_PAGE_SIZE);
+    uintmax_t wide_file_pages = EIGS_NARROW(uintmax_t, data_size / STORE_PAGE_SIZE);
     if (wide_file_pages > UINT32_MAX) {
         fprintf(stderr, "store_open: file has more than %u pages\n", UINT32_MAX);
         return -1;
     }
-    uint32_t file_pages = (uint32_t)wide_file_pages;
+    uint32_t file_pages = EIGS_NARROW(uint32_t, wide_file_pages);
     if (store->page_count < 1 || store->page_count != file_pages) {
         fprintf(stderr, "store_open: page_count %u != file pages %u\n",
             store->page_count, file_pages);
@@ -864,7 +859,7 @@ static int store_flush_catalog(Store *store) {
                 page.next_page = old.next_page;
             }
         }
-        page.count = (uint16_t)chunk;
+        page.count = EIGS_NARROW(uint16_t, chunk);
         if (store_write_page(store, pg, &page) != 0) goto fail;
         pg = page.next_page;
     }
@@ -971,7 +966,7 @@ static int store_load_catalog(Store *store) {
             free(visited);
             return -1;
         }
-        uint32_t root = (uint32_t)root_id;
+        uint32_t root = EIGS_NARROW(uint32_t, root_id);
         if (root == 0 || root >= store->page_count) {
             fprintf(stderr, "store_open: collection '%s' has invalid root %u\n", name, root);
             free(visited);
@@ -1048,11 +1043,11 @@ static Store* get_store_why(Value *v, int *why, int *out_id, const char *who) {
     if (!sv || !val_is_number(sv)) return NULL;
     int64_t id, generation = 0;
     if (!eigs_int_arg_range(sv, INT_MIN, INT_MAX, &id, who)) return NULL;
-    *out_id = (int)id;
+    *out_id = EIGS_NARROW(int, id);
     Value *gv = store_dict_get_view(v, "_store_gen", &(EigsView){{0}});
     if (gv && val_is_number(gv)
         && !eigs_int_arg_range(gv, 0, UINT32_MAX, &generation, who)) return NULL;
-    uint32_t gen = (uint32_t)generation;
+    uint32_t gen = EIGS_NARROW(uint32_t, generation);
     return (Store*)handle_lookup(*out_id, gen, HANDLE_STORE, why);
 }
 
@@ -1086,7 +1081,7 @@ static Store* store_arg(Value *v, const char *who) {
  * Returns -1 if corrupt data is encountered. */
 static int page_data_used(Page *page) {
     int offset = 0;
-    for (int i = 0; i < (int)page->count; i++) {
+    for (int i = 0; i < EIGS_NARROW(int, page->count); i++) {
         StoreRecord rec;
         if (store_record_next(page, &offset, &rec) != 0) return -1;
     }
@@ -1220,7 +1215,7 @@ static Value* builtin_store_close(Value *arg) {
     Value *g_val = (arg && arg->type == VAL_DICT) ? store_dict_get_view(arg, "_store_gen", &(EigsView){{0}}) : NULL;
     int64_t hgen;
     if (!eigs_int_arg_range(g_val, 0, UINT32_MAX, &hgen, "store_close")) return make_null();
-    handle_release((int)hid, (uint32_t)hgen);
+    handle_release(EIGS_NARROW(int, hid), EIGS_NARROW(uint32_t, hgen));
     store_close_file(store);
     store_failed(store, "store_close");
     store_free(store);
@@ -1271,7 +1266,7 @@ static Value* store_put_encoded(Store *store, const char *collection,
         int64_t root;
         if (!rv || !eigs_int_arg_range(rv, 0, UINT32_MAX, &root, "store_put")) goto fail;
         if (nv && !eigs_int_arg_range(nv, INT_MIN, INT_MAX, &next, "store_put")) goto fail;
-        pg = (uint32_t)root;
+        pg = EIGS_NARROW(uint32_t, root);
 
         /* Find a page with room, extending the chain when necessary. The
          * link and the new page are part of the same rollback unit. */
@@ -1287,7 +1282,7 @@ static Value* store_put_encoded(Store *store, const char *collection,
             if (page.type != PAGE_RECORDS) goto fail;
             int used = page_data_used(&page);
             if (used < 0) goto fail;
-            if ((size_t)used + record_size <= STORE_PAGE_DATA_SIZE) break;
+            if (EIGS_NARROW(size_t, used) + record_size <= STORE_PAGE_DATA_SIZE) break;
             if (!page.next_page) {
                 if (hops + 1 >= STORE_MAX_PAGE_HOPS) {
                     rt_error(EK_LIMIT, 0, "store_put: collection page limit reached");
@@ -1310,15 +1305,15 @@ static Value* store_put_encoded(Store *store, const char *collection,
     if (automatic_id) dict_set_owned(col_info, "next_id", make_int(next + 1));
 
     int off = page_data_used(&page);
-    page.data[off] = (char)(key_len & 0xFF);
-    page.data[off + 1] = (char)((key_len >> 8) & 0xFF);
+    page.data[off] = eigs_byte_char(EIGS_NARROW(unsigned char, (key_len & 0xFF)));
+    page.data[off + 1] = eigs_byte_char(EIGS_NARROW(unsigned char, ((key_len >> 8) & 0xFF)));
     off += 2;
     memcpy(page.data + off, key_buf, key_len);
     off += key_len;
-    page.data[off] = (char)(json_len & 0xFF);
-    page.data[off + 1] = (char)((json_len >> 8) & 0xFF);
-    page.data[off + 2] = (char)((json_len >> 16) & 0xFF);
-    page.data[off + 3] = (char)((json_len >> 24) & 0xFF);
+    page.data[off] = eigs_byte_char(EIGS_NARROW(unsigned char, (json_len & 0xFF)));
+    page.data[off + 1] = eigs_byte_char(EIGS_NARROW(unsigned char, ((json_len >> 8) & 0xFF)));
+    page.data[off + 2] = eigs_byte_char(EIGS_NARROW(unsigned char, ((json_len >> 16) & 0xFF)));
+    page.data[off + 3] = eigs_byte_char(EIGS_NARROW(unsigned char, ((json_len >> 24) & 0xFF)));
     off += 4;
     memcpy(page.data + off, json, json_len);
     page.count++;
@@ -1376,7 +1371,7 @@ static Value* builtin_store_put(Value *arg) {
             if (nv && !eigs_int_arg_range(nv, INT_MIN, INT_MAX, &next, "store_put"))
                 return make_null();
         }
-        snprintf(key_buf, sizeof key_buf, "%d", (int)next);
+        snprintf(key_buf, sizeof key_buf, "%d", EIGS_NARROW(int, next));
     }
     char *json = store_dict_to_json(record, key_buf);
     if (!json) return make_null();
@@ -1425,7 +1420,7 @@ static Value* builtin_store_get(Value *arg) {
     if (!rv) return make_null();
     int64_t root;
     if (!eigs_int_arg_range(rv, 0, UINT32_MAX, &root, "store_get")) return make_null();
-    uint32_t pg = (uint32_t)root;
+    uint32_t pg = EIGS_NARROW(uint32_t, root);
 
     size_t target_key_len = strlen(key_buf);
 
@@ -1435,7 +1430,7 @@ static Value* builtin_store_get(Value *arg) {
         if (page.type != PAGE_RECORDS) break;
 
         int offset = 0;
-        for (int i = 0; i < (int)page.count; i++) {
+        for (int i = 0; i < EIGS_NARROW(int, page.count); i++) {
             StoreRecord rec;
             if (store_record_next(&page, &offset, &rec) != 0) return make_null();
             if (rec.key_len == 0) continue;  /* deleted */
@@ -1479,7 +1474,7 @@ static int store_locate(Store *store, const char *collection,
     if (!rv) return 0;
     int64_t root;
     if (!eigs_int_arg_range(rv, 0, UINT32_MAX, &root, "store_locate")) return 0;
-    uint32_t pg = (uint32_t)root;
+    uint32_t pg = EIGS_NARROW(uint32_t, root);
     size_t target_key_len = strlen(key_buf);
 
     for (int _hops = 0; pg != 0 && _hops < STORE_MAX_PAGE_HOPS; _hops++) {
@@ -1488,7 +1483,7 @@ static int store_locate(Store *store, const char *collection,
         if (page.type != PAGE_RECORDS) break;
 
         int offset = 0;
-        for (int i = 0; i < (int)page.count; i++) {
+        for (int i = 0; i < EIGS_NARROW(int, page.count); i++) {
             int kl_offset = offset;
             StoreRecord rec;
             if (store_record_next(&page, &offset, &rec) != 0) return 0;
@@ -1519,10 +1514,10 @@ static int store_tombstone(Store *store, const StoreLoc *loc) {
     int o = loc->kl_offset;
     page.data[o]     = 0;
     page.data[o + 1] = 0;
-    page.data[o + 2] = (char)(skip & 0xFF);
-    page.data[o + 3] = (char)((skip >> 8) & 0xFF);
-    page.data[o + 4] = (char)((skip >> 16) & 0xFF);
-    page.data[o + 5] = (char)((skip >> 24) & 0xFF);
+    page.data[o + 2] = eigs_byte_char(EIGS_NARROW(unsigned char, (skip & 0xFF)));
+    page.data[o + 3] = eigs_byte_char(EIGS_NARROW(unsigned char, ((skip >> 8) & 0xFF)));
+    page.data[o + 4] = eigs_byte_char(EIGS_NARROW(unsigned char, ((skip >> 16) & 0xFF)));
+    page.data[o + 5] = eigs_byte_char(EIGS_NARROW(unsigned char, ((skip >> 24) & 0xFF)));
     return store_write_page(store, loc->pg, &page);
 }
 
@@ -1603,7 +1598,7 @@ static Value* builtin_store_query(Value *arg) {
     if (!rv) return make_list(0);
     int64_t root;
     if (!eigs_int_arg_range(rv, 0, UINT32_MAX, &root, "store_query")) return make_list(0);
-    uint32_t pg = (uint32_t)root;
+    uint32_t pg = EIGS_NARROW(uint32_t, root);
 
     Value *results = make_list(16);
 
@@ -1613,7 +1608,7 @@ static Value* builtin_store_query(Value *arg) {
         if (page.type != PAGE_RECORDS) break;
 
         int offset = 0;
-        for (int i = 0; i < (int)page.count; i++) {
+        for (int i = 0; i < EIGS_NARROW(int, page.count); i++) {
             StoreRecord rec;
             if (store_record_next(&page, &offset, &rec) != 0) return results;
             if (rec.key_len == 0) continue;  /* deleted */
@@ -1669,7 +1664,7 @@ static Value* builtin_store_count(Value *arg) {
     if (!rv) return make_int(0);
     int64_t page_id;
     if (!eigs_int_arg_range(rv, 0, UINT32_MAX, &page_id, "store_count")) return make_null();
-    uint32_t pg = (uint32_t)page_id;
+    uint32_t pg = EIGS_NARROW(uint32_t, page_id);
 
     int64_t count = 0;
     for (int _hops = 0; pg != 0 && _hops < STORE_MAX_PAGE_HOPS; _hops++) {
@@ -1678,7 +1673,7 @@ static Value* builtin_store_count(Value *arg) {
         if (page.type != PAGE_RECORDS) break;
 
         int offset = 0;
-        for (int i = 0; i < (int)page.count; i++) {
+        for (int i = 0; i < EIGS_NARROW(int, page.count); i++) {
             StoreRecord rec;
             if (store_record_next(&page, &offset, &rec) != 0) return make_int(count);
             if (rec.key_len == 0) continue;  /* deleted */
@@ -1827,7 +1822,7 @@ static Value* builtin_store_drop(Value *arg) {
 
     Store change;
     if (!store_begin(store, &change, collection, "store_drop")) return make_null();
-    uint32_t pg = (uint32_t)page_id;
+    uint32_t pg = EIGS_NARROW(uint32_t, page_id);
     for (int hops = 0; pg != 0 && hops < STORE_MAX_PAGE_HOPS; hops++) {
         Page page;
         if (store_read_page(&change, pg, &page) != 0) {

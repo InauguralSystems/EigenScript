@@ -1,9 +1,10 @@
 /* mini_libc.c — mem/str, ctype tables, strtol/strtoul, stable qsort,
  * rand48, glue. See mini_libc.h for the contracts. Freestanding-safe:
- * no libc calls except malloc/free (the heap HAL root) from strdup and
+ * only the fatal invariant path and malloc/free from strdup and
  * the mergesort scratch buffer. Compiled with -fno-builtin so gcc can't
  * rewrite these loops back into calls to themselves. */
 #include "mini_libc.h"
+#include "../int_narrow.h"
 
 /* The heap root — provided by glibc hosted, by the kernel freestanding. */
 extern void *malloc(size_t);
@@ -34,7 +35,7 @@ void *eigs_memmove(void *dst, const void *src, size_t n) {
 
 void *eigs_memset(void *dst, int c, size_t n) {
     unsigned char *d = (unsigned char *)dst;
-    for (size_t i = 0; i < n; i++) d[i] = (unsigned char)c;
+    for (size_t i = 0; i < n; i++) d[i] = EIGS_NARROW(unsigned char, c & 255);
     return dst;
 }
 
@@ -42,7 +43,7 @@ int eigs_memcmp(const void *a, const void *b, size_t n) {
     const unsigned char *x = (const unsigned char *)a;
     const unsigned char *y = (const unsigned char *)b;
     for (size_t i = 0; i < n; i++) {
-        if (x[i] != y[i]) return (int)x[i] - (int)y[i];
+        if (x[i] != y[i]) return EIGS_NARROW(int, x[i]) - EIGS_NARROW(int, y[i]);
     }
     return 0;
 }
@@ -50,25 +51,25 @@ int eigs_memcmp(const void *a, const void *b, size_t n) {
 size_t eigs_strlen(const char *s) {
     const char *p = s;
     while (*p) p++;
-    return (size_t)(p - s);
+    return EIGS_NARROW(size_t, p - s);
 }
 
 int eigs_strcmp(const char *a, const char *b) {
     while (*a && *a == *b) { a++; b++; }
-    return (int)(unsigned char)*a - (int)(unsigned char)*b;
+    return EIGS_NARROW(int, eigs_char_byte(*a)) - EIGS_NARROW(int, eigs_char_byte(*b));
 }
 
 int eigs_strncmp(const char *a, const char *b, size_t n) {
     for (size_t i = 0; i < n; i++) {
-        unsigned char ca = (unsigned char)a[i], cb = (unsigned char)b[i];
-        if (ca != cb) return (int)ca - (int)cb;
+        unsigned char ca = eigs_char_byte(a[i]), cb = eigs_char_byte(b[i]);
+        if (ca != cb) return EIGS_NARROW(int, ca) - EIGS_NARROW(int, cb);
         if (ca == 0) return 0;
     }
     return 0;
 }
 
 char *eigs_strchr(const char *s, int c) {
-    char ch = (char)c;
+    char ch = eigs_byte_char(EIGS_NARROW(unsigned char, c & 255));
     for (;; s++) {
         if (*s == ch) return (char *)s;
         if (*s == 0) return NULL;
@@ -76,7 +77,7 @@ char *eigs_strchr(const char *s, int c) {
 }
 
 char *eigs_strrchr(const char *s, int c) {
-    char ch = (char)c;
+    char ch = eigs_byte_char(EIGS_NARROW(unsigned char, c & 255));
     const char *found = NULL;
     for (;; s++) {
         if (*s == ch) found = s;
@@ -263,19 +264,19 @@ unsigned long eigs_strtoul(const char *nptr, char **endptr, int base) {
     }
     unsigned long acc = 0;
     int any = 0, overflow = 0;
-    const unsigned long cutoff = (unsigned long)-1 / (unsigned long)base;
-    const int cutlim = (int)((unsigned long)-1 % (unsigned long)base);
+    const unsigned long cutoff = (~0UL) / EIGS_NARROW(unsigned long, base);
+    const int cutlim = EIGS_NARROW(int, ((~0UL) % EIGS_NARROW(unsigned long, base)));
     for (;; s++) {
         int d = digit_val(*s);
         if (d < 0 || d >= base) break;
         any = 1;
         if (acc > cutoff || (acc == cutoff && d > cutlim)) overflow = 1;
-        else acc = acc * (unsigned long)base + (unsigned long)d;
+        else acc = acc * EIGS_NARROW(unsigned long, base) + EIGS_NARROW(unsigned long, d);
     }
     if (endptr) *endptr = (char *)(any ? s : nptr);
     if (overflow) {
         *eigs_errno_location() = EIGS_ERANGE;
-        return (unsigned long)-1;
+        return (~0UL);
     }
     return neg ? (0UL - acc) : acc;   /* unsigned negation: defined for all acc */
 }
@@ -301,23 +302,23 @@ long eigs_strtol(const char *nptr, char **endptr, int base) {
         int d = digit_val(*s);
         if (d < 0 || d >= base) break;
         any = 1;
-        if (acc > (limit - (unsigned long)d) / (unsigned long)base) overflow = 1;
-        else acc = acc * (unsigned long)base + (unsigned long)d;
+        if (acc > (limit - EIGS_NARROW(unsigned long, d)) / EIGS_NARROW(unsigned long, base)) overflow = 1;
+        else acc = acc * EIGS_NARROW(unsigned long, base) + EIGS_NARROW(unsigned long, d);
     }
     if (endptr) *endptr = (char *)(any ? s : nptr);
     if (overflow) {
         *eigs_errno_location() = EIGS_ERANGE;
-        return neg ? -(long)long_max - 1L : (long)long_max;
+        return neg ? -EIGS_NARROW(long, long_max) - 1L : EIGS_NARROW(long, long_max);
     }
     if (neg) {
-        if (acc >= long_min_magnitude) return -(long)long_max - 1L;
-        return -(long)acc;
+        if (acc >= long_min_magnitude) return -EIGS_NARROW(long, long_max) - 1L;
+        return -EIGS_NARROW(long, acc);
     }
-    return (long)acc;
+    return EIGS_NARROW(long, acc);
 }
 
 int eigs_atoi(const char *nptr) {
-    return (int)eigs_strtol(nptr, NULL, 10);
+    return EIGS_NARROW(int, eigs_strtol(nptr, NULL, 10));
 }
 
 /* ---- stable mergesort qsort ----
@@ -394,16 +395,16 @@ double eigs_drand48(void) {
 }
 
 long eigs_lrand48(void) {
-    return (long)(x48_step() >> 17);
+    return EIGS_NARROW(long, (x48_step() >> 17));
 }
 
 void eigs_srand48(long seedval) {
-    g_x48 = (((unsigned long long)(unsigned int)seedval) << 16) | 0x330EULL;
+    g_x48 = (((unsigned long long)EIGS_NARROW(unsigned int, seedval & UINT32_MAX)) << 16) | 0x330EULL;
 }
 
 unsigned short *eigs_seed48(unsigned short seed16v[3]) {
     static unsigned short old[3];
-    for (int i = 0; i < 3; i++) old[i] = (unsigned short)(g_x48 >> (16 * i));
+    for (int i = 0; i < 3; i++) old[i] = EIGS_NARROW(unsigned short, (g_x48 >> (16 * i)) & 65535);
     g_x48 = (unsigned long long)seed16v[0] | (unsigned long long)seed16v[1] << 16 |
             (unsigned long long)seed16v[2] << 32;
     return old;
@@ -418,9 +419,9 @@ static unsigned long long splitmix64(void) {
     return z ^ (z >> 31);
 }
 
-int eigs_rand(void) { return (int)(splitmix64() & 0x7FFFFFFF); }
+int eigs_rand(void) { return EIGS_NARROW(int, (splitmix64() & 0x7FFFFFFF)); }
 void eigs_srand(unsigned seed) { g_rand_state = seed ? seed : 1; }
-long eigs_random(void) { return (long)(splitmix64() & 0x7FFFFFFF); }
+long eigs_random(void) { return EIGS_NARROW(long, (splitmix64() & 0x7FFFFFFF)); }
 
 /* ---- glue ---- */
 
@@ -524,11 +525,11 @@ int eigs_feclearexcept(int excepts) {
         __asm__ volatile ("fnstenv %0" : "=m" (image.machine.x87));
         /* The 28-byte fnstenv image holds the control word at byte 0 and the
          * status word at byte 4; its low six bits are the FE_* flags. */
-        image.machine.x87[4] &= (unsigned char)~excepts;
+        image.machine.x87[4] &= EIGS_NARROW(unsigned char, ~excepts & 255);
         __asm__ volatile ("fldenv %0" : : "m" (image.machine.x87));
     }
     __asm__ volatile ("stmxcsr %0" : "=m" (mxcsr));
-    mxcsr &= ~(unsigned int)(excepts & FE_ALL_EXCEPT);
+    mxcsr &= ~EIGS_NARROW(unsigned int, excepts & FE_ALL_EXCEPT);
     __asm__ volatile ("ldmxcsr %0" : : "m" (mxcsr));
     return 0;
 }
