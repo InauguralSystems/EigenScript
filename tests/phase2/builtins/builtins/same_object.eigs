@@ -1,0 +1,5 @@
+# Integral floats compare exactly across the binary64 precision boundary.
+try:
+    print of [same_object of [2, 2.0], same_object of [9007199254740993, 9007199254740992.0]]
+catch e:
+    print of e.kind
