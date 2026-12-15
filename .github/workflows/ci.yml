@@ -1750,7 +1750,10 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
         run: |
-          make -j"$(nproc)" "$VARIANT"
+          # Start the longest compile first. GCC's assignment tracking in
+          # the VM dominates these builds. Keep line tables and sanitizer
+          # instrumentation at the cost of less precise debugger locals.
+          make -j"$(nproc)" CC="gcc -fno-var-tracking-assignments" "build/$VARIANT/vm.o" "$VARIANT"
           tar -cf "$RUNNER_TEMP/runtime.tar" --exclude=main.o --exclude=eigenscript "build/$VARIANT"
       - name: Require compiler guard activity
         if: (!cancelled()) && needs.scope.outputs.code == 'true'

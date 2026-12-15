@@ -847,8 +847,10 @@ The two sanitizer object jobs compile the HTTP+net and pool-off runtimes
 once each. Each shard downloads its own run’s matching objects and
 dependency files. Pool-off shards also restore the server objects because
 the SIGPIPE contract links a separate HTTP host on whichever shard owns it.
-The producer and shards use
-the same pinned image and checkout revision. Extraction time gives the
+The producer and shards use the same pinned image and checkout revision.
+The producer schedules the VM first and disables GCC assignment tracking
+for debug info. Source lines remain available for sanitizer reports, while
+optimized locals can be harder to inspect in a debugger. Extraction time gives the
 objects timestamps after checkout. Each shard compiles main, links its own
 binary and creates the interpreter hard link through Make. The required
 aggregator checks both the object builds and the shard results.
