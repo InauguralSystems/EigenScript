@@ -11,6 +11,31 @@
 #include <math.h>
 #include <string.h>
 
+/* Only discount a promotion consumed straight off the stack. A stored
+ * result could replace an external owner with a cycle edge at unchanged
+ * refcount. No call, store or branch can intervene in these sequences.
+ * A full drain clears any outstanding match, and a clean heap has no
+ * buffered targets, so both tiers report the release to the GC hook. */
+static inline void vm_weak_temp(Value *arg, Value *result, EigsChunk *chunk,
+                                const uint8_t *next) {
+    if (arg->type != VAL_WEAK || g_vm_multithreaded || !arg->identity_slot ||
+        result->identity_slot != arg->identity_slot || result == arg ||
+        !eigs_current->state->weak_gc_clean) return;
+    if (result->type != VAL_LIST && result->type != VAL_DICT && result->type != VAL_FN)
+        return;
+    ptrdiff_t left = chunk->code + chunk->code_len - next;
+    /* An operand on the same source line may still have a line stamp. */
+    if (left >= 5 && *next == OP_LINE) {
+        next += 5;
+        left -= 5;
+    }
+    if (left > 0 && (*next == OP_POP || *next == OP_DOT_GET || *next == OP_NOT ||
+        (left >= 2 && (*next == OP_INT_ZERO || *next == OP_INT_ONE) && next[1] == OP_INDEX_GET) ||
+        (left >= 2 && *next == OP_NULL && (next[1] == OP_EQ || next[1] == OP_NE)) ||
+        (left >= 4 && (*next == OP_CONST || *next == OP_INT_CONST) && next[3] == OP_INDEX_GET)))
+        eigs_current->state->weak_temp_slot = arg->identity_slot;
+}
+
 /* Call entry borrows the argument slots and returns an owned environment.
  * An owning frame adopts it and takes a chunk reference. On native return
  * the frame's chunk must survive until the thunk writes its advance. */

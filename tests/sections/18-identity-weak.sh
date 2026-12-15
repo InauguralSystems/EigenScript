@@ -132,3 +132,38 @@ if rc_ok "$identity_rc" "$identity_out" && [ "$identity_rc" -eq 0 ]; then
 else
     check "weak reads skip redundant collections and clear on owner loss" "rc=$identity_rc $identity_out" ok
 fi
+
+identity_events() (
+    . "$TESTS_DIR/suite_variant.sh"
+    variant=$(suite_binary_variant)
+    make -s -C .. WEAK_VARIANT="${variant:-release}" weak-events-test || exit 1
+    dir=$(mktemp -d) || exit 1
+    trap 'rm -rf "$dir"' EXIT
+    printf 'null\n' > "$dir/expected"
+    prog="$TESTS_DIR/test_weak_deep.eigs"
+    sed 's/i < 100:/i < 1:/' "$prog" > "$dir/once.eigs" || exit 1
+    export EIGS_JIT_ENTRY_THRESHOLD=1 EIGS_JIT_ITER_THRESHOLD=1
+    for EIGS_JIT_OFF in 0 1; do
+        export EIGS_JIT_OFF
+        ./eigenscript "$TESTS_DIR/test_weak_worker.eigs" > "$dir/worker" || exit 1
+        diff -u "$dir/expected" "$dir/worker" || exit 1
+        # Vary only the iteration count. Setup, actual owner loss and
+        # shutdown may collect, so compare complete GC transcripts.
+        EIGS_GC_DEBUG=1 ./eigenscript "$dir/once.eigs" > "$dir/once" 2> "$dir/base" || exit 1
+        EIGS_GC_DEBUG=1 ./eigenscript "$prog" > "$dir/plain" 2> "$dir/gc" || exit 1
+        grep -q '^\[gc\] universe ' "$dir/base" || exit 1
+        diff -u "$dir/base" "$dir/gc" || exit 1
+        ./eigenscript --trace "$dir/tape" "$prog" > "$dir/record" || exit 1
+        EIGS_REPLAY="$dir/tape" EIGS_REPLAY_STRICT=1 ./eigenscript "$prog" > "$dir/replay" || exit 1
+        for mode in once plain record replay; do
+            diff -u "$dir/expected" "$dir/$mode" || exit 1
+        done
+    done
+)
+identity_out=$(identity_events 2>&1)
+identity_rc=$?
+if rc_ok "$identity_rc" "$identity_out" && [ "$identity_rc" -eq 0 ]; then
+    check "weak collection events, temporary promotions and worker loss" ok ok
+else
+    check "weak collection events, temporary promotions and worker loss" "rc=$identity_rc $identity_out" ok
+fi

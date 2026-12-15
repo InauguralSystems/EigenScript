@@ -675,6 +675,7 @@ int jit_helper_call(EigsChunk *caller_chunk, int argc, int resume_off) {
     if (!result) {
         result = make_null();
     } else {
+        vm_weak_temp(arg, result, caller_chunk, caller_chunk->code + resume_off);
         /* Borrow protocol (#546/#720) — see vm_borrow_compensate. */
         vm_borrow_compensate(arg, result, 1, fn_val, frame->env);
     }

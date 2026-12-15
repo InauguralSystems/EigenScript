@@ -1,0 +1,17 @@
+# Hide the buffer beyond the bounded search. The first read drains the
+# heap. Only the worker removes the last external owner of the cycle.
+define make_cycle() as:
+    local b is buffer of 1
+    local keep is () => b
+    return [keep, weak_ref of b]
+define release_owner() as:
+    owner is null
+pair is make_cycle of null
+owner is [[[pair[0]]]]
+h is pair[1]
+pair is null
+assert of (owner != null)
+assert of (weak_get of h != null)
+worker is spawn of release_owner
+thread_join of worker
+print of (weak_get of h)
