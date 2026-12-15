@@ -9,7 +9,7 @@
 # `stable`, then restarts it from its spec. The restarted worker runs to
 # completion. Deterministic: this prints identically on every run.
 
-load_file of "lib/supervise.eigs"
+load_file of "support/supervise.eigs"
 
 # A worker advances a counter, publishing progress each step. The one in the
 # "wedge slot" freezes on its FIRST life (infinite yield, progress stuck), and

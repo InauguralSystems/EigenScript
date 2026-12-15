@@ -6,10 +6,10 @@
 # It converges — until it doesn't: a sign slip or a bad relaxation factor turns
 # the same loop into a runaway. A static type would call every line here `num`
 # and notice nothing. The observer already classifies the trajectory on every
-# assignment; lib/contract.eigs turns that classification into an assertion, so
+# assignment; ../support/contract.eigs turns that classification into an assertion, so
 # a divergent solver fails LOUDLY instead of returning a confident wrong number.
 
-load_file of "lib/contract.eigs"
+load_file of "../support/contract.eigs"
 load_file of "lib/math.eigs"
 
 print of "=== Contract-hardened iterative solvers ==="
@@ -17,7 +17,7 @@ print of ""
 
 # ---- Solver 1: Newton's method for sqrt(2) ----
 # One-arg step function (the contract drives it into an observed local so the
-# trajectory actually accumulates — see lib/contract.eigs on WHY the step fn).
+# trajectory actually accumulates — see ../support/contract.eigs on WHY the step fn).
 define newton_sqrt2(x) as:
     return (x + 2.0 / x) / 2.0
 

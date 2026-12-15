@@ -163,8 +163,8 @@ same of [fields.true, "yes", "d.true still parses as a field"]
 same of [fields.false, "no", "d.false still parses as a field"]
 fields.true is "set"
 same of [fields["true"], "set", "d.true is assignable as a field"]
-# The self-interpreter (lib/eigen.eigs) agrees with the VM.
-load_file of "lib/eigen.eigs"
+# The self-interpreter (eigen.eigs) agrees with the VM.
+load_file of "eigen.eigs"
 same of [eigen_run of "true", true, "eigen_run: the true literal"]
 same of [eigen_run of "false", false, "eigen_run: the false literal"]
 same of [eigen_run of "1 < 2", true, "eigen_run: a comparison is a bool"]
@@ -254,12 +254,12 @@ same of [r6_sb["error"]["kind"], "sandbox", "a blocked builtin given a bool repo
 same of [json_build of ["ok", true, "bad", 2 > 3], "{\"ok\": true, \"bad\": false}", "json_build of bools"]
 same of [json_decode of (json_build of ["ok", true]), {"ok": true}, "json_build bool round trip"]
 # lib predicates return a bool on every path, including the early-out paths.
-load_file of "lib/set.eigs"
+load_file of "fixtures/set.eigs"
 load_file of "lib/validate.eigs"
-load_file of "lib/sort.eigs"
+load_file of "sort.eigs"
 load_file of "lib/list.eigs"
-load_file of "lib/json.eigs"
-load_file of "lib/map.eigs"
+load_file of "json.eigs"
+load_file of "fixtures/map.eigs"
 s1 is set_from of [1, 2]
 is_bool of [set_has of [s1, 1], "set_has (present)"]
 is_bool of [set_has of [s1, 9], "set_has (absent)"]

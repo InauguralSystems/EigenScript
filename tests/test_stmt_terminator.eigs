@@ -70,7 +70,7 @@ if mv == 8:
     passed is passed + 1
 
 # meta-interpreter parity: eigen_run rejects the same shape
-load_file of "lib/eigen.eigs"
+load_file of "eigen.eigs"
 checks is checks + 1
 c4 is 0
 try:

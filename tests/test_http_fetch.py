@@ -1622,6 +1622,10 @@ def library_outcome(url, proxy=None, headers=()):
     lib=curl_library()
     lib.curl_easy_init.restype=ctypes.c_void_p
     lib.curl_easy_setopt.restype=lib.curl_easy_perform.restype=lib.curl_easy_getinfo.restype=ctypes.c_int
+    # Apple arm64 passes variadic arguments on the stack. ctypes needs
+    # the fixed prefix to place the option value and result pointer there.
+    lib.curl_easy_setopt.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    lib.curl_easy_getinfo.argtypes = [ctypes.c_void_p, ctypes.c_int]
     handle=ctypes.c_void_p(lib.curl_easy_init())
     require(handle.value is not None,'curl_easy_init failed')
     drop=ctypes.CFUNCTYPE(ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_size_t,ctypes.c_void_p)(lambda data,size,count,user:size*count)
@@ -2365,7 +2369,12 @@ def keylog(binary,folder,version):
         if i==0:
             equal(sorted(p.name for p in audit.iterdir()),['secrets.log'],'keylog sole output file')
             lines=(audit/'secrets.log').read_bytes().splitlines()
-            require(len(lines)>0,'TLS key log contains no lines')
+            # Secure Transport opens curl's log but exports no TLS secrets.
+            # Still check file creation, isolation and all four exchanges.
+            if 'SecureTransport' in curl_version_text():
+                equal(lines, [], 'Secure Transport key log')
+            else:
+                require(len(lines)>0,'TLS key log contains no lines')
             print(f'KEYLOG fresh_process={i+1} lines={len(lines)} files=1',flush=True)
         else:
             equal(list(audit.iterdir()),[],f'keylog fresh process {i+1} creates no file')

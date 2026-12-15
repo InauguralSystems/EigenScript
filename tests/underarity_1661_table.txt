@@ -1,0 +1,87 @@
+# tests/underarity_1661_table.txt — the #1661-class fixture's committed table
+# (#2754, suite section [0fgd], tests/sections/0fgd-underarity-hooks-1661.sh).
+#
+# One line per cell: row shape tier outcome issue
+#   row      the build: asan (the asan and asan-server variants, which carry the
+#            #2754 parked tag and the #1666 frame-push check), asan-pool-off,
+#            jit-checked
+#   shape    tests/test_underarity_1661_<shape>.eigs (_int = its integer twin)
+#   tier     default, interp (EIGS_JIT_OFF=1), jit (EIGS_JIT_ENTRY_THRESHOLD=1)
+#   outcome  what the test-hooks CLI of that build did with the unsent-parameter
+#            binds off: flagged-<detector>, wrong, silent or unreached
+#   issue    for a reached cell that no detector flags, the issue that will
+#            flag it; "-" otherwise
+# The section fails on any cell that differs from this table. Change a line only
+# with the measured CELL line from a run of [0fgd] on that build.
+asan repro default flagged-framepush -
+asan repro interp flagged-framepush -
+asan repro jit flagged-framepush -
+asan repro_int default flagged-framepush -
+asan repro_int interp flagged-framepush -
+asan repro_int jit flagged-framepush -
+asan depth default flagged-framepush -
+asan depth interp flagged-framepush -
+asan depth jit flagged-framepush -
+asan trycatch default unreached -
+asan trycatch interp unreached -
+asan trycatch jit unreached -
+asan trycatch_int default unreached -
+asan trycatch_int interp unreached -
+asan trycatch_int jit unreached -
+asan bind default flagged-framepush -
+asan bind interp flagged-framepush -
+asan bind jit flagged-framepush -
+asan jitcall default unreached -
+asan jitcall interp unreached -
+asan jitcall jit unreached -
+asan dispatch_eval default flagged-framepush -
+asan dispatch_eval interp flagged-framepush -
+asan dispatch_eval jit flagged-framepush -
+asan-pool-off repro default flagged-framepush -
+asan-pool-off repro interp flagged-framepush -
+asan-pool-off repro jit flagged-framepush -
+asan-pool-off repro_int default flagged-framepush -
+asan-pool-off repro_int interp flagged-framepush -
+asan-pool-off repro_int jit flagged-framepush -
+asan-pool-off depth default flagged-framepush -
+asan-pool-off depth interp flagged-framepush -
+asan-pool-off depth jit flagged-framepush -
+asan-pool-off trycatch default unreached -
+asan-pool-off trycatch interp unreached -
+asan-pool-off trycatch jit unreached -
+asan-pool-off trycatch_int default unreached -
+asan-pool-off trycatch_int interp unreached -
+asan-pool-off trycatch_int jit unreached -
+asan-pool-off bind default flagged-framepush -
+asan-pool-off bind interp flagged-framepush -
+asan-pool-off bind jit flagged-framepush -
+asan-pool-off jitcall default unreached -
+asan-pool-off jitcall interp unreached -
+asan-pool-off jitcall jit unreached -
+asan-pool-off dispatch_eval default flagged-framepush -
+asan-pool-off dispatch_eval interp flagged-framepush -
+asan-pool-off dispatch_eval jit flagged-framepush -
+jit-checked repro default silent #3043
+jit-checked repro interp silent #3043
+jit-checked repro jit silent #3043
+jit-checked repro_int default silent #3043
+jit-checked repro_int interp silent #3043
+jit-checked repro_int jit silent #3043
+jit-checked depth default flagged-vmrange -
+jit-checked depth interp flagged-vmrange -
+jit-checked depth jit flagged-vmrange -
+jit-checked trycatch default unreached -
+jit-checked trycatch interp unreached -
+jit-checked trycatch jit unreached -
+jit-checked trycatch_int default unreached -
+jit-checked trycatch_int interp unreached -
+jit-checked trycatch_int jit unreached -
+jit-checked bind default wrong #3043
+jit-checked bind interp wrong #3043
+jit-checked bind jit wrong #3043
+jit-checked jitcall default unreached -
+jit-checked jitcall interp unreached -
+jit-checked jitcall jit unreached -
+jit-checked dispatch_eval default wrong #3043
+jit-checked dispatch_eval interp wrong #3043
+jit-checked dispatch_eval jit wrong #3043

@@ -23,7 +23,7 @@
 #      detection rate / localization accuracy / residual error
 #      against Python EGC baseline.
 
-load_file of "lib/observer.eigs"
+load_file of "support/observer.eigs"
 load_file of "lib/format.eigs"
 load_file of "lib/math.eigs"
 

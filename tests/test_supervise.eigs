@@ -1,10 +1,10 @@
-# lib/supervise.eigs — observer-native supervision over the #408 task layer:
+# ../examples/support/supervise.eigs — observer-native supervision over the #408 task layer:
 # a wedged worker (alive, progress frozen, no crash, no timeout) is detected
 # via its observer trajectory and restarted; a crashed worker is restarted;
 # a healthy worker is left alone; restart-intensity is capped. Deterministic
 # by construction (the cooperative task layer).
 load_file of "lib/test.eigs"
-load_file of "lib/supervise.eigs"
+load_file of "../examples/support/supervise.eigs"
 
 # --- 1. Healthy worker is never restarted; wedged worker (frozen progress) is
 #        detected and restarted once, then recovers ------------------------

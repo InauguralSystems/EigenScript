@@ -1,5 +1,5 @@
 load_file of "lib/test.eigs"
-load_file of "lib/queue.eigs"
+load_file of "../bench/queue/queue.eigs"
 
 q is queue_new of null
 enqueue of [q, 1]

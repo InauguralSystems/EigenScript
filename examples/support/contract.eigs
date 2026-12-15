@@ -10,7 +10,7 @@
 # any type grammar, at near-zero cost because the measurement is already paid.
 #
 # How to use:
-#   load_file of "lib/contract.eigs"
+#   load_file of "contract.eigs"
 #
 #   require of [cond, msg]        # plain precondition  — throw unless truthy
 #   ensure  of [cond, msg]        # plain postcondition — throw unless truthy

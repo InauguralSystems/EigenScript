@@ -130,10 +130,10 @@ def markdown(source, entries, library=False):
     return result
 
 
-def library():
-    paths = sorted((ROOT / "lib").glob("*.eigs"))
-    decisions = (ROOT / "docs/design/stdlib-dispositions.md").read_text()
-    rows = re.findall(r'^\| `(\w+)` \| [^|]+ \| \d+ \| (KEEP|MIGRATE|MOVE|REMOVE) \|',
+def module_dispositions(root):
+    paths = sorted((root / "lib").glob("*.eigs"))
+    decisions = (root / "docs/design/stdlib-dispositions.md").read_text()
+    rows = re.findall(r'^\| `(\w+)` \| [^|]+ \| \d+ \| (KEEP|MIGRATE|MOVE|REMOVE) \| [^|\n]*\S +\|$',
                       decisions, re.M)
     dispositions = dict(rows)
     if len(rows) != len(dispositions):
@@ -141,6 +141,11 @@ def library():
     missing = set(p.stem for p in paths) ^ dispositions.keys()
     if missing:
         raise ValueError('library disposition mismatch: ' + ', '.join(sorted(missing)))
+    return paths, dispositions
+
+
+def library():
+    paths, dispositions = module_dispositions(ROOT)
     retained = [p for p in paths if dispositions[p.stem] in ('KEEP', 'MIGRATE')]
     entries = extract(retained, 'lib')
     details = {(e.section, e.name): e.signature.strip('`') + ' -> ' + e.returns

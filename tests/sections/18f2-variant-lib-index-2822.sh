@@ -14,13 +14,12 @@ else
     # /tmp is deliberately outside the checkout even if TMPDIR is inside it.
     LIB2822_DIR=$(mktemp -d /tmp/eigs_lib_index_2822.XXXXXX)
     cat > "$LIB2822_DIR/shadow.eigs" <<'EIGS'
-define parse_query(qs) as:
+define utf8_len(qs) as:
     return qs
 EIGS
     cat > "$LIB2822_DIR/import.eigs" <<'EIGS'
-import url
-query is url.parse_query of "hello=w%6Frld"
-print of query[0][1]
+import utf8
+print of (utf8.utf8_len of "hello")
 EIGS
     LIB2822_BASE=$(cd "$LIB2822_DIR" && $EIGS_TMO "$LIB2822_ALIAS" --api --json 2>&1); LIB2822_BASE_RC=$?
     printf '%s\n' "$LIB2822_BASE" > "$LIB2822_DIR/base.json"
@@ -28,7 +27,7 @@ EIGS
     if rc_ok "$LIB2822_BASE_RC" "$LIB2822_BASE" && python3 - "$LIB2822_DIR/base.json" <<'PY'
 import json, sys
 catalog = json.load(open(sys.argv[1]))["lib"]
-assert [f["module"] for f in catalog if f["name"] == "parse_query"] == ["url"], catalog
+assert [f["module"] for f in catalog if f["name"] == "utf8_len"] == ["utf8"], catalog
 print("  baseline library functions:", len(catalog))
 PY
     then
@@ -60,7 +59,7 @@ PY
         LIB2822_LINT=$(cd "$LIB2822_DIR" && $EIGS_TMO "$LIB2822_EXE" --lint shadow.eigs 2>&1); LIB2822_LINT_RC=$?
         TOTAL=$((TOTAL + 1))
         if rc_ok "$LIB2822_LINT_RC" "$LIB2822_LINT" &&
-           grep -qF "hint[W021]: define 'parse_query' shadows lib/url.eigs 'parse_query'" <<< "$LIB2822_LINT"; then
+           grep -qF "hint[W021]: define 'utf8_len' shadows lib/utf8.eigs 'utf8_len'" <<< "$LIB2822_LINT"; then
             PASS=$((PASS + 1)); echo "  PASS: $LIB2822_EXE emits W021 for an external file"
         else
             FAIL=$((FAIL + 1)); echo "  FAIL: external W021 from $LIB2822_EXE (rc=$LIB2822_LINT_RC)"
@@ -69,8 +68,8 @@ PY
     done
     LIB2822_IMPORT=$(cd "$LIB2822_DIR" && $EIGS_TMO "$LIB2822_BIN" import.eigs 2>&1); LIB2822_IMPORT_RC=$?
     TOTAL=$((TOTAL + 1))
-    if rc_ok "$LIB2822_IMPORT_RC" "$LIB2822_IMPORT" && [ "$LIB2822_IMPORT" = world ]; then
-        PASS=$((PASS + 1)); echo "  PASS: variant imports the indexed url module from an external cwd"
+    if rc_ok "$LIB2822_IMPORT_RC" "$LIB2822_IMPORT" && [ "$LIB2822_IMPORT" = 5 ]; then
+        PASS=$((PASS + 1)); echo "  PASS: variant imports the indexed utf8 module from an external cwd"
     else
         FAIL=$((FAIL + 1)); echo "  FAIL: external import (rc=$LIB2822_IMPORT_RC)"
         printf '%s\n' "$LIB2822_IMPORT"

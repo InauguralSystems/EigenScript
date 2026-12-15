@@ -16,7 +16,7 @@
 # We compute ∂g via central differences (matches Python baseline).
 
 load_file of "lib/calculus.eigs"
-load_file of "lib/observer.eigs"
+load_file of "support/observer.eigs"
 load_file of "lib/format.eigs"
 
 # Obstacle: single Gaussian bump at origin

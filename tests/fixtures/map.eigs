@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/map.eigs"
+#   load_file of "map.eigs"
 #
 #   m is map_new of null                    # create empty map
 #   m is map_set of [m, "name", "eigen"]    # set key
