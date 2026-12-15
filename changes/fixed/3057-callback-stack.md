@@ -1,0 +1,1 @@
+- Deep recursion through builtin callbacks now raises a catchable `limit` error before exhausting the native stack, including in worker threads.
