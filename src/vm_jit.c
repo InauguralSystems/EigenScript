@@ -413,14 +413,9 @@ void jit_helper_observe_assign_local(int slot) {
  * syncs %ecx->g_vm.sp before the call and reloads after, so a helper that
  * vm_push()es a result is reflected in the reloaded sp cache. */
 
-/* OP_REPORT_SLOT [slot] — pushes the band string for a local binding. A local
- * slot always exists in the frame, so no chunk and no error path. */
-void jit_helper_report_slot(int slot) {
-    CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Env *e = frame->fn_env;
-    Value *result = vm_slot_report(e, slot);
-    if (!result) result = make_str("equilibrium");
-    vm_push(result);
+/* Return nonzero to exit native execution before the next opcode. */
+int jit_helper_report_slot(int slot) {
+    return vm_push_local_report(&g_vm.frames[g_vm.frame_count - 1], slot, g_vm.current_line);
 }
 
 /* OP_OBSERVE_NAME_POST [name_idx] — observe a name binding's slot from TOS

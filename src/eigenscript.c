@@ -3144,9 +3144,9 @@ EigsSlot slot_from_value(Value *v) {
         val_decref(v);
         return slot_from_f64(n);
     }
-    /* #1758 (design 2.1): a small int is stored as its SMI and its box is
-     * released; an int outside [-2^47, 2^47) keeps its box (a heap slot). */
-    if (v->type == VAL_INT) {
+    /* Numeric handles need their box so a later raise can distinguish
+     * them from data with exactly the same integer value. */
+    if (v->type == VAL_INT && !v->handle_kind) {
         int64_t i = VAL_I64_RAW(v);
         if (i >= SLOT_SMI_MIN && i <= SLOT_SMI_MAX) {
             val_decref(v);
@@ -3974,7 +3974,11 @@ static Value *chan_clone_rec(Value *v, int depth) {
         v->type != VAL_BOOL && v->type != VAL_STR) { val_incref(v); return v; }
     switch (v->type) {
         case VAL_FLOAT: return make_float(VAL_F64_RAW(v));
-        case VAL_INT: return make_int(VAL_I64_RAW(v));
+        case VAL_INT: {
+            Value *out = make_int(VAL_I64_RAW(v));
+            out->handle_kind = v->handle_kind;
+            return out;
+        }
         case VAL_NULL: return make_null();
         case VAL_BOOL: return make_bool(v->data.boolean);
         case VAL_STR:  return make_str_len(v->data.str, val_str_len(v));
@@ -3995,6 +3999,7 @@ static Value *chan_clone_rec(Value *v, int depth) {
              * first so the snapshot is the module's CURRENT state. */
             eigs_module_ns_sync(v);
             Value *out = make_dict(v->data.dict.count > 0 ? v->data.dict.count : 8);
+            out->handle_kind = v->handle_kind;
             DICT_FOR_EACH(v, i) {
                 EIGS_VIEW(child_view);
                 Value *cv = chan_clone_rec(dict_value_get_view(v, i, &child_view), depth + 1);

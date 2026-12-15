@@ -222,9 +222,9 @@ void jit_helper_local_dot_set(struct EigsChunk *chunk, int slot, int name_idx);
  * stack value for the binding identified by its frame-local slot. */
 void jit_helper_observe_assign(struct EigsChunk *chunk, int name_idx);
 void jit_helper_observe_assign_local(int slot);
-/* #262 Phase-3 C.2: slot-keyed observer ops. report_slot pushes a result;
+/* #262 Phase-3 C.2: slot-keyed observer ops. report_slot pushes a result and returns nonzero on error;
  * observe_name_post peeks TOS (no stack change). */
-void jit_helper_report_slot(int slot);
+int jit_helper_report_slot(int slot);
 void jit_helper_observe_name_post(struct EigsChunk *chunk, int name_idx);
 
 /* Stage 4q-a: out-of-line helper for OP_ITER_NEXT. Returns 1 if the

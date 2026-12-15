@@ -309,7 +309,7 @@ EIGS_REPLAY="$TMPDIR/large-workers-interleaved.tape" "$EIGS" \
     "$TESTS_DIR/trace_mt_large_workers.eigs" >/dev/null 2>"$TMPDIR/large-workers-interleaved.err"
 interleaved_rc=$?
 if [ "$interleaved_rc" -eq 3 ] \
-   && grep -q 'malformed v14 .*N value' "$TMPDIR/large-workers-interleaved.err" \
+   && grep -q 'malformed v15 .*N value' "$TMPDIR/large-workers-interleaved.err" \
    && grep -q 'refusing to replay' "$TMPDIR/large-workers-interleaved.err"; then
     ok "large-answer reader rejects a record interleaved between N and C"
 else
@@ -371,7 +371,7 @@ else
 fi
 
 # Missing, signed, overflowed, and concatenated stream tags are all red.  The
-# header is copied from this v14 binary and each short N value is valid v14
+# header is copied from this v15 binary and each short N value is valid v15
 # syntax, so these fixtures reach stream-tag validation rather than framing or
 # format-version rejection.
 printf 'print of (random of null)\n' > "$TMPDIR/take.eigs"

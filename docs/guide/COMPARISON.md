@@ -827,6 +827,12 @@ print of (5 |> double |> inc)
 
 ## Concurrency
 
+When a recorded host callback raises, both recording and replay replace
+cycle back-edges, weak references and runtime handles in the caught payload
+with `null`. This includes channel, thread and store handles, task IDs and
+socket handles. Ordinary numbers and dictionaries with handle-like keys
+remain data. Without tracing, the catch receives the original payload.
+
 EigenScript's trace replay identifies script workers by their parent and that
 parent's spawn occurrence. Independent embedding threads use host-provided
 stable keys; matching does not depend on first-event scheduling. Unbound replay

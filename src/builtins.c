@@ -5212,7 +5212,7 @@ Value* builtin_spawn(Value *arg) {
         rt_error(EK_IO, 0, "spawn: could not create thread: %s", strerror(pc_rc));
         return make_null();
     }
-    Value *d = make_dict(8);
+    Value *d = mark_handle(make_dict(8), HANDLE_THREAD);
     dict_set_owned(d, "_handle_id", make_int(hid));
     /* #1146 (2): the slot GENERATION travels with the handle. Ids recycle
      * round-robin over 255 slots, so without this a handle held across 255
@@ -5496,7 +5496,7 @@ Value* builtin_channel(Value *arg) {
                  "tasks/sockets)", HANDLE_TABLE_SIZE - 1);
         return make_null();
     }
-    Value *d = make_dict(8);
+    Value *d = mark_handle(make_dict(8), HANDLE_CHANNEL);
     dict_set_owned(d, "_channel_id", make_int(hid));
     dict_set_owned(d, "_channel_gen", make_int(cgen));
     return d;
@@ -5869,7 +5869,7 @@ Value* builtin_task_spawn(Value *arg) {
     t->id = id;
     t->hgen = tgen;
     task_sched_on_spawn(id);   /* enqueue + arm the scheduler */
-    return make_int(task_handle_pack(id, tgen));
+    return mark_handle(make_int(task_handle_pack(id, tgen)), HANDLE_TASK);
 }
 
 /* Resolve an EigenScript-visible packed task id to the scheduler's raw slot.
@@ -6090,7 +6090,7 @@ Value* builtin_must_not_yield(Value *arg) {
  * state, so it records no tape nondet. */
 Value* builtin_task_self(Value *arg) {
     REQUIRE_NO_ARG(arg, "task_self");
-    return make_int(task_current_id());
+    return mark_handle(make_int(task_current_id()), HANDLE_TASK);
 }
 
 /* task_detach of id -> 1 (0 for main/unknown). Marks the task fire-and-forget

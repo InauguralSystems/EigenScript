@@ -10,6 +10,16 @@ op = {row[0]: i for i, row in enumerate(rows)}
 if len(rows) != table.count("X(") or not any(row[1] == "READS" for row in rows):
     raise ValueError("incomplete opcode table")
 
+# Call a nested chunk with enough straight-line work to compile even
+# when the reader itself ends the native prefix.
+call = [op["CLOSURE"], 0, 0, op["CALL"], 0, 0, op["RETURN"]]
+
+
+def descriptor(code):
+    body = [op["NUM_ONE"], op["POP"]] * 3 + code + [op["RETURN_NULL"]]
+    return f'[1, {call}, [], [[{body}, ["x"], [], 0, "probe", ["local_x"]]]]'
+
+
 # No compiled question selects x. A question about y opens the observer gate.
 print("""y is 1.0
 assert of ((report of y) != null)
@@ -20,7 +30,7 @@ x is 1.0
 x is 0.5""")
 if "--force" in sys.argv:
     code = [op["OBSERVE_VALUE_NAME"], 0, 0, op["RETURN"]]
-    print(f'assert of ((vm_run_bytecode of [1, {code}, ["x"]]) == ["improving", 0.5, -0.5, -1.0])')
+    print(f'assert of ((vm_run_bytecode of {descriptor(code)}) == ["improving", 0.5, -0.5, -1.0])')
 
 for name, obs, a, b, c in rows:
     if obs != "READS":
@@ -47,10 +57,9 @@ for name, obs, a, b, c in rows:
         if len(operands) == 2:
             code.extend([kind, 0])
         code.extend([0, 0, op["RETURN"]])
-        locals_field = ', [], 0, "probe", ["local_x"]' if slot else ""
         print(f"""caught is ""
 try:
-    vm_run_bytecode of [1, {code}, ["x"]{locals_field}]
+    vm_run_bytecode of {descriptor(code)}
 catch e:
     if e.kind == "value":
         caught is e.message

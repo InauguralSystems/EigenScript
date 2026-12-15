@@ -288,7 +288,7 @@ private def serializeRecord (record : String) : List String :=
 
 -- The model's admitted values remain a subset of the runtime's values, but
 -- its tapes use the current physical format and the same version refusal.
-def tapeFormat : String := "14"
+def tapeFormat : String := "15"
 
 def tapeHeader (runtimeVersion : String) : String :=
   "V " ++ tapeFormat ++ " " ++ runtimeVersion

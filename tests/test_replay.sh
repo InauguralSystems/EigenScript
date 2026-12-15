@@ -637,8 +637,8 @@ print of x
 EOF
 CONTRACT_TAPE="$TMPDIR/contract.tape"
 EIGS_TRACE="$CONTRACT_TAPE" "$EIGS" "$TMPDIR/p_tape_contract.eigs" >/dev/null 2>&1
-if head -1 "$CONTRACT_TAPE" | grep -q '^V 14 '; then
-    ok "tapes written by this build stamp format v14"
+if head -1 "$CONTRACT_TAPE" | grep -q '^V 15 '; then
+    ok "tapes written by this build stamp format v15"
 else
     fail "format stamp" "$(head -1 "$CONTRACT_TAPE")"
 fi
