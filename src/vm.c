@@ -194,9 +194,19 @@ static inline void eigs_observe_safepoint(Env *e) {
     }
 }
 
+void vm_dump_sample(Env *env, int slot, EigsSlot value) {
+    if (g_unobserved_depth) {
+        if (observer_slot_is_numeric(value)) observer_slot_sample_numeric(env, slot, value);
+        else if (obs_slot_observable(value)) observer_slot_sample(env, slot, obs_slot_value(value));
+    } else {
+        if (observer_slot_is_numeric(value)) observer_slot_update_numeric(env, slot, value);
+        else if (obs_slot_observable(value)) observer_slot_update(env, slot, obs_slot_value(value));
+    }
+}
+
 /* Classify an observer slot's trajectory by predicate kind (0..5), matching the
- * bare OP_PREDICATE dispatch. Shared by the named OP_PREDICATE_SLOT/NAME ops,
- * which read a SPECIFIC binding's slot instead of the global last-observed one. */
+ * report bands, or test for unresolved oscillation (kind 6). The bare and
+ * named opcodes differ only in how they select the binding. */
 /* #871: a predicate asked inside an `unobserved:` block cannot be answered.
  *
  * The block suppresses observer updates, and its depth is DYNAMIC — it covers
@@ -236,6 +246,7 @@ static int vm_slot_predicate(const ObserverSlot *s, uint16_t kind) {
     case 3: return observer_slot_oscillating(s);
     case 4: return observer_slot_diverging(s);
     case 5: return observer_slot_equilibrium(s);
+    case 6: return observer_slot_chaotic(s);
     }
     return 0;
 }
@@ -2874,7 +2885,7 @@ vm_budget_dispatch:
     CASE(SET_NAME): {
         uint16_t idx = read_u16(ip); ip += 2;
         if (__builtin_expect(g_trace_hist, 0)) {
-            vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
+            vm_trace_name_store(chunk, idx, OP_SET_NAME);
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
@@ -2932,7 +2943,7 @@ vm_budget_dispatch:
         }
 #endif
         if (__builtin_expect(g_trace_hist, 0)) {
-            vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
+            vm_trace_name_store(chunk, idx, OP_SET_NAME_LOCAL);
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *start = frame->env;
@@ -2981,7 +2992,7 @@ vm_budget_dispatch:
         }
 #endif
         if (__builtin_expect(g_trace_hist, 0)) {
-            vm_trace_assign(chunk, chunk->const_interns[idx], g_vm.stack[g_vm.sp - 1]);
+            vm_trace_name_store(chunk, idx, OP_SET_FN_NAME_LOCAL);
         }
         EnvIC *ic = &chunk->env_ic[idx];
         Env *target = vm_fn_name_write_target(chunk, frame, idx);
@@ -4260,7 +4271,7 @@ vm_budget_dispatch:
         /* #262 Phase-3 observe-at-SET: the binding now exists (its SET ran),
          * so resolve its owning env+slot and observe the slot from the value
          * still on TOS (SET peeked, didn't pop). Fixes the first-assignment
-         * lag for name bindings. Emitted only under the compile-time flag. */
+         * lag for name bindings. Emitted for selected name stores. */
         uint16_t name_idx = read_u16(ip); ip += 2;
         /* #972: gate closed -> skip the name resolution, the slot lookup and
          * the helper call outright (the measured residual: a read-free

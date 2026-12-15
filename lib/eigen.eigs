@@ -173,13 +173,13 @@ define _is_space(c) as:
     return false
 
 # Full keyword list matching C lexer
-_keywords is ["is", "of", "define", "as", "if", "else", "elif", "loop", "while", "return", "and", "or", "not", "for", "in", "null", "try", "catch", "break", "continue", "import", "match", "case", "unobserved", "what", "who", "when", "where", "why", "how", "converged", "stable", "improving", "oscillating", "diverging", "equilibrium", "true", "false"]
+_keywords is ["is", "of", "define", "as", "if", "else", "elif", "loop", "while", "return", "and", "or", "not", "for", "in", "null", "try", "catch", "break", "continue", "import", "match", "case", "unobserved", "what", "who", "when", "where", "why", "how", "converged", "stable", "improving", "oscillating", "diverging", "equilibrium", "chaotic", "true", "false"]
 
 # Interrogative keywords
 _interrogatives is ["what", "who", "when", "where", "why", "how"]
 
 # Predicate keywords
-_predicates is ["converged", "stable", "improving", "oscillating", "diverging", "equilibrium"]
+_predicates is ["converged", "stable", "improving", "oscillating", "diverging", "equilibrium", "chaotic"]
 
 # Reserved observer forms (#1102/#1111): their own token kind, so the parser
 # can reject every binding position exactly where the C parser does.
@@ -1229,7 +1229,7 @@ define _p_parse_primary(p) as:
         # Not followed by 'of' — treat as identifier
         return ["ident", tok[1]]
 
-    # Predicates: converged, stable, improving, oscillating, diverging, equilibrium
+    # Predicates: converged, stable, improving, oscillating, diverging, equilibrium, chaotic
     if tt == "predicate":
         tok is _p_cur of p
         _p_advance of p
@@ -2151,8 +2151,8 @@ define _eval_block(stmts, env) as:
 _report_bridge is (v) => report of v
 _report_value_bridge is (v) => report_value of v
 # #1637: the predicate bridges, in _predicates order (converged, stable,
-# improving, oscillating, diverging, equilibrium).
-_pred_bridges is [(v) => converged of v, (v) => stable of v, (v) => improving of v, (v) => oscillating of v, (v) => diverging of v, (v) => equilibrium of v]
+# improving, oscillating, diverging, equilibrium, chaotic).
+_pred_bridges is [(v) => converged of v, (v) => stable of v, (v) => improving of v, (v) => oscillating of v, (v) => diverging of v, (v) => equilibrium of v, (v) => chaotic of v]
 
 # #1386: snapshot every host builtin used to construct a fresh meta environment.
 # EigenScript names are late-bound, so referring to (for example) `len` inside

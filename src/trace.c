@@ -395,6 +395,10 @@ void trace_arm_history_all_mt(void) {
     arm_gen_bump();
 }
 
+void trace_arm_assignment_hooks(void) {
+    trace_flag_store(g_trace_hist_storage, 1);
+}
+
 void trace_arm_history_all(void) {
     if (g_arm_suppress_depth) return;
     trace_flag_store(history_requested, 1);
@@ -1610,7 +1614,7 @@ void trace_set_sink(void (*cb)(const char *, size_t, void *), void *ud) {
         g_trace_sink = cb;
         g_trace_sink_ud = ud;
         trace_enabled_store(1);
-        trace_flag_store(g_trace_hist_storage, 1);   /* emit assignments without retaining them */
+        trace_arm_assignment_hooks();
         emit_header();             /* commits the V record to the new sink */
     } else {
         /* Nothing can be pending: every record is handed to the sink whole
@@ -1700,7 +1704,7 @@ void trace_init(void) {
     atexit(trace_shutdown);
     tape_lock();
     trace_enabled_store(1);
-    trace_flag_store(g_trace_hist_storage, 1);   /* emit assignments without retaining them */
+    trace_arm_assignment_hooks();
     emit_header();
     tape_unlock();
 #endif /* !EIGENSCRIPT_FREESTANDING */

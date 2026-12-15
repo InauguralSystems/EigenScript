@@ -24,6 +24,14 @@ define read_handle() as:
     local handle is task_recv of null
     return identity_key of (weak_get of handle)
 
+# Only the queried binding should keep its earlier value alive. The tape
+# must still emit assignments for both queried and unqueried bindings.
+queried is {"x": 42}
+saved is weak_ref of queried
+queried is null
+assert of ((prev of queried).x == 42)
+assert of (same_object of [prev of queried, weak_get of saved])
+print of (weak_get of saved)
 target is {"x": 1}
 w is weak_ref of target
 other is weak_ref of target

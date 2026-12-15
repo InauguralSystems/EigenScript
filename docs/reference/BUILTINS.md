@@ -2772,7 +2772,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
@@ -2800,11 +2802,15 @@ method recognized by llhttp, spelled in uppercase. An invalid method raises
 `value` and the message names it. The server tries an exact route first,
 including an explicit `HEAD` or `OPTIONS` route. Otherwise `HEAD` uses
 `GET` and suppresses the body. Only `GET` and `HEAD` can serve static files.
+An authenticated route excludes the path from static lookup for every method,
+including ASCII case variants. Explicit routes remain case-sensitive. With
+only an authenticated `POST` at a file path, `GET` and `HEAD` return 405
+and automatic `OPTIONS` lists `OPTIONS, POST`.
 
 For a known path, a method mismatch returns 405 with
 `{"error": "method_not_allowed"}` without running auth, route code or file
 lookup. Automatic `OPTIONS` returns 204. Both send the same `Allow` header,
-listing the exact routes' methods, `GET` for a matching static prefix, `HEAD`
+listing the exact routes' methods, `GET` for an eligible static prefix, `HEAD`
 wherever there is `GET`, and `OPTIONS`, sorted and joined with a comma and
 space. A configured CORS preflight uses that list for
 `Access-Control-Allow-Methods`. Other responses retain the default
@@ -2928,7 +2934,7 @@ axis. Three controls bound it:
 |------|-----------|-------------|
 | `http_cors` | `http_cors of origin` | Set the allowed origin. Pass null to disable cross-origin access. |
 | `http_early_bind` | `http_early_bind of port`, `http_early_bind of null`, or `http_early_bind of [port, "/livez"]` | Bind/listen before initialization. `null` defaults to 5000. A nonempty `PORT` environment override wins only when its entire value is one to five ASCII decimal digits from 1 to 65535; unset or empty keeps the script's port, and any other value raises `value` naming `PORT` before binding. During init the same parser checks each request. A complete non-liveness request receives **503 Service Unavailable** with `Retry-After: 1`; never a fake 200 for arbitrary paths. Only an explicitly supplied liveness path answers GET/HEAD with 200, `text/plain`, body `OK` (HEAD has no body), by exact request-target match, including any query string. The path must start with `/` and contain no whitespace, CR, LF or NUL; invalid paths raise. The two scalar spellings configure no liveness path. Init-window capacity is the same number as the serving connection cap (`HTTP_MAX_CONCURRENT_CONNS`, 256): an idle or slow client cannot delay any other in-flight answer, a newcomer past that cap is accepted and answered a bodyless 503 (Content-Length 0, identical on the wire for every method including HEAD) immediately, and an incomplete request gets 408 at the 1 s deadline. Init-window replies (liveness 200, init 503, capacity shed, handoff/teardown drain) are best-effort to a peer that is not reading: the responder never waits on a client. Once `http_serve` takes over, normal routing applies even to that path (404 unless registered) |
-| `http_fetch` | `http_fetch of request` | Follow redirects by default and return `{status, headers, body, url}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
+| `http_fetch` | `http_fetch of request` | Follow redirects except HTTPS downgrades by default and return `{status, headers, body, url}`. See [Outbound HTTP](#outbound-http) for the request, validation, limits and catchable errors (#2375) |
 | `http_post` | `http_post of [url, headers, body]` | POST through the same exchange as `http_fetch`, returning only the body. Pass `""` for no caller headers, or a JSON object or flat alternating array as text. Non-empty malformed JSON raises `value`. The `http_fetch` header rules apply directly, so CR or LF in a header name or value raises `value`. JSON integer header values within int64 retain every digit (N14, B6). See [Outbound HTTP](#outbound-http) for compatibility and errors |
 | `http_request_body` | `http_request_body of null` | Return the complete request body as text (decoded data for a chunked body, empty for `CONNECT`). NUL bytes are preserved. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_request_body: no request is being answered`. |
 | `http_request_header` | `http_request_header of name` | Return a list of this request's values for the whole ASCII case-insensitive header name, in field order, or `[]` when absent. `name` must be a string of 1–64 bytes of RFC 7230 token characters; a non-string raises `type_mismatch`, an invalid name raises `value`. No spelling is reserved. Values lose only spaces and tabs at their ends; their other bytes are kept. Only CR LF ends a line. The server refuses malformed fields and continuations before routing. The request line and body are never fields. Outside the answering thread, including a thread spawned by a route, raises `value`: `http_request_header: no request is being answered`. Works in called functions, cooperative tasks and route auth source. Each returned list is recorded on the tape (#2373) |
@@ -2939,7 +2945,7 @@ axis. Three controls bound it:
 | `http_route_authed` | `http_route_authed of [method, path, body]` or `[method, path, "code", source]` | Register authenticated route. Paths must be nonempty and begin with `/`, without `?`, `#`, a byte at or below 0x20, or 0x7F. Empty segments (`//`) and complete dot segments (`.`, `..`, or their case-insensitive `%2e` spellings) raise `value`, naming the path and reason; a refused call registers nothing. Segments split only at `/`. `/` and one trailing slash stay legal: `/a` and `/a/` are distinct routes. Matching drops the query and compares path bytes literally, including dot and empty segments, without percent-decoding or redirecting to a cleaned path. Auth source published via `shared_set of ["require_auth", "<source>"]`. Register before `http_serve`: once serving it raises, including from a `code` route (#1140). The documented operation can report `value`. |
 | `http_serve` | `http_serve of port` | Start blocking HTTP server on an exact integer port in 0..65535 (integral floats convert). |
 | `http_session_id` | `http_session_id of null` | Get current session ID. Outside the answering thread, including the main program outside a route and threads spawned by a route, raises `value`: `http_session_id: no request is being answered`. |
-| `http_static` | `http_static of [prefix, directory]` | Add a static folder, confined to `directory` by opening each component relative to its parent descriptor. A `.` or `..` segment or a symlink below the root returns 404. A prefix begins with `/` and names one or more path segments; trailing slashes are dropped. Empty, root-only or relative prefixes raise `value`. `http_static` raises `value` for any prefix containing a byte outside printable ASCII, a space, `?`, `#`, a backslash, a double quote, an angle bracket, a caret, a backtick or a brace. Use the spelling the client sends, such as `/caf%C3%A9` for `/café`. After trailing slashes are dropped, empty segments (`//`) and complete dot segments (`.`, `..`, or their case-insensitive `%2e` spellings) also raise `value`, naming the prefix and segment; a refused call registers nothing. Segments split only at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal. Matching drops the query and compares the prefix with the path bytes as received, including dot and empty segments, without percent-decoding or redirecting to a cleaned path. After a prefix matches, file lookup resolves the suffix under its directory. At most 16 prefixes; a duplicate after normalization raises `value`, the 17th raises `limit`. The longest prefix matching at a segment boundary serves the path, with no fallback on a missing file. Register before `http_serve`: once serving it raises, including from a `code` route (#1140) |
+| `http_static` | `http_static of [prefix, directory]` | Add a static folder, confined to `directory` by opening each component relative to its parent descriptor. A `.` or `..` segment or a symlink below the root returns 404. A prefix begins with `/` and names one or more path segments; trailing slashes are dropped. Empty, root-only or relative prefixes raise `value`. `http_static` raises `value` for any prefix containing a byte outside printable ASCII, a space, `?`, `#`, a backslash, a double quote, an angle bracket, a caret, a backtick or a brace. Use the spelling the client sends, such as `/caf%C3%A9` for `/café`. After trailing slashes are dropped, empty segments (`//`) and complete dot segments (`.`, `..`, or their case-insensitive `%2e` spellings) also raise `value`, naming the prefix and segment; a refused call registers nothing. Segments split only at `/`; other dotted names such as `/a.b`, `/..a`, `/a..` and `/...` remain legal. Matching drops the query and compares the prefix with the path bytes as received, including dot and empty segments, without percent-decoding or redirecting to a cleaned path. Authenticated routes block static fallback for all methods and ASCII case variants. For eligible paths, file lookup resolves the suffix under its directory. At most 16 prefixes; a duplicate after normalization raises `value`, the 17th raises `limit`. The longest prefix matching at a segment boundary serves the path, with no fallback on a missing file. Register before `http_serve`: once serving it raises, including from a `code` route (#1140) |
 
 **`http_cors`** · `origin` → string
 
@@ -3052,7 +3058,7 @@ is a wrong type, even for an optional key.
 | `method` | String | `"GET"`; exactly `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE` |
 | `headers` | Dict of string values | `{}`; names, values and total size follow the rules below |
 | `body` | String | `""`; sent unchanged; a nonempty body with GET or HEAD raises `value` |
-| `redirect` | String | `"follow"` (default), `"manual"` or `"error"` |
+| `redirect` | String | `"follow"` (default), `"follow-insecure"`, `"manual"` or `"error"` |
 | `timeout` | Int or float | `15` seconds; finite and in `0.001`–`300`, inclusive |
 
 The URL authority runs from the scheme to the next `/`, `?` or `#`, or the
@@ -3062,10 +3068,15 @@ refused. The path and query are sent byte for byte, including dot segments,
 braces, brackets and percent signs. A target that begins with a query or is
 empty gets a leading `/`; the fragment is omitted.
 
-Both clients follow 301, 302, 303, 307 and 308 by default. Other statuses,
+Both clients follow 301, 302, 303, 307 and 308 by default.
+An HTTPS to HTTP redirect raises `io` before the cleartext hop unless
+`http_fetch` explicitly enables it with `"redirect": "follow-insecure"`
+or returns the first response in manual mode.
+The opt-in can send the body and custom headers in cleartext.
+Other statuses,
 including 300 and 304 with `Location`, are answers in every mode.
 `"manual"` returns the first response. `"error"` raises `io` for any of
-the five statuses, even without `Location`. In `"follow"` mode a missing
+the five statuses, even without `Location`. In either follow mode a missing
 `Location` leaves the response as the answer. The library resolves relative
 locations against the current URL. The same URL rules apply at every hop.
 Multiple locations are ambiguous and refused. The client follows at most
@@ -3264,7 +3275,7 @@ The runtime leaves all these variables untouched; none is an option of a
 call. HOME, CURL_HOME, XDG_CONFIG_HOME and TMPDIR do not select an HTTP
 request configuration or a request-body file.
 
-`http_post of [url, headers, body]` starts with POST, follows redirects and has a
+`http_post of [url, headers, body]` starts with POST, refuses HTTPS downgrades and has a
 15-second timeout, returning only the body whatever the status. Its header
 argument accepts the empty string `""` for no caller headers. Otherwise it
 must be text that decodes to a JSON object or a flat alternating array.
@@ -3305,7 +3316,7 @@ stderr, since it can carry paths or values a client must not see. An
 means concurrent requests don't race on script state and mutations
 don't leak across requests; cross-worker state goes through the
 shared store. With the database extension, a successful startup `db_connect`
-also lets each worker borrow that state’s PostgreSQL session for one call.
+also lets each worker borrow that state’s idle PostgreSQL session for one call.
 Calling `db_connect` in a route creates a private worker session instead.
 
 The same 500 rule covers cooperative tasks started by the route: a task whose
@@ -3943,11 +3954,13 @@ example, see [stored records](SPEC.md#stored-records).
 A successful `db_connect` owns one connection per interpreter state until
 replacement or teardown. An HTTP worker without its own connection borrows
 the startup state’s connection for each query or command under an exclusive
-lock. Before each loan, `DISCARD ALL` clears session state and checks the
+lock. A loan raises `io` while the owner has an open or failed transaction.
+Before each loan, `DISCARD ALL` clears session state and checks the
 connection. A failed check gets one reconnect attempt. If the database
 remains unavailable the call raises `io`. A statement already sent is never
 retried because it may have committed. Open transactions are rolled back
-on return. Use a private worker connection for transactions spanning calls
+on return, then `DISCARD ALL` clears settings such as `SET ROLE` before
+the owner can use the session. Use a private worker connection for transactions spanning calls
 or to keep session settings. Replay refuses all database operations.
 
 Requires full build with libpq. PostgreSQL client.

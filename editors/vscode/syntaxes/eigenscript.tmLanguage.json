@@ -82,7 +82,7 @@
       "name": "support.function.interrogative.eigenscript"
     },
     "predicates": {
-      "match": "\\b(converged|stable|improving|oscillating|diverging|equilibrium)\\b",
+      "match": "\\b(converged|stable|improving|oscillating|diverging|equilibrium|chaotic)\\b",
       "name": "constant.language.predicate.eigenscript"
     },
     "constants": {

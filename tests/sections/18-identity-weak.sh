@@ -6,6 +6,8 @@ identity_replay() (
     trap 'rm -rf "$dir"' EXIT
     prog=../tests/test_identity_weak.eigs
     ./eigenscript --trace "$dir/tape" "$prog" > "$dir/live" || exit 1
+    grep -Eq '^A [0-9]+ target=null$' "$dir/tape" || exit 1
+    grep -Eq '^A [0-9]+ queried=null$' "$dir/tape" || exit 1
     EIGS_REPLAY="$dir/tape" EIGS_REPLAY_STRICT=1 ./eigenscript "$prog" > "$dir/replay" || exit 1
     cmp "$dir/live" "$dir/replay"
 )

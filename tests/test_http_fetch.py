@@ -85,7 +85,7 @@ def request_reference(argument, version):
     for key in ('url', 'method', 'body', 'redirect'):
         if key in argument and not isinstance(argument[key], str):
             raise Refusal('type_mismatch')
-    if argument.get('redirect', 'follow') not in ('follow', 'manual', 'error'):
+    if argument.get('redirect', 'follow') not in ('follow', 'follow-insecure', 'manual', 'error'):
         raise Refusal('value')
     headers = argument.get('headers', {})
     if not isinstance(headers, dict):
@@ -1851,6 +1851,27 @@ def https_certificates(binary,folder,version):
     hashed=subprocess.check_output(['openssl','x509','-hash','-noout','-in',str(first)]).decode().strip()
     shutil.copyfile(first,trusted/(hashed+'.0'))
     tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);tls.load_cert_chain(first,key)
+    # Change only the scheme. The second accept on the same listener is
+    # plain HTTP, so the opt-in also exercises origin comparison directly.
+    for opt_in in (False, True):
+        with Peer([Plan(), Plan()], tls=tls) as peer:
+            def downgrade(record):
+                peer.tls = None
+                peer.responder = None
+                return redirect_plan(307, peer.url + '/').wire
+            peer.responder = downgrade
+            arg = dict(url=peer.url + '/', method='PUT', body='test',
+                       headers={'Authorization': 'A', 'Cookie': 'C'})
+            if opt_in:
+                arg['redirect'] = 'follow-insecure'
+            result = run_calls(binary, folder, [arg], {'SSL_CERT_FILE': str(first)})[0]
+            if opt_in:
+                equal(result[-1], peer.url + '/', 'downgrade URL')
+                check_wire(peer.requests[1], request_reference(
+                    dict(url=peer.url + '/', method='PUT', body='test'), version))
+            else:
+                expect_error(result, 'io', 'refused HTTPS to HTTP downgrade')
+                equal(peer.accepted, 1, 'refused downgrade attempts')
     cases=[({},60),({'CURL_CA_BUNDLE':str(first)},None),({'SSL_CERT_FILE':str(first)},None),
         ({'CURL_CA_BUNDLE':'','SSL_CERT_FILE':str(first)},None),
         ({'CURL_CA_BUNDLE':str(folder/'missing.pem'),'SSL_CERT_FILE':str(first)},77),

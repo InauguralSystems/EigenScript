@@ -193,7 +193,7 @@ boom
 - **Reserved** (never identifiers): `in` (it only appears in `for v in xs`
   and comprehensions; there is NO `x in xs` membership operator, see the
   habits list below), and the observer predicates
-  `converged`, `stable`, `improving`, `diverging`, `oscillating`, `equilibrium`,
+  `converged`, `stable`, `improving`, `diverging`, `oscillating`, `equilibrium`, `chaotic`,
   plus `report` and `report_value`. Never bind either report name, even as a
   parameter or loop variable (`E005`). Use `report of x` / `report_value of x`
   with an identifier (parentheses allowed); expressions/arg lists are `E005`
@@ -227,10 +227,17 @@ what is e
 
 ## The observer (the reason to use this language)
 
-Numeric assignments update value history even inside `unobserved:`;
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
+
+For selected names, numeric assignments update value history even inside `unobserved:`;
 non-numeric entropy/comparison samples are recorded outside the block. Trajectory
 predicates classify it: `converged`, `stable`, `improving`, `diverging`,
-`oscillating`, `equilibrium`.
+`oscillating`, `equilibrium`, `chaotic`.
 
 ```eigenscript
 define newton_sqrt as:
@@ -300,9 +307,18 @@ false
   fields. `classify of t` rebuilds it; explicit `"entropy"` raises `value`
   on a numeric snapshot. Temporal `at`/`when` snapshots carry the triple
   and `best`/`since`.
-- At a current NaN all six predicates are false and `report` is
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
+- At a current NaN all predicates are false and `report` is
   `undefined`. Current ±inf is `diverging` unless the window holds the
-  opposite-sign infinity, then `oscillating`. Other four predicates are
+  opposite-sign infinity, then `oscillating`. Other predicates are
   false. `report` keeps priority oscillating → diverging → improving →
   converged → equilibrium → stable → moving, so convergence can be true
   while report says improving. A single numeric baseline reports
@@ -323,7 +339,7 @@ false
   Refusal clears that eligibility even if entropy has a full window already.
   The real matmul scenario's equality /
   stability / convergence is `false` / `true` / `false`, without equality
-  changing data or math flags. On non-numeric bindings the other predicates and `report` use entropy.
+  changing data or math flags. On non-numeric bindings the other report predicates and `report` use entropy.
   See docs/reference/PREDICATES.md for the routed definitions and fixed tolerance.
 - Temporal reads: `prev of x` (value before the last assignment),
   `what is x at 12` / `state_at of 12` (past-line state). Bare `x at 12` is a
@@ -949,12 +965,15 @@ See [runtime requirements](reference/PACKAGE_SPEC.md#runtime-requirements).
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 exactly `status` (int), `headers` (lower-case names, duplicate values joined
 with `", "`), `body` (complete string) and `url` (final URL). Optional keys
-are `method`, `redirect` (`"follow"` by default, `"manual"` or `"error"`),
+are `method`, `redirect` (`"follow"` by default, `"follow-insecure"`, `"manual"` or `"error"`),
 `headers` (dict), `body` (string) and `timeout` (finite seconds 0.001–300,
 default 15). GET/HEAD require an empty body. Invalid arguments raise before
 I/O/tape; exchange failures and limits raise rather
 than returning a partial answer. Statuses 4xx/5xx are answers; both clients
-follow up to 20 redirects within the timeout. Use `"manual"` to inspect
+follow up to 20 redirects within the timeout.
+Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
+can opt in with `"redirect": "follow-insecure"`, which can send bodies and
+custom headers in cleartext. Use `"manual"` to inspect
 a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
 input and body-only result. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
@@ -1020,6 +1039,8 @@ the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
 `/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
+An authenticated route blocks static fallback for every method at that path,
+including ASCII case variants. Explicit routes still match byte for byte.
 
 `db_connect` accepts libpq URIs and keyword/value `DATABASE_URL` strings,
 supplies `connect_timeout=3` only when absent, and returns libpq parser errors
@@ -1071,7 +1092,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
