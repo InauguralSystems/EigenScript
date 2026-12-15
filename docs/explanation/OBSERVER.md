@@ -462,6 +462,9 @@ value has no binding.
 **Instruction cost.** Unselected names have no observation instructions.
 Where the compiler retains them, the interpreter and JIT test the
 whole-program gate before resolving the binding or entering the observer.
+The interpreter uses `eigs_obs_gate_open`. The JIT emits the equivalent
+test with `emit_obs_gate_test` before calling the helper for
+`OBSERVE_ASSIGN_LOCAL` or `OBSERVE_NAME_POST`.
 The `observe-calls` tally in suite section [99u] checks this second path
 with a literal dependency that has no readers.
 
