@@ -516,7 +516,7 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
 #ifdef EIGS_TEST_HOOK_UNDERARITY
 /* #2754 fixture counters (test-hooks builds only, eigenscript.h). The first
  * skipped bind prints at once, so a cell that a checker aborts still shows it
- * was reached; the totals print at exit. `recycled` counts entries that took
+ * was reached; the counts print at exit. `recycled` counts entries that took
  * a parked call env: the cell the parked tag is meant to flag. */
 static int g_uh_entries, g_uh_slots, g_uh_recycled;
 static void eigs_underarity_hook_report(void) {
