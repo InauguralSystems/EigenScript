@@ -70,16 +70,16 @@ static TaskScheduler *sched_get(void) { return (TaskScheduler *)g_task_sched; }
  * 2^40, and the public values retain their original encoding. */
 int64_t task_handle_pack(int id, uint32_t gen) {
     if (id == 0) return 0;
-    return id + (int64_t)gen * HANDLE_TABLE_SIZE;
+    return id + EIGS_NARROW(int64_t, gen) * HANDLE_TABLE_SIZE;
 }
 
 int task_handle_unpack(int64_t packed, int *id, uint32_t *gen) {
     if (packed <= 0) return 0;
-    int slot = (int)(packed % HANDLE_TABLE_SIZE);
+    int slot = EIGS_NARROW(int, packed % HANDLE_TABLE_SIZE);
     int64_t generation = packed / HANDLE_TABLE_SIZE;
     if (slot <= 0 || generation == 0 || generation > UINT32_MAX) return 0;
     if (id) *id = slot;
-    if (gen) *gen = (uint32_t)generation;
+    if (gen) *gen = EIGS_NARROW(uint32_t, generation);
     return 1;
 }
 
@@ -212,7 +212,7 @@ static uint64_t sched_rng_next(TaskScheduler *s) {
  * explore different interleavings, each fully reproducible. */
 void task_sched_set_seed(int64_t seed) {
     TaskScheduler *s = sched_ensure();
-    s->rng_state = (uint64_t)seed;   /* N5 validated by task_sched_seed */
+    s->rng_state = eigs_i64_bits(seed);   /* N5 validated by task_sched_seed */
     s->seeded = 1;
 }
 
@@ -228,7 +228,7 @@ static int sched_ready_pop(TaskScheduler *s) {
     /* Seeded strategy: pick a pseudo-random ready task, then compact the hole
      * by shifting the suffix down one (order-preserving among the rest). O(n)
      * in the ready count, which is tiny and only paid in DST/seeded mode. */
-    int idx = (int)(sched_rng_next(s) % (uint64_t)s->rcount);
+    int idx = EIGS_NARROW(int, (sched_rng_next(s) % eigs_i64_bits(s->rcount)));
     int id  = s->ready[(s->rhead + idx) % TASK_READY_MAX];
     for (int k = idx; k < s->rcount - 1; k++) {
         int to = (s->rhead + k) % TASK_READY_MAX, from = (s->rhead + k + 1) % TASK_READY_MAX;

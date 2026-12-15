@@ -334,7 +334,7 @@ int eigs_has_error(void) {
 
 const char *eigs_last_error_kind(void) {
     if (!eigs_current || !g_has_error) return NULL;
-    return err_kind_name((ErrKind)g_error_kind);
+    return err_kind_name(EIGS_NARROW(unsigned, g_error_kind));
 }
 
 int eigs_last_error_line(void) {
@@ -579,7 +579,7 @@ EigsValue *eigs_value_new_buffer(int count) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.count = count;            /* rows/cols stay 0: unshaped 1-D */
-    v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
+    v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
     v->refcount = 1;
     return v;
 }
@@ -687,8 +687,8 @@ static void replay_live_handles_text(unsigned live, char *buf, size_t cap) {
         if (!(live & kinds[i].bit) || used >= cap) continue;
         int n = snprintf(buf + used, cap - used, "%s%s",
                          used ? ", " : "", kinds[i].name);
-        if (n < 0 || (size_t)n >= cap - used) { buf[cap - 1] = '\0'; break; }
-        used += (size_t)n;
+        if (n < 0 || EIGS_NARROW(size_t, n) >= cap - used) { buf[cap - 1] = '\0'; break; }
+        used += EIGS_NARROW(size_t, n);
     }
 }
 

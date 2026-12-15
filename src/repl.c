@@ -168,7 +168,7 @@ static int repl_is_continuation_clause(const char *line, size_t len) {
     const char *word_end = line;
     while (word_end < end && *word_end != ' ' && *word_end != '\t' &&
            *word_end != ':') word_end++;
-    size_t word_len = (size_t)(word_end - line);
+    size_t word_len = EIGS_NARROW(size_t, word_end - line);
     return (word_len == 5 && memcmp(line, "catch", 5) == 0) ||
            (word_len == 4 && memcmp(line, "elif", 4) == 0) ||
            (word_len == 4 && memcmp(line, "else", 4) == 0);
@@ -284,9 +284,9 @@ static int raw_on(void) {
     struct termios raw;
     if (tcgetattr(STDIN_FILENO, &g_orig_termios) == -1) return -1;
     raw = g_orig_termios;
-    raw.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+    raw.c_iflag &= ~EIGS_NARROW(tcflag_t, BRKINT | ICRNL | INPCK | ISTRIP | IXON);
     /* OPOST stays on: "\n" from printf/the editor still renders CRNL. */
-    raw.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
+    raw.c_lflag &= ~EIGS_NARROW(tcflag_t, ECHO | ICANON | IEXTEN | ISIG);
     raw.c_cc[VMIN] = 1;
     raw.c_cc[VTIME] = 0;
     if (tcsetattr(STDIN_FILENO, TCSADRAIN, &raw) == -1) return -1;
@@ -297,13 +297,13 @@ static int raw_on(void) {
 static int term_cols(void) {
     struct winsize ws;
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
-        return (int)ws.ws_col;
+        return EIGS_NARROW(int, ws.ws_col);
     return 80;
 }
 
 static void ed_write(const char *s, size_t n) {
     ssize_t off = 0;
-    while (off < (ssize_t)n) {
+    while (off < EIGS_NARROW(ssize_t, n)) {
         ssize_t w = write(STDOUT_FILENO, s + off, n - off);
         if (w <= 0) return;
         off += w;
@@ -450,12 +450,12 @@ static void ed_refresh(EdState *e) {
     char out[ED_BUF + 256];
     int o = 0;
     out[o++] = '\r';
-    memcpy(out + o, e->prompt, (size_t)e->plen); o += e->plen;
-    memcpy(out + o, e->buf + start, (size_t)show); o += show;
+    memcpy(out + o, e->prompt, EIGS_NARROW(size_t, e->plen)); o += e->plen;
+    memcpy(out + o, e->buf + start, EIGS_NARROW(size_t, show)); o += show;
     memcpy(out + o, "\x1b[0K\r", 5); o += 5;      /* erase right, col 0 */
     int col = e->plen + (e->cur - start);
-    if (col > 0) o += snprintf(out + o, sizeof(out) - (size_t)o, "\x1b[%dC", col);
-    ed_write(out, (size_t)o);
+    if (col > 0) o += snprintf(out + o, sizeof(out) - EIGS_NARROW(size_t, o), "\x1b[%dC", col);
+    ed_write(out, EIGS_NARROW(size_t, o));
 }
 
 /* ---- tab completion over the live env chain ----
@@ -484,7 +484,7 @@ static void ed_complete(EdState *e, Env *env) {
         for (int i = 0; i < scope->count && n < COMP_MAX; i++) {
             const char *name = scope->names[i];
             if (!name || eigs_name_is_reserved(name)) continue;  /* #1322 */
-            if (strncmp(name, e->buf + ws, (size_t)wlen) != 0) continue;
+            if (strncmp(name, e->buf + ws, EIGS_NARROW(size_t, wlen)) != 0) continue;
             int dup = 0;
             for (int j = 0; j < n; j++)
                 if (strcmp(m[j], name) == 0) { dup = 1; break; }
@@ -493,10 +493,10 @@ static void ed_complete(EdState *e, Env *env) {
     }
     if (n == 0) { ed_write("\a", 1); return; }
 
-    qsort(m, (size_t)n, sizeof(char *), cmp_str);
+    qsort(m, EIGS_NARROW(size_t, n), sizeof(char *), cmp_str);
 
     /* Longest common prefix across the matches. */
-    int lcp = (int)strlen(m[0]);
+    int lcp = EIGS_NARROW(int, strlen(m[0]));
     for (int i = 1; i < n; i++) {
         int k = 0;
         while (k < lcp && m[i][k] == m[0][k]) k++;
@@ -506,8 +506,8 @@ static void ed_complete(EdState *e, Env *env) {
     if (lcp > wlen) {                       /* extend in place */
         int add = lcp - wlen;
         if (e->len + add >= ED_BUF - 1) return;
-        memmove(e->buf + e->cur + add, e->buf + e->cur, (size_t)(e->len - e->cur));
-        memcpy(e->buf + e->cur, m[0] + wlen, (size_t)add);
+        memmove(e->buf + e->cur + add, e->buf + e->cur, EIGS_NARROW(size_t, e->len - e->cur));
+        memcpy(e->buf + e->cur, m[0] + wlen, EIGS_NARROW(size_t, add));
         e->len += add;
         e->cur += add;
         ed_refresh(e);
@@ -520,7 +520,7 @@ static void ed_complete(EdState *e, Env *env) {
     int col = 0;
     ed_write("\n", 1);
     for (int i = 0; i < n; i++) {
-        int w = (int)strlen(m[i]) + 2;
+        int w = EIGS_NARROW(int, strlen(m[i])) + 2;
         if (col > 0 && col + w > cols) { ed_write("\n", 1); col = 0; }
         ed_write(m[i], strlen(m[i]));
         ed_write("  ", 2);
@@ -538,15 +538,15 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
     e->draft_len = 0;
     e->nav = -1;
     e->prompt = prompt;
-    e->plen = (int)strlen(prompt);
+    e->plen = EIGS_NARROW(int, strlen(prompt));
     ed_write("\r", 1);
-    ed_write(prompt, (size_t)e->plen);
+    ed_write(prompt, EIGS_NARROW(size_t, e->plen));
 
     for (;;) {
         int c = ed_getkey();
         if (c == -1) {                       /* stdin EOF/error */
             ed_write("\n", 1);
-            return e->len > 0 ? (memcpy(out, e->buf, (size_t)e->len),
+            return e->len > 0 ? (memcpy(out, e->buf, EIGS_NARROW(size_t, e->len)),
                                  out[e->len] = '\0', e->len)
                               : RL_EOF;
         }
@@ -557,7 +557,7 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
         case '\n':
             e->buf[e->len] = '\0';
             ed_write("\n", 1);
-            memcpy(out, e->buf, (size_t)e->len + 1);
+            memcpy(out, e->buf, EIGS_NARROW(size_t, e->len) + 1);
             return e->len;
 
         case 3:                              /* Ctrl-C: cancel line + block */
@@ -570,7 +570,7 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
         case K_DEL:
             if (e->cur < e->len) {
                 memmove(e->buf + e->cur, e->buf + e->cur + 1,
-                        (size_t)(e->len - e->cur - 1));
+                        EIGS_NARROW(size_t, e->len - e->cur - 1));
                 e->len--;
                 ed_refresh(e);
             }
@@ -580,7 +580,7 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
         case 127:                            /* Backspace */
             if (e->cur > 0) {
                 memmove(e->buf + e->cur - 1, e->buf + e->cur,
-                        (size_t)(e->len - e->cur));
+                        EIGS_NARROW(size_t, e->len - e->cur));
                 e->len--; e->cur--;
                 ed_refresh(e);
             }
@@ -607,7 +607,7 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
             if (c == K_UP) {
                 if (e->nav + 1 >= g_hist_n) break;
                 if (e->nav == -1) {          /* park the in-progress line */
-                    memcpy(e->draft, e->buf, (size_t)e->len);
+                    memcpy(e->draft, e->buf, EIGS_NARROW(size_t, e->len));
                     e->draft_len = e->len;
                 }
                 e->nav++;
@@ -616,13 +616,13 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
                 e->nav--;
             }
             if (e->nav == -1) {
-                memcpy(e->buf, e->draft, (size_t)e->draft_len);
+                memcpy(e->buf, e->draft, EIGS_NARROW(size_t, e->draft_len));
                 e->len = e->draft_len;
             } else {
                 const char *h = g_hist[g_hist_n - 1 - e->nav];
-                e->len = (int)strlen(h);
+                e->len = EIGS_NARROW(int, strlen(h));
                 if (e->len > ED_BUF - 1) e->len = ED_BUF - 1;
-                memcpy(e->buf, h, (size_t)e->len);
+                memcpy(e->buf, h, EIGS_NARROW(size_t, e->len));
             }
             e->cur = e->len;
             ed_refresh(e);
@@ -641,7 +641,7 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
                 int p = e->cur;
                 while (p > 0 && e->buf[p - 1] == ' ') p--;
                 while (p > 0 && e->buf[p - 1] != ' ') p--;
-                memmove(e->buf + p, e->buf + e->cur, (size_t)(e->len - e->cur));
+                memmove(e->buf + p, e->buf + e->cur, EIGS_NARROW(size_t, e->len - e->cur));
                 e->len -= e->cur - p;
                 e->cur = p;
                 ed_refresh(e);
@@ -659,8 +659,8 @@ static int ed_readline(Env *env, EdState *e, const char *prompt, char *out) {
             /* Insert byte (>=128 kept for UTF-8 content; see header note). */
             if (c >= 32 && c != 127 && e->len < ED_BUF - 1) {
                 memmove(e->buf + e->cur + 1, e->buf + e->cur,
-                        (size_t)(e->len - e->cur));
-                e->buf[e->cur] = (char)c;
+                        EIGS_NARROW(size_t, e->len - e->cur));
+                e->buf[e->cur] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
                 e->len++; e->cur++;
                 ed_refresh(e);
             }
@@ -708,7 +708,7 @@ static void repl_interactive(Env *env) {
 
         /* Newline-normalize, then run the same accumulator as the piped path
          * (exit/quit, block rules and #1109 re-feed all live there). */
-        memcpy(fed, line, (size_t)len);
+        memcpy(fed, line, EIGS_NARROW(size_t, len));
         fed[len] = '\n';
         fed[len + 1] = '\0';
         if (repl_feed_line(&st, fed)) break;

@@ -101,7 +101,7 @@ static void show_bindings(const Tape *t, int pos, const char *only) {
             for (int k = 0; k < nseen; k++)
                 if (strcmp(seen[k], h->name) == 0) { shadowed = 1; break; }
             if (shadowed) continue;
-            if (nseen < (int)(sizeof(seen)/sizeof(seen[0])))
+            if (nseen < EIGS_NARROW(int, (sizeof(seen)/sizeof(seen[0]))))
                 seen[nseen++] = h->name;
             print_binding(pos, h, note[0] ? note : NULL);
             shown++;

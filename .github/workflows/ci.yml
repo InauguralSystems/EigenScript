@@ -1679,7 +1679,7 @@ jobs:
           python3 tools/float_int_census.py --check
 
       - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
-        name: Refuse implicit integer narrowing
+        name: Refuse implicit and explicit integer narrowing
         # Same units and flags as the census above (#2639).
         run: python3 tools/int_narrowing_check.py
 

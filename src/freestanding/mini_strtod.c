@@ -12,6 +12,7 @@
  * the language means.
  */
 #include "mini_libc.h"
+#include "../int_narrow.h"
 #include <stdint.h>
 
 #define EIGS_ERANGE 34
@@ -26,7 +27,7 @@ static double make_bits(uint64_t sign, int e2, uint64_t man53) {
      * that leading bit. Subnormal callers pass man53 already shifted with
      * e2 = -1023 (biased 0). */
     union { double d; uint64_t u; } v;
-    v.u = (sign << 63) | ((uint64_t)(e2 + 1023) << 52) | (man53 & 0x000FFFFFFFFFFFFFULL);
+    v.u = (sign << 63) | (EIGS_NARROW(uint64_t, e2 + 1023) << 52) | (man53 & 0x000FFFFFFFFFFFFFULL);
     return v.d;
 }
 
@@ -77,7 +78,7 @@ double eigs_strtod(const char *nptr, char **endptr) {
                     if (seen_point) dexp--;
                     continue;
                 }
-                dig[nd++] = (unsigned char)(*s - '0');
+                dig[nd++] = EIGS_NARROW(unsigned char, *s - '0');
                 if (seen_point) dexp--;
             } else {
                 if (*s != '0') sticky_in = 1;
@@ -149,7 +150,7 @@ double eigs_strtod(const char *nptr, char **endptr) {
     } else {                                /* split */
         long ip = nd + dexp;
         for (long i = 0; i < ip; i++) I[ni++] = dig[i];
-        for (int i = (int)ip; i < nd; i++) F[nf++] = dig[i];
+        for (int i = EIGS_NARROW(int, ip); i < nd; i++) F[nf++] = dig[i];
     }
 
     /* integer part -> bits (LSB first) by longhand halving */
@@ -162,10 +163,10 @@ double eigs_strtod(const char *nptr, char **endptr) {
             int rem = 0;
             for (int i = 0; i < len; i++) {
                 int cur = rem * 10 + w[i];
-                w[i] = (unsigned char)(cur >> 1);
+                w[i] = EIGS_NARROW(unsigned char, cur >> 1);
                 rem = cur & 1;
             }
-            bits[nbits++] = (unsigned char)rem;
+            bits[nbits++] = EIGS_NARROW(unsigned char, rem);
             while (len > 0 && w[0] == 0) { w++; len--; }
         }
     }
@@ -181,7 +182,7 @@ double eigs_strtod(const char *nptr, char **endptr) {
         for (int i = nbits - 1; i >= 0 && taken < need; i--, taken++)
             man = (man << 1) | bits[i];
         if (taken == need) {
-            guard = (int)(man & 1);
+            guard = EIGS_NARROW(int, man & 1);
             man >>= 1;
             for (int i = 0; i < nbits - need; i++) if (bits[i]) { sticky = 1; break; }
             for (int i = 0; i < nf; i++) if (F[i]) { sticky = 1; break; }
@@ -191,14 +192,14 @@ double eigs_strtod(const char *nptr, char **endptr) {
                 int carry = 0;
                 for (int i = nf - 1; i >= 0; i--) {
                     int cur = F[i] * 2 + carry;
-                    F[i] = (unsigned char)(cur % 10);
+                    F[i] = EIGS_NARROW(unsigned char, cur % 10);
                     carry = cur / 10;
                 }
-                man = (man << 1) | (uint64_t)carry;
+                man = (man << 1) | EIGS_NARROW(uint64_t, carry);
                 taken++;
             }
             while (taken < need) { man <<= 1; taken++; }   /* exact zero fill */
-            guard = (int)(man & 1);
+            guard = EIGS_NARROW(int, man & 1);
             man >>= 1;
             for (int i = 0; i < nf; i++) if (F[i]) { sticky = 1; break; }
         }
@@ -210,7 +211,7 @@ double eigs_strtod(const char *nptr, char **endptr) {
             int carry = 0;
             for (int i = nf - 1; i >= 0; i--) {
                 int cur = F[i] * 2 + carry;
-                F[i] = (unsigned char)(cur % 10);
+                F[i] = EIGS_NARROW(unsigned char, cur % 10);
                 carry = cur / 10;
             }
             if (carry) first = 1; else zeros++;
@@ -234,13 +235,13 @@ double eigs_strtod(const char *nptr, char **endptr) {
             int carry = 0;
             for (int i = nf - 1; i >= 0; i--) {
                 int cur = F[i] * 2 + carry;
-                F[i] = (unsigned char)(cur % 10);
+                F[i] = EIGS_NARROW(unsigned char, cur % 10);
                 carry = cur / 10;
             }
-            man = (man << 1) | (uint64_t)carry;
+            man = (man << 1) | EIGS_NARROW(uint64_t, carry);
             taken++;
         }
-        guard = (int)(man & 1);
+        guard = EIGS_NARROW(int, man & 1);
         man >>= 1;
         for (int i = 0; i < nf; i++) if (F[i]) { sticky = 1; break; }
     }

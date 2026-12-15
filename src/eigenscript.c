@@ -148,14 +148,14 @@ static int stderr_writev_all(int fd, struct iovec *iov, int cnt) {
             if (errno == EINTR) continue;
             return -1;
         }
-        while (cnt > 0 && (size_t)w >= iov->iov_len) {
-            w -= (ssize_t)iov->iov_len;
+        while (cnt > 0 && EIGS_NARROW(size_t, w) >= iov->iov_len) {
+            w -= EIGS_NARROW(ssize_t, iov->iov_len);
             iov++;
             cnt--;
         }
         if (cnt > 0) {
             iov->iov_base = (char *)iov->iov_base + w;
-            iov->iov_len -= (size_t)w;
+            iov->iov_len -= EIGS_NARROW(size_t, w);
         }
     }
     return 0;
@@ -227,9 +227,9 @@ const char* err_kind_name(ErrKind k) {
 
 int err_kind_from_name(const char *name, ErrKind *out) {
     if (!name) return 0;
-    for (int k = EK_INTERNAL; k <= EK_USER; k++) {
-        if (strcmp(name, err_kind_name((ErrKind)k)) == 0) {
-            if (out) *out = (ErrKind)k;
+    for (ErrKind k = EK_INTERNAL; k <= EK_USER; k++) {
+        if (strcmp(name, err_kind_name(k)) == 0) {
+            if (out) *out = k;
             return 1;
         }
     }
@@ -263,7 +263,7 @@ void rt_error(ErrKind kind, int line, const char *fmt, ...) {
     if (eigs_current && g_sandbox_active && kind == EK_SANDBOX &&
         !g_sandbox_refusal) {
         g_sandbox_refusal = 1;
-        g_sandbox_refusal_kind = (int)kind;
+        g_sandbox_refusal_kind = EIGS_NARROW(int, kind);
         g_sandbox_refusal_line = line;
         snprintf(g_sandbox_refusal_file, sizeof(g_sandbox_refusal_file),
                  "%s", vm_current_file());
@@ -288,7 +288,7 @@ void rt_error(ErrKind kind, int line, const char *fmt, ...) {
      * them for people reading a traceback. */
     snprintf(g_error_raw, sizeof(g_error_raw), "%s", tmp);
     snprintf(g_error_msg, sizeof(g_error_msg), "Error %s:%d: %s", file, line, tmp);
-    g_error_kind = (int)kind;
+    g_error_kind = EIGS_NARROW(int, kind);
     g_error_line = line;
     if (eigs_current && g_sandbox_active) g_sandbox_error_latched = 1;
     g_has_error = 1;
@@ -510,7 +510,7 @@ double observer_settledness_dh(double dH) {
 /* Shannon entropy over a counted byte string (256-bin frequency count). */
 static double entropy_of_bytes(const char *sp, size_t len) {
     size_t freq[256] = {0};
-    for (size_t i = 0; i < len; i++) freq[(unsigned char)sp[i]]++;
+    for (size_t i = 0; i < len; i++) freq[eigs_char_byte(sp[i])]++;
     if (len == 0) return 0.0;
     double h = 0.0;
     for (int i = 0; i < 256; i++) {
@@ -602,7 +602,7 @@ static double compute_entropy_impl(Value *v) {
      * reads as "perfectly quiet" and pins dH at 0, so the binding classifies
      * `equilibrium` no matter what it does. Reaching here at runtime means a
      * corrupted type tag. */
-    fprintf(stderr, "eigenscript: compute_entropy: unhandled ValType %d\n", (int)v->type);
+    fprintf(stderr, "eigenscript: compute_entropy: unhandled ValType %d\n", EIGS_NARROW(int, v->type));
     abort();
 }
 
@@ -646,33 +646,33 @@ int observer_slot_window(const ObserverSlot *s) { return obs_win(s); }
 
 /* Only the newest samples up to the effective depth enter the classifier. */
 static inline size_t obs_dh_count(const ObserverSlot *s) {
-    size_t n = (size_t)obs_win(s);
+    size_t n = EIGS_NARROW(size_t, obs_win(s));
     return s->dh_window_count < n ? s->dh_window_count : n;
 }
 static inline size_t obs_v_count(const ObserverSlot *s) {
-    size_t n = (size_t)obs_win(s);
+    size_t n = EIGS_NARROW(size_t, obs_win(s));
     return s->v_window_count < n ? s->v_window_count : n;
 }
 static inline size_t obs_eq_count(const ObserverSlot *s) {
-    size_t n = (size_t)obs_win(s);
+    size_t n = EIGS_NARROW(size_t, obs_win(s));
     return s->eq_window_count < n ? s->eq_window_count : n;
 }
 
 static void observer_slot_eq_ensure(ObserverSlot *s, int n) {
     if (s->eq_window && s->eq_cap >= n) return;
-    uint8_t *nw = xcalloc((size_t)n, sizeof(*nw));
+    uint8_t *nw = xcalloc(EIGS_NARROW(size_t, n), sizeof(*nw));
     int cnt = s->eq_window ? s->eq_window_count : 0;
     if (cnt > n) cnt = n;
     for (int i = cnt - 1; i >= 0; i--) {
-        int old = (int)s->eq_window_head - cnt + i;
+        int old = EIGS_NARROW(int, s->eq_window_head) - cnt + i;
         while (old < 0) old += s->eq_cap;
         nw[i] = s->eq_window[old];
     }
     free(s->eq_window);
     s->eq_window = nw;
-    s->eq_cap = (uint8_t)n;
-    s->eq_window_count = (uint8_t)cnt;
-    s->eq_window_head = (uint8_t)(cnt % n);
+    s->eq_cap = EIGS_NARROW(uint8_t, n);
+    s->eq_window_count = EIGS_NARROW(uint8_t, cnt);
+    s->eq_window_head = EIGS_NARROW(uint8_t, cnt % n);
 }
 
 #define OBSERVER_EQ_SNAPSHOT_MAX_UNITS 4096
@@ -712,9 +712,9 @@ static int observer_eq_within_budget(Value *v, size_t *units, int depth) {
     } else if (v->type == VAL_STR) {
         if (!observer_eq_charge(units, val_str_len(v))) return 0;
     } else if (v->type == VAL_BYTES) {
-        if (!observer_eq_charge(units, (size_t)v->data.bytes.count)) return 0;
+        if (!observer_eq_charge(units, EIGS_NARROW(size_t, v->data.bytes.count))) return 0;
     } else if (v->type == VAL_BUFFER) {
-        if (!observer_eq_charge(units, (size_t)v->data.buffer.count)) return 0;
+        if (!observer_eq_charge(units, EIGS_NARROW(size_t, v->data.buffer.count))) return 0;
     } else if (v->type == VAL_TEXT_BUILDER) {
         if (!observer_eq_charge(units, v->data.text_builder.len)) return 0;
     }
@@ -779,7 +779,7 @@ static int values_equal_for_observation(Value *a, Value *b, int depth) {
             return 1;
         case VAL_BYTES:
             return a->data.bytes.count == b->data.bytes.count &&
-                   !memcmp(a->data.bytes.data, b->data.bytes.data, (size_t)a->data.bytes.count);
+                   !memcmp(a->data.bytes.data, b->data.bytes.data, EIGS_NARROW(size_t, a->data.bytes.count));
         case VAL_BUFFER:
             if (a->data.buffer.count != b->data.buffer.count) return 0;
             for (int i = 0; i < a->data.buffer.count; i++) {
@@ -802,7 +802,7 @@ static int values_equal_for_observation(Value *a, Value *b, int depth) {
 
 static void observer_slot_record_eq_bit(ObserverSlot *s, int n, int equal) {
     if (!s->eq_window || s->eq_cap < n) observer_slot_eq_ensure(s, n);
-    s->eq_window[s->eq_window_head] = (uint8_t)equal;
+    s->eq_window[s->eq_window_head] = EIGS_NARROW(uint8_t, equal);
     if (++s->eq_window_head >= s->eq_cap) s->eq_window_head = 0;
     if (s->eq_window_count < s->eq_cap) s->eq_window_count++;
 }
@@ -902,10 +902,10 @@ static void observer_slot_record_equality_local(ObserverSlot *s, Value *v) {
 }
 
 static int observer_slot_eq_settled(const ObserverSlot *s) {
-    size_t n = (size_t)observer_slot_window(s);
+    size_t n = EIGS_NARROW(size_t, observer_slot_window(s));
     if (!s || obs_eq_count(s) < n) return 0;
     for (size_t i = 0; i < n; i++) {
-        int at = (int)s->eq_window_head - 1 - (int)i;
+        int at = EIGS_NARROW(int, s->eq_window_head) - 1 - EIGS_NARROW(int, i);
         while (at < 0) at += s->eq_cap;
         if (!s->eq_window[at]) return 0;
     }
@@ -914,7 +914,7 @@ static int observer_slot_eq_settled(const ObserverSlot *s) {
 
 static double observer_slot_window_get(const ObserverSlot *s, size_t offset_back) {
     if (!s->dh_window || offset_back >= s->dh_window_count) return 0.0;
-    int idx = (int)s->dh_window_head - 1 - (int)offset_back;
+    int idx = EIGS_NARROW(int, s->dh_window_head) - 1 - EIGS_NARROW(int, offset_back);
     while (idx < 0) idx += s->dh_cap;
     return s->dh_window[idx];
 }
@@ -926,16 +926,16 @@ static double observer_slot_window_get(const ObserverSlot *s, size_t offset_back
  * ring always paid. */
 static void observer_slot_dh_ensure(ObserverSlot *s, int n) {
     if (s->dh_window && s->dh_cap >= n) return;
-    double *nw = xcalloc((size_t)n, sizeof(double));
+    double *nw = xcalloc(EIGS_NARROW(size_t, n), sizeof(double));
     int cnt = s->dh_window ? s->dh_window_count : 0;
     if (cnt > n) cnt = n;
     for (int i = 0; i < cnt; i++)
-        nw[i] = observer_slot_window_get(s, (size_t)(cnt - 1 - i));
+        nw[i] = observer_slot_window_get(s, EIGS_NARROW(size_t, cnt - 1 - i));
     free(s->dh_window);
     s->dh_window = nw;
-    s->dh_cap = (uint8_t)n;
-    s->dh_window_count = (uint8_t)cnt;
-    s->dh_window_head = (uint8_t)(cnt % n);
+    s->dh_cap = EIGS_NARROW(uint8_t, n);
+    s->dh_window_count = EIGS_NARROW(uint8_t, cnt);
+    s->dh_window_head = EIGS_NARROW(uint8_t, cnt % n);
 }
 
 static void observer_slot_window_push(ObserverSlot *s, double dh) {
@@ -955,14 +955,14 @@ static void observer_slot_window_push(ObserverSlot *s, double dh) {
  * raw step's sign/decay structure alone. */
 static double observer_slot_v_get(const ObserverSlot *s, size_t offset_back) {
     if (!s->v_rel || offset_back >= s->v_window_count) return 0.0;
-    int idx = (int)s->v_window_head - 1 - (int)offset_back;
+    int idx = EIGS_NARROW(int, s->v_window_head) - 1 - EIGS_NARROW(int, offset_back);
     while (idx < 0) idx += s->v_cap;
     return s->v_rel[idx];
 }
 
 static double observer_slot_vr_get(const ObserverSlot *s, size_t offset_back) {
     if (!s->v_raw || offset_back >= s->v_window_count) return 0.0;
-    int idx = (int)s->v_window_head - 1 - (int)offset_back;
+    int idx = EIGS_NARROW(int, s->v_window_head) - 1 - EIGS_NARROW(int, offset_back);
     while (idx < 0) idx += s->v_cap;
     return s->v_raw[idx];
 }
@@ -970,7 +970,7 @@ static double observer_slot_vr_get(const ObserverSlot *s, size_t offset_back) {
 /* #1044: value-channel twin of observer_slot_dh_ensure (both rings share
  * head/count, so they grow together). */
 static int observer_slot_exact_get(const ObserverSlot *s, size_t back) {
-    int i = (int)s->v_window_head - 1 - (int)back;
+    int i = EIGS_NARROW(int, s->v_window_head) - 1 - EIGS_NARROW(int, back);
     while (i < 0) i += s->v_cap;
     return s->v_exact && back < s->v_window_count ? s->v_exact[i] : 0;
 }
@@ -981,7 +981,7 @@ static ObserverNumber observer_slot_value_get(const ObserverSlot *s, size_t back
                                     .is_int = s->last_is_int };
         return retained;
     }
-    int i = (int)s->values_head - 1 - (int)back;
+    int i = EIGS_NARROW(int, s->values_head) - 1 - EIGS_NARROW(int, back);
     while (i < 0) i += s->values_cap;
     return s->v_values[i];
 }
@@ -994,31 +994,31 @@ enum { RECURRENCE_VALUES = 17 };
  * the per-sample recorder (R31 round4 cost attribution). */
 static __attribute__((noinline)) void observer_slot_v_grow(ObserverSlot *s, int n) {
     if (!s->v_rel && s->v_cap > n) n = s->v_cap;
-    double *nv = xcalloc((size_t)n, sizeof(double));
+    double *nv = xcalloc(EIGS_NARROW(size_t, n), sizeof(double));
     /* Keep the preceding half-window for envelope estimation only. */
-    double *nr = xcalloc((size_t)n + OBSERVER_WINDOW_N / 2, sizeof(double));
-    uint8_t *ne = xcalloc((size_t)n, sizeof(uint8_t));
+    double *nr = xcalloc(EIGS_NARROW(size_t, n) + OBSERVER_WINDOW_N / 2, sizeof(double));
+    uint8_t *ne = xcalloc(EIGS_NARROW(size_t, n), sizeof(uint8_t));
     int retained = n + 1 < RECURRENCE_VALUES ? RECURRENCE_VALUES : n + 1;
-    ObserverNumber *nx = xcalloc((size_t)retained, sizeof(*nx));
+    ObserverNumber *nx = xcalloc(EIGS_NARROW(size_t, retained), sizeof(*nx));
     int cnt = s->v_rel ? s->v_window_count : 0;
     if (cnt > n) cnt = n;
     for (int i = 0; i < cnt; i++) {
-        nv[i] = observer_slot_v_get(s, (size_t)(cnt - 1 - i));
-        nr[i] = observer_slot_vr_get(s, (size_t)(cnt - 1 - i));
-        ne[i] = (uint8_t)observer_slot_exact_get(s, (size_t)(cnt - 1 - i));
+        nv[i] = observer_slot_v_get(s, EIGS_NARROW(size_t, cnt - 1 - i));
+        nr[i] = observer_slot_vr_get(s, EIGS_NARROW(size_t, cnt - 1 - i));
+        ne[i] = EIGS_NARROW(uint8_t, observer_slot_exact_get(s, EIGS_NARROW(size_t, cnt - 1 - i)));
     }
     int xc = s->values_count;
     if (xc > retained) xc = retained;
     for (int i = 0; i < xc; i++)
-        nx[i] = observer_slot_value_get(s, (size_t)(xc - 1 - i));
+        nx[i] = observer_slot_value_get(s, EIGS_NARROW(size_t, xc - 1 - i));
     free(s->v_rel); free(s->v_raw); free(s->v_exact); free(s->v_values);
     s->v_rel = nv; s->v_raw = nr; s->v_exact = ne; s->v_values = nx;
-    s->v_cap = (uint8_t)n;
-    s->values_cap = (uint8_t)retained;
-    s->values_count = (uint8_t)xc;
-    s->values_head = (uint8_t)(xc % retained);
-    s->v_window_count = (uint8_t)cnt;
-    s->v_window_head = (uint8_t)(cnt % n);
+    s->v_cap = EIGS_NARROW(uint8_t, n);
+    s->values_cap = EIGS_NARROW(uint8_t, retained);
+    s->values_count = EIGS_NARROW(uint8_t, xc);
+    s->values_head = EIGS_NARROW(uint8_t, xc % retained);
+    s->v_window_count = EIGS_NARROW(uint8_t, cnt);
+    s->v_window_head = EIGS_NARROW(uint8_t, cnt % n);
 }
 
 static inline void observer_slot_v_ensure(ObserverSlot *s, int n) {
@@ -1034,7 +1034,7 @@ static int observer_slot_all_exact(const ObserverSlot *s) {
     size_t cnt = s ? obs_v_count(s) : 0;
     if (!cnt || !s->v_exact) return 0;
     for (size_t i = 0; i < cnt; i++) {
-        int idx = (int)s->v_window_head - 1 - (int)i;
+        int idx = EIGS_NARROW(int, s->v_window_head) - 1 - EIGS_NARROW(int, i);
         while (idx < 0) idx += s->v_cap;
         if (!s->v_exact[idx]) return 0;
     }
@@ -1135,7 +1135,7 @@ static int obs_modulated_decay(const ObserverSlot *s) {
  * non-shrinking two-step displacements on each parity. */
 static int obs_alternating_runaway(const ObserverSlot *s) {
     size_t n = obs_v_count(s);
-    if (n < 6 || n < (size_t)observer_slot_window(s)) return 0;
+    if (n < 6 || n < EIGS_NARROW(size_t, observer_slot_window(s))) return 0;
     double prev = observer_slot_vr_get(s, 0), last[2] = {0};
     double floor_eps = observer_slot_noise_floor(s);
     for (size_t i = 1; i < n; i++) {
@@ -1236,7 +1236,7 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
         if (s->v_cap == OBSERVER_WINDOW_N)
             s->v_raw[OBSERVER_WINDOW_N + h % (OBSERVER_WINDOW_N / 2)] = s->v_raw[h];
         s->v_raw[h] = raw;
-        s->v_exact[h] = (uint8_t)exact;
+        s->v_exact[h] = EIGS_NARROW(uint8_t, exact);
         s->last_step_int = delta;
         if (++s->v_window_head >= s->v_cap) s->v_window_head = 0;
         if (s->v_window_count < s->v_cap) s->v_window_count++;
@@ -1251,7 +1251,7 @@ void observer_slot_record_num(ObserverSlot *s, EigsSlot value) {
             if (++s->values_head >= s->values_cap) s->values_head = 0;
             if (s->values_count < s->values_cap) s->values_count++;
         } else {
-            s->v_cap = (uint8_t)obs_win(s); /* the first number's window */
+            s->v_cap = EIGS_NARROW(uint8_t, obs_win(s)); /* the first number's window */
             s->values_count = 1;
         }
     }
@@ -1277,7 +1277,7 @@ double observer_settledness_step(double raw, double relative) {
 static ObserverNumber observer_slot_step(const ObserverSlot *s, size_t back) {
     ObserverNumber out = {0};
     out.value = observer_slot_vr_get(s, back);
-    out.is_int = (uint8_t)observer_slot_exact_get(s, back);
+    out.is_int = EIGS_NARROW(uint8_t, observer_slot_exact_get(s, back));
     if (out.is_int) {
         ObserverNumber now = observer_slot_value_get(s, back);
         ObserverNumber prev = observer_slot_value_get(s, back + 1);
@@ -1545,7 +1545,7 @@ void observer_slot_reset_bounded(Env *e, int max_retain_cap) {
      * the binding prefix. Clearing obs_cap slots is therefore both necessary
      * (an override may exist on an otherwise unused slot) and sufficient. */
     if (max_retain_cap >= 0 && e->obs_cap <= max_retain_cap) {
-        memset(e->obs, 0, (size_t)e->obs_cap * sizeof(*e->obs));
+        memset(e->obs, 0, EIGS_NARROW(size_t, e->obs_cap) * sizeof(*e->obs));
         return;
     }
     free(e->obs);
@@ -1610,7 +1610,7 @@ static int obs_num_rel_oscillating(const ObserverSlot *s) {
  * path for sin(n) over ten steps). */
 static int obs_num_bounded_oscillating(const ObserverSlot *s) {
     size_t cnt = obs_v_count(s);
-    if (cnt < (size_t)observer_slot_window(s)) return 0;
+    if (cnt < EIGS_NARROW(size_t, observer_slot_window(s))) return 0;
     /* No non-vanishing gate here, deliberately: an underdamped oscillator's
      * x DECAYS while oscillating, and its oscillation is the fact worth
      * reporting mid-flight. The handoff to the settle bands is the all-under-
@@ -1642,7 +1642,7 @@ static int obs_num_bounded_oscillating(const ObserverSlot *s) {
 /* The W+1 retained input values are authoritative for the standard tests.
  * They cannot be recovered by inverting rounded or non-finite deltas. */
 static size_t obs_num_value_count(const ObserverSlot *s) {
-    size_t n = (size_t)observer_slot_window(s) + 1;
+    size_t n = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;
     return s->values_count < n ? s->values_count : n;
 }
 
@@ -1666,7 +1666,7 @@ static int obs_num_opposite_inf(const ObserverSlot *s) {
  * latter, successive 2x2 Hankel determinants scale by r^2. */
 static int obs_contracting_swing(const ObserverSlot *s) {
     size_t n = obs_v_count(s);
-    if (n < 6 || n < (size_t)observer_slot_window(s)) return 0;
+    if (n < 6 || n < EIGS_NARROW(size_t, observer_slot_window(s))) return 0;
     double a = observer_slot_vr_get(s, 0), b = observer_slot_vr_get(s, 1);
     int alternating = a*b < 0 && fabs(a) < fabs(b)*(1 - 1e-9);
     int damped = 1;
@@ -1759,7 +1759,7 @@ static int obs_num_improving(const ObserverSlot *s) {
     if (!s->best_used || s->since >= observer_slot_window(s)
         || !obs_num_finite_window(s)) return 0;
     size_t n = obs_num_value_count(s);
-    size_t full = (size_t)observer_slot_window(s) + 1;
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;
     double w[OBSERVER_WINDOW_MAX + 1];
     for (size_t i = 0; i < n; i++)
         w[i] = observer_slot_value_get(s, n - 1 - i).value;
@@ -1796,7 +1796,7 @@ static int obs_swing_veto(const ObserverSlot *s, int all_zero) {
 /* A full finite window of relative steps under dh_zero, with raw
  * guards for persistent drift and repeating swings. */
 static int obs_num_converged(const ObserverSlot *s) {
-    if (obs_v_count(s) < (size_t)observer_slot_window(s)
+    if (obs_v_count(s) < EIGS_NARROW(size_t, observer_slot_window(s))
         || !obs_num_finite_window(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
@@ -1828,7 +1828,7 @@ static int observer_slot_raw_one_direction(const ObserverSlot *s, size_t n) {
  * deadband (#1891 makes this distinction observable for damped tails). */
 static int obs_num_equilibrium(const ObserverSlot *s) {
     if (observer_slot_nonfinite(s)) return 0;
-    size_t N = (size_t)observer_slot_window(s);
+    size_t N = EIGS_NARROW(size_t, observer_slot_window(s));
     if (obs_v_count(s) < N) return 0;
     if (observer_slot_raw_one_direction(s, N) || observer_slot_raw_oscillating(s)) return 0;
     double sum = 0.0;
@@ -1852,7 +1852,7 @@ static int obs_num_equilibrium(const ObserverSlot *s) {
  * stable). A window holding a value that is not finite is refused.
  * converged implies stable. */
 static int obs_num_stable(const ObserverSlot *s) {
-    size_t N = (size_t)observer_slot_window(s);
+    size_t N = EIGS_NARROW(size_t, observer_slot_window(s));
     if (obs_v_count(s) < N || !obs_num_finite_window(s)) return 0;
     int all_zero, all_small;
     obs_num_flags(s, &all_zero, &all_small);
@@ -1876,7 +1876,7 @@ static const char *obs_num_report(const ObserverSlot *s) {
     if (obs_num_diverging(s)) return "diverging";
     if (cnt == 0) return "equilibrium";
     if (obs_num_improving(s)) return "improving";
-    if (cnt >= (size_t)observer_slot_window(s)) {
+    if (cnt >= EIGS_NARROW(size_t, observer_slot_window(s))) {
         if (obs_num_converged(s)) return "converged";
         if (obs_num_equilibrium(s)) return "equilibrium";
         if (obs_num_stable(s)) return "stable";
@@ -1900,7 +1900,7 @@ static int obs_route_num(const ObserverSlot *s) {
  * does not substitute a result for those observations. */
 static int obs_entropy_converged(const ObserverSlot *s) {
     if (!s) return 0;
-    size_t N = (size_t)observer_slot_window(s);
+    size_t N = EIGS_NARROW(size_t, observer_slot_window(s));
     if (obs_dh_count(s) < N) return 0;
     for (size_t i = 0; i < N; i++)
         if (fabs(observer_slot_window_get(s, i)) >= g_obs_dh_zero) return 0;
@@ -1915,7 +1915,7 @@ int observer_slot_chaotic(const ObserverSlot *s) {
         !obs_num_oscillating(s) || obs_num_converged(s)) return 0;
     double x[RECURRENCE_VALUES];
     for (int i = 0; i < RECURRENCE_VALUES; i++) {
-        x[i] = observer_slot_value_get(s, (size_t)i).value;
+        x[i] = observer_slot_value_get(s, EIGS_NARROW(size_t, i)).value;
         if (!isfinite(x[i])) return 0;
     }
     for (int k = 1; k <= (RECURRENCE_VALUES - 1) / 2; k++) {
@@ -1938,7 +1938,7 @@ int observer_slot_converged(const ObserverSlot *s) {
 int observer_slot_equilibrium(const ObserverSlot *s) {
     if (obs_route_num(s)) return obs_num_equilibrium(s);
     if (!s) return 0;
-    size_t N = (size_t)observer_slot_window(s);
+    size_t N = EIGS_NARROW(size_t, observer_slot_window(s));
     if (obs_dh_count(s) < N) return 0;
     double sum = 0.0;
     for (size_t i = 0; i < N; i++) sum += observer_slot_window_get(s, i);
@@ -1964,7 +1964,7 @@ int observer_slot_improving(const ObserverSlot *s) {
         sum += w;
         if (w < -g_obs_dh_small) down++;
     }
-    return (sum < 0.0 && (size_t)(down * 5) >= cnt * 3) ? 1 : 0;
+    return (sum < 0.0 && EIGS_NARROW(size_t, down * 5) >= cnt * 3) ? 1 : 0;
 }
 
 int observer_slot_diverging(const ObserverSlot *s) {
@@ -1977,7 +1977,7 @@ int observer_slot_diverging(const ObserverSlot *s) {
         sum += w;
         if (w > g_obs_dh_small) up++;
     }
-    return (sum > 0.0 && (size_t)(up * 5) >= cnt * 3) ? 1 : 0;
+    return (sum > 0.0 && EIGS_NARROW(size_t, up * 5) >= cnt * 3) ? 1 : 0;
 }
 
 int observer_slot_oscillating(const ObserverSlot *s) {
@@ -1996,7 +1996,7 @@ int observer_slot_oscillating(const ObserverSlot *s) {
 
 static int obs_entropy_stable(const ObserverSlot *s) {
     size_t cnt = s ? obs_dh_count(s) : 0;
-    if (cnt < (size_t)observer_slot_window(s)) return 0;
+    if (cnt < EIGS_NARROW(size_t, observer_slot_window(s))) return 0;
     if (s->ent_entropy < OBSERVER_H_LOW_DEFAULT) return 0;
     for (size_t i = 0; i < cnt; i++)
         if (fabs(observer_slot_window_get(s, i)) >= g_obs_dh_small) return 0;
@@ -2018,7 +2018,7 @@ int observer_slot_stable(const ObserverSlot *s) {
          * certify convergence. Finite snapshots keep #2048's equality
          * route. Refusal clears bounded-window eligibility even when the
          * older entropy window was already stable. */
-        if (obs_eq_count(s) < (size_t)observer_slot_window(s)) return 0;
+        if (obs_eq_count(s) < EIGS_NARROW(size_t, observer_slot_window(s))) return 0;
         if (s->eq_last && !equal_structure_reflexive(s->eq_last))
             return obs_entropy_stable(s);
         return observer_slot_eq_settled(s);
@@ -2063,7 +2063,7 @@ const char *observer_slot_report_entropy(const ObserverSlot *s) {
      * band, "moving" — the same label the value channel uses for exactly this
      * state. Reporting a still-moving value as settled is what broke the
      * documented settled-plus-hold recipe. */
-    if (obs_dh_count(s) >= (size_t)observer_slot_window(s)) return "moving";
+    if (obs_dh_count(s) >= EIGS_NARROW(size_t, observer_slot_window(s))) return "moving";
     /* Partial-window best-effort label (mirrors builtin_report's tail). */
     if (fabs(s->ent_dH) < g_obs_dh_zero) return "equilibrium";
     if (fabs(s->ent_dH) < g_obs_dh_small && s->ent_entropy >= OBSERVER_H_LOW_DEFAULT) return "stable";
@@ -2146,22 +2146,22 @@ int observer_entropy_now(Env *e, int idx, double *out) {
 Value *observer_slot_trajectory(const ObserverSlot *s) {
     Value *out = make_dict(16);
     int numeric = s && s->v_last && s->v_used;
-    int vc = s ? (int)obs_v_count(s) : 0;
-    int dc = s && !numeric ? (int)obs_dh_count(s) : 0;
+    int vc = s ? EIGS_NARROW(int, obs_v_count(s)) : 0;
+    int dc = s && !numeric ? EIGS_NARROW(int, obs_dh_count(s)) : 0;
     Value *rel = make_list_heap(vc + 1), *raw = make_list_heap(vc + 1);
     Value *exact = make_list_heap(vc + 1), *values = make_list_heap(vc + 2);
     Value *dh = make_list_heap(dc + 1);
     for (int i = vc - 1; i >= 0; i--) {
-        list_append_owned(rel, make_float(observer_slot_v_get(s, (size_t)i)));
-        list_append_owned(raw, observer_number_value(observer_slot_step(s, (size_t)i)));
-        list_append_owned(exact, make_bool(observer_slot_exact_get(s, (size_t)i)));
+        list_append_owned(rel, make_float(observer_slot_v_get(s, EIGS_NARROW(size_t, i))));
+        list_append_owned(raw, observer_number_value(observer_slot_step(s, EIGS_NARROW(size_t, i))));
+        list_append_owned(exact, make_bool(observer_slot_exact_get(s, EIGS_NARROW(size_t, i))));
     }
     int xc = s ? s->values_count : 0;
     if (xc > observer_slot_window(s) + 1) xc = observer_slot_window(s) + 1;
     for (int i = xc - 1; i >= 0; i--)
-        list_append_owned(values, observer_number_value(observer_slot_value_get(s, (size_t)i)));
+        list_append_owned(values, observer_number_value(observer_slot_value_get(s, EIGS_NARROW(size_t, i))));
     for (int i = dc - 1; i >= 0; i--)
-        list_append_owned(dh, make_float(observer_slot_window_get(s, (size_t)i)));
+        list_append_owned(dh, make_float(observer_slot_window_get(s, EIGS_NARROW(size_t, i))));
     dict_set_owned(out, "kind", make_str("trajectory"));
     dict_set_owned(out, "rel", rel); dict_set_owned(out, "raw", raw);
     if (vc == OBSERVER_WINDOW_N && s->v_cap == OBSERVER_WINDOW_N) {
@@ -2244,13 +2244,13 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
         for (int i = first; i < vc; i++) {
             EigsSlot r = list_slot(rel, i), d = list_slot(raw, i), e = list_slot(ex, i);
             if (!observer_slot_is_numeric(r) || !observer_slot_is_numeric(d) || !slot_is_bool(e)) goto bad;
-            size_t back = (size_t)(vc - 1 - i);
-            int j = (int)out->v_window_head - 1 - (int)back;
+            size_t back = EIGS_NARROW(size_t, vc - 1 - i);
+            int j = EIGS_NARROW(int, out->v_window_head) - 1 - EIGS_NARROW(int, back);
             while (j < 0) j += out->v_cap;
             out->v_rel[j] = observer_number(r).value;
             out->v_raw[j] = observer_number(d).value;
             if (slot_as_bool(e) && !out->v_exact[j]) goto bad;
-            out->v_exact[j] = (uint8_t)slot_as_bool(e);
+            out->v_exact[j] = EIGS_NARROW(uint8_t, slot_as_bool(e));
         }
     }
     Value *prior = dict_get_view(dict, "prior_raw", &pv);
@@ -2262,15 +2262,15 @@ int observer_slot_from_trajectory(ObserverSlot *out, Value *dict) {
             out->v_raw[obs_prior_index(out, i)] = observer_number(d).value;
         }
     }
-    out->v_last = (uint8_t)current_numeric;
-    out->dh_window = xcalloc((size_t)n, sizeof(double)); out->dh_cap = (uint8_t)n;
+    out->v_last = EIGS_NARROW(uint8_t, current_numeric);
+    out->dh_window = xcalloc(EIGS_NARROW(size_t, n), sizeof(double)); out->dh_cap = EIGS_NARROW(uint8_t, n);
     int dc = dh->data.list.count, first = dc > n ? dc - n : 0;
     for (int i = first; i < dc; i++) {
         EigsSlot v = list_slot(dh, i);
         if (!observer_slot_is_numeric(v)) goto bad;
         out->dh_window[out->dh_window_count++] = observer_number(v).value;
     }
-    out->dh_window_head = (uint8_t)(out->dh_window_count % n);
+    out->dh_window_head = EIGS_NARROW(uint8_t, out->dh_window_count % n);
     const char *keys[] = {"entropy", "dH", "last_entropy", "best"};
     double *dst[] = {&out->ent_entropy, &out->ent_dH, &out->ent_last_entropy, &out->best};
     for (int i = 0; i < 4; i++) {
@@ -2701,7 +2701,7 @@ int eigs_tensor_count_valid(int64_t count, const char *who) {
 
 uint8_t eigs_byte_arg(const Value *v, const char *who) {
     int64_t i;
-    return eigs_int_arg_range(v, 0, 255, &i, who) ? (uint8_t)i : 0;
+    return eigs_int_arg_range(v, 0, 255, &i, who) ? EIGS_NARROW(uint8_t, i) : 0;
 }
 
 /* Q7 clips complete continuous shapes before Q4 conversion. */
@@ -2716,9 +2716,9 @@ static double eigs_geom_products(const double terms[][2], int count, int *sign, 
         uint64_t bits[2],mant[2];int power[2];
         for (int j=0;j<2;++j) {
             memcpy(&bits[j],&terms[k][j],sizeof bits[j]);
-            unsigned e=(unsigned)((bits[j]>>52)&0x7ff);
+            unsigned e=EIGS_NARROW(unsigned, ((bits[j]>>52)&0x7ff));
             mant[j]=(bits[j]&UINT64_C(0xfffffffffffff)) | (e ? UINT64_C(0x10000000000000) : 0);
-            power[j]=e ? (int)e-1075 : -1074;
+            power[j]=e ? EIGS_NARROW(int, e)-1075 : -1074;
         }
         if (!mant[0] || !mant[1]) continue;
         /* S10-D4: the freestanding rv32 target has no __int128. Keep the
@@ -2727,13 +2727,13 @@ static double eigs_geom_products(const double terms[][2], int count, int *sign, 
 #if defined(__SIZEOF_INT128__) && !defined(EIGS_TEST_FORCE_PORTABLE_GEOM)
         unsigned __int128 product=(unsigned __int128)mant[0]*mant[1];
         int shift=power[0]+power[1]+2148,word=shift/64,b=shift%64;
-        uint64_t lo=(uint64_t)product,hi=(uint64_t)(product>>64),part[3];
+        uint64_t lo=EIGS_NARROW(uint64_t, product & UINT64_MAX),hi=EIGS_NARROW(uint64_t, product>>64),part[3];
 #else
-        uint64_t a0=(uint32_t)mant[0],a1=mant[0]>>32;
-        uint64_t b0=(uint32_t)mant[1],b1=mant[1]>>32;
+        uint64_t a0=(mant[0] & UINT32_MAX),a1=mant[0]>>32;
+        uint64_t b0=(mant[1] & UINT32_MAX),b1=mant[1]>>32;
         uint64_t p00=a0*b0,p01=a0*b1,p10=a1*b0,p11=a1*b1;
-        uint64_t middle=(p00>>32)+(uint32_t)p01+(uint32_t)p10;
-        uint64_t lo=(middle<<32)|(uint32_t)p00;
+        uint64_t middle=(p00>>32)+(p01 & UINT32_MAX)+(p10 & UINT32_MAX);
+        uint64_t lo=(middle<<32)|(p00 & UINT32_MAX);
         uint64_t hi=p11+(p01>>32)+(p10>>32)+(middle>>32),part[3];
         int shift=power[0]+power[1]+2148,word=shift/64,b=shift%64;
 #endif
@@ -2750,7 +2750,7 @@ static double eigs_geom_products(const double terms[][2], int count, int *sign, 
             if (word+j>=EIGS_GEOM_WORDS) abort(); /* internal six-product bound */
 #if defined(__SIZEOF_INT128__) && !defined(EIGS_TEST_FORCE_PORTABLE_GEOM)
             unsigned __int128 sum=(unsigned __int128)dest[word+j]+(j<3 ? part[j] : 0)+carry;
-            dest[word+j]=(uint64_t)sum;carry=sum>>64;
+            dest[word+j]=EIGS_NARROW(uint64_t, sum & UINT64_MAX);carry=sum>>64;
 #else
             uint64_t addend=j<3 ? part[j] : 0;
             uint64_t sum=dest[word+j]+addend,overflow=sum<dest[word+j];
@@ -2768,7 +2768,7 @@ static double eigs_geom_products(const double terms[][2], int count, int *sign, 
     for (int i=0;i<EIGS_GEOM_WORDS;++i) {
 #if defined(__SIZEOF_INT128__) && !defined(EIGS_TEST_FORCE_PORTABLE_GEOM)
         unsigned __int128 a=large[i],b=(unsigned __int128)small[i]+borrow;
-        large[i]=(uint64_t)(a-b);borrow=a<b;
+        large[i]=EIGS_NARROW(uint64_t, (a-b) & UINT64_MAX);borrow=a<b;
 #else
         uint64_t a=large[i],b=small[i],difference=a-b;
         unsigned underflow=a<b;
@@ -2787,7 +2787,7 @@ static double eigs_geom_products(const double terms[][2], int count, int *sign, 
 static double eigs_geom_scale(double value,int power) {
     while (power) {
         int chunk=power>1023 ? 1023 : power < -1022 ? -1022 : power;
-        uint64_t bits=(uint64_t)(chunk+1023)<<52;double factor;
+        uint64_t bits=EIGS_NARROW(uint64_t, chunk+1023)<<52;double factor;
         memcpy(&factor,&bits,sizeof factor);value*=factor;power-=chunk;
     }
     return value;
@@ -3086,14 +3086,14 @@ double buffer_conversion_f64(const Value *buffer, int64_t index) {
 }
 
 Value *make_bytes(int count, const void *source) {
-    size_t size = count ? (size_t)count : 1;
+    size_t size = count ? EIGS_NARROW(size_t, count) : 1;
     if (!sandbox_charge(size)) return make_null();
     Value *v = xcalloc(1, sizeof(Value));
     v->refcount = 1;
     v->type = VAL_BYTES;
     v->data.bytes.count = count;
     v->data.bytes.data = xcalloc(size, 1);
-    if (source && count) memcpy(v->data.bytes.data, source, (size_t)count);
+    if (source && count) memcpy(v->data.bytes.data, source, EIGS_NARROW(size_t, count));
     return v;
 }
 
@@ -3119,7 +3119,7 @@ int buffer_byte_at(const Value *buffer, int64_t index, uint8_t *out, const char 
     if (i < 0 || i > 255) {
         rt_error(EK_VALUE, 0, "%s: byte is outside [0, 255]", num_who(who)); return 0;
     }
-    *out = (uint8_t)i; return 1;
+    *out = EIGS_NARROW(uint8_t, i); return 1;
 }
 
 /* ---- NaN-boxing boundary shims ----
@@ -3186,12 +3186,6 @@ void eigs_slot_refuse(const char *who, EigsSlot s) {
     fprintf(stderr, "EigenScript FATAL: %s: slot 0x%016llx (tag 0x%04llx) is not "
             "a value this reader handles (#1758)\n", who,
             (unsigned long long)s.u, (unsigned long long)(s.u >> 48));
-    abort();
-}
-
-void eigs_narrow_refuse(const char *what, const char *file, int line) {
-    fprintf(stderr, "EigenScript FATAL: %s:%d: %s does not fit (#2639)\n",
-            file, line, what);
     abort();
 }
 
@@ -3279,7 +3273,7 @@ static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
     {
         int chg_cap = capacity < 8 ? 8 : capacity;
         if (!sandbox_charge(sizeof(Value) +
-                            (size_t)chg_cap * sizeof(EigsSlot)))
+                            EIGS_NARROW(size_t, chg_cap) * sizeof(EigsSlot)))
             capacity = 8;
     }
     Value *v = xcalloc(1, sizeof(Value));
@@ -3394,7 +3388,7 @@ Value* make_native_fn(BuiltinFn fn, const char *name) {
         if (g_native_fn_count == g_native_fn_cap) {
             g_native_fn_cap = g_native_fn_cap ? g_native_fn_cap * 2 : 32;
             g_native_fn_names = xrealloc(g_native_fn_names,
-                                         (size_t)g_native_fn_cap * sizeof(NativeFnName));
+                                         EIGS_NARROW(size_t, g_native_fn_cap) * sizeof(NativeFnName));
         }
         g_native_fn_names[g_native_fn_count].fn = fn;
         g_native_fn_names[g_native_fn_count].name = xstrdup(name);
@@ -3409,7 +3403,7 @@ Value* make_dict(int capacity) {
      * uncharged (same small-container hole, dict half; blind round,
      * 2026-08-17). Refusal raises and proceeds small — see make_list. */
     if (!sandbox_charge(sizeof(Value) +
-                        (size_t)capacity * (sizeof(char *) + sizeof(EigsSlot))))
+                        EIGS_NARROW(size_t, capacity) * (sizeof(char *) + sizeof(EigsSlot))))
         capacity = capacity ? 8 : 0;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_DICT;
@@ -3501,7 +3495,7 @@ typedef struct ModuleNsTab {
 } ModuleNsTab;
 
 /* A removed entry. Never dereferenced — only compared. */
-#define MODULE_NS_TOMB ((Value *)(uintptr_t)1)
+#define MODULE_NS_TOMB ((Value *)EIGS_NARROW(uintptr_t, 1))
 
 static ModuleNsTab *g_module_ns_pub = NULL;   /* atomic: the published table */
 static size_t g_module_ns_count = 0;          /* LIVE entries (writer-only) */
@@ -3550,7 +3544,7 @@ static long module_ns_find(ModuleNsTab *t, Value *d) {
     for (;;) {
         Value *cur = __atomic_load_n(&t->ent[i].dict, __ATOMIC_ACQUIRE);
         if (!cur) return -1;
-        if (cur == d) return (long)i;
+        if (cur == d) return EIGS_NARROW(long, i);
         i = (i + 1) & (t->cap - 1);
     }
 }
@@ -3563,9 +3557,9 @@ static size_t module_ns_insert_slot(ModuleNsTab *t, Value *d) {
     long tomb = -1;
     for (;;) {
         Value *cur = t->ent[i].dict;
-        if (!cur) return (tomb >= 0) ? (size_t)tomb : i;
+        if (!cur) return (tomb >= 0) ? EIGS_NARROW(size_t, tomb) : i;
         if (cur == d) return i;
-        if (cur == MODULE_NS_TOMB && tomb < 0) tomb = (long)i;
+        if (cur == MODULE_NS_TOMB && tomb < 0) tomb = EIGS_NARROW(long, i);
         i = (i + 1) & (t->cap - 1);
     }
 }
@@ -3821,7 +3815,7 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     if (h == 0) h = env_hash_name(key);
     if (dict->data.dict.capacity == 0) {
         const int initial_cap = 8;
-        if (!sandbox_charge((size_t)initial_cap *
+        if (!sandbox_charge(EIGS_NARROW(size_t, initial_cap) *
                             (sizeof(char *) + sizeof(EigsSlot) + sizeof(Value))))
             return 0;
         dict->data.dict.keys = xcalloc(initial_cap, sizeof(char *));
@@ -3850,7 +3844,7 @@ int dict_set_hashed_raw(Value *dict, const char *key, uint32_t h, Value *val) {
     if (dict->data.dict.used >= dict->data.dict.capacity) {
         int new_cap = dict->data.dict.capacity * 2;
         /* Sandbox chokepoint, dict half (JSON objects): see list_append. */
-        if (!sandbox_charge((size_t)(new_cap - dict->data.dict.capacity) *
+        if (!sandbox_charge(EIGS_NARROW(size_t, new_cap - dict->data.dict.capacity) *
                             (sizeof(char *) + sizeof(EigsSlot) + sizeof(Value))))
             return 0;
         dict->data.dict.keys = xrealloc_array(dict->data.dict.keys, new_cap, sizeof(char*));
@@ -4026,11 +4020,11 @@ static Value *chan_clone_rec(Value *v, int depth) {
             out->data.buffer.count = n;
             out->data.buffer.rows = v->data.buffer.rows;
             out->data.buffer.cols = v->data.buffer.cols;
-            out->data.buffer.data = xcalloc(n > 0 ? (size_t)n : 1,
+            out->data.buffer.data = xcalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1,
                                             sizeof(double));
             if (n > 0)
                 memcpy(out->data.buffer.data, v->data.buffer.data,
-                       (size_t)n * sizeof(double));
+                       EIGS_NARROW(size_t, n) * sizeof(double));
             out->refcount = 1;
             return out;
         }
@@ -4154,7 +4148,7 @@ int list_reserve_one(Value *list) {
          * the append is DROPPED (no incref taken, so list_append_owned
          * still releases the item) and a catchable budget error is
          * already raised. */
-        if (!sandbox_charge((size_t)(new_cap - list->data.list.capacity) *
+        if (!sandbox_charge(EIGS_NARROW(size_t, new_cap - list->data.list.capacity) *
                             (sizeof(EigsSlot) + sizeof(Value))))
             return 0;
         *list_values_storage_ref(list) = xrealloc_array(*list_values_storage_ref(list), new_cap,
@@ -4405,7 +4399,7 @@ static int values_equal_impl(Value *a, Value *b, int depth, const char *op) {
         }
         case VAL_BYTES:
             return a->data.bytes.count == b->data.bytes.count &&
-                   !memcmp(a->data.bytes.data, b->data.bytes.data, (size_t)a->data.bytes.count);
+                   !memcmp(a->data.bytes.data, b->data.bytes.data, EIGS_NARROW(size_t, a->data.bytes.count));
         case VAL_BUFFER: {
             if (a->data.buffer.count != b->data.buffer.count) return 0;
             for (int i = 0; i < a->data.buffer.count; i++) {
@@ -4489,7 +4483,7 @@ void eigs_num_text(char *buf, size_t nbuf, double n) {
         while (*p != 'e' && *p != 'E') {
             /* Ignore the locale's decimal separator. Candidate text below
              * has an integer significand, so strtod needs no separator. */
-            if (*p >= '0' && *p <= '9') nearest = nearest * 10 + (unsigned)(*p - '0');
+            if (*p >= '0' && *p <= '9') nearest = nearest * 10 + EIGS_NARROW(unsigned, *p - '0');
             p++;
         }
         p++;
@@ -4536,7 +4530,7 @@ void eigs_num_text(char *buf, size_t nbuf, double n) {
     while (significand % 10 == 0) { significand /= 10; scale++; }
     char digits[24], text[32];
     snprintf(digits, sizeof digits, "%llu", (unsigned long long)significand);
-    int count = (int)strlen(digits);
+    int count = EIGS_NARROW(int, strlen(digits));
     int exponent = scale + count - 1;
     int len = 0;
     if (neg) text[len++] = '-';
@@ -4561,7 +4555,7 @@ void eigs_num_text(char *buf, size_t nbuf, double n) {
             text[len++] = '.';
             for (int i = 1; i < count; i++) text[len++] = digits[i];
         }
-        snprintf(text + len, sizeof text - (size_t)len, "e%+03d", exponent);
+        snprintf(text + len, sizeof text - EIGS_NARROW(size_t, len), "e%+03d", exponent);
     }
     snprintf(buf, nbuf, "%s", text);
 }
@@ -4669,7 +4663,7 @@ char* value_to_string(Value *v) {
 uint32_t env_hash_name(const char *name) {
     uint32_t h = 2166136261u;
     for (const char *p = name; *p; p++)
-        h = (h ^ (uint8_t)*p) * 16777619u;
+        h = (h ^ eigs_char_byte(*p)) * 16777619u;
     return h | 1;  /* ensure non-zero */
 }
 
@@ -4889,15 +4883,15 @@ static void env_free_retired(Env *env) {
  * fresh copies (release) and retire the old blocks. Caller holds
  * g_module_env_lock. */
 static void env_grow_retire(Env *env, int new_cap) {
-    size_t nsz = (size_t)new_cap * sizeof(char *);
-    size_t vsz = (size_t)new_cap * sizeof(EigsSlot);
+    size_t nsz = EIGS_NARROW(size_t, new_cap) * sizeof(char *);
+    size_t vsz = EIGS_NARROW(size_t, new_cap) * sizeof(EigsSlot);
     char **nn = xmalloc(nsz);
     EigsSlot *nv = xmalloc(vsz);
     memcpy(nn, env->names, env->count * sizeof(char *));
     memcpy(nv, env->values, env->count * sizeof(EigsSlot));
     int *na = NULL;
     if (env->assign_counts) {
-        na = xmalloc((size_t)new_cap * sizeof(int));
+        na = xmalloc(EIGS_NARROW(size_t, new_cap) * sizeof(int));
         memcpy(na, env->assign_counts, env->count * sizeof(int));
     }
     env_retire_block(env, env->names);
@@ -4928,8 +4922,8 @@ static void env_grow_retire(Env *env, int new_cap) {
  * why that store order is load-bearing. */
 static int observer_obs_grow(Env *e, int idx) {
     int ncap = idx + 8;
-    size_t nsz = (size_t)ncap * sizeof(ObserverSlot);
-    size_t osz = (size_t)e->obs_cap * sizeof(ObserverSlot);
+    size_t nsz = EIGS_NARROW(size_t, ncap) * sizeof(ObserverSlot);
+    size_t osz = EIGS_NARROW(size_t, e->obs_cap) * sizeof(ObserverSlot);
     if (!env_mt_shared(e)) {
         ObserverSlot *no = eigs_try_resize(e->obs, nsz);
         if (!no) return 0;
@@ -4940,7 +4934,7 @@ static int observer_obs_grow(Env *e, int idx) {
     }
     pthread_mutex_lock(&g_module_env_lock);
     if (idx >= e->obs_cap) {              /* re-check: another grow may have won */
-        osz = (size_t)e->obs_cap * sizeof(ObserverSlot);
+        osz = EIGS_NARROW(size_t, e->obs_cap) * sizeof(ObserverSlot);
         ObserverSlot *no = eigs_try_resize(NULL, nsz);
         if (!no) { pthread_mutex_unlock(&g_module_env_lock); return 0; }
         if (e->obs) memcpy(no, e->obs, osz);
@@ -5889,7 +5883,7 @@ typedef struct {
 static uint32_t gc_ptr_hash(void *p) {
     uintptr_t x = (uintptr_t)p;
     x ^= x >> 16; x *= 0x45d9f3bU; x ^= x >> 13;
-    return (uint32_t)x;
+    return EIGS_NARROW(uint32_t, x & UINT32_MAX);
 }
 
 static int gcu_find(GcU *u, void *obj) {
@@ -5927,7 +5921,7 @@ static int gcu_add(GcU *u, void *obj, int kind) {
     }
     int n = u->count++;
     u->objs[n] = obj;
-    u->kind[n] = (uint8_t)kind;
+    u->kind[n] = EIGS_NARROW(uint8_t, kind);
     u->internal[n] = 0;
     u->pinned[n] = 0;
     u->mark[n] = 0;
@@ -6134,7 +6128,7 @@ static int gc_env_is_node(Env *e) {
  * budgeting cannot drift from traversal. No extra child walk is needed. */
 #define GC_EDGE_WORK(GUARD, COUNT, CHILD, CHILD_KIND, IS_NODE, CLEAR,         \
                      _x1, _x2, _x3)                                         \
-    if (GUARD) work += (uint64_t)(COUNT);
+    if (GUARD) work += EIGS_NARROW(uint64_t, COUNT);
 
 static uint64_t gc_node_work(void *obj, int kind) {
     int _k = kind;
@@ -6196,7 +6190,7 @@ static int gc_val_next_threshold(uint64_t work) {
     uint64_t t = work;
     if (t < GC_VAL_THRESHOLD) t = GC_VAL_THRESHOLD;
     if (t > 100000000L) t = 100000000L;
-    return (int)t;
+    return EIGS_NARROW(int, t);
 }
 static int gc_next_threshold(int live, int last_universe) {
     int grow = live;
@@ -6204,7 +6198,7 @@ static int gc_next_threshold(int live, int last_universe) {
     long t = (long)live + grow;
     if (t < GC_THRESHOLD_MIN) t = GC_THRESHOLD_MIN;
     if (t > 1000000000L) t = 1000000000L;
-    return (int)t;
+    return EIGS_NARROW(int, t);
 }
 
 #ifdef EIGS_ASAN_POOL_POISON

@@ -1,5 +1,6 @@
 /* Runtime implementation of the IMPORT opcode. */
 #include "module_loader.h"
+#include "int_narrow.h"
 #include "fsutil.h"
 #include "trace.h"
 #include "vm.h"
@@ -83,7 +84,7 @@ static Value *execute_import(const char *name, int current_line,
     memcpy(saved_resolve_dir, g_import_resolve_dir, sizeof(saved_resolve_dir));
     const char *last_slash = strrchr(abs_path, '/');
     if (last_slash && last_slash != abs_path) {
-        size_t dlen = (size_t)(last_slash - abs_path);
+        size_t dlen = EIGS_NARROW(size_t, last_slash - abs_path);
         if (dlen >= sizeof(g_import_resolve_dir))
             dlen = sizeof(g_import_resolve_dir) - 1;
         memcpy(g_import_resolve_dir, abs_path, dlen);
@@ -260,7 +261,7 @@ Value *eigs_import_module(const char *name, int current_line) {
             return provider_cached;
         }
         source = xstrdup(provided);
-        source_size = (long)strlen(source);
+        source_size = EIGS_NARROW(long, strlen(source));
     }
 #if EIGENSCRIPT_FREESTANDING
     if (!source) {
@@ -307,7 +308,7 @@ Value *eigs_import_module(const char *name, int current_line) {
              * Check beside that entry BEFORE realpath or a cache hit:
              * it can be a symlink to a file already loaded by another name.
              * A refusal is taped like any other source acquisition error. */
-            size_t dir_len = (size_t)(strrchr(path_buf, '/') - path_buf) + 1;
+            size_t dir_len = EIGS_NARROW(size_t, (strrchr(path_buf, '/') - path_buf)) + 1;
             char *manifest = xmalloc(dir_len + sizeof "eigs.json");
             memcpy(manifest, path_buf, dir_len);
             memcpy(manifest + dir_len, "eigs.json", sizeof "eigs.json");
@@ -387,7 +388,7 @@ Value *eigs_import_module(const char *name, int current_line) {
             val_decref(warning_record);
         }
         if (!trace_source_record("import_source", source,
-                                 (size_t)source_size, abs_path, NULL)) {
+                                 EIGS_NARROW(size_t, source_size), abs_path, NULL)) {
             free(source);
             return make_null();
         }

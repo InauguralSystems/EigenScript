@@ -426,7 +426,7 @@ static inline void list_append_int(Value *v, int64_t n) {
 static inline EigsSlot list_take_slot(Value *list, int i) {
     EigsSlot s = list->data.list.items[i];
     memmove(&list->data.list.items[i], &list->data.list.items[i + 1],
-            (size_t)(list->data.list.count - i - 1) * sizeof(EigsSlot));
+            EIGS_NARROW(size_t, list->data.list.count - i - 1) * sizeof(EigsSlot));
     list->data.list.count--;
     return s;
 }
@@ -437,17 +437,17 @@ static inline EigsSlot dict_value_take_slot(Value *dict, int i) {
     return s;
 }
 static inline void list_move(Value *list, int dst, int src, int n) {
-    memmove(&list->data.list.items[dst], &list->data.list.items[src], (size_t)n * sizeof(EigsSlot));
+    memmove(&list->data.list.items[dst], &list->data.list.items[src], EIGS_NARROW(size_t, n) * sizeof(EigsSlot));
 }
 __attribute__((unused))
 static inline void dict_value_move(Value *dict, int dst, int src, int n) {
-    memmove(&dict->data.dict.vals[dst], &dict->data.dict.vals[src], (size_t)n * sizeof(EigsSlot));
+    memmove(&dict->data.dict.vals[dst], &dict->data.dict.vals[src], EIGS_NARROW(size_t, n) * sizeof(EigsSlot));
 }
 /* Stable bottom-up mergesort: libc qsort has no tie-order guarantee.
  * The comparator receives `const EigsSlot *` element pointers. Scratch
  * slots borrow the list's references; only their order changes. #1758/#1982. */
 static inline void list_sort(Value *list, int (*cmp)(const void *, const void *)) {
-    size_t n = (size_t)list->data.list.count;
+    size_t n = EIGS_NARROW(size_t, list->data.list.count);
     if (n < 2) return;
     EigsSlot *scratch = xmalloc(n * sizeof(EigsSlot));
     EigsSlot *src = list->data.list.items, *dst = scratch;
@@ -486,7 +486,7 @@ static inline int dict_iter_next(const Value *dict, int index) {
 
 /* Raw storage is confined to bulk allocation/movement/destruction code. */
 static inline void list_alloc_storage(Value *list, int initialize_spare_slots) {
-    size_t capacity = (size_t)list->data.list.capacity;
+    size_t capacity = EIGS_NARROW(size_t, list->data.list.capacity);
     size_t slot_size = sizeof *list->data.list.items;
     list->data.list.items = initialize_spare_slots
         ? xcalloc(capacity, slot_size)

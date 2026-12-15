@@ -29,6 +29,7 @@
  */
 
 #include "ext_net_internal.h"
+#include "int_narrow.h"
 #include "ext_names.h"
 #include "trace.h"
 
@@ -62,7 +63,7 @@ static Value* net_bytes_to_buffer(const unsigned char *bytes, int n) {
     v->type = VAL_BUFFER;
     v->refcount = 1;
     v->data.buffer.count = n;
-    v->data.buffer.data = xcalloc(n > 0 ? (size_t)n : 1, sizeof(double));
+    v->data.buffer.data = xcalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1, sizeof(double));
     for (int i = 0; i < n; i++)
         v->data.buffer.data[i] = (double)bytes[i];
     return v;
@@ -77,14 +78,14 @@ static Value* net_bytes_to_buffer(const unsigned char *bytes, int n) {
  * hand-computed id) decodes to gen 0, which no live slot has. The packed
  * integer fits int64 for every uint32 generation. */
 static int64_t net_pack(int idx, uint32_t gen) {
-    return (int64_t)idx + (int64_t)gen * HANDLE_TABLE_SIZE;
+    return (int64_t)idx + EIGS_NARROW(int64_t, gen) * HANDLE_TABLE_SIZE;
 }
 
 static EigsNetSock* net_unpack(int64_t packed, int *out_idx, uint32_t *out_gen) {
     if (packed <= 0 || packed / HANDLE_TABLE_SIZE > UINT32_MAX) return NULL;
     int64_t p = packed;
-    int idx = (int)(p % HANDLE_TABLE_SIZE);
-    uint32_t gen = (uint32_t)(p / HANDLE_TABLE_SIZE);
+    int idx = EIGS_NARROW(int, p % HANDLE_TABLE_SIZE);
+    uint32_t gen = EIGS_NARROW(uint32_t, p / HANDLE_TABLE_SIZE);
     if (out_idx) *out_idx = idx;
     if (out_gen) *out_gen = gen;
     return (EigsNetSock*)handle_lookup(idx, gen, HANDLE_NET, NULL);
@@ -145,7 +146,7 @@ static int net_count_at(Value *arg, int idx, int fallback, const char *who) {
     EIGS_VIEW(view);
     eigs_opt_int_range(list_get_view(arg, idx, &view),
                        INT_MIN, INT_MAX, &value, who);
-    return (int)value;
+    return EIGS_NARROW(int, value);
 }
 
 static int net_timeout_at(Value *arg, int idx, const char *who) {
@@ -154,7 +155,7 @@ static int net_timeout_at(Value *arg, int idx, const char *who) {
     EIGS_VIEW(view);
     eigs_opt_magnitude(list_get_view(arg, idx, &view),
                        INT_MIN, INT_MAX, &value, who);
-    return (int)value;
+    return EIGS_NARROW(int, value);
 }
 
 /* ---- builtins ----------------------------------------------------- */
@@ -178,7 +179,7 @@ Value* builtin_net_listen(Value *arg) {
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons((uint16_t)port);
+    addr.sin_port = htons(EIGS_NARROW(uint16_t, port));
     if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0 ||
         listen(fd, NET_BACKLOG) < 0) {
         close(fd);
@@ -262,7 +263,7 @@ Value* builtin_net_dial(Value *arg) {
     TRACE_NONDET_TAKE("net_dial");
 
     char portstr[8];
-    snprintf(portstr, sizeof(portstr), "%d", (int)port);
+    snprintf(portstr, sizeof(portstr), "%d", EIGS_NARROW(int, port));
     struct addrinfo hints = {0}, *res = NULL;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
@@ -325,9 +326,9 @@ Value* builtin_net_recv(Value *arg) {
         TRACE_NONDET_RECORD("net_recv", make_null());
     unsigned char buf[NET_RECV_MAX];
     ssize_t n;
-    do { n = recv(s->fd, buf, (size_t)max, 0); } while (n < 0 && errno == EINTR);
+    do { n = recv(s->fd, buf, EIGS_NARROW(size_t, max), 0); } while (n < 0 && errno == EINTR);
     if (n < 0) n = 0;   /* reset == connection over == EOF shape */
-    TRACE_NONDET_RECORD("net_recv", net_bytes_to_buffer(buf, (int)n));
+    TRACE_NONDET_RECORD("net_recv", net_bytes_to_buffer(buf, EIGS_NARROW(int, n)));
 }
 
 /* net_send of [conn_id, data] — data is a string or a buffer/list of
@@ -347,9 +348,9 @@ static Value* net_send_bytes(int64_t handle, const unsigned char *bytes, size_t 
         ssize_t n = send(s->fd, bytes + sent, len - sent, MSG_NOSIGNAL);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) TRACE_NONDET_RECORD("net_send", make_int(-1));
-        sent += (size_t)n;
+        sent += EIGS_NARROW(size_t, n);
     }
-    TRACE_NONDET_RECORD("net_send", make_int((int64_t)sent));
+    TRACE_NONDET_RECORD("net_send", make_int(EIGS_NARROW(int64_t, sent)));
 }
 
 Value* builtin_net_send(Value *arg) {
@@ -376,7 +377,7 @@ Value* builtin_net_send(Value *arg) {
     } else {
         int n = data->type == VAL_BUFFER ? data->data.buffer.count
                                          : data->data.list.count;
-        owned = xmalloc(n > 0 ? (size_t)n : 1);
+        owned = xmalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1);
         for (int i = 0; i < n; i++) {
             if (data->type == VAL_BUFFER) {
                 if (!buffer_byte_at(data, i, &owned[i], "net_send")) {
@@ -390,7 +391,7 @@ Value* builtin_net_send(Value *arg) {
             }
         }
         bytes = owned;
-        len = (size_t)n;
+        len = EIGS_NARROW(size_t, n);
     }
 
     Value *result = net_send_bytes(handle, bytes, len);

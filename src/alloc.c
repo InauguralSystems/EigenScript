@@ -80,11 +80,11 @@ static void alloc_stats_init(void) {
     const char *limit = getenv("EIGS_MAX_HEAP");
     for (const char *p = limit; p && *p; ++p) {
         if (*p < '0' || *p > '9' ||
-            heap_limit > (UINT64_MAX - (unsigned)(*p - '0')) / 10) {
+            heap_limit > (UINT64_MAX - EIGS_NARROW(unsigned, *p - '0')) / 10) {
             fprintf(stderr, "EIGS_MAX_HEAP requires a decimal byte count\n");
             exit(2);
         }
-        heap_limit = heap_limit * 10 + (unsigned)(*p - '0');
+        heap_limit = heap_limit * 10 + EIGS_NARROW(unsigned, *p - '0');
     }
     if (enabled || heap_limit) {
         g_alloc_stats_cap = 4096;
