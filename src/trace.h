@@ -99,7 +99,7 @@ extern int g_trace_enabled_storage;
 #define g_trace_enabled __atomic_load_n(&g_trace_enabled_storage, __ATOMIC_ACQUIRE)
 #define trace_enabled_store(v) __atomic_store_n(&g_trace_enabled_storage, (v), __ATOMIC_RELEASE)
 
-/* 1 when assignment history must be recorded: set by the compiler when
+/* 1 when assignment hooks must run: set by the compiler when
  * it sees `prev of`, any `at <expr>` qualifier, or a reference to the
  * `state_at` builtin — and by trace_init when EIGS_TRACE opens a tape.
  * The per-assign history append (prev-table, line stamps, the tape's A
@@ -110,10 +110,9 @@ extern int g_trace_enabled_storage;
  *
  * #827: this flag alone is too coarse — it is whole-program, so a
  * `prev of v` inside a function nothing ever calls used to arm recording
- * for every name. Set it only through the two arming entry points below,
- * which also record WHICH names a temporal query can reach. Never write
- * `g_trace_hist = 1` directly: an armed flag with no armed name records
- * nothing. */
+ * for every name. Temporal queries use the arming entry points below to
+ * identify reachable names. Tape output enables the hooks alone so an
+ * unqueried binding cannot change weak-reference liveness. */
 /* ATOMIC, relaxed — same idiom and same reason as the per-state obs flags in
  * eigenscript.h (round 17): a worker's sandbox_run/vm_run_bytecode reaches
  * chunk_arm_temporal, which stores these PROCESS globals while every other
@@ -137,7 +136,7 @@ extern int g_trace_hist_storage;
  * (`prev of x`, `<kw> is x at L` — both compile to a NAMED opcode).
  *
  * trace_arm_history_all() — wildcard: record every name. Required by
- * `state_at` (it queries all names), by an open tape, and by anything that
+ * `state_at` (it queries all names) and by anything that
  * turns recording on without naming a name (the REPL, `record_history of 1`).
  * Widening is always safe; narrowing after the fact is not, so the arming
  * set only ever grows within a session.

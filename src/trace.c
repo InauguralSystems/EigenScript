@@ -55,6 +55,9 @@ int g_trace_enabled_storage = 0;
 int g_replay_enabled_storage = 0;
 int g_trace_obs_hist_storage = 0;
 int g_trace_hist_storage = 0;
+/* Tape output also needs the assignment hooks, but must not add strong
+ * roots. Track actual temporal demand even when spawn widens the name set. */
+static int history_requested;
 /* Calls without an attached state are limited to standalone tooling. Runtime
  * and linked native/AOT callers use their attached EigsThread field. */
 static int g_trace_current_line_unattached = 0;
@@ -199,9 +202,8 @@ typedef struct TracePrevEntry {
  * other name records nothing.
  *
  * Sound by construction: a name no temporal query names cannot be asked
- * about, so skipping it cannot change an answer. Two things force the
- * wildcard instead — `state_at` (queries every name) and a tape being open
- * (EIGS_TRACE / an embed sink) — plus anything that turns recording on
+ * about, so skipping it cannot change an answer. The wildcard is needed
+ * for `state_at` (queries every name) and anything that turns recording on
  * without naming a name (the REPL, `record_history of 1`).
  *
  * The set is process-global because it records compile-time facts, while the
@@ -280,7 +282,7 @@ static int arm_set_has(const char *name) {
 /* ----- #868: the occurrence-arming tier.
  *
  * Separate from g_arm_names on purpose. That set is widened to the wildcard by
- * `state_at`, by an open tape, and by `spawn` — all of which would then put a
+ * `state_at` and by `spawn` — either of which would then put a
  * bounded-but-real ring on EVERY name. None of them widens this one: a
  * compiled program gets a ring only for a name some `when`-qualified query
  * named at compile time, which is the only way it can ever be read back.
@@ -395,12 +397,14 @@ void trace_arm_history_all_mt(void) {
 
 void trace_arm_history_all(void) {
     if (g_arm_suppress_depth) return;
+    trace_flag_store(history_requested, 1);
     trace_flag_store(g_trace_hist_storage, 1);
     trace_arm_history_all_mt();
 }
 
 void trace_arm_history_name(const char *name) {
     if (g_arm_suppress_depth) return;
+    trace_flag_store(history_requested, 1);
     trace_flag_store(g_trace_hist_storage, 1);
     if (!name || g_arm_all) return;
     arm_lock();                      /* #1145: check + grow + append is ONE step */
@@ -424,6 +428,7 @@ void trace_arm_history_name(const char *name) {
 }
 
 void trace_history_disable(void) {
+    trace_flag_store(history_requested, 0);
     trace_flag_store(g_trace_hist_storage, 0);
     trace_flag_store(g_trace_obs_hist_storage, 0);
 }
@@ -1605,7 +1610,7 @@ void trace_set_sink(void (*cb)(const char *, size_t, void *), void *ud) {
         g_trace_sink = cb;
         g_trace_sink_ud = ud;
         trace_enabled_store(1);
-        trace_arm_history_all();   /* a tape records every name's assigns */
+        trace_flag_store(g_trace_hist_storage, 1);   /* emit assignments without retaining them */
         emit_header();             /* commits the V record to the new sink */
     } else {
         /* Nothing can be pending: every record is handed to the sink whole
@@ -1629,8 +1634,8 @@ void trace_init(void) {
      * unconditionally so the prev-table worked; that made every program
      * pay history-recording costs — see g_trace_hist in trace.h). The
      * compiler turns on g_trace_hist when the program actually contains
-     * a temporal query; a tape implies full recording, so set both
-     * below once the tape opens. */
+     * a temporal query; a tape needs the hooks for A records even
+     * when no query needs an in-memory history. */
 
     /* Phase 3 — if EIGS_REPLAY is set, open that tape for streaming reads.
      * Done first so trace_init can succeed even if EIGS_TRACE is unset. */
@@ -1695,7 +1700,7 @@ void trace_init(void) {
     atexit(trace_shutdown);
     tape_lock();
     trace_enabled_store(1);
-    trace_arm_history_all();   /* a tape records every name's assigns */
+    trace_flag_store(g_trace_hist_storage, 1);   /* emit assignments without retaining them */
     emit_header();
     tape_unlock();
 #endif /* !EIGENSCRIPT_FREESTANDING */
@@ -3463,6 +3468,7 @@ static void write_value_ptr(Value *v) {
         case VAL_BUILTIN:      tp_puts("<builtin>"); break;
         case VAL_BYTES:        tp_printf("<byte_buffer:%d>", v->data.bytes.count); break;
         case VAL_BUFFER:       tp_printf("<buffer:%d>", v->data.buffer.count); break;
+        case VAL_WEAK: tp_puts("<weak>"); break;
         case VAL_TEXT_BUILDER: tp_puts("<text>"); break;
         case VAL_BOOL:         tp_puts(v->data.boolean ? "true" : "false"); break;
         /* No `default:` — -Werror=switch (Makefile CFLAGS) forces a new
@@ -3489,7 +3495,8 @@ static void trace_assign_ex(const char *name, EigsSlot value, int filtered,
      * records; test_dap's breakpoint inside `double` is one) but must not
      * enter the name-keyed prev table, where a callee's same-named local
      * would rewrite the caller's `prev`. */
-    if (record_prev) prev_record_assign(name, value, filtered, source_line);
+    if (record_prev && (!filtered || __atomic_load_n(&history_requested, __ATOMIC_RELAXED)))
+        prev_record_assign(name, value, filtered, source_line);
 
     if (!tape_emit_begin()) return;
     if (!name) name = "?";
@@ -3657,6 +3664,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         }
         case VAL_FN:
         case VAL_BUILTIN:
+        case VAL_WEAK:
         case VAL_BYTES:
         case VAL_TEXT_BUILDER:
             return -1; /* Opaque values have no replay encoding at any depth. */

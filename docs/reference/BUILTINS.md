@@ -127,14 +127,18 @@ print of (must_not_yield of () => 42)
 | `exit` | `exit of N` | Terminate the program with a numeric code `N`, or a one-number list. `null`, `[]` and `([])` default to 0. Other types raise catchable `type_mismatch` before any exit request in every `EIGS_STRICT` state. A surplus list raises `type_mismatch` in every `EIGS_STRICT` state. **Uncatchable** — a `try`/`catch` does not intercept it — and unwinds through normal teardown, so it is leak-clean even with live closures. Code after it does not run. The request is scoped to the evaluating thread and cleared at each host eval entry, so under the embedding API a script that calls `exit` does not disable `try`/`catch` for the host's *next* eval (#739). A supplied numeric code follows N5, then the C int range; invalid codes raise catchably before requesting exit. |
 | `f64_bits` | `f64_bits of number` | Return IEEE-754 binary64 bits as signed int64 two's complement; `-0.0` gives `-9223372036854775808`. An int input first converts to float (Q2). Accepts infinity and canonical NaN without changing `math_flags`. Non-numbers raise `type_mismatch` in every `EIGS_STRICT` state (N12). |
 | `f64_from_bits` | `f64_from_bits of bits` | Reconstruct a float from exact int64 bits (N5 accepts integral floats in int64 range). All NaN payloads canonicalize to `0x7FF8000000000000`; other representations retain their bits. No arithmetic trap or `math_flags` change. Fractions, non-finite inputs and out-of-range floats raise `value`; non-numbers raise `type_mismatch` in every `EIGS_STRICT` state (N12). |
+| `identity_key` | `identity_key of object` | Return a replay-stable key assigned on first request in this runtime. |
 | `len` | `len of value` | Exact int length of string, list, dict, buffer or text builder |
 | `num` | `num of number_or_text` | Numbers retain their kind. Strings must contain complete numeric-literal text (N10), with an optional sign and surrounding ASCII whitespace. Decimal integer text fitting int64 gives an int. A point/exponent or decimal overflow gives a float. Hex values below 2^64 give a two's-complement int64. Hex values of 2^64 or more (before applying the sign), partial/empty text, separators, 0b/0o, hex floats, inf and nan raise `value` in every `EIGS_STRICT` state. Every other kind raises `type_mismatch`. |
 | `num_type` | `num_type of value` | Return "int" for an int64, "float" for a binary64, or `null` for any other value. Both numeric kinds still have `type of` "num" (#1758 N7). |
 | `print` | `print of value` | Output value to stdout with newline |
+| `same_object` | `same_object of [left, right]` | Compare objects by identity and scalars by value. |
 | `set_exit_code` | `set_exit_code of N` | Set the status (integer 0..255) used when the process ends gracefully, without ending it. The last call wins. Explicit `exit` and runtime failures retain their own status. Integral floats are accepted; fractions raise `value` (N5). |
 | `str` | `str of value` | Convert to string representation |
 | `throw` | `throw of message` | Raise catchable error. The documented operation can report `THROWN`. |
-| `type` | `type of value` | Return type name: "num", "bool", "str", "list", "dict", "buffer", "text_builder", "fn", "builtin", "null" (the null value; the type label matches the literal) |
+| `type` | `type of value` | Return type name: "num", "bool", "str", "list", "dict", "buffer", "text_builder", "weak", "fn", "builtin", "null" (the null value; the type label matches the literal) |
+| `weak_get` | `weak_get of handle` | Collect cycles and return the live target or null. |
+| `weak_ref` | `weak_ref of object` | Observe a container or user function without keeping it alive. |
 
 **`assert`** · `condition` → bool
 
@@ -187,6 +191,12 @@ print of (f64_bits of 0.5)
 print of (f64_from_bits of 65)
 ```
 
+**`identity_key`** · `object` → str
+
+```eigenscript fragment
+print of (identity_key of {})
+```
+
 **`len`** · `value` → num
 
 ```eigenscript fragment
@@ -209,6 +219,12 @@ print of (num_type of 0.5)
 
 ```eigenscript fragment
 print of (print of 42)
+```
+
+**`same_object`** · `[left, right]` → bool
+
+```eigenscript fragment
+print of (same_object of [[], []])
 ```
 
 **`set_exit_code`** · `N` → null
@@ -236,6 +252,18 @@ catch err:
 
 ```eigenscript fragment
 print of (type of "Hello")
+```
+
+**`weak_get`** · `handle` → object or null
+
+```eigenscript fragment
+print of (weak_get of (weak_ref of {}))
+```
+
+**`weak_ref`** · `object` → weak
+
+```eigenscript fragment
+print of (weak_ref of {})
 ```
 
 <!-- api:end -->

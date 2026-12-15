@@ -4294,6 +4294,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 v->type == VAL_DICT ? "dict" :
                 v->type == VAL_FN ? "function" :
                 v->type == VAL_BUILTIN ? "builtin" :
+                v->type == VAL_WEAK ? "weak" :
                 v->type == VAL_BYTES ? "byte_buffer" :
                 v->type == VAL_BUFFER ? "buffer" :
                 v->type == VAL_BOOL ? "bool" :
@@ -4564,7 +4565,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             /* Not sliceable. Enumerated rather than covered by a `default:`
              * so -Werror=switch forces a new ValType to choose here. */
             case VAL_FLOAT: case VAL_INT: case VAL_FN: case VAL_BUILTIN: case VAL_NULL:
-            case VAL_DICT: case VAL_TEXT_BUILDER: case VAL_BOOL:
+            case VAL_DICT: case VAL_TEXT_BUILDER: case VAL_BOOL: case VAL_WEAK:
                 rt_error(EK_TYPE, g_vm.current_line, "cannot slice %s",
                               val_type_name(target->type));
                 slot_decref(start_s); slot_decref(end_s); slot_decref(tgt_s);

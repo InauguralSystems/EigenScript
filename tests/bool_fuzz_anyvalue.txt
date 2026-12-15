@@ -65,3 +65,11 @@ store_update|a3.d1.value|a stored record value may be any value
 nearest_in_range|a0.d2.active|the entity's active flag is a bool (false skips it)
 nearest_in_range_all|a0.d2.active|the entity's active flag is a bool (false skips it)
 shared_set|a1|the http shared store holds any JSON value; a bool round-trips through shared_get as a bool
+same_object|a0|both operands accept any value
+same_object|a1|both operands accept any value
+identity_key|e0|a list can contain bools
+identity_key|e1|a list can contain bools
+weak_ref|e0|a list can contain bools
+weak_ref|e1|a list can contain bools
+identity_key|e0.d2|nested list contents do not affect identity
+identity_key|e0.d3|nested list contents do not affect identity

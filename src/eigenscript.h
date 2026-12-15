@@ -301,7 +301,7 @@ typedef enum {
     /* #1758: an exact int64. Stack/container slots use an SMI when it fits;
      * the Value API and out-of-SMI values use make_int (design 2.1). */
     VAL_INT,
-    VAL_BYTES,
+    VAL_BYTES, VAL_WEAK,
 } ValType;
 
 typedef struct Value Value;
@@ -502,6 +502,14 @@ struct Env {
     int retired_count, retired_cap;
 };
 
+/* One owner for the target and one per weak handle. The back pointer is
+ * borrowed, so this record never adds a cycle-collector edge. */
+typedef struct {
+    Value *target;
+    int64_t key;
+    int owners;
+} ObjectIdentity;
+
 struct Value {
     ValType type;
 #if EIGENSCRIPT_FREESTANDING
@@ -520,6 +528,7 @@ struct Value {
          * (tools/num_read_check.sh). */
         double f64_;    /* VAL_FLOAT (#1758 R1.2a) */
         int64_t i64_;   /* VAL_INT (#1758) */
+        ObjectIdentity *weak;
         int boolean;    /* VAL_BOOL: 0 or 1 (only the two singletons exist) */
         /* VAL_STR payload: NUL-terminated bytes.
          *
@@ -574,6 +583,7 @@ struct Value {
     /* 1 iff this dictionary has a private-name registry record. Object-local
      * fast rejection: unrelated Value destruction never takes its mutex. */
     unsigned char intern_private;
+    ObjectIdentity *identity;
 };
 
 /* #1183: the `str` / `strv.ptr` overlay is the whole mechanism — pin it at
@@ -1064,6 +1074,7 @@ struct EigsState {
     Env            *gc_envs;
     int             gc_captured_live;
     pthread_mutex_t gc_lock;
+    int64_t last_identity_key;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;

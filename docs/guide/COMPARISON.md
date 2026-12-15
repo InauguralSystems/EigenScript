@@ -1,5 +1,13 @@
 # EigenScript compared to Python, JavaScript, Rust, and Lisp
 
+Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
+buffers and functions. Scalars compare by value. Strings have no identity.
+`identity_key of a` returns a replay-stable string for a dict key.
+`weak_ref of a` observes a container or user function without retaining it.
+`weak_get of handle` collects cycles and returns the target or null.
+Keys and weak operations require single-threaded execution. Cooperative
+tasks can share weak handles.
+
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output
 words, not JSON literals: JSON decoding of `1e400` (including a nested

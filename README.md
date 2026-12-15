@@ -278,6 +278,14 @@ Image tags: `:latest`, `:X.Y.Z`, `:X.Y`, `:X` for releases; `:edge` tracks `main
 
 `type of null` is `"null"`; the absence value and its type label use the same spelling.
 
+Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
+buffers and functions. Scalars compare by value. Strings have no identity.
+`identity_key of a` returns a replay-stable string for a dict key.
+`weak_ref of a` observes a container or user function without retaining it.
+`weak_get of handle` collects cycles and returns the target or null.
+Keys and weak operations require single-threaded execution. Cooperative
+tasks can share weak handles.
+
 ## Run
 
 ```bash
