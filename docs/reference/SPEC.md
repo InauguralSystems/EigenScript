@@ -57,6 +57,7 @@ entity (or `null`), excluding the entity at that input index. The scalar
 ## Table of contents
 
 - [Program model](#program-model)
+- [Editions](#editions)
 - [Lexical structure](#lexical-structure)
 - [Values and types](#values-and-types)
 - [Variables and assignment](#variables-and-assignment)
@@ -196,6 +197,27 @@ still running
 
 ---
 
+## Editions
+
+**Status: Planned for 1.0.** Pre-1.0 binaries have no edition. Edition 1
+is the language released as v1.0.0. Each module will compile under its own
+package's nearest [`eigs.json`](PACKAGE_SPEC.md#reserved-edition-key).
+The positive integer `edition` defaults to 1 in an existing manifest.
+Without a manifest, a standalone script, REPL or embedded program uses the
+binary's newest edition. A malformed manifest is an error. A newer edition
+stops execution with status 3 and a diagnostic naming the requested edition
+and supported range.
+
+Editions bundle rare compiler changes to syntax, keywords, precedence,
+name resolution, the prelude, loop-variable scope and lint defaults.
+There are no per-fix switches. Modules share one VM and tape, so editions
+cannot change value semantics, builtin results, observer predicates, the
+tape format or the opcode ABI. Replay assumes the same program and manifests.
+
+Argument-type errors always raise. `EIGS_STRICT` controls non-finite
+arithmetic traps at run time and has no edition or manifest setting.
+See [Stability](../../README.md#stability) for migration and support periods.
+
 ## Lexical structure
 
 - Comments run from `#` to end of line.
@@ -221,7 +243,7 @@ still running
 - Keywords include: `is of define as if elif else loop while for in
   return and or not null try catch break continue import match case
   unobserved local what who when where why how converged stable
-  improving oscillating diverging equilibrium`.
+  improving oscillating diverging equilibrium chaotic`.
 
 ```eigenscript
 # this is a comment
@@ -1512,7 +1534,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
@@ -2661,7 +2685,7 @@ Every observed variable can be interrogated. `what is x` is its value,
 assigned — **every** assignment, including those made inside an
 `unobserved:` block, which elides the **entropy** half of observation —
 not assignment, and not the O(1) value-window sample that `report`,
-`report_value` and the six predicates read on a numeric binding
+`report_value` and the predicates read on a numeric binding
 (#908/#1049); [PREDICATES.md](PREDICATES.md#inputs) lists the readers
 that can differ. Numeric `where` is the current value, `why` is the last
 raw displacement (exact when the int64 difference fits), and `how` is
@@ -2704,9 +2728,9 @@ therefore proportional to the value's own size, never to everything it can
 reach. Cyclic or shared graphs are well-defined for that measurement because
 the entropy walk never enters them. Non-numeric assignment snapshots add the
 bounded recursive comparison work described below (see
-[OBSERVER.md](../explanation/OBSERVER.md)). Six bare-keyword predicates query
+[OBSERVER.md](../explanation/OBSERVER.md)). Bare predicates query
 the most recently observed variable: `converged`, `stable`,
-`improving`, `oscillating`, `diverging`, `equilibrium`. The canonical
+`improving`, `oscillating`, `diverging`, `equilibrium`, `chaotic`. The canonical
 use is a self-terminating loop:
 
 ```eigenscript
@@ -2757,7 +2781,7 @@ window is required even if the entropy window is already complete.
 The real matmul scenario
 in `tests/test_observer_snapshot_fix2.sh` gives `false`, `true`, `false` for
 `x == x`, `stable of x`, and `converged of x`, without equality changing data
-or math flags. The other four predicates and non-numeric `report` use entropy;
+or math flags. The remaining report predicates and non-numeric `report` use entropy;
 non-numeric `where is x` remains an entropy measurement; numeric `where`
 returns the value.
 
@@ -2879,10 +2903,19 @@ opaque
 false
 ```
 
-**Non-finite values are not rest states.** A current NaN makes all six
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
+**Non-finite values are not rest states.** A current NaN makes all
 predicates false and `report` return `undefined`. A current infinity is
 `diverging` unless the window's eleven values include the opposite-sign
-infinity, in which case it is `oscillating`; the other four predicates
+infinity, in which case it is `oscillating`; the remaining predicates
 are false. Float overflow produces infinity
 rather than a clamped fixed point. A non-finite trajectory cannot certify
 `converged`; a finite constant can, including `1e308`. There is no special
@@ -3889,6 +3922,9 @@ value
 `body`, `timeout` and `redirect`. Both HTTP clients follow up to 20 redirects
 (301, 302, 303, 307, 308) by default with one deadline. `http_fetch` accepts
 `"follow"`, `"manual"` to return the redirect or `"error"` to raise `io`.
+Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
+can opt in with `"redirect": "follow-insecure"`, which can send bodies and
+custom headers in cleartext.
 It returns exactly `status` (int), `headers` (lower-case names, duplicate
 values joined), `body` (complete string) and `url` (final URL). Statuses 4xx/5xx are answers; a failed or incomplete
 exchange raises. URL and argument refusals occur before I/O and the tape.
@@ -3954,6 +3990,8 @@ the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
 `/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
+An authenticated route blocks static fallback for every method at that path,
+including ASCII case variants. Explicit routes still match byte for byte.
 
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`
@@ -4237,7 +4275,7 @@ these words are allowed as dict keys after a dot.
 #### Observer Predicates
 
 ```
-converged  stable  improving  oscillating  diverging  equilibrium
+converged  stable  improving  oscillating  diverging  equilibrium  chaotic
 ```
 
 #### Operators and Punctuation
@@ -4440,7 +4478,7 @@ interrogative = ( 'what' | 'who' | 'when' | 'where' | 'why' | 'how' ) 'is' expre
               | 'prev' 'of' expression [ 'at' expression ]
 
 predicate     = 'converged' | 'stable' | 'improving'
-              | 'oscillating' | 'diverging' | 'equilibrium'
+              | 'oscillating' | 'diverging' | 'equilibrium' | 'chaotic'
 ```
 
 The `at` qualifier pins the query to a source line: the answer is the

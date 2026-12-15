@@ -125,6 +125,12 @@ committed_merge() {
     printf 'topic resolved\n' >conflict.txt && git add conflict.txt
     git commit -qm merge
 }
+fragment_edit() { printf '# changed row\n' >>tools/selftests.d/1.txt; }
+fragment_add() {
+    cp tools/staged.sh tools/new.sh
+    echo 'never.txt | timeout 5 bash tools/new.sh --selftest | requires: none' >tools/selftests.d/new.txt
+}
+fragment_delete() { rm tools/untracked.sh tools/selftests.d/2.txt; }
 ci_step_real() { printf '# select all rows\n' >>tools/selftests.d/0.txt; }
 ci_step_unknown_job() {
     python3 -c "p='tools/selftests.d/4.txt'; s=open(p).read(); open(p,'w').write(s.replace('ci-step spec-lean', 'ci-step absent-job'))"
@@ -168,6 +174,10 @@ ci_step_tree_gate_untested() { ci_step_tree_gate untested; }
 fixture_actions=true fixture_event=pull_request run_case hosted-pr 0 2 'tools/unrelated.sh --selftest' :
 fixture_actions=true fixture_event=merge_group run_case hosted-queue 0 1 'tools/candidate.sh --selftest' :
 fixture_event=pull_request run_case local-precheck 0 1 'tools/candidate.sh --selftest' :
+fixture_actions=true fixture_event=merge_group run_case queue-edit 0 2 'tools/staged.sh --selftest' fragment_edit
+fixture_actions=true fixture_event=merge_group run_case queue-add 0 2 'tools/new.sh --selftest' fragment_add
+fixture_actions=true fixture_event=merge_group run_case queue-delete 0 3 '4 self-tests selected' fragment_delete
+fixture_actions=true fixture_event=pull_request run_case pr-edit 0 4 '5 self-tests selected' fragment_edit
 run_case pending-resolved 0 1 '1 self-tests selected' pending_resolved
 run_case pending-unresolved 2 0 'unresolved merge' pending_unresolved
 run_case registry-conflict 2 0 'unresolved merge' registry_conflict
@@ -501,5 +511,5 @@ else
     echo "  FAIL: shard-name-invalid: $bad_names cases"
     failed=$((failed + 1))
 fi
-echo "SELFTEST_SELECTION: $passed passed, $failed failed, 31 declared"
+echo "SELFTEST_SELECTION: $passed passed, $failed failed, 35 declared"
 [ "$failed" -eq 0 ]

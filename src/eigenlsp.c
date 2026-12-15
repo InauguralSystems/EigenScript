@@ -30,6 +30,7 @@ extern void free_tokenlist(TokenList *tl);
 
 /* ---- Keyword descriptions for hover ---- */
 static const char *keyword_docs[][2] = {
+    {"chaotic", "Finite oscillation with no detected period through eight in 17 numeric samples"},
     {"is", "Assignment operator: name is value"},
     {"of", "Function application: fn of arg"},
     {"define", "Function definition: define name(params) as:"},
@@ -995,7 +996,7 @@ static void handle_completion(int id, const char *params) {
         "is", "of", "define", "as", "if", "else", "elif", "loop", "while",
         "for", "in", "return", "and", "or", "not", "null", "try", "catch",
         "break", "continue", "import", "match", "case", "unobserved",
-        "true", "false", NULL
+        "true", "false", "chaotic", NULL
     };
     for (int i = 0; keywords[i]; i++) {
         if (!first) strbuf_append_char(&sb, ',');

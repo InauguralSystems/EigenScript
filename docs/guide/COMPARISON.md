@@ -394,7 +394,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
@@ -934,6 +936,15 @@ See [PREDICATES.md](../reference/PREDICATES.md) for the standard test and residu
 
 ## What has no equivalent elsewhere: the observer
 
+The reserved predicate `chaotic of x` (bare `chaotic` for the last
+observed binding) refines `oscillating`. It requires 17 finite numeric
+samples, oscillation and no convergence. It returns true when no period
+from 1 through 8 repeats across that history. Each lagged pair must agree
+within the same relative deadband as `converged`. Confirming period k
+takes about 2k steps. Longer cycles can look chaotic, so this is a
+finite-window test, not proof of chaos. The detector leaves `report`
+unchanged. See `examples/logistic.eigs` for the executed sweep.
+
 For non-numeric bindings, `converged` and ordinarily `stable` compare
 bounded, detached assignment snapshots; finite in-place mutations are visible
 on reassignment. A refused or oversized snapshot leaves both predicates false.
@@ -1239,7 +1250,10 @@ raises `type_mismatch`. These refusals preserve the store. See [the shared-store
 
 `http_fetch of request` takes a request dict and returns the final status,
 headers, complete body and final `url`. Like fetch, it follows up to 20
-redirects by default, with `"manual"` and `"error"` modes. A 301 or 302
+redirects by default, with `"manual"` and `"error"` modes.
+Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
+can opt in with `"redirect": "follow-insecure"`, which can send bodies and
+custom headers in cleartext. A 301 or 302
 rewrites POST to GET but preserves PUT, PATCH and DELETE with their bodies.
 Statuses 4xx and 5xx are answers. The default timeout covers the entire
 chain for 15 seconds. Compression is neither requested nor undone. URL credentials are refused; duplicate
@@ -1313,6 +1327,8 @@ the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
 `/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
+An authenticated route blocks static fallback for every method at that path,
+including ASCII case variants. Explicit routes still match byte for byte.
 
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`

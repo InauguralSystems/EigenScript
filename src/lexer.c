@@ -338,6 +338,7 @@ static TokType keyword_type(const char *word) {
         if (strcmp(word, "case") == 0) return TOK_CASE;
         if (strcmp(word, "catch") == 0) return TOK_CATCH;
         if (strcmp(word, "continue") == 0) return TOK_CONTINUE;
+        if (strcmp(word, "chaotic") == 0) return TOK_CHAOTIC;
         if (strcmp(word, "converged") == 0) return TOK_CONVERGED;
         break;
     case 'd':
@@ -530,6 +531,7 @@ const char* tok_base_string(TokType t) {
         case TOK_IMPROVING:  return "improving ";
         case TOK_OSCILLATING:return "oscillating ";
         case TOK_DIVERGING:  return "diverging ";
+        case TOK_CHAOTIC:    return "chaotic ";
         case TOK_EQUILIBRIUM:return "equilibrium ";
         case TOK_TRY:        return "try ";
         case TOK_CATCH:      return "catch ";
