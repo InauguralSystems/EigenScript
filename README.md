@@ -253,8 +253,7 @@ This builds the hosted release (including lazily loaded graphics) and installs i
 Requires only `gcc` — no external dependencies.
 Run `./install.sh server` to also build the HTTP + raw-TCP profile
 (`eigenscript-server`), or `./install.sh server-db` to add PostgreSQL; the
-latter path requires PostgreSQL development headers. `full` remains a
-compatibility spelling for `server-db`.
+latter path requires PostgreSQL development headers.
 
 In VM/native-JIT evaluation, an unresolved omitted HTTP, network or database
 builtin name raises a catchable `value` error at its first reference,
@@ -1152,7 +1151,7 @@ eigenscript examples/stem/greenhouse_controller.eigs # closed-loop STEM controll
 
 ```bash
 cd tests
-./run_all_tests.sh    # the full suite (minimal build; full build adds HTTP/net/DB suites)
+./run_all_tests.sh    # the hosted suite (server-db adds HTTP, TCP and database coverage)
 ```
 
 ### Writing your own tests
@@ -1296,9 +1295,7 @@ get made and how contributors can earn commit access over time.
 
 ```bash
 make                  # hosted release with gfx -> build/release/eigenscript
-make gfx              # compatibility alias for make
 make asan             # ASan+UBSan with gfx -> build/asan/eigenscript
-make asan-gfx         # compatibility alias for make asan
 make test             # build and run the full suite
 make server           # build with HTTP + raw TCP sockets
 make server-db        # server profile plus PostgreSQL
@@ -1310,19 +1307,18 @@ make clean            # remove build artifacts
 The `tools/consumer_acceptance.sh` helper takes the release binary as its
 positional input, with separate server and database-capable binaries when
 needed. See [Consumer acceptance wave](docs/internals/CI.md#consumer-acceptance-wave)
-for its profile options, compatibility aliases and recorded binary identities.
+for its profile options and recorded binary identities.
 
 The Makefile's `SRC_V_*`, `FLAGS_*` and target prerequisites define each
 profile's features and artifact location. Graphics in the hosted release and
 ASan profiles is lazy-loaded: using it still requires SDL2 at runtime.
-`make gfx` and `make asan-gfx` use the release and ASan artifacts above,
-not separate graphics directories. Make also hard-links the selected runtime
+Make also hard-links the selected runtime
 to `src/eigenscript`.
 
 Or use the shell scripts directly: `./build.sh` and `./install.sh`.
 `build.sh` writes `src/eigenscript` directly, rather than a Make variant
-directory. It builds the hosted release by default, `server` (`http`/`net`
-aliases), or `server-db` (`full` alias); `build.sh lsp` instead writes the
+directory. It builds the hosted release by default, or accepts `server`
+and `server-db`. `build.sh lsp` instead writes the
 minimal, graphics-disabled `src/eigenlsp`. Sanitizer and zlib profiles are
 Make targets, not `build.sh` options.
 

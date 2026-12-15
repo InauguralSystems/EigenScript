@@ -1,0 +1,1 @@
+- Use the hosted release for graphics, `server` for HTTP and TCP, and `server-db` for PostgreSQL. Remove redundant build targets and installer options.

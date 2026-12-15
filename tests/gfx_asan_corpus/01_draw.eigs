@@ -1,7 +1,7 @@
 # Every drawing builtin, valid arguments, with a window open. The point is
 # the ALLOCATION paths inside ext_gfx.c, so each call is made and its answer
 # read back rather than discarded.
-o is gfx_open of [64, 48, "asan-gfx corpus"]
+o is gfx_open of [64, 48, "asan corpus"]
 print of f"open: {o}"
 ignore is gfx_clear of [10, 20, 30]
 ignore is gfx_rect of [0, 0, 8, 8, 255, 0, 0]

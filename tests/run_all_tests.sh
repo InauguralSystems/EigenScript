@@ -4069,17 +4069,11 @@ echo ""
 
 # [137] ext_gfx.c under ASan+UBSan+LSan over the gfx corpus (#1007).
 #
-# `make asan-gfx` shipped in #1018 as a TOOL: no suite section and no
-# workflow ran it, so the file every app in the fleet and all lib/ui
-# modules draw through was still the least instrumented in the repo. This is
-# the gate half. Its triage found one leak and it was OURS — gfx_poll's event
-# dict, 584 bytes / 6 allocations, leaked on the two paths that decode
-# nothing — so no LeakSanitizer suppression file is shipped: after the fix
-# the corpus has nothing to suppress, and a suppression with no leak behind
-# it is a waiver for a claim nobody checked.
+# Exercise event paths that decode nothing under leak checking as well as
+# ordinary input. The event dictionary must be released on both paths.
 #
 # NOT probe-gated on THIS binary: the child finds or builds its own
-# asan-gfx binary (deliberately never by running `make`, which would
+# asan binary (deliberately never by running `make`, which would
 # re-point src/eigenscript under the suite and trip the #681 fingerprint
 # guard), so the section is live in a release run too. It skips cleanly with
 # no ASan toolchain, and needs no libSDL2 — SDL is dlopen'd, so the corpus
@@ -5200,7 +5194,7 @@ check "EIGS_OBS_FORCE: only a non-empty non-0 value arms it" "$OBS_FORCE_V" "uns
 #     Paired with a no-spawn control that must be 0, so a build that opens the
 #     gate unconditionally fails instead of passing (§15).
 #     RESIDUAL, stated exactly: this pins that the bail FIRES, not that the race
-#     it prevents is absent. The latter needs make asan-http plus two concurrent
+#     it prevents is absent. The latter needs make asan-server plus two concurrent
 #     literal-load routes, which nothing in-tree runs.
 #     #1147: the multithreaded mode now ENDS at the last join, so the witness
 #     keeps its worker parked on recv across the load (the process really is
@@ -6802,7 +6796,7 @@ echo ""
 # unconditional — so NO build variant ever ran them, and one sat broken
 # (`ui._layout`, a private member) until an unrelated PR deleted the line by
 # accident. They are now skipped only when the binary lacks gfx, and run under
-# the dummy video driver otherwise. The net demos still need `make net` and a
+# the dummy video driver otherwise. The net demos still need `make server` and a
 # free port, so they stay content-skipped.
 #
 # A gfx demo emits EIGS_GFX_READY immediately before entering its interactive
@@ -7624,7 +7618,7 @@ echo ""
 # extension's PRIVATE header. `ext_db_internal.h` pulls <libpq-fe.h>, so a
 # core TU that includes it for one declaration makes the core unbuildable
 # without PostgreSQL headers wherever EIGENSCRIPT_EXT_DB=1 — and the only
-# target that compiles that combination is `make full`, which needs libpq to
+# target that compiles that combination is `make server-db`, which needs libpq to
 # build at all, so nothing in the suite could see it. Two legs: a structural
 # scan (core TUs from the Makefile's SOURCES, ext headers from the tree,
 # exemptions checked in both directions) and an executable -fsyntax-only

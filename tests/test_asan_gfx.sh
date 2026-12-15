@@ -6,12 +6,8 @@ WERROR_FLAGS_FILE="$(dirname "$0")/../tools/werror_flags.txt"
 # display variables too: even with dummy video, SDL can initialise libdbus
 # when DISPLAY is set and report its allocation as a leak (#2678).
 #
-# WHY THIS EXISTS. Before #1415, `make asan` compiled ext_gfx.c out entirely,
-# so until `make asan-gfx` landed (#1018) NO sanitizer build anywhere -- local or CI --
-# ever instrumented the file that every app in the fleet (DMG, dynamics, eddy,
-# eigen-edit, eigen-sheet, DeslanStudio) and all 18 lib/ui modules run on.
-# #1018 shipped the TARGET; it was not wired into any suite section or
-# workflow, so it was a tool nobody ran. This is the gate half.
+# Use the hosted ASan source set so the graphics corpus also runs when
+# the suite's active interpreter was built without sanitizers.
 #
 # WHAT THE TRIAGE FOUND, recorded here rather than in a commit message
 # nobody re-reads: the corpus surfaced ONE leak, 584 bytes in 6 allocations,
@@ -221,13 +217,13 @@ elif [ -z "${EIGS_ASAN_GFX_CC:-}" ] \
     BIN="$ROOT/build/asan/eigenscript"
     echo "  using build/asan/eigenscript (newer than every src/*.c and src/*.h)"
 else
-    # Build our own, into /tmp. Deliberately NOT `make asan-gfx`: the runner
+    # Build our own, into /tmp. Deliberately NOT `make asan`: the runner
     # re-points src/eigenscript per variant and its #681 fingerprint guard
     # fails the suite when the alias moves mid-run. Sources come from the
     # Makefile's own variable so a hand-copied list cannot drift (#223).
-    SRCS=$(make --no-print-directory -C "$ROOT" -s print-SRC_V_asan-gfx 2>/dev/null)
+    SRCS=$(make --no-print-directory -C "$ROOT" -s print-SRC_V_asan 2>/dev/null)
     if [ -z "$SRCS" ]; then
-        bad "could not read SRC_V_asan-gfx from the Makefile"
+        bad "could not read SRC_V_asan from the Makefile"
         echo "ASan gfx: $PASS passed, $FAIL failed"
         exit 1
     fi
@@ -235,7 +231,7 @@ else
     # run as `make -C <repo> test`) once put make's "Entering directory" banner
     # into this list, and the build failed pointing at the gfx corpus.
     for w in $SRCS; do case "$w" in *.c) ;; *)
-        bad "print-SRC_V_asan-gfx gave a word that is not a .c file: '$w' (#1340)"
+        bad "print-SRC_V_asan gave a word that is not a .c file: '$w' (#1340)"
         echo "ASan gfx: $PASS passed, $FAIL failed"
         exit 1 ;; esac; done
     if ! ( cd "$ROOT" && "$CC" $WERROR_FLAGS $ASAN_CFLAGS \
@@ -243,12 +239,12 @@ else
         -DEIGENSCRIPT_EXT_GFX=1 '-DEIGENSCRIPT_VERSION="asan_gfx_gate"' \
         $SRCS -o /tmp/eigs_asan_gfx -lm -lpthread -ldl ) 2>/tmp/eigs_asan_gfx.log; then
         cat /tmp/eigs_asan_gfx.log
-        bad "asan-gfx build failed"
+        bad "asan build failed"
         echo "ASan gfx: $PASS passed, $FAIL failed"
         exit 1
     fi
     BIN=/tmp/eigs_asan_gfx
-    echo "  built /tmp/eigs_asan_gfx from SRC_V_asan-gfx"
+    echo "  built /tmp/eigs_asan_gfx from SRC_V_asan"
 fi
 
 # The BINARY under test is an AddressSanitizer build. Decisive about

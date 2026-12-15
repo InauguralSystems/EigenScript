@@ -35,7 +35,7 @@ TIME_BOUND_REPORT_SHARE = 0.5
 # the queue run's creation. JOB_OVERHEAD_S is the time from a queue run's creation to its self-test
 # verdict, less the rows: 578 s to 715 s over the ten successful merge_group runs from 47896832020 to
 # 48227535442, before the workers were split (jobs API, each run's created_at to the self-test job's
-# completed_at, less its `total`; it holds the isolated http build, about 45 s, which no row's time
+# completed_at, less its `total`; it holds the isolated server build, about 45 s, which no row's time
 # includes), plus the aggregator's 5 s to 7 s after its workers, rounded up from 722 s. The rows
 # leave a third of the limit spare, and that is a margin, not a guarantee: a PR's rows pass at up to
 # 2,850 s, and the same rows stay inside 5,400 s of the queue run's creation only on a runner at most
@@ -320,7 +320,7 @@ def main():
                 continue
             env = dict(os.environ)
             timeout = shutil.which('timeout') or shutil.which('gtimeout') or error('timeout/gtimeout missing')
-            variant = {'tests/test_http_slowloris.sh': 'http', 'tests/test_server_goldens.py': 'http'}.get(target)
+            variant = 'server' if target in ('tests/test_http_slowloris.sh', 'tests/test_server_goldens.py') else None
             cap = (lambda: resource.setrlimit(resource.RLIMIT_AS, (1536000000, 1536000000))) if variant == 'gfx' else None
             try:
                 if variant:
@@ -338,7 +338,7 @@ def main():
                         subprocess.run([timeout, '-k', '5', '600', 'make', '-C', str(tree), variant], check=True, stdout=subprocess.DEVNULL, preexec_fn=cap)
                         binary = str(tree / 'src/eigenscript')
                         binaries[variant] = binary
-                    env['EIGS' if variant == 'http' else 'EIGS_SWEEP_BIN'] = str(Path(binary).resolve())
+                    env['EIGS'] = str(Path(binary).resolve())
             except (OSError, subprocess.SubprocessError) as exc:  # this row's setup failed: its FAIL, not the run's
                 failed += 1
                 print(f'FAIL: {target} setup: {exc}', flush=True)

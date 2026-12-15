@@ -1670,7 +1670,13 @@ def wrapper_tree(d, real, files, script, edit=None):
     the run-condition loader, its table and the nonzero ledger, each of which
     `edit` ({path: function(text) -> text}) may change."""
     os.makedirs(os.path.join(d, 'src'))
-    for f in list(files) + list(RUN_POLICY):
+    # The wrapper delegates to the real binary, whose library supplies the
+    # installed modules. Test-local helpers resolve beside the copied program.
+    inputs = list(files) + list(RUN_POLICY)
+    if 'tests/test_bool.eigs' in inputs:
+        inputs.extend(['tests/eigen.eigs', 'tests/sort.eigs', 'tests/json.eigs',
+                       'tests/fixtures/set.eigs', 'tests/fixtures/map.eigs'])
+    for f in inputs:
         os.makedirs(os.path.join(d, os.path.dirname(f)), exist_ok=True)
         text = read_text(os.path.join(ROOT, f))
         write_text(os.path.join(d, f), (edit or {}).get(f, lambda t: t)(text))

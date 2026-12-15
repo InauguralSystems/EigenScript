@@ -1,7 +1,7 @@
 #!/bin/bash
 # Core must not include an extension private header (#744). ext_db_internal.h
 # pulls <libpq-fe.h>; a core include makes every EXT_DB=1 build need PostgreSQL
-# headers, and only `make full` compiles that. Leg A scans Makefile SOURCES
+# headers, and only `make server-db` compiles that. Leg A scans Makefile SOURCES
 # against tree headers (exemptions both ways). Leg B compiles each core TU
 # with every extension ON and a poisoned <libpq-fe.h>.
 set -uo pipefail

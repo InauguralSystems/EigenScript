@@ -2698,7 +2698,7 @@ Experiment management composing EigenStore, observer semantics, stats, and the e
 
 ### lib/audio.eigs
 
-Audio synthesis over the gfx/audio extension: note frequencies, ADSR notes, chords, and drum sounds. Requires a `gfx`/full build.
+The hosted release supports note frequencies, ADSR notes, chords, and drum sounds. Call `audio_open` before playback to initialize the SDL audio device.
 
 | Function | Signature | Description |
 |---|---|---|

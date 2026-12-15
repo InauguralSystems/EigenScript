@@ -585,12 +585,10 @@ bash tools/consumer_acceptance.sh run ./src/eigenscript \
   --server ./src/eigenscript-server --server-db ./src/eigenscript-server-db
 ```
 
-These are options to `tools/consumer_acceptance.sh`. A former
-`eigenscript-gfx` invocation uses release after its graphics binding probe.
-An explicit `--gfx binary` preserves an older graphics layout, and
-`--full binary` supplies the legacy full executable; without that override,
-the full name uses the supplied server-db binary. Records identify each
-supplied profile and its hash.
+The hosted release includes graphics. The acceptance harness can still route
+older graphics calls through release after probing its binding, or use an
+explicit `--gfx binary`. Supply server and server-db independently. Records
+identify each supplied profile and its hash.
 
 A completed `CA_RECORD` is also a named inventory-floor witness: consumers in
 an older, larger inventory remain required on later runs, and a refusal carries
@@ -607,7 +605,7 @@ binary by inode or SHA256. A standalone binary gets a minimal overlay;
 `CA_TREE=<dir>` explicitly overrides the tree check and is recorded.
 The base and supplied variant binaries are hashed before the rows start. A
 shim directory is first on the inherited
-`PATH`; its `eigenscript`, `eigenscript-full`, `eigenscript-gfx`,
+`PATH`; its `eigenscript`, `eigenscript-gfx`,
 `eigenscript-server` and `eigenscript-server-db` entries
 execute the original resolved binary paths and log calls, preserving
 executable-relative standard-library loading. Each supplied binary is hashed

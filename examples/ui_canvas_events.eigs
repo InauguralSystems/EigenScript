@@ -1,7 +1,7 @@
 # ============================================================
 # Canvas input-event seams demo — #567 / #568 / #569
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/ui_canvas_events.eigs
+# Run: make && ./src/eigenscript examples/ui_canvas_events.eigs
 #
 # A minimal timeline-style canvas exercising the three lib/ui seams a
 # DAW arrangement view needs:

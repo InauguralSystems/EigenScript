@@ -3,7 +3,7 @@
 # per CI run instead of in every Linux lane.
 #
 # [137] never runs the lane's own binary. tests/test_asan_gfx.sh compiles its
-# own (CC=${EIGS_ASAN_GFX_CC:-gcc}, SRC_V_asan-gfx, fixed -D flags), so every
+# own (CC=${EIGS_ASAN_GFX_CC:-gcc}, SRC_V_asan, fixed -D flags), so every
 # Linux container lane built the same gcc binary in the same dev image and
 # judged the same corpus -- six copies of one verdict per queue run. linux /
 # gcc owns it now; the other lanes DEFER, and a deferral is a counted skip that

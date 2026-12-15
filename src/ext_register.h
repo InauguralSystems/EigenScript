@@ -4,7 +4,7 @@
  * The core builtin registration seam (builtins.c) and state teardown
  * (state.c) call into every optional extension. They used to reach those
  * entry points through each extension's PRIVATE header — `ext_db_internal.h`
- * (which pulls <libpq-fe.h>, so the core TU could not compile in the `full`
+ * (which pulls <libpq-fe.h>, so the core TU could not compile in the `server-db`
  * variant without PostgreSQL headers on the include path), `model_internal.h`
  * (the whole transformer type set) and `ext_http_internal.h` (the Server
  * struct + pthread) — for a single function declaration each, and state.c

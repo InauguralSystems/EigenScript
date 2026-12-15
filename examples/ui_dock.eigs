@@ -1,7 +1,7 @@
 # ============================================================
 # Dock workspace layout demo — #848
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/ui_dock.eigs
+# Run: make && ./src/eigenscript examples/ui_dock.eigs
 #
 # A debugger-shaped workspace (the DMG#53 chrome, #848): a center surface
 # surrounded by titled tool panels.

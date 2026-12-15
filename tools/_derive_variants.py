@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
 """Derive the eigenscript executable names a consumer checkout INVOKES.
 
-Used by tools/consumer_acceptance.sh (milestone M1, #1213). Round 2 derived
-the name set from every `eigenscript[-a-z0-9]*` TOKEN in every text file, so
-prose, a Dockerfile path, a skill name in CLAUDE.md, a bench JSON key and a
-release-asset URL all became declared prerequisites and would have marked
-three live consumers UNRUNNABLE for documentation rather than for an
-invocation. Measured on 2026-09-21 against the real ecosystem:
-
-    ouroboros   eigenscript-src (a Dockerfile path), eigenscript-aot-compiler-engineer
-                (a skill name in CLAUDE.md), eigenscript-probe / -original /
-                -missing-reuse (bench JSON)
-    iLambdaAi   eigenscript-full-from-env (a comment), eigenscript-full-linux-x86
-                (a release-asset URL)
-    Tidepool    eigenscript-gfx-binary (a usage line)
+Consumer acceptance derives prerequisites from commands. A token scan would
+mistake a Dockerfile path, a comment or a release URL for a required program.
+The self-test covers each of those false positives.
 
 A name enters the set only from an INVOCATION POSITION:
 
@@ -21,25 +11,25 @@ A name enters the set only from an INVOCATION POSITION:
       Makefile recipe lines, and the `runCmd` of a workflow -- the first
       word of a simple command, or the word after exec / env / nohup /
       other launchers in tools/_shell_wrappers.py (including `command -v`),
-      or the value of a variable assignment (`EIGS=eigenscript-full`,
-      `export EIGENSCRIPT_BIN=eigenscript-full`) or of a `${VAR:-default}`
+      or the value of a variable assignment (`EIGS=eigenscript-server-db`,
+      `export EIGENSCRIPT_BIN=eigenscript-server-db`) or of a `${VAR:-default}`
       expansion, or a literal word in the LIST of a `for`/`select` (the
       values the loop body runs), or an element of an array assignment
-      (`BINS=(eigenscript-full eigenscript-gfx)`). Expansions around the
+      (`BINS=(eigenscript-server-db eigenscript-server)`). Expansions around the
       COMMAND word are read as empty, which is what bash runs when they
       are: a word that is nothing but expansions is read past (`$TMO
-      eigenscript-full`, `"${wrap[@]}" eigenscript-full`), and one written
-      against the name is dropped (`${TMO:+$TMO }eigenscript-full`,
-      `$(Q)eigenscript-full` in a recipe, `eigenscript-full${EXE}`). A
-      value is read the same way (`BIN=${PFX}eigenscript-full`), except
+      eigenscript-server-db`, `"${wrap[@]}" eigenscript-server-db`), and one written
+      against the name is dropped (`${TMO:+$TMO }eigenscript-server-db`,
+      `$(Q)eigenscript-server-db` in a recipe, `eigenscript-server-db${EXE}`). A
+      value is read the same way (`BIN=${PFX}eigenscript-server-db`), except
       one that appends to its own variable: `LIST="${LIST:+$LIST,}
-      eigenscript-full"` and `LIST+=...` build a string. The word after
+      eigenscript-server-db"` and `LIST+=...` build a string. The word after
       an expansion that belongs to another command is an argument (`echo
-      ${X} eigenscript-full`), and so is the word after a flag (`$CC -o
-      eigenscript-full x.c`). The body of a `$(...)` or `` `...` ``
+      ${X} eigenscript-server-db`), and so is the word after a flag (`$CC -o
+      eigenscript-server-db x.c`). The body of a `$(...)` or `` `...` ``
       substitution is itself shell and is scanned recursively, INCLUDING
       inside double quotes, so the ordinary `BIN="$(command -v
-      eigenscript-full)"` idiom derives the name (round 7 derived it only
+      eigenscript-server-db)"` idiom derives the name (round 7 derived it only
       unquoted). Comments (`#` outside quotes) and heredoc BODIES are
       stripped before tokenising; a heredoc OPENER is `<<`/`<<-` outside
       quotes and not part of `<<<` -- round 7 read a here-string
@@ -47,7 +37,7 @@ A name enters the set only from an INVOCATION POSITION:
       and swallowed the rest of the file as a heredoc body.
       The shell passed to `bash -c` is an argument of another interpreter.
       Its expansion environment and positional arguments are not evaluated:
-      write `exec -a name eigenscript-full x` directly for a visible invocation.
+      write `exec -a name eigenscript-server-db x` directly for a visible invocation.
   (b) Python -- a string literal that is the first element of a
       `subprocess.*` / `os.system` / `os.exec*` / `shutil.which` argument,
       or the default of `os.environ.get("X", "eigenscript-y")`. A
@@ -170,7 +160,7 @@ def _unquote(word):
 # checks against bash and dash.  The line scanner this replaced carried one
 # guard per incident (rounds 7-9, #1213): a here-string `<<<` and a quoted
 # `"<<EOF"` read as openers swallowing the file; a `<<` inside a quoted `$(`
-# read as text; a quoted `"$(command -v eigenscript-full)"` never scanned.
+# read as text; a quoted `"$(command -v eigenscript-server-db)"` never scanned.
 # Each of those is now an incident row the oracle replays (INCIDENTS), not a
 # local patch.  Text the shell cannot tokenize is read up to the line where it
 # stops, as bash executes what it parsed before a syntax error.
@@ -212,7 +202,7 @@ SEPARATORS = {";", ";;", ";&", ";;&", "|", "|&", "||", "&&", "&", "(", ")",
 def _runtime_name(raw):
     """RAW (a word as written) if it spells a runtime name once its quotes
     are removed -- by this file's own reading, or by the shell's
-    (tokenizer's): `$'eigenscript-full'` is the name too.  Else None."""
+    (tokenizer's): `$'eigenscript-server-db'` is the name too.  Else None."""
     for reading in (_unquote(raw), unquote(raw)):
         reading = reading.strip()
         if FULL_NAME_RE.match(reading):
@@ -225,8 +215,8 @@ def _command_name(raw):
     """RAW -- a command word, or a value a later `$VAR` runs -- if it is a
     runtime name: it spells one (_runtime_name), or does once its expansions
     are taken as empty, which is what bash runs when they are:
-    `${TMO:+$TMO }eigenscript-full`, `$(Q)eigenscript-full` (a Makefile
-    recipe), `eigenscript-full${EXE}`.
+    `${TMO:+$TMO }eigenscript-server-db`, `$(Q)eigenscript-server-db` (a Makefile
+    recipe), `eigenscript-server-db${EXE}`.
 
     (The line splitter this file used to have cut a word at `{`, `}`, `(`,
     `)` and a backquote, so it read the first two forms by accident, when
@@ -246,7 +236,7 @@ def _appends_to_itself(tok, name, value):
     """Whether the assignment TOK (NAME=VALUE as written) builds on NAME's
     own value: `NAME+=...`, or a value that expands NAME.  Such a value is a
     list or a message being put together -- `mutated="${mutated:+$mutated,}
-    eigenscript-full"` in tools/consumer_acceptance.sh -- and is a runtime
+    eigenscript-server-db"` in tools/consumer_acceptance.sh -- and is a runtime
     name only where it is literally one."""
     if tok.startswith(name) and _APPEND_SUFFIX.match(tok, len(name)):
         return True
@@ -304,8 +294,8 @@ def scan_shell_tokens(toks, hits, path, lineno, depth=0):
     # The tokenizer says which word each simple command RUNS (role 'command';
     # tools/shell_oracle.py checks that against what bash executes).  The
     # position rules above are this file's own and over-broad on purpose;
-    # they must never see LESS than that: `coproc eigenscript-full x` and
-    # `$'eigenscript-full' x` are commands the rules above do not know.
+    # they must never see LESS than that: `coproc eigenscript-server-db x` and
+    # `$'eigenscript-server-db' x` are commands the rules above do not know.
     for t in toks:
         if t.kind == "word" and t.role == "command":
             name = _command_name(t.text)
@@ -317,8 +307,8 @@ def _scan_positions(toks, hits, path, lineno, depth):
     cmdpos = True
     prefix = None
     # CA-GUARD:for-list
-    # ROUND 8, finding 5b (measured): `for b in eigenscript-full
-    # eigenscript-gfx; do "$b" x; done` derived []. The words of a `for`
+    # ROUND 8, finding 5b (measured): `for b in eigenscript-server-db
+    # eigenscript-server; do "$b" x; done` derived []. The words of a `for`
     # list are the values the loop body RUNS, so a literal runtime name
     # there is an invocation position exactly like an assignment's value.
     for_state = 0
@@ -338,7 +328,7 @@ def _scan_positions(toks, hits, path, lineno, depth):
         # CA-GUARD:subst-body
         # The bodies of `$(...)`, `` `...` `` and `<(...)` are SHELL wherever
         # they sit -- inside double quotes (ROUND 8, finding 5:
-        # `BIN="$(command -v eigenscript-full)"` derived nothing), in a
+        # `BIN="$(command -v eigenscript-server-db)"` derived nothing), in a
         # redirection's target, in an unquoted here-document's body -- so the
         # tokenizer records them on the token and every one is scanned.
         if depth < 4:
@@ -403,8 +393,8 @@ def _scan_positions(toks, hits, path, lineno, depth):
         assigned = assignment_split(tok) or assignment_split(word)
         if assigned:
             # The value of an assignment is what a later `$VAR` runs; so is
-            # every element of an array (`BINS=(eigenscript-full
-            # eigenscript-gfx)`; the old splitter saw the first one only,
+            # every element of an array (`BINS=(eigenscript-server-db
+            # eigenscript-server)`; the old splitter saw the first one only,
             # because it cut at the parenthesis).  A value that appends to
             # its own variable is read literally.
             literal = _appends_to_itself(tok, assigned[0], assigned[1])
@@ -436,7 +426,7 @@ def _scan_positions(toks, hits, path, lineno, depth):
                 cmdpos = False
                 continue
         if emptied(tok):
-            # `${TMO:+$TMO }eigenscript-full`, `${TMO:+$TMO }env A=1 cmd`:
+            # `${TMO:+$TMO }eigenscript-server-db`, `${TMO:+$TMO }env A=1 cmd`:
             # the word bash runs when the expansion written against it is
             # empty -- the name, or a wrapper.
             word = emptied(tok)
@@ -690,7 +680,7 @@ def scan_python(text, hits, path):
             continue
         fname = name_of(node.func)
         if fname == "get" and isinstance(node.func, ast.Attribute):
-            # os.environ.get("EIGS", "eigenscript-full")
+            # os.environ.get("EIGS", "eigenscript-server-db")
             if len(node.args) >= 2:
                 val = literal(node.args[1])
                 if val is not None and FULL_NAME_RE.match(val.strip()):
@@ -861,12 +851,12 @@ def selftest():
             "CLAUDE.md": "route to the eigenscript-aot-compiler-engineer skill\n",
             "bench/out.json": '{"eigenscript-probe": 1, "eigenscript-original": 2,\n'
                               ' "eigenscript-missing-reuse": 3}\n',
-            "scripts/note.sh": "# use eigenscript-full-from-env when set\n"
-                               "curl -sL https://x/releases/eigenscript-full-linux-x86 -o /tmp/e\n"
-                               "echo 'usage: eigenscript-gfx-binary prog.eigs'\n",
+            "scripts/note.sh": "# use eigenscript-server-db-from-env when set\n"
+                               "curl -sL https://x/releases/eigenscript-server-db-linux-x86 -o /tmp/e\n"
+                               "echo 'usage: eigenscript-server-binary prog.eigs'\n",
         }, set()),
-        ("shell-first-word", {"run.sh": "#!/bin/sh\neigenscript-full work.eigs\n"},
-         {"eigenscript-full"}),
+        ("shell-first-word", {"run.sh": "#!/bin/sh\neigenscript-server-db work.eigs\n"},
+         {"eigenscript-server-db"}),
         # #2559 (DevBox): a leading redirection's target and a subscript
         # assignment do not end the command position; a redirection target
         # is a file, never an invocation.
