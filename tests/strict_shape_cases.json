@@ -3279,5 +3279,19 @@
     "form_asserts": {
       "scalar:0": "(type of shape_result) == \"buffer\" and (shape_snapshot of shape_result) == [0, 0]"
     }
+  },
+  {
+    "name": "same_object",
+    "args": [
+      "1",
+      "1"
+    ],
+    "setup": "",
+    "valid_assert": "shape_result == true",
+    "observe": "print of shape_result",
+    "unchanged": "# Pure input: no mutable argument or external state.",
+    "cleanup": "",
+    "requirements": [],
+    "claim": "Finite valid operands and one inert surplus element; successful result plus post-call state compared in fresh processes."
   }
 ]

@@ -43,6 +43,7 @@ EigsState *eigs_state_new(void) {
     pthread_mutex_init(&st->ext_db_lock, NULL);
     pthread_mutex_init(&st->exit_mutex, NULL);
     pthread_cond_init(&st->exit_cond, NULL);
+    pthread_mutex_init(&st->identity_lock, NULL);
     pthread_mutex_init(&st->gc_lock, NULL);   /* cycle-collector registry */
     pthread_mutex_init(&st->module_lock, NULL);   /* #1144: import cache */
     st->handle_next = 1;  /* 0 reserved as invalid */
@@ -113,6 +114,8 @@ static void state_destroy_body(EigsState *st, int already_released) {
     eigs_exit_scope_release(st->exit_scope);
     pthread_cond_destroy(&st->exit_cond);
     pthread_mutex_destroy(&st->exit_mutex);
+    free(st->identities);
+    pthread_mutex_destroy(&st->identity_lock);
     pthread_mutex_destroy(&st->gc_lock);
     free(st);
 }

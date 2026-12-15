@@ -160,9 +160,12 @@ int main(void) {
     check(retain_calls == retained, "existing-name boundary retains no names");
     check(incref_calls == incremented, "existing-name boundary retains no slots");
 
-    /* Opening a sink deliberately widens arming. That must affect the tape,
-     * not override the history boundary. The same fixed name remains live. */
+    /* Tape output alone cannot widen history and keep weak targets alive.
+     * Explicitly arm the wildcard to exercise the strongest retention mode
+     * at the sandbox boundary. */
     trace_set_sink(capture, &tape);
+    int sink_kept_filter = !g_arm_all;
+    trace_arm_history_all();
     g_sandbox_active = 1;
     trace_assign(fresh, slot_from_f64(5));
     trace_assign_filtered(fresh, slot_from_f64(6));
@@ -176,7 +179,7 @@ int main(void) {
           strstr(tape.bytes, "A 0 boundary_fresh=7.0\n") &&
           strstr(tape.bytes, "A 0 boundary_fresh=8.0\n"),
           "all assignment routes retain exact ordinary tape records");
-    check(g_arm_all && g_prev_tab == table && g_prev_count == count &&
+    check(sink_kept_filter && g_arm_all && g_prev_tab == table && g_prev_count == count &&
           g_prev_cap == capacity,
           "wildcard recording does not create a history name entry");
     check(retain_calls == retained && incref_calls == incremented,

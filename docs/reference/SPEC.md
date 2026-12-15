@@ -1063,6 +1063,33 @@ false
 1
 ```
 
+Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
+buffers and functions. Scalars compare by value. Strings have no identity.
+`identity_key of a` returns a replay-stable string for a dict key.
+`weak_ref of a` observes a container or user function without retaining it.
+`weak_get of handle` collects cycles and returns the target or null.
+Keys and weak operations require single-threaded execution. Cooperative
+tasks can share weak handles.
+
+Object identity also applies to byte buffers, text builders and registered
+builtins. Two different scalar kinds compare false except for numeric
+comparisons across int and float. String interning is invisible, so there
+is no string address for EigenLua's `%p`. Each runtime assigns positive
+decimal keys on first request and never reuses them. Replaying the same
+requests in order needs no addresses or additional tape records. Keys
+do not retain objects. Scalar arguments to `identity_key` raise a type error.
+
+A weak handle has type `weak`. Only the same handle compares equal.
+The last strong drop clears an acyclic target. An unreachable cycle clears
+at collection. Every read runs a full collection before promotion, so
+temporary collector pins cannot keep a target observable. A successful
+read creates a strong reference. A cleared handle always reads null.
+Suspended frames and retained history count as owners. Sending a handle
+to another task preserves its original target even when sending the
+container itself would make a copy. The runtime refuses key and weak
+operations during native parallel execution or with multiple attached
+threads. There are no finalizers.
+
 Equality on lists and dicts is structural (deep). A NaN float is unequal
 to itself, including inside a list or dict compared with itself:
 

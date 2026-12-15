@@ -1,0 +1,86 @@
+define check_pair(a, b) as:
+    local alias is a
+    assert of (same_object of [a, alias])
+    assert of (not (same_object of [a, b]))
+    local key is identity_key of a
+    local cache is {}
+    cache[key] is "hit"
+    assert of (cache[identity_key of alias] == "hit")
+    assert of (key != identity_key of b)
+    print of key
+
+check_pair of [[1], [1]]
+check_pair of [{"x": 1}, {"x": 1}]
+check_pair of [buffer of 2, buffer of 2]
+check_pair of [(x) => x, (x) => x]
+assert of (same_object of [2, 2.0])
+assert of (same_object of ["ab", "a" + "b"])
+assert of (same_object of [true, true])
+assert of (same_object of [null, null])
+assert of (not (same_object of [false, 0]))
+assert of (not (same_object of ["a", "b"]))
+
+define read_handle() as:
+    local handle is task_recv of null
+    return identity_key of (weak_get of handle)
+
+# Only the queried binding should keep its earlier value alive. The tape
+# must still emit assignments for both queried and unqueried bindings.
+queried is {"x": 42}
+saved is weak_ref of queried
+queried is null
+assert of ((prev of queried).x == 42)
+assert of (same_object of [prev of queried, weak_get of saved])
+print of (weak_get of saved)
+target is {"x": 1}
+w is weak_ref of target
+other is weak_ref of target
+print of (weak_get of w)
+assert of (same_object of [target, weak_get of w])
+worker is task_spawn of read_handle
+task_send of [worker, w]
+assert of (task_join of worker == identity_key of target)
+strong is weak_get of other
+target is null
+assert of (weak_get of w == strong)
+strong is null
+print of (weak_get of w)
+assert of (weak_get of other == null)
+
+cycle is {}
+cycle.self is cycle
+wc is weak_ref of cycle
+assert of (same_object of [cycle, weak_get of wc])
+cycle is null
+assert of (weak_get of wc == null)
+print of (weak_get of wc)
+assert of (weak_get of w == null)
+# Neither a candidate pin on an indirect owner nor a later allocation
+# may make a dead target observable again.
+leaf is [true]
+parent is [leaf]
+handle is weak_ref of leaf
+old_key is identity_key of leaf
+leaf is null
+assert of (same_object of [parent[0], weak_get of handle])
+parent is null
+assert of (weak_get of handle == null)
+replacement is [false]
+assert of (old_key != identity_key of replacement)
+assert of (weak_get of handle == null)
+assert of (type of handle == "weak")
+# Force several identity table growths with live handles, then recycle
+# target storage while the old handles still exist.
+targets is []
+handles is []
+for i in range of 128:
+    item is {"number": i}
+    append of [targets, item]
+    append of [handles, weak_ref of item]
+item is null
+for i in range of 128:
+    assert of (same_object of [targets[i], weak_get of handles[i]])
+targets is null
+for h in handles:
+    assert of (weak_get of h == null)
+print of "All tests passed."

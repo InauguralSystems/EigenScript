@@ -1310,3 +1310,8 @@ The image probes use a private PNG file and a cleared SDL dummy renderer.
 The expected sizes follow the source and capture rectangles. Opaque red
 at maximum modulation must survive a draw unchanged. Exact integer pixel
 dimensions admit integral floats and reject fractional ones.
+
+## Object identity and numbers
+
+The round c probe checks exact equality of an integer and a whole float.
+The integer just above 2^53 must remain distinct from the preceding double.

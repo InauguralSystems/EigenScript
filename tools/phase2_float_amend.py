@@ -66,6 +66,8 @@ GFX2729_2730_ANCHOR = '3d8e972ed557aa1feab8c102766ba28a5a50cd25'
 GFX2729_2730_ADDITIONS = {BAR + name + '.branch' for name in ('gfx_polygon', 'gfx_font_open')}
 INT2484_ANCHOR = '8e4c76dc559c70f031dbea3fe41ccb806a49bdd3'
 INT2484_ADDITIONS = {BAR + 'to_int.branch'}
+IDENTITY2731_ANCHOR = 'f32c72ef23a6641e1e6ec0ea1b1bc7e53ec204b3'
+IDENTITY2731_ADDITIONS = {BAR + 'same_object.branch'}
 BYTES2742_ANCHOR = 'ba08a8f9f6b3debd0c691d98bc4d3eb0abbc0ab5'
 BYTES2742_ADDITIONS = {BAR + 'byte_buffer.branch'}
 BITS2734_ANCHOR = '6d35cb25f5b72cbec65e24c08a3ee01e805e0b9b'
@@ -145,8 +147,8 @@ def retired_paths(root, data):
 def added_paths(root, data):
     """Admit only the named NEW builtin groups at their own accepted starts."""
     additions = data.get('additions', {})
-    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | RAW1636_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS | BYTES2742_ADDITIONS | GFX2726_ADDITIONS,
-            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one RAW1636, one OUT1636, one GFX2695, one INT2484, three BITS2734 two GFX2729-2730 one BYTES2742 and four GFX2726 paths')
+    require(isinstance(additions, dict) and set(additions) == R24_ADDITIONS | HTTP2351_ADDITIONS | HTTP2375_ADDITIONS | MATH2652_ADDITIONS | MATH2624_ADDITIONS | RAW1636_ADDITIONS | OUT1636_ADDITIONS | GFX2695_ADDITIONS | INT2484_ADDITIONS | BITS2734_ADDITIONS | GFX2729_2730_ADDITIONS | BYTES2742_ADDITIONS | GFX2726_ADDITIONS | IDENTITY2731_ADDITIONS,
+            'addition population must be exactly four R2.4-N12, one HTTP2351, one HTTP2375, two MATH2652, two MATH2624, one RAW1636, one OUT1636, one GFX2695, one INT2484, three BITS2734 two GFX2729-2730 one BYTES2742 four GFX2726 paths and one IDENTITY2731 path')
     amendments = amendments_for(root, additions)
     for paths, ruling, anchor in ((R24_ADDITIONS, 'R2.4-N12', R24_ADDITION_ANCHOR),
                                   (HTTP2351_ADDITIONS, 'HTTP2351', HTTP2351_ANCHOR),
@@ -157,6 +159,7 @@ def added_paths(root, data):
                                   (RAW1636_ADDITIONS, 'RAW1636', RAW1636_ANCHOR),
                                   (GFX2695_ADDITIONS, 'GFX2695', GFX2695_ANCHOR),
                                   (INT2484_ADDITIONS, 'INT2484', INT2484_ANCHOR),
+                                  (IDENTITY2731_ADDITIONS, 'IDENTITY2731', IDENTITY2731_ANCHOR),
                                   (BYTES2742_ADDITIONS, 'BYTES2742', BYTES2742_ANCHOR),
                                   (BITS2734_ADDITIONS, 'BITS2734', BITS2734_ANCHOR),
                                   (GFX2729_2730_ADDITIONS, 'GFX2729-2730', GFX2729_2730_ANCHOR),

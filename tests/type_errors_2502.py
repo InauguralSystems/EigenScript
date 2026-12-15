@@ -19,10 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MODES = ('unset', '0', '1')
 MARK = '2502:done'
 # Core builtins whose shape case has no argument that can be made
-# wrong-typed (measured at #2502's head; --writer all fails if it changes).
+# wrong-typed. The writer census fails if this set changes.
 NO_WRONG_TYPE_EXPECTED = frozenset((
     'append', 'assert', 'classify', 'coalesce', 'concat', 'dot',
-    'list_contains', 'list_index_of', 'send',
+    'list_contains', 'list_index_of', 'same_object', 'send',
     'text_builder_append', 'text_builder_append_line'))
 BAD = ('AddressSanitizer', 'LeakSanitizer', 'UndefinedBehaviorSanitizer',
        'ThreadSanitizer', 'runtime error:', 'undefined variable')

@@ -990,6 +990,108 @@ Value* builtin_math_flags(Value *arg) {
     return d;
 }
 
+static int identity_target(const Value *v) {
+    return v && (v->type == VAL_LIST || v->type == VAL_DICT ||
+                 v->type == VAL_BUFFER || v->type == VAL_BYTES ||
+                 v->type == VAL_TEXT_BUILDER || v->type == VAL_FN ||
+                 v->type == VAL_BUILTIN);
+}
+
+static Value *builtin_same_object(Value *arg) {
+    STRICT_LIST_MAX(arg, 2, "same_object");
+    ARG_GUARD(!arg || arg->type != VAL_LIST || arg->data.list.count != 2,
+              "same_object", "[left, right]", make_null());
+    EIGS_VIEW(left);
+    EIGS_VIEW(right);
+    Value *a = list_get_view(arg, 0, &left);
+    Value *b = list_get_view(arg, 1, &right);
+    ARG_GUARD(!a || !b, "same_object", "two values", make_null());
+    if (identity_target(a) || identity_target(b)) return make_bool(a == b);
+    if (a->type != b->type && !(val_is_number(a) && val_is_number(b)))
+        return make_bool(0);
+    return make_bool(values_equal(a, b));
+}
+
+/* Reserve the same single-attachment window for installing a record and
+ * promoting a borrowed target. No worker can race collection or promotion. */
+static int identity_begin(const char *name) {
+    if (!g_vm_multithreaded && eigs_process_single_thread_begin()) return 1;
+    rt_error(EK_VALUE, 0, "%s requires single-threaded execution", name);
+    return 0;
+}
+
+/* Slot zero means unobserved. Keep indices in Values so growing the table
+ * cannot invalidate a weak handle or move a target. */
+static ObjectIdentity *identity_record(Value *v) {
+    EigsState *st = eigs_current->state;
+    if (v->identity_slot) return &st->identities[v->identity_slot];
+    if (!st->first_free_identity) {
+        uint32_t old = st->identity_capacity;
+        if (old > UINT32_MAX / 2) return NULL;
+        uint32_t cap = old ? old * 2 : 32;
+        st->identities = xrealloc_array(st->identities, cap, sizeof(ObjectIdentity));
+        st->identity_capacity = cap;
+        for (uint32_t i = old ? old : 1; i < cap; ++i) {
+            st->identities[i].next_free = st->first_free_identity;
+            st->first_free_identity = i;
+        }
+    }
+    v->identity_slot = st->first_free_identity;
+    ObjectIdentity *id = &st->identities[v->identity_slot];
+    st->first_free_identity = id->next_free;
+    *id = (ObjectIdentity){ .target = v, .owners = 1 };
+    return id;
+}
+
+static Value *builtin_identity_key(Value *arg) {
+    ARG_GUARD(!identity_target(arg), "identity_key", "an object", make_null());
+    if (!identity_begin("identity_key")) return make_null();
+    ObjectIdentity *id = identity_record(arg);
+    int64_t *last = &eigs_current->state->last_identity_key;
+    /* First observation order excludes allocator, GC and JIT activity. */
+    if (id && !id->key && *last < INT64_MAX) id->key = ++*last;
+    int64_t key = id ? id->key : 0;
+    eigs_process_single_thread_end();
+    if (!key) {
+        rt_error(EK_VALUE, 0, "identity_key exhausted");
+        return make_null();
+    }
+    char text[32];
+    eigs_int_text(text, sizeof(text), key);
+    return make_str(text);
+}
+
+static Value *builtin_weak_ref(Value *arg) {
+    ARG_GUARD(!identity_target(arg) || arg->type == VAL_BUILTIN,
+              "weak_ref", "a container or user function", make_null());
+    if (!identity_begin("weak_ref")) return make_null();
+    ObjectIdentity *id = identity_record(arg);
+    if (!id || id->owners == UINT32_MAX) {
+        eigs_process_single_thread_end();
+        rt_error(EK_VALUE, 0, "weak_ref exhausted");
+        return make_null();
+    }
+    id->owners++;
+    eigs_process_single_thread_end();
+    Value *handle = xcalloc(1, sizeof(*handle));
+    handle->type = VAL_WEAK;
+    handle->refcount = 1;
+    handle->identity_slot = arg->identity_slot;
+    return handle;
+}
+
+static Value *builtin_weak_get(Value *arg) {
+    ARG_GUARD(!arg || arg->type != VAL_WEAK, "weak_get", "a weak reference", make_null());
+    if (!identity_begin("weak_get")) return make_null();
+    /* The call argument roots the handle through collection. Drain even
+     * indirect candidate pins before looking at the borrowed pointer. */
+    gc_collect_cycles();
+    Value *target = eigs_current->state->identities[arg->identity_slot].target;
+    if (target) val_incref(target);
+    eigs_process_single_thread_end();
+    return target ? target : make_null();
+}
+
 /* type of value — return its runtime label; null is labeled `null`. */
 Value* builtin_type(Value *arg) {
     if (!arg) return make_str("null");
@@ -1005,6 +1107,7 @@ Value* builtin_type(Value *arg) {
         case VAL_DICT: return make_str("dict");
         case VAL_BYTES: return make_str("byte_buffer");
         case VAL_BUFFER: return make_str("buffer");
+        case VAL_WEAK: return make_str("weak");
         case VAL_TEXT_BUILDER: return make_str("text_builder");
         case VAL_BOOL: return make_str("bool");
     }
@@ -1148,6 +1251,7 @@ static int eigs_json_encode_value(Value *v, strbuf *out, int depth) {
             strbuf_append(out, "null");
             break;
         case VAL_NULL:
+        case VAL_WEAK:
         case VAL_FN:
         case VAL_BUILTIN:
             strbuf_append(out, "null");
@@ -3223,6 +3327,7 @@ static Value *desc_isolate_const(DescVerify *ctx, Value *v) {
     }
     case VAL_FN:
     case VAL_BUILTIN:
+    case VAL_WEAK:
     case VAL_TEXT_BUILDER:
         return NULL;
     }
@@ -3711,7 +3816,7 @@ static int sandbox_name_allowed(const char *name) {
 static int sandbox_value_has_callable(Value *v, int depth, long *budget,
                                       int *unverified) {
     if (!v) return 0;
-    if (v->type == VAL_FN || v->type == VAL_BUILTIN) return 1;
+    if (v->type == VAL_FN || v->type == VAL_BUILTIN || v->type == VAL_WEAK) return 1;
     if (depth > SANDBOX_RESULT_MAX_DEPTH || --(*budget) <= 0) {
         *unverified = 1;
         return 1;
@@ -6995,6 +7100,9 @@ const char *const eigs_no_arg_builtins[] = {
 #define BA_ELEMS    0x1FEu                /* every scanned list position */
 #define BA_ANY      (BA_ARG | BA_ELEMS)
 static const struct { const char *name; unsigned mask; const char *why; } k_bool_policy[] = {
+    {"same_object",    BA_POS(0) | BA_POS(1), "each operand may be any value"},
+    {"identity_key",   BA_ELEMS, "list contents do not affect identity"},
+    {"weak_ref",       BA_ELEMS, "list contents do not affect ownership"},
     {"print",          BA_ANY,  "renders any value"},
     {"eprint",         BA_ANY,  "renders any value"},
     {"ewrite",         BA_ANY,  "renders any value"},
@@ -7378,7 +7486,15 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "observe", make_builtin(builtin_observe));
     /* @api {"name": "classify", "section": "observer-observe", "signature": "`classify of t` or `classify of [t, \"entropy\"]`", "summary": "Classify a trajectory snapshot (from `trajectory of x`, #421): value-channel label by default; `\"entropy\"` selects a non-numeric entropy snapshot and raises `value` on a numeric snapshot. A non-snapshot raises `type_mismatch`", "args": "`t`", "returns": "str", "example": "x is 1\nx is 2\nprint of (classify of (trajectory of x))"} */
     env_set_local_owned(env, "classify", make_builtin(builtin_classify));
-    /* @api {"name": "type", "section": "type-system-print", "signature": "`type of value`", "summary": "Return type name: \"num\", \"bool\", \"str\", \"list\", \"dict\", \"buffer\", \"text_builder\", \"fn\", \"builtin\", \"null\" (the null value; the type label matches the literal)", "args": "`value`", "returns": "str", "example": "print of (type of \"Hello\")"} */
+    /* @api {"name": "same_object", "section": "type-system-print", "signature": "`same_object of [left, right]`", "summary": "Compare objects by identity and scalars by value.", "args": "`[left, right]`", "returns": "bool", "example": "print of (same_object of [[], []])"} */
+    env_set_local_owned(env, "same_object", make_builtin(builtin_same_object));
+    /* @api {"name": "identity_key", "section": "type-system-print", "signature": "`identity_key of object`", "summary": "Return a replay-stable key assigned on first request in this runtime.", "args": "`object`", "returns": "str", "example": "print of (identity_key of {})"} */
+    env_set_local_owned(env, "identity_key", make_builtin(builtin_identity_key));
+    /* @api {"name": "weak_ref", "section": "type-system-print", "signature": "`weak_ref of object`", "summary": "Observe a container or user function without keeping it alive.", "args": "`object`", "returns": "weak", "example": "print of (weak_ref of {})"} */
+    env_set_local_owned(env, "weak_ref", make_builtin(builtin_weak_ref));
+    /* @api {"name": "weak_get", "section": "type-system-print", "signature": "`weak_get of handle`", "summary": "Collect cycles and return the live target or null.", "args": "`handle`", "returns": "object or null", "example": "print of (weak_get of (weak_ref of {}))"} */
+    env_set_local_owned(env, "weak_get", make_builtin(builtin_weak_get));
+    /* @api {"name": "type", "section": "type-system-print", "signature": "`type of value`", "summary": "Return type name: \"num\", \"bool\", \"str\", \"list\", \"dict\", \"buffer\", \"text_builder\", \"weak\", \"fn\", \"builtin\", \"null\" (the null value; the type label matches the literal)", "args": "`value`", "returns": "str", "example": "print of (type of \"Hello\")"} */
     env_set_local_owned(env, "type", make_builtin(builtin_type));
     /* @api {"name": "num_type", "section": "type-system-print", "signature": "`num_type of value`", "summary": "Return \"int\" for an int64, \"float\" for a binary64, or `null` for any other value. Both numeric kinds still have `type of` \"num\" (#1758 N7).", "args": "`value`", "returns": "str", "example": "print of (num_type of 0.5)"} */
     env_set_local_owned(env, "num_type", make_builtin(builtin_num_type));

@@ -832,7 +832,7 @@
         "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
       ],
       "value_to_string": [
-        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
+        "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
       ]
     }
   },
@@ -858,7 +858,7 @@
         "70c4c8670a721dc9cf379d89ded72a151d5a059151ba05301c56a1c8943e9279"
       ],
       "value_to_string": [
-        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
+        "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
       ]
     }
   },
@@ -1380,7 +1380,7 @@
         "85168159f829668b1438e36d4e6bbc2a73a2da4f1c134e8139499855a5250eea"
       ],
       "eigs_json_encode_value": [
-        "f49abc3d3ab46559113714b9bef11f0ec22ba53d496d613a4fe93019d71d741b"
+        "d922e28cbb1dbb29e032ab9087962cc49c5e3415a376e1c458bcb129a216ede3"
       ]
     }
   },
@@ -1843,7 +1843,7 @@
         "1cd51201db4aa9a3062e90730a0cca29b5a5c8b9d1fe66bd0426478125233819"
       ],
       "value_to_string": [
-        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
+        "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
       ]
     }
   },
@@ -2301,7 +2301,7 @@
         "b5e9982c8e65facbde9ebdf2a5a486fc1b4572a1d93fa0ac0912b0e0eccc8d21"
       ],
       "value_to_string": [
-        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
+        "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
       ]
     }
   },
@@ -3021,7 +3021,7 @@
         "7847b13325ada97eecb5f00a59d9af18c07c5d8722b6f3b28d9d705ed9321a88"
       ],
       "value_to_string": [
-        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
+        "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
       ],
       "vm_throw_payload": [
         "e85f77b59387cebe57471cbea3ba14888c7731b3bf2a38e2097d4ed4a3dcb20b"
@@ -3040,11 +3040,11 @@
     ],
     "disposition": "exempt",
     "body_sha256": [
-      "477f5c1a96b5ca6b747f9330633ad88ae0fea4021985e7e5558aadd8a45ffdd5"
+      "03fa8ffec297e78216dc860021900b23c14cd223e0b4c7af90a8a04897bf36b7"
     ],
     "source_sha256": {
       "builtin_type": [
-        "477f5c1a96b5ca6b747f9330633ad88ae0fea4021985e7e5558aadd8a45ffdd5"
+        "03fa8ffec297e78216dc860021900b23c14cd223e0b4c7af90a8a04897bf36b7"
       ]
     }
   },
@@ -3116,7 +3116,7 @@
         "13558b62d03cd15383cbaa8904c5716c478495de11421936bced50aa32ce96f9"
       ],
       "value_to_string": [
-        "0bbb946e233581299f81f93d8a8597ceade5fe7d85a450ce7472d86362f080ea"
+        "f48877014cbe3a4ce1e4a06e53e58b52bbf6e0f53c0befc1cece7322ca9fe79d"
       ]
     }
   },
@@ -5153,5 +5153,69 @@
         "7e30c84db1e0b277ce7038e4a19b05b07c197b325442feffe1f3576bd2a20a02"
       ]
     }
+  },
+  {
+    "function": "builtin_identity_key",
+    "file": "src/builtins.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "A list is the target itself at every length.",
+    "public_names": [
+      "identity_key"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "7ad4d01aa5dd2070cfbd9234313eddb49d8de0c3c671039c709d4a3adb0559a9"
+    ],
+    "source_sha256": {
+      "builtin_identity_key": [
+        "7ad4d01aa5dd2070cfbd9234313eddb49d8de0c3c671039c709d4a3adb0559a9"
+      ],
+      "identity_record": [
+        "5281f40b22d23ae17dc924555d00aae84bd2efa8593a164247b68be90e4ce39d"
+      ],
+      "identity_target": [
+        "14dbc36a05b5c086c6a0962f439b67265e0b406ee09e5abca80b1f24f50d1660"
+      ]
+    }
+  },
+  {
+    "function": "builtin_weak_ref",
+    "file": "src/builtins.c",
+    "category": "unary_data",
+    "minimum": null,
+    "maximum": null,
+    "reason": "A list is the target itself at every length.",
+    "public_names": [
+      "weak_ref"
+    ],
+    "disposition": "exempt",
+    "body_sha256": [
+      "553eb12ed32d2d41903eb8662b3654df37591ac7ca7b01f6eb4c9d575816d04d"
+    ],
+    "source_sha256": {
+      "builtin_weak_ref": [
+        "553eb12ed32d2d41903eb8662b3654df37591ac7ca7b01f6eb4c9d575816d04d"
+      ],
+      "identity_record": [
+        "5281f40b22d23ae17dc924555d00aae84bd2efa8593a164247b68be90e4ce39d"
+      ],
+      "identity_target": [
+        "14dbc36a05b5c086c6a0962f439b67265e0b406ee09e5abca80b1f24f50d1660"
+      ]
+    }
+  },
+  {
+    "function": "builtin_same_object",
+    "file": "src/builtins.c",
+    "category": "fixed",
+    "minimum": 2,
+    "maximum": 2,
+    "reason": "Compare exactly two operands.",
+    "public_names": [
+      "same_object"
+    ],
+    "disposition": "guarded"
   }
 ]
