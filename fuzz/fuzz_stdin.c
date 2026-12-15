@@ -5,7 +5,7 @@
  * libFuzzer target's own entry points
  * (LLVMFuzzerInitialize and LLVMFuzzerTestOneInput in fuzz/fuzz_eigenscript.c),
  * so the CI fuzz smoke (fuzz/run_fuzz.sh) checks the per-input contract the
- * fuzzer runs: the LeakSanitizer-ignored init, the loop budget, the per-input
+ * fuzzer runs: the LeakSanitizer-ignored init, the input budgets, the per-input
  * teardown and the invariant check. This file used to repeat the pipeline with
  * none of those. Its init was not LSan-ignored and it tore nothing down, so
  * under leak detection every input reported the builtin table, while a leak

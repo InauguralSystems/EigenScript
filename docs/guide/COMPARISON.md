@@ -1,5 +1,9 @@
 # EigenScript compared to Python, JavaScript, Rust, and Lisp
 
+EigenScript can raise a catchable `limit` error for tracked heap growth.
+Set [`EIGS_MAX_HEAP`](../reference/SPEC.md#core-limits) in decimal bytes.
+An actual allocator failure still terminates the process.
+
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output
 words, not JSON literals: JSON decoding of `1e400` (including a nested
