@@ -1160,7 +1160,7 @@ eigenscript examples/stem/greenhouse_controller.eigs # closed-loop STEM controll
 
 ```bash
 cd tests
-./run_all_tests.sh    # the full suite (minimal build; full build adds HTTP/net/DB suites)
+./run_all_tests.sh    # the hosted suite (server-db adds HTTP, TCP and database coverage)
 ```
 
 ### Writing your own tests

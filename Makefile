@@ -597,8 +597,8 @@ server: build/server/eigenscript
 	@echo "EigenScript $(VERSION) (server: http+net) built. Binary: $$(du -sh build/server/eigenscript | cut -f1)"
 
 
-# Keep libz optional. Referencing inflate on a release build reports
-# the missing capability before the caller can invoke it.
+# Keep libz optional. Calling inflate on a release build reports
+# the missing capability without linking libz.
 zlib: build/zlib/eigenscript
 	$(call RELINK,zlib)
 	@echo "EigenScript $(VERSION) (zlib) built. Binary: $$(du -sh build/zlib/eigenscript | cut -f1)"

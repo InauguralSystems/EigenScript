@@ -3171,7 +3171,7 @@ High-level concurrency over OS threads (`spawn`). Futures, join-all, parallel ma
 
 ### lib/audio.eigs
 
-Audio synthesis over the gfx/audio extension: note frequencies, ADSR notes, chords, and drum sounds. Requires a `gfx`/full build.
+Audio synthesis over the gfx/audio extension: note frequencies, ADSR notes, chords, and drum sounds. Included in the hosted release. Audio playback loads SDL on demand.
 
 | Function | Signature | Description |
 |---|---|---|

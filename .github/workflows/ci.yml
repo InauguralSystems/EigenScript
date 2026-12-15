@@ -1678,7 +1678,7 @@ jobs:
         run: python3 tools/int_narrowing_check.py
 
       - if: needs.scope.outputs.code == 'true'
-        name: Run full suite against full build with live DATABASE_URL
+        name: Run full suite against server-db with live DATABASE_URL
         env:
           DATABASE_URL: postgres://eigs:eigs_test@db:5432/eigs_test
           EIGS_SUITE_SHARD: ${{ matrix.part }}

@@ -1,9 +1,8 @@
 # Architecture
 
 EigenScript is a bytecode-compiled language with a stack-based virtual machine,
-written in C. The runtime is a single binary with no external dependencies
-(minimal build) or optional extensions for HTTP, PostgreSQL, SDL2 graphics,
-and transformer models (full build).
+written in C. The hosted release loads SDL2 on demand. Server profiles
+add HTTP and TCP, with PostgreSQL available in server-db.
 
 The runtime is **multi-state**: a single process can host multiple
 interpreter instances concurrently. `EigsState` carries per-interpreter
@@ -246,7 +245,9 @@ only attached thread (#1147), else by the exit sweep (#297). See
 
 ## Extensions
 
-Extensions are conditionally compiled via flags:
+Compile-time flags such as `EIGENSCRIPT_EXT_HTTP` and `EIGENSCRIPT_EXT_GFX`
+select which bindings the runtime registers. A reference to an omitted
+extension reports the required profile unless a local binding shadows it.
 
 The hosted release (`make build`) compiles graphics in while keeping SDL
 lazy-loaded. `make server` adds HTTP and raw TCP; `make server-db` adds
