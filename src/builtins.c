@@ -984,6 +984,7 @@ static Value *builtin_same_object(Value *arg) {
     EIGS_VIEW(right);
     Value *a = list_get_view(arg, 0, &left);
     Value *b = list_get_view(arg, 1, &right);
+    ARG_GUARD(!a || !b, "same_object", "two values", make_null());
     if (identity_target(a) || identity_target(b)) return make_bool(a == b);
     if (a->type != b->type && !(val_is_number(a) && val_is_number(b)))
         return make_bool(0);
