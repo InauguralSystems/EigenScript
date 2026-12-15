@@ -1,5 +1,5 @@
 # net_echo — raw TCP sockets on the trace tape (#414).
-# Requires a `make net` build (the net_* builtins are in no default build).
+# Requires a `make server` build (the net_* builtins are in no default build).
 #
 # One process plays both ends of a TCP connection over loopback: the
 # dial completes against the listen backlog, so no threads are needed.

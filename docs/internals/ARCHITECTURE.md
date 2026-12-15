@@ -250,8 +250,7 @@ Extensions are conditionally compiled via flags:
 
 The hosted release (`make build`) compiles graphics in while keeping SDL
 lazy-loaded. `make server` adds HTTP and raw TCP; `make server-db` adds
-PostgreSQL, and `make zlib` separately adds the libz-backed codecs. The old
-`gfx`, `http`, `net`, and `full` targets remain compatibility aliases.
+PostgreSQL, and `make zlib` separately adds the libz-backed codecs.
 
 ## Standard Library
 

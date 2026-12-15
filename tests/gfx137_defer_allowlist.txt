@@ -9,7 +9,7 @@
 #
 # Why these copies are redundant: [137] never runs the lane's own binary.
 # tests/test_asan_gfx.sh compiles its own -- CC=${EIGS_ASAN_GFX_CC:-gcc},
-# sources from the Makefile's SRC_V_asan-gfx, fixed -DEIGENSCRIPT_EXT_HTTP=0
+# sources from the Makefile's SRC_V_asan, fixed -DEIGENSCRIPT_EXT_HTTP=0
 # -DEIGENSCRIPT_EXT_DB=0 -DEIGENSCRIPT_EXT_GFX=1, -fsanitize=address,undefined
 # -O1 -g -- unless EIGS_ASAN_GFX is set or a fresh build/asan/eigenscript
 # exists. No Linux lane sets either. Every lane below runs in the same dev

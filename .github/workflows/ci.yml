@@ -1468,7 +1468,7 @@ jobs:
 
       - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: X11 gfx locale and UTF-8 title regressions
-        run: make gfx-x11-regressions
+        run: make -f Makefile gfx-x11-regressions
 
       - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: Hex-view printable ASCII under real TTF (#1646)
@@ -2402,7 +2402,7 @@ jobs:
 
       - if: github.event_name != 'pull_request' && (needs.scope.outputs.code == 'true')
         name: ThreadSanitizer build (http+net+gfx)
-        run: make tsan-http
+        run: make tsan-server
 
       # [99s] runs the strict shape differential, whose GFX rows refuse a
       # Linux host without SDL, SDL_mixer and SDL_ttf (the gfx extension loads

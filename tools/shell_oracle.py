@@ -741,17 +741,17 @@ INCIDENTS = [
     (": $(( '\\$(c1)' ))\n", [[":", "$(( '\\$(c1)' ))"]], [], []),
     ("v=x; : ${v:+'$(c1)'}\n", [["v=x"], [":", "${v:+'$(c1)'}"]], [], []),
     # CA-GUARD:heredoc-opener round 8: a here-string is not an opener.
-    ("tr a-z A-Z <<< hello\neigenscript-full work.eigs\n",
-     [["tr", "a-z", "A-Z"], ["eigenscript-full", "work.eigs"]], []),
+    ("tr a-z A-Z <<< hello\neigenscript-server-db work.eigs\n",
+     [["tr", "a-z", "A-Z"], ["eigenscript-server-db", "work.eigs"]], []),
     # round 8: `<<` inside quotes is text.
-    ('echo "see <<EOF above"\neigenscript-full work.eigs\n',
-     [["echo", '"see <<EOF above"'], ["eigenscript-full", "work.eigs"]], []),
+    ('echo "see <<EOF above"\neigenscript-server-db work.eigs\n',
+     [["echo", '"see <<EOF above"'], ["eigenscript-server-db", "work.eigs"]], []),
     # round 9: a heredoc inside a quoted $( ) is a real opener.
     ('msg="$(cat <<EOF\nusage: eigenscript-prose\nEOF\n)"\nreal-cmd\n',
      [['msg="$(cat <<EOF\nusage: eigenscript-prose\nEOF\n)"'], ["real-cmd"]], []),
     # round 8 finding 5: a substitution inside double quotes is shell.
-    ('BIN="$(command -v eigenscript-full)"\n',
-     [['BIN="$(command -v eigenscript-full)"']], []),
+    ('BIN="$(command -v eigenscript-server-db)"\n',
+     [['BIN="$(command -v eigenscript-server-db)"']], []),
     # comment only at word start; `a#b` is a word.
     ("echo a#b # gone\n", [["echo", "a#b"]], []),
     # line continuation inside a word and between words.
@@ -783,11 +783,11 @@ INCIDENTS = [
     ('[[ "$l" =~ ^[[:space:]]*(#|$) ]] && continue\nnext\n',
      [["[[", '"$l"', "=~", "^[[:space:]]*(#|$)", "]]"], ["continue"], ["next"]], []),
     # critic r1: `<<` inside (( )) is a shift, not a here-document.
-    ("(( n = n << 1 ))\neigenscript-full a.eigs\n", [["eigenscript-full", "a.eigs"]], []),
+    ("(( n = n << 1 ))\neigenscript-server-db a.eigs\n", [["eigenscript-server-db", "a.eigs"]], []),
     ("for (( i=0; i<n; i++ )); do x; done\n", [["for"], ["do", "x"], ["done"]], []),
     # critic r1: a $( ) inside $(( )) is run; a quote inside $(( )) is not a $( ).
-    ("n=$(( $(eigenscript-full a.eigs) + 1 ))\n",
-     [["n=$(( $(eigenscript-full a.eigs) + 1 ))"]], [], ["eigenscript-full a.eigs"]),
+    ("n=$(( $(eigenscript-server-db a.eigs) + 1 ))\n",
+     [["n=$(( $(eigenscript-server-db a.eigs) + 1 ))"]], [], ["eigenscript-server-db a.eigs"]),
     ('x=$(( "1" + 2 ))\n', [['x=$(( "1" + 2 ))']], [], []),
     # critic r1: backquote bodies are recorded (the deriver scans them).
     ("echo `c a` \"$(d)\"\n", [["echo", "`c a`", '"$(d)"']], [], ["c a", "d"]),
@@ -860,8 +860,8 @@ INCIDENTS = [
      "bash rejects the unmatched fi after ifx"),
     # DevBox r3: command position after a compound command, `function NAME`
     # and `for (( ))`, with no separator.
-    ("for ((i=0;i<8;i++)) do (( m = m << 1 )); done\neigenscript-full w.eigs\n",
-     [["for"], ["do"], ["done"], ["eigenscript-full", "w.eigs"]], []),
+    ("for ((i=0;i<8;i++)) do (( m = m << 1 )); done\neigenscript-server-db w.eigs\n",
+     [["for"], ["do"], ["done"], ["eigenscript-server-db", "w.eigs"]], []),
     ("function f { (( n << 1 )); }\nreal\n", [["function", "f"], ["{"], ["}"], ["real"]], []),
     ("if [[ x ]] then bash a.sh; fi\n", [["if", "[[", "x", "]]"], ["then", "bash", "a.sh"], ["fi"]], []),
     ("function f { !(cmd); }\nreal\n",
@@ -881,10 +881,10 @@ INCIDENTS = [
     ("f+() { (( n << 1 )); }\nreal\n", [["f+"], ["{"], ["}"], ["real"]], []),
     ("[[ -n $a &&\n -n $b ]] && go\n", [["[[", "-n", "$a", "&&", "-n", "$b", "]]"], ["go"]], []),
     # DevBox r5: a subscript's and an array value's substitutions run.
-    ("seen[$(eigenscript-full a.eigs)]=1\n", [["seen[$(eigenscript-full a.eigs)]=1"]], [],
-     ["eigenscript-full a.eigs"]),
-    ("arr=(<(eigenscript-full a.eigs) b)\n", [["arr=(<(eigenscript-full a.eigs) b)"]], [],
-     ["eigenscript-full a.eigs"]),
+    ("seen[$(eigenscript-server-db a.eigs)]=1\n", [["seen[$(eigenscript-server-db a.eigs)]=1"]], [],
+     ["eigenscript-server-db a.eigs"]),
+    ("arr=(<(eigenscript-server-db a.eigs) b)\n", [["arr=(<(eigenscript-server-db a.eigs) b)"]], [],
+     ["eigenscript-server-db a.eigs"]),
     # DevBox r6: a process substitution inside an element, not only a whole one.
     ("m=([k]=<(c1 a) x<(c2 b) y)\n", [["m=([k]=<(c1 a) x<(c2 b) y)"]], [], ["c1 a", "c2 b"]),
     ('cat <<-"E"ND_X\n\tbody\n\tEND_X\nc2\n', [["cat"], ["c2"]], ["\tbody\n"]),
@@ -898,13 +898,13 @@ INCIDENTS = [
      ["(cd tests && bash a.sh) || true"]),
     ("if ! (( n << 1 )); then :; fi\nreal\n", [["if", "!"], ["then", ":"], ["fi"], ["real"]], []),
     # an expanded here-document body's $( ) runs; a quoted one's does not.
-    ("cat <<EOF\nx $(eigenscript-full a)\nEOF\n", [["cat"]], ["x $(eigenscript-full a)\n"],
-     ["eigenscript-full a"]),
+    ("cat <<EOF\nx $(eigenscript-server-db a)\nEOF\n", [["cat"]], ["x $(eigenscript-server-db a)\n"],
+     ["eigenscript-server-db a"]),
     ("cat <<\\EOF\n$(x)\nEOF\n", [["cat"]], ["$(x)\n"], []),
     ("coproc cat file\n", [["coproc", "cat", "file"]], []),
     # critic r2: `!(cmd)` at a command position negates a subshell.
-    ("if !(eigenscript-gfx --version); then :; fi\n",
-     [["if", "!"], ["eigenscript-gfx", "--version"], ["then", ":"], ["fi"]], []),
+    ("if !(eigenscript-server --version); then :; fi\n",
+     [["if", "!"], ["eigenscript-server", "--version"], ["then", ":"], ["fi"]], []),
     # critic r2: in double quotes a backquote body unescapes \" too.
     ('B="`c -v \\"x y\\"`"\n', [['B="`c -v \\"x y\\"`"']], [], ['c -v "x y"']),
     ("echo `p \\\"a\\\"`\n", [["echo", "`p \\\"a\\\"`"]], [], ['p \\"a\\"']),
@@ -1469,8 +1469,8 @@ CONSUMER_PLANTS = [
        "        if False:\n            # `$TIMEOUT cmd`")], "deriver"),
     ("deriver-without-the-empty-expansion-reading", "_derive_variants",
      [('    bare = (emptied(raw) or "").strip()', '    bare = ""'),
-      ("        if emptied(tok):\n            # `${TMO:+$TMO }eigenscript-full`",
-       "        if False:\n            # `${TMO:+$TMO }eigenscript-full`")], "deriver"),
+      ("        if emptied(tok):\n            # `${TMO:+$TMO }eigenscript-server-db`",
+       "        if False:\n            # `${TMO:+$TMO }eigenscript-server-db`")], "deriver"),
     ("edges-without-the-command-word-reading", "enrolment_edges", [_ONE_READING], "edges"),
     ("edges-assignment-regex-stops-at-the-first-bracket", "enrolment_edges",
      [_ONE_READING, ("        elif (word in _KEYWORDS or assignment_split(raws[0]) is not None",
@@ -1611,7 +1611,7 @@ O5_CONSTRUCTS = [
     "m=([k]=<(echo a) x<(echo b) y)",
     "case $(echo a) in $(echo a)) :;; esac", "echo \"${x:-$(echo d)}\" >$(echo f)",
 ]
-O5_MARKER = "eigenscript-full end"
+O5_MARKER = "eigenscript-server-db end"
 
 
 def composed_items():

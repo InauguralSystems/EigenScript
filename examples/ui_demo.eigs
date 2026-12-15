@@ -1,7 +1,7 @@
 # ============================================================
 # UI Toolkit Demo — all widget types + new features
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/ui_demo.eigs
+# Run: make && ./src/eigenscript examples/ui_demo.eigs
 #
 # Features demonstrated:
 #   - Menu bar (File/View/Help) with File→Exit (request_quit)

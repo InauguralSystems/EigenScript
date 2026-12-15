@@ -131,7 +131,7 @@ requirements. A present manifest must decode to a JSON object.
 
 | Capability | Build that includes it |
 |---|---|
-| `gfx`, `audio` | `make gfx` (the default hosted build) |
+| `gfx`, `audio` | `make` (the default hosted build) |
 | `http`, `net` | `make server` |
 | `db` | `make server-db` |
 | `zlib` | `make zlib` |

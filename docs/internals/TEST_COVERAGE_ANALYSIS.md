@@ -46,9 +46,9 @@ CI built only the minimal variant, so the probe-gated suite sections
 [62] audio) silently skipped on every CI run, and `ext_http.c`,
 `model_*.c`, `ext_gfx.c`, `ext_db.c`, `eigenlsp.c` (~6,700 lines)
 never even compiled there. The new `extensions` CI job runs
-`make jit-smoke`, builds `make http` and runs the full suite against
+`make jit-smoke`, builds `make server` and runs the full suite against
 it (1713 checks incl. HTTP server integration + model roundtrip),
-then compile-checks `make gfx` and `make lsp`.
+then compile-checks `make` and `make lsp`.
 
 The CI compile check for `make lsp` links `eigenlsp.c` against the
 runtime. The language server supplies its own entry point in place of
@@ -147,7 +147,7 @@ grepped markers. Two distinct mechanisms:
 
 Release: 1666/1666. ASan+UBSan (`detect_leaks=1`,
 `halt_on_error=1`): 1666/1666 with 26 tallied leak-exits. http+model
-build: 1713/1713. `make jit-smoke`, `make gfx`, `make lsp`: build
+build: 1713/1713. `make jit-smoke`, `make`, `make lsp`: build
 clean.
 
 ---
@@ -218,7 +218,7 @@ extensions CI job runs it on every push.
 
 ## ext_db — EXECUTES IN CI (was: never executed anywhere)
 
-New `database` CI job: postgres:16 service container, `make full`
+New `database` CI job: postgres:16 service container, `make server-db`
 (libpq), full suite with `DATABASE_URL` set. `test_db.eigs` gained
 DB09–DB15: a real table round-trip (CREATE / parameterized INSERT /
 COUNT / parameterized SELECT / multi-row `db_query_json` / malformed

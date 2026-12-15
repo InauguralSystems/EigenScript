@@ -22,7 +22,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Dep union across every CI leg:
 #   build-essential  -> gcc, make, binutils (objdump for JIT disassembly)
 #   clang            -> the second compiler in the build matrix
-#   libpq-dev        -> `make full` / build.sh full (ext_db.c, -lpq)
+#   libpq-dev        -> `make server-db` / build.sh server-db (ext_db.c, -lpq)
 #   postgresql-client-> psql, for poking the devcontainer's db sidecar
 #   python3          -> tests/test_doc_examples.py (suite section [89])
 #   python3-yaml     -> TWO independent YAML-oracle gates need it, and each

@@ -1,7 +1,7 @@
 # ============================================================
 # Timeline lane widget demo — #842
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/ui_timeline.eigs
+# Run: make && ./src/eigenscript examples/ui_timeline.eigs
 #
 # A lane-based event timeline over a small Raft-flavored event stream
 # (the shape liferaft's cluster visualizer records): three node lanes,

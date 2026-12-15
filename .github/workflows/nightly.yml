@@ -123,7 +123,7 @@ jobs:
 
       - name: HTTP server and client sections (45c needs Linux /proc and glibc)
         run: |
-          make http CC=clang
+          make server CC=clang
           bash tools/http_native_suite.sh
 
       - name: Require compiler guard activity

@@ -78,8 +78,8 @@ jobs:
             git push origin "$TAG"
           fi
 
-  # One leg per released platform. Linux additionally ships the `full`
-  # variant (http+net+gfx+db); macOS ships the minimal build only — the
+  # One leg per released platform. Linux additionally ships the `server-db`
+  # variant (http+net+gfx+db); macOS ships the hosted release only — the
   # arm64 binary is interpreter-only until the ARM64 JIT exists. Every
   # leg runs the entire suite against the exact binary it uploads.
   # macos-15-intel is GitHub's hosted Intel runner (the macos-13

@@ -2664,7 +2664,6 @@ kernel-assigned ports — rides the trace tape: a session recorded under
 `EIGS_TRACE` replays byte-identically under `EIGS_REPLAY` with **no
 network present** (the replay run performs zero socket syscalls). See
 [TRACE.md](TRACE.md).
-`make net` remains a compatibility alias for `make server`.
 
 <!-- api:begin optional-network-extension-tcp-sockets-net_listen -->
 

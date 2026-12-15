@@ -40,7 +40,7 @@
 #define EIGENSCRIPT_EXT_GFX 0
 #endif
 /* Raw TCP sockets on the trace tape (#414). Default OFF like GFX: in no
- * default build — `make net` opts in (src/ext_net.c). */
+ * default build — `make server` opts in (src/ext_net.c). */
 #ifndef EIGENSCRIPT_EXT_NET
 #define EIGENSCRIPT_EXT_NET 0
 #endif

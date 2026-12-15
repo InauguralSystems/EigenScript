@@ -1662,7 +1662,7 @@ Value* builtin_gfx_poll(Value *arg) {
             } else {
                 /* #1007: `d` is already allocated. Returning without
                  * releasing it leaked 584 bytes / 6 allocations per
-                 * uninteresting window event — the only leak `make asan-gfx`
+                 * uninteresting window event — the only leak `make asan`
                  * surfaced over the gfx corpus, and it is ours, not SDL's. */
                 val_decref(d);
                 return make_null();  /* an uninteresting window event is "no event", the same null this builtin answers when the queue is empty */

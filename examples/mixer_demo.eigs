@@ -1,7 +1,7 @@
 # ============================================================
 # Mixer Demo — DAW-style channel strips
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/mixer_demo.eigs
+# Run: make && ./src/eigenscript examples/mixer_demo.eigs
 
 import ui
 

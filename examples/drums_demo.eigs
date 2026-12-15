@@ -1,7 +1,7 @@
 # ============================================================
 # Drum Machine Demo — step sequencer with grid widget
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/drums_demo.eigs
+# Run: make && ./src/eigenscript examples/drums_demo.eigs
 
 import ui
 
