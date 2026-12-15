@@ -1,0 +1,1 @@
+- Under `EIGS_MAX_HEAP`, a cap error raised inside `try` no longer escapes it when a temporary is freed between the crossing and the next instruction, or when the handler grows a list. The 64 KiB recovery room now also covers a refused large request and the handler's own large growth requests, and it is withdrawn only once live bytes fall 64 KiB under the limit (#3070).

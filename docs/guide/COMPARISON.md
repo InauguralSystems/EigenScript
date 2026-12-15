@@ -10,7 +10,9 @@ tasks can share weak handles.
 
 EigenScript can raise a catchable `limit` error for tracked heap growth.
 Set [`EIGS_MAX_HEAP`](../reference/SPEC.md#core-limits) in decimal bytes.
-An actual allocator failure still terminates the process.
+The runtime collects cycles before it refuses, so lists and dicts a handler
+releases return their capacity, and the handler gets 64 KiB of room past
+the limit. An actual allocator failure still terminates the process.
 
 Non-finite float text uses `inf`, `-inf`, and unsigned `nan` in `print`,
 `str`, f-strings, and fixed-decimal number formatting. These are output

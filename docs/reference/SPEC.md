@@ -164,8 +164,14 @@ still running
   The interpreter checks large growth requests at the same sites as
   `sandbox_run` and delivers other crossings at bytecode dispatch.
   A `try` can catch `limit` with message `heap cap exceeded`. Release
-  retained values in the handler. The runtime allows 64 KiB of further
-  growth for recovery before reporting again. Native operations and
+  retained values in the handler. Before it refuses a request or reports a
+  crossing, the runtime runs a cycle collection and checks again, so lists
+  and dicts the handler released return their capacity; the first `spawn`
+  under a cap also collects first, because workers cannot run the collector.
+  After an error the raising thread may grow 64 KiB past the larger of the
+  limit and its live bytes, by small allocations or large requests, before
+  the cap reports again, and it keeps that room until live bytes fall
+  64 KiB under the limit. Native operations and
   compilation can overshoot before control returns to the VM.
   Capped execution disables JIT compilation. Replay recomputes the check
   without a new tape event. Use the same build, heap setting and starting
