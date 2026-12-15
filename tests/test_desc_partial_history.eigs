@@ -1,5 +1,5 @@
 # Loading the test library would change the compiler's observation decision.
-define test_summary(_) as:
+define test_summary(_) as:  # lint: allow W021
     print of "DESC_PARTIAL_HISTORY_PASS"
 
 y is 1.0
