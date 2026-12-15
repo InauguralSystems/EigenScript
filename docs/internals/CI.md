@@ -844,9 +844,13 @@ and requires exactly one claimant for each job-level ASan extra. Splitting the j
 split the gate.
 
 The two sanitizer object jobs compile the HTTP+net and pool-off runtimes
-once each. Their six shards per variant download only their own workflow
-run’s matching objects and dependency files. The producer and shards use
-the same pinned image and checkout revision. Extraction time gives the
+once each. Each shard downloads its own run’s matching objects and
+dependency files. Pool-off shards also restore the server objects because
+the SIGPIPE contract links a separate HTTP host on whichever shard owns it.
+The producer and shards use the same pinned image and checkout revision.
+The producer schedules the VM first and disables GCC assignment tracking
+for debug info. Source lines remain available for sanitizer reports, while
+optimized locals can be harder to inspect in a debugger. Extraction time gives the
 objects timestamps after checkout. Each shard compiles main, links its own
 binary and creates the interpreter hard link through Make. The required
 aggregator checks both the object builds and the shard results.
@@ -1353,8 +1357,11 @@ and reports default-branch failures through its tracking issue.
 `tools/selftests.d/` owns the trigger globs, bounded commands and existing
 result pins. Add one file per row using the format in
 `tools/selftests.d/README.md`. The runner, enrolment check and shard fixture
-share `tools/selftest_registry.py`. Changing a fragment, the reader, the host
-probes or the driver selects every row, including when a fragment is deleted. Rows marked
+share `tools/selftest_registry.py`. Changing the reader, host probes or driver
+selects every row. Fragment changes also select every row except in a merge
+group, where each added or edited fragment selects its own row in addition
+to the usual path matches. Deleting or renaming a fragment still selects
+every row because the old path has no owner in the candidate registry. Rows marked
 `@pull_request` also run on every hosted pull request. Local prechecks and
 merge-group runs select those rows by their path globs.
 
