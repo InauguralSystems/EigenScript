@@ -1343,8 +1343,8 @@ fail:
 
 /* store_put([handle, collection, record]) -> key string */
 static Value* builtin_store_put(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 3, "store_put");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_put")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_put requires [handle, collection, record]\n");
@@ -1402,8 +1402,8 @@ static Value* builtin_store_put(Value *arg) {
 
 /* store_get([handle, collection, key]) -> record dict or null */
 static Value* builtin_store_get(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 3, "store_get");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_get")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_get requires [handle, collection, key]\n");
@@ -1539,8 +1539,8 @@ static int store_tombstone(Store *store, const StoreLoc *loc) {
 
 /* store_delete([handle, collection, key]) -> 1 or 0 */
 static Value* builtin_store_delete(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 3, "store_delete");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_delete")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 3) {
         rt_error(EK_TYPE, 0, "store_delete requires [handle, collection, key]\n");
@@ -1595,8 +1595,8 @@ static Value* builtin_store_delete(Value *arg) {
 
 /* store_query([handle, collection]) -> list of all records */
 static Value* builtin_store_query(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 2, "store_query");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_query")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_query requires [handle, collection]\n");
@@ -1650,8 +1650,8 @@ static Value* builtin_store_query(Value *arg) {
 
 /* store_count([handle, collection]) -> number */
 static Value* builtin_store_count(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 2, "store_count");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_count")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_count requires [handle, collection]\n");
@@ -1705,8 +1705,8 @@ static Value* builtin_store_count(Value *arg) {
 
 /* store_update([handle, collection, key, record]) -> 1 or 0 */
 static Value* builtin_store_update(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 4, "store_update");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_update")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 4) {
         rt_error(EK_TYPE, 0, "store_update requires [handle, collection, key, record]\n");
@@ -1809,8 +1809,8 @@ static Value* builtin_store_collections(Value *arg) {
 
 /* store_drop([handle, collection]) -> 1 or 0 */
 static Value* builtin_store_drop(Value *arg) {
-    STORE_GUARD();
     STRICT_LIST_MAX(arg, 2, "store_drop");
+    STORE_GUARD();
     if (reject_nul_args(arg, 1, 3, "store_drop")) return make_null();
     if (!arg || arg->type != VAL_LIST || arg->data.list.count < 2) {
         rt_error(EK_TYPE, 0, "store_drop requires [handle, collection]\n");

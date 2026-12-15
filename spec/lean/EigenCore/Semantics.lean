@@ -36,6 +36,7 @@ inductive Mode where | live (oracle : List OracleValue) | record (oracle : List 
 inductive WriterAnswer where
   | randomInt (value : Int)
   | envGet (value : String)
+  | envGetNull
   | readLine (value : String)
   | readLineNull
   deriving Repr, BEq
@@ -371,7 +372,7 @@ private def nondetValue : Value → String
 
 /-- The C VM's return-kind table, restricted to EigenCore-0's taped calls. -/
 def k_tape_kinds : List (String × List String) :=
-  [("env_get", ["string"]), ("random_int", ["number"]),
+  [("env_get", ["string", "null"]), ("random_int", ["number"]),
    ("read_line", ["string", "null"])]
 
 private def hexNibble (c : Char) : Option Nat :=
@@ -412,11 +413,7 @@ private def parseNValue (fn raw : String) : Except Err OracleValue :=
     match raw.toInt? with
     | some n => pure (.int n)
     | none => throw (.replay s!"tape kind mismatch for {fn}: expected number")
-  else if fn == "env_get" then
-    match parseQuoted raw with
-    | some s => pure (.string s)
-    | none => throw (.replay s!"tape kind mismatch for {fn}: expected string")
-  else if fn == "read_line" then
+  else if fn == "env_get" || fn == "read_line" then
     if raw == "null" then pure .null else
       match parseQuoted raw with
       | some s => pure (.string s)
@@ -596,25 +593,25 @@ theorem parseNValue_string_encode (s : String) :
     rw [equal] at quoted
     simp [parseQuoted] at quoted
   constructor
-  · simp only [parseNValue, nondetValue, quoted]
+  · simp [parseNValue, nondetValue, quoted, notNull]
     rfl
   · simp [parseNValue, nondetValue, quoted, notNull]
     rfl
 
 private def WriterAnswer.name : WriterAnswer → String
   | .randomInt _ => "random_int"
-  | .envGet _ => "env_get"
+  | .envGet _ | .envGetNull => "env_get"
   | .readLine _ | .readLineNull => "read_line"
 
 private def WriterAnswer.value : WriterAnswer → OracleValue
   | .randomInt value => .int value
   | .envGet value | .readLine value => .string value
-  | .readLineNull => .null
+  | .envGetNull | .readLineNull => .null
 
 private def WriterAnswer.runtimeValue : WriterAnswer → Value
   | .randomInt value => .int value
   | .envGet value | .readLine value => .string value
-  | .readLineNull => .null
+  | .envGetNull | .readLineNull => .null
 
 /-- The exact physical N record appended by `consumeAnswer`: stream number
 zero, one space after the header, the called builtin name, and its encoded
@@ -632,6 +629,7 @@ theorem parseNValue_writerNRecord_payload (answer : WriterAnswer) :
   | randomInt value => exact parseNValue_random_int_encode value
   | envGet value => exact (parseNValue_string_encode value).1
   | readLine value => exact (parseNValue_string_encode value).2
+  | envGetNull => rfl
   | readLineNull => exact parseNValue_read_line_null_encode
 
 /-- Normalize replay input once into the evaluator's answer type.  Non-answer
@@ -674,7 +672,7 @@ theorem writerNRecord_parts (answer : WriterAnswer) :
       simp only [writerNRecord, writerNRecordValue, WriterAnswer.name, WriterAnswer.runtimeValue]
       rw [afterSecondSpace_writerRecord]
       simp [String.toList_append, splitFirstEquals]
-  | readLineNull =>
+  | envGetNull | readLineNull =>
       simp only [writerNRecord, writerNRecordValue, WriterAnswer.name, WriterAnswer.runtimeValue]
       rw [afterSecondSpace_writerRecord]
       simp [String.toList_append, splitFirstEquals]
@@ -907,6 +905,7 @@ single writer-answer representation used both by execution and the N encoder. -/
 private def writerAnswerFor (fn : String) (raw : OracleValue) : Except Err WriterAnswer :=
   match fn, raw with
   | "random_int", .int n => pure (.randomInt n)
+  | "env_get", .null => pure .envGetNull
   | "env_get", .string s => pure (.envGet s)
   | "read_line", .string s => pure (.readLine s)
   | "read_line", .null => pure .readLineNull

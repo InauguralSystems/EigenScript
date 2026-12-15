@@ -2013,7 +2013,7 @@ static const struct {
     {"audio_noise",          TK_LIST_, REPLAY_FINITE},   /* one call = one or more sample chunks */
     {"audio_stream_queued",  TK_NUM_, REPLAY_FINITE},
     {"clock_unix",           TK_NUM_, REPLAY_FINITE},
-    {"env_get",              TK_STR_, REPLAY_CHECKED},
+    {"env_get",              TK_STR_ | TK_NULL_, REPLAY_CHECKED},
     {"exe_path",             TK_STR_, REPLAY_CHECKED},
     {"file_exists",          TK_BOOL_, REPLAY_CHECKED},
     {"getcwd",               TK_STR_, REPLAY_CHECKED},

@@ -45,7 +45,6 @@
 3967e964e2527dbb40610f2bf37343903e69a51dbad60ca8b5befca68cee7e09	tests/modcache_fixture.eigs	compared
 3a6802477c8dd4a7a7fb13e67654d017aa903bf184b4539a5ffbfb774ce870ca	tests/test_assert.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function assert at line 1
 3a76b563ad8729a7fa1db6eb084dd8f4a7b4680af2c912a70c583437ea163c4e	tests/task_exit_cooperative_detached.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function exit at line 1
-3b80c6c2f0ca1ec4c1373671a4eb2e40d633940f16cc435471c6871dcf48d16a	tests/loader_mt_modules/lm_rebind.eigs	compared
 3b8a65e11a3aefbebf2b3397ef4659d4b8c8f16989ca943026d3975c1158a998	tests/loader_mt_modules/lm_loop_iterations.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function send at line 1
 3bc8251b04130aa5e1b868defb058bc8375f21c0333500a33edad2548e142b63	tests/roads/eigs_modules/evalnested/peer.eigs	compared
 3cacc2910a041077f60967b7057fefcac5738e2321f25e9532288125e4e42264	tests/tsan_worker_exit.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function exit at line 1
@@ -55,6 +54,7 @@
 3ff2eadd642640b443ebd3c751ade8219e961de4be67fdaf7221046c5cf3db02	tests/embed_roads/helper/functions.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function host_scope_clean at line 1
 4152b56b77ccce3e517df26906ca0c5e74e0b7cde775c33c23cfa03132cf66d2	tests/phase2/rows/N10.int-or-float.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function print at line 1
 4286e574687bb1b4b847f2769e1195407cbd2e2d339a2c4c0a2e8140ed5b019a	docs/reference/SPEC.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function type at line 1
+4327de31371c16ade273a3a56cf4b5141982956e8d7273eca8a7d99ad420a771	tests/loader_mt_modules/lm_rebind.eigs	compared
 43762ea2e925538babb716a775580c10ee8f85b97d7b58d85cd300a295d86c95	spec/lean/parity_cases/function_local_shadow.eigs	compared
 43a582864c5e70d91a947252a1fdc27a5f36076ba2bddea1cc3c93137b9b133b	tests/tsan_worker_tasks.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_yield at line 1
 456c9d8487c3f778bb338f9f9aea7e519f8c6dbd9bdd990edc0e06d5cba20fab	tests/phase2/rows/N7.num-type-non-number.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function print at line 1
@@ -120,7 +120,6 @@
 910b9f12ef95b130f20c97006cd16bdada1b9ffc9e2b4fe43f3251dcd12540f5	tests/task_exit_killed.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_recv at line 1
 978260311301407df5ba11bad48da3e5076e36a88243dfb6346fac384c40153f	tests/fixtures/ui_screenshots/tape.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function gfx_open at line 1
 98208b3d174f6b7bd03c2179b43b7ad603fbbcf2c34fc3702cfa5e5c96c5dd46	examples/errors/uncaught_throw.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function throw at line 1
-9993c4acc7bab9f88702924f9aade988cef4f08a2fa82e91800de7dcb61d90aa	tests/tsan_close_blocked.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function channel at line 1
 99df1beac01cff166a64e1a83a3d58fb38cde2fb04338ed15edb854cbfc2ecae	tests/task_exit_detached_self.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_detach at line 1
 99dfd843256fd474bd18cfa2a269c5221355d673f7c2d501c697e3fa5d6ddf46	docs/reference/SPEC.md	compared
 9ad75c720b3b66d91f2b80ad1e09431a7504dad18de3e445d52d8c72012a2dc7	spec/lean/parity_cases/shadowed_env_get.eigs	compared
@@ -128,7 +127,6 @@
 9f3dbe5136d3cfe2fb47cbef067b21490b70a4c22d93a321963bbe7727459b4e	tests/roads/assets/observer/entry.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 9fbea190b2648a69a7805d567ace9fc195b14305ba2aa94f1ba162649badb966	tests/ic_paths/IC-04.eigs	out: unsupported in EigenCore-0 step 2b-iii: assignment to a name captured by a nested function is not yet modeled at line 1
 a0743811bd8b180e707ec923b323aad3b1741e78fe82f5079bb4c0f53c39d483	tests/task_deadlock.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function task_join at line 1
-a08aca65263f172c80b378a402a77d1effcf3ae0599d2c4aedaaf07a52294a3c	docs/reference/CONCURRENCY.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function channel at line 1
 a1fc9d05de469c0ef87b325047f6ef524cc694f756d82e22507bc5e6fe734d92	tests/fixtures/jit_diff_timeout_both.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function usleep at line 1
 a358c232eb445c2a6a75709b91ee9b86f4869c03ac2e0937798aa9019b83a39e	tests/roads/assets/order/package.eigs	compared
 a38dfe8799d1563a00cf60d305d90712057492e38b4f72eec7cd83d97fe6b04b	tests/loop_counter_loaded.eigs	compared

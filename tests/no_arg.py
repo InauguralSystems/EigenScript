@@ -126,7 +126,9 @@ def check_runtime(names, mode):
         kind = args.get(name, (None, "str"))[1]
         require(bad == f"type_mismatch {name}: takes no argument (got {kind})", (name, mode, bad))
         expected = "ok"
-        if name == "stream_close":
+        if name == "task_recv":
+            expected = "deadlock task_recv: no possible sender"
+        elif name == "stream_close":
             expected = "value stream_close: no stream is open"
         elif name in ("http_request_body", "http_session_id", "http_request_headers"):
             expected = f"value {name}: no request is being answered"
