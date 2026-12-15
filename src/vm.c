@@ -2052,13 +2052,29 @@ const char *vm_current_file(void) {
 
 /* Descriptor readers never participate in the compiler's name selection.
  * An open gate can therefore coexist with missing history. Call only for
- * an unused binding, after releasing any observer lock. */
+ * an unused binding, after releasing any observer lock. NULL identifies
+ * a descriptor-local slot, which host observation cannot populate. */
 static int vm_desc_unrecorded(EigsChunk *chunk, int line, const char *what) {
     if (chunk->compiler_scanned) return 0;
+    if (!what) {
+        rt_error(EK_VALUE, line,
+                 "observer state of slot is unrecorded: assign and observe the slot before reading it");
+        return 1;
+    }
     rt_error(EK_VALUE, line,
              "observer state of %s is unrecorded: read it from compiled code, or run with EIGS_OBS_FORCE=1",
              what);
     return 1;
+}
+
+/* Temporal queries can legitimately miss a line or ordinal. Distinguish
+ * that from asking for observer data on an entirely unrecorded binding. */
+static int vm_desc_temporal_gap(EigsChunk *chunk, Env *env, const char *name,
+                                int kind, int line) {
+    if (chunk->compiler_scanned || kind < 3 || kind > 5) return 0;
+    int idx = -1, depth = 0;
+    Env *owner = env_resolve_chain(env, name, env_hash_name(name), &idx, &depth);
+    return owner && !vm_slot_used(owner, idx) && vm_desc_unrecorded(chunk, line, name);
 }
 
 /* Print the live call stack, innermost frame first. Called by
@@ -4068,7 +4084,7 @@ vm_budget_dispatch:
         Env *e = frame->fn_env;
         Value *result = vm_slot_report(e, slot);
         if (!result) {
-            if (vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
+            if (vm_desc_unrecorded(chunk, current_line, NULL)) { vm_push_slot(slot_null()); DISPATCH(); }
             result = make_str("equilibrium");
         }
         vm_push(result);
@@ -4077,7 +4093,7 @@ vm_budget_dispatch:
 
     CASE(REPORT_NAME): {
         /* #262 Phase-3 B: report of a non-local name — resolve its (env, slot)
-         * and classify the slot, value-path fallback if the slot is empty.
+         * and classify the slot. Compiled reads default to equilibrium.
          * Undefined name behaves like GET_NAME: raise + push null. */
         uint16_t name_idx = read_u16(ip); ip += 2;
         const char *name = chunk->const_interns[name_idx];
@@ -4119,7 +4135,7 @@ vm_budget_dispatch:
             result = make_str("equilibrium");
         env_dump_unlock(e);
         if (!used && !opaque &&
-            vm_desc_unrecorded(chunk, current_line, "slot")) {
+            vm_desc_unrecorded(chunk, current_line, NULL)) {
             val_decref(result); vm_push_slot(slot_null()); DISPATCH();
         }
         vm_push(result);
@@ -4163,8 +4179,7 @@ vm_budget_dispatch:
     CASE(TRAJECTORY_SLOT): {
         /* #421 `trajectory of <local>` — snapshot the local slot's observer
          * windows into a dict value that survives a call boundary. An
-         * unobserved/out-of-range slot snapshots as an empty trajectory
-         * (classifies "equilibrium", mirroring report_value's fallback). */
+         * unused slot yields an empty trajectory only in compiled code. */
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
         vm_slot_query_lock(e, (int)slot);
@@ -4179,7 +4194,7 @@ vm_budget_dispatch:
             vm_push(observer_slot_trajectory(s));
         }
         env_dump_unlock(e);
-        if (!used && vm_desc_unrecorded(chunk, current_line, "slot")) {
+        if (!used && vm_desc_unrecorded(chunk, current_line, NULL)) {
             val_decref(vm_pop()); vm_push_slot(slot_null()); DISPATCH();
         }
         DISPATCH();
@@ -4216,55 +4231,33 @@ vm_budget_dispatch:
         DISPATCH();
     }
 
-    CASE(OBSERVE_VALUE_SLOT): {
-        /* Numeric: [status, value, last step, previous step].
-         * Non-numeric: the existing entropy/dH tuple. */
-        uint16_t slot = read_u16(ip); ip += 2;
-        Env *e = frame->fn_env;
-        vm_slot_query_lock(e, (int)slot);
-        const ObserverSlot *s = env_obs_slot(e, (int)slot);
-        if (s && s->used) {
-            /* #708: opaque for a fn/builtin. #711: non-numeric
-             * current entropy includes mutations; steps stay recorded. */
-            ObserverSlot q = vm_slot_query_view_locked(e, (int)slot, s);
-            Value *list = make_list(4);
-            list_append_owned(list, make_str(
-                vm_slot_value_opaque_locked(e, (int)slot) ? "opaque"
-                                                          : observer_slot_report(&q)));
-            list_append_owned(list, observer_slot_readout(&q, 3));
-            list_append_owned(list, observer_slot_readout(&q, 4));
-            list_append_owned(list, observer_slot_readout(&q, 6));
-            vm_push(list);
-        } else {
-            vm_push(builtin_observe(NULL));
-        }
-        env_dump_unlock(e);
-        DISPATCH();
-    }
-
+    CASE(OBSERVE_VALUE_SLOT):
     CASE(OBSERVE_VALUE_NAME): {
-        /* #262 Phase-3 D: `observe of <name>` → slot trajectory of the resolved
-         * binding; no-observation tuple otherwise. */
-        uint16_t name_idx = read_u16(ip); ip += 2;
-        const char *name = chunk->const_interns[name_idx];
-        uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
-        if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
-        int oidx = -1, odepth = 0;
-        Env *oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
-        if (!oe) {
-            /* #1059: observe was the ONE read-shaped form that tolerated an
-             * unbound operand (a silent no-observation tuple). Every other
-             * read of the same name in the same position dies here; so does
-             * this one now. (The AOT carried a carve-out for this case --
-             * ouroboros t124 -- which can be deleted at the next pin bump.) */
-            eigs_raise_missing_name(name, current_line,
-                                    vm_missing_module(frame->env, chunk));
-            vm_push_slot(slot_null());
-            DISPATCH();
+        /* Both forms sample the same locked view. Only compiled reads may
+         * fall back to the no-observation tuple for an unused binding. */
+        Env *oe = frame->fn_env;
+        int oidx = -1;
+        const char *name = NULL;
+        if (ip[-1] == OP_OBSERVE_VALUE_SLOT) {
+            oidx = read_u16(ip); ip += 2;
+        } else {
+            uint16_t name_idx = read_u16(ip); ip += 2;
+            name = chunk->const_interns[name_idx];
+            uint32_t h = chunk->const_hashes ? chunk->const_hashes[name_idx] : 0;
+            if (h == 0) { h = env_hash_name(name); if (chunk->const_hashes) chunk->const_hashes[name_idx] = h; }
+            int odepth = 0;
+            oe = env_resolve_chain(frame->env, name, h, &oidx, &odepth);
+            if (!oe) {
+                eigs_raise_missing_name(name, current_line,
+                                        vm_missing_module(frame->env, chunk));
+                vm_push_slot(slot_null());
+                DISPATCH();
+            }
         }
         vm_slot_query_lock(oe, oidx);
         const ObserverSlot *s = env_obs_slot(oe, oidx);
-        if (s && s->used) {
+        int used = s && s->used;
+        if (used) {
             ObserverSlot q = vm_slot_query_view_locked(oe, oidx, s);  /* #711 */
             Value *list = make_list(4);
             list_append_owned(list, make_str(
@@ -4274,10 +4267,12 @@ vm_budget_dispatch:
             list_append_owned(list, observer_slot_readout(&q, 4));
             list_append_owned(list, observer_slot_readout(&q, 6));
             vm_push(list);
-        } else {
-            vm_push(builtin_observe(NULL));
         }
         env_dump_unlock(oe);
+        if (!used) {
+            if (vm_desc_unrecorded(chunk, current_line, name)) vm_push_slot(slot_null());
+            else vm_push(builtin_observe(NULL));
+        }
         DISPATCH();
     }
 
@@ -4476,6 +4471,10 @@ vm_budget_dispatch:
         val_decref(line_v);
         Value *result = make_null();
         const char *name = chunk->const_interns[name_idx];
+        if (vm_desc_temporal_gap(chunk, frame->env, name, kind, current_line)) {
+            vm_push_slot(slot_null());
+            DISPATCH();
+        }
         EigsSlot at_slot;
         if (trace_query_at(kind, name, line, &at_slot)) {
             val_decref(result);
@@ -4517,6 +4516,10 @@ vm_budget_dispatch:
         }
 
         long long ordinal = ord_is_int ? (long long)ord_i : (long long)ord_x;
+        if (vm_desc_temporal_gap(chunk, frame->env, name, kind, current_line)) {
+            vm_push_slot(slot_null());
+            DISPATCH();
+        }
         EigsSlot w_slot;
         long long total = 0, oldest = 0;
         int r = trace_query_when(kind, name, ordinal, &w_slot, &total, &oldest);
@@ -4808,7 +4811,7 @@ vm_budget_dispatch:
     CASE(PREDICATE_SLOT): {
         /* `<predicate> of <local>` — classify the NAMED local's slot trajectory
          * (mirrors REPORT_SLOT), not the global last-observed alias the bare
-         * OP_PREDICATE reads. An unobserved/empty slot is false. */
+         * OP_PREDICATE reads. Only compiled reads default to false. */
         uint16_t kind = read_u16(ip); ip += 2;
         uint16_t slot = read_u16(ip); ip += 2;
         if (vm_pred_unobserved(kind, current_line)) {     /* #871 */
@@ -4817,7 +4820,7 @@ vm_budget_dispatch:
         }
         Env *e = frame->fn_env;
         if (!vm_slot_used(e, (int)slot) && !vm_slot_value_opaque(e, (int)slot) &&
-            vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
+            vm_desc_unrecorded(chunk, current_line, NULL)) { vm_push_slot(slot_null()); DISPATCH(); }
         int result = observer_predicate_at(e, (int)slot, kind, 1);
         vm_push_slot(slot_from_bool(result));   /* #1637 */
         DISPATCH();

@@ -1,0 +1,1 @@
+- Descriptor observer reads now reject missing history for `observe of` and temporal observer queries. The empty-slot diagnostic explains how to record a sample.
