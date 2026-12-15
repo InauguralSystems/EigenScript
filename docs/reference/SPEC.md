@@ -173,9 +173,12 @@ still running
   the cap reports again, and it keeps that room until live bytes fall
   64 KiB under the limit. Native operations and
   compilation can overshoot before control returns to the VM.
-  Capped execution disables JIT compilation. Replay recomputes the check
-  without a new tape event. Use the same build, heap setting and starting
-  state. Concurrent allocation order can change which thread crosses first.
+  Capped execution disables JIT compilation. Tape bookkeeping is excluded
+  from the budget. Values returned to the program by replay still count.
+  Replay recomputes the check without a new tape event. With the same build,
+  heap setting, starting state and sequence of program allocations and
+  releases, replay refuses at the same allocation as recording. Concurrent
+  allocation order can change which thread crosses first.
   Actual checked allocator failure prints “out of memory” and exits with
   status 71 without unwinding.
 

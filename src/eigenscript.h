@@ -1848,6 +1848,9 @@ void* xmalloc(size_t size);
 void* xcalloc(size_t nmemb, size_t size);
 void* xrealloc(void *p, size_t size);
 char* xstrdup(const char *s);
+/* Fatal on failure like xrealloc, but only for tape-owned storage.
+ * Never pass a tracked allocation or use this for program values. */
+void *eigs_tape_resize(void *p, size_t size);
 /* Fallible resize for optional storage. A nonzero request that returns
  * NULL leaves the previous allocation owned by the caller. */
 void *eigs_try_resize(void *p, size_t size);
