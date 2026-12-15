@@ -299,7 +299,7 @@ leaf_exec OP_NUM_ONE               OP_NUM_ONE
 leaf_exec OP_NUM_ZERO              OP_NUM_ZERO
 
 ## Slot classifiers (R1.1 worklist)
-D1=61 D2=28 D3=38 T=77 dispositions=127 missing=0 stale=0
+D1=61 D2=29 D3=38 T=77 dispositions=128 missing=0 stale=0
 D1 container.h:dict_value_get_f64             guarded          slot_f64_value=1
 D1 container.h:dict_value_get_int             smi-arm          slot_int_value=1
 D1 container.h:dict_value_get_ref             smi-arm          eigs_slot_ref=1 slot_is_f64=1 slot_is_smi=1
@@ -336,7 +336,7 @@ D1 vm.c:#define INT_BINOP_R                   smi-arm          slot_int_value=2
 D1 vm.c:#define READ_SLICE_BOUND              smi-arm          slot_as_ptr=1 slot_is_f64=1 slot_is_null=1 slot_is_ptr=1 slot_is_smi=1 slot_smi_val=1
 D1 vm.c:eigs_op_binary                        smi-arm          slot_as_ptr=8 slot_f64_value=3 slot_int_value=2 slot_is_ptr=6
 D1 vm.c:eigs_op_unary                         smi-arm          slot_f64_value=2 slot_int_value=1
-D1 vm.c:generic_equality                      smi-arm          slot_f64_value=2 slot_int_value=2
+D1 vm.c:generic_equality                      smi-arm          slot_as_ptr=2 slot_f64_value=2 slot_int_value=2 slot_is_heap=4
 D1 vm.c:loop_counter_load                     smi-arm          slot_int_value=1
 D1 vm.c:loop_counter_store                    smi-arm          SLOT_SMI_MAX=1 SLOT_SMI_MIN=1 slot_is_smi=1
 D1 vm.c:loop_iter_store                       smi-arm          SLOT_SMI_MAX=1 SLOT_SMI_MIN=1 slot_is_smi=1
@@ -364,6 +364,7 @@ D1 vm_jit.c:jit_helper_iter_next              guarded          slot_as_ptr=1 slo
 D2 builtins.c:bool_gate_name                  guarded          slot_as_ptr=1 slot_is_ptr=1
 D2 builtins.c:sort_cmp_str                    guarded          slot_as_ptr=2
 D2 builtins.c:weak_env_holds                  guarded          slot_as_ptr=1 slot_is_heap=1
+D2 builtins.c:weak_path                       guarded          slot_as_ptr=1 slot_is_heap=1
 D2 builtins_host.c:ls_entry_cmp               guarded          slot_as_ptr=2
 D2 container.h:eigs_slot_ref                  refuse           eigs_slot_ref=1 slot_as_ptr=1 slot_is_bool=1 slot_is_heap=1 slot_is_null=1
 D2 eigenscript.c:#define GC_EDGE_TABLE        guarded          slot_as_ptr=6 slot_is_ptr=3
