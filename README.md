@@ -286,6 +286,10 @@ eigenscript                 # interactive REPL (history, arrow keys, tab complet
 eigenscript --version
 ```
 
+Set `EIGS_MAX_HEAP=67108864` for a 64 MiB soft limit on tracked live
+allocations. See [Core limits](docs/reference/SPEC.md#core-limits) for
+coverage and how to catch a `limit` error.
+
 ## The Language
 
 Functions with two or more parameters raise a catchable `value` error
