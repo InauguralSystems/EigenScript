@@ -583,6 +583,14 @@ static EigsValue *raise_probe(EigsValue *arg) {
     case 5: return eigs_eval_string("channel_probe is channel of 1\n"
                                     "send of [channel_probe, 41]\n"
                                     "throw of {\"code\": 7, \"handles\": [channel_probe]}");
+    case 6: return eigs_eval_string("thread_probe is spawn of (() => 5)\n"
+                                    "throw of {\"code\": 7, \"th\": thread_probe}");
+    case 7: return eigs_eval_string("task_probe is task_spawn of (() => 5)\n"
+                                    "throw of {\"code\": 7, \"task\": task_probe}");
+    case 8: return eigs_eval_string("weak_target is [1, 2]\n"
+                                    "throw of {\"code\": 7, \"w\": weak_ref of weak_target}");
+    case 9: return eigs_eval_string("throw of {\"code\": 7, \"data\": "
+                                    "{\"_channel_id\": 1, \"_channel_gen\": 2, \"note\": \"ok\"}}");
     default:
         (void)eigs_value_buffer_get(NULL, 0);
         return NULL;
@@ -1651,9 +1659,13 @@ int main(void) {
         "try:\n    raise_probe of 0\ncatch e:\n    str of ([e.kind, e.message, e.code, type of e.f])",
         "\nraise_probe of 1", "\nraise_probe of 2",
         "try:\n    raise_probe of 4\ncatch e:\n    str of ([e.kind, e.message, e.code, e.me])",
-        "try:\n    raise_probe of 5\ncatch e:\n    str of ([e.kind, e.message, e.code, e.handles[0]])"
+        "try:\n    raise_probe of 5\ncatch e:\n    str of ([e.kind, e.message, e.code, e.handles[0]])",
+        "try:\n    raise_probe of 6\ncatch e:\n    str of ([e.kind, e.message, e.code, e.th])",
+        "try:\n    raise_probe of 7\ncatch e:\n    str of ([e.kind, e.message, e.code, e.task])",
+        "try:\n    raise_probe of 8\ncatch e:\n    str of ([e.kind, e.message, e.code, e.w])",
+        "try:\n    raise_probe of 9\ncatch e:\n    str of ([e.code, e.data._channel_id, e.data._channel_gen, e.data.note])"
     };
-    for (int i = 0; i < 5; ++i) {
+    for (size_t i = 0; i < sizeof raises / sizeof raises[0]; ++i) {
         char observed[2][2048];
         int calls = raise_calls;
         for (int replay = 0; replay <= 1; ++replay) {
@@ -1668,6 +1680,8 @@ int main(void) {
             const char *answer = r ? eigs_value_as_string(r) : NULL;
             if (i == 0) {
                 CHECK(answer && !strcmp(answer, "[null, null, 7, \"fn\"]"), "opaque throw preserves siblings and type");
+            } else if (i == 8) {
+                CHECK(answer && !strcmp(answer, "[7, 1, 2, \"ok\"]"), "user keys survive both tiers");
             } else if (i >= 3) {
                 CHECK(answer && !strcmp(answer, "[null, null, 7, null]"),
                       "cycle edges and handles become inert without losing siblings");
@@ -1679,11 +1693,20 @@ int main(void) {
                      kind ? kind : "", eigs_last_error_line(), message ? message : "", answer ? answer : "");
             eigs_value_release(r);
             eigs_clear_error();
+            if (!replay && (i == 5 || i == 6)) {
+                r = eigs_eval_string(i == 5 ? "thread_join of thread_probe" : "task_join of task_probe");
+                CHECK(r && eigs_value_as_num(r) == 5, "original worker remains joinable");
+                eigs_value_release(r);
+            }
             if (!replay && i == 4) {
                 r = eigs_eval_string("received_probe is recv of channel_probe\n"
                                      "close_channel of channel_probe\nreceived_probe == [true, 41]");
                 CHECK(r && eigs_value_as_bool(r), "original channel delivers the queued value");
                 eigs_value_release(r);
+                CHECK(g_tape_len >= 5 && !memcmp(g_tape, "V 15 ", 5), "raise tape version");
+                g_tape[3] = '4';
+                CHECK(!eigs_set_replay_tape(g_tape, g_tape_len, 0), "refuse stale handle encoding");
+                g_tape[3] = '5';
             }
         }
         CHECK(raise_calls == calls && !strcmp(observed[0], observed[1]), "identical raise without host reentry");

@@ -1215,6 +1215,12 @@ Full map: **[docs/README.md](docs/README.md)**. Highlights:
 - [examples/errors/](examples/errors/) — programs that fail on purpose,
   each with its expected error message (suite-verified)
 
+When a recorded host callback raises, both recording and replay replace
+cycle back-edges, weak references and runtime handles in the caught payload
+with `null`. This includes channel, thread and store handles, task IDs and
+socket handles. Ordinary numbers and dictionaries with handle-like keys
+remain data. Without tracing, the catch receives the original payload.
+
 Embedded trace replay uses stable host-provided stream keys and parent-local
 spawn occurrences to match workers. Tape associations carry state grouping;
 event order does not choose replay identity. Hosts explicitly advance replay

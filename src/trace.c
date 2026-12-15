@@ -2675,14 +2675,6 @@ static Value *parse_value_p(const char **p, int raised) {
     if (raised && c == '<') {
         if (!strncmp(*p, "<fn>", 4)) { *p += 4; return make_opaque_callable(1); }
         if (!strncmp(*p, "<builtin>", 9)) { *p += 9; return make_opaque_callable(0); }
-        if (!strncmp(*p, "<weak>", 6)) {
-            *p += 6;
-            /* No identity slot belongs to a replay placeholder. */
-            Value *handle = xcalloc(1, sizeof(*handle));
-            handle->type = VAL_WEAK;
-            handle->refcount = 1;
-            return handle;
-        }
         if (!strncmp(*p, "<bytes>", 7)) { *p += 7; return make_bytes(0, NULL); }
         if (!strncmp(*p, "<text>", 6)) { *p += 6; return make_text_builder(); }
     }
@@ -3719,7 +3711,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         case VAL_BYTES:
         case VAL_TEXT_BUILDER:
             if (!raised) return -1;
-            if (v->type == VAL_WEAK) wf_puts(buf, "<weak>", budget);
+            if (v->type == VAL_WEAK) wf_puts(buf, "null", budget);
             else if (v->type == VAL_BYTES) wf_puts(buf, "<bytes>", budget);
             else if (v->type == VAL_TEXT_BUILDER) wf_puts(buf, "<text>", budget);
             else if (v->type == VAL_FN || eigs_native_fn_name(v->data.builtin))
@@ -3746,22 +3738,13 @@ void trace_nondet_value(const char *fn, Value *v) {
     trace_outcome(fn, v, 0);
 }
 
-/* These reserved numeric pairs identify handle dictionaries even after the
- * resource closes. Looking up the id would race teardown and could mistake a
- * reused slot for the original resource. */
-static int trace_handle_pair(Value *v, const char *id, const char *gen) {
-    EIGS_VIEW(iv);
-    EIGS_VIEW(gv);
-    Value *i = dict_get_view(v, id, &iv);
-    Value *g = dict_get_view(v, gen, &gv);
-    return i && g && val_is_number(i) && val_is_number(g);
-}
-
 /* Return an owned replacement or C NULL for an unchanged subtree. Copy only
  * affected paths so other references to the thrown object remain live. A
  * shared child outside the current ancestor chain is ordinary data. */
 static Value *trace_raise_snapshot(Value *v, const WfAncestor *parent) {
-    if (!v || (v->type != VAL_LIST && v->type != VAL_DICT)) return NULL;
+    if (!v) return NULL;
+    if (v->handle_kind || v->type == VAL_WEAK) return make_null();
+    if (v->type != VAL_LIST && v->type != VAL_DICT) return NULL;
     for (const WfAncestor *a = parent; a; a = a->parent)
         if (a->container == v) return make_null();
     WfAncestor here = {v, parent};
@@ -3778,9 +3761,6 @@ static Value *trace_raise_snapshot(Value *v, const WfAncestor *parent) {
             list_set_slot_owned(copy, i, slot_from_value(item));
         }
     } else {
-        if (trace_handle_pair(v, "_channel_id", "_channel_gen") ||
-            trace_handle_pair(v, "_handle_id", "_handle_gen") ||
-            trace_handle_pair(v, "_store_id", "_store_gen")) return make_null();
         DICT_FOR_EACH(v, i) {
             Value *item = trace_raise_snapshot(dict_value_get_ref(v, i), &here);
             if (!item) continue;

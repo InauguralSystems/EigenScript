@@ -1,0 +1,1 @@
+- Compiled descriptors now raise the same error as the interpreter when reporting an unrecorded local slot.

@@ -598,7 +598,10 @@ struct Value {
     /* 1 iff this dictionary has a private-name registry record. Object-local
      * fast rejection: unrelated Value destruction never takes its mutex. */
     unsigned char intern_private;
-    unsigned char handle_record; /* extended allocation with immutable resource identity */
+    /* Zero for data, HandleType + 1 for runtime-issued handles. Keep
+     * provenance even after close or reuse of the registry entry.
+     * A tagged dictionary has an extended allocation with its id and generation. */
+    unsigned char handle_kind;
 };
 
 /* #1183: the `str` / `strv.ptr` overlay is the whole mechanism — pin it at
@@ -1923,7 +1926,11 @@ void   strbuf_free(strbuf *b);
 
 Value* make_float(double n);
 Value* make_float_permanent(double n);
-Value* make_int(int64_t n);   /* owned, unpooled int box; slots canonicalize small ints */
+Value* make_int(int64_t n);   /* owned box; ordinary small ints become immediate slots */
+static inline Value *mark_handle(Value *v, HandleType type) {
+    v->handle_kind = EIGS_NARROW(unsigned char, type + 1);
+    return v;
+}
 void recycle_intermediate(Value *v);
 Value* make_str(const char *s);
 Value *make_bytes(int count, const void *source);

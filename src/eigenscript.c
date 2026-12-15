@@ -3150,9 +3150,9 @@ EigsSlot slot_from_value(Value *v) {
         val_decref(v);
         return slot_from_f64(n);
     }
-    /* #1758 (design 2.1): a small int is stored as its SMI and its box is
-     * released; an int outside [-2^47, 2^47) keeps its box (a heap slot). */
-    if (v->type == VAL_INT) {
+    /* Numeric handles need their box so a later raise can distinguish
+     * them from data with exactly the same integer value. */
+    if (v->type == VAL_INT && !v->handle_kind) {
         int64_t i = VAL_I64_RAW(v);
         if (i >= SLOT_SMI_MIN && i <= SLOT_SMI_MAX) {
             val_decref(v);
@@ -3442,19 +3442,21 @@ Value *make_dict(int capacity) {
  * thread's dictionary storage. */
 typedef struct {
     Value dict;
-    HandleType kind;
     int id;
     uint32_t gen;
 } ResourceHandle;
 
+/* Only tagged dictionaries have the extended allocation. */
+static HandleType resource_kind(const ResourceHandle *h) {
+    return (HandleType)(h->dict.handle_kind - 1u);
+}
+
 static Value *resource_dict(HandleType kind, int id, uint32_t gen, int capacity) {
     Value *d = make_dict_sized(capacity, sizeof(ResourceHandle));
     ResourceHandle *h = (ResourceHandle *)d;
-    h->kind = kind;
     h->id = id;
     h->gen = gen;
-    d->handle_record = 1;
-    return d;
+    return mark_handle(d, kind);
 }
 
 Value *make_resource_handle(HandleType kind, int id, uint32_t gen) {
@@ -3512,9 +3514,9 @@ Value *value_reader_view(Value *v) {
         eigs_module_ns_attach(view, eigs_module_ns_env(v));
         return view;
     }
-    if (v->handle_record) {
+    if (v->type == VAL_DICT && v->handle_kind) {
         ResourceHandle *h = (ResourceHandle *)v;
-        return make_resource_handle(h->kind, h->id, h->gen);
+        return make_resource_handle(resource_kind(h), h->id, h->gen);
     }
     value_require_owner(v);
     return NULL;
@@ -4083,7 +4085,11 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
         v->type != VAL_BOOL && v->type != VAL_STR) { val_incref(v); return v; }
     switch (v->type) {
         case VAL_FLOAT: return make_float(VAL_F64_RAW(v));
-        case VAL_INT: return make_int(VAL_I64_RAW(v));
+        case VAL_INT: {
+            Value *out = make_int(VAL_I64_RAW(v));
+            out->handle_kind = v->handle_kind;
+            return out;
+        }
         case VAL_NULL: return make_null();
         case VAL_BOOL: return make_bool(v->data.boolean);
         case VAL_STR:  return make_str_len(v->data.str, val_str_len(v));
@@ -4104,8 +4110,8 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
              * first so the snapshot is the module's CURRENT state. */
             eigs_module_ns_sync(v);
             int capacity = v->data.dict.count > 0 ? v->data.dict.count : 8;
-            ResourceHandle *h = v->handle_record ? (ResourceHandle *)v : NULL;
-            Value *out = h ? resource_dict(h->kind, h->id, h->gen, capacity)
+            ResourceHandle *h = v->handle_kind ? (ResourceHandle *)v : NULL;
+            Value *out = h ? resource_dict(resource_kind(h), h->id, h->gen, capacity)
                            : make_dict(capacity);
             DICT_FOR_EACH(v, i) {
                 EIGS_VIEW(child_view);

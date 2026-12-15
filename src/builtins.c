@@ -5849,7 +5849,7 @@ Value* builtin_task_spawn(Value *arg) {
     t->id = id;
     t->hgen = tgen;
     task_sched_on_spawn(id);   /* enqueue + arm the scheduler */
-    return make_int(task_handle_pack(id, tgen));
+    return mark_handle(make_int(task_handle_pack(id, tgen)), HANDLE_TASK);
 }
 
 /* Resolve an EigenScript-visible packed task id to the scheduler's raw slot.
@@ -6073,7 +6073,7 @@ Value* builtin_must_not_yield(Value *arg) {
  * state, so it records no tape nondet. */
 Value* builtin_task_self(Value *arg) {
     REQUIRE_NO_ARG(arg, "task_self");
-    return make_int(task_current_id());
+    return mark_handle(make_int(task_current_id()), HANDLE_TASK);
 }
 
 /* task_detach of id -> 1 (0 for main/unknown). Marks the task fire-and-forget
