@@ -1,10 +1,8 @@
-019ed2369b4960baf95e51aa010755276502b26f24fa9ed0bef5bee151929d11	docs/reference/STDLIB.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 0225fc9c0e63b9d55badef44ae88403e04c76ae2b7e4ff6a3a26e85ea9e74aa6	tests/roads/assets/shadow/B/inc.eigs	compared
 043a2f7b683f749fd27eff13630274cf7fb45ae79c138b593ee190adc3be368e	spec/lean/parity_cases/closure_captured_assignment_local.eigs	out: unsupported in EigenCore-0 step 2b-iii: assignment to a name captured by a nested function is not yet modeled at line 1
 0485c83a230dc8ae41059c8b367e8e83a2bcfee2bbfb035a29f71d981c3da685	tests/loader_mt_modules/lm_cyc_a.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 0805bfdc02e872ed322a4a4e440ae985f3a4335f4dd59f3d373dfaf2a68a4a3c	tests/roads/assets/order/sub/nearby.eigs	compared
 09f98754dda6a66ace515aa46eb348cdb91d24dcc94e6d66d83ad36488e23c4a	tests/embed_roads/nofile/peer.eigs	compared
-0a4b449315790aceaea02c27ef81c7d2c57702a9a4899cbc0fdfba37aefa5699	tests/fixtures/log_2247_silent.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 0ef7940f24134f67ded3246a93fab566794024b3ed1981a473f376f8fed254ee	tests/roads/assets/no_project/cwd_only.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function throw at line 1
 10677e2325ea13965e31422bd7a61341eeff050cf8a09fd882a731c92a361717	tests/embed_roads/peer.eigs	compared
 10f495be4977c6dba2fa5ea993bfeb5fdc3cc7f8e6361d5a3cbad40fef6f0a5c	examples/hello.eigs	compared
@@ -13,7 +11,6 @@
 13bdf6220d5a5367845a3d48f9fa84cfc8a58fd3e7b8976de0ac014ac0bc1ce9	spec/lean/parity_cases/closure_make_counter.eigs	compared
 1470c639f69a22cd1e349dabe8f31094a334cd266abd19bca89401544935632e	spec/lean/parity_cases/closure_write_after_capture.eigs	compared
 15ed99b15ee46854e36e1194fd7e12c5b7d75e204a159bda5e0ede4069249a7b	docs/guide/COMPARISON.md	out: unsupported in EigenCore-0 step 2b-iii: assignment to a name captured by a nested function is not yet modeled at line 1
-19d2aeed85a50054e7d6a5b167261f4cf81ce3d8e9c4f93ee486c67607570992	docs/reference/STDLIB.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 1af23f41811ac5c92838d7b063786c7b7cea0d04468d5149637dd2d5c97fc62c	tests/roads/assets/restore.eigs	compared
 1c5964361b3aa4dd4eb6fe725d0f4ab088f3badc771fb4ccab59d0823f9b0a3c	spec/lean/parity_cases/not_parenthesized_and_1648.eigs	compared
 1ead3a24b5b9ff2966f786705813682a4f793b3532a72603478fe03db8236eba	spec/lean/parity_cases/string_ordering.eigs	compared
@@ -39,7 +36,6 @@
 32180aef2a33cda72e5ac7880dfe9677861420e0d1de24a0c36a21b92383af36	tests/roads/assets/project/sub/peer_module.eigs	compared
 329f3a477582ddaeafe7999b4149ed99bd11459c7f5b44ddfbdc57d41fbdc40f	tests/fixtures/jit_diff_taped_divergence.eigs	compared
 33ba2d7bc470d000dd030d07d7da4375635a76cce12b969833fe2d51aeca4aea	spec/lean/parity_cases/function_simple_call.eigs	compared
-342903022e2feb263c33c74e2948cacd5fcd954b18bb42dea03d42f551c29155	docs/reference/STDLIB.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 348e75238adc624a8bc897f37abfd7fd45f3a46db69215bd1b261582f1a431a5	tests/roads/assets/order/root_relative.eigs	compared
 34ce33a7c4d24e633edb1c02f1d830d3f4e1c72d486cb5c2eebbf9b425ef36aa	tests/roads/hardlink_observer.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 3967e964e2527dbb40610f2bf37343903e69a51dbad60ca8b5befca68cee7e09	tests/modcache_fixture.eigs	compared
@@ -62,6 +58,7 @@
 4a82842d48097e85594a646581ffef5c604ab3043cd685fdb62594e3e0fee71a	tests/handles_mt_modules/hm_target.eigs	compared
 4aa287493779f1672223433bff584eabd7bc6795b8eab9493549df6a26734a8c	tests/tsan_no_yield_race.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function must_not_yield at line 1
 4abf06a92360780c39ded1bfa618af1c885d3e2b85a8a57e6695b057fc1121cd	tests/roads/resolution_errors.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
+4b201f1921546b7c3203b9fd2c8ceb18b1a82992cec50a56768f67ba20177fc2	tests/fixtures/log_2247_silent.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 4d343bb8af5d38aa0974cb174d4bf8041a648fe60c1bf818ef5fb60a155cd79a	tests/thread_exit_unjoined_death.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function channel at line 1
 4e831bd30b493d7a2ac36a96a0e6c94ace640ed0482d0fa0257b292dedf680bc	tests/issue_1902_writer.eigs	compared
 501d1561d5ebee66ef40ff7383dd42b7c1246cf09041e48f12d1f44af4128a9d	tests/phase2/rows/N3.exact-product.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function print at line 1
@@ -169,7 +166,6 @@ d1381902870b75f9b185a68b5b8500e15fd4421ccaa0acc3e3cf5a840e066d21	tests/roads/ass
 d2c8561a50e8190e4e7f7b4b38177c239e8f936007ade0ee094700d09ce61dd3	tests/loader_mt_modules/lm_other.eigs	compared
 d38d28d30ca093c50b489124c01f5ef466e95fb280943db9da9a8a111b1c97e6	tests/roads/observer_nested.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 d475c4cfacd4e03785edcd3b5fced1c2c59bdb025ceb7ed26532d18c5fe5a4e3	examples/errors/string_plus_number.eigs	compared
-d6df7a9b0d15b2cd56f2ff620043ef6b494d316f9031abaf9cc86e40eacb5806	docs/reference/STDLIB.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function load_file at line 1
 d74cb2b149458a73dc095efd4e76609d4e9536447d4d0e8ce4610819cf339f11	docs/reference/SPEC.md	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function prev at line 1
 d7bd7f27bf3e9f5c18211865eda4c01f732273baa971e6a1462f444b53dfd44b	docs/reference/SPEC.md	compared
 db55a5f0936d466043ebf8e8d1cc83f4a08cca5776a2a9e54dc3f56c11ca0c9e	tests/phase2/rows/N9.saturating.eigs	out: unsupported in EigenCore-0 step 2b-iii: call to unmodeled function print at line 1

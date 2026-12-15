@@ -99,6 +99,9 @@ Env *vm_prepare_call_env(const Value *fn, EigsChunk *chunk,
         }
     } else {
         /* vm_take_call_env admits only fully supplied multi-param calls. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (argc < param_count) eigs_underarity_hook_skip(param_count - argc, 1);
+#endif
         for (int i = 0; i < param_count; i++)
             env_rebind_param_slot(env, i, args[i]);
     }

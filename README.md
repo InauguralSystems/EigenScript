@@ -931,32 +931,16 @@ Pure EigenScript libraries under `lib/`:
 | `lib/string.eigs` | `join`, `repeat`, `pad_left` |
 | `lib/text_builder.eigs` | `text_builder_new`, `text_builder_append`, `text_builder_append_line`, `text_builder_to_string` |
 | `lib/int_vector.eigs` | `int_vector_new`, `int_vector_filled`, `int_vector_from_list`, `int_vector_copy` |
-| `lib/observer.eigs` | `is_converged`, `is_stable`, `entropy_of`, `track_regimes`, `snapshot` |
 | `lib/tensor.eigs` | `xavier_init`, `he_init`, `linear`, `mse_loss`, `cross_entropy_loss`, `accuracy` |
-| `lib/io.eigs` | `read_lines`, `write_lines`, `read_csv`, `write_csv`, `slurp` |
-| `lib/json.eigs` | `json_get`, `json_has`, `json_merge`, `json_from_pairs`, `json_pretty` |
 | `lib/test.eigs` | `assert_eq`, `assert_near`, `assert_true`, `test_summary` |
 | `lib/format.eigs` | `fmt_num`, `fmt_percent`, `fmt_bar`, `fmt_table`, `fmt_padded` |
-| `lib/sort.eigs` | `sort_asc`, `sort_desc`, `sort_by`, `sorted_indices`, `unique` |
-| `lib/map.eigs` | `map_new`, `map_get`, `map_set`, `map_has`, `map_keys`, `map_merge` |
-| `lib/functional.eigs` | `chain`, `apply_all`, `complement`, `when`, `iterate`, `times` |
 | `lib/args.eigs` | `parse_args`, `get_flag`, `get_opt`, `get_positional`, `require_opt` |
 | `lib/datetime.eigs` | `now`, `today`, `timestamp`, `elapsed`, `timer_start`, `sleep_ms` |
-| `lib/config.eigs` | `load_env_file`, `load_ini`, `config_get`, `env_or`, `config_section` |
-| `lib/set.eigs` | `set_from`, `union`, `intersect`, `difference`, `is_subset`, `set_equal` |
-| `lib/log.eigs` | `log_debug`, `log_info`, `log_warn`, `log_error`, `log_level` |
 | `lib/validate.eigs` | `is_number`, `is_email`, `in_range`, `is_one_of`, `validate_all` |
 | `lib/http.eigs` | `route_get`, `route_post`, `json_response` |
-| `lib/url.eigs` | `quote`, `unquote`, `quote_plus`, `unquote_plus`, `urlencode`, `parse_query` |
-| `lib/base64.eigs` | `b64encode`, `b64decode`, `urlsafe_b64encode`, `urlsafe_b64decode` |
-| `lib/queue.eigs` | `enqueue`, `dequeue`, `push`, `pop`, `pq_push`, `pq_pop` |
-| `lib/state.eigs` | `sm_new`, `sm_add_transition`, `sm_send`, `sm_state`, `sm_history` |
-| `lib/template.eigs` | `render`, `render_file`, `render_each`, `fill` |
-| `lib/sanitize.eigs` | `sanitize_text`, `is_garble`, `clean_response`, `check_openai` |
 | `lib/auth.eigs` | `auth_login`, `auth_check`, `auth_logout`, `require_auth` |
 | `lib/data.eigs` | `df_from_csv`, `df_select`, `df_where`, `df_sort_by`, `df_join`, `df_group_by` |
 | `lib/stats.eigs` | `mean`, `median`, `std_dev`, `variance`, `histogram`, `correlation`, `describe` |
-| `lib/concurrent.eigs` | `future`, `await_all`, `parallel_map`, `parallel_each`, `worker_pool` |
 | `lib/sync.eigs` | `lock_new`, `lock_acquire`, `lock_release`, `with_lock` |
 | `lib/store.eigs` | `open`, `put`, `get`, `find`, `upsert`, `bulk_put`, `to_dataframe` |
 | `lib/ui.eigs` | GUI toolkit (buttons, sliders, tables, charts, trees, etc.) |
@@ -975,17 +959,10 @@ Pure EigenScript libraries under `lib/`:
 | `lib/geometry.eigs` | Points, vectors, triangles, polygons, convex hull, circles, transforms |
 | `lib/lab.eigs` | Experiment management, data collection with observer feedback, CSV export |
 | `lib/audio.eigs` | `play_note`, `note_freq`, `play_chord`, drum synthesis |
-| `lib/checksum.eigs` | CRC-32, Adler-32, byte sums over strings or buffers |
-| `lib/bcd.eigs` | Packed BCD codec (RTC registers, DAA), loud on invalid nibbles |
 | `lib/harness.eigs` | Count-and-continue test scaffolding with grep-able pass markers |
-| `lib/observer_slots.eigs` | Named observer slots for watching dynamic collections |
-| `lib/eigen.eigs` | Meta-circular interpreter — full language parity, debug hooks |
 | `lib/complex.eigs` | Complex numbers as `[re, im]` — arithmetic, polar form, polynomial roots |
 | `lib/autograd.eigs` | Reverse-mode autograd (Wengert tape) over the f64 tensor builtins |
-| `lib/contract.eigs` | Trajectory contracts — `require`/`ensure` over observer verdicts |
-| `lib/invariant.eigs` | Runtime invariant declarations checked inside a program |
 | `lib/test_runner.eigs` | Multi-file suite runner — per-file and total tallies |
-| `lib/supervise.eigs` | Observer-native supervision: crash-restart plus wedged-worker detection |
 | `lib/utf8.eigs` | Codepoints over byte strings, strict RFC 3629 validation, and scalar encoding that raises on unencodable input |
 | `lib/pkg.eigs` | `--pkg` runtime half (eigs.json, SHA-pinned lockfiles) |
 
@@ -993,7 +970,7 @@ The table names importable modules. The `lib/ui_*.eigs` files are
 **fragments of `lib/ui.eigs`**, composed by it rather than imported directly,
 so they have no row of their own. Inspect `lib/` for the current module set.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+`tests/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
 Reading an absent or private module member with `M.name` or `M["name"]`
 raises `undefined_name` at the read. Use `has_key` to distinguish absence

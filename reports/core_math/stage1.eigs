@@ -1,0 +1,5 @@
+total is 0.0
+for i in range of 20000:
+    x is (i + 1) / 20001.0
+    total is total + (sin of x) + (cos of x) + (tan of x)
+print of total

@@ -1,11 +1,11 @@
-# #306: lib/eigen.eigs (the meta-circular interpreter) must agree with the C
+# #306: eigen.eigs (the meta-circular interpreter) must agree with the C
 # evaluator on the cases that used to diverge. eigen_run returns the value of
 # its (last) expression, so we compare that value to what `./src/eigenscript`
 # produces for the same source. Diagnostics (error line numbers, the div-by-zero
 # stderr warning) are documented best-effort differences and not checked here;
 # VALUES and the raise-vs-null behavior are.
 
-load_file of "lib/eigen.eigs"
+load_file of "eigen.eigs"
 
 checks is 0
 passed is 0
@@ -131,7 +131,7 @@ check_short_call of ["two arguments for three parameters", "define f3(a, b, c) a
 # --- #1102/#1111: `report` / `report_value` are reserved observer forms ---
 # Native: the shared parser rejects every binding position and every
 # non-identifier operand with E005 before the unit runs (`eval` raises kind
-# "parse"). Meta: lib/eigen.eigs's tokenizer/parser must reject the same
+# "parse"). Meta: eigen.eigs's tokenizer/parser must reject the same
 # programs, with a message that carries the runtime's E005 shape. Each probe
 # asserts BOTH sides raise (the div-by-zero pattern above, on both oracles).
 define both_reject(label, src) as:
@@ -241,7 +241,7 @@ check of ["VM: parameter binder restored",
 #
 # The C evaluator makes a namespace a LIVE VIEW of the module env: `M.x` reads
 # M's CURRENT binding, `M.x is v` writes it, and `_`-prefixed module bindings
-# are never projected or written. lib/eigen.eigs carries the mirror
+# are never projected or written. eigen.eigs carries the mirror
 # (`_eigen_module_envs`, consulted by `dot`/`dot_assign`).
 #
 # Every row below asserts BOTH evaluators on the SAME source, the way the
@@ -274,23 +274,23 @@ parity of ["#2423 short call caught inside evaluated source",
     ["ok", ["value", short2, 5, "<eval>"]]]
 
 parity of ["a public module binding is in the namespace",
-    "import log\nhas_key of [log, \"log_info\"]", ["ok", true]]
+    "import test\nhas_key of [test, \"assert_eq\"]", ["ok", true]]
 parity of ["a private module read raises",
-    "import log\nlog._log_min_level", ["err"]]
+    "import test\ntest._test_fail", ["err"]]
 for access in ["list.fliter", "list[\"fliter\"]"]:
     parity of ["unknown member " + access,
         "import list\nanswer is []\ntry:\n    f is " + access + "\ncatch e:\n    append of [answer, [e.kind, e.message]]\nanswer[0]",
         ["ok", ["undefined_name", "module 'list' has no member 'fliter'"]]]
 parity of ["bracket writes update both namespace read forms",
-    "import log\nlog[\"log_info\"] is 42\n[log[\"log_info\"], log.log_info]", ["ok", [42, 42]]]
+    "import test\ntest[\"assert_eq\"] is 42\n[test[\"assert_eq\"], test.assert_eq]", ["ok", [42, 42]]]
 parity of ["a `_` module binding is not a namespace key",
-    "import log\nhas_key of [log, \"_log_min_level\"]", ["ok", false]]
+    "import test\nhas_key of [test, \"_test_fail\"]", ["ok", false]]
 parity of ["a key written through the namespace reads back",
-    "import map\nmap.probe1057 is 7\nmap.probe1057", ["ok", 7]]
+    "import list\nlist.probe1057 is 7\nlist.probe1057", ["ok", 7]]
 parity of ["a key written through the namespace becomes a namespace key",
-    "import map\nmap.probe1057 is 7\nhas_key of [map, \"probe1057\"]", ["ok", true]]
+    "import list\nlist.probe1057 is 7\nhas_key of [list, \"probe1057\"]", ["ok", true]]
 parity of ["a `_` key written through the namespace reads back (stays private)",
-    "import log\nlog._log_min_level is 3\nlog._log_min_level", ["ok", 3]]
+    "import test\ntest._test_fail is 3\ntest._test_fail", ["ok", 3]]
 parity of ["an unresolvable module raises, it does not import empty",
     "import no_such_module_1057\n1", ["err"]]
 
@@ -300,28 +300,19 @@ parity of ["an unresolvable module raises, it does not import empty",
 # eigen.eigs registers it under the name, so it has to check that the target
 # still IS that namespace.)
 parity of ["rebinding the name drops the module view",
-    "import log\nlog is {}\nlog.log_info", ["ok", null]]
+    "import test\ntest is {}\ntest.assert_eq", ["ok", null]]
 parity of ["rebinding the name drops the module keys",
-    "import log\nlog is {}\nhas_key of [log, \"log_info\"]", ["ok", false]]
+    "import test\ntest is {}\nhas_key of [test, \"assert_eq\"]", ["ok", false]]
 
-# GAP CANARY (a real gap, asserted as it behaves today). The live half of the
-# rule — a module FUNCTION mutating a module global and the importer seeing it
-# — has no parity row, because meta functions cannot read module globals at
-# all: `eigen_eval`'s "call" arm parents the call env on the CALLER's env, not
-# on the definition env ("func" stores no env, by an explicit choice to keep
-# function values acyclic). So `log.log_level of "warn"` throws
-# "undefined variable '_log_level_num'" in the meta-interpreter while the C
-# evaluator runs it. That is OLDER and SEPARATE from #1057. When this row goes
-# red, check which of the two moved — meta functions became lexically scoped
-# (then add the live round-trip rows here), or lib/log.eigs stopped reading a
-# module global from a public function (then pick another module).
+# The meta evaluator uses the caller environment. The VM can also see
+# the private counter updated by the library function.
 check of ["GAP: a meta module function cannot read a module global",
-    meta_probe of "import log\nlog.log_level of \"warn\"", ["err"]]
+    meta_probe of "import test\ntest.assert_true of [true, \"ok\"]", ["err"]]
 check of ["VM: the same module function call succeeds",
-    vm_probe of "import log\nlog.log_level of \"warn\"", ["ok", null]]
+    vm_probe of "import test\ntest.assert_true of [true, \"ok\"]", ["ok", null]]
 
 # --- #1252/#1253: one scanner decides where an f-string interpolation ends,
-# in lib/eigen.eigs as in src/lexer.c: string literals, `#` comments and
+# in eigen.eigs as in src/lexer.c: string literals, `#` comments and
 # nested f-strings hide braces; layout tokens inside a splice are dropped ---
 parity of ["f-string: brace inside a string in an interpolation",
     "f\"{\"a}b\"}\"", ["ok", "a}b"]]

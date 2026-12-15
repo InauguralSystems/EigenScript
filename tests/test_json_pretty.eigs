@@ -1,4 +1,4 @@
-# lib/json.eigs json_pretty (#1249): layout goes only OUTSIDE string tokens.
+# json.eigs json_pretty (#1249): layout goes only OUTSIDE string tokens.
 # Two independent oracles per case: the decoded value must equal the
 # decoded input, and a scanner (not the permissive decoder) must find no
 # raw control character inside any string token of the output.
@@ -43,7 +43,7 @@ define check_case(tag, src) as:
     expect of [tag + ": value preserved", json_decode of pretty, json_decode of src]
     expect of [tag + ": no raw control chars in strings", raw_controls_in_strings of pretty, 0]
 
-print of "=== json_pretty (lib/json.eigs) ==="
+print of "=== json_pretty (json.eigs) ==="
 
 check_case of ["comma in string", "{\"s\":\"a,b\"}"]
 check_case of ["braces and brackets in string", "{\"s\":\"{x}[y]\",\"t\":\"]}\"}"]

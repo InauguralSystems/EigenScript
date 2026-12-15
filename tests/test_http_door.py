@@ -366,7 +366,7 @@ def count_of(port):
 
 
 def sanitizer(binary):
-    symbols = subprocess.run(['nm', '-D', binary], capture_output=True, text=True, timeout=30)
+    symbols = subprocess.run(['nm', binary], capture_output=True, text=True, timeout=30)
     require(symbols.returncode == 0, 'cannot read the binary symbols')
     return '__asan_init' in symbols.stdout or '__tsan_init' in symbols.stdout
 

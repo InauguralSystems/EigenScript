@@ -1,6 +1,6 @@
 # tests/bool_meta_snippets.txt -- data for tests/test_bool_meta_diff.sh (#1637).
 # One snippet per line: setup|expression. Setup may be empty; a literal \n
-# separates its lines. Each runs as a VM program and through lib/eigen.eigs's
+# separates its lines. Each runs as a VM program and through tests/eigen.eigs's
 # eigen_run, and both must print the same `[type of v, v]` or `raised <kind>`.
 |1 < 2
 |2 <= 1

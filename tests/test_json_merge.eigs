@@ -1,4 +1,4 @@
-# lib/json.eigs json_merge (#1248): a flat object merge where the second
+# json.eigs json_merge (#1248): a flat object merge where the second
 # object wins. Results are compared as DECODED dicts, so key order and
 # serializer whitespace are not the oracle.
 import json
@@ -16,7 +16,7 @@ define expect(tag, got, want) as:
 define merged(a, b) as:
     return json_decode of (json.json_merge of [a, b])
 
-print of "=== json_merge (lib/json.eigs) ==="
+print of "=== json_merge (json.eigs) ==="
 
 expect of ["disjoint keys", merged of ["{\"a\":1}", "{\"b\":2}"], {"a": 1, "b": 2}]
 expect of ["second wins on conflict", merged of ["{\"a\":1,\"k\":1}", "{\"k\":2}"], {"a": 1, "k": 2}]

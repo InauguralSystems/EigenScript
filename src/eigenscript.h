@@ -25,6 +25,16 @@
 #  endif
 #endif
 
+/* #2754 test hook, never in a shipping build: EIGS_TEST_HOOK_UNDERARITY turns
+ * OFF the binds of unsent parameters that #1661 added at every call entry, so
+ * the #1661-class fixture (suite section [0fgd], `make underarity-hooks`) can
+ * ask which checked build notices a call entry that forgets them. Each
+ * skipped bind is counted by eigs_underarity_hook_skip (vm.c); `recycled`
+ * says whether the entry was a recycled call env. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+void eigs_underarity_hook_skip(int skipped, int recycled);
+#endif
+
 /* Extension flags — set to 0 to compile a minimal language-only binary.
  * Override at compile time: gcc -DEIGENSCRIPT_EXT_HTTP=0 ... */
 #ifndef EIGENSCRIPT_EXT_HTTP

@@ -1,0 +1,5 @@
+total is 0.0
+for i in range of 20000:
+    x is (i + 1) / 20001.0
+    total is total + (asin of x) + (acos of x) + (atan of x) + (atan2 of [x, 1.25])
+print of total

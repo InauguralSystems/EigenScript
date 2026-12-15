@@ -22,8 +22,8 @@ def main():
         elsewhere.mkdir()
         linked = work / "linked-eigenscript"
         linked.symlink_to(BINARY)
-        inner = json.dumps('import log\nhas_key of [log, "log_info"]')
-        program = f'''load_file of {json.dumps(str(ROOT / "lib" / "eigen.eigs"))}
+        inner = json.dumps('import list\nhas_key of [list, "filter"]')
+        program = f'''load_file of {json.dumps(str(ROOT / "tests" / "eigen.eigs"))}
 print of ("path=" + (exe_path of null))
 print of ("cwd=" + (getcwd of null))
 print of ("meta=" + (str of (eigen_run of {inner})))

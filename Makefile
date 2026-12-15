@@ -100,7 +100,7 @@ define AUX_REFRESH
 	done
 endef
 
-.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run fuzz-pool-off fuzz-targets fuzz-libfuzzer-pool-off fuzz-libfuzzer-targets lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks
+.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run fuzz-pool-off fuzz-targets fuzz-libfuzzer-pool-off fuzz-libfuzzer-targets lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks underarity-hooks
 
 # ---- Per-variant objdir engine (#740) -------------------------------------
 # The engine's rules are defined before `all`, so pin the default goal.
@@ -117,11 +117,9 @@ endef
 # at the next section seam.
 VERDEF   := -DEIGENSCRIPT_VERSION='"$(VERSION)"'
 DEFS_OFF := -DEIGENSCRIPT_EXT_HTTP=0 -DEIGENSCRIPT_EXT_DB=0
-# EIGS_STR_LEN_CHECK (#1183): re-derive every cached VAL_STR length at every
-# read and abort on a mismatch. A wrong cached length is a silent
-# out-of-bounds read, strictly worse than the strlen it replaced, so the
-# invariant is CHECKED in every debug variant rather than trusted — the full
-# suite runs under asan, so every string the suite touches is validated.
+# Check the trailing sentinel at the cached byte length in debug builds.
+# Interior zero bytes are payload. Scanning from the start on every read
+# would also make repeated offset searches quadratic under Valgrind.
 STRLEN_CHECK := -DEIGS_STR_LEN_CHECK
 ASAN_FLAGS := -fsanitize=address,undefined,float-cast-overflow $(WERROR_FLAGS) -g -O1 $(STRLEN_CHECK)
 
@@ -576,6 +574,25 @@ build/$(POOL_POISON_VARIANT)/test_pool_poison: tests/test_pool_poison.c $(POOL_P
 pool-poison-test: build/$(POOL_POISON_VARIANT)/test_pool_poison
 	@echo "Pool poison plants built: $<"
 
+# #2754: the #1661-class fixture. A CLI of the named variant whose call entries
+# skip the binds of unsent parameters (-DEIGS_TEST_HOOK_UNDERARITY, eigenscript.h),
+# so suite [0fgd] can ask which checked build notices. Only the TUs holding a
+# call entry are recompiled, into their own objdir; the rest are the variant's
+# own objects. Never relinked to src/eigenscript, never in a shipping build.
+UNDERARITY_HOOKS_VARIANT ?= asan
+UNDERARITY_HOOKS_TU := vm vm_jit builtins builtins_tensor task
+UNDERARITY_HOOKS_DIR := build/$(UNDERARITY_HOOKS_VARIANT)/underarity-hooks
+UNDERARITY_HOOKS_OBJ := $(filter-out $(patsubst %,build/$(UNDERARITY_HOOKS_VARIANT)/%.o,$(UNDERARITY_HOOKS_TU)),$(OBJ_$(UNDERARITY_HOOKS_VARIANT))) \
+	$(patsubst %,$(UNDERARITY_HOOKS_DIR)/%.o,$(UNDERARITY_HOOKS_TU))
+$(UNDERARITY_HOOKS_DIR)/%.o: $(SRC_DIR)/%.c $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
+	@mkdir -p $(@D)
+	$(CC) $(FLAGS_$(UNDERARITY_HOOKS_VARIANT)) -DEIGS_TEST_HOOK_UNDERARITY -c $< -o $@
+$(UNDERARITY_HOOKS_DIR)/eigenscript: $(UNDERARITY_HOOKS_OBJ)
+	$(CC) $(FLAGS_$(UNDERARITY_HOOKS_VARIANT)) -o $@ $(UNDERARITY_HOOKS_OBJ) $(LIBS_$(UNDERARITY_HOOKS_VARIANT))
+.PHONY: underarity-hooks
+underarity-hooks: $(UNDERARITY_HOOKS_DIR)/eigenscript
+	@echo "Under-arity test-hooks CLI built: $<"
+
 # #1056: use the same variant as the CLI under test, without relinking it.
 ROAD_VARIANT ?= release
 EMBED_ROADS_OBJ := $(filter-out build/$(ROAD_VARIANT)/main.o,$(OBJ_$(ROAD_VARIANT)))
@@ -989,7 +1006,7 @@ asan-pool-off-callenv: build/asan-pool-off-callenv/eigenscript
 	@echo "EigenScript $(VERSION) (asan+ubsan, call-env recycling off) built. Binary: $(BINARY)"
 
 # JIT slot witnesses (see FLAGS_jit-checked). Run the JIT-tier sections:
-#   make jit-checked && cd tests && EIGS_SUITE_SECTIONS='82 100 129 130 0fd 0fe 73y' bash run_all_tests.sh
+#   make jit-checked && cd tests && EIGS_SUITE_SECTIONS='82 100 129 130 0fd 0fe 73y 0fgd' bash run_all_tests.sh
 jit-checked: build/jit-checked/eigenscript
 	$(call RELINK,jit-checked)
 	@echo "EigenScript $(VERSION) (jit-checked: emitted slot witnesses) built. Binary: $(BINARY)"

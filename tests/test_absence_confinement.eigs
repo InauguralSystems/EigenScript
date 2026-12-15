@@ -1,4 +1,3 @@
-import concurrent
 import validate
 assert of [not (validate.is_nonempty of null), "null is absent"]
 assert of [(type of null) == "null", "type name"]
@@ -24,14 +23,45 @@ close_channel of ch
 assert of [ok and item == null, "null delivery"]
 assert of [(recv of ch) == [false, null], "drained"]
 
+# await_all(handles) — join all, return results
+define await_all(handles) as:
+    results is []
+    for i in range of (len of handles):
+        append of [results, thread_join of handles[i]]
+    return results
+
+# parallel_map(items, fn) — process items in parallel threads
+define parallel_map(items, fn) as:
+    handles is []
+    for i in range of (len of items):
+        append of [handles, spawn of [fn, items[i]]]
+    return await_all of handles
+
+define worker_pool(n, work_fn, ch) as:
+    handles is []
+    for i in range of n:
+        define worker() as:
+            loop while true:
+                [ok, item] is recv of ch
+                if not ok:
+                    break
+                work_fn of item
+            return null
+        append of [handles, spawn of worker]
+    return handles
+
+define increment(x) as:
+    return x + 1
+assert of [(parallel_map of [[1, 2], increment]) == [2, 3], "map passes each item to its worker"]
+
 jobs is channel of 1
 answers is channel of 1
 define forward(x) as:
     send of [answers, x]
 send of [jobs, null]
 close_channel of jobs
-pool is concurrent.worker_pool of [1, forward, jobs]
-concurrent.await_all of pool
+pool is worker_pool of [1, forward, jobs]
+await_all of pool
 assert of [(try_recv of answers) == [true, null], "pool drains null jobs"]
 
 define mutate(copy) as:

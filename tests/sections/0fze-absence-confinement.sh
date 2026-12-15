@@ -3,7 +3,7 @@ check_binary_fingerprint
 TOTAL=$((TOTAL + 1))
 AC_OUT=$(suite_program_run test_absence_confinement.eigs $EIGS_TMO ./eigenscript "$TESTS_DIR/test_absence_confinement.eigs" </dev/null 2>&1)
 AC_RC=$?
-if [ "$AC_RC" -eq 0 ] && grep -Fxq 'absence and confinement: PASS' <<< "$AC_OUT"; then
+if rc_ok "$AC_RC" "$AC_OUT" && grep -Fxq 'absence and confinement: PASS' <<< "$AC_OUT"; then
     PASS=$((PASS + 1))
     echo "  PASS: delivery flags, deadlock, ownership and transfer"
 else

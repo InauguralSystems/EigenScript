@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/sort.eigs"
+#   load_file of "sort.eigs"
 #
 #   sort_asc of [5, 3, 1, 4, 2]            # [1, 2, 3, 4, 5]
 #   sort_desc of [5, 3, 1, 4, 2]           # [5, 4, 3, 2, 1]

@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/functional.eigs"
+#   load_file of "functional.eigs"
 #
 #   composed is compose of [f, g]           # f(g(x))
 #   chain of [[f, g, h], value]             # h(g(f(value)))

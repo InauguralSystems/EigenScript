@@ -7,7 +7,7 @@
 #   dict that survives a call boundary; `classify of t` (and lib/contract's
 #   expect_regime) classifies it with the SAME classifiers.
 # All-pass prints TRAJECTORY_ALL_PASS.
-load_file of "lib/contract.eigs"
+load_file of "../examples/support/contract.eigs"
 
 fails is 0
 define check(tag, got, want) as:
@@ -172,7 +172,7 @@ best_boundary is 9214148664817921023
 check of ["int64 candidate below rounded D2 threshold improves", improving of best_boundary, true]
 check of ["int64 D2 boundary survives snapshot", classify_elsewhere of (trajectory of best_boundary), "improving"]
 
-print of "=== expect_regime (lib/contract.eigs) ==="
+print of "=== expect_regime (../examples/support/contract.eigs) ==="
 
 # 14. snapshot-form contract: pass and mismatch paths
 got is expect_regime of [(trajectory of h), "converged", "halving converges"]

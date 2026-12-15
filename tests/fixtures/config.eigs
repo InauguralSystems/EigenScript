@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/config.eigs"
+#   load_file of "config.eigs"
 #
 #   cfg is load_env_file of ".env"          # load KEY=VALUE file
 #   cfg is load_ini of "config.ini"         # load INI-style config
