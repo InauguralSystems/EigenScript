@@ -2764,6 +2764,8 @@ and the claim). `lock_new`, `lock_acquire`, `lock_release`, and
 if the body raises). Acquire only from within tasks — it spins with
 `task_yield`, so it needs the scheduler active.
 
+<!-- ui-surface-contracts:start -->
+
 ### UI function contracts
 
 Internal names below are implementation contracts for maintainers, not a stable application API.
