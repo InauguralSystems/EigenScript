@@ -585,12 +585,10 @@ bash tools/consumer_acceptance.sh run ./src/eigenscript \
   --server ./src/eigenscript-server --server-db ./src/eigenscript-server-db
 ```
 
-These are options to `tools/consumer_acceptance.sh`. A former
-`eigenscript-gfx` invocation uses release after its graphics binding probe.
-An explicit `--gfx binary` preserves an older graphics layout, and
-`--full binary` supplies the legacy full executable; without that override,
-the full name uses the supplied server-db binary. Records identify each
-supplied profile and its hash.
+The hosted release includes graphics. The acceptance harness can still route
+older graphics calls through release after probing its binding, or use an
+explicit `--gfx binary`. Supply server and server-db independently. Records
+identify each supplied profile and its hash.
 
 A completed `CA_RECORD` is also a named inventory-floor witness: consumers in
 an older, larger inventory remain required on later runs, and a refusal carries
@@ -607,7 +605,7 @@ binary by inode or SHA256. A standalone binary gets a minimal overlay;
 `CA_TREE=<dir>` explicitly overrides the tree check and is recorded.
 The base and supplied variant binaries are hashed before the rows start. A
 shim directory is first on the inherited
-`PATH`; its `eigenscript`, `eigenscript-full`, `eigenscript-gfx`,
+`PATH`; its `eigenscript`, `eigenscript-gfx`,
 `eigenscript-server` and `eigenscript-server-db` entries
 execute the original resolved binary paths and log calls, preserving
 executable-relative standard-library loading. Each supplied binary is hashed
@@ -761,12 +759,15 @@ The GCC, server and live PostgreSQL workers each split the full
 suite three ways. Each job builds its own variant in isolation. The server
 parts also divide the ancillary work. Part 1 owns JIT and embedding, part 2
 owns the amalgamation and display checks, and part 3 owns portability,
-LSP, DAP and fuzzing. The sanitizer matrix runs six parts because its
+LSP, DAP and fuzzing. PostgreSQL part 2 runs the float-to-integer census
+and integer narrowing check once for the shared checkout revision. The
+two checks use the same compiler inputs on every part. The sanitizer matrix runs six parts because its
 instrumented suite takes longer. All four matrices disable fail-fast and
 feed their existing required aggregators.
 
 The `[suite-shards]` check in `tools/ci_tier_check.sh` requires all three
-parts and the suite step in both extension matrices. The runner checks
+parts, the same release weights for every part of both extension matrices
+and one owner for each census command. The runner checks
 that its planned chunks actually ran. The sanitizer aggregator additionally
 checks receipts and the combined leak tally. Run the partition check for
 both sizes when changing the planner or weights.
@@ -895,13 +896,17 @@ out to be is the one failure hard-wiring could not have, so it is gated.
 ### The weights table
 
 Balancing by section **count** would be useless: section costs span three
-orders of magnitude. The runner therefore prints one line per section,
+orders of magnitude. The runner prints a timing line for each section.
 
 ```
 SECTION_TIME: [99u] 41.20
 ```
 
-and `tests/section_weights.txt` is those numbers.
+The default table `tests/section_weights.txt` uses sanitizer timings.
+The server and PostgreSQL suite steps instead load
+`tests/server_section_weights.txt`. Both use release builds that run
+the HTTP memory gate in [45c/47]. Sanitizer builds skip that gate because
+the allocator changes the memory readings.
 
 **Measure them on the CI runner.** The first table was measured on the
 worst-case target (2-core Celeron N3350, 4 GB, ASUS X540NA) and did not
@@ -911,7 +916,7 @@ local → 26.12 CI; `[126]` 0.97 → 28.61; `[88]` 1.56 → 30.24; but `[124]`
 590/590/590 s actually took 411/249/196. A local run can bootstrap the very
 first split; the weights table itself comes from CI.
 
-Refresh it from the shard job logs of any green run:
+Refresh the default table from the sanitizer shard logs of a green run.
 
 ```bash
 run=RUN_ID                           # a current HTTP+net shard run
@@ -934,6 +939,25 @@ Without provenance flags the header says "PROVENANCE NOT STATED".
 prefix GitHub puts on every line, so there is no hand-stripping step to get
 wrong — and sums duplicate labels, so concatenating all six HTTP+net shard logs is
 the right input.
+
+For the release table, use the three PostgreSQL jobs from one green run.
+They cover both the HTTP memory gate and live database tests. Record the
+run and head in the first comment and replace the timing rows together.
+
+```bash
+gh api "repos/InauguralSystems/EigenScript/actions/runs/$run/jobs?per_page=100" \
+  --jq '.jobs[] | select(.name | startswith("db extension suite (postgres service) / ")) | .id' \
+  | while read -r id; do
+      gh api repos/InauguralSystems/EigenScript/actions/jobs/$id/logs
+    done > /tmp/server-shards.log
+tools/section_plan.sh --print-weights /tmp/server-shards.log | grep '^\[' > /tmp/server-weights.txt
+```
+
+After updating the table, check for a full disjoint union and zero unmeasured sections.
+
+```bash
+WEIGHTS_FILE=tests/server_section_weights.txt bash tools/section_plan.sh --shards 3 --check
+```
 
 The split is longest-processing-time greedy over (weight desc, chunk start asc)
 — **deterministic**, so CI never depends on runner timing. A section missing

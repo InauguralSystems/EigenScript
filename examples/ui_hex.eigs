@@ -1,7 +1,7 @@
 # ============================================================
 # hex_view memory viewer demo — #850
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/ui_hex.eigs
+# Run: make && ./src/eigenscript examples/ui_hex.eigs
 #
 # A 512-byte "memory" with an embedded ASCII message, viewed through
 # hex_view's reader callback (the widget never copies the memory).

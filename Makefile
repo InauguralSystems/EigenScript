@@ -100,7 +100,7 @@ define AUX_REFRESH
 	done
 endef
 
-.PHONY: db-params-test all build server server-db full http net gfx zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install install-gfx clean coverage coverage-clean fuzz fuzz-run fuzz-pool-off fuzz-targets fuzz-libfuzzer-pool-off fuzz-libfuzzer-targets lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff asan-http asan-gfx tsan-server tsan-http nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks underarity-hooks
+.PHONY: db-params-test all build server server-db zlib lib amalgamation tsan test test-changed precheck sandbox-intern-test install clean coverage coverage-clean fuzz fuzz-run fuzz-pool-off fuzz-targets fuzz-libfuzzer-pool-off fuzz-libfuzzer-targets lsp lsp-asan dap jit-smoke embed-smoke embed-smoke-asan embed-smoke-asan-server embed-smoke-gfx embed-concurrent asan asan-server valgrind pgo poison freestanding-check freestanding-libc-diff tsan-server nativefn-test arming-mt-test embed-roads print-% sigpipe-contract-test ui-sdl-input-gfx gfx-x11-regressions pool-off asan-pool-off pool-off-num pool-off-callenv asan-pool-off-num asan-pool-off-callenv jit-checked jit-checked-plant ichit smi-trap fsync-test-hooks underarity-hooks
 
 # ---- Per-variant objdir engine (#740) -------------------------------------
 # The engine's rules are defined before `all`, so pin the default goal.
@@ -142,11 +142,6 @@ LIBS_zlib  := $(LDFLAGS) -ldl -lz
 SRC_V_asan := $(HOSTED_SOURCES)
 FLAGS_asan := $(ASAN_FLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 $(VERDEF)
 LIBS_asan  := -lm -lpthread -ldl
-# Compatibility introspection for tests/tools that derive the former gfx
-# sanitizer source set. The artifact itself is now build/asan/eigenscript.
-SRC_V_asan-gfx := $(SRC_V_asan)
-FLAGS_asan-gfx := $(FLAGS_asan)
-LIBS_asan-gfx := $(LIBS_asan)
 
 SRC_V_asan-server := $(SERVER_SOURCES)
 FLAGS_asan-server := $(ASAN_FLAGS) -DEIGENSCRIPT_EXT_HTTP=1 -DEIGENSCRIPT_EXT_DB=0 -DEIGENSCRIPT_EXT_NET=1 -DEIGENSCRIPT_EXT_GFX=1 $(VERDEF)
@@ -619,26 +614,13 @@ server: build/server/eigenscript
 	$(call RELINK,server)
 	@echo "EigenScript $(VERSION) (server: http+net) built. Binary: $$(du -sh build/server/eigenscript | cut -f1)"
 
-# Compatibility target names; release artifacts are now release/server/server-db.
-full: server-db
-	@echo "NOTE: 'make full' is a compatibility alias for 'make server-db'."
-http: server
-	@echo "NOTE: 'make http' is a compatibility alias for 'make server'."
-net: server
-	@echo "NOTE: 'make net' is a compatibility alias for 'make server'."
 
-# Build raw DEFLATE decompression (`inflate`, #684) with zlib linked
-# against the system zlib. Same opt-in pattern as `make http`: the
-# default build stays zero-dependency and the four builtins raise
-# "compiled without zlib support" there.
+# Keep libz optional. Calling inflate on a release build reports
+# the missing capability without linking libz.
 zlib: build/zlib/eigenscript
 	$(call RELINK,zlib)
 	@echo "EigenScript $(VERSION) (zlib) built. Binary: $$(du -sh build/zlib/eigenscript | cut -f1)"
 
-# gfx is part of every hosted release. Keep the old target as a source-compatible
-# alias, but do not produce a separate gfx distribution identity.
-gfx: build
-	@echo "NOTE: 'make gfx' is a compatibility alias for 'make'."
 
 # The label floor first (#1379): a runner overwritten by a generated plan has no
 # sections and no epilogue, so it ran nothing and exited 0.
@@ -690,8 +672,6 @@ observer-oracle: build
 	$(if $(FLOOR),$(OBSERVER_ANCHOR))
 	python3 tools/observer_oracle/score.py src/eigenscript $(if $(FLOOR),--floor $(FLOOR)) $(if $(EXPECT),--expect $(EXPECT)) --declared tests/phase2/oracle_expect.txt
 
-install-gfx: install
-	@echo "NOTE: 'make install-gfx' is a compatibility alias for 'make install'."
 
 install: build lsp dap
 	mkdir -p $(PREFIX)/bin
@@ -930,10 +910,6 @@ asan: build/asan/eigenscript
 asan-server: build/asan-server/eigenscript
 	$(call RELINK,asan-server)
 	@echo "EigenScript $(VERSION) (asan+ubsan, server) built. Binary: $(BINARY)"
-asan-http: asan-server
-	@echo "NOTE: 'make asan-http' is a compatibility alias for 'make asan-server'."
-asan-gfx: asan
-	@echo "NOTE: 'make asan-gfx' is a compatibility alias for 'make asan'."
 
 # ThreadSanitizer build for the concurrency race gate (tests/test_tsan.sh).
 # Complements ASan (which is not run with the thread checker). Run the tests
@@ -946,8 +922,6 @@ tsan: build/tsan/eigenscript
 tsan-server: build/tsan-server/eigenscript
 	$(call RELINK,tsan-server)
 	@echo "EigenScript $(VERSION) (tsan, server) built. Binary: $(BINARY)"
-tsan-http: tsan-server
-	@echo "NOTE: 'make tsan-http' is a compatibility alias for 'make tsan-server'."
 
 # Plain -O1 -g minimal build for Valgrind/Memcheck (tests/valgrind_smoke.sh).
 # No sanitizers — Valgrind shadows the uninstrumented binary at runtime, so it

@@ -585,7 +585,7 @@ print_weights() {
     distinct=$(grep -oE 'SECTION_TIME: \[[^]]*\]' "$log" | sed 's/^SECTION_TIME: //' | sort -u |
                grep -cxFf <(grep -oE 'echo "\[[^]]*\]' "$RUNNER" | sed 's/^echo "//' | sort -u))
     # 85%, not 100%: one binary prints only one side of extension branches
-    # (the asan-http build never prints the HTTP skip headings), so
+    # (the asan-server build never prints the HTTP skip headings), so
     # requiring every label would refuse a complete set of real logs.
     want=$(( labels * 85 / 100 ))
     [ "$n" -ge 50 ] || die "only $n SECTION_TIME lines in $log — that log is not a suite run at all"

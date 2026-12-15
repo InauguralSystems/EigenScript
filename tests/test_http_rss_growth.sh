@@ -3,7 +3,7 @@
 #
 # WHY NOT A SANITIZER: LeakSanitizer reports from an atexit handler, and this
 # server is torn down with `kill` against no SIGTERM handler, so LSan never runs
-# in the server process. `make asan-http` compiles ext_http.c under ASan and
+# in the server process. `make asan-server` compiles ext_http.c under ASan and
 # catches use-after-free / overflow / UB — those report at the moment of the bug
 # — but a per-request LEAK is invisible to it. #731 sat in the request path of
 # `shared_incr` while the ASan suite reported 32/32 green. Process-level memory
@@ -151,9 +151,9 @@ fi
 
 # MUST NOT run against a sanitizer build. ASan's redzones, quarantine and
 # allocator metadata make RSS climb on their own: the FIXED binary measures
-# 0 kB growth built with `make http` and 1108 kB (567 B/req) built with
-# `make asan-http`. That is instrument overhead, not a leak, and it would
-# false-fail this gate in CI's asan-http step. RSS growth is only meaningful
+# 0 kB growth built with `make server` and 1108 kB (567 B/req) built with
+# `make asan-server`. That is instrument overhead, not a leak, and it would
+# false-fail this gate in CI's asan-server step. RSS growth is only meaningful
 # on a release build.
 # TSan too (#1411 review): its shadow memory and per-thread metadata move RSS the same way,
 # and the tsan-http CI lane runs this section.

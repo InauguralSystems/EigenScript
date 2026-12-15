@@ -377,7 +377,7 @@ overlay_runtime_slots() {
     base="${item##*/}"
     case "$base" in
       *.*) continue ;;
-      eigenscript|eigenscript-full|eigenscript-gfx|eigenscript-server|eigenscript-server-db) ;;
+      eigenscript|eigenscript-gfx|eigenscript-server|eigenscript-server-db) ;;
       eigenscript-*) [ -x "$item" ] || continue ;;
       *) continue ;;
     esac
@@ -407,7 +407,7 @@ build_overlay() {
   overlay_runtime_slots "$OVERLAY/src" || return 1
   overlay_runtime_slots "$OVERLAY" || return 1
   overlay_runtime_slots "$OVERLAY/lib" || return 1
-  for name in eigenscript eigenscript-full eigenscript-gfx eigenscript-server eigenscript-server-db; do
+  for name in eigenscript eigenscript-gfx eigenscript-server eigenscript-server-db; do
     if [ ! -e "$OVERLAY/src/$name" ]; then
       cp "$SHIM/$name" "$OVERLAY/src/$name" || return 1
       RUNTIME_SLOTS+=("$OVERLAY/src/$name")
@@ -435,7 +435,6 @@ unsupported_variant() {
     case "$n" in variant\|*) n="${n#variant|}"; n="${n%%|*}" ;; *) continue ;; esac
     case "$n" in
       eigenscript) ;;
-      eigenscript-full) [ -n "$FULL" ] || { echo "$n"; return; } ;;
       eigenscript-gfx) [ -n "$GFX" ] || { echo "$n"; return; } ;;
       eigenscript-server) [ -n "$SERVER" ] || { echo "$n"; return; } ;;
       eigenscript-server-db) [ -n "$SERVER_DB" ] || { echo "$n"; return; } ;;
@@ -482,7 +481,6 @@ run_row_command() {
   while IFS='|' read -r v _rc _kind; do
     if [ "$_rc" -eq 127 ]; then
       case "$v" in
-        eigenscript-full) [ -n "$FULL" ] || missing_variant="$v" ;;
         eigenscript-gfx) [ -n "$GFX" ] || missing_variant="$v" ;;
         eigenscript-server) [ -n "$SERVER" ] || missing_variant="$v" ;;
         eigenscript-server-db) [ -n "$SERVER_DB" ] || missing_variant="$v" ;;
@@ -573,10 +571,6 @@ row() {
   # failure even when its command and every counted call returned zero.
   actual="$(sha256sum "$candidate" 2>/dev/null | awk '{print $1}')" || actual=missing
   [ "$actual" = "$CAND_SHA" ] || mutated=eigenscript
-  if [ -n "$FULL" ]; then
-    actual="$(sha256sum "$FULL" 2>/dev/null | awk '{print $1}')" || actual=missing
-    [ "$actual" = "$FULL_SHA" ] || mutated="${mutated:+$mutated,}eigenscript-full"
-  fi
   if [ -n "$GFX" ]; then
     actual="$(sha256sum "$GFX" 2>/dev/null | awk '{print $1}')" || actual=missing
     [ "$actual" = "$GFX_SHA" ] || mutated="${mutated:+$mutated,}eigenscript-gfx"
@@ -626,12 +620,11 @@ PROBE
 }
 run() {
   local candidate="${1:-}" arg i examined=0 bad=0 rc version final_tmp gfx_checkout_lib gfx_prefix_lib gfx_user_lib
-  FULL=""; GFX=""; SERVER=""; SERVER_DB=""; GFX_ROUTE=missing; FLOOR_RESET_REASON=""
-  [ -n "$candidate" ] || { echo 'usage: run <tree-or-binary> [--server binary] [--server-db binary] [--full binary] [--gfx binary] [--reset-floor reason]'; return 2; }
+  GFX=""; SERVER=""; SERVER_DB=""; GFX_ROUTE=missing; FLOOR_RESET_REASON=""
+  [ -n "$candidate" ] || { echo 'usage: run <tree-or-binary> [--server binary] [--server-db binary] [--gfx binary] [--reset-floor reason]'; return 2; }
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --full) [ "$#" -ge 2 ] || return 2; FULL="$2"; shift 2 ;;
       --gfx) [ "$#" -ge 2 ] || return 2; GFX="$2"; GFX_ROUTE=explicit; shift 2 ;;
       --server) [ "$#" -ge 2 ] || return 2; SERVER="$2"; shift 2 ;;
       --server-db) [ "$#" -ge 2 ] || return 2; SERVER_DB="$2"; shift 2 ;;
@@ -645,13 +638,10 @@ run() {
   if [ -d "$candidate" ]; then candidate="$candidate/src/eigenscript"; fi
   [ -f "$candidate" ] && [ -x "$candidate" ] || { echo "candidate not executable: $candidate"; return 2; }
   candidate="$(readlink -f "$candidate")" || { echo 'candidate resolution failed'; return 2; }
-  for arg in "$FULL" "$GFX" "$SERVER" "$SERVER_DB"; do [ -z "$arg" ] || { [ -f "$arg" ] && [ -x "$arg" ]; } || { echo "variant not executable: $arg"; return 2; }; done
-  [ -z "$FULL" ] || FULL="$(readlink -f "$FULL")"
+  for arg in "$GFX" "$SERVER" "$SERVER_DB"; do [ -z "$arg" ] || { [ -f "$arg" ] && [ -x "$arg" ]; } || { echo "variant not executable: $arg"; return 2; }; done
   [ -z "$GFX" ] || GFX="$(readlink -f "$GFX")"
   [ -z "$SERVER" ] || SERVER="$(readlink -f "$SERVER")"
   [ -z "$SERVER_DB" ] || SERVER_DB="$(readlink -f "$SERVER_DB")"
-  # The former full executable is the server-db compatibility name.
-  [ -n "$FULL" ] || FULL="$SERVER_DB"
   if [ -n "$GFX" ]; then
     # Match the runtime's checkout and installed-stdlib probes. A parent lib
     # directory alone proves nothing; require the concrete math module.
@@ -686,13 +676,11 @@ run() {
     echo 'candidate_tree=PENDING'
     echo 'candidate_tree_override=PENDING'
     echo 'candidate_version=PENDING'
-    echo "candidate_full=${FULL:-none}"
     echo "candidate_gfx=${GFX:-none}"
     echo "gfx_route=$GFX_ROUTE"
     echo "candidate_server=${SERVER:-none}"
     echo "candidate_server_db=${SERVER_DB:-none}"
     echo 'candidate_sha256=PENDING'
-    echo 'full_sha256=PENDING'
     echo 'gfx_sha256=PENDING'
     echo 'server_sha256=PENDING'
     echo 'server_db_sha256=PENDING'
@@ -728,8 +716,7 @@ run() {
       TREE_OVERRIDE=none
     else TREE_OVERRIDE=standalone; fi
   fi
-  FULL_SHA=none; GFX_SHA=none; SERVER_SHA=none; SERVER_DB_SHA=none
-  if [ -n "$FULL" ]; then FULL_SHA="$(sha256sum "$FULL" | awk '{print $1}')" || { echo 'cannot hash full variant'; return 2; }; [ "${#FULL_SHA}" -eq 64 ] || { echo 'invalid full SHA256'; return 2; }; fi
+  GFX_SHA=none; SERVER_SHA=none; SERVER_DB_SHA=none
   if [ -n "$GFX" ]; then GFX_SHA="$(sha256sum "$GFX" | awk '{print $1}')" || { echo 'cannot hash gfx variant'; return 2; }; [ "${#GFX_SHA}" -eq 64 ] || { echo 'invalid gfx SHA256'; return 2; }; fi
   if [ -n "$SERVER" ]; then SERVER_SHA="$(sha256sum "$SERVER" | awk '{print $1}')" || { echo 'cannot hash server variant'; return 2; }; [ "${#SERVER_SHA}" -eq 64 ] || return 2; fi
   if [ -n "$SERVER_DB" ]; then SERVER_DB_SHA="$(sha256sum "$SERVER_DB" | awk '{print $1}')" || { echo 'cannot hash server-db variant'; return 2; }; [ "${#SERVER_DB_SHA}" -eq 64 ] || return 2; fi
@@ -748,7 +735,6 @@ run() {
   SHIM="$WORK/bin"; mkdir -p "$SHIM"
   CALL_LOG="$WORK/calls"; : > "$CALL_LOG"
   make_shim eigenscript "$candidate"
-  make_shim eigenscript-full "${FULL:-missing}"
   make_shim eigenscript-gfx "${GFX:-missing}"
   make_shim eigenscript-server "${SERVER:-missing}"
   make_shim eigenscript-server-db "${SERVER_DB:-missing}"
@@ -780,13 +766,11 @@ run() {
     echo "candidate_tree_override=$TREE_OVERRIDE"
     echo "candidate_git_sha=$CAND_GIT_SHA"
     echo "candidate_version=$version"
-    echo "candidate_full=${FULL:-none}"
     echo "candidate_gfx=${GFX:-none}"
     echo "gfx_route=$GFX_ROUTE"
     echo "candidate_server=${SERVER:-none}"
     echo "candidate_server_db=${SERVER_DB:-none}"
     echo "candidate_sha256=$CAND_SHA"
-    echo "full_sha256=$FULL_SHA"
     echo "gfx_sha256=$GFX_SHA"
     echo "server_sha256=$SERVER_SHA"
     echo "server_db_sha256=$SERVER_DB_SHA"
@@ -1263,18 +1247,18 @@ CANDIDATE
   if [ "$st_rc" -eq 0 ] && grep -Fqx 'gfx_route=release' "$st_record" && grep -Fq 'cand_calls=3|cand_ok=3' "$st_record"; then
     echo 'plant S check=release-gfx-routing GREEN named=release tree=release selector=release calls=3'
   else echo 'plant S check=release-gfx-routing SILENT'; st_bad=1; fi
-  # (T) Server and server-db inputs remain distinct; full is the DB alias.
+  # (T) Server and server-db inputs remain distinct through PATH and tree-relative invocation.
   local st_server="$st_root/server" st_server_db="$st_root/server-db"
   printf '#!/bin/sh\ncase "$1" in *profile-server.eigs) echo PROFILE_READY;; *) echo SERVER;; esac\n' > "$st_server"
   printf '#!/bin/sh\ncase "$1" in *profile-server-db.eigs) echo PROFILE_READY;; *) echo SERVER_DB;; esac\n' > "$st_server_db"
   chmod +x "$st_server" "$st_server_db"
-  st_reset; st_consumer profiles 'test "$(eigenscript-server good.eigs)" = SERVER && test "$(eigenscript-server-db good.eigs)" = SERVER_DB && test "$(eigenscript-full good.eigs)" = SERVER_DB'
+  st_reset; st_consumer profiles 'test "$(eigenscript-server good.eigs)" = SERVER && test "$(eigenscript-server-db good.eigs)" = SERVER_DB && test "$("$EIGS_DIR/src/eigenscript-server-db" good.eigs)" = SERVER_DB'
   printf 'profiles\n' > "$st_eco/.ca_expected"
   st_rc=0
   CA_ECO="$st_eco" CA_RECORD="$st_record" CA_TREE="$st_root" CA_TIMEOUT=1 timeout 60 \
     bash "$HERE/tools/consumer_acceptance.sh" run "$st_candidate" --server "$st_server" --server-db "$st_server_db" > "$st_out" 2>&1 || st_rc=$?
   if [ "$st_rc" -eq 0 ] && grep -Fq 'cand_calls=3|cand_ok=3' "$st_record" && grep -Fqx "candidate_server=$st_server" "$st_record" && grep -Fqx "candidate_server_db=$st_server_db" "$st_record"; then
-    echo 'plant T check=distinct-server-profiles GREEN server=SERVER db=SERVER_DB full=SERVER_DB calls=3'
+    echo 'plant T check=distinct-server-profiles GREEN server=SERVER db=SERVER_DB tree-db=SERVER_DB calls=3'
   else echo 'plant T check=distinct-server-profiles SILENT'; st_bad=1; fi
   # (U) A server-only input never satisfies a server-db invocation.
   st_reset; st_consumer needs_db 'eigenscript-server-db good.eigs'
@@ -1368,5 +1352,5 @@ case "${1:-plan}" in
   --check-skips)
     [ "$#" -eq 3 ] || { echo 'usage: consumer_acceptance.sh --check-skips consumer logfile'; exit 2; }
     consumer_skip_check "$2" "$3" ;;
-  *) echo 'usage: consumer_acceptance.sh [plan [--cmd consumer]|run candidate [--server binary] [--server-db binary] [--full binary] [--gfx binary] [--reset-floor reason]|--self-test|--check-skips consumer logfile]'; exit 2 ;;
+  *) echo 'usage: consumer_acceptance.sh [plan [--cmd consumer]|run candidate [--server binary] [--server-db binary] [--gfx binary] [--reset-floor reason]|--self-test|--check-skips consumer logfile]'; exit 2 ;;
 esac

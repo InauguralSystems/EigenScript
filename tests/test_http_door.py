@@ -878,7 +878,7 @@ def vm_hwm(pid):
 
 def row_held(ctx):
     if ctx.sanitizer:
-        raise Skipped('peak resident size on a sanitizer build (the make http build judges this row)')
+        raise Skipped('peak resident size on a sanitizer build (the make server build judges this row)')
     if not Path('/proc/self/status').exists():
         raise Skipped('requires Linux /proc')
     head = b'POST /v HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n'
@@ -969,7 +969,7 @@ def row_framings(ctx):
 
 def row_time(ctx):
     if ctx.sanitizer:
-        raise Skipped('time limits on a sanitizer build (the make http build judges this row)')
+        raise Skipped('time limits on a sanitizer build (the make server build judges this row)')
     results = []
     with server(ctx.binary, ctx.folder / 'time', {'EIGS_HTTP_HEADER_MIN_RATE': '0'}) as port:
         def timed(parts, gap, label, lo, hi, from_first=False):
@@ -1090,7 +1090,7 @@ def row_budget(ctx):
     head and one for its body, each 1,024 doubled until the bytes held and one
     more fit, cut at the limit and one byte."""
     if ctx.sanitizer:
-        raise Skipped('the budget on a sanitizer build (the make http build judges this row)')
+        raise Skipped('the budget on a sanitizer build (the make server build judges this row)')
     rng = random.Random(ctx.seed + 3)
     body = bytes(rng.randint(1, 255) for _ in range(BUDGET_BODY))
     small = b'GET /v HTTP/1.1\r\nHost: h\r\n'

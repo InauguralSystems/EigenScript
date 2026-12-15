@@ -50,12 +50,11 @@ iteration, or a collector that quietly stops working).
   (CI) is the regression gate and also the only multi-eval-per-EigsState
   coverage in the repo.
 - The Makefile `asan` target compiles with `EIGENSCRIPT_EXT_HTTP=0`; if you
-  touch `ext_http.c`, compile-check with `make http` — and **sanitize** it with
-  `make asan-http` (ext_http + ext_net under ASan/UBSan; CI runs the suite that
+  touch `ext_http.c`, compile-check with `make server` — and **sanitize** it with
+  `make asan-server` (ext_http + ext_net under ASan/UBSan; CI runs the suite that
   way, and the HTTP sections are probe-gated so they pull in automatically).
   `ext_gfx.c` is included in the hosted release (`make`) and ASan (`make asan`)
-  profiles; SDL2 is lazy-loaded at runtime. `make gfx` aliases the release
-  build, and `make asan-gfx` aliases `make asan`: their artifacts are
+  profiles; SDL2 is lazy-loaded at runtime. Their artifacts are
   `build/release/eigenscript` and `build/asan/eigenscript`, respectively,
   with no separate graphics objdir. The Makefile's `SRC_V_*`, `FLAGS_*`
   and target prerequisites define each profile. Variants coexist in
@@ -67,7 +66,7 @@ iteration, or a collector that quietly stops working).
 - **A per-request leak in `ext_http.c` will not be caught by any sanitizer
   gate.** LeakSanitizer runs atexit, and the server is torn down with `kill`
   against no SIGTERM handler, so LSan never runs in the server process —
-  `make asan-http` catches UAF/overflow/UB (those report at the moment of the
+  `make asan-server` catches UAF/overflow/UB (those report at the moment of the
   bug) but not leaks. The gate for this class is
   `tests/test_http_rss_growth.sh` (suite [45c]): RSS growth between two
   **steady-state** checkpoints, never baseline-to-end (the first requests carry

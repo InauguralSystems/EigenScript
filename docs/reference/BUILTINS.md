@@ -1,8 +1,9 @@
 # EigenScript Builtin Reference
 
 Builtins are organized by module. `eigenscript --api` prints the live index.
-Core builtins are always available; extension builtins (HTTP, net, DB,
-gfx, audio) require a full build or the `gfx` target.
+The hosted release includes graphics and audio and loads SDL on demand.
+Use `make server` for HTTP and TCP, `make server-db` for those plus PostgreSQL,
+or `make zlib` for compression. The API index also lists omitted extensions.
 
 A builtin with only an `of null` signature takes no argument. Use `null` or
 `[]`. Any other value raises `type_mismatch` before the call has any effect.
@@ -1568,7 +1569,7 @@ list of ints 0–255. Corrupt or truncated input raises a catchable
 zip-bomb bound).
 
 Requires the `zlib` build (`make zlib`, `-DEIGENSCRIPT_EXT_ZLIB=1
--lz`) — the minimal build stays zero-dependency: the zlib names listed by
+-lz`) — the hosted release does not link libz. The zlib names listed by
 `eigenscript --api` are still registered there (so `type of inflate` is
 `builtin` and the sandbox allowlist can name them) but every call raises `value`:
 "compiled without zlib support". Feature-detect with try/catch.
@@ -2692,7 +2693,6 @@ kernel-assigned ports — rides the trace tape: a session recorded under
 `EIGS_TRACE` replays byte-identically under `EIGS_REPLAY` with **no
 network present** (the replay run performs zero socket syscalls). See
 [TRACE.md](TRACE.md).
-`make net` remains a compatibility alias for `make server`.
 
 <!-- api:begin optional-network-extension-tcp-sockets-net_listen -->
 
@@ -2795,7 +2795,7 @@ address and kernel-selected port. After `http_early_bind` the same socket
 continues serving and the line reads
 `EigenScript HTTP server accepting on pre-bound ADDRESS:PORT`.
 
-Requires full build. Provides an embedded HTTP server.
+The embedded HTTP server is available in both server profiles.
 
 **Choosing a method (#2371).** Both route registrations require an HTTP
 method recognized by llhttp, spelled in uppercase. An invalid method raises
@@ -3963,7 +3963,7 @@ on return, then `DISCARD ALL` clears settings such as `SET ROLE` before
 the owner can use the session. Use a private worker connection for transactions spanning calls
 or to keep session settings. Replay refuses all database operations.
 
-Requires full build with libpq. PostgreSQL client.
+The PostgreSQL client requires the server-db profile and libpq.
 
 <!-- api:begin optional-database-extension-db_connect -->
 

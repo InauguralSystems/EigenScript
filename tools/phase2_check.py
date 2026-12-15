@@ -68,7 +68,6 @@ tests/phase2/calib/ and prints `calibration: cases=N as-expected=N`.
 import argparse
 import importlib.util
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -1671,15 +1670,13 @@ def wrapper_tree(d, real, files, script, edit=None):
     the run-condition loader, its table and the nonzero ledger, each of which
     `edit` ({path: function(text) -> text}) may change."""
     os.makedirs(os.path.join(d, 'src'))
-    # Programs can load sibling modules relative to their own location.
-    # Reproduce that layout before applying fixture edits. diff_restricted
-    # still selects only the requested programs for comparison.
-    for source in (Path(ROOT) / 'tests').rglob('*.eigs'):
-        if source.is_file() and not source.is_symlink():
-            target = Path(d) / source.relative_to(ROOT)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-    for f in list(files) + list(RUN_POLICY):
+    # The wrapper delegates to the real binary, whose library supplies the
+    # installed modules. Test-local helpers resolve beside the copied program.
+    inputs = list(files) + list(RUN_POLICY)
+    if 'tests/test_bool.eigs' in inputs:
+        inputs.extend(['tests/eigen.eigs', 'tests/sort.eigs', 'tests/json.eigs',
+                       'tests/fixtures/set.eigs', 'tests/fixtures/map.eigs'])
+    for f in inputs:
         os.makedirs(os.path.join(d, os.path.dirname(f)), exist_ok=True)
         text = read_text(os.path.join(ROOT, f))
         write_text(os.path.join(d, f), (edit or {}).get(f, lambda t: t)(text))
