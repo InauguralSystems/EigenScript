@@ -1,5 +1,21 @@
 load_file of "lib/test.eigs"
 
+define leaf_at(buf, i) as:
+    return buf[i]
+
+items is [1, 2, 3, 4, 5, 6, 7, 8, 9]
+packed is byte_buffer of items
+floats is buffer of 9
+floats[0] is 1.25
+floats[8] is 9.5
+assert_eq of [leaf_at of [packed, 0], 1, "first byte"]
+assert_eq of [leaf_at of [packed, 8], 9, "last byte"]
+assert_eq of [num_type of (leaf_at of [packed, 8]), "int", "byte is an integer"]
+assert_eq of [leaf_at of [items, 0], 1, "first list item"]
+assert_eq of [leaf_at of [items, 8], 9, "last list item"]
+assert_eq of [leaf_at of [floats, 0], 1.25, "first double"]
+assert_eq of [leaf_at of [floats, 8], 9.5, "last double"]
+
 define store_kind(b, x) as:
     try:
         b[0] is x

@@ -742,6 +742,24 @@ static inline int vm_container_index(const Value *target, EigsSlot index, int *o
     return vm_resolve_index_slot(index, len, out);
 }
 
+/* A leaf borrows list elements while its arguments are live. Ordinary
+ * indexing needs an owned result because it consumes the receiver. */
+static inline int vm_container_read(Value *target, EigsSlot index, int own, EigsSlot *out) {
+    int i;
+    if (!vm_container_index(target, index, &i)) return 0;
+    if (target->type == VAL_LIST) {
+        EigsSlot slot = list_slot(target, i);
+        *out = own ? slot_read_owned(slot) : slot_read_value(slot);
+    } else if (target->type == VAL_BYTES) {
+        *out = slot_from_int(target->data.bytes.data[i]);
+    } else if (target->type == VAL_BUFFER) {
+        *out = slot_from_f64(buffer_read_f64(target, i));
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 /* Interpreter dispatch and native helper both consume the receiver and
  * subscript. Retain a borrowed list element before dropping its container. */
 static inline __attribute__((always_inline)) int vm_index_get(void) {
@@ -750,12 +768,8 @@ static inline __attribute__((always_inline)) int vm_index_get(void) {
     g_vm.sp -= 2;
     if (slot_is_ptr(tgt)) {
         Value *target = slot_as_ptr(tgt);
-        int i = 0;
-        if (vm_container_index(target, idx, &i)) {
-            EigsSlot result = target->type == VAL_LIST
-                ? slot_read_owned(list_slot(target, i))
-                : target->type == VAL_BYTES ? slot_from_int(target->data.bytes.data[i])
-                : slot_from_f64(buffer_read_f64(target, i));
+        EigsSlot result;
+        if (vm_container_read(target, idx, 1, &result)) {
             slot_decref(tgt);
             slot_decref(idx);
             vm_push_slot(result);
