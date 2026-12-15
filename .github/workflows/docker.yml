@@ -1,8 +1,9 @@
 name: Docker
 
 # Publish container images of the EigenScript runtime to GitHub Container
-# Registry. Two triggers:
-#   - push to main → tag `:edge` (rolling pre-release)
+# Registry. Pull requests build the native image without registry access.
+# Automatic publishing triggers:
+#   - push to main → tag `:sha-<short>` and advance `:edge` at the tip
 #   - tag v*       → immutable `:X.Y.Z` plus eligible rolling release tags
 #
 # Multi-arch: linux/amd64 (JIT) and linux/arm64 (interpreter-only;
@@ -10,6 +11,7 @@ name: Docker
 # this job is slower than the amd64-only original.
 
 on:
+  pull_request:
   push:
     branches: [main]
     tags: ['v*']
@@ -19,7 +21,18 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build runtime image
+        run: docker build .
+
   build:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -165,7 +178,6 @@ jobs:
           docker buildx imagetools create $args "$IMAGE@$DIGEST"
 
       - name: Smoke-test the image
-        if: github.event_name != 'pull_request'
         env:
           IMAGE_TAGS: ${{ steps.build-meta.outputs.tags }}
         run: |
