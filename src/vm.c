@@ -5252,7 +5252,7 @@ static int vm_callback_stack_available(void) {
      * Use a conservative depth if pthread bounds are unavailable. */
     uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
     if (!low || sp < low || sp - low > size) return g_vm.execute_depth < 32;
-    return sp - low > 128 * 1024 && (size_t)g_vm.execute_depth < size / 2048;
+    return sp - low > 128 * 1024 && EIGS_NARROW(size_t, g_vm.execute_depth) < size / 2048;
 }
 #endif
 

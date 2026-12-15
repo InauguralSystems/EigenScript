@@ -3715,7 +3715,7 @@ void trace_nondet_value(const char *fn, Value *v) {
 
 void trace_host_raise(const char *fn) {
     Value *error = make_list(3);
-    list_append_owned(error, make_str(err_kind_name((ErrKind)g_error_kind)));
+    list_append_owned(error, make_str(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))));
     list_append_owned(error, make_str(g_error_raw));
     if (g_error_value) list_append(error, g_error_value);
     else list_append_owned(error, make_null());
