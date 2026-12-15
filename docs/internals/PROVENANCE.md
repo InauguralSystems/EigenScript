@@ -94,7 +94,7 @@ done
   its second argument, 7. A one-argument call must instead transfer to
   the handler with a value error. Both tiers passed binding, catch and
   call tests. The hot report showed 50 executions of drive with JIT enabled.
-* **Ownership (1,948 lines).** The embedding fixture constructs a boxed
+* **Ownership (2,029 lines).** The embedding fixture constructs a boxed
   integer before evaluation and releases it after releasing the evaluation
   result. It passed. The builtin fixture uses 2^53 + 1, distinguishable
   from its rounded double, and checks exact copies, channel transfer and

@@ -15,7 +15,9 @@ CUTOFF = 1782950400  # 2026-07-02 00:00 UTC
 PARSER = Parser(Language(tree_sitter_c.language()))
 CLAIM = re.compile(rb"\b(safe\s+because|always|never|cannot)\b", re.I)
 OWN = re.compile(rb"\b\w*(?:incref|decref|freelist|refcount|_retain|_release)\w*\b"
-                 rb"|\b(?:free|malloc|calloc|realloc|strdup)\s*\(")
+                 rb"|\b(?:free|x?(?:malloc|calloc|realloc|strdup)|eigs_strdup)\s*\(")
+# Consume literals first so comment delimiters inside them stay literal.
+C_TOKEN = re.compile(rb'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/''', re.S)
 OUTPUT = re.compile(rb"\b(?:puts|printf|fprintf|assert|strcmp|memcmp)\s*\(")
 
 
@@ -39,6 +41,24 @@ def regions(source):
     """Keep file scope explicit, including declarations and macro definitions."""
     functions = {}
     comments = {}
+
+    # Collect comments before removing directives. A block can start in a
+    # macro and continue onto a physical line outside the directive.
+    line = 1
+    offset = 0
+
+    def mask_comment(match):
+        nonlocal line, offset
+        token = match[0]
+        line += source.count(b"\n", offset, match.start())
+        offset = match.start()
+        if not token.startswith(b"/"):
+            return token
+        for i, part in enumerate(token.split(b"\n"), line):
+            comments[i] = b" ".join(filter(None, (comments.get(i), part)))
+        return re.sub(rb"[^\n]", b" ", token)
+
+    source = C_TOKEN.sub(mask_comment, source)
     # Macro bodies can look like incomplete function bodies to a C parser.
     # Retain every physical newline so ranges still index the original blob.
     source = re.sub(rb"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*",
@@ -56,11 +76,7 @@ def regions(source):
                 label = f"{name.text.decode()}@{start}"
                 for i in range(start, end + 1):
                     functions[i] = label
-        if node.type == "comment":
-            for i, part in enumerate(node.text.split(b"\n"), start):
-                comments[i] = comments.get(i, b"") + part
-        else:
-            pending.extend(reversed(node.named_children))
+        pending.extend(reversed(node.named_children))
     return functions, comments
 
 

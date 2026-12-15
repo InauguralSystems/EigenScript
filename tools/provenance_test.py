@@ -36,6 +36,20 @@ const char *label = "always";
                          ["2-claim", "4-doc-number", "3-output"])
         self.assertEqual(list(audit.ranges([2, 3, 5, 7, 8])), ["2-3", "5", "7-8"])
 
+    def test_directive_and_wrapper_ranks(self):
+        source = b"""#define LABEL "/* never */"
+#define SIZE 32 /* always a power
+                   of 2 */
+int use(void) { return SIZE; }
+"""
+        functions, comments = audit.regions(source)
+        self.assertNotIn(1, comments)
+        self.assertIn("2-claim", audit.ranks("src/a.h", b"", comments[2]))
+        self.assertIn("4-doc-number", audit.ranks("src/a.h", b"", comments[3]))
+        self.assertEqual(functions[4], "use@4")
+        for call in (b"xmalloc(", b"xcalloc(", b"xrealloc(", b"xstrdup(", b"eigs_strdup("):
+            self.assertIn("1-ownership", audit.ranks("src/a.c", call, b""))
+
     def test_partition(self):
         rev = audit.git("rev-parse", "HEAD").decode().strip()
         output = io.StringIO()
