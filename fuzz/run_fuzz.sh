@@ -177,6 +177,7 @@ if [ "$TARGET" != program ] && [ "$TARGET" != program-pool-off ]; then
 fi
 
 echo "=== EigenScript Fuzz Tests ==="
+python3 fuzz/test_budgets.py "$FUZZ" || exit 1
 echo ""
 
 echo "Edge cases:"

@@ -140,15 +140,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     g_breaking = 0;
     g_continuing = 0;
 
-    /* Arm the sandbox loop budget for every input (the same two counters
-     * sandbox_run arms, #772/#940). EigenScript is Turing-complete, so a
-     * fuzzer WILL synthesise programs that never halt — the first 90-second
-     * run on 2026-09-16 produced `loop while i < 5: i is i + 0` inside
-     * 17,819 inputs — and libFuzzer files a -timeout as a bug. With the
-     * budget armed the program trips "sandbox loop budget exceeded" and
-     * returns; a genuine hang (one the budget cannot reach: a builtin that
-     * spins, a lock never released) is still a timeout, which is exactly
-     * the class worth filing. 200,000 back-edges is ~0.2 s under ASan. */
+    /* Input-controlled growth and waits must end before the runner's
+     * RSS and timeout guards. Keep those guards available for runtime
+     * failures. A shared state survives until all workers have drained. */
+    EigsState *state = eigs_current_state();
+    state->fuzz_remaining = state->fuzz_byte_max = 64u * 1024 * 1024;
+    clock_gettime(CLOCK_REALTIME, &state->fuzz_realtime);
+    clock_gettime(CLOCK_MONOTONIC, &state->fuzz_monotonic);
+    state->fuzz_realtime.tv_sec++;
+    state->fuzz_monotonic.tv_sec++;
     g_sandbox_loop_max = 200000;
     g_sandbox_cap_hit = 0;
     g_loop_iterations = 0;
@@ -181,7 +181,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* Join workers before touching unguarded caches. Release temporal history
      * and the scheduler, then perform the CLI's exit collection for this
      * input's root. This also handles parse/compiler error paths. */
-    handle_table_drain(eigs_current_state());
+    handle_table_drain(state);
+    state->fuzz_byte_max = 0;
     trace_thread_release();
     task_sched_thread_free();
     eigs_module_cache_clear();

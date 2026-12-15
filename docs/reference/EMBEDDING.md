@@ -300,6 +300,14 @@ reproducer, planted-fault output and measurement setup.
 
 ## Error retrieval
 
+Set `EIGS_MAX_HEAP` to a decimal byte count before the first runtime
+allocation. The setting is process-wide and defaults to zero (off).
+All states share this soft limit on tracked live requests. A crossing
+surfaces as a catchable `limit` error. Use `sandbox_run` for a separate
+per-call cumulative allowance. Account separately for host memory, stacks
+and untracked allocations. A real checked allocation failure terminates
+the process with status 71. See [Core limits](SPEC.md#core-limits).
+
 ```c
 const char *eigs_last_error_message(void);  /* NULL when no error */
 int         eigs_has_error(void);

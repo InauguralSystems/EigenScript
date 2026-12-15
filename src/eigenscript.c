@@ -3187,9 +3187,9 @@ Value* make_str(const char *s) {
      * — wrap with make_str_owned instead, which takes ownership of a buffer
      * its producer already accounted for and so must NOT charge again.
      * Refusal follows the make_list precedent: sandbox_charge has already
-     * raised the catchable EK_SANDBOX that fails the run; the string is
+     * raised a catchable budget error; the string is
      * still built (bounded by the iteration cap) so callers' non-NULL
-     * assumption holds. No-op outside an armed sandbox. */
+     * assumption holds. Input and process budgets use the same growth sites. */
     size_t n = strlen(s);   /* #1183: measured once here, then cached */
     if (!sandbox_charge(n + 1)) { /* raised; proceed like make_list */ }
     Value *v = xcalloc(1, sizeof(Value));
@@ -3246,7 +3246,7 @@ static Value *make_list_with_storage(int capacity, int initialize_spare_slots) {
     /* Charge the node and initial slots even for a small list. Nesting
      * can multiply the storage for small lists without growing any of them.
      * On refusal the
-     * charge has raised catchable EK_SANDBOX and we proceed with the default
+     * charge has raised a catchable budget error and we proceed with the default
      * capacity — callers assume a non-NULL list; the uncharged slack is one
      * small node per refused creation, bounded by the iteration cap and
      * stated here. make_list_heap stays uncharged: VM-internal wrappers
@@ -4108,9 +4108,9 @@ int list_reserve_one(Value *list) {
         /* JSON and tokenization can expand compact input into many nodes.
          * Charge each new slot at full node weight
          * (slot pointer + Value) on the growth delta — amortized, off the
-         * no-growth fast path, no-op outside an armed sandbox. On refusal
+         * no-growth fast path, no-op without an armed budget. On refusal
          * the append is DROPPED (no incref taken, so list_append_owned
-         * still releases the item) and the catchable EK_SANDBOX is
+         * still releases the item) and the a catchable budget error is
          * already raised. */
         if (!sandbox_charge((size_t)(new_cap - list->data.list.capacity) *
                             (sizeof(EigsSlot) + sizeof(Value))))
