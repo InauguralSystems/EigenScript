@@ -4791,9 +4791,14 @@ static void *thread_entry(void *arg) {
         }
         /* Under-arity null-fill — skipped when the single slot was
          * re-collected above, or it would overwrite the collected list. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (!recollected && bind_n < fn->data.fn.param_count)   /* #2754 fixture */
+            eigs_underarity_hook_skip(fn->data.fn.param_count - bind_n, 0);
+#else
         for (int i = bind_n; !recollected && i < fn->data.fn.param_count; i++) {
             env_set_local_owned(call_env, fn->data.fn.params[i], make_null());
         }
+#endif
         Value *result = make_null();
         g_returning = 0;
         g_return_val = NULL;
@@ -6852,8 +6857,12 @@ Value* builtin_dispatch(Value *arg) {
         /* #1661: under-arity null-fill of [1, param_count), as CASE(DISPATCH)
          * does. The entry reserve below makes the slots exist, but leaves them
          * nameless, so a closure resolved an unsent param in an outer scope. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (dpc > 1) eigs_underarity_hook_skip(dpc - 1, 0);   /* #2754 fixture */
+#else
         for (int i = 1; i < dpc; i++)
             env_set_local_owned(call_env, fn->data.fn.params[i], make_null());
+#endif
         if (fn->data.fn.body_count == -1) {
             /* Bytecode function */
             EigsChunk *fn_chunk = (EigsChunk *)fn->data.fn.body;
@@ -7062,12 +7071,14 @@ static int bool_gate_is_host(BuiltinFn fn) {
  * calls record here, so simultaneous recording and replay cannot double it. */
 Value *eigs_taped_call(const char *name, BuiltinFn fn, Value *arg) {
     Value *result = NULL;
-    if (g_replay_enabled && trace_replay_take(name, &result)) return result;
+    if (g_replay_enabled && trace_replay_host(name, &result)) return result;
     if (trace_host_depth) return fn(arg);
     trace_host_depth++;
     result = fn(arg);
     trace_host_depth--;
-    if (g_trace_enabled && !g_has_error) {
+    if (g_trace_enabled && g_has_error) {
+        if (!g_exit_requested) trace_host_raise(name);
+    } else if (g_trace_enabled) {
         trace_nondet_value(name, result);
         if (g_has_error) {
             val_decref(result);

@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/bcd.eigs"
+#   load_file of "bcd.eigs"
 #
 #   from_bcd of 0x26        # 26   (each hex nibble is a decimal digit)
 #   from_bcd of 0x1234      # 1234

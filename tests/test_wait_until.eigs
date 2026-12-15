@@ -1,6 +1,6 @@
 # functional.wait_until — success timing, timeout, sleep_fn cadence.
 # All-pass prints WAIT_UNTIL_ALL_PASS.
-load_file of "lib/functional.eigs"
+load_file of "fixtures/functional.eigs"
 
 fails is 0
 define check(tag, got, want) as:
@@ -10,7 +10,7 @@ define check(tag, got, want) as:
         print of f"  FAIL: {tag} (got {str of got}, want {str of want})"
         fails is fails + 1
 
-print of "=== WAIT_UNTIL (lib/functional.eigs) ==="
+print of "=== WAIT_UNTIL (fixtures/functional.eigs) ==="
 
 calls is 0
 naps is 0

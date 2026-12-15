@@ -524,6 +524,28 @@ int vm_park_call_env(EigsChunk *chunk, Env *env) {
 #endif  /* EIGS_POOL_OFF_CALLENV */
 }
 
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+/* #2754 fixture counters (test-hooks builds only, eigenscript.h). The first
+ * skipped bind prints at once, so a cell that a checker aborts still shows it
+ * was reached; the counts print at exit. `recycled` counts entries that took
+ * a parked call env: the cell the parked tag is meant to flag. */
+static int g_uh_entries, g_uh_slots, g_uh_recycled;
+static void eigs_underarity_hook_report(void) {
+    fprintf(stderr, "UNDERARITY-HOOK: entries=%d slots=%d recycled=%d\n",
+            __atomic_load_n(&g_uh_entries, __ATOMIC_RELAXED),
+            __atomic_load_n(&g_uh_slots, __ATOMIC_RELAXED),
+            __atomic_load_n(&g_uh_recycled, __ATOMIC_RELAXED));
+}
+void eigs_underarity_hook_skip(int skipped, int recycled) {
+    if (__atomic_fetch_add(&g_uh_entries, 1, __ATOMIC_RELAXED) == 0) {
+        fprintf(stderr, "UNDERARITY-HOOK: first skipped bind (recycled=%d)\n", recycled);
+        atexit(eigs_underarity_hook_report);
+    }
+    __atomic_fetch_add(&g_uh_slots, skipped, __ATOMIC_RELAXED);
+    if (recycled) __atomic_fetch_add(&g_uh_recycled, 1, __ATOMIC_RELAXED);
+}
+#endif
+
 /* A single parameter re-collects multiple arguments, or none, into a
  * retained heap list (#873). */
 Value *vm_collect_call_args(const EigsSlot *args, int argc) {
@@ -556,7 +578,13 @@ Env *vm_prepare_fresh_call_env(const Value *fn, EigsChunk *chunk,
     } else {
         /* #1661: bind unsent params by name before reserving anonymous
          * local slots. A closure must see this null, not an outer binding. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (argc < param_count) eigs_underarity_hook_skip(param_count - argc, 0);
+#endif
         for (int i = 0; i < param_count; i++) {
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+            if (i >= argc) break;   /* #2754 fixture: the #1661 bind is off */
+#endif
             const char *name = fn->data.fn.params[i];
             uint32_t hash = fn->data.fn.param_hashes ? fn->data.fn.param_hashes[i]
                                                      : env_hash_name(name);
@@ -1331,13 +1359,8 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             }
             if (!slot_is_ptr(tgt_s)) return 0;
             Value *target = slot_as_ptr(tgt_s);
-            int i = 0;
-            if (!vm_container_index(target, idx_s, &i)) return 0;
-            if (target->type == VAL_LIST) {
-                mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow */
-            } else {
-                mini[msp++] = slot_from_f64(buffer_read_f64(target, i));
-            }
+            if (!vm_container_read(target, idx_s, 0, &mini[msp])) return 0;
+            msp++;
             break;
         }
         case OP_ADD: case OP_SUB: case OP_MUL: {
@@ -5225,6 +5248,41 @@ Value *vm_execute(EigsChunk *chunk, Env *env) {
     return vm_execute_common(chunk, env, chunk->param_count);
 }
 
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+/* A builtin callback keeps its native callers on the stack while a new
+ * dispatch loop runs. Cache bounds per pthread, since a worker can have
+ * much less space than the thread that created the state. */
+static int vm_callback_stack_available(void) {
+    static __thread uintptr_t low;
+    static __thread size_t size;
+    if (!size) {
+#if defined(__linux__)
+        /* An amalgamating host may have included pthread.h before enabling
+         * GNU declarations. Keep the extension local to this platform. */
+        extern int pthread_getattr_np(pthread_t, pthread_attr_t *);
+        pthread_attr_t attr;
+        if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+            void *base;
+            if (pthread_attr_getstack(&attr, &base, &size) == 0)
+                low = (uintptr_t)base;
+            pthread_attr_destroy(&attr);
+        }
+#elif defined(__APPLE__)
+        size = pthread_get_stacksize_np(pthread_self());
+        low = (uintptr_t)pthread_get_stackaddr_np(pthread_self()) - size;
+#endif
+        if (!low) size = 1;
+    }
+    /* The frame address stays on the real stack even under ASan. Leave
+     * room for another builtin, error formatting and the unwind. Budget at
+     * least 2 KiB per nested dispatch even for smaller optimized frames.
+     * Use a conservative depth if pthread bounds are unavailable. */
+    uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+    if (!low || sp < low || sp - low > size) return g_vm.execute_depth < 32;
+    return sp - low > 128 * 1024 && (size_t)g_vm.execute_depth < size / 2048;
+}
+#endif
+
 static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
     /* #915: user code is now executing, so from here on an eigs_obs_enable_runtime()
      * leaves the bindings already assigned without history — that is what the
@@ -5270,6 +5328,12 @@ static Value *vm_execute_common(EigsChunk *chunk, Env *env, int call_argc) {
      * callback used to re-enter the scheduler and deadlock its own task
      * (#1437). execute_depth follows the native vm_execute boundary itself. */
     int outermost = (g_vm.execute_depth == 0);
+#if VM_FRAMES_MAX > VM_DEFAULT_FRAMES
+    if (!outermost && !vm_callback_stack_available()) {
+        rt_error(EK_LIMIT, g_vm.current_line, "call stack overflow");
+        return make_null();
+    }
+#endif
     g_vm.execute_depth++;
     /* #1434: native code that runs interpreted code (a builtin's callback,
      * an embedder's eval, the AOT) gets back the line it entered with, on

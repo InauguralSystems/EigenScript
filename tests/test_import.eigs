@@ -29,9 +29,8 @@ import string
 assert_eq of [string.string_join of [["a", "b"], "-"], "a-b", "import string.string_join"]
 
 # Import sort
-import sort
-sorted is sort.sort_asc of [5, 3, 1]
-assert_eq of [sorted[0], 1, "import sort.sort_asc"]
+import utf8
+assert_eq of [utf8.utf8_len of "abc", 3, "import utf8.utf8_len"]
 
 # Modules don't pollute global namespace
 # (abs should still be the builtin, not math's abs)

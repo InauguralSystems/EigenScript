@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/json.eigs"
+#   load_file of "json.eigs"
 #
 #   json_get of [json_str, "key"]           # extract top-level key
 #   json_get_path of [json_str, "a.b.c"]    # extract nested value

@@ -7,8 +7,8 @@
 # trajectory to /tmp/egc_arm_eigs.csv for tick-by-tick comparison
 # against the Python original.
 
-load_file of "lib/observer.eigs"
-load_file of "lib/invariant.eigs"
+load_file of "support/observer.eigs"
+load_file of "support/invariant.eigs"
 load_file of "lib/format.eigs"
 
 target is [1.2, 0.3]

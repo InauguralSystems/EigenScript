@@ -555,8 +555,13 @@ static Value *task_start(Task *t) {
         /* #1661: under-arity null-fill, as at every other entry point. An
          * unbound param resolved through the CLOSURE, so a closure in the
          * task read an outer variable of the same name instead of null. */
+#ifdef EIGS_TEST_HOOK_UNDERARITY
+        if (t->argc < fn->data.fn.param_count)   /* #2754 fixture */
+            eigs_underarity_hook_skip(fn->data.fn.param_count - t->argc, 0);
+#else
         for (int i = t->argc; i < fn->data.fn.param_count; i++)
             env_set_local_owned(call_env, fn->data.fn.params[i], make_null());
+#endif
     }
     t->run_env = call_env;                  /* Task owns it; base frame borrows */
     t->started = 1;

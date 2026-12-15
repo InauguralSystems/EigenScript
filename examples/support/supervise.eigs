@@ -27,7 +27,7 @@
 #     `max_restarts` per worker (restart-intensity cap).
 #
 # How to use:
-#   load_file of "lib/supervise.eigs"
+#   load_file of "supervise.eigs"
 #
 #   define worker(slot) as:
 #       n is 0

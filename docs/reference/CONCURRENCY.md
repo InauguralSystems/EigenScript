@@ -493,21 +493,21 @@ concurrency:
 
 ```eigenscript
 define writer(n) as:
-    import set
-    set.shared_marker is 41
-    return set.shared_marker
+    import list
+    list.shared_marker is 41
+    return list.shared_marker
 define reader(n) as:
-    import set
+    import list
     local k is 0
     loop while k < 200000:
         k is k + 1
-    return set.shared_marker
+    return list.shared_marker
 h1 is spawn of [writer, 1]
 h2 is spawn of [reader, 2]
 a is thread_join of h1
 b is thread_join of h2
-import set
-print of f"writer={a} reader={b} main={set.shared_marker}"
+import list
+print of f"writer={a} reader={b} main={list.shared_marker}"
 ```
 ```output
 writer=41 reader=41 main=41

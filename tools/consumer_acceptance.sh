@@ -644,12 +644,12 @@ run() {
   [ -z "$SERVER_DB" ] || SERVER_DB="$(readlink -f "$SERVER_DB")"
   if [ -n "$GFX" ]; then
     # Match the runtime's checkout and installed-stdlib probes. A parent lib
-    # directory alone proves nothing; require the concrete observer module.
-    gfx_checkout_lib="$(dirname "$GFX")/../lib/observer.eigs"
-    gfx_prefix_lib="$(dirname "$GFX")/../lib/eigenscript/observer.eigs"
-    gfx_user_lib="${HOME:-}/.local/lib/eigenscript/observer.eigs"
+    # directory alone proves nothing; require the concrete math module.
+    gfx_checkout_lib="$(dirname "$GFX")/../lib/math.eigs"
+    gfx_prefix_lib="$(dirname "$GFX")/../lib/eigenscript/math.eigs"
+    gfx_user_lib="${HOME:-}/.local/lib/eigenscript/math.eigs"
     if [ ! -f "$gfx_checkout_lib" ] && [ ! -f "$gfx_prefix_lib" ] && { [ -z "${HOME:-}" ] || [ ! -f "$gfx_user_lib" ]; }; then
-      echo "gfx variant cannot resolve stdlib module: $gfx_checkout_lib or $gfx_prefix_lib or \$HOME/.local/lib/eigenscript/observer.eigs"
+      echo "gfx variant cannot resolve stdlib module: $gfx_checkout_lib or $gfx_prefix_lib or \$HOME/.local/lib/eigenscript/math.eigs"
       return 2
     fi
   fi
@@ -1138,11 +1138,11 @@ YAML
   else echo 'plant J check=gfx-runtime-lib SILENT'; st_bad=1; fi
   # (K) The runtime also supports a stdlib installed below HOME.
   mkdir -p "$st_root/home/.local/lib/eigenscript"
-  printf '# stdlib probe\n' > "$st_root/home/.local/lib/eigenscript/observer.eigs"
+  printf '# stdlib probe\n' > "$st_root/home/.local/lib/eigenscript/math.eigs"
   st_rc=0
   HOME="$st_root/home" CA_ECO="$st_eco" CA_RECORD="$st_record" CA_TREE="$st_root" bash "$HERE/tools/consumer_acceptance.sh" run "$st_candidate" --gfx "$st_root/build/gfx/eigenscript" > "$st_out" 2>&1 || st_rc=$?
   if [ "$st_rc" -eq 0 ] && grep -Fq 'VERDICT: PASS' "$st_record"; then
-    echo 'plant K check=gfx-user-runtime-lib GREEN module=observer.eigs'
+    echo 'plant K check=gfx-user-runtime-lib GREEN module=math.eigs'
   else echo 'plant K check=gfx-user-runtime-lib SILENT'; st_bad=1; fi
   # (L) Git's common directory finds the ecosystem from a nested worktree.
   local wt_main="$st_root/eco-root/EigenScript" wt="$st_root/eco-root/EigenScript/.worktrees/topic" wt_out="$st_root/worktree.out"
@@ -1201,7 +1201,7 @@ YAML
     echo 'plant O check=stale-runtime-selectors RED selectors=EIGENSCRIPT,EIGENSCRIPT_BIN,EIGENSCRIPT_GFX,EIGS stale=not-run'
   else echo 'plant O check=stale-runtime-selectors SILENT'; st_bad=1; fi
   # (P) A supplied graphics variant remains usable and its call is counted.
-  printf '# stdlib probe\n' > "$st_root/lib/observer.eigs"
+  printf '# stdlib probe\n' > "$st_root/lib/math.eigs"
   printf '#!/bin/sh\nexit 0\n' > "$st_root/src/eigenscript-gfx"; chmod +x "$st_root/src/eigenscript-gfx"
   st_reset; st_consumer selector_gfx 'bash run-selector.sh'
   printf '%s\n' '#!/bin/sh' '"${EIGENSCRIPT_GFX}" good.eigs' > "$st_eco/selector_gfx/run-selector.sh"; chmod +x "$st_eco/selector_gfx/run-selector.sh"
@@ -1217,17 +1217,17 @@ YAML
   HOME="$st_root/empty-home" CA_ECO="$st_eco" CA_RECORD="$st_record" CA_TREE="$st_root" CA_TIMEOUT=1 \
     timeout 60 bash "$HERE/tools/consumer_acceptance.sh" run "$st_candidate" --gfx "$st_root/src/eigenscript-gfx" > "$st_out" 2>&1 || st_rc=$?
   if [ "$st_rc" -eq 0 ] && grep -Fq 'cand_calls=1|cand_ok=1' "$st_record"; then
-    echo 'plant Q check=gfx-checkout-runtime-lib GREEN module=../lib/observer.eigs home=absent'
+    echo 'plant Q check=gfx-checkout-runtime-lib GREEN module=../lib/math.eigs home=absent'
   else echo 'plant Q check=gfx-checkout-runtime-lib SILENT'; st_bad=1; fi
   # (R) An installed prefix also resolves ../lib/eigenscript without HOME.
   mkdir -p "$st_root/prefix/bin" "$st_root/prefix/lib/eigenscript"
-  printf '# stdlib probe\n' > "$st_root/prefix/lib/eigenscript/observer.eigs"
+  printf '# stdlib probe\n' > "$st_root/prefix/lib/eigenscript/math.eigs"
   printf '#!/bin/sh\nexit 0\n' > "$st_root/prefix/bin/eigenscript-gfx"; chmod +x "$st_root/prefix/bin/eigenscript-gfx"
   st_rc=0
   HOME="$st_root/empty-home" CA_ECO="$st_eco" CA_RECORD="$st_record" CA_TREE="$st_root" CA_TIMEOUT=1 \
     timeout 60 bash "$HERE/tools/consumer_acceptance.sh" run "$st_candidate" --gfx "$st_root/prefix/bin/eigenscript-gfx" > "$st_out" 2>&1 || st_rc=$?
   if [ "$st_rc" -eq 0 ] && grep -Fq 'cand_calls=1|cand_ok=1' "$st_record"; then
-    echo 'plant R check=gfx-prefix-runtime-lib GREEN module=../lib/eigenscript/observer.eigs home=absent'
+    echo 'plant R check=gfx-prefix-runtime-lib GREEN module=../lib/eigenscript/math.eigs home=absent'
   else echo 'plant R check=gfx-prefix-runtime-lib SILENT'; st_bad=1; fi
   # (S) A hosted release routes all former gfx call forms through its shim.
   cat > "$st_candidate" <<'CANDIDATE'

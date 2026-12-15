@@ -35,10 +35,10 @@ define greet(n) as:
 EOF
 cat > "$APP/app.eigs" <<'EOF'
 import greeter
-import json
+import string
 r is random of null
 print of greeter.greet of "bundle"
-print of json.json_from_pairs of ([["k", 1]])
+print of string.pad_left of ["1", 4, "0"]
 print of r
 EOF
 
@@ -52,7 +52,7 @@ EOF
 # no eigs.json is reachable except through the bundle's own extraction
 OUT=$(cd / && "$APP/out" 2>&1); RC=$?
 echo "$OUT" | grep -q "hello bundle" \
-    && echo "$OUT" | grep -q '{"k": 1}' \
+    && echo "$OUT" | grep -q '0001' \
     && [ "$RC" -eq 0 ] \
     && ok "bundled script + eigs_modules + stdlib run from bare cwd" \
     || fail "bundled script + eigs_modules + stdlib run from bare cwd" "rc=$RC: $(echo "$OUT" | head -2)"
@@ -217,10 +217,10 @@ esac
 FAKE_HOME="$TMPDIR/fakehome"
 mkdir -p "$FAKE_HOME/.local/lib/eigenscript"
 # A distinguishable stand-in, not a copy: if the INSTALLED file wins,
-# json_from_pairs is missing and the run fails outright.
-echo 'INSTALLED_COPY is 1' > "$FAKE_HOME/.local/lib/eigenscript/json.eigs"
+# pad_left is missing and the run fails outright.
+echo 'INSTALLED_COPY is 1' > "$FAKE_HOME/.local/lib/eigenscript/string.eigs"
 IOUT=$(cd / && HOME="$FAKE_HOME" "$APP/out" 2>&1); RC=$?
-if [ "$RC" -eq 0 ] && echo "$IOUT" | grep -q '{"k": 1}' \
+if [ "$RC" -eq 0 ] && echo "$IOUT" | grep -q '0001' \
    && ! echo "$IOUT" | grep -q "Warning: import"; then
     ok "installed stdlib does not shadow the bundle's own lib/"
 else

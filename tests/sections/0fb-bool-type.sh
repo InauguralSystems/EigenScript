@@ -150,7 +150,7 @@ else
     printf '%s\n' "$BOOL_LIB_OUT" | eigs_failure_output
 fi
 unset BOOL_LIB_OUT BOOL_LIB_RC
-# lib/eigen.eigs's eigen_run agrees with the VM on every bool-producing form
+# tests/eigen.eigs's eigen_run agrees with the VM on every bool-producing form
 # (tests/test_bool_meta_diff.sh runs each snippet through both).
 check_binary_fingerprint
 TOTAL=$((TOTAL + 1))

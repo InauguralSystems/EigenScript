@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/io.eigs"
+#   load_file of "io.eigs"
 #
 #   read_lines of "path.txt"                # file -> list of lines
 #   write_lines of ["path.txt", lines]      # list of lines -> file

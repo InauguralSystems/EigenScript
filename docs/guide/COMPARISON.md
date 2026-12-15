@@ -223,7 +223,7 @@ Runtime-published counts and indices are exact ints (S9-K1): `__loop_iterations_
 
 Sandbox execution does not update shared temporal history: assignment values, names, counts and observer snapshots stay outside that history even when recording is armed. Ordinary tape assignment records still emit. Host and trusted descriptor history recording resumes normally outside the sandbox; sandbox temporal reads remain refused.
 
-`lib/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
+`tests/eigen.eigs` snapshots the host values used by its tokenizer, parser, evaluator, import helpers, and fresh meta environments when it loads (#1386). Later host builtin rebinding does not change those dependencies, including entropy's `log`/`divide` calls. For `load_file`, the snapshots use values visible during initialization; loaded code shares the calling module's global scope, or the host's for host code. String conversion still uses the pristine reserved f-string bridge. Explicit custom environments, debug hooks, and rebinding the interpreter's own helper names remain caller-controlled; captured caller-defined functions retain their own binding behavior.
 
 ## Variables and arithmetic
 
@@ -436,7 +436,9 @@ entries and bridges that push a frame. Frameless operations do not count.
 Hosted native builds accept `--max-call-depth N` before the script or
 `eigs_state_set_max_call_depth(state, N)` before first evaluation, from
 1 through 32768. Freestanding and WebAssembly builds allow up to 4096.
-A refused push raises a catchable `limit` error. Sandbox work and byte
+Recursion through builtin callbacks also uses the thread's native stack.
+Its effective depth can be lower than `--max-call-depth`, especially in
+workers. Either limit raises a catchable `limit` error. Sandbox work and byte
 limits apply independently.
 
 Python:

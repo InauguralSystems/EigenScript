@@ -1,7 +1,7 @@
 checks is 0
 passed is 0
 
-# sort_by is a builtin, not an export of lib/sort.eigs.  Importing sort must
+# sort_by is a builtin, not an export of sort.eigs.  Importing sort must
 # leave the name absent while the global builtin stays callable.
 import sort
 checks += 1

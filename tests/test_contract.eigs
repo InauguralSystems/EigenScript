@@ -1,7 +1,7 @@
-# Trajectory contracts (lib/contract.eigs, #395) — pass AND throw paths for
+# Trajectory contracts (../examples/support/contract.eigs, #395) — pass AND throw paths for
 # require/ensure/expect_converging/expect_monotone/invariant_stable, plus the
 # scalar-guard silent-hole. All-pass prints CONTRACT_ALL_PASS.
-load_file of "lib/contract.eigs"
+load_file of "../examples/support/contract.eigs"
 
 fails is 0
 define check(tag, got, want) as:
@@ -27,7 +27,7 @@ define creep(x) as:            # slow multiplicative runaway (0.5%/step)
 define to_list(x) as:          # returns a non-num after the seed
     return [x]
 
-print of "=== Contracts (lib/contract.eigs) ==="
+print of "=== Contracts (../examples/support/contract.eigs) ==="
 
 # ---- require / ensure: plain predicates ----
 check of ["require truthy passes", require of [1, "n/a"], true]

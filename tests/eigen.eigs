@@ -29,7 +29,7 @@
 # `value` error; the meta-interpreter throws, having no stderr-write builtin).
 #
 # Usage:
-#   load_file of "lib/eigen.eigs"
+#   load_file of "eigen.eigs"
 #   result is eigen_run of "x is 42\nprint of x"
 #
 # Components:

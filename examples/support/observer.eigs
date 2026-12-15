@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/observer.eigs"
+#   load_file of "observer.eigs"
 #
 #   entropy_of of x                         # routed where (numeric value / entropy)
 #   delta_of of x                           # routed displacement / dH

@@ -16,7 +16,7 @@ load_file of "lib/engineering.eigs"
 load_file of "lib/experiment.eigs"
 load_file of "lib/stats.eigs"
 load_file of "lib/format.eigs"
-load_file of "lib/io.eigs"
+load_file of "../support/io.eigs"
 
 define make_recipe(kno3_grams, liters, target_ph) as:
     molar_mass is molecular_weight of "KNO3"
