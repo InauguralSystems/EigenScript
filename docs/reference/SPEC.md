@@ -2680,7 +2680,20 @@ examples (executed by the suite).
 
 ## Interrogatives: asking your code
 
-Every observed variable can be interrogated. `what is x` is its value,
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
+
+The compiler shares selected names across nested scopes, so a shadowing
+binding of the same name can also incur sampling cost. Observation state
+itself belongs to the individual binding. Imports, dynamic code, indirect
+readers and hosts that can ask questions later retain the conservative
+whole-program gate.
+
+Every variable can be interrogated. `what is x` is its value,
 `who is x` its name, `when is x` the number of times it has been
 assigned — **every** assignment, including those made inside an
 `unobserved:` block, which elides the **entropy** half of observation —
@@ -3857,8 +3870,8 @@ The facts that govern every program, in one place:
 7. **Errors**: runtime errors unwind to the nearest `try`; uncaught
    they halt the program with exit code 1. Integer floor division and integer
    modulo by zero raise a `value` error; float arithmetic follows IEEE 754.
-8. **Observation**: every assignment outside `unobserved` updates the
-   observer; predicates and interrogatives read it. Temporal queries
+8. **Observation**: asking opts a binding into observation from its first
+   assignment. A bare predicate opts in every possible last binding. Temporal queries
    additionally record history.
 
 <!-- Embed contract: #1038/#1028; language-level observer semantics unchanged. -->

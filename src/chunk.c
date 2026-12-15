@@ -1100,7 +1100,7 @@ void chunk_scan_leaf_accessor(EigsChunk *c) {
  *      the population — the one binding-load opcode in op_verify_operands.
  */
 static int chunk_step_ip(const EigsChunk *chunk, int i);   /* defined below */
-static int chunk_name_loads_observer_builtin(const EigsChunk *chunk) {
+static int chunk_has_direct_or_indirect_reader(const EigsChunk *chunk) {
     /* Names reachable only as BUILTINS; the opcode forms are covered by the
      * opcode scan above.
      *
@@ -1153,10 +1153,11 @@ static int chunk_name_loads_observer_builtin(const EigsChunk *chunk) {
          * then CLOSES it again mid-program, so the channel can flicker. */
         "record_history", NULL
     };
-    if (!chunk->const_interns) return 0;
+    /* Check both populations in one instruction walk per function. */
     int i = 0;
     while (i < chunk->code_len) {
-        if (chunk->code[i] == OP_GET_NAME) {
+        if (opcode_is_observer_reader(chunk->code[i])) return 1;
+        if (chunk->const_interns && chunk->code[i] == OP_GET_NAME) {
             if (i + 3 > chunk->code_len) return 1;         /* truncated: observe */
             /* LITTLE-endian, as read_u16 reads it (vm.c). */
             int v = chunk->code[i + 1] | (chunk->code[i + 2] << 8);
@@ -1164,7 +1165,7 @@ static int chunk_name_loads_observer_builtin(const EigsChunk *chunk) {
             const char *s = chunk->const_interns[v];
             if (s)
                 for (int b = 0; OBS_BUILTINS[b]; b++)
-                    if (strcmp(s, OBS_BUILTINS[b]) == 0) return 1;
+                    if (*s == *OBS_BUILTINS[b] && strcmp(s, OBS_BUILTINS[b]) == 0) return 1;
         }
         i = chunk_step_ip(chunk, i);
     }
@@ -1177,8 +1178,7 @@ int chunk_reads_observer(const EigsChunk *chunk) {
      * sandbox_run) never went through the compiler, so nothing scanned it and
      * its opcode stream is caller-supplied. Do not gate it. */
     if (!chunk->compiler_scanned) return 1;
-    if (chunk_has_reader_opcode(chunk)) return 1;
-    if (chunk_name_loads_observer_builtin(chunk)) return 1;
+    if (chunk_has_direct_or_indirect_reader(chunk)) return 1;
     for (int f = 0; f < chunk->fn_count; f++)
         if (chunk_reads_observer(chunk->functions[f])) return 1;
     return 0;

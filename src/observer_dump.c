@@ -100,10 +100,9 @@ static void obs_dump_scope(const char *scope, Env *e, int shared,
          * for `when is x` by forcing interrogated names onto those paths
          * (compiler.c "interrogated"), but a plain fn-local's SET_LOCAL fast
          * path never touches it (reads 0 after thousands of assignments).
-         * The observer slot's obs_age IS bumped once per compiled assignment
-         * (OBSERVE_ASSIGN_LOCAL / OBSERVE_NAME_POST), and recycled call envs
-         * reset both counters (vm_park_call_env), preserving per-call
-         * semantics: max() of the two is the true assignment count. */
+         * obs_age counts sampled assignments, including those captured
+         * after a live dump armed the store hooks. Recycled call envs reset
+         * both counters. For late arming the larger count is a lower bound. */
         const ObserverSlot *os = env_obs_slot(e, i);
         long when = e->assign_counts ? e->assign_counts[i] : -1;
         if (os && os->used && os->obs_age > when) when = os->obs_age;
@@ -182,6 +181,10 @@ void eigs_observer_dump(Env *leaf, const CallFrame *frame) {
          * a loop safepoint, not in the signal handler, and g_obs_needed is
          * monotonic so this cannot flicker. */
         eigs_obs_enable_runtime();
+        /* The compiler may have omitted every sampling instruction.
+         * Reuse the assignment slow path in both tiers from this point. */
+        obs_flag_store(obs_dump_armed, 1);
+        trace_arm_assignment_hooks();
     }
     obs_dump_scope("module", root, 1, NULL);
     Env *fn_env = frame ? frame->fn_env : NULL;

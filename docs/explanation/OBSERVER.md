@@ -371,8 +371,20 @@ gap was filed upstream and fixed in the instrument rather than papered over in
 
 ## Assignment sampling and history
 
-Numeric samples are recorded on every assignment while the observer gate
-is open, including assignments inside `unobserved:`. The value windows,
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
+
+The compiler shares selected names across nested scopes, so a shadowing
+binding of the same name can also incur sampling cost. Observation state
+itself belongs to the individual binding. Imports, dynamic code, indirect
+readers and hosts that can ask questions later retain the conservative
+whole-program gate.
+
+Selected bindings record numeric samples on every assignment, including assignments inside `unobserved:`. The value windows,
 exact flags, `best`/`since`, and numeric interrogation snapshots stay
 complete. `observe of x` returns `[band, where, why, previous why]`.
 Non-numeric entropy and equality bookkeeping can be elided by the block.
@@ -403,8 +415,9 @@ observer work for a whole program that has no reader.
 
 ### The automatic opt-out — the observer gate (#915/#972)
 
-The automatic gate is shipped: the runtime skips the emission automatically when a
-program provably never reads observer state. On a consumer that uses no observer
+The compiler omits observation instructions for unselected names. The
+runtime gate can skip sampling for an entire program, even when the
+compiler retained instructions for a potential reader in another file. On a consumer that uses no observer
 features it is worth **8.5x** (EigenMiniSat 4x4 Tseitin, 293 s -> 34 s, n=5 per
 arm interleaved with the solver's counters identical). See "Using the gate"
 below for the controls.
@@ -448,25 +461,22 @@ reads **no** observer state at all — `when` / `where` / `why` / `how` on a val
 operand return constants, because observer state is binding-keyed and a bare
 value has no binding.
 
-**What "pays nothing" means at the instruction level (#972).** The gate is
-decided at compile time but *tested* at run time, because it can open mid-run
-(a runtime arming, a SIGUSR1 dump, a descriptor). Where that test sits
-matters: until #972's last residual was closed, `OBSERVE_ASSIGN_LOCAL` and
-`OBSERVE_NAME_POST` still dispatched into their helpers — a call, the TOS
-decode, the slot or name resolution (a hash lookup for a module-level name) —
-and only *then* returned at `observer_slot_update_num`'s gate test, which
-measured as +18% (module level) / +14% (function level, JIT) over
-`unobserved:` on a 20M-iteration read-free loop. The test is now the first
-thing both opcodes do, in the interpreter `CASE` bodies and inlined into the
-JIT thunk ahead of the helper call (`emit_obs_gate_test`, src/jit.c — the
-same two loads `eigs_obs_gate_open()` makes, through the VM's owner
-back-pointer so nothing is baked but the trace flag's address), and the JIT
-no longer emits a call for the no-op `OP_OBSERVE_ASSIGN` at all. With the gate
-closed a read-free program's assignment therefore costs the two flag loads and
-a branch; with it open nothing changes. The `observe-calls` tally is the
-regression instrument: suite section [99u] pins it at `0` for a read-free loop
-on both the interpreter and a witnessed JIT thunk, and at `populated` with a
-reader or `EIGS_OBS_FORCE=1`.
+**Instruction cost.** Unselected names have no observation instructions.
+Where the compiler retains them, the interpreter and JIT test the
+whole-program gate before resolving the binding or entering the observer.
+The interpreter uses `eigs_obs_gate_open`. The JIT emits the equivalent
+test with `emit_obs_gate_test` before calling the helper for
+`OBSERVE_ASSIGN_LOCAL` or `OBSERVE_NAME_POST`.
+The `observe-calls` tally in suite section [99u] checks this second path
+with a literal dependency that has no readers.
+
+A first SIGUSR1 dump of a gated program reports the absence of earlier
+data. It arms the existing assignment hooks for both interpreted and
+native stores. For code compiled without sampling instructions these
+hooks sample subsequent writes to live bindings, without selecting new
+temporal history names or moving the bare alias. A local count in this
+case covers only the samples since arming. Use `EIGS_OBS_FORCE=1` for
+complete diagnostics from the start.
 
 **And what is left is not the observer — measured, with the control.** After
 the hoist, a read-free module-level loop is still slower than the same loop

@@ -227,7 +227,14 @@ what is e
 
 ## The observer (the reason to use this language)
 
-Numeric assignments update value history even inside `unobserved:`;
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
+
+For selected names, numeric assignments update value history even inside `unobserved:`;
 non-numeric entropy/comparison samples are recorded outside the block. Trajectory
 predicates classify it: `converged`, `stable`, `improving`, `diverging`,
 `oscillating`, `equilibrium`, `chaotic`.
