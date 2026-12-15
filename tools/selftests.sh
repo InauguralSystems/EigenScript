@@ -187,6 +187,7 @@ def main():
     import runpy
     registry = runpy.run_path('tools/selftest_registry.py')
     requirements = {}
+    fragments = {}
     for source, triggers, command, pins, requires in registry['read_registry']():
         argv = shlex.split(command)
         ci_job = None
@@ -233,6 +234,7 @@ def main():
             error(f'{source}: duplicate or non-self-test command: {target}')
         enrolled.add(target)
         requirements[target] = requires
+        fragments[target] = source.rsplit(":", 1)[0]
         if not isinstance(pins, list) or any(not isinstance(p, dict) or not isinstance(p.get('pattern'), str) or not isinstance(p.get('count'), int) for p in pins):
             error(f'{source}: pins need pattern strings and integer counts')
         for pin in pins:
@@ -273,12 +275,18 @@ def main():
             changed.update(git('diff', '--no-renames', '--name-only', '-z'))
             changed.update(git('diff', '--cached', '--no-renames', '--name-only', '-z'))
         changed.update(git('ls-files', '--others', '--exclude-standard', '-z'))
-    all_rows = (args[0] != '--changed'
-                or bool(changed & {'tools/selftests.sh', 'tools/selftest_registry.py', 'tools/host_probes.py', 'tools/selftests.txt'})
-                or any(f.startswith('tools/selftests.d/') for f in changed))
     worker = os.environ.get('GITHUB_ACTIONS') == 'true' and args[0] == '--changed'
     event = os.environ.get('GITHUB_EVENT_NAME') if worker else None
-    selected = [r for r in rows if all_rows or (event == 'pull_request' and '@pull_request' in r[0])
+    # PRs already exercise the full registry on a fragment edit. In the
+    # queue each validated fragment identifies exactly one row to repeat,
+    # even if its new triggers match nothing. A deletion has no such owner.
+    registry_changes = {f for f in changed if f.startswith('tools/selftests.d/')}
+    if event == 'merge_group':
+        registry_changes.difference_update(fragments.values())
+    all_rows = (args[0] != '--changed' or bool(registry_changes)
+                or bool(changed & {'tools/selftests.sh', 'tools/selftest_registry.py', 'tools/host_probes.py', 'tools/selftests.txt'}))
+    selected = [r for r in rows if all_rows or fragments[r[2]] in changed
+                or (event == 'pull_request' and '@pull_request' in r[0])
                 or any(fnmatch.fnmatchcase(f, p) for p in r[0] if p != '@pull_request' for f in changed)]
     sharding = ''
     if shard:

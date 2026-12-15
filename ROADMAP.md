@@ -87,9 +87,10 @@ milestone when an issue is filed against them.
   and boxed reads. The optional AOT comparison awaits the ouroboros runtime
   pin migration.
 
-- **Strict arithmetic is off by default.** The [#1758 number model](https://github.com/InauguralSystems/EigenScript/issues/1758)
-  reversed the [#1361 decision](https://github.com/InauguralSystems/EigenScript/issues/1361)
-  to enable strict arithmetic by default. With `EIGS_STRICT` unset, empty or
+- **Argument guards raise by default.** The [#1361 decision](https://github.com/InauguralSystems/EigenScript/issues/1361)
+  still holds for argument types. The [#1758 number model](https://github.com/InauguralSystems/EigenScript/issues/1758)
+  made only non-finite arithmetic traps opt-in.
+  With `EIGS_STRICT` unset, empty or
   set to `0`, floating-point arithmetic preserves IEEE NaNs and infinities.
   Set `EIGS_STRICT=1` to raise on non-finite arithmetic results. For example,
   `sqrt of (0 - 1.0)` returns NaN by default and raises with `EIGS_STRICT=1`.

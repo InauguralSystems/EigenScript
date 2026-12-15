@@ -57,6 +57,7 @@ entity (or `null`), excluding the entity at that input index. The scalar
 ## Table of contents
 
 - [Program model](#program-model)
+- [Editions](#editions)
 - [Lexical structure](#lexical-structure)
 - [Values and types](#values-and-types)
 - [Variables and assignment](#variables-and-assignment)
@@ -195,6 +196,27 @@ still running
   ZIP package can follow the [eigs-package-template](https://github.com/InauguralSystems/eigs-package-template).
 
 ---
+
+## Editions
+
+**Status: Planned for 1.0.** Pre-1.0 binaries have no edition. Edition 1
+is the language released as v1.0.0. Each module will compile under its own
+package's nearest [`eigs.json`](PACKAGE_SPEC.md#reserved-edition-key).
+The positive integer `edition` defaults to 1 in an existing manifest.
+Without a manifest, a standalone script, REPL or embedded program uses the
+binary's newest edition. A malformed manifest is an error. A newer edition
+stops execution with status 3 and a diagnostic naming the requested edition
+and supported range.
+
+Editions bundle rare compiler changes to syntax, keywords, precedence,
+name resolution, the prelude, loop-variable scope and lint defaults.
+There are no per-fix switches. Modules share one VM and tape, so editions
+cannot change value semantics, builtin results, observer predicates, the
+tape format or the opcode ABI. Replay assumes the same program and manifests.
+
+Argument-type errors always raise. `EIGS_STRICT` controls non-finite
+arithmetic traps at run time and has no edition or manifest setting.
+See [Stability](../../README.md#stability) for migration and support periods.
 
 ## Lexical structure
 
