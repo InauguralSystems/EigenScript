@@ -5052,7 +5052,7 @@ Value* builtin_spawn(Value *arg) {
         rt_error(EK_IO, 0, "spawn: could not create thread: %s", strerror(pc_rc));
         return make_null();
     }
-    return make_resource_handle(0, hid, hgen);
+    return make_resource_handle(HANDLE_THREAD, hid, hgen);
 }
 
 /* #1146 (1): CLAIM, then join. The claim detaches the slot under
@@ -5324,7 +5324,7 @@ Value* builtin_channel(Value *arg) {
                  "tasks/sockets)", HANDLE_TABLE_SIZE - 1);
         return make_null();
     }
-    return make_resource_handle(1, hid, cgen);
+    return make_resource_handle(HANDLE_CHANNEL, hid, cgen);
 }
 
 /* Thread safety: values sent through channels are deep-copied (#293) so the

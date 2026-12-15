@@ -507,8 +507,7 @@ struct Value {
     uint32_t owner;   /* immutable after publication, zero for the host */
 #if EIGENSCRIPT_FREESTANDING
     /* #1862: the HAL provides word exchange, including RV32 without A,
-     * but no byte exchange. Use the gap before the 8-byte-aligned payload
-     * on RV32 and RV64. Hosted JIT code keeps the byte flag below. */
+     * but no byte exchange. Use a full word on RV32 and RV64. Hosted JIT code keeps the byte flag below. */
     uint32_t gc_buffered;
 #endif
     union {
@@ -1018,6 +1017,7 @@ struct EigsState {
      * via handle_mutex since spawn workers can release handles too. */
     EigsHandleSlot  handle_table[HANDLE_TABLE_SIZE];
     pthread_mutex_t handle_mutex;
+    pthread_mutex_t store_mutex; /* lookup through completion, including close */
     int             handle_next;
     /* Claimed joins interrupted by exit remain owned until the normal drain.
      * They still contribute to live_workers; their original slots may recycle. */
@@ -1425,7 +1425,7 @@ extern __thread EigsThread *eigs_current;
 static inline uint32_t value_owner(void) {
     return eigs_current ? eigs_current->worker_id : 0;
 }
-Value *make_resource_handle(int channel, int id, uint32_t gen);
+Value *make_resource_handle(HandleType kind, int id, uint32_t gen);
 int value_foreign(const Value *v);
 int value_require_owner(const Value *v);
 void value_adopt_copy(Value *v);

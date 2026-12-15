@@ -2818,7 +2818,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * multithreaded: a worker never reads an entry another thread filled,
          * nor a binding another thread can rebind. Applies to every IC site
          * below too (#297, #1686). */
-        if (!g_vm_multithreaded && depth <= 2) {
+        if (!g_vm_multithreaded && depth <= 2 && s.u == target->values[slot_idx].u) {
             if (depth == 2) ic->parent_ver = start->parent->binding_version;
             ic->starting_env = start;
             ic->starting_ver = start->binding_version;

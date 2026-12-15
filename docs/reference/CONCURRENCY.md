@@ -26,6 +26,16 @@ A receive returns `[true, value]` even for a sent null. A closed channel
 drains before returning `[false, null]`. The same pair signals an empty
 `try_recv` or expired `recv_timeout`. Query `channel_closed` for closure.
 
+When draining jobs, loop on the `ok` returned by `recv`. Testing
+`channel_closed` before receiving can skip buffered work, and testing
+the payload can drop a `null` job. Both `worker_pool` and a manual
+consumer can finish queued work after `close_channel`.
+
+A captured resource handle gives each thread its own dictionary view
+of the same resource. Within a runtime, `store_get`, `store_put` and
+`store_close` run one operation at a time. A read followed by a write
+is still two operations. Use a single worker to serialize a whole update.
+
 The `report`/`report_value`, predicate, `observe`, `where`/`why`/`how`, and
 `trajectory` queries of a shared binding are synchronized with its recorder.
 A query sees the complete observer slot from either before or after one record,

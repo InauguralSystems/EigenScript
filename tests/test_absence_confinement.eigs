@@ -56,4 +56,23 @@ check_owner of ({})
 check_owner of (buffer of 1)
 check_owner of (byte_buffer of 1)
 check_owner of (text_builder_new of null)
+define use_handle(copied) as:
+    define nested() as:
+        send of [copied, "nested"]
+    thread_join of (spawn of nested)
+thread_join of (spawn of [use_handle, answers])
+assert of [(recv of answers) == [true, "nested"], "copied handle remains shareable"]
+
+published is [0]
+define publish() as:
+    published is [1]
+for turn in range of 4:
+    if turn == 1:
+        thread_join of (spawn of publish)
+    observed is "local"
+    try:
+        previous is published[0]
+    catch access_error:
+        observed is access_error.kind
+    assert of [(turn == 0) == (observed == "local"), "cached reads respect rebinding"]
 print of "absence and confinement: PASS"

@@ -3406,20 +3406,42 @@ Value *make_dict(int capacity) {
  * thread's dictionary storage. */
 typedef struct {
     Value dict;
-    int channel, id;
+    HandleType kind;
+    int id;
     uint32_t gen;
 } ResourceHandle;
 
-Value *make_resource_handle(int channel, int id, uint32_t gen) {
-    Value *d = make_dict_sized(8, sizeof(ResourceHandle));
+static Value *resource_dict(HandleType kind, int id, uint32_t gen, int capacity) {
+    Value *d = make_dict_sized(capacity, sizeof(ResourceHandle));
     ResourceHandle *h = (ResourceHandle *)d;
-    h->channel = channel;
+    h->kind = kind;
     h->id = id;
     h->gen = gen;
     d->handle_record = 1;
-    dict_set_owned(d, channel ? "_channel_id" : "_handle_id", make_int(id));
-    dict_set_owned(d, channel ? "_channel_gen" : "_handle_gen", make_int(gen));
-    if (!channel) dict_set_owned(d, "done", make_int(0));
+    return d;
+}
+
+Value *make_resource_handle(HandleType kind, int id, uint32_t gen) {
+    Value *d = resource_dict(kind, id, gen, 8);
+    switch (kind) {
+        case HANDLE_THREAD:
+            dict_set_owned(d, "_handle_id", make_int(id));
+            dict_set_owned(d, "_handle_gen", make_int(gen));
+            dict_set_owned(d, "done", make_int(0));
+            break;
+        case HANDLE_CHANNEL:
+            dict_set_owned(d, "_channel_id", make_int(id));
+            dict_set_owned(d, "_channel_gen", make_int(gen));
+            break;
+        case HANDLE_STORE:
+            dict_set_owned(d, "_store_id", make_int(id));
+            dict_set_owned(d, "_store_gen", make_int(gen));
+            dict_set_owned(d, "_type", make_str("eigenstore"));
+            break;
+        case HANDLE_TASK:
+        case HANDLE_NET:
+            abort(); /* these use packed numeric handles */
+    }
     return d;
 }
 
@@ -3455,7 +3477,7 @@ static EigsSlot binding_for_reader(EigsSlot s) {
         result = slot_from_heap(view);
     } else if (v->handle_record) {
         ResourceHandle *h = (ResourceHandle *)v;
-        result = slot_from_heap(make_resource_handle(h->channel, h->id, h->gen));
+        result = slot_from_heap(make_resource_handle(h->kind, h->id, h->gen));
     } else {
         value_require_owner(v);
     }
@@ -4033,7 +4055,10 @@ static Value *chan_clone_rec(Value *v, int depth, int *failed) {
              * module env is not shared across the transfer) — refresh it
              * first so the snapshot is the module's CURRENT state. */
             eigs_module_ns_sync(v);
-            Value *out = make_dict(v->data.dict.count > 0 ? v->data.dict.count : 8);
+            int capacity = v->data.dict.count > 0 ? v->data.dict.count : 8;
+            ResourceHandle *h = v->handle_record ? (ResourceHandle *)v : NULL;
+            Value *out = h ? resource_dict(h->kind, h->id, h->gen, capacity)
+                           : make_dict(capacity);
             DICT_FOR_EACH(v, i) {
                 EIGS_VIEW(child_view);
                 Value *cv = chan_clone_rec(dict_value_get_view(v, i, &child_view), depth + 1, failed);
@@ -5356,6 +5381,7 @@ void env_set_hashed(Env *env, const char *name, uint32_t h, Value *val) {
             EigsSlot new_s = slot_from_value(val);
             slot_decref(e->values[idx]);
             e->values[idx] = new_s;
+            if (__builtin_expect(g_vm_multithreaded, 0)) e->binding_version++;
             if (e->assign_counts)
                 e->assign_counts[idx]++;
             env_shared_unlock(e);
@@ -5380,6 +5406,7 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
         EigsSlot new_s = slot_from_value(val);
         slot_decref(env->values[idx]);
         env->values[idx] = new_s;
+        if (__builtin_expect(g_vm_multithreaded, 0)) env->binding_version++;
         if (env->assign_counts)
             env->assign_counts[idx]++;
         env_shared_unlock(env);
@@ -5447,6 +5474,8 @@ void env_set_local_hashed(Env *env, const char *name, uint32_t h, Value *val) {
 /* ---- Slot-flavored env helpers (Phase B-5 hot path) ----
  * env borrows the input slot and slot_incref's internally to take a ref.
  */
+/* A worker can publish a foreign value into a previously cached slot.
+ * Bump the version during MT so the first post-join load checks its owner. */
 /* A REBIND: the store and its `when is` assign-count bump, in ONE hold.
  * #1171: every caller used to bump the count after this returned, outside
  * the hold, so two threads rebinding one shared-root name raced on the count
@@ -5461,6 +5490,7 @@ void env_store_slot(Env *env, int idx, EigsSlot s) {
     slot_incref(s);
     slot_decref(env->values[idx]);
     env->values[idx] = s;
+    if (__builtin_expect(g_vm_multithreaded, 0)) env->binding_version++;
     if (env->assign_counts)
         env->assign_counts[idx]++;
     env_shared_unlock(env);
