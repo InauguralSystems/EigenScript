@@ -1681,8 +1681,8 @@ int main(void) {
             eigs_clear_error();
             if (!replay && i == 4) {
                 r = eigs_eval_string("received_probe is recv of channel_probe\n"
-                                     "close_channel of channel_probe\nreceived_probe");
-                CHECK(r && eigs_value_as_num(r) == 41, "original channel remains usable");
+                                     "close_channel of channel_probe\nreceived_probe == [true, 41]");
+                CHECK(r && eigs_value_as_bool(r), "original channel delivers the queued value");
                 eigs_value_release(r);
             }
         }
