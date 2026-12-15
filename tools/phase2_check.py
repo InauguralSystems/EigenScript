@@ -68,6 +68,7 @@ tests/phase2/calib/ and prints `calibration: cases=N as-expected=N`.
 import argparse
 import importlib.util
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -1670,6 +1671,14 @@ def wrapper_tree(d, real, files, script, edit=None):
     the run-condition loader, its table and the nonzero ledger, each of which
     `edit` ({path: function(text) -> text}) may change."""
     os.makedirs(os.path.join(d, 'src'))
+    # Programs can load sibling modules relative to their own location.
+    # Reproduce that layout before applying fixture edits. diff_restricted
+    # still selects only the requested programs for comparison.
+    for source in (Path(ROOT) / 'tests').rglob('*.eigs'):
+        if source.is_file() and not source.is_symlink():
+            target = Path(d) / source.relative_to(ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
     for f in list(files) + list(RUN_POLICY):
         os.makedirs(os.path.join(d, os.path.dirname(f)), exist_ok=True)
         text = read_text(os.path.join(ROOT, f))
