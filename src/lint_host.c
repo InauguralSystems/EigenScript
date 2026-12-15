@@ -164,7 +164,7 @@ static void w021_scan_file(const char *dirpath, const char *filename) {
     if (g_w021_mod_count >= g_w021_mod_cap) {
         g_w021_mod_cap = g_w021_mod_cap ? g_w021_mod_cap * 2 : 64;
         g_w021_mods = xrealloc(g_w021_mods,
-                               (size_t)g_w021_mod_cap * sizeof(*g_w021_mods));
+                               EIGS_NARROW(size_t, g_w021_mod_cap) * sizeof(*g_w021_mods));
     }
     int mi = g_w021_mod_count++;
     char real[4096];
@@ -185,7 +185,7 @@ static void w021_scan_file(const char *dirpath, const char *filename) {
         if (g_w021_func_count >= g_w021_func_cap) {
             g_w021_func_cap = g_w021_func_cap ? g_w021_func_cap * 2 : 256;
             g_w021_funcs = xrealloc(g_w021_funcs,
-                                    (size_t)g_w021_func_cap * sizeof(*g_w021_funcs));
+                                    EIGS_NARROW(size_t, g_w021_func_cap) * sizeof(*g_w021_funcs));
         }
         g_w021_funcs[g_w021_func_count].func = xstrdup(name);
         g_w021_funcs[g_w021_func_count].mod = mi;
@@ -263,7 +263,7 @@ static void api_scan_file(const char *dirpath, const char *filename,
     if (!f) return;
     if (*mc == *mcap) {
         *mcap = *mcap ? *mcap * 2 : 64;
-        *mods = xrealloc(*mods, (size_t)*mcap * sizeof(char *));
+        *mods = xrealloc(*mods, EIGS_NARROW(size_t, *mcap) * sizeof(char *));
     }
     (*mods)[(*mc)++] = xstrdup(module);
 
@@ -294,7 +294,7 @@ static void api_scan_file(const char *dirpath, const char *filename,
         if (dup) continue;
         if (*fc == *fcap) {
             *fcap = *fcap ? *fcap * 2 : 256;
-            *fns = xrealloc(*fns, (size_t)*fcap * sizeof(ApiLibFn));
+            *fns = xrealloc(*fns, EIGS_NARROW(size_t, *fcap) * sizeof(ApiLibFn));
         }
         (*fns)[*fc].module = xstrdup(module);
         (*fns)[*fc].name = xstrdup(name);
@@ -317,7 +317,7 @@ static void api_emit_params_json(FILE *out, const char *params) {
         while (end > start && (end[-1] == ' ' || end[-1] == '\t')) end--;
         if (end > start) {
             char raw[512], esc[1100];
-            size_t l = (size_t)(end - start);
+            size_t l = EIGS_NARROW(size_t, end - start);
             if (l >= sizeof(raw)) l = sizeof(raw) - 1;
             memcpy(raw, start, l);
             raw[l] = '\0';
@@ -865,7 +865,7 @@ static void e003_walk(ASTNode *n, E003 *e, LintContext *ctx, int mode) {
                     e->dynamic = 1;
             } else if (!env_get(e->scope, n->data.ident.name)) {
                 const char *near = e003_suggest(e->scope, n->data.ident.name);
-                int nlen = (int)strlen(n->data.ident.name);
+                int nlen = EIGS_NARROW(int, strlen(n->data.ident.name));
                 if (near)
                     eigs_lint_error_at(ctx, n->line, n->col, nlen, "E003",
                                        "undefined name '%s' — no binding on any path (did you mean '%s'?)",
@@ -1103,7 +1103,7 @@ void eigs_lint_check_undefined_names(ASTNode *ast, const char *path,
     if (path) {
         const char *slash = strrchr(path, '/');
         if (slash && slash != path) {
-            size_t d = (size_t)(slash - path);
+            size_t d = EIGS_NARROW(size_t, slash - path);
             if (d >= sizeof(e.base_dir)) d = sizeof(e.base_dir) - 1;
             memcpy(e.base_dir, path, d);
             e.base_dir[d] = '\0';
@@ -1127,9 +1127,9 @@ void eigs_lint_check_undefined_names(ASTNode *ast, const char *path,
             while (*q == ' ' || *q == '\t') q++;
             const char *tk = q;
             while (*q && *q != ' ' && *q != '\t' && *q != '\n' && *q != '\r') q++;
-            if (q > tk && (size_t)(q - tk) < 4096) {
+            if (q > tk && EIGS_NARROW(size_t, q - tk) < 4096) {
                 char rel[4096];
-                memcpy(rel, tk, (size_t)(q - tk));
+                memcpy(rel, tk, EIGS_NARROW(size_t, q - tk));
                 rel[q - tk] = '\0';
                 e003_load(&e, rel);
             } else {

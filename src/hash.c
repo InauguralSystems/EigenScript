@@ -78,7 +78,7 @@ static void sha256_update(SHA256_CTX *ctx, const uint8_t *data, size_t len) {
     ctx->total_len += len;
     while (len > 0) {
         int space = 64 - ctx->buf_len;
-        int take = (int)len < space ? (int)len : space;
+        int take = len < EIGS_NARROW(size_t, space) ? EIGS_NARROW(int, len) : space;
         memcpy(ctx->buffer + ctx->buf_len, data, take);
         ctx->buf_len += take;
         data += take;
@@ -98,7 +98,7 @@ static void sha256_final(SHA256_CTX *ctx, uint8_t hash[32]) {
     while (ctx->buf_len != 56)
         sha256_update(ctx, &pad, 1);
     uint8_t len_be[8];
-    for (int i = 7; i >= 0; i--) { len_be[i] = (uint8_t)(bits & 0xff); bits >>= 8; }
+    for (int i = 7; i >= 0; i--) { len_be[i] = EIGS_NARROW(uint8_t, bits & 0xff); bits >>= 8; }
     sha256_update(ctx, len_be, 8);
     for (int i = 0; i < 8; i++) {
         hash[i*4]   = (ctx->state[i]>>24) & 0xff;
@@ -190,7 +190,7 @@ static void md5_update(MD5_CTX *ctx, const uint8_t *data, size_t len) {
     ctx->total_len += len;
     while (len > 0) {
         int space = 64 - ctx->buf_len;
-        int take = (int)len < space ? (int)len : space;
+        int take = len < EIGS_NARROW(size_t, space) ? EIGS_NARROW(int, len) : space;
         memcpy(ctx->buffer + ctx->buf_len, data, take);
         ctx->buf_len += take;
         data += take;
@@ -211,7 +211,7 @@ static void md5_final(MD5_CTX *ctx, uint8_t hash[16]) {
         md5_update(ctx, &pad, 1);
     /* Length in little-endian */
     uint8_t len_le[8];
-    for (int i = 0; i < 8; i++) { len_le[i] = (uint8_t)(bits & 0xff); bits >>= 8; }
+    for (int i = 0; i < 8; i++) { len_le[i] = EIGS_NARROW(uint8_t, bits & 0xff); bits >>= 8; }
     md5_update(ctx, len_le, 8);
     for (int i = 0; i < 4; i++) {
         hash[i*4]   =  ctx->state[i]      & 0xff;

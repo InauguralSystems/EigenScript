@@ -117,7 +117,7 @@ static int64_t n9_i64_bits(uint64_t bits) {
 static Value *n9_width(Value *arg, const N9Spec *s) {
     int64_t a, b;
     if (!n9_pair(arg, s->lo, s->hi, &a, &b, s->name)) return make_null();
-    uint64_t ua = (uint64_t)a, ub = (uint64_t)b;
+    uint64_t ua = eigs_i64_bits(a), ub = eigs_i64_bits(b);
     uint64_t mask = s->width == 64 ? UINT64_MAX : (UINT64_C(1) << s->width) - 1;
     uint64_t bits = 0;
     switch (s->op) {
@@ -165,7 +165,7 @@ static Value *n9_width(Value *arg, const N9Spec *s) {
     }
     bits &= mask;
     if (s->is_signed && s->width < 64 && (bits & (UINT64_C(1) << (s->width - 1))))
-        return make_int(-1 - (int64_t)(mask - bits));
+        return make_int(-1 - EIGS_NARROW(int64_t, mask - bits));
     return make_int(n9_i64_bits(bits));
 }
 
@@ -533,7 +533,7 @@ Value* builtin_u64_saturating_mul(Value *arg) {
 Value* builtin_u64_compare(Value *arg) {
     int64_t a, b;
     if (!n9_pair(arg, INT64_MIN, INT64_MAX, &a, &b, "u64_compare")) return make_null();
-    return make_int(((uint64_t)a > (uint64_t)b) - ((uint64_t)a < (uint64_t)b));
+    return make_int((eigs_i64_bits(a) > eigs_i64_bits(b)) - (eigs_i64_bits(a) < eigs_i64_bits(b)));
 }
 static Value *n9_unsigned_div(Value *arg, int remainder, const char *who) {
     int64_t a, b;
@@ -542,7 +542,7 @@ static Value *n9_unsigned_div(Value *arg, int remainder, const char *who) {
         rt_error(EK_VALUE, 0, "division by zero");
         return make_null();
     }
-    uint64_t value = remainder ? (uint64_t)a % (uint64_t)b : (uint64_t)a / (uint64_t)b;
+    uint64_t value = remainder ? eigs_i64_bits(a) % eigs_i64_bits(b) : eigs_i64_bits(a) / eigs_i64_bits(b);
     return make_int(n9_i64_bits(value));
 }
 /* u64_div of [a, b] — unsigned division; zero raises value */
@@ -561,7 +561,7 @@ Value* builtin_u64_to_string(Value *arg) {
     int64_t value = eigs_int_arg(arg, "u64_to_string");
     if (g_has_error) return make_null();
     char text[21];
-    snprintf(text, sizeof(text), "%llu", (unsigned long long)(uint64_t)value);
+    snprintf(text, sizeof(text), "%llu", (unsigned long long)eigs_i64_bits(value));
     return make_str(text);
 }
 /* fround of x — binary64 to binary32 to binary64, returning float kind */

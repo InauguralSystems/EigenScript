@@ -34,7 +34,7 @@ static void *tsan_probe_consume(void *unused) {
     (void)unused;
     while (!atomic_load_explicit(&tsan_probe_published,
                                  memory_order_relaxed)) { }
-    return (void *)(uintptr_t)tsan_probe_payload;
+    return (void *)EIGS_NARROW(uintptr_t, tsan_probe_payload);
 }
 
 static int tsan_misordered_publish_control(void) {
@@ -62,7 +62,7 @@ static int tsan_misordered_publish_control(void) {
 static volatile int tsan_seeded_race_word;
 
 static void *tsan_seeded_race_write(void *value) {
-    tsan_seeded_race_word = (int)(uintptr_t)value;
+    tsan_seeded_race_word = EIGS_NARROW(int, (uintptr_t)value);
     return NULL;
 }
 
@@ -70,10 +70,10 @@ static int tsan_seeded_race_control(void) {
     pthread_t first, second;
     tsan_seeded_race_word = 0;
     if (pthread_create(&first, NULL, tsan_seeded_race_write,
-                       (void *)(uintptr_t)1) != 0)
+                       (void *)EIGS_NARROW(uintptr_t, 1)) != 0)
         return 2;
     if (pthread_create(&second, NULL, tsan_seeded_race_write,
-                       (void *)(uintptr_t)2) != 0) {
+                       (void *)EIGS_NARROW(uintptr_t, 2)) != 0) {
         (void)pthread_join(first, NULL);
         return 2;
     }
@@ -189,7 +189,7 @@ static void set_exe_dir(const char *argv0) {
     if (!g_exe_path) return;
     const char *last_slash = strrchr(g_exe_path, '/');
     if (!last_slash) return;
-    size_t dir_len = last_slash == g_exe_path ? 1 : (size_t)(last_slash - g_exe_path);
+    size_t dir_len = last_slash == g_exe_path ? 1 : EIGS_NARROW(size_t, last_slash - g_exe_path);
     /* Never turn an overlong anchor into a different, truncated directory. */
     if (dir_len >= sizeof(g_exe_dir)) return;
     memcpy(g_exe_dir, g_exe_path, dir_len);
@@ -388,7 +388,7 @@ int main(int argc, char **argv) {
         int rc = g_parse_errors ? 1 : 0;
         if (!rc) for (int i = 0; i < tl.count; i++) {
             Token *t = &tl.tokens[i];
-            printf("%d\t", (int)t->type);
+            printf("%d\t", EIGS_NARROW(int, t->type));
             if (t->type == TOK_NUM) {
                 if (t->number.is_int)
                     printf("i%lld", (long long)t->number.value.i64);

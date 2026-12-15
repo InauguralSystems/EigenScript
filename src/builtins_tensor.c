@@ -177,11 +177,11 @@ static Value* make_shaped_buffer(int rows, int cols) {
      * the matmul kernel wrote rows*cols (int64) elements past it. Callers cap
      * the product (see builtin_tensor_matmul); clamp here too as defense. */
     int64_t count64 = (rows > 0) ? (int64_t)rows * cols : cols;
-    int count = (count64 >= 0 && count64 <= EIGS_TENSOR_MAX_ELEMENTS) ? (int)count64 : 0;
+    int count = (count64 >= 0 && count64 <= EIGS_TENSOR_MAX_ELEMENTS) ? EIGS_NARROW(int, count64) : 0;
     /* An outer product can turn two short inputs into a large matrix.
      * Charge the output independently. On refusal callers receive NULL
      * with a sandbox error pending. */
-    if (!sandbox_charge((count > 0 ? (size_t)count : 1) * sizeof(double)))
+    if (!sandbox_charge((count > 0 ? EIGS_NARROW(size_t, count) : 1) * sizeof(double)))
         return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
@@ -189,7 +189,7 @@ static Value* make_shaped_buffer(int rows, int cols) {
     v->data.buffer.count = count;
     v->data.buffer.rows = (rows > 0) ? rows : 0;
     v->data.buffer.cols = (rows > 0) ? cols : 0;
-    v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
+    v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
     v->refcount = 1;
     return v;
 }
@@ -197,7 +197,7 @@ static Value* make_buffer_like(Value *a) {   /* same count + shape as a */
     int n = a->data.buffer.count;
     /* Same chokepoint as make_shaped_buffer: no amplification here (output
      * = input size) but an uncharged aggregate across a loop. */
-    if (!sandbox_charge((n > 0 ? (size_t)n : 1) * sizeof(double)))
+    if (!sandbox_charge((n > 0 ? EIGS_NARROW(size_t, n) : 1) * sizeof(double)))
         return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
@@ -205,7 +205,7 @@ static Value* make_buffer_like(Value *a) {   /* same count + shape as a */
     v->data.buffer.count = n;
     v->data.buffer.rows = a->data.buffer.rows;
     v->data.buffer.cols = a->data.buffer.cols;
-    v->data.buffer.data = xcalloc(n > 0 ? (size_t)n : 1, sizeof(double));
+    v->data.buffer.data = xcalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1, sizeof(double));
     v->refcount = 1;
     return v;
 }
@@ -302,7 +302,7 @@ static double* tensor_to_flat(Value *v, int *rows, int *cols,
         }
     }
     if (ndim == 0 || *rows <= 0 || *cols <= 0) return NULL;
-    size_t total = safe_size_mul((size_t)*rows, (size_t)*cols);
+    size_t total = safe_size_mul(EIGS_NARROW(size_t, *rows), EIGS_NARROW(size_t, *cols));
     if (total > EIGS_TENSOR_MAX_ELEMENTS) {
         fprintf(stderr, "Error: tensor too large (%d x %d)\n", *rows, *cols);
         return NULL;
@@ -386,7 +386,7 @@ static Value* flat_to_like(Value *src, double *data, int rows, int cols) {
         if (!out) return NULL;
         int n = out->data.buffer.count;
         if (n > rows * cols) n = rows * cols;
-        memcpy(out->data.buffer.data, data, (size_t)n * sizeof(double));
+        memcpy(out->data.buffer.data, data, EIGS_NARROW(size_t, n) * sizeof(double));
         return out;
     }
     return (rows == 1) ? flat_to_tensor_1d(data, cols)
@@ -950,7 +950,7 @@ Value* builtin_tensor_matmul(Value *arg) {
         rt_error(EK_LIMIT, 0, "matmul: result too large (%dx%d)", ar, bc);
         return make_null();
     }
-    double *out = xcalloc((size_t)ar * bc, sizeof(double));
+    double *out = xcalloc(EIGS_NARROW(size_t, ar) * bc, sizeof(double));
     ne_matmul_buf(af, ar, ac, bf, bc, out);
     /* #971: same IEEE result handling as the buffer path, so the strict raise names
      * matmul instead of the generic result check inside make_float. */
@@ -1030,7 +1030,7 @@ Value* builtin_tensor_matmul_at(Value *arg) {
         rt_error(EK_LIMIT, 0, "matmul_at: result too large (%dx%d)", ac, bc);
         return make_null();
     }
-    double *out = xcalloc((size_t)ac * bc, sizeof(double));
+    double *out = xcalloc(EIGS_NARROW(size_t, ac) * bc, sizeof(double));
     ne_matmul_at_buf(af, ar, ac, bf, bc, out);
     for (int64_t i = 0; i < (int64_t)ac * bc; i++) {
         (void)eigs_math_result(out[i]);
@@ -1097,7 +1097,7 @@ Value* builtin_tensor_matmul_bt(Value *arg) {
         rt_error(EK_LIMIT, 0, "matmul_bt: result too large (%dx%d)", ar, br);
         return make_null();
     }
-    double *out = xcalloc((size_t)ar * br, sizeof(double));
+    double *out = xcalloc(EIGS_NARROW(size_t, ar) * br, sizeof(double));
     ne_matmul_bt_buf(af, ar, ac, bf, br, out);
     for (int64_t i = 0; i < (int64_t)ar * br; i++) {
         (void)eigs_math_result(out[i]);
@@ -1202,7 +1202,7 @@ Value* builtin_tensor_scatter_add(Value *arg) {
             int idx = 0;
             if (valid_index) {
                 /* Bounds prove that the storage offset fits int. */
-                idx = (int)di;
+                idx = EIGS_NARROW(int, di);
                 valid_index = di == idx;
             }
             if (!valid_index) {
@@ -1246,7 +1246,7 @@ Value* builtin_tensor_softmax(Value *arg) {
         if (!res) return make_null();
         int br, bc;
         buf_dims(arg, &br, &bc);
-        memcpy(res->data.buffer.data, arg->data.buffer.data, (size_t)arg->data.buffer.count * sizeof(double));
+        memcpy(res->data.buffer.data, arg->data.buffer.data, EIGS_NARROW(size_t, arg->data.buffer.count) * sizeof(double));
         ne_softmax_buf(res->data.buffer.data, br, bc);
         if (!tensor_math_results(res->data.buffer.data, arg->data.buffer.count, "softmax")) {
             val_decref(res); return make_null();
@@ -1298,7 +1298,7 @@ Value* builtin_tensor_log_softmax(Value *arg) {
         int br, bc;
         buf_dims(tensor, &br, &bc);
         double *d = res->data.buffer.data;
-        memcpy(d, tensor->data.buffer.data, (size_t)tensor->data.buffer.count * sizeof(double));
+        memcpy(d, tensor->data.buffer.data, EIGS_NARROW(size_t, tensor->data.buffer.count) * sizeof(double));
         ne_log_softmax_buf(d, br, bc);
         if (!tensor_math_results(d, tensor->data.buffer.count, "log_softmax")) {
             val_decref(res); return make_null();
@@ -1550,7 +1550,7 @@ Value* builtin_tensor_zeros(Value *arg) {
         int64_t n64 = eigs_int_arg(arg, "zeros");
         if (g_has_error) return make_null();
         if (!eigs_tensor_count_valid(n64, "zeros")) return make_null();
-        Value *out = make_shaped_buffer(0, (int)n64);
+        Value *out = make_shaped_buffer(0, EIGS_NARROW(int, n64));
         return out ? out : make_null();
     }
     /* zeros of [rows, cols] → 2D */
@@ -1569,8 +1569,8 @@ Value* builtin_tensor_zeros(Value *arg) {
                      (long long)(rows64 > cols64 ? rows64 : cols64), EIGS_TENSOR_MAX_ELEMENTS);
             return make_null();
         }
-        if (!sandbox_charge((size_t)total * TENSOR_LIST_ELEM_BYTES)) return make_null();
-        int rows = (int)rows64, cols = (int)cols64;
+        if (!sandbox_charge(EIGS_NARROW(size_t, total) * TENSOR_LIST_ELEM_BYTES)) return make_null();
+        int rows = EIGS_NARROW(int, rows64), cols = EIGS_NARROW(int, cols64);
         Value *outer = make_list(rows);
         for (int r = 0; r < rows; r++) {
             Value *row = make_list(cols);
@@ -1660,7 +1660,7 @@ static int snapshot_flat_indices(Value *indices, int limit, const char *name,
             free(snapshot);
             return 0;
         }
-        snapshot[i] = (int)index;
+        snapshot[i] = EIGS_NARROW(int, index);
     }
     *snapshot_out = snapshot;
     *count_out = count;
@@ -1798,7 +1798,7 @@ Value* builtin_tensor_gather(Value *arg) {
             }
             /* #1637 round 4: the selected cell is read as a number -- a
              * bool there raised nothing and read as 0 (critic r3). */
-            EigsNum cell = eigs_slot_elem_number(list_slot(row, (int)idx), "gather");
+            EigsNum cell = eigs_slot_elem_number(list_slot(row, EIGS_NARROW(int, idx)), "gather");
             if (g_has_error) { val_decref(out); return make_null(); }
             list_append_owned(out, cell.is_int ? make_int(cell.value.i64) : make_float(cell.value.f64));
         }
@@ -1813,7 +1813,7 @@ Value* builtin_tensor_gather(Value *arg) {
                      (long long)idx, tensor->data.list.count);
             return make_null();
         }
-        EigsNum cell = eigs_slot_elem_number(list_slot(tensor, (int)idx), "gather");   /* #1637 round 4 */
+        EigsNum cell = eigs_slot_elem_number(list_slot(tensor, EIGS_NARROW(int, idx)), "gather");   /* #1637 round 4 */
         if (g_has_error) return make_null();
         return cell.is_int ? make_int(cell.value.i64) : make_float(cell.value.f64);
     }
@@ -1907,8 +1907,8 @@ Value* builtin_random_normal(Value *arg) {
             return make_null();
         scale = eigs_list_float(arg, argc - 1, "random_normal");
         if (g_has_error) return make_null();
-        rows = (int)r;
-        cols = (int)c;
+        rows = EIGS_NARROW(int, r);
+        cols = EIGS_NARROW(int, c);
     }
     TRACE_NONDET_TAKE("random_normal");
     if (argc == 3) {
@@ -2264,15 +2264,15 @@ static void sgd_list_shape(Value *v, char *out, size_t cap) {
     int has_list = 0;
     for (int r = 0; r < n; r++) has_list |= list_elem_type(v, r) == VAL_LIST;
     if (n == 0 || !has_list) { snprintf(out, cap, "[%d]", n); return; }
-    size_t k = (size_t)snprintf(out, cap, "[%d rows:", n);
+    size_t k = EIGS_NARROW(size_t, snprintf(out, cap, "[%d rows:", n));
     for (int r = 0; r < n && k < cap; r++) {
-        if (r == 6) { k += (size_t)snprintf(out + k, cap - k, " ..."); break; }
+        if (r == 6) { k += EIGS_NARROW(size_t, snprintf(out + k, cap - k, " ...")); break; }
         Value *row = list_get_ref(v, r);
         ValType row_type = list_elem_type(v, r);
         if (row_type == VAL_LIST && row)
-            k += (size_t)snprintf(out + k, cap - k, "%s %d", r ? "," : "", row->data.list.count);
-        else k += (size_t)snprintf(out + k, cap - k, "%s %s", r ? "," : "",
-                                   sgd_row_kind(row_type));
+            k += EIGS_NARROW(size_t, snprintf(out + k, cap - k, "%s %d", r ? "," : "", row->data.list.count));
+        else k += EIGS_NARROW(size_t, snprintf(out + k, cap - k, "%s %s", r ? "," : "",
+                                   sgd_row_kind(row_type)));
     }
     if (k < cap) snprintf(out + k, cap - k, "]");
 }
@@ -2876,7 +2876,7 @@ Value* builtin_sgd_update_cols(Value *arg) {
 }
 #if !EIGENSCRIPT_FREESTANDING
 #define TENSOR_FILE_MAX_ROW_OBJECTS 100000u
-#define TENSOR_FILE_MAX_STRUCTURE_BYTES ((size_t)128 * 1024 * 1024)
+#define TENSOR_FILE_MAX_STRUCTURE_BYTES (EIGS_NARROW(size_t, 128) * 1024 * 1024)
 
 /* tensor_load materializes files as nested lists.  Budget that persistent
  * representation before either side accepts the shape: the outer node and
@@ -2986,10 +2986,10 @@ Value* builtin_tensor_save(Value *arg) {
     }
     size_t structure_bytes;
     TensorFileShapeLimit shape_limit = tensor_file_shape_limit(
-        ndim, (uint32_t)rows, (uint32_t)cols, &structure_bytes);
+        ndim, EIGS_NARROW(uint32_t, rows), EIGS_NARROW(uint32_t, cols), &structure_bytes);
     if (shape_limit != TENSOR_FILE_SHAPE_OK) {
         tensor_file_shape_limit_raise("tensor_save", path_val->data.str,
-                                      shape_limit, (uint32_t)rows,
+                                      shape_limit, EIGS_NARROW(uint32_t, rows),
                                       structure_bytes);
         return make_bool(0);
     }
@@ -3008,7 +3008,7 @@ Value* builtin_tensor_save(Value *arg) {
         return tensor_save_io_error(path_val->data.str, err, 0);
     }
 
-    uint32_t header[4] = { (uint32_t)ndim, (uint32_t)rows, (uint32_t)cols, 1 /* flags: has observer */ };
+    uint32_t header[4] = { EIGS_NARROW(uint32_t, ndim), EIGS_NARROW(uint32_t, rows), EIGS_NARROW(uint32_t, cols), 1 /* flags: has observer */ };
     int write_failed = fwrite(header, sizeof(uint32_t), 4, f) != 4;
     int write_err = write_failed ? errno : 0;
 
@@ -3016,7 +3016,7 @@ Value* builtin_tensor_save(Value *arg) {
 
     /* Write numeric data */
     if (!write_failed && total > 0 &&
-        fwrite(flat, sizeof(double), (size_t)total, f) != (size_t)total) {
+        fwrite(flat, sizeof(double), EIGS_NARROW(size_t, total), f) != EIGS_NARROW(size_t, total)) {
         write_failed = 1;
         write_err = errno;
     }
@@ -3072,8 +3072,8 @@ static void tensor_load_record_verdict(uint32_t rows, uint32_t cols) {
     Value *verdict;
     if (rows || cols) {
         verdict = make_list(2);
-        list_append_owned(verdict, make_int((int64_t)rows));
-        list_append_owned(verdict, make_int((int64_t)cols));
+        list_append_owned(verdict, make_int(EIGS_NARROW(int64_t, rows)));
+        list_append_owned(verdict, make_int(EIGS_NARROW(int64_t, cols)));
     } else verdict = make_null();
     trace_nondet_value("tensor_load", verdict);
     val_decref(verdict);
@@ -3159,7 +3159,7 @@ Value* builtin_tensor_load(Value *arg) {
     }
     size_t structure_bytes;
     TensorFileShapeLimit shape_limit = tensor_file_shape_limit(
-        (int)ndim_raw, rows_raw, cols_raw, &structure_bytes);
+        EIGS_NARROW(int, ndim_raw), rows_raw, cols_raw, &structure_bytes);
     if (shape_limit != TENSOR_FILE_SHAPE_OK) {
         fclose(f);
         tensor_load_record_verdict(rows_raw, cols_raw);
@@ -3169,23 +3169,23 @@ Value* builtin_tensor_load(Value *arg) {
         return make_null();
     }
 
-    int ndim = (int)ndim_raw;
-    int rows = (int)rows_raw;
+    int ndim = EIGS_NARROW(int, ndim_raw);
+    int rows = EIGS_NARROW(int, rows_raw);
     /* A zero-row header can have any unsigned width; no row consumes it. */
-    int cols = rows ? (int)cols_raw : 0;
-    int total = (int)total64;
+    int cols = rows ? EIGS_NARROW(int, cols_raw) : 0;
+    int total = EIGS_NARROW(int, total64);
 
     /* Read numeric data */
     /* The header is untrusted.  Unlike xmalloc_array, malloc lets this
      * boundary turn address-space exhaustion into the documented error. */
-    double *data = total ? malloc((size_t)total * sizeof(double)) : NULL;
+    double *data = total ? malloc(EIGS_NARROW(size_t, total) * sizeof(double)) : NULL;
     if (total && !data) {
         char detail[96];
         snprintf(detail, sizeof detail, "payload allocation of %zu bytes failed",
-                 (size_t)total * sizeof(double));
+                 EIGS_NARROW(size_t, total) * sizeof(double));
         fclose(f); return file_recorded_error(EK_LIMIT, "tensor_load", arg->data.str, detail);
     }
-    if (total && (int)fread(data, sizeof(double), total, f) != total) {
+    if (total && EIGS_NARROW(int, fread(data, sizeof(double), total, f)) != total) {
         free(data); fclose(f); return file_recorded_error(EK_IO, "tensor_load", arg->data.str, "short tensor payload");
     }
     /* Tensor payloads are doubles. The list writer canonicalizes NaNs. */
@@ -3193,7 +3193,7 @@ Value* builtin_tensor_load(Value *arg) {
      * values are discarded, so scratch space need not grow with the tensor. */
     if (has_observer) {
         unsigned char scratch[1024];
-        size_t remaining = (size_t)total * 5 * sizeof(double);
+        size_t remaining = EIGS_NARROW(size_t, total) * 5 * sizeof(double);
         while (remaining > 0) {
             size_t chunk = remaining < sizeof(scratch) ? remaining : sizeof(scratch);
             if (fread(scratch, 1, chunk, f) != chunk) {

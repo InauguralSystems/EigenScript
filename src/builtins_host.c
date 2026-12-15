@@ -39,7 +39,7 @@ void register_host_builtins(Env *env) { (void)env; }
 static int builtin_host_c_int(const Value *v, const char *who) {
     int64_t n = 0;
     eigs_int_arg_range(v, INT_MIN, INT_MAX, &n, who);
-    return (int)n;
+    return EIGS_NARROW(int, n);
 }
 
 /* ==== BUILTIN: match — regex match, return list of groups ==== */
@@ -185,7 +185,7 @@ Value* builtin_regex_replace(Value *arg) {
     size_t rep_len = strlen(replacement);
 
     while (regexec(&re, p, 1, m, 0) == 0) {
-        strbuf_append_n(&out, p, (size_t)m[0].rm_so);
+        strbuf_append_n(&out, p, EIGS_NARROW(size_t, m[0].rm_so));
         strbuf_append_n(&out, replacement, rep_len);
         p += m[0].rm_eo;
         if (m[0].rm_eo == m[0].rm_so) {
@@ -268,7 +268,7 @@ Value* builtin_stream_open(Value *arg) {
         rt_error(EK_IO, 0, "stream_open: '%s': %s", path, strerror(errno));
         return make_null();
     }
-    uint32_t count = (uint32_t)requested_count;
+    uint32_t count = EIGS_NARROW(uint32_t, requested_count);
     uint32_t header[4] = { 1, 1, count, 0 };
     errno = 0;
     if (fwrite(header, sizeof(uint32_t), 4, file) != 4) {
@@ -507,7 +507,7 @@ Value* builtin_load_file(Value *arg) {
         }
         char canonical[8192];
         if (!realpath(path, canonical)) snprintf(canonical, sizeof canonical, "%s", path);
-        trace_source_record("load_file_source", source, (size_t)size, canonical, NULL);
+        trace_source_record("load_file_source", source, EIGS_NARROW(size_t, size), canonical, NULL);
         snprintf(resolved, sizeof resolved, "%s", canonical);
         path = resolved;
     }
@@ -1029,17 +1029,17 @@ Value* builtin_read_bytes(Value *arg) {
         unsigned char *buf = NULL;
         size_t nread = 0;
         int read_err = 0;
-        if (!read_stream_bounded(f, (size_t)cap, &buf, &nread, &read_err)) {
+        if (!read_stream_bounded(f, EIGS_NARROW(size_t, cap), &buf, &nread, &read_err)) {
             fclose(f);
             return file_io_error("read_bytes", path->data.str, read_err);
         }
         fclose(f);
-        if (nread > (size_t)cap) {
+        if (nread > EIGS_NARROW(size_t, cap)) {
             free(buf);
-            reader_cap_raise("read_bytes", path->data.str, (long long)nread, cap);
+            reader_cap_raise("read_bytes", path->data.str, EIGS_NARROW(long long, nread), cap);
             return make_null();
         }
-        Value *result = make_list((int)nread);
+        Value *result = make_list(EIGS_NARROW(int, nread));
         for (size_t i = 0; i < nread; i++)
             list_append_owned(result, make_int(buf[i]));
         free(buf);
@@ -1054,7 +1054,7 @@ Value* builtin_read_bytes(Value *arg) {
     if (!buf) { fclose(f); TRACE_NONDET_RECORD("read_bytes", make_null()); }
     size_t nread = fread(buf, 1, len, f);
     fclose(f);
-    Value *result = make_list((int)nread);
+    Value *result = make_list(EIGS_NARROW(int, nread));
     for (size_t i = 0; i < nread; i++)
         list_append_owned(result, make_int(buf[i]));
     free(buf);
@@ -1122,21 +1122,21 @@ Value* builtin_read_bytes_buf(Value *arg) {
         unsigned char *buf = NULL;
         size_t nread = 0;
         int read_err = 0;
-        if (!read_stream_bounded(f, (size_t)cap, &buf, &nread, &read_err)) {
+        if (!read_stream_bounded(f, EIGS_NARROW(size_t, cap), &buf, &nread, &read_err)) {
             fclose(f);
             return file_io_error("read_bytes_buf", path->data.str, read_err);
         }
         fclose(f);
-        if (nread > (size_t)cap) {
+        if (nread > EIGS_NARROW(size_t, cap)) {
             free(buf);
             reader_cap_raise("read_bytes_buf", path->data.str,
-                             (long long)nread, cap);
+                             EIGS_NARROW(long long, nread), cap);
             return make_null();
         }
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
         v->data.buffer.owner = value_owner();
-        v->data.buffer.count = (int)nread;
+        v->data.buffer.count = EIGS_NARROW(int, nread);
         v->data.buffer.data = xcalloc(nread ? nread : 1, sizeof(double));
         v->refcount = 1;
         for (size_t i = 0; i < nread; i++) v->data.buffer.data[i] = (double)buf[i];
@@ -1155,7 +1155,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.owner = value_owner();
-    v->data.buffer.count = (int)nread;
+    v->data.buffer.count = EIGS_NARROW(int, nread);
     v->data.buffer.data = xcalloc(nread > 0 ? nread : 1, sizeof(double));
     v->refcount = 1;
     for (size_t i = 0; i < nread; i++)
@@ -1200,14 +1200,14 @@ Value* builtin_read_text(Value *arg) {
         unsigned char *stream = NULL;
         size_t nread = 0;
         int read_err = 0;
-        if (!read_stream_bounded(f, (size_t)cap, &stream, &nread, &read_err)) {
+        if (!read_stream_bounded(f, EIGS_NARROW(size_t, cap), &stream, &nread, &read_err)) {
             fclose(f);
             return file_io_error("read_text", path->data.str, read_err);
         }
         fclose(f);
-        if (nread > (size_t)cap) {
+        if (nread > EIGS_NARROW(size_t, cap)) {
             free(stream);
-            reader_cap_raise("read_text", path->data.str, (long long)nread, cap);
+            reader_cap_raise("read_text", path->data.str, EIGS_NARROW(long long, nread), cap);
             return make_null();
         }
         char *buf = xmalloc(nread + 1);
@@ -1250,7 +1250,7 @@ Value* builtin_read_line(Value *arg) {
         free(line);
         TRACE_NONDET_RECORD("read_line", make_null());
     }
-    Value *v = make_str_len(line, (size_t)n);
+    Value *v = make_str_len(line, EIGS_NARROW(size_t, n));
     free(line);
     TRACE_NONDET_RECORD("read_line", v);
 }
@@ -1353,7 +1353,7 @@ Value* builtin_exec_capture(Value *arg) {
     if (reject_nul_args(cmd_list, 0, total, "exec_capture")) return make_null();
 
     /* Build argv array */
-    char **argv = xmalloc_array((size_t)total + 1, sizeof(char*));
+    char **argv = xmalloc_array(EIGS_NARROW(size_t, total) + 1, sizeof(char*));
     /* the allocation failed, so no command was run — a resource
      * outcome, not an argument the caller got wrong. */
     if (!argv) return exec_capture_result(-1, "", 0);
@@ -1443,7 +1443,7 @@ Value* builtin_exec_capture(Value *arg) {
             long remaining_ms = (deadline.tv_sec - now.tv_sec) * 1000
                               + (deadline.tv_nsec - now.tv_nsec) / 1000000;
             if (remaining_ms <= 0) { timed_out = 1; break; }
-            poll_ms = (int)remaining_ms;
+            poll_ms = EIGS_NARROW(int, remaining_ms);
         }
 
         struct pollfd pfd = { .fd = pipefd[0], .events = POLLIN };
@@ -1498,7 +1498,7 @@ Value* builtin_random_hex(Value *arg) {
     if (!urand) TRACE_NONDET_RET("random_hex", make_str(""));
     size_t got = fread(raw, 1, bytes_needed, urand);
     fclose(urand);
-    if ((int)got < bytes_needed) TRACE_NONDET_RET("random_hex", make_str(""));
+    if (EIGS_NARROW(int, got) < bytes_needed) TRACE_NONDET_RET("random_hex", make_str(""));
     char hex[257];
     for (int i = 0; i < bytes_needed && i * 2 < n; i++)
         snprintf(hex + i * 2, 3, "%02x", raw[i]);
@@ -1548,7 +1548,7 @@ Value* builtin_write_bytes(Value *arg) {
                   make_int(0));
     }
 
-    unsigned char *out = xmalloc((size_t)(n > 0 ? n : 1));
+    unsigned char *out = xmalloc(EIGS_NARROW(size_t, n > 0 ? n : 1));
     for (int i = 0; i < n; i++) {
         /* Coercion, not a guard: a non-number element silently became 0.0 and
          * was written as a NUL byte, so `write_bytes of [p, ["a","b"]]` wrote
@@ -1579,15 +1579,15 @@ Value* builtin_write_bytes(Value *arg) {
         free(out);
         return file_io_error("write_bytes", path_val->data.str, err);
     }
-    size_t written = fwrite(out, 1, (size_t)n, f);
-    int write_err = written == (size_t)n ? 0 : errno;
+    size_t written = fwrite(out, 1, EIGS_NARROW(size_t, n), f);
+    int write_err = written == EIGS_NARROW(size_t, n) ? 0 : errno;
     int close_ok = (fclose(f) == 0);
     int close_err = errno;
     free(out);
-    if (!close_ok || written != (size_t)n)
+    if (!close_ok || written != EIGS_NARROW(size_t, n))
         return file_io_error("write_bytes", path_val->data.str,
                              write_err ? write_err : (close_err ? close_err : EIO));
-    TRACE_NONDET_RECORD("write_bytes", make_int((int64_t)written));
+    TRACE_NONDET_RECORD("write_bytes", make_int(EIGS_NARROW(int64_t, written)));
 }
 
 void register_host_builtins(Env *env) {

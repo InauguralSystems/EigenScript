@@ -27,9 +27,9 @@ static char *read_whole_file_priv(const char *path, long *out_len) {
     long len = ftell(f);
     fseek(f, 0, SEEK_SET);
     if (len < 0) { fclose(f); return NULL; }
-    char *buf = malloc((size_t)len + 1);
+    char *buf = malloc(EIGS_NARROW(size_t, len) + 1);
     if (!buf) { fclose(f); return NULL; }
-    if (len > 0 && fread(buf, 1, (size_t)len, f) != (size_t)len) {
+    if (len > 0 && fread(buf, 1, EIGS_NARROW(size_t, len), f) != EIGS_NARROW(size_t, len)) {
         free(buf); fclose(f); return NULL;
     }
     fclose(f);
@@ -47,7 +47,7 @@ NameHist *tape_hist_for_stream(Tape *t, const char *name,
     if (!create) return NULL;
     if (t->nnames == t->namecap) {
         int nc = t->namecap ? t->namecap * 2 : 16;
-        NameHist *nn = realloc(t->names, (size_t)nc * sizeof(NameHist));
+        NameHist *nn = realloc(t->names, EIGS_NARROW(size_t, nc) * sizeof(NameHist));
         if (!nn) return NULL;
         t->names = nn;
         t->namecap = nc;
@@ -69,7 +69,7 @@ NameHist *tape_hist_for(Tape *t, const char *name, uint32_t scope,
 static int hist_push(NameHist *h, Assign a) {
     if (h->n == h->cap) {
         int nc = h->cap ? h->cap * 2 : 8;
-        Assign *na = realloc(h->a, (size_t)nc * sizeof(Assign));
+        Assign *na = realloc(h->a, EIGS_NARROW(size_t, nc) * sizeof(Assign));
         if (!na) return 0;
         h->a = na;
         h->cap = nc;
@@ -103,7 +103,7 @@ static ScopeInfo *scope_add(Tape *t, uint32_t serial, const char *name,
                             int depth, uint32_t parent, uint64_t stream) {
     if (t->nscopes == t->scopecap) {
         int nc = t->scopecap ? t->scopecap * 2 : 16;
-        ScopeInfo *ns = realloc(t->scopes, (size_t)nc * sizeof(ScopeInfo));
+        ScopeInfo *ns = realloc(t->scopes, EIGS_NARROW(size_t, nc) * sizeof(ScopeInfo));
         if (!ns) return NULL;
         t->scopes = ns;
         t->scopecap = nc;
@@ -168,7 +168,7 @@ static ParseStream *parse_stream(ParseStream **streams, int *count, int *cap,
         if ((*streams)[i].id == id) return &(*streams)[i];
     if (*count == *cap) {
         int nc = *cap ? *cap * 2 : 4;
-        ParseStream *ns = realloc(*streams, (size_t)nc * sizeof(**streams));
+        ParseStream *ns = realloc(*streams, EIGS_NARROW(size_t, nc) * sizeof(**streams));
         if (!ns) return NULL;
         *streams = ns;
         *cap = nc;
@@ -189,10 +189,10 @@ static int tape_parse(Tape *t, long len) {
     int nlines = 0;
     char *end = t->tape + len;
     for (char *p = t->tape; p < end; ) {
-        char *nl = memchr(p, '\n', (size_t)(end - p));
+        char *nl = memchr(p, '\n', EIGS_NARROW(size_t, end - p));
         if (nl) *nl = '\0';
         if (nl && (!sessions.session_index || *p == 'V') && !vline_ok(p)) return 0;
-        if (!trace_session_check(&sessions, p, (size_t)((nl ? nl : end) - p), nl != NULL))
+        if (!trace_session_check(&sessions, p, EIGS_NARROW(size_t, ((nl ? nl : end) - p)), nl != NULL))
             return 0;
         if (nl) *nl = '\n';
         if (nlines == INT_MAX) {
@@ -203,8 +203,8 @@ static int tape_parse(Tape *t, long len) {
         p = nl ? nl + 1 : end;
     }
     if (!trace_session_check(&sessions, NULL, 0, 0)) return 0;
-    t->recs  = calloc(nlines ? (size_t)nlines : 1, sizeof(StepRec));
-    t->steps = calloc(nlines ? (size_t)nlines : 1, sizeof(int));
+    t->recs  = calloc(nlines ? EIGS_NARROW(size_t, nlines) : 1, sizeof(StepRec));
+    t->steps = calloc(nlines ? EIGS_NARROW(size_t, nlines) : 1, sizeof(int));
     if (!t->recs || !t->steps) return 0;
 
     ParseStream *streams = NULL;
@@ -212,7 +212,7 @@ static int tape_parse(Tape *t, long len) {
     uint64_t next_stream_key = 0;
     char *p = t->tape;
     while (p < end) {
-        char *nl = memchr(p, '\n', (size_t)(end - p));
+        char *nl = memchr(p, '\n', EIGS_NARROW(size_t, end - p));
         if (nl) *nl = '\0';
         StepRec r = {0};
         r.kind = p[0];
@@ -254,7 +254,7 @@ static int tape_parse(Tape *t, long len) {
             }
             if (t->nstreams == t->streamcap) {
                 int nc = t->streamcap ? t->streamcap * 2 : 4;
-                TapeStreamInfo *ns = realloc(t->streams, (size_t)nc * sizeof(*ns));
+                TapeStreamInfo *ns = realloc(t->streams, EIGS_NARROW(size_t, nc) * sizeof(*ns));
                 if (!ns) { free(streams); return 0; }
                 t->streams = ns;
                 t->streamcap = nc;
@@ -320,7 +320,7 @@ static int tape_parse(Tape *t, long len) {
                     uint32_t parent = ps->depth > 0
                                     ? ps->stack[ps->depth - 1] : 0;
                     scope_add(t, serial, nm, depth, parent, stream_key);
-                    if (ps->depth < (int)(sizeof(ps->stack)/sizeof(ps->stack[0])))
+                    if (ps->depth < EIGS_NARROW(int, (sizeof(ps->stack)/sizeof(ps->stack[0]))))
                         ps->stack[ps->depth++] = serial;
                 }
                 ps->scope = serial;
@@ -348,12 +348,12 @@ static void load_source(Tape *t, const char *path) {
     int nlines = 1;
     for (long i = 0; i < len; i++)
         if (t->srcbuf[i] == '\n') nlines++;
-    t->src = calloc((size_t)nlines + 1, sizeof(char *));
+    t->src = calloc(EIGS_NARROW(size_t, nlines) + 1, sizeof(char *));
     if (!t->src) return;
     char *p = t->srcbuf, *end = t->srcbuf + len;
     while (p < end && t->nsrc < nlines) {
         t->src[t->nsrc++] = p;
-        char *nl = memchr(p, '\n', (size_t)(end - p));
+        char *nl = memchr(p, '\n', EIGS_NARROW(size_t, end - p));
         if (!nl) break;
         *nl = '\0';
         p = nl + 1;

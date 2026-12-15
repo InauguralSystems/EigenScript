@@ -466,10 +466,10 @@ static int run_store_cases(void) {
             int target = cases[c].depth ? cases[c].parent : 0;
             ic.starting_env = cases[c].fault == 1 ? &env[1] : &env[0];
             ic.starting_ver = env[0].binding_version + (cases[c].fault == 2);
-            if (cases[c].fault == 4) ic.starting_ver += (uint64_t)1 << 32; /* high-32 differ */
+            if (cases[c].fault == 4) ic.starting_ver += EIGS_NARROW(uint64_t, 1) << 32; /* high-32 differ */
             ic.target_ver = target < 0 ? 0 : env[target].binding_version;
             ic.target_ver += cases[c].fault == 3;
-            if (cases[c].fault == 5) ic.target_ver += (uint64_t)1 << 32;   /* high-32 differ */
+            if (cases[c].fault == 5) ic.target_ver += EIGS_NARROW(uint64_t, 1) << 32;   /* high-32 differ */
             ic.walk_depth = cases[c].depth;
             ic.slot_idx = 0;
             vm->sp = 1;
@@ -569,7 +569,7 @@ static int run_index_bail_cases(void) {
             jit_call(thunk);
             __asm__ __volatile__("" : "+r"(saved_r13));
             int advance = osr ? chunk.jit_osr[0].advance : chunk.jit_advance;
-            int expected = (int)sizeof code - (status ? 1 : 0) - (osr ? 2 : 0);
+            int expected = EIGS_NARROW(int, sizeof code) - (status ? 1 : 0) - (osr ? 2 : 0);
             int good = saved_r13 == UINT64_C(0x13579bdf2468ace0) &&
                 advance == expected && index_receipt.calls == 1 &&
                 index_receipt.bad == 0 && vm->sp == (status ? 1 : 2) &&
@@ -915,7 +915,7 @@ static int run_bool_cases(void) {
     };
     const uint64_t want[] = {SLOT_FALSE_BITS, SLOT_TRUE_BITS, SLOT_TRUE_BITS,
                              SLOT_FALSE_BITS, SLOT_TRUE_BITS, 0x3FF0000000000000ULL};
-    const int nwant = (int)(sizeof want / sizeof want[0]);
+    const int nwant = EIGS_NARROW(int, sizeof want / sizeof want[0]);
     EigsChunk chunk = {0};
     chunk.code = code;
     chunk.code_len = sizeof code;
@@ -932,9 +932,9 @@ static int run_bool_cases(void) {
         vm->frames[0].ip = chunk.code;
         chunk.jit_advance = -99;
         jit_call(chunk.jit_code);
-        if (chunk.jit_advance != (int)sizeof code || vm->sp != 1 + nwant) {
+        if (chunk.jit_advance != EIGS_NARROW(int, sizeof code) || vm->sp != 1 + nwant) {
             fprintf(stderr, "FAIL bool: advance=%d (want %d) sp=%d (want %d)\n",
-                    chunk.jit_advance, (int)sizeof code, vm->sp, 1 + nwant);
+                    chunk.jit_advance, EIGS_NARROW(int, sizeof code), vm->sp, 1 + nwant);
             rc = 1;
         } else {
             for (int k = 0; k < nwant; k++) {

@@ -97,7 +97,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm.c:            ic->starting_ver = start->binding_version; | IC-05
     src/vm.c:            ic->target_ver   = target->binding_version; | IC-05
     src/vm.c:            ic->slot_idx     = slot_idx; | IC-05
-    src/vm.c:            ic->walk_depth   = (uint8_t)depth; | IC-05
+    src/vm.c:            ic->walk_depth   = EIGS_NARROW(uint8_t, depth); | IC-05
     src/vm.c:        if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start && | IC-06
     src/vm.c:                             ic->starting_ver == start->binding_version, 1)) { | IC-06
     src/vm.c:            Env *target = ic->walk_depth ? start->parent : start; | IC-06
@@ -108,7 +108,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm.c:                ic->starting_ver = start->binding_version; | IC-06
     src/vm.c:                ic->target_ver   = target->binding_version; | IC-06
     src/vm.c:                ic->slot_idx     = slot_idx; | IC-06
-    src/vm.c:                ic->walk_depth   = (uint8_t)depth; | IC-06
+    src/vm.c:                ic->walk_depth   = EIGS_NARROW(uint8_t, depth); | IC-06
     src/vm.c:            ic->starting_env = start; | IC-06
     src/vm.c:            ic->starting_ver = start->binding_version; | IC-06
     src/vm.c:            ic->target_ver   = start->binding_version; | IC-06
@@ -164,7 +164,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_jit.c:        ic->starting_ver = start->binding_version; | IC-01
     src/vm_jit.c:        ic->target_ver   = target->binding_version; | IC-01
     src/vm_jit.c:        ic->slot_idx     = slot_idx; | IC-01
-    src/vm_jit.c:        ic->walk_depth   = (uint8_t)depth; | IC-01
+    src/vm_jit.c:        ic->walk_depth   = EIGS_NARROW(uint8_t, depth); | IC-01
     src/vm_jit.c:    if (__builtin_expect(!g_vm_multithreaded && ic->starting_env == start && | IC-02
     src/vm_jit.c:                         ic->starting_ver == start->binding_version, 1)) { | IC-02
     src/vm_jit.c:        Env *target = ic->walk_depth ? start->parent : start; | IC-02
@@ -175,7 +175,7 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_jit.c:            ic->starting_ver = start->binding_version; | IC-02
     src/vm_jit.c:            ic->target_ver   = target->binding_version; | IC-02
     src/vm_jit.c:            ic->slot_idx     = slot_idx; | IC-02
-    src/vm_jit.c:            ic->walk_depth   = (uint8_t)depth; | IC-02
+    src/vm_jit.c:            ic->walk_depth   = EIGS_NARROW(uint8_t, depth); | IC-02
     src/vm_jit.c:        ic->starting_env = start; | IC-02
     src/vm_jit.c:        ic->starting_ver = start->binding_version; | IC-02
     src/vm_jit.c:        ic->target_ver   = start->binding_version; | IC-02
@@ -201,27 +201,27 @@ The elapsed timer is coarse for the compact GET/SET row; equal medians must not 
     src/vm_jit.c:        ic->target_ver   = target->binding_version; | IC-04
     src/vm_jit.c:        ic->slot_idx     = slot_idx; | IC-04
     src/vm_jit.c:        ic->walk_depth   = 0; | IC-04
-    src/jit.c:    w = emit_and_imm32_eax(w, (uint32_t)g_layout.dcache_mask); | IC-27,IC-28
-    src/jit.c:    w = emit_lea_rsi_rax_to_rsi(w, (int32_t)g_layout.g_dict_cache_tpoff); | IC-27,IC-28
+    src/jit.c:    w = emit_and_imm32_eax(w, EIGS_NARROW(uint32_t, g_layout.dcache_mask)); | IC-27,IC-28
+    src/jit.c:    w = emit_lea_rsi_rax_to_rsi(w, EIGS_NARROW(int32_t, g_layout.g_dict_cache_tpoff)); | IC-27,IC-28
     src/jit.c:        w = emit_cmp_rdi_disp32_rsi(w, g_layout.off_dcache_dict); | IC-27,IC-28
     src/jit.c:        w = emit_cmpl_imm32_disp32_rsi(w, g_layout.off_dcache_hash, h); | IC-27,IC-28
     src/jit.c:        w = emit_cmp_rdi_disp32_rsi(w, g_layout.off_dcache_dict); | IC-27,IC-28
     src/jit.c:        w = emit_cmpl_imm32_disp32_rsi(w, g_layout.off_dcache_hash, h); | IC-27,IC-28
     src/jit.c:    w = emit_mov_disp32_rsi_to_edx(w, g_layout.off_dcache_index); | IC-27,IC-28
-    src/jit.c:    w = emit_u32(w, (uint32_t)offsetof(EnvIC, slot_idx)); | IC-09,IC-10,IC-11,IC-12
-    src/jit.c:            w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env)); | IC-09
-    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver)); | IC-09
-    src/jit.c:            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-09
-    src/jit.c:            w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2); | IC-09
-    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, parent_ver)); | IC-09
-    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver)); | IC-09
-    src/jit.c:            w = emit_mov_disp32_rax_to_esi(w, (int32_t)offsetof(EnvIC, slot_idx)); | IC-09
-    src/jit.c:            w = emit_cmp_rdx_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_env)); | IC-10,IC-11,IC-12
-    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, starting_ver)); | IC-10,IC-11,IC-12
-    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 2); | IC-10
-    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-10,IC-11,IC-12
-    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, (int32_t)offsetof(EnvIC, walk_depth), 0); | IC-10,IC-11,IC-12
-    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, (int32_t)offsetof(EnvIC, target_ver)); | IC-10,IC-11,IC-12
-    src/jit.c:            w = emit_mov_disp32_rax_to_r9d(w, (int32_t)offsetof(EnvIC, slot_idx)); | IC-10,IC-11,IC-12
+    src/jit.c:    w = emit_u32(w, EIGS_NARROW(uint32_t, offsetof(EnvIC, slot_idx))); | IC-09,IC-10,IC-11,IC-12
+    src/jit.c:            w = emit_cmp_rdx_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_env))); | IC-09
+    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_ver))); | IC-09
+    src/jit.c:            w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0); | IC-09
+    src/jit.c:            w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 2); | IC-09
+    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, parent_ver))); | IC-09
+    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, target_ver))); | IC-09
+    src/jit.c:            w = emit_mov_disp32_rax_to_esi(w, EIGS_NARROW(int32_t, offsetof(EnvIC, slot_idx))); | IC-09
+    src/jit.c:            w = emit_cmp_rdx_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_env))); | IC-10,IC-11,IC-12
+    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, starting_ver))); | IC-10,IC-11,IC-12
+    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 2); | IC-10
+    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0); | IC-10,IC-11,IC-12
+    src/jit.c:                w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0); | IC-10,IC-11,IC-12
+    src/jit.c:            w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, target_ver))); | IC-10,IC-11,IC-12
+    src/jit.c:            w = emit_mov_disp32_rax_to_r9d(w, EIGS_NARROW(int32_t, offsetof(EnvIC, slot_idx))); | IC-10,IC-11,IC-12
     src/jit.c:            int inline_hit = g_layout.sizeof_dcache_entry == 16 && g_layout.dcache_ways == 2; | IC-27,IC-28
 <!-- IC-POPULATION-END -->

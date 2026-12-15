@@ -342,7 +342,7 @@ void eigs_trace_record_nondet(const char *name, EigsValue *v);
  * bool into code that reads a number. Returns 0 (nothing changed) for an
  * empty name, no kinds, a FN/OTHER kind, or a runtime builtin's name (those
  * are declared by the runtime). Declaring again replaces the kinds. */
-#define EIGS_KIND(t) (1u << (unsigned)(t))
+#define EIGS_KIND(t) (1u << (t))
 int  eigs_trace_declare_kind(const char *name, unsigned kinds);
 
 /* ---- Async abort -----------------------------------------------------

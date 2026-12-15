@@ -44,7 +44,7 @@
 static int g_seq = 1;   /* outgoing sequence numbers */
 
 static void dap_send(const char *json) {
-    fprintf(stdout, "Content-Length: %d\r\n\r\n%s", (int)strlen(json), json);
+    fprintf(stdout, "Content-Length: %d\r\n\r\n%s", EIGS_NARROW(int, strlen(json)), json);
     fflush(stdout);
 }
 
@@ -60,9 +60,9 @@ static char *dap_read_message(void) {
             content_length = atoi(header + 15);
     }
     if (content_length <= 0 || content_length > 16 * 1024 * 1024) return NULL;
-    char *body = malloc((size_t)content_length + 1);
+    char *body = malloc(EIGS_NARROW(size_t, content_length) + 1);
     if (!body) return NULL;
-    if (fread(body, 1, (size_t)content_length, stdin) != (size_t)content_length) {
+    if (fread(body, 1, EIGS_NARROW(size_t, content_length), stdin) != EIGS_NARROW(size_t, content_length)) {
         free(body);
         return NULL;
     }
@@ -418,7 +418,7 @@ static void handle_evaluate(int rseq, const char *msg) {
     strbuf_append(&sb, "{\"result\":");
     append_binding_value(&sb, h);
     strbuf_append_fmt(&sb, ",\"variablesReference\":%d}",
-                      VR_TRAJ + (int)(h - g_tape.names));
+                      VR_TRAJ + EIGS_NARROW(int, h - g_tape.names));
     dap_response(rseq, "evaluate", sb.data);
     strbuf_free(&sb);
     free(expr);

@@ -320,7 +320,7 @@ int trace_occ_window(void) {
         long v = strtol(e, &end, 10);
         if (end && *end == '\0' && v >= 1) {
             if (v > TRACE_OCC_WINDOW_MAX) v = TRACE_OCC_WINDOW_MAX;
-            w = (int)v;
+            w = EIGS_NARROW(int, v);
         }
     }
     __atomic_store_n(&g_occ_window_storage, w, __ATOMIC_RELEASE);
@@ -360,7 +360,7 @@ void trace_arm_occurrences_name(const char *name) {
     if (occ_set_has_locked(name)) { arm_unlock(); return; }
     if (g_occ_count >= g_occ_cap) {
         int nc = g_occ_cap ? g_occ_cap * 2 : 8;
-        char **nn = realloc(g_occ_names, (size_t)nc * sizeof(char *));
+        char **nn = realloc(g_occ_names, EIGS_NARROW(size_t, nc) * sizeof(char *));
         if (!nn) { arm_unlock(); return; }  /* OOM: this name gets no ring */
         g_occ_names = nn;
         g_occ_cap = nc;
@@ -415,7 +415,7 @@ void trace_arm_history_name(const char *name) {
     if (arm_set_has_locked(name)) { arm_unlock(); return; }
     if (g_arm_count >= g_arm_cap) {
         int nc = g_arm_cap ? g_arm_cap * 2 : 8;
-        char **nn = realloc(g_arm_names, (size_t)nc * sizeof(char *));
+        char **nn = realloc(g_arm_names, EIGS_NARROW(size_t, nc) * sizeof(char *));
         /* OOM: never narrow. trace_arm_history_all takes no lock (flag
          * stores only), so calling it here cannot cycle on g_arm_mu. */
         if (!nn) { arm_unlock(); trace_arm_history_all(); return; }
@@ -455,11 +455,11 @@ static uint32_t prev_hash_ptr(const char *p) {
     x ^= x >> 33;
     x *= 0xff51afd7ed558ccdULL;
     x ^= x >> 33;
-    return (uint32_t)x;
+    return EIGS_NARROW(uint32_t, x & UINT32_MAX);
 }
 
 static PrevEntry *prev_lookup_slot(PrevEntry *tab, int cap, const char *name) {
-    uint32_t mask = (uint32_t)(cap - 1);
+    uint32_t mask = EIGS_NARROW(uint32_t, cap - 1);
     uint32_t i = prev_hash_ptr(name) & mask;
     while (tab[i].name && tab[i].name != name) {
         i = (i + 1) & mask;
@@ -469,7 +469,7 @@ static PrevEntry *prev_lookup_slot(PrevEntry *tab, int cap, const char *name) {
 
 static void prev_grow(void) {
     int new_cap = g_prev_cap ? g_prev_cap * 2 : PREV_INIT_CAP;
-    PrevEntry *nt = calloc((size_t)new_cap, sizeof(PrevEntry));
+    PrevEntry *nt = calloc(EIGS_NARROW(size_t, new_cap), sizeof(PrevEntry));
     if (!nt) return;
     for (int i = 0; i < g_prev_cap; i++) {
         PrevEntry *e = &g_prev_tab[i];
@@ -487,20 +487,20 @@ static void prev_grow(void) {
 static void lc_bump(PrevEntry *e, int line) {
     int lo = 0, hi = e->lc_count - 1;
     while (lo <= hi) {
-        int mid = (int)(((unsigned)lo + (unsigned)hi) >> 1);
+        int mid = EIGS_NARROW(int, ((EIGS_NARROW(unsigned, lo) + EIGS_NARROW(unsigned, hi)) >> 1));
         if (e->lc[mid].line == line) { e->lc[mid].count++; return; }
         if (e->lc[mid].line < line) lo = mid + 1;
         else hi = mid - 1;
     }
     if (e->lc_count >= e->lc_cap) {
         int nc = e->lc_cap ? e->lc_cap * 2 : 8;
-        LineCount *nl = realloc(e->lc, (size_t)nc * sizeof(LineCount));
+        LineCount *nl = realloc(e->lc, EIGS_NARROW(size_t, nc) * sizeof(LineCount));
         if (!nl) return;   /* `when at L` under-counts rather than aborting */
         e->lc = nl;
         e->lc_cap = nc;
     }
     memmove(&e->lc[lo + 1], &e->lc[lo],
-            (size_t)(e->lc_count - lo) * sizeof(LineCount));
+            EIGS_NARROW(size_t, e->lc_count - lo) * sizeof(LineCount));
     e->lc[lo].line  = line;
     e->lc[lo].count = 1;
     e->lc_count++;
@@ -528,7 +528,7 @@ static void occ_record(PrevEntry *e, EigsSlot value) {
     e->occ_total++;
     if (!e->occ) {
         int w = trace_occ_window();
-        e->occ = calloc((size_t)w, sizeof(OccEntry));
+        e->occ = calloc(EIGS_NARROW(size_t, w), sizeof(OccEntry));
         if (!e->occ) return;
         e->occ_cap = w;
     }
@@ -556,7 +556,7 @@ static int occ_index_of(const PrevEntry *e, long long ordinal) {
     long long idx = (long long)e->occ_head - 1 - back;
     idx %= e->occ_cap;
     if (idx < 0) idx += e->occ_cap;
-    return (int)idx;
+    return EIGS_NARROW(int, idx);
 }
 
 static void prev_record_assign(const char *name, EigsSlot value, int filtered,
@@ -588,7 +588,7 @@ static void prev_record_assign(const char *name, EigsSlot value, int filtered,
     if (filtered) {
         if (__builtin_expect(e->armed_gen != g_arm_gen, 0)) {
             e->armed_gen = g_arm_gen;
-            e->armed = (uint8_t)(g_arm_all || arm_set_has(name));
+            e->armed = EIGS_NARROW(uint8_t, (g_arm_all || arm_set_has(name)));
         }
         if (!e->armed) { return; }
     }
@@ -617,7 +617,7 @@ static void prev_record_assign(const char *name, EigsSlot value, int filtered,
      * wildcard, so an unarmed name pays one compare. */
     if (__builtin_expect(e->occ_armed_gen != g_occ_gen, 0)) {
         e->occ_armed_gen = g_occ_gen;
-        e->occ_armed = (uint8_t)occ_set_has(name);
+        e->occ_armed = EIGS_NARROW(uint8_t, occ_set_has(name));
     }
     if (e->occ_armed) occ_record(e, value);
 
@@ -629,7 +629,7 @@ static void prev_record_assign(const char *name, EigsSlot value, int filtered,
      * post-prune count plus this entry, since pruning only shrinks. */
     if (e->hist_count >= e->hist_cap) {
         int new_cap = e->hist_cap ? e->hist_cap * 2 : 8;
-        HistoryEntry *nh = realloc(e->history, (size_t)new_cap * sizeof(HistoryEntry));
+        HistoryEntry *nh = realloc(e->history, EIGS_NARROW(size_t, new_cap) * sizeof(HistoryEntry));
         if (!nh) { return; }
         e->history = nh;
         e->hist_cap = new_cap;
@@ -711,7 +711,7 @@ int trace_query_prev(const char *interned_name, EigsSlot *out) {
 static int find_hist_idx_at_or_before(PrevEntry *e, int line) {
     int lo = 0, hi = e->hist_count - 1, ans = -1;
     while (lo <= hi) {
-        int mid = (int)(((unsigned)lo + (unsigned)hi) >> 1);
+        int mid = EIGS_NARROW(int, ((EIGS_NARROW(unsigned, lo) + EIGS_NARROW(unsigned, hi)) >> 1));
         if (e->history[mid].line <= line) { ans = mid; lo = mid + 1; }
         else hi = mid - 1;
     }
@@ -851,7 +851,7 @@ static int state_at_name_cmp(const void *a, const void *b) {
 Value *trace_state_at(int line) {
     Value *out = make_dict(g_prev_count > 0 ? g_prev_count : 8);
     if (!out || !g_prev_tab) return out;
-    PrevEntry **live = (PrevEntry **)malloc(sizeof(PrevEntry *) * (size_t)(g_prev_cap > 0 ? g_prev_cap : 1));
+    PrevEntry **live = (PrevEntry **)malloc(sizeof(PrevEntry *) * EIGS_NARROW(size_t, g_prev_cap > 0 ? g_prev_cap : 1));
     if (!live) return out;
     int n = 0;
     for (int i = 0; i < g_prev_cap; i++) {
@@ -861,7 +861,7 @@ Value *trace_state_at(int line) {
         if (find_hist_idx_at_or_before(e, line) < 0) continue;
         live[n++] = e;
     }
-    qsort(live, (size_t)n, sizeof(PrevEntry *), state_at_name_cmp);
+    qsort(live, EIGS_NARROW(size_t, n), sizeof(PrevEntry *), state_at_name_cmp);
     for (int k = 0; k < n; k++) {
         PrevEntry *e = live[k];
         int idx = find_hist_idx_at_or_before(e, line);
@@ -1273,7 +1273,7 @@ static void tp_putc(int c) {
         out_reserve(1);
         if (g_out_len >= g_out_cap) return;
     }
-    g_out[g_out_len++] = (char)c;
+    g_out[g_out_len++] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
 }
 
 static void tp_puts(const char *s) { tp_write(s, strlen(s)); }
@@ -1285,8 +1285,8 @@ static void tp_printf(const char *fmt, ...) {
     int n = vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
     if (n <= 0) return;
-    if (n >= (int)sizeof buf) n = (int)sizeof buf - 1;
-    tp_write(buf, (size_t)n);
+    if (n >= EIGS_NARROW(int, sizeof buf)) n = EIGS_NARROW(int, sizeof buf) - 1;
+    tp_write(buf, EIGS_NARROW(size_t, n));
 }
 
 static int record_number(const char **text, uint64_t *out) {
@@ -1295,7 +1295,7 @@ static int record_number(const char **text, uint64_t *out) {
         (*p == '0' && p[1] >= '0' && p[1] <= '9')) return 0;
     uint64_t n = 0;
     do {
-        unsigned digit = (unsigned)(*p++ - '0');
+        unsigned digit = EIGS_NARROW(unsigned, *p++ - '0');
         if (n > (UINT64_MAX - digit) / 10) return 0;
         n = n * 10 + digit;
     } while (*p >= '0' && *p <= '9');
@@ -1422,8 +1422,8 @@ int trace_bind_stream(const char *key) {
     char *encoded = malloc(len * 2 + 1);
     if (!encoded) return 0;
     for (size_t i = 0; i < len; i++) {
-        encoded[i * 2] = hex[(unsigned char)key[i] >> 4];
-        encoded[i * 2 + 1] = hex[(unsigned char)key[i] & 15];
+        encoded[i * 2] = hex[eigs_char_byte(key[i]) >> 4];
+        encoded[i * 2 + 1] = hex[eigs_char_byte(key[i]) & 15];
     }
     encoded[len * 2] = 0;
     tape_lock();
@@ -1529,15 +1529,15 @@ static void emit_label(const char *name) {
     if (!*name) { tp_puts("%00"); return; }
     const char *start = name;
     for (; *name; name++) {
-        unsigned char c = (unsigned char)*name;
+        unsigned char c = eigs_char_byte(*name);
         if (!label_needs_escape(c)) continue;
-        tp_write(start, (size_t)(name - start));
+        tp_write(start, EIGS_NARROW(size_t, name - start));
         tp_putc('%');
         tp_putc(label_hex[c >> 4]);
         tp_putc(label_hex[c & 15]);
         start = name + 1;
     }
-    tp_write(start, (size_t)(name - start));
+    tp_write(start, EIGS_NARROW(size_t, name - start));
 }
 
 /* Stamp `S <fn> <depth> <serial>` when the innermost frame differs from the
@@ -1868,12 +1868,12 @@ static int label_valid(const char *p, const char *end) {
     if (p == end) return 0;
     if (end - p == 3 && !memcmp(p, "%00", 3)) return 1;
     while (p < end) {
-        unsigned char c = (unsigned char)*p++;
+        unsigned char c = eigs_char_byte(*p++);
         if (!label_needs_escape(c)) continue;
         if (c != '%' || end - p < 2) return 0;
         const char *hi = strchr(label_hex, p[0]), *lo = strchr(label_hex, p[1]);
         if (!hi || !lo) return 0;
-        c = (unsigned char)((hi - label_hex) * 16 + (lo - label_hex));
+        c = EIGS_NARROW(unsigned char, ((hi - label_hex) * 16 + (lo - label_hex)));
         if (!c || !label_needs_escape(c)) return 0;
         p += 2;
     }
@@ -1899,14 +1899,14 @@ int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
                 reader, TRACE_FORMAT_VERSION, line, action);
         return 0;
     }
-    row->payload = (size_t)(p - line);
+    row->payload = EIGS_NARROW(size_t, p - line);
     switch (*line) {
         case 'B':
             if (trace_parse_association(p, &association)) return 1;
             break;
         case 'L':
             if (!record_number(&p, &number) || *p || number > INT_MAX) break;
-            row->number = (int)number;
+            row->number = EIGS_NARROW(int, number);
             return 1;
         case 'S':
             sep = strchr(p, ' ');
@@ -1914,15 +1914,15 @@ int trace_parse_record(const char *line, TraceRecord *row, const char *reader) {
             p = sep + 1;
             if (!record_number(&p, &number) || number > INT_MAX || *p++ != ' ' ||
                 !record_number(&p, &serial) || serial > UINT32_MAX || *p) break;
-            row->separator = (size_t)(sep - line);
-            row->number = (int)number;
-            row->serial = (uint32_t)serial;
+            row->separator = EIGS_NARROW(size_t, sep - line);
+            row->number = EIGS_NARROW(int, number);
+            row->serial = EIGS_NARROW(uint32_t, serial);
             return 1;
         case 'A': case 'N':
             sep = strchr(p, '=');
             if (!sep || sep == p || !sep[1]) break;
             if (*line == 'A' && !label_valid(p, sep)) break;
-            row->separator = (size_t)(sep - line);
+            row->separator = EIGS_NARROW(size_t, sep - line);
             return 1;
         case 'C':
             return 1;
@@ -1954,10 +1954,10 @@ static int replay_refuse(ReplayContext *ctx, const char *fmt, ...) {
         va_start(ap, fmt);
         int n = vsnprintf(NULL, 0, fmt, ap);
         va_end(ap);
-        char *text = n >= 0 ? malloc((size_t)n + 1) : NULL;
+        char *text = n >= 0 ? malloc(EIGS_NARROW(size_t, n) + 1) : NULL;
         if (text) {
             va_start(ap, fmt);
-            vsnprintf(text, (size_t)n + 1, fmt, ap);
+            vsnprintf(text, EIGS_NARROW(size_t, n) + 1, fmt, ap);
             va_end(ap);
         }
         fprintf(stderr, "trace: %s\n", text ? text : fmt);
@@ -2145,7 +2145,7 @@ int trace_declare_kind(const char *name, unsigned kinds) {
         }
     if (g_host_kinds_n == g_host_kinds_cap) {
         int nc = g_host_kinds_cap ? g_host_kinds_cap * 2 : 8;
-        void *nk = realloc(g_host_kinds, (size_t)nc * sizeof *g_host_kinds);
+        void *nk = realloc(g_host_kinds, EIGS_NARROW(size_t, nc) * sizeof *g_host_kinds);
         if (!nk) { pthread_mutex_unlock(&g_host_kinds_mu); return 0; }
         g_host_kinds = nk; g_host_kinds_cap = nc;
     }
@@ -2179,13 +2179,13 @@ static void kinds_text(unsigned kinds, char *buf, size_t n) {
         if (!(kinds & TK(order[i]))) continue;
         int w = snprintf(buf + used, n - used, "%s%s", first ? "a " : " or ",
                          val_type_name(order[i]));
-        if (w < 0 || (size_t)w >= n - used) break;
-        used += (size_t)w; first = 0;
+        if (w < 0 || EIGS_NARROW(size_t, w) >= n - used) break;
+        used += EIGS_NARROW(size_t, w); first = 0;
     }
 }
 
 static int replay_value_is_marker(const char *value) {
-    return value && (value[0] == '<' || (unsigned char)value[0] == 0xE2);
+    return value && (value[0] == '<' || eigs_char_byte(value[0]) == 0xE2);
 }
 
 int trace_replay_off_owner_thread(void) {
@@ -2330,7 +2330,7 @@ static int read_tape_line(ReplayContext *ctx) {
         int c = EOF;
         if (ctx->memory) {
             if (ctx->memory_pos < ctx->memory_len)
-                c = (unsigned char)ctx->memory[ctx->memory_pos++];
+                c = eigs_char_byte(ctx->memory[ctx->memory_pos++]);
         }
 #if !EIGENSCRIPT_FREESTANDING
         else if (ctx->file) {
@@ -2342,9 +2342,9 @@ static int read_tape_line(ReplayContext *ctx) {
             ctx->line[len] = '\0';
             ctx->newline = c == '\n';
             if (len > INT_MAX) { ctx->read_failed = 1; return -1; }
-            return c == EOF && !len ? -1 : (int)len;
+            return c == EOF && !len ? -1 : EIGS_NARROW(int, len);
         }
-        ctx->line[len++] = (char)c;
+        ctx->line[len++] = eigs_byte_char(EIGS_NARROW(unsigned char, c));
     }
 }
 
@@ -2409,7 +2409,7 @@ static const char *trace_frame_start(const char *encoded, size_t *total, size_t 
     size_t n = 0;
     if (*p == '0') return NULL;
     while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
+        unsigned digit = EIGS_NARROW(unsigned, *p++ - '0');
         if (n > (SIZE_MAX - digit) / 10) return NULL;
         n = n * 10 + digit;
     }
@@ -2468,7 +2468,7 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
         if (s->gap && eigs_utf8_step((const unsigned char *)line + row.payload, part) <= s->gap)
             goto bad_chunk;
         s->remaining -= part;
-        s->gap = s->remaining ? TRACE_NONDET_MAX - (int)part : 0;
+        s->gap = s->remaining ? TRACE_NONDET_MAX - EIGS_NARROW(int, part) : 0;
         if (s->gap > 3) goto bad_chunk;
     } else if (*line == 'N') {
         const char *value = line + row.separator + 1;
@@ -2477,7 +2477,7 @@ int trace_session_check(TraceSessions *s, const char *line, size_t len, int newl
             if (!trace_frame_start(value, &total, &have)) goto bad_chunk;
             s->continuation_id = row.id;
             s->remaining = total - have;
-            s->gap = TRACE_NONDET_MAX - (int)have;
+            s->gap = TRACE_NONDET_MAX - EIGS_NARROW(int, have);
         } else if (strlen(value) > TRACE_NONDET_MAX) goto bad_chunk;
     }
     return 1;
@@ -2509,7 +2509,7 @@ static int replay_check_sessions(ReplayContext *ctx, int require_end) {
             if (ctx->file && fgetpos(ctx->file, &pos)) goto io_error;
 #endif
         }
-        if (!trace_session_check(&sessions, ctx->line, (size_t)n, ctx->newline))
+        if (!trace_session_check(&sessions, ctx->line, EIGS_NARROW(size_t, n), ctx->newline))
             return 0;
     }
     if (ctx->read_failed) goto io_error;
@@ -2556,7 +2556,7 @@ static int unescape_string(const char **p, char *out, int out_cap) {
                                   : (s[1] >= 'a' && s[1] <= 'f') ? s[1] - 'a' + 10
                                   : (s[1] >= 'A' && s[1] <= 'F') ? s[1] - 'A' + 10 : -1;
                     if (hi < 0 || lo < 0) return -1;
-                    out[n++] = (char)((hi << 4) | lo);
+                    out[n++] = eigs_byte_char(EIGS_NARROW(unsigned char, ((hi << 4) | lo)));
                     s += 2;
                     break;
                 }
@@ -2647,14 +2647,14 @@ static int parse_buffer_nan_bits(const char **cursor, double *out) {
     uint64_t limit = neg ? UINT64_C(9223372036854775808)
                          : UINT64_C(9223372036854775807), magnitude = 0;
     while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p - '0');
+        unsigned digit = EIGS_NARROW(unsigned, *p - '0');
         if (magnitude > (limit - digit) / 10) return 0;
         magnitude = magnitude * 10 + digit;
         p++;
     }
     if (p == digits || *p != ')' || !at_token_boundary(p[1])) return 0;
-    int64_t signed_bits = neg && magnitude ? -1 - (int64_t)(magnitude - 1)
-                                           : (int64_t)magnitude;
+    int64_t signed_bits = neg && magnitude ? -1 - EIGS_NARROW(int64_t, magnitude - 1)
+                                           : EIGS_NARROW(int64_t, magnitude);
     uint64_t raw;
     memcpy(&raw, &signed_bits, sizeof raw);
     if ((raw & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000) ||
@@ -2704,11 +2704,11 @@ static Value *parse_value_p(const char **p, int raised) {
         size_t cap = strlen(q) + 1;
         char *buf = malloc(cap);
         if (!buf) return NULL;
-        int n = unescape_string(&q, buf, (int)cap);
+        int n = unescape_string(&q, buf, EIGS_NARROW(int, cap));
         if (n < 0) { free(buf); return NULL; }
         /* Tape strings may contain an escaped NUL.  Construct from the
          * decoded length; make_str/strlen would silently discard the suffix. */
-        Value *v = make_str_len(buf, (size_t)n);
+        Value *v = make_str_len(buf, EIGS_NARROW(size_t, n));
         free(buf);
         *p = q;
         return v;
@@ -2728,7 +2728,7 @@ static Value *parse_value_p(const char **p, int raised) {
                     !trace_parse_float_token(&end, &d)) { free(data); return NULL; }
                 if (count >= cap) {
                     int nc = cap ? cap * 2 : 8;
-                    double *nd = realloc(data, (size_t)nc * sizeof(double));
+                    double *nd = realloc(data, EIGS_NARROW(size_t, nc) * sizeof(double));
                     if (!nd) { free(data); return NULL; }
                     data = nd; cap = nc;
                 }
@@ -2746,8 +2746,8 @@ static Value *parse_value_p(const char **p, int raised) {
         v->data.buffer.owner = value_owner();
         v->refcount = 1;
         v->data.buffer.count = count;
-        v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
-        if (count > 0) memcpy(v->data.buffer.data, data, (size_t)count * sizeof(double));
+        v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
+        if (count > 0) memcpy(v->data.buffer.data, data, EIGS_NARROW(size_t, count) * sizeof(double));
         free(data);
         return v;
     }
@@ -2783,8 +2783,8 @@ static Value *parse_value_p(const char **p, int raised) {
             size_t kcap = strlen(q) + 1;
             char *kbuf = malloc(kcap);
             if (!kbuf) { val_decref(dict); return NULL; }
-            int n = unescape_string(&q, kbuf, (int)kcap);
-            if (n < 0 || (size_t)n != strlen(kbuf)) { free(kbuf); val_decref(dict); return NULL; }
+            int n = unescape_string(&q, kbuf, EIGS_NARROW(int, kcap));
+            if (n < 0 || EIGS_NARROW(size_t, n) != strlen(kbuf)) { free(kbuf); val_decref(dict); return NULL; }
             *p = q;
             skip_ws(p);
             if (**p != ':') { free(kbuf); val_decref(dict); return NULL; }
@@ -2805,7 +2805,7 @@ static Value *parse_value_p(const char **p, int raised) {
 
     /* <fn>, <heap>, <list:N>, <dict:N>, <buffer:N>, …<truncated…> —
      * not replayable. Caller falls back to live source. */
-    if (c == '<' || (unsigned char)c == 0xE2) return NULL;
+    if (c == '<' || eigs_char_byte(c) == 0xE2) return NULL;
 
     /* v8: a decimal digit token without a point/exponent is an int. Parse
      * its magnitude exactly, including INT64_MIN, without routing through a
@@ -2820,13 +2820,13 @@ static Value *parse_value_p(const char **p, int raised) {
                                   : UINT64_C(9223372036854775807);
         uint64_t magnitude = 0;
         for (const char *q = digits; q != end_digits; q++) {
-            unsigned digit = (unsigned)(*q - '0');
+            unsigned digit = EIGS_NARROW(unsigned, *q - '0');
             if (magnitude > (limit - digit) / 10) return NULL;
             magnitude = magnitude * 10 + digit;
         }
         int64_t i = negative
-                  ? -(int64_t)(magnitude - (magnitude != 0)) - (magnitude != 0)
-                  : (int64_t)magnitude;
+                  ? -EIGS_NARROW(int64_t, (magnitude - (magnitude != 0))) - (magnitude != 0)
+                  : EIGS_NARROW(int64_t, magnitude);
         *p = end_digits;
         return make_int(i);
     }
@@ -3201,10 +3201,11 @@ static int replay_take(const char *fn, Value **out, int host) {
     if (raised) {
         /* Error reporting and frame capture must run outside the tape lock.
          * A callback that threw a value already owns its catch payload. */
-        rt_error(kind, (int)origin, "%s", list_get_ref(v, 1)->data.str);
+        int line = EIGS_NARROW(int, origin);
+        rt_error(kind, line, "%s", list_get_ref(v, 1)->data.str);
         /* The public diagnostic can include a nested source location or
          * the exact display of a thrown value. Neither is recoverable here. */
-        g_error_line = (int)origin;
+        g_error_line = line;
         snprintf(g_error_msg, sizeof g_error_msg, "%s", list_get_ref(v, 4)->data.str);
         if (kind == EK_USER || list_elem_type(v, 2) != VAL_NULL)
             g_error_value = list_get_owned(v, 2);
@@ -3252,7 +3253,7 @@ int trace_source_record(const char *kind, const char *source, size_t size,
     Value *meta = make_list(3);
     list_append_owned(meta, make_bool(error == NULL));
     list_append_owned(meta, make_str(error ? error : (identity ? identity : "")));
-    list_append_owned(meta, make_int(error ? 0 : (int64_t)size));
+    list_append_owned(meta, make_int(error ? 0 : EIGS_NARROW(int64_t, size)));
     trace_nondet_value(kind, meta);
     val_decref(meta);
     if (error) return 1;
@@ -3311,11 +3312,11 @@ int trace_source_replay(const char *kind, char **source, long *size,
     long n = (long)taped_size;
     *identity = xstrdup(detail);
     val_decref(meta);
-    char *buf = xmalloc((size_t)n + 1);
+    char *buf = xmalloc(EIGS_NARROW(size_t, n) + 1);
     size_t off = 0;
     char chunk_kind[96];
     snprintf(chunk_kind, sizeof chunk_kind, "%s_chunk", kind);
-    while (off < (size_t)n) {
+    while (off < EIGS_NARROW(size_t, n)) {
         Value *chunk = NULL;
         if (!trace_replay_take(chunk_kind, &chunk) || !chunk || chunk->type != VAL_STR) {
             val_decref(chunk); free(buf); free(*identity); *identity = NULL;
@@ -3323,7 +3324,7 @@ int trace_source_replay(const char *kind, char **source, long *size,
             return -1;
         }
         size_t got = val_str_len(chunk);
-        if (!got || got > (size_t)n - off) {
+        if (!got || got > EIGS_NARROW(size_t, n) - off) {
             val_decref(chunk); free(buf); free(*identity); *identity = NULL;
             rt_error(EK_IO, 0, "%s: invalid source chunk", kind);
             return -1;
@@ -3461,7 +3462,7 @@ static void write_string(const char *s, size_t len) {
     tp_putc('"');
     int written = 0;
     for (const char *p = s; p < s + len && written < TRACE_STR_MAX; p++) {
-        unsigned char c = (unsigned char)*p;
+        unsigned char c = eigs_char_byte(*p);
         if (c == '"' || c == '\\') { tp_putc('\\'); tp_putc(c); written += 2; }
         else if (c == '\n')        { tp_puts("\\n"); written += 2; }
         else if (c == '\r')        { tp_puts("\\r"); written += 2; }
@@ -3610,7 +3611,7 @@ typedef struct WfAncestor {
 } WfAncestor;
 
 static void wf_putc(strbuf *buf, int c, int *budget) {
-    (void)budget; strbuf_append_char(buf, (char)c);
+    (void)budget; strbuf_append_char(buf, eigs_byte_char(EIGS_NARROW(unsigned char, c)));
 }
 static void wf_puts(strbuf *buf, const char *s, int *budget) {
     (void)budget; strbuf_append(buf, s);
@@ -3622,15 +3623,15 @@ static void wf_printf(strbuf *out, int *budget, const char *fmt, ...) {
     int n = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     if (n < 0) return;
-    if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
-    strbuf_append_n(out, buf, (size_t)n);
+    if (n >= EIGS_NARROW(int, sizeof(buf))) n = EIGS_NARROW(int, sizeof(buf)) - 1;
+    strbuf_append_n(out, buf, EIGS_NARROW(size_t, n));
 }
 
 static void write_string_full_len(strbuf *buf, const char *s, size_t len, int *budget) {
     wf_putc(buf, '"', budget);
     if (s) {
         for (size_t i = 0; i < len; i++) {
-            unsigned char c = (unsigned char)s[i];
+            unsigned char c = eigs_char_byte(s[i]);
             if (c == '"' || c == '\\') { wf_putc(buf, '\\', budget); wf_putc(buf, c, budget); }
             else if (c == '\n')        { wf_puts(buf, "\\n", budget); }
             else if (c == '\r')        { wf_puts(buf, "\\r", budget); }
@@ -3802,7 +3803,7 @@ void trace_host_raise(const char *fn) {
         g_error_value = snapshot;
     }
     Value *error = make_list(5);
-    list_append_owned(error, make_str(err_kind_name((ErrKind)g_error_kind)));
+    list_append_owned(error, make_str(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))));
     list_append_owned(error, make_str(g_error_raw));
     if (g_error_value) list_append(error, g_error_value);
     else list_append_owned(error, make_null());

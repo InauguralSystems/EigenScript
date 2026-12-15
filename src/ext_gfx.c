@@ -640,7 +640,7 @@ static Uint8 *gfx_file_bytes(Value *path, int *size, const char *who) {
     }
     int count = buffer->data.buffer.count;
     *size = count;
-    Uint8 *bytes = xmalloc(count ? (size_t)count : 1);
+    Uint8 *bytes = xmalloc(count ? EIGS_NARROW(size_t, count) : 1);
     for (int i = 0; i < count; ++i) {
         if (!buffer_byte_at(buffer, i, &bytes[i], who)) {
             free(bytes);
@@ -677,7 +677,7 @@ Value* builtin_gfx_font_open(Value *arg) {
     /* freesrc=1 transfers the stream to SDL_ttf even on failure. The
      * underlying memory is ours until TTF_CloseFont closes that stream. */
     void *stream = p_SDL_RWFromConstMem(bytes, count);
-    void *font = stream ? p_TTF_OpenFontRW(stream, 1, (int)px) : NULL;
+    void *font = stream ? p_TTF_OpenFontRW(stream, 1, EIGS_NARROW(int, px)) : NULL;
     if (!font) {
         free(bytes);
         rt_error(EK_VALUE, 0, "gfx_font_open: cannot open font: %s", p_SDL_GetError());
@@ -736,7 +736,7 @@ Value* builtin_gfx_open(Value *arg) {
     if (!eigs_list_magnitude(arg, 0, INT_MIN, INT_MAX, &width, "gfx_open") ||
         !eigs_list_magnitude(arg, 1, INT_MIN, INT_MAX, &height, "gfx_open"))
         return make_null();
-    int w = (int)width, h = (int)height;
+    int w = EIGS_NARROW(int, width), h = EIGS_NARROW(int, height);
     ARG_GUARD(list_elem_type(arg, 2) != VAL_STR, "gfx_open", "a string title", make_bool(0));
     const char *title = list_get_ref(arg, 2)->data.str;
 
@@ -994,12 +994,12 @@ static Uint32 *image_pixels(ImageInput *input, int *w, int *h) {
     png_set_user_limits(reader, IMAGE_LIMIT, IMAGE_LIMIT);
     png_set_crc_action(reader, 1, 1); /* PNG_CRC_ERROR_QUIT for both classes */
     png_read_png(reader, info, 0x0001 | 0x0010 | 0x2000, NULL); /* STRIP_16 | EXPAND | GRAY_TO_RGB */
-    *w = (int)png_get_image_width(reader, info);
-    *h = (int)png_get_image_height(reader, info);
+    *w = EIGS_NARROW(int, png_get_image_width(reader, info));
+    *h = EIGS_NARROW(int, png_get_image_height(reader, info));
     int channels = png_get_channels(reader, info);
     Uint8 **rows = png_get_rows(reader, info);
     if (!rows || (channels != 3 && channels != 4)) image_error(reader, "unsupported layout");
-    Uint32 *pixels = xmalloc_array((size_t)*w * *h, sizeof *pixels);
+    Uint32 *pixels = xmalloc_array(EIGS_NARROW(size_t, *w) * *h, sizeof *pixels);
     for (int y = 0; y < *h; y++) {
         const Uint8 *p = rows[y];
         for (int x = 0; x < *w; x++, p += channels) {
@@ -1094,7 +1094,7 @@ Value* builtin_gfx_image_load(Value *arg) {
     int count;
     Uint8 *bytes = gfx_file_bytes(arg, &count, "gfx_image_load");
     if (!bytes) return make_null();
-    ImageInput input = {.data = bytes, .left = (size_t)count};
+    ImageInput input = {.data = bytes, .left = EIGS_NARROW(size_t, count)};
     int w, h;
     Uint32 *pixels = image_pixels(&input, &w, &h);
     free(bytes);
@@ -1122,8 +1122,8 @@ Value* builtin_gfx_image_capture(Value *arg) {
         rt_error(EK_VALUE, 0, "gfx_image_capture: rectangle outside the framebuffer");
         return make_null();
     }
-    SDL_Rect rect = {(int)x, (int)y, (int)w, (int)h};
-    Uint32 *pixels = xmalloc_array((size_t)(w*h), sizeof *pixels);
+    SDL_Rect rect = {EIGS_NARROW(int, x), EIGS_NARROW(int, y), EIGS_NARROW(int, w), EIGS_NARROW(int, h)};
+    Uint32 *pixels = xmalloc_array(EIGS_NARROW(size_t, w*h), sizeof *pixels);
     if (!p_SDL_RenderReadPixels ||
         p_SDL_RenderReadPixels(g_renderer, &rect, MY_SDL_PIXELFORMAT_ARGB8888, pixels, rect.w * 4)) {
         free(pixels);
@@ -1183,9 +1183,9 @@ Value* builtin_gfx_image_draw(Value *arg) {
         rt_error(EK_VALUE, 0, "gfx_image_draw: closed or unknown image");
         return make_null();
     }
-    SDL_Rect dst = {(int)x, (int)y, (int)w, (int)h};
+    SDL_Rect dst = {EIGS_NARROW(int, x), EIGS_NARROW(int, y), EIGS_NARROW(int, w), EIGS_NARROW(int, h)};
     if (!gfx_texture_blend(image->texture, "gfx_image_draw")) return make_null();
-    if (p_SDL_SetTextureAlphaMod(image->texture, (Uint8)alpha) ||
+    if (p_SDL_SetTextureAlphaMod(image->texture, EIGS_NARROW(Uint8, alpha)) ||
         p_SDL_RenderCopyEx(g_renderer, image->texture, NULL, &dst, fmod(angle, 360), NULL, 0))
         rt_error(EK_IO, 0, "gfx_image_draw: %s", p_SDL_GetError());
     return make_null();
@@ -1347,7 +1347,7 @@ Value* builtin_gfx_polygon(Value *arg) {
     int first, end;
     if (!FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(top, int, 0, area.h, &first)
         || !FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(bottom, int, 0, area.h, &end)) goto done;
-    SDL_Color rgba = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], (Uint8)colour[3]};
+    SDL_Color rgba = {EIGS_NARROW(Uint8, colour[0]), EIGS_NARROW(Uint8, colour[1]), EIGS_NARROW(Uint8, colour[2]), EIGS_NARROW(Uint8, colour[3])};
     if (first < end) polygon_fill(points, count, rgba, area, first, end);
 done:
     free(points);
@@ -1525,14 +1525,14 @@ static int gfx_dump_frame(const char *dir) {
         w <= 0 || h <= 0 || w > INT_MAX / 4) return 0;
     char path[4096];
     int n = snprintf(path, sizeof path, "%s/frame.ppm", dir);
-    if (n < 0 || (size_t)n >= sizeof path) return 0;
+    if (n < 0 || EIGS_NARROW(size_t, n) >= sizeof path) return 0;
     /* A new file only (O_EXCL), with its mode pinned rather than left to
      * 0666 & ~umask (the same rule as xfopen_write). */
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
     if (fd < 0) return 0;
     FILE *out = fdopen(fd, "wb");
     if (!out) { close(fd); remove(path); return 0; }
-    Uint32 *row = malloc((size_t)w * sizeof *row);
+    Uint32 *row = malloc(EIGS_NARROW(size_t, w) * sizeof *row);
     int ok = row && fprintf(out, "P6\n%d %d\n255\n", w, h) > 0;
     for (int y = 0; ok && y < h; ++y) {
         SDL_Rect rect = {0, y, w, 1};
@@ -1545,11 +1545,11 @@ static int gfx_dump_frame(const char *dir) {
         unsigned char *rgb = (unsigned char *)row;
         for (int x = 0; x < w; ++x) {
             Uint32 px = row[x];
-            rgb[3*x] = (unsigned char)(px >> 16);
-            rgb[3*x+1] = (unsigned char)(px >> 8);
-            rgb[3*x+2] = (unsigned char)px;
+            rgb[3*x] = EIGS_NARROW(unsigned char, (px >> 16) & 255);
+            rgb[3*x+1] = EIGS_NARROW(unsigned char, (px >> 8) & 255);
+            rgb[3*x+2] = EIGS_NARROW(unsigned char, px & 255);
         }
-        ok = fwrite(rgb, 3, w, out) == (size_t)w;
+        ok = fwrite(rgb, 3, w, out) == EIGS_NARROW(size_t, w);
     }
     free(row);
     if (fclose(out) != 0) ok = 0;
@@ -1680,7 +1680,7 @@ Value* builtin_gfx_ticks(Value *arg) {
     REQUIRE_NO_ARG(arg, "gfx_ticks");
     TRACE_NONDET_TAKE("gfx_ticks");
     TRACE_NONDET_RECORD("gfx_ticks",
-        make_int(g_sdl_lib ? (int64_t)p_SDL_GetTicks() : 0));
+        make_int(g_sdl_lib ? EIGS_NARROW(int64_t, p_SDL_GetTicks()) : 0));
 }
 
 /* gfx_delay of ms */
@@ -1690,7 +1690,7 @@ Value* builtin_gfx_delay(Value *arg) {
     int64_t milliseconds;
     if (!eigs_magnitude_arg(arg, 0, UINT32_MAX, &milliseconds, "gfx_delay"))
         return make_null();
-    if (g_sdl_lib) p_SDL_Delay((Uint32)milliseconds);
+    if (g_sdl_lib) p_SDL_Delay(EIGS_NARROW(Uint32, milliseconds));
     return make_null(); /* gfx_delay answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
@@ -1875,7 +1875,7 @@ Value* builtin_gfx_text(Value *arg) {
     EigsRect area = gfx_drawable();
     if (!handle) font = gfx_text_font(scale);
     if (font) {
-        SDL_Color col = {(Uint8)colour[0], (Uint8)colour[1], (Uint8)colour[2], 255};
+        SDL_Color col = {EIGS_NARROW(Uint8, colour[0]), EIGS_NARROW(Uint8, colour[1]), EIGS_NARROW(Uint8, colour[2]), 255};
         void *surf = p_TTF_RenderUTF8_Blended(font, text, col);
         if (surf) {
             SDL_Texture *tex = p_SDL_CreateTextureFromSurface(g_renderer, surf);
@@ -1921,7 +1921,7 @@ Value* builtin_gfx_text(Value *arg) {
     gfx_draw_colour(colour, 255);
     long double cx = x;
     for (const char *p = text; *p; ++p) {
-        const unsigned char *glyph = bitmap_glyph((unsigned char)*p);
+        const unsigned char *glyph = bitmap_glyph(eigs_char_byte(*p));
         for (int row = 0; row < 7; ++row)
             for (int col = 0; col < 5; ++col)
                 if (glyph[row] & (0x10 >> col)) {
@@ -1958,7 +1958,7 @@ Value* builtin_gfx_text_width(Value *arg) {
                 int64_t rounded;
                 if (!eigs_list_magnitude(arg, 1, INT_MIN, INT_MAX, &rounded,
                                          "gfx_text_width")) return make_null();
-                scale = (int)rounded;
+                scale = EIGS_NARROW(int, rounded);
             } else
                 bad_scale = 1;
         }
@@ -1990,11 +1990,11 @@ Value* builtin_gfx_text_width(Value *arg) {
         return make_null();
     }
     size_t length = strlen(text);
-    if (length > (uint64_t)INT64_MAX / 6 / (uint64_t)scale) {
+    if (length > EIGS_NARROW(uint64_t, INT64_MAX) / 6 / EIGS_NARROW(uint64_t, scale)) {
         rt_error(EK_VALUE, 0, "gfx_text_width: pixel width does not fit an int64");
         return make_null();
     }
-    return make_int((int64_t)length * 6 * scale);
+    return make_int(EIGS_NARROW(int64_t, length) * 6 * scale);
 }
 
 typedef struct { int64_t left, top, right, bottom; } TextInk;
@@ -2025,7 +2025,7 @@ static int ttf_text_ink(void *font, const char *text, TextInk *ink) {
     memcpy(&raster, surface, sizeof raster);
     for (int y = 0; y < raster.h; y++) {
         const Uint32 *row = (const Uint32 *)((const Uint8 *)raster.pixels +
-                                             (size_t)y * raster.pitch);
+                                             EIGS_NARROW(size_t, y) * raster.pitch);
         for (int x = 0; x < raster.w; x++)
             if (row[x] >> 24) ink_add_pixel(ink, x, y);
     }
@@ -2045,11 +2045,11 @@ static int bitmap_ink_span(long double first, long double last_cell, double scal
 }
 
 static int bitmap_text_ink(const char *text, double scale, double x, double y, TextInk *ink) {
-    if (strlen(text) > (uint64_t)INT64_MAX / 6) return 0;
+    if (strlen(text) > EIGS_NARROW(uint64_t, INT64_MAX) / 6) return 0;
     int64_t pen = 0;
     long double screen_pen = x, first_pen = x, last_pen = x;
     for (const char *p = text; *p; ++p, pen += 6) {
-        const unsigned char *glyph = bitmap_glyph((unsigned char)*p);
+        const unsigned char *glyph = bitmap_glyph(eigs_char_byte(*p));
         int64_t old_right = ink->right;
         for (int row = 0; row < 7; row++)
             for (int col = 0; col < 5; col++)
@@ -2073,8 +2073,8 @@ static int bitmap_text_ink(const char *text, double scale, double x, double y, T
     return bitmap_ink_span(bitmap_cell_start(first_pen, ink->left % 6, scale),
                            bitmap_cell_start(last_pen, (ink->right - 1) % 6, scale),
                            scale, &ink->left, &ink->right) &&
-           bitmap_ink_span(bitmap_cell_start(y, (int)ink->top, scale),
-                           bitmap_cell_start(y, (int)(ink->bottom - 1), scale),
+           bitmap_ink_span(bitmap_cell_start(y, EIGS_NARROW(int, ink->top), scale),
+                           bitmap_cell_start(y, EIGS_NARROW(int, ink->bottom - 1), scale),
                            scale, &ink->top, &ink->bottom);
 }
 
@@ -2166,13 +2166,13 @@ Value* builtin_gfx_text_height(Value *arg) {
         int64_t rounded;
         if (!eigs_magnitude_arg(arg, INT_MIN, INT_MAX, &rounded, "gfx_text_height"))
             return make_null();
-        scale = (int)rounded;
+        scale = EIGS_NARROW(int, rounded);
     } else if (arg && arg->type == VAL_LIST && arg->data.list.count >= 1
                && (list_elem_type(arg, 0) == VAL_FLOAT || list_elem_type(arg, 0) == VAL_INT)) {
         int64_t rounded;
         if (!eigs_list_magnitude(arg, 0, INT_MIN, INT_MAX, &rounded, "gfx_text_height"))
             return make_null();
-        scale = (int)rounded;
+        scale = EIGS_NARROW(int, rounded);
     }
     if (__builtin_expect(g_replay_enabled, 0)) {
         rt_error(EK_IO, 0, "gfx_text_height: not replayable under EIGS_REPLAY "
@@ -2217,7 +2217,7 @@ static void audio_mix_callback(void *ud, uint8_t *stream, int len) {
     (void)ud;
     int16_t *out = (int16_t*)stream;
     int n = len / 2;
-    memset(stream, 0, (size_t)len);
+    memset(stream, 0, EIGS_NARROW(size_t, len));
     for (int c = 0; c < AUDIO_MAX_CHANNELS; c++) {
         AudioChannel *ch = &g_audio_ch[c];
         if (!ch->active || !ch->samples || ch->count <= 0) continue;
@@ -2233,7 +2233,7 @@ static void audio_mix_callback(void *ud, uint8_t *stream, int len) {
                       + (int32_t)ch->samples[ch->pos++] * vol;
             if (v > 32767) v = 32767;
             if (v < -32768) v = -32768;
-            out[i] = (int16_t)v;
+            out[i] = EIGS_NARROW(int16_t, v);
         }
     }
 }
@@ -2266,7 +2266,7 @@ static int16_t* audio_convert_samples(Value *samples, int *out_n) {
     int n=samples->type==VAL_BUFFER ? samples->data.buffer.count :
           samples->type==VAL_LIST ? samples->data.list.count : 0;
     if (n<=0) return NULL;
-    if ((size_t)n>64u*1024u*1024u/sizeof(int16_t)) {
+    if (EIGS_NARROW(size_t, n)>64u*1024u*1024u/sizeof(int16_t)) {
         audio_check_discarded_samples(samples);
         return NULL;
     }
@@ -2290,7 +2290,7 @@ static int16_t* audio_convert_samples(Value *samples, int *out_n) {
         if (s< -1) s= -1;
         int pcm;
         if (!eigs_slot_bounded(slot_from_f64(s*32767),-32767,32767,&pcm,__func__)) { free(buf);return NULL; }
-        buf[i]=(int16_t)pcm;
+        buf[i]=EIGS_NARROW(int16_t, pcm);
     }
     *out_n=n;return buf;
 }
@@ -2408,8 +2408,8 @@ Value* builtin_audio_open(Value *arg) {
     want.samples = 1024;
     want.callback = audio_mix_callback;
 
-    want.freq = (int)freq;
-    want.channels = (Uint8)channels;
+    want.freq = EIGS_NARROW(int, freq);
+    want.channels = EIGS_NARROW(Uint8, channels);
 
     g_audio_device = p_SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (g_audio_device < 2) { g_audio_device = 0; return make_int(0); }  /* SDL_OpenAudioDevice failed; valid ids are >= 2, so 0 is the no-device result and g_audio_device is reset to match */
@@ -2442,7 +2442,7 @@ Value* builtin_audio_pause(Value *arg) {
         && !eigs_int_arg_range(arg, INT_MIN, INT_MAX, &pause, "audio_pause"))
         return make_null();
     if (!g_audio_device) return make_null();  /* no device open: audio_pause answers null on every path -- the return value, not a rejected-argument stand-in */
-    p_SDL_PauseAudioDevice(g_audio_device, (int)pause);
+    p_SDL_PauseAudioDevice(g_audio_device, EIGS_NARROW(int, pause));
     return make_null(); /* audio_pause answers null on every path -- this is the return value, not a stand-in for a rejected argument */
 }
 
@@ -2477,7 +2477,7 @@ static Value* capture_samples_to_buffer(const int16_t *pcm, int n) {
     v->data.buffer.owner = value_owner();
     v->refcount = 1;
     v->data.buffer.count = n;
-    v->data.buffer.data = xcalloc(n > 0 ? (size_t)n : 1, sizeof(double));
+    v->data.buffer.data = xcalloc(n > 0 ? EIGS_NARROW(size_t, n) : 1, sizeof(double));
     for (int i = 0; i < n; i++) {
         double s = (double)pcm[i] / 32767.0;
         if (s < -1.0) s = -1.0;   /* only -32768 exceeds */
@@ -2560,8 +2560,8 @@ Value* builtin_audio_capture_open(Value *arg) {
     want.samples = 1024;
     want.callback = NULL;   /* queue mode: drain via SDL_DequeueAudio */
 
-    want.freq = (int)freq;
-    want.channels = (Uint8)channels;
+    want.freq = EIGS_NARROW(int, freq);
+    want.channels = EIGS_NARROW(Uint8, channels);
 
     if (g_capture_device) {
         p_SDL_CloseAudioDevice(g_capture_device);
@@ -2590,7 +2590,7 @@ Value* builtin_audio_capture_read(Value *arg) {
     int16_t pcm[AUDIO_CAPTURE_READ_MAX];
     Uint32 got = p_SDL_DequeueAudio(g_capture_device, pcm, sizeof pcm);
     TRACE_NONDET_RECORD("audio_capture_read",
-                        capture_samples_to_buffer(pcm, (int)(got / 2)));
+                        capture_samples_to_buffer(pcm, EIGS_NARROW(int, got / 2)));
 }
 
 /* audio_capture_close of null — stop and close the recording device.
@@ -2691,8 +2691,8 @@ Value* builtin_audio_stream_open(Value *arg) {
     want.samples = 1024;
     want.callback = NULL;   /* queue mode: feed via SDL_QueueAudio */
 
-    want.freq = (int)freq;
-    want.channels = (Uint8)channels;
+    want.freq = EIGS_NARROW(int, freq);
+    want.channels = EIGS_NARROW(Uint8, channels);
 
     if (g_stream_device) {
         p_SDL_CloseAudioDevice(g_stream_device);
@@ -2735,7 +2735,7 @@ Value* builtin_audio_stream_push(Value *arg) {
         return make_bool(0);
     }
     int rc = p_SDL_QueueAudio(g_stream_device, buf,
-                              (Uint32)((size_t)n * sizeof(int16_t)));
+                              EIGS_NARROW(Uint32, (EIGS_NARROW(size_t, n) * sizeof(int16_t))));
     free(buf);
     return make_bool(rc == 0);
 }
@@ -2754,7 +2754,7 @@ Value* builtin_audio_stream_queued(Value *arg) {
         TRACE_NONDET_RECORD("audio_stream_queued", make_int(0));
     Uint32 bytes = p_SDL_GetQueuedAudioSize(g_stream_device);
     TRACE_NONDET_RECORD("audio_stream_queued",
-                        make_int((int64_t)(bytes / sizeof(int16_t))));
+                        make_int(EIGS_NARROW(int64_t, (bytes / sizeof(int16_t)))));
 }
 
 /* audio_stream_clear of null — drop any buffered audio on the live
@@ -2838,7 +2838,7 @@ Value* builtin_audio_music_play(Value *arg) {
                  p_SDL_GetError ? p_SDL_GetError() : "?");
         return make_null();
     }
-    if (p_Mix_PlayMusic(g_music, (int)loops) < 0) {
+    if (p_Mix_PlayMusic(g_music, EIGS_NARROW(int, loops)) < 0) {
         fprintf(stderr, "audio_music: play failed: %s\n",
                 p_SDL_GetError ? p_SDL_GetError() : "?");
         return make_bool(0);  /* Mix_PlayMusic failed -- documented 0; the function returns 1 only when the track is actually playing */
@@ -2914,7 +2914,7 @@ Value* builtin_audio_play_loop(Value *arg) {
               "audio_play_loop", "[samples, number loops]", make_int(0));
     int64_t exact_loops;
     if (!eigs_list_int_range(arg,1,INT_MIN,INT_MAX,&exact_loops,"audio_play_loop")) return make_int(0);
-    int loops=(int)exact_loops;
+    int loops=EIGS_NARROW(int, exact_loops);
     ARG_GUARD(loops != -1 && (loops<1 || loops>10000),"audio_play_loop",
               "[samples, number loops] with loops == -1 or 1..10000",make_int(0));
     /* #1007 round 3: the samples slot, beside the loops slot and above the
@@ -2954,7 +2954,7 @@ Value* builtin_audio_volume(Value *arg) {
     int vol;
     if (!eigs_list_bounded(arg,1,0,4,&vol,"audio_volume")) return make_int(0);
     if (!g_audio_device || channel<1 || channel>AUDIO_MAX_CHANNELS) return make_int(0); /* inactive channel */
-    int c=(int)channel-1;
+    int c=EIGS_NARROW(int, channel)-1;
     p_SDL_LockAudioDevice(g_audio_device);
     int ok = g_audio_ch[c].active;
     if (ok) g_audio_ch[c].volume = vol;
@@ -2973,7 +2973,7 @@ Value* builtin_audio_stop(Value *arg) {
         return make_int(0);
     if (!g_audio_device) return make_int(0);  /* 0 means "the channel was not active", and with no device open none is */
     if (channel < 1 || channel > AUDIO_MAX_CHANNELS) return make_int(0);  /* 0 means "the channel was not active" -- an out-of-range id is inactive */
-    int c = (int)channel - 1;
+    int c = EIGS_NARROW(int, channel) - 1;
     p_SDL_LockAudioDevice(g_audio_device);
     int ok = g_audio_ch[c].active;
     g_audio_ch[c].active = 0;
@@ -2995,7 +2995,7 @@ Value* builtin_audio_queue_size(Value *arg) {
         if (!ch->active || ch->loops < 0) continue;
         int64_t rem = (int64_t)(ch->count - ch->pos)
                     + ((int64_t)ch->loops - 1) * (int64_t)ch->count;
-        bytes += rem * (int64_t)sizeof(int16_t);
+        bytes += rem * EIGS_NARROW(int64_t, sizeof(int16_t));
     }
     p_SDL_UnlockAudioDevice(g_audio_device);
     return make_int(bytes);
@@ -3024,7 +3024,7 @@ static int audio_generator_sample_count(double duration, int rate,
     /* Q7 magnitude (R2.6, the #1746 residue): the count is the ROUNDED
      * product (Q4, half away from zero) the reader just validated, never a
      * truncating cast of the double. */
-    *count = rounded <= 0 ? 0 : (int)rounded;
+    *count = rounded <= 0 ? 0 : EIGS_NARROW(int, rounded);
     return 1;
 }
 
@@ -3528,11 +3528,11 @@ Value* builtin_gfx_fb(Value *arg) {
     ARG_GUARD(total > buf->data.buffer.count, "gfx_fb", "len of fb >= w * h", make_null());
     if (!g_renderer || !p_SDL_CreateTexture || !p_SDL_UpdateTexture || !p_SDL_RenderCopy)
         return make_null(); /* no renderer or optional texture API. */
-    int w = (int)wi, h = (int)hi;
+    int w = EIGS_NARROW(int, wi), h = EIGS_NARROW(int, hi);
     /* Preserve the source layout and validate every source byte, even if
      * clipping later hides it. Q1 requires an exact byte at the data boundary. */
     static const Uint32 palette[4] = {0xFFFFFFFF, 0xFFAAAAAA, 0xFF555555, 0xFF000000};
-    Uint32 *pixels = xmalloc_array((size_t)total, sizeof *pixels);
+    Uint32 *pixels = xmalloc_array(EIGS_NARROW(size_t, total), sizeof *pixels);
     for (int64_t i = 0; i < total; ++i) {
         int idx = gfx_byte_at(buf, i, __func__);
         if (g_has_error) { free(pixels); return make_null(); }
@@ -3548,7 +3548,7 @@ Value* builtin_gfx_fb(Value *arg) {
     long double rh = roundl((long double)dy+hi*(long double)scale)-ry;
     if (scale == floor(scale) && rx >= area.x && ry >= area.y &&
         rx+rw <= (long double)area.x+area.w && ry+rh <= (long double)area.y+area.h &&
-        rw > 0 && rh > 0 && rw <= INT_MAX && rh <= INT_MAX && wi <= INT_MAX/(int)sizeof *pixels) {
+        rw > 0 && rh > 0 && rw <= INT_MAX && rh <= INT_MAX && wi <= INT_MAX/EIGS_NARROW(int, sizeof *pixels)) {
         if (!g_fb_texture || g_fb_w != w || g_fb_h != h) {
             if (g_fb_texture) p_SDL_DestroyTexture(g_fb_texture);
             g_fb_texture = p_SDL_CreateTexture(g_renderer, MY_SDL_PIXELFORMAT_ARGB8888,
@@ -3557,7 +3557,7 @@ Value* builtin_gfx_fb(Value *arg) {
             g_fb_w = w; g_fb_h = h;
         }
         if (!gfx_texture_blend(g_fb_texture, "gfx_fb")) { free(pixels); return make_null(); }
-        p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*(int)sizeof *pixels);
+        p_SDL_UpdateTexture(g_fb_texture, NULL, pixels, w*EIGS_NARROW(int, sizeof *pixels));
         SDL_Rect dst = {0, 0, 0, 0};
         /* Already integral and inside the C-int area: narrowing to double is exact. */
         (void)FLOAT_TO_INT_ROUND_CLAMP_BETWEEN(rx, int, area.x, area.x+area.w, &dst.x);
@@ -3707,7 +3707,7 @@ Value* builtin_ppu_render_frame(Value *arg) {
                 int bit = 7 - (bg_x & 7);
                 int cid = ((tile_hi >> bit) & 1) << 1 | ((tile_lo >> bit) & 1);
                 fb[base + px] = bgp[cid];
-                bg_pri[px] = (uint8_t)cid;
+                bg_pri[px] = EIGS_NARROW(uint8_t, cid);
             }
         } else {
             for (int px = 0; px < 160; px++) {
@@ -3748,7 +3748,7 @@ Value* builtin_ppu_render_frame(Value *arg) {
                 int wbit = 7 - (win_x & 7);
                 int wcid = ((wtile_hi >> wbit) & 1) << 1 | ((wtile_lo >> wbit) & 1);
                 fb[base + sx] = bgp[wcid];
-                bg_pri[sx] = (uint8_t)wcid;
+                bg_pri[sx] = EIGS_NARROW(uint8_t, wcid);
             }
         }
 

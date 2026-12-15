@@ -1,6 +1,7 @@
 /* Runtime entry points called by native thunks. The emitter-visible ABI is
  * declared in jit.h. Stack operations here use the attached thread's VM. */
 #include "vm_internal.h"
+#include "int_narrow.h"
 #include "builtins_internal.h"
 #include "jit.h"
 #include "task.h"
@@ -52,7 +53,7 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
         ic->starting_ver = start->binding_version;
         ic->target_ver   = target->binding_version;
         ic->slot_idx     = slot_idx;
-        ic->walk_depth   = (uint8_t)depth;
+        ic->walk_depth   = EIGS_NARROW(uint8_t, depth);
     }
     vm_push_slot(s);
 }
@@ -73,7 +74,7 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
  * threshold, 199999 interpreted). Mirrors CASE(SET_LOCAL) through the shared
  * store; the scan already refuses slot >= local_count, so no error arm. */
 void jit_helper_set_local(EigsChunk *chunk, int slot) {
-    vm_trace_local_slot(chunk, (uint16_t)slot);
+    vm_trace_local_slot(chunk, EIGS_NARROW(uint16_t, slot));
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *e = frame->fn_env;
     if ((int)slot < e->count)
@@ -116,7 +117,7 @@ void jit_helper_set_name(EigsChunk *chunk, int idx) {
             ic->starting_ver = start->binding_version;
             ic->target_ver   = target->binding_version;
             ic->slot_idx     = slot_idx;
-            ic->walk_depth   = (uint8_t)depth;
+            ic->walk_depth   = EIGS_NARROW(uint8_t, depth);
         }
         return;
     }
@@ -207,7 +208,7 @@ void jit_helper_set_fn_name_local(EigsChunk *chunk, int idx) {
 int jit_helper_local_idx_get(int slot, int idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, (uint16_t)slot);
+    Value *target = vm_local_lift(e, EIGS_NARROW(uint16_t, slot));
     if (target) {
         int i = idx;
         if (target->type == VAL_BYTES) {
@@ -238,7 +239,7 @@ int jit_helper_local_idx_get(int slot, int idx) {
             return g_has_error;
         }
         if (target->type == VAL_STR) {
-            int len = (int)val_str_len(target);
+            int len = EIGS_NARROW(int, val_str_len(target));
             if (i < len) {
                 char buf[2] = { target->data.str[i], 0 };
                 vm_push(make_str_len(buf, 1));
@@ -253,7 +254,7 @@ int jit_helper_local_idx_get(int slot, int idx) {
         {
             vm_bad_index(g_vm.current_line, target->type, VAL_INT);
         }
-    } else if (vm_local_is_null(e, (uint16_t)slot)) {
+    } else if (vm_local_is_null(e, EIGS_NARROW(uint16_t, slot))) {
         rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
     }
     vm_push_slot(slot_null());
@@ -262,7 +263,7 @@ int jit_helper_local_idx_get(int slot, int idx) {
 
 int jit_helper_local_dot_get(EigsChunk *chunk, int slot, int name_idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    vm_push_slot(vm_local_property_get_owned(frame->fn_env, (uint16_t)slot, chunk,
+    vm_push_slot(vm_local_property_get_owned(frame->fn_env, EIGS_NARROW(uint16_t, slot), chunk,
                                              name_idx, g_vm.current_line));
 #ifdef EIGS_IC_HITCOUNT
     EIGS_IC_HIT_IF_LAST(17);
@@ -283,7 +284,7 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
                                  int list_idx, int name_idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
     Env *e = frame->fn_env;
-    Value *target = vm_local_lift(e, (uint16_t)slot);
+    Value *target = vm_local_lift(e, EIGS_NARROW(uint16_t, slot));
     int i = list_idx;
     if (target && target->type == VAL_LIST) {
         if (i < target->data.list.count) {
@@ -320,7 +321,7 @@ int jit_helper_local_idx_dot_get(EigsChunk *chunk, int slot,
         }
     } else if (target) {
         vm_bad_index(g_vm.current_line, target->type, VAL_INT);
-    } else if (vm_local_is_null(e, (uint16_t)slot)) {
+    } else if (vm_local_is_null(e, EIGS_NARROW(uint16_t, slot))) {
         rt_error(EK_TYPE, g_vm.current_line, "cannot index null");
     }
     vm_push_slot(slot_null());
@@ -351,7 +352,7 @@ void jit_helper_dot_get(EigsChunk *chunk, int name_idx) {
 
 void jit_helper_local_dot_set(EigsChunk *chunk, int slot, int name_idx) {
     CallFrame *frame = &g_vm.frames[g_vm.frame_count - 1];
-    Value *target = vm_local_lift(frame->fn_env, (uint16_t)slot);
+    Value *target = vm_local_lift(frame->fn_env, EIGS_NARROW(uint16_t, slot));
     int immediate = vm_property_set(target, chunk, name_idx, g_vm.current_line, 0);
 #ifdef EIGS_IC_HITCOUNT
     if (immediate) EIGS_IC_HIT_IF_LAST(21);
@@ -494,7 +495,7 @@ int jit_helper_iter_next(void) {
     if (state->data.list.count >= 3) {
         len = vm_iter_limit(list_slot(state, 2), len);
     }
-    if ((unsigned)idx >= (unsigned)len) return 1;
+    if (idx < 0 || idx >= len) return 1;
     EigsSlot elem;
     if (iterable->type == VAL_BYTES) {
         elem = slot_from_int(iterable->data.bytes.data[idx]);
@@ -793,28 +794,28 @@ void *eigs_jit_load_eigs_current(void) {
 
 void eigs_jit_get_layout(EigsJitLayout *out) {
 #if EIGS_JIT_ENABLED
-    out->off_thread_vm                = (int)offsetof(EigsThread, vm);
-    out->off_thread_unobserved_depth  = (int)offsetof(EigsThread, unobserved_depth);
-    out->off_vm_owner                 = (int)offsetof(VM, owner);
-    out->off_thread_state             = (int)offsetof(EigsThread, state);   /* #972 */
-    out->off_state_obs_needed         = (int)offsetof(EigsState, obs_needed);
-    out->off_thread_exit_scope        = (int)offsetof(EigsThread, exit_scope);
-    out->off_exit_scope_latched       = (int)offsetof(EigsExitScope, latched_storage);
-    out->off_sp              = (int)offsetof(VM, sp);
-    out->off_stack           = (int)offsetof(VM, stack);
-    out->off_frame_count     = (int)offsetof(VM, frame_count);
-    out->off_frames          = (int)offsetof(VM, frames);
-    out->off_current_line    = (int)offsetof(VM, current_line);
-    out->off_binary_prev_line = (int)offsetof(VM, binary_prev_line);
-    out->off_binary_prev_trace_line = (int)offsetof(VM, binary_prev_trace_line);
-    out->off_callframe_ip    = (int)offsetof(CallFrame, ip);
-    out->off_callframe_fn_env= (int)offsetof(CallFrame, fn_env);
-    out->sizeof_callframe    = (int)sizeof(CallFrame);
-    out->off_env_values      = (int)offsetof(Env, values);
-    out->off_env_count       = (int)offsetof(Env, count);
-    out->off_dcache_dict     = (int)offsetof(DictCacheEntry, dict);
-    out->off_dcache_hash     = (int)offsetof(DictCacheEntry, hash);
-    out->off_dcache_index    = (int)offsetof(DictCacheEntry, index);
+    out->off_thread_vm                = EIGS_NARROW(int, offsetof(EigsThread, vm));
+    out->off_thread_unobserved_depth  = EIGS_NARROW(int, offsetof(EigsThread, unobserved_depth));
+    out->off_vm_owner                 = EIGS_NARROW(int, offsetof(VM, owner));
+    out->off_thread_state             = EIGS_NARROW(int, offsetof(EigsThread, state));   /* #972 */
+    out->off_state_obs_needed         = EIGS_NARROW(int, offsetof(EigsState, obs_needed));
+    out->off_thread_exit_scope        = EIGS_NARROW(int, offsetof(EigsThread, exit_scope));
+    out->off_exit_scope_latched       = EIGS_NARROW(int, offsetof(EigsExitScope, latched_storage));
+    out->off_sp              = EIGS_NARROW(int, offsetof(VM, sp));
+    out->off_stack           = EIGS_NARROW(int, offsetof(VM, stack));
+    out->off_frame_count     = EIGS_NARROW(int, offsetof(VM, frame_count));
+    out->off_frames          = EIGS_NARROW(int, offsetof(VM, frames));
+    out->off_current_line    = EIGS_NARROW(int, offsetof(VM, current_line));
+    out->off_binary_prev_line = EIGS_NARROW(int, offsetof(VM, binary_prev_line));
+    out->off_binary_prev_trace_line = EIGS_NARROW(int, offsetof(VM, binary_prev_trace_line));
+    out->off_callframe_ip    = EIGS_NARROW(int, offsetof(CallFrame, ip));
+    out->off_callframe_fn_env= EIGS_NARROW(int, offsetof(CallFrame, fn_env));
+    out->sizeof_callframe    = EIGS_NARROW(int, sizeof(CallFrame));
+    out->off_env_values      = EIGS_NARROW(int, offsetof(Env, values));
+    out->off_env_count       = EIGS_NARROW(int, offsetof(Env, count));
+    out->off_dcache_dict     = EIGS_NARROW(int, offsetof(DictCacheEntry, dict));
+    out->off_dcache_hash     = EIGS_NARROW(int, offsetof(DictCacheEntry, hash));
+    out->off_dcache_index    = EIGS_NARROW(int, offsetof(DictCacheEntry, index));
     out->dcache_mask         = DICT_CACHE_SET_MASK;
 #if defined(__APPLE__)
     /* Mach-O __thread access goes through TLV descriptor calls, not a
@@ -838,7 +839,7 @@ void eigs_jit_get_layout(EigsJitLayout *out) {
         out->eigs_current_tpoff = (long)((char *)&eigs_current - (char *)tp);
         out->g_dict_cache_tpoff = (long)((char *)&vm_dict_cache[0] - (char *)tp);
     }
-    out->sizeof_dcache_entry = (int)sizeof(DictCacheEntry);
+    out->sizeof_dcache_entry = EIGS_NARROW(int, sizeof(DictCacheEntry));
     out->dcache_ways         = DICT_CACHE_WAYS;
 #endif
 #else

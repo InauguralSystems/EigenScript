@@ -399,7 +399,7 @@ export -f phase2_named_row
 # deleted, so cannot prove that the small-int assertion is transverse.
 # Named check: the C slot test's slot_from_int rows (Part C).
 run_plant 1 src/value_slot.h \
-    'EigsSlot s; s.u = TAG_SMI | ((uint64_t)i & SLOT_PAYLOAD_MASK); return s;' \
+    'EigsSlot s; s.u = TAG_SMI | (eigs_i64_bits(i) & SLOT_PAYLOAD_MASK); return s;' \
     'return slot_from_heap(make_int(i));' \
     tests/phase2/slot_layer.c \
     '        if (s.u != smi(v).u)' \
@@ -738,10 +738,10 @@ run_stall_plant r317-stall-window-current nan-period3 \
 run_stall_plant r317-stall-window-extent nan-window-edge \
     'static int obs_stall_window_nonfinite(const ObserverSlot *s) {
     size_t n = s->values_count;
-    size_t full = (size_t)observer_slot_window(s) + 1;' \
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;' \
     'static int obs_stall_window_nonfinite(const ObserverSlot *s) {
     size_t n = s->values_count;
-    size_t full = (size_t)observer_slot_window(s); /* PLANT: omit oldest retained input */'
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)); /* PLANT: omit oldest retained input */'
 run_stall_plant r317-stall-step-overflow overflow-contracting \
     '    if (obs_stall_window_nonfinite(s)) return 1;' \
     '    if (obs_stall_window_nonfinite(s) ||
@@ -755,34 +755,34 @@ run_stall_plant r312-stall-quiet quiet-jitter \
 run_stall_plant r318-stall-window-index nan-prefix-jitter \
     'static int obs_stall_window_nonfinite(const ObserverSlot *s) {
     size_t n = s->values_count;
-    size_t full = (size_t)observer_slot_window(s) + 1;
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;
     if (n > full) n = full;
     if (!s->v_values) return 0;
     for (size_t i = 0; i < n; i++) {
-        int idx = (int)s->values_head - 1 - (int)i;' \
+        int idx = EIGS_NARROW(int, s->values_head) - 1 - EIGS_NARROW(int, i);' \
     'static int obs_stall_window_nonfinite(const ObserverSlot *s) {
     size_t n = s->values_count;
-    size_t full = (size_t)observer_slot_window(s) + 1;
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;
     if (n > full) n = full;
     if (!s->v_values) return 0;
     for (size_t i = 0; i < n; i++) {
-        int idx = (int)s->values_head - (int)i;'
+        int idx = EIGS_NARROW(int, s->values_head) - EIGS_NARROW(int, i);'
 
 run_stall_plant r319-stall-window-newest nan-newest-jitter \
     'static int obs_stall_window_nonfinite(const ObserverSlot *s) {
     size_t n = s->values_count;
-    size_t full = (size_t)observer_slot_window(s) + 1;
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;
     if (n > full) n = full;
     if (!s->v_values) return 0;
     for (size_t i = 0; i < n; i++) {
-        int idx = (int)s->values_head - 1 - (int)i;' \
+        int idx = EIGS_NARROW(int, s->values_head) - 1 - EIGS_NARROW(int, i);' \
     'static int obs_stall_window_nonfinite(const ObserverSlot *s) {
     size_t n = s->values_count;
-    size_t full = (size_t)observer_slot_window(s) + 1;
+    size_t full = EIGS_NARROW(size_t, observer_slot_window(s)) + 1;
     if (n > full) n = full;
     if (!s->v_values) return 0;
     for (size_t i = 0; i < n; i++) {
-        int idx = (int)s->values_head - 2 - (int)i;'
+        int idx = EIGS_NARROW(int, s->values_head) - 2 - EIGS_NARROW(int, i);'
 
 # O3: live entropy readers with an unmodified numeric trajectory as control.
 mutate_ocfg() {

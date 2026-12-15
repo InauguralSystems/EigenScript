@@ -40,7 +40,7 @@ int builtin_matrix_count(int64_t rows, int64_t cols, const char *who) {
                  who, (long long)rows, (long long)cols, EIGS_TENSOR_MAX_ELEMENTS);
         return -1;
     }
-    return eigs_tensor_count_valid(total, who) ? (int)total : -1;
+    return eigs_tensor_count_valid(total, who) ? EIGS_NARROW(int, total) : -1;
 }
 
 /* A distinct tag keeps double-only tensor kernels away from packed bytes. */
@@ -51,10 +51,10 @@ Value* builtin_byte_buffer(Value *arg) {
         rt_error(EK_TYPE, 0, "byte_buffer: expected a size, string or list");
         return make_null();
     }
-    int64_t n = from_string ? (int64_t)val_str_len(arg) :
+    int64_t n = from_string ? EIGS_NARROW(int64_t, val_str_len(arg)) :
                 from_list ? arg->data.list.count : eigs_int_arg(arg, "byte_buffer");
     if (g_has_error || !eigs_tensor_count_valid(n, "byte_buffer")) return make_null();
-    Value *out = make_bytes((int)n, from_string ? arg->data.str : NULL);
+    Value *out = make_bytes(EIGS_NARROW(int, n), from_string ? arg->data.str : NULL);
     if (from_list && !g_has_error) {
         for (int i = 0; i < n; ++i) {
             uint8_t b = eigs_slot_elem_byte(list_slot(arg, i), "byte_buffer");
@@ -83,14 +83,14 @@ Value* builtin_buffer(Value *arg) {
                      (long long)(r64 > c64 ? r64 : c64), INT_MAX);
             return make_null();
         }
-        if (!sandbox_charge((size_t)total * sizeof(double))) return make_null();  /* #292 */
+        if (!sandbox_charge(EIGS_NARROW(size_t, total) * sizeof(double))) return make_null();  /* #292 */
         Value *v = xcalloc(1, sizeof(Value));
         v->type = VAL_BUFFER;
         v->data.buffer.owner = value_owner();
         v->data.buffer.count = total;
-        v->data.buffer.rows = (int)r64;
-        v->data.buffer.cols = (int)c64;
-        v->data.buffer.data = xcalloc(total > 0 ? (size_t)total : 1, sizeof(double));
+        v->data.buffer.rows = EIGS_NARROW(int, r64);
+        v->data.buffer.cols = EIGS_NARROW(int, c64);
+        v->data.buffer.data = xcalloc(total > 0 ? EIGS_NARROW(size_t, total) : 1, sizeof(double));
         v->refcount = 1;
         return v;
     }
@@ -101,9 +101,9 @@ Value* builtin_buffer(Value *arg) {
     if (arg && val_is_number(arg)) {
         int64_t n = eigs_int_arg(arg, "buffer");
         if (g_has_error || !eigs_tensor_count_valid(n, "buffer")) return make_null();
-        count = (int)n;
+        count = EIGS_NARROW(int, n);
     }
-    if (!sandbox_charge((size_t)count * sizeof(double))) return make_null();  /* #292 */
+    if (!sandbox_charge(EIGS_NARROW(size_t, count) * sizeof(double))) return make_null();  /* #292 */
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.owner = value_owner();
@@ -129,10 +129,10 @@ Value* builtin_reshape(Value *arg) {
     int64_t r64, c64;
     if (!eigs_list_int_range(arg, 1, INT_MIN, INT_MAX, &r64, "reshape") ||
         !eigs_list_int_range(arg, 2, INT_MIN, INT_MAX, &c64, "reshape")) return make_null();
-    int r = (int)r64, c = (int)c64;
+    int r = EIGS_NARROW(int, r64), c = EIGS_NARROW(int, c64);
     if (r < 0 || c < 0 || (long)r * (long)c != (long)b->data.buffer.count) return make_null();
     /* Same buffer chokepoint as buf_from_list — reshape copies the payload. */
-    if (!sandbox_charge((b->data.buffer.count > 0 ? (size_t)b->data.buffer.count : 1) * sizeof(double)))
+    if (!sandbox_charge((b->data.buffer.count > 0 ? EIGS_NARROW(size_t, b->data.buffer.count) : 1) * sizeof(double)))
         return make_null();
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
@@ -140,8 +140,8 @@ Value* builtin_reshape(Value *arg) {
     v->data.buffer.count = b->data.buffer.count;
     v->data.buffer.rows = r;
     v->data.buffer.cols = c;
-    v->data.buffer.data = xcalloc(b->data.buffer.count > 0 ? (size_t)b->data.buffer.count : 1, sizeof(double));
-    memcpy(v->data.buffer.data, b->data.buffer.data, (size_t)b->data.buffer.count * sizeof(double));
+    v->data.buffer.data = xcalloc(b->data.buffer.count > 0 ? EIGS_NARROW(size_t, b->data.buffer.count) : 1, sizeof(double));
+    memcpy(v->data.buffer.data, b->data.buffer.data, EIGS_NARROW(size_t, b->data.buffer.count) * sizeof(double));
     v->refcount = 1;
     return v;
 }
@@ -336,7 +336,7 @@ Value* builtin_buf_from_list(Value *arg) {
      * uncharged copies past the budget (blind round, 2026-08-17): 50 copies of
      * an 800k buffer held 320MB under the 256MB default and abort under a
      * ulimit. Charge like every other buffer producer. */
-    if (!sandbox_charge((n > 0 ? (size_t)n : 1) * sizeof(double))) return make_null();
+    if (!sandbox_charge((n > 0 ? EIGS_NARROW(size_t, n) : 1) * sizeof(double))) return make_null();
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.owner = value_owner();
@@ -386,7 +386,7 @@ static int strict_numeric_byte_list(Value *arg, const char *who) {
  * Surfaced by tidelog's CBOR text-string decoder. */
 Value* builtin_str_from_bytes(Value *arg) {
     if (arg && arg->type == VAL_BYTES)
-        return make_str_len((const char *)arg->data.bytes.data, (size_t)arg->data.bytes.count);
+        return make_str_len((const char *)arg->data.bytes.data, EIGS_NARROW(size_t, arg->data.bytes.count));
     int n = 0;
     if (arg && arg->type == VAL_LIST) {
         n = arg->data.list.count;
@@ -396,7 +396,7 @@ Value* builtin_str_from_bytes(Value *arg) {
         ARG_GUARD(1, "str_from_bytes", "a list or buffer of byte values", make_str(""));
     }
     if (!strict_numeric_byte_list(arg, "str_from_bytes")) return make_null();
-    char *s = xcalloc((size_t)(n > 0 ? n : 0) + 1, 1);
+    char *s = xcalloc(EIGS_NARROW(size_t, n > 0 ? n : 0) + 1, 1);
     int len = 0;
     for (int i = 0; i < n; i++) {
         uint8_t b = 0;
@@ -406,7 +406,7 @@ Value* builtin_str_from_bytes(Value *arg) {
             b = eigs_slot_byte(list_slot(arg, i), "str_from_bytes");
         }
         if (g_has_error) { free(s); return make_null(); }
-        s[len++] = (char)b;
+        s[len++] = eigs_byte_char(EIGS_NARROW(unsigned char, b));
     }
     s[len] = '\0';
     /* #965: the xcalloc above is an uncharged producer — wrap with the
@@ -430,7 +430,7 @@ Value* builtin_f64_to_bytes(Value *arg) {
     Value *list = make_list(8);
     for (int i = 0; i < 8; i++) {
         int shift = 8 * (7 - i);
-        list_append_owned(list, make_int((int64_t)((bits >> shift) & 0xFFu)));
+        list_append_owned(list, make_int(EIGS_NARROW(int64_t, ((bits >> shift) & 0xFFu))));
     }
     return list;
 }
@@ -737,7 +737,7 @@ Value* builtin_buf_copy(Value *arg) {
         return make_null();
     if (count == 0) return make_null();
     memmove(&dst->data.buffer.data[dst_off], &src->data.buffer.data[src_off],
-            (size_t)count * sizeof(double));
+            EIGS_NARROW(size_t, count) * sizeof(double));
     return make_null();
 }
 
@@ -908,12 +908,12 @@ Value* builtin_buf_dot(Value *arg) {
 /* Allocate a fresh flat VAL_BUFFER of `count` doubles, or NULL if the
  * sandbox allocation budget (#292) rejects it (sandbox_charge raises). */
 static Value* buf_alloc_flat(long long count) {
-    if (!sandbox_charge((size_t)count * sizeof(double))) return NULL;
+    if (!sandbox_charge(EIGS_NARROW(size_t, count) * sizeof(double))) return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
     v->data.buffer.owner = value_owner();
-    v->data.buffer.count = (int)count;
-    v->data.buffer.data = xcalloc(count > 0 ? (size_t)count : 1, sizeof(double));
+    v->data.buffer.count = EIGS_NARROW(int, count);
+    v->data.buffer.data = xcalloc(count > 0 ? EIGS_NARROW(size_t, count) : 1, sizeof(double));
     v->refcount = 1;
     return v;
 }

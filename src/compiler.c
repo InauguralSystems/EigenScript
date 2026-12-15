@@ -149,14 +149,14 @@ int g_compile_module_slots = 0;
 static uint32_t name_set_hash(const char *name) {
     uint32_t h = 2166136261u;    /* FNV-1a */
     for (const char *p = name; *p; p++) {
-        h ^= (unsigned char)*p;
+        h ^= eigs_char_byte(*p);
         h *= 16777619u;
     }
     return h;
 }
 
 static void name_set_index_insert(NameSet *s, uint32_t h, int idx) {
-    uint32_t mask = (uint32_t)s->index_cap - 1;
+    uint32_t mask = EIGS_NARROW(uint32_t, s->index_cap) - 1;
     uint32_t slot = h & mask;
     while (s->index[slot]) slot = (slot + 1) & mask;
     s->index[slot] = idx + 1;
@@ -173,7 +173,7 @@ static void name_set_index_grow(NameSet *s) {
 
 static int name_set_has(const NameSet *s, const char *name) {
     if (!s || s->count == 0) return 0;
-    uint32_t mask = (uint32_t)s->index_cap - 1;
+    uint32_t mask = EIGS_NARROW(uint32_t, s->index_cap) - 1;
     uint32_t slot = name_set_hash(name) & mask;
     while (s->index[slot]) {
         const char *have = s->names[s->index[slot] - 1];
@@ -227,7 +227,7 @@ static int lev_has(const Compiler *c, const char *name) {
 static void lev_push(Compiler *c, const char *name) {
     if (c->lev_count == c->lev_cap) {
         c->lev_cap = c->lev_cap ? c->lev_cap * 2 : 4;
-        c->lev_names = xrealloc(c->lev_names, (size_t)c->lev_cap * sizeof(const char *));
+        c->lev_names = xrealloc(c->lev_names, EIGS_NARROW(size_t, c->lev_cap) * sizeof(const char *));
     }
     c->lev_names[c->lev_count++] = name;
 }
@@ -242,9 +242,9 @@ static void lexical_push(Compiler *c, const char *name) {
     if (c->lex_count == c->lex_cap) {
         c->lex_cap = c->lex_cap ? c->lex_cap * 2 : 4;
         c->lex_names = xrealloc(c->lex_names,
-                                (size_t)c->lex_cap * sizeof(const char *));
+                                EIGS_NARROW(size_t, c->lex_cap) * sizeof(const char *));
         c->lex_depths = xrealloc(c->lex_depths,
-                                 (size_t)c->lex_cap * sizeof(int));
+                                 EIGS_NARROW(size_t, c->lex_cap) * sizeof(int));
     }
     c->lex_names[c->lex_count] = name;
     c->lex_depths[c->lex_count] = c->lexical_depth;
@@ -326,7 +326,8 @@ static void adjust_stack(Compiler *c, int delta) {
  * cause). Dynamic-effect opcodes are listed explicitly and return 0;
  * their emit sites adjust the depth with the real operand. */
 static int op_stack_effect(uint8_t op8) {
-    switch ((OpCode)op8) {
+    OpCode opcode = op8;
+    switch (opcode) {
     /* Push 1 */
     case OP_CONST: case OP_NULL: case OP_NUM_ZERO: case OP_NUM_ONE:
     case OP_INT_ZERO: case OP_INT_ONE: case OP_INT_CONST:
@@ -492,7 +493,7 @@ static void emit_call(Compiler *c, uint16_t argc, int line) {
     chunk_emit(c->chunk, OP_CALL, line);
     chunk_emit_u16(c->chunk, argc, line);
     /* CALL pops fn + argc args, pushes result = -(argc+1) + 1 = -argc */
-    adjust_stack(c, -(int)argc);
+    adjust_stack(c, -EIGS_NARROW(int, argc));
     /* #174: the callee runs its own OP_LINE stream, leaving the VM's
      * current_line on whatever it returned from. The next instruction
      * here must restamp. */
@@ -503,14 +504,14 @@ static void emit_list(Compiler *c, uint16_t count, int line) {
     chunk_emit(c->chunk, OP_LIST, line);
     chunk_emit_u16(c->chunk, count, line);
     /* LIST pops count items, pushes list = -(count) + 1 = -(count-1) */
-    adjust_stack(c, -(int)count + 1);
+    adjust_stack(c, -EIGS_NARROW(int, count) + 1);
 }
 
 static void emit_dict(Compiler *c, uint16_t count, int line) {
     chunk_emit(c->chunk, OP_DICT, line);
     chunk_emit_u16(c->chunk, count, line);
     /* DICT pops count*2 items (keys+values), pushes dict */
-    adjust_stack(c, -(int)count * 2 + 1);
+    adjust_stack(c, -EIGS_NARROW(int, count) * 2 + 1);
 }
 
 static int emit_jump(Compiler *c, uint8_t op, int line) {
@@ -551,7 +552,7 @@ static void emit_loop(Compiler *c, int loop_start, int line) {
         g_parse_errors++;
         offset = 0;
     }
-    chunk_emit_u16(c->chunk, (uint16_t)offset, line);
+    chunk_emit_u16(c->chunk, EIGS_NARROW(uint16_t, offset), line);
     /* #174: the next emit is past the back-jump; the loop's exit edge
      * lands either here (fall-through after a false condition) or via
      * a patched forward jump. Both are merge points. */
@@ -575,7 +576,7 @@ static void emit_line(Compiler *c, int line) {
     if (line < c->req_lo) c->req_lo = line;   /* #1425: see compile_operand_then_op */
     if (line > c->req_hi) c->req_hi = line;
     if (c->last_line == line) return;
-    emit_op_u32(c, OP_LINE, (uint32_t)line, line);   /* #630: 32-bit — was (uint16_t), wrapped past line 65535 */
+    emit_op_u32(c, OP_LINE, EIGS_NARROW(uint32_t, line), line);   /* #630: 32-bit — was (uint16_t), wrapped past line 65535 */
     c->last_line = line;
 }
 
@@ -605,7 +606,7 @@ static void compile_operand_then_op(Compiler *c, ASTNode *rhs, uint8_t opc, int 
     if (c->req_hi < hi) c->req_hi = hi;
     if (!opc) return;
     int scope = spans && c->last_line != op_line;
-    if (scope) emit_op_u32(c, OP_BINARY_LINE, (uint32_t)op_line, op_line);
+    if (scope) emit_op_u32(c, OP_BINARY_LINE, EIGS_NARROW(uint32_t, op_line), op_line);
     emit(c, opc, op_line);
     if (scope) emit(c, OP_BINARY_LINE_END, op_line);
 }
@@ -613,11 +614,9 @@ static void compile_operand_then_op(Compiler *c, ASTNode *rhs, uint8_t opc, int 
 /* ---- Constant helpers ---- */
 
 /* u16 operand ceiling: constant indices are encoded as 16-bit operands
- * everywhere (OP_CONST, the name ops, ...). Past 65535 the (uint16_t)
- * cast at the emit sites silently wrapped — a SET_NAME operand landing
- * on a NUM constant made const_interns[idx] NULL and env_hash_name
- * crashed (found via #341's cap removals). A chunk needing more
- * constants is a compile error, not a wrap. */
+ * everywhere (OP_CONST, the name ops, ...). A chunk can have 65536
+ * constants, but its largest encodable index is 65535. Reject larger
+ * indices here so a program error never reaches the checked emitter. */
 static int check_const_index(int idx) {
     if (idx > 0xFFFF) {
         /* Report once (the first index past the line is exactly 0x10000 —
@@ -659,7 +658,7 @@ static int literal_index_u16(const ASTNode *node, int *out) {
     EigsNum n = node->data.number;
     if (n.is_int) {
         if (n.value.i64 < 0 || n.value.i64 > 0xFFFF) return 0;
-        *out = (int)n.value.i64;
+        *out = EIGS_NARROW(int, n.value.i64);
         return 1;
     }
     return FLOAT_TO_INT_EXACT_RANGE(n.value.f64, int, 0, 65535, out);
@@ -1436,7 +1435,7 @@ static int collect_bound_before_loop(ASTNode *root, ASTNode *loop_node, NameSet 
  * set is freed. */
 static void stamp_local_traced(EigsChunk *ch, NameSet *interrogated) {
     if (ch->local_count <= 0 || !ch->local_names) return;
-    ch->local_traced = xcalloc((size_t)ch->local_count, 1);
+    ch->local_traced = xcalloc(EIGS_NARROW(size_t, ch->local_count), 1);
     for (int i = 0; i < ch->local_count; i++)
         ch->local_traced[i] = ch->local_names[i] && name_set_has(interrogated, ch->local_names[i]) ? 1 : 0;
 }
@@ -1968,14 +1967,14 @@ static UserLocalStore user_local_store(Compiler *c, const char *name, int slot) 
     if (name_set_has(&c->interrogated, name)) {
         int idx = add_string_constant(c, name);
         route.set_op = OP_SET_FN_NAME_LOCAL;
-        route.set_arg = (uint16_t)idx;
+        route.set_arg = EIGS_NARROW(uint16_t, idx);
         route.obs_op = OP_OBSERVE_ASSIGN;
-        route.obs_arg = (uint16_t)idx;
+        route.obs_arg = EIGS_NARROW(uint16_t, idx);
     } else {
         route.set_op = OP_SET_LOCAL;
-        route.set_arg = (uint16_t)slot;
+        route.set_arg = EIGS_NARROW(uint16_t, slot);
         route.obs_op = OP_OBSERVE_ASSIGN_LOCAL;
-        route.obs_arg = (uint16_t)slot;
+        route.obs_arg = EIGS_NARROW(uint16_t, slot);
     }
     return route;
 }
@@ -2003,14 +2002,14 @@ static void emit_assign_for_tos(Compiler *c, const char *name, uint32_t name_has
             /* An active lexical binder shadows slots and function-env names.
              * Update (and observe) the nearest child-env binding. */
             int idx = add_string_constant(c, name);
-            set_op = OP_SET_NAME; set_arg = (uint16_t)idx;
-            obs_op = OP_OBSERVE_ASSIGN; obs_arg = (uint16_t)idx;
+            set_op = OP_SET_NAME; set_arg = EIGS_NARROW(uint16_t, idx);
+            obs_op = OP_OBSERVE_ASSIGN; obs_arg = EIGS_NARROW(uint16_t, idx);
         } else if (lev_has(c, name)) {
             /* #1074: the name is this function's active `for` binder in a
              * loop env -- write where the body reads. */
             int idx = add_string_constant(c, name);
-            set_op = OP_SET_NAME_LOCAL; set_arg = (uint16_t)idx;
-            obs_op = OP_OBSERVE_ASSIGN; obs_arg = (uint16_t)idx;
+            set_op = OP_SET_NAME_LOCAL; set_arg = EIGS_NARROW(uint16_t, idx);
+            obs_op = OP_OBSERVE_ASSIGN; obs_arg = EIGS_NARROW(uint16_t, idx);
         } else {
             int captured     = name_set_has(&c->captured, name);
             int interrogated = name_set_has(&c->interrogated, name);
@@ -2037,8 +2036,8 @@ static void emit_assign_for_tos(Compiler *c, const char *name, uint32_t name_has
 
             if (outward) {
                 int idx = add_string_constant(c, name);
-                set_op = OP_SET_NAME; set_arg = (uint16_t)idx;
-                obs_op = OP_OBSERVE_ASSIGN; obs_arg = (uint16_t)idx;
+                set_op = OP_SET_NAME; set_arg = EIGS_NARROW(uint16_t, idx);
+                obs_op = OP_OBSERVE_ASSIGN; obs_arg = EIGS_NARROW(uint16_t, idx);
             } else if (local_eligible) {
                 int new_slot = env_bound ? -1 : add_local(c, name, h);
                 if (!env_bound && new_slot >= 0) {
@@ -2047,16 +2046,16 @@ static void emit_assign_for_tos(Compiler *c, const char *name, uint32_t name_has
                     obs_op = route.obs_op; obs_arg = route.obs_arg;
                 } else {
                     int idx = add_string_constant(c, name);
-                    set_op = OP_SET_FN_NAME_LOCAL; set_arg = (uint16_t)idx;
-                    obs_op = OP_OBSERVE_ASSIGN; obs_arg = (uint16_t)idx;
+                    set_op = OP_SET_FN_NAME_LOCAL; set_arg = EIGS_NARROW(uint16_t, idx);
+                    obs_op = OP_OBSERVE_ASSIGN; obs_arg = EIGS_NARROW(uint16_t, idx);
                 }
             } else {
                 /* `local` over a name that exists outside, or a name with no binding outside
                  * that the function reads or an inner function mentions: the function's own,
                  * kept by name. */
                 int idx = add_string_constant(c, name);
-                set_op = OP_SET_FN_NAME_LOCAL; set_arg = (uint16_t)idx;
-                obs_op = OP_OBSERVE_ASSIGN; obs_arg = (uint16_t)idx;
+                set_op = OP_SET_FN_NAME_LOCAL; set_arg = EIGS_NARROW(uint16_t, idx);
+                obs_op = OP_OBSERVE_ASSIGN; obs_arg = EIGS_NARROW(uint16_t, idx);
             }
         }
     } else {
@@ -2080,24 +2079,24 @@ static void emit_assign_for_tos(Compiler *c, const char *name, uint32_t name_has
              * writes keep walking the chain into the caller's scope,
              * per its documented "current scope" contract. */
             if (lexical_has(c, name)) {
-                set_op = OP_SET_NAME; set_arg = (uint16_t)idx;
+                set_op = OP_SET_NAME; set_arg = EIGS_NARROW(uint16_t, idx);
             } else if (local_only) {
-                set_op = OP_SET_NAME_LOCAL; set_arg = (uint16_t)idx;
+                set_op = OP_SET_NAME_LOCAL; set_arg = EIGS_NARROW(uint16_t, idx);
             } else if (lev_has(c, name)) {
                 /* An outer loop's binder may be written inside an inner
                  * loop: follow the binding, rather than creating a shadow
                  * in the innermost loop env. It cannot escape the file. */
-                set_op = OP_SET_NAME; set_arg = (uint16_t)idx;
+                set_op = OP_SET_NAME; set_arg = EIGS_NARROW(uint16_t, idx);
             } else if (g_compile_import_toplevel) {
                 /* #1056: update the nearest binding within this module,
                  * including an existing loop-local; create in the module
                  * entry env only when no nearer binding exists. The entry
                  * chunk's module_scope_writes tag bounds the VM lookup. */
-                set_op = OP_SET_FN_NAME_LOCAL; set_arg = (uint16_t)idx;
+                set_op = OP_SET_FN_NAME_LOCAL; set_arg = EIGS_NARROW(uint16_t, idx);
             } else {
-                set_op = OP_SET_NAME; set_arg = (uint16_t)idx;
+                set_op = OP_SET_NAME; set_arg = EIGS_NARROW(uint16_t, idx);
             }
-            obs_op = OP_OBSERVE_ASSIGN; obs_arg = (uint16_t)idx;
+            obs_op = OP_OBSERVE_ASSIGN; obs_arg = EIGS_NARROW(uint16_t, idx);
         }
     }
 
@@ -2265,8 +2264,8 @@ static void compile_large_literal(Compiler *c, ASTNode *node) {
                 list_append_owned(page, n.is_int ? make_int(n.value.i64) : make_float(n.value.f64));
             }
             emit_line(c, item->line);
-            emit_op_u16(c, OP_CONST, (uint16_t)index, item->line);
-            emit_op_u16(c, OP_INT_CONST, (uint16_t)add_int_constant(c, offset), item->line);
+            emit_op_u16(c, OP_CONST, EIGS_NARROW(uint16_t, index), item->line);
+            emit_op_u16(c, OP_INT_CONST, EIGS_NARROW(uint16_t, add_int_constant(c, offset)), item->line);
             emit(c, OP_INDEX_GET, item->line);
         }
         if (dict) {
@@ -2294,13 +2293,13 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             if (i == 0) emit(c, OP_INT_ZERO, node->line);
             else if (i == 1) emit(c, OP_INT_ONE, node->line);
             else emit_op_u16(c, OP_INT_CONST,
-                             (uint16_t)add_int_constant(c, i), node->line);
+                             EIGS_NARROW(uint16_t, add_int_constant(c, i)), node->line);
         } else {
             double f = number.value.f64;
             if (f == 0.0) emit(c, OP_NUM_ZERO, node->line);
             else if (f == 1.0) emit(c, OP_NUM_ONE, node->line);
             else emit_op_u16(c, OP_CONST,
-                             (uint16_t)add_num_constant(c, f), node->line);
+                             EIGS_NARROW(uint16_t, add_num_constant(c, f)), node->line);
         }
         break;
     }
@@ -2309,7 +2308,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         Value *literal = make_str_len(node->data.str, node->str_len);
         int idx = check_const_index(chunk_add_constant(c->chunk, literal));
         val_decref(literal);
-        emit_op_u16(c, OP_CONST, (uint16_t)idx, node->line);
+        emit_op_u16(c, OP_CONST, EIGS_NARROW(uint16_t, idx), node->line);
         break;
     }
 
@@ -2335,7 +2334,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             if (h == 0) h = env_hash_name(node->data.ident.name);
             int slot = resolve_local(c, node->data.ident.name, h);
             if (slot >= 0) {
-                emit_op_u16(c, OP_GET_LOCAL, (uint16_t)slot, node->line);
+                emit_op_u16(c, OP_GET_LOCAL, EIGS_NARROW(uint16_t, slot), node->line);
                 break;
             }
         } else if (name_set_has(&c->module_slot_names, node->data.ident.name)) {
@@ -2343,12 +2342,12 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             if (h == 0) h = env_hash_name(node->data.ident.name);
             int slot = resolve_local(c, node->data.ident.name, h);
             if (slot >= 0) {
-                emit_op_u16(c, OP_GET_LOCAL, (uint16_t)slot, node->line);
+                emit_op_u16(c, OP_GET_LOCAL, EIGS_NARROW(uint16_t, slot), node->line);
                 break;
             }
         }
         int idx = add_string_constant(c, node->data.ident.name);
-        emit_op_u16(c, OP_GET_NAME, (uint16_t)idx, node->line);
+        emit_op_u16(c, OP_GET_NAME, EIGS_NARROW(uint16_t, idx), node->line);
         break;
     }
 
@@ -2378,7 +2377,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
          * AST_ASSIGN does. */
         restamp_line(c, node->line);
         chunk_emit(c->chunk, OP_DESTRUCTURE_UNPACK, node->line);
-        chunk_emit_u16(c->chunk, (uint16_t)n, node->line);
+        chunk_emit_u16(c->chunk, EIGS_NARROW(uint16_t, n), node->line);
         adjust_stack(c, n - 1);  /* pop list (-1), push n elements (+n) */
         for (int i = 0; i < n; i++) {
             emit_assign_for_tos(c,
@@ -2493,7 +2492,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
          * an environment hidden local this cannot collide with an eval'd
          * chunk, consume MAX_LOCALS, or accumulate bindings in a shared env. */
         int counter_depth = c->stack_depth;
-        emit_op_u16(c, OP_LOOP_ENTER_NAMED, (uint16_t)counter_depth, node->line);
+        emit_op_u16(c, OP_LOOP_ENTER_NAMED, EIGS_NARROW(uint16_t, counter_depth), node->line);
 
         int depth_at_loop = c->stack_depth;
 
@@ -2511,7 +2510,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         uint8_t stall_op = cond_is_observer_based(node->data.loop.cond)
                            ? OP_LOOP_STALL_NAMED : OP_LOOP_CAP_NAMED;
         int stall_jump = emit_jump(c, stall_op, node->line);
-        chunk_emit_u16(c->chunk, (uint16_t)counter_depth, node->line);
+        chunk_emit_u16(c->chunk, EIGS_NARROW(uint16_t, counter_depth), node->line);
 
         patch_jump(c, first_condition);
         compile_node(c, node->data.loop.cond);
@@ -2535,8 +2534,8 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         {
             int exit_idx = add_string_constant(c, "__loop_exit__");
             int normal_idx = add_string_constant(c, "normal");
-            emit_op_u16(c, OP_CONST, (uint16_t)normal_idx, node->line);
-            emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)exit_idx, node->line);
+            emit_op_u16(c, OP_CONST, EIGS_NARROW(uint16_t, normal_idx), node->line);
+            emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, exit_idx), node->line);
             emit(c, OP_POP, node->line);
         }
         /* The counter operand extends the guard two bytes past emit_jump's
@@ -2551,7 +2550,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             patch_jump(c, lp->break_jumps[i]);
         loop_pop(c);
 
-        emit_op_u16(c, OP_LOOP_EXIT_NAMED, (uint16_t)counter_depth, node->line);
+        emit_op_u16(c, OP_LOOP_EXIT_NAMED, EIGS_NARROW(uint16_t, counter_depth), node->line);
 
         emit(c, OP_NULL, node->line); /* loop result */
         break;
@@ -2628,8 +2627,8 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         }
 
         if (can_skip_env && prior_slot >= 0 && save_slot >= 0) {   /* #1064: save */
-            emit_op_u16(c, OP_GET_LOCAL, (uint16_t)prior_slot, node->line);
-            emit_op_u16(c, OP_SET_LOCAL_INTERNAL, (uint16_t)save_slot, node->line);
+            emit_op_u16(c, OP_GET_LOCAL, EIGS_NARROW(uint16_t, prior_slot), node->line);
+            emit_op_u16(c, OP_SET_LOCAL_INTERNAL, EIGS_NARROW(uint16_t, save_slot), node->line);
             emit(c, OP_POP, node->line);
         }
 
@@ -2721,13 +2720,13 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
              * outer-var IC hot. */
             if (!persist_overwrite) emit(c, OP_LOOP_ENV_CLEAR, node->line);
             int var_idx = add_string_constant(c, loop_var);
-            emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)var_idx, node->line);
+            emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, var_idx), node->line);
             emit(c, OP_POP, node->line);
         } else {
             /* Create fresh loop env for each iteration (required for correct scoping) */
             emit(c, OP_LOOP_ENV_FRESH, node->line);
             int var_idx = add_string_constant(c, loop_var);
-            emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)var_idx, node->line);
+            emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, var_idx), node->line);
             emit(c, OP_POP, node->line);
         }
 
@@ -2765,8 +2764,8 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
              * trace tape; exposing the save leaked __for_save, while tracing
              * only the function-tier restore made temporal answers depend on
              * the compiler's slot-vs-loop-env optimisation. */
-            emit_op_u16(c, OP_GET_LOCAL, (uint16_t)save_slot, node->line);
-            emit_op_u16(c, OP_SET_LOCAL_INTERNAL, (uint16_t)prior_slot, node->line);
+            emit_op_u16(c, OP_GET_LOCAL, EIGS_NARROW(uint16_t, save_slot), node->line);
+            emit_op_u16(c, OP_SET_LOCAL_INTERNAL, EIGS_NARROW(uint16_t, prior_slot), node->line);
             emit(c, OP_POP, node->line);
         } else if (can_skip_env && prior_slot < 0) {
             /* #1105: a binder with NO prior binding is loop-scoped here
@@ -2934,7 +2933,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                 if (!dflt) continue;  /* defensive; parser enforces trailing */
                 int line = dflt->line ? dflt->line : node->line;
                 chunk_emit(fn_chunk, OP_DEFAULT_PARAM, line);
-                chunk_emit_u16(fn_chunk, (uint16_t)i, line);
+                chunk_emit_u16(fn_chunk, EIGS_NARROW(uint16_t, i), line);
                 int skip_patch = fn_chunk->code_len;
                 chunk_emit_u16(fn_chunk, 0xFFFF, line);
                 compile_node(&fn_compiler, dflt);
@@ -2978,11 +2977,11 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         chunk_scan_leaf_accessor(fn_chunk);  /* #366 */
 
         int fn_idx = chunk_add_function(c->chunk, fn_chunk);
-        emit_op_u16(c, OP_CLOSURE, (uint16_t)fn_idx, node->line);
+        emit_op_u16(c, OP_CLOSURE, EIGS_NARROW(uint16_t, fn_idx), node->line);
 
         /* Bind function name in current scope */
         int name_idx = add_string_constant(c, node->data.func.name);
-        emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)name_idx, node->line);
+        emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, name_idx), node->line);
         break;
     }
 
@@ -3048,7 +3047,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         chunk_scan_leaf_accessor(fn_chunk);  /* #366 */
 
         int fn_idx = chunk_add_function(c->chunk, fn_chunk);
-        emit_op_u16(c, OP_CLOSURE, (uint16_t)fn_idx, node->line);
+        emit_op_u16(c, OP_CLOSURE, EIGS_NARROW(uint16_t, fn_idx), node->line);
         break;
     }
 
@@ -3084,14 +3083,14 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
              * reads. Parallels `report of x`; the operand removes the ambiguity. */
             if (fn_node && fn_node->type == AST_PREDICATE &&
                 arg_node && arg_node->type == AST_IDENT) {
-                uint16_t pkind = (uint16_t)fn_node->data.predicate.kind;
+                uint16_t pkind = EIGS_NARROW(uint16_t, fn_node->data.predicate.kind);
                 int pslot = resolve_observer_operand_slot(c, arg_node);
                 if (pslot >= 0) {
-                    emit_op_u16_u16(c, OP_PREDICATE_SLOT, pkind, (uint16_t)pslot, node->line);
+                    emit_op_u16_u16(c, OP_PREDICATE_SLOT, pkind, EIGS_NARROW(uint16_t, pslot), node->line);
                     break;
                 }
                 int pnidx = add_string_constant(c, arg_node->data.ident.name);
-                emit_op_u16_u16(c, OP_PREDICATE_NAME, pkind, (uint16_t)pnidx, node->line);
+                emit_op_u16_u16(c, OP_PREDICATE_NAME, pkind, EIGS_NARROW(uint16_t, pnidx), node->line);
                 break;
             }
             /* #1102: the parser reserves the report words and validates
@@ -3101,10 +3100,10 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                 strcmp(fn_node->data.ident.name, "report") == 0 &&
                 arg_node && arg_node->type == AST_IDENT) {
                 int rslot = resolve_observer_operand_slot(c, arg_node);
-                if (rslot >= 0) { emit_op_u16(c, OP_REPORT_SLOT, (uint16_t)rslot, node->line); break; }
+                if (rslot >= 0) { emit_op_u16(c, OP_REPORT_SLOT, EIGS_NARROW(uint16_t, rslot), node->line); break; }
                 /* Phase-3 B: not a local — report the name's binding via its slot. */
                 int rnidx = add_string_constant(c, arg_node->data.ident.name);
-                emit_op_u16(c, OP_REPORT_NAME, (uint16_t)rnidx, node->line);
+                emit_op_u16(c, OP_REPORT_NAME, EIGS_NARROW(uint16_t, rnidx), node->line);
                 break;
             }
             if (fn_node && fn_node->type == AST_IDENT &&
@@ -3113,9 +3112,9 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                 /* #294 `report_value of <ident>` — classify the binding's VALUE
                  * trajectory (parallel to report, which classifies entropy). */
                 int rslot = resolve_observer_operand_slot(c, arg_node);
-                if (rslot >= 0) { emit_op_u16(c, OP_REPORT_VALUE_SLOT, (uint16_t)rslot, node->line); break; }
+                if (rslot >= 0) { emit_op_u16(c, OP_REPORT_VALUE_SLOT, EIGS_NARROW(uint16_t, rslot), node->line); break; }
                 int rnidx = add_string_constant(c, arg_node->data.ident.name);
-                emit_op_u16(c, OP_REPORT_VALUE_NAME, (uint16_t)rnidx, node->line);
+                emit_op_u16(c, OP_REPORT_VALUE_NAME, EIGS_NARROW(uint16_t, rnidx), node->line);
                 break;
             }
             if (fn_node && fn_node->type == AST_IDENT &&
@@ -3125,9 +3124,9 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                  * windows into a dict VALUE that survives a call boundary (the
                  * slot itself is binding-identity). `classify of t` reads it. */
                 int tslot = resolve_observer_operand_slot(c, arg_node);
-                if (tslot >= 0) { emit_op_u16(c, OP_TRAJECTORY_SLOT, (uint16_t)tslot, node->line); break; }
+                if (tslot >= 0) { emit_op_u16(c, OP_TRAJECTORY_SLOT, EIGS_NARROW(uint16_t, tslot), node->line); break; }
                 int tnidx = add_string_constant(c, arg_node->data.ident.name);
-                emit_op_u16(c, OP_TRAJECTORY_NAME, (uint16_t)tnidx, node->line);
+                emit_op_u16(c, OP_TRAJECTORY_NAME, EIGS_NARROW(uint16_t, tnidx), node->line);
                 break;
             }
             /* #262 Phase-3 D: `observe of <ident>` reads the binding's slot
@@ -3138,9 +3137,9 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                 strcmp(fn_node->data.ident.name, "observe") == 0 &&
                 arg_node && arg_node->type == AST_IDENT) {
                 int oslot = resolve_observer_operand_slot(c, arg_node);
-                if (oslot >= 0) { emit_op_u16(c, OP_OBSERVE_VALUE_SLOT, (uint16_t)oslot, node->line); break; }
+                if (oslot >= 0) { emit_op_u16(c, OP_OBSERVE_VALUE_SLOT, EIGS_NARROW(uint16_t, oslot), node->line); break; }
                 int onidx = add_string_constant(c, arg_node->data.ident.name);
-                emit_op_u16(c, OP_OBSERVE_VALUE_NAME, (uint16_t)onidx, node->line);
+                emit_op_u16(c, OP_OBSERVE_VALUE_NAME, EIGS_NARROW(uint16_t, onidx), node->line);
                 break;
             }
         }
@@ -3198,7 +3197,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                     last->data.relation.right->parenthesized ||
                     last->data.relation.right->data.list.count > UINT16_MAX) {
                     if (last) compile_node(c, last);
-                    emit_call(c, (uint16_t)n, node->line);
+                    emit_call(c, EIGS_NARROW(uint16_t, n), node->line);
                     break;
                 }
                 if (used == cap) {
@@ -3215,7 +3214,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             while (used) {
                 node = pending[--used];
                 c->chunk->cur_col = node->col;
-                emit_call(c, (uint16_t)node->data.relation.right->data.list.count, node->line);
+                emit_call(c, EIGS_NARROW(uint16_t, node->data.relation.right->data.list.count), node->line);
             }
             free(pending);
         } else {
@@ -3235,7 +3234,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         }
         for (int i = 0; i < node->data.list.count; i++)
             compile_node(c, node->data.list.elems[i]);
-        emit_list(c, (uint16_t)node->data.list.count, node->line);
+        emit_list(c, EIGS_NARROW(uint16_t, node->data.list.count), node->line);
         break;
     }
 
@@ -3248,7 +3247,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             compile_node(c, node->data.dict.keys[i]);
             compile_node(c, node->data.dict.vals[i]);
         }
-        emit_dict(c, (uint16_t)node->data.dict.count, node->line);
+        emit_dict(c, EIGS_NARROW(uint16_t, node->data.dict.count), node->line);
         break;
     }
 
@@ -3264,7 +3263,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                 if (th == 0) th = env_hash_name(tname);
                 int slot = resolve_local(c, tname, th);
                 if (slot >= 0) {
-                    emit_op_u16_u16(c, OP_LOCAL_IDX_GET, (uint16_t)slot, (uint16_t)iv, node->line);
+                    emit_op_u16_u16(c, OP_LOCAL_IDX_GET, EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, iv), node->line);
                     break;
                 }
             }
@@ -3321,7 +3320,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                     if (slot >= 0) {
                         int name_idx = add_string_constant(c, node->data.dot.key);
                         emit_op_u16_u16_u16(c, OP_LOCAL_IDX_DOT_GET,
-                            (uint16_t)slot, (uint16_t)iv, (uint16_t)name_idx, node->line);
+                            EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, iv), EIGS_NARROW(uint16_t, name_idx), node->line);
                         break;
                     }
                 }
@@ -3335,13 +3334,13 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             int slot = resolve_local(c, tname, th);
             if (slot >= 0) {
                 int idx = add_string_constant(c, node->data.dot.key);
-                emit_op_u16_u16(c, OP_LOCAL_DOT_GET, (uint16_t)slot, (uint16_t)idx, node->line);
+                emit_op_u16_u16(c, OP_LOCAL_DOT_GET, EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, idx), node->line);
                 break;
             }
         }
         compile_node(c, node->data.dot.target);
         int idx = add_string_constant(c, node->data.dot.key);
-        emit_op_u16(c, OP_DOT_GET, (uint16_t)idx, node->line);
+        emit_op_u16(c, OP_DOT_GET, EIGS_NARROW(uint16_t, idx), node->line);
         break;
     }
 
@@ -3366,12 +3365,12 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
                         int name_idx = add_string_constant(c, node->data.dot_assign.key);
                         if (cop[0])
                             emit_op_u16_u16_u16(c, OP_LOCAL_IDX_DOT_GET,
-                                (uint16_t)slot, (uint16_t)iv, (uint16_t)name_idx, node->line);
+                                EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, iv), EIGS_NARROW(uint16_t, name_idx), node->line);
                         compile_node(c, node->data.dot_assign.expr);
                         if (cop[0]) emit(c, binop_to_opcode(cop), node->line);
                         restamp_line(c, node->line);
                         emit_op_u16_u16_u16(c, OP_LOCAL_IDX_DOT_SET,
-                            (uint16_t)slot, (uint16_t)iv, (uint16_t)name_idx, node->line);
+                            EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, iv), EIGS_NARROW(uint16_t, name_idx), node->line);
                         break;
                     }
                 }
@@ -3386,11 +3385,11 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             if (slot >= 0) {
                 int idx = add_string_constant(c, node->data.dot_assign.key);
                 if (cop[0])
-                    emit_op_u16_u16(c, OP_LOCAL_DOT_GET, (uint16_t)slot, (uint16_t)idx, node->line);
+                    emit_op_u16_u16(c, OP_LOCAL_DOT_GET, EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, idx), node->line);
                 compile_node(c, node->data.dot_assign.expr);
                 if (cop[0]) emit(c, binop_to_opcode(cop), node->line);
                 restamp_line(c, node->line);
-                emit_op_u16_u16(c, OP_LOCAL_DOT_SET, (uint16_t)slot, (uint16_t)idx, node->line);
+                emit_op_u16_u16(c, OP_LOCAL_DOT_SET, EIGS_NARROW(uint16_t, slot), EIGS_NARROW(uint16_t, idx), node->line);
                 break;
             }
         }
@@ -3399,14 +3398,14 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         if (cop[0]) {
             /* target → DUP → DOT_GET → expr → BINOP → DOT_SET */
             emit(c, OP_DUP, node->line);
-            emit_op_u16(c, OP_DOT_GET, (uint16_t)idx, node->line);
+            emit_op_u16(c, OP_DOT_GET, EIGS_NARROW(uint16_t, idx), node->line);
             compile_node(c, node->data.dot_assign.expr);
             emit(c, binop_to_opcode(cop), node->line);
         } else {
             compile_node(c, node->data.dot_assign.expr);
         }
         restamp_line(c, node->line);
-        emit_op_u16(c, OP_DOT_SET, (uint16_t)idx, node->line);
+        emit_op_u16(c, OP_DOT_SET, EIGS_NARROW(uint16_t, idx), node->line);
         break;
     }
 
@@ -3430,7 +3429,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         /* Bind loop var via Env */
         {
             int var_idx = add_string_constant(c, node->data.listcomp.var);
-            emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)var_idx, node->line);
+            emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, var_idx), node->line);
             emit(c, OP_POP, node->line);
         }
 
@@ -3504,7 +3503,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             restamp_line(c, node->data.trycatch.catch_line ? node->data.trycatch.catch_line
                                                           : node->line);
             int idx = add_string_constant(c, node->data.trycatch.err_name);
-            emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)idx, node->line);
+            emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, idx), node->line);
             emit(c, OP_POP, node->line);
             lexical_push(c, node->data.trycatch.err_name);
         }
@@ -3560,7 +3559,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             compile_node(c, when_expr);
             int name_idx = add_string_constant(c, expr->data.ident.name);
             emit_op_u16_u16(c, OP_INTERROGATE_NAMED_WHEN,
-                            (uint16_t)kind, (uint16_t)name_idx, node->line);
+                            EIGS_NARROW(uint16_t, kind), EIGS_NARROW(uint16_t, name_idx), node->line);
             break;
         }
 
@@ -3572,7 +3571,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             compile_node(c, at_expr);
             int name_idx = add_string_constant(c, expr->data.ident.name);
             emit_op_u16_u16(c, OP_INTERROGATE_NAMED_AT,
-                            (uint16_t)kind, (uint16_t)name_idx, node->line);
+                            EIGS_NARROW(uint16_t, kind), EIGS_NARROW(uint16_t, name_idx), node->line);
             break;
         }
 
@@ -3588,15 +3587,15 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
             /* who/when/prev (always) + where/why/how (flagged) with known
              * binding name: emit name index */
             int name_idx = add_string_constant(c, expr->data.ident.name);
-            emit_op_u16_u16(c, OP_INTERROGATE_NAMED, (uint16_t)kind, (uint16_t)name_idx, node->line);
+            emit_op_u16_u16(c, OP_INTERROGATE_NAMED, EIGS_NARROW(uint16_t, kind), EIGS_NARROW(uint16_t, name_idx), node->line);
         } else {
-            emit_op_u16(c, OP_INTERROGATE, (uint16_t)kind, node->line);
+            emit_op_u16(c, OP_INTERROGATE, EIGS_NARROW(uint16_t, kind), node->line);
         }
         break;
     }
 
     case AST_PREDICATE: {
-        emit_op_u16(c, OP_PREDICATE, (uint16_t)node->data.predicate.kind, node->line);
+        emit_op_u16(c, OP_PREDICATE, EIGS_NARROW(uint16_t, node->data.predicate.kind), node->line);
         break;
     }
 
@@ -3697,13 +3696,13 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
     case AST_IMPORT: {
         int idx = add_string_constant(c, node->data.import.module_name);
-        emit_op_u16(c, OP_IMPORT, (uint16_t)idx, node->line);
+        emit_op_u16(c, OP_IMPORT, EIGS_NARROW(uint16_t, idx), node->line);
         /* #1381: the module's own code ran in between and left the stamp on
          * its last line; file the binding under the `import` line. */
         c->last_line = -1;
         emit_line(c, node->line);
         /* Bind the result dict to the module name */
-        emit_op_u16(c, OP_SET_NAME_LOCAL, (uint16_t)idx, node->line);
+        emit_op_u16(c, OP_SET_NAME_LOCAL, EIGS_NARROW(uint16_t, idx), node->line);
         break;
     }
 
@@ -3816,7 +3815,7 @@ static void obs_gate_note_load(const char *path, int is_import, void *ud) {
     if (is_import) L->import_seen = 1;
     if (L->count >= L->cap) { L->overflow = 1; return; }  /* caller treats as opaque */
     if (L->bases) L->bases[L->count] = xstrdup(L->base);
-    if (L->kinds) L->kinds[L->count] = (unsigned char)(is_import != 0);
+    if (L->kinds) L->kinds[L->count] = EIGS_NARROW(unsigned char, is_import != 0);
     L->paths[L->count++] = xstrdup(path);
 }
 
@@ -3887,7 +3886,7 @@ static int obs_memo_seen(dev_t dev, ino_t ino, dev_t dir_dev, ino_t dir_ino) {
 static void obs_memo_add(dev_t dev, ino_t ino, dev_t dir_dev, ino_t dir_ino) {
     if (g_obs_memo_n == g_obs_memo_cap) {
         int nc = g_obs_memo_cap ? g_obs_memo_cap * 2 : 16;
-        ObsMemoKey *np = realloc(g_obs_memo, (size_t)nc * sizeof(ObsMemoKey));
+        ObsMemoKey *np = realloc(g_obs_memo, EIGS_NARROW(size_t, nc) * sizeof(ObsMemoKey));
         if (!np) return;                 /* out of memory: lose the memo, not correctness */
         g_obs_memo = np; g_obs_memo_cap = nc;
     }
@@ -3985,7 +3984,7 @@ static int obs_next_word_is(const char *p, const char *word) {
     }
     size_t n = strlen(word);
     return strncmp(p, word, n) == 0 &&
-           !(isalnum((unsigned char)p[n]) || p[n] == '_');
+           !(isalnum(eigs_char_byte(p[n])) || p[n] == '_');
 }
 
 static const char *obs_skip_space(const char *p) {
@@ -4023,7 +4022,7 @@ static int obs_scan_fstring(const char **pp, ObsLoadList *L) {
         int too_deep = 0;
         const char *end = fstr_interp_end(p + 1, 0, &too_deep);
         if (too_deep || *end != '}') return 1;
-        char *expr = obs_copy_word(p + 1, (size_t)(end - (p + 1)));
+        char *expr = obs_copy_word(p + 1, EIGS_NARROW(size_t, (end - (p + 1))));
         int opaque = obs_source_scan(expr, L);
         free(expr);
         if (opaque) return 1;
@@ -4053,7 +4052,7 @@ static const unsigned char OBS_SCAN_BYTE[256] = {
 static int obs_source_scan(const char *source, ObsLoadList *L) {
     const char *p = source;
     while (*p) {
-        while (*p && !OBS_SCAN_BYTE[(unsigned char)*p]) p++;
+        while (*p && !OBS_SCAN_BYTE[eigs_char_byte(*p)]) p++;
         if (!*p) break;
         if (*p == '#') { while (*p && *p != '\n') p++; continue; }
         if (*p == 'f' && p[1] == '"') {
@@ -4069,10 +4068,10 @@ static int obs_source_scan(const char *source, ObsLoadList *L) {
             p++;
             continue;
         }
-        if (!(isalpha((unsigned char)*p) || *p == '_')) { p++; continue; }
+        if (!(isalpha(eigs_char_byte(*p)) || *p == '_')) { p++; continue; }
         const char *word = p++;
-        while (isalnum((unsigned char)*p) || *p == '_') p++;
-        size_t n = (size_t)(p - word);
+        while (isalnum(eigs_char_byte(*p)) || *p == '_') p++;
+        size_t n = EIGS_NARROW(size_t, p - word);
         if (obs_word_is_reader(word, n)) return 1;
         /* prev/at and the six question words are soft keywords.  The parser
          * accepts them as ordinary binding names, so spelling alone is not an
@@ -4085,9 +4084,9 @@ static int obs_source_scan(const char *source, ObsLoadList *L) {
 
         if (n == 6 && memcmp(word, "import", 6) == 0) {
             const char *name = obs_skip_space(p), *end = name;
-            if (!(isalpha((unsigned char)*end) || *end == '_')) return 1;
-            while (isalnum((unsigned char)*end) || *end == '_') end++;
-            char *module = obs_copy_word(name, (size_t)(end - name));
+            if (!(isalpha(eigs_char_byte(*end)) || *end == '_')) return 1;
+            while (isalnum(eigs_char_byte(*end)) || *end == '_') end++;
+            char *module = obs_copy_word(name, EIGS_NARROW(size_t, end - name));
             obs_gate_note_load(module, 1, L);
             free(module);
             p = end;
@@ -4096,7 +4095,7 @@ static int obs_source_scan(const char *source, ObsLoadList *L) {
         if (n != 9 || memcmp(word, "load_file", 9) != 0) continue;
         const char *q = obs_skip_space(p);
         if (q[0] != 'o' || q[1] != 'f' ||
-            isalnum((unsigned char)q[2]) || q[2] == '_') return 1;
+            isalnum(eigs_char_byte(q[2])) || q[2] == '_') return 1;
         q = obs_skip_space(q + 2);
         int paren = *q == '(';
         if (paren) q = obs_skip_space(q + 1);
@@ -4107,7 +4106,7 @@ static int obs_source_scan(const char *source, ObsLoadList *L) {
             q++;
         }
         if (!*q) return 1;
-        char *literal = obs_copy_word(path, (size_t)(q - path));
+        char *literal = obs_copy_word(path, EIGS_NARROW(size_t, q - path));
         q++;
         if (paren) q = obs_skip_space(q);
         if (paren && *q++ != ')') { free(literal); return 1; }
@@ -4422,7 +4421,7 @@ static void obs_gate_resolve_static_loads(EigsChunk *chunk) {
 #if !EIGENSCRIPT_FREESTANDING
         obs_memo_add(st.st_dev, st.st_ino, dir_st.st_dev, dir_st.st_ino);
 #endif
-        trace_source_record("observer_source", source, (size_t)size, resolved, NULL);
+        trace_source_record("observer_source", source, EIGS_NARROW(size_t, size), resolved, NULL);
         }
 
         /* #1873: answer directly from source tokens. Building an AST here charged
