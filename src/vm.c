@@ -1499,7 +1499,7 @@ static void loop_counter_store(EigsSlot *slot, int64_t n) {
 }
 
 void eigs_loop_enter_named(Env *env, CallFrame *frame, uint16_t counter_depth) {
-    if (g_vm.sp != frame->bp + EIGS_NARROW(int, counter_depth)) {
+    if (g_vm.sp != frame->bp + counter_depth) {
         rt_error(EK_INTERNAL, g_vm.current_line,
                  "loop counter enter depth %u disagrees with frame depth %d",
                  (unsigned)counter_depth, g_vm.sp - frame->bp);
@@ -1514,7 +1514,7 @@ extern inline void eigs_loop_exit_named(CallFrame *frame, uint16_t counter_depth
     EigsSlot *counter = loop_counter_slot(frame, counter_depth);
     if (!counter) return;
     loop_iter_store(frame->env, loop_counter_load(counter));
-    while (g_vm.sp > frame->bp + EIGS_NARROW(int, counter_depth))
+    while (g_vm.sp > frame->bp + counter_depth)
         slot_decref(g_vm.stack[--g_vm.sp]);
 }
 
@@ -2726,7 +2726,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * Slot-direct: an immediate-num binding pushes immediate (no
          * allocation); a heap binding pushes by incref. */
         Env *e = frame->fn_env;
-        if (EIGS_NARROW(int, slot) < e->count) {
+        if (slot < e->count) {
             EigsSlot s = e->values[slot];
             SLOT_REFUSE_IF_PARKED(s, "GET_LOCAL: an unbound parameter of a recycled call env");
             slot_incref(s);
@@ -2750,8 +2750,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint16_t slot = read_u16(ip); ip += 2;
         if (__builtin_expect(g_trace_hist, 0)) vm_trace_local_slot(chunk, slot);
         Env *e = frame->fn_env;
-        if (EIGS_NARROW(int, slot) < e->count) {
-            vm_store_local_slot(e, EIGS_NARROW(int, slot), g_vm.stack[g_vm.sp - 1], 1);
+        if (slot < e->count) {
+            vm_store_local_slot(e, slot, g_vm.stack[g_vm.sp - 1], 1);
         } else {
             /* #348: an out-of-range slot used to DROP the write silently
              * (the assigned variable simply never existed). Compiler-emitted
@@ -2763,7 +2763,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
              * that path is the missing-parameter-reads-null semantics. */
             rt_error(EK_INTERNAL, current_line,
                           "SET_LOCAL slot %d out of range (env has %d slots)",
-                          EIGS_NARROW(int, slot), e->count);
+                          slot, e->count);
         }
         DISPATCH();
     }
@@ -2771,12 +2771,12 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
     CASE(SET_LOCAL_INTERNAL): {
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
-        if (EIGS_NARROW(int, slot) < e->count) {
-            vm_store_local_slot(e, EIGS_NARROW(int, slot), g_vm.stack[g_vm.sp - 1], 0);
+        if (slot < e->count) {
+            vm_store_local_slot(e, slot, g_vm.stack[g_vm.sp - 1], 0);
         } else {
             rt_error(EK_INTERNAL, current_line,
                      "SET_LOCAL_INTERNAL slot %d out of range (env has %d slots)",
-                     EIGS_NARROW(int, slot), e->count);
+                     slot, e->count);
         }
         DISPATCH();
     }
@@ -3242,7 +3242,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(CALL): {
         uint16_t argc = read_u16(ip); ip += 2;
-        if (g_vm.sp < EIGS_NARROW(int, argc) + 1) {
+        if (g_vm.sp < argc + 1) {
             vm_push(make_null());
             DISPATCH();
         }
@@ -3314,9 +3314,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             /* #366: frameless leaf-accessor fast path. Bail (0) falls
              * through to the generic call with the stack untouched. */
             if (!g_sandbox_active && fn_chunk->leaf_accessor &&
-                EIGS_NARROW(int, argc) == param_count &&
+                argc == param_count &&
                 !g_trace_hist &&
-                vm_leaf_accessor_exec(fn_chunk, EIGS_NARROW(int, argc))) {
+                vm_leaf_accessor_exec(fn_chunk, argc)) {
                 DISPATCH();
             }
             Env *call_env = vm_prepare_call_env(fn_val, fn_chunk,
@@ -3347,7 +3347,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
                 DISPATCH();
             }
             frame = &g_vm.frames[g_vm.frame_count++];
-            vm_callframe_init(frame, fn_chunk, call_env, fn_val, 1, EIGS_NARROW(int, argc));
+            vm_callframe_init(frame, fn_chunk, call_env, fn_val, 1, argc);
             slot_decref(callee_s);
             g_loop_stall_count = 0;
             g_loop_iterations  = 0;
@@ -3981,11 +3981,11 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             EigsSlot s = g_vm.stack[g_vm.sp - 1];
             Env *e = frame->fn_env;
             if (observer_slot_is_numeric(s)) {       /* #1758: a float or an int */
-                observer_slot_update_numeric(e, EIGS_NARROW(int, slot), s);
-                g_last_obs_slot_env = e; g_last_obs_slot_idx = EIGS_NARROW(int, slot);
+                observer_slot_update_numeric(e, slot, s);
+                g_last_obs_slot_env = e; g_last_obs_slot_idx = slot;
             } else if (obs_slot_observable(s)) {
-                observer_slot_update(e, EIGS_NARROW(int, slot), obs_slot_value(s));
-                g_last_obs_slot_env = e; g_last_obs_slot_idx = EIGS_NARROW(int, slot);
+                observer_slot_update(e, slot, obs_slot_value(s));
+                g_last_obs_slot_env = e; g_last_obs_slot_idx = slot;
             }
         } else {
             /* #1049: elided assignment — the sample still enters the value
@@ -3995,8 +3995,8 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             EigsSlot s = g_vm.stack[g_vm.sp - 1];
             Env *e = frame->fn_env;
             eigs_obs_count_call();
-            if (observer_slot_is_numeric(s))  observer_slot_sample_numeric_gated(e, EIGS_NARROW(int, slot), s);
-            else if (obs_slot_observable(s)) observer_slot_sample_gated(e, EIGS_NARROW(int, slot), obs_slot_value(s));
+            if (observer_slot_is_numeric(s))  observer_slot_sample_numeric_gated(e, slot, s);
+            else if (obs_slot_observable(s)) observer_slot_sample_gated(e, slot, obs_slot_value(s));
         }
         DISPATCH();
     }
@@ -4045,10 +4045,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
         Value *result;
-        vm_slot_query_lock(e, EIGS_NARROW(int, slot));
-        const ObserverSlot *vs_l = env_obs_slot(e, EIGS_NARROW(int, slot));
+        vm_slot_query_lock(e, slot);
+        const ObserverSlot *vs_l = env_obs_slot(e, slot);
         int used = vs_l && vs_l->used;
-        int opaque = vm_slot_value_opaque_locked(e, EIGS_NARROW(int, slot));
+        int opaque = vm_slot_value_opaque_locked(e, slot);
         if (opaque)
             result = make_str("opaque");       /* #708 */
         else if (vs_l)
@@ -4105,13 +4105,13 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * (classifies "equilibrium", mirroring report_value's fallback). */
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
-        vm_slot_query_lock(e, EIGS_NARROW(int, slot));
-        const ObserverSlot *s = env_obs_slot(e, EIGS_NARROW(int, slot));
+        vm_slot_query_lock(e, slot);
+        const ObserverSlot *s = env_obs_slot(e, slot);
         int used = s && s->used;
         if (s) {
             /* #711: snapshot the query-time view — the snapshot IS a
              * query, so its entropy field reflects the current value. */
-            ObserverSlot q = vm_slot_query_view_locked(e, EIGS_NARROW(int, slot), s);
+            ObserverSlot q = vm_slot_query_view_locked(e, slot, s);
             vm_push(observer_slot_trajectory(&q));
         } else {
             vm_push(observer_slot_trajectory(s));
@@ -4159,15 +4159,15 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * Non-numeric: the existing entropy/dH tuple. */
         uint16_t slot = read_u16(ip); ip += 2;
         Env *e = frame->fn_env;
-        vm_slot_query_lock(e, EIGS_NARROW(int, slot));
-        const ObserverSlot *s = env_obs_slot(e, EIGS_NARROW(int, slot));
+        vm_slot_query_lock(e, slot);
+        const ObserverSlot *s = env_obs_slot(e, slot);
         if (s && s->used) {
             /* #708: opaque for a fn/builtin. #711: non-numeric
              * current entropy includes mutations; steps stay recorded. */
-            ObserverSlot q = vm_slot_query_view_locked(e, EIGS_NARROW(int, slot), s);
+            ObserverSlot q = vm_slot_query_view_locked(e, slot, s);
             Value *list = make_list(4);
             list_append_owned(list, make_str(
-                vm_slot_value_opaque_locked(e, EIGS_NARROW(int, slot)) ? "opaque"
+                vm_slot_value_opaque_locked(e, slot) ? "opaque"
                                                           : observer_slot_report(&q)));
             list_append_owned(list, observer_slot_readout(&q, 3));
             list_append_owned(list, observer_slot_readout(&q, 4));
@@ -4486,7 +4486,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * default run, ending with OP_SET_LOCAL <slot>; OP_POP. */
         uint16_t slot = read_u16(ip); ip += 2;
         uint16_t skip = read_u16(ip); ip += 2;
-        if (EIGS_NARROW(int, slot) < frame->call_argc) ip += skip;
+        if (slot < frame->call_argc) ip += skip;
         DISPATCH();
     }
 
@@ -4686,7 +4686,7 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             /* This raw copy becomes a retained program value. Charge its
              * payload before allocation; make_str_owned then transfers the
              * already-accounted buffer without charging it again. */
-            if (!sandbox_charge(EIGS_NARROW(size_t, n) + 1)) { /* raised; proceed */ }
+            (void)sandbox_charge(EIGS_NARROW(size_t, n) + 1); /* DISPATCH handles the latched error. */
             char *buf = xmalloc(EIGS_NARROW(size_t, n) + 1);
             if (n > 0) memcpy(buf, target->data.str + start, EIGS_NARROW(size_t, n));
             buf[n] = '\0';
@@ -4751,9 +4751,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
             DISPATCH();
         }
         Env *e = frame->fn_env;
-        if (!vm_slot_used(e, EIGS_NARROW(int, slot)) && !vm_slot_value_opaque(e, EIGS_NARROW(int, slot)) &&
+        if (!vm_slot_used(e, slot) && !vm_slot_value_opaque(e, slot) &&
             vm_desc_unrecorded(chunk, current_line, "slot")) { vm_push_slot(slot_null()); DISPATCH(); }
-        int result = observer_predicate_at(e, EIGS_NARROW(int, slot), kind, 1);
+        int result = observer_predicate_at(e, slot, kind, 1);
         vm_push_slot(slot_from_bool(result));   /* #1637 */
         DISPATCH();
     }
@@ -4893,9 +4893,10 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
 
     CASE(LINE):
     vm_stamp_line: {
-        uint32_t line = read_u32(ip); ip += 4;   /* #630: 32-bit operand */
-        current_line = EIGS_NARROW(int, line);
-        g_vm.current_line = EIGS_NARROW(int, line);
+        /* The verifier bounds assembled stamps before execution. */
+        int line = EIGS_NARROW(int, read_u32(ip)); ip += 4;
+        current_line = line;
+        g_vm.current_line = line;
         /* History stamping needs the current line whether or not a tape
          * is open — a plain global store is far cheaper than the call
          * (17.8M calls per 500k DMG-shaped steps before this change).

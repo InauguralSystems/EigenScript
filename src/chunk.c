@@ -7,6 +7,7 @@
 #include "opcode_operands.h"
 #include "jit.h"
 #include "trace.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -668,12 +669,21 @@ static int chunk_verify_impl(EigsChunk *chunk, char *why, size_t whyn) {
                 "in assembled bytecode at offset %d", (unsigned)op, i);
             ok = 0; break;
         }
-        /* Line stamps have a single u32 operand and no index to validate. */
+        /* Line stamps are encoded as u32, but the interpreter, JIT and
+         * trace store signed line numbers. Reject invalid descriptors here. */
         int operand_bytes = opcode_operand_bytes(op);
         if (opcode_info[op].operands[0].bytes == 4) {
             int end = i + 1 + operand_bytes;
             if (end > n) {
                 WHY("truncated LINE operand at offset %d", i);
+                ok = 0; break;
+            }
+            uint32_t line = (uint32_t)code[i + 1] |
+                            ((uint32_t)code[i + 2] << 8) |
+                            ((uint32_t)code[i + 3] << 16) |
+                            ((uint32_t)code[i + 4] << 24);
+            if (line > INT_MAX) {
+                WHY("LINE operand exceeds INT_MAX at offset %d", i);
                 ok = 0; break;
             }
             i = end;
