@@ -859,7 +859,12 @@ value when present and `null` otherwise. The original line and formatted
 host diagnostic survive nested calls. Only raised payloads admit opaque
 placeholders. `<fn>` and `<builtin>` raise a value error on invocation,
 `<bytes>` and `<text>` restore empty byte buffers and text builders,
-and `<weak>` restores an expired weak reference. Replay consumes one input,
+and `<weak>` restores an expired weak reference. In both recording and
+replay, a back-edge to an enclosing list or dictionary becomes `null`.
+Channel, thread and store dictionaries also become `null`, identified by
+their numeric `_channel_id`/`_channel_gen`, `_handle_id`/`_handle_gen` or
+`_store_id`/`_store_gen` pairs. Plain numbers have no resource type tag.
+These substitutions affect the catch value only. Replay consumes one input,
 raises at the callback site without invoking the host, and leaves the
 next input for the next call. Only successful returns are checked against
 the declared return kinds. Older tapes lack the full diagnostic and must be

@@ -956,6 +956,8 @@ See [PREDICATES.md](../reference/PREDICATES.md) for the standard test and residu
 A dynamic descriptor such as `vm_run_bytecode` cannot select a name
 retroactively. Reading a binding's observer state without recorded samples
 raises a `value` error, even if compiled code observes another name.
+This includes `observe of x`. A descriptor must assign and observe its own
+local slots before reading their trajectories, even with `EIGS_OBS_FORCE=1`.
 
 The reserved predicate `chaotic of x` (bare `chaotic` for the last
 observed binding) refines `oscillating`. It requires 17 finite numeric

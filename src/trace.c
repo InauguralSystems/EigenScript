@@ -3745,7 +3745,62 @@ void trace_nondet_value(const char *fn, Value *v) {
     trace_outcome(fn, v, 0);
 }
 
+/* These reserved numeric pairs identify handle dictionaries even after the
+ * resource closes. Looking up the id would race teardown and could mistake a
+ * reused slot for the original resource. */
+static int trace_handle_pair(Value *v, const char *id, const char *gen) {
+    EIGS_VIEW(iv);
+    EIGS_VIEW(gv);
+    Value *i = dict_get_view(v, id, &iv);
+    Value *g = dict_get_view(v, gen, &gv);
+    return i && g && val_is_number(i) && val_is_number(g);
+}
+
+/* Return an owned replacement or C NULL for an unchanged subtree. Copy only
+ * affected paths so other references to the thrown object remain live. A
+ * shared child outside the current ancestor chain is ordinary data. */
+static Value *trace_raise_snapshot(Value *v, const WfAncestor *parent) {
+    if (!v || (v->type != VAL_LIST && v->type != VAL_DICT)) return NULL;
+    for (const WfAncestor *a = parent; a; a = a->parent)
+        if (a->container == v) return make_null();
+    WfAncestor here = {v, parent};
+    Value *copy = NULL;
+    if (v->type == VAL_LIST) {
+        int n = v->data.list.count;
+        for (int i = 0; i < n; ++i) {
+            Value *item = trace_raise_snapshot(list_get_ref(v, i), &here);
+            if (!item) continue;
+            if (!copy) {
+                copy = make_list(n);
+                for (int j = 0; j < n; ++j) list_append_owned(copy, list_get_owned(v, j));
+            }
+            list_set_slot_owned(copy, i, slot_from_value(item));
+        }
+    } else {
+        if (trace_handle_pair(v, "_channel_id", "_channel_gen") ||
+            trace_handle_pair(v, "_handle_id", "_handle_gen") ||
+            trace_handle_pair(v, "_store_id", "_store_gen")) return make_null();
+        DICT_FOR_EACH(v, i) {
+            Value *item = trace_raise_snapshot(dict_value_get_ref(v, i), &here);
+            if (!item) continue;
+            if (!copy) {
+                copy = make_dict(v->data.dict.count);
+                DICT_FOR_EACH(v, j)
+                    dict_set_owned(copy, v->data.dict.keys[j], dict_value_get_owned(v, j));
+            }
+            dict_set_owned(copy, v->data.dict.keys[i], item);
+        }
+    }
+    return copy;
+}
+
 void trace_host_raise(const char *fn) {
+    /* The live catch and the encoder must see the same inert leaves. */
+    Value *snapshot = trace_raise_snapshot(g_error_value, NULL);
+    if (snapshot) {
+        val_decref(g_error_value);
+        g_error_value = snapshot;
+    }
     Value *error = make_list(5);
     list_append_owned(error, make_str(err_kind_name((ErrKind)g_error_kind)));
     list_append_owned(error, make_str(g_error_raw));

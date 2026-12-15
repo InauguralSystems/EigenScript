@@ -1,0 +1,1 @@
+- Recorded and replayed callback raises preserve surrounding data and replace cycle back-edges and channel, thread and store handle dictionaries with `null`.

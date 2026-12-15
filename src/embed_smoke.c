@@ -578,6 +578,11 @@ static EigsValue *raise_probe(EigsValue *arg) {
     case 0: return eigs_eval_string("throw of {\"code\": 7, \"f\": (x) => x}");
     case 1: return eigs_eval_string("\n\n[1][8]");
     case 2: return eigs_eval_string("raise_probe of 3");
+    case 4: return eigs_eval_string("cycle_probe is {\"code\": 7}\n"
+                                    "cycle_probe[\"me\"] is cycle_probe\nthrow of cycle_probe");
+    case 5: return eigs_eval_string("channel_probe is channel of 1\n"
+                                    "send of [channel_probe, 41]\n"
+                                    "throw of {\"code\": 7, \"handles\": [channel_probe]}");
     default:
         (void)eigs_value_buffer_get(NULL, 0);
         return NULL;
@@ -1644,9 +1649,11 @@ int main(void) {
     eigs_trace_declare_kind("raise_probe", EIGS_KIND(EIGS_TYPE_NUM));
     const char *raises[] = {
         "try:\n    raise_probe of 0\ncatch e:\n    str of ([e.kind, e.message, e.code, type of e.f])",
-        "\nraise_probe of 1", "\nraise_probe of 2"
+        "\nraise_probe of 1", "\nraise_probe of 2",
+        "try:\n    raise_probe of 4\ncatch e:\n    str of ([e.kind, e.message, e.code, e.me])",
+        "try:\n    raise_probe of 5\ncatch e:\n    str of ([e.kind, e.message, e.code, e.handles[0]])"
     };
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 5; ++i) {
         char observed[2][2048];
         int calls = raise_calls;
         for (int replay = 0; replay <= 1; ++replay) {
@@ -1661,6 +1668,9 @@ int main(void) {
             const char *answer = r ? eigs_value_as_string(r) : NULL;
             if (i == 0) {
                 CHECK(answer && !strcmp(answer, "[null, null, 7, \"fn\"]"), "opaque throw preserves siblings and type");
+            } else if (i >= 3) {
+                CHECK(answer && !strcmp(answer, "[null, null, 7, null]"),
+                      "cycle edges and handles become inert without losing siblings");
             } else {
                 CHECK(!r && kind && !strcmp(kind, i == 1 ? "index_range" : "type_mismatch") &&
                       message && eigs_last_error_line() == (i == 1 ? 3 : 1), "uncaught nested origin");
@@ -1669,6 +1679,12 @@ int main(void) {
                      kind ? kind : "", eigs_last_error_line(), message ? message : "", answer ? answer : "");
             eigs_value_release(r);
             eigs_clear_error();
+            if (!replay && i == 4) {
+                r = eigs_eval_string("received_probe is recv of channel_probe\n"
+                                     "close_channel of channel_probe\nreceived_probe");
+                CHECK(r && eigs_value_as_num(r) == 41, "original channel remains usable");
+                eigs_value_release(r);
+            }
         }
         CHECK(raise_calls == calls && !strcmp(observed[0], observed[1]), "identical raise without host reentry");
         eigs_set_replay_tape(NULL, 0, 0);
