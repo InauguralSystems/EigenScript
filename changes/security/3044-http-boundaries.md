@@ -1,0 +1,3 @@
+- Both HTTP clients refuse HTTPS to HTTP redirects by default. `http_fetch` can opt in with `"redirect": "follow-insecure"`.
+- Authenticated routes hide static files across methods and ASCII case variants.
+- HTTP database loans refuse open startup transactions and clear session settings before returning the connection.

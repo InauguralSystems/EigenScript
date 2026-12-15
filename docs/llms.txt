@@ -950,12 +950,15 @@ See [runtime requirements](reference/PACKAGE_SPEC.md#runtime-requirements).
 `http_fetch of {"url": "https://example.org/", "method": "GET"}` returns
 exactly `status` (int), `headers` (lower-case names, duplicate values joined
 with `", "`), `body` (complete string) and `url` (final URL). Optional keys
-are `method`, `redirect` (`"follow"` by default, `"manual"` or `"error"`),
+are `method`, `redirect` (`"follow"` by default, `"follow-insecure"`, `"manual"` or `"error"`),
 `headers` (dict), `body` (string) and `timeout` (finite seconds 0.001–300,
 default 15). GET/HEAD require an empty body. Invalid arguments raise before
 I/O/tape; exchange failures and limits raise rather
 than returning a partial answer. Statuses 4xx/5xx are answers; both clients
-follow up to 20 redirects within the timeout. Use `"manual"` to inspect
+follow up to 20 redirects within the timeout.
+Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
+can opt in with `"redirect": "follow-insecure"`, which can send bodies and
+custom headers in cleartext. Use `"manual"` to inspect
 a redirect before sending another request or `"error"` to raise `io`. `http_post` shares the exchange and keeps its JSON-header
 input and body-only result. Pass `""` for no caller headers. Non-empty header
 text that fails to parse as JSON, or a header name or value containing CR or LF,
@@ -1021,6 +1024,8 @@ the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
 `/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
+An authenticated route blocks static fallback for every method at that path,
+including ASCII case variants. Explicit routes still match byte for byte.
 
 `db_connect` accepts libpq URIs and keyword/value `DATABASE_URL` strings,
 supplies `connect_timeout=3` only when absent, and returns libpq parser errors
@@ -1072,7 +1077,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or

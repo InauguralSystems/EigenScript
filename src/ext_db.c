@@ -77,6 +77,14 @@ static int db_build_query(Value *arg, const char **sql, int *nparams,
     return 1;
 }
 
+/* Called under the lender lock at both loan boundaries. A reset replaces
+ * an unusable session without retrying a possibly committed statement. */
+static void db_clear_session(PGconn *conn) {
+    PGresult *discard = PQexec(conn, "DISCARD ALL");
+    if (PQresultStatus(discard) != PGRES_COMMAND_OK) PQreset(conn);
+    PQclear(discard);
+}
+
 static PGresult* db_exec_from_arg(Value *arg, const char *what) {
     const char *sql = "";
     const char *params[DB_MAX_PARAMS];
@@ -103,34 +111,36 @@ static PGresult* db_exec_from_arg(Value *arg, const char *what) {
         return NULL;
     }
 
-    /* PQstatus alone cannot see an idle disconnect. Retry acquisition
-     * once, never a user statement whose commit may already have happened.
-     * DISCARD also removes session settings left by startup. */
     if (borrowed) {
-        PGresult *probe = PQexec(conn, "DISCARD ALL");
-        int ready = PQresultStatus(probe) == PGRES_COMMAND_OK;
-        PQclear(probe);
-        if (!ready) PQreset(conn);
+        /* DISCARD would fail inside the lender's transaction and a
+         * reconnect would silently roll it back. Leave even a failed
+         * transaction for its owner to finish. */
+        PGTransactionStatusType tx = PQtransactionStatus(conn);
+        if (tx == PQTRANS_INTRANS || tx == PQTRANS_INERROR || tx == PQTRANS_ACTIVE) {
+            pthread_mutex_unlock(&owner->ext_db_lock);
+            rt_error(EK_IO, 0, "db: startup connection has an open transaction");
+            return NULL;
+        }
+        db_clear_session(conn);
     }
     PGresult *res = NULL;
     if (PQstatus(conn) == CONNECTION_OK) {
         res = nparams == 0 ? PQexec(conn, sql)
             : PQexecParams(conn, sql, nparams, (const Oid *)types, params, NULL, NULL, 0);
     }
+    char message[512];
     if (!res) {
-        char message[512];
         snprintf(message, sizeof message, "%s", PQerrorMessage(conn));
         message[strcspn(message, "\r\n")] = 0;
-        pthread_mutex_unlock(&owner->ext_db_lock);
-        rt_error(EK_IO, 0, "db: %s failed: %s", what, message);
-        return NULL;
     }
     if (borrowed && PQtransactionStatus(conn) != PQTRANS_IDLE) {
         PGresult *rollback = PQexec(conn, "ROLLBACK");
-        if (PQresultStatus(rollback) != PGRES_COMMAND_OK) PQreset(conn);
+        /* A failed rollback leaves DISCARD to trigger the reconnect. */
         PQclear(rollback);
     }
+    if (borrowed) db_clear_session(conn);
     pthread_mutex_unlock(&owner->ext_db_lock);
+    if (!res) rt_error(EK_IO, 0, "db: %s failed: %s", what, message);
     return res;
 }
 

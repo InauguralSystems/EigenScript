@@ -1534,7 +1534,9 @@ Set `EIGS_HTTP_BIND=127.0.0.1` for a local HTTP server. Both entry points
 default to all IPv4 interfaces (`0.0.0.0`), reject invalid IPv4 text with
 `value` and raise `io` on a busy listener. Serving workers reserve their
 16,384-byte read buffers before allocation or answer 503. In a database
-build, code routes can borrow a startup PostgreSQL connection one call at a time.
+build, code routes can borrow an idle startup PostgreSQL connection one call at a time.
+An open startup transaction makes a loan raise `io`. Session settings are
+cleared before and after each loan.
 
 `http_early_bind` and `http_serve` require an exact integer port in 0..65535;
 integral floats convert and port zero requests an ephemeral port. Fractional or
@@ -3920,6 +3922,9 @@ value
 `body`, `timeout` and `redirect`. Both HTTP clients follow up to 20 redirects
 (301, 302, 303, 307, 308) by default with one deadline. `http_fetch` accepts
 `"follow"`, `"manual"` to return the redirect or `"error"` to raise `io`.
+Both clients refuse HTTPS to HTTP redirects by default. Only `http_fetch`
+can opt in with `"redirect": "follow-insecure"`, which can send bodies and
+custom headers in cleartext.
 It returns exactly `status` (int), `headers` (lower-case names, duplicate
 values joined), `body` (complete string) and `url` (final URL). Statuses 4xx/5xx are answers; a failed or incomplete
 exchange raises. URL and argument refusals occur before I/O and the tape.
@@ -3985,6 +3990,8 @@ the path bytes as received, including dot and empty segments. It does not
 percent-decode, clean the path or redirect to a cleaned spelling. With only
 `/b` registered, a literal `GET /a/../b/x` gets 404. Once a
 static prefix matches, file lookup resolves the suffix under its directory.
+An authenticated route blocks static fallback for every method at that path,
+including ASCII case variants. Explicit routes still match byte for byte.
 
 Routes and the static roots are fixed once `http_serve` starts: `http_route`,
 `http_route_authed` and `http_static` then raise, including from a `code`
