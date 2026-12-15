@@ -1492,6 +1492,8 @@ jobs:
       - if: needs.scope.outputs.code == 'true'
         name: Run full suite against server build
         env:
+          # Release builds exercise the HTTP leak gate that ASan skips.
+          WEIGHTS_FILE: tests/server_section_weights.txt
           EIGS_SUITE_SHARD: ${{ matrix.part }}
         run: cd tests && bash run_all_tests.sh
 
@@ -1666,7 +1668,9 @@ jobs:
         name: Build server-db variant (http+net+gfx+db)
         run: make server-db
 
-      - if: needs.scope.outputs.code == 'true'
+      # These checks read the same sources and flags on all three runners.
+      # Keep them together on one part so they share the Git setup.
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: Check float-to-integer conversion census
         run: |
           # The job's container runs as another user than the checkout's owner;
@@ -1674,7 +1678,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           python3 tools/float_int_census.py --check
 
-      - if: needs.scope.outputs.code == 'true'
+      - if: needs.scope.outputs.code == 'true' && matrix.part == '2/3'
         name: Refuse implicit integer narrowing
         # Same units and flags as the census above (#2639).
         run: python3 tools/int_narrowing_check.py
@@ -1683,6 +1687,8 @@ jobs:
         name: Run full suite against server-db with live DATABASE_URL
         env:
           DATABASE_URL: postgres://eigs:eigs_test@db:5432/eigs_test
+          # Release builds exercise the HTTP leak gate that ASan skips.
+          WEIGHTS_FILE: tests/server_section_weights.txt
           EIGS_SUITE_SHARD: ${{ matrix.part }}
         run: cd tests && bash run_all_tests.sh
 
