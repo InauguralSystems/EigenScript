@@ -90,7 +90,11 @@ A package is just a repo with `eigs.json` (name, version, its own
 `deps`) and `<name>.eigs` at its root as the entry point. Transitive
 dependencies are resolved by the tool into the **app's** flat
 `eigs_modules/` — one version of a name per project; two pins that
-disagree are an error naming both requirers, not a silent pick.
+disagree are an error naming both requirers. As the
+[package specification](../reference/PACKAGE_SPEC.md) explains, two names
+with the same leaf still collide in this layout. The lock pins package
+dependencies only. Consumers pin the runtime separately and declare
+compatibility in the manifest’s `requires` field.
 
 ### Runtime resolver: implemented order
 
@@ -166,11 +170,8 @@ trace/replay machinery entirely.
 2. **Stdlib-first precedence** (proposed) vs packages-first: accept
    "new stdlib module may collide with a package name" vs accept "a
    dep can shadow `math`". Proposal picks the first.
-3. **Flat `eigs_modules/`** (proposed, one version per name) vs nested
-   per-package trees (npm-style, allows version skew, complicates the
-   resolver and the mental model).
-4. **Entry point**: `<name>.eigs` at package root (proposed) vs an
+3. **Entry point**: `<name>.eigs` at package root (proposed) vs an
    explicit `"main"` field in the package's `eigs.json` (more flexible,
    but then the *runtime* has to read manifests).
-5. Should `import` ever accept a string path (`import "vendor/x.eigs"`)?
+4. Should `import` ever accept a string path (`import "vendor/x.eigs"`)?
    Proposal says no — identifiers only; paths stay `load_file`'s job.
