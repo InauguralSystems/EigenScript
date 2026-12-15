@@ -1,6 +1,6 @@
 # #1386: after-load host rebinding must not change the implementation or
 # fresh meta builtins. Restore the host before using the assertion library.
-load_file of "lib/eigen.eigs"
+load_file of "eigen.eigs"
 load_file of "lib/test.eigs"
 
 _host_values is [contains, append, char_at, range, type, num, set_at, dict_set,
@@ -26,7 +26,7 @@ _literal_result is eigen_run of "42"
 _list_result is eigen_run of "xs is []\nappend of [xs, 7]\nxs[0]"
 _update_result is eigen_run of "x is 1\nx is 2\nd is {}\nd[\"answer\"] is x + 1\nd[\"answer\"]"
 _function_result is eigen_run of "define total(xs) as:\n    result is 0\n    for x in xs:\n        result is result + x\n    return result\ntotal of ([1, 2, 3])"
-_import_result is eigen_run of "import log\nhas_key of [log, \"log_info\"]"
+_import_result is eigen_run of "import list\nhas_key of [list, \"filter\"]"
 _entropy_result is eigen_run of "xs is [1, 2, 3]\nwhere of xs"
 
 contains is _host_values[0]

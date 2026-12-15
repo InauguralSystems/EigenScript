@@ -290,12 +290,12 @@ claim that the program's objective has been met.
 A static type proves *shape* — `num`, `list`, `str`. It cannot state *"this
 solver converges"* or *"this residual shrinks without oscillating."* Those are
 properties of a **trajectory**, and the observer already classifies them on
-every assignment, without you writing the check. `lib/contract.eigs` turns that classification into a
+every assignment, without you writing the check. `examples/support/contract.eigs` turns that classification into a
 machine-checked assertion — the affirmative answer to "what replaces static
 types here."
 
 ```eigenscript fragment
-load_file of "lib/contract.eigs"
+load_file of "examples/support/contract.eigs"
 
 define newton_sqrt2(x) as:
     return (x + 2.0 / x) / 2.0

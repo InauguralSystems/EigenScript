@@ -1,6 +1,6 @@
 # BCD codec — round-trips, edges, and loud rejection of invalid nibbles.
 # All-pass prints BCD_ALL_PASS.
-load_file of "lib/bcd.eigs"
+load_file of "../examples/support/bcd.eigs"
 
 fails is 0
 define check(tag, got, want) as:
@@ -10,7 +10,7 @@ define check(tag, got, want) as:
         print of f"  FAIL: {tag} (got {str of got}, want {str of want})"
         fails is fails + 1
 
-print of "=== BCD (lib/bcd.eigs) ==="
+print of "=== BCD (../examples/support/bcd.eigs) ==="
 
 check of ["from_bcd byte", from_bcd of 0x26, 26]
 check of ["from_bcd zero", from_bcd of 0, 0]

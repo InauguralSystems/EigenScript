@@ -1,6 +1,6 @@
 # #1386: A later host len rebinding must affect neither the meta-interpreter's
 # tokenizer/parser/evaluator nor its captured meta-level builtin.
-load_file of "lib/eigen.eigs"
+load_file of "eigen.eigs"
 load_file of "lib/test.eigs"
 
 len is (x) => 0

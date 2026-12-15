@@ -5,7 +5,7 @@
 set -eu
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 EIGS="${EIGS:-$TESTS_DIR/../src/eigenscript}"
-python3 - "$EIGS" <<'PY'
+python3 - "$EIGS" "$TESTS_DIR" <<'PY'
 import json
 import pathlib
 import re
@@ -169,6 +169,7 @@ print of (eigen_run of "x is 5\\nreport of x")
 print of (eigen_run of "report of print")
 '''
     expected = 'moving\nmoving\nmoving\nmoving\nmoving!\nmoving\nmoving\nopaque\nopaque\n7\n8\n9\n10\nmoving:moving\nequilibrium\nopaque\n'
+    valid = valid.replace("lib/eigen.eigs", str(pathlib.Path(sys.argv[2]) / "eigen.eigs"))
     source_file.write_text(valid)
     r = run([str(source_file)])
     check('identifier operands and field keys', r.returncode == 0 and r.stdout == expected and clean(r), r)

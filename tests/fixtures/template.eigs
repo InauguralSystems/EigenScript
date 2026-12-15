@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/template.eigs"
+#   load_file of "template.eigs"
 #
 #   vars is [["name", "World"], ["count", "42"]]
 #   render of ["Hello {{name}}, you have {{count}} items.", vars]

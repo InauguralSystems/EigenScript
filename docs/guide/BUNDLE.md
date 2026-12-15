@@ -9,7 +9,7 @@ eigenscript --bundle app.eigs out [--with-tape tape]
 `--bundle` copies the running runtime binary and appends an archive:
 the script, the adjacent `eigs_modules/` tree (the whole tree —
 dependency analysis can't see dynamic imports, and the superset is
-cheap), the stdlib `lib/` modules (so `import json` works on a bare
+cheap), the stdlib `lib/` modules (so `import list` works on a bare
 machine), and optionally a trace tape. The result is one executable.
 
 If the script has an adjacent `eigs.json`, the bundle includes an empty
@@ -47,7 +47,7 @@ Startup checks the binary's own tail for the archive trailer. A bundle
 extracts to a `mkdtemp` directory and rewrites `argv` to run the
 extracted script; the script's directory is the resolve base, so every
 existing resolution rule just works (`import name` →
-`eigs_modules/name/name.eigs`, `import json` → `lib/json.eigs`). The
+`eigs_modules/name/name.eigs`, `import list` → `lib/list.eigs`). The
 tempdir is removed at exit. In bundle mode all arguments belong to the
 bundled script — only `--replay` (first argument) is intercepted.
 

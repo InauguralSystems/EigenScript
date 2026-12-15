@@ -7,8 +7,8 @@
 # Run the universal engine on this invariant — same engine that
 # would run the arm controller or the training loss.
 
-load_file of "lib/observer.eigs"
-load_file of "lib/invariant.eigs"
+load_file of "support/observer.eigs"
+load_file of "support/invariant.eigs"
 
 target is [1.0, 0.5]
 

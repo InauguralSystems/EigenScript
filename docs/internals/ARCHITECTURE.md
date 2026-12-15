@@ -264,5 +264,5 @@ directory. There is no process cwd or one-parent fallback; only the REPL
 (including piped input) and embedding without a file path use their working
 directory as the base. See [the ordered chain](../reference/SPEC.md#modules).
 
-The meta-circular interpreter (`lib/eigen.eigs`) implements tokenization,
+The meta-circular interpreter (`tests/eigen.eigs`) implements tokenization,
 parsing, and evaluation of EigenScript source code in EigenScript itself.

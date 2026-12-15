@@ -9,13 +9,13 @@
 
 load_file of "lib/math.eigs"
 load_file of "lib/test.eigs"
-load_file of "lib/template.eigs"
+load_file of "fixtures/template.eigs"
 load_file of "lib/text_builder.eigs"
 load_file of "lib/int_vector.eigs"
 load_file of "lib/list.eigs"
-load_file of "lib/map.eigs"
-load_file of "lib/functional.eigs"
-load_file of "lib/io.eigs"
+load_file of "fixtures/map.eigs"
+load_file of "fixtures/functional.eigs"
+load_file of "../examples/support/io.eigs"
 
 # --- math.math_dot bounds ---
 assert of [(math_dot of [[1, 2, 3], [4, 5, 6]]) == 32, "SF1 dot normal"]
@@ -284,7 +284,7 @@ buffer_map is map_from_lists of [map_keys_buffer, map_values_buffer]
 assert of [(map_size of buffer_map) == 2 and (map_get of [buffer_map, 7]) == 30, "SF119 map_from_lists buffer inputs"]
 
 # --- config.load_ini malformed and whitespace-padded section headers (#2243) ---
-load_file of "lib/config.eigs"
+load_file of "fixtures/config.eigs"
 empty_header_raised is 0
 try:
     load_ini of "../tests/fixtures/config/issue_2243.ini"
@@ -335,7 +335,7 @@ write_lines of [io_roundtrip_path, io_roundtrip_lines]
 assert of [(read_lines of io_roundtrip_path) == io_roundtrip_lines, "SF132 write_lines/read_lines round trip"]
 
 # --- log levels (#2247) ---
-load_file of "lib/log.eigs"
+load_file of "fixtures/log.eigs"
 # This independent child must not truncate or consume its parent's trace tape.
 silent_probe is exec_capture of ["env", "-u", "EIGS_TRACE", "-u", "EIGS_REPLAY", "./eigenscript", "../tests/fixtures/log_2247_silent.eigs"]
 assert of [silent_probe[0] == 0 and silent_probe[1] == "", "SF133 log silent threshold suppresses named silent messages"]

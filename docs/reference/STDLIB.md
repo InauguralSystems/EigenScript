@@ -28,49 +28,28 @@ mode is re-inventing what already ships (see "Before you hand-roll" below).
 | derivatives / integrals / root-finding / ODEs | `calculus.derivative`, `integrate_simpson`, `newton_raphson`, `rk4_method` | `lib/calculus.eigs` |
 | minimize a function (gradient descent, annealing, GA) | `optimize.gradient_descent`, `simulated_annealing`, `genetic_optimize` | `lib/optimize.eigs` |
 | iterative linear solvers / power iteration | `numerics.jacobi_solve`, `gauss_seidel_solve`, `power_iteration` | `lib/numerics.eigs` |
-| sort / dedup / sort-by-key / argsort | `sort.sort_asc`, `unique`, `sorted_indices`; `sort_by` (**builtin**) | `lib/sort.eigs`; BUILTINS.md |
-| set operations (union, intersect, membership) | `set.set_from`, `union`, `intersect`, `set_has` | `lib/set.eigs` |
+| sort by key | `sort_by` (**builtin**) | [Builtins](BUILTINS.md) |
 | map / filter / reduce / zip / group_by / frequencies | `list.map`, `filter`, `reduce`, `group_by`, `frequencies` | `lib/list.eigs` |
-| function composition / pipelines / retry | `functional.chain`, `compose`, `complement`, `wait_until` | `lib/functional.eigs` |
-| key/value structure (assoc list) | `map.map_new`, `map_get`, `map_set` | `lib/map.eigs` |
-| queue / stack / priority queue | `queue.enqueue`, `push`, `pq_push` | `lib/queue.eigs` |
-| finite state machine | `state.sm_new`, `sm_add_transition`, `sm_send` | `lib/state.eigs` |
 | parse a number / hex / codepoint | `num`, `hex`, `ord`, `chr`, `utf8_encode` (**builtins** / `lib/utf8.eigs`) | BUILTINS.md, `lib/utf8.eigs` |
 | pad / format numbers / aligned tables / progress bars | `format.fmt_num`, `fmt_padded`, `fmt_table`, `fmt_bar`, `hexdump` | `lib/format.eigs` |
 | join / repeat / capitalize / replace-all strings | `string.string_join`, `repeat`, `capitalize`, `replace_all` | `lib/string.eigs` |
 | build a big string efficiently | `text_builder_new`, `text_builder_append` (**builtins**) | `lib/text_builder.eigs` |
 | Unicode codepoints over byte strings | `utf8.utf8_len`, `utf8_at`, `utf8_encode` | `lib/utf8.eigs` |
-| checksums (CRC-32, Adler-32) | `checksum.crc32`, `adler32`, `sum8` | `lib/checksum.eigs` |
-| packed BCD (RTC / DAA) | `bcd.from_bcd`, `to_bcd` | `lib/bcd.eigs` |
 | dates / durations / civil-calendar math | `datetime.now`, `elapsed`, `days_from_civil` | `lib/datetime.eigs` |
-| read/write files, CSV, lines | `io.read_lines`, `read_csv`, `write_csv`, `slurp` | `lib/io.eigs` |
-| load .env / INI config | `config.load_env_file`, `load_ini`, `config_get` | `lib/config.eigs` |
 | parse CLI args / flags / options | `args.parse_args`, `get_flag`, `get_opt` | `lib/args.eigs` |
-| structured logging with levels | `log.log_info`, `log_warn`, `log_level` | `lib/log.eigs` |
 | validate input (email, number, range) | `validate.is_email`, `is_number`, `in_range` | `lib/validate.eigs` |
-| render a <!-- {% raw %} -->`{{template}}`<!-- {% endraw %} --> string | `template.render`, `render_file`, `template_fill` | `lib/template.eigs` |
-| manipulate JSON (get path, merge, pretty) | `json.json_get_path`, `json_merge`, `json_pretty` | `lib/json.eigs` |
 | an embedded document store / DB | `store.open`, `put`, `find`, `upsert` | `lib/store.eigs` |
 | a lock across cooperative tasks | `sync.lock_new`, `with_lock` | `lib/sync.eigs` |
-| parallel threads (future, worker pool, parallel_map) | `concurrent.future`, `parallel_map`, `worker_pool` | `lib/concurrent.eigs` |
-| supervise & restart wedged/crashed workers | `supervise.supervisor_new`, `supervise`, `supervise_run` | `lib/supervise.eigs` |
-| read observer state programmatically | `observer.entropy_of`, `is_converged`, `snapshot` | `lib/observer.eigs` |
-| observe a dynamic collection by index | `observer_slots.feed`, `verdict` | `lib/observer_slots.eigs` |
-| assert convergence/stability contracts | `contract.expect_converging`, `invariant_stable`, `require` | `lib/contract.eigs` |
-| runtime invariant descent/preservation | `invariant.make_invariant`, `run_descent` | `lib/invariant.eigs` |
 | write tests with pass/fail tally | `test.assert_eq`, `test_summary`; `harness.start`/`check`/`finish` | `lib/test.eigs`, `lib/harness.eigs` |
 | neural-net helpers (init, loss, accuracy) | `tensor.xavier_init`, `linear`, `mse_loss`, `cross_entropy_loss` | `lib/tensor.eigs` |
 | gradients / backprop (reverse-mode autograd on a tape) | `autograd.ag_tape`, `ag_leaf`, `ag_matmul`, `ag_softmax_ce`, `ag_backward`, `ag_grad` | `lib/autograd.eigs` |
 | fixed-size integer vectors (buffer-backed) | `int_vector.int_vector_new`, `int_vector_from_list` | `lib/int_vector.eigs` |
 | a GUI (windows, widgets, charts) | `ui.panel`, `ui.button`, `ui.app_loop` + `ui_w_*` families | `lib/ui*.eigs` |
 | synthesize / play audio | `audio.play_note`, `note_freq`, `play_chord` | `lib/audio.eigs` |
-| encode or decode Base64 | `base64.b64encode`, `b64decode`, `urlsafe_b64encode`, `urlsafe_b64decode` | `lib/base64.eigs` |
-| escape a URL component or read and write form data | `url.quote`, `unquote`, `quote_plus`, `unquote_plus`, `urlencode`, `parse_query` | `lib/url.eigs` |
 | HTTP server helpers | `http.route_get`, `start_server` | `lib/http.eigs` |
 | physics / chemistry / biology / engineering / earth-science formulae | STEM shelf | `lib/physics.eigs` etc. |
 | 2D/3D geometry (triangles, polygons, hull) | `geometry.triangle_area`, `convex_hull`, `point_in_polygon` | `lib/geometry.eigs` |
 | run/record a lab experiment with observer feedback | `lab.new_experiment`, `record`, `find_outliers` | `lib/lab.eigs` |
-| interpret EigenScript from EigenScript | `eigen.eigen_run`, `eigen_tokenize` | `lib/eigen.eigs` |
 | the package manager runtime | `pkg.*` (via `eigenscript --pkg`) | `lib/pkg.eigs` |
 
 ### Before you hand-roll
@@ -85,11 +64,9 @@ They already ship — reach for them first:
 | a byte-to-int / char-code helper | `ord` (read), `chr` / `str_from_bytes` (write) — **builtins** |
 | `_log10` / a log-base helper | Use the `log2` or `log10` builtin. Both are also available through `import math`. |
 | a clamp / lerp | `math.clamp of [v, lo, hi]`, `math.lerp of [a, b, t]` (`lib/math.eigs`) |
-| a CSV reader/writer | `io.read_csv` / `write_csv`, or `data.df_from_csv` for typed columns |
-| a "wait until ready" poll loop | `functional.wait_until of [pred, tries, sleep_fn]` |
+| a CSV reader/writer | `data.df_from_csv` for typed columns |
 | a group-by / frequency count | `list.group_by`, `list.frequencies` |
 | an aligned text table | `format.fmt_table of [headers, rows]` |
-| a CRC / checksum | `checksum.crc32`, `checksum.adler32` |
 
 ## Loading Libraries
 
@@ -618,15 +595,6 @@ print of int_vector.int_vector_to_list of v
 
 <!-- api:end -->
 
-### lib/sanitize.eigs — Text Validation
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `sanitize_text` | `sanitize_text of string` | Trim whitespace |
-| `is_garble` | `is_garble of string` | `true` if text looks like nonsense |
-| `clean_response` | `clean_response of string` | Trim at "User:" marker |
-| `check_openai` | `check_openai of null` | `true` if OpenAI API key available |
-
 ### lib/auth.eigs — Token Authentication
 
 | Function | Signature | Description |
@@ -644,31 +612,6 @@ No `Authorization` field, two of them, or another scheme is refused with the
 same answer as a missing token (#2374).
 
 Requires: `env_get`, `random_hex`, `http_request_header` builtins.
-
-### lib/observer.eigs — Observer Utilities
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `entropy_of` | `entropy_of of value` | Routed `where` (numeric value; non-numeric entropy), retaining the compatibility name |
-| `delta_of` | `delta_of of value` | Routed last displacement / dH; numeric null before a step |
-| `prev_delta_of` | `prev_delta_of of value` | Previous routed displacement / dH; numeric null before a previous step |
-| `is_converged` | `is_converged of value` | `true` if converged |
-| `is_stable` | `is_stable of value` | `true` if stable or converged |
-| `is_improving` | `is_improving of value` | `true` if the report label is improving |
-| `is_diverging` | `is_diverging of value` | `true` if the report label is diverging |
-| `is_oscillating` | `is_oscillating of value` | `true` if the report label is oscillating |
-| `wait_until_converged` | `wait_until_converged of [val, fn, max]` | Run fn until convergence |
-| `track_regimes` | `track_regimes of [val, fn, max]` | Log regime transitions |
-| `threshold_alert` | `threshold_alert of [val, lo, hi]` | "below", "above", or "ok" |
-| `snapshot` | `snapshot of value` | `[value, status, where, why, previous why]` |
-
-These ordinary wrappers observe their own parameter bindings; passing a value
-does not transfer the caller's history. Use `trajectory of x` and `classify`
-to carry a history across a call. Numeric snapshots retain exact-step flags
-and D2's running `best`/`since`, and refuse an explicit entropy-channel
-classification. The compatibility names `entropy_of` and fields called
-`entropy`/`dH` in older wrapper records refer to routed value/displacement
-for numeric inputs, not a computed numeric entropy.
 
 ### lib/tensor.eigs — Tensor Convenience Wrappers
 
@@ -787,22 +730,6 @@ The gradient of `sum(relu(x·w))` with respect to `w` is the column sum of
 `x` (both rows are active): `[4, 6]`; the step then moves `w[0]` from 1 to
 `1 − 0.1·4 = 0.6` in the caller's buffer.
 
-### lib/bcd.eigs — Packed BCD Codec
-
-`from_bcd of 0x26` → 26, `to_bcd of 59` → 0x59, each hex nibble a
-decimal digit. Invalid nibbles, negatives, and fractions raise (a torn
-RTC register read must fail loudly, not decode to a plausible number).
-Consumers: CMOS RTC registers, the Game Boy's DAA.
-
-The packed value is a non-negative int64, so it holds up to 16 digits,
-and a 16-digit value must start with a digit from 0 to 7: `to_bcd` takes
-0 through 7999999999999999 and `from_bcd` takes 0 through
-0x7999999999999999. Both use exact integer arithmetic and return ints;
-a larger `to_bcd` input raises instead of overflowing or rounding. An
-integral float input is accepted up to 2^53 − 1 (9007199254740991);
-above that `from_bcd` raises, because such a float may already have
-been rounded (#2238). Pass an int for wider packed values.
-
 ### lib/harness.eigs — Count-and-Continue Test Scaffolding
 
 <!-- api:begin harness -->
@@ -858,20 +785,6 @@ harness.start of "SMOKE"
 COUNTS (one failure never hides the rest), finish prints
 `MARKER_ALL_PASS` on success or throws with the tally. The twin-gate
 pattern extracted from six hand-rolled EigenOS harnesses.
-
-### lib/observer_slots.eigs — Observe a Dynamic Collection
-
-`observer_slots.feed of [i, v]` / `is_stable of i` / `is_diverging of
-i` / `verdict of i` (the full regime string) — eight NAMED scalar slots
-behind index dispatch, because observer
-trajectories key to named bindings and `stable of xs[i]` can never
-accumulate one (#262). Feed forces fresh values; slot 9 throws
-(silently-unobserved is the failure mode this prevents). Feed bounded
-signatures when that is the quantity to track. Slots use the numeric value
-channel. This wrapper retains its `v + 0.0` writes, so its trajectories are
-floating and keep the documented floating-window limitations. Each slot
-starts at `0.0`, and D2 keeps that baseline as its earlier best; feeding
-positive values that fall toward zero does not reset that running best.
 
 ### lib/datetime.eigs — Dates, Times, Durations
 
@@ -1044,28 +957,6 @@ The **civil-math** functions are pure and run on every profile:
 `civil_from_epoch of secs`. A bare-metal RTC driver turns CMOS
 registers into epoch seconds with these and no host clock.
 
-### lib/io.eigs — File and Data Helpers
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `read_lines` | `read_lines of "path"` | File to list of lines; a final newline does not add a trailing empty line |
-| `write_lines` | `write_lines of ["path", lines]` | List of lines to file |
-| `read_csv` | `read_csv of "path.csv"` | CSV to list of lists |
-| `write_csv` | `write_csv of ["path.csv", rows]` | List of lists to CSV |
-| `file_copy` | `file_copy of ["src", "dst"]` | Copy file contents |
-| `slurp` | `slurp of "path"` | Read with existence check |
-
-### lib/json.eigs — JSON Manipulation
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `json_get` | `json_get of [json, "key"]` | Extract top-level value |
-| `json_get_path` | `json_get_path of [json, "a.b"]` | Extract nested value |
-| `json_has` | `json_has of [json, "key"]` | `true` if the key or dotted path exists, including through decimal list indices and when its value is JSON `null`; `false` when a key is absent or a list index is invalid/out of range |
-| `json_from_pairs` | `json_from_pairs of pairs` | [[k,v],...] to JSON |
-| `json_merge` | `json_merge of [json_a, json_b]` | Flat-merge two objects (keys of `json_b` win; nested values replace whole); raises if either is not an object |
-| `json_pretty` | `json_pretty of json_str` | Indented output; layout is added only outside string tokens, so string values come through byte-for-byte |
-
 ### lib/test.eigs — Test Runner
 
 <!-- api:begin test -->
@@ -1171,113 +1062,6 @@ print of format.hexdump of "abc"
 ```
 
 <!-- api:end -->
-
-### lib/checksum.eigs — Byte Integrity
-
-`crc32 of data`, `adler32 of data`, `sum8 of data` — over a string or a
-buffer (bytes 0..255); results are unsigned 32-bit numbers. CRC-32 is
-the reflected 0xEDB88320 polynomial (zlib/PNG/ethernet), Adler-32 is
-zlib's. Written once so storage layers, cartridge headers, and network
-frames stop hand-rolling integrity math.
-
-```eigenscript
-load_file of "lib/checksum.eigs"
-print of (crc32 of "123456789")
-print of (adler32 of "Wikipedia")
-```
-```output
-3421780262
-300286872
-```
-
-`format.eigs` also ships `hexdump of data` (string or buffer → classic
-offset/hex/ascii rows), and `functional.eigs` ships
-`wait_until of [pred, tries, sleep_fn]` — the bounded-poll shape every
-IRQ drain and readiness check re-derives. `sleep_fn` runs only *between*
-attempts: a timeout after `tries` attempts costs `tries - 1` delays, and
-success on the first attempt costs none.
-
-### lib/sort.eigs — Sorting Utilities
-
-`sort_by of [list, key_fn]` is a builtin, not a member of the `sort` module.
-After `import sort`, call it as `sort_by`, not `sort.sort_by`.
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `sort_asc` | `sort_asc of list` | Sort ascending |
-| `sort_desc` | `sort_desc of list` | Sort descending |
-| `sorted_indices` | `sorted_indices of list` | Indices that would sort the list |
-| `is_sorted` | `is_sorted of list` | `true` if ascending order |
-| `unique` | `unique of list` | Sorted, deduplicated list |
-
-### lib/map.eigs — Key-Value Data Structure
-
-Maps are lists of `[key, value]` pairs. Keys are compared with `==`.
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `map_new` | `map_new of null` | Create empty map |
-| `map_get` | `map_get of [map, key]` | Get value or null |
-| `map_get_default` | `map_get_default of [map, key, default]` | Get value or default |
-| `map_has` | `map_has of [map, key]` | `true` if key exists |
-| `map_set` | `map_set of [map, key, value]` | Set key (returns new map) |
-| `map_remove` | `map_remove of [map, key]` | Remove key (returns new map) |
-| `map_keys` | `map_keys of map` | List all keys |
-| `map_values` | `map_values of map` | List all values |
-| `map_size` | `map_size of map` | Number of entries |
-| `map_from_lists` | `map_from_lists of [keys, values]` | Build from parallel lists; last value wins for duplicate keys |
-| `map_merge` | `map_merge of [map_a, map_b]` | Merge (second wins) |
-| `map_entries` | `map_entries of map` | List of [key, value] pairs |
-
-```eigenscript
-load_file of "lib/map.eigs"
-
-m is map_new of null
-m is map_set of [m, "lang", "EigenScript"]
-m is map_set of [m, "version", "0.5"]
-print of (map_get of [m, "lang"])
-print of (map_keys of m)
-```
-```output
-EigenScript
-["lang", "version"]
-```
-
-### lib/functional.eigs — Composition and Higher-Order Utilities
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `identity` | `identity of x` | Return argument unchanged |
-| `constantly` | `constantly of x` | Return value (sentinel pattern) |
-| `compose` | `compose of [f, g]` | Return a callable computing `f(g(x))` |
-| `chain` | `chain of [fn_list, value]` | Pipeline: apply left to right |
-| `apply_all` | `apply_all of [fn_list, value]` | Apply each fn, collect results |
-| `juxt` | `juxt of [fn_list, value]` | Alias for apply_all |
-| `complement` | `complement of [pred, value]` | Negate predicate result |
-| `apply_when` | `apply_when of [pred, fn, value]` | Apply fn if pred is truthy |
-| `unless` | `unless of [pred, fn, value]` | Apply fn if pred is falsy |
-| `times` | `times of [count, fn]` | Call fn(i) for i in 0..count-1 |
-| `iterate` | `iterate of [fn, value, count]` | Apply fn n times |
-
-```eigenscript
-load_file of "lib/functional.eigs"
-
-define double as:
-    return n * 2
-
-define square as:
-    return n * n
-
-# Pipeline: double then square
-result is chain of [[double, square], 3]   # square(double(3)) = 36
-
-# Apply multiple functions to same value
-results is apply_all of [[double, square], 5]
-print of results
-```
-```output
-[10, 25]
-```
 
 ### The UI Toolkit — lib/ui*.eigs
 
@@ -1665,33 +1449,6 @@ The remaining public state helpers are `unregister_hotkey`,
 `hex_set_cursor`, `hex_view_metrics`, and `hex_view_addr_at`; these remove a
 registered shortcut and expose the hex viewer's cursor and coordinate
 conversion seams, respectively.
-
-### lib/invariant.eigs — Runtime Invariant Checks
-
-Declare-and-check invariants inside programs; see the module header
-for the assertion forms.
-
-### lib/contract.eigs — Trajectory Contracts
-
-Machine-checked convergence/stability properties — the observer-native
-answer to "what replaces static types here." `require`/`ensure` are plain
-predicates; the trajectory contracts drive a seed through a one-arg step
-function and assert a property of the resulting trajectory.
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `require` | `require of [cond, msg]` | Precondition; throws unless `cond` is truthy |
-| `ensure` | `ensure of [cond, msg]` | Postcondition; throws unless `cond` is truthy |
-| `expect_converging` | `expect_converging of [x0, step_fn, max_obs, msg]` | Throws unless the trajectory settles within `max_obs` (value channel) |
-| `expect_monotone` | `expect_monotone of [x0, step_fn, max_obs, msg]` | Throws on a sign-flipping (oscillating) value trajectory |
-| `invariant_stable` | `invariant_stable of [x0, step_fn, max_obs, msg]` | Throws if the value ever begins moving or oscillating |
-
-Convergence uses the numeric 0.1% relative-step band over ten steps;
-numeric bindings no longer maintain an entropy channel. Stability uses the
-1% relative-step band, and D2 improvement uses a significant lower running best within ten steps.
-These tests can overlap; report keeps its existing priority. Convergence is not correctness: pair with `ensure` on the final
-residual. See docs/explanation/OBSERVER.md "Contracts" and
-`examples/stem/contract_solver.eigs`.
 
 ### lib/utf8.eigs — UTF-8 Codepoints over Byte Strings
 
@@ -2186,50 +1943,6 @@ Verbose mode on
 ["input.csv"]
 ```
 
-### lib/config.eigs — Configuration File Loading
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `load_env_file` | `load_env_file of ".env"` | Parse KEY=VALUE file |
-| `load_ini` | `load_ini of "config.ini"` | Parse INI config; trims section names and raises on empty or unterminated headers |
-| `config_get` | `config_get of [cfg, key, default]` | Get with default |
-| `config_require` | `config_require of [cfg, key]` | Get or exit |
-| `env_or` | `env_or of ["VAR", default]` | Env var with fallback |
-| `config_keys` | `config_keys of cfg` | List all keys |
-| `config_section` | `config_section of [cfg, "section"]` | Get section keys |
-
-### lib/set.eigs — Set Operations
-
-Sets are sorted lists with no duplicates.
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `set_from` | `set_from of list` | Create set from list |
-| `set_has` | `set_has of [set, value]` | `true` if member |
-| `set_add` | `set_add of [set, value]` | Add element |
-| `set_remove` | `set_remove of [set, value]` | Remove element |
-| `set_size` | `set_size of set` | Element count |
-| `union` | `union of [a, b]` | All from both |
-| `intersect` | `intersect of [a, b]` | Common elements |
-| `difference` | `difference of [a, b]` | In a, not in b |
-| `symmetric_diff` | `symmetric_diff of [a, b]` | In one, not both |
-| `is_subset` | `is_subset of [a, b]` | `true` if a ⊆ b |
-| `is_superset` | `is_superset of [a, b]` | `true` if a ⊇ b |
-| `set_equal` | `set_equal of [a, b]` | `true` if same elements |
-
-### lib/log.eigs — Structured Logging
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `log_level` | `log_level of "debug"` | Set minimum threshold; unknown names raise |
-| `log_debug` | `log_debug of msg` | Debug message |
-| `log_info` | `log_info of msg` | Info message |
-| `log_warn` | `log_warn of msg` | Warning message |
-| `log_error` | `log_error of msg` | Error message |
-| `log_msg` | `log_msg of ["level", msg]` | Log with a named level; unknown names raise |
-
-Message levels: debug < info < warn < error. The `silent` threshold suppresses every message, including a `log_msg` whose level is `"silent"`. Unknown level names raise. Default threshold: info.
-
 ### lib/validate.eigs — Input Validation
 
 <!-- api:begin validate -->
@@ -2322,49 +2035,6 @@ print of validate.validate_all of checks
 
 A decimal string is an optional leading `-`, at most one `.`, and at least one digit (`0`, `-1`, `.5`, `1.`). A dot with no digit (`.` and `-.`) is not a number, and `is_integer` does not treat it as zero.
 
-### lib/base64.eigs — Base64
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `b64encode` | `b64encode of data` | Encode with the RFC 4648 standard alphabet (`+` and `/`) |
-| `b64decode` | `b64decode of text` | Decode the standard alphabet |
-| `urlsafe_b64encode` | `urlsafe_b64encode of data` | Encode with the URL-safe alphabet (`-` and `_`) |
-| `urlsafe_b64decode` | `urlsafe_b64decode of text` | Decode the URL-safe alphabet |
-
-Encoders accept a string, buffer or list of integer bytes (0–255) and include
-`=` padding when needed. Both decoders require that padding. They raise
-`value` for whitespace, characters outside their own alphabet, misplaced
-padding or data after padding. Unused low bits in the last digit are ignored.
-For example, both `YQ==` and `YR==` decode to `a`.
-
-### lib/url.eigs — URL components and form data
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `quote` | `quote of [s, safe]` | Escape bytes, leaving `/` safe by default. A space becomes `%20` |
-| `unquote` | `unquote of s` | Decode percent escapes and keep literal `+` |
-| `quote_plus` | `quote_plus of [s, safe]` | Escape a form field. The default safe set is empty and a space becomes `+` |
-| `unquote_plus` | `unquote_plus of s` | Read literal `+` as space and decode percent escapes |
-| `urlencode` | `urlencode of pairs` | Join form-encoded name/value pairs with `&` |
-| `parse_query` | `parse_query of qs` | Return an ordered list of decoded name/value pairs |
-
-Both quoting functions accept a string, buffer or list of bytes. ASCII letters,
-digits and `-._~` always pass through, as do ASCII characters in the optional `safe`
-string. Other escaped bytes use uppercase hex. Pass `""` as the second argument
-to `quote` to escape a slash inside a path segment. Decoding preserves bytes
-without interpreting UTF-8. A malformed `%` escape raises `value` with its
-byte offset.
-
-Give `urlencode` a list of pairs to preserve duplicate keys, or a dictionary
-to use its key order. Keys are strings. Values are strings or numbers, with
-numbers formatted by `str`. Pass the query without its leading `?` to
-`url.parse_query`. It skips empty fields, splits each field at its first
-`=` before decoding and keeps blank names and values. A missing `=` gives
-an empty value. For example, `x=a+b&x=%2B&flag` yields
-`[["x", "a b"], ["x", "+"], ["flag", ""]]`.
-
-Both modules encode and decode all byte values, including NUL.
-
 ### lib/http.eigs — HTTP Server Helpers
 
 Build with `make server` for routing and serving. For outbound requests use
@@ -2379,136 +2049,6 @@ headers, body and final `url`. It follows redirects by default and records the e
 | `text_response` | `text_response of string` | Build text response |
 | `error_response` | `error_response of [code, msg]` | Return a JSON body containing the code and message; sets no status or headers. In a code route it still answers 200 unless the route sets a status with `http_respond` |
 | `start_server` | `start_server of port` | Bind and serve |
-
-### lib/queue.eigs — Queue, Stack, and Priority Queue
-
-All operations mutate the original structure. Enqueue and both pushes return
-that structure. In each pop result, `rest` is the same object, so aliases see
-the change. Empty pops and peeks give a null item. Use `queue_size`,
-`stack_size`, `pq_size` and `queue_empty`, `stack_empty` and `pq_empty`.
-
-The FIFO uses two stacks. Each item moves between stacks at most once,
-giving amortised O(1) queue and stack ends. The binary min-heap sifts along
-one path for O(log n) push and pop. Equal priorities come out in insertion
-order, even when the items themselves cannot be compared.
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `queue_new` | `queue_new of null` | New FIFO queue |
-| `enqueue` | `enqueue of [q, item]` | Add to back |
-| `dequeue` | `dequeue of q` | [item, rest] from front |
-| `peek` | `peek of q` | Front item |
-| `stack_new` | `stack_new of null` | New LIFO stack |
-| `push` | `push of [s, item]` | Push to top |
-| `pop` | `pop of s` | [item, rest] from top |
-| `stack_peek` | `stack_peek of s` | Top item |
-| `pq_new` | `pq_new of null` | New priority queue |
-| `pq_push` | `pq_push of [pq, priority, item]` | Insert with priority |
-| `pq_pop` | `pq_pop of pq` | [item, rest] (min first) |
-| `pq_peek` | `pq_peek of pq` | Lowest-priority item |
-
-### lib/state.eigs — Finite State Machine
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `sm_new` | `sm_new of "initial"` | Create state machine |
-| `sm_add_transition` | `sm_add_transition of [sm, from, event, to]` | Add rule |
-| `sm_send` | `sm_send of [sm, event]` | Trigger transition |
-| `sm_try_send` | `sm_try_send of [sm, event]` | Trigger or no-op |
-| `sm_can_send` | `sm_can_send of [sm, event]` | `true` if valid |
-| `sm_state` | `sm_state of sm` | Current state |
-| `sm_history` | `sm_history of sm` | State history |
-| `sm_is` | `sm_is of [sm, "state"]` | Check current state |
-| `sm_reset` | `sm_reset of sm` | Reset to initial |
-| `sm_available_events` | `sm_available_events of sm` | Valid events |
-| `sm_transitions_from` | `sm_transitions_from of [sm, state]` | Transitions list |
-
-```eigenscript
-load_file of "lib/state.eigs"
-sm is sm_new of "idle"
-sm is sm_add_transition of [sm, "idle", "start", "running"]
-sm is sm_add_transition of [sm, "running", "stop", "idle"]
-sm is sm_add_transition of [sm, "running", "error", "failed"]
-sm is sm_send of [sm, "start"]
-print of (sm_state of sm)
-print of (sm_can_send of [sm, "stop"])
-```
-```output
-running
-true
-```
-
-### lib/template.eigs — String Templating
-
-{% raw %}
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `render` | `render of [template, vars]` | Interpolate `{{key}}` |
-| `render_file` | `render_file of [path, vars]` | Load and render |
-| `render_lines` | `render_lines of [template, vars]` | Render to line list |
-| `render_each` | `render_each of [template, items, key]` | Render per item |
-| `render_block` | `render_block of [template, vars, cond]` | Conditional render |
-| `template_fill` | `template_fill of [template, key, value]` | Single-variable shorthand |
-
-```eigenscript
-load_file of "lib/template.eigs"
-vars is [["name", "World"], ["version", "0.5"]]
-msg is render of ["{{name}} is running v{{version}}", vars]
-print of msg
-```
-```output
-World is running v0.5
-```
-{% endraw %}
-
-### lib/eigen.eigs — Meta-Circular Interpreter
-
-The meta-interpreter honours the `report` / `report_value` reservation
-(#1102, mirrored here by #1111) at the same stage as the runtime — its
-tokenizer lexes both words as a reserved token and its parser rejects every
-binding position (assignment, `define` name, parameter, loop/comprehension/
-catch/lambda variable, bare value use) and every non-identifier operand
-(`report of 5`, `report_value of (x + 1)`) with a parse error carrying the
-runtime's E005 text: `parse error line N: 'report' is a reserved observer
-form; use it with 'of variable', never as a binding [E005]` (operands:
-`... requires a variable name operand [E005]`). `report of x` /
-`report_value of x` over a bound identifier (parentheses allowed) and dict
-fields such as `d.report` work as in the runtime. The classification itself
-is the meta-interpreter's value-only bridge, without the host's binding
-trajectories: `equilibrium` for ordinary values and `opaque` for host
-functions. `tests/test_meta_parity.eigs` pins that native and meta agree on
-each of these probes. The meta-interpreter remains a separate, partial
-implementation of the language.
-
-`import NAME` inside meta-interpreted source resolves the module the way the
-runtime's resolver does — `lib/NAME.eigs` and `NAME.eigs` relative to the
-working directory, then the stdlib root beside the interpreter binary — and
-**raises** `import: module 'NAME' not found` when nothing resolves. It used to
-read `lib/NAME.eigs` with `read_text`, which is working-directory-relative and
-formerly answered `""` for an absent path, so an import that did not resolve
-produced a silently EMPTY namespace instead of an error. File I/O failures now
-raise `io` with the path and OS reason, while an actually empty file still returns
-`""`. The
-namespace itself follows the runtime's rule (#1057): a public module binding is
-readable and writable through it (`M.x`, `M.x is v`), and a `_`-prefixed module
-binding is neither projected nor written. `tests/test_meta_parity.eigs` asserts
-each of those on both evaluators, and pins one gap that remains: a module
-FUNCTION cannot read a module global in the meta-interpreter, because a call
-env is parented on the caller's env rather than on the definition env.
-
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `eigen_tokenize` | `eigen_tokenize of source` | Tokenize source string into token list |
-| `eigen_parse` | `eigen_parse of tokens` | Parse token list into AST |
-| `eigen_eval` | `eigen_eval of [ast, env]` | Evaluate AST in environment, return value |
-| `eigen_run` | `eigen_run of source` | Evaluate source string end-to-end |
-
-```eigenscript fragment
-load_file of "lib/eigen.eigs"
-tokens is eigen_tokenize of "x is 2 + 3"
-ast is eigen_parse of tokens
-result is eigen_run of "x is 2 + 3"
-```
 
 ## Writing Library Functions
 
@@ -3156,19 +2696,6 @@ Experiment management composing EigenStore, observer semantics, stats, and the e
 | `bulk_put` | `bulk_put of [handle, collection, records]` | Insert many records at once |
 | `to_dataframe` | `to_dataframe of [handle, collection]` | A collection as a data.eigs DataFrame |
 
-### lib/concurrent.eigs
-
-High-level concurrency over OS threads (`spawn`). Futures, join-all, parallel map/each, and a channel-fed worker pool.
-
-| Function | Signature | Description |
-|---|---|---|
-| `future` | `future of fn` | future(fn) — spawn and return handle |
-| `future_get` | `future_get of handle` | future_get(handle) — block and get result |
-| `await_all` | `await_all of handles` | await_all(handles) — join all, return results |
-| `parallel_map` | `parallel_map of [items, fn]` | parallel_map(items, fn) — process items in parallel threads |
-| `parallel_each` | `parallel_each of [items, fn]` | parallel_each(items, fn) — run fn on each item in parallel, no return |
-| `worker_pool` | `worker_pool of [n, work_fn, ch]` | worker_pool(n, work_fn, ch) — spawn n workers reading from channel |
-
 ### lib/audio.eigs
 
 Audio synthesis over the gfx/audio extension: note frequencies, ADSR notes, chords, and drum sounds. Requires a `gfx`/full build.
@@ -3236,23 +2763,6 @@ and the claim). `lock_new`, `lock_acquire`, `lock_release`, and
 `with_lock of [lock, fn]` (runs `fn of null` under the lock, releasing even
 if the body raises). Acquire only from within tasks — it spins with
 `task_yield`, so it needs the scheduler active.
-
-### lib/supervise.eigs
-
-Observer-native supervision over the #408 task layer. Beyond BEAM-style
-crash-restart, it also detects the silently **wedged** worker — alive, not
-crashed, never timing out, but no longer making progress — by sampling each
-worker's progress trajectory and seeing it go `stable` (the EigenOS
-red-title pattern generalized). Workers publish raw progress with
-`heartbeat of [slot, value]`; the supervisor turns it into a bounded
-signature before classification. Numeric signatures use the value channel;
-the old flat-entropy explanation is historical. `supervisor_new`,
-`supervise of [sup, fn, slot]`, `supervise_step`, and `supervise_run of
-[sup, max_ticks]` (drive to settled); wedged and crashed workers are
-restarted from their spec under a per-worker restart-intensity cap. Eight
-slots. See `examples/supervisor_tree.eigs`.
-
-<!-- ui-surface-contracts:start -->
 
 ### UI function contracts
 

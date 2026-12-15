@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_bool_meta_diff.sh -- #1637: the self-hosted interpreter (lib/eigen.eigs
+# test_bool_meta_diff.sh -- #1637: the self-hosted interpreter (tests/eigen.eigs
 # `eigen_run`) agrees with the VM on every bool-producing form: comparisons,
 # `not`, the literals, the predicate builtins and the observer predicates (bare
 # and named). It must also agree on the raises (bool vs number, a bool index).
@@ -39,7 +39,7 @@ while IFS='|' read -r setup expr; do
     code="$code$expr"
     { [ -n "$setup" ] && printf '%s\n' "$code" | sed '$d'; printf '__v is (%s)\n' "$expr"; } | wrap > "$WORK/vm.eigs"
     lit=$(printf '%s' "$code" | awk 'BEGIN { ORS = "" } { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); if (NR > 1) print "\\n"; print }')
-    { printf 'load_file of "lib/eigen.eigs"\n'; printf '__v is eigen_run of "%s"\n' "$lit" | wrap; } > "$WORK/meta.eigs"
+    { printf 'load_file of "%s/eigen.eigs"\n' "$HERE"; printf '__v is eigen_run of "%s"\n' "$lit" | wrap; } > "$WORK/meta.eigs"
     ov=$(run "$WORK/vm.eigs"); rv=$?
     om=$(run "$WORK/meta.eigs"); rm_=$?
     ran=$((ran + 1))

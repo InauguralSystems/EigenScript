@@ -1,6 +1,6 @@
 # #2344: byte-for-byte oracle for the linear template renderer.
 load_file of "lib/test.eigs"
-load_file of "lib/template.eigs"
+load_file of "fixtures/template.eigs"
 
 # Behavioural copy of render before #2344.  It adds `local` to seven
 # assignments and omits three explanatory comments; its output is unchanged.

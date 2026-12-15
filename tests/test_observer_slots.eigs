@@ -12,7 +12,7 @@ define check(tag, got, want) as:
         print of f"  FAIL: {tag} (got {str of got}, want {str of want})"
         fails is fails + 1
 
-print of "=== OBSERVER SLOTS (lib/observer_slots.eigs) ==="
+print of "=== OBSERVER SLOTS (observer_slots.eigs) ==="
 
 # slot 0: wedged at a nonzero constant -> stable (the WM's hung-window read)
 i is 0
