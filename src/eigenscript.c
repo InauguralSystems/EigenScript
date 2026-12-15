@@ -3366,7 +3366,24 @@ typedef struct { BuiltinFn fn; const char *name; } NativeFnName;
 static NativeFnName *g_native_fn_names = NULL;
 static int g_native_fn_count = 0, g_native_fn_cap = 0;
 
+/* Replay can preserve the type of a thrown function but cannot restore
+ * its code or captures. Keep these identities immutable across workers. */
+static Value *opaque_builtin(Value *arg) {
+    (void)arg;
+    rt_error(EK_VALUE, 0, "cannot invoke an opaque replay placeholder");
+    return make_null();
+}
+
+static Value *opaque_function(Value *arg) {
+    return opaque_builtin(arg);
+}
+
+Value *make_opaque_callable(int user_fn) {
+    return make_builtin(user_fn ? opaque_function : opaque_builtin);
+}
+
 const char* eigs_native_fn_name(BuiltinFn fn) {
+    if (fn == opaque_function) return "<opaque>";
     for (int i = 0; i < g_native_fn_count; i++)
         if (g_native_fn_names[i].fn == fn) return g_native_fn_names[i].name;
     return NULL;

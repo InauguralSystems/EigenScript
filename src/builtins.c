@@ -1082,6 +1082,8 @@ static Value *builtin_weak_ref(Value *arg) {
 
 static Value *builtin_weak_get(Value *arg) {
     ARG_GUARD(!arg || arg->type != VAL_WEAK, "weak_get", "a weak reference", make_null());
+    /* Replayed weak placeholders have no target in this state. */
+    if (!arg->identity_slot) return make_null();
     if (!identity_begin("weak_get")) return make_null();
     /* The call argument roots the handle through collection. Drain even
      * indirect candidate pins before looking at the borrowed pointer. */
