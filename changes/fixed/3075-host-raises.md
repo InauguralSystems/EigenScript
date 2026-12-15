@@ -1,0 +1,1 @@
+- Tape v14 preserves the original diagnostic and line of nested host raises and replays opaque payload fields as placeholders. Re-record older tapes.

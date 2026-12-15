@@ -217,6 +217,7 @@ relu	relu	-	-
 reshape	reshape	-	-
 round	round	-	-
 sandbox_run	sandbox_run	-	-
+same_object	same_object	-	-
 scan_int_tokens	scan_int_tokens	-	-
 scan_ints	scan_ints	-	-
 scatter_add	scatter_add	-	-

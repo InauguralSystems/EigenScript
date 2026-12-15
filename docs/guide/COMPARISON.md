@@ -1,5 +1,13 @@
 # EigenScript compared to Python, JavaScript, Rust, and Lisp
 
+Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
+buffers and functions. Scalars compare by value. Strings have no identity.
+`identity_key of a` returns a replay-stable string for a dict key.
+`weak_ref of a` observes a container or user function without retaining it.
+`weak_get of handle` collects cycles and returns the target or null.
+Keys and weak operations require single-threaded execution. Cooperative
+tasks can share weak handles.
+
 EigenScript can raise a catchable `limit` error for tracked heap growth.
 Set [`EIGS_MAX_HEAP`](../reference/SPEC.md#core-limits) in decimal bytes.
 An actual allocator failure still terminates the process.
@@ -938,6 +946,10 @@ every divergent input. Use a fresh function-local binding for each run.
 See [PREDICATES.md](../reference/PREDICATES.md) for the standard test and residuals.
 
 ## What has no equivalent elsewhere: the observer
+
+A dynamic descriptor such as `vm_run_bytecode` cannot select a name
+retroactively. Reading a binding's observer state without recorded samples
+raises a `value` error, even if compiled code observes another name.
 
 The reserved predicate `chaotic of x` (bare `chaotic` for the last
 observed binding) refines `oscillating`. It requires 17 finite numeric

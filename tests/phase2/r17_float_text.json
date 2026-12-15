@@ -4385,6 +4385,12 @@
       "branch_sha256": "56e5d047fd70eaad029ebdb226fbbf3549394c40c0e38c838d3ea33c3fe58a5b",
       "source_sha256": "849b78fe2d6af122462e5c381ffbeca5bf3942eaf6802da3b3a6b4a923588a9d"
     },
+    "tests/phase2/builtins/builtins/same_object.branch": {
+      "ruling": "IDENTITY2731",
+      "anchor": "f32c72ef23a6641e1e6ec0ea1b1bc7e53ec204b3",
+      "branch_sha256": "7a036326a6f0236401ff93332529eac9227cc0ee3c038e1854b22297b0a19240",
+      "source_sha256": "63abfcf826003ca4295d5461244544f451f24be86dfcbfac60a1a0e4db6113d1"
+    },
     "tests/phase2/builtins/builtins/byte_buffer.branch": {
       "ruling": "BYTES2742",
       "anchor": "ba08a8f9f6b3debd0c691d98bc4d3eb0abbc0ab5",

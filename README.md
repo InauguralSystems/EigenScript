@@ -283,6 +283,14 @@ Image tags: `:latest`, `:X.Y.Z`, `:X.Y`, `:X` for releases; `:edge` tracks `main
 
 `type of null` is `"null"`; the absence value and its type label use the same spelling.
 
+Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
+buffers and functions. Scalars compare by value. Strings have no identity.
+`identity_key of a` returns a replay-stable string for a dict key.
+`weak_ref of a` observes a container or user function without retaining it.
+`weak_get of handle` collects cycles and returns the target or null.
+Keys and weak operations require single-threaded execution. Cooperative
+tasks can share weak handles.
+
 ## Run
 
 ```bash
@@ -465,6 +473,10 @@ even if the question occurs later or in a closure. A bare predicate such
 as `converged` selects every possible last binding in the unit. It reads
 the most recently observed binding at runtime. Scratch writes inside
 `unobserved:` leave that choice alone.
+
+A dynamic descriptor such as `vm_run_bytecode` cannot select a name
+retroactively. Reading a binding's observer state without recorded samples
+raises a `value` error, even if compiled code observes another name.
 Six questions, in plain English:
 
 At the REPL, where an interrogative displays its answer:

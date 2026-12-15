@@ -568,6 +568,22 @@ static EigsValue *host_sensor(EigsValue *arg) {
     return eigs_value_new_num(g_sensor_reading++);
 }
 
+static int raise_calls;
+static EigsValue *raise_probe(EigsValue *arg) {
+    raise_calls++;
+    int ok = 0;
+    int64_t probe = eigs_value_as_int(arg, &ok);
+    if (!ok) return NULL;
+    switch (probe) {
+    case 0: return eigs_eval_string("throw of {\"code\": 7, \"f\": (x) => x}");
+    case 1: return eigs_eval_string("\n\n[1][8]");
+    case 2: return eigs_eval_string("raise_probe of 3");
+    default:
+        (void)eigs_value_buffer_get(NULL, 0);
+        return NULL;
+    }
+}
+
 static int flaky_calls;
 static EigsValue *flaky(EigsValue *arg) {
     (void)arg;
@@ -1624,6 +1640,41 @@ int main(void) {
     if (r) eigs_value_release(r);
 
     /* --- Trace tape seam: record via the sink, replay from memory. --- */
+    eigs_register_function("raise_probe", raise_probe);
+    eigs_trace_declare_kind("raise_probe", EIGS_KIND(EIGS_TYPE_NUM));
+    const char *raises[] = {
+        "try:\n    raise_probe of 0\ncatch e:\n    str of ([e.kind, e.message, e.code, type of e.f])",
+        "\nraise_probe of 1", "\nraise_probe of 2"
+    };
+    for (int i = 0; i < 3; ++i) {
+        char observed[2][2048];
+        int calls = raise_calls;
+        for (int replay = 0; replay <= 1; ++replay) {
+            if (replay) {
+                calls = raise_calls;
+                CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 0), "install nested raise tape");
+            } else eigs_set_trace_sink(tape_sink, NULL);
+            r = eigs_eval_string(raises[i]);
+            if (!replay) eigs_set_trace_sink(NULL, NULL);
+            const char *kind = eigs_last_error_kind();
+            const char *message = eigs_last_error_message();
+            const char *answer = r ? eigs_value_as_string(r) : NULL;
+            if (i == 0) {
+                CHECK(answer && !strcmp(answer, "[null, null, 7, \"fn\"]"), "opaque throw preserves siblings and type");
+            } else {
+                CHECK(!r && kind && !strcmp(kind, i == 1 ? "index_range" : "type_mismatch") &&
+                      message && eigs_last_error_line() == (i == 1 ? 3 : 1), "uncaught nested origin");
+            }
+            snprintf(observed[replay], sizeof observed[replay], "%s|%d|%s|%s",
+                     kind ? kind : "", eigs_last_error_line(), message ? message : "", answer ? answer : "");
+            eigs_value_release(r);
+            eigs_clear_error();
+        }
+        CHECK(raise_calls == calls && !strcmp(observed[0], observed[1]), "identical raise without host reentry");
+        eigs_set_replay_tape(NULL, 0, 0);
+        g_tape_len = 0;
+    }
+
     eigs_register_function("flaky", flaky);
     eigs_trace_declare_kind("flaky", EIGS_KIND(EIGS_TYPE_NUM));
     const char *probe =

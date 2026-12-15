@@ -48,9 +48,9 @@ still points at. **Do not read a list of handle kinds out of this prose: read
 the table the next section MEASURES.** An earlier revision of this page listed
 "three things"; a blind reviewer immediately found a fourth by sending a
 channel through a channel. A remembered list goes stale, so the enumeration
-here is a program's output. Closures are the deliberate exception among
-language values: their captured environment stays shared, as the executable
-table below demonstrates.
+here is a program's output. Weak handles also retain their identity across transfer. A read after
+workers join observes the original target if it still lives. Closures share
+their captured environment, as the executable table below demonstrates.
 
 ```eigenscript
 c is channel of 1

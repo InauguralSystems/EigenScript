@@ -219,6 +219,7 @@ recv_timeout	builtins.c	int-requiring	-	magnitude	c	-	release	-	-	yes	yes
 relu	builtins_tensor.c	float-producing	-	-	d	-	release	-	-	yes	yes
 reshape	builtins_buf.c	int-requiring	-	-	d	-	release	-	-	yes	yes
 round	builtins.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
+same_object	builtins.c	other	-	-	c	-	release	-	-	yes	yes
 sandbox_run	builtins.c	int-requiring	-	-	c	-	release	-	-	yes	yes
 scan_int_tokens	builtins.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes
 scan_ints	builtins.c	int-preserving	LOSS	-	b	-	release	-	-	yes	yes

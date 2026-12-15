@@ -70,6 +70,7 @@ regex_match	arg2:string->number
 regex_replace	arg3:string->number
 rename	arg2:string->number
 reshape	arg3:number->string
+same_object	NO_WRONG_TYPE
 sandbox_run	SKIPPED
 scan_int_tokens	arg2:string->number
 scan_ints	arg2:string->number

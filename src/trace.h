@@ -30,7 +30,7 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  * value serialization, escaping, truncation markers, the header itself.
  * Replay refuses a tape whose format or runtime version differs from the
  * running binary: version-and-reject, never migrate (docs/reference/TRACE.md). */
-#define TRACE_FORMAT_VERSION 13  /* N distinguishes host raises from returns */
+#define TRACE_FORMAT_VERSION 14  /* host raises preserve origin and opaque leaves */
 #define TRACE_STREAM_KEY_MAX 1024
 
 /* Parse one v10 float token (finite decimal, inf, -inf, nan). Advances only
@@ -100,22 +100,11 @@ extern int g_trace_enabled_storage;
 #define g_trace_enabled __atomic_load_n(&g_trace_enabled_storage, __ATOMIC_ACQUIRE)
 #define trace_enabled_store(v) __atomic_store_n(&g_trace_enabled_storage, (v), __ATOMIC_RELEASE)
 
-/* 1 when stores must enter the shared hooks. A live observer dump
- * can request these without arming history. The compiler requests them when
- * it sees `prev of`, any `at <expr>` qualifier, or a reference to the
- * `state_at` builtin — and by trace_init when EIGS_TRACE opens a tape.
- * The per-assign history append (prev-table, line stamps, the tape's A
- * records) gates on this, so programs that never ask temporal questions
- * pay nothing per assign. Profiling the DMG-shaped dispatch workload
- * showed the always-on variant cost ~17.8M trace_line + 2.5M
- * trace_assign calls per 500k interpreted steps (~1/3 of runtime).
- *
- * #827: this flag alone is too coarse — it is whole-program, so a
- * `prev of v` inside a function nothing ever calls used to arm recording
- * for every name. For history use the two arming entry points below,
- * which also record WHICH names a temporal query can reach. Never write
- * `g_trace_hist = 1` directly: an armed flag with no armed name records
- * nothing. */
+/* Stores enter the shared hooks when a live observer, tape or temporal
+ * query needs them. A tape emits every assignment and a live dump can
+ * inspect the store, but neither should keep unqueried weak targets alive.
+ * The compiler separately arms history for names reached by temporal
+ * queries, or all names for a query such as state_at. */
 /* ATOMIC, relaxed — same idiom and same reason as the per-state obs flags in
  * eigenscript.h (round 17): a worker's sandbox_run/vm_run_bytecode reaches
  * chunk_arm_temporal, which stores these PROCESS globals while every other
@@ -139,10 +128,10 @@ extern int g_trace_hist_storage;
  * (`prev of x`, `<kw> is x at L` — both compile to a NAMED opcode).
  *
  * trace_arm_history_all() — wildcard: record every name. Required by
- * `state_at` (it queries all names), by an open tape, and by anything that
+ * `state_at` (it queries all names) and by anything that
  * turns recording on without naming a name (the REPL, `record_history of 1`).
- * Widening is always safe; narrowing after the fact is not, so the arming
- * set only ever grows within a session.
+ * Retained history is a strong root. The arming set can only grow within
+ * a session because earlier assignments cannot be recovered later.
  *
  * trace_history_disable() — the `record_history of 0` opt-out; clears both
  * g_trace_hist and g_trace_obs_hist.
@@ -164,7 +153,7 @@ void trace_arm_suppress_begin(void);
 void trace_arm_suppress_end(void);
 void trace_arm_observer_history(void);
 
-/* Enter the interpreter and native store hooks for live diagnostics
+/* Enter the interpreter and native store hooks for tape output or live diagnostics
  * without selecting any additional names for temporal history. */
 void trace_arm_assignment_hooks(void);
 void trace_arm_history_all(void);

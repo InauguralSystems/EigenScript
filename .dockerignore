@@ -1,6 +1,8 @@
 .git
 .github
 docs
+# The LSP library index reads the public API decisions during make install.
+!docs/design/stdlib-dispositions.md
 editors
 examples
 fuzz

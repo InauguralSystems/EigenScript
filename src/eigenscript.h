@@ -311,7 +311,7 @@ typedef enum {
     /* #1758: an exact int64. Stack/container slots use an SMI when it fits;
      * the Value API and out-of-SMI values use make_int (design 2.1). */
     VAL_INT,
-    VAL_BYTES,
+    VAL_BYTES, VAL_WEAK,
 } ValType;
 
 typedef struct Value Value;
@@ -512,12 +512,22 @@ struct Env {
     int retired_count, retired_cap;
 };
 
+/* One owner for the target and one per weak handle. The back pointer is
+ * borrowed, so this record never adds a cycle-collector edge. */
+typedef struct {
+    Value *target;
+    int64_t key;
+    uint32_t owners;
+    uint32_t next_free;
+} ObjectIdentity;
+
 struct Value {
     ValType type;
+    /* Zero on ordinary values. Fits the hosted gap before the payload.
+     * A weak handle stores the same slot number as its target. */
+    uint32_t identity_slot;
 #if EIGENSCRIPT_FREESTANDING
-    /* #1862: the HAL provides word exchange, including RV32 without A,
-     * but no byte exchange. Use the gap before the 8-byte-aligned payload
-     * on RV32 and RV64. Hosted JIT code keeps the byte flag below. */
+    /* The HAL provides word exchange but no byte exchange. */
     uint32_t gc_buffered;
 #endif
     union {
@@ -1082,6 +1092,10 @@ struct EigsState {
     Env            *gc_envs;
     int             gc_captured_live;
     pthread_mutex_t gc_lock;
+    pthread_mutex_t identity_lock;
+    ObjectIdentity *identities;
+    uint32_t identity_capacity, first_free_identity;
+    int64_t last_identity_key;
     /* #307, #1862: private candidate buffers are folded into this one
      * under gc_lock. Only the single-threaded collector drains it. */
     GcValueRoots    gc_roots;
@@ -1909,6 +1923,7 @@ Value* make_builtin(BuiltinFn fn);
  * shows `<fn NAME>` and `str of` agrees -- the observable identity a VAL_FN
  * has, for a function the AOT compiled to C. Registration is process-wide
  * and append-only (a compiled program registers each function once). */
+Value* make_opaque_callable(int user_fn);
 Value* make_native_fn(BuiltinFn fn, const char *name);
 const char* eigs_native_fn_name(BuiltinFn fn);   /* NULL for a plain builtin */
 Value* make_dict(int capacity);

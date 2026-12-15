@@ -8,7 +8,7 @@
  *                               host/causal correspondence metadata (v5)
  *   L <stream> <line>           source-line event
  *   A <stream> <name>=<value>   name-keyed assignment delta
- *   N <stream> <fn>=<value>     nondeterministic builtin return
+ *   N <stream> <fn>=<value>     nondeterministic return or host raise
  *   C <stream> <bytes>          continuation of a length-framed N value
  *   S <stream> <fn> <depth> <serial>  scope transition
  *
@@ -55,6 +55,9 @@ int g_trace_enabled_storage = 0;
 int g_replay_enabled_storage = 0;
 int g_trace_obs_hist_storage = 0;
 int g_trace_hist_storage = 0;
+/* Tape output also needs the assignment hooks, but must not add strong
+ * roots. Track actual temporal demand even when spawn widens the name set. */
+static int history_requested;
 /* Calls without an attached state are limited to standalone tooling. Runtime
  * and linked native/AOT callers use their attached EigsThread field. */
 static int g_trace_current_line_unattached = 0;
@@ -199,9 +202,8 @@ typedef struct TracePrevEntry {
  * other name records nothing.
  *
  * Sound by construction: a name no temporal query names cannot be asked
- * about, so skipping it cannot change an answer. Two things force the
- * wildcard instead — `state_at` (queries every name) and a tape being open
- * (EIGS_TRACE / an embed sink) — plus anything that turns recording on
+ * about, so skipping it cannot change an answer. The wildcard is needed
+ * for `state_at` (queries every name) and anything that turns recording on
  * without naming a name (the REPL, `record_history of 1`).
  *
  * The set is process-global because it records compile-time facts, while the
@@ -280,7 +282,7 @@ static int arm_set_has(const char *name) {
 /* ----- #868: the occurrence-arming tier.
  *
  * Separate from g_arm_names on purpose. That set is widened to the wildcard by
- * `state_at`, by an open tape, and by `spawn` — all of which would then put a
+ * `state_at` and by `spawn` — either of which would then put a
  * bounded-but-real ring on EVERY name. None of them widens this one: a
  * compiled program gets a ring only for a name some `when`-qualified query
  * named at compile time, which is the only way it can ever be read back.
@@ -399,12 +401,14 @@ void trace_arm_assignment_hooks(void) {
 
 void trace_arm_history_all(void) {
     if (g_arm_suppress_depth) return;
+    trace_flag_store(history_requested, 1);
     trace_flag_store(g_trace_hist_storage, 1);
     trace_arm_history_all_mt();
 }
 
 void trace_arm_history_name(const char *name) {
     if (g_arm_suppress_depth) return;
+    trace_flag_store(history_requested, 1);
     trace_flag_store(g_trace_hist_storage, 1);
     if (!name || g_arm_all) return;
     arm_lock();                      /* #1145: check + grow + append is ONE step */
@@ -428,6 +432,7 @@ void trace_arm_history_name(const char *name) {
 }
 
 void trace_history_disable(void) {
+    trace_flag_store(history_requested, 0);
     trace_flag_store(g_trace_hist_storage, 0);
     trace_flag_store(g_trace_obs_hist_storage, 0);
 }
@@ -1609,7 +1614,7 @@ void trace_set_sink(void (*cb)(const char *, size_t, void *), void *ud) {
         g_trace_sink = cb;
         g_trace_sink_ud = ud;
         trace_enabled_store(1);
-        trace_arm_history_all();   /* a tape records every name's assigns */
+        trace_arm_assignment_hooks();
         emit_header();             /* commits the V record to the new sink */
     } else {
         /* Nothing can be pending: every record is handed to the sink whole
@@ -1633,8 +1638,8 @@ void trace_init(void) {
      * unconditionally so the prev-table worked; that made every program
      * pay history-recording costs — see g_trace_hist in trace.h). The
      * compiler turns on g_trace_hist when the program actually contains
-     * a temporal query; a tape implies full recording, so set both
-     * below once the tape opens. */
+     * a temporal query; a tape needs the hooks for A records even
+     * when no query needs an in-memory history. */
 
     /* Phase 3 — if EIGS_REPLAY is set, open that tape for streaming reads.
      * Done first so trace_init can succeed even if EIGS_TRACE is unset. */
@@ -1699,7 +1704,7 @@ void trace_init(void) {
     atexit(trace_shutdown);
     tape_lock();
     trace_enabled_store(1);
-    trace_arm_history_all();   /* a tape records every name's assigns */
+    trace_arm_assignment_hooks();
     emit_header();
     tape_unlock();
 #endif /* !EIGENSCRIPT_FREESTANDING */
@@ -2660,11 +2665,27 @@ static int parse_buffer_nan_bits(const char **cursor, double *out) {
     return 1;
 }
 
-static Value *parse_value_p(const char **p) {
+static Value *parse_value_p(const char **p, int raised) {
     skip_ws(p);
     char c = **p;
     if (c == '\0') return NULL;
 
+    /* Only a raised payload may contain opaque leaves. The enclosing
+     * parser requires a delimiter after each token. */
+    if (raised && c == '<') {
+        if (!strncmp(*p, "<fn>", 4)) { *p += 4; return make_opaque_callable(1); }
+        if (!strncmp(*p, "<builtin>", 9)) { *p += 9; return make_opaque_callable(0); }
+        if (!strncmp(*p, "<weak>", 6)) {
+            *p += 6;
+            /* No identity slot belongs to a replay placeholder. */
+            Value *handle = xcalloc(1, sizeof(*handle));
+            handle->type = VAL_WEAK;
+            handle->refcount = 1;
+            return handle;
+        }
+        if (!strncmp(*p, "<bytes>", 7)) { *p += 7; return make_bytes(0, NULL); }
+        if (!strncmp(*p, "<text>", 6)) { *p += 6; return make_text_builder(); }
+    }
     if (strncmp(*p, "null", 4) == 0 && at_token_boundary((*p)[4])) {
         *p += 4; return make_null();
     }
@@ -2736,7 +2757,7 @@ static Value *parse_value_p(const char **p) {
         Value *list = make_list(8);
         if (**p == ']') { (*p)++; return list; }
         for (;;) {
-            Value *elem = parse_value_p(p);
+            Value *elem = parse_value_p(p, raised);
             if (!elem) { val_decref(list); return NULL; }
             list_append(list, elem);
             val_decref(elem);
@@ -2767,7 +2788,7 @@ static Value *parse_value_p(const char **p) {
             skip_ws(p);
             if (**p != ':') { free(kbuf); val_decref(dict); return NULL; }
             (*p)++;
-            Value *val = parse_value_p(p);
+            Value *val = parse_value_p(p, raised);
             if (!val) { free(kbuf); val_decref(dict); return NULL; }
             dict_set(dict, kbuf, val);
             val_decref(val);
@@ -2815,10 +2836,10 @@ static Value *parse_value_p(const char **p) {
     return slot_to_value(slot_from_f64(d));
 }
 
-static Value *parse_value(const char *s) {
+static Value *parse_value(const char *s, int raised) {
     const char *p = s;
     skip_ws(&p);
-    Value *v = parse_value_p(&p);
+    Value *v = parse_value_p(&p, raised);
     if (!v) return NULL;
     skip_ws(&p);
     if (*p != '\0') { val_decref(v); return NULL; }
@@ -3119,7 +3140,8 @@ static int replay_take(const char *fn, Value **out, int host) {
      * including a list of the same shape, can be mistaken for a raise. */
     int raised = hit->value[0] == '!';
     ErrKind kind = EK_INTERNAL;
-    v = parse_value(hit->value + raised);
+    int64_t origin = 0;
+    v = parse_value(hit->value + raised, raised);
     int marker = replay_value_is_marker(hit->value);
     if (!v && !marker) {
         replay_malformed_value(ctx, hit->value);
@@ -3127,7 +3149,9 @@ static int replay_take(const char *fn, Value **out, int host) {
     }
     if (raised) {
         if (!host || !replay_expected_kinds(fn) || !v || v->type != VAL_LIST ||
-            v->data.list.count != 3 || list_elem_type(v, 0) != VAL_STR ||
+            v->data.list.count != 5 || !list_get_int(v, 3, &origin) ||
+            origin < 0 || origin > INT_MAX || list_elem_type(v, 4) != VAL_STR ||
+            val_str_has_nul(list_get_ref(v, 4)) || list_elem_type(v, 0) != VAL_STR ||
             list_elem_type(v, 1) != VAL_STR || val_str_has_nul(list_get_ref(v, 0)) ||
             val_str_has_nul(list_get_ref(v, 1)) ||
             !err_kind_from_name(list_get_ref(v, 0)->data.str, &kind)) {
@@ -3176,7 +3200,12 @@ static int replay_take(const char *fn, Value **out, int host) {
     if (raised) {
         /* Error reporting and frame capture must run outside the tape lock.
          * A callback that threw a value already owns its catch payload. */
-        rt_error(kind, 0, "%s", list_get_ref(v, 1)->data.str);
+        int line = EIGS_NARROW(int, origin);
+        rt_error(kind, line, "%s", list_get_ref(v, 1)->data.str);
+        /* The public diagnostic can include a nested source location or
+         * the exact display of a thrown value. Neither is recoverable here. */
+        g_error_line = line;
+        snprintf(g_error_msg, sizeof g_error_msg, "%s", list_get_ref(v, 4)->data.str);
         if (kind == EK_USER || list_elem_type(v, 2) != VAL_NULL)
             g_error_value = list_get_owned(v, 2);
         val_decref(v);
@@ -3496,6 +3525,7 @@ static void write_value_ptr(Value *v) {
         case VAL_BUILTIN:      tp_puts("<builtin>"); break;
         case VAL_BYTES:        tp_printf("<byte_buffer:%d>", v->data.bytes.count); break;
         case VAL_BUFFER:       tp_printf("<buffer:%d>", v->data.buffer.count); break;
+        case VAL_WEAK: tp_puts("<weak>"); break;
         case VAL_TEXT_BUILDER: tp_puts("<text>"); break;
         case VAL_BOOL:         tp_puts(v->data.boolean ? "true" : "false"); break;
         /* No `default:` — -Werror=switch (Makefile CFLAGS) forces a new
@@ -3522,7 +3552,8 @@ static void trace_assign_ex(const char *name, EigsSlot value, int filtered,
      * records; test_dap's breakpoint inside `double` is one) but must not
      * enter the name-keyed prev table, where a callee's same-named local
      * would rewrite the caller's `prev`. */
-    if (record_prev) prev_record_assign(name, value, filtered, source_line);
+    if (record_prev && (!filtered || __atomic_load_n(&history_requested, __ATOMIC_RELAXED)))
+        prev_record_assign(name, value, filtered, source_line);
 
     if (!tape_emit_begin()) return;
     if (!name) name = "?";
@@ -3622,7 +3653,7 @@ static void write_string_full(strbuf *buf, const char *s, int *budget) {
 }
 
 static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
-                                const WfAncestor *ancestors) {
+                                const WfAncestor *ancestors, int raised) {
     if (!v) { wf_puts(buf, "null", budget); return 1; }
     if (v->type == VAL_LIST || v->type == VAL_DICT) {
         for (const WfAncestor *a = ancestors; a; a = a->parent)
@@ -3651,7 +3682,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
             for (int i = 0; i < n; i++) {
                 if (i) wf_puts(buf, ", ", budget);
                 EIGS_VIEW(item_view);
-                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here);
+                int status = write_value_ptr_full(buf, list_get_view(v, i, &item_view), budget, &here, raised);
                 if (status != 1) return status;
             }
             wf_putc(buf, ']', budget);
@@ -3666,7 +3697,7 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
                 write_string_full(buf, v->data.dict.keys[i], budget);
                 wf_puts(buf, ": ", budget);
                 EIGS_VIEW(item_view);
-                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here);
+                int status = write_value_ptr_full(buf, dict_value_get_view(v, i, &item_view), budget, &here, raised);
                 if (status != 1) return status;
             }
             wf_putc(buf, '}', budget);
@@ -3690,9 +3721,17 @@ static int write_value_ptr_full(strbuf *buf, Value *v, int *budget,
         }
         case VAL_FN:
         case VAL_BUILTIN:
+        case VAL_WEAK:
         case VAL_BYTES:
         case VAL_TEXT_BUILDER:
-            return -1; /* Opaque values have no replay encoding at any depth. */
+            if (!raised) return -1;
+            if (v->type == VAL_WEAK) wf_puts(buf, "<weak>", budget);
+            else if (v->type == VAL_BYTES) wf_puts(buf, "<bytes>", budget);
+            else if (v->type == VAL_TEXT_BUILDER) wf_puts(buf, "<text>", budget);
+            else if (v->type == VAL_FN || eigs_native_fn_name(v->data.builtin))
+                wf_puts(buf, "<fn>", budget);
+            else wf_puts(buf, "<builtin>", budget);
+            break;
     }
     return 1;
 }
@@ -3714,11 +3753,13 @@ void trace_nondet_value(const char *fn, Value *v) {
 }
 
 void trace_host_raise(const char *fn) {
-    Value *error = make_list(3);
+    Value *error = make_list(5);
     list_append_owned(error, make_str(err_kind_name(EIGS_NARROW(unsigned, g_error_kind))));
     list_append_owned(error, make_str(g_error_raw));
     if (g_error_value) list_append(error, g_error_value);
     else list_append_owned(error, make_null());
+    list_append_owned(error, make_int(g_error_line));
+    list_append_owned(error, make_str(g_error_msg));
     trace_outcome(fn, error, 1);
     val_decref(error);
 }
@@ -3731,7 +3772,7 @@ static int trace_nondet_value_locked(const char *fn, Value *v, int raised) {
     strbuf_init(&buf);
     int budget = 1;
     if (raised) strbuf_append_char(&buf, '!');
-    int status = write_value_ptr_full(&buf, v, &budget, NULL);
+    int status = write_value_ptr_full(&buf, v, &budget, NULL, raised);
     if (status != 1) {
         strbuf_free(&buf);
         return status - 1;

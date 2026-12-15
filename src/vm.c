@@ -2050,32 +2050,23 @@ const char *vm_current_file(void) {
                                                      : "<native>";
 }
 
+/* Descriptor readers never participate in the compiler's name selection.
+ * An open gate can therefore coexist with missing history. Call only for
+ * an unused binding, after releasing any observer lock. */
+static int vm_desc_unrecorded(EigsChunk *chunk, int line, const char *what) {
+    if (chunk->compiler_scanned) return 0;
+    rt_error(EK_VALUE, line,
+             "observer state of %s is unrecorded: read it from compiled code, or run with EIGS_OBS_FORCE=1",
+             what);
+    return 1;
+}
+
 /* Print the live call stack, innermost frame first. Called by
  * runtime_error/builtin_throw for *uncaught* errors (g_try_depth == 0)
  * so failures show where they happened, not just the innermost line.
  * Frame lines come from the per-offset line table at each frame's
  * saved ip; the innermost frame uses g_vm.current_line, which the
  * dispatch loop keeps fresh. */
-/* #1027: a DESCRIPTOR chunk (vm_run_bytecode / sandbox_run; never scanned by
- * the bytecode compiler, so compiler_scanned == 0) reading observer state of
- * a binding that has NO recorded history, in a state whose recording was
- * switched on only after execution began (g_obs_history_gap -- the #915
- * gate was closed for the host program because nothing compiled into it
- * reads the observer). The rest value the reader would answer
- * ("equilibrium" / 0 / an empty trajectory) is then not the truth but the
- * absence of a recording: the host's assignments happened while the gate
- * was closed. Raise instead. A binding the descriptor itself observed has
- * `used` set and never reaches here; a state whose gate was open from the
- * start (a compiled reader exists, EIGS_OBS_FORCE=1, or the AOT's boot
- * arming) has no gap and never reaches here either. */
-static int vm_desc_unrecorded(EigsChunk *chunk, int line, const char *what) {
-    if (chunk->compiler_scanned || !g_obs_history_gap) return 0;
-    rt_error(EK_VALUE, line,
-             "observer state of %s is unrecorded: the observer gate was closed while the host program ran (no compiled predicate/report reads it), so a descriptor read has no history to answer from -- read it from compiled code, or run with EIGS_OBS_FORCE=1 (#1027)",
-             what);
-    return 1;
-}
-
 void vm_print_stack_trace(FILE *out) {
     /* #1112: a spawned worker that runs a BUILTIN directly (`spawn of
      * [recv, ch]`) never enters vm_execute, so eigs_current->vm is NULL on
@@ -4365,6 +4356,7 @@ vm_budget_dispatch:
                 v->type == VAL_DICT ? "dict" :
                 v->type == VAL_FN ? "function" :
                 v->type == VAL_BUILTIN ? "builtin" :
+                v->type == VAL_WEAK ? "weak" :
                 v->type == VAL_BYTES ? "byte_buffer" :
                 v->type == VAL_BUFFER ? "buffer" :
                 v->type == VAL_BOOL ? "bool" :
@@ -4418,7 +4410,8 @@ vm_budget_dispatch:
                 vm_slot_query_lock(oe, oidx);
                 s = env_obs_slot(oe, oidx);
             }
-            if (s && s->used) {
+            int used = s && s->used;
+            if (used) {
                 ObserverSlot q = vm_slot_query_view_locked(oe, oidx, s);
                 val_decref(result);
                 result = observer_slot_readout(&q, kind);
@@ -4427,6 +4420,7 @@ vm_budget_dispatch:
                 result = make_float(kind == 5 ? 1.0 : 0.0);
             }
             if (oe) env_dump_unlock(oe);
+            if (oe && !used) vm_desc_unrecorded(chunk, current_line, name);
             break;
         }
         }
@@ -4635,7 +4629,7 @@ vm_budget_dispatch:
             /* Not sliceable. Enumerated rather than covered by a `default:`
              * so -Werror=switch forces a new ValType to choose here. */
             case VAL_FLOAT: case VAL_INT: case VAL_FN: case VAL_BUILTIN: case VAL_NULL:
-            case VAL_DICT: case VAL_TEXT_BUILDER: case VAL_BOOL:
+            case VAL_DICT: case VAL_TEXT_BUILDER: case VAL_BOOL: case VAL_WEAK:
                 rt_error(EK_TYPE, g_vm.current_line, "cannot slice %s",
                               val_type_name(target->type));
                 slot_decref(start_s); slot_decref(end_s); slot_decref(tgt_s);
@@ -4801,7 +4795,7 @@ vm_budget_dispatch:
         /* #708 opaque band + #711 query view + kind dispatch, shared with the
          * named ops and with the AOT runtime. require_used=0: the bare op has
          * never tested `used`, unlike PREDICATE_SLOT/NAME below. */
-        if (!vm_slot_used(g_last_obs_slot_env, g_last_obs_slot_idx) &&
+        if (g_obs_history_gap && !vm_slot_used(g_last_obs_slot_env, g_last_obs_slot_idx) &&
             vm_desc_unrecorded(chunk, current_line, "<last observed>")) {
             vm_push_slot(slot_null()); DISPATCH();
         }
