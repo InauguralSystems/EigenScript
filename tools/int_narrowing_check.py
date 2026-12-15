@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Implicit and explicit integer narrowing is a compile error over the census universe (#2639).
 
-Every unit of tools/float_int_census.py (its sources() and flags_for(), so the
-two gates judge one universe) is compiled by clang with -fsyntax-only and
+Every Makefile profile is checked over its float_int_census.py units.
+Standalone census units retain their own flags. Clang runs with -fsyntax-only and
 
     -Werror=shorten-64-to-32 -Werror=implicit-int-conversion
 
 and the same invocation dumps Clang's AST. Explicit IntegralCast nodes that
 reduce width or change signedness are errors even for constant operands.
-Prints one verdict line,
+Prints one verdict line per profile,
 
-    int-narrowing: units=<n> diagnostics=<n>
+    int-narrowing: profile=<name> units=<n> diagnostics=<n>
 
 and exits 1 on any diagnostic, on a unit clang could not compile, or on an
 empty universe. A narrowing that is meant goes through EIGS_NARROW
@@ -31,10 +31,12 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -143,7 +145,7 @@ def lsp_overlay(units, scratch):
     return ["-ivfsoverlay", str(overlay)]
 
 
-def report(compiled, diags, failures):
+def report(profile, compiled, diags, failures):
     for f, line, col, flag in diags:
         try:
             f = str(Path(f).resolve().relative_to(ROOT))
@@ -153,7 +155,7 @@ def report(compiled, diags, failures):
         print(f"{kind} narrowing: {f}:{line}:{col} [{flag}]", file=sys.stderr)
     for unit, err in failures:
         print(f"clang failed for {unit}:\n{err}", file=sys.stderr)
-    print(f"int-narrowing: units={compiled} diagnostics={len(diags)}")
+    print(f"int-narrowing: profile={profile} units={compiled} diagnostics={len(diags)}", flush=True)
     return 1 if diags or failures or compiled == 0 else 0
 
 
@@ -205,7 +207,8 @@ def selftest():
         # EIGS_NARROW itself: each case runs in its own process; "refuse"
         # means it printed the site diagnostic and aborted, "ok" that it printed
         # the converted value unchanged.
-        cases = [("uint8_t", "255", "ok"), ("uint8_t", "256", "refuse"),
+        cases = [("int8_t", "127", "ok"), ("int8_t", "128", "refuse"),
+                 ("uint8_t", "255", "ok"), ("uint8_t", "256", "refuse"),
                  ("int", "-1L", "ok"), ("size_t", "-1", "refuse"),
                  ("int", "2147483648LL", "refuse"), ("uint16_t", "65535", "ok")]
         prog = Path(d) / "narrow.c"
@@ -238,13 +241,40 @@ def selftest():
     return 1 if bad else 0
 
 
+def profiles():
+    census_units = set(census.sources())
+    remaining = census_units.copy()
+    rows = census.make_value("narrowing-profiles").splitlines()
+    if not rows:
+        sys.exit("no Makefile profiles")
+    for row in rows:
+        name, sources, flags = row.split("|")
+        units = sorted(census_units.intersection(ROOT / s for s in sources.split()))
+        if not units or not flags:
+            sys.exit(f"incomplete Makefile profile: {name}")
+        remaining.difference_update(units)
+        yield name, units, shlex.split(flags)
+    if remaining:
+        yield "standalone", sorted(remaining), None
+
+
+def check_profile(profile):
+    name, units, flags = profile
+    return name, *check(units, census.flags_for if flags is None else lambda _: flags)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
     if args.selftest:
         return selftest()
-    return report(*check(list(census.sources()), census.flags_for))
+    # Bound concurrent JSON ASTs even on large CI hosts.
+    status = 0
+    with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        for result in pool.map(check_profile, profiles()):
+            status |= report(*result)
+    return status
 
 
 if __name__ == "__main__":

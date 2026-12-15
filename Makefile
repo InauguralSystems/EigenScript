@@ -576,13 +576,14 @@ pool-poison-test: build/$(POOL_POISON_VARIANT)/test_pool_poison
 # call entry are recompiled, into their own objdir; the rest are the variant's
 # own objects. Never relinked to src/eigenscript, never in a shipping build.
 UNDERARITY_HOOKS_VARIANT ?= asan
+UNDERARITY_FLAGS := $(FLAGS_$(UNDERARITY_HOOKS_VARIANT)) -DEIGS_TEST_HOOK_UNDERARITY
 UNDERARITY_HOOKS_TU := vm vm_jit builtins builtins_tensor task
 UNDERARITY_HOOKS_DIR := build/$(UNDERARITY_HOOKS_VARIANT)/underarity-hooks
 UNDERARITY_HOOKS_OBJ := $(filter-out $(patsubst %,build/$(UNDERARITY_HOOKS_VARIANT)/%.o,$(UNDERARITY_HOOKS_TU)),$(OBJ_$(UNDERARITY_HOOKS_VARIANT))) \
 	$(patsubst %,$(UNDERARITY_HOOKS_DIR)/%.o,$(UNDERARITY_HOOKS_TU))
 $(UNDERARITY_HOOKS_DIR)/%.o: $(SRC_DIR)/%.c $(wildcard $(SRC_DIR)/*.h) Makefile VERSION tools/werror_flags.txt
 	@mkdir -p $(@D)
-	$(CC) $(FLAGS_$(UNDERARITY_HOOKS_VARIANT)) -DEIGS_TEST_HOOK_UNDERARITY -c $< -o $@
+	$(CC) $(UNDERARITY_FLAGS) -c $< -o $@
 $(UNDERARITY_HOOKS_DIR)/eigenscript: $(UNDERARITY_HOOKS_OBJ)
 	$(CC) $(FLAGS_$(UNDERARITY_HOOKS_VARIANT)) -o $@ $(UNDERARITY_HOOKS_OBJ) $(LIBS_$(UNDERARITY_HOOKS_VARIANT))
 .PHONY: underarity-hooks
@@ -778,11 +779,22 @@ jit-smoke:
 
 # Dedicated CLI used to observe that both sync builtins reach fsync(2).  The
 # hook implementation and define are absent from every shipping variant.
+FSYNC_FLAGS := $(CFLAGS) $(DEFS_OFF) $(VERDEF) -DEIGS_TEST_HOOKS
 build/test/eigenscript_fsync_hooks: $(SOURCES) tests/fsync_test_hook.c $(wildcard $(SRC_DIR)/*.h) Makefile tools/werror_flags.txt
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(DEFS_OFF) $(VERDEF) -DEIGS_TEST_HOOKS -o $@ $(SOURCES) tests/fsync_test_hook.c $(LDFLAGS) -ldl
+	$(CC) $(FSYNC_FLAGS) -o $@ $(SOURCES) tests/fsync_test_hook.c $(LDFLAGS) -ldl
 
 fsync-test-hooks: build/test/eigenscript_fsync_hooks
+
+# Preserve shell quoting in macro values. Each row names a build, its
+# translation units and the flags those units actually receive.
+.PHONY: print-narrowing-profiles
+print-narrowing-profiles:
+	$(foreach V,$(VARIANTS),$(info $(V)|$(SRC_V_$(V))|$(FLAGS_$(V))))
+	$(info aux|$(sort $(LSP_SOURCES) $(DAP_SOURCES))|$(AUX_FLAGS))
+	$(info underarity|$(addprefix $(SRC_DIR)/,$(addsuffix .c,$(UNDERARITY_HOOKS_TU)))|$(UNDERARITY_FLAGS))
+	$(info fsync|$(SOURCES)|$(FSYNC_FLAGS))
+	@:
 
 # #1763: always sanitize the standalone helper oracle, even in release and
 # build.sh suite lanes. No runtime objects or variant alias are involved.

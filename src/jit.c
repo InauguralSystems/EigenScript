@@ -1906,8 +1906,13 @@ static uint8_t *emit_test_1_al(uint8_t *w) {
 static uint8_t *emit_xor_1_rax(uint8_t *w) {
     *w++ = 0x48; *w++ = 0x83; *w++ = 0xF0; *w++ = 0x01; return w;
 }
-/* Resolve a rel8 placeholder to `target`; sets *abort on overflow (the
- * caller abandons the compile, as for every other rel8 site). */
+/* Fixed forward skips must fit the positive half of a signed displacement.
+ * The unsigned check also rejects a target before the end of the jump. */
+static void patch_forward_rel8(uint8_t *p, uint8_t *target) {
+    *p = EIGS_NARROW(uint8_t, EIGS_NARROW(int8_t, target - (p + 1)));
+}
+
+/* For variable spans the caller can abandon compilation on overflow. */
 static void patch_rel8_to(uint8_t *p, uint8_t *target, int *abort_flag) {
     long rel = (long)(target - (p + 1));
     if (rel > 127 || rel < -128) { *abort_flag = 1; return; }
@@ -2209,20 +2214,17 @@ static uint8_t *emit_dict_cache_probe(uint8_t *w, uint32_t h, const char *key,
         uint8_t *try1_a, *try1_b, *hit_p;
         w = emit_cmp_rdi_disp32_rsi(w, g_layout.off_dcache_dict);
         w = emit_jnz_rel8(w, &try1_a);
-        uint8_t *try1_a_after = w;
         w = emit_cmpl_imm32_disp32_rsi(w, g_layout.off_dcache_hash, h);
         w = emit_jnz_rel8(w, &try1_b);
-        uint8_t *try1_b_after = w;
         w = emit_jmp_rel8(w, &hit_p);
-        uint8_t *hit_after = w;
-        *try1_a = EIGS_NARROW(uint8_t, w - try1_a_after);
-        *try1_b = EIGS_NARROW(uint8_t, w - try1_b_after);
+        patch_forward_rel8(try1_a, w);
+        patch_forward_rel8(try1_b, w);
         w = emit_add_16_rsi(w);
         w = emit_cmp_rdi_disp32_rsi(w, g_layout.off_dcache_dict);
         w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
         w = emit_cmpl_imm32_disp32_rsi(w, g_layout.off_dcache_hash, h);
         w = emit_jne_rel32(w, &slow_p[*slow_n]); (*slow_n)++;
-        *hit_p = EIGS_NARROW(uint8_t, w - hit_after);
+        patch_forward_rel8(hit_p, w);
     }
     w = emit_mov_disp32_rsi_to_edx(w, g_layout.off_dcache_index);
     w = emit_cmp_disp32_rdi_edx(w, EIGS_NARROW(int32_t, offsetof(Value, data.dict.count)));
@@ -3014,7 +3016,6 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0);
             uint8_t *depth0_p;
             w = emit_je_rel8(w, &depth0_p);
-            uint8_t *depth0_after = w;
             w = emit_mov_disp32_rdx_to_rdx(w, EIGS_NARROW(int32_t, offsetof(Env, parent)));
             w = emit_test_rdx_rdx(w);
             w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
@@ -3028,7 +3029,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_test_rdx_rdx(w);
             w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
             patch_rel32(depth1_p, w);
-            *depth0_p = EIGS_NARROW(uint8_t, w - depth0_after);
+            patch_forward_rel8(depth0_p, w);
             w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
             w = emit_cmp_rsi_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, target_ver)));
             w = emit_jne_rel32(w, &slow_p[slow_n]); slow_n++;
@@ -3169,7 +3170,6 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 w = emit_cmpb_imm8_disp32_rax(w, EIGS_NARROW(int32_t, offsetof(EnvIC, walk_depth)), 0);
                 uint8_t *depth0_p;
                 w = emit_je_rel8(w, &depth0_p);
-                uint8_t *depth0_after = w;
                 w = emit_mov_disp32_rdx_to_rdx(w, EIGS_NARROW(int32_t, offsetof(Env, parent)));
                 w = emit_test_rdx_rdx(w);
                 w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
@@ -3177,7 +3177,7 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
                 w = emit_cmp_rsi_rdx(w);
                 w = emit_je_rel32(w, &slow_p[slow_n]); slow_n++;
                 w = emit_mov_disp32_rdx_to_rsi(w, EIGS_NARROW(int32_t, offsetof(Env, binding_version)));
-                *depth0_p = EIGS_NARROW(uint8_t, w - depth0_after);
+                patch_forward_rel8(depth0_p, w);
             } else {
                 /* LOCAL variants pin walk_depth == 0; target == start and
                  * %rsi still holds start->binding_version. */
@@ -3226,9 +3226,8 @@ static void jit_compile_to_thunk(struct EigsChunk *chunk,
             w = emit_test_rdi_rdi(w);
             uint8_t *nb1_p;
             w = emit_je_rel8(w, &nb1_p);
-            uint8_t *nb1_after = w;
             w = emit_incl_rdi_r9_4(w);
-            *nb1_p = EIGS_NARROW(uint8_t, w - nb1_after);
+            patch_forward_rel8(nb1_p, w);
             /* Old-slot decref (immediate no-op / free at 0).
              * with_hook: the old binding can be any type (#728). */
             int set_bail = 0;
