@@ -137,7 +137,7 @@ print of (must_not_yield of () => 42)
 | `str` | `str of value` | Convert to string representation |
 | `throw` | `throw of message` | Raise catchable error. The documented operation can report `THROWN`. |
 | `type` | `type of value` | Return type name: "num", "bool", "str", "list", "dict", "buffer", "text_builder", "weak", "fn", "builtin", "null" (the null value; the type label matches the literal) |
-| `weak_get` | `weak_get of handle` | Collect cycles and return the live target or null. |
+| `weak_get` | `weak_get of handle` | Return the live target or null, collecting cycles if needed. |
 | `weak_ref` | `weak_ref of object` | Observe a container or user function without keeping it alive. |
 
 **`assert`** · `condition` → bool

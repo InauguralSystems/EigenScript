@@ -1067,7 +1067,7 @@ Use `same_object of [a, b]` to distinguish equal but separate lists, dicts,
 buffers and functions. Scalars compare by value. Strings have no identity.
 `identity_key of a` returns a replay-stable string for a dict key.
 `weak_ref of a` observes a container or user function without retaining it.
-`weak_get of handle` collects cycles and returns the target or null.
+`weak_get of handle` returns the live target or null, collecting cycles if needed.
 Keys and weak operations require single-threaded execution. Cooperative
 tasks can share weak handles.
 
@@ -1080,10 +1080,13 @@ requests in order needs no addresses or additional tape records. Keys
 do not retain objects. Scalar arguments to `identity_key` raise a type error.
 
 A weak handle has type `weak`. Only the same handle compares equal.
-The last strong drop clears an acyclic target. An unreachable cycle clears
-at collection. Every read runs a full collection before promotion, so
-temporary collector pins cannot keep a target observable. A successful
-read creates a strong reference. A cleared handle always reads null.
+The last strong drop clears an acyclic target unless a collector pin
+delays reclamation. Unreachable cycles and objects held only through
+such pins clear at collection. A read can promote a target directly
+when a binding in the caller's lexical scope holds it. Otherwise a
+read of an uncleared handle collects cycles before promotion, so even
+an indirect pin cannot make an unreachable target observable.
+A successful read creates a strong reference. A cleared handle always reads null.
 Suspended frames and retained history count as owners. Sending a handle
 to another task preserves its original target even when sending the
 container itself would make a copy. The runtime refuses key and weak

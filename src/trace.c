@@ -3520,15 +3520,9 @@ static void write_slot(EigsSlot s) {
 
 static void trace_assign_ex(const char *name, EigsSlot value, int filtered,
                             int record_prev, int source_line) {
-    /* Prev-map update runs regardless of EIGS_TRACE — `prev of x` is a
-     * language feature, not a tape feature. The tape write below is
-     * still gated on a tape (file or sink) being open. record_prev == 0 is
-     * the #1063 slot case: a slot write whose name THIS chunk does not
-     * interrogate still belongs on the tape (the DAP stepper stops on A
-     * records; test_dap's breakpoint inside `double` is one) but must not
-     * enter the name-keyed prev table, where a callee's same-named local
-     * would rewrite the caller's `prev`. */
-    if (record_prev && (!filtered || __atomic_load_n(&history_requested, __ATOMIC_RELAXED)))
+    /* History retains strong references. Tape output is independent so
+     * even stores excluded from history remain visible to the stepper. */
+    if (record_prev)
         prev_record_assign(name, value, filtered, source_line);
 
     if (!tape_emit_begin()) return;
@@ -3550,11 +3544,7 @@ static void trace_assign_ex(const char *name, EigsSlot value, int filtered,
     tape_emit_end();
 }
 
-/* #830: the public, producer-facing entry point — an explicit "record this
- * assignment" request, honoured unconditionally. Every producer that is not
- * the bytecode compiler (the AOT's emitted C, an embedder, a hand-assembled
- * chunk) reaches the history through here and needs no arming ritual it has
- * no way to perform. */
+/* Explicit producer requests need no prior arming. */
 void trace_assign(const char *name, EigsSlot value) {
     trace_assign_ex(name, value, 0, 1, -1);
 }
@@ -3568,17 +3558,20 @@ void trace_assign_tape_only(const char *name, EigsSlot value) {
     trace_assign_ex(name, value, 1, 0, -1);
 }
 
-/* The narrowed twin, for callers running a chunk the bytecode compiler
- * scanned (EigsChunk.compiler_scanned): #827's armed-name set is a valid
- * per-assign CPU filter exactly there, because that scan is what populated
- * it. Retention is bounded by the suffix-minima pruning either way — this is
- * an optimization, never a safety property. */
+/* Assignment hooks can be active solely for a tape or live dump.
+ * Only temporal demand permits VM stores to retain values. Provenance
+ * separately determines whether the armed-name filter is sound. */
+void trace_assign_vm_at_line(const char *name, EigsSlot value, int line, int scanned) {
+    int retain = __atomic_load_n(&history_requested, __ATOMIC_RELAXED);
+    trace_assign_ex(name, value, scanned, retain, line);
+}
+
 void trace_assign_filtered(const char *name, EigsSlot value) {
-    trace_assign_ex(name, value, 1, 1, -1);
+    trace_assign_vm_at_line(name, value, -1, 1);
 }
 
 void trace_assign_filtered_at_line(const char *name, EigsSlot value, int line) {
-    trace_assign_ex(name, value, 1, 1, line);
+    trace_assign_vm_at_line(name, value, line, 1);
 }
 
 /* ----- Full-fidelity writer for nondet records.
