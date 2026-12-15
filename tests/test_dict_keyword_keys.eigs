@@ -98,6 +98,9 @@ assert_eq of [d.diverging, 2, "dot key: diverging"]
 d is {"equilibrium": 1}
 d.equilibrium is d.equilibrium + 1
 assert_eq of [d.equilibrium, 2, "dot key: equilibrium"]
+d is {"chaotic": 1}
+d.chaotic is d.chaotic + 1
+assert_eq of [d.chaotic, 2, "dot key: chaotic"]
 
 # The documented soft keywords (SYNTAX.md promised these worked already).
 d is {"prev": 1}

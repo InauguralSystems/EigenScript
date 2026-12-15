@@ -3077,7 +3077,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
 
         {
             /* `<predicate> of <ident>` (converged/stable/improving/oscillating/
-             * diverging/equilibrium): classify the NAMED binding's slot
+             * diverging/equilibrium/chaotic): classify the NAMED binding's slot
              * trajectory — not the global last-observed alias the bare predicate
              * reads. Parallels `report of x`; the operand removes the ambiguity. */
             if (fn_node && fn_node->type == AST_PREDICATE &&
@@ -3954,7 +3954,7 @@ static int obs_ast_name_is_observer_builtin(const char *nm) {
  * tokens are data and are never searched for reader names. */
 static int obs_word_is_reader(const char *s, size_t n) {
     static const char *names[] = {
-        "converged", "stable", "improving", "oscillating", "diverging", "equilibrium",
+        "converged", "stable", "improving", "oscillating", "diverging", "equilibrium", "chaotic",
         "observe", "report", "report_value", "trajectory", "classify",
         "state_at", "get_observer_thresholds", "eval", "record_history", NULL
     };
