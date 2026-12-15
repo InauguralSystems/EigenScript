@@ -17,3 +17,5 @@ tests/sanitizer_diagnostic.py | shared classifier adapter imported by three suit
 tests/io_failure_2487.py | shared I/O fault injection helper imported by the store and trace drivers in sections 71e and 71f
 tools/install_ci_actionlint.sh | .devcontainer/Dockerfile runs this at image build time for both PR and nightly workers. The enrolment checker does not traverse Dockerfile COPY and RUN.
 tools/observer_verdict_grid.py | manual two-binary comparison for #1891 requiring a separately built baseline, including interleaved performance measurements
+tools/provenance.py | manual source inventory requiring full Git history and pinned Tree-sitter packages, run as documented in docs/internals/PROVENANCE.md
+tools/provenance_test.py | companion checks for the manual inventory, requiring the same full clone and C grammar
