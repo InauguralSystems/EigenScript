@@ -226,10 +226,10 @@ def emit_loop(row, xs, ys, c, warm):
     function JIT compiles (B[i], or x * A[i] + B[i] in the runtime), records
     them in OUT and leaves by `break` AFTER the body, so the last thunk exit
     of a body that ran natively lies past the back-edge; then it reads
-    checkpoint c. x is never interrogated, so it lives in a slot. `warm`
-    calls with m = 0 come first: they compile run_row without one back-edge
-    or assignment, and each call has fresh locals, so the measured call's
-    observer state is its own."""
+    checkpoint c. Bind the series before the branch so they have frame
+    slots even when the warm-up skips the loop. Null contributes no observer
+    sample. The `warm` calls with m = 0 compile run_row without a back-edge,
+    and the measured call starts with fresh observer state."""
     st = steps(row, xs, c)
     aff = [s for s in st if s[0] == "aff"]
     integer = row.get("capability") == "int64"
@@ -238,7 +238,8 @@ def emit_loop(row, xs, ys, c, warm):
     out += table("A", [zero if s[0] == "set" else s[1] for s in st] if aff else [])
     out += table("B", [s[1] if s[0] == "set" else s[2] for s in st])
     out += table("YB", ys[:c + 1]) if ys is not None else []
-    out += ["OUT is []", "OUTY is []", "define run_row(m) as:", f"    i is {literal(zero)}", "    if m > 0.0:",
+    out += ["OUT is []", "OUTY is []", "define run_row(m) as:", f"    i is {literal(zero)}",
+            "    x is null", "    y is null", "    if m > 0.0:",
             "        loop while true:", f"            if OPS[i] == {literal(zero)}:", "                x is B[i]",
             "            else:", "                x is x * A[i] + B[i]", "            append of [OUT, x]"]
     out += ["            y is YB[i]", "            append of [OUTY, y]"] if ys is not None else []
