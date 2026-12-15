@@ -29,11 +29,23 @@ static inline void vm_weak_temp(Value *arg, Value *result, EigsChunk *chunk,
         next += 5;
         left -= 5;
     }
-    if (left > 0 && (*next == OP_POP || *next == OP_DOT_GET || *next == OP_NOT ||
-        (left >= 2 && (*next == OP_INT_ZERO || *next == OP_INT_ONE) && next[1] == OP_INDEX_GET) ||
-        (left >= 2 && *next == OP_NULL && (next[1] == OP_EQ || next[1] == OP_NE)) ||
-        (left >= 4 && (*next == OP_CONST || *next == OP_INT_CONST) && next[3] == OP_INDEX_GET)))
-        eigs_current->state->weak_temp_slot = arg->identity_slot;
+    if (left <= 0) return;
+    switch (*next) {
+        case OP_POP: case OP_DOT_GET: case OP_NOT:
+            break;
+        case OP_NULL:
+            if (left < 2 || (next[1] != OP_EQ && next[1] != OP_NE)) return;
+            break;
+        case OP_INT_ZERO: case OP_INT_ONE:
+            if (left < 2 || next[1] != OP_INDEX_GET) return;
+            break;
+        case OP_CONST: case OP_INT_CONST:
+            if (left < 4 || next[3] != OP_INDEX_GET) return;
+            break;
+        default:
+            return;
+    }
+    eigs_current->state->weak_temp_slot = arg->identity_slot;
 }
 
 /* Call entry borrows the argument slots and returns an owned environment.
