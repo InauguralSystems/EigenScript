@@ -8,6 +8,11 @@
 #   ./install.sh server-db also installs eigenscript-server-db (requires libpq).
 set -e
 
+case "${1:-}" in
+    ""|server|server-db) [ "$#" -le 1 ] || { echo "usage: ./install.sh [server|server-db]" >&2; exit 2; } ;;
+    *) echo "usage: ./install.sh [server|server-db]" >&2; exit 2 ;;
+esac
+
 cd "$(dirname "$0")"
 # Override for isolated install-layout verification; the normal user prefix
 # remains ~/.local. Keep HOME untouched when exercising a temporary install.
@@ -33,17 +38,14 @@ cp -r lib/*.eigs "$INSTALL_PREFIX/lib/eigenscript/"
 echo "Stdlib installed to $INSTALL_PREFIX/lib/eigenscript/"
 
 # Build and install server profiles only when explicitly requested.
-if [ "${1:-}" = "server" ] || [ "${1:-}" = "server-db" ] || [ "${1:-}" = "full" ]; then
+if [ "${1:-}" = "server" ] || [ "${1:-}" = "server-db" ]; then
     ./build.sh server
     cp src/eigenscript "$INSTALL_PREFIX/bin/eigenscript-server"
     chmod +x "$INSTALL_PREFIX/bin/eigenscript-server"
-    if [ "${1:-}" = "server-db" ] || [ "${1:-}" = "full" ]; then
+    if [ "${1:-}" = "server-db" ]; then
         ./build.sh server-db
         cp src/eigenscript "$INSTALL_PREFIX/bin/eigenscript-server-db"
         chmod +x "$INSTALL_PREFIX/bin/eigenscript-server-db"
-        # Compatibility executable; new consumers use eigenscript-server-db.
-        cp src/eigenscript "$INSTALL_PREFIX/bin/eigenscript-full"
-        chmod +x "$INSTALL_PREFIX/bin/eigenscript-full"
     fi
     echo ""
     echo "Installed:"

@@ -232,7 +232,7 @@ static void w021_build(const char *base) {
  *     array drifted ~120 names behind the binary);
  *   - "extensions": the ext_names.h surface BY GROUP (gfx/http/db/net) —
  *     the surface of the LANGUAGE, independent of this binary's build
- *     flags (a name here may need `make http`/`make gfx`);
+ *     flags (a name here may require the server or server-db profile);
  *   - "lib": every public top-level define of each stdlib module WITH its
  *     parameter list as written (defaults included), scraped from the same
  *     directories the import resolver searches, first module wins.
@@ -332,7 +332,7 @@ static void api_emit_params_json(FILE *out, const char *params) {
 
 /* Is `nm` an extension-surface name (any ext_names.h group)? Used to keep
  * the builtins list build-INDEPENDENT: in a build that compiled an
- * extension in (e.g. make net registers net_dial), that name is in the
+ * extension in (e.g. make server registers net_dial), that name is in the
  * core env too, but --api must still report it as an extension, not a
  * plain builtin — the ext groups are the LANGUAGE surface, not this
  * binary's flags, so the same name lands in the same section every build. */

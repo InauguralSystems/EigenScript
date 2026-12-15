@@ -32,16 +32,16 @@ runs:
         ./build.sh
         cp src/eigenscript "eigenscript-$ARTIFACT_LABEL"
         chmod +x "eigenscript-$ARTIFACT_LABEL"
-    - name: Build full binary (Linux)
+    - name: Build server-db binary (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
         ARTIFACT_LABEL: ${{ inputs.label }}
       run: |
         sudo apt-get install -y libpq-dev
-        ./build.sh full
-        mv src/eigenscript "eigenscript-full-$ARTIFACT_LABEL"
-        chmod +x "eigenscript-full-$ARTIFACT_LABEL"
+        ./build.sh server-db
+        mv src/eigenscript "eigenscript-server-db-$ARTIFACT_LABEL"
+        chmod +x "eigenscript-server-db-$ARTIFACT_LABEL"
     - name: Install shared release test dependencies (Linux)
       if: runner.os == 'Linux'
       shell: bash

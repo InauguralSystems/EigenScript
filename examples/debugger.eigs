@@ -1,7 +1,7 @@
 # ============================================================
 # EigenScript Graphical Debugger
 # ============================================================
-# Run: make gfx && ./src/eigenscript examples/debugger.eigs
+# Run: make && ./src/eigenscript examples/debugger.eigs
 #
 # Runs an EigenScript program through the meta-circular interpreter
 # (../tests/eigen.eigs) with debug hooks.  UI provided by lib/ui.eigs.

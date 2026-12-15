@@ -25,7 +25,7 @@ else
     TOTAL=$((TOTAL + 1))
     DOOR_TEST=$(python3 "$TESTS_DIR/test_http_door.py" 2>&1); DOOR_TEST_RC=$?
     # D08 (peak resident size), D12 (time limits) and D15 (the budget) are
-    # judged on the make http build; a sanitizer build, or one with no procfs
+    # judged on the make server build; a sanitizer build, or one with no procfs
     # for D08, counts them as skipped.
     DOOR_WANT='HTTP_DOOR: 14 passed, 0 failed, 0 skipped'
     if grep -qaE '__asan_init|__tsan_init' ./eigenscript; then

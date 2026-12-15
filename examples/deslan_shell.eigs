@@ -2,7 +2,7 @@
 # Deslan Studio — DAW Shell
 # ============================================================
 # The main Deslan Studio layout with all tabs.
-# Run: make gfx && ./src/eigenscript examples/deslan_shell.eigs
+# Run: make && ./src/eigenscript examples/deslan_shell.eigs
 
 import ui
 

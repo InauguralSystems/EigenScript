@@ -104,7 +104,7 @@ bump and no documentation numbers to edit.
 Two gates worth knowing before you push:
 
 - **The suite must also pass under sanitizers** (CI enforces it):
-  `make asan-http && cd tests && ASAN_OPTIONS=detect_leaks=1 bash run_all_tests.sh`.
+  `make asan-server && cd tests && ASAN_OPTIONS=detect_leaks=1 bash run_all_tests.sh`.
   The final summary prints a tolerated-leak tally (currently 0 — see
   `docs/internals/CLOSURE_CYCLE_GC.md`) — if your change makes that
   number jump, you've introduced a leak.

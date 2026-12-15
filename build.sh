@@ -3,6 +3,11 @@
 # No link-time external dependencies required for the hosted release.
 set -e
 
+case "${1:-}" in
+    ""|lsp|server|server-db) [ "$#" -le 1 ] || { echo "usage: ./build.sh [lsp|server|server-db]" >&2; exit 2; } ;;
+    *) echo "usage: ./build.sh [lsp|server|server-db]" >&2; exit 2 ;;
+esac
+
 cd "$(dirname "$0")/src"
 WERROR_FLAGS_FILE=../tools/werror_flags.txt
 . ../tools/read_werror_flags.sh || exit 1
@@ -78,8 +83,8 @@ if [ "$1" = "lsp" ]; then
         $JIT_FLAGS \
         -lm -lpthread
     echo "EigenScript LSP $VERSION built. Binary: $(du -sh eigenlsp | cut -f1)"
-elif [ "$1" = "server-db" ] || [ "$1" = "full" ]; then
-    # Server + PostgreSQL profile. "full" is the compatibility spelling.
+elif [ "$1" = "server-db" ]; then
+    # Server + PostgreSQL profile.
     llhttp_objects
     $CC -Wall -Wextra -Werror=implicit-function-declaration $WERROR_FLAGS -O2 -fstack-protector-strong -o eigenscript $SOURCES ext_gfx.c ext_http.c ext_net.c ext_db.c $LLHTTP_OBJECTS \
         -I/usr/include/postgresql \
@@ -92,8 +97,8 @@ elif [ "$1" = "server-db" ] || [ "$1" = "full" ]; then
         $JIT_FLAGS \
         -lm -lpthread -ldl -lpq
     echo "EigenScript $VERSION (server-db) built. Binary: $(du -sh eigenscript | cut -f1)"
-elif [ "$1" = "server" ] || [ "$1" = "http" ] || [ "$1" = "net" ]; then
-    # Network server profile. "http" and "net" are compatibility spellings.
+elif [ "$1" = "server" ]; then
+    # Network server profile.
     llhttp_objects
     $CC -Wall -Wextra -Werror=implicit-function-declaration $WERROR_FLAGS -O2 -fstack-protector-strong -o eigenscript $SOURCES ext_gfx.c ext_http.c ext_net.c $LLHTTP_OBJECTS \
         -DEIGENSCRIPT_EXT_HTTP=1 \

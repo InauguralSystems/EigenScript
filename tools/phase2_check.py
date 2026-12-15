@@ -1666,15 +1666,16 @@ RUN_POLICY = ('tests/suite_program_env.sh', 'tests/suite_program_env.txt', 'test
 
 def wrapper_tree(d, real, files, script, edit=None):
     """A fake branch tree: src/eigenscript runs `script` (bash, $REAL is the
-    real binary, $N the per-tree invocation count), tests/ holds the files,
-    their local dependencies, the run-condition loader, its table and the
-    nonzero ledger. `edit` maps paths to text transformations."""
+    real binary, $N the per-tree invocation count), tests/ holds the files and
+    the run-condition loader, its table and the nonzero ledger, each of which
+    `edit` ({path: function(text) -> text}) may change."""
     os.makedirs(os.path.join(d, 'src'))
+    # The wrapper delegates to the real binary, whose library supplies the
+    # installed modules. Test-local helpers resolve beside the copied program.
     inputs = list(files) + list(RUN_POLICY)
-    # test_bool loads the evaluator and collection helpers relative to its own path in each tree.
     if 'tests/test_bool.eigs' in inputs:
-        inputs.extend(('tests/eigen.eigs', 'tests/fixtures/set.eigs', 'tests/sort.eigs',
-                       'tests/json.eigs', 'tests/fixtures/map.eigs'))
+        inputs.extend(['tests/eigen.eigs', 'tests/sort.eigs', 'tests/json.eigs',
+                       'tests/fixtures/set.eigs', 'tests/fixtures/map.eigs'])
     for f in inputs:
         os.makedirs(os.path.join(d, os.path.dirname(f)), exist_ok=True)
         text = read_text(os.path.join(ROOT, f))
