@@ -3448,7 +3448,7 @@ typedef struct {
 
 /* Only tagged dictionaries have the extended allocation. */
 static HandleType resource_kind(const ResourceHandle *h) {
-    return (HandleType)(h->dict.handle_kind - 1u);
+    return h->dict.handle_kind - 1u;
 }
 
 static Value *resource_dict(HandleType kind, int id, uint32_t gen, int capacity) {
