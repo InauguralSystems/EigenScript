@@ -306,6 +306,12 @@ void* xrealloc(void *p, size_t size) {
     return q;
 }
 
+void *eigs_tape_resize(void *p, size_t size) {
+    void *q = realloc(p, size);
+    if (!q && size) x_oom(size);
+    return q;
+}
+
 /* Optional observer storage can decline growth. Preserve the old request
  * on failure and count only positive growth on success. Removing the old
  * address before realloc prevents a concurrent reuse from losing its entry. */

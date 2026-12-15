@@ -1,0 +1,1 @@
+- Recording and replaying the same program allocations under `EIGS_MAX_HEAP` now reach the limit together. Tape bookkeeping no longer consumes the program’s heap budget (#3089).
