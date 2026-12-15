@@ -675,7 +675,10 @@ and saved catch value (or `null`) in a list. Synchronous
 nested inputs run live during capture and share the outer record. Replay returns the recorded value
 or raises the recorded error without invoking the callback. Nested errors
 retain their original line and message. Opaque fields of thrown values replay
-as [placeholders](TRACE.md#format-versioning-411). Remove manual take/record pairs from
+as [placeholders](TRACE.md#format-versioning-411). When recording or replaying,
+catch sees `null` for cycle back-edges and channel, thread or store handle
+dictionaries. The host retains responsibility for closing its resources.
+Remove manual take/record pairs from
 these callbacks. Declare the possible result kinds before replay. A function
 or other unsupported value anywhere in the result raises while recording. Register pure calculations,
 output-only callbacks and tape controls with `eigs_register_function_live`
