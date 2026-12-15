@@ -16,7 +16,7 @@ define worker(x) as:
     send of [ch, inner]
     return 1
 h is spawn of [worker, 0]
-f is recv_timeout of [ch, 5000]
+f is (recv_timeout of [ch, 5000])[1]
 j is thread_join of h
 if j != 1:
     print of ("  FAIL: worker join (got " + (str of j) + ")")

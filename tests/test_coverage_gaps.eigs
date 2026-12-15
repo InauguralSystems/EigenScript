@@ -26,7 +26,7 @@ path is env_get of "PATH"
 assert of [(type of path) == "str", "CG8 env_get returns string"]
 
 missing is env_get of "EIGS_NONEXISTENT_VAR_XYZ_12345"
-assert of [missing == "", "CG9 env_get missing returns empty"]
+assert of [missing == null, "CG9 env_get missing returns null"]
 
 hex is random_hex of 16
 assert of [(len of hex) == 16, "CG10 random_hex length"]
@@ -148,7 +148,7 @@ js is "{\"user\": {\"name\": \"alice\", \"age\": 30}, \"tags\": [\"a\", \"b\"]}"
 assert of [(json_path of [js, "user.name"]) == "alice", "CG50 json_path nested string"]
 assert of [(json_path of [js, "user.age"]) == "30", "CG51 json_path nested number"]
 assert of [(json_path of [js, "tags.0"]) == "a", "CG52 json_path array index"]
-assert of [(json_path of [js, "missing"]) == "", "CG53 json_path missing key"]
+assert of [(json_path of [js, "missing"]) == null, "CG53 json_path missing key"]
 
 # --- random_normal 1D and 2D ---
 r1 is random_normal of [5, 0.1]

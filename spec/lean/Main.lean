@@ -49,7 +49,7 @@ private def generatedOracle (source : String) (seed : Nat) : List OracleValue :=
     if line.contains "random_int" then
       (cursor + 1, out ++ [.int (Int.ofNat ((seed + cursor * 1103515245 + 12345) % 2147483648))])
     else if line.contains "read_line" then (cursor + 1, out ++ [.null])
-    else if line.contains "env_get" then (cursor + 1, out ++ [.string ""])
+    else if line.contains "env_get" then (cursor + 1, out ++ [.null])
     else state) (0, [])
   values
 

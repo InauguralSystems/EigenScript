@@ -218,88 +218,17 @@ captured_rebind_row() {
     fi
 }
 
-# The control owns one one-double buffer. Count complete report blocks that
-# actually witness its two payload stores; an unrelated shared-env race must
-# not make the control look live. Keep every field inside the SAME report.
-scope_payload_reports() {
-    awk '
-    /^WARNING: ThreadSanitizer:/ {
-        active=1; race=($0 ~ /^WARNING: ThreadSanitizer: data race/)
-        writes=0; first=""; same=1; location=0; allocation=0; buffer=0
-    }
-    active && /^  (Previous )?[Ww]rite of size 8 at 0x[0-9a-fA-F]+ / {
-        address=$0
-        sub(/^.*[Ww]rite of size 8 at /, "", address)
-        sub(/ .*/, "", address)
-        if (writes == 0) first=address
-        else if (address != first) same=0
-        writes++
-    }
-    active && /^  Location is heap block of size 8 at 0x[0-9a-fA-F]+ allocated by / {
-        address=$0
-        sub(/^.*Location is heap block of size 8 at /, "", address)
-        sub(/ .*/, "", address)
-        location=(address == first); allocation=1; next
-    }
-    active && allocation && /^[[:space:]]*#[0-9]+[[:space:]]+builtin_buffer[[:space:]]/ { buffer=1 }
-    active && allocation && /^  (Mutex|Thread|SUMMARY)/ { allocation=0 }
-    active && /^SUMMARY: ThreadSanitizer:/ {
-        if (race && writes == 2 && same && location && buffer) found++
-        active=0
-    }
-    END { print found+0 }'
-}
-
 scope_boundary_row() {
-    echo "=== #1144 scope boundary: the user-level race names NO loader structure ==="
-    # tests/loader_mt_userrace.eigs races ON PURPOSE while workers load
-    # modules. Asserting "zero reports" there would be a gate that can never
-    # be green; asserting nothing would leave "out of scope" as a sentence. So
-    # the row asserts what IS in scope: no LOADER STRUCTURE appears in any
-    # report (no in-flight load stack, no module cache, no module-namespace
-    # table). If #1144 regresses, one of those symbols comes back and this
-    # goes red.
-    #
-    # #1489: the exit status is NOT a verdict. A program that races by design
-    # may legally crash or hang, and requiring rc 0 from it turned the Phase 2
-    # lane red (run 39325694662, rc 124 after a TSan SEGV). The row judges the
-    # boundary on whatever reports the run produced, and REFUSES a capture
-    # with none (§121: a check that examined nothing is vacuous).
-    # The race is made deterministic at the payload (#2383): channel release
-    # alone let the first writer finish before the second left recv, and VM
-    # locks then ordered the two stores (reproduced on demand by a delay
-    # before the second release). EIGS_TSAN_BUFFER_PAIR makes both writers
-    # arrive at buffer_store_f64, past every VM lock, and then store one
-    # after the other through relaxed atomics, which order nothing for TSan.
-    # The fixture releases them only after its loaders finish: with loader
-    # traffic still running, the sequenced stores went unreported in 2 of 500
-    # hosted runs.
-    # One run suffices; the row requires the exact two-write buffer report,
-    # so no unrelated warning can satisfy it.
-    local fixture="$TESTS_DIR/loader_mt_userrace.eigs"
-    local forbidden='loading_stack|eigs_loading_|module_cache|module_lock|g_module_ns|module_ns_'
-    local loader payload
-    if [ ! -f "$fixture" ]; then
-        echo "  FAIL: scope-boundary fixture missing ($fixture)"; FAIL=$((FAIL + 1)); return
-    fi
-    EIGS_TSAN_BUFFER_PAIR=1 tsan_warnings "$fixture"
-    loader=$(grep -cE "$forbidden" <<< "$RUN_OUTPUT" || true)
-    payload=$(scope_payload_reports <<< "$RUN_OUTPUT")
-    if [ "$WARNINGS" -eq 0 ]; then
-        echo "  FAIL (vacuous): the probe captured NO ThreadSanitizer report (rc=$LAST_RC): its"
-        echo "        deliberate race did not run, so the boundary check examined nothing"
-        FAIL=$((FAIL + 1))
-    elif [ "$loader" -ne 0 ]; then
-        echo "  FAIL (boundary): a LOADER STRUCTURE appears in the user-race reports ($loader line(s)) — #1144 regressed"
-        grep -E "$forbidden" <<< "$RUN_OUTPUT" | head -6
-        FAIL=$((FAIL + 1))
-    elif [ "$payload" -eq 0 ]; then
-        echo "  FAIL (vacuous): $WARNINGS report(s) contain no intentional shared-buffer two-write race (rc=$LAST_RC)"
-        FAIL=$((FAIL + 1))
-        tsan_report <<< "$RUN_OUTPUT"
-    else
-        echo "  PASS: $WARNINGS report(s) examined, 0 loader frames (probe rc=$LAST_RC: racy by design, not a verdict)"
+    echo "=== loader and confined buffer accesses must be race-free ==="
+    tsan_warnings "$TESTS_DIR/loader_mt_userrace.eigs"
+    if [ "$LAST_RC" -eq 0 ] && [ "$WARNINGS" -eq 0 ] &&
+        grep -Eq '^UR [0-9]+ [0-9]+ confined$' <<< "$RUN_OUTPUT"; then
+        echo "  PASS: both workers rejected foreign storage"
         PASS=$((PASS + 1))
+    else
+        echo "  FAIL: confinement witness missing or unsafe (rc=$LAST_RC warnings=$WARNINGS)"
+        printf '%s\n' "$RUN_OUTPUT"
+        FAIL=$((FAIL + 1))
     fi
 }
 
@@ -322,14 +251,14 @@ loop_iterations_row() {
 }
 
 dict_readers_row() {
-    echo "=== #1697 shared dict readers must not mutate order storage ==="
+    echo "=== #1697 copied dict readers must not mutate order storage ==="
     local fixture="$TESTS_DIR/tsan_dict_readers.eigs"
     tsan_warnings "$fixture"
     if [ "$LAST_RC" -eq 0 ] && [ "$WARNINGS" -eq 0 ] && \
        grep -q 'dict readers: PASS' <<< "$RUN_OUTPUT"; then
-        echo "  PASS: shared dict traversal is TSan-clean"; PASS=$((PASS + 1))
+        echo "  PASS: copied dict traversal is TSan-clean"; PASS=$((PASS + 1))
     else
-        echo "  FAIL: shared dict readers warnings=$WARNINGS rc=$LAST_RC"; FAIL=$((FAIL + 1))
+        echo "  FAIL: copied dict readers warnings=$WARNINGS rc=$LAST_RC"; FAIL=$((FAIL + 1))
     fi
 }
 
@@ -669,27 +598,9 @@ else
 fi
 
 echo "=== dict keys written by a worker must outlive it, TSan-clean (#1141) ==="
-# The release oracle (tests/test_dict_keys_mt.sh) reads the OUTPUT; this arm
-# reads the sanitizer. They see the same defect from opposite sides: without
-# the fix the release binary prints freed bytes with rc 0 on two of these
-# shapes (silent), while TSan names it — heap-use-after-free in make_str <-
-# builtin_keys against a free in env_intern_table_unref <- eigs_thread_detach.
-# The fixture list is DECLARED, not globbed, and a missing member is a FAIL:
-# the `[ -f ] || continue` in the slice above is a silent shrink if a fixture
-# is ever renamed (mechanical-gates §121).
-#
-# Measured discrimination against a pristine pre-fix build, because a row that
-# cannot go red on the known-bad tree is decoration (mechanical-gates §64):
-#   inplace / list / nested / concurrent  TSan heap-use-after-free (1, 1, 4, 1)
-#   reuse                                 0 warnings, exits 1 — the `rc` arm
-#   module                                0 warnings, exits 0 — this row does
-#     NOT discriminate here. TSan does not see the module-namespace half (the
-#     env binding name): the read is on the main thread after the worker is
-#     joined, so there is no cross-thread access to report. Its harm witness
-#     is the ASAN lane, where the report lands in the probe's own capture and
-#     tests/test_dict_keys_mt.sh's `dict_keys_mt_module` row goes red —
-#     verified by building the `env-name-not-rehomed` mutant with `make asan`
-#     and running that oracle (3 rows red, including this probe).
+# The release oracle compares keys and values after join. TSan covers
+# concurrent interning while workers build their private dictionaries,
+# and ASan checks the lifetime of projected module binding names.
 DKM_FIXTURES="dict_keys_mt_inplace dict_keys_mt_list dict_keys_mt_nested \
 dict_keys_mt_reuse dict_keys_mt_concurrent dict_keys_mt_module"
 DKM_DECLARED=6

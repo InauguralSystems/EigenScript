@@ -1,6 +1,6 @@
 # #1862. Drop cycles on the main thread while a worker waits on recv.
 define wait_on(ch) as:
-    return recv of ch
+    return (recv of ch)[1]
 
 define make_cycles(count) as:
     local i is 0

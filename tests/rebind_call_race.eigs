@@ -1,5 +1,5 @@
 # #1171: threads CALL two module-level functions while other threads REBIND
-# them to fresh closures that capture heap data. Every rebind drops the old
+# them to fresh closures that capture heap strings. Every rebind drops the old
 # closure's last reference, so a reader that loaded the binding but took its
 # reference too late counted and called freed memory.
 #
@@ -16,8 +16,7 @@
 # generic call path.
 #
 # The rebinders run under `unobserved:` on purpose: this file pins the
-# call/rebind path. Two threads folding one binding's observer slot is a
-# separate defect (#1171's observer half) that EIGS_OBS_FORCE=1 would reach.
+# call/rebind path. Observer folding has a separate concurrency test.
 #
 # Conserved quantities, independent of the interleaving: every call returns
 # 2 for argument 1 whichever closure it lands on.
@@ -29,9 +28,9 @@ define make_leaf(tag) as:
     return f
 
 define make_gen(tag) as:
-    local payload is [tag, f"gen-{tag}"]
+    local payload is "xy" + (str of tag)
     define f(x) as:
-        return x * 2 + (len of payload) - 2
+        return x * 2 + (len of payload) - 3
     return f
 
 g_leaf is make_leaf of 0

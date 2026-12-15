@@ -299,6 +299,36 @@ null
 builtin
 ```
 
+### Absence
+
+`null` is the sole absence value. Its type name is `"null"`.
+`coalesce` substitutes the default only for `null`. An untaken branch
+creates no binding. An existing binding remains visible, and reading
+an otherwise undefined name raises `undefined variable`. An executed
+assignment of `null` creates a binding.
+
+Missing dictionary and store keys and missing JSON paths yield `null`.
+Use `has_key` on a dictionary (including a decoded JSON object) to
+distinguish a missing entry from a stored null. `json_path` returns
+`null` for JSON null and `""` for an empty JSON string. Malformed JSON
+raises `value`. An unset environment variable yields `null`, while a
+set but empty variable yields `""`. Invalid list indices raise
+`index_range`. File read failures raise `io` with the OS reason.
+
+`recv`, `try_recv` and `recv_timeout` return `[true, value]` on delivery,
+including `[true, null]`. A drained close, empty poll or timeout yields
+`[false, null]`. Use `channel_closed` to distinguish close from an empty
+open channel. `task_recv` waits for a message and raises `deadlock` when
+there is no possible sender.
+
+| Probe | Result |
+| --- | --- |
+| `index_of` with no match | `-1` |
+| `char_at` at end of input | `""` |
+| `file_exists` for a missing path | `false` |
+| `regex_match` with no matches | `[]` |
+| `task_send` to a dead target | `false` |
+
 ### Equality
 
 **Promise:** Structural for collections, by-value for scalars, by-identity
@@ -3280,11 +3310,14 @@ the tape. A call that raises during recording therefore raises with the same
 kind and message during strict replay; it is never replaced by a recorded
 return value.
 
-Values crossing a channel, `thread_join`, or cooperative-task boundary are
+Spawn arguments and values crossing a channel, `thread_join`, or cooperative-task boundary are
 copied recursively. This includes buffers (payload and shape) and text builders
 (bytes and builder metadata). Closures retain their captured environment by
 reference, resource handles remain shared, repeated aliases split into separate
-copies, and objects below the depth-64 recursion guard remain shared. The
+copies. An OS-thread transfer that would share a mutable tail beyond
+depth 64 raises `value`. Only the owner thread may access a list, dict,
+byte buffer, numeric buffer or text builder. A foreign access raises
+`value` naming the kind and owner. The
 executable kind-by-kind contract is in `docs/reference/CONCURRENCY.md`.
 
 ```eigenscript
@@ -3298,7 +3331,7 @@ h is spawn of [work, 4, 5]
 print of (thread_join of h)
 ```
 ```output
-42
+[true, 42]
 9
 ```
 

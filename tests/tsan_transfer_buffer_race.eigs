@@ -7,7 +7,7 @@ payload is channel of 1
 ready is channel of 1
 
 define reader(args) as:
-    local b is recv of args[0]
+    local b is (recv of args[0])[1]
     send of [args[1], 1]
     local i is 0
     local total is 0

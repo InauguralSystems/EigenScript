@@ -191,7 +191,7 @@ expect_error of [() => get_at of [matrix, 10], "CV2-50 get_at out of range raise
 c1 is coalesce of [null, "default"]
 assert of [c1 == "default", "CV2-51 coalesce null"]
 c2 is coalesce of ["", "default"]
-assert of [c2 == "default", "CV2-52 coalesce empty string"]
+assert of [c2 == "", "CV2-52 coalesce empty string"]
 c3 is coalesce of ["value", "default"]
 assert of [c3 == "value", "CV2-53 coalesce non-null"]
 

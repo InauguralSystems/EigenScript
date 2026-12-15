@@ -1,0 +1,1 @@
+- Channel receives return `[ok, value]`. Unset environment variables, missing JSON paths and JSON null yield `null`. Only `null` triggers a coalescing default. A lone blocked task receive raises `deadlock`.

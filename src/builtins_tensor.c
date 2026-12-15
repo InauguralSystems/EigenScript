@@ -185,6 +185,7 @@ static Value* make_shaped_buffer(int rows, int cols) {
         return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = count;
     v->data.buffer.rows = (rows > 0) ? rows : 0;
     v->data.buffer.cols = (rows > 0) ? cols : 0;
@@ -200,6 +201,7 @@ static Value* make_buffer_like(Value *a) {   /* same count + shape as a */
         return NULL;
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = n;
     v->data.buffer.rows = a->data.buffer.rows;
     v->data.buffer.cols = a->data.buffer.cols;

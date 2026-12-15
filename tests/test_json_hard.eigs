@@ -100,8 +100,8 @@ assert of [len of lit_astral == 4, "JH73 literal astral is 4 bytes"]
 path_json is "{\"user\": {\"name\": \"bob\", \"score\": 99}}"
 assert of [json_path of [path_json, "user.name"] == "bob", "JH25 json_path through nested dicts"]
 assert of [json_path of [path_json, "user.score"] == "99", "JH26 json_path numeric as string"]
-assert of [json_path of [path_json, "missing"] == "", "JH27 json_path missing key"]
-assert of [json_path of [path_json, "user.missing"] == "", "JH28 json_path nested missing"]
+assert of [json_path of [path_json, "missing"] == null, "JH27 json_path missing key"]
+assert of [json_path of [path_json, "user.missing"] == null, "JH28 json_path nested missing"]
 
 # --- json_encode of list containing dicts ---
 mixed is [{"a": 1}, {"b": 2}]

@@ -5,7 +5,7 @@ b is buffer of 1
 buf_set of [b, 0, 1]
 
 define reader() as:
-    received is recv of c
+    received is (recv of c)[1]
     send of [ready, 1]
     total is 0
     for i in range of 200000:

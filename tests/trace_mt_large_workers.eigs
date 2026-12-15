@@ -4,7 +4,7 @@ define large_worker(id) as:
     local total is 0
     local i is 0
     loop while i < 4:
-        local value is env_get of "EIGS_TRACE_LARGE_VALUE"
+        local value is coalesce of [env_get of "EIGS_TRACE_LARGE_VALUE", ""]
         total is total + (len of value)
         i is i + 1
     return total + id

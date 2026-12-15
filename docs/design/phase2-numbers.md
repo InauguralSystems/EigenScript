@@ -722,6 +722,8 @@ result).**
 | `container.h:slot_type` | smi-arm | an SMI's type is `VAL_INT` (R1.2); any other unknown tag refuses instead of being read as a pointer (D1) |
 | `container.h:slot_view` | smi-arm | an SMI's facade is an exact `VAL_INT` view (R1.2) (D1) |
 | `eigenscript.c:#define GC_EDGE_TABLE` | guarded | a GC edge exists only for `slot_is_ptr`; an SMI has no edge (D2) |
+| `eigenscript.c:binding_for_reader` | guarded | immediates pass through unchanged. Only pointer slots can reference a container (D2) |
+| `eigenscript.c:eigs_module_cache_get` | guarded | only a pointer slot can carry a namespace view (D2) |
 | `eigenscript.c:ent_child_slot` | smi-arm | an int's entropy is its double's: the numeric channel until round 3 (design 7) (D1) |
 | `eigenscript.c:env_get_hashed` | guarded | a non-pointer slot goes through `slot_to_value` (compile-forced) and comes back boxed: the lift boxes on purpose (§2.1) (D2) |
 | `eigenscript.c:env_get_local_hashed` | guarded | as `env_get_hashed` (D2) |
@@ -729,6 +731,7 @@ result).**
 | `eigenscript.c:module_ns_project` | guarded | an int skips the float-over-float rewrite: `slot_to_value` boxes it and the dict store re-canonicalizes it (D1) |
 | `eigenscript.c:observer_entropy_now` | smi-arm | an int is the numeric kind, as its double (D1) |
 | `eigenscript.c:slot_from_value` | not-a-classifier | the adopting Value-to-slot writer (R1.2): it reads a Value, not a slot, and writes the bits; a `VAL_INT` box becomes an SMI inside [-2^47, 2^47) (its box released) and stays a heap slot outside it (2.1) (D3) |
+| `eigenscript.c:value_adopt_copy` | guarded | only pointer slots can have mutable children. Immediate integers require no ownership transfer (D2) |
 | `eigenscript.c:slot_to_value` | smi-arm | the one SMI boxer: a fresh owned `make_int` preserves the exact value (R1.3); an unknown tag refuses (D1) |
 | `ext_store.c:store_json_encode_slot` | smi-arm | an int is written as its exact digits (design 7) (D1) |
 | `jit.c:emit_buffer_operand` | guarded | The emitted tag check precedes SMI sign extension. Other slots must be finite binary64 values. |

@@ -1134,7 +1134,9 @@ Value* builtin_read_bytes_buf(Value *arg) {
             return make_null();
         }
         Value *v = xcalloc(1, sizeof(Value));
-        v->type = VAL_BUFFER; v->data.buffer.count = EIGS_NARROW(int, nread);
+        v->type = VAL_BUFFER;
+        v->data.buffer.owner = value_owner();
+        v->data.buffer.count = EIGS_NARROW(int, nread);
         v->data.buffer.data = xcalloc(nread ? nread : 1, sizeof(double));
         v->refcount = 1;
         for (size_t i = 0; i < nread; i++) v->data.buffer.data[i] = (double)buf[i];
@@ -1152,6 +1154,7 @@ Value* builtin_read_bytes_buf(Value *arg) {
     fclose(f);
     Value *v = xcalloc(1, sizeof(Value));
     v->type = VAL_BUFFER;
+    v->data.buffer.owner = value_owner();
     v->data.buffer.count = EIGS_NARROW(int, nread);
     v->data.buffer.data = xcalloc(nread > 0 ? nread : 1, sizeof(double));
     v->refcount = 1;
