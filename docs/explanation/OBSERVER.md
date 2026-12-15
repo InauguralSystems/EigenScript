@@ -369,8 +369,20 @@ gap was filed upstream and fixed in the instrument rather than papered over in
 
 ## Assignment sampling and history
 
-Numeric samples are recorded on every assignment while the observer gate
-is open, including assignments inside `unobserved:`. The value windows,
+Observation is opt-in by asking. A named question such as `what is x`,
+`report of x` or `converged of x` selects x from its first assignment,
+even if the question occurs later or in a closure. A bare predicate such
+as `converged` selects every possible last binding in the unit. It reads
+the most recently observed binding at runtime. Scratch writes inside
+`unobserved:` leave that choice alone.
+
+The compiler shares selected names across nested scopes, so a shadowing
+binding of the same name can also incur sampling cost. Observation state
+itself belongs to the individual binding. Imports, dynamic code, indirect
+readers and hosts that can ask questions later retain the conservative
+whole-program gate.
+
+Selected bindings record numeric samples on every assignment, including assignments inside `unobserved:`. The value windows,
 exact flags, `best`/`since`, and numeric interrogation snapshots stay
 complete. `observe of x` returns `[band, where, why, previous why]`.
 Non-numeric entropy and equality bookkeeping can be elided by the block.
@@ -401,8 +413,9 @@ observer work for a whole program that has no reader.
 
 ### The automatic opt-out — the observer gate (#915/#972)
 
-The automatic gate is shipped: the runtime skips the emission automatically when a
-program provably never reads observer state. On a consumer that uses no observer
+The compiler omits observation instructions for unselected names. The
+runtime gate can skip sampling for an entire program, even when the
+compiler retained instructions for a potential reader in another file. On a consumer that uses no observer
 features it is worth **8.5x** (EigenMiniSat 4x4 Tseitin, 293 s -> 34 s, n=5 per
 arm interleaved with the solver's counters identical). See "Using the gate"
 below for the controls.

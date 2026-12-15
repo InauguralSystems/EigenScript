@@ -84,6 +84,7 @@ typedef struct Compiler {
     int               stack_depth;  /* tracked stack depth for validation */
     int               max_stack;    /* high-water mark */
     int               param_count;  /* number of function params (for local opt) */
+    NameSet          *observed;      /* borrowed unit demand, NULL for dynamic readers */
     NameSet           captured;     /* names captured by nested closures (slow path) */
     NameSet           interrogated; /* names used in `who/when is x` (slow path for assign_counts) */
     NameSet           env_bound;    /* #633: names a listcomp var / `catch` name binds into the
@@ -1979,7 +1980,7 @@ static UserLocalStore user_local_store(Compiler *c, const char *name, int slot) 
     return route;
 }
 
-/* Emit OBSERVE + SET ops for an assignment whose value is already on TOS.
+/* Emit SET and any requested observation ops for an assignment whose value is already on TOS.
  * Mirrors the AST_ASSIGN body so list-pattern destructuring (which leaves
  * each element on TOS via OP_DESTRUCTURE_UNPACK) can reuse the same
  * slot/captured/global resolution rules. local_only matches
@@ -2100,17 +2101,14 @@ static void emit_assign_for_tos(Compiler *c, const char *name, uint32_t name_has
         }
     }
 
-    emit_op_u16(c, obs_op, obs_arg, line);
+    int observe = !c->observed || name_set_has(c->observed, name);
+    if (observe) emit_op_u16(c, obs_op, obs_arg, line);
     emit_op_u16(c, set_op, set_arg, line);
 
-    /* #262 Phase-3 (observe-at-SET): for a NAME binding, the OBSERVE_ASSIGN
-     * above ran before the binding existed, so its slot couldn't be observed
-     * on the first assignment. Re-observe AFTER the SET, when the binding is
-     * live, fixing the first-assignment lag. Only under the compile-time
-     * EIGS_OBS_SHADOW flag, so flag-off bytecode is byte-identical. Slot
-     * bindings (OBSERVE_ASSIGN_LOCAL) already observe from assignment 1 — their
-     * slots are pre-allocated — so they need no post-observe. */
-    if (obs_op == OP_OBSERVE_ASSIGN) {
+    /* The name route reserves the pre-store opcode for bytecode consumers.
+     * Only the post-store op samples it, once SET has created the binding.
+     * A local already has a slot and samples before SET. */
+    if (observe && obs_op == OP_OBSERVE_ASSIGN) {
         emit_op_u16(c, OP_OBSERVE_NAME_POST, obs_arg, line);
     }
 }
@@ -2893,6 +2891,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         fn_compiler.locals = xmalloc_array(MAX_LOCALS, sizeof(Local));
         fn_compiler.chunk = fn_chunk;
         fn_compiler.enclosing = c;
+        fn_compiler.observed = c->observed;
         fn_compiler.env = c->env;
         fn_compiler.last_line = -1;  /* #174: force first OP_LINE in this chunk */
         fn_compiler.param_count = node->data.func.param_count;
@@ -2999,6 +2998,7 @@ static void compile_node_inner(Compiler *c, ASTNode *node) {
         fn_compiler.locals = xmalloc_array(MAX_LOCALS, sizeof(Local));
         fn_compiler.chunk = fn_chunk;
         fn_compiler.enclosing = c;
+        fn_compiler.observed = c->observed;
         fn_compiler.env = c->env;
         fn_compiler.last_line = -1;  /* #174: force first OP_LINE in this chunk */
         fn_compiler.param_count = node->data.lambda.param_count;
@@ -3804,6 +3804,7 @@ typedef struct {
     const char *base;          /* borrowed while collecting one file */
     int count, cap, overflow;
     int import_seen;           /* any import noted, even past the cap */
+    NameSet *demand;           /* collect named reads, stop on wildcard */
 } ObsLoadList;
 
 static void obs_gate_note_load(const char *path, int is_import, void *ud) {
@@ -3937,7 +3938,7 @@ static int obs_ast_name_is_observer_builtin(const char *nm) {
     static const char *OBS_NAMES[] = {
         "observe", "report", "report_value", "trajectory", "classify",
         "state_at", "get_observer_thresholds", "eval", "record_history", NULL };
-    for (int i = 0; OBS_NAMES[i]; i++) if (strcmp(nm, OBS_NAMES[i]) == 0) return 1;
+    for (int i = 0; OBS_NAMES[i]; i++) if (*nm == *OBS_NAMES[i] && strcmp(nm, OBS_NAMES[i]) == 0) return 1;
     return 0;
 }
 
@@ -4142,8 +4143,17 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
      * such guard segfaulted on the suite's deep-module OOM probe (rc 139). Past the limit the unit is opaque. */
     if (depth > COMPILE_MAX_DEPTH) return 1;
     switch (n->type) {
-    case AST_INTERROGATE: case AST_PREDICATE: return 1;
+    case AST_INTERROGATE: {
+        ASTNode *expr = n->data.interrogate.expr;
+        if (!L->demand) return 1;
+        if (expr && expr->type == AST_IDENT) name_set_add(L->demand, expr->data.ident.name);
+        else if (obs_ast_scan_d(expr, L, depth + 1)) return 1;
+        return obs_ast_scan_d(n->data.interrogate.at_expr, L, depth + 1) ||
+               obs_ast_scan_d(n->data.interrogate.when_expr, L, depth + 1);
+    }
+    case AST_PREDICATE: return 1; /* bare: any assignment can be last */
     case AST_IMPORT:   /* #1046: resolved and scanned by the caller's loop, like a literal load */
+        if (L->demand) return 1;
         obs_gate_note_load(n->data.import.module_name, 1, L);
         return 0;
     case AST_IDENT:
@@ -4152,7 +4162,18 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
     case AST_BINOP: return obs_ast_scan_d(n->data.binop.left, L, depth + 1) || obs_ast_scan_d(n->data.binop.right, L, depth + 1);
     case AST_RELATION: {   /* a call: `f of arg` (the compiler's AST_RELATION arm) */
         ASTNode *fn = n->data.relation.left, *arg = n->data.relation.right;
+        if (L->demand && fn && arg && arg->type == AST_IDENT &&
+            (fn->type == AST_PREDICATE ||
+             (fn->type == AST_IDENT &&
+              (!strcmp(fn->data.ident.name, "report") ||
+               !strcmp(fn->data.ident.name, "report_value") ||
+               !strcmp(fn->data.ident.name, "trajectory") ||
+               !strcmp(fn->data.ident.name, "observe"))))) {
+            name_set_add(L->demand, arg->data.ident.name);
+            return 0;
+        }
         if (fn && fn->type == AST_IDENT && strcmp(fn->data.ident.name, "load_file") == 0) {
+            if (L->demand) return 1;
             ASTNode *lit = NULL;
             if (arg && arg->type == AST_STR) lit = arg;
             else if (arg && arg->type == AST_LIST && !arg->parenthesized &&
@@ -4193,6 +4214,9 @@ static int obs_ast_scan_d(ASTNode *n, ObsLoadList *L, int depth) {
         for (int i = 0; i < n->data.forloop.body_count; i++) if (obs_ast_scan_d(n->data.forloop.body[i], L, depth + 1)) return 1;
         return 0;
     case AST_FUNC:
+        if (n->data.func.param_defaults)
+            for (int i = 0; i < n->data.func.param_count; i++)
+                if (obs_ast_scan_d(n->data.func.param_defaults[i], L, depth + 1)) return 1;
         for (int i = 0; i < n->data.func.body_count; i++) if (obs_ast_scan_d(n->data.func.body[i], L, depth + 1)) return 1;
         return 0;
     case AST_LAMBDA: return obs_ast_scan_d(n->data.lambda.body, L, depth + 1);
@@ -4452,6 +4476,16 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
     compiler.last_line = -1;  /* #174: force first OP_LINE at module entry */
     compiler.root_ast = ast;
 
+    /* Scan before emitting any stores. Closures can read or mutate outer
+     * bindings, so share demand across the whole unit. A host, a later unit
+     * or a dynamic reader may interrogate names absent from this AST. */
+    NameSet demand = {0};
+    ObsLoadList scan = { .demand = &demand };
+    int force_observer = eigs_env_flag("EIGS_OBS_FORCE");
+    if (g_obs_compile_pending && !g_obs_exec_started && !g_trace_obs_hist &&
+        !force_observer && !obs_ast_scan(ast, &scan))
+        compiler.observed = &demand;
+
     /* Pre-pass: collect names defined at module scope so function bodies can
      * distinguish "update a global" (slow name path) from "fresh local" (fast slot). */
     NameSet module_names = {0};
@@ -4497,6 +4531,7 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
     name_set_free(&compiler.module_slot_names);
     free(compiler.locals);
     free(compiler.lev_names);
+    name_set_free(&demand);
     free(compiler.lex_names);
     free(compiler.lex_depths);
 
@@ -4552,7 +4587,7 @@ EigsChunk *compile_ast(ASTNode *ast, Env *env, const char *src,
      * Corpus comparisons depend on this distinction. If the gated run
      * treats "0" as enabled, both arms force observation and a missing
      * reader classification becomes invisible. */
-    if (!g_obs_needed && eigs_env_flag("EIGS_OBS_FORCE")) eigs_obs_enable_runtime();
+    if (!g_obs_needed && force_observer) eigs_obs_enable_runtime();
     if (!g_obs_needed && chunk_reads_observer(chunk)) eigs_obs_enable_runtime();
     if (!g_obs_needed) obs_gate_resolve_static_loads(chunk);
     /* Same convention as EIGS_OBS_FORCE above — these two are documented as

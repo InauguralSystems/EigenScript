@@ -32,6 +32,8 @@ def run(binary, source, dump=False):
             del env[key]
     env.update(LC_ALL='C', EIGS_STRICT='0')
     if dump:
+        # Compare the index lowering under the fixture's full observation mode.
+        env['EIGS_OBS_FORCE'] = '1'
         env['EIGS_DUMP_BC'] = '1'
     return subprocess.run([str(binary), str(source)], env=env,
                           capture_output=True, timeout=60, check=False)
