@@ -287,29 +287,17 @@ void trace_line(int line);
  * handler immediately before or after the store. Phase 1 records
  * numbers verbatim; non-numerics get a type marker only.
  *
- * #830: this is the PRODUCER-FACING entry point and it records
- * unconditionally. The bytecode compiler is not the only producer of
- * EigenScript programs — the AOT (sibling `ouroboros` repo) emits C that
- * calls this directly, an embedder can, and `vm_run_bytecode` /
- * `sandbox_run` assemble chunks the compiler never saw. None of them can
- * populate #827's armed-name set, so none of them may be filtered by it:
- * doing that made every `prev of` / `at`-qualified read on those paths
- * return null in v0.35.1 — a silent wrong answer. A new producer gets
- * correct temporal reads by calling this and nothing else.
- *
- * trace_assign_filtered() is the narrowed twin, valid ONLY for a caller
- * running a chunk with EigsChunk.compiler_scanned set: there the compiler's
- * source scan is what armed the names, so skipping the rest is sound.
- * Retention is bounded by the pruning in either case (#827 defect B), so
- * the filter is a per-assign CPU optimization and never a safety property.
- * When in doubt, call trace_assign. */
+ * trace_assign and trace_assign_at_line are explicit producer requests
+ * (including AOT and embedder calls). They need no arming. VM stores
+ * require temporal demand, and only compiler-scanned chunks may narrow
+ * retention to armed names. The filtered twins assume such a chunk. */
 /* All assignment entry points suppress shared history retention while the
  * attached thread is executing a sandbox. Tape A emission remains enabled.
  * trace_record_obs observes the same boundary for existing host snapshots. */
 void trace_assign(const char *name, EigsSlot value);
 void trace_assign_filtered(const char *name, EigsSlot value);
-/* Interpreter-only twins: use the executing thread's VM line instead of the
- * process-wide AOT/embed trace stamp. */
+/* Supply the executing thread's line instead of the AOT/embed trace stamp. */
+void trace_assign_vm_at_line(const char *name, EigsSlot value, int line, int scanned);
 void trace_assign_at_line(const char *name, EigsSlot value, int line);
 void trace_assign_filtered_at_line(const char *name, EigsSlot value, int line);
 /* #1063: A record on the tape, NO prev-table entry -- for a slot write whose
