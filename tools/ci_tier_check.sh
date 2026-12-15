@@ -238,6 +238,16 @@ for jid in ("extensions-http", "database-worker"):
     if (len(suite) != 1 or suite[0].get("if") != "needs.scope.outputs.code == 'true'" or
             suite[0].get("env", {}).get("EIGS_SUITE_SHARD") != "${{ matrix.part }}"):
         V("suite-shards", f"ci.yml:{jid}: every part must run its suite shard")
+    # The union proof assumes every part uses the same assignment.
+    for step in suite:
+        if step.get("env", {}).get("WEIGHTS_FILE") != "tests/server_section_weights.txt":
+            V("suite-shards", f"ci.yml:{jid}: all parts must use the release server weights")
+    if jid == "database-worker":
+        for command in ("python3 tools/float_int_census.py --check", "python3 tools/int_narrowing_check.py"):
+            owners = [st.get("if") for st in worker.get("steps", [])
+                      for line in st.get("run", "").splitlines() if line.strip() == command]
+            if owners != ["needs.scope.outputs.code == 'true' && matrix.part == '2/3'"]:
+                V("suite-shards", f"ci.yml:{jid}: part 2/3 must own {command} exactly once")
     for st in worker.get("steps", []):
         condition = str(st.get("if", ""))
         if "matrix.part" in condition and condition not in {
