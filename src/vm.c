@@ -2449,19 +2449,28 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
             } \
         } \
     } while(0)
-    /* The flags are plain fields of the current thread. Test them together
-     * on the common path, then unwind first and recheck the sandbox flag
-     * before charging the next instruction, including a catch handler. */
+    /* Unwind first and recheck the sandbox flag before charging the next
+     * instruction, including a catch handler. */
+    #define DISPATCH_BUDGET() do { \
+        if (eigs_current->heap_pending) { \
+            eigs_current->heap_pending = 0; \
+            if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded"); \
+        } \
+        CHECK_ERROR(); \
+        if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+    } while(0)
+    /* ASan instrumentation multiplies the full unwind at every opcode.
+     * Share one cold copy there. Keep the ordinary interpreter's local
+     * dispatch sites so the compiler can optimize each hot path. */
+    #ifdef EIGS_ASAN_POOL_POISON
+    #define DISPATCH_SLOW() goto vm_budget_dispatch
+    #else
+    #define DISPATCH_SLOW() DISPATCH_BUDGET()
+    #endif
     #define DISPATCH() do { \
         vm_measure_stack(); \
-        if (__builtin_expect((g_has_error | eigs_current->dispatch_flags) != 0, 0)) { \
-            if (eigs_current->heap_pending) { \
-                eigs_current->heap_pending = 0; \
-                if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded"); \
-            } \
-            CHECK_ERROR(); \
-            if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
-        } \
+        if (__builtin_expect((g_has_error | eigs_current->dispatch_flags) != 0, 0)) \
+            DISPATCH_SLOW(); \
         goto *dispatch_table[*ip++]; \
     } while(0)
     #define CASE(op) lbl_##op
@@ -2469,6 +2478,12 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
 vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above */
     POLL_STATE_EXIT();
     DISPATCH();
+
+    #ifdef EIGS_ASAN_POOL_POISON
+vm_budget_dispatch:
+    DISPATCH_BUDGET();
+    goto *dispatch_table[*ip++];
+    #endif
 
     /* ---- Constants ---- */
 

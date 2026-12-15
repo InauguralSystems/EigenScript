@@ -169,7 +169,7 @@ still running
   Capped execution disables JIT compilation. Replay recomputes the check
   without a new tape event. Use the same build, heap setting and starting
   state. Concurrent allocation order can change which thread crosses first.
-  Actual checked allocator failure prints `out of memory` and exits with
+  Actual checked allocator failure prints “out of memory” and exits with
   status 71 without unwinding.
 
 - **Proper tail calls.** EigenLua programs that rely on unbounded tail
