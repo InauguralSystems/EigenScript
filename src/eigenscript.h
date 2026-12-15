@@ -1046,6 +1046,12 @@ struct EigsState {
      * but was never joined still counts, so `multithreaded` stays set until
      * someone joins it; that errs toward the MT (safe) side. */
     int             live_workers;
+    /* The harness arms these before spawning and disarms after drain.
+     * Workers share one input's remaining bytes and absolute wait limits. */
+    size_t          fuzz_byte_max;
+    size_t          fuzz_remaining;
+    struct timespec fuzz_realtime;
+    struct timespec fuzz_monotonic;
     /* The state's default exit scope is replaced at a host eval boundary,
      * under exit_mutex. Each thread retains the scope it executes in; spawned
      * workers inherit that thread's scope before pthread_create. */
@@ -1371,11 +1377,12 @@ struct EigsThread {
      * which ext_http does per connection. As process globals, one worker
      * entering a sandbox capped every other worker's loops and charged their
      * allocations against its budget. */
-    /* Armed only inside sandbox_run. 0 = unarmed (no budget); when armed
+    uint64_t             heap_recovery;
+    /* Armed by sandbox_run and the fuzz harness. 0 = unarmed (no budget); when armed
      * with no explicit max_iterations the default is 1,000,000 back edges
      * for the WHOLE run (builtins.c). The comment here said "default 100M"
      * — a factor of 100 out, and describing a global default #772 removed
-     * (#941). Outside a sandbox there is no absolute iteration cap. */
+     * (#941). Ordinary execution has no absolute iteration cap. */
     int                  sandbox_loop_max;
     int                  sandbox_cap_hit;    /* set when the armed loop budget
                                               * truncated a loop; sandbox_run
@@ -1383,7 +1390,15 @@ struct EigsThread {
                                               * capped program did not "run
                                               * cleanly" — it produced partial
                                               * results with exit 0) */
-    int                  sandbox_active;
+    /* A single word keeps the common dispatch test independent of the
+     * number of slow paths. Each flag belongs to this attached thread. */
+    union {
+        int dispatch_flags;
+        struct {
+            unsigned short sandbox_active;
+            unsigned short heap_pending;
+        };
+    };
     /* Cumulative bytecode-dispatch allowance for the whole sandbox boundary.
      * Unlike sandbox_loop_max this charges straight-line and call-heavy work.
      * Zero means unarmed; builtin_sandbox_run owns save/restore. */
@@ -1815,12 +1830,12 @@ char* xstrdup(const char *s);
 /* Fallible resize for optional storage. A nonzero request that returns
  * NULL leaves the previous allocation owned by the caller. */
 void *eigs_try_resize(void *p, size_t size);
-/* Measurement-only allocation accounting for #1319.  Defining free this way
+int eigs_heap_exceeds(size_t growth);
+/* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly
  * common disabled path at the call site so it can call libc directly instead
- * of paying for another out-of-line function call on every release.  No limit
- * is enforced. */
+ * of paying for another out-of-line function call on every release. */
 extern int eigs_alloc_stats_enabled __attribute__((weak));
 void eigs_alloc_stats_free(void *p) __attribute__((weak));
 static inline __attribute__((always_inline))

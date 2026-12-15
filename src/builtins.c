@@ -185,6 +185,28 @@ Value* builtin_flush(Value *arg) {
     return make_null();
 }
 
+/* Preserve ordinary condition waits. A fuzz input has a single deadline
+ * in each condition clock domain. Sandbox policy forbids blocking even
+ * through an indirect call. Report refusal only after dropping the mutex. */
+static int budget_wait(pthread_cond_t *cond, pthread_mutex_t *mutex,
+                       int monotonic, const struct timespec *requested) {
+    EigsState *state = eigs_current_state();
+    if (g_sandbox_active) return -1;
+    if (state->fuzz_byte_max) {
+        const struct timespec *end = monotonic ? &state->fuzz_monotonic
+                                              : &state->fuzz_realtime;
+        if (!requested || end->tv_sec < requested->tv_sec ||
+            (end->tv_sec == requested->tv_sec && end->tv_nsec < requested->tv_nsec))
+            return pthread_cond_timedwait(cond, mutex, end) == 0 ? 0 : -1;
+    }
+    return requested ? pthread_cond_timedwait(cond, mutex, requested)
+                     : pthread_cond_wait(cond, mutex);
+}
+
+static void wait_refused(void) {
+    rt_error(EK_SANDBOX, 0, "sandbox wait budget exceeded");
+}
+
 /* usleep of microseconds — pause execution */
 Value* builtin_usleep(Value *arg) {
     BOOL_REFUSE(arg, "usleep");
@@ -202,12 +224,11 @@ Value* builtin_usleep(Value *arg) {
         }
         EigsState *st = eigs_current_state();
         pthread_mutex_lock(&st->exit_mutex);
-        while (!eigs_state_exit_requested(st, NULL)) {
-            int rc = pthread_cond_timedwait(&st->exit_cond, &st->exit_mutex,
-                                            &deadline);
-            if (rc == ETIMEDOUT) break;
-        }
+        int rc = 0;
+        while (!rc && !eigs_state_exit_requested(st, NULL))
+            rc = budget_wait(&st->exit_cond, &st->exit_mutex, 0, &deadline);
         pthread_mutex_unlock(&st->exit_mutex);
+        if (rc < 0) wait_refused();
     }
     return make_null();
 }
@@ -4054,7 +4075,7 @@ Value* builtin_sandbox_run(Value *arg) {
     g_loop_backedge_count = 0;
     /* #292: arm the allocation budget. Save/restore so nested sandbox_run (or a
      * sandbox_run invoked from already-budgeted code) composes correctly. */
-    int    saved_sb_active = g_sandbox_active;
+    unsigned short saved_sb_active = g_sandbox_active;
     int    saved_sb_error_latched = g_sandbox_error_latched;
     /* #965 (fix5): the sticky policy-refusal record composes the same way —
      * an inner run arms, reports, and then restores the outer run's record. */
@@ -5209,9 +5230,10 @@ Value* builtin_thread_join(Value *arg) {
     }
     EigsState *st = eigs_current_state();
     pthread_mutex_lock(&st->exit_mutex);
-    while (!__atomic_load_n(&h->done, __ATOMIC_ACQUIRE) &&
+    int rc = 0;
+    while (!rc && !__atomic_load_n(&h->done, __ATOMIC_ACQUIRE) &&
            !eigs_state_exit_requested(st, NULL))
-        pthread_cond_wait(&st->exit_cond, &st->exit_mutex);
+        rc = budget_wait(&st->exit_cond, &st->exit_mutex, 0, NULL);
     int done = __atomic_load_n(&h->done, __ATOMIC_ACQUIRE);
     pthread_mutex_unlock(&st->exit_mutex);
     if (!done) {
@@ -5223,6 +5245,7 @@ Value* builtin_thread_join(Value *arg) {
         h->deferred_next = st->deferred_threads;
         st->deferred_threads = h;
         pthread_mutex_unlock(&st->handle_mutex);
+        if (rc < 0) wait_refused();
         return make_null();
     }
     pthread_join(h->tid, NULL);
@@ -5400,6 +5423,8 @@ Value* builtin_channel(Value *arg) {
         }
         capacity = EIGS_NARROW(int, requested_integer);
     }
+    if (!sandbox_charge((size_t)(capacity ? capacity : 1) * sizeof(Value *)))
+        return make_null();
     Channel *ch = xcalloc(1, sizeof(Channel));
     ch->capacity = capacity;
     /* A rendezvous needs one hand-off slot, but it is never asynchronous:
@@ -5461,12 +5486,14 @@ Value* builtin_send(Value *arg) {
     Value *val = val_clone_for_send(list_get_view(arg, 1, &view_arg_1));
     pthread_mutex_lock(&ch->mutex);
     int limit = ch->capacity ? ch->capacity : 1;
-    while (ch->count >= limit && !ch->closed &&
+    int rc = 0;
+    while (!rc && ch->count >= limit && !ch->closed &&
            !eigs_state_exit_requested(eigs_current_state(), NULL))
-        pthread_cond_wait(&ch->not_full, &ch->mutex);
-    if (eigs_state_exit_requested(eigs_current_state(), NULL)) {
+        rc = budget_wait(&ch->not_full, &ch->mutex, EIGS_CHANNEL_CLOCK == CLOCK_MONOTONIC, NULL);
+    if (rc < 0 || eigs_state_exit_requested(eigs_current_state(), NULL)) {
         pthread_mutex_unlock(&ch->mutex);
         val_decref(val);
+        if (rc < 0) wait_refused();
         return make_null();
     }
     if (!ch->closed) {
@@ -5477,10 +5504,23 @@ Value* builtin_send(Value *arg) {
         pthread_cond_signal(&ch->not_empty);
         /* Zero capacity is a synchronous hand-off. Wait for this ticket,
          * rather than the shared cell, to be marked taken. */
-        while (ch->capacity == 0 && ch->taken_sequence < ticket && !ch->closed &&
+        while (!rc && ch->capacity == 0 && ch->taken_sequence < ticket && !ch->closed &&
                !eigs_state_exit_requested(eigs_current_state(), NULL))
-            pthread_cond_wait(&ch->completed, &ch->mutex);
+            rc = budget_wait(&ch->completed, &ch->mutex, EIGS_CHANNEL_CLOCK == CLOCK_MONOTONIC, NULL);
+        /* Retract only our own unconsumed ticket. A later sender may
+         * already own the cell if a receiver won the timeout race. */
+        int retract = rc < 0 && ch->taken_sequence < ticket;
+        if (retract) {
+            ch->buffer[ch->head] = NULL;
+            ch->count = 0;
+            ch->taken_sequence = ticket;
+            pthread_cond_signal(&ch->not_full);
+        }
         pthread_mutex_unlock(&ch->mutex);
+        if (retract) {
+            val_decref(val);
+            wait_refused();
+        }
     } else {
         /* #505: sending to a closed channel drops the value. Failing open
          * loses messages with rc=0 (producer races a consumer's close). Raise
@@ -5502,12 +5542,13 @@ Value* builtin_recv(Value *arg) {
     if (!ch) return make_null();
     if (replay_blocks("recv", "subprocess/concurrency")) return make_null();
     pthread_mutex_lock(&ch->mutex);
-    while (ch->count == 0 && !ch->closed &&
+    int rc = 0;
+    while (!rc && ch->count == 0 && !ch->closed &&
            !eigs_state_exit_requested(eigs_current_state(), NULL)) {
 #ifdef EIGS_TSAN_TEST_SEAM
         ch->tsan_recv_waiters++;   /* #1152: see tsan_close_await_receivers */
 #endif
-        pthread_cond_wait(&ch->not_empty, &ch->mutex);
+        rc = budget_wait(&ch->not_empty, &ch->mutex, EIGS_CHANNEL_CLOCK == CLOCK_MONOTONIC, NULL);
 #ifdef EIGS_TSAN_TEST_SEAM
         ch->tsan_recv_waiters--;
 #endif
@@ -5524,6 +5565,7 @@ Value* builtin_recv(Value *arg) {
         }
     }
     pthread_mutex_unlock(&ch->mutex);
+    if (!val && rc < 0) wait_refused();
     return val ? val : make_null();
 }
 
@@ -5584,7 +5626,7 @@ Value* builtin_recv_timeout(Value *arg) {
     int rc = 0;
     while (ch->count == 0 && !ch->closed && rc == 0 &&
            !eigs_state_exit_requested(eigs_current_state(), NULL)) {
-        rc = pthread_cond_timedwait(&ch->not_empty, &ch->mutex, &deadline);
+        rc = budget_wait(&ch->not_empty, &ch->mutex, EIGS_CHANNEL_CLOCK == CLOCK_MONOTONIC, &deadline);
     }
     Value *val = NULL;
     if (ch->count > 0) {
@@ -5598,6 +5640,7 @@ Value* builtin_recv_timeout(Value *arg) {
         }
     }
     pthread_mutex_unlock(&ch->mutex);
+    if (!val && rc < 0) wait_refused();
     return val ? val : make_null();
 }
 
@@ -7626,7 +7669,7 @@ void register_builtins(Env *env) {
     env_set_local_owned(env, "vm_run_bytecode", make_builtin(builtin_vm_run_bytecode));
     /* @api {"name": "record_history", "section": "self-hosting-vm_run_bytecode", "signature": "`record_history of flag`", "summary": "Enable (nonzero) / disable (0) per-assignment history recording that `prev of x` and `<kw> is x at <line>` temporal queries read (sets both value- and observer-state history). The C compiler auto-enables it when compiling a temporal query; a self-hosted compiler calls this. The flag must be a number — a non-numeric flag raises (it is not silently treated as disable). Returns the previous setting as an int; fractional numeric flags retain nonzero truthiness.", "args": "`flag`", "returns": "num", "example": "print of (record_history of 1)"} */
     env_set_local_owned(env, "record_history", make_builtin(builtin_record_history));
-    /* @api {"name": "sandbox_run", "section": "self-hosting-vm_run_bytecode", "signature": "`sandbox_run of [descriptor_or_source, max_iterations?, max_bytes?, max_work?]`", "summary": "Run an ABI-stamped descriptor, or compile a source string with the C compiler and run it, in the same sealed-root allowlist. Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`; A refused descriptor (including a non-list or stale ABI) gives `value`, a source front-end failure gives `parse`, and a policy denial, exhausted sandbox budget or refused result gives `sandbox`. The first policy refusal survives a guest catch. Otherwise an uncaught guest error keeps its runtime kind: `user` (throw), `assert` (failed assertion), `undefined_name` (missing binding), `type_mismatch` (wrong type), `value` (invalid value), `index_range` (bad index or slice), `parse` (compilation failure), `limit` (engine resource cap), `interrupt` (host abort), `internal` (broken VM invariant), `io` (external operation failed) or `deadlock` (all cooperative tasks blocked). This vocabulary does not grant access to host operations or tasks. Invalid host limit arguments raise to the caller outside this result. Budgets are deterministic and cumulative for the whole call: loop back edges default to **1,000,000**, allocation/output bytes default to **256 MiB**, and executed VM instructions (including function-call entry/dispatch and callback re-entry) default to **10,000,000**. Source preparation additionally has a deterministic compile-phase sub-budget under `max_bytes`: **1 MiB + 128 bytes per source byte** is the initial admission check. The front end also counts allocation requests, including whole replacement buffers, and refuses exhausted runs at safe checkpoints before execution. Execution has its own allowance. Source diagnostics include line and column. This is deliberately not a wall-clock deadline; native blocking calls are excluded, preserving replay determinism. Iteration, byte and work limits require exact integers (N5); fractions raise `value`. Error line numbers are ints.", "args": "`[descriptor_or_source, max_iterations?, max_bytes?, max_work?]`", "returns": "dict", "example": "print of (sandbox_run of [\"1 + 2\", 1000, 10000])"} */
+    /* @api {"name": "sandbox_run", "section": "self-hosting-vm_run_bytecode", "signature": "`sandbox_run of [descriptor_or_source, max_iterations?, max_bytes?, max_work?]`", "summary": "Run an ABI-stamped descriptor, or compile a source string with the C compiler and run it, in the same sealed-root allowlist. Returns `{ok:true,result:...}` or `{ok:false,error:{kind,message,line,file}}`; A refused descriptor (including a non-list or stale ABI) gives `value`, a source front-end failure gives `parse`, and a policy denial, exhausted sandbox budget or refused result gives `sandbox`. The first policy refusal survives a guest catch. Otherwise an uncaught guest error keeps its runtime kind: `user` (throw), `assert` (failed assertion), `undefined_name` (missing binding), `type_mismatch` (wrong type), `value` (invalid value), `index_range` (bad index or slice), `parse` (compilation failure), `limit` (engine resource cap), `interrupt` (host abort), `internal` (broken VM invariant), `io` (external operation failed) or `deadlock` (all cooperative tasks blocked). This vocabulary does not grant access to host operations or tasks. Invalid host limit arguments raise to the caller outside this result. Budgets are deterministic and cumulative for the whole call: loop back edges default to **1,000,000**, allocation/output bytes default to **256 MiB**, and executed VM instructions (including function-call entry/dispatch and callback re-entry) default to **10,000,000**. Source preparation additionally has a deterministic compile-phase sub-budget under `max_bytes`: **1 MiB + 128 bytes per source byte** is the initial admission check. The front end also counts allocation requests, including whole replacement buffers, and refuses exhausted runs at safe checkpoints before execution. Execution has its own allowance. The optional process-wide `EIGS_MAX_HEAP` live-byte limit also applies and raises `limit`. Source diagnostics include line and column. This is deliberately not a wall-clock deadline; native blocking calls are excluded, preserving replay determinism. Iteration, byte and work limits require exact integers (N5); fractions raise `value`. Error line numbers are ints.", "args": "`[descriptor_or_source, max_iterations?, max_bytes?, max_work?]`", "returns": "dict", "example": "print of (sandbox_run of [\"1 + 2\", 1000, 10000])"} */
     env_set_local_owned(env, "sandbox_run", make_builtin(builtin_sandbox_run));
     /* @api {"name": "copy_into", "section": "lists-append", "signature": "`copy_into of [dest, offset, src]`", "summary": "Infinity and NaN pass through. Copy src elements into dest starting at offset — a list into a list, or a buffer / list of numbers into a buffer. Returns dest. Wrong arity, a non-number offset (the doc used to list `[dest, src, offset]`, the code has always read `[dest, offset, src]`), a bad type, or a non-number element bound for a buffer RAISES (#1069; it silently returned null). Integer positions, lengths and counts accept integral floats; fractions or values outside the C int range raise `value` (N5).", "args": "`[dest, offset, src]`", "returns": "list", "example": "print of (copy_into of [[1, 2], 0, [3, 4]])"} */
     env_set_local_owned(env, "copy_into", make_builtin(builtin_copy_into));

@@ -26,8 +26,8 @@ static void x_oom(size_t size) {
 #endif
 }
 
-/* #1319 measurement phase: requested-byte accounting, deliberately without a
- * cap.  It is opt-in so the normal allocator path pays one predictable branch.
+/* Statistics and the optional soft limit share requested-byte accounting.
+ * The normal allocator path pays one predictable branch.
  * A private open-addressed table records requested sizes without changing the
  * layout of allocations (important while the model is still being measured).
  * Table storage itself uses libc calloc/free and is therefore explicitly not
@@ -51,6 +51,7 @@ static size_t g_alloc_stats_count;
 static size_t g_alloc_stats_occupied;
 static uint64_t g_alloc_stats_cumulative;
 static uint64_t g_alloc_stats_live;
+static uint64_t heap_limit;
 static uint64_t g_alloc_stats_peak;
 static char g_alloc_stats_tombstone;
 #define ALLOC_STATS_TOMB ((void *)&g_alloc_stats_tombstone)
@@ -76,13 +77,34 @@ static void alloc_stats_report(void) {
 static void alloc_stats_init(void) {
     const char *v = getenv("EIGS_ALLOC_STATS");
     int enabled = v && *v && strcmp(v, "0") != 0;
-    if (enabled) {
+    const char *limit = getenv("EIGS_MAX_HEAP");
+    for (const char *p = limit; p && *p; ++p) {
+        if (*p < '0' || *p > '9' ||
+            heap_limit > (UINT64_MAX - (unsigned)(*p - '0')) / 10) {
+            fprintf(stderr, "EIGS_MAX_HEAP requires a decimal byte count\n");
+            exit(2);
+        }
+        heap_limit = heap_limit * 10 + (unsigned)(*p - '0');
+    }
+    if (enabled || heap_limit) {
         g_alloc_stats_cap = 4096;
         g_alloc_stats_tab = calloc(g_alloc_stats_cap, sizeof(*g_alloc_stats_tab));
         if (!g_alloc_stats_tab) x_oom(g_alloc_stats_cap * sizeof(*g_alloc_stats_tab));
-        atexit(alloc_stats_report);
+        if (enabled) atexit(alloc_stats_report);
+        enabled = 1;
     }
     __atomic_store_n(&eigs_alloc_stats_enabled, enabled, __ATOMIC_RELEASE);
+}
+
+/* Initialization publishes the immutable limit with the stats flag.
+ * No allocation or error reporting while holding the accounting lock. */
+int eigs_heap_exceeds(size_t growth) {
+    pthread_once(&g_alloc_stats_once, alloc_stats_init);
+    if (!heap_limit) return 0;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    int exceeded = growth > heap_limit || g_alloc_stats_live > heap_limit - growth;
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+    return exceeded;
 }
 
 static size_t alloc_stats_find(void *ptr, int *found) {
@@ -113,7 +135,8 @@ static size_t alloc_stats_find(void *ptr, int *found) {
 static void alloc_stats_grow(void) {
     size_t old_cap = g_alloc_stats_cap;
     AllocStatSlot *old = g_alloc_stats_tab;
-    g_alloc_stats_cap *= 2;
+    /* Compact tombstones without growing on bounded allocation churn. */
+    if (g_alloc_stats_count * 2 >= old_cap) g_alloc_stats_cap *= 2;
     g_alloc_stats_tab = calloc(g_alloc_stats_cap, sizeof(*g_alloc_stats_tab));
     if (!g_alloc_stats_tab) x_oom(g_alloc_stats_cap * sizeof(*g_alloc_stats_tab));
     for (size_t i = 0; i < old_cap; i++) {
@@ -137,6 +160,8 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
     if ((g_alloc_stats_occupied + 1) * 10 >= g_alloc_stats_cap * 7)
         alloc_stats_grow();
     int found;
+    /* Encoded keys keep the accounting table from rooting leaks in LSan. */
+    ptr = (void *)~(uintptr_t)ptr;
     size_t pos = alloc_stats_find(ptr, &found);
     if (found) g_alloc_stats_live -= g_alloc_stats_tab[pos].size;
     else {
@@ -146,6 +171,16 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
     g_alloc_stats_tab[pos].ptr = ptr;
     g_alloc_stats_tab[pos].size = size;
     g_alloc_stats_live += size;
+    /* Never unwind from an allocator. Leave room for the catch handler
+     * to construct its diagnostic and release retained values. Re-arm on
+     * recovery or another 64 KiB of growth, even if the guest keeps catching. */
+    if (heap_limit && eigs_current) {
+        if (g_alloc_stats_live <= heap_limit) eigs_current->heap_recovery = 0;
+        else if (g_alloc_stats_live > eigs_current->heap_recovery) {
+            eigs_current->heap_pending = 1;
+            eigs_current->heap_recovery = g_alloc_stats_live + 65536;
+        }
+    }
     g_alloc_stats_cumulative += cumulative;
     if (g_alloc_stats_live > g_alloc_stats_peak)
         g_alloc_stats_peak = g_alloc_stats_live;
@@ -164,6 +199,8 @@ static size_t alloc_stats_remove_enabled(void *ptr) {
     if (!__atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_ACQUIRE)) return 0;
     pthread_mutex_lock(&g_alloc_stats_lock);
     int found;
+    /* Encoded keys keep the accounting table from rooting leaks in LSan. */
+    ptr = (void *)~(uintptr_t)ptr;
     size_t pos = alloc_stats_find(ptr, &found);
     size_t old_size = 0;
     if (found) {

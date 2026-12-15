@@ -1082,7 +1082,8 @@ volatile int *g_vm_abort_flag = &g_vm_abort_never;
  * a budgeted sandbox_run is active, a charge that would exceed the budget raises
  * a catchable runtime_error (sandbox_run then returns {ok:0}) instead of letting
  * the allocation terminate the host. Charges accumulate over the run up to
- * the configured max_bytes. No-op outside a budgeted sandbox (active=0), so normal runs pay nothing.
+ * the configured max_bytes. The same growth sites preflight large requests
+ * against the live heap and reserve bytes from the shared fuzz allowance.
  * The three counters are per-THREAD (EigsThread fields reached through the
  * g_sandbox_* macros), not the plain process globals this note used to claim:
  * two threads — or two EigsStates — running sandbox_run concurrently keep
@@ -1142,6 +1143,23 @@ int sandbox_charge(size_t bytes) {
      * charge chokepoint NULL-derefs and SIGSEGVs the formatter — a release
      * crash ASan's differently-initialised state happened to mask, 2026-08-18.) */
     if (!eigs_current) return 1;
+    EigsState *state = eigs_current->state;
+    if (state && state->fuzz_byte_max) {
+        size_t left = __atomic_load_n(&state->fuzz_remaining, __ATOMIC_RELAXED);
+        do {
+            if (bytes > left) {
+                if (!g_has_error) rt_error(EK_SANDBOX, 0, "sandbox memory budget exceeded");
+                return 0;
+            }
+        } while (!__atomic_compare_exchange_n(&state->fuzz_remaining, &left,
+                    left - bytes, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    }
+    if (bytes >= 4096 && __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)
+        && eigs_current->vm && g_vm.frame_count && eigs_heap_exceeds(bytes)) {
+        eigs_current->heap_pending = 0;
+        if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
+        return 0;
+    }
     if (!g_sandbox_active || g_sandbox_byte_max == 0) return 1;
     /* Overflow-safe: g_sandbox_bytes_used <= g_sandbox_byte_max is an invariant
      * (we never commit a charge that breaks it), so the subtraction can't wrap. */
@@ -2431,15 +2449,28 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
             } \
         } \
     } while(0)
-    /* Both flags are plain fields of the current thread. Test them together
-     * on the common path, then unwind first and recheck the sandbox flag
-     * before charging the next instruction, including a catch handler. */
+    /* Unwind first and recheck the sandbox flag before charging the next
+     * instruction, including a catch handler. */
+    #define DISPATCH_BUDGET() do { \
+        if (eigs_current->heap_pending) { \
+            eigs_current->heap_pending = 0; \
+            if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded"); \
+        } \
+        CHECK_ERROR(); \
+        if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
+    } while(0)
+    /* ASan instrumentation multiplies the full unwind at every opcode.
+     * Share one cold copy there. Keep the ordinary interpreter's local
+     * dispatch sites so the compiler can optimize each hot path. */
+    #ifdef EIGS_ASAN_POOL_POISON
+    #define DISPATCH_SLOW() goto vm_budget_dispatch
+    #else
+    #define DISPATCH_SLOW() DISPATCH_BUDGET()
+    #endif
     #define DISPATCH() do { \
         vm_measure_stack(); \
-        if (__builtin_expect((g_has_error | g_sandbox_active) != 0, 0)) { \
-            CHECK_ERROR(); \
-            if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
-        } \
+        if (__builtin_expect((g_has_error | eigs_current->dispatch_flags) != 0, 0)) \
+            DISPATCH_SLOW(); \
         goto *dispatch_table[*ip++]; \
     } while(0)
     #define CASE(op) lbl_##op
@@ -2447,6 +2478,12 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
 vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above */
     POLL_STATE_EXIT();
     DISPATCH();
+
+    #ifdef EIGS_ASAN_POOL_POISON
+vm_budget_dispatch:
+    DISPATCH_BUDGET();
+    goto *dispatch_table[*ip++];
+    #endif
 
     /* ---- Constants ---- */
 
@@ -3014,9 +3051,9 @@ vm_resume_dispatch:   /* #408 resume lands here: ip/frame/chunk restored above *
          * counter would halve the documented max_iterations and break
          * #772's semantics. Two counters against one budget, whichever
          * trips first — compiler output trips at the cap check at exactly
-         * the documented max; assembled chunks trip here. Armed exactly
+         * the documented max; assembled chunks trip here. Armed by the fuzz harness and
          * inside sandbox_run (builtins.c sets g_sandbox_loop_max
-         * unconditionally), so outside the sandbox this is a load+test
+         * unconditionally), so ordinary execution pays a load+test
          * adjacent to the abort poll above. Saved/restored at the sandbox
          * boundary only, never per call frame — or a chunk would reset
          * its own budget by calling a function. There is no graceful exit

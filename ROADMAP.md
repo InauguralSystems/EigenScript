@@ -87,13 +87,17 @@ milestone when an issue is filed against them.
   and boxed reads. The optional AOT comparison awaits the ouroboros runtime
   pin migration.
 
-- **Flip `EIGS_STRICT` to the default?** — **DECIDED 2026-09-28: flipped
-  ([#1361](https://github.com/InauguralSystems/EigenScript/issues/1361));
-  strict is the default and `EIGS_STRICT=0` is the per-run opt-out.** Still
-  open from the list below: the AOT mirror in ouroboros. The history that
-  informed the decision follows. Measured
-  2026-09-06 on the v0.43.0 tree with the #971 Phase C/D + NaN work
-  applied: **94 consumer entry points** (DMG `test_cpu`/`test_memory` +
+- **Strict arithmetic is off by default.** The [#1758 number model](https://github.com/InauguralSystems/EigenScript/issues/1758)
+  reversed the [#1361 decision](https://github.com/InauguralSystems/EigenScript/issues/1361)
+  to enable strict arithmetic by default. With `EIGS_STRICT` unset, empty or
+  set to `0`, floating-point arithmetic preserves IEEE NaNs and infinities.
+  Set `EIGS_STRICT=1` to raise on non-finite arithmetic results. For example,
+  `sqrt of (0 - 1.0)` returns NaN by default and raises with `EIGS_STRICT=1`.
+  [Argument guards](docs/reference/SPEC.md#argument-guards-and-arithmetic-traps)
+  raise in every mode, so `cos of "hello"` always raises a type error.
+
+  The original decision drew on a 2026-09-06 comparison on the v0.43.0
+  tree with the #971 Phase C/D + NaN work applied: **94 consumer entry points** (DMG `test_cpu`/`test_memory` +
   the 500K-cycle canary, EigenMiniSat DPLL/CDCL solves, EigenRegex S1–S12
   + smoke, EigenGauntlet's 11 labs at size 1, Tidepool, dynamics,
   liferaft, tidelog, phugoid, polymethod, DeslanStudio's 24 headless
@@ -103,19 +107,7 @@ milestone when an issue is filed against them.
   unrelated to the flag. (Re-spot-checked 2026-09-07 on the final
   binary — DMG `test_cpu`, EigenMiniSat `test_solver`, EigenGauntlet
   `tensor`/`io`, Tidepool `test_game`, dynamics `solve`, liferaft
-  `test_prng`, EigenRegex `test_smoke`: 8 of 8 unchanged.) The runtime's own suite is a different story —
-  it PINS the soft answers (`sqrt of -1` is `0`, `cos of "hello"` is
-  `0`, the `fs:ANSWER` pins) in dozens of sections, so flipping the
-  default means rewriting those pins as `EIGS_STRICT=0` rows and
-  re-deciding which stand-ins survive as documented answers (the pins in
-  `tools/strict_differential.sh` are the executed record of that
-  decision). Two things must land first: the AOT mirror (ouroboros
-  `aot_rt.h` carries its own inlined number guard, `op_div`-shaped
-  `aot_ddiv` and a raw-`inf` matmul read pinned by its round-187
-  fixture — a default flip without the mirror flipping recreates the
-  #975 div0 fossil), and the buffer read-boundary decision now recorded in #1417. The differential
-  (`tools/strict_differential.sh <parent-build>`) keeps the
-  `EIGS_STRICT=0` path byte-identical to the previous build.
+  `test_prng`, EigenRegex `test_smoke`: 8 of 8 unchanged.)
   ([#971](https://github.com/InauguralSystems/EigenScript/issues/971))
 
 - **Per-layer headers — break up the `src/eigenscript.h` umbrella.** (The
