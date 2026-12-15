@@ -30,7 +30,7 @@ typedef union { double d_; uint64_t u; } EigsSlot;   /* d_: read via SLOT_F64_RA
  * value serialization, escaping, truncation markers, the header itself.
  * Replay refuses a tape whose format or runtime version differs from the
  * running binary: version-and-reject, never migrate (docs/reference/TRACE.md). */
-#define TRACE_FORMAT_VERSION 12  /* caught errors include their frame list */
+#define TRACE_FORMAT_VERSION 13  /* N distinguishes host raises from returns */
 #define TRACE_STREAM_KEY_MAX 1024
 
 /* Parse one v10 float token (finite decimal, inf, -inf, nan). Advances only
@@ -344,6 +344,9 @@ struct Value;
 /* A taped callback is one input. Its synchronous nested calls execute
  * live during capture and cannot consume or emit independent inputs. */
 extern __thread unsigned trace_host_depth;
+/* Only a registered host callback can consume a raised outcome. */
+int trace_replay_host(const char *fn, struct Value **out);
+void trace_host_raise(const char *fn);
 void trace_nondet_value(const char *fn, struct Value *v);
 /* Module sources are split into bounded string records so even a source whose
  * escaped spelling exceeds the per-record budget remains replayable. */

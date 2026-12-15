@@ -568,6 +568,16 @@ static EigsValue *host_sensor(EigsValue *arg) {
     return eigs_value_new_num(g_sensor_reading++);
 }
 
+static int flaky_calls;
+static EigsValue *flaky(EigsValue *arg) {
+    (void)arg;
+    if (++flaky_calls == 1) {
+        (void)eigs_value_buffer_get(NULL, 0);
+        return NULL;
+    }
+    return eigs_value_new_num(42);
+}
+
 static int live_count;
 static EigsValue *live_counter(EigsValue *arg) {
     (void)arg;
@@ -1614,6 +1624,32 @@ int main(void) {
     if (r) eigs_value_release(r);
 
     /* --- Trace tape seam: record via the sink, replay from memory. --- */
+    eigs_register_function("flaky", flaky);
+    eigs_trace_declare_kind("flaky", EIGS_KIND(EIGS_TYPE_NUM));
+    const char *probe =
+        "define probe_raise() as:\n"
+        "    try:\n"
+        "        return flaky of []\n"
+        "    catch e:\n"
+        "        assert of (e.kind == \"type_mismatch\")\n"
+        "        assert of (e.message == \"eigs_value_buffer_get: expected a buffer\")\n"
+        "        return \"caught\"\n"
+        "str of ([probe_raise of [], flaky of []])";
+    eigs_set_trace_sink(tape_sink, NULL);
+    r = eigs_eval_string(probe);
+    eigs_set_trace_sink(NULL, NULL);
+    const char *recorded = r ? eigs_value_as_string(r) : NULL;
+    CHECK(recorded && !strcmp(recorded, "[\"caught\", 42.0]"), "record callback raise then return");
+    CHECK(eigs_set_replay_tape(g_tape, g_tape_len, 0), "install callback raise tape");
+    EigsValue *played = eigs_eval_string(probe);
+    const char *replayed = played ? eigs_value_as_string(played) : NULL;
+    CHECK(recorded && replayed && !strcmp(recorded, replayed) && flaky_calls == 2,
+          "replay identical caught error and result without invoking the host");
+    eigs_value_release(played);
+    eigs_value_release(r);
+    eigs_set_replay_tape(NULL, 0, 0);
+    g_tape_len = 0;
+
     eigs_register_function("host_sensor", host_sensor);
     eigs_register_function_live("live_counter", live_counter);
     eigs_register_function("host_callable", host_callable);

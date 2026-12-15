@@ -42,6 +42,7 @@ Understand the design and tradeoffs behind the language.
 Build, test and maintain the implementation.
 
 - [Architecture](internals/ARCHITECTURE.md)
+- [Builtin return ownership and dictionary probe measurements](internals/RUNTIME_COSTS.md)
 - [CI: what runs on your PR, what runs on main, what runs nightly](internals/CI.md)
 - [Closure-cycle reclamation](internals/CLOSURE_CYCLE_GC.md)
 - [Embed observer contract: validation (#1038 / #1028)](internals/EMBED_OBSERVER_VALIDATION.md)
