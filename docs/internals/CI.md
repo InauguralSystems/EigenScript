@@ -1330,6 +1330,7 @@ file:
 | `playground / build (real emcc, web/build.sh) + docs site` (`pages.yml`) | advisory | the worker; required through the aggregator |
 | `deploy` (`pages.yml`) | advisory | runs only on push, `workflow_dispatch` and a successful Release `workflow_run` — it publishes, it does not test |
 | `codspeed (simulation)` (`codspeed.yml`), and the CodSpeed app's `CodSpeed Performance Analysis` | advisory | path-filtered (`paths-ignore: '**.md'`), so it never reports on a docs-only PR; the instruction-count gate that blocks is `bench`. The lane's Value is modeled cycles, not instructions (runner pinned; `tools/codspeed_unit_guard.py` fails the job if that unit drifts; see INSTRUMENTS.md) |
+| `verify` (`docker.yml`) | advisory | builds the native runtime image on every PR without logging in or pushing |
 | `build` (`docker.yml`) | advisory | runs on push to `main`, `v*` tags and `workflow_dispatch`, never on a PR |
 | `seal round 6648927 (…)`, `identical sealed corpora` (`observer-seal.yml`) | advisory | on changes to the observer oracle or this workflow, and on manual dispatch |
 | `observer reveal (sealed / dry H-cal)` (`observer-reveal.yml`) | advisory | path-filtered (`tools/observer_oracle/**` and the workflow itself), so it reports only on a PR that touches the oracle; on `workflow_dispatch` it runs the sealed reveal (**Observer oracle**, above) |
