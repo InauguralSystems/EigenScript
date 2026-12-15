@@ -18,7 +18,7 @@
 # precision and demonstrate the preservation property is exact, not
 # approximate, in both implementations.
 
-load_file of "lib/observer.eigs"
+load_file of "support/observer.eigs"
 load_file of "lib/format.eigs"
 
 # ---- Core mechanics ----

@@ -1,5 +1,5 @@
 # Run under callgrind with 1000 and 2000 as the argument.
-load_file of "lib/queue.eigs"
+load_file of "queue.eigs"
 sizes is args of null
 count is 1000
 if (len of sizes) > 0:

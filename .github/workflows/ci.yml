@@ -2538,7 +2538,7 @@ jobs:
           # installed one sees a single stdlib under `<exe>/../lib/eigenscript/`.
           ./build.sh
           test -x src/eigenscript
-          printf 'import json\nprint of (json.json_from_pairs of ([["k", 1]]))\n' > /tmp/inst904.eigs
+          printf 'import list\nprint of json_build of (list.flatten of ([["k", 1]]))\n' > /tmp/inst904.eigs
           for BIN in "$HOME/.local/bin/eigenscript" "$PWD/src/eigenscript"; do
             OUT=$(cd / && "$BIN" /tmp/inst904.eigs 2>&1)
             echo "$BIN -> $OUT"

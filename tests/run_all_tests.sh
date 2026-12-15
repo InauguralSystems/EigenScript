@@ -2083,7 +2083,7 @@ else
     printf '%s\n' "$GCD_OUTPUT" | tail -8
 fi
 
-# [107] Meta-interpreter parity (#306). lib/eigen.eigs (the meta-circular
+# [107] Meta-interpreter parity (#306). tests/eigen.eigs (the meta-circular
 # interpreter) must agree with the C evaluator on and/or value-returning
 # short-circuit, raising on unbound identifiers, and div/mod-by-zero values —
 # the divergences it used to ship while claiming "full parity". Since #1111 it
@@ -4930,7 +4930,7 @@ check "catching the first raise does NOT disarm the guard for later loads" "$OBS
 # 22. OVER-BROAD: the eager pass bails conservatively for six reasons, only one
 #     of which is staleness. `spawn` + a module that itself loads a module hit
 #     the multithreaded bail and hard-errored with every clause of the message
-#     false — and that shape is SHIPPED (lib/io.eigs loads lib/string.eigs).
+#     false — and the example helper uses that shape (examples/support/io.eigs loads lib/string.eigs).
 printf 'print of "inner ok"\n' > "$OBS_GATE_TMP/fp_inner.eigs"
 printf 'load_file of "%s/fp_inner.eigs"\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/fp_mid.eigs"
 printf 'define w() as:\n    return 1\nlocal t is spawn of w\nprint of (thread_join of t)\nload_file of "%s/fp_mid.eigs"\nprint of "no false positive"\n' "$OBS_GATE_TMP" > "$OBS_GATE_TMP/fp.eigs"
@@ -5567,11 +5567,11 @@ check_eigs_suite "sleeper wake order is allocation-history-independent (#535)" t
 # with_lock releases + re-raises on abort.
 check_eigs_suite "lib/sync cooperative locks (#488)" test_sync.eigs "All tests passed"
 
-# lib/supervise — observer-native supervision over the #408 task layer (#409):
+# examples/support/supervise — observer-native supervision over the #408 task layer (#409):
 # a wedged worker (alive, progress frozen) is detected via its observer
 # trajectory and restarted; a crashed worker is restarted; a healthy worker is
 # left alone; restart-intensity is capped.
-check_eigs_suite "lib/supervise observer supervision (#409)" test_supervise.eigs "All tests passed"
+check_eigs_suite "examples/support/supervise observer supervision (#409)" test_supervise.eigs "All tests passed"
 
 # #408 determinism-by-construction: a task program with cooperative yields must
 # print byte-identically on two fresh processes (the signature property — the

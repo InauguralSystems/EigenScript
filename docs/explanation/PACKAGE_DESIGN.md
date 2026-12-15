@@ -82,7 +82,7 @@ paths + contents). The commit SHA gives git's integrity; the content
 hash catches a force-pushed tag or a tampered mirror — same trust
 posture as the release CHECKSUMS file.
 
-JSON over TOML because `lib/json.eigs` already exists (the tool stays
+JSON over TOML because the runtime provides `json_decode` and `json_encode` (the tool stays
 dependency-free too) — and over an evaluated `.eigs` manifest because
 an executable manifest violates goal 3.
 

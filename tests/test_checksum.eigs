@@ -1,7 +1,7 @@
 # Checksum library — pinned against the standard published vectors
 # (CRC-32 check value, zlib's Adler-32 examples) plus buffer/string
 # equivalence. Self-asserting; all-pass prints CHECKSUM_ALL_PASS.
-load_file of "lib/checksum.eigs"
+load_file of "../examples/support/checksum.eigs"
 
 fails is 0
 define check(tag, got, want) as:
@@ -11,7 +11,7 @@ define check(tag, got, want) as:
         print of f"  FAIL: {tag} (got {str of got}, want {str of want})"
         fails is fails + 1
 
-print of "=== CHECKSUMS (lib/checksum.eigs) ==="
+print of "=== CHECKSUMS (../examples/support/checksum.eigs) ==="
 
 # the canonical CRC-32 check value
 check of ["crc32 of 123456789", crc32 of "123456789", 0xCBF43926]

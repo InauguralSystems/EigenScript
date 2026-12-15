@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/log.eigs"
+#   load_file of "log.eigs"
 #
 #   log_level of "info"                     # set minimum level
 #   log_debug of "cache miss"

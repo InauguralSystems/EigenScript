@@ -337,7 +337,7 @@ POPULATION = {
     "docs/reference/SPEC.md":              (107, 102, 2, 3, 0),
     "docs/guide/COMPARISON.md":        (32, 31, 1, 0, 0),
     "docs/reference/CONCURRENCY.md":       (  9,    9,     0,      0,      0),   # #1879: +1 paired (thread handle crosses a channel)
-    "docs/reference/STDLIB.md":            (162,   11,   151,      0,      0),
+    "docs/reference/STDLIB.md":            (156,    6,   150,      0,      0),
     "docs/reference/UI.md":                (  1,    1,     0,      0,      0),
     "docs/explanation/SYNTAX.md":            ( 35,   24,    11,      0,      0),
     # #1991: these observer documents are part of the executable doc gate.
@@ -713,27 +713,11 @@ def main():
         rel = os.path.relpath(os.path.realpath(path), os.path.realpath(ROOT))
         if rel == "docs/reference/STDLIB.md":
             # #2251: prose/API tables are contracts too, even when they are
-            # not executable fences.  Keep the builtin out of sort's module
-            # surface and keep the library examples aligned with bool values
-            # and ensure's two-element argument shape.
+            # not executable fences. Check builtin attribution and the
+            # boolean identities for empty lists.
             claims = {
                 "docs/reference/STDLIB.md": [
                     ("`sort_by` (**builtin**)", "sort_by is identified as a builtin"),
-                    ("`sort_by of [list, key_fn]` is a builtin, not a member "
-                     "of the `sort` module.",
-                     "sort section identifies sort_by as a builtin"),
-                    ("print of (sm_can_send of [sm, \"stop\"])\n```\n"
-                     "```output\nrunning\ntrue",
-                     "state example checks its boolean as true"),
-                ],
-                "lib/contract.eigs": [
-                    ("`ensure of [(abs of x) < LIMIT, \"target is bounded\"]`",
-                     "contract recommends a valid two-element ensure call"),
-                ],
-                "lib/state.eigs": [
-                    ("#   sm_can_send of [sm, \"stop\"]             # true", "state overview labels sm_can_send as true"),
-                    ("# sm_can_send of [sm, event] -> true or false", "sm_can_send signature documents booleans"),
-                    ("# sm_is of [sm, \"running\"] -> true or false", "sm_is signature documents booleans"),
                 ],
                 "lib/list.eigs": [
                     ("# Empty list -> false.", "any documents false for an empty list"),

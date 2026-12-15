@@ -3,7 +3,7 @@
 # ============================================================
 #
 # How to use:
-#   load_file of "lib/checksum.eigs"
+#   load_file of "checksum.eigs"
 #
 #   crc32 of "123456789"            # 3421780262 (0xCBF43926)
 #   adler32 of "Wikipedia"          # 300286872  (0x11E60398)

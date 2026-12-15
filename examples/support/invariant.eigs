@@ -20,8 +20,8 @@
 # which: same loop, different invariant.
 #
 # How to use:
-#   load_file of "lib/observer.eigs"
-#   load_file of "lib/invariant.eigs"
+#   load_file of "observer.eigs"
+#   load_file of "invariant.eigs"
 #
 #   inv is make_invariant of [ds2_fn, grad_fn, step_fn]
 #   r is run_descent of [inv, Q0, lr, eps_change, max_iter]
@@ -29,7 +29,7 @@
 
 # Self-contained: pull in cs_signature (pure defines, idempotent to re-load
 # when the caller already followed the two-line usage above).
-load_file of "lib/observer.eigs"
+load_file of "observer.eigs"
 
 # ---- constructor: bundle three callables into an Invariant record ----
 define make_invariant(ds2_fn, grad_fn, step_fn) as:

@@ -1,4 +1,4 @@
-# #1322: lib/eigen.eigs's f-string conversion must reach the BUILTIN string
+# #1322: eigen.eigs's f-string conversion must reach the BUILTIN string
 # conversion even when the host program rebinds `str` -- before importing
 # eigen, and again between eigen_run calls. It used to bind the host's `str`
 # into the meta env, so a host `define str` changed every meta f-string (and

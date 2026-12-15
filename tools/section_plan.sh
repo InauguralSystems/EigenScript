@@ -1208,7 +1208,7 @@ selftest() {
     expect_plan 'changed: a lib file nothing loads is reported, not masked by the lib/ glob' 'not-run-locally: lib/zz_loaded_by_nothing.eigs'
     printf '\n' >> "$dir/cl/README.md"
     expect_plan 'changed: a top-level file whose name recurs selects its section' '[89]'
-    sed -i.bak 's/^define log_info(msg) as:/define log_infox(msg) as:/' "$dir/cl/lib/log.eigs"; rm -f "$dir/cl/lib/log.eigs.bak"
+    sed -i.bak 's/^define assert_eq(actual, expected, desc) as:/define assert_eqx(actual, expected, desc) as:/' "$dir/cl/lib/test.eigs"; rm -f "$dir/cl/lib/test.eigs.bak"
     expect_plan 'changed: a lib module imported inside a test string literal selects that section' '[107]'
     printf '\n' >> "$dir/cl/lib/stats.eigs"
     expect_plan 'changed: a lib module selects the doc-fence section whose docs import it' '[89]'

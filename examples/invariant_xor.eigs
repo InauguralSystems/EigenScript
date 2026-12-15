@@ -10,8 +10,8 @@
 #
 # Expect period-2 oscillation: Q after 2 XORs == Q_0.
 
-load_file of "lib/observer.eigs"
-load_file of "lib/invariant.eigs"
+load_file of "support/observer.eigs"
+load_file of "support/invariant.eigs"
 
 axis is [1, 0, 1, 1, 0, 1, 0, 0]
 

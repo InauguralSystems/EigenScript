@@ -198,6 +198,8 @@ def main():
     declared = len(FIXED) + 2 * 7 + 3 * 5 + 5 + TEXTS * 14 + DRAWS * 2
     with tempfile.TemporaryDirectory() as tmp:
         driver = Path(tmp) / "codecs.eigs"
+        for module in ("base64.eigs", "url.eigs"):
+            (driver.parent / module).write_bytes((Path(__file__).parent / "fixtures" / module).read_bytes())
         driver.write_text(DRIVER)
         data = "".join(json.dumps([name, arg, mode], default=list) + "\n"
                        for name, arg, _, mode in cases)

@@ -9,7 +9,7 @@ define within(got, want, tol) as:
     if tol == 0:
         return got == want
     return (abs of (got - want)) <= tol
-load_file of "lib/eigen.eigs"
+load_file of "eigen.eigs"
 load_file of "lib/test.eigs"
 for row in [
     [0.0, 0, 0],
@@ -64,7 +64,7 @@ assert_true of [sandbox.ok, "new pure math builtins in sandbox"]
 if sandbox.ok:
     assert_eq of [f64_bits of sandbox.result[0], -9223372036854775807 - 1, "sandbox negative zero"]
     assert_eq of [sandbox.result[1], 1e-300, "sandbox tiny result"]
-# The self-hosted interpreter (lib/eigen.eigs) binds the same libm builtins.
+# The self-hosted interpreter (eigen.eigs) binds the same libm builtins.
 meta_log1p is eigen_run of "log1p of 0.1"
 assert_eq of [f64_bits of meta_log1p, f64_bits of (log1p of 0.1), "eigen_run log1p host bits"]
 meta_expm1 is eigen_run of "expm1 of 1.0"

@@ -4,8 +4,8 @@
 # identically on a hosted machine.
 
 load_file of "lib/format.eigs"
-load_file of "lib/checksum.eigs"
-load_file of "lib/bcd.eigs"
+load_file of "support/checksum.eigs"
+load_file of "support/bcd.eigs"
 
 # A little "sector": header magic + a BCD-coded timestamp byte.
 sector is buffer of 24

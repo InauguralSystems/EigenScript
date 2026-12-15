@@ -290,12 +290,12 @@ claim that the program's objective has been met.
 A static type proves *shape* — `num`, `list`, `str`. It cannot state *"this
 solver converges"* or *"this residual shrinks without oscillating."* Those are
 properties of a **trajectory**, and the observer already classifies them on
-every assignment, without you writing the check. `lib/contract.eigs` turns that classification into a
+every assignment, without you writing the check. `examples/support/contract.eigs` turns that classification into a
 machine-checked assertion — the affirmative answer to "what replaces static
 types here."
 
 ```eigenscript fragment
-load_file of "lib/contract.eigs"
+load_file of "examples/support/contract.eigs"
 
 define newton_sqrt2(x) as:
     return (x + 2.0 / x) / 2.0
@@ -305,16 +305,16 @@ root is expect_monotone   of [2.0, newton_sqrt2, 50, "no overshoot"]
 ensure of [(abs of ((root * root) - 2.0)) < 1e-9, "residual must vanish"]
 ```
 
-Five surfaces:
+The example helper defines these six contracts.
 
 | Contract | Asserts | Channel |
 |---|---|---|
-| `require of [cond, msg]` | precondition holds | plain predicate |
-| `ensure of [cond, msg]` | postcondition holds | plain predicate |
-| `expect_converging of [x0, step_fn, max_obs, msg]` | trajectory settles within budget | value |
-| `expect_monotone of [x0, step_fn, max_obs, msg]` | no sign-flipping steps | value |
-| `invariant_stable of [x0, step_fn, max_obs, msg]` | value never begins moving | value |
-| `expect_regime of [trajectory of x, expected, msg]` | a caller-built history reads as `expected` | value |
+| `require` with `[cond, msg]` | precondition holds | plain predicate |
+| `ensure` with `[cond, msg]` | postcondition holds | plain predicate |
+| `expect_converging` with `[x0, step_fn, max_obs, msg]` | trajectory settles within budget | value |
+| `expect_monotone` with `[x0, step_fn, max_obs, msg]` | no sign-flipping steps | value |
+| `invariant_stable` with `[x0, step_fn, max_obs, msg]` | value never begins moving | value |
+| `expect_regime` with `[trajectory of x, expected, msg]` | a caller-built history reads as `expected` | value |
 
 Three things the observer's own semantics force on the design — and each is the
 point, not an accident:

@@ -1,6 +1,6 @@
 # Regression for template.render's former 100,000-placeholder work cap.
 load_file of "lib/test.eigs"
-load_file of "lib/template.eigs"
+load_file of "fixtures/template.eigs"
 
 template_parts is []
 for i in range of 100001:

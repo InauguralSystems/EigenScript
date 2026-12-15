@@ -10,7 +10,7 @@ catch err:
 
 # After-load host rebinding (#1386): the refusal must neither break a valid
 # program nor be bypassed when the host rebinds starts_with/ends_with.
-load_file of "lib/eigen.eigs"
+load_file of "eigen.eigs"
 _host_starts is starts_with
 _host_ends is ends_with
 starts_with is 0
