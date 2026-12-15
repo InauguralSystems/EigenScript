@@ -363,7 +363,7 @@ D1 vm_jit.c:jit_helper_integer_pair           guarded          SLOT_SMI_MAX=1 SL
 D1 vm_jit.c:jit_helper_iter_next              guarded          slot_as_ptr=1 slot_is_ptr=1 slot_is_smi=1
 D2 builtins.c:bool_gate_name                  guarded          slot_as_ptr=1 slot_is_ptr=1
 D2 builtins.c:sort_cmp_str                    guarded          slot_as_ptr=2
-D2 builtins.c:weak_target_bound               guarded          slot_as_ptr=1 slot_is_heap=1
+D2 builtins.c:weak_env_holds                  guarded          slot_as_ptr=1 slot_is_heap=1
 D2 builtins_host.c:ls_entry_cmp               guarded          slot_as_ptr=2
 D2 container.h:eigs_slot_ref                  refuse           eigs_slot_ref=1 slot_as_ptr=1 slot_is_bool=1 slot_is_heap=1 slot_is_null=1
 D2 eigenscript.c:#define GC_EDGE_TABLE        guarded          slot_as_ptr=6 slot_is_ptr=3
