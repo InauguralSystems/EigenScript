@@ -1,5 +1,14 @@
-# Set with_closures to false for the list-only run. Timings include the first read.
-with_closures is true
+#!/usr/bin/env bash
+# Wall times include the first read. Keep this separate from the fixed
+# instruction-count workloads and the deterministic-output corpus.
+set -eu
+cd "$(dirname "$0")/.."
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+for enabled in false true; do
+    echo "100,000 additional live closures = $enabled (milliseconds per 10,000 reads)"
+    echo "with_closures is $enabled" > "$dir/reads.eigs"
+    cat >> "$dir/reads.eigs" <<'EIGS'
 define mk(a) as:
     return () => a
 clos is []
@@ -60,3 +69,6 @@ v is reader of [wh, 10000]
 t7 is monotonic_ms of null
 assert of (x == 30000 and y == x and z == x and q == x and r == x and u == x and v == x)
 print of ["plain", t1 - t0, "bound", t2 - t1, "container", t3 - t2, "caller", t4 - t3, "nested", t5 - t4, "field", t6 - t5, "closure", t7 - t6]
+EIGS
+    build/release/eigenscript "$dir/reads.eigs"
+done
