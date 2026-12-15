@@ -1,0 +1,5 @@
+total is 0.0
+for i in range of 20000:
+    x is (i + 1) / 20001.0
+    total is total + (exp of x) + (expm1 of x) + (log of x) + (log1p of x) + (log2 of x) + (log10 of x) + (pow of [x, 1.25])
+print of total
