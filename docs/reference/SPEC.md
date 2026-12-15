@@ -574,8 +574,8 @@ the scalar trap rule.
   A `false`, `0`, `""` or `null` that is a genuine *answer* is untouched
   in every `EIGS_STRICT` state: `try_parse` of invalid syntax still returns `false`, `task_alive`
   of an unknown id still returns `false`, `char_at` past the end is still `""`,
-  and `num` still *coerces* (`num of ([1, 2])` is float `0.0` — that is its documented
-  contract, not a guard).
+  and `num` accepts numeric text. A list passed to `num` raises
+  `type_mismatch` in every mode.
   A return expression alone does not distinguish a type guard from a
   documented answer. `tools/strict_differential.sh` checks the distinction
   that can be executed: a guard probe must raise in every `EIGS_STRICT` state,
@@ -763,12 +763,23 @@ try:
     print of (num of "zebra")
 catch e:
     print of e.kind
+print of [sum of ([]), mean of ([]), mean of (buffer of 0)]
+print of [round of 2.5, round of -2.5, round of -0.0]
+print of [str of 0.10000000000000002, str of -0.0]
+try:
+    print of (num of ([1, 2]))
+catch e:
+    print of e.kind
 ```
 ```output
 value is 42
 15
 255
 value
+[0, 0.0, 0.0]
+[3, -3, 0]
+["0.10000000000000002", "-0.0"]
+type_mismatch
 ```
 
 
@@ -785,6 +796,27 @@ argument with its kind; the first ordering-equivalent argument wins a tie
 (R22-1). Any NaN argument
 propagates as NaN. `num` requires a complete numeric-literal string (N10). JSON integer text fitting int64
 decodes exactly (N14).
+
+### Numeric edge cases
+
+A required numeric operand must be an int or a float. A bool, a string
+containing digits or `null` cannot stand in for one. In particular, a
+reduction must visit and validate its elements even if an earlier NaN has
+already determined the result. Skipping an element would silently change
+the sample. There is no missing-number sentinel. Filter missing observations
+explicitly before reducing them. An optional argument that documents
+`null` as omission (for example, the SGD learning rate) selects its
+default instead. A container operation such as `len` measures structure
+and need not read its elements as numbers.
+
+| Operation | Rule and reason |
+| --- | --- |
+| Empty reductions | `sum` of an empty list returns int zero, the additive identity. Empty list and buffer `mean` and `norm` return `0.0`. This keeps empty tensor batches usable without evaluating `0 / 0`, even under strict arithmetic. Check the count first if an empty sample must be distinguished from a zero mean. Empty `min` and `max` raise because there is no winning argument to return. |
+| NaN and signed zero | Reductions propagate NaN so a bad observation stays visible. Sorting retains it and places it last to give a repeatable order. The order distinguishes zero signs even though numeric equality does not. A dict requires an explicit string key, so key lookup never has to choose an equality rule for NaN. |
+| Integer arithmetic | Checked overflow prevents an apparently valid value of the opposite sign. Use an explicit width operation to request wrapping or saturation. Its operands must already fit the width so that narrowing an input cannot silently change the calculation. Bit operations use 64-bit patterns. |
+| Float arithmetic | Transcendentals and floating tensor kernels work in binary64. Large integers can lose low bits on entry. Compare integers directly when those bits matter. Default arithmetic returns IEEE results for invalid operations and overflow so a computation can inspect the result and flags. A sum of products starting at positive zero can lose the sign of a negative zero product. The last bits of a library function or a reassociated reduction need not agree with another implementation. |
+| Rounding and text | `round` takes halfway cases away from zero for symmetric treatment of positive and negative magnitudes. An int result has only one zero. Finite float text retains enough digits and the float kind to recover the value, including the sign of zero. The display words for non-finite results are outside the numeric literal grammar. |
+| Conversions | Exact integer arguments protect indices, byte values, handles and counts from truncation or redirection. A converted value must still satisfy the receiving operation's range and resource limits. Finite controls such as gains and learning rates have a narrower domain than IEEE data cells. Use `f64_bits` for non-finite bit patterns. |
 
 The [C embedding API](EMBEDDING.md#value-handles) follows Lua’s numeric
 accessors: `eigs_value_new_int` constructs an exact int64, `eigs_value_is_int`
