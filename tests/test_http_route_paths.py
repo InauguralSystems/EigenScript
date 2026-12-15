@@ -78,12 +78,14 @@ def dispatch():
     with tempfile.TemporaryDirectory(prefix='method-') as tmp:
         folder = Path(tmp)
         (folder / 'file').write_text('file')
+        (folder / 'secret').write_text('private')
         (folder / 'up').write_text('GET')
         (folder / 'a.txt').write_text('shadowed')
         auth = 'shared_incr of ["auth", 1]\nif (http_request_header of "x-key") == ["yes"]:\n    return ""\n"deny"'
         source = ('http_cors of "*"\n' +
                   'shared_set of ["require_auth", ' + json.dumps(auth) + ']\n' +
                   f'http_static of ["/s", "{folder}"]\n' +
+                  route('POST', '/s/secret', '"ok"', True) +
                   route('POST', '/auth', 'shared_incr of ["served", 1]\n"ok"', True))
         routes = {'/p': ['POST'], '/g': ['GET'], '/b': ['POST', 'GET'],
                   '/s/up': ['POST'], '/s/a.txt': ['GET'], '/h': ['HEAD'],
@@ -101,6 +103,9 @@ def dispatch():
                     peer.sendall(f'{method} {path} HTTP/1.1\r\nHost: h\r\n{header}\r\n'.encode())
                     return recv_http(peer, head=method == 'HEAD')
 
+            for method, status in [('GET', 405), ('HEAD', 405), ('OPTIONS', 204)]:
+                got = ask(method, '/s/secret')
+                require(got.status == status and got.headers.get('allow') == ['OPTIONS, POST'], repr(got))
             checks = 0
             for path in [*routes, '/none', '/s/file', '/auth']:
                 registered = set(routes.get(path, []))
@@ -156,10 +161,15 @@ def static_precedence():
         folder = Path(tmp)
         (folder / 'dir').mkdir()
         (folder / 'dir' / 'a.txt').write_text('static')
+        # Give case-sensitive runners the same file under both spellings.
+        alias = folder / 'dir' / 'A.TXT'
+        if not alias.exists():
+            alias.hardlink_to(folder / 'dir' / 'a.txt')
         source = (f'http_static of ["/s", {literal(tmp)}]\n' +
                   route('GET', '/s/dir/a.txt', '"handler"', True))
         fetch('static precedence', source, [
             ('/s/dir/a.txt', 401, 'deny'),
+            ('/s/dir/A.TXT', 404, '{"error": "not_found"}'),
             ('/s/./dir/a.txt', 404, '{"error": "not_found"}'),
             ('/s/dir/./a.txt', 404, '{"error": "not_found"}'),
         ], auth=literal('"deny"'))
