@@ -5656,10 +5656,9 @@ void task_free(Task *t) {
 }
 
 /* task_spawn of fn  /  task_spawn of [fn, arg1, ...] → task id (a number).
- * Args are deep-copied to the heap (share-nothing at the boundary, exactly
- * like channel sends / thread_join results — #293's val_clone_for_send), so
- * a task never shares a mutable heap value with its spawner by
- * reference. The task does not run yet (1a); the scheduler starts it in 1b. */
+ * Args are copied on the same OS thread. Unlike channel transfers,
+ * this copy can retain references beyond the depth limit.
+ * The task does not run yet (1a); the scheduler starts it in 1b. */
 Value* builtin_task_spawn(Value *arg) {
     Value *fn = arg;
     Value **args = NULL;

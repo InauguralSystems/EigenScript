@@ -44,7 +44,8 @@ void jit_helper_get_name(EigsChunk *chunk, int idx) {
     }
     /* #1171: a thunk entered before the first spawn keeps running after it,
      * so its helpers must not refill a cache under MT any more than the
-     * interpreter does (#297): a filled entry is read with no lock. */
+     * interpreter does (#297): a filled entry is read with no lock.
+     * A projected handle or namespace must still go through resolution. */
     if (!g_vm_multithreaded && depth <= 2 && s.u == target->values[slot_idx].u) {
         if (depth == 2) ic->parent_ver = start->parent->binding_version;
         ic->starting_env = start;

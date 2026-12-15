@@ -1002,7 +1002,7 @@ sum of an empty list is 0 (the identity, not a type mistake)|print of (sum of ([
 mean of an empty list is 0|print of (mean of ([]))
 gather of a 1-D tensor with a scalar index selects its element|assert of [(gather of [[1, 2], 1]) == 2, "gather scalar index"]
 norm of an empty list is zero|assert of [(norm of ([])) == 0, "empty norm"]
-json_path past an array end is empty|assert of [(json_path of ["[1]", "2"]) == "", "missing element"]
+json_path past an array end is null|assert of [(json_path of ["[1]", "2"]) == null, "missing element"]
 norm of a real vector still computes|print of (norm of [3, 4])
 index_of that finds nothing is -1, not an error|print of (index_of of ["abc", "z"])
 list_index_of that finds nothing is -1|print of (list_index_of of [([1, 2]), 9])
@@ -1010,8 +1010,8 @@ ord of the empty string is -1 (no first byte)|print of (ord of "")
 sum of a bare number is that number|print of (sum of 7)
 join with a real separator still joins|print of (join of [["a", "b"], "-"])
 json false decodes to 0|print of (json_path of ["{\"a\": false}", "a"])
-json_path of an absent key is "" (no value at that path)|print of f"[{json_path of ["{\"a\": 1}", "b"]}]"
-json_path of a JSON null renders as ""|print of f"[{json_path of ["{\"a\": null}", "a"]}]"
+json_path of an absent key is null|assert of [(json_path of ["{\"a\": 1}", "b"]) == null, "missing key"]
+json_path of a JSON null is null|assert of [(json_path of ["{\"a\": null}", "a"]) == null, "JSON null"]
 file_exists of a real absent path is 0 (#1008 Phase D)|print of (file_exists of "/nonexistent/eigs_971_probe")
 is_dir of a real absent path is 0|print of (is_dir of "/nonexistent/eigs_971_probe")
 index_of miss is -1 even with the flag on|print of (index_of of ["abc", "z"])

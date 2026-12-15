@@ -2100,9 +2100,8 @@ const char *observer_slot_report_value(const ObserverSlot *s) {
  * stored snapshot). The slot word is read under the #607 module-env lock
  * (the #708/TSan discipline); a heap value is incref'd under the lock and
  * walked after release, so a concurrent rebind cannot free it mid-walk.
- * Concurrent mutation of a shared container's INTERIOR during the walk is
- * the pre-existing slot-value-semantics class (see the #607 comment), the
- * same exposure every assignment-time fold already has. */
+ * A counted reference protects lifetime, while the owner check before
+ * the walk protects the container's contents from a competing writer. */
 /* #711: exported for call sites that already hold the module-env lock
  * (the SIGUSR1 dump) and so cannot go through observer_entropy_now —
  * the mutex is not recursive. Single source of truth stays entropy_of_num. */

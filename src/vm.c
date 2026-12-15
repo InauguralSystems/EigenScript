@@ -2854,7 +2854,8 @@ vm_budget_dispatch:
          * above reads with no lock, so both lookup and refill are off while
          * multithreaded: a worker never reads an entry another thread filled,
          * nor a binding another thread can rebind. Applies to every IC site
-         * below too (#297, #1686). */
+         * below too (#297, #1686). After join, only cache the actual slot,
+         * never a replacement namespace, handle view or refused read. */
         if (!g_vm_multithreaded && depth <= 2 && s.u == target->values[slot_idx].u) {
             if (depth == 2) ic->parent_ver = start->parent->binding_version;
             ic->starting_env = start;
