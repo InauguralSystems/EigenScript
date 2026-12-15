@@ -999,14 +999,27 @@ static int identity_begin(const char *name) {
     return 0;
 }
 
+/* Slot zero means unobserved. Keep indices in Values so growing the table
+ * cannot invalidate a weak handle or move a target. */
 static ObjectIdentity *identity_record(Value *v) {
-    if (!v->identity) {
-        ObjectIdentity *id = xcalloc(1, sizeof(*id));
-        id->target = v;
-        id->owners = 1;
-        v->identity = id;
+    EigsState *st = eigs_current->state;
+    if (v->identity_slot) return &st->identities[v->identity_slot];
+    if (!st->first_free_identity) {
+        uint32_t old = st->identity_capacity;
+        if (old > UINT32_MAX / 2) return NULL;
+        uint32_t cap = old ? old * 2 : 32;
+        st->identities = xrealloc_array(st->identities, cap, sizeof(ObjectIdentity));
+        st->identity_capacity = cap;
+        for (uint32_t i = old ? old : 1; i < cap; ++i) {
+            st->identities[i].next_free = st->first_free_identity;
+            st->first_free_identity = i;
+        }
     }
-    return v->identity;
+    v->identity_slot = st->first_free_identity;
+    ObjectIdentity *id = &st->identities[v->identity_slot];
+    st->first_free_identity = id->next_free;
+    *id = (ObjectIdentity){ .target = v, .owners = 1 };
+    return id;
 }
 
 static Value *builtin_identity_key(Value *arg) {
@@ -1015,8 +1028,8 @@ static Value *builtin_identity_key(Value *arg) {
     ObjectIdentity *id = identity_record(arg);
     int64_t *last = &eigs_current->state->last_identity_key;
     /* First observation order excludes allocator, GC and JIT activity. */
-    if (!id->key && *last < INT64_MAX) id->key = ++*last;
-    int64_t key = id->key;
+    if (id && !id->key && *last < INT64_MAX) id->key = ++*last;
+    int64_t key = id ? id->key : 0;
     eigs_process_single_thread_end();
     if (!key) {
         rt_error(EK_VALUE, 0, "identity_key exhausted");
@@ -1031,12 +1044,18 @@ static Value *builtin_weak_ref(Value *arg) {
     ARG_GUARD(!identity_target(arg) || arg->type == VAL_BUILTIN,
               "weak_ref", "a container or user function", make_null());
     if (!identity_begin("weak_ref")) return make_null();
+    ObjectIdentity *id = identity_record(arg);
+    if (!id || id->owners == UINT32_MAX) {
+        eigs_process_single_thread_end();
+        rt_error(EK_VALUE, 0, "weak_ref exhausted");
+        return make_null();
+    }
+    id->owners++;
+    eigs_process_single_thread_end();
     Value *handle = xcalloc(1, sizeof(*handle));
     handle->type = VAL_WEAK;
     handle->refcount = 1;
-    handle->data.weak = identity_record(arg);
-    handle->data.weak->owners++;
-    eigs_process_single_thread_end();
+    handle->identity_slot = arg->identity_slot;
     return handle;
 }
 
@@ -1046,7 +1065,7 @@ static Value *builtin_weak_get(Value *arg) {
     /* The call argument roots the handle through collection. Drain even
      * indirect candidate pins before looking at the borrowed pointer. */
     gc_collect_cycles();
-    Value *target = arg->data.weak->target;
+    Value *target = eigs_current->state->identities[arg->identity_slot].target;
     if (target) val_incref(target);
     eigs_process_single_thread_end();
     return target ? target : make_null();

@@ -2390,17 +2390,24 @@ void env_retain_intern_table(Env *env, EnvInternTable *table) {
     intern_ref_add(&env->intern_refs, table);
 }
 
-static void identity_drop(ObjectIdentity *id) {
-    /* Worker teardown can release target and handle concurrently. */
-    if (__atomic_sub_fetch(&id->owners, 1, __ATOMIC_ACQ_REL) == 0) free(id);
+/* Creation and promotion reserve single-threaded execution. Workers can
+ * still drop existing objects concurrently. Recycle a slot only after both
+ * the target and all handles have gone, so stale handles cannot revive. */
+static void identity_drop(Value *v) {
+    EigsState *st = eigs_current->state;
+    pthread_mutex_lock(&st->identity_lock);
+    ObjectIdentity *id = &st->identities[v->identity_slot];
+    if (v->type != VAL_WEAK) id->target = NULL;
+    if (--id->owners == 0) {
+        id->next_free = st->first_free_identity;
+        st->first_free_identity = v->identity_slot;
+    }
+    pthread_mutex_unlock(&st->identity_lock);
 }
 
 void free_value(Value *v) {
     if (!v) return;
-    if (v->identity) {
-        v->identity->target = NULL;
-        identity_drop(v->identity);
-    }
+    if (v->identity_slot) identity_drop(v);
     env_intern_release_value(v);
     if (v->type == VAL_FLOAT) {   /* this list recycles float boxes; an int box has its own, in case VAL_INT below */
 #ifndef EIGS_POOL_OFF_NUM
@@ -2474,9 +2481,6 @@ void free_value(Value *v) {
                 env_decref(clo);
             }
             break;
-        case VAL_WEAK:
-            identity_drop(v->data.weak);
-            break;
         case VAL_BYTES:
             free(v->data.bytes.data);
             break;
@@ -2506,6 +2510,7 @@ void free_value(Value *v) {
         case VAL_BUILTIN:
             free(v->data.tape_name);
             break;
+        case VAL_WEAK:
         case VAL_FLOAT:
         case VAL_NULL:
         case VAL_BOOL:

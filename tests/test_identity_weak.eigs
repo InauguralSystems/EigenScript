@@ -61,4 +61,18 @@ replacement is [false]
 assert of (old_key != identity_key of replacement)
 assert of (weak_get of handle == null)
 assert of (type of handle == "weak")
+# Force several identity table growths with live handles, then recycle
+# target storage while the old handles still exist.
+targets is []
+handles is []
+for i in range of 128:
+    item is {"number": i}
+    append of [targets, item]
+    append of [handles, weak_ref of item]
+item is null
+for i in range of 128:
+    assert of (same_object of [targets[i], weak_get of handles[i]])
+targets is null
+for h in handles:
+    assert of (weak_get of h == null)
 print of "All tests passed."
