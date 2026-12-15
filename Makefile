@@ -210,9 +210,10 @@ LIBS_asan-pool-off-callenv  := -lm -lpthread -ldl
 # direct env-slot access (GET_LOCAL/SET_LOCAL/LOCAL_DOT_*, the inline EnvIC
 # hit paths): a slot out of range of the env, or a stale cached values base,
 # aborts with the read site (jit.h EIGS_JIT_CHECKED). The default emitter is
-# unchanged; CI runs the JIT-tier sections against this build.
+# unchanged. Check parameter names at frame push too, since a fresh
+# slot can be in range even when the caller skipped its bind.
 SRC_V_jit-checked := $(HOSTED_SOURCES)
-FLAGS_jit-checked := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_JIT_CHECKED $(VERDEF)
+FLAGS_jit-checked := $(CFLAGS) $(DEFS_OFF) -DEIGENSCRIPT_EXT_GFX=1 -DEIGS_JIT_CHECKED -DEIGS_SLOT_CHECKED $(VERDEF)
 LIBS_jit-checked  := $(LDFLAGS) -ldl
 
 # #1686: opt-in proof build.  The counter storage and emitted increments do
