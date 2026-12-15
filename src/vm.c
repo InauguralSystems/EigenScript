@@ -1331,13 +1331,8 @@ int vm_leaf_accessor_exec(EigsChunk *c, int argc) {
             }
             if (!slot_is_ptr(tgt_s)) return 0;
             Value *target = slot_as_ptr(tgt_s);
-            int i = 0;
-            if (!vm_container_index(target, idx_s, &i)) return 0;
-            if (target->type == VAL_LIST) {
-                mini[msp++] = slot_read_value(list_slot(target, i)); /* borrow */
-            } else {
-                mini[msp++] = slot_from_f64(buffer_read_f64(target, i));
-            }
+            if (!vm_container_read(target, idx_s, 0, &mini[msp])) return 0;
+            msp++;
             break;
         }
         case OP_ADD: case OP_SUB: case OP_MUL: {
