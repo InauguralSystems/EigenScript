@@ -28,7 +28,7 @@ drains before returning `[false, null]`. The same pair signals an empty
 
 When draining jobs, loop on the `ok` returned by `recv`. Testing
 `channel_closed` before receiving can skip buffered work, and testing
-the payload can drop a `null` job. Both `worker_pool` and a manual
+the payload can drop a `null` job. Both a worker pool and a manual
 consumer can finish queued work after `close_channel`.
 
 A captured resource handle gives each thread its own dictionary view
