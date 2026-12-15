@@ -1716,7 +1716,7 @@ jobs:
           echo "Database extension suite complete (code=$CODE)"
 
   # Compile each instrumented runtime once in the same pinned image as its
-  # six consumers. Keep artifacts within this workflow run. Each shard still
+  # consumers. Keep artifacts within this workflow run. Each shard still
   # compiles main under the guard and links its own executable and hard link.
   sanitizer-objects:
     name: sanitizer objects / ${{ matrix.variant }}
@@ -2127,12 +2127,16 @@ jobs:
       - if: needs.scope.outputs.code == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: runtime-asan-pool-off
+          pattern: runtime-asan-*
           path: ${{ runner.temp }}
-      # Use extraction time because this checkout is newer than the producer.
+      # Any part can own the SIGPIPE contract. Its HTTP helper links the
+      # server objects alongside a separate pool-off host. Keep the archives
+      # apart and use extraction times newer than this checkout.
       - if: needs.scope.outputs.code == 'true'
         name: Restore runtime objects for this checkout
-        run: tar -xmf "$RUNNER_TEMP/runtime.tar" build/asan-pool-off
+        run: |
+          tar -xmf "$RUNNER_TEMP/runtime-asan-pool-off/runtime.tar" build/asan-pool-off
+          tar -xmf "$RUNNER_TEMP/runtime-asan-server/runtime.tar" build/asan-server
       - if: needs.scope.outputs.code == 'true'
         name: Build asan-pool-off (ASan + UBSan, both pools off)
         run: make -j"$(nproc)" asan-pool-off
