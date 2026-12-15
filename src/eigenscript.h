@@ -1852,6 +1852,14 @@ char* xstrdup(const char *s);
  * NULL leaves the previous allocation owned by the caller. */
 void *eigs_try_resize(void *p, size_t size);
 int eigs_heap_exceeds(size_t growth);
+int eigs_heap_exceeds_ex(size_t growth, int use_room);
+/* Growth a thread may make past the heap cap after it has raised, so its
+ * catch handler can run and release values (SPEC "Heap budget"). */
+#define EIGS_HEAP_RECOVERY_ROOM 65536u
+void eigs_heap_arm_recovery(void);
+int eigs_heap_capped(void);
+int vm_heap_exceeds_after_collect(size_t bytes, int use_room);
+int vm_heap_pending_raises(void);
 /* Optional live-byte accounting for diagnostics and the process budget.  Defining free this way
  * lets the candidate checked-allocation chokepoint observe matching releases;
  * untracked pointers are passed through unchanged.  Keep the overwhelmingly

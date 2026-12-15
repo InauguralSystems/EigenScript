@@ -99,12 +99,39 @@ static void alloc_stats_init(void) {
 /* Initialization publishes the immutable limit with the stats flag.
  * No allocation or error reporting while holding the accounting lock. */
 int eigs_heap_exceeds(size_t growth) {
+    return eigs_heap_exceeds_ex(growth, 0);
+}
+
+/* With use_room, a thread in recovery measures against its room instead of
+ * the limit: a handler's own growth request within the room is allowed
+ * like the small allocations around it (#3070). */
+int eigs_heap_exceeds_ex(size_t growth, int use_room) {
     pthread_once(&g_alloc_stats_once, alloc_stats_init);
     if (!heap_limit) return 0;
+    uint64_t ceiling = heap_limit;
+    if (use_room && eigs_current && eigs_current->heap_recovery > ceiling)
+        ceiling = eigs_current->heap_recovery;
     pthread_mutex_lock(&g_alloc_stats_lock);
-    int exceeded = growth > heap_limit || g_alloc_stats_live > heap_limit - growth;
+    int exceeded = growth > ceiling || g_alloc_stats_live > ceiling - growth;
     pthread_mutex_unlock(&g_alloc_stats_lock);
     return exceeded;
+}
+
+/* Called where a heap cap error is raised. The raising thread may grow
+ * one room past the larger of live and the limit before it reports again.
+ * A refused request raises with live still under the limit (#3070). */
+void eigs_heap_arm_recovery(void) {
+    if (!heap_limit || !eigs_current) return;
+    pthread_mutex_lock(&g_alloc_stats_lock);
+    uint64_t base = g_alloc_stats_live > heap_limit ? g_alloc_stats_live : heap_limit;
+    if (eigs_current->heap_recovery < base + EIGS_HEAP_RECOVERY_ROOM)
+        eigs_current->heap_recovery = base + EIGS_HEAP_RECOVERY_ROOM;
+    pthread_mutex_unlock(&g_alloc_stats_lock);
+}
+
+int eigs_heap_capped(void) {
+    pthread_once(&g_alloc_stats_once, alloc_stats_init);
+    return heap_limit != 0;
 }
 
 static size_t alloc_stats_find(void *ptr, int *found) {
@@ -171,14 +198,19 @@ static void alloc_stats_add_enabled(void *ptr, size_t size, size_t cumulative) {
     g_alloc_stats_tab[pos].ptr = ptr;
     g_alloc_stats_tab[pos].size = size;
     g_alloc_stats_live += size;
-    /* Never unwind from an allocator. Leave room for the catch handler
-     * to construct its diagnostic and release retained values. Re-arm on
-     * recovery or another 64 KiB of growth, even if the guest keeps catching. */
+    /* Never unwind from an allocator: note the crossing for the next
+     * dispatch. The error itself arms the recovery room (eigs_heap_arm_recovery),
+     * so the catch handler can build its diagnostic and release retained
+     * values; a crossing reports again only past that room.
+     * #3070: withdraw the room only once live is a whole room under the
+     * limit. Withdrawing it at the limit let a handler that released a value
+     * and then grew raise a second error outside its try. */
     if (heap_limit && eigs_current) {
-        if (g_alloc_stats_live <= heap_limit) eigs_current->heap_recovery = 0;
-        else if (g_alloc_stats_live > eigs_current->heap_recovery) {
+        if (g_alloc_stats_live <= heap_limit) {
+            if (heap_limit - g_alloc_stats_live >= EIGS_HEAP_RECOVERY_ROOM)
+                eigs_current->heap_recovery = 0;
+        } else if (g_alloc_stats_live > eigs_current->heap_recovery) {
             eigs_current->heap_pending = 1;
-            eigs_current->heap_recovery = g_alloc_stats_live + 65536;
         }
     }
     g_alloc_stats_cumulative += cumulative;

@@ -1194,8 +1194,10 @@ int sandbox_charge(size_t bytes) {
                     left - bytes, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     }
     if (bytes >= 4096 && __atomic_load_n(&eigs_alloc_stats_enabled, __ATOMIC_RELAXED)
-        && eigs_current->vm && g_vm.frame_count && eigs_heap_exceeds(bytes)) {
+        && eigs_current->vm && g_vm.frame_count && eigs_heap_exceeds_ex(bytes, 1)
+        && vm_heap_exceeds_after_collect(bytes, 1)) {
         eigs_current->heap_pending = 0;
+        eigs_heap_arm_recovery();
         if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded");
         return 0;
     }
@@ -1208,6 +1210,31 @@ int sandbox_charge(size_t bytes) {
         return 0;
     }
     g_sandbox_bytes_used += bytes;
+    return 1;
+}
+
+/* #3071: a list or dict that lost a reference stays pinned in the
+ * possible-root buffer until a collection, so values a handler released
+ * still count against the heap cap. Collect before refusing, then re-check.
+ * Once workers run, only this thread's sole pins can be retired here. */
+int vm_heap_exceeds_after_collect(size_t bytes, int use_room) {
+    /* The collector's own tables are tracked allocations and can cross on
+     * their own. They are freed before it returns, so a crossing they set is
+     * declined at the next dispatch, which re-checks live. */
+    if (g_gc_enabled && !g_in_gc) {
+        if (g_vm_multithreaded) gc_collect_value_candidates();
+        else gc_collect_cycles();
+    }
+    return eigs_heap_exceeds_ex(bytes, use_room);
+}
+
+/* A crossing is delivered at the next dispatch. Raise only if live is
+ * still past the limit, or past the room of an earlier error, after a
+ * collection; a temporary freed since the crossing is not an overrun. */
+int vm_heap_pending_raises(void) {
+    if (!eigs_heap_exceeds_ex(0, 1) || !vm_heap_exceeds_after_collect(0, 1))
+        return 0;
+    eigs_heap_arm_recovery();
     return 1;
 }
 
@@ -2507,7 +2534,8 @@ static Value *vm_run_ex(EigsChunk *chunk, Env *env, Task *resume,
     #define DISPATCH_BUDGET() do { \
         if (eigs_current->heap_pending) { \
             eigs_current->heap_pending = 0; \
-            if (!g_has_error) rt_error(EK_LIMIT, 0, "heap cap exceeded"); \
+            if (!g_has_error && vm_heap_pending_raises()) \
+                rt_error(EK_LIMIT, 0, "heap cap exceeded"); \
         } \
         CHECK_ERROR(); \
         if (g_sandbox_active && !vm_sandbox_work_charge(1)) goto vm_error_halt; \
