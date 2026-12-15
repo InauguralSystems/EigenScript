@@ -4110,7 +4110,7 @@ int list_reserve_one(Value *list) {
          * (slot pointer + Value) on the growth delta — amortized, off the
          * no-growth fast path, no-op without an armed budget. On refusal
          * the append is DROPPED (no incref taken, so list_append_owned
-         * still releases the item) and the a catchable budget error is
+         * still releases the item) and a catchable budget error is
          * already raised. */
         if (!sandbox_charge((size_t)(new_cap - list->data.list.capacity) *
                             (sizeof(EigsSlot) + sizeof(Value))))

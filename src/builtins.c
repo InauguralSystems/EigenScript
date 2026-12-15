@@ -3970,7 +3970,7 @@ Value* builtin_sandbox_run(Value *arg) {
     g_loop_backedge_count = 0;
     /* #292: arm the allocation budget. Save/restore so nested sandbox_run (or a
      * sandbox_run invoked from already-budgeted code) composes correctly. */
-    int    saved_sb_active = g_sandbox_active;
+    unsigned short saved_sb_active = g_sandbox_active;
     int    saved_sb_error_latched = g_sandbox_error_latched;
     /* #965 (fix5): the sticky policy-refusal record composes the same way —
      * an inner run arms, reports, and then restores the outer run's record. */
